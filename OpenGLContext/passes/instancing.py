@@ -53,6 +53,7 @@ __all__ = (
     'group_material_table',
     'build_instance_groups',
     'record_placements',
+    'record_rows',
     'instance_counts',
     'instance_matrices',
     'instance_joint_bases',
@@ -716,6 +717,19 @@ def record_placements(record: tuple, visible: Optional[dict] = None) -> Optional
     return placements() if placements is not None else None
 
 
+def record_rows(record: tuple, visible: Optional[dict] = None) -> Optional[np.ndarray]:
+    """Which rows of the record's own placements ``visible`` keeps, or ``None`` for all of them.
+
+    The rows are what tie a placement kept in this frame to the same placement in the frame before.
+    """
+    if visible is not None:
+        found = visible.get(id(record[4]))
+        if found is not None and found[0] is record[4] and len(found) > 2:
+            rows: np.ndarray = found[2]
+            return rows
+    return None
+
+
 _STANDS_FOR_SETS: dict[type, bool] = {}
 
 
@@ -763,7 +777,8 @@ def instance_matrices(records: list[tuple], index: int = 1,
                       after: Any = None,
                       visible: Optional[dict] = None,
                       stack: Optional[np.ndarray] = None,
-                      placed: Optional[np.ndarray] = None) -> np.ndarray:
+                      placed: Optional[np.ndarray] = None,
+                      within: Optional[Sequence[Optional[np.ndarray]]] = None) -> np.ndarray:
     """Every instance's matrix for a set of records, as an ``(N,4,4)`` f32 array.
 
     ``index`` picks which of the record's own matrices to place within -- 1 for
@@ -775,7 +790,11 @@ def instance_matrices(records: list[tuple], index: int = 1,
     matrices of ``index`` 1 as one array, where the caller holds them, and is read in
     place of stacking the records'. ``placed`` is one matrix per record to place the
     instances within in place of the records' own, which is how the modelviews of the
-    frame before are put through the placements of the frame being drawn.
+    frame before are put through the placements of the frame being drawn. ``within``
+    is, for each record, the whole set of placements it had in the frame before, or
+    ``None``; those placements, the rows ``visible`` keeps of them, are placed in
+    place of the record's current ones, so a placement that moved within its node is
+    placed where it was. A set whose size is not the current one is not used.
     """
     if not records:
         out = np.zeros((0, 4, 4), dtype='f')
@@ -790,12 +809,26 @@ def instance_matrices(records: list[tuple], index: int = 1,
         for number, record in enumerate(records):
             matrix = np.asarray(record[index] if placed is None else placed[number], dtype='f')
             placements = record_placements(record, visible)
+            if placements is not None and within is not None and within[number] is not None:
+                placements = _placements_before(record, placements, within[number], visible)
             rows.append(matrix[None, :, :] if placements is None
                         else np.matmul(placements, matrix))
         out = np.concatenate(rows, axis=0)
     if after is not None:
         out = np.matmul(out, np.asarray(after, dtype='f'))
     return out
+
+
+def _placements_before(record: tuple, placements: np.ndarray, before: Any,
+                       visible: Optional[dict]) -> np.ndarray:
+    """The placements of a frame ago that ``placements``, the ones kept now, were in that frame."""
+    rows = record_rows(record, visible)
+    if rows is not None:
+        if len(before) <= int(rows.max(initial=-1)):
+            return placements
+        found: np.ndarray = before[rows]
+        return found
+    return np.asarray(before) if len(before) == len(placements) else placements
 
 
 def instance_joint_bases(mode: Any, group: Any) -> Optional[dict[Any, int]]:

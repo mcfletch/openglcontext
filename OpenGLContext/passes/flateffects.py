@@ -1042,20 +1042,36 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         if hasattr(program, 'set_motion_projections'):
             program.set_motion_projections(self._motion.projection, self._motion.previous_projection)
 
+    def _motionKey(self, record: Any) -> int:
+        """The key the motion history keeps the record's shape by, which stays the same from frame to frame."""
+        path = record[4]
+        key = getattr(path, '_motion_key', 0)
+        if not key:
+            self._motion_keys += 1
+            key = path._motion_key = self._motion_keys
+        return int(key)
+
     def previousMatrices(self, records: Sequence[Any], matrices: "Sequence[Any] | np.ndarray") -> Optional[np.ndarray]:
         """The modelview each of ``records`` had a frame ago, for the matrices it has now; None where no motion is drawn."""
         history = self._motion
         if history is None or not self._gbuffer_active:
             return None
-        keys = []
+        return history.previous([self._motionKey(record) for record in records], np.asarray(matrices, dtype=np.float32))
+
+    def previousPlacements(self, records: Sequence[Any]) -> Optional[list[Optional[np.ndarray]]]:
+        """The placements each of ``records`` that stands for a set had a frame ago, whole; None for a record that does not.
+
+        The whole result is None where no motion is drawn. Each set is kept for the next frame as it is now.
+        """
+        history = self._motion
+        if history is None or not self._gbuffer_active:
+            return None
+        found: list[Optional[np.ndarray]] = []
         for record in records:
-            path = record[4]
-            key = getattr(path, '_motion_key', 0)
-            if not key:
-                self._motion_keys += 1
-                key = path._motion_key = self._motion_keys
-            keys.append(key)
-        return history.previous(keys, np.asarray(matrices, dtype=np.float32))
+            placements = getattr(record[5], 'instancePlacements', None)
+            now = None if placements is None else placements()
+            found.append(None if now is None else history.previous_placements(self._motionKey(record), now))
+        return found
 
     def endTemporalDraw(self) -> None:
         """Draw from here on with the projection the camera made."""

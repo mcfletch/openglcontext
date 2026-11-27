@@ -2142,14 +2142,15 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         None where the frame draws no motion, the instances stand where they stood, the driver has no unit for the
         buffer or the buffer is full: the group is then drawn without motion of its own. ``modelviews`` is what the
         instances are drawn with now. The matrices of a frame ago are each member's, placed within as the members'
-        placement sets are now.
+        placement sets were then.
         """
-        from OpenGLContext.passes.instancing import instance_matrices
+        from OpenGLContext.passes.instancing import instance_matrices, stand_for_sets
         history = self._motion
         before = self.previousMatrices(members, stack if stack is not None else [record[1] for record in members])
         if history is None or before is None or not instance_motion_supported():
             return None
-        previous = instance_matrices(members, visible=self.visiblePlacements, placed=before)
+        within = self.previousPlacements(members) if stand_for_sets(members) else None
+        previous = instance_matrices(members, visible=self.visiblePlacements, placed=before, within=within)
         if np.array_equal(previous, modelviews):
             return None
         buffer = self._instance_motion

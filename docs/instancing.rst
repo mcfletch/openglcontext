@@ -523,7 +523,8 @@ Limitations
   :ref:`InstancedShape <instancedshape>` picks as a whole (one id for the set)
   and depth-sorts by its own origin. Its bounding box covers every placement.
   For culling, the pass asks the set which of its copies are inside the
-  current frustum (``visiblePlacements``) and uploads only those, so a set
+  current frustum (``visiblePlacements``, or ``visibleRows`` for their indices in
+  the whole set) and uploads only those, so a set
   spread through a level costs only the copies in view. The result belongs to
   the pass that asked, not to the shape, because a depth pass culls against a
   light and must keep casters that are behind the camera. Where each copy

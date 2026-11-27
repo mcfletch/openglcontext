@@ -141,8 +141,11 @@ Differences from the design above, and what is open:
   (`PBRPass._instanceMotionBase`, from `previousMatrices` and the group's placements) and read in `pbr.vert` by
   `gl_InstanceID`. A vertex attribute could not carry it: locations 0 to 15 are taken. An 8-sphere group moving
   0.12 m a frame resolved to an error of 2.75 grey levels against a 2x supersampled reference, from 6.04 with
-  the camera's motion alone (single shapes 2.69). A placement of an `InstancedShape` is placed within the node's
-  previous modelview, so a placement that moves within the node is not followed. Impostors are moved by the camera
+  the camera's motion alone (single shapes 2.69). An `InstancedShape` keeps its placements from the frame before in
+  `MotionHistory.previous_placements` (by index, under the node's motion key; a changed count starts the history again), and
+  `instance_matrices(..., within=)` puts the node's previous modelview through them, so a placement that slides within
+  the node carries its own motion. The placements the view keeps are matched to the frame before by `InstancedShape.visibleRows`,
+  which the gather stores as the third element of its `visiblePlacements` entry (`tests/unit/test_motion_frame.py`). Impostors are moved by the camera
   alone, and the reflections still reproject by the camera.
 - Terrain and the vegetation meshes write the G-buffer through programs compiled with `LAYER_GBUFFER` (`ViewPrograms` forms are keyed by it). The vegetation cards write it too (a normal leaning from the view towards up); other own-program draws write none, so they are not occluded.
 - Terrain, vegetation and the unlit and background programs wrote display-referred colour into the linear HDR frame, which the composite tone-mapped and encoded a second time: a meadow was 60 levels brighter with `taa` on. `Display.hdr` / `DisplayBlock.frameHdr` make them write `untoned()` of the colour, and `SimpleBackground` clears to `displayed_to_hdr` of its colour (`tests/unit/test_hdr_frame_layers.py`).
@@ -423,7 +426,7 @@ Result (branch `webgpu-motion-more`, 2026-11-27, the Radeon 8060S through wgpu's
   `previous_palette` and placed by the model-view of the frame before), and the fragment entry `fragment_instanced_motion`.
 - An instanced draw is drawn whole, from the colour pass's records, in a frame where any shape it stands for moved: crowds (`Movers` from `CrowdGroup`
   or `crowd_batch`), shapes collapsed by `collapse` (their members are no longer drawn one at a time in the pass) and a shape of placements. Each
-  instance's previous model-view is `placement @ world_before @ camera_before`, so a placement that moves within its node is not followed, as on GL.
+  instance's previous model-view is `placement @ world_before @ camera_before`, so a placement that moves within its node is not followed (on GL it is).
 - Where the palette's ranges were given out or back, or its buffer made again, since the last copy, `MotionBuffers.prepare` copies the present palette
   first and the figures show the motion of their transform alone for that frame.
 - Eight spheres in one instanced group moving 0.12 m a frame, 14 frames, `taa`, 96 by 96: a mean error of 2.84 grey levels against the 2x
@@ -431,7 +434,7 @@ Result (branch `webgpu-motion-more`, 2026-11-27, the Radeon 8060S through wgpu's
   The skinned bar of `test_motion_frame.py` bends with motion over the bent part and 1e-4 or less at the held foot; in a crowd of six bars one
   re-posed has motion in its columns alone; a crowd a compute pass poses has the motion of the processor-posed crowd to 0.002
   (`tests/unit/test_webgpu_motion_frame.py`, 21 cases; `test_webgpu_motion.py`, 16, no device).
-- Not built: a motion draw for the lines and points of a skinned draw (`wire`); a placement that moves within its node; a pose that moves while its
+- Not built: a motion draw for the lines and points of a skinned draw (`wire`); a placement that moves within its node on WebGPU (done on GL); a pose that moves while its
   palette range moves in the same frame (the frame has the node's motion only).
 
 Differences from the GL passes:

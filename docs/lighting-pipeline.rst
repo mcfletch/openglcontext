@@ -196,15 +196,17 @@ Limits
   to spare for it moves a skinned figure by its modelview alone. The instances of an automatically batched group
   carry the same motion: a group in which any instance moved, or the camera, writes each instance's modelview of
   the frame before into a texel buffer read through ``gl_InstanceID`` (unit 40), and a group that stands still
-  writes nothing. A node that stands for many placements (``InstancedShape``) places its own modelview of the
-  frame before within the placements of this frame, so its motion is the node's and the camera's; a placement
-  that moves within the node, between one frame and the next, is not followed. A driver with no unit 40 or a
+  writes nothing. A node that stands for many placements (``InstancedShape``) keeps its placements from the frame
+  before, by index, and puts its own modelview of the frame before through them, so a placement that slides
+  within the node carries its own motion as well as the node's and the camera's. The placements the view
+  keeps are matched to those of the frame before by their rows in the whole set. A node whose placement count
+  changes has no placement motion for that frame and starts its history again. A driver with no unit 40 or a
   frame with more instances in moving groups than a texel buffer addresses draws the rest of them with the
   camera's motion alone. An octahedral impostor's card moves as the object's origin does.
   On WebGPU a pass of its own draws the motion of the opaque lit shapes that moved, with or without the
   G-buffer options (:ref:`webgpu-motion`). A skinned figure there carries its pose's motion from a copy of the joint palette kept
   at the end of each resolved frame, and an instanced group or crowd draws whole, with the modelview of each instance a frame
-  ago, in a frame in which any of its shapes moved; a placement that moves within an ``InstancedShape`` is not followed there either.
+  ago, in a frame in which any of its shapes moved; a placement that moves within an ``InstancedShape`` is not followed there.
 - A frame the resolve fails to draw is shown as drawn, and the option stays off from then on.
 - Mirror, water and zone-capture views are drawn without jitter, and the mip bias applies to their
   textures too.

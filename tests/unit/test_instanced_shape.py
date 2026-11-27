@@ -188,6 +188,34 @@ class TestTheMatricesItDrawsAt:
         out = instance_matrices(records, placed=np.array([_at(5.0), _at(6.0)]))
         assert [float(m[3, 0]) for m in out] == [5.0, 6.0]
 
+    def test_the_placements_of_a_frame_ago_stand_in_for_the_records_own(self) -> None:
+        node = InstancedShape(geometry=_mesh(),
+                              placements=placement_matrices(
+                                  translations=[(1, 0, 0), (2, 0, 0)]))
+        plain = Shape(geometry=_mesh())
+        before = placement_matrices(translations=[(5, 0, 0), (6, 0, 0)])
+        out = instance_matrices([_record(node, _at(10.0)), _record(plain, _at(99.0))],
+                                placed=np.array([_at(20.0), _at(77.0)]), within=[before, None])
+        assert [float(m[3, 0]) for m in out] == [25.0, 26.0, 77.0]
+
+    def test_the_placements_kept_by_a_view_take_the_same_rows_of_those_of_a_frame_ago(self) -> None:
+        node = InstancedShape(geometry=_mesh(),
+                              placements=placement_matrices(
+                                  translations=[(1, 0, 0), (2, 0, 0), (3, 0, 0)]))
+        record = _record(node)
+        kept = np.array([0, 2])
+        visible = {id(record[4]): (record[4], node.instancePlacements()[kept], kept)}
+        before = placement_matrices(translations=[(5, 0, 0), (6, 0, 0), (7, 0, 0)])
+        out = instance_matrices([record], visible=visible, within=[before])
+        assert [float(m[3, 0]) for m in out] == [5.0, 7.0]
+
+    def test_a_set_of_another_size_than_the_kept_placements_is_not_used(self) -> None:
+        node = InstancedShape(geometry=_mesh(),
+                              placements=placement_matrices(translations=[(1, 0, 0), (2, 0, 0)]))
+        before = placement_matrices(translations=[(5, 0, 0)])
+        out = instance_matrices([_record(node)], within=[before])
+        assert [float(m[3, 0]) for m in out] == [1.0, 2.0]
+
 
 class TestGroupingCountsInstances:
     def test_one_node_of_many_placements_is_worth_a_group(self) -> None:
