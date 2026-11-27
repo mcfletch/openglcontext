@@ -25,6 +25,7 @@ from OpenGLContext import renderoptions
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.passes.layerguard import LayerGuard
 from OpenGLContext.passes.temporaldriver import TemporalDriver
+from OpenGLContext.render import lodbias
 from OpenGLContext.passes.reflectionpass import ReflectionsMixin
 from OpenGLContext.debug.logs import getTraceback
 from OpenGLContext.passes import localfog, shading, shapestate, tonemapping
@@ -725,6 +726,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             driver.configure(self)
             temporal = driver.wanted
         if not (glow or temporal):
+            self.applyMipBias(0.0)
             return False
         # The window, not the pass's viewport: with several views the viewport
         # is one view's tile, and the target holds all of them.
@@ -738,6 +740,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             self._temporal_frame = driver.resolvable(frames)
             found = driver.scene_size(frames, (w, h))
             scene = found if found != (w, h) else None
+        self.applyMipBias(driver.mip_bias if temporal and self._temporal_frame else 0.0)
         self._bloom_request = (w, h, temporal, scene)
         self._bloom_active = bool(self._bloomGuard().run(self._startBloom, *self._bloom_request))
         if not self._bloom_active:
@@ -745,6 +748,17 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         elif scene is not None:
             self._scaleViews((w, h), scene)
         return self._bloom_active
+
+    def applyMipBias(self, bias: float) -> None:
+        """Sample the context's mipmapped textures with the LOD ``bias`` from this frame on.
+
+        ``log2(renderScale)`` and the authored ``textureLodBias`` for a frame resolved from a smaller
+        scene, 0 for any other; see :mod:`OpenGLContext.render.lodbias`.
+        """
+        try:
+            lodbias.apply(bias)
+        except Exception:
+            log.debug('setting the textures\' LOD bias failed', exc_info=True)
 
     def _startBloom(self, width: int, height: int, sample_depth: bool = False,
                     scene_size: Optional[tuple[int, int]] = None) -> bool:

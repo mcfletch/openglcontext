@@ -180,6 +180,8 @@ class ResourceKit:
             'ArrayBuffer', (_ArrayBufferMethods, vbo_module.VBO), {'_api': api})
         self.explicit_image_size = explicit_image_size
         self.fixed_function = fixed_function
+        #: Called with each texture :meth:`Texture.set_sampling` gives a mip filter; answers the LOD bias it takes.
+        self.lod_bias_hook: Optional[Callable[[Texture], float]] = None
         self.read_rgba = read_rgba
         self.read_buffer = read_buffer
         self.buffer_targets = {
@@ -222,6 +224,8 @@ class ResourceKit:
             if hasattr(api, name):
                 self.texture_targets[kind] = getattr(api, name)
         self.anisotropy = getattr(api, 'GL_TEXTURE_MAX_ANISOTROPY_EXT', None)
+        #: The texture parameter that biases the level of detail; None on OpenGL ES 3, which has none.
+        self.lod_bias_parameter = getattr(api, 'GL_TEXTURE_LOD_BIAS', None)
         self.sampler_params = (api.GL_TEXTURE_MIN_FILTER, api.GL_TEXTURE_MAG_FILTER,
                                api.GL_TEXTURE_WRAP_S, api.GL_TEXTURE_WRAP_T, api.GL_TEXTURE_WRAP_R)
         self.swizzle_params = (api.GL_TEXTURE_SWIZZLE_R, api.GL_TEXTURE_SWIZZLE_G,
@@ -589,14 +593,16 @@ class Texture:
     it to the active unit and leave it bound there.
     """
 
-    __slots__ = ('_kit', 'cube', 'depth', 'format', 'id', 'kind', 'layers', 'mip_levels', 'samples',
-                 'sampling', 'size', 'target', 'width', 'height')
+    __slots__ = ('__weakref__', '_kit', 'cube', 'depth', 'format', 'id', 'kind', 'layers', 'lod_bias', 'mip_levels',
+                 'samples', 'sampling', 'size', 'target', 'width', 'height')
 
     def __init__(self, kit: ResourceKit, kind: TextureKind, name: Optional[int] = None) -> None:
         self._kit = kit
         self.kind = kind
         #: The description :meth:`set_sampling` last applied; None for a texture it has not set.
         self.sampling: Optional[SamplerDescription] = None
+        #: The LOD bias the texture was last given; 0 for a texture that has none.
+        self.lod_bias = 0.0
         self.target = kit.texture_targets[kind]
         self.id = int(kit.api.glGenTextures(1)) if name is None else int(name)
         self.width = self.height = 0
@@ -820,6 +826,24 @@ class Texture:
             api.glTexParameterfv(self.target, api.GL_TEXTURE_BORDER_COLOR, list(description.border_color))
         if description.mip_levels is not None:
             api.glTexParameteri(self.target, api.GL_TEXTURE_MAX_LEVEL, description.mip_levels - 1)
+        hook = self._kit.lod_bias_hook
+        if hook is not None and description.mipmap is not MipmapMode.NONE and self._kit.lod_bias_parameter is not None:
+            bias = hook(self)
+            if bias != self.lod_bias:
+                self.set_lod_bias(bias)
+
+    def set_lod_bias(self, bias: float) -> None:
+        """Add ``bias`` to the level of detail a shader's lookups choose: negative reads finer levels.
+
+        Applies where the driver has a texture LOD bias (desktop OpenGL; OpenGL ES 3 has none and
+        keeps the bias at 0).
+        """
+        parameter = self._kit.lod_bias_parameter
+        if parameter is None:
+            return
+        self.lod_bias = float(bias)
+        self.bind()
+        self._kit.api.glTexParameterf(self.target, parameter, self.lod_bias)
 
     def set_swizzle(self, red: Swizzle, green: Swizzle, blue: Swizzle, alpha: Swizzle) -> None:
         """Make a shader read ``red``, ``green``, ``blue`` and ``alpha`` from the channels named."""
