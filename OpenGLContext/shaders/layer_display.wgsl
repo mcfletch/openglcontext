@@ -6,7 +6,7 @@ struct LayerDisplay {
     display: vec4<f32>,
     // rgb: the fog colour, w: its density (the reciprocal of the visibility range)
     fog: vec4<f32>,
-    // x: the fog mode: 0 none, 1 aerial, 2 linear, 3 exponential
+    // x: the fog mode: 0 none, 1 aerial, 2 linear, 3 exponential; y: 1 where the frame is linear HDR for the bloom composite to tone-map
     fog_mode: vec4<f32>,
 }
 
@@ -82,6 +82,7 @@ fn ld_finish(color_in: vec3<f32>, eye_distance: f32, display: LayerDisplay) -> v
     if (mode == 1) { color = ld_fogged(color, eye_distance, display); }
     var shown = pow(max(ld_tone_curve(color * display.display.x, display), vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
     if (mode > 1) { shown = ld_fogged(shown, eye_distance, display); }
+    if (display.fog_mode.y > 0.5) { shown = ld_untoned(shown, display); }
     return shown;
 }
 

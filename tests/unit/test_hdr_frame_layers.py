@@ -73,3 +73,28 @@ def test_terrain_and_vegetation_keep_their_colour_in_a_frame_written_as_hdr(opti
     hdr = meadow_frames(**options)
     assert plain.mean() > 40
     assert np.abs(plain.mean(axis=(0, 1)) - hdr.mean(axis=(0, 1))).max() < 6.0
+
+
+@pytest.mark.parametrize('options', [{'temporalAA': 'taa'}, {'bloom': True}], ids=['taa', 'bloom'])
+def test_terrain_and_vegetation_keep_their_colour_in_a_webgpu_frame_written_as_hdr(options):
+    from OpenGLContext.testing.glcontext import api_unavailable  # noqa: PLC0415 kept with its use
+    reason = api_unavailable('webgpu')
+    if reason:
+        pytest.skip(reason)
+    from OpenGLContext.bin.cover_demo import Meadow  # noqa: PLC0415 kept with its use
+
+    def frame(**definition):
+        meadow = Meadow(background=False)
+        with scene_context(list(meadow.children), size=(64, 64), api='webgpu', **definition) as context:
+            position, orientation = meadow.viewpoint()
+            context.getViewPlatform().setPosition(position)
+            context.getViewPlatform().setOrientation(orientation)
+            for _ in range(4):
+                meadow.update(context.getViewPlatform().position)
+                image = drawn_image(context)
+        return image.astype(float)
+
+    plain = frame()
+    hdr = frame(**options)
+    assert plain.mean() > 30
+    assert np.abs(plain.mean(axis=(0, 1)) - hdr.mean(axis=(0, 1))).max() < 6.0
