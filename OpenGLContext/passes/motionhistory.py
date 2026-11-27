@@ -8,6 +8,10 @@ that survives from frame to frame, and the unjittered projection of the frame be
 
 A shape seen for the first time moves nothing: its previous modelview is its current one.
 
+A node that stands for many placements (an ``InstancedShape``) also has its placements kept, by the same key
+and by index, so that a placement which moves within the node carries its own motion. A node whose placement
+count changes starts its placements again.
+
 The history also says whether any shape moved on its own, apart from the camera, in the frame before
 (:attr:`moved_before`), which is what decides whether the next frame writes the motion of its shapes at all.
 """
@@ -27,6 +31,8 @@ class MotionHistory:
     def __init__(self) -> None:
         self._before: dict[Hashable, np.ndarray] = {}
         self._now: dict[Hashable, np.ndarray] = {}
+        self._placements_before: dict[Hashable, np.ndarray] = {}
+        self._placements_now: dict[Hashable, np.ndarray] = {}
         self._projection_before: Optional[np.ndarray] = None
         self._projection_now: Optional[np.ndarray] = None
         #: Frames begun: what a buffer of this frame's matrices is told a new frame by.
@@ -43,6 +49,7 @@ class MotionHistory:
         ``view`` is the camera's matrix, which tells a shape's own motion from the camera's.
         """
         self._before, self._now = self._now, {}
+        self._placements_before, self._placements_now = self._placements_now, {}
         self.frame += 1
         self._projection_before, self._projection_now = self._projection_now, np.asarray(projection, dtype='d')
         self.moved_before, self.moved = self.moved, False
@@ -80,6 +87,23 @@ class MotionHistory:
         if seen and not self.moved:
             self.moved = self._moved_on_its_own(current[seen], result[seen])
         return result
+
+    def previous_placements(self, key: Hashable, placements: np.ndarray) -> np.ndarray:
+        """The ``(n, 4, 4)`` placements the node ``key`` had a frame ago, for the ``placements`` it has now.
+
+        A node not seen in the frame before, or seen with another count of placements, takes its current
+        placements, so a placement count that changes has no motion for a frame. A placement that differs from
+        its previous within the node counts as a shape that moved on its own. What is asked for is kept, as a
+        copy, as the frame's own for the next frame to ask.
+        """
+        current = np.asarray(placements, dtype=np.float32).reshape(-1, 4, 4)
+        held = self._placements_before.get(key)
+        self._placements_now[key] = current.copy()
+        if held is None or held.shape != current.shape:
+            return current
+        if not self.moved and not np.array_equal(held, current):
+            self.moved = True
+        return held
 
     def _moved_on_its_own(self, now: np.ndarray, before: np.ndarray) -> bool:
         """Whether any of the shapes with these modelviews now and a frame ago moved apart from the camera.

@@ -2402,14 +2402,16 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
             # A declared set is one object to the test above, so its whole box
             # survived if any of it did. Ask it which of its copies this frustum
             # actually keeps, and drop the record if the answer is none.
-            within = getattr( node, 'visiblePlacements', None )
+            within = getattr( node, 'visibleRows', None )
             if within is not None:
-                found = within( self.frustum, tmatrix, mode=self )
-                if found is not None:
-                    if not len(found):
+                rows = within( self.frustum, tmatrix, mode=self )
+                if rows is not None:
+                    if not len(rows):
                         dropped.add( at )
                         continue
-                    seen[id(path)] = (path, found)  # noqa: OGC131 the entry holds the path
+                    every = node.instancePlacements()
+                    # The entry holds the path, the placements kept and which rows of the set they are.
+                    seen[id(path)] = (path, every if len(rows) == len(every) else every[rows], rows)  # noqa: OGC131 the entry holds the path
             if key is byView and within is None and viewKeys is not None:
                 key = viewKeys.get( index )
                 if key is None:

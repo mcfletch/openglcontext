@@ -271,6 +271,89 @@ def test_the_placements_of_one_node_have_the_motion_of_the_same_shapes_drawn_sin
     assert differing(one_node, singly) < 0.002
 
 
+def slid_set():
+    """An ``InstancedShape`` of spheres, with no placements yet, and the camera in front of it."""
+    from OpenGLContext.scenegraph.instancedshape import InstancedShape  # noqa: PLC0415 kept with its use
+    white = basenodes.Appearance(material=PhysicalMaterial(baseColor=(0, 0, 0), emissiveColor=(1, 1, 1),
+                                                           roughness=1.0, metallic=0.0))
+    node = InstancedShape(geometry=basenodes.Sphere(radius=CROWD_RADIUS), appearance=white)
+    return [basenodes.Viewpoint(position=(0, 0, 8)), node], node
+
+
+def slide_set(node, step, rows=ROWS, leaps=()):
+    """Put the placements of ``node`` where ``place`` puts the transforms at ``step``; ``leaps`` are rows sent out of view."""
+    from OpenGLContext.scenegraph.instancedshape import placement_matrices  # noqa: PLC0415 kept with its use
+    node.placements = placement_matrices(translations=[
+        (-40.0 if row in leaps else -2.0 + CROWD_STEP * step, y, 0.0) for row, y in enumerate(rows)])
+
+
+def motion_after(children, move, steps, **options):
+    """The motion image of the last of ``steps`` frames, after ``move(step)`` has set each one, and the instances drawn."""
+    with scene_context(children, size=(SIZE, SIZE), temporalAA='taa', ambientOcclusion='gtao', **options) as context:
+        for step in range(steps):
+            move(step)
+            drawn_image(context)
+        pass_ = renderpass.current_pass()
+        return pass_.stats.instances, motion_image(pass_._bloom_pass.gbuffer_textures.motion)  # noqa: SLF001 the pass's own target
+
+
+def singly_moving(steps, leaps=()):
+    """The transforms of eight spheres to draw singly, and the function that moves them as ``slide_set`` moves its placements."""
+    children, movers = crowd()
+
+    def move(step):
+        for row, (mover, y) in enumerate(zip(movers, ROWS, strict=True)):
+            far = row in leaps and step == steps - 1
+            mover.translation = (-40.0 if far else -2.0 + CROWD_STEP * step, y, 0)
+    return children, move
+
+
+def test_a_placement_that_slides_in_its_node_has_the_motion_of_the_same_shape_drawn_singly_and_moving():
+    children, node = slid_set()
+    count, one_node = motion_after(children, lambda step: slide_set(node, step), 5)
+    singles, move = singly_moving(5)
+    _, singly = motion_after(singles, move, 5, instancing=False)
+    assert count >= len(ROWS)
+    assert np.abs(one_node).max() > 0.01
+    assert differing(one_node, singly) < 0.002
+
+
+def test_placements_kept_by_the_view_have_the_motion_of_the_shapes_drawn_singly_when_the_kept_ones_change():
+    children, node = slid_set()
+    last = 4
+    count, one_node = motion_after(children, lambda step: slide_set(node, step, leaps=(0,) if step == last else ()), last + 1)
+    singles, move = singly_moving(last + 1, leaps=(0,))
+    _, singly = motion_after(singles, move, last + 1, instancing=False)
+    assert count >= len(ROWS) - 1
+    assert np.abs(one_node).max() > 0.01
+    assert differing(one_node, singly) < 0.002
+
+
+def test_a_node_whose_placements_stand_still_has_no_motion():
+    children, node = slid_set()
+    slide_set(node, 0)
+    count, still = motion_after(children, lambda step: None, 4)
+    assert count >= len(ROWS)
+    assert np.abs(still).max() == 0.0
+
+
+def test_a_node_whose_placement_count_changes_starts_its_motion_again_from_where_it_is():
+    children, node = slid_set()
+    counts = (8, 8, 8, 6, 6)
+    found = []
+
+    def move(step):
+        slide_set(node, step, rows=ROWS[:counts[step]])
+    with scene_context(children, size=(SIZE, SIZE), temporalAA='taa', ambientOcclusion='gtao') as context:
+        for step in range(len(counts)):
+            move(step)
+            drawn_image(context)
+            found.append(motion_image(renderpass.current_pass()._bloom_pass.gbuffer_textures.motion))  # noqa: SLF001 the pass's own target
+    assert np.abs(found[3]).max() == 0.0
+    assert np.abs(found[4]).max() > 0.01
+    assert np.isfinite(found[4]).all()
+
+
 def test_an_octahedral_impostor_moves_with_its_origin():
     import numpy as _np  # noqa: PLC0415 kept with its use
     from PIL import Image  # noqa: PLC0415 kept with its use

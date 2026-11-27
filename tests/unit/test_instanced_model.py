@@ -215,6 +215,12 @@ class TestCullingTheCopiesOfASet:
         shape = self.shape([10])
         assert self.kept(shape, self.frustum(-10, 10)) == [10]
 
+    def test_the_rows_kept_say_which_placements_they_are(self):
+        shape = self.shape([-100, 0, 100, 5])
+        rows = shape.visibleRows(self.frustum(-10, 10), np.identity(4, dtype='f'))
+        assert rows.tolist() == [1, 3]
+        assert shape.visibleRows(None, np.identity(4)) is None
+
     def test_no_frustum_is_no_answer_rather_than_no_copies(self):
         """Not knowing where the edges are has to mean drawing everything."""
         assert self.shape([0, 1]).visiblePlacements(None, np.identity(4)) is None

@@ -236,6 +236,23 @@ class InstancedShape(Shape, xite.InstancedShape):
         against a light and the colour pass against the camera, and a set that
         remembered one answer would drop the casters standing behind the viewer.
         """
+        rows = self.visibleRows(frustum, matrix, mode)
+        if rows is None:
+            return None
+        placements = self.instancePlacements()
+        if placements is None:
+            return None
+        return placements if len(rows) == len(placements) else np.asarray(placements[rows])
+
+    def visibleRows(self, frustum: Any, matrix: Any,
+                    mode: Any = None) -> Optional[np.ndarray]:
+        """The indices of the placements ``frustum`` keeps, given the shape's world ``matrix``.
+
+        The same answer as :meth:`visiblePlacements`, as the rows of
+        :meth:`instancePlacements` it keeps: what ties a kept placement to the
+        one it was in the frame before, whichever of them the view keeps.
+        ``None`` is "no answer", as there.
+        """
         placements = self.instancePlacements()
         if placements is None or frustum is None:
             return None
@@ -261,9 +278,7 @@ class InstancedShape(Shape, xite.InstancedShape):
         placed = corners @ placements.transpose(1, 0, 2).reshape(4, -1)
         distances = (placed.reshape(-1, 4) @ own).reshape(8, count, -1)
         rejected = (distances < 0).all(axis=0).any(axis=1)
-        if not rejected.any():
-            return placements
-        return np.asarray(placements[~rejected])
+        return np.flatnonzero(~rejected)
 
     def _placedVolume(self, mode: Any) -> Any:
         placements = self.instancePlacements()

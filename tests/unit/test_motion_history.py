@@ -107,3 +107,56 @@ class TestWhetherAnythingMovedOnItsOwn:
         history = MotionHistory()
         self.drawn(history, np.identity(4), np.identity(4))
         assert not history.moved
+
+
+def sets(*xs):
+    return np.stack([moved(x) for x in xs])
+
+
+def test_a_placement_set_is_given_the_placements_of_the_frame_before():
+    history = MotionHistory()
+    history.begin_frame(np.identity(4))
+    history.previous_placements('a', sets(1.0, 2.0))
+    history.begin_frame(np.identity(4))
+    before = history.previous_placements('a', sets(1.5, 2.5))
+    assert before[:, 3, 0].tolist() == [1.0, 2.0]
+
+
+def test_a_placement_set_seen_for_the_first_time_has_not_moved():
+    history = MotionHistory()
+    history.begin_frame(np.identity(4))
+    assert np.array_equal(history.previous_placements('a', sets(1.0, 2.0)), sets(1.0, 2.0))
+    assert not history.moved
+
+
+def test_a_placement_set_of_another_count_starts_its_history_again():
+    history = MotionHistory()
+    history.begin_frame(np.identity(4))
+    history.previous_placements('a', sets(1.0, 2.0))
+    history.begin_frame(np.identity(4))
+    assert np.array_equal(history.previous_placements('a', sets(1.0, 2.0, 3.0)), sets(1.0, 2.0, 3.0))
+    assert not history.moved
+    history.begin_frame(np.identity(4))
+    assert history.previous_placements('a', sets(1.5, 2.5, 3.5))[:, 3, 0].tolist() == [1.0, 2.0, 3.0]
+
+
+def test_a_placement_that_moved_within_its_set_is_a_shape_that_moved_on_its_own():
+    history = MotionHistory()
+    history.begin_frame(np.identity(4))
+    history.previous_placements('a', sets(1.0, 2.0))
+    history.begin_frame(np.identity(4))
+    history.previous_placements('a', sets(1.0, 2.0))
+    assert not history.moved
+    history.begin_frame(np.identity(4))
+    history.previous_placements('a', sets(1.0, 2.5))
+    assert history.moved
+
+
+def test_the_placements_kept_are_a_copy_that_a_change_in_place_does_not_reach():
+    history = MotionHistory()
+    history.begin_frame(np.identity(4))
+    held = sets(1.0, 2.0)
+    history.previous_placements('a', held)
+    held[:, 3, 0] += 1.0
+    history.begin_frame(np.identity(4))
+    assert history.previous_placements('a', held)[:, 3, 0].tolist() == [1.0, 2.0]
