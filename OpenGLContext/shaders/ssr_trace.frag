@@ -71,7 +71,9 @@ vec3 toCellBoundary(vec3 o, vec3 d, vec2 cell, vec2 cells, vec2 direction) {
 // The nearest depth of a cell of the traversal's level: level 0 is the scene's depth, level n the pyramid's n - 1.
 float nearestAt(ivec2 cell, int level) {
     if (level == 0) return texelFetch(sceneDepth, cell, 0).r;
-    return texelFetch(pyramid, min(cell, textureSize(pyramid, level - 1) - 1), level - 1).r;
+    // The pyramid's size at that level is the depth's size halved `level` times, which is what cellCount gives;
+    // textureSize of a level the loop chooses reads a wrong size on some drivers (llvmpipe).
+    return texelFetch(pyramid, min(cell, ivec2(cellCount(level)) - 1), level - 1).r;
 }
 
 float eyeDepth(float depth) {
