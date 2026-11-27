@@ -38,6 +38,11 @@ uniform mat4 projectionMatrix;
 uniform mat4 previousModelViewMatrix;   // this draw's modelview a frame ago
 uniform mat4 motionProjection;          // this frame's projection, without the jitter
 uniform mat4 previousProjection;        // the frame before's, without the jitter
+// The modelviews an instanced group's instances had a frame ago: four RGBA32F texels each, the rows of the
+// matrix, in the order the instances are drawn, from the instance `instanceMotionBase`.
+uniform samplerBuffer instanceBefore;
+uniform bool hasInstanceMotion;         // the group has such modelviews; without them it stands where it is
+uniform int instanceMotionBase;
 #endif
 // Declared whatever the program draws: a geometry stage that routes a shared multi-view draw reads the
 // vertex outputs, which it needs declared unconditionally. Written, and read, only with PBR_GBUFFER.
@@ -88,6 +93,18 @@ out float vFogDepth;     // X3D FogCoordinate depth, 0 to 1; read where hasFogDe
 flat out uint vObjectId;       // per-instance picking id (used only when instancing)
 flat out uint vMaterialIndex;  // per-instance material-array index
 #include "_multiview_inc.glsl"
+
+#if PBR_GBUFFER
+mat4 instanceModelViewBefore() {
+    int instance = gl_InstanceID;
+#ifdef MULTIVIEW_VERTEX
+    instance /= viewCount;              // a shared draw of several views repeats each instance once per view
+#endif
+    int texel = (instanceMotionBase + instance) * 4;
+    return mat4(texelFetch(instanceBefore, texel), texelFetch(instanceBefore, texel + 1),
+                texelFetch(instanceBefore, texel + 2), texelFetch(instanceBefore, texel + 3));
+}
+#endif
 
 // Where on the unit square a direction's baked view lives.  The twin of
 // `octahedral.direction_to_uv`; the two have to agree or the impostor shows the
@@ -207,10 +224,11 @@ void main() {
     vMaterialIndex = instancingEnabled ? aInstanceMaterial : uint(materialIndex);
     gl_Position = projectionMatrix * eyePosition;
 #if PBR_GBUFFER
-    // Where this point was, and is, on the screen without the jitter. An instance and an impostor have no
-    // modelview of a frame ago, so they stand where they are; so does a skinned vertex's pose.
-    vec4 eyeBefore = (instancingEnabled || impostorGrid > 0) ? eyePosition
-                                                              : previousModelViewMatrix * vec4(previousPosition, 1.0);
+    // Where this point was, and is, on the screen without the jitter. An instance has the modelview of a frame ago
+    // that its group gave it, or its own where the group has none; an impostor stands where it is.
+    mat4 mvBefore = instancingEnabled ? (hasInstanceMotion ? instanceModelViewBefore() : mv)
+                                      : previousModelViewMatrix;
+    vec4 eyeBefore = impostorGrid > 0 ? eyePosition : mvBefore * vec4(previousPosition, 1.0);
     vMotionNow = motionProjection * eyePosition;
     vMotionBefore = previousProjection * eyeBefore;
 #endif

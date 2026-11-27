@@ -191,8 +191,14 @@ Limits
   motion, the camera's and its own together, from its modelview of the frame before. A figure skinned on the
   GPU also carries the motion of its pose: the frame keeps a copy of the joint palette as the frame before left
   it, on a texture unit of its own (31), and the vertex shader skins each vertex by both. A driver with no unit
-  to spare for it moves a skinned figure by its modelview alone. Instanced shapes and octahedral impostors are
-  moved by the camera alone.
+  to spare for it moves a skinned figure by its modelview alone. The instances of an automatically batched group
+  carry the same motion: a group in which any instance moved, or the camera, writes each instance's modelview of
+  the frame before into a texel buffer read through ``gl_InstanceID`` (unit 40), and a group that stands still
+  writes nothing. A node that stands for many placements (``InstancedShape``) places its own modelview of the
+  frame before within the placements of this frame, so its motion is the node's and the camera's; a placement
+  that moves within the node, between one frame and the next, is not followed. A driver with no unit 40 or a
+  frame with more instances in moving groups than a texel buffer addresses draws the rest of them as it draws
+  an octahedral impostor, which stands where it is.
 - A frame the resolve fails to draw is shown as drawn, and the option stays off from then on.
 - Mirror, water and zone-capture views are drawn without jitter, and the mip bias applies to their
   textures too.

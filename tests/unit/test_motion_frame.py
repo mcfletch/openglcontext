@@ -137,3 +137,109 @@ def test_a_moving_sphere_is_resolved_closer_to_its_reference_with_its_own_motion
     resolved = frame(SIZE, temporalAA='taa')
     native = frame(SIZE)
     assert np.abs(resolved - truth).mean() < 2.5 * np.abs(native - truth).mean()
+
+
+ROWS = (-3.0, -2.1, -1.2, -0.3, 0.6, 1.5, 2.4, 3.3)
+CROWD_RADIUS = 0.4
+CROWD_STEP = 0.12
+
+
+def crowd():
+    """Eight identical spheres in a column, which the pass draws as one instanced group, and the transforms that move them."""
+    white = basenodes.Appearance(material=PhysicalMaterial(baseColor=(0, 0, 0), emissiveColor=(1, 1, 1),
+                                                           roughness=1.0, metallic=0.0))
+    movers = [basenodes.Transform(translation=(-2.0, y, 0), children=[
+        basenodes.Shape(geometry=basenodes.Sphere(radius=CROWD_RADIUS), appearance=white)]) for y in ROWS]
+    return [basenodes.Viewpoint(position=(0, 0, 8))] + movers, movers
+
+
+def place(movers, step):
+    for mover, y in zip(movers, ROWS, strict=True):
+        mover.translation = (-2.0 + CROWD_STEP * step, y, 0)
+
+
+def test_a_group_that_stands_still_has_no_motion():
+    children, movers = crowd()
+    with scene_context(children, size=(SIZE, SIZE), temporalAA='taa') as context:
+        for _frame in range(3):
+            drawn_image(context)
+        pass_ = renderpass.current_pass()
+        still = motion_image(pass_._bloom_pass.gbuffer_textures.motion)  # noqa: SLF001 the pass's own target
+        assert pass_.stats.instances >= len(movers)
+    assert np.abs(still).max() == 0.0
+
+
+def test_a_group_of_moving_spheres_has_the_projected_shift_of_each():
+    children, movers = crowd()
+    with scene_context(children, size=(SIZE, SIZE), temporalAA='taa') as context:
+        for step in range(3):
+            place(movers, step)
+            drawn_image(context)
+        pass_ = renderpass.current_pass()
+        assert pass_.stats.instances >= len(movers)
+        moved = motion_image(pass_._bloom_pass.gbuffer_textures.motion)  # noqa: SLF001 the pass's own target
+        projection = pass_.projection
+    depth = 8.0 - CROWD_RADIUS
+    column = int((-2.0 + 2 * CROWD_STEP) * projection[0][0] / depth * 0.5 * SIZE + SIZE / 2)
+    expected = CROWD_STEP * projection[0][0] / depth
+    for y in ROWS:
+        row = int(SIZE / 2 - y * projection[1][1] / depth * 0.5 * SIZE)
+        assert moved[row, column, 0] == pytest.approx(expected, rel=0.1)
+        assert abs(moved[row, column, 1]) < 0.003
+
+
+def test_a_grouped_moving_crowd_is_resolved_as_well_as_one_drawn_singly():
+    from tests.unit.test_taau_quality import drawn  # noqa: PLC0415 kept with its use
+
+    def frame(size, **options):
+        children, movers = crowd()
+        return drawn(children, size, 14, lambda _platform, number: place(movers, number), **options)
+
+    truth = frame(2 * SIZE).reshape(SIZE, 2, SIZE, 2).mean(axis=(1, 3))
+    grouped = np.abs(frame(SIZE, temporalAA='taa') - truth).mean()
+    single = np.abs(frame(SIZE, temporalAA='taa', instancing=False) - truth).mean()
+    assert grouped < 1.5 * single
+
+
+def differing(first, second):
+    """The share of the pixels whose motion differs; the few on a silhouette that the two paths cover differently count."""
+    return float((np.abs(first - second).max(axis=2) > 1e-3).mean())
+
+
+def grouped_and_single_motion(children_of, camera_step):
+    """The motion image of the last of five frames drawn with the camera sliding, grouped and then drawn singly."""
+    found = []
+    for options in ({}, {'instancing': False}):
+        children = children_of()
+        with scene_context(children, size=(SIZE, SIZE), temporalAA='taa', **options) as context:
+            platform = context.getViewPlatform()
+            for step in range(5):
+                platform.position = (camera_step * step, 0.0, 8.0)
+                drawn_image(context)
+            pass_ = renderpass.current_pass()
+            found.append((pass_.stats.instances, motion_image(pass_._bloom_pass.gbuffer_textures.motion)))  # noqa: SLF001 the pass's own target
+    return found
+
+
+def test_a_group_seen_from_a_moving_camera_has_the_motion_the_shapes_drawn_singly_have():
+    (grouped_count, grouped), (single_count, single) = grouped_and_single_motion(lambda: crowd()[0], 0.1)
+    assert grouped_count >= len(ROWS) and single_count == 0
+    assert np.abs(single).max() > 0.01
+    assert differing(grouped, single) < 0.002
+
+
+def test_the_placements_of_one_node_have_the_motion_of_the_same_shapes_drawn_singly():
+    from OpenGLContext.scenegraph.instancedshape import InstancedShape, placement_matrices  # noqa: PLC0415 kept with its use
+
+    def placed():
+        white = basenodes.Appearance(material=PhysicalMaterial(baseColor=(0, 0, 0), emissiveColor=(1, 1, 1),
+                                                               roughness=1.0, metallic=0.0))
+        node = InstancedShape(geometry=basenodes.Sphere(radius=CROWD_RADIUS), appearance=white,
+                              placements=placement_matrices(translations=[(-2.0, y, 0.0) for y in ROWS]))
+        return [basenodes.Viewpoint(position=(0, 0, 8)), node]
+
+    (set_count, one_node), _ = grouped_and_single_motion(placed, 0.1)
+    _, (single_count, singly) = grouped_and_single_motion(lambda: crowd()[0], 0.1)
+    assert set_count >= len(ROWS) and single_count == 0
+    assert np.abs(one_node).max() > 0.01
+    assert differing(one_node, singly) < 0.002

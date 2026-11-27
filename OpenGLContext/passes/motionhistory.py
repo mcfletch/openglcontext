@@ -26,10 +26,13 @@ class MotionHistory:
         self._now: dict[Hashable, np.ndarray] = {}
         self._projection_before: Optional[np.ndarray] = None
         self._projection_now: Optional[np.ndarray] = None
+        #: Frames begun: what a buffer of this frame's matrices is told a new frame by.
+        self.frame = 0
 
     def begin_frame(self, projection: np.ndarray) -> None:
         """Start a frame: what was current becomes the frame before, and ``projection`` is the unjittered one drawn now."""
         self._before, self._now = self._now, {}
+        self.frame += 1
         self._projection_before, self._projection_now = self._projection_now, np.asarray(projection, dtype='d')
 
     @property

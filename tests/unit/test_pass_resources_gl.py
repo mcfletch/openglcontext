@@ -109,6 +109,10 @@ def _names(pass_):
     array = pass_._shared_array
     if array is not None:
         add('texture', array.depth_texture)
+    motion = pass_._instance_motion    # noqa: SLF001 the instance motion buffer's own GL names are what a release must give back
+    if motion is not None:
+        add('buffer', motion.buffer)
+        add('texture', motion.texture)
     return held
 
 
@@ -197,3 +201,23 @@ def test_a_pass_draws_again_after_disposing(render_scene):
     # A query exists once it has been begun, and the timer begins one a frame.
     made = [(kind, name) for kind, name in again if kind != 'query']
     assert len(_alive(made)) == len(made)
+
+
+@pytest.mark.usefixtures('env')
+def test_the_motion_buffer_of_instanced_groups_is_given_back_with_the_pass(render_scene, monkeypatch):
+    from tests.unit.test_motion_frame import crowd, place  # noqa: PLC0415 kept with its use
+    monkeypatch.setenv('OPENGLCONTEXT_INSTANCE_MIN', '4')
+    children, movers = crowd()
+    rendered = render_scene(children, frames=3, size=SIZE)
+    for step in range(3):
+        place(movers, step)
+        rendered.context.OnDraw(force=1)
+    pass_ = renderpass.current_pass()
+    held = _names(pass_)
+    assert pass_._instance_motion is not None    # noqa: SLF001 the pass's own buffer: the moving group wrote to it
+    assert len(_alive(held)) == len(held)
+
+    pass_.disposeResources()
+
+    assert pass_._instance_motion is None    # noqa: SLF001 as above
+    assert _alive(held) == []
