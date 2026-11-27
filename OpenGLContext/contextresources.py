@@ -36,7 +36,7 @@ import logging
 import threading
 import weakref
 from collections.abc import Callable, Hashable, Iterable, Iterator
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 from OpenGLContext.render import backend as render_backend
 
@@ -124,7 +124,7 @@ def context_key() -> Optional[ContextKey]:
         return gone
     held = getattr(_frame, 'key', _UNSET)
     if held is not _UNSET:
-        return held  # type: ignore[no-any-return]  # a ContextKey or None, whichever the frame began with
+        return cast('Optional[ContextKey]', held)     # a ContextKey or None, whichever the frame began with
     return _current_key()
 
 
