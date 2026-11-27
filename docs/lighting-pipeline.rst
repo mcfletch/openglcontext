@@ -224,7 +224,9 @@ occlusion). Direct light is not occluded.
 Limits:
 
 - Only an opaque draw with the PBR program writes the G-buffer. Terrain, vegetation, transparent surfaces,
-  particles and other draws with a program of their own are not occluded and do not occlude.
+  particles and other draws with a program of their own are not occluded; they do occlude, since their depth is in
+  the frame's depth. Terrain and vegetation programs write display-referred colour through a tone curve of their own, so
+  there is no linear image-based light in their colour for occlusion to take a share of.
 - Clearcoat, sheen, transmission and the light of lamps and the sun are not occluded.
 - A window of several views is drawn without it.
 - While the option is on, mouse picking uses the region render path in place of the id attachment.
