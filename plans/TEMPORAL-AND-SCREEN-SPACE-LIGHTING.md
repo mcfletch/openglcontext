@@ -14,37 +14,77 @@ the checklist. The algorithms come from the published papers listed under "Refer
 Three.js code is copied. Its timings are from Three.js on other hardware (an Apple M3 for the SSGI
 figures) and are not targets here.
 
-## Progress (branch `temporal-lighting`, 2026-11-27)
+## Progress (branch `temporal-lighting`, 2026-11-27; render scaling on branch `taau`)
 
 Built, with tests, off by default:
 
-- The six options (`temporalAA`, `renderScale`, `textureLodBias`, `ambientOcclusion`,
+- The seven options (`temporalAA`, `renderScale`, `dynamicResolution`, `textureLodBias`, `ambientOcclusion`,
   `screenSpaceReflections`, `ssrMaxRoughness`), their environment variables and the settings screen
-  entries. Only `temporalAA` acts; the rest are read by nothing yet.
+  entries. `temporalAA`, `renderScale`, `dynamicResolution` and `textureLodBias` act; the rest are read by
+  nothing yet.
 - `passes/temporalaa.py`: Halton jitter, `ProjectionJitter` (a clip-space shift, same pixels at every
-  depth, perspective and orthographic), `TemporalPlan` (sizes, reset reasons, frames to converge, mip
-  bias).
+  depth, perspective and orthographic), `TemporalPlan` (sizes, reset reasons, `accumulation`, frames to
+  converge, mip bias).
 - `passes/normalcoding.py` and `shaders/_octahedral_inc.glsl`: the octahedral pair, with the shader held
   to the NumPy one by a rendered test.
-- `passes/taapass.py` with `shaders/taa_resolve.*`: the resolve. Tests render a slanted edge with
-  the jittered projection and compare the resolve with the same edge drawn at eight times the size:
-  the error falls to under half of the aliased frame's after 16 frames (the mean of eight exact samples
-  is the bound, 0.0011 against the resolve's 0.0016 and the aliased 0.0042), and a camera told it stood
-  still smears the edge at more than twice the error of one given its matrices.
+- `passes/taapass.py` with `shaders/taa_resolve.*`: the resolve. At the window's size (`taa`) the error
+  of a still edge falls to under half of the aliased frame's after 16 frames.
 - `passes/temporaldriver.py`, `BloomPass` (depth as a texture, composite from a given source, optional
-  glow) and `FlatEffects`: a window of one view draws jittered and shows the resolve. A context test
-  draws a sphere with `temporalAA='taa'`: the converged edge has partial-coverage pixels the plain frame
-  lacks, the interior is unchanged, and frame to frame change is under a twelfth of the range.
-- `docs/lighting-pipeline.rst`.
+  glow, a scene size apart from the window's) and `FlatEffects`: a window of one view draws jittered and
+  shows the resolve.
+- `taau` (phase 4): the scene is drawn into a target of `renderScale` times the window's size and the
+  resolve is the window's. Each output pixel gathers the scene's samples by a Gaussian of 0.24 window
+  pixels standard deviation (in scene pixels, `0.24 * scale`) about the jittered sample centres, 4 by 4
+  samples, and adds the weight to the alpha of its history; the history is capped at
+  `max(historyLength, jitter cycle)` frames of weight. Motion is the nearest depth's in the scene's 3 by 3.
+  A `renderScale` change drops the history.
+- Readers of the viewport (`passes/drawingsize.py`, `docs/lighting-pipeline.rst#temporal-upscaling`): the
+  views' rectangles are in the scene's pixels while a `taau` frame is drawn; measures authored in the
+  window's pixels (line width and dashes, point sizes, particle sizes, screen-aligned text, layouts in
+  pixels, world-space glyph raster density) read the window's. Tile screen-space error and the reflection
+  atlas's size stay the window's. The HUD and overlay draw after the resolve at the window's size.
+- Picking while a frame is resolved uses the selection render at the window's size with the unjittered
+  projection (D2); the id buffer is not used.
+- Texture mip bias (`render/lodbias.py`): each mipmapped texture's `GL_TEXTURE_LOD_BIAS` is
+  `log2(renderScale) + textureLodBias`, written to the textures of a context when the bias changes and to a
+  texture when its sampling is set. `pbr.frag`, `terrain_splat` and the vegetation shaders are unchanged.
+- Dynamic resolution (`passes/dynamicresolution.py`): a GL-free controller over 0.5, 0.588, 0.667, 0.8 and
+  1.0, with `renderScale` as the ceiling and a `GpuTimer` around the world's draw and the resolve.
+- On-demand drawing: a resolved frame tells the context how many frames a still camera wants
+  (`Context.framesToConverge`) and requests the next; `wantsMoreFrames` and `SettleCapture` wait for 0.
+- `docs/lighting-pipeline.rst`, `docs/capturing.rst`, `docs/multiview.rst`, `docs/environment.rst`.
+
+Measured on llvmpipe at 96 by 96, `renderScale` 0.5, after 32 frames, against the scene drawn at 192 by 192 and
+averaged over 2 by 2 blocks in linear light (mean absolute error in levels of 255, `tests/unit/test_taau_quality.py`):
+
+| Scene | `taau` 0.5 | One sample a pixel at 96 | Bilinear upscale of one 48 frame | `taa` at 96, 20 frames |
+|---|---|---|---|---|
+| Slanted edge | 0.85 (32.5 dB) | 1.93 (24.3 dB) | 4.42 | 0.72 |
+| Two-texel checker floor | 7.17 | 7.92 | 21.46 | 6.20 |
+| Two-texel checker floor, mip bias cancelled (`textureLodBias` 1) | 15.18 | | | |
+
+The edge's error after 8, 16, 32 and 40 frames is 1.39, 0.99, 0.85 and 0.89. In the pixels within one pixel of a
+slanted edge (the 3 by 3 dilation of the partial-coverage pixels) the error is 0.025 of the range at 0.5, 0.030 at 0.588,
+0.027 at 0.667 and 0.023 at 0.8, against 0.056 for one sample a pixel at full size and 0.023 for a converged `taa`;
+a bilinear upscale has 0.12, 0.09, 0.08 and 0.07. The Gaussian's deviation was chosen from a sweep of
+0.16 to 0.4 window pixels: 0.24 has the least error at 0.588, 0.667 and 0.8, and 0.005 more than the least at 0.5, where 0.16 reads
+0.020 and has 0.039 at 0.588. A moving camera at 1.4, 2.9 and 5.8
+pixels a frame for 14 frames leaves no pixel more than 30 levels from the reference outside 3 pixels of an
+edge, and the mean error is 2.78, 1.81 and 0.99 against 3.13, 2.28 and 1.36 for the bilinear upscale of
+a half-size frame without history. The history length of a moving image changes the error little
+(2.5 to 2.8 at 1.4 pixels a frame for lengths of 4 to 32). Phase 4's exit asks for 2 dB of a 4 by 4 reference at 0.67, which these tests do not measure; the figures above are against 2 by 2.
 
 Differences from the design above, and what is open:
 
 - There is no `FrameTargets` object yet; `BloomPass` still owns the HDR scene target and the resolve
   owns the history. Previous-frame matrices live in the resolve.
-- `taau` draws at the window's size. Drawing at `renderScale` needs every reader of the window's
-  viewport inside the world draw (text and UI nodes, level of detail, picking, line widths) to read the
-  internal size, which is the work of phase 4 still to do. `textureLodBias` and the mip bias follow it.
-- Phase 0's measurements (fragment-stage prepass cost, memory at 4K) are not made.
+- Phase 0's measurements (fragment-stage prepass cost, memory at 4K) and the GPU time at 4K Performance
+  against native are not made; the dynamic resolution controller has only been driven by a cost model.
+- The transparency decision (OIT composited before or after the resolve) is not made; OIT is composited
+  into the scene before it.
+- Vegetation dither is not frame-varying.
+- Mirror, water and zone-capture views are drawn with the textures' bias too.
+- A window of several views or of layers is not resolved and ignores `renderScale`.
 - Not started: the G-buffer prepass and its draw variants (phase 2), object motion (3b), GTAO (5), SSR
   (6), the probe grid (7, 8), lightmaps (9), WebGPU and GLES (10), SSGI (11).
 

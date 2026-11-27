@@ -21,6 +21,7 @@ KIT.lod_bias_hook = lodbias.noticed
 def share_context(handle: Hashable, with_handle: Hashable) -> None:
     """Tell PyOpenGL that the context ``handle`` shares its objects with the context ``with_handle``."""
     dispatch.share_context(handle, with_handle=with_handle)
+    lodbias.share(handle, with_handle)
 
 
 def forget_context(handle: Hashable) -> None:

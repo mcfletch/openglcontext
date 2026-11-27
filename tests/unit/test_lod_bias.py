@@ -73,6 +73,71 @@ class TestTheRegistry:
         assert lodbias.apply(-1.0) == 0
 
 
+class FakeTexture:
+    """A texture that records the bias it is given."""
+
+    def __init__(self):
+        self.lod_bias = 0.0
+        self.writes = []
+
+    def set_lod_bias(self, bias):
+        self.lod_bias = bias
+        self.writes.append(bias)
+
+
+class TestContextsThatShare:
+    """Textures are kept by the context that owns them, and a context made to share is one with its parent."""
+
+    @pytest.fixture
+    def current(self, monkeypatch):
+        held = {'handle': 'window'}
+        monkeypatch.setattr(lodbias, '_handle', lambda: held['handle'])
+        yield held
+        for handle in ('window', 'uploader', 'other'):
+            lodbias.forget(handle)
+
+    def test_a_texture_of_one_context_is_not_written_for_another(self, current):
+        mine, theirs = FakeTexture(), FakeTexture()
+        lodbias.noticed(mine)
+        current['handle'] = 'other'
+        lodbias.noticed(theirs)
+        lodbias.apply(-1.0)
+        assert theirs.writes == [-1.0]
+        assert mine.writes == []
+
+    def test_a_texture_made_on_a_context_that_shares_is_written_for_its_parent(self, current):
+        lodbias.share('uploader', 'window')
+        current['handle'] = 'uploader'
+        made_on_the_thread = FakeTexture()
+        lodbias.noticed(made_on_the_thread)
+        current['handle'] = 'window'
+        assert lodbias.apply(-1.0) == 1
+        assert made_on_the_thread.writes == [-1.0]
+
+    def test_a_texture_the_sharing_context_makes_later_takes_the_parents_bias(self, current):
+        lodbias.share('uploader', 'window')
+        lodbias.apply(-0.5)
+        current['handle'] = 'uploader'
+        assert lodbias.noticed(FakeTexture()) == -0.5
+        assert lodbias.bias() == -0.5
+
+    def test_the_sharing_context_going_away_leaves_the_parents_textures(self, current):
+        lodbias.share('uploader', 'window')
+        kept = FakeTexture()
+        lodbias.noticed(kept)
+        lodbias.forget('uploader')
+        assert lodbias.apply(-1.0) == 1
+        assert kept.writes == [-1.0]
+
+    def test_the_parent_going_away_takes_the_links_to_it(self, current):
+        lodbias.share('uploader', 'window')
+        lodbias.noticed(FakeTexture())
+        lodbias.forget('window')
+        assert lodbias.apply(-1.0) == 0
+        current['handle'] = 'uploader'
+        assert lodbias.bias() == 0.0
+
+
 def stripes(period=1, size=256):
     """A vertical stripe pattern of ``period`` texels, which the coarser mip levels average to grey."""
     columns = (np.arange(size) // period) % 2

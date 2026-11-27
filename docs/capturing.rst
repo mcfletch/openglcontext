@@ -90,6 +90,8 @@ window size is the size of the picture. The same capture is the ``capture``
 field of ``ViewerOptions``, for a viewer of your own. :ref:`Capturing a frame
 <capture>` on the viewer page lists the options.
 
+.. _capture-your-own:
+
 One settled frame from your own code
 ------------------------------------
 
@@ -114,7 +116,14 @@ for a scene to settle first. Call either from ``presentFrame``:
            self.triggerRedraw( 1 )       # a still scene draws no more frames by itself
 
 ``delay`` is a minimum in seconds and ``min_frames`` a minimum in frames;
-the capture waits for whichever is longer. A context draws only when
+the capture waits for whichever is longer. A context drawing with
+:ref:`temporal anti-aliasing <temporal-aa>` is also waited on until
+``context.framesToConverge()`` is 0: the history of a still camera takes
+``historyLength`` frames (16) at ``taa`` and at least the 32 frames of the jitter cycle at ``taau``
+with ``renderScale`` 0.5, and a frame read earlier shows an edge that is still
+filling in. The capture reads the frame that completes the history, so a
+converged ``taau`` still is the reference-quality picture of a still scene.
+A context draws only when
 something changes, so ``OnIdle`` asks for the frames the capture counts. ``capture_to_png`` skips an
 all-black frame unless ``skip_blank=False`` is passed, and returns whether it
 wrote a file.
