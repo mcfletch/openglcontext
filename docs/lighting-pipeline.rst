@@ -326,7 +326,7 @@ Screen-space bounce light
 sees on the screen: a pale floor beside a red wall picks up red. It reads the G-buffer and the colour of the frame
 before, as the reflections do.
 
-- At half resolution, two screen-space slices through each pixel are searched as ambient occlusion's are (eight steps
+- At half resolution, two screen-space slices through each pixel are searched as ambient occlusion's are (five steps
   each way). A sample above the horizon found so far is a surface the pixel sees. It lends the colour it had a frame
   ago, weighted by its cosines with the two normals and by its distance within 2 m.
 - The estimate is the mean colour seen, and the coverage: the share of the search's weight that found a surface. The

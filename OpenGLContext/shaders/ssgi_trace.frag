@@ -28,7 +28,7 @@ uniform sampler2D previousColour;
 
 const float PI = 3.14159265;
 const int SLICES = 2;
-const int STEPS = 8;
+const int STEPS = 5;
 
 float gradientNoise(vec2 p) {
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));

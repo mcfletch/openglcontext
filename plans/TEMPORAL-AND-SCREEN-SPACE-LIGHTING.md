@@ -126,8 +126,8 @@ Differences from the design above, and what is open:
 - Phase 11 (SSGI) is built: `passes/screenspacegi.py` with `ssgi_trace`, `ssgi_resolve` and `ssgi_apply`, and the frame's
   previous picture in the shared `FrameHistory`. Attachment 1 of the G-buffer holds the diffuse colour while it is written.
   The estimate is qualitative: a gather over what is on screen, coverage a few per cent where a wall is a metre away, so a
-  floor beside a glowing wall gains about a third of the red a lightmap gives it (`test_screen_space_gi_frame.py`). Its cost
-  was not measured.
+  floor beside a glowing wall gains about a third of the red a lightmap gives it (`test_screen_space_gi_frame.py`). It costs
+  6.4 ms at 4K over the HDR wrap with five steps a side, and all four options together 25 ms at 4K.
 - Lightmaps (phase 9) are built; see "Lightmap track" below.
 
 ## Lightmap track (phase 9, branch `lightmaps`, 2026-11-27)
@@ -230,7 +230,7 @@ change to the lightmap format.
 | 8 Probe grid content in the editor | Not done: the bake commands and 3D Tiles output live in `openglcontext-editor`, which this plan did not touch. The engine functions they call exist (`bake_probe_grid`, `probegridfile`). |
 | 9 Lightmaps | Done (the Lightmap track). |
 | 10 WebGPU and GLES parity | See "WebGPU parity" where an agent has written it; the GLES backend refuses the G-buffer options below seven draw buffers. |
-| 11 SSGI | Built (`screenSpaceGI`): a gather over two screen-space slices that replaces the covered share of the image-based diffuse light, with the previous frame's colour. The estimate is qualitative; its cost was not measured. |
+| 11 SSGI | Built (`screenSpaceGI`): a gather over two screen-space slices that replaces the covered share of the image-based diffuse light, with the previous frame's colour. The estimate is qualitative; it costs 6.4 ms at 4K over the HDR wrap (17.6 ms against 11.3). |
 
 ## Progress: the light-probe grid (branch `probe-grid`, 2026-11-27)
 
