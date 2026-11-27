@@ -41,7 +41,8 @@ from vrml import field, protofunctions
 log = logging.getLogger(__name__)
 
 __all__ = ['hidden_window', 'fullscreen_window',
-           'definition', 'flag', 'choice', 'number', 'env_flag', 'env_choice',
+           'definition', 'flag', 'choice', 'number', 'option_flag', 'option_choice', 'option_number', 'option_default',
+           'LIGHTING_OPTIONS', 'env_flag', 'env_choice',
            'env_number', 'env_text', 'env_flag_once', 'env_number_once',
            'env_choice_once', 'env_once', 'env_text_once', 'reset_env_cache', 'set_env',
            'default_env', 'scoped_env', 'environment', 'rendering_settings',
@@ -504,6 +505,51 @@ def env_flag(name: str, default: bool) -> bool:
     log.warning("ignoring %s=%r: expected one of %s", name, raw,
                 ', '.join(TRUE_WORDS + FALSE_WORDS))
     return default
+
+
+#: The temporal and screen-space lighting options: each one's environment variable, kind, default and the
+#: range a number is held to. A field of the definition that nobody set answers from here, and so does a pass that
+#: asks for the option (:func:`option_flag`, :func:`option_choice`, :func:`option_number`).
+LIGHTING_OPTIONS: dict[str, tuple[str, str, Any, Optional[tuple[float, float]]]] = {
+    'temporalAA': ('OPENGLCONTEXT_TAA', 'choice', 'off', None),
+    'renderScale': ('OPENGLCONTEXT_RENDER_SCALE', 'number', 1.0, (0.5, 1.0)),
+    'dynamicResolution': ('OPENGLCONTEXT_DYNAMIC_RESOLUTION', 'flag', False, None),
+    'textureLodBias': ('OPENGLCONTEXT_TEXTURE_LOD_BIAS', 'number', 0.0, None),
+    'ambientOcclusion': ('OPENGLCONTEXT_AO', 'choice', 'off', None),
+    'ambientOcclusionRadius': ('OPENGLCONTEXT_AO_RADIUS', 'number', 0.6, (0.05, float('inf'))),
+    'screenSpaceGI': ('OPENGLCONTEXT_SSGI', 'flag', False, None),
+    'screenSpaceReflections': ('OPENGLCONTEXT_SSR', 'flag', False, None),
+    'ssrMaxRoughness': ('OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 'number', 0.6, (0.0, 1.0)),
+    'probeGrid': ('OPENGLCONTEXT_PROBE_GRID', 'flag', True, None),
+}
+
+
+def option_default(name: str) -> Any:
+    """What the environment makes of the lighting option ``name`` now: its variable's value, else its default."""
+    variable, kind, default, bounds = LIGHTING_OPTIONS[name]
+    if kind == 'flag':
+        return env_flag(variable, bool(default))
+    if kind == 'choice':
+        return env_choice(variable, CHOICES[name], {}, str(default))
+    value = env_number(variable, float(default))
+    if bounds is not None:
+        value = min(bounds[1], max(bounds[0], value))
+    return value
+
+
+def option_flag(source: Any, name: str) -> bool:
+    """The lighting option ``name`` of ``source``'s definition, from the environment where nothing set it."""
+    return flag(source, name, bool(option_default(name)))
+
+
+def option_choice(source: Any, name: str) -> str:
+    """The lighting option ``name`` of ``source``'s definition, from the environment where nothing set it."""
+    return choice(source, name, str(option_default(name)))
+
+
+def option_number(source: Any, name: str) -> float:
+    """The lighting option ``name`` of ``source``'s definition, from the environment where nothing set it."""
+    return number(source, name, float(option_default(name)))
 
 
 def env_choice(name: str, allowed: Sequence[str], synonyms: dict[str, str],

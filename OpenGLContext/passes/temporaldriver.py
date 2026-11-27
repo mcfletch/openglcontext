@@ -63,11 +63,11 @@ class TemporalDriver:
     # -- configuration -----------------------------------------------------
     def configure(self, source: Any) -> None:
         """Read the options from the context definition ``source`` finds."""
-        mode = renderoptions.choice(source, 'temporalAA', 'off')
+        mode = renderoptions.option_choice(source, 'temporalAA')
         if mode not in temporalaa.MODES:
             mode = 'off'
-        scale = min(1.0, max(temporalaa.MIN_SCALE, float(renderoptions.number(source, 'renderScale', 1.0))))
-        if mode == 'taau' and renderoptions.flag(source, 'dynamicResolution', False):
+        scale = min(1.0, max(temporalaa.MIN_SCALE, float(renderoptions.option_number(source, 'renderScale'))))
+        if mode == 'taau' and renderoptions.option_flag(source, 'dynamicResolution'):
             if self.dynamic is None or self.dynamic.steps[-1] != scale:
                 self.dynamic = DynamicResolution(self.target_milliseconds, ceiling=scale)
             self.dynamic.target = self.target_milliseconds
@@ -75,7 +75,7 @@ class TemporalDriver:
         else:
             self.dynamic = None
         self.plan.configure(mode, scale)
-        self.plan.lod_bias = float(renderoptions.number(source, 'textureLodBias', 0.0))
+        self.plan.lod_bias = float(renderoptions.option_number(source, 'textureLodBias'))
 
     def observe_gpu(self, milliseconds: float, scale: float) -> None:
         """Give the controller one reading of the GPU's time for a frame drawn at ``scale``, if there is one."""

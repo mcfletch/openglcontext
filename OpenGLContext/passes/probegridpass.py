@@ -210,7 +210,7 @@ class ProbeGridMixin(PassResources):
         None where the context's ``probeGrid`` option is off.
         """
         paths = self.paths.get(lightprobegrid.LightProbeGrid)
-        if not paths or not renderoptions.flag(self, 'probeGrid', renderoptions.env_flag_once('OPENGLCONTEXT_PROBE_GRID', True)):
+        if not paths or not renderoptions.option_flag(self, 'probeGrid'):
             return None
         eye = None
         platform = getattr(self, 'viewPlatform', None)
@@ -275,7 +275,7 @@ class ProbeGridMixin(PassResources):
     def recapturedGrids(self) -> list[tuple[Any, lightprobegrid.LightProbeGrid]]:
         """The ``(path, node)`` of each grid kept fresh by captures: ``probesPerFrame`` above 0, with the option on."""
         paths = self.paths.get(lightprobegrid.LightProbeGrid)
-        if not paths or not renderoptions.flag(self, 'probeGrid', renderoptions.env_flag_once('OPENGLCONTEXT_PROBE_GRID', True)):
+        if not paths or not renderoptions.option_flag(self, 'probeGrid'):
             return []
         return [(path, path[-1]) for path in paths
                 if not getattr(path, 'broken', False) and path[-1].enabled and int(path[-1].probesPerFrame) > 0]

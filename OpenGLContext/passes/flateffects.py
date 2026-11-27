@@ -810,10 +810,10 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         and the log says so once.
         """
         wanted = (renderoptions.flag(self, 'bloom', renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False))
-                  or renderoptions.choice(self, 'temporalAA', 'off') != 'off'
-                  or renderoptions.choice(self, 'ambientOcclusion', 'off') != 'off'
-                  or renderoptions.flag(self, 'screenSpaceReflections', False)
-                  or renderoptions.flag(self, 'screenSpaceGI', False))
+                  or renderoptions.option_choice(self, 'temporalAA') != 'off'
+                  or renderoptions.option_choice(self, 'ambientOcclusion') != 'off'
+                  or renderoptions.option_flag(self, 'screenSpaceReflections')
+                  or renderoptions.option_flag(self, 'screenSpaceGI'))
         if not wanted:
             return True
         from OpenGLContext.render.capabilities import RenderCapabilities
@@ -843,9 +843,9 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
 
     def screenSpaceWanted(self) -> bool:
         """Whether ambient occlusion or screen-space reflections are on and this pass's program can feed them."""
-        wanted = (renderoptions.choice(self, 'ambientOcclusion', 'off') != 'off'
-                  or renderoptions.flag(self, 'screenSpaceReflections', False)
-                  or renderoptions.flag(self, 'screenSpaceGI', False))
+        wanted = (renderoptions.option_choice(self, 'ambientOcclusion') != 'off'
+                  or renderoptions.option_flag(self, 'screenSpaceReflections')
+                  or renderoptions.option_flag(self, 'screenSpaceGI'))
         if not (wanted and hasattr(self._litProgram(), 'set_gbuffer')):
             return False
         from OpenGLContext.render.capabilities import RenderCapabilities
@@ -901,24 +901,24 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         corrected = None
         if self._frame_history is None:
             self._frame_history = FrameHistory()
-        if renderoptions.flag(self, 'screenSpaceReflections', False):
+        if renderoptions.option_flag(self, 'screenSpaceReflections'):
             if self._reflections is None:
                 self._reflections = ScreenSpaceReflections(self._frame_history)
             corrected, probe_specular = self._reflections.apply(
                 scene, depth, buffers, projection, frames[0].modelView, frames[0].modelproj,
-                float(renderoptions.number(self, 'ssrMaxRoughness', 0.6)), frame=number)
+                float(renderoptions.option_number(self, 'ssrMaxRoughness')), frame=number)
             scene = corrected
-        if renderoptions.flag(self, 'screenSpaceGI', False):
+        if renderoptions.option_flag(self, 'screenSpaceGI'):
             if self._bounce is None:
                 self._bounce = ScreenSpaceGI(self._frame_history)
             corrected, probe_diffuse = self._bounce.apply(
                 scene, depth, buffers, projection, frames[0].modelView,
                 gi_radius, number)
             scene = corrected
-        if renderoptions.choice(self, 'ambientOcclusion', 'off') != 'off':
+        if renderoptions.option_choice(self, 'ambientOcclusion') != 'off':
             if self._ambient_occlusion is None:
                 self._ambient_occlusion = AmbientOcclusion()
-            radius = float(renderoptions.number(self, 'ambientOcclusionRadius', 0.6))
+            radius = float(renderoptions.option_number(self, 'ambientOcclusionRadius'))
             corrected = self._ambient_occlusion.apply(
                 scene, depth, buffers, projection, radius, 1.0, number, ambient_specular=probe_specular,
                 ambient_diffuse=probe_diffuse)
@@ -1063,8 +1063,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                         buffers.surface if buffers is not None else None)
                 if source is None:
                     source = corrected
-                if self._gbuffer_active and (renderoptions.flag(self, 'screenSpaceReflections', False)
-                                             or renderoptions.flag(self, 'screenSpaceGI', False)):
+                if self._gbuffer_active and (renderoptions.option_flag(self, 'screenSpaceReflections')
+                                             or renderoptions.option_flag(self, 'screenSpaceGI')):
                     self._screenSpaceGuard().run(
                         self.rememberFrame, source if source is not None else pass_.scene_texture)
                 self._bloomGuard().run(

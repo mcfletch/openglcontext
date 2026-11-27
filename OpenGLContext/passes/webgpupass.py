@@ -1527,8 +1527,8 @@ class WebGPUPass:
         else:
             if self.temporal_wanted(context):
                 self.note('temporal-views', 'temporalAA resolves a window of one view: a window of several views or of layers is drawn without it')
-            if (renderoptions.choice(context, 'ambientOcclusion', 'off') != 'off' or renderoptions.flag(context, 'screenSpaceReflections', False)
-                    or renderoptions.flag(context, 'screenSpaceGI', False)):
+            if (renderoptions.option_choice(context, 'ambientOcclusion') != 'off' or renderoptions.option_flag(context, 'screenSpaceReflections')
+                    or renderoptions.option_flag(context, 'screenSpaceGI')):
                 self.note('screen-space-views', 'ambientOcclusion, screenSpaceReflections and screenSpaceGI correct a window of one view: '
                                                 'a window of several views or of layers is drawn without them')
             planned = self.prepare_stack(context, scene, walked, parts, window, bound)
@@ -1953,9 +1953,9 @@ class WebGPUPass:
 
         An option the device cannot apply says why once and is drawn as off.
         """
-        wanted = (renderoptions.choice(context, 'ambientOcclusion', 'off') != 'off',
-                  renderoptions.flag(context, 'screenSpaceReflections', False),
-                  renderoptions.flag(context, 'screenSpaceGI', False))
+        wanted = (renderoptions.option_choice(context, 'ambientOcclusion') != 'off',
+                  renderoptions.option_flag(context, 'screenSpaceReflections'),
+                  renderoptions.option_flag(context, 'screenSpaceGI'))
         reasons = (self._screen_space_reason, self._screen_space_reason or self._reflections_reason, self._screen_space_reason)
         names = (('ambient-occlusion', 'ambientOcclusion'), ('screen-space-reflections', 'screenSpaceReflections'),
                  ('screen-space-gi', 'screenSpaceGI'))
@@ -1968,7 +1968,7 @@ class WebGPUPass:
     @staticmethod
     def temporal_wanted(context: Any) -> bool:
         """Whether the definition asks for ``temporalAA``."""
-        return renderoptions.choice(context, 'temporalAA', 'off') in ('taa', 'taau')
+        return renderoptions.option_choice(context, 'temporalAA') in ('taa', 'taau')
 
     def begin_temporal(self, context: Any, scene: Any, platform: Any, projection: np.ndarray, model_view: np.ndarray,
                        window: tuple[int, int]) -> Optional[tuple[int, int]]:
@@ -4641,7 +4641,7 @@ class WebGPUPass:
                 self._reflections = webgpureflections.WebGPUReflections(device, self._frame_history)
             corrected, probe_specular = self._reflections.apply(
                 frame, lit, depth, gbuffer, plan.clip_projection, plan.model_view,
-                float(renderoptions.number(context, 'ssrMaxRoughness', 0.6)), number=number)
+                float(renderoptions.option_number(context, 'ssrMaxRoughness')), number=number)
         elif self._reflections is not None:
             self._reflections.release()
             self._reflections = None
@@ -4657,7 +4657,7 @@ class WebGPUPass:
         if occlusion:
             if self._occlusion is None:
                 self._occlusion = webgpuambientocclusion.WebGPUAmbientOcclusion(device)
-            radius = float(renderoptions.number(context, 'ambientOcclusionRadius', webgpuambientocclusion.DEFAULT_RADIUS))
+            radius = float(renderoptions.option_number(context, 'ambientOcclusionRadius'))
             corrected = self._occlusion.apply(frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection,
                                               radius, 1.0, number, ambient_specular=probe_specular, ambient_diffuse=probe_diffuse)
         elif self._occlusion is not None:

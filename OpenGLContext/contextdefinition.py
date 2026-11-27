@@ -487,49 +487,45 @@ class ContextDefinition( node.Node ):
     #: that also upsamples from ``renderScale``) (env: OPENGLCONTEXT_TAA). See
     #: docs/lighting-pipeline.rst.
     temporalAA = field.newField( "temporalAA", "SFString", 1,
-                                 lambda: renderoptions.env_choice(
-                                     'OPENGLCONTEXT_TAA', renderoptions.CHOICES['temporalAA'], {}, 'off'))
+                                 lambda: renderoptions.option_default('temporalAA'))
     #: The fraction of the window's width and height the scene is rendered at before a "taau" resolve
     #: brings it to the window's size, from 0.5 to 1.0 (env: OPENGLCONTEXT_RENDER_SCALE). 0.667,
     #: 0.588 and 0.5 are the quality, balanced and performance presets.
     renderScale = field.newField( "renderScale", "SFFloat", 1,
-                                  lambda: min(1.0, max(0.5, renderoptions.env_number(
-                                      'OPENGLCONTEXT_RENDER_SCALE', 1.0))))
+                                  lambda: renderoptions.option_default('renderScale'))
     #: Move ``renderScale`` among its presets by the GPU's frame time, so a ``taau`` frame is drawn as large
     #: as the frame budget allows; ``renderScale`` is then the largest scale it uses (env:
     #: OPENGLCONTEXT_DYNAMIC_RESOLUTION). See docs/lighting-pipeline.rst.
     dynamicResolution = field.newField( "dynamicResolution", "SFBool", 1,
-                                        lambda: renderoptions.env_flag('OPENGLCONTEXT_DYNAMIC_RESOLUTION', False))
+                                        lambda: renderoptions.option_default('dynamicResolution'))
     #: Added to the mip bias a resolve from a lower resolution applies to material textures,
     #: log2(renderScale); negative sharpens (env: OPENGLCONTEXT_TEXTURE_LOD_BIAS).
     textureLodBias = field.newField( "textureLodBias", "SFFloat", 1,
-                                     lambda: renderoptions.env_number('OPENGLCONTEXT_TEXTURE_LOD_BIAS', 0.0))
+                                     lambda: renderoptions.option_default('textureLodBias'))
     #: Ambient occlusion computed from the frame's depth and normals: "off" or "gtao" (env:
     #: OPENGLCONTEXT_AO). It darkens indirect light only.
     ambientOcclusion = field.newField( "ambientOcclusion", "SFString", 1,
-                                       lambda: renderoptions.env_choice(
-                                           'OPENGLCONTEXT_AO', renderoptions.CHOICES['ambientOcclusion'], {}, 'off'))
+                                       lambda: renderoptions.option_default('ambientOcclusion'))
     #: The distance in metres within which a surface occludes another for ambient occlusion
     #: (env: OPENGLCONTEXT_AO_RADIUS).
     ambientOcclusionRadius = field.newField( "ambientOcclusionRadius", "SFFloat", 1,
-                                             lambda: max(0.05, renderoptions.env_number('OPENGLCONTEXT_AO_RADIUS', 0.6)))
+                                             lambda: renderoptions.option_default('ambientOcclusionRadius'))
     #: Diffuse bounce light gathered from what is on screen, in place of part of the environment's (env:
     #: OPENGLCONTEXT_SSGI). See docs/lighting-pipeline.rst.
     screenSpaceGI = field.newField( "screenSpaceGI", "SFBool", 1,
-                                    lambda: renderoptions.env_flag('OPENGLCONTEXT_SSGI', False))
+                                    lambda: renderoptions.option_default('screenSpaceGI'))
     #: Reflections traced in the depth buffer, falling back to probes where the trace finds nothing
     #: (env: OPENGLCONTEXT_SSR).
     screenSpaceReflections = field.newField( "screenSpaceReflections", "SFBool", 1,
-                                             lambda: renderoptions.env_flag('OPENGLCONTEXT_SSR', False))
+                                             lambda: renderoptions.option_default('screenSpaceReflections'))
     #: Surfaces rougher than this take no screen-space reflection, from 0 to 1 (env:
     #: OPENGLCONTEXT_SSR_MAX_ROUGHNESS).
     ssrMaxRoughness = field.newField( "ssrMaxRoughness", "SFFloat", 1,
-                                      lambda: min(1.0, max(0.0, renderoptions.env_number(
-                                          'OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 0.6))))
+                                      lambda: renderoptions.option_default('ssrMaxRoughness'))
     #: Light what moves from the scene's LightProbeGrid, where it has one (env:
     #: OPENGLCONTEXT_PROBE_GRID). Off draws the environment's own diffuse light. See docs/probegrid.rst.
     probeGrid = field.newField( "probeGrid", "SFBool", 1,
-                                lambda: renderoptions.env_flag('OPENGLCONTEXT_PROBE_GRID', True))
+                                lambda: renderoptions.option_default('probeGrid'))
     #: Wait for the display's refresh before presenting a frame. Off uncaps the
     #: frame rate and lets a benchmark measure it (env: OPENGLCONTEXT_NO_VSYNC).
     vsync = field.newField( "vsync", "SFBool", 1,
