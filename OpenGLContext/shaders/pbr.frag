@@ -53,6 +53,11 @@
 #define PBR_PLANAR_REFLECTION 0
 #endif
 
+// The G-buffer attachments for the screen-space passes (passes/gbuffer.py), written while the frame needs them.
+#ifndef PBR_GBUFFER
+#define PBR_GBUFFER 0
+#endif
+
 // KHR_materials_volume_scatter's buffer (passes/scatter.py) is read from a
 // sampler of its own; pbrpass sets this to 1 where the fragment stage has one
 // left. At 0 a scattering material is drawn without its subsurface light.

@@ -1881,15 +1881,20 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         from OpenGLContext.passes import tonemapping  # noqa: PLC0415 contextdefinition imports it first
         hdr = bool( getattr( self, '_bloom_active', False ) )
         if not self.toneMapped:
-            return replace( tonemapping.ENGINE, hdr=hdr )
+            return self._displayedAs( tonemapping.ENGINE, hdr )
         state = self.frameState
         if state is not None and state.display is not None:
             held: 'tonemapping.Display' = state.display
-            return replace( held, hdr=hdr )
+            return self._displayedAs( held, hdr )
         shown = tonemapping.display( self, getattr( self, 'scene', None ) )
         if state is not None:
             state.display = shown
-        return replace( shown, hdr=hdr )
+        return self._displayedAs( shown, hdr )
+
+    @staticmethod
+    def _displayedAs( shown: 'tonemapping.Display', hdr: bool ) -> 'tonemapping.Display':
+        """``shown``, or a copy of it that says whether the frame is written as linear HDR"""
+        return shown if shown.hdr == hdr else replace( shown, hdr=hdr )
 
     def frameFog( self ) -> Any:
         """The ``(mode, density, colour)`` the bound Fog fogs the frame's layers by, or None where

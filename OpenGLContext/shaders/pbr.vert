@@ -8,6 +8,10 @@
 // only where a uniform says the geometry brought them. See
 // OpenGLContext/passes/shadersource.py:required_inputs.
 
+#ifndef PBR_GBUFFER
+#define PBR_GBUFFER 0
+#endif
+
 // The depth pre-pass (shadow_depth.vert) writes the depth this computes, so the
 // two programs must agree on every bit of it.
 invariant gl_Position;

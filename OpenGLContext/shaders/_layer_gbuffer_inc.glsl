@@ -5,6 +5,9 @@
 // `albedo` is the surface's linear colour, `ambient` the ambient light it was lit with, already multiplied by the
 // frame's exposure as it enters the colour, `N` the eye-space shading normal. A layer's surface is rough,
 // non-metallic and static; it has no specular light of its own to occlude.
+#ifndef LAYER_GBUFFER
+#define LAYER_GBUFFER 0
+#endif
 #if LAYER_GBUFFER
 #include "_octahedral_inc.glsl"
 

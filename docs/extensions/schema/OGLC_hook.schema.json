@@ -11,7 +11,7 @@
         "kind": {
           "type": "string",
           "minLength": 1,
-          "description": "The kind: one the application registered. OpenGLContext registers water, mirror, cloth, fire, smoke and sparks. A kind nothing is registered for loads as ordinary geometry."
+          "description": "The kind: one the application registered. OpenGLContext registers water, mirror, cloth, probegrid, fire, smoke and sparks. A kind nothing is registered for loads as ordinary geometry."
         }
       },
       "allOf": [
@@ -26,6 +26,10 @@
         {
           "if": {"properties": {"kind": {"const": "cloth"}}},
           "then": {"$ref": "#/$defs/cloth"}
+        },
+        {
+          "if": {"properties": {"kind": {"const": "probegrid"}}},
+          "then": {"$ref": "#/$defs/probegrid"}
         },
         {
           "if": {"properties": {"kind": {"enum": ["fire", "smoke", "sparks"]}}},
@@ -95,6 +99,20 @@
         "vertexRadius": {"type": "number", "minimum": 0, "default": 0, "description": "Metres the vertices keep from surfaces."},
         "pinned": {"type": "array", "items": {"type": "integer", "minimum": 0}, "description": "Vertex indices of the mesh, held where they start."},
         "wind": {"$ref": "#/$defs/vector3", "description": "A force in newtons, shared among the vertices every step."}
+      },
+      "additionalProperties": false
+    },
+    "probegrid": {
+      "description": "Read on a node: a LightProbeGrid centred on the node's origin, which lights what moves in it from its baked probes.",
+      "properties": {
+        "kind": true,
+        "size": {"$ref": "#/$defs/vector3", "description": "The box in metres along x, y and z.", "default": [8, 4, 8]},
+        "resolution": {"$ref": "#/$defs/vector3", "description": "Probes along each axis, whole numbers of at least 1.", "default": [5, 3, 5]},
+        "bias": {"type": "number", "minimum": 0, "default": 0.2, "description": "Metres a surface is moved along its normal before its lookup."},
+        "intensity": {"type": "number", "minimum": 0, "default": 1},
+        "interpolation": {"enum": ["TRILINEAR", "TETRAHEDRAL"], "default": "TRILINEAR"},
+        "irradiance": {"type": "string", "description": "A data: URI, or a file beside the document, of the baked coefficients."},
+        "visibility": {"type": "string", "description": "A data: URI, or a file beside the document, of the baked distance records."}
       },
       "additionalProperties": false
     },

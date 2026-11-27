@@ -808,7 +808,7 @@ class TestTheHookSchemaMatchesTheKinds:
             return json.load(handle)['$defs']
 
     def test_every_shipped_kind_is_covered(self):
-        described = {'water', 'mirror', 'cloth', 'fire', 'smoke', 'sparks'}
+        described = {'water', 'mirror', 'cloth', 'probegrid', 'fire', 'smoke', 'sparks'}
         assert set(hooks.BUILTIN) == described
 
     def test_the_cloth_parameters(self):

@@ -41,6 +41,10 @@ MRT_SCENE_SHADERS = [
 # Offscreen bake passes: single-attachment targets, must stay single-output.
 OFFSCREEN_SHADERS = [f for f in os.listdir(SHADER_DIR) if f.startswith('ibl_')]
 
+# Screen-space passes (passes/screenspacereflections.py, screenspacegi.py) that write a corrected colour and a second
+# screen-sized target of their own; their targets have no id attachment.
+SECOND_TARGET_SHADERS = {'ssr_apply.frag': 'specularOut', 'ssgi_apply.frag': 'diffuseOut'}
+
 OBJECT_ID_NAME = 'fragObjectId'
 OBJECT_ID_LOCATION = 1
 COLOR_LOCATION = 0
@@ -61,6 +65,9 @@ class TestObjectIdSlotReserved:
         """No shader may repurpose location 1 for anything but the object id."""
         for frag in _all_frags():
             outs = _located_outputs(frag)
+            if frag in SECOND_TARGET_SHADERS:
+                assert outs[OBJECT_ID_LOCATION] == SECOND_TARGET_SHADERS[frag]
+                continue
             if OBJECT_ID_LOCATION in outs:
                 assert outs[OBJECT_ID_LOCATION] == OBJECT_ID_NAME, (
                     f"{frag}: location 1 is {outs[OBJECT_ID_LOCATION]!r}, but that "

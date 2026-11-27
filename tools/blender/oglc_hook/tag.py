@@ -35,6 +35,9 @@ WATER = 'water'
 MIRROR = 'mirror'
 CLOTH = 'cloth'
 
+#: A box of light probes (:doc:`probegrid`), which belongs on an object: the box is centred where the object stands.
+PROBEGRID = 'probegrid'
+
 #: The particle effects, which belong on an object: each stands where the
 #: object stands. The panel has the same two fields for all three.
 EFFECTS: dict[str, str] = {
@@ -49,12 +52,13 @@ KINDS: dict[str, str] = {
     WATER: 'A surface that moves as water, and a body you can be inside of',
     MIRROR: 'A flat surface that reflects the scene in front of it',
     CLOTH: 'A mesh that hangs, drapes and blows as cloth',
+    PROBEGRID: 'A box of light probes that lights what moves in it, centred on the object',
     **EFFECTS,
 }
 
 #: Where each of the engine's kinds is read. On the other holder the loader
 #: passes it over, so the panel says so.
-_BELONGS: dict[str, str] = {WATER: 'material', CLOTH: 'object',
+_BELONGS: dict[str, str] = {WATER: 'material', CLOTH: 'object', PROBEGRID: 'object',
                              **{kind: 'object' for kind in EFFECTS}}
 _HOLDER = {'material': 'a material', 'object': 'an object'}
 
