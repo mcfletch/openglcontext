@@ -420,6 +420,9 @@ OpenGLContext/
 │   ├── instancing.py # Collapsing repeated shapes -- docs/instancing.rst
 │   ├── depthprepass.py # The opaque surfaces' depth, written before they are
 │   │                 # lit -- docs/renderpasses.rst#depth-prepass
+│   ├── temporalaa.py # The sub-pixel jitter a frame is drawn with and whether its
+│   │                 # history is usable: TemporalPlan, ProjectionJitter -- no GL
+│   │                 # -- plans/TEMPORAL-AND-SCREEN-SPACE-LIGHTING.md
 │   ├── materialpool.py # The material blocks of a context in the pages of one
 │   │                 # pool, read by an index -- docs/renderpasses.rst#material-pool
 │   ├── uploadbudget.py # The time a frame may spend making GL objects --
