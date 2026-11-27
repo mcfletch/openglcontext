@@ -102,6 +102,30 @@ depth's size (no depth copy), 4K reads 10.2 ms for the wrap, 13.4 with reflectio
 12.4 with occlusion and 17.1 with all three. The phase targets (occlusion 1.0 ms, reflections 1.5 ms) are not met.
 The costs fall with the area drawn, which is what `renderScale` is for.
 
+Measured on a walk (2026-11-27, same machine, `tools/walkthrough.py` over `opengl_towns/samples/tiles-breton` at 3840 x 2160,
+the whole route through the viewer, frame interval from the session telemetry, options by environment variable):
+
+| Configuration | fps | median frame | 99th percentile | frames over 16.7 ms |
+|---|---|---|---|---|
+| none | 87.3 | 11.3 ms | 21.3 | 4562 |
+| `taa` | 71.3 | 14.3 | 23.0 | 6601 |
+| `taau`, scale 0.667 | 93.5 | 10.7 | 18.9 | 1944 |
+| `taau`, scale 0.5 | 114.3 | 8.6 | 15.2 | 164 |
+| `taa`, occlusion and reflections | 53.2 | 18.4 | 31.1 | 9795 |
+| `taau` 0.667, occlusion and reflections | 69.7 | 14.5 | 22.6 | 7490 |
+| `taau` 0.5, occlusion and reflections | 85.2 | 11.6 | 19.9 | 4204 |
+
+- At the window's size the pipeline costs frame time: `taa` 3.0 ms, with occlusion and reflections 7.1 ms.
+- `taau` pays for itself: at 0.667 it is anti-aliased and 0.6 ms faster than no option, at 0.5 it is 2.7 ms faster and the
+  walk holds 60 fps for all but 164 frames.
+- Occlusion and reflections at 0.5 cost 0.3 ms over no option at all, and at 0.667 3.2 ms.
+- The lab hall at 3840 x 2160 shows the same order: occlusion and reflections 19.9 ms at the window's size, 14.9 ms at 0.667 and
+  12.9 ms at 0.5, against 11.0 ms for none.
+- A first run of this walk with the options set by environment variable changed nothing: a field nobody wrote answered from
+  the pass's own default, not from its variable. `renderoptions.LIGHTING_OPTIONS` now holds each option's variable and default for the
+  fields and the passes alike (`tests/unit/test_lighting_options_environment.py`).
+- The dynamic resolution controller has not been run on a walk.
+
 Differences from the design above, and what is open:
 
 - There is no `FrameTargets` object; `BloomPass` owns the HDR scene target and the G-buffer attachments, and the
@@ -120,7 +144,7 @@ Differences from the design above, and what is open:
   against the previous frame's depth.
 - Phase 4's exit against a 4 by 4 reference at 0.667: a converged still edge resolves to 32.6 dB (mean error 0.82
   levels) against 24.3 dB for one sample a pixel at the window's size (`test_taau_quality.py`). The dynamic
-  resolution controller has only been driven by a cost model.
+  resolution controller has only been driven by a cost model, on the lab and in tests; it is not run on a walk.
 - The transparency decision (OIT composited before or after the resolve) is not made; OIT is composited into the
   scene before it.
 - Vegetation dither moves each jittered frame (`uDitherShift` of the vegetation block).
