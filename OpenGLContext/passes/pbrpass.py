@@ -702,6 +702,8 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         #: The programs made for the parts a draw needs, by those parts; None for one
         #: that would not compile.
         self._variants: dict[frozenset[str], Optional[LitVariant]] = {}
+        #: Whether the frame being drawn can read the palette of the frame before.
+        self._previous_palette = False
         #: Moves whenever a variant is made or refused, which changes the program a set of parts is drawn with.
         self.variants_version = 0
         #: The programs being compiled on another thread, with the parts they hold.
@@ -823,6 +825,8 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             current, previous = self._motion_projections
             self._set_matrix_cached('motionProjection', current, program)
             self._set_matrix_cached('previousProjection', previous, program)
+            if self.skinning_supported:
+                self._set_uniform1i('hasPreviousPalette', 1 if self._previous_palette else 0, program)
 
     def set_previous_matrices(self, program: int, modelview: Any, row: Optional[int]) -> None:
         """The draw's modelview a frame ago: its row of the run's previous matrices, or ``modelview`` where it has none."""
@@ -1617,10 +1621,10 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self._set_uniform1i('skinningInstanced', 0, program)
 
     def set_previous_palette(self, present: bool) -> None:
-        """Say whether the palette of the frame before is readable, to the base program the frame is set up on; its variants copy it."""
+        """Say whether the palette of the frame before is readable; each program is told as the frame sets its projection."""
         if not self.skinning_supported or not self.gbuffer:
             return
-        self._set_uniform1i('hasPreviousPalette', 1 if present else 0, self.program)
+        self._previous_palette = present
 
     def set_skinning(self, base: Optional[int], program: Any = None,
                      instanced: bool = False) -> None:
