@@ -637,20 +637,24 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             return 1.0
         return self._drawing_size[0] / max(1, self.windowSize()[0])
 
+    def outputRect(self, rect: Sequence[float]) -> tuple[float, float, float, float]:
+        """``rect``, a rectangle in the pixels the world is drawn in, in the window's pixels."""
+        x, y, width, height = (float(value) for value in rect)
+        if self._drawing_size is None:
+            return x, y, width, height
+        window_w, window_h = self.windowSize()
+        drawing_w, drawing_h = self._drawing_size
+        return (x * window_w / drawing_w, y * window_h / drawing_h,
+                width * window_w / drawing_w, height * window_h / drawing_h)
+
     def outputViewport(self) -> tuple[float, float, float, float]:
         """The viewport in the window's pixels: ``viewport`` while the world is drawn at the window's size.
 
         For a measure authored in screen pixels and carried to clip space by the viewport's size, such as
         a line's width: given in the window's pixels it covers the same fraction of the picture at any
-        ``renderScale``.
+        ``renderScale``. See :mod:`OpenGLContext.passes.drawingsize` for which readers ask.
         """
-        x, y, width, height = (float(value) for value in self.viewport)
-        scale = self.drawingScale()
-        if scale == 1.0:
-            return x, y, width, height
-        window_w, window_h = self.windowSize()
-        drawing_w, drawing_h = self.drawingSize()
-        return x * window_w / drawing_w, y * window_h / drawing_h, width * window_w / drawing_w, height * window_h / drawing_h
+        return self.outputRect(self.viewport)
 
     def _scaleViews(self, window: tuple[int, int], scene: tuple[int, int]) -> None:
         """Put the views' rectangles in the scene's pixels, keeping the window's to put back."""

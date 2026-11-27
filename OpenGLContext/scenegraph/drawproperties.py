@@ -122,6 +122,12 @@ class PointSize:
     maximum: float = 1.0
     attenuation: tuple[float, float, float] = (1.0, 0.0, 0.0)
 
+    def scaled(self, factor: float) -> 'PointSize':
+        """This size in pixels of a surface `factor` times as large: all three bounds, in pixels, scaled"""
+        if factor == 1.0:
+            return self
+        return PointSize(self.scale * factor, self.minimum * factor, self.maximum * factor, self.attenuation)
+
     def at(self, distance: float) -> float:
         """The size in pixels at `distance` from the viewer"""
         a, b, c = self.attenuation

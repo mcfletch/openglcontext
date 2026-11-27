@@ -9,6 +9,7 @@ import numpy
 
 from vrml.vrml97 import basenodes
 from OpenGLContext import lighting
+from OpenGLContext.passes.drawingsize import output_viewport
 from OpenGLContext.render import compat as render_compat
 from OpenGLContext.scenegraph.text import fontprovider
 from vrml import cache
@@ -137,7 +138,7 @@ def screen_space( mode: Any ) -> Iterator[None]:
     """
     from OpenGLContext.scenegraph.layout import screen_modelview  # noqa: PLC0415 kept with its use
     held = getattr( mode, 'matrix', None )
-    viewport = getattr( mode, 'viewport', None )
+    viewport = output_viewport( mode ) if getattr( mode, 'viewport', None ) is not None else None
     projection = getattr( mode, 'projection', None )
     if held is None or viewport is None or projection is None:
         yield

@@ -18,6 +18,7 @@ import functools
 from collections.abc import Callable, Hashable, Sequence
 from typing import Any, Optional
 
+from OpenGLContext.passes.drawingsize import output_viewport, pixel_scale
 from OpenGLContext.render import immediate, resources
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.state import BLEND_ALPHA
@@ -172,6 +173,41 @@ class ArrayDraw(OwnDraw):
         self.draw_call()
 
 
+class PointDraw(ArrayDraw):
+    """Points drawn from one vertex array object, in a size authored in the window's pixels
+
+    ``size`` is a :class:`~OpenGLContext.scenegraph.drawproperties.PointSize` and ``uniforms`` the
+    rest of the draw's state. The size the program is given is the authored one times
+    :func:`~OpenGLContext.passes.drawingsize.pixel_scale`, so a point covers the same part of the
+    picture when the scene is drawn at a fraction of the window.
+    """
+
+    __slots__ = ('_rest', '_size', '_sized')
+
+    def __init__(self, attribute: str, size: Any, uniforms: Sequence[Uniform], vao: Any,
+                 draw_call: Callable[[], None]) -> None:
+        super().__init__(attribute, NO_STATE, vao, draw_call, POINTS)
+        self._size = size
+        self._rest = tuple(uniforms)
+        self._sized: Optional[tuple[float, OwnState]] = None
+
+    def state_for(self, mode: Any) -> OwnState:
+        scale = pixel_scale(mode)
+        held = self._sized
+        if held is not None and held[0] == scale:
+            return held[1]
+        size = self._size.scaled(scale)
+        found = own_state([
+            ('pointSizeScale', float(size.scale), 'float'),
+            ('pointSizeMinimum', float(size.minimum), 'float'),
+            ('pointSizeMaximum', float(size.maximum), 'float'),
+            ('pointSizeAttenuation', tuple(float(each) for each in size.attenuation), 'vec3'),
+            *self._rest,
+        ])
+        self._sized = (scale, found)
+        return found
+
+
 class WideLineDraw(ArrayDraw):
     """Polylines drawn as quads facing the screen: the program's uniforms hold the line's style and the viewport's size
 
@@ -187,7 +223,7 @@ class WideLineDraw(ArrayDraw):
         self._viewport: Optional[tuple[tuple[int, int], OwnState]] = None
 
     def state_for(self, mode: Any) -> OwnState:
-        viewport = mode.getViewport()
+        viewport = output_viewport(mode)
         size = (int(viewport[2]), int(viewport[3]))
         held = self._viewport
         if held is not None and held[0] == size:

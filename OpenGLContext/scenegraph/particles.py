@@ -34,6 +34,7 @@ writes depth. Neither enters a shadow map.
 
 from __future__ import annotations
 
+from OpenGLContext.passes.drawingsize import output_viewport, pixel_scale
 from OpenGLContext.render import immediate
 import logging
 import math
@@ -241,11 +242,12 @@ class ParticleRenderer:
         block.set('uFrameCount', count)
         if count:
             block.set('uFrames', np.asarray(frames, np.float32)[:count].reshape(-1, 2))
-        block.set('uPointSize', look.point_size)
+        scale = pixel_scale(mode)
+        block.set('uPointSize', tuple(float(size) * scale for size in look.point_size))
         block.set('uPointAttenuation', look.point_attenuation)
         wide = shape == 2 and look.line_width > 1.0
         block.set('uLineWidth', float(look.line_width))
-        viewport = getattr(mode, 'viewport', None) or (0, 0, 1, 1)
+        viewport = output_viewport(mode) if getattr(mode, 'viewport', None) is not None else (0, 0, 1, 1)
         block.set('uViewport', (float(max(viewport[2], 1)), float(max(viewport[3], 1))))
         block.set('uTexRows', np.asarray(look.texture_matrix, np.float32))
         self._light(look, mode, modelview)

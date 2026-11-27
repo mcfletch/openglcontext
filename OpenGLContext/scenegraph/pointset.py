@@ -2,6 +2,7 @@
 
 from OpenGLContext.render import compat as render_compat
 from OpenGLContext import lighting
+from OpenGLContext.passes.drawingsize import pixel_scale
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import immediate, programs, resources, uniforms
 from OpenGLContext.render.compat import ArrayKind, Feature, MaterialComponent, Primitive
@@ -159,7 +160,7 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
 
         shader_program.set_matrices(mode.matrix, mode.projection, program=program)
 
-        size = self.pointSize(getattr(mode, '_pointProperties', None))
+        size = self.pointSize(getattr(mode, '_pointProperties', None)).scaled(pixel_scale(mode))
         shader_program.set_point_size(size, program)
 
         # Check if a texture is bound (from Shape/Appearance) for point sprites
@@ -275,7 +276,7 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
         The program (the point program for points with colours, the unlit one for the rest), the
         uniforms of the point size and colour, the vertex array and the draw.
         """
-        from OpenGLContext.passes.selfdraw import POINTS, ArrayDraw, own_state  # noqa: PLC0415 the passes import the scenegraph
+        from OpenGLContext.passes.selfdraw import PointDraw, own_state  # noqa: PLC0415 the passes import the scenegraph
         from OpenGLContext.passes.shaderpass import appearance_solid_color  # noqa: PLC0415 as above
 
         shader = getattr(mode, 'shader_program', None)
@@ -290,13 +291,7 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
             return None
         appearance = shape.drawnAppearance
         size = self.pointSize(getattr(appearance, 'pointProperties', None))
-        uniforms = [
-            ('pointSizeScale', float(size.scale), 'float'),
-            ('pointSizeMinimum', float(size.minimum), 'float'),
-            ('pointSizeMaximum', float(size.maximum), 'float'),
-            ('pointSizeAttenuation', tuple(float(each) for each in size.attenuation), 'vec3'),
-            ('hasTexture', 0, 'int'),
-        ]
+        uniforms: list[Any] = [('hasTexture', 0, 'int')]
         if not has_colors:
             # The colour the Shape's material asks for; white where there is no material.
             uniforms.append(('solidColor', tuple(float(each) for each in appearance_solid_color(
@@ -304,7 +299,7 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
             uniforms.append(('fogSolid', 1, 'int'))
         vao = self._point_vao(self._point_buffer(mode, points, has_colors), has_colors)
         draw = functools.partial(render_backend.current_gl().draw_arrays, PrimitiveTopology.POINT_LIST, len(points))
-        return ArrayDraw(attribute, own_state(uniforms), vao, draw, POINTS)
+        return PointDraw(attribute, size, uniforms, vao, draw)
 
     def boundingVolume(self, mode: Any = None) -> Any:
         """Create a bounding-volume object for this node"""

@@ -80,6 +80,7 @@ class LayeringPassMixin:
 
         def setViewPlatform(self, vp: Any) -> None: ...
         def calculateFrustum(self) -> Any: ...
+        def outputRect(self, rect: Sequence[float]) -> tuple[float, float, float, float]: ...
         def frameForEvent(self, event: Any) -> Optional['ViewFrame']: ...
         def applyViewFrame(self, frame: 'ViewFrame', gl: bool = True) -> None: ...
 
@@ -280,8 +281,8 @@ class LayeringPassMixin:
             frame = self._frameDrawing(mine, path)
             if frame is None:
                 return None
-            return layout.LayoutEye(frame.modelView, frame.projection,
-                                    (int(frame.rect[2]), int(frame.rect[3])))
+            rect = self.outputRect(frame.rect)
+            return layout.LayoutEye(frame.modelView, frame.projection, (int(rect[2]), int(rect[3])))
 
         return layout.place_layouts(paths, eye_of)
 
