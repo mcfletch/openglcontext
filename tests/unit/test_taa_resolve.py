@@ -1,0 +1,215 @@
+"""The temporal resolve: converging on the anti-aliased image, and carrying history through a moving camera (GL).
+
+A slanted edge is drawn with each frame's jittered projection, resolved, and compared with the same edge
+drawn at eight times the size and averaged down, which is the coverage each pixel should converge to.
+"""
+import numpy as np
+import pytest
+from OpenGL import GL
+
+from OpenGLContext.passes import shadowmath, temporalaa
+from OpenGLContext.passes.taapass import TemporalResolve, camera_motion_pixels, colour_box_sigmas
+from OpenGLContext.render import programs, resources, targets
+from OpenGLContext.render.device import (
+    ColorOps, DepthOps, FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat,
+    TextureTarget, TextureUsage, WrapMode,
+)
+from OpenGLContext.testing.glcontext import gl_available, hidden_window
+
+SIZE = 64
+
+_VERTEX = '''#version 330 core
+uniform mat4 viewProjection;
+uniform vec3 corners[6];
+void main() {
+    gl_Position = viewProjection * vec4(corners[gl_VertexID], 1.0);
+}
+'''
+
+_FRAGMENT = '''#version 330 core
+out vec4 colour;
+void main() { colour = vec4(1.0, 1.0, 1.0, 1.0); }
+'''
+
+#: The half plane to the right of the line from (-2, -3) to (2, 3), at depth 5, as two triangles.
+_CORNERS = np.array([
+    [-2, -3, -5], [2, 3, -5], [22, 3, -5],
+    [-2, -3, -5], [22, 3, -5], [18, -3, -5],
+], dtype='f')
+
+
+class TestWhatTheMatricesSay:
+    def test_a_still_camera_moves_nothing(self):
+        assert camera_motion_pixels(np.identity(4), (1920, 1080)) == 0.0
+
+    def test_a_shift_of_one_texel_is_one_pixel(self):
+        reproject = np.identity(4)
+        reproject[3, 0] = 2.0 / 640
+        assert camera_motion_pixels(reproject, (640, 360)) == pytest.approx(1.0)
+
+    def test_the_colour_box_narrows_from_two_sigmas_at_rest_to_under_one_in_motion(self):
+        assert colour_box_sigmas(0.0) == 2.0
+        assert colour_box_sigmas(100.0) == pytest.approx(0.75)
+        assert colour_box_sigmas(2.0) == pytest.approx(1.375)
+
+
+@pytest.fixture(scope='module')
+def scene():
+    if not gl_available():
+        pytest.skip('no GL context can be made here')
+    with hidden_window('temporal resolve', size=(SIZE, SIZE)):
+        linked = programs.build_program(vertex=_VERTEX, fragment=_FRAGMENT, label='edge').id
+        vao = resources.create_vertex_array()
+        yield linked, vao
+        GL.glDeleteProgram(linked)
+        vao.delete()
+
+
+def _depth_texture(size):
+    texture = resources.create_texture(TextureDescription(
+        size, size, TextureFormat.DEPTH32_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER))
+    texture.set_sampling(SamplerDescription(
+        FilterMode.NEAREST, FilterMode.NEAREST, MipmapMode.NONE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+    texture.unbind()
+    return texture
+
+
+def _colour_texture(size):
+    texture = resources.create_texture(TextureDescription(
+        size, size, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER))
+    texture.set_sampling(SamplerDescription(
+        FilterMode.NEAREST, FilterMode.NEAREST, MipmapMode.NONE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+    texture.unbind()
+    return texture
+
+
+class Frame:
+    """A colour and depth pair an edge is drawn into."""
+
+    def __init__(self, size):
+        self.size = size
+        self.colour = _colour_texture(size)
+        self.depth = _depth_texture(size)
+        self.target = targets.create_target([TextureTarget(self.colour)], TextureTarget(self.depth), 'edge')
+
+    def draw(self, program_and_vao, view_projection):
+        program, vao = program_and_vao
+        with self.target.begin([ColorOps(clear=(0.0, 0.0, 0.0, 1.0))], DepthOps(), viewport=(0, 0, self.size, self.size)):
+            GL.glEnable(GL.GL_DEPTH_TEST)
+            GL.glUseProgram(program)
+            GL.glUniformMatrix4fv(GL.glGetUniformLocation(program, 'viewProjection'), 1, GL.GL_FALSE,
+                                  np.ascontiguousarray(view_projection, 'f'))
+            GL.glUniform3fv(GL.glGetUniformLocation(program, 'corners'), 6, _CORNERS)
+            vao.bind()
+            GL.glDrawArrays(GL.GL_TRIANGLES, 0, 6)
+            resources.unbind_vertex_array()
+            GL.glUseProgram(0)
+
+    def delete(self):
+        for each in (self.target, self.colour, self.depth):
+            each.delete()
+
+
+def _read(texture, size):
+    GL.glBindTexture(GL.GL_TEXTURE_2D, texture.id)
+    raw = GL.glGetTexImage(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA, GL.GL_FLOAT)
+    GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
+    return np.frombuffer(raw, dtype='f4').reshape(size, size, 4)[..., 0].astype('d')
+
+
+def _view_projection(shift=0.0):
+    projection = shadowmath.perspective_matrix(1.0, 1.0, 0.1, 50.0).astype('d')
+    view = np.identity(4)
+    view[3, 0] = -shift
+    return view @ projection
+
+
+def _reference(program_and_vao, view_projection):
+    """The coverage of each pixel, from the same edge drawn eight times the size and averaged."""
+    big = Frame(SIZE * 8)
+    try:
+        big.draw(program_and_vao, view_projection)
+        return _read(big.colour, SIZE * 8).reshape(SIZE, 8, SIZE, 8).mean(axis=(1, 3))
+    finally:
+        big.delete()
+
+
+def _resolved_after(program_and_vao, plan, shifts, believed=None):
+    """Each of ``shifts`` drawn as one frame of ``plan`` and resolved; the last result, as an image.
+
+    ``believed`` gives the shift the resolve is told each frame's camera had, where it is not the
+    shift the frame was drawn with.
+    """
+    resolve = TemporalResolve()
+    frame = Frame(SIZE)
+    try:
+        image = None
+        for number, shift in enumerate(shifts):
+            view_projection = _view_projection(shift)
+            planned = plan.begin_frame(size=(SIZE, SIZE), fov=1.0, layout='one', scene=1)
+            jittered = plan.jitter.jittered(view_projection, planned.index, (SIZE, SIZE))
+            frame.draw(program_and_vao, jittered)
+            told = view_projection if believed is None else _view_projection(believed[number])
+            resolved = resolve.resolve(frame.colour, frame.depth, planned, told)
+            image = _read(resolved, SIZE)
+        return image
+    finally:
+        frame.delete()
+        resolve.release()
+
+
+def _aliased(program_and_vao, view_projection):
+    frame = Frame(SIZE)
+    try:
+        frame.draw(program_and_vao, view_projection)
+        return _read(frame.colour, SIZE)
+    finally:
+        frame.delete()
+
+
+def test_a_still_edge_converges_on_the_coverage_each_pixel_has(scene):
+    reference = _reference(scene, _view_projection())
+    plain = _aliased(scene, _view_projection())
+    resolved = _resolved_after(scene, temporalaa.TemporalPlan(mode='taa'), [0.0] * 16)
+    plain_error = np.abs(plain - reference).mean()
+    resolved_error = np.abs(resolved - reference).mean()
+    assert plain_error > 0.003
+    assert resolved_error < plain_error / 2
+
+
+def test_a_flat_image_stays_flat_through_every_frame(scene):
+    resolve = TemporalResolve()
+    colour = _colour_texture(SIZE)
+    depth = _depth_texture(SIZE)
+    target = targets.create_target([TextureTarget(colour)], TextureTarget(depth), 'flat')
+    plan = temporalaa.TemporalPlan(mode='taa')
+    try:
+        for _ in range(5):
+            with target.begin([ColorOps(clear=(0.25, 0.5, 2.0, 1.0))], DepthOps(), viewport=(0, 0, SIZE, SIZE)):
+                pass
+            planned = plan.begin_frame(size=(SIZE, SIZE), fov=1.0, layout='one', scene=1)
+            image = _read(resolve.resolve(colour, depth, planned, _view_projection()), SIZE)
+            assert image == pytest.approx(0.25, abs=2e-3)
+    finally:
+        resolve.release()
+        for each in (target, colour, depth):
+            each.delete()
+
+
+def test_history_follows_a_camera_that_moves(scene):
+    """The edge is where the camera's matrices put it; told the camera stood still, the resolve smears it."""
+    pixel = 2 * 5 * np.tan(0.5) / SIZE
+    shifts = [i * 3 * pixel for i in range(8)]
+    reference = _reference(scene, _view_projection(shifts[-1]))
+    followed = _resolved_after(scene, temporalaa.TemporalPlan(mode='taa'), shifts)
+    stood_still = _resolved_after(scene, temporalaa.TemporalPlan(mode='taa'), shifts, believed=[0.0] * len(shifts))
+    aliased = _aliased(scene, _view_projection(shifts[-1]))
+    followed_error = np.abs(followed - reference).mean()
+    assert followed_error < np.abs(aliased - reference).mean()
+    assert followed_error * 2 < np.abs(stood_still - reference).mean()
+
+
+def test_a_reset_gives_the_frame_as_it_was_drawn(scene):
+    plan = temporalaa.TemporalPlan(mode='taa')
+    resolved = _resolved_after(scene, plan, [0.0])
+    assert np.isin(np.round(resolved, 3), [0.0, 1.0]).mean() > 0.9

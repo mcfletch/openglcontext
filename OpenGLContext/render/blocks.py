@@ -11,7 +11,7 @@ from __future__ import annotations
 from OpenGLContext.render.device import UniformField, UniformStruct, UniformType
 from OpenGLContext.render.uniforms import LOCAL_BINDINGS, BlockRegistry
 
-__all__ = ['MATERIAL', 'MAX_INSTANCE_MATERIALS', 'MATERIAL_WORDS', 'VIEW_BINDING', 'view_block_registry', 'SKELETON', 'CULL', 'PARTICLE', 'BACKDROP', 'FACES', 'SPLAT', 'GROUND', 'LIGHTS', 'MAX_LIGHTS', 'IBL', 'ROUTE', 'VEG', 'OIT_COMPOSE', 'BLOOM', 'CLIP', 'DISPLAY', 'FOG', 'MAX_CLIP_PLANES', 'OVERLAY', 'PASS', 'REGISTRY', 'SKY']
+__all__ = ['MATERIAL', 'MAX_INSTANCE_MATERIALS', 'MATERIAL_WORDS', 'VIEW_BINDING', 'view_block_registry', 'SKELETON', 'CULL', 'PARTICLE', 'BACKDROP', 'FACES', 'SPLAT', 'GROUND', 'LIGHTS', 'MAX_LIGHTS', 'IBL', 'ROUTE', 'VEG', 'OIT_COMPOSE', 'BLOOM', 'TAA', 'CLIP', 'DISPLAY', 'FOG', 'MAX_CLIP_PLANES', 'OVERLAY', 'PASS', 'REGISTRY', 'SKY']
 
 #: Binding 1 is the material block and 2 the multiview table, which their passes bind and
 #: declare in GLSL; binding 0 is not used.  The blocks below from 3 up are shared: every program
@@ -103,6 +103,14 @@ BLOOM = REGISTRY.define('BloomBlock', LOCAL_BINDINGS, [
     UniformField('direction', UniformType.VEC2),
     UniformField('threshold', _F),
     UniformField('strength', _F),
+])
+
+#: ``passes/taapass.py``: the temporal resolve of one frame.
+TAA = REGISTRY.define('TaaBlock', LOCAL_BINDINGS, [
+    UniformField('reproject', UniformType.MAT4),
+    UniformField('jitter', UniformType.VEC4),
+    UniformField('texel', UniformType.VEC4),
+    UniformField('clip', UniformType.VEC4),
 ])
 
 #: ``passes/oit.py``: where the view's lower left corner is in the window.
