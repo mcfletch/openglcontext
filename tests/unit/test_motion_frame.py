@@ -102,3 +102,38 @@ def test_a_skinned_bar_has_motion_where_it_bends_and_none_where_it_is_held():
         # the bar is drawn from row 14 to row 80; its foot, held at the root, stays where it was
         assert rows.min() < SIZE // 2
         assert (moved[72:] <= 1e-4).all()
+
+
+def test_a_resolved_frame_writes_the_motion_of_a_shape_without_occlusion_or_reflections():
+    mover, children = ball()
+    with scene_context(children, size=(SIZE, SIZE), temporalAA='taa') as context:
+        drawn_image(context)
+        mover.translation = (0.4, 0.0, -8.0)
+        drawn_image(context)
+        pass_ = renderpass.current_pass()
+        buffers = pass_._bloom_pass.gbuffer_textures  # noqa: SLF001 the pass's own target
+        assert buffers is not None
+        assert motion_image(buffers.motion)[SIZE // 2, SIZE // 2, 0] > 0.01
+
+
+def test_a_moving_sphere_is_resolved_closer_to_its_reference_with_its_own_motion():
+    from tests.unit.test_taau_quality import drawn  # noqa: PLC0415 kept with its use
+
+    def spheres():
+        white = basenodes.Appearance(material=PhysicalMaterial(baseColor=(0, 0, 0), emissiveColor=(1, 1, 1),
+                                                               roughness=1.0, metallic=0.0))
+        shape = basenodes.Shape(geometry=basenodes.Sphere(radius=0.8), appearance=white)
+        mover = basenodes.Transform(translation=(-2.0, 0, 0), children=[shape])
+        return [basenodes.Viewpoint(position=(0, 0, 8)), mover], mover
+
+    def frame(size, **options):
+        children, mover = spheres()
+
+        def move(_platform, number):
+            mover.translation = (-2.0 + 0.12 * number, 0, 0)
+        return drawn(children, size, 14, move, **options)
+
+    truth = frame(2 * SIZE).reshape(SIZE, 2, SIZE, 2).mean(axis=(1, 3))
+    resolved = frame(SIZE, temporalAA='taa')
+    native = frame(SIZE)
+    assert np.abs(resolved - truth).mean() < 2.5 * np.abs(native - truth).mean()

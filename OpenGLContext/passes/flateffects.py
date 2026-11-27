@@ -120,6 +120,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _temporal: Optional[TemporalDriver] = None
     #: Whether the frame being drawn writes the G-buffer (:mod:`OpenGLContext.passes.gbuffer`).
     _gbuffer_active = False
+    #: Whether this frame applies ambient occlusion, reflections or bounce light, which write the G-buffer to read it.
+    _screen_space_frame = False
     #: Ambient occlusion over the G-buffer (``ambientOcclusion``), made on the first frame that asks for it.
     _ambient_occlusion: Optional[AmbientOcclusion] = None
     #: Screen-space reflections (``screenSpaceReflections``), made on the first frame that asks for them.
@@ -793,7 +795,10 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             found = driver.scene_size(frames, (w, h))
             scene = found if found != (w, h) else None
         self.applyMipBias(driver.mip_bias if temporal and self._temporal_frame else 0.0)
-        self._bloom_request = (w, h, temporal, screen_space, scene)
+        # A resolved frame carries the motion of the shapes that move on their own in the G-buffer.
+        gbuffer = screen_space or (temporal and self._temporal_frame and self.motionWanted())
+        self._screen_space_frame = screen_space
+        self._bloom_request = (w, h, temporal, gbuffer, scene)
         self._bloom_active = bool(self._bloomGuard().run(self._startBloom, *self._bloom_request))
         if not self._bloom_active:
             self._temporal_frame = False
@@ -848,10 +853,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                   or renderoptions.option_flag(self, 'screenSpaceGI'))
         if not (wanted and hasattr(self._litProgram(), 'set_gbuffer')):
             return False
-        from OpenGLContext.render.capabilities import RenderCapabilities
-        capabilities = RenderCapabilities.detect()
-        buffers = min(int(capabilities.limit('max_draw_buffers', GBUFFER_DRAW_BUFFERS) or 0),
-                      int(capabilities.limit('max_color_attachments', GBUFFER_DRAW_BUFFERS) or 0))
+        buffers = self._gbufferBuffers()
         if buffers < GBUFFER_DRAW_BUFFERS:
             if not self._screen_space_refused:
                 self._screen_space_refused = True
@@ -859,6 +861,18 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                          'context has %d; they are off', GBUFFER_DRAW_BUFFERS, buffers)
             return False
         return True
+
+    def motionWanted(self) -> bool:
+        """Whether a temporally resolved frame writes the G-buffer, for the motion of the shapes that move on their own."""
+        return (hasattr(self._litProgram(), 'set_gbuffer') and self._gbufferBuffers() >= GBUFFER_DRAW_BUFFERS)
+
+    @staticmethod
+    def _gbufferBuffers() -> int:
+        """The draw buffers and colour attachments the context can write at once, the lesser of the two."""
+        from OpenGLContext.render.capabilities import RenderCapabilities
+        capabilities = RenderCapabilities.detect()
+        return min(int(capabilities.limit('max_draw_buffers', GBUFFER_DRAW_BUFFERS) or 0),
+                   int(capabilities.limit('max_color_attachments', GBUFFER_DRAW_BUFFERS) or 0))
 
     def _startBloom(self, width: int, height: int, sample_depth: bool = False, gbuffer: bool = False,
                     scene_size: Optional[tuple[int, int]] = None) -> bool:
@@ -1054,7 +1068,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             if pass_ is not None:
                 source = None
                 corrected = (self._screenSpaceGuard().run(self.applyScreenSpace, pass_)
-                             if self._gbuffer_active else None)
+                             if self._gbuffer_active and self._screen_space_frame else None)
                 if self._temporal is not None and self._temporal.active:
                     buffers = pass_.gbuffer_textures
                     source = self._temporal.resolve(

@@ -185,9 +185,9 @@ Limits
 
 - A window of one view is resolved. A window of several views or of layers is drawn without the
   option and without ``renderScale``, and the log says so once. See :doc:`multiview`.
-- The history follows the camera. A shape that moves on its own leaves a short trail until the
-  colour range cuts it away, unless the frame writes the G-buffer (``ambientOcclusion`` or
-  ``screenSpaceReflections`` on): an opaque shape the PBR program draws one at a time then carries its own
+- A resolved frame writes the G-buffer's motion, which costs 0.3 ms at 3840 x 2160 and needs eight draw
+  buffers; without them the history follows the camera alone and a shape that moves on its own leaves a trail until
+  the colour range cuts it away. An opaque shape the PBR program draws one at a time carries its own
   motion, the camera's and its own together, from its modelview of the frame before. A figure skinned on the
   GPU also carries the motion of its pose: the frame keeps a copy of the joint palette as the frame before left
   it, on a texture unit of its own (31), and the vertex shader skins each vertex by both. A driver with no unit
