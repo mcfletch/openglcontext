@@ -38,9 +38,11 @@ uniform mat4 projectionMatrix;
 uniform mat4 previousModelViewMatrix;   // this draw's modelview a frame ago
 uniform mat4 motionProjection;          // this frame's projection, without the jitter
 uniform mat4 previousProjection;        // the frame before's, without the jitter
+#endif
+// Declared whatever the program draws: a geometry stage that routes a shared multi-view draw reads the
+// vertex outputs, which it needs declared unconditionally. Written, and read, only with PBR_GBUFFER.
 out vec4 vMotionNow;
 out vec4 vMotionBefore;
-#endif
 uniform mat3 normalMatrix;
 uniform bool instancingEnabled;   // read model + id from instance attributes
 uniform int materialIndex;        // record of the material block's array a draw that is not instanced reads
