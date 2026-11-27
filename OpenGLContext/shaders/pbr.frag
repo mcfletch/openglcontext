@@ -580,6 +580,8 @@ uniform float prefilterMaxLod;       // highest mip level of prefilterMap
 
 // The zones this draw reaches; see _zone_inc.glsl.
 #include "_zone_inc.glsl"
+// Octahedral coding of a unit vector: the G-buffer's normal and a probe grid's visibility tiles.
+#include "_octahedral_inc.glsl"
 // A light-probe grid's irradiance, where the program has one; see _probegrid_inc.glsl.
 #include "_probegrid_inc.glsl"
 
@@ -696,7 +698,6 @@ layout(location = 6) out vec4 gSpecularWeight;   // rgb: what the specular lobe 
 layout(location = 7) out vec4 gMotion;           // rg: the point's motion since the frame before, in normalised device coordinates
 in vec4 vMotionNow;
 in vec4 vMotionBefore;
-#include "_octahedral_inc.glsl"
 #endif
 
 // The selection id for this fragment: per-instance when instancing, else the
