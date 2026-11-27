@@ -53,12 +53,9 @@ class TemporalDriver:
     def configure(self, source: Any) -> None:
         """Read the options from the context definition ``source`` finds."""
         mode = renderoptions.choice(source, 'temporalAA', 'off')
-        if mode == 'taau':
-            self._warn_once('taau', "temporalAA 'taau' draws at the window's size until render scaling is available")
-            mode = 'taa'
         if mode not in temporalaa.MODES:
             mode = 'off'
-        self.plan.configure(mode, 1.0)
+        self.plan.configure(mode, float(renderoptions.number(source, 'renderScale', 1.0)))
         self.plan.lod_bias = float(renderoptions.number(source, 'textureLodBias', 0.0))
 
     @property
@@ -72,13 +69,28 @@ class TemporalDriver:
         return self._frame is not None
 
     # -- a frame -----------------------------------------------------------
+    @staticmethod
+    def resolvable(frames: Sequence[Any]) -> bool:
+        """Whether a frame of ``frames`` can be resolved: it is one view and not a layer's part."""
+        return len(frames) == 1 and getattr(frames[0], 'part', None) is None
+
+    def scene_size(self, frames: Sequence[Any], size: tuple[int, int]) -> tuple[int, int]:
+        """The size the views of a frame are drawn at, where ``size`` is the window's.
+
+        ``renderScale`` of it for a ``taau`` frame that will be resolved; the window's size for any
+        other, which is drawn as it would be without the option.
+        """
+        if self.wanted and self.resolvable(frames):
+            return temporalaa.scaled_size(size, self.plan.effective_scale)
+        return size
+
     def begin_draw(self, frames: Sequence[Any], size: tuple[int, int], scene: Any) -> bool:
         """Plan the frame whose ``frames`` views are about to be drawn; True where it will be jittered."""
         self._frame = None
         self._jittering = False
         if not self.wanted:
             return False
-        if len(frames) != 1 or getattr(frames[0], 'part', None) is not None:
+        if not self.resolvable(frames):
             self._warn_once('views', 'temporal anti-aliasing resolves a window of one view; '
                                      'this frame is drawn without it')
             return False
@@ -141,7 +153,7 @@ class TemporalDriver:
             else:
                 from OpenGLContext.passes.taapass import TemporalResolve
                 self._resolver = TemporalResolve()
-        return self._resolver.resolve(scene, depth, frame, view_projection, self.plan.history_length)
+        return self._resolver.resolve(scene, depth, frame, view_projection, self.plan.accumulation)
 
     def _lost(self) -> None:
         """What a failed resolve leaves: no frame in flight, and no history to trust."""

@@ -195,6 +195,8 @@ class _Targets:
     """
 
     size: tuple[int, int]
+    #: The size the scene is drawn at: ``size``, or the smaller one a temporal upscale draws at.
+    scene_size: tuple[int, int]
     bloom_size: tuple[int, int]
     scene: RenderTarget
     scene_tex: TextureObject
@@ -233,16 +235,24 @@ class BloomPass(object):
         return self._targets.size if self._targets else None
 
     @property
+    def scene_size(self) -> Optional[tuple[int, int]]:
+        """The size the scene is drawn at, or None while there is no target."""
+        return self._targets.scene_size if self._targets else None
+
+    @property
     def bloom_size(self) -> Optional[tuple[int, int]]:
         """The half-resolution size the blur works at."""
         return self._targets.bloom_size if self._targets else None
 
     # -- lifecycle --------------------------------------------------------
-    def _ensure(self, w: int, h: int, sample_depth: bool = False) -> tuple[_Chain, _Targets]:
+    def _ensure(self, w: int, h: int, sample_depth: bool = False,
+                scene_size: Optional[tuple[int, int]] = None) -> tuple[_Chain, _Targets]:
         """The chain and the targets for a frame this size, made if need be.
 
         ``sample_depth`` gives the scene a depth texture a shader can read, in place of a renderbuffer.
+        ``scene_size`` is the size the scene is drawn at where that is not ``(w, h)``.
         """
+        sw, sh = scene_size if scene_size is not None else (w, h)
         if self._chain is None:
             self._chain = _Chain(
                 vao=resources.create_vertex_array(),
@@ -254,29 +264,30 @@ class BloomPass(object):
             uniforms.set_sampler_units(self._chain.blur, {'image': 0})
             uniforms.set_sampler_units(self._chain.composite, {'scene': 0, 'bloom': 1})
         if (self._targets is not None and self._targets.size == (w, h)
+                and self._targets.scene_size == (sw, sh)
                 and (self._targets.depth_tex is not None) == sample_depth):
             return self._chain, self._targets
         self._release_targets()
-        scene_tex = _color_tex(w, h)
+        scene_tex = _color_tex(sw, sh)
         depth_rb: Optional[Renderbuffer] = None
         depth_tex: Optional[TextureObject] = None
         if sample_depth:
             depth_tex = resources.create_texture(TextureDescription(
-                w, h, TextureFormat.DEPTH32_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER))
+                sw, sh, TextureFormat.DEPTH32_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER))
             depth_tex.set_sampling(SamplerDescription(
                 FilterMode.NEAREST, FilterMode.NEAREST, MipmapMode.NONE,
                 WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
             depth_tex.unbind()
             depth_target = TextureTarget(depth_tex)
         else:
-            depth_rb = targets.create_renderbuffer(w, h, TextureFormat.DEPTH24)
+            depth_rb = targets.create_renderbuffer(sw, sh, TextureFormat.DEPTH24)
             depth_target = TextureTarget(depth_rb)
         scene = targets.create_target([TextureTarget(scene_tex)], depth_target, 'bloom scene')
         bw, bh = max(1, w // 2), max(1, h // 2)     # half-res bloom
         ping_tex = (_color_tex(bw, bh), _color_tex(bw, bh))
         ping = tuple(targets.create_target([TextureTarget(texture)], None, 'bloom blur') for texture in ping_tex)
         self._targets = _Targets(
-            size=(w, h), bloom_size=(bw, bh), scene=scene, scene_tex=scene_tex, depth_rb=depth_rb,
+            size=(w, h), scene_size=(sw, sh), bloom_size=(bw, bh), scene=scene, scene_tex=scene_tex, depth_rb=depth_rb,
             depth_tex=depth_tex, ping=(ping[0], ping[1]), ping_tex=ping_tex,
         )
         return self._chain, self._targets
@@ -291,15 +302,19 @@ class BloomPass(object):
         """The scene's depth where :meth:`begin` was asked for a readable one, else None."""
         return self._targets.depth_tex if self._targets else None
 
-    def begin(self, w: int, h: int, sample_depth: bool = False) -> bool:
+    def begin(self, w: int, h: int, sample_depth: bool = False,
+              scene_size: Optional[tuple[int, int]] = None) -> bool:
         """Begin a pass on the HDR scene target, cleared; returns True if bloom is active.
 
-        ``sample_depth`` makes the scene's depth a texture, :attr:`depth_texture`.
+        ``w`` and ``h`` are the window's; the glow and the composite work at that size.
+        ``sample_depth`` makes the scene's depth a texture, :attr:`depth_texture`. ``scene_size`` is
+        the size the scene is drawn at where a temporal resolve brings it up to the window's.
         """
-        _chain, held = self._ensure(w, h, sample_depth)
+        _chain, held = self._ensure(w, h, sample_depth, scene_size)
         self.abandon()
         self._previous = targets.current_target()
-        self._scene_pass = held.scene.begin([ColorOps(clear=(0.0, 0.0, 0.0, 1.0))], DepthOps(), viewport=(0, 0, w, h))
+        self._scene_pass = held.scene.begin([ColorOps(clear=(0.0, 0.0, 0.0, 1.0))], DepthOps(),
+                                            viewport=(0, 0, *held.scene_size))
         return True
 
     def composite(self, rects: Optional[Sequence[Rect]] = None,

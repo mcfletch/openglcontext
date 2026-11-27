@@ -13,6 +13,7 @@ box has cut it away.
 from __future__ import annotations
 
 import logging
+import math
 from typing import Optional
 
 import numpy as np
@@ -30,7 +31,7 @@ from OpenGLContext.render.targets import RenderTarget
 
 log = logging.getLogger(__name__)
 
-__all__ = ['TemporalResolve', 'camera_motion_pixels', 'colour_box_sigmas']
+__all__ = ['TemporalResolve', 'KERNEL_SIGMA', 'camera_motion_pixels', 'kernel_sigma', 'colour_box_sigmas']
 
 #: The colour box's half-width in standard deviations for a camera that is still, and for one that
 #: has moved ``_FAST`` pixels or more since the frame before. A wide box keeps converged detail
@@ -38,6 +39,16 @@ __all__ = ['TemporalResolve', 'camera_motion_pixels', 'colour_box_sigmas']
 _BOX_AT_REST = 2.0
 _BOX_IN_MOTION = 0.75
 _FAST = 4.0
+
+#: The standard deviation of the Gaussian that weights the scene's samples around an output pixel, in
+#: output pixels. The scene's pixel is ``1 / scale`` of one, so in scene pixels the deviation is this
+#: times the scale: a narrower kernel gives a sharper edge and takes longer to fill with samples.
+KERNEL_SIGMA = 0.24
+
+
+def kernel_sigma(scale: float) -> float:
+    """The deviation, in scene pixels, of the gather's Gaussian for a scene drawn at ``scale`` of the window."""
+    return KERNEL_SIGMA * scale
 
 
 def camera_motion_pixels(reproject: np.ndarray, size: tuple[int, int]) -> float:
@@ -110,9 +121,11 @@ class TemporalResolve:
                 view_projection: np.ndarray, history_length: int = temporalaa.HISTORY_LENGTH) -> TextureObject:
         """Blend the frame into the history; answers the texture holding the result.
 
-        ``scene`` and ``depth`` are the frame as drawn with ``frame.jitter``. ``view_projection`` is
-        the camera's world-to-clip matrix without the jitter, in the row-vector convention. The
-        texture answered is valid until the next call.
+        ``scene`` and ``depth`` are the frame as drawn with ``frame.jitter``, ``frame.internal_size``
+        pixels across and high. The texture answered is ``frame.output_size``: it and the history
+        are the window's size, and each of their pixels gathers the scene's samples around it.
+        ``view_projection`` is the camera's world-to-clip matrix without the jitter, in the
+        row-vector convention. The texture answered is valid until the next call.
         """
         width, height = frame.output_size
         fresh = self._ensure((width, height))
@@ -125,12 +138,15 @@ class TemporalResolve:
         motion = camera_motion_pixels(reproject, (width, height)) if usable else 0.0
         weight = 1.0 / min(max(frame.index, 0) + 1, max(1, history_length))
 
+        inside_width, inside_height = frame.internal_size
         block = self._block
         block.set('reproject', reproject)
-        block.set('jitter', (2.0 * frame.jitter[0] / width, 2.0 * frame.jitter[1] / height,
+        block.set('jitter', (2.0 * frame.jitter[0] / inside_width, 2.0 * frame.jitter[1] / inside_height,
                              1.0 if usable else 0.0, weight))
-        block.set('texel', (1.0 / width, 1.0 / height, 0.0, 0.0))
-        block.set('clip', (colour_box_sigmas(motion), 0.0, 0.0, 0.0))
+        block.set('texel', (1.0 / width, 1.0 / height, 1.0 / inside_width, 1.0 / inside_height))
+        sigma = kernel_sigma(inside_width / width)
+        block.set('clip', (colour_box_sigmas(motion), 1.0 / (2.0 * sigma * sigma),
+                           max(1, history_length) * 2.0 * math.pi * sigma * sigma, 0.0))
 
         read_texture = self._history[1 - self._write][0]
         write_texture, write_target = self._history[self._write]

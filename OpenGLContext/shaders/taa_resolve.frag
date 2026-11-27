@@ -10,13 +10,19 @@ out vec4 frag;
 layout(std140) uniform TaaBlock {
     mat4 reproject;   // the unjittered current NDC to the previous frame's NDC, for this camera
     vec4 jitter;      // xy: this frame's jitter in NDC; z: 1 where the history is usable; w: this frame's weight
-    vec4 texel;       // xy: one texel in texture coordinates
-    vec4 clip;        // x: half-width of the colour box in standard deviations
+    vec4 texel;       // xy: one output texel in texture coordinates; zw: one scene texel
+    vec4 clip;        // x: half-width of the colour box in standard deviations; y: 1 / (2 sigma^2) of the
+                      // gather's kernel, in scene pixels
 };
 
-uniform sampler2D scene;
-uniform sampler2D sceneDepth;
-uniform sampler2D history;
+uniform sampler2D scene;        // the frame as drawn, at the scene's size
+uniform sampler2D sceneDepth;   // its depth, at the same size
+uniform sampler2D history;      // the resolve before this one, at the window's size
+
+// This frame's jitter, in scene pixels.
+vec2 jitterPixels() {
+    return jitter.xy * 0.5 / texel.zw;
+}
 
 vec3 compress(vec3 c) {
     return c / (1.0 + dot(c, vec3(0.25, 0.5, 0.25)));
@@ -35,8 +41,8 @@ vec3 fromYCoCg(vec3 c) {
 }
 
 // The history at uvp by a Catmull-Rom filter in five taps, which blurs less each frame than the bilinear
-// one the texture unit offers.
-vec3 historyAt(vec2 uvp) {
+// one the texture unit offers. The alpha is the weight the colour has accumulated (see main).
+vec4 historyAt(vec2 uvp) {
     vec2 size = 1.0 / texel.xy;
     vec2 position = uvp * size;
     vec2 centre = floor(position - 0.5) + 0.5;
@@ -54,20 +60,58 @@ vec3 historyAt(vec2 uvp) {
     float c = w12.x * w12.y;
     float d = w3.x * w12.y;
     float e = w12.x * w3.y;
-    vec3 sum = texture(history, vec2(t12.x, t0.y)).rgb * a
-             + texture(history, vec2(t0.x, t12.y)).rgb * b
-             + texture(history, t12).rgb * c
-             + texture(history, vec2(t3.x, t12.y)).rgb * d
-             + texture(history, vec2(t12.x, t3.y)).rgb * e;
+    vec4 sum = texture(history, vec2(t12.x, t0.y)) * a
+             + texture(history, vec2(t0.x, t12.y)) * b
+             + texture(history, t12) * c
+             + texture(history, vec2(t3.x, t12.y)) * d
+             + texture(history, vec2(t12.x, t3.y)) * e;
     return max(sum / (a + b + c + d + e), 0.0);
+}
+
+// The scene's samples around an output pixel, weighted by their distance from it: the weighted mean of
+// their compressed colours, with `total` left as the sum of the weights. A sample's centre is where the
+// jittered projection put it, so its distance from the output pixel is measured from there. The four by
+// four samples nearest are visited, which reach two scene pixels. The mean is taken with weights
+// relative to the nearest sample, so that a pixel with no sample close to it still gets the colour of
+// the nearest rather than a quotient of two numbers too small to hold.
+vec3 gather(ivec2 base, vec2 at, ivec2 last, out float total) {
+    vec3 colours[16];
+    float distances[16];
+    float nearestDistance = 1e9;
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            ivec2 pixel = base + ivec2(x - 1, y - 1);
+            vec2 d = vec2(pixel) + 0.5 - jitterPixels() - at;
+            colours[y * 4 + x] = compress(texelFetch(scene, clamp(pixel, ivec2(0), last), 0).rgb);
+            distances[y * 4 + x] = dot(d, d);
+            nearestDistance = min(nearestDistance, distances[y * 4 + x]);
+        }
+    }
+    vec3 sum = vec3(0.0);
+    float relative = 0.0;
+    total = 0.0;
+    for (int i = 0; i < 16; ++i) {
+        sum += colours[i] * exp(-(distances[i] - nearestDistance) * clip.y);
+        relative += exp(-(distances[i] - nearestDistance) * clip.y);
+        total += exp(-distances[i] * clip.y);
+    }
+    return sum / relative;
 }
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     ivec2 last = textureSize(scene, 0) - 1;
-    vec3 current = texelFetch(scene, pixel, 0).rgb;
+    vec2 uvOut = (vec2(pixel) + 0.5) * texel.xy;
+    // The output pixel's centre in scene pixels, and the scene pixel that holds it.
+    vec2 at = uvOut * vec2(textureSize(scene, 0));
+    ivec2 centre = clamp(ivec2(floor(at)), ivec2(0), last);
+
+    float weights = 1.0;
+    bool upscaling = texel.z != texel.x || texel.w != texel.y;
+    vec3 now = toYCoCg(upscaling ? gather(ivec2(floor(at + jitterPixels())), at, last, weights)
+                                 : compress(texelFetch(scene, centre, 0).rgb));
     if (jitter.z < 0.5) {
-        frag = vec4(current, 1.0);
+        frag = vec4(expand(fromYCoCg(now)), upscaling ? min(weights, clip.z) : 1.0);
         return;
     }
 
@@ -76,17 +120,17 @@ void main() {
     vec3 m1 = vec3(0.0);
     vec3 m2 = vec3(0.0);
     float nearest = 2.0;
-    ivec2 nearestPixel = pixel;
+    ivec2 nearestPixel = centre;
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
-            ivec2 at = clamp(pixel + ivec2(x, y), ivec2(0), last);
-            vec3 c = toYCoCg(compress(texelFetch(scene, at, 0).rgb));
+            ivec2 pixelAt = clamp(centre + ivec2(x, y), ivec2(0), last);
+            vec3 c = toYCoCg(compress(texelFetch(scene, pixelAt, 0).rgb));
             m1 += c;
             m2 += c * c;
-            float z = texelFetch(sceneDepth, at, 0).r;
+            float z = texelFetch(sceneDepth, pixelAt, 0).r;
             if (z < nearest) {
                 nearest = z;
-                nearestPixel = at;
+                nearestPixel = pixelAt;
             }
         }
     }
@@ -95,25 +139,37 @@ void main() {
 
     // How far the nearest surface of the neighbourhood moved between the two frames, measured from where
     // its sample was without this frame's jitter. The pixel's history is found that far from the pixel.
-    vec2 ndc = (vec2(nearestPixel) + 0.5) * texel.xy * 2.0 - 1.0 - jitter.xy;
+    vec2 ndc = (vec2(nearestPixel) + 0.5) * texel.zw * 2.0 - 1.0 - jitter.xy;
     vec4 before = reproject * vec4(ndc, nearest * 2.0 - 1.0, 1.0);
     vec2 moved = before.xy / before.w - ndc;
-    vec2 uvPrevious = (vec2(pixel) + 0.5) * texel.xy + moved * 0.5;
+    vec2 uvPrevious = uvOut + moved * 0.5;
     if (before.w <= 0.0 || any(lessThan(uvPrevious, vec2(0.0))) || any(greaterThan(uvPrevious, vec2(1.0)))) {
-        frag = vec4(current, 1.0);
+        frag = vec4(expand(fromYCoCg(now)), upscaling ? min(weights, clip.z) : 1.0);
         return;
     }
 
     // The history clipped along the line to the box's centre where it leaves the box.
-    vec3 h = toYCoCg(compress(historyAt(uvPrevious)));
+    vec4 stored = historyAt(uvPrevious);
+    vec3 h = toYCoCg(compress(stored.rgb));
     vec3 extent = max(sigma * clip.x, vec3(1e-4));
     vec3 offset = h - m1;
     vec3 scaled = abs(offset) / extent;
     float outside = max(scaled.x, max(scaled.y, scaled.z));
+    float trust = 1.0;
     if (outside > 1.0) {
         h = m1 + offset / outside;
+        trust = 1.0 / outside;
     }
-    vec3 now = toYCoCg(compress(current));
-    vec3 blended = mix(h, now, jitter.w);
-    frag = vec4(expand(fromYCoCg(blended)), 1.0);
+    if (!upscaling) {
+        frag = vec4(expand(fromYCoCg(mix(h, now, jitter.w))), 1.0);
+        return;
+    }
+
+    // Upscaling: the history's alpha is the weight its colour has accumulated, up to the cap in clip.z,
+    // and this frame's samples add the weight their kernel gave them. A pixel whose samples were all far
+    // from it this frame takes little from them, so the colour is the kernel's weighted mean over the
+    // frames and not that of whichever sample happened to be nearest each time.
+    float kept = min(stored.a, clip.z) * trust;
+    vec3 blended = mix(h, now, weights / (kept + weights + 1e-6));
+    frag = vec4(expand(fromYCoCg(blended)), kept + weights);
 }

@@ -71,6 +71,7 @@ class MultiviewPassMixin( PassResources ):
         visiblePlacements: Optional[dict[int, Any]]
         _zoneHidden: Any
 
+        def drawingSize( self ) -> tuple[int, int]: ...
         def setViewPlatform( self, vp: Any ) -> None: ...
         def polygonMode( self, frame: 'ViewFrame' ) -> Optional[PolygonMode]: ...
         def calculateFrustum( self ) -> Any: ...
@@ -486,7 +487,7 @@ class MultiviewPassMixin( PassResources ):
         before it.
         """
         from OpenGLContext.multiview.views import covers
-        width, height = context.getViewPort()
+        width, height = self.drawingSize()
         # A layer above the bottom of a stack does not clear what it covers
         if covers( [ frame.rect for frame in frames
                      if frame.part is None or frame.part.bottom ], width, height ):
@@ -689,5 +690,5 @@ class MultiviewPassMixin( PassResources ):
         tile for the frame after it.
         """
         render_state.cache().set_scissor_test( False )
-        width, height = self.context.getViewPort()
+        width, height = self.drawingSize()
         render_state.set_viewport( 0, 0, int(width), int(height) )

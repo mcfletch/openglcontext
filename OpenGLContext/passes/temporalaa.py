@@ -24,7 +24,7 @@ from typing import Optional
 
 import numpy as np
 
-__all__ = ['MODES', 'HISTORY_LENGTH', 'MIN_SCALE', 'halton', 'phase_count', 'ProjectionJitter', 'FramePlan',
+__all__ = ['MODES', 'HISTORY_LENGTH', 'MIN_SCALE', 'halton', 'phase_count', 'scaled_size', 'ProjectionJitter', 'FramePlan',
            'TemporalPlan']
 
 #: The values ``temporalAA`` takes.
@@ -64,6 +64,11 @@ def phase_count(scale: float) -> int:
     covered by about as many samples, and 32 at most.
     """
     return max(_MIN_PHASES, min(_MAX_PHASES, round(_MIN_PHASES / (scale * scale))))
+
+
+def scaled_size(size: tuple[int, int], scale: float) -> tuple[int, int]:
+    """``size`` times ``scale`` on each axis, rounded, and at least one pixel across and high."""
+    return max(1, round(size[0] * scale)), max(1, round(size[1] * scale))
 
 
 class ProjectionJitter:
@@ -148,6 +153,15 @@ class TemporalPlan:
         return self.scale if self.mode == 'taau' else 1.0
 
     @property
+    def accumulation(self) -> int:
+        """The frames of history the resolve keeps: ``history_length``, or the jitter cycle where that is longer.
+
+        An upscaling resolve has one sample in each scene pixel a frame, and an output pixel takes
+        each of the cycle's offsets once, so a history shorter than the cycle never holds them all.
+        """
+        return max(self.history_length, self.jitter.phases) if self.mode == 'taau' else self.history_length
+
+    @property
     def mip_bias(self) -> float:
         """The bias material textures are sampled with: log2 of the scale, and the authored sharpening."""
         return math.log2(self.effective_scale) + self.lod_bias
@@ -192,8 +206,7 @@ class TemporalPlan:
         self._previous = state
         self._index = 0 if reason is not None else self._index + 1
         width, height = size
-        scale = self.effective_scale
-        internal = (max(1, round(width * scale)), max(1, round(height * scale)))
+        internal = scaled_size((width, height), self.effective_scale)
         return FramePlan(index=self._index, jitter=self.jitter.offset(self._index),
                          history_valid=reason is None, reset_reason=reason,
                          internal_size=internal, output_size=(width, height))
@@ -202,4 +215,4 @@ class TemporalPlan:
         """The frames a camera that stops still has to be drawn before the image stops changing."""
         if not self.active:
             return 0
-        return max(0, self.history_length - 1 - self._index)
+        return max(0, self.accumulation - 1 - self._index)

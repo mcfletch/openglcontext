@@ -185,7 +185,7 @@ class TestBloomWrapDefensive:
         sizes = []
 
         class _Recording:
-            def begin(self, w, h, sample_depth=False):
+            def begin(self, w, h, sample_depth=False, scene_size=None):
                 sizes.append((w, h))
 
         monkeypatch.setattr(bloom, 'bloom_enabled', lambda _source=None: True)
@@ -222,7 +222,7 @@ class TestBloomWrapDefensive:
         calls = []
 
         class _BoomPass:
-            def begin(self, w, h, sample_depth=False):
+            def begin(self, w, h, sample_depth=False, scene_size=None):
                 calls.append((w, h))
                 raise RuntimeError("simulated bloom setup failure")
 
@@ -241,7 +241,7 @@ class TestBloomWrapDefensive:
     def test_a_composite_that_fails_is_reported_once_and_bloom_switched_off(
             self, monkeypatch, caplog):
         class _BoomPass:
-            def begin(self, _w, _h, _sample_depth=False):
+            def begin(self, _w, _h, _sample_depth=False, _scene_size=None):
                 return True
 
             def composite(self, *_args, **_named):
