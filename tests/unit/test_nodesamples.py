@@ -17,7 +17,7 @@ SAMPLES = nodesamples.find()
 
 
 def load(node):
-    return files.load(nodesamples.Sample(node, '%s/%s.x3d' % (nodesamples.SAMPLES, node)).path)
+    return nodesamples.load(nodesamples.Sample(node, '%s/%s.x3d' % (nodesamples.SAMPLES, node)).path)
 
 
 def samples():
@@ -29,9 +29,11 @@ class TestEveryNodeHasASample:
         assert nodesamples.unsampled(SAMPLES) == []
 
     def test_every_sample_is_for_a_node_there_is(self):
-        from vrml.x3d import nodes
+        from vrml.x3d import components, nodes
 
-        assert [s.node for s in SAMPLES if not hasattr(nodes, s.node)] == []
+        nodesamples.load(SAMPLES[0].path)      # registers the engine's own nodes
+        known = set(components.nodes())
+        assert [s.node for s in SAMPLES if not hasattr(nodes, s.node) and s.node not in known] == []
 
 
 class TestEachSample:

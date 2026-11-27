@@ -43,6 +43,7 @@ EXTENSION_NODES = {
     'Ragdoll': ('OpenGLContext.scenegraph.softnodes', 'Ragdoll'),
     'Teapot': ('OpenGLContext.scenegraph.teapot', 'Teapot'),
     'HDRBackground': ('OpenGLContext.scenegraph.hdrbackground', 'HDRBackground'),
+    'Lightmap': ('OpenGLContext.scenegraph.lightmap', 'Lightmap'),
 }
 
 #: How each problem's severity is logged.

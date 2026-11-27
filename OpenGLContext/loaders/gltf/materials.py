@@ -27,6 +27,7 @@ from vrml.x3d import nodes as x3d
 
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
+from OpenGLContext.scenegraph.lightmap import Lightmap
 from OpenGLContext.scenegraph.physicalmaterial import (
     CHANNEL_FIELDS, NO_ATTENUATION, PhysicalMaterial, uv_transform_matrix,
 )
@@ -375,6 +376,36 @@ def _octahedral_impostor(mat: Any) -> dict:
                                           'the impostor hemisphere')}
 
 
+#: Ours: a material's baked light (:class:`~OpenGLContext.scenegraph.lightmap.Lightmap`).
+LIGHTMAP_EXTENSION = 'OGLC_materials_lightmap'
+
+
+def _read_lightmap(ext: Any, g: "pygltflib.GLTF2", resolver: Resolver, tex_cache: dict) -> Optional[Lightmap]:
+    """The lightmap an ``OGLC_materials_lightmap`` block describes, or None where it names no readable image.
+
+    ``lightmapTexture`` and ``directionTexture`` are textureInfo records; the coordinate set is the
+    first one's ``texCoord``, which is 0 where it says none, as in glTF.
+    """
+    if not isinstance(ext, dict):
+        return None
+    values = DocumentValues(logger=log)
+    found: dict[str, Any] = {}
+    coordinates = None
+    for key in ('lightmapTexture', 'directionTexture'):
+        info = _info(ext.get(key))
+        if info is None or getattr(info, 'index', None) is None:
+            continue
+        holder = _texture_holder(g, info.index, resolver, tex_cache)
+        if holder is not None:
+            found[key] = holder
+            if coordinates is None:
+                coordinates = values.integer(getattr(info, 'texCoord', 0), 0, 'the lightmap texCoord', minimum=0, maximum=1)
+    if 'lightmapTexture' not in found:
+        return None
+    return Lightmap(texture=found['lightmapTexture'], directionTexture=found.get('directionTexture', NULL),
+                    uvSet=coordinates or 0, intensity=_factor(values, ext, 'intensity', 1.0, minimum=0.0))
+
+
 def _build_material(g: "pygltflib.GLTF2", material_index: Optional[int],
                     resolver: Resolver, tex_cache: dict) -> Any:
     """The material of a glTF material index"""
@@ -416,6 +447,9 @@ def _material_and_transforms(g: "pygltflib.GLTF2", material_index: Optional[int]
 
     # KHR material extensions -> PhysicalMaterial kwargs, table-driven.
     ext_kwargs = _read_material_extensions(exts, add)
+    lightmap = _read_lightmap(exts.get(LIGHTMAP_EXTENSION), g, resolver, tex_cache)
+    if lightmap is not None:
+        ext_kwargs['lightmap'] = lightmap
 
     # glTF ignores the base colour's alpha for an OPAQUE material; MASK compares
     # it with the cutoff and BLEND blends by it. The Appearance carries the mode.

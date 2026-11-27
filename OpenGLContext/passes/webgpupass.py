@@ -91,6 +91,7 @@ from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, tex
 from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers
 from OpenGLContext.scenegraph.textureprojector import projector_matrix
 from OpenGLContext.scenegraph.physicalmaterial import two_sided
+from OpenGLContext.scenegraph.lightmap import lightmap_strength
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from vrml.x3d import binding
@@ -3598,7 +3599,7 @@ class WebGPUPass:
         if mesh.fog is not None:
             # The fog depths are in the second buffer.
             static.fog_depths, static.extras = True, True
-        lightmap = float(getattr(material, 'lightmapStrength', 1.0) or 0.0)
+        lightmap = lightmap_strength(material)
         static.tail = webgpuscene.object_tail(
             factors, opacity, mask, 'COLOR_0' in arrays.attributes, lightmap,
             alpha_cutoff=cutoff if alpha_mode == 'MASK' else 0.0)
@@ -3666,6 +3667,8 @@ class WebGPUPass:
         found: dict[str, Optional[_Map]] = {}
         for channel in webgpuscene.MAP_CHANNELS:
             node = held.get(channel)
+            if getattr(node, 'directional', False):
+                node = None      # only the GL pass's shader decodes a directional lightmap
             texels = webgpuscene.texture_texels(node) if node else None
             if texels is None and isinstance(node, x3dnodes.RenderedTexture):
                 picture = self.generated_target(device, node, static)

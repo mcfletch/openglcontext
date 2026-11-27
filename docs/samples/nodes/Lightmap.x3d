@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<X3D profile="Full" version="4.1">
+  <head>
+    <component name="OpenGLContext" level="1"/>
+    <meta name="title" content="Lightmap"/>
+    <meta name="description" content="Light baked into a brick wall: ambient light and a dominant light with its direction, read through the wall's second set of texture coordinates, so the brick's normal map still catches the baked light."/>
+  </head>
+  <Scene>
+    <NavigationInfo headlight="false" type='"NONE"'/>
+    <Viewpoint position="0 0 3.4"/>
+    <!-- The wall has two sets of texture coordinates: the brick repeats across set 0, and the
+         lightmap covers the wall once across set 1, the set uvSet names. -->
+    <Shape>
+      <Appearance>
+        <PhysicalMaterial metallic="0" roughness="0.9">
+          <ImageTexture containerField="baseTexture" url='"assets/lightmap-brick.png"'/>
+          <ImageTexture containerField="normalTexture" url='"assets/lightmap-brick-normal.png"'/>
+          <!-- The baked light. texture holds the ambient light (RGB) and the red share of the
+               dominant light's colour (A); directionTexture holds the dominant direction and its
+               strength (RGB) and the green share of its colour (A). A Lightmap with texture alone
+               is irradiance per texel. intensity scales the baked light. -->
+          <Lightmap containerField="lightmap" uvSet="1" intensity="1">
+            <ImageTexture containerField="texture" url='"assets/lightmap-ambient.png"'/>
+            <ImageTexture containerField="directionTexture" url='"assets/lightmap-direction.png"'/>
+          </Lightmap>
+        </PhysicalMaterial>
+      </Appearance>
+      <IndexedFaceSet coordIndex="0 1 2 3 -1" solid="false">
+        <Coordinate point="-1.4 -1.4 0, 1.4 -1.4 0, 1.4 1.4 0, -1.4 1.4 0"/>
+        <MultiTextureCoordinate>
+          <TextureCoordinate mapping="TEXCOORD_0" point="0 0, 2.8 0, 2.8 2.8, 0 2.8"/>
+          <TextureCoordinate mapping="TEXCOORD_1" point="0 0, 1 0, 1 1, 0 1"/>
+        </MultiTextureCoordinate>
+      </IndexedFaceSet>
+    </Shape>
+  </Scene>
+</X3D>

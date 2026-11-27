@@ -485,6 +485,7 @@ class ShapeDrawMixin:
         from OpenGLContext.passes.shaderfeatures import shape_needs  # noqa: PLC0415 kept with its use
         from OpenGLContext.scenegraph import rendermodes  # noqa: PLC0415 as above
         from OpenGLContext.scenegraph.physicalmaterial import ChannelMaterial, appearance_alpha, source_of, two_sided  # noqa: PLC0415 as above
+        from OpenGLContext.scenegraph.lightmap import lightmap_strength  # noqa: PLC0415 as above
         from OpenGLContext.scenegraph.shape import Shape  # noqa: PLC0415 the scenegraph imports the passes
         from OpenGLContext.scenegraph.texturelayers import is_layered, texture_layers  # noqa: PLC0415 as above
         from OpenGLContext.scenegraph.texturemapping import texture_mapping  # noqa: PLC0415 as above
@@ -525,7 +526,7 @@ class ShapeDrawMixin:
         alpha = 1.0 - float(getattr(material, 'transparency', 0.0) or 0.0)
         channel = isinstance(source_of(material), ChannelMaterial)
         transmission = float(getattr(material, 'transmission', 0.0) or 0.0) if channel else 0.0
-        lightmap = float(getattr(material, 'lightmapStrength', 1.0) or 0.0) if channel else 0.0
+        lightmap = lightmap_strength(material) if channel else 0.0
         fill = shape.fillStyle()
         key = (mapping.key, impostor, alpha, code, cutoff, channel, transmission, lightmap, fill)
         look = Look(material, appearance, mapping, impostor, alpha, code, cutoff, channel, transmission, lightmap, fill,
@@ -572,6 +573,8 @@ class ShapeDrawMixin:
         sampled = 0
         for channel, _unit, _texture in found:
             sampled |= pbrpass.PBR_TEXTURE_BITS[channel]
+        if sampled & pbrpass.PBR_TEXTURE_BITS['lightmap'] and getattr(textures.get('lightmap'), 'directional', False):
+            sampled |= pbrpass.LIGHTMAP_DIRECTIONAL_BIT
         material = look.material
         phong = (isinstance(material, AppearanceMaterial) and material.x3dLit
                  and hasattr(material.material, 'diffuseColor'))

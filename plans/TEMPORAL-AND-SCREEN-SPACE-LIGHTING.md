@@ -117,6 +117,92 @@ Differences from the design above, and what is open:
 - A window of several views or of layers is not resolved and ignores `renderScale`.
 - WebGPU does not run these passes; the GLES backend refuses them where it has fewer than seven draw buffers.
 - Phase 11 (SSGI) has no go: the costs above are what a decision would be made from.
+- Lightmaps (phase 9) are built; see "Lightmap track" below.
+
+## Lightmap track (phase 9, branch `lightmaps`, 2026-11-27)
+
+Built, with tests:
+
+- `passes/lightmapcoding.py` and `shaders/_lightmap_directional_inc.glsl`: ambient colour, a dominant
+  direction and its colour in two RGBA8 images (the first holds the ambient irradiance and the red share
+  of the directional colour; the second the direction scaled by the root of the directional strength and
+  the green share). The two images are bound as one texture, the second beside the first, so the lit
+  program needs no sampler beyond the lightmap's (the 16-sampler budget has none to spare). The shader's
+  decode is held to the NumPy one by a rendered test. Round trip error: ambient under 3 per cent from 0.25
+  upward, direction under 0.4 degrees at full strength, directional colour 0.6 per cent of its mean.
+- `scenegraph/lightmap.py`: the `Lightmap` node (`texture`, `directionTexture`, `uvSet`, `intensity`),
+  the value of `PhysicalMaterial.lightmap`, in X3D's `OpenGLContext` component; the glTF material
+  extension `OGLC_materials_lightmap` ([GLTF-ENGINE-HOOKS.md](GLTF-ENGINE-HOOKS.md)); the sample
+  `docs/samples/nodes/Lightmap.x3d`.
+- `pbr.frag`: one include, one `#define` (bit 23 of `materialTextures`) and a branch in the
+  `hasLightmap` block. A directional lightmap replaces the environment's diffuse term and a light grid
+  does not touch a lightmapped surface; an irradiance-only lightmap is added to the environment as
+  before.
+- `passes/lightmapbake.py` (no GL) and `passes/lightmapcapture.py`: `bake_lightmaps(context, shapes)`.
+  Layout by charts and shelf packing; direct light per texel with shadows from ray tests; bounces from
+  radiance cubes the pass captures at a coarse lattice of texels, reduced to ambient cubes and
+  interpolated. A baked room matches the room lit by its lamp within 4 per cent of its mean, and
+  turning a normal map changes the baked room's picture about 80 times as much as it changes one with
+  irradiance alone (`tests/unit/test_lightmap_bake_room.py`).
+- `docs/lightmaps.rst`.
+
+Not done:
+
+- WGSL: the WebGPU pass draws a surface with a directional lightmap without it.
+- Direct light by ray tests against every triangle (about 20 million tests a second): a scene of
+  100 000 triangles wants a bounding volume hierarchy. A bake of a town tile is the work of
+  `openglcontext-editor`, which calls the same functions per tile and writes the images through the
+  glTF extension.
+- A lightmap per shape needs a material per shape; a shared material cannot carry one.
+- Shadows are exact (ray tests) in the bake and soft-shadow-mapped in the dynamic render, so the
+  edge of a shadow differs by a texel.
+
+### Lightmap bake spike
+
+Question: gather the light that bounces once with a GPU radiance cube at each sample point (the
+hemicube), or with a CPU path tracer? `tools/lightmap_spike.py` gathers it both ways at 42 points
+spread over the surfaces of the test room (brick walls, a wood floor, a plaster ceiling, a sandstone
+table, one lamp; flat colours; llvmpipe, 256 bits, one thread) and compares each with the path tracer
+at 65 536 rays a point (8 192 for the larger scenes). The error is the sum of absolute differences over
+the points as a share of the reference's sum.
+
+| Triangles | Method | ms a point | Error |
+|---|---|---|---|
+| 24 | path tracer, 64 rays | 0.3 | 5.9 per cent |
+| 24 | path tracer, 256 rays | 0.6 | 3.1 |
+| 24 | path tracer, 1024 rays | 1.9 | 1.9 |
+| 24 | path tracer, 4096 rays | 7.0 | 0.9 |
+| 24 | path tracer, 16 384 rays | 37.8 | 0.4 |
+| 24 | cube, 8 texel faces | 4.5 | 8.0 |
+| 24 | cube, 16 texel faces | 4.6 | 6.8 |
+| 24 | cube, 32 texel faces | 4.8 | 6.7 |
+| 24 | cube, 64 texel faces | 5.7 | 6.6 |
+| 384 | path tracer, 256 rays | 5.8 | 3.1 |
+| 384 | path tracer, 1024 rays | 25.6 | 1.5 |
+| 384 | cube, 16 texel faces | 4.7 | 8.5 |
+| 1824 | path tracer, 256 rays | 38.7 | 2.5 |
+| 1824 | path tracer, 1024 rays | 158.3 | 1.4 |
+| 1824 | cube, 16 texel faces | 5.7 | 11.8 |
+
+What the numbers say:
+
+- The path tracer's cost grows with the triangle count (a ray against every triangle, no hierarchy):
+  at 256 rays it is faster than a cube below about 300 triangles and 7 times slower at 1824. The cube's
+  cost is flat, 4.5 to 5.7 ms, because the rasteriser does the intersection. A town tile has tens of
+  thousands of triangles.
+- The cube's error does not fall with its resolution (8.0 per cent at 8 texels to 6.6 at 64). What
+  remains is the engine's own shading, which the cube captures and the path tracer, a Lambert surface
+  with the 96 per cent diffuse share, does not: the mean of the cubes' answer is 6.3 per cent above the
+  path tracer's at 24 triangles and 9.9 per cent above at 1824. The bake is meant to hold what the
+  engine draws, so this is the lightmap's reference rather than its error. The quadrature error of
+  the cube is the 1.4 points between 8 and 64 texels.
+- 16 texels a face is the choice: 4.6 ms against 5.7 at 64 for 0.2 points of quadrature.
+
+Choice: the GPU cube for bounces, as the plan says. Direct light stays on the CPU because a point
+lamp is not in the cube (it is not geometry the pass draws) and its shadows are exact there. A bounding
+volume hierarchy for the direct light's ray tests is the first thing a larger bake needs; the same
+hierarchy would make the path tracer competitive again, and it is a second baker's work with no
+change to the lightmap format.
 
 ## Why this belongs in the engine
 
@@ -476,8 +562,9 @@ Baked indirect and static light for geometry that never moves, in the second UV 
 - Bake: GPU hemicube rendering from texel positions batched on a coarse sample grid and
   interpolated, with multi-bounce by iteration. A spike in phase 9 compares this against a path
   tracer on the CPU for time and quality on one town tile.
-- Runtime: a `Lightmap` node on a shape (`texture`, `uvSet`, `intensity`), and the cascade above.
-- Packing and UV generation are the baker's work, in `openglcontext-editor`.
+- Runtime: a `Lightmap` node on a material (`texture`, `directionTexture`, `uvSet`, `intensity`), and the cascade above.
+- Packing and UV generation are the baker's work. The engine holds them (`passes/lightmapbake.py`),
+  since a game bakes its own levels; `openglcontext-editor`'s tile baker calls them.
 
 ### Content I/O
 

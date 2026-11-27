@@ -813,11 +813,25 @@ class GLTFWriter:
         extensions = {} if glossy else self._material_extensions(material, texture_info)
         extensions.update(self._hook_extension(
             getattr(material, 'hook', None) or _reflector_hook(material)))
+        extensions.update(self._lightmap_extension(material))
         if extensions:
             entry.setdefault('extensions', {}).update(extensions)
             self._extensions_used.update(extensions)
         self._carry_extras(entry, _with_impostor(material))
         return entry
+
+    def _lightmap_extension(self, material: Any) -> dict:
+        """The ``OGLC_materials_lightmap`` block of a material with a lightmap that has an image."""
+        lightmap = getattr(material, 'lightmap', None)
+        if not lightmap or not lightmap.texture:
+            return {}
+        block: dict[str, Any] = {}
+        for key, texture in (('lightmapTexture', lightmap.texture), ('directionTexture', lightmap.directionTexture)):
+            if texture:
+                block[key] = {'index': self._add_texture(texture), 'texCoord': lightmap.coordinate_set}
+        if not _close(lightmap.strength, 1.0):
+            block['intensity'] = _factor(lightmap.strength)
+        return {'OGLC_materials_lightmap': block}
 
     def _hook_extension(self, hook: Any) -> dict:
         """An ``OGLC_hook`` block for a material or node that carries one.

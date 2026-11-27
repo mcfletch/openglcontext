@@ -1,0 +1,334 @@
+"""Baking a scene's static shapes into directional lightmaps.
+
+::
+
+    class Baker(Context):
+        windowSystemName = 'offscreen'
+        renderer = 'pbr'
+        def OnInit(self):
+            self.sg = sceneGraph(children=[lamp, room, table])
+
+    with Baker(size=(64, 64), ibl='off') as context:
+        for baked in bake_lightmaps(context, [room, table], bounces=1):
+            baked.install()
+
+:func:`bake_lightmaps` gives each shape a :class:`~OpenGLContext.scenegraph.lightmap.Lightmap`. The
+direct light of the scene's lamps is worked out for every texel, with shadows
+(:func:`~OpenGLContext.passes.lightmapbake.direct_irradiance`). The light that arrives after
+bouncing off other surfaces is read from radiance cubes the render pass captures at a coarse lattice
+of texels (:func:`capture_cubes`, through
+:meth:`~OpenGLContext.passes.zonepass.ZonesMixin.requestMirrorProbe`) and spread over the texels
+between; each further bounce draws the scene lit by the lightmaps the bounce before made, with its
+lamps off. The arithmetic is :mod:`OpenGLContext.passes.lightmapbake`; ``docs/lightmaps.rst`` has
+the limits.
+
+The context needs the PBR pass. Its environment is read as the scene draws it, so a bake of an
+enclosed room wants ``ibl='off'``: the sky's diffuse light reaches every surface of the scene
+unshadowed, and a room baked under it holds that light. A sky the background draws is seen by the
+captures through the openings it is visible through.
+"""
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass
+from typing import Any, Optional
+
+import numpy as np
+from PIL import Image
+
+from OpenGLContext.passes import lightmapbake, lightmapcoding
+from OpenGLContext.scenegraph import nodepath
+from OpenGLContext.scenegraph.imagedata import ImageDataTexture
+from OpenGLContext.scenegraph.lightmap import Lightmap
+from OpenGLContext.scenegraph.meshdata import geometry_arrays
+
+__all__ = ['BakedShape', 'bake_lightmaps', 'bake_lights', 'capture_cubes', 'scene_shapes']
+
+log = logging.getLogger(__name__)
+
+#: How far above a texel's surface its radiance cube is captured from, in the world's units.
+CAPTURE_LIFT = 0.02
+
+#: Frames a capture is given before it is given up.
+FRAMES_PER_CAPTURE = 10
+
+
+@dataclass
+class BakedShape:
+    """One shape's bake: the lightmap, and the geometry that carries its texture coordinates."""
+
+    shape: Any
+    lightmap: Lightmap
+    #: The shape's geometry where it had a second set of texture coordinates, else a copy of it
+    #: with the set the bake laid out (its vertices split along the charts).
+    geometry: Any
+    #: The layout generated for the shape; None where the shape brought its own coordinates.
+    layout: Optional[lightmapbake.Layout]
+    #: The texels some triangle covers: where each is in the atlas, its position and normal in the world.
+    texels: lightmapbake.Texels
+
+    def install(self) -> None:
+        """Draw the shape with its baked geometry and lightmap, on an appearance of its own."""
+        self.shape.geometry = self.geometry
+        self.lightmap.apply(self.shape)
+
+
+def _nodes(nodes: Sequence[Any], parent: Any) -> Iterator[tuple[Any, Any]]:
+    for node in nodes:
+        path = parent + node
+        yield node, path
+        children = getattr(node, 'renderedChildren', None)
+        if children is not None:
+            yield from _nodes(children(), path)
+
+
+def scene_shapes(root: Any) -> list[tuple[Any, np.ndarray]]:
+    """Every shape under ``root`` that draws triangles, with the row-vector matrix that places it in the world."""
+    found = []
+    for node, path in _nodes([root], nodepath.NodePath([])):
+        if getattr(node, 'geometry', None) is not None and geometry_arrays(node.geometry) is not None:
+            found.append((node, np.asarray(path.transformMatrix(), dtype=np.float64)))
+    return found
+
+
+def _triple(values: Any) -> tuple[float, float, float]:
+    return (float(values[0]), float(values[1]), float(values[2]))
+
+
+def bake_lights(root: Any) -> list[lightmapbake.BakeLight]:
+    """The punctual lights under ``root`` that are on, as the baker reads them, in the world."""
+    from OpenGLContext.passes.shaderpass import GLTF_ATTENUATION_FLOOR
+    from OpenGLContext.scenegraph import light as lights
+    found: list[lightmapbake.BakeLight] = []
+    for node, path in _nodes([root], nodepath.NodePath([])):
+        if not isinstance(node, (lights.DirectionalLight, lights.PointLight)) or not node.on:
+            continue
+        matrix = np.asarray(path.transformMatrix(), dtype=np.float64)
+        colour = _triple([float(c) * float(node.intensity) for c in node.color])
+        if isinstance(node, lights.DirectionalLight):
+            aim = np.asarray(node.direction, dtype=np.float64) @ matrix[:3, :3]
+            if np.linalg.norm(aim) > 0.0:
+                found.append(lightmapbake.BakeLight('directional', colour, direction=_triple(aim / np.linalg.norm(aim))))
+            continue
+        where = np.append(np.asarray(node.location, dtype=np.float64), 1.0) @ matrix
+        scale = float(max(np.linalg.norm(row) for row in matrix[:3, :3]))
+        radius = float(node.radius)
+        glTF = hasattr(node, '_gltf_range')
+        common: dict[str, Any] = dict(
+            position=_triple(where[:3]), attenuation=_triple(node.attenuation),
+            floor=GLTF_ATTENUATION_FLOOR if glTF else 1.0,
+            radius=radius * scale if np.isfinite(radius) else 0.0,
+            range=float(getattr(node, '_gltf_range', 0.0)))
+        if isinstance(node, lights.SpotLight):
+            aim = np.asarray(node.direction, dtype=np.float64) @ matrix[:3, :3]
+            if np.linalg.norm(aim) > 0.0:
+                cutoff = float(node.cutOffAngle)
+                found.append(lightmapbake.BakeLight(
+                    'spot', colour, direction=_triple(aim / np.linalg.norm(aim)),
+                    beam_width=float(getattr(node, 'beamWidth', cutoff)), cutoff=cutoff, **common))
+        else:
+            found.append(lightmapbake.BakeLight('point', colour, **common))
+    return found
+
+
+def capture_cubes(context: Any, centres: Any, size: int = 16,
+                  frames_per_capture: int = FRAMES_PER_CAPTURE,
+                  progress: Optional[Callable[[int, int], None]] = None) -> np.ndarray:
+    """The scene's radiance seen from each of ``centres``: ``(N, 6, size, size, 3)``, linear, in
+    :mod:`~OpenGLContext.passes.mirrorprobe`'s face order.
+
+    ``context`` is an open context whose pass captures probes. A capture that is not drawn within
+    ``frames_per_capture`` frames raises ``RuntimeError``.
+    """
+    from OpenGLContext.passes import renderpass
+    context.OnDraw(force=1)
+    flat = renderpass.current_pass()
+    if flat is None or not hasattr(flat, 'requestMirrorProbe'):
+        raise RuntimeError('the context drew no render pass that captures probes')
+    out = np.zeros((len(centres), 6, size, size, 3), dtype=np.float32)
+    for index, centre in enumerate(centres):
+        request = flat.requestMirrorProbe((float(centre[0]), float(centre[1]), float(centre[2])), size)
+        for _ in range(max(1, int(frames_per_capture))):
+            context.OnDraw(force=1)
+            if request.settled:
+                break
+        if request.faces is None:
+            raise RuntimeError('the radiance at %r was not captured' % (tuple(centre),))
+        out[index] = request.faces
+        if progress is not None:
+            progress(index + 1, len(centres))
+    return out
+
+
+def _world(arrays: Any, matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``(positions, normals, triangles)`` of a shape's arrays, placed in the world."""
+    positions = arrays.attributes['POSITION'].astype(np.float64) @ matrix[:3, :3] + matrix[3, :3]
+    normals = arrays.attributes['NORMAL'].astype(np.float64) @ np.linalg.inv(matrix[:3, :3]).T
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+    count = len(positions)
+    corners = (np.arange((count // 3) * 3) if arrays.indices is None
+               else np.asarray(arrays.indices, dtype=np.int64).ravel())
+    return positions, normals, corners.reshape(-1, 3)
+
+
+def _geometry_with(shape: Any, arrays: Any, layout: lightmapbake.Layout) -> Any:
+    """A mesh of ``shape``'s arrays cut along the charts of ``layout``, with the layout's coordinates as its second set."""
+    from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+    attributes = arrays.attributes
+    source = layout.source
+
+    def taken(name: str) -> Any:
+        return attributes[name][source] if name in attributes else None
+
+    return PBRMesh(
+        positions=taken('POSITION'), normals=taken('NORMAL'), texcoords=taken('TEXCOORD_0'),
+        tangents=taken('TANGENT'), colors=taken('COLOR_0'), indices=layout.triangles.astype(np.uint32).ravel(),
+        texcoords1=layout.uv.astype(np.float32), appearance=shape.appearance, solid=getattr(shape.geometry, 'solid', True))
+
+
+def _images(texels: lightmapbake.Texels, ambient: np.ndarray, direction: np.ndarray,
+            directional: np.ndarray) -> tuple[Image.Image, Image.Image, float]:
+    """The two images of the terms at ``texels``, dilated, and the intensity that scales them back."""
+    size = texels.size
+    peak = max(float(ambient.max(initial=0.0)), float(directional.mean(axis=1).max(initial=0.0)))
+    scale = max(1.0, peak / (0.98 * lightmapcoding.RANGE))
+    fields = []
+    for values in (ambient / scale, direction, directional / scale):
+        image = np.zeros((size, size, 3))
+        image[texels.pixel[:, 1], texels.pixel[:, 0]] = values
+        filled, _ = lightmapbake.dilate(image, texels.mask, iterations=3)
+        fields.append(filled)
+    first, second = lightmapcoding.encode(fields[0], fields[1], fields[2])
+    return Image.fromarray(first, 'RGBA'), Image.fromarray(second, 'RGBA'), scale
+
+
+class _Receiver:
+    """One shape being baked: its texels, and what a bounce adds to them."""
+
+    def __init__(self, shape: Any, matrix: np.ndarray, arrays: Any, density: float, max_size: int, size: int) -> None:
+        material = getattr(shape.appearance, 'material', None)
+        if not hasattr(material, 'lightmap'):
+            raise ValueError('a shape is baked into a PhysicalMaterial, and this one has %s' % (type(material).__name__,))
+        positions, normals, triangles = _world(arrays, matrix)
+        self.shape = shape
+        self.arrays = arrays
+        self.original_geometry = shape.geometry
+        self.original_appearance = shape.appearance
+        if 'TEXCOORD_1' in arrays.attributes:
+            self.layout = None
+            self.geometry = shape.geometry
+            uv = arrays.attributes['TEXCOORD_1'].astype(np.float64)
+            corners, atlas = triangles, int(size)
+            world_positions, world_normals = positions, normals
+            self.chart = lightmapbake.uv_islands(triangles)
+        else:
+            self.layout = lightmapbake.generate_layout(positions, normals, triangles, density, max_size)
+            self.geometry = _geometry_with(shape, arrays, self.layout)
+            uv, corners, atlas = self.layout.uv, self.layout.triangles, self.layout.size
+            world_positions, world_normals = positions[self.layout.source], normals[self.layout.source]
+            self.chart = self.layout.chart
+        self.texels = lightmapbake.texel_samples(uv, corners, world_positions, world_normals, atlas)
+        self.texel_chart = self.chart[self.texels.triangle]
+        self.direct = np.zeros((len(self.texels.pixel), 3))
+        self.vector = np.zeros((len(self.texels.pixel), 3, 3))
+        self.lightmap: Optional[Lightmap] = None
+
+    def lightmap_from(self, indirect: Optional[np.ndarray]) -> Lightmap:
+        """The lightmap of the direct light and ``indirect`` (an ambient cube a texel, or None for none)."""
+        irradiance, vector = self.direct, self.vector
+        if indirect is not None:
+            irradiance = irradiance + lightmapbake.cube_irradiance(indirect, self.texels.normal)
+            vector = vector + lightmapbake.cube_vector(indirect)
+        ambient, direction, directional = lightmapbake.fit_directional(vector, irradiance, self.texels.normal)
+        first, second, intensity = _images(self.texels, ambient, direction, directional)
+        return Lightmap(texture=ImageDataTexture(image=first), directionTexture=ImageDataTexture(image=second),
+                        intensity=intensity)
+
+
+def bake_lightmaps(context: Any, shapes: Sequence[Any], *, texels_per_unit: float = 16.0,
+                   max_size: int = 1024, size: int = 256, bounces: int = 1, sample_step: int = 8,
+                   cube_size: int = 16, progress: Optional[Callable[[str, int, int], None]] = None
+                   ) -> list[BakedShape]:
+    """A :class:`BakedShape` for each of ``shapes``, which are shapes of ``context``'s scene.
+
+    ``texels_per_unit`` and ``max_size`` lay out a shape without a second texture coordinate set
+    (:func:`~OpenGLContext.passes.lightmapbake.generate_layout`); a shape that has one is baked
+    into an atlas of ``size`` texels a side, and its coordinates must not overlap. ``bounces`` is
+    how many times light bounces off the shapes: 0 bakes the lamps' direct light alone. Each
+    bounce captures a radiance cube of ``cube_size`` texels a face at every ``sample_step``-th texel of
+    each chart and spreads the result over the texels between.
+
+    The scene's lamps that are on and the triangles of every shape in it are the direct light and
+    the shadows. The shapes the scene is left as it was found; :meth:`BakedShape.install` gives a
+    shape its lightmap. A shape the scene has that is not in ``shapes`` is not lit by the bounces,
+    since each draws the scene lit by lightmaps alone.
+    """
+    if not shapes:
+        return []
+    root = context.getSceneGraph()
+    placed = {id(shape): (shape, matrix) for shape, matrix in scene_shapes(root)}
+    missing = [shape for shape in shapes if id(shape) not in placed]
+    if missing:
+        raise ValueError('%d of the shapes are not in the context\'s scene or draw no triangles' % len(missing))
+    occluders = []
+    for shape, matrix in placed.values():
+        positions, _normals, triangles = _world(geometry_arrays(shape.geometry), matrix)
+        occluders.append(positions[triangles])
+    solids = np.concatenate(occluders) if occluders else np.zeros((0, 3, 3))
+    lights = bake_lights(root)
+    receivers = []
+    for shape in shapes:
+        _shape, matrix = placed[id(shape)]
+        receivers.append(_Receiver(shape, matrix, geometry_arrays(shape.geometry), texels_per_unit, max_size, size))
+    extent = float(np.ptp(solids.reshape(-1, 3), axis=0).max()) if len(solids) else 1.0
+    for index, receiver in enumerate(receivers):
+        receiver.direct, receiver.vector = lightmapbake.direct_irradiance(
+            receiver.texels.position, receiver.texels.normal, lights, solids,
+            bias=max(1e-4, 1e-3 * extent), reach=10.0 * max(extent, 1.0))
+        if progress is not None:
+            progress('direct', index + 1, len(receivers))
+    current = [receiver.lightmap_from(None) for receiver in receivers]
+    from OpenGLContext.scenegraph import light as lamps
+    switched = [light for light, _path in _nodes([root], nodepath.NodePath([]))
+                if isinstance(light, (lamps.DirectionalLight, lamps.PointLight)) and light.on]
+    weights = lightmapbake.ambient_cube_weights(cube_size)
+    try:
+        for bounce in range(int(bounces)):
+            if bounce:
+                for light in switched:
+                    light.on = False
+                for receiver, lightmap in zip(receivers, current):
+                    receiver.shape.geometry = receiver.geometry
+                    lightmap.apply(receiver.shape)
+            samples, centres = [], []
+            for receiver in receivers:
+                chosen = lightmapbake.sample_lattice(receiver.texels, receiver.texel_chart, int(sample_step))
+                samples.append(chosen)
+                centres.append(receiver.texels.position[chosen] + receiver.texels.normal[chosen] * CAPTURE_LIFT)
+            stage = 'bounce %d' % (bounce + 1)
+
+            def captured(done: int, total: int, stage: str = stage) -> None:
+                if progress is not None:
+                    progress(stage, done, total)
+
+            faces = capture_cubes(context, np.concatenate(centres), cube_size, progress=captured)
+            cubes = np.einsum('ks,nsc->nkc', weights, faces.reshape(len(faces), -1, 3).astype(np.float64))
+            at = 0
+            current = []
+            for receiver, chosen in zip(receivers, samples):
+                mine = cubes[at:at + len(chosen)]
+                at += len(chosen)
+                indirect = lightmapbake.interpolate_samples(
+                    receiver.texels.pixel[chosen], receiver.texel_chart[chosen], mine,
+                    receiver.texels.pixel, receiver.texel_chart)
+                current.append(receiver.lightmap_from(indirect))
+    finally:
+        for light in switched:
+            light.on = True
+        for receiver in receivers:
+            receiver.shape.geometry = receiver.original_geometry
+            receiver.shape.appearance = receiver.original_appearance
+    return [BakedShape(receiver.shape, lightmap, receiver.geometry, receiver.layout, receiver.texels)
+            for receiver, lightmap in zip(receivers, current)]
+

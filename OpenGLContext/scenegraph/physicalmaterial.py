@@ -34,6 +34,7 @@ from OpenGLContext.passes import shapestate
 from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render.compat import Face
 from OpenGLContext.scenegraph import materialextensions
+from OpenGLContext.scenegraph.lightmap import Lightmap, lightmap_of, nested_nodes
 from OpenGLContext.scenegraph.materialextensions import ExtensionValue
 
 #: The texture field of each channel the PBR pass binds, by channel name.
@@ -125,8 +126,19 @@ class ChannelMaterial:
                 value = getattr(self, name)
                 if value:
                     channels[channel] = value
+            self.derive_textures(holder, channels)
             found = holder.data = types.MappingProxyType(channels)
         return found
+
+    def derive_textures(self, holder: Any, channels: "dict[str, Any]") -> None:
+        """Add the channels the material's other nodes supply to `channels`, and make `holder` watch them
+
+        A material class whose textures come from more than its texture fields overrides this.
+        """
+
+    def nested(self) -> "tuple[Any, ...]":
+        """The nodes held in fields of the material that the draw is also made from"""
+        return ()
 
     def texture(self, channel: str) -> Any:
         """The texture node of `channel`, or None"""
@@ -159,6 +171,8 @@ class ChannelMaterial:
                     holder.depend(self, declared)
             if hasattr(self, 'extensions'):
                 materialextensions.depend(holder, self)
+            for inner in self.nested():
+                inner.watch(holder)
         return int(self.__dict__.get('_version', 0))
 
     def watch_fields(self, holder: Any) -> None:
@@ -273,6 +287,11 @@ class PhysicalMaterial(ChannelMaterial, xite.PhysicalMaterial):
     # baseTextureMapping, and the extensions' maps, kept in their nodes.
     lightmapTexture = _texture_field('lightmapTexture')
     lightmapTextureMapping = _mapping_field('lightmapTexture')
+    #: A `Lightmap`: light baked into the surfaces drawn with this material, in place of the
+    #: environment's diffuse light and the light grid. Its image is the lightmap channel's
+    #: texture, and its `uvSet` that channel's texture coordinates; `lightmapStrength` still
+    #: scales the light, by the product with the node's `intensity`.
+    lightmap = field.newField('lightmap', 'SFNode', 1, node.NULL, requiredTypes=(Lightmap,))
     transmissionTexture = ExtensionValue('transmissionTexture')
     transmissionTextureMapping = ExtensionValue('transmissionTextureMapping')
     iridescenceTexture = ExtensionValue('iridescenceTexture')
@@ -313,6 +332,29 @@ class PhysicalMaterial(ChannelMaterial, xite.PhysicalMaterial):
     extras: "dict[str, Any]"
     #: An `OGLC_hook` block: what an application was told to make of the surface.
     hook: "dict[str, Any]"
+
+    def nested(self) -> "tuple[Any, ...]":
+        return tuple(nested_nodes(self))
+
+    def derive_textures(self, holder: Any, channels: "dict[str, Any]") -> None:
+        """The lightmap channel from the `lightmap` node, which takes it over from `lightmapTexture`"""
+        holder.depend(self, 'lightmap')
+        found = lightmap_of(self)
+        if found is None:
+            return
+        found.watch(holder)
+        texture = found.texture_for_pass()
+        if texture is not None:
+            channels['lightmap'] = texture
+        else:
+            channels.pop('lightmap', None)
+
+    def textureMapping(self, channel: str) -> str:
+        """The mapping label of `channel`'s map; the lightmap channel's is its node's `uvSet` where there is one"""
+        found = lightmap_of(self) if channel == 'lightmap' else None
+        if found is not None:
+            return 'TEXCOORD_%d' % found.coordinate_set if found.coordinate_set else ''
+        return super().textureMapping(channel)
 
     def render(self, mode: Any = None) -> float:
         """Set the fixed-function material from the factors; the alpha it draws with

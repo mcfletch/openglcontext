@@ -33,6 +33,7 @@ import os
 import shutil
 import sys
 from collections.abc import Callable, Collection, Iterable
+from typing import Any
 
 from OpenGLContext import atomicfiles
 from OpenGLContext.bin.x3d_regression import SAMPLE_FRAMES
@@ -42,6 +43,7 @@ __all__ = [
     'Sample',
     'class_sections',
     'find',
+    'load',
     'problems',
     'publish_images',
     'section',
@@ -86,9 +88,7 @@ class Sample:
 
     def meta(self) -> dict[str, str]:
         """The ``head`` ``meta`` entries of the document, by name."""
-        from vrml.x3d import files  # noqa: PLC0415 only when a sample is read
-
-        return {item.name: item.content for item in files.load(self.path).meta}
+        return {item.name: item.content for item in load(self.path).meta}
 
     @property
     def frames(self) -> int | None:
@@ -99,6 +99,19 @@ class Sample:
     @property
     def interactive(self) -> bool:
         return self.meta().get(INTERACTIVE, '').lower() == 'true'
+
+
+def load(path: str) -> Any:
+    """The scene of the sample at ``path``, built from the engine's classes where it has them.
+
+    A sample of one of the engine's own nodes (``Lightmap``) and the engine's fields of an X3D node
+    are read through them.
+    """
+    from vrml.x3d import files  # noqa: PLC0415 only when a sample is read
+
+    from OpenGLContext.loaders import x3d  # noqa: PLC0415 only when a sample is read
+
+    return files.load(path, prototypes=x3d.prototypes())
 
 
 def find(directory: str = SAMPLES) -> list[Sample]:
@@ -132,11 +145,9 @@ def unsampled(samples: Iterable[Sample], wanted: Iterable[str] | None = None) ->
 
 def problems(sample: Sample) -> list[str]:
     """What the loader reports against the sample other than information, as messages."""
-    from vrml.x3d import files  # noqa: PLC0415 only when a sample is read
-
     return [
         'line %d: %s: %s' % (problem.line, problem.severity, problem.message)
-        for problem in files.load(sample.path).problems
+        for problem in load(sample.path).problems
         if problem.severity != 'info' and not any(note in problem.message for note in EXPECTED)
     ]
 

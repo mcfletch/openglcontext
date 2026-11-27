@@ -416,6 +416,15 @@ OpenGLContext/
 │   │                 # drawn into
 │   ├── zonebake.py   # Every capturing zone captured once and read back,
 │   │                 # for a world to ship as image lights -- docs/zones.rst
+│   ├── lightmapcoding.py  # The directional lightmap's texels: ambient light, a
+│   │                 # dominant direction and its colour in two RGBA8 images,
+│   │                 # encoded and decoded -- no GL -- docs/lightmaps.rst#lightmap-directional
+│   ├── lightmapbake.py  # The arithmetic of baking lightmaps: charts and packing,
+│   │                 # texels, direct light with shadows, radiance cubes, the
+│   │                 # fit to the directional terms -- no GL -- docs/lightmaps.rst#lightmap-bake
+│   ├── lightmapcapture.py  # bake_lightmaps: a scene's static shapes baked into
+│   │                 # Lightmap nodes, the bounces captured by the render pass
+│   │                 # -- docs/lightmaps.rst#lightmap-bake
 │   ├── layerguard.py # An optional frame layer, switched off at its first
 │   │                 # failure while the frame is drawn without it
 │   ├── shadow*.py    # Shadow mapping -- docs/shadows.rst
@@ -736,6 +745,8 @@ OpenGLContext/
 │   │                 # finely over the coarse terrain -- docs/terrain.rst
 │   ├── varied.py     # Varied: a node's copy with some fields changed
 │   ├── lightgrid.py  # Baked irradiance grid: lights what a lightmap cannot
+│   ├── lightmap.py   # Lightmap: light baked into a material's surfaces, and the
+│   │                 # texture the pass binds for it -- docs/lightmaps.rst
 │   ├── zone.py       # Zone and its settings nodes; placing a frame's zones
 │   │                 # -- docs/zones.rst
 │   ├── zones.py      # Zones' arithmetic: shapes, distances, layering -- no GL

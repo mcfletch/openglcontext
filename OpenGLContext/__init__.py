@@ -198,6 +198,7 @@ Node( 'IndexedFaceSet', 'OpenGLContext.scenegraph.indexedfaceset.IndexedFaceSet'
 Node( 'IndexedLineSet', 'OpenGLContext.scenegraph.indexedlineset.IndexedLineSet' )
 Node( 'Inline', 'OpenGLContext.scenegraph.inline.Inline' )
 Node( 'InlineGeometry', 'OpenGLContext.scenegraph.inlinegeometry.InlineGeometry' )
+Node( 'Lightmap', 'OpenGLContext.scenegraph.lightmap.Lightmap' )
 Node( 'LocalFog', 'OpenGLContext.scenegraph.fog.LocalFog' )
 Node( 'LoadSensor', 'OpenGLContext.scenegraph.x3druntime.LoadSensor' )
 Node( 'LOD', 'OpenGLContext.scenegraph.lod.LOD' )
