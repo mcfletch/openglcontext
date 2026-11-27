@@ -152,8 +152,9 @@ def lit_groups(group: tuple[BindingLayout, ...], layers: bool) -> tuple[BindingL
 
 
 FRAME_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),)
-#: The motion pass's frame group: the frame block and the table of the matrices of the draws that moved.
-MOTION_FRAME_GROUP = (*FRAME_GROUP, webgpumotion.FRAME_BINDING)
+#: The motion pass's frame group: the frame block, the table of the matrices of the draws that moved, the joint palette of the frame before
+#: and the model-view each instance of an instanced draw had.
+MOTION_FRAME_GROUP = (*FRAME_GROUP, *webgpumotion.FRAME_BINDINGS)
 #: A draw of lines, points, a background or a shadow caster reads its object block alone.
 PLAIN_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),)
 #: A lit surface: the object block, the coordinate mapping, a texture and sampler for each of
@@ -427,6 +428,14 @@ class _Draw:
     pick_node: Any = None
     #: What stands for the path of a shape's draw from frame to frame, which the motion of its place is kept by (it holds neither the path nor the shape).
     motion_token: Optional[object] = None
+    #: For an instanced draw: the shapes it stands for, which the motion pass finds the instances' motion by; None for a draw that has none to find.
+    movers: Optional[webgpumotion.Movers] = None
+    #: Whether an instanced draw stands for this shape's draw, which the motion pass then draws as part of the instanced draw.
+    grouped = False
+    #: For a draw of the motion pass that draws an instanced draw again: that draw, whose records and first instance it shares, and the model-view
+    #: each instance had a frame ago.
+    source: Optional['_Draw'] = None
+    before = b''
 
     def __init__(self, mesh: Optional[_Mesh], block: bytes, resources: Optional[_Resources],
                  cull: str, front_face: str, blended: bool, depth: float,
@@ -882,7 +891,7 @@ class WebGPUPass:
         #: pass draws into, the table of the matrices it reads, and whether the pass being encoded is that pass.
         self._shape_motion = webgpumotion.ShapeHistory()
         self._motion: Optional[webgpumotion.MotionTexture] = None
-        self._motion_table: Optional[Buffer] = None
+        self._motion_buffers: Optional[webgpumotion.MotionBuffers] = None
         self._moving = False
         #: Ambient occlusion (``ambientOcclusion``), made when the option is first on, and the frames it has been run for.
         self._occlusion: Optional[webgpuambientocclusion.WebGPUAmbientOcclusion] = None
@@ -1196,6 +1205,8 @@ class WebGPUPass:
             if scene is not None:
                 assert self._temporal is not None
                 shown = self._temporal.resolve(frame, scene, corrected, self.encode_motion(device, frame, planned, depth, maps, cubes))
+                if self._skin is not None:
+                    self.motion_buffers(device).keep(frame, self._skin)
             if self._temporal is not None:
                 self._temporal.stop_timing(frame)
             image = shown or corrected or (scene.color if scene is not None else chain.scene)
@@ -1960,6 +1971,8 @@ class WebGPUPass:
         else:
             self._shape_motion.forget()
             self._motion = None
+            if self._motion_buffers is not None:
+                self._motion_buffers.forget()
         planned.tone = tonemapping.operator_code(shown.operator)
         planned.linear = tonemapping.color_space_code(shown.color_space) != 0
         planned.reads_shadows = reads_shadows
@@ -1971,24 +1984,71 @@ class WebGPUPass:
         """Find the opaque lit draws of the frame that moved on their own, and make the draws and the table of the motion pass.
 
         ``draws`` are the shapes' draws before instancing collapses them, ``model_view`` and ``projection`` the camera's without a jitter.
-        An instanced shape, an impostor, water and a draw of edges or corners are left to the camera's motion.
+        A shape moved when its transform or its pose changed. A draw of one shape is drawn alone; an instanced draw is drawn whole where any
+        shape it stands for moved, with the model-view each instance had. An impostor, water and a draw of edges or corners are left to the
+        camera's motion.
         """
-        moving = [each for each in draws
-                  if each.kind == 'mesh' and not each.blended and not each.glass and each.wire is None and each.placements is None
-                  and not each.waved and not each.features & (webgpustate.WAVES | webgpustate.CARDS)
-                  and each.motion_token is not None and each.world is not None]
-        found = self._shape_motion.step([each.motion_token for each in moving], [each.world for each in moving],
-                                        model_view, projection)
-        if not found.rows:
+        singles = [each for each in draws
+                   if each.kind == 'mesh' and not each.blended and not each.glass and each.wire is None and each.placements is None
+                   and not each.waved and not each.features & (webgpustate.WAVES | webgpustate.CARDS) and not each.grouped
+                   and each.motion_token is not None and each.world is not None]
+        groups = [each for each in planned.draws
+                  if each.instanced and each.kind == 'mesh' and each.movers is not None
+                  and not each.features & (webgpustate.WAVES | webgpustate.CARDS)]
+        tokens = [each.motion_token for each in singles]
+        poses = [self.pose_stamp(each.skin) for each in singles]
+        worlds = [np.asarray([each.world for each in singles], dtype=np.float64).reshape(-1, 4, 4)]
+        for group in groups:
+            assert group.movers is not None
+            tokens.extend(group.movers.tokens)
+            poses.extend(group.movers.poses)
+            worlds.append(group.movers.worlds)
+        found = self._shape_motion.step(tokens, np.concatenate(worlds), model_view, projection, poses)
+        if not found.rows or found.camera is None:
             return
-        for place, row in enumerate(found.rows):
-            draw = moving[row]
+        place = 0
+        for row in found.rows:
+            if row >= len(singles):
+                break
+            draw = singles[row]
             made = _Draw(draw.mesh, draw.block, draw.resources, draw.cull, draw.front_face, False, draw.depth,
                          kind='mesh', mapping=draw.mapping, extras=draw.extras)
             made.skin, made.features, made.first_instance = draw.skin, draw.features, place
             planned.motion_draws.append(made)
+            place += 1
+        first = len(singles)
+        for group in groups:
+            assert group.movers is not None
+            end = first + len(group.movers.tokens)
+            if found.changed[first:end].any():
+                planned.motion_draws.append(self.instanced_motion_draw(group, found.then[first:end], found.camera))
+            first = end
         planned.motion_table = webgpumotion.table(webgpuscene.webgpu_clip(projection), webgpuscene.webgpu_clip(found.projection),
-                                                  found.model_views)
+                                                  found.model_views[:place])
+
+    @staticmethod
+    def instanced_motion_draw(group: _Draw, then: np.ndarray, camera: np.ndarray) -> _Draw:
+        """The motion pass's draw of the instanced draw ``group``: its records are the ones the colour pass reads, and each instance has the model-view it had a frame ago.
+
+        ``then`` is the world transform each shape ``group`` stands for had a frame ago and ``camera`` the model-view of that frame.
+        """
+        assert group.movers is not None
+        made = _Draw(group.mesh, b'', group.resources, group.cull, group.front_face, False, group.depth,
+                     kind='mesh', mapping=group.mapping, extras=group.extras)
+        made.instanced, made.instances = True, group.instances
+        made.skin, made.features = group.skin, group.features
+        made.source = group
+        made.before = webgpumotion.instance_bytes(group.movers, then, camera)
+        return made
+
+    def pose_stamp(self, skin: Any) -> object:
+        """A value that is the same for as long as the pose of the skinned geometry ``skin`` is: its ``skin_version``; None for a mesh that is not skinned.
+
+        A pose a compute pass writes (``skin_is_computed``) is new in every frame.
+        """
+        if skin is None:
+            return None
+        return self._frames if skin.skin_is_computed else skin.skin_version
 
     def screen_space_options(self, context: Any) -> tuple[bool, bool, bool]:
         """Whether the frame being planned applies ``ambientOcclusion``, ``screenSpaceReflections`` and ``screenSpaceGI``: the option is on and the device can.
@@ -2923,6 +2983,7 @@ class WebGPUPass:
         draw.instanced, draw.instances = True, len(group)
         draw.skin = first.skin
         draw.instance_blocks = blocks
+        draw.movers = group.movers(self._frames)
         self._crowd_draws.append(draw)
         self.stats.instanceGroups += 1
         self.stats.instances += len(group)
@@ -2986,6 +3047,10 @@ class WebGPUPass:
         draw.instanced, draw.instances = True, len(indices)
         draw.skin = first.skin
         draw.instance_blocks = b''.join(blocks)
+        draw.movers = webgpumotion.Movers(
+            [webgpumotion.token_of(entries[index][3]) for index in indices],
+            np.asarray([entries[index][2] for index in indices], dtype=np.float64).reshape(-1, 4, 4),
+            [self.pose_stamp(entries[index][1].skin) for index in indices])
         self._crowd_draws.append(draw)
         self.stats.instanceGroups += 1
         self.stats.instances += len(indices)
@@ -3654,14 +3719,15 @@ class WebGPUPass:
                 continue
             used += count
             made.append(self.instanced_draw(members, count))
+            for member in members:
+                member.grouped = True
             self.stats.instanceGroups += 1
             self.stats.instances += count
         order = {draw: index for index, draw in enumerate(draws)}
         singles.sort(key=order.__getitem__)
         return made + singles
 
-    @staticmethod
-    def instanced_draw(members: list[_Draw], count: int) -> _Draw:
+    def instanced_draw(self, members: list[_Draw], count: int) -> _Draw:
         """One draw of ``members``, ``count`` instances counting each placement, in place of a draw each."""
         head = members[0]
         draw = _Draw(head.mesh, b'', head.resources, head.cull, head.front_face, False, head.depth,
@@ -3674,6 +3740,11 @@ class WebGPUPass:
             member.block if member.placements is None
             else webgpuscene.placed_blocks(member.model_view, member.placements, member.tail)
             for member in members)
+        if all(member.motion_token is not None and member.world is not None for member in members):
+            draw.movers = webgpumotion.Movers(
+                [member.motion_token for member in members], np.asarray([member.world for member in members], dtype=np.float64),
+                [self.pose_stamp(member.skin) for member in members],
+                None if all(member.placements is None for member in members) else [member.placements for member in members])
         return draw
 
     def static_for(self, device: Device, shape: Any) -> _Static:
@@ -4409,8 +4480,7 @@ class WebGPUPass:
                 constants.update(webgpugbuffer.CONSTANTS)
             if self._moving:
                 # How far the surface moved since the frame before, in the motion texture, against the depth the colour passes left.
-                entries = ('vertex_skinned_pick' if draw.skin is not None else 'vertex_pick_mapped' if draw.extras else 'vertex_pick',
-                           webgpumotion.ENTRY)
+                entries = webgpumotion.entries(draw.instanced, draw.skin is not None, draw.extras)
                 blend, color, extra = None, webgpumotion.FORMAT, ()
                 depth = webgpumotion.DEPTH
                 groups = (MOTION_FRAME_GROUP, *groups[1:])
@@ -4673,7 +4743,7 @@ class WebGPUPass:
         return gbuffer
 
     def encode_motion(self, device: Device, frame: Frame, plan: _Planned, depth: Texture, maps: Texture, cubes: Texture) -> Optional[Texture]:
-        """The motion pass: the draws of ``plan`` that moved on their own, drawn alone against ``depth`` as the colour passes left it.
+        """The motion pass: the draws of ``plan`` that moved on their own, drawn against ``depth`` as the colour passes left it.
 
         The texture is that of ``depth``'s size and holds, where a draw wrote it, how far the surface moved since the frame before. None where
         nothing moved.
@@ -4683,11 +4753,16 @@ class WebGPUPass:
         size = (depth.width, depth.height)
         if self._motion is None or self._motion.size != size:
             self._motion = webgpumotion.MotionTexture(device, size)
-        table = plan.motion_table
-        if self._motion_table is None or self._motion_table.size < len(table):
-            self._motion_table = device.create_buffer(BufferUsage.STORAGE, size=max(len(table), 2 * (self._motion_table.size if self._motion_table else 0)))
-            self._groups.clear()
-        self._motion_table.write(table)
+        buffers = self.motion_buffers(device)
+        buffers.write_table(plan.motion_table)
+        spans = []
+        for draw in plan.motion_draws:
+            if draw.source is not None:
+                draw.first_instance = draw.source.first_instance
+                spans.append((draw.first_instance, draw.before))
+        buffers.write_instances(spans)
+        if any(draw.skin is not None for draw in plan.motion_draws):
+            buffers.prepare(frame, self._skin)
         self._shadow_slot = self._shadow_off_slot
         self._moving = True
         try:
@@ -4696,6 +4771,12 @@ class WebGPUPass:
         finally:
             self._moving = False
         return self._motion.texture
+
+    def motion_buffers(self, device: Device) -> webgpumotion.MotionBuffers:
+        """The buffers the motion pass reads, made on first use."""
+        if self._motion_buffers is None:
+            self._motion_buffers = webgpumotion.MotionBuffers(device)
+        return self._motion_buffers
 
     def encode_screen_space(self, context: Any, device: Device, frame: Frame, plan: _Planned, lit: Texture, depth: Texture,
                             gbuffer: webgpugbuffer.GBufferTextures) -> Optional[Texture]:
@@ -4844,7 +4925,7 @@ class WebGPUPass:
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(
-                    device, pipeline, 0, ('frame', kind, self._motion_table if self._moving else None),
+                    device, pipeline, 0, ('frame', kind, self._motion_buffers.bound() if self._moving and self._motion_buffers else None),
                     functools.partial(self.frame_bindings, frames), used),
                     offsets=(frame_index * self._frame_stride,))
                 if draw.kind == 'mesh':
@@ -4886,11 +4967,11 @@ class WebGPUPass:
                                     instances=draw.instances, first_instance=draw.first_instance)
 
     def frame_bindings(self, frames: Buffer) -> list[Any]:
-        """The bindings of group 0: the frame block, and in the motion pass the table of the matrices the draws that moved read."""
+        """The bindings of group 0: the frame block, and in the motion pass the buffers it reads (:class:`~OpenGLContext.passes.webgpumotion.MotionBuffers`)."""
         bindings: list[Any] = [BufferBinding(0, frames, size=webgpuscene.FRAME_BYTES)]
         if self._moving:
-            assert self._motion_table is not None
-            bindings.append(BufferBinding(1, self._motion_table))
+            assert self._motion_buffers is not None
+            bindings.extend(self._motion_buffers.bindings())
         return bindings
 
     def encode_overlay(self, context: Any, frame: Frame, color: Texture) -> None:

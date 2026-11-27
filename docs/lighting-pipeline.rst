@@ -202,7 +202,9 @@ Limits
   frame with more instances in moving groups than a texel buffer addresses draws the rest of them with the
   camera's motion alone. An octahedral impostor's card moves as the object's origin does.
   On WebGPU a pass of its own draws the motion of the opaque lit shapes that moved, with or without the
-  G-buffer options (:ref:`webgpu-motion`); a skinned figure and an instanced group there move by the camera and their modelview alone.
+  G-buffer options (:ref:`webgpu-motion`). A skinned figure there carries its pose's motion from a copy of the joint palette kept
+  at the end of each resolved frame, and an instanced group or crowd draws whole, with the modelview of each instance a frame
+  ago, in a frame in which any of its shapes moved; a placement that moves within an ``InstancedShape`` is not followed there either.
 - A frame the resolve fails to draw is shown as drawn, and the option stays off from then on.
 - Mirror, water and zone-capture views are drawn without jitter, and the mip bias applies to their
   textures too.
@@ -330,7 +332,7 @@ log says once that the option is off and why.
    * - Own motion of shapes
      - yes, in the G-buffer, so with ``ambientOcclusion`` or ``screenSpaceReflections`` on
      - as ``gl``
-     - yes, in a pass of the shapes that moved (:ref:`webgpu-motion`), in every resolved frame; a skinned figure moves by its modelview alone
+     - yes, in a pass of the shapes that moved (:ref:`webgpu-motion`), in every resolved frame; skinned figures, instanced groups and crowds included
 
 On WebGPU the screen-space options correct a window of one view; a window of several views or of layers is drawn without them.
 Pointer events do not stop them. Terrain and the vegetation meshes and clumps write the G-buffer as they do on GL; vegetation cards,
