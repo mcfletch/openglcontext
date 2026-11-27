@@ -93,8 +93,8 @@ class LightingLab:
             definition.ambientOcclusionRadius = min(RADII[1], max(RADII[0], radius))
             return 'occlusion radius %.2f m' % definition.ambientOcclusionRadius
         if key == 'm':
-            now = float(definition.renderScale)
-            nearest = min(range(len(SCALES)), key=lambda at: abs(SCALES[at] - now))
+            scale = float(definition.renderScale)
+            nearest = min(range(len(SCALES)), key=lambda at: abs(SCALES[at] - scale))
             definition.renderScale = SCALES[(nearest + 1) % len(SCALES)]
             return 'render scale %.3f' % definition.renderScale
         return ''
