@@ -2450,7 +2450,7 @@ Reflections
 * The G-buffer pass walks the opaque lit draws a second time. Occlusion then records 2 full-screen draws, and reflections one
   draw a level of the pyramid, 4 more (trace, resolve, correction, the kept depth) and a texture copy.
 
-Tests: ``tests/unit/test_webgpu_gbuffer.py`` (the sphere of ``test_gbuffer.py``, instanced draws, document materials),
+Tests: ``tests/unit/test_webgpu_gbuffer.py`` (the sphere of ``test_gbuffer.py``, instanced and skinned draws, a planar reflector, document materials),
 ``tests/unit/test_webgpu_ambient_occlusion.py`` and ``tests/unit/test_webgpu_screen_space_reflections.py`` (the synthetic
 frames of the GL tests, and the pyramid at odd sizes), ``tests/unit/test_webgpu_ambient_occlusion_frame.py`` and
 ``tests/unit/test_webgpu_screen_space_reflections_frame.py`` (context frames), and ``tests/unit/test_webgpu_lighting_options.py``.

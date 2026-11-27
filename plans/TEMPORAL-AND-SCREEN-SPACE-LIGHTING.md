@@ -323,7 +323,7 @@ Result (branch `webgpu-gbuffer`, 2026-11-27, llvmpipe through wgpu's Vulkan back
   opaque lit `mesh` draws, with depth `equal` and read-only after the colour passes. `@invariant` on the position of `VertexOutput` keeps
   the depths equal; without it wgpu warns that an `Equal` pipeline can see different depths. `GBUFFER_ONLY` skips the lights.
   The sphere of `test_gbuffer.py` reads normal, roughness 0.3, metallic 0.8, class 1 and nonzero ambient light on a device
-  (`tests/unit/test_webgpu_gbuffer.py`, 14 cases).
+  (`tests/unit/test_webgpu_gbuffer.py`, 16 cases: instanced and skinned draws, a planar reflector as class 5, document materials).
 - Ambient occlusion (`passes/webgpuambientocclusion.py`, `gtao.wgsl`, `ao_apply.wgsl`): both shaders count pixels from the bottom, as the GL
   passes do, so a texel is the pixel the GL pass computes. On the floor and wall of `test_ambient_occlusion.py` the half-size result is within 0.0005
   of the GL pass's and the corrected colour identical. On the room of `test_ambient_occlusion_frame.py` the crease darkens by 43.7 levels
@@ -343,8 +343,7 @@ Differences from the GL passes:
   of a covered PBR pixel keep what the PBR draw wrote.
 - A frame with pointer events keeps both options (`temporalAA` does not).
 - A document's Phong material writes class 0 on both backends.
-- Open: a timing of the G-buffer pass at 1080p and 4K on a GPU adapter. A skinned draw uses `vertex_skinned` with the same fragment entries and
-  has no test of its own. Surface class 5 for a mirror is written and has no test.
+- Open: a timing of the G-buffer pass at 1080p and 4K on a GPU adapter.
 
 Parity per option:
 

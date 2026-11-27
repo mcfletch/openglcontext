@@ -14,6 +14,8 @@ from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+from tests.unit import webgpu_mirror_scenes as mirrors
+from tests.unit import webgpu_scenes as scenes
 from tests.unit.test_gbuffer import sphere
 
 SIZE = 96
@@ -170,3 +172,26 @@ def test_a_device_that_cannot_read_depth_texels_writes_none_and_says_so_once(cap
     said = [record for record in caplog.records
             if 'ambientOcclusion is off: the device cannot read a depth texture texel by texel' in record.getMessage()]
     assert len(said) == 1
+
+
+def test_a_skinned_mesh_is_written_where_its_pose_puts_it():
+    covered = {}
+    for name, children in (('bent', scenes.a_skinned_bar_bent_at_the_middle()), ('straight', scenes.a_skinned_bar_in_the_rest_pose())):
+        with scene_context(children, size=(SIZE, SIZE), api='webgpu', ibl='off', ambientOcclusion='gtao') as context:
+            image = drawn_image(context).astype(int)
+            kind = gbuffer.decode_surface(Frame(context).read('surface'))[2]
+        covered[name] = kind == gbuffer.SURFACE_OPAQUE
+        lit = np.abs(image - image[1, 1]).max(axis=2) > 20
+        assert (covered[name] & lit).sum() > 0.9 * lit.sum()
+        assert (covered[name] & ~lit).sum() < 0.1 * covered[name].sum()
+    assert (covered['bent'] ^ covered['straight']).sum() > 100
+
+
+def test_a_planar_reflector_is_written_as_surface_class_five_and_the_objects_before_it_as_class_one():
+    with scene_context(mirrors.a_mirror_on_the_wall(), size=(SIZE, SIZE), api='webgpu', ibl='full', reflectionViews=4,
+                       ambientOcclusion='gtao') as context:
+        for _ in range(3):
+            drawn_image(context)
+        kind = gbuffer.decode_surface(Frame(context).read('surface'))[2]
+    assert (kind == gbuffer.SURFACE_REFLECTOR).sum() > 300
+    assert (kind == gbuffer.SURFACE_OPAQUE).sum() > 300
