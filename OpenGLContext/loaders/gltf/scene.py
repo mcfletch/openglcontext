@@ -647,7 +647,7 @@ SUPPORTED_EXTENSIONS = frozenset((
     'KHR_materials_unlit', 'KHR_materials_variants', 'KHR_materials_volume',
     'KHR_mesh_quantization', 'KHR_meshopt_compression', 'KHR_node_visibility',
     'KHR_texture_basisu', 'KHR_texture_transform', 'KHR_xmp_json_ld', 'MSFT_lod', 'MSFT_screencoverage',
-    'OGLC_hook', 'OGLC_materials_baked_light', 'OGLC_zone', 'OMI_environment_sky',
+    'OGLC_hook', 'OGLC_materials_baked_light', 'OGLC_materials_lightmap', 'OGLC_zone', 'OMI_environment_sky',
     'OMI_physics_body', 'OMI_physics_gravity', 'OMI_physics_shape',
 ))
 

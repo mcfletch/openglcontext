@@ -106,6 +106,8 @@ described in :doc:`NURBS <nurbs>`, and ``Cloth`` and ``Ragdoll`` below.
 ``HDRBackground`` (an equirectangular ``.hdr`` or ``.exr`` panorama named by
 ``url``, as the sky and the environment; see :doc:`pbr`) are in it too, so an
 X3D 4.x document in any encoding can name them.
+``Lightmap`` (baked light for a material's surfaces, the value of
+``PhysicalMaterial``'s ``lightmap`` field; see :doc:`lightmaps`) is in it as well.
 
 .. _x3d-cloth-ragdoll:
 
@@ -2186,10 +2188,11 @@ count, and 0 draws without.
 Node samples
 ------------
 
-Each node of VRML97 has a sample world in ``docs/samples/nodes``: ``<Node>.x3d``,
+Each node of VRML97, and the engine's ``Lightmap``, has a sample world in ``docs/samples/nodes``: ``<Node>.x3d``,
 a small X3D XML document written by hand with comments saying what it shows, and
 ``<Node>.wrl``, the same world in VRML97 syntax, converted from the ``.x3d`` by
-``python -m docbuild.nodesamples --write`` so the two cannot differ. Files a
+``python -m docbuild.nodesamples --write`` so the two cannot differ. A node outside VRML97 has the
+``.x3d`` alone. Files a
 sample names (an image, a sound, a movie, a document to inline) are in
 ``docs/samples/nodes/assets``.
 

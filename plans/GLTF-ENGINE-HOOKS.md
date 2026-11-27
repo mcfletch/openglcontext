@@ -308,6 +308,30 @@ its own sky, should scale the sky to the file's sun rather than leave the
 metered stop-down to black-background scenes. A Blender scene lit the way
 Blender's defaults light it arrives white today.
 
+## Baked light: `OGLC_materials_lightmap`
+
+Baked light is not a tag on what a surface is, so it is a material extension rather than an
+`OGLC_hook` kind, beside `OGLC_materials_baked_light`. A material carries a `Lightmap` node
+([TEMPORAL-AND-SCREEN-SPACE-LIGHTING.md](TEMPORAL-AND-SCREEN-SPACE-LIGHTING.md), phase 9):
+
+```jsonc
+{"OGLC_materials_lightmap": {
+    "lightmapTexture": {"index": 4, "texCoord": 1},   // required: irradiance, or the ambient image
+    "directionTexture": {"index": 5, "texCoord": 1},  // optional: the direction image of a directional lightmap
+    "intensity": 1.0}}
+```
+
+- `texCoord` of `lightmapTexture` is the node's `uvSet`; the writer always says it, since glTF's
+  default of 0 is not the node's default of 1.
+- The textures are ordinary glTF textures: RGBA8 images in linear light whose alpha channels carry
+  data (`passes/lightmapcoding.py`). A reader that does not know the extension draws the material
+  without baked light.
+- A loaded material that carries one is written back with it, so a baked world is edited and baked
+  again with its lightmaps intact.
+- Specification: [docs/extensions/OGLC_materials_lightmap.rst](../docs/extensions/OGLC_materials_lightmap.rst).
+  Reader: `loaders/gltf/materials.py` (`_read_lightmap`). Writer: `loaders/gltf/writer.py`
+  (`_lightmap_extension`).
+
 ## Tests
 
 No GL but the last file; each test writes a document with `writer` and reads it

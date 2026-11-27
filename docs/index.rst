@@ -147,6 +147,9 @@ Features
   - :doc:`Temporal anti-aliasing <lighting-pipeline>`: a frame blended into
     the frames before it, off by default
 
+  - :doc:`Lightmaps <lightmaps>`: light baked into static surfaces, with a
+    dominant direction so normal maps still respond to it
+
   - :doc:`Zones <zones>`: regions of a scene with their own image-based light,
     lamps that light only their room, local ambience and reverb, visibility
     and gravity
@@ -324,6 +327,7 @@ Documentation
    shadows
    reflections
    lighting-pipeline
+   lightmaps
    instancing
    lod
    multiview
@@ -405,6 +409,7 @@ Documentation
    environment
    extensions/OGLC_zone
    extensions/OGLC_hook
+   extensions/OGLC_materials_lightmap
    typing
    numeric_arrays
    api/index

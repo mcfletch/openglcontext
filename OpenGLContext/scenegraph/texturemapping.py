@@ -273,6 +273,8 @@ def _depend(holder: Any, appearance: Any) -> None:
             for declared in protofunctions.getFields(source):
                 if not declared.name.startswith(' '):
                     holder.depend(source, declared)
+            for inner in getattr(source, 'nested', lambda: ())():
+                inner.watch(holder)
 
 
 def _depend_geometry(holder: Any, geometry: Any) -> None:

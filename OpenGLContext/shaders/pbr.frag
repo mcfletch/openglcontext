@@ -397,6 +397,8 @@ uniform int materialTextures;
 #define hasOcclusion ((materialTextures & 8) != 0)
 #define hasEmissive ((materialTextures & 16) != 0)
 #define hasLightmap ((materialTextures & 32) != 0)
+// Bit 23, after the maps' (pbrpass.LIGHTMAP_DIRECTIONAL_BIT): the lightmap is a directional one.
+#define lightmapDirectional ((materialTextures & 8388608) != 0)
 #define hasTransmissionMap ((materialTextures & 64) != 0)
 #define hasIridescenceThicknessMap ((materialTextures & 128) != 0)
 #define hasClearcoatMap ((materialTextures & 256) != 0)
@@ -518,6 +520,7 @@ uniform sampler2D emissiveTexture;
 // dynamic lights still apply on top of it.
 uniform sampler2D lightmapTexture;
 uniform float lightmapStrength;              // exposure of the baked levels
+#include "_lightmap_directional_inc.glsl"
 
 // The same baked solution, sampled for an object that has no lightmap because
 // it was not there when the world was built -- a character, a pickup, a door.
@@ -1437,6 +1440,12 @@ void shadeFragment() {
     // uses the ambient (view-dependent, normal-independent) approximation.
     if (hasLightmap) {
         vec2 lmAB = envBRDFApprox(NdotV, roughness);
+        if (lightmapDirectional) {
+            // The bake holds the light from every source, the environment's included, so
+            // it takes the place of the environment's diffuse term.
+            lightmap = lightmapDirectionalIrradiance(lightmapTexture, uvFor(CH_LIGHTMAP), Nw) * lightmapStrength;
+            ambDiffuse = vec3(0.0);
+        }
         ambDiffuse += lightmap * albedo * (1.0 - metallic) * ao;
         ambSpecular += lightmap * (F0 * lmAB.x + specF90 * lmAB.y) * ao;
         irrBack += lightmap;

@@ -936,6 +936,11 @@ second UV set. Give the material a ``lightmapTexture``, set its
 as an sRGB colour, because baked lighting is written directly to eight bits.
 Decoding it as sRGB would make the level look unlit.
 
+A material's ``lightmap`` field takes a :class:`~OpenGLContext.scenegraph.lightmap.Lightmap`
+node instead: its image or its directional pair, its coordinate set and its intensity. A
+directional lightmap keeps the direction of the strongest light, so a normal map still changes the
+baked light, and it takes the place of the environment's diffuse light. See :doc:`lightmaps`.
+
 A lightmap covers only the surfaces that existed when the world was built.
 Objects added later, such as a character, a pickup, a door or a projectile,
 have no lightmap coordinates. In a level that uses baked lighting and has no

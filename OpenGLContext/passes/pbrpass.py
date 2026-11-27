@@ -40,6 +40,7 @@ from OpenGLContext.passes.shaderpass import (
     VRML97ShaderProgram, link_program, load_fragment_source, resolve_shadow_config,
     preprocess_shader, _NOT_SET,
 )
+from OpenGLContext.scenegraph.lightmap import lightmap_strength
 from OpenGLContext.scenegraph.materialextensions import extension_of
 from OpenGLContext.passes.scatter import (
     SCATTER_UNIT, ScatterBuffer, has_volume_scatter, scatter_samples,
@@ -187,6 +188,11 @@ PBR_SHARED_CHANNELS = {
 PBR_TEXTURE_BITS = {channel: 1 << index for index, channel in
                     enumerate(list(PBR_UNITS) + list(PBR_EXT_UNITS)
                               + list(PBR_SHARED_CHANNELS))}
+
+#: The bit of ``materialTextures`` after the maps' that says the lightmap's texture is a directional
+#: lightmap (:mod:`~OpenGLContext.passes.lightmapcoding`) and not irradiance: ``lightmapDirectional``
+#: in pbr.frag.
+LIGHTMAP_DIRECTIONAL_BIT = 1 << len(PBR_TEXTURE_BITS)
 
 # Highest unit any extension texture wants; the program needs a budget past it.
 _EXT_UNITS_MAX = max(PBR_EXT_UNITS.values()) if PBR_EXT_UNITS else 15
@@ -1652,6 +1658,8 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         for channel, unit, texture in found:
             bind(TextureKind.TEXTURE_2D, texture, unit)
             sampled |= PBR_TEXTURE_BITS[channel]
+        if sampled & PBR_TEXTURE_BITS['lightmap'] and getattr(textures.get('lightmap'), 'directional', False):
+            sampled |= LIGHTMAP_DIRECTIONAL_BIT
         self._sampled = sampled
         self._set_uniform1i('materialTextures', sampled, self.program)
         backend.select_texture_unit(0)
@@ -1731,8 +1739,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
                 tf = 0.0                        # off, or not a transmissive frame
             self.set_alpha(alpha, code, cutoff)
             self.set_transmission(tf)
-            self.set_lightmap_strength(
-                float(getattr(material, 'lightmapStrength', 1.0) or 0.0))
+            self.set_lightmap_strength(lightmap_strength(material))
             # anisotropy / dispersion / diffuse-transmission are per-instance UBO
             # fields (see pack_material_block), so they need no loose-uniform set.
         else:

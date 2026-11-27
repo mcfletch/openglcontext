@@ -345,6 +345,11 @@ Rendering
 - :doc:`Temporal rendering <lighting-pipeline>` -- temporal anti-aliasing, its
   options and limits.
 
+- :doc:`Lightmaps <lightmaps>` -- light baked into static surfaces: the
+  ``Lightmap`` node, the directional form that keeps a normal map responding
+  to baked light, where a lightmap sits among the other indirect light, X3D and
+  glTF.
+
 - :doc:`Instanced Geometry <instancing>` -- drawing many copies of one shape in
   a single draw call: grouping, per-instance data, picking, caching and cluster
   culling.
@@ -605,6 +610,9 @@ Reference
 - :doc:`OGLC_hook <extensions/OGLC_hook>` -- the specification of the glTF
   tag that names what a material or an object is (water, a mirror, cloth,
   fire, smoke, sparks), with every kind's parameters and its JSON schema.
+
+- :doc:`OGLC_materials_lightmap <extensions/OGLC_materials_lightmap>` -- the
+  specification of the glTF material extension that carries a ``Lightmap``.
 
 - :doc:`OGLC_zone <extensions/OGLC_zone>` -- the specification of the glTF
   extension that marks a region and the extensions that apply inside it, for
