@@ -23,6 +23,7 @@ from OpenGLContext.render.state import BLEND_ALPHA
 from OpenGLContext import renderoptions
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.passes.layerguard import LayerGuard
+from OpenGLContext.passes import gbuffer as gbuffer_module
 from OpenGLContext.passes.temporaldriver import TemporalDriver
 from OpenGLContext.passes.reflectionpass import ReflectionsMixin
 from OpenGLContext.debug.logs import getTraceback
@@ -52,6 +53,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     if TYPE_CHECKING:
         pipeline: Any
         shader_program: Any
+        def getShaderProgram(self) -> Any: ...
         paths: dict[type, list[Any]]
         _gl_renderer: str
         context: Any
@@ -106,6 +108,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _bloom_glow = True
     #: Temporal anti-aliasing (``temporalAA``), made on the first frame that asks about it.
     _temporal: Optional[TemporalDriver] = None
+    #: Whether the frame being drawn writes the G-buffer (:mod:`OpenGLContext.passes.gbuffer`).
+    _gbuffer_active = False
     #: What switches bloom off for good if it raises.
     _bloom_guard: Optional[LayerGuard] = None
     #: Whether this pass's colour can be composited through the HDR bloom
@@ -600,6 +604,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     def _bloomOff(self) -> None:
         """Draw to the window again: a frame that failed in bloom may be bound to its target."""
         self._bloom_active = False
+        self._gbuffer_active = False
         self.endTemporalDraw()
         try:
             if self._bloom_pass is not None:
@@ -615,13 +620,16 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         """
         from OpenGLContext.passes import bloom
         self._bloom_active = False
+        self._gbuffer_active = False
         glow = self.supports_bloom and bloom.bloom_enabled(self)
         temporal = False
+        screen_space = False
         if self.supports_bloom:
             driver = self.temporalDriver()
             driver.configure(self)
             temporal = driver.wanted
-        if not (glow or temporal):
+            screen_space = self.screenSpaceWanted()
+        if not (glow or temporal or screen_space):
             return False
         # The window, not the pass's viewport: with several views the viewport
         # is one view's tile, and the target holds all of them.
@@ -629,14 +637,27 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         if not w or not h or self._bloomGuard().failed:
             return False
         self._bloom_glow = glow
-        self._bloom_active = bool(self._bloomGuard().run(self._startBloom, w, h, temporal))
+        self._bloom_active = bool(self._bloomGuard().run(self._startBloom, w, h, temporal, screen_space))
         return self._bloom_active
 
-    def _startBloom(self, width: int, height: int, sample_depth: bool = False) -> bool:
+    def screenSpaceWanted(self) -> bool:
+        """Whether ambient occlusion or screen-space reflections are on and this pass's program can feed them."""
+        wanted = (renderoptions.choice(self, 'ambientOcclusion', 'off') != 'off'
+                  or renderoptions.flag(self, 'screenSpaceReflections', False))
+        return bool(wanted and hasattr(self.getShaderProgram(), 'set_gbuffer'))
+
+    def _startBloom(self, width: int, height: int, sample_depth: bool = False,
+                    gbuffer: bool = False) -> bool:
         from OpenGLContext.passes import bloom
         if self._bloom_pass is None:
             self._bloom_pass = bloom.BloomPass()
-        self._bloom_pass.begin(width, height, sample_depth)
+        program = self.getShaderProgram()
+        if hasattr(program, 'set_gbuffer'):
+            program.set_gbuffer(gbuffer)
+        self._bloom_pass.begin(width, height, sample_depth or gbuffer, gbuffer)
+        if gbuffer:
+            self._gbuffer_active = True
+            gbuffer_module.set_writing(self.pipeline, False)
         return True
 
     def temporalDriver(self) -> TemporalDriver:

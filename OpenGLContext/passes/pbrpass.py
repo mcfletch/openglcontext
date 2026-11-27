@@ -754,6 +754,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
                    '#define PBR_PLANAR_REFLECTION %d' % (1 if planar else 0),
                    '#define PBR_VOLUME_SCATTER %d' % (1 if scatter else 0),
                    '#define PBR_ZONE_PROBES %d' % (1 if zone_probes else 0),
+                   '#define PBR_GBUFFER %d' % (1 if self.gbuffer else 0),
                    '#define MAX_ZONE_LAYERS %d' % (MAX_ZONE_LAYERS,)]
         if wanted is not None:
             defines += pbr_feature_defines(
@@ -783,6 +784,24 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             features, self.program, self.ext_channels, self.planar_reflection_supported,
             self.zone_probes_supported, self.layer_samplers_supported,
             self.volume_scatter_supported)
+
+    #: Whether the lit program writes the G-buffer attachments (``shaders/pbr.frag``,
+    #: :mod:`OpenGLContext.passes.gbuffer`). A program is compiled one way or the other.
+    gbuffer: bool = False
+
+    def set_gbuffer(self, wanted: bool) -> bool:
+        """Have the lit programs write the G-buffer, or not, from the next draw; True where that changed them.
+
+        The programs are deleted and compile again on first use.
+        """
+        wanted = bool(wanted)
+        if wanted == self.gbuffer:
+            return False
+        self.gbuffer = wanted
+        if self._compiled:
+            self.release()
+        self.variants_version += 1
+        return True
 
     #: Whether the pass draws each shape with the program holding the parts it needs
     #: (``shaderFeatures`` of ``auto``); :meth:`variant_for` answers the one program

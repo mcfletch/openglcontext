@@ -24,7 +24,8 @@ SIZE = (160, 120)
 @pytest.fixture
 def env(monkeypatch):
     base_env(monkeypatch, OPENGLCONTEXT_SHADOWS='1', OPENGLCONTEXT_INSTANCE_MIN='999',
-             OPENGLCONTEXT_IBL='full', OPENGLCONTEXT_BLOOM='1')
+             OPENGLCONTEXT_IBL='full', OPENGLCONTEXT_BLOOM='1', OPENGLCONTEXT_AO='gtao',
+             OPENGLCONTEXT_TAA='taa')
     return monkeypatch
 
 
@@ -57,10 +58,22 @@ def _names(pass_):
         held_targets = bloom._targets
         add('texture', held_targets.scene_tex)
         add('renderbuffer', held_targets.depth_rb)
+        if held_targets.depth_tex is not None:
+            add('texture', held_targets.depth_tex)
+        if held_targets.gbuffer is not None:
+            for texture in held_targets.gbuffer.attachments:
+                add('texture', texture)
         for texture in held_targets.ping_tex:
             add('texture', texture)
         for target in (held_targets.scene, *held_targets.ping):
             add('framebuffer', target.framebuffer)
+    temporal = pass_._temporal
+    resolver = temporal._resolver if temporal is not None else None    # noqa: SLF001 the resolve's own GL names are what a release must give back
+    if resolver is not None:
+        add('program', resolver._program)    # noqa: SLF001 as above
+        for texture, target in resolver._history:    # noqa: SLF001 as above
+            add('texture', texture)
+            add('framebuffer', getattr(target, 'framebuffer', None))
     if bloom is not None and bloom._chain is not None:
         add('program', bloom._chain.composite)
     add('buffer', pass_._viewTable)

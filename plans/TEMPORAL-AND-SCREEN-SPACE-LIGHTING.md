@@ -551,6 +551,24 @@ Changed in the same pieces of work as the code:
   the existing ones. Preflight checks the visual baselines on the main checkout only, so a
   worktree run of the script tests renders the main checkout's code.
 
+## D1 revised during implementation (2026-11-27)
+
+D1 chose a fragment-stage prepass. Implementing it meant running the opaque walk twice, once with a G
+variant of every lit program key and once lit. `shaderRenderOpaque` is the CPU-optimised walk (shape
+records, instance groups, material pool, temporal visibility queries), and a second pass over it doubles
+the per-shape Python that FRAME-TIME-HEADROOM.md removes. The plan's own fallback applies instead: the
+lit pass writes the G-buffer as it shades (`pbr.frag` with `PBR_GBUFFER`, attachments 2 to 5 of the scene
+target), and what a screen-space pass needs before the lit light is applied is decomposed. The lit pass
+also writes the image-based diffuse and specular light it reflects (attachments 4 and 5, before occlusion),
+so ambient occlusion and reflections run after the lit pass on the same frame's G-buffer and correct the
+colour by the difference: `colour - (1 - occlusion) * diffuse - (1 - specular occlusion) * specular`. The
+sum the lit pass makes is linear in those terms, so the correction is exact for the plain PBR path; terms
+the lit pass adds outside them (clearcoat, sheen, transmission) are not occluded. Only an opaque draw with
+the PBR program writes the G-buffer; the attachments are masked for every other draw and cleared to
+surface class 0, so terrain, vegetation and other own-program draws are absent from it until their
+programs write it. The frame order below is therefore: shadows and captures, lit pass (with the G-buffer),
+Hi-Z build, ambient occlusion correction, reflection correction, transparent draws, resolve.
+
 ## Decisions (made 2026-11-27)
 
 - D1. The G-buffer is written by a fragment-stage prepass for every consumer. Occlusion and

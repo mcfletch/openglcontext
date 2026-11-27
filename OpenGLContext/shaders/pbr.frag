@@ -679,6 +679,16 @@ uniform bool instancingEnabled;   // take the id from the per-instance varying
 flat in uint vObjectId;
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragObjectId;
+#if PBR_GBUFFER
+// The surface the pixel shows, for the screen-space passes that follow the lit pass
+// (passes/gbuffer.py). The attachments are written for an opaque draw of this program
+// and masked for every other draw.
+layout(location = 2) out vec4 gNormal;           // rg: the view-space shading normal, octahedral
+layout(location = 3) out vec4 gSurface;          // r: roughness, g: metallic, b: surface class / 255
+layout(location = 4) out vec4 gAmbientDiffuse;   // rgb: the image-based diffuse light, before screen-space occlusion
+layout(location = 5) out vec4 gAmbientSpecular;  // rgb: the image-based specular light, before screen-space occlusion
+#include "_octahedral_inc.glsl"
+#endif
 
 // The selection id for this fragment: per-instance when instancing, else the
 // per-draw uniform.
@@ -887,6 +897,12 @@ vec3 facingNormal() {
 #include "_oit_inc.glsl"
 
 void shadeFragment() {
+#if PBR_GBUFFER
+    gNormal = vec4(0.0);
+    gSurface = vec4(0.0);
+    gAmbientDiffuse = vec4(0.0);
+    gAmbientSpecular = vec4(0.0);
+#endif
     faceNormal = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
     vec4 hatched;
     if (x3dHatch(hatched)) {
@@ -1582,6 +1598,17 @@ void shadeFragment() {
     color = displayed(color);
     fragColor = vec4(color, alpha);
     fragObjectId = encodeObjectId(effectiveObjectId());
+#if PBR_GBUFFER
+    gNormal = vec4(encodeNormalOctahedral(N), 0.0, 1.0);
+#if PBR_PLANAR_REFLECTION
+    float surfaceClass = hasPlanarReflection ? 5.0 : 1.0;
+#else
+    float surfaceClass = 1.0;
+#endif
+    gSurface = vec4(roughness, metallic, surfaceClass / 255.0, 1.0);
+    gAmbientDiffuse = vec4(ambDiffuse, 1.0);
+    gAmbientSpecular = vec4(ambSpecular, 1.0);
+#endif
 }
 
 void main() {

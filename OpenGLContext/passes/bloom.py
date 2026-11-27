@@ -35,6 +35,7 @@ from OpenGLContext.render.resources import TextureObject, VertexArrayObject
 from OpenGLContext.render.targets import RenderPass, RenderTarget
 
 from OpenGLContext.passes import tonemapping
+from OpenGLContext.passes.gbuffer import GBufferTextures
 from OpenGLContext.passes.shadersource import resolve_includes
 from OpenGLContext.render import draws
 
@@ -201,6 +202,8 @@ class _Targets:
     #: The scene's depth, as a renderbuffer, or as a texture where a resolve reads it.
     depth_rb: Optional[Renderbuffer]
     depth_tex: Optional[TextureObject]
+    #: The attachments the screen-space passes read, where the frame writes them.
+    gbuffer: Optional[GBufferTextures]
     ping: tuple[RenderTarget, RenderTarget]
     ping_tex: tuple[TextureObject, TextureObject]
 
@@ -238,10 +241,12 @@ class BloomPass(object):
         return self._targets.bloom_size if self._targets else None
 
     # -- lifecycle --------------------------------------------------------
-    def _ensure(self, w: int, h: int, sample_depth: bool = False) -> tuple[_Chain, _Targets]:
+    def _ensure(self, w: int, h: int, sample_depth: bool = False,
+                gbuffer: bool = False) -> tuple[_Chain, _Targets]:
         """The chain and the targets for a frame this size, made if need be.
 
         ``sample_depth`` gives the scene a depth texture a shader can read, in place of a renderbuffer.
+        ``gbuffer`` adds the G-buffer attachments (:mod:`OpenGLContext.passes.gbuffer`) to the scene target.
         """
         if self._chain is None:
             self._chain = _Chain(
@@ -254,7 +259,8 @@ class BloomPass(object):
             uniforms.set_sampler_units(self._chain.blur, {'image': 0})
             uniforms.set_sampler_units(self._chain.composite, {'scene': 0, 'bloom': 1})
         if (self._targets is not None and self._targets.size == (w, h)
-                and (self._targets.depth_tex is not None) == sample_depth):
+                and (self._targets.depth_tex is not None) == sample_depth
+                and (self._targets.gbuffer is not None) == gbuffer):
             return self._chain, self._targets
         self._release_targets()
         scene_tex = _color_tex(w, h)
@@ -271,13 +277,17 @@ class BloomPass(object):
         else:
             depth_rb = targets.create_renderbuffer(w, h, TextureFormat.DEPTH24)
             depth_target = TextureTarget(depth_rb)
-        scene = targets.create_target([TextureTarget(scene_tex)], depth_target, 'bloom scene')
+        extra = GBufferTextures.make(w, h) if gbuffer else None
+        colours = [TextureTarget(scene_tex)]
+        if extra is not None:
+            colours += [TextureTarget(texture) for texture in extra.attachments]
+        scene = targets.create_target(colours, depth_target, 'bloom scene')
         bw, bh = max(1, w // 2), max(1, h // 2)     # half-res bloom
         ping_tex = (_color_tex(bw, bh), _color_tex(bw, bh))
         ping = tuple(targets.create_target([TextureTarget(texture)], None, 'bloom blur') for texture in ping_tex)
         self._targets = _Targets(
             size=(w, h), bloom_size=(bw, bh), scene=scene, scene_tex=scene_tex, depth_rb=depth_rb,
-            depth_tex=depth_tex, ping=(ping[0], ping[1]), ping_tex=ping_tex,
+            depth_tex=depth_tex, gbuffer=extra, ping=(ping[0], ping[1]), ping_tex=ping_tex,
         )
         return self._chain, self._targets
 
@@ -291,15 +301,25 @@ class BloomPass(object):
         """The scene's depth where :meth:`begin` was asked for a readable one, else None."""
         return self._targets.depth_tex if self._targets else None
 
-    def begin(self, w: int, h: int, sample_depth: bool = False) -> bool:
+    @property
+    def gbuffer_textures(self) -> Optional[GBufferTextures]:
+        """The G-buffer attachments where :meth:`begin` was asked for them, else None."""
+        return self._targets.gbuffer if self._targets else None
+
+    def begin(self, w: int, h: int, sample_depth: bool = False, gbuffer: bool = False) -> bool:
         """Begin a pass on the HDR scene target, cleared; returns True if bloom is active.
 
-        ``sample_depth`` makes the scene's depth a texture, :attr:`depth_texture`.
+        ``sample_depth`` makes the scene's depth a texture, :attr:`depth_texture`. ``gbuffer`` adds the
+        attachments :attr:`gbuffer_textures` holds, cleared to zero; they are masked from every draw
+        until the pass lets one write them (:func:`OpenGLContext.passes.gbuffer.set_writing`).
         """
-        _chain, held = self._ensure(w, h, sample_depth)
+        _chain, held = self._ensure(w, h, sample_depth, gbuffer)
         self.abandon()
         self._previous = targets.current_target()
-        self._scene_pass = held.scene.begin([ColorOps(clear=(0.0, 0.0, 0.0, 1.0))], DepthOps(), viewport=(0, 0, w, h))
+        clears = [ColorOps(clear=(0.0, 0.0, 0.0, 1.0))]
+        if held.gbuffer is not None:
+            clears += GBufferTextures.clears()
+        self._scene_pass = held.scene.begin(clears, DepthOps(), viewport=(0, 0, w, h))
         return True
 
     def composite(self, rects: Optional[Sequence[Rect]] = None,
@@ -449,6 +469,8 @@ class BloomPass(object):
                 tex.delete()
             except Exception:
                 pass
+        if held.gbuffer is not None:
+            held.gbuffer.delete()
         for depth in (held.depth_rb, held.depth_tex):
             if depth is not None:
                 try:

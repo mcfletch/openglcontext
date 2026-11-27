@@ -35,7 +35,7 @@ from OpenGLContext.scenegraph import nodepath,switch,boundingvolume,lod,lightgri
 from OpenGLContext.scenegraph import rendermodes
 from OpenGLContext.scenegraph import zone as zonenodes
 from OpenGLContext.scenegraph import bindable
-from OpenGLContext.passes import glstate, shapestate
+from OpenGLContext.passes import gbuffer, glstate, shapestate
 from OpenGLContext.render import targets as render_targets
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGLContext.arrays import (
@@ -1288,6 +1288,21 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
 
     def shaderRenderOpaque(self, toRender: list, id_map: Optional[dict] = None,
                            skip: Optional[set] = None) -> None:
+        """Render opaque geometry using shaders, with the G-buffer attachments writable while they draw.
+
+        See :meth:`_shaderRenderOpaque`.
+        """
+        if not self._gbuffer_active:
+            self._shaderRenderOpaque(toRender, id_map, skip)
+            return
+        gbuffer.set_writing(self.pipeline, True)
+        try:
+            self._shaderRenderOpaque(toRender, id_map, skip)
+        finally:
+            gbuffer.set_writing(self.pipeline, False)
+
+    def _shaderRenderOpaque(self, toRender: list, id_map: Optional[dict] = None,
+                            skip: Optional[set] = None) -> None:
         """Render opaque geometry using shaders.
 
         - ``toRender`` - list of (sortKey, mvmatrix, tmatrix, bvolume, path,
@@ -1515,6 +1530,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                     self.applyZones(shader, path, tmatrix, bvolume, prog)
                     self.applyPlanarReflection(shader, record, prog)
 
+                # What draws with a program of its own writes no G-buffer.
+                unwritten = own and self._gbuffer_active
+                if unwritten:
+                    gbuffer.set_writing(self.pipeline, False)
                 try:
                     node.Render(mode=self)
                     if debugFrustum and bvolume:
@@ -1523,6 +1542,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                     self.renderFailed('opaque', node, err)
                     self.recoverFromFailedDraw(shader)
                 finally:
+                    if unwritten:
+                        gbuffer.set_writing(self.pipeline, True)
                     if queried is not None and ring is not None:
                         ring.end(keep=self.uploads.deferred == waiting)
                     if masked:
