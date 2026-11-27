@@ -302,16 +302,20 @@ log says once that the option is off and why.
    * - ``dynamicResolution``
      - yes where the driver has timer queries
      - yes where the driver has timer queries
-     - no: the scale is ``renderScale``; the pass does not time the world's draw
+     - yes where the adapter has timestamp queries: the frame's colour passes, the screen-space passes and the resolve are stamped (:ref:`webgpu-temporal`)
    * - ``ambientOcclusion``
      - yes
      - yes where the context has 8 draw buffers and 8 colour attachments; ES guarantees 4
      - yes where the device reads a depth texture texel by texel and renders to RG16F, RGBA8 and RGBA16F; the opaque lit
-       surfaces are drawn again into a G-buffer of 28 bytes a sample (:ref:`webgpu-screen-space`)
+       surfaces are drawn again into a G-buffer of 32 bytes a sample (:ref:`webgpu-screen-space`)
    * - ``screenSpaceReflections``
      - yes
      - as ``ambientOcclusion``
      - as ``ambientOcclusion``, and where the device renders to R32F
+   * - ``screenSpaceGI``
+     - yes
+     - as ``ambientOcclusion``
+     - as ``ambientOcclusion``
    * - Own motion of shapes in the G-buffer
      - yes
      - yes

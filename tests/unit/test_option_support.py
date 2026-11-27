@@ -8,10 +8,9 @@ def test_a_full_desktop_context_runs_everything():
     assert optionsupport.unavailable('gl', True, 8, 8) == {}
 
 
-def test_webgpu_cannot_run_the_options_that_read_the_g_buffer_or_time_the_frame():
-    found = optionsupport.unavailable('webgpu')
-    assert 'ambientOcclusion' in found and 'screenSpaceGI' in found and 'dynamicResolution' in found
-    assert 'temporalAA' not in found and 'renderScale' not in found
+def test_webgpu_runs_every_option_on_a_device_that_can():
+    assert optionsupport.unavailable('webgpu') == {}
+    assert optionsupport.WEBGPU_UNSUPPORTED == {}
 
 
 def test_a_context_that_cannot_render_to_float_targets_loses_every_option_that_draws_into_one():

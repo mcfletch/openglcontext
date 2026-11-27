@@ -21,15 +21,9 @@ G_BUFFER_OPTIONS = ('ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceRe
 #: The options that draw the scene into a linear RGBA16F target.
 HDR_OPTIONS = ('temporalAA', 'renderScale', 'textureLodBias') + G_BUFFER_OPTIONS
 
-#: What the WebGPU pass does not run, and why.
-WEBGPU_UNSUPPORTED: Mapping[str, str] = {
-    'ambientOcclusion': 'WebGPU draws no G-buffer',
-    'ambientOcclusionRadius': 'WebGPU draws no G-buffer',
-    'screenSpaceReflections': 'WebGPU draws no G-buffer',
-    'ssrMaxRoughness': 'WebGPU draws no G-buffer',
-    'screenSpaceGI': 'WebGPU draws no G-buffer',
-    'dynamicResolution': 'the WebGPU pass does not time its frame',
-}
+#: What the WebGPU pass does not run on any device, and why. Every option runs where the device can: one that cannot (depth texel reads,
+#: the render target formats of the screen-space passes, timestamp queries) is logged once by the pass that is asked for it.
+WEBGPU_UNSUPPORTED: Mapping[str, str] = {}
 
 
 def unavailable(api: str, float_targets: bool = True, draw_buffers: Optional[int] = None,

@@ -533,6 +533,10 @@ OpenGLContext/
 │   │                 # shaders/fullscreen.wgsl: what the screen-space passes are built from
 │   ├── webgpuambientocclusion.py  # ambientOcclusion on WebGPU, with shaders/gtao.wgsl and
 │   │                 # ao_apply.wgsl -- docs/renderapi.rst#webgpu-screen-space
+│   ├── webgpuframehistory.py  # The finished colour of the frame before on WebGPU, which the
+│   │                 # reflections and the bounce light shade with
+│   ├── webgpugi.py   # screenSpaceGI on WebGPU, with shaders/ssgi_*.wgsl
+│   │                 # -- docs/renderapi.rst#webgpu-screen-space
 │   ├── webgpureflections.py  # screenSpaceReflections on WebGPU: the nearest-depth pyramid,
 │   │                 # the trace, the filter and the correction, with shaders/hiz.wgsl and
 │   │                 # ssr_*.wgsl -- docs/renderapi.rst#webgpu-screen-space

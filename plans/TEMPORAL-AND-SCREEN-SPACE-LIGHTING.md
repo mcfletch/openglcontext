@@ -125,7 +125,7 @@ Differences from the design above, and what is open:
   scene before it.
 - Vegetation dither moves each jittered frame (`uDitherShift` of the vegetation block).
 - A window of several views or of layers is not resolved and ignores `renderScale`.
-- WebGPU runs `taa`, `taau`, `ambientOcclusion` and `screenSpaceReflections` ("WebGPU parity" below). The GL passes
+- WebGPU runs `taa`, `taau`, `dynamicResolution`, `ambientOcclusion`, `screenSpaceReflections` and `screenSpaceGI` ("WebGPU parity" below). The GL passes
   refuse bloom, the resolve and the screen-space passes where the context cannot render to RGBA16F
   (`float_render_target`), and the screen-space passes where it has fewer than 8 draw buffers or colour attachments.
 - Phase 11 (SSGI) is built: `passes/screenspacegi.py` with `ssgi_trace`, `ssgi_resolve` and `ssgi_apply`, and the frame's
@@ -234,7 +234,7 @@ change to the lightmap format.
 | 7 Probe grid | Done: arithmetic, GLSL lookup with visibility, `LightProbeGrid` node in X3D and glTF, bake, runtime probe updates, probe normalisation, zone capture size. See the probe grid track. |
 | 8 Probe grid content in the editor | Done on branch `lighting-bake` of `openglcontext-editor`: `oglc-bake-probes` (a grid for each tile of a baked world, recorded through the `probegrid` hook and the tileset) and `oglc-bake-lightmaps` (lightmaps for the static shapes of each tile), with tests and docs. A frame is lit by the grid whose box holds the camera. X3D documents are not edited. |
 | 9 Lightmaps | Done (the Lightmap track). |
-| 10 WebGPU and GLES parity | WebGPU: `taa`, `taau`, the G-buffer pass, `ambientOcclusion` and `screenSpaceReflections` ("WebGPU parity"). The GLES backend refuses the G-buffer options below seven draw buffers. |
+| 10 WebGPU and GLES parity | WebGPU: `taa`, `taau`, `dynamicResolution`, the G-buffer pass, `ambientOcclusion`, `screenSpaceReflections` and `screenSpaceGI` ("WebGPU parity"); the shapes' own motion is not written. The GLES backend refuses the G-buffer options below seven draw buffers. |
 | 11 SSGI | Built (`screenSpaceGI`): a gather over two screen-space slices that replaces the covered share of the image-based diffuse light, with the previous frame's colour. The estimate is qualitative; it costs 6.4 ms at 4K over the HDR wrap (17.6 ms against 11.3). |
 
 ## Progress: the light-probe grid (branch `probe-grid`, 2026-11-27)
@@ -342,15 +342,32 @@ Result (branch `webgpu-gbuffer`, 2026-11-27, llvmpipe through wgpu's Vulkan back
   passes do, so a texel is the pixel the GL pass computes. On the floor and wall of `test_ambient_occlusion.py` the half-size result is within 0.0005
   of the GL pass's and the corrected colour identical. On the room of `test_ambient_occlusion_frame.py` the crease darkens by 43.7 levels
   (GL 44.0) and 97 per cent of the frame is unchanged (GL 97 per cent). The tests keep the GL cases' thresholds.
-- Reflections (`passes/webgpureflections.py`, `hiz.wgsl`, `ssr_trace.wgsl`, `ssr_resolve.wgsl`, `ssr_apply.wgsl`, `ssr_history.wgsl`): the
-  corrected colour of the mirror floor of `test_screen_space_reflections.py` is within 0.0005 of the GL pass's and the specular light it leaves
-  is identical. In the room of `test_screen_space_reflections_frame.py` the lower half's redness (red minus blue) goes from 3.0 to 14.2 after 5
+- Reflections (`passes/webgpureflections.py`, `hiz.wgsl`, `ssr_trace.wgsl`, `ssr_resolve.wgsl`, `ssr_apply.wgsl`; the half-size filter, the pyramid from half the depth's size and the
+  check against the previous frame's pyramid of the GL pass): on the mirror floor of `test_screen_space_reflections.py` the specular light left is
+  identical to the GL pass's, and the pyramid's levels and the rays' start are equal to the texel. The match of a ray's stripe to the analytic one is
+  0.68 against the GL pass's 0.74 (the test's bound for WebGPU is 0.6, for GL 0.7). Both read the pyramid at a different level of the traversal: the
+  GL pass on llvmpipe reads 0.0 from `nearestAt` for a level above 0 inside its loop and the correct minimum outside it, which the WebGPU
+  pass reads correctly. In the room of `test_screen_space_reflections_frame.py` the lower half's redness (red minus blue) goes from 3.0 to 14.2 after 5
   frames, on both backends. The pyramid is held to a NumPy reduction at 96 by 96, 37 by 21 and 64 by 17.
-- `passes/webgpuscreenpass.py` is the full-screen draw the passes share.
+- Bounce light (`passes/webgpugi.py`, `ssgi_trace.wgsl`, `ssgi_resolve.wgsl`, `ssgi_apply.wgsl`, the diffuse colour attachment 0 of the
+  G-buffer): in the room of `test_screen_space_gi_frame.py` the floor's redness (red minus blue) goes from 2.00 to 3.08 after 6 frames (GL 3.09).
+  The G-buffer is now 32 bytes a sample.
+- `dynamicResolution` (`WebGPUTemporal.start_timing` and `stop_timing`): a timestamp at the start of the colour passes and one after the resolve,
+  with the scale the frame was drawn at as the tag, read a frame or two late and given to `DynamicResolution`. With a cost model of 4 ms and
+  25 ms a square of the scale the scale settles at the same 94 by 56 of a 160 by 96 window as on GL. An adapter without timestamp queries leaves
+  the scale at `renderScale` and the pass logs it once.
+- `passes/webgpuframehistory.py` is the frame before that the reflections and the bounce light share; `passes/webgpuscreenpass.py` is the
+  full-screen draw the passes share.
+- `optionsupport.WEBGPU_UNSUPPORTED` is empty: every option runs where the device can, and the pass logs the ones a device cannot.
 
 Differences from the GL passes:
 
-- The G-buffer has no motion and no object id, so reflections reproject by the camera (as on GL for instance groups, skinned meshes and impostors).
+- The G-buffer has no motion attachment, so the resolve and the reflections move a surface by the camera alone. What blocks the shapes' own
+  motion (phase 3b) on WebGPU: a seventh attachment (RG16F, 4 bytes) takes the G-buffer from 32 bytes a sample, the limit a device guarantees, to 36, and
+  the device has no 4-byte float format to pack the image-based terms into; and the draw's `Object` block (208 bytes, shared by the lit, pick,
+  skinned and instanced layouts) holds the current model-view only, with no previous one and no key that survives a frame for a draw that is
+  collapsed into an instance group. The way through is a third pass of the draws that moved, with a table of previous model-views and a
+  `vertex_motion` entry, and the resolve reading its target.
 - The G-buffer is a second walk of the opaque lit draws. Its fragments read the material and the environment and skip the lights, so the
   cost is the vertex work, the material reads and the environment lookups of every opaque lit pixel; it was not timed against the lit pass.
 - A surface hidden by glass, or one a draw with a renderer of its own covers, fails the depth test and has class 0. On GL the attachments
@@ -366,9 +383,10 @@ Parity per option:
 | `taa` | yes | where the context renders to RGBA16F | where the device reads depth texels |
 | `taau`, `renderScale` | yes | as `taa` | as `taa` |
 | Texture mip bias | every mipmapped texture | none (no LOD bias on ES) | the material maps of the lit surface |
-| `dynamicResolution` | with timer queries | with timer queries | no |
+| `dynamicResolution` | with timer queries | with timer queries | with timestamp queries |
 | `ambientOcclusion` | yes | with 8 draw buffers and 8 colour attachments | where the device reads depth texels and renders to RG16F, RGBA8, RGBA16F |
 | `screenSpaceReflections` | yes | with 8 draw buffers and 8 colour attachments | as `ambientOcclusion`, and where it renders to R32F |
+| `screenSpaceGI` | yes | with 8 draw buffers and 8 colour attachments | as `ambientOcclusion` |
 | Own motion of shapes | yes | yes | no |
 
 ### WebGPU G-buffer, occlusion and reflections: design (branch `webgpu-gbuffer`, 2026-11-27)

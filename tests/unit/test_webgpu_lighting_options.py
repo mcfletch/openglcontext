@@ -37,13 +37,6 @@ def said(caplog, text):
 
 
 class TestDynamicResolution:
-    def test_the_frame_is_drawn_at_the_render_scale_and_the_log_says_so_once(self, caplog):
-        with caplog.at_level(logging.INFO, logger=LOGGER):
-            moving = drawn(4, temporalAA='taau', renderScale=0.667, dynamicResolution=True)
-        steady = drawn(4, temporalAA='taau', renderScale=0.667)
-        assert np.array_equal(moving, steady)
-        assert said(caplog, 'dynamicResolution is off') == 1
-
     def test_it_says_nothing_where_the_frame_is_not_upscaled(self, caplog):
         with caplog.at_level(logging.INFO, logger=LOGGER):
             drawn(2, temporalAA='taa', dynamicResolution=True)
@@ -90,7 +83,7 @@ class TestTemporalAAWhereItCannotRun:
 
 
 class TestScreenSpaceOptionsWhereTheyCannotRun:
-    @pytest.mark.parametrize('option, value', [('ambientOcclusion', 'gtao'), ('screenSpaceReflections', True)])
+    @pytest.mark.parametrize('option, value', [('ambientOcclusion', 'gtao'), ('screenSpaceReflections', True), ('screenSpaceGI', True)])
     def test_a_window_of_several_views_draws_as_off_and_says_so_once(self, option, value, caplog):
         with caplog.at_level(logging.INFO, logger=LOGGER):
             with scene_context(scenes.views_of_a_lit_scene(), size=(128, 128), api='webgpu', ibl='off',
@@ -101,7 +94,7 @@ class TestScreenSpaceOptionsWhereTheyCannotRun:
                 plain = [drawn_image(context).astype(int) for _ in range(3)]
         for image, expected in zip(images, plain):
             assert np.array_equal(image, expected)
-        assert said(caplog, 'ambientOcclusion and screenSpaceReflections correct a window of one view') == 1
+        assert said(caplog, 'ambientOcclusion, screenSpaceReflections and screenSpaceGI correct a window of one view') == 1
 
     def test_a_pointer_event_does_not_stop_them(self):
         scene = Loader.loads(SPHERE, 'sphere.x3d')
