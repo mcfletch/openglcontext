@@ -5,6 +5,8 @@ a target is made from textures and renderbuffers, a pass begins on it, and the r
 back through the interface.  The few queries that check what the driver holds go through
 ``backend.resource_kit.api``, the binding the backend was given.
 """
+import time
+
 import numpy as np
 import pytest
 
@@ -738,9 +740,9 @@ class TestReading:
     def test_a_point_read_says_when_it_is_ready(self, backend):
         target, _texture, _depth = one_colour(backend)
         read = target.read_points([(0, 0)])
-        for _ in range(1000):
-            if read.ready():
-                break
+        deadline = time.monotonic() + 10.0         # a fence signals when the GPU gets to it, which a busy machine delays
+        while not read.ready() and time.monotonic() < deadline:
+            time.sleep(0.001)
         assert read.ready()
         read.result()
 
