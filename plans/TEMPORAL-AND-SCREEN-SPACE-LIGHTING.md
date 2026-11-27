@@ -112,7 +112,10 @@ Differences from the design above, and what is open:
   vertices (the previous palette is not kept) and impostors are moved by the camera alone, and the reflections still
   reproject by the camera.
 - Terrain, vegetation and other own-program draws write no G-buffer, so they are neither occluded nor reflecting.
-- Reflection rays are not shared between neighbouring pixels. A hit is checked against the previous frame's depth.
+- Reflection rays are not shared between neighbouring pixels: sharing was built (each pixel reweighting its neighbours' rays by
+  the ratio of its own GGX lobe to the lobe each ray was sampled from) and measured on a rough floor against a converged
+  image, where it raised single-frame noise from 0.0237 to 0.0249 and added bias, so it was not kept. A hit is checked
+  against the previous frame's depth.
 - Phase 4's exit against a 4 by 4 reference at 0.667: a converged still edge resolves to 32.6 dB (mean error 0.82
   levels) against 24.3 dB for one sample a pixel at the window's size (`test_taau_quality.py`). The dynamic
   resolution controller has only been driven by a cost model.
