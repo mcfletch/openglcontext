@@ -39,9 +39,12 @@ from OpenGLContext.render.device import (
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.state import ColorMask, StateCache
 
-__all__ = ['OBJECT_ID', 'NORMAL', 'SURFACE', 'AMBIENT_DIFFUSE', 'AMBIENT_SPECULAR', 'SPECULAR_WEIGHT', 'LIGHT_ATTACHMENTS',
+__all__ = ['DRAW_BUFFERS', 'OBJECT_ID', 'NORMAL', 'SURFACE', 'AMBIENT_DIFFUSE', 'AMBIENT_SPECULAR', 'SPECULAR_WEIGHT', 'LIGHT_ATTACHMENTS',
            'SURFACE_NONE', 'SURFACE_OPAQUE', 'SURFACE_REFLECTOR', 'GBufferTextures', 'set_writing',
            'decode_surface', 'decode_normal']
+
+#: The draw buffers a scene target with the G-buffer has: colour, object id and the five attachments.
+DRAW_BUFFERS = 7
 
 #: Colour attachment indices of the scene target. Attachment 1 carries object ids where a draw writes them.
 OBJECT_ID = 1

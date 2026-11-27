@@ -98,3 +98,16 @@ def test_switching_the_option_off_and_on_again_keeps_drawing():
     assert np.abs(first - again).mean() < 1.5
     assert np.abs(first - again)[SIZE // 2 - 3:SIZE // 2 + 3, SIZE // 2 - 3:SIZE // 2 + 3].max() <= 4
     assert off[SIZE // 2, SIZE // 2].min() > 150
+
+
+def test_a_context_with_too_few_draw_buffers_draws_without_the_option(monkeypatch, caplog):
+    from OpenGLContext.render.capabilities import RenderCapabilities  # noqa: PLC0415 kept with its use
+    real = RenderCapabilities.limit
+    monkeypatch.setattr(RenderCapabilities, 'limit',
+                        lambda self, name, default=0: 4 if name == 'max_draw_buffers' else real(self, name, default))
+    with caplog.at_level('INFO'):
+        with scene_context(sphere(), size=(SIZE, SIZE), ambientOcclusion='gtao') as context:
+            image = drawn_image(context)
+            assert renderpass.current_pass()._gbuffer_active is False  # noqa: SLF001 whether the frame wrote the G-buffer
+    assert image[SIZE // 2, SIZE // 2].min() > 150
+    assert 'draw buffers' in caplog.text

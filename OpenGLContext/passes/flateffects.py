@@ -24,6 +24,7 @@ from OpenGLContext import renderoptions
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.passes.layerguard import LayerGuard
 from OpenGLContext.passes import gbuffer as gbuffer_module
+from OpenGLContext.passes.gbuffer import DRAW_BUFFERS as GBUFFER_DRAW_BUFFERS
 from OpenGLContext.passes.ambientocclusion import AmbientOcclusion
 from OpenGLContext.passes.screenspacereflections import ScreenSpaceReflections
 from OpenGLContext.passes.temporaldriver import TemporalDriver
@@ -117,6 +118,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     #: Screen-space reflections (``screenSpaceReflections``), made on the first frame that asks for them.
     _reflections: Optional[ScreenSpaceReflections] = None
     _screen_space_guard: Optional[LayerGuard] = None
+    #: Whether the log has said the context has too few draw buffers for the G-buffer.
+    _screen_space_refused = False
     #: Frames the screen-space passes have run, which turns their sampling pattern from one to the next.
     _screen_space_frames = 0
     #: What switches bloom off for good if it raises.
@@ -660,7 +663,17 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         """Whether ambient occlusion or screen-space reflections are on and this pass's program can feed them."""
         wanted = (renderoptions.choice(self, 'ambientOcclusion', 'off') != 'off'
                   or renderoptions.flag(self, 'screenSpaceReflections', False))
-        return bool(wanted and hasattr(self._litProgram(), 'set_gbuffer'))
+        if not (wanted and hasattr(self._litProgram(), 'set_gbuffer')):
+            return False
+        from OpenGLContext.render.capabilities import RenderCapabilities
+        buffers = int(RenderCapabilities.detect().limit('max_draw_buffers', GBUFFER_DRAW_BUFFERS) or 0)
+        if buffers < GBUFFER_DRAW_BUFFERS:
+            if not self._screen_space_refused:
+                self._screen_space_refused = True
+                log.info('ambient occlusion and screen-space reflections need %d draw buffers and this context '
+                         'has %d; they are off', GBUFFER_DRAW_BUFFERS, buffers)
+            return False
+        return True
 
     def _startBloom(self, width: int, height: int, sample_depth: bool = False,
                     gbuffer: bool = False) -> bool:
