@@ -196,8 +196,9 @@ Limits
 - A frame the resolve fails to draw is shown as drawn, and the option stays off from then on.
 - Mirror, water and zone-capture views are drawn without jitter, and the mip bias applies to their
   textures too.
-- Transparent shapes are composited into the scene before the resolve, and their edges trail slightly
-  under motion.
+- Transparent shapes are composited into the scene before the resolve, and are resolved with the surface behind
+  them. A pane crossing a textured wall leaves a red excess of 0.01 levels over the unresolved frame one frame
+  after it has left (``tests/unit/test_taa_blended.py``); a pane's own edges are anti-aliased by the resolve.
 - A frame that is drawn at a smaller size and fails to resolve is shown stretched from the scene's size.
 - Where the driver has no timer queries, ``dynamicResolution`` leaves the scale at ``renderScale``.
 

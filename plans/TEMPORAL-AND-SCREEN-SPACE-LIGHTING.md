@@ -146,8 +146,7 @@ Differences from the design above, and what is open:
 - Phase 4's exit against a 4 by 4 reference at 0.667: a converged still edge resolves to 32.6 dB (mean error 0.82
   levels) against 24.3 dB for one sample a pixel at the window's size (`test_taau_quality.py`). The dynamic
   resolution controller has only been driven by a cost model, on the lab and in tests; it is not run on a walk.
-- The transparency decision (OIT composited before or after the resolve) is not made; OIT is composited into the
-  scene before it.
+- Blended surfaces and OIT are composited into the scene before the resolve; the measured trail is in `test_taa_blended.py`.
 - Vegetation dither moves each jittered frame (`uDitherShift` of the vegetation block).
 - A window of several views or of layers is not resolved and ignores `renderScale`.
 - WebGPU runs `taa`, `taau`, `dynamicResolution`, `ambientOcclusion`, `screenSpaceReflections` and `screenSpaceGI` ("WebGPU parity" below). The GL passes
@@ -253,7 +252,7 @@ change to the lightmap format.
 | 1 Frame targets, jitter, previous-frame matrices | Options, jitter and plan, previous matrices in `MotionHistory`, the bloom target carrying the scene and the G-buffer. No `FrameTargets` object. |
 | 2 G-buffer | Written by the lit pass for opaque PBR draws, the ground of a `SplatTerrain` and the vegetation tree and clump meshes (attachments 1 to 7, `_layer_gbuffer_inc.glsl`). Vegetation cards and other own-program draws write none. |
 | 3 Motion | Camera motion by depth, and per-shape motion for shapes drawn one at a time. Skinned vertices carry their previous pose. Instance groups and impostors move with the camera. |
-| 4 TAA and TAAU | Done: `taa`, `taau`, render scale, mip bias, dynamic resolution, convergence frames, vegetation dither. The transparency decision: OIT stays composited before the resolve, since a blended surface has no G-buffer or motion; its edges ghost under motion. The 4 by 4 reference exit is not measured. |
+| 4 TAA and TAAU | Done: `taa`, `taau`, render scale, mip bias, dynamic resolution, convergence frames, vegetation dither. The transparency decision: blended surfaces and OIT stay composited before the resolve; a pane crossing a textured wall leaves 0.01 levels of red excess one frame after it leaves (`test_taa_blended.py`), so no reactive mask is built. The 4 by 4 reference exit is not measured. |
 | 5 Ambient occlusion | Done, with the cost over target noted in Progress. |
 | 6 Screen-space reflections | Done except ray sharing between pixels. |
 | 7 Probe grid | Done: arithmetic, GLSL lookup with visibility, `LightProbeGrid` node in X3D and glTF, bake, runtime probe updates, probe normalisation, zone capture size. See the probe grid track. |
@@ -669,9 +668,9 @@ frames and then stops asking. Settled captures
 count, and a converged TAAU capture of a still scene is the reference-quality frame. Video
 recording draws continuously and needs nothing added.
 
-Transparency. The first implementation composites OIT into the HDR target before the resolve.
-Transparent edges ghost slightly under motion. Phase 4 measures this against compositing after the
-resolve at internal resolution; the decision is recorded in the plan.
+Transparency. Blended surfaces and OIT are composited into the HDR target before the resolve. The trail
+one frame after a pane leaves a textured wall is 0.01 levels of red (`tests/unit/test_taa_blended.py`), which is
+below what compositing after the resolve at internal resolution would buy back, so it stays.
 
 ### Ambient occlusion
 
