@@ -140,10 +140,23 @@ vec3 probeGridBlend(vec3 ambient, vec3 world, vec3 n, vec3 reflectance) {
     return mix(ambient, probeGridDiffuse(world, n) * probeGridIntensity * reflectance, share);
 }
 
+// The factor a probe's reflection is scaled by where the grid covers the fragment: the grid's diffuse light
+// over `probeDiffuse`, the probe's own, by luminance and held to 0 to 1, so a dark corner stops reflecting the
+// bright room its probe was captured in.
+float probeGridNormalisation(vec3 world, vec3 n, vec3 probeDiffuse) {
+    float coverage = probeGridCoverage(world);
+    const vec3 luminance = vec3(0.2126, 0.7152, 0.0722);
+    float probe = dot(probeDiffuse, luminance);
+    if (coverage <= 0.0 || probe <= 1e-4) return 1.0;
+    float grid = dot(probeGridDiffuse(world, n) * probeGridIntensity, luminance);
+    return mix(1.0, clamp(grid / probe, 0.0, 1.0), coverage);
+}
+
 #else
 
 const bool hasProbeGrid = false;
 
 vec3 probeGridBlend(vec3 ambient, vec3 world, vec3 n, vec3 reflectance) { return ambient; }
+float probeGridNormalisation(vec3 world, vec3 n, vec3 probeDiffuse) { return 1.0; }
 
 #endif

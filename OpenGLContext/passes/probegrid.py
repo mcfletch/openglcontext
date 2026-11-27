@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Sequence
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 
@@ -36,10 +36,10 @@ from OpenGLContext.scenegraph import imagebasedlight
 
 __all__ = [
     'BAND_FACTORS', 'DEFAULT_BIAS', 'DC_SCALE', 'MODES', 'TILE', 'TILE_INTERIOR',
-    'ProbeLayout', 'ProbeSchedule',
+    'LUMINANCE', 'ProbeLayout', 'ProbeSchedule',
     'bake_capture', 'chebyshev_visibility', 'cube_directions', 'evaluate', 'irradiance_coefficients', 'project_cube',
     'depth_to_distance', 'project_visibility', 'sample_irradiance', 'sh_basis', 'sh_volume',
-    'texel_solid_angles', 'visibility_atlas', 'visibility_lookup', 'visibility_tile',
+    'specular_normalisation', 'texel_solid_angles', 'visibility_atlas', 'visibility_lookup', 'visibility_tile',
 ]
 
 #: Texels on a side of a probe's visibility tile, the one-texel border included.
@@ -58,6 +58,9 @@ DC_SCALE = math.sqrt(4.0 * math.pi)
 #: How far a receiver is moved along its normal before it looks the grid up, in the grid's units.
 DEFAULT_BIAS = 0.2
 
+#: How much each of red, green and blue counts toward a colour's luminance (Rec. 709).
+LUMINANCE = np.array([0.2126, 0.7152, 0.0722])
+
 #: The ways to blend probes: eight trilinear, or four tetrahedral.
 MODES = ('trilinear', 'tetrahedral')
 
@@ -67,6 +70,9 @@ _VISIBILITY_POWER = 50.0
 #: The least weight a probe keeps after its visibility test, so a receiver every probe is hidden
 #: from still blends them by position rather than dividing by nothing.
 _WEIGHT_FLOOR = 1e-6
+
+#: The probe diffuse luminance below which a reflection is not normalised.
+_NORMALISATION_FLOOR = 1e-4
 
 #: The weight a probe facing away from the surface's normal keeps, before the wrap shading.
 _WRAP_FLOOR = 0.2
@@ -425,6 +431,20 @@ def bake_capture(radiance: np.ndarray, distances: np.ndarray) -> tuple[np.ndarra
                          % (colours.shape, metres.shape))
     return (irradiance_coefficients(project_cube(colours)),
             visibility_tile(project_visibility(metres)))
+
+
+def specular_normalisation(grid_diffuse: np.ndarray, probe_diffuse: np.ndarray, coverage: Any = 1.0) -> np.ndarray:
+    """The factor a probe's reflection is scaled by where a grid knows the diffuse light there.
+
+    The ratio of the grid's diffuse light to the probe's own, by luminance, held between 0 and 1, eased in by
+    ``coverage``: a dark corner stops reflecting the bright room its probe was captured in. A probe with no
+    diffuse light of its own is left as it is. ``grid_diffuse`` and ``probe_diffuse`` are RGB, ``(..., 3)``.
+    """
+    grid = np.asarray(grid_diffuse, dtype='d') @ LUMINANCE
+    probe = np.asarray(probe_diffuse, dtype='d') @ LUMINANCE
+    with np.errstate(divide='ignore', invalid='ignore'):
+        ratio = np.where(probe > _NORMALISATION_FLOOR, np.clip(grid / np.maximum(probe, _NORMALISATION_FLOOR), 0.0, 1.0), 1.0)
+    return np.asarray(1.0 + np.asarray(coverage, dtype='d') * (ratio - 1.0))
 
 
 def sh_volume(layout: ProbeLayout, coefficients: np.ndarray) -> np.ndarray:

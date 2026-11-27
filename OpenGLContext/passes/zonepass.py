@@ -33,7 +33,7 @@ from OpenGLContext.passes import lightscope
 from OpenGLContext.passes.zonelayers import (
     NO_ENVIRONMENT, SCENE_PROBE, ObjectBoxes, ZonePack,
 )
-from OpenGLContext.passes.zoneprobes import FACES_PER_FRAME, CaptureSchedule, CaptureTarget
+from OpenGLContext.passes.zoneprobes import FACES_PER_FRAME, CaptureSchedule, CaptureTarget, capture_size
 from OpenGLContext.scenegraph import zone as zonenodes
 from OpenGLContext.scenegraph import zones as zonemath
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
@@ -924,7 +924,7 @@ class ZonesMixin(PassResources):
             layer = schedule.layer_of(key)
             target = self._captureTarget
             if target is not None and target.cube is not None and layer is not None \
-                    and probe.convolve(target.cube.id, layer):
+                    and probe.convolve(target.cube.id, layer, target.size):
                 schedule.finished(key)
                 self._probeVersion += 1
                 log.info('zone %r captured into probe layer %d (capture %d)',
@@ -978,11 +978,12 @@ class ZonesMixin(PassResources):
         """
         probe = self._ibl_probe
         target = self._captureTarget
-        if target is None or target.size != probe.ENV_SIZE:
+        setting = zone.setting(ENVIRONMENT)
+        size = capture_size(int(getattr(setting, 'captureSize', 0) or 0), probe.ENV_SIZE)
+        if target is None or target.size != size:
             if target is not None:
                 target.release()
-            target = self._captureTarget = CaptureTarget(probe.ENV_SIZE)
-        setting = zone.setting(ENVIRONMENT)
+            target = self._captureTarget = CaptureTarget(size)
         centre = zone.to_world(getattr(setting, 'captureCentre', (0.0, 0.0, 0.0)))
         return self.drawCubeFaces(target, centre, faces, frames, lighting, whole, zone.zone)
 

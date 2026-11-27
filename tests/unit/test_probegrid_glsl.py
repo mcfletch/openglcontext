@@ -36,14 +36,16 @@ _FRAGMENT = '''#version 330 core
 #include "_probegrid_inc.glsl"
 flat in vec3 vPosition;
 flat in vec3 vNormal;
-uniform bool blend;
+uniform int mode;                 // 0 the lookup, 1 the blend over `ambient`, 2 the normalisation of `ambient` as the probe's light
 uniform vec3 ambient;
 uniform vec3 reflectance;
 out vec4 colour;
 void main() {
-    if (blend) {
+    if (mode == 1) {
         zoneShares(vPosition, true);
         colour = vec4(probeGridBlend(ambient, vPosition, vNormal, reflectance), 1.0);
+    } else if (mode == 2) {
+        colour = vec4(vec3(probeGridNormalisation(vPosition, vNormal, ambient)), 1.0);
     } else {
         colour = vec4(probeGridDiffuse(vPosition, vNormal), 1.0);
     }
@@ -89,11 +91,12 @@ def _texture(target, unit, internal, shape, data, filtering):
 
 
 def _drawn(program, grid, stored, tiles, points, normals, mode='trilinear', bias=0.2,
-           blend=None, zone=None):
+           blend=None, zone=None, normalise=None):
     """The shader's answer for each point and normal, as RGB.
 
-    ``blend`` is ``(ambient, reflectance)`` to draw ``probeGridBlend`` rather than the lookup, and ``zone``
-    ``(centre, half_extent)`` of a box zone with a probe of its own.
+    ``blend`` is ``(ambient, reflectance)`` to draw ``probeGridBlend`` rather than the lookup, ``zone``
+    ``(centre, half_extent)`` of a box zone with a probe of its own, and ``normalise`` the probe's diffuse light
+    to draw ``probeGridNormalisation`` for.
     """
     count = len(points)
     nx, ny, nz = grid.counts
@@ -128,10 +131,12 @@ def _drawn(program, grid, stored, tiles, points, normals, mode='trilinear', bias
         GL.glUniform1f(_uniform(program, 'probeGridFade'), grid.fade)
         GL.glUniform1f(_uniform(program, 'probeGridBias'), bias)
         GL.glUniform1f(_uniform(program, 'probeGridIntensity'), 1.0)
-        GL.glUniform1i(_uniform(program, 'blend'), int(blend is not None))
+        GL.glUniform1i(_uniform(program, 'mode'), 1 if blend is not None else 2 if normalise is not None else 0)
         if blend is not None:
             GL.glUniform3f(_uniform(program, 'ambient'), *blend[0])
             GL.glUniform3f(_uniform(program, 'reflectance'), *blend[1])
+        if normalise is not None:
+            GL.glUniform3f(_uniform(program, 'ambient'), *normalise)
         _set_zone(program, zone)
         GL.glBindVertexArray(vao)
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, buffer)
@@ -287,3 +292,19 @@ def test_a_zone_capture_wins_where_it_covers_the_fragment_and_the_grid_fills_the
     assert drawn[0] == pytest.approx(ambient, abs=1e-6)
     expected = probegrid.sample_irradiance(grid, stored, None, points[1:], normals[1:])[0]
     assert drawn[1] == pytest.approx(expected, abs=2e-4)
+
+
+def test_the_normalisation_is_numpys_inside_the_box_and_none_outside(program):
+    grid, stored, points, normals = _scene(count=32)
+    probe = (0.6, 0.5, 0.4)
+    drawn = _drawn(program, grid, stored, None, points, normals, normalise=probe)[:, 0]
+    lit = probegrid.sample_irradiance(grid, stored, None, points, normals)
+    expected = probegrid.specular_normalisation(lit, np.tile(probe, (32, 1)), grid.coverage(points))
+    assert drawn == pytest.approx(expected, abs=2e-4)
+    assert drawn.min() < 1.0
+
+
+def test_a_probe_with_no_light_is_not_normalised(program):
+    grid, stored, points, normals = _scene(count=4)
+    drawn = _drawn(program, grid, stored, None, points, normals, normalise=(0.0, 0.0, 0.0))
+    assert drawn[:, 0] == pytest.approx(1.0)

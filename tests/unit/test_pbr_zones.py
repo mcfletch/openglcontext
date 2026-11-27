@@ -893,7 +893,7 @@ class CaptureProbe(ImageProbe):
         super().__init__()
         self.takes, self.convolved = takes, []
 
-    def convolve(self, _cube, layer):
+    def convolve(self, _cube, layer, _size=None):
         self.convolved.append(layer)
         return self.takes
 

@@ -848,12 +848,12 @@ class IBLProbe(object):
             return True
         return False
 
-    def convolve(self, env: int, layer: int) -> bool:
+    def convolve(self, env: int, layer: int, size: Optional[int] = None) -> bool:
         """Fill ``layer`` of the arrays from the environment cube ``env``.
 
-        ``env`` is a mip-mapped ``RGBA16F`` cube of :attr:`ENV_SIZE` faces,
-        which the prefilter samples at lower mips to keep fireflies out of the
-        rough end. Layer 0 is the scene's own, and a plain-cube probe has no
+        ``env`` is a mip-mapped ``RGBA16F`` cube of ``size`` texels a side
+        (:attr:`ENV_SIZE` where ``size`` is None), which the prefilter samples
+        at lower mips to keep fireflies out of the rough end. Layer 0 is the scene's own, and a plain-cube probe has no
         other layer, so either is refused. Returns whether the layer was
         filled; the caller's framebuffer, viewport, program and depth-test,
         culling and blending switches are as they were either way, and
@@ -861,7 +861,7 @@ class IBLProbe(object):
         """
         if not self.arrayed or not 0 < layer < self.layers or not self.ready:
             return False
-        return self._convolveInto(env, layer, PLAIN_READ, None)
+        return self._convolveInto(env, layer, PLAIN_READ, size)
 
     def _convolveInto(self, env: int, layer: int, read: EnvironmentRead,
                       resolution: Optional[int], irradiance: bool = True) -> bool:

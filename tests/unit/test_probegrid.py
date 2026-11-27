@@ -567,3 +567,34 @@ def test_baking_a_capture_refuses_arrays_of_different_sizes():
     with pytest.raises(ValueError):
         probegrid.bake_capture(np.zeros((6, 8, 8, 3)), np.zeros((6, 16, 16)))
 
+
+# Probe normalisation ----------------------------------------------------------------------------------
+
+def test_a_grid_as_bright_as_the_probe_or_brighter_leaves_the_reflection_alone():
+    probe = np.array([0.4, 0.4, 0.4])
+    assert probegrid.specular_normalisation(probe, probe) == pytest.approx(1.0)
+    assert probegrid.specular_normalisation(probe * 3.0, probe) == pytest.approx(1.0)
+
+
+def test_a_dark_corner_reflects_in_proportion_to_the_light_the_grid_knows_there():
+    probe = np.array([1.0, 1.0, 1.0])
+    assert probegrid.specular_normalisation(probe * 0.25, probe) == pytest.approx(0.25)
+    assert probegrid.specular_normalisation(np.zeros(3), probe) == pytest.approx(0.0)
+
+
+def test_the_ratio_is_of_luminance_not_of_each_channel():
+    probe = np.array([0.5, 0.5, 0.5])
+    grid_light = np.array([0.0, 0.25, 0.0])           # luminance 0.7152 * 0.25 against 0.5
+    assert probegrid.specular_normalisation(grid_light, probe) == pytest.approx(0.7152 * 0.25 / 0.5)
+
+
+def test_coverage_eases_the_factor_in():
+    probe, dark = np.ones(3), np.zeros(3)
+    assert probegrid.specular_normalisation(dark, probe, 0.0) == pytest.approx(1.0)
+    assert probegrid.specular_normalisation(dark, probe, 0.25) == pytest.approx(0.75)
+
+
+def test_a_probe_with_no_light_of_its_own_is_left_alone_and_many_rows_are_read_at_once():
+    assert probegrid.specular_normalisation(np.ones(3), np.zeros(3)) == pytest.approx(1.0)
+    many = probegrid.specular_normalisation(np.array([[0.5, 0.5, 0.5], [2.0, 2.0, 2.0]]), np.ones((2, 3)))
+    assert many == pytest.approx([0.5, 1.0])

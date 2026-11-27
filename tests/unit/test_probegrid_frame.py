@@ -92,6 +92,26 @@ def test_visibility_records_reach_the_shader():
     assert found[1] > found[0] and found[1] > found[2]
 
 
+def copper():
+    """Polished copper: it has no diffuse light, so what shows on it is the environment's reflection."""
+    return Appearance(material=PhysicalMaterial(baseColor=(0.95, 0.64, 0.54), metallic=1.0, roughness=0.3))
+
+
+def drawn_copper(*nodes, **definition):
+    children = [Shape(appearance=copper(), geometry=Sphere(radius=1.5)), *nodes]
+    with scene_context(children, size=SIZE, **definition) as context:
+        return centre(drawn_image(context).astype('d'))
+
+
+def test_a_dark_grid_dims_the_environments_reflection_and_a_bright_one_leaves_it():
+    plain = drawn_copper()
+    dark = drawn_copper(grid((0.02, 0.02, 0.02)))
+    bright = drawn_copper(grid((8.0, 8.0, 8.0)))
+    assert plain.sum() > 150
+    assert dark.sum() < 0.6 * plain.sum()
+    assert bright == pytest.approx(plain, abs=3.0)
+
+
 def test_the_tetrahedral_mode_lights_a_shape_as_the_trilinear_one_does_over_a_constant_grid():
     trilinear = centre(drawn(grid((2.0, 1.0, 0.5))))
     tetrahedral = centre(drawn(grid((2.0, 1.0, 0.5), interpolation='TETRAHEDRAL')))

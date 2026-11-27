@@ -1457,10 +1457,12 @@ void shadeFragment() {
         irrBack += gridLight;
     }
     // A probe grid takes over the environment's diffuse light where it covers this fragment and no
-    // zone capture does. A lightmap or a LightGrid has already lit this surface.
+    // zone capture does, and scales the probes' reflection by the diffuse light it knows is there. A
+    // lightmap or a LightGrid has already lit this surface.
     if (hasProbeGrid && !hasLightmap && !hasLightGrid) {
-        ambDiffuse = probeGridBlend(ambDiffuse, (eyeToWorld * vec4(vPosition, 1.0)).xyz, Nw,
-                                    albedo * (1.0 - metallic) * ao);
+        vec3 gridWorld = (eyeToWorld * vec4(vPosition, 1.0)).xyz;
+        ambSpecular *= probeGridNormalisation(gridWorld, Nw, envIrradiance(Nw));
+        ambDiffuse = probeGridBlend(ambDiffuse, gridWorld, Nw, albedo * (1.0 - metallic) * ao);
     }
     // Diffuse transmission gives up some reflected-diffuse energy to a back-lit lobe
     // fed by the environment behind the surface (the punctual back lobe is added in

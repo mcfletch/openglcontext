@@ -51,7 +51,8 @@ from OpenGLContext.render.targets import RenderPass, RenderTarget
 
 log = logging.getLogger(__name__)
 
-__all__ = ['ATTEMPTS', 'BOUNCES', 'FACES_PER_FRAME', 'CaptureSchedule', 'CaptureTarget', 'DepthCapture']
+__all__ = ['ATTEMPTS', 'BOUNCES', 'FACES_PER_FRAME', 'MAXIMUM_CAPTURE_SIZE', 'MINIMUM_CAPTURE_SIZE', 'CaptureSchedule',
+           'CaptureTarget', 'DepthCapture', 'capture_size']
 
 #: How many times a zone is captured when it is first needed. Each capture
 #: after the first sees the zone lit by the one before, one bounce more.
@@ -63,9 +64,27 @@ BOUNCES = 2
 #: ``OPENGLCONTEXT_ZONE_CAPTURE_FACES`` overrides it.
 FACES_PER_FRAME = 6
 
+#: The smallest and largest face of a zone's capture, in texels. A face of 64 takes a quarter of the memory of
+#: one of 128, and 128 a quarter of 256; the screen-space reflections give the sharp part of a room's reflection.
+MINIMUM_CAPTURE_SIZE = 32
+MAXIMUM_CAPTURE_SIZE = 512
+
 #: How many whole cubes of one zone the probe may refuse to take into its
 #: layer before the zone is given up until the probes are lost.
 ATTEMPTS = 3
+
+
+def capture_size(requested: int, default: int) -> int:
+    """The width of a capture's faces for a zone that asks for ``requested`` texels, or ``default`` where it asks for none.
+
+    A request is rounded down to a power of two and held between :data:`MINIMUM_CAPTURE_SIZE` and
+    :data:`MAXIMUM_CAPTURE_SIZE`.
+    """
+    asked = int(requested)
+    if asked <= 0:
+        return int(default)
+    size = 1 << (asked.bit_length() - 1)
+    return max(MINIMUM_CAPTURE_SIZE, min(MAXIMUM_CAPTURE_SIZE, size))
 
 
 @dataclass
