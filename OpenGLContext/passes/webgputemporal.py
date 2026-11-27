@@ -1,0 +1,304 @@
+"""Temporal anti-aliasing and upscaling on WebGPU: the scene target, the history and the resolve.
+
+``temporalAA`` of ``taa`` or ``taau`` draws the frame of a one-part window through a projection moved by the
+sub-pixel offset of :class:`~OpenGLContext.passes.temporalaa.ProjectionJitter`, into a linear HDR colour target and
+a depth target of ``renderScale`` times the window's size, and :class:`WebGPUResolve` blends that frame into the
+history of the frames before it with ``shaders/taa_resolve.wgsl``. The bloom composite then reads the resolved
+image, tone-maps it and writes the window's colour target.
+
+The frame plan, the jitter and the arithmetic of the resolve's settings are those of the GL resolve
+(:mod:`~OpenGLContext.passes.temporaldriver`, :mod:`~OpenGLContext.passes.taapass`). A frame is resolved only where
+the window is one view and no pointer event is waiting for a pick; any other frame is drawn as it would be with
+the option off, and the history is carried over it.
+"""
+from __future__ import annotations
+
+import logging
+import math
+import os
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Optional
+
+import numpy as np
+
+from OpenGLContext.backends.webgpu import pipelines
+from OpenGLContext.passes import temporalaa, webgpuscene
+from OpenGLContext.passes.shadersource import SHADER_DIR
+from OpenGLContext.passes.taapass import camera_motion_pixels, colour_box_sigmas, kernel_sigma
+from OpenGLContext.passes.temporaldriver import TemporalDriver
+from OpenGLContext.render.device import (
+    BindGroup, BindingKind, BindingLayout, BufferBinding, BufferUsage, Device, Frame, Pipeline, Sampler, SamplerBinding,
+    ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
+)
+from OpenGLContext.render.state import PipelineState
+
+log = logging.getLogger(__name__)
+
+__all__ = ['HDR_FORMAT', 'RESOLVE_BYTES', 'ResolveSettings', 'resolve_settings', 'SceneTarget', 'WebGPUResolve',
+           'WebGPUTemporal', 'unsupported_reason']
+
+#: The linear colour format the scene is drawn in and the history is held in.
+HDR_FORMAT = TextureFormat.RGBA16_FLOAT
+
+#: Bytes of the resolve's uniform block: the reprojection matrix and four vectors.
+RESOLVE_BYTES = 64 + 3 * 16
+
+_SETTINGS_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.FRAGMENT),)
+_IMAGE_GROUP = (
+    BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
+    BindingLayout(1, BindingKind.DEPTH_TEXTURE, ShaderStages.FRAGMENT),
+    BindingLayout(2, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
+    BindingLayout(3, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
+)
+
+_SOURCE: Optional[str] = None
+
+
+def resolve_source() -> str:
+    """The WGSL of the resolve, read once."""
+    global _SOURCE
+    if _SOURCE is None:
+        with open(os.path.join(SHADER_DIR, 'taa_resolve.wgsl'), encoding='utf-8') as handle:
+            _SOURCE = handle.read()
+    return _SOURCE
+
+
+def unsupported_reason(device: Device) -> Optional[str]:
+    """Why ``device`` cannot resolve a frame, or None where it can."""
+    if not getattr(device, 'depth_texel_reads', True):
+        return 'the device cannot read a depth texture texel by texel'
+    return None
+
+
+@dataclass(frozen=True)
+class ResolveSettings:
+    """The values of the resolve's uniform block, which the GL resolve's block holds too."""
+
+    #: The unjittered current NDC to the previous frame's NDC, for this camera, in the row-vector convention.
+    reproject: np.ndarray
+    #: This frame's jitter in NDC, 1 where the history is usable, and this frame's weight.
+    jitter: tuple[float, float, float, float]
+    #: One output texel and one scene texel, in texture coordinates.
+    texel: tuple[float, float, float, float]
+    #: The colour box's half-width in standard deviations, the kernel's 1 / (2 sigma^2), the cap on the weight a history keeps, and 0.
+    clip: tuple[float, float, float, float]
+
+    def pack(self) -> bytes:
+        """The block's bytes, matrix first."""
+        return webgpuscene.matrix_bytes(self.reproject) + np.array(
+            [self.jitter, self.texel, self.clip], dtype=np.float32).tobytes()
+
+
+def resolve_settings(frame: temporalaa.FramePlan, current: np.ndarray, previous: Optional[np.ndarray],
+                     history_length: int, fresh: bool = False) -> ResolveSettings:
+    """The resolve's block for ``frame``, whose camera's world-to-clip matrix is ``current`` and the frame before's ``previous``.
+
+    ``fresh`` is True where the history textures were made for this frame, so that there is nothing in them to read.
+    """
+    width, height = frame.output_size
+    inside_width, inside_height = frame.internal_size
+    usable = frame.history_valid and not fresh and previous is not None
+    reproject = np.identity(4)
+    if usable:
+        assert previous is not None
+        reproject = np.linalg.inv(current) @ previous
+    speed = camera_motion_pixels(reproject, (width, height)) if usable else 0.0
+    weight = 1.0 / min(max(frame.index, 0) + 1, max(1, history_length))
+    sigma = kernel_sigma(inside_width / width)
+    return ResolveSettings(
+        reproject=reproject,
+        jitter=(2.0 * frame.jitter[0] / inside_width, 2.0 * frame.jitter[1] / inside_height, 1.0 if usable else 0.0, weight),
+        texel=(1.0 / width, 1.0 / height, 1.0 / inside_width, 1.0 / inside_height),
+        clip=(colour_box_sigmas(speed), 1.0 / (2.0 * sigma * sigma), max(1, history_length) * 2.0 * math.pi * sigma * sigma, 0.0))
+
+
+class SceneTarget:
+    """The colour and depth targets a resolved frame is drawn into, ``size`` pixels across and high."""
+
+    def __init__(self, device: Device, size: tuple[int, int], depth_format: TextureFormat) -> None:
+        width, height = size
+        self.size = size
+        self.color = device.create_texture(width, height, HDR_FORMAT, TextureUsage.RENDER | TextureUsage.SAMPLED)
+        self.depth = device.create_texture(width, height, depth_format, TextureUsage.RENDER | TextureUsage.SAMPLED)
+
+
+class WebGPUResolve:
+    """The history of one view and the pass that blends a frame into it, recorded into the frame being encoded.
+
+    :meth:`begin` names the :class:`~OpenGLContext.render.device.Frame` that :meth:`resolve` records into.
+    The history is two textures of the window's size, written in turn; the one the last resolve wrote is read.
+    """
+
+    def __init__(self, device: Device) -> None:
+        self._device = device
+        self._pipeline: Optional[Pipeline] = None
+        self._sampler: Optional[Sampler] = None
+        self._buffer = device.create_buffer(BufferUsage.UNIFORM, size=RESOLVE_BYTES)
+        self._history: list[Texture] = []
+        self._size: Optional[tuple[int, int]] = None
+        self._write = 0
+        self._previous: Optional[np.ndarray] = None
+        self._groups: dict[tuple[Texture, ...], BindGroup] = {}
+        self._settings_group: Optional[BindGroup] = None
+        self._commands: Optional[Frame] = None
+
+    def begin(self, commands: Frame) -> None:
+        """The frame the next :meth:`resolve` records into."""
+        self._commands = commands
+
+    @property
+    def size(self) -> Optional[tuple[int, int]]:
+        """What the history is sized for, or None while there is none."""
+        return self._size
+
+    def _fit(self, size: tuple[int, int]) -> bool:
+        """The history for ``size``; True where it was made new and so holds nothing."""
+        if self._size == size:
+            return False
+        usage = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
+        self._history = [self._device.create_texture(*size, HDR_FORMAT, usage) for _ in range(2)]
+        self._groups.clear()
+        self._size = size
+        self._write = 0
+        self._previous = None
+        return True
+
+    def _pipeline_for(self) -> Pipeline:
+        if self._pipeline is None:
+            self._pipeline = self._device.create_pipeline(pipelines.description(
+                PipelineState(), shader=resolve_source(), vertex_entry='resolve_vertex', fragment_entry='resolve_fragment',
+                bind_groups=(_SETTINGS_GROUP, _IMAGE_GROUP), color_format=HDR_FORMAT, label='temporal resolve'))
+            self._sampler = self._device.create_sampler(filter='linear', wrap='clamp')
+        return self._pipeline
+
+    def resolve(self, scene: Texture, depth: Texture, frame: temporalaa.FramePlan, view_projection: np.ndarray,
+                history_length: int = temporalaa.HISTORY_LENGTH, motion: Any = None, surface: Any = None) -> Texture:
+        """Record the blend of the frame into the history; answers the texture that will hold the result.
+
+        ``scene`` and ``depth`` are the frame as drawn with ``frame.jitter``, ``frame.internal_size`` pixels across and
+        high, and the texture answered is ``frame.output_size``. ``view_projection`` is the camera's world-to-clip matrix
+        without the jitter, in the row-vector convention and the depth range of OpenGL's -1 to 1. ``motion`` and
+        ``surface`` are accepted for the GL resolve's signature and unused: a WebGPU frame writes no G-buffer, so the
+        history is moved by the camera alone. The texture answered is valid until the next call.
+        """
+        commands = self._commands
+        if commands is None:
+            raise RuntimeError('begin() names the frame a resolve is recorded into')
+        fresh = self._fit(frame.output_size)
+        current = np.asarray(view_projection, dtype=np.float64)
+        settings = resolve_settings(frame, current, self._previous, history_length, fresh)
+        self._buffer.write(settings.pack())
+        pipeline = self._pipeline_for()
+        assert self._sampler is not None
+        read, write = self._history[1 - self._write], self._history[self._write]
+        key = (scene, depth, read)
+        images = self._groups.get(key)
+        if images is None:
+            if len(self._groups) > 8:
+                self._groups.clear()
+            images = self._groups[key] = self._device.create_bind_group(pipeline, 1, [
+                TextureBinding(0, scene), TextureBinding(1, depth), TextureBinding(2, read), SamplerBinding(3, self._sampler)])
+        if self._settings_group is None:
+            self._settings_group = self._device.create_bind_group(pipeline, 0, [BufferBinding(0, self._buffer, size=RESOLVE_BYTES)])
+        with commands.render_pass(write, None, clear=(0.0, 0.0, 0.0, 1.0)) as encoder:
+            encoder.set_pipeline(pipeline)
+            encoder.set_bind_group(0, self._settings_group)
+            encoder.set_bind_group(1, images)
+            encoder.draw(3)
+        self._previous = current
+        self._write = 1 - self._write
+        return write
+
+    def release(self) -> None:
+        """Give back the history; the next :meth:`resolve` makes it again."""
+        self._history = []
+        self._groups.clear()
+        self._settings_group = None
+        self._size = None
+        self._previous = None
+        self._commands = None
+
+
+class WebGPUTemporal:
+    """The temporal anti-aliasing of one WebGPU pass: the driver that plans frames, the targets and the resolve."""
+
+    def __init__(self, device: Device, note: Callable[[str, str], None]) -> None:
+        self._device = device
+        #: Says once, for a key, that the option is not applied to a frame.
+        self._note = note
+        self._resolve = WebGPUResolve(device)
+        self.driver = TemporalDriver(make_resolve=lambda: self._resolve)
+        self._scene: Optional[SceneTarget] = None
+        self._reason = unsupported_reason(device)
+        #: Whether the frame being drawn was planned to be resolved.
+        self._planned = False
+
+    def next_frame(self) -> None:
+        """Start a frame: until :meth:`begin` plans it, it is one that is not resolved."""
+        self._planned = False
+
+    def begin(self, context: Any, scene: Any, platform: Any, projection: np.ndarray, model_view: np.ndarray,
+              window: tuple[int, int]) -> Optional[tuple[int, int]]:
+        """Plan the frame about to be drawn with ``projection``; the size it is drawn at, or None where it is drawn as it would be with the option off.
+
+        ``projection`` and ``model_view`` are the camera's, row-vector, without a jitter. A frame the option cannot
+        resolve says why once.
+        """
+        driver = self.driver
+        driver.configure(context)
+        if not driver.wanted:
+            self.release()
+            return None
+        if self._reason is not None:
+            self._note('temporal-device', 'temporalAA is off: %s' % (self._reason,))
+            return None
+        view = _View(platform, np.asarray(model_view, dtype=np.float64) @ np.asarray(projection, dtype=np.float64))
+        if not driver.begin_draw([view], window, scene):
+            return None
+        self._planned = True
+        return driver.scene_size([view], window)
+
+    def jitter(self, projection: np.ndarray) -> np.ndarray:
+        """``projection`` moved by the offset of the frame begun."""
+        return np.asarray(self.driver.jitter(projection))
+
+    def end(self) -> None:
+        """Stop jittering: what is built from here on is built with the camera's own projection."""
+        self.driver.end_draw()
+
+    def targets(self, size: tuple[int, int], depth_format: TextureFormat) -> SceneTarget:
+        """The scene target of ``size``, made again where the size changed."""
+        if self._scene is None or self._scene.size != size:
+            self._scene = SceneTarget(self._device, size, depth_format)
+        return self._scene
+
+    def resolve(self, commands: Frame, scene: SceneTarget) -> Optional[Texture]:
+        """Record the resolve of the frame just drawn into ``scene``; the texture holding the image, or None where it failed."""
+        self._resolve.begin(commands)
+        shown = self.driver.resolve(scene.color, scene.depth)
+        return shown if isinstance(shown, Texture) else None
+
+    def converging(self) -> int:
+        """The frames a camera that stays where it is still has to be drawn for."""
+        return self.driver.frames_to_converge() if self._planned else 0
+
+    def release(self) -> None:
+        """Give back what the history holds."""
+        self._resolve.release()
+        self._scene = None
+
+
+class _Camera:
+    def __init__(self, platform: Any) -> None:
+        self.frustum = getattr(platform, 'frustum', None)
+
+
+class _View:
+    """What :meth:`TemporalDriver.begin_draw` reads of a view: the camera's frustum and its world-to-clip matrix."""
+
+    part = None
+
+    def __init__(self, platform: Any, modelproj: np.ndarray) -> None:
+        self.camera = _Camera(platform)
+        self.modelproj = modelproj

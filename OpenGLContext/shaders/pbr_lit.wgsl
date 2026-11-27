@@ -77,7 +77,7 @@ struct Frame {
     projector_aims: array<vec4<f32>, 4>,
     projector_count: vec4<u32>,
     // The rectangle this view or layer is drawn into, in pixels of the target from its top left (x, y, width, height), and
-    // the target's size in xy
+    // the target's size in xy and the level-of-detail bias of the material maps in z
     area: vec4<f32>,
     target_size: vec4<f32>,
     // the colour a view is cleared to (ViewStyle.background), which `fill_fragment` draws over the view's area
@@ -760,7 +760,7 @@ fn ext_layer(which: u32) -> i32 {
 fn ext_texel(which: u32, uv0: vec2<f32>, uv1: vec2<f32>) -> vec4<f32> {
     let layer = ext_layer(which);
     if (layer < 0) { return vec4<f32>(1.0); }
-    return textureSample(extension_maps, extension_sampler, uv_for(FIRST_EXTENSION_CHANNEL + which, uv0, uv1), layer);
+    return textureSampleBias(extension_maps, extension_sampler, uv_for(FIRST_EXTENSION_CHANNEL + which, uv0, uv1), layer, frame.target_size.z);
 }
 
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
@@ -2183,32 +2183,32 @@ fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) 
     // Every map is read here, where the control flow depends on the uniform block alone.
     var base_texel = vec4<f32>(1.0);
     if ((maps & 1u) != 0u) {
-        base_texel = textureSample(base_texture, base_sampler, uv_for(0u, input.uv, input.uv1));
+        base_texel = textureSampleBias(base_texture, base_sampler, uv_for(0u, input.uv, input.uv1), frame.target_size.z);
     }
     var mr_texel = vec4<f32>(1.0);
     if ((maps & 2u) != 0u) {
-        mr_texel = textureSample(metallic_roughness_texture, metallic_roughness_sampler, uv_for(1u, input.uv, input.uv1));
+        mr_texel = textureSampleBias(metallic_roughness_texture, metallic_roughness_sampler, uv_for(1u, input.uv, input.uv1), frame.target_size.z);
     }
     var normal_texel = vec3<f32>(0.5, 0.5, 1.0);
     if ((maps & 4u) != 0u) {
-        normal_texel = textureSample(normal_texture, normal_sampler, uv_for(2u, input.uv, input.uv1)).xyz;
+        normal_texel = textureSampleBias(normal_texture, normal_sampler, uv_for(2u, input.uv, input.uv1), frame.target_size.z).xyz;
     }
     var shade = 1.0;
     if ((maps & 8u) != 0u) {
-        let occluded = textureSample(occlusion_texture, occlusion_sampler, uv_for(3u, input.uv, input.uv1)).r;
+        let occluded = textureSampleBias(occlusion_texture, occlusion_sampler, uv_for(3u, input.uv, input.uv1), frame.target_size.z).r;
         shade = 1.0 + surface.flags.y * (occluded - 1.0);
     }
     // Where the vertex colours are baked light, their alpha is how much of the environment still reaches the surface.
     if (baked_light && surface.params.w > 0.5) { shade = shade * input.color.a; }
     var glow = vec3<f32>(1.0);
     if ((maps & 16u) != 0u) {
-        glow = textureSample(emissive_texture, emissive_sampler, uv_for(4u, input.uv, input.uv1)).rgb;
+        glow = textureSampleBias(emissive_texture, emissive_sampler, uv_for(4u, input.uv, input.uv1), frame.target_size.z).rgb;
         if (draw_linear) { glow = srgb_to_linear(glow); }
     }
     var baked = vec3<f32>(0.0);
     var light_texel = vec3<f32>(0.0);
     if ((maps & 32u) != 0u) {
-        light_texel = textureSample(light_texture, light_sampler, uv_for(5u, input.uv, input.uv1)).rgb;
+        light_texel = textureSampleBias(light_texture, light_sampler, uv_for(5u, input.uv, input.uv1), frame.target_size.z).rgb;
         baked = light_texel * surface.emissive.w;
     }
     // The extension maps; white where the material has none.

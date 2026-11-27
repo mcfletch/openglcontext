@@ -717,7 +717,8 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
                ibl: tuple[int, float, float, float] = (0, 1.0, 1.0, 0.0), eye_to_world: Any = None,
                hdr: bool = False, x3d: Sequence[float] = (0.0, 0.0, 0.0, 0.0),
                projectors: bytes = webgpulayers.NO_PROJECTORS, view: Sequence[float] = (0.0, 0.0, 0.0, 0.0),
-               target: Sequence[float] = (0.0, 0.0), fill: Sequence[float] = (0.0, 0.0, 0.0, 0.0)) -> bytes:
+               target: Sequence[float] = (0.0, 0.0), fill: Sequence[float] = (0.0, 0.0, 0.0, 0.0),
+               lod_bias: float = 0.0) -> bytes:
     """The frame's ``Frame`` block: projection, fill light, display settings, fog and lights.
 
     ``document`` says the scene is drawn by X3D's rules, which tone-maps what a
@@ -732,7 +733,8 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
     is lit without its textures and the result multiplied by its main texture (:func:`x3d_shading`).  ``projectors``
     is :func:`~OpenGLContext.passes.webgpulayers.pack_projectors`'s answer.  ``view`` is the rectangle of the target the frame is drawn into,
     ``(x, y, width, height)`` from its top left, and ``target`` the target's size, which a transmissive draw and the scatter buffer
-    are read by; a ``view`` of zeros is the whole target.  ``fill`` is the colour the view is cleared to.
+    are read by; a ``view`` of zeros is the whole target.  ``fill`` is the colour the view is cleared to.  ``lod_bias`` is added to the
+    mip level the material's maps are read at.
     """
     held = list(lights)[:MAX_LIGHTS]
     mode, density, colour = fog if fog is not None else (0, 0.0, (0.0, 0.0, 0.0))
@@ -751,7 +753,7 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
     if not any(area):
         area = (0.0, 0.0, float(target[0]), float(target[1]))
     block = matrix_bytes(clip) + head + packed + projectors + np.array(
-        [area, (float(target[0]), float(target[1]), 0.0, 0.0), tuple(float(v) for v in fill)], dtype=np.float32).tobytes()
+        [area, (float(target[0]), float(target[1]), float(lod_bias), 0.0), tuple(float(v) for v in fill)], dtype=np.float32).tobytes()
     assert len(block) == FRAME_BYTES
     return block
 
