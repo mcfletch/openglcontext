@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.scenegraph.lightgrid import LightGrid
 from tests.unit.lightmap_scenes import DARK, brick_wall, directional_lightmap, irradiance_lightmap
 
 AMBIENT = (0.05, 0.05, 0.05)
@@ -57,3 +58,29 @@ def test_the_intensity_scales_the_baked_light():
 def test_uv_set_names_the_coordinates_the_lightmap_is_addressed_by(value):
     lit = wall(directional_lightmap(AMBIENT, FACING, WARM, uvSet=value))
     assert lit[30:66, 30:66].mean() > 40
+
+
+def wall_in(lightmap, environment, extra=()):
+    with scene_context(list(brick_wall(lightmap)) + list(extra), size=(96, 96), environment=environment) as context:
+        context.OnDraw(force=1)
+        return drawn_image(context).astype('d')[24:72, 24:72]
+
+
+SKY = {'OPENGLCONTEXT_IBL': 'analytic'}
+
+
+def test_a_directional_lightmap_takes_the_place_of_the_environments_diffuse_light():
+    """The bake holds the sky's light too; adding the sky again would light the wall twice."""
+    directional = [wall_in(directional_lightmap(AMBIENT, FACING, WARM), env).mean() for env in (DARK, SKY)]
+    irradiance = [wall_in(irradiance_lightmap((0.3, 0.3, 0.3)), env).mean() for env in (DARK, SKY)]
+    assert abs(directional[1] - directional[0]) < 0.08 * directional[0]
+    assert irradiance[1] > irradiance[0] + 15
+
+
+def test_a_light_grid_does_not_light_a_surface_that_has_a_lightmap():
+    grid = LightGrid(origin=(-2.0, -2.0, -2.0), spacing=(4.0, 4.0, 4.0), counts=[2, 2, 2],
+                     ambient=[(2.0, 2.0, 2.0)] * 8, directional=[(0.0, 0.0, 0.0)] * 8,
+                     direction=[(0.0, 1.0, 0.0)] * 8)
+    without = wall_in(directional_lightmap(AMBIENT, FACING, WARM), DARK)
+    with_grid = wall_in(directional_lightmap(AMBIENT, FACING, WARM), DARK, [grid])
+    assert np.abs(with_grid - without).mean() < 0.5
