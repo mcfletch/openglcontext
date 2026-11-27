@@ -173,7 +173,7 @@ Octahedral, after Cigolle et al. Two components in RG16F by default, RG16_SNORM 
 capability exists (its error in the article's table is 0.0013 degrees mean against 0.011 for RG16F;
 RGB8 is 0.17 and bands curved reflections). Nearest filtering only, since filtering across the
 octahedron's folds gives wrong directions. `shaders/_octahedral_inc.glsl` and `octahedral.wgsl`
-hold encode and decode; a NumPy twin in `OpenGLContext/passes/octahedral.py` is the test reference.
+hold encode and decode; a NumPy twin in `OpenGLContext/passes/normalcoding.py` is the test reference.
 
 ### Motion
 
