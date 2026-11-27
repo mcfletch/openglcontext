@@ -619,6 +619,10 @@ def sample_lattice(texels: Texels, chart: np.ndarray, step: int) -> np.ndarray:
     return np.asarray(chosen, dtype=np.int64)
 
 
+#: Texel-by-sample distances held at once by :func:`interpolate_samples`: 4 million, about 32 MB.
+DISTANCE_BLOCK = 4_000_000
+
+
 def interpolate_samples(sample_pixel: np.ndarray, sample_chart: np.ndarray, values: np.ndarray,
                         pixel: np.ndarray, chart: np.ndarray, nearest: int = 4) -> np.ndarray:
     """``values`` captured at the samples spread over texels, each texel the mean of the ``nearest`` samples of its chart weighted by the inverse square of their distance.
@@ -633,13 +637,20 @@ def interpolate_samples(sample_pixel: np.ndarray, sample_chart: np.ndarray, valu
         samples = np.nonzero(sample_chart == index)[0]
         if not len(samples):
             raise ValueError('chart %d has no sample' % int(index))
-        distance = np.linalg.norm(pixel[texels][:, None, :] - sample_pixel[samples][None, :, :], axis=2)
         count = min(int(nearest), len(samples))
-        order = np.argsort(distance, axis=1)[:, :count]
-        near = np.take_along_axis(distance, order, axis=1)
-        weight = 1.0 / (near ** 2 + 1e-6)
-        weight /= weight.sum(axis=1, keepdims=True)
-        out[texels] = np.einsum('nk,nk...->n...', weight, values[samples[order]])
+        where = sample_pixel[samples][None, :, :]
+        # The texels are taken a block at a time: all of them against all the samples of a large chart is
+        # texels times samples distances, tens of gigabytes for a chart of a million texels.
+        block = max(1, DISTANCE_BLOCK // len(samples))
+        for start in range(0, len(texels), block):
+            part = texels[start:start + block]
+            distance = np.linalg.norm(pixel[part][:, None, :] - where, axis=2)
+            order = np.argpartition(distance, count - 1, axis=1)[:, :count] if count < len(samples) \
+                else np.broadcast_to(np.arange(count), (len(part), count))
+            near = np.take_along_axis(distance, order, axis=1)
+            weight = 1.0 / (near ** 2 + 1e-6)
+            weight /= weight.sum(axis=1, keepdims=True)
+            out[part] = np.einsum('nk,nk...->n...', weight, values[samples[order]])
     return out
 
 

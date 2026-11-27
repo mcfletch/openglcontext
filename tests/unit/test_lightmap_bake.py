@@ -347,6 +347,46 @@ def test_interpolation_is_within_a_chart_only():
     assert out == pytest.approx([1.0, 1.0, 5.0, 5.0])
 
 
+def _brute_interpolation(sample_pixel, values, pixel, nearest=4):
+    distance = np.linalg.norm(pixel[:, None, :] - sample_pixel[None, :, :], axis=2)
+    order = np.argsort(distance, axis=1)[:, :nearest]
+    near = np.take_along_axis(distance, order, axis=1)
+    weight = 1.0 / (near ** 2 + 1e-6)
+    weight /= weight.sum(axis=1, keepdims=True)
+    return np.einsum('nk,nk...->n...', weight, values[order])
+
+
+def test_a_chart_taken_in_blocks_interpolates_as_one_taken_whole(monkeypatch):
+    rng = np.random.default_rng(5)
+    pixel = rng.integers(0, 400, (600, 2))
+    pixel = np.unique(pixel, axis=0)
+    chart = np.zeros(len(pixel), dtype=int)
+    picked = np.arange(0, len(pixel), 7)
+    values = rng.random((len(picked), 3))
+    whole = bake.interpolate_samples(pixel[picked], chart[picked], values, pixel, chart)
+    monkeypatch.setattr(bake, 'DISTANCE_BLOCK', 5 * len(picked) + 3)
+    blocks = bake.interpolate_samples(pixel[picked], chart[picked], values, pixel, chart)
+    assert blocks == pytest.approx(whole)
+    assert blocks == pytest.approx(_brute_interpolation(pixel[picked], values, pixel))
+
+
+def test_a_chart_of_many_texels_is_interpolated_in_bounded_memory():
+    import tracemalloc  # noqa: PLC0415 kept with its use
+    width = 300
+    pixel = np.stack(np.meshgrid(np.arange(width), np.arange(width)), axis=-1).reshape(-1, 2)
+    chart = np.zeros(len(pixel), dtype=int)
+    picked = np.arange(0, len(pixel), 20)
+    values = np.ones((len(picked), 3))
+    tracemalloc.start()
+    try:
+        out = bake.interpolate_samples(pixel[picked], chart[picked], values, pixel, chart)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert out == pytest.approx(1.0)
+    assert peak < 400e6, 'a distance for every texel and sample at once is %d MB' % (len(pixel) * len(picked) * 16 // 1e6)
+
+
 # --- the model --------------------------------------------------------------------------------
 
 def test_one_light_is_a_direction_and_a_directional_colour_and_no_ambient():
