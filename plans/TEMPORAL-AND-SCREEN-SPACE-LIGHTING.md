@@ -265,7 +265,7 @@ change to the lightmap format.
 | 7 Probe grid | Done: arithmetic, GLSL lookup with visibility, `LightProbeGrid` node in X3D and glTF, bake, runtime probe updates, probe normalisation, zone capture size. See the probe grid track. |
 | 8 Probe grid content in the editor | Done on branch `lighting-bake` of `openglcontext-editor`: `oglc-bake-probes` (a grid for each tile of a baked world, recorded through the `probegrid` hook and the tileset) and `oglc-bake-lightmaps` (lightmaps for the static shapes of each tile), with tests and docs. A frame is lit by the grid whose box holds the camera. X3D documents are not edited. |
 | 9 Lightmaps | Done (the Lightmap track). |
-| 10 WebGPU and GLES parity | WebGPU: `taa`, `taau`, `dynamicResolution`, the G-buffer pass, `ambientOcclusion`, `screenSpaceReflections`, `screenSpaceGI` and the shapes' own motion in a pass of its own ("WebGPU parity"; a skinned figure moves by its modelview alone). The GLES backend refuses the G-buffer options below seven draw buffers. |
+| 10 WebGPU and GLES parity | WebGPU: `taa`, `taau`, `dynamicResolution`, the G-buffer pass, `ambientOcclusion`, `screenSpaceReflections`, `screenSpaceGI` and the shapes' own motion in a pass of its own ("WebGPU parity"; skinned figures, instanced groups and crowds included). The GLES backend refuses the G-buffer options below seven draw buffers. |
 | 11 SSGI | Built (`screenSpaceGI`): a gather over two screen-space slices that replaces the covered share of the image-based diffuse light, with the previous frame's colour. The estimate is qualitative; it costs 6.4 ms at 4K over the HDR wrap (17.6 ms against 11.3). |
 
 ## Progress: the light-probe grid (branch `probe-grid`, 2026-11-27)
@@ -411,8 +411,28 @@ Result (branch `webgpu-layers`, 2026-11-27, the Radeon 8060S through wgpu's Vulk
 - The ball of `test_motion_frame.py` moved 0.4 m: motion at its centre 0.0406, the projected shift 0.0408 (GL: within 10 per cent by the test's bound).
   Moved half a metre a frame for 12 frames and resolved, its mean difference from the unresolved frame is 0.44 levels with the motion and 0.77 without
   (GL 0.46 and 0.70). `tests/unit/test_webgpu_motion_frame.py` (10 cases) and `test_webgpu_motion.py` (8, no device).
-- Not built: the pose of a skinned figure (the pass moves it by its model-view; the previous joint palette and a vertex entry that poses the rest
-  position by it are missing), and the motion of instanced groups and crowds, which are moved by the camera as on GL.
+- A skinned figure and an instanced group are covered below (branch `webgpu-motion-more`).
+
+Result (branch `webgpu-motion-more`, 2026-11-27, the Radeon 8060S through wgpu's Vulkan backend, 96 by 96): skinned figures and instanced groups.
+
+- `ShapeHistory.step` takes a pose stamp for each row beside the world transform (a skinned mesh's `skin_version`; the frame number for a pose a compute pass
+  writes) and answers, for every row, whether it moved and the transform it had; a skinned figure whose pose changes on a still node has moved.
+- `MotionBuffers` keeps `previous_palette`, a copy of the `SkinPalette` buffer (`Frame.copy_buffer`, on the device) made after the resolve of each resolved
+  frame, and `instance_before`. `pbr_lit.wgsl` gains the vertex entries `vertex_motion`, `_mapped`, `_skinned`, `_instanced`, `_instanced_mapped` and
+  `_skinned_instanced`, which write the clip position of the vertex in the frame before (`VertexOutput.previous`, location 11: the rest position posed by
+  `previous_palette` and placed by the model-view of the frame before), and the fragment entry `fragment_instanced_motion`.
+- An instanced draw is drawn whole, from the colour pass's records, in a frame where any shape it stands for moved: crowds (`Movers` from `CrowdGroup`
+  or `crowd_batch`), shapes collapsed by `collapse` (their members are no longer drawn one at a time in the pass) and a shape of placements. Each
+  instance's previous model-view is `placement @ world_before @ camera_before`, so a placement that moves within its node is not followed, as on GL.
+- Where the palette's ranges were given out or back, or its buffer made again, since the last copy, `MotionBuffers.prepare` copies the present palette
+  first and the figures show the motion of their transform alone for that frame.
+- Eight spheres in one instanced group moving 0.12 m a frame, 14 frames, `taa`, 96 by 96: a mean error of 2.84 grey levels against the 2x
+  reference, from 6.09 with the camera's motion alone; the same spheres drawn singly give 2.84 (GL: 2.75 and 6.04; the test's bound is 1.5 times).
+  The skinned bar of `test_motion_frame.py` bends with motion over the bent part and 1e-4 or less at the held foot; in a crowd of six bars one
+  re-posed has motion in its columns alone; a crowd a compute pass poses has the motion of the processor-posed crowd to 0.002
+  (`tests/unit/test_webgpu_motion_frame.py`, 21 cases; `test_webgpu_motion.py`, 16, no device).
+- Not built: a motion draw for the lines and points of a skinned draw (`wire`); a placement that moves within its node; a pose that moves while its
+  palette range moves in the same frame (the frame has the node's motion only).
 
 Differences from the GL passes:
 
@@ -437,7 +457,7 @@ Parity per option:
 | `ambientOcclusion` | yes | with 8 draw buffers and 8 colour attachments | where the device reads depth texels and renders to RG16F, RGBA8, RGBA16F |
 | `screenSpaceReflections` | yes | with 8 draw buffers and 8 colour attachments | as `ambientOcclusion`, and where it renders to R32F |
 | `screenSpaceGI` | yes | with 8 draw buffers and 8 colour attachments | as `ambientOcclusion` |
-| Own motion of shapes | yes | yes | no |
+| Own motion of shapes | yes | yes | yes, in a pass of its own |
 
 ### WebGPU G-buffer, occlusion and reflections: design (branch `webgpu-gbuffer`, 2026-11-27)
 

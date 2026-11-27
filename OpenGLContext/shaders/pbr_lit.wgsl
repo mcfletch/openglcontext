@@ -357,6 +357,8 @@ struct VertexOutput {
     @location(9) fog_depth: f32,
     // where on the water this is, in the plane its sheet was meshed in (0 for a draw that is not water)
     @location(10) surface: vec2<f32>,
+    // the vertex's clip position in the frame before, which the motion pass's vertex entries write (zero in every other pass)
+    @location(11) previous: vec4<f32>,
 }
 
 // The wave field of _wave_inc.glsl, three crossing trains read from the position in the sheet's own x and z: each train's turn from the
@@ -1472,20 +1474,93 @@ fn fragment_pick_stream(@builtin(position) clip: vec4<f32>) -> PickOutput {
     return out;
 }
 
-// The motion pass's fragment (webgpumotion.py): how far the surface point moved on the screen since the frame before, in normalised device
-// coordinates, with 1 in alpha where a draw wrote it.  The table holds the unjittered projection of this frame and of the frame before, then
-// the model-view each moved draw had in the frame before; a draw's place in it is its first instance, which `vertex_pick` passes on as
-// `input.instance`.  The point is the vertex's own position placed by the frame before's matrices, so a skinned draw moves by its
-// model-view alone.
+// The motion pass (webgpumotion.py): how far the surface point moved on the screen since the frame before, in normalised device
+// coordinates, with 1 in alpha where a draw wrote it.  The table holds the unjittered projection of this frame and of the frame before,
+// then the model-view each draw of one shape had in the frame before; that draw's place in it is its first instance.  An instanced
+// draw reads the model-view each instance had from `instance_before`, by the instance's place in `instances`.  The vertex entries place
+// the vertex's own position by the matrices of the frame before, and a skinned draw's by the joint palette of the frame before, and
+// write the clip position that gives in `previous`.
 @group(0) @binding(1) var<storage, read> motion_table: array<mat4x4<f32>>;
+@group(0) @binding(2) var<storage, read> previous_palette: array<mat4x4<f32>>;
+@group(0) @binding(3) var<storage, read> instance_before: array<mat4x4<f32>>;
+
+fn plain_input(input: VertexInput) -> MappedInput {
+    return MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0), vec4<f32>(0.0), 0.0);
+}
+
+fn previous_clip(model_view: mat4x4<f32>, position: vec3<f32>) -> vec4<f32> {
+    return motion_table[1u] * (model_view * vec4<f32>(position, 1.0));
+}
+
+// The rest position of a skinned vertex posed by the palette of the frame before (`pose_of` with `previous_palette`).
+fn previous_pose(input: SkinnedInput, surface: Object) -> vec3<f32> {
+    if (surface.scope.w > 0.0) {
+        let first = u32(surface.scope.w) - 1u;
+        let skin = input.weights.x * previous_palette[first + u32(input.joints.x)] + input.weights.y * previous_palette[first + u32(input.joints.y)]
+                 + input.weights.z * previous_palette[first + u32(input.joints.z)] + input.weights.w * previous_palette[first + u32(input.joints.w)];
+        return (skin * vec4<f32>(input.position, 1.0)).xyz;
+    }
+    return input.position;
+}
+
+@vertex
+fn vertex_motion(input: VertexInput, @builtin(instance_index) instance: u32) -> VertexOutput {
+    var out = place(plain_input(input), object, instance);
+    out.previous = previous_clip(motion_table[2u + instance], input.position);
+    return out;
+}
+
+@vertex
+fn vertex_motion_mapped(input: MappedInput, @builtin(instance_index) instance: u32) -> VertexOutput {
+    var out = place(input, object, instance);
+    out.previous = previous_clip(motion_table[2u + instance], input.position);
+    return out;
+}
+
+@vertex
+fn vertex_motion_skinned(input: SkinnedInput, @builtin(instance_index) instance: u32) -> VertexOutput {
+    var out = place(pose_of(input, object), object, instance);
+    out.previous = previous_clip(motion_table[2u + instance], previous_pose(input, object));
+    return out;
+}
+
+@vertex
+fn vertex_motion_instanced(input: VertexInput, @builtin(instance_index) instance: u32) -> VertexOutput {
+    var out = place(plain_input(input), instances[instance], instance);
+    out.previous = previous_clip(instance_before[instance], input.position);
+    return out;
+}
+
+@vertex
+fn vertex_motion_instanced_mapped(input: MappedInput, @builtin(instance_index) instance: u32) -> VertexOutput {
+    var out = place(input, instances[instance], instance);
+    out.previous = previous_clip(instance_before[instance], input.position);
+    return out;
+}
+
+@vertex
+fn vertex_motion_skinned_instanced(input: SkinnedInput, @builtin(instance_index) instance: u32) -> VertexOutput {
+    var out = place(pose_of(input, instances[instance]), instances[instance], instance);
+    out.previous = previous_clip(instance_before[instance], previous_pose(input, instances[instance]));
+    return out;
+}
+
+fn motion_shift(input: VertexOutput) -> vec4<f32> {
+    let now = motion_table[0u] * vec4<f32>(input.eye, 1.0);
+    if (now.w <= 1e-4 || input.previous.w <= 1e-4) { return vec4<f32>(0.0); }
+    return vec4<f32>(now.xy / now.w - input.previous.xy / input.previous.w, 0.0, 1.0);
+}
 
 @fragment
 fn fragment_motion(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     _ = shade(input, front, object, false);
-    let now = motion_table[0u] * vec4<f32>(input.eye, 1.0);
-    let before = motion_table[1u] * (motion_table[2u + input.instance] * vec4<f32>(input.local, 1.0));
-    if (now.w <= 1e-4 || before.w <= 1e-4) { return vec4<f32>(0.0); }
-    return vec4<f32>(now.xy / now.w - before.xy / before.w, 0.0, 1.0);
+    return motion_shift(input);
+}
+
+@fragment
+fn fragment_instanced_motion(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    _ = shade(input, front, instances[input.instance], false);
+    return motion_shift(input);
 }
 
 @fragment

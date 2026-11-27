@@ -78,3 +78,70 @@ def test_the_table_holds_the_two_projections_then_a_model_view_each():
     assert held.shape[0] == 4
     assert np.allclose(held[1], 2.0 * np.eye(4))
     assert held[3][3, 0] == pytest.approx(2.0)
+
+
+def test_a_shape_whose_pose_changed_on_a_transform_that_stood_still_has_moved():
+    history = webgpumotion.ShapeHistory()
+    posed, held = object(), object()
+    history.step([posed, held], [place(0.0), place(1.0)], CAMERA, PROJECTION, poses=[3, 7])
+    found = history.step([posed, held], [place(0.0), place(1.0)], CAMERA, PROJECTION, poses=[4, 7])
+    assert found.rows == [0]
+    assert np.allclose(found.model_views[0], place(0.0) @ CAMERA)
+
+
+def test_a_pose_that_is_the_same_object_is_not_a_change_and_a_new_object_is():
+    history = webgpumotion.ShapeHistory()
+    figure = object()
+    stamp = object()
+    history.step([figure], [place(0.0)], CAMERA, PROJECTION, poses=[stamp])
+    assert history.step([figure], [place(0.0)], CAMERA, PROJECTION, poses=[stamp]).rows == []
+    assert history.step([figure], [place(0.0)], CAMERA, PROJECTION, poses=[object()]).rows == [0]
+
+
+def test_each_row_is_flagged_and_has_the_transform_it_had_and_the_camera_of_the_frame_before():
+    history = webgpumotion.ShapeHistory()
+    still, mover = object(), object()
+    history.step([still, mover], [place(0.0), place(1.0)], CAMERA, PROJECTION)
+    found = history.step([still, mover], [place(0.0), place(1.5)], place(0.0, 0.0, -12.0), PROJECTION)
+    assert list(found.changed) == [False, True]
+    assert np.allclose(found.then, [place(0.0), place(1.0)])
+    assert np.allclose(found.camera, CAMERA)
+
+
+def test_a_row_not_drawn_in_the_frame_before_has_its_current_transform_as_the_one_it_had():
+    history = webgpumotion.ShapeHistory()
+    old, new = object(), object()
+    history.step([old], [place(0.0)], CAMERA, PROJECTION)
+    found = history.step([new, old], [place(5.0), place(2.0)], CAMERA, PROJECTION)
+    assert list(found.changed) == [False, True]
+    assert np.allclose(found.then, [place(5.0), place(0.0)])
+
+
+def test_the_first_frame_has_no_rows_flagged():
+    found = webgpumotion.ShapeHistory().step([object()], [place(1.0)], CAMERA, PROJECTION)
+    assert len(found.changed) == 0
+
+
+def test_the_matrices_of_an_instanced_draws_instances_are_each_shape_before_through_the_camera_before():
+    first, second = place(1.0), place(2.0)
+    movers = webgpumotion.Movers([object(), object()], np.stack([first, second]), [None, None])
+    made = webgpumotion.instance_matrices(movers, np.stack([place(0.5), place(1.5)]), CAMERA)
+    assert made.shape == (2, 4, 4)
+    assert np.allclose(made[0], place(0.5) @ CAMERA)
+    assert np.allclose(made[1], place(1.5) @ CAMERA)
+
+
+def test_a_shape_of_placements_has_an_instance_for_each_placed_in_the_shapes_model_view_before():
+    movers = webgpumotion.Movers([object(), object()], np.stack([place(0.0), place(0.0)]), [None, None],
+                                 placements=[None, np.stack([place(0.0, 1.0), place(0.0, 2.0)])])
+    made = webgpumotion.instance_matrices(movers, np.stack([place(0.5), place(1.5)]), CAMERA)
+    assert made.shape == (3, 4, 4)
+    assert np.allclose(made[0], place(0.5) @ CAMERA)
+    assert np.allclose(made[2], place(0.0, 2.0) @ place(1.5) @ CAMERA)
+    assert len(movers) == 3
+
+
+def test_the_table_of_an_instanced_draws_matrices_is_float32_in_the_order_of_the_records():
+    movers = webgpumotion.Movers([object()], np.stack([place(1.0)]), [None])
+    packed = webgpumotion.instance_bytes(movers, np.stack([place(1.0)]), CAMERA)
+    assert np.frombuffer(packed, np.float32).reshape(-1, 4, 4).shape == (1, 4, 4)

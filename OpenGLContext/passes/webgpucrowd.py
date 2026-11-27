@@ -19,7 +19,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext.passes import shapestate, webgpuscene, webgpuskin
+from OpenGLContext.passes import shapestate, webgpumotion, webgpuscene, webgpuskin
 from OpenGLContext.passes.webgpuscene import OBJECT_BYTES
 from vrml import cache
 
@@ -57,6 +57,8 @@ class CrowdGroup:
         self.flipped = flipped
         self.matrices = list(matrices)
         self.holders = [matrix_holder(path) for path in paths]
+        #: What stands for each figure's path from frame to frame, which the motion of its place is kept by.
+        self.tokens = [webgpumotion.token_of(path) for path in paths]
         count = len(shapes)
         self.worlds = np.asarray(self.matrices, dtype=np.float64).reshape(count, 4, 4)
         tail = len(self.first.tail)
@@ -145,6 +147,20 @@ class CrowdGroup:
         self._placed = versions
         self._fresh = (stale, stack)
         return True
+
+    def movers(self, frame: int) -> webgpumotion.Movers:
+        """The figures as the motion pass finds what moved among them: their tokens, worlds and a pose stamp each.
+
+        A figure's pose is as it was while its geometry's ``skin_version`` is, and a pose a compute pass writes is new in every ``frame``.
+        """
+        count = len(self)
+        if self.geometries is None:
+            stamps: list[Any] = [None] * count
+        elif self.ranges is None:
+            stamps = [frame] * count
+        else:
+            stamps = list(map(_VERSION, self.geometries))
+        return webgpumotion.Movers(self.tokens, self.worlds, stamps)
 
     def poses(self) -> Optional[tuple[int, ...]]:
         """The ``skin_version`` of each casting figure's pose, or None where the figures are not posed."""

@@ -532,7 +532,9 @@ OpenGLContext/
 │   ├── webgpugbuffer.py  # The G-buffer on WebGPU: its five attachments and the entries of
 │   │                 # pbr_lit.wgsl that write them -- docs/renderapi.rst#webgpu-screen-space
 │   ├── webgpumotion.py  # The motion of the shapes that move on their own on WebGPU: which
-│   │                 # draws moved, the pass that draws them and its table -- docs/renderapi.rst#webgpu-motion
+│   │                 # shapes moved or changed pose, the pass that draws them (single draws,
+│   │                 # skinned figures, instanced groups and crowds) and the buffers it reads,
+│   │                 # the joint palette of the frame before among them -- docs/renderapi.rst#webgpu-motion
 │   ├── webgpuscreenpass.py  # A full-screen draw over textures read texel by texel, with
 │   │                 # shaders/fullscreen.wgsl: what the screen-space passes are built from
 │   ├── webgpuambientocclusion.py  # ambientOcclusion on WebGPU, with shaders/gtao.wgsl and

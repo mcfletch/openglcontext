@@ -5,43 +5,61 @@ needs its own: where its surface point projected in the frame before, less where
 (its six attachments take the 32 bytes a sample a device guarantees, and a seventh makes 36), so the motion is a pass of its own,
 drawn after the colour passes:
 
-- :class:`ShapeHistory` keeps each shape's world transform from one resolved frame to the next, by a token on the shape's path,
-  with the camera's model-view and projection of the frame before. A shape whose transform changed has moved; the rest are carried
-  by the camera, which the resolve's own reprojection already follows.
-- The pass draws only the opaque lit draws that moved, each on its own, into a texture of the scene's size (:class:`MotionTexture`),
-  against the depth the colour passes left held read-only and tested for equality. The fragment entry ``fragment_motion`` of
-  ``shaders/pbr_lit.wgsl`` writes the shift in normalised device coordinates in red and green and 1 in alpha, from a table
-  (:func:`table`) of this frame's projection, the frame before's, and the model-view each moved draw had.
+- :class:`ShapeHistory` keeps each shape's world transform and pose from one resolved frame to the next, by a token on the shape's
+  path, with the camera's model-view and projection of the frame before. A shape whose transform or pose changed has moved; the rest
+  are carried by the camera, which the resolve's own reprojection already follows.
+- The pass draws the opaque lit draws that moved, into a texture of the scene's size (:class:`MotionTexture`), against the depth the
+  colour passes left held read-only and tested for equality. A draw of one shape is drawn alone; an instanced draw (a crowd, a shape of
+  placements, shapes that draw alike) is drawn whole, with the model-view each instance had (:func:`instance_matrices`). The vertex
+  entries ``vertex_motion*`` of ``shaders/pbr_lit.wgsl`` place the vertex's own position by the matrices of the frame before, and by the
+  joint palette of the frame before for a skinned draw (:class:`~OpenGLContext.passes.webgpuskin.SkinPalette` keeps it), and the
+  fragment entries write the shift in normalised device coordinates in red and green and 1 in alpha.
 - ``shaders/taa_resolve.wgsl`` reads the texture at the nearest depth of each pixel's neighbourhood; where its alpha is 1 the history is
   found by that motion in place of the camera's.
 
-A draw with no motion of its own is left out: an instanced group, a crowd, an octahedral impostor, water and a draw of the triangles'
-edges or corners are moved by the camera. A skinned draw moves by its model-view; the pose it changed to is not carried.
+A draw with no motion of its own is left out: an octahedral impostor, water and a draw of the triangles' edges or corners are moved by
+the camera.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
+import operator
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
 from OpenGLContext.passes import webgpugbuffer, webgpuscene
-from OpenGLContext.render.device import BindingKind, BindingLayout, Device, ShaderStages, Texture, TextureFormat, TextureUsage
+from OpenGLContext.render.device import (
+    BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Frame, ShaderStages, Texture, TextureFormat, TextureUsage)
 
-__all__ = ['FORMAT', 'ENTRY', 'CONSTANTS', 'DEPTH', 'FRAME_BINDING', 'MotionTexture', 'Moved', 'ShapeHistory', 'table', 'token_of',
-           'unsupported_reason']
+__all__ = ['FORMAT', 'ENTRY', 'INSTANCED_ENTRY', 'CONSTANTS', 'DEPTH', 'FRAME_BINDINGS', 'MATRIX_BYTES', 'MotionBuffers', 'MotionTexture', 'Moved', 'Movers',
+           'ShapeHistory',
+           'entries', 'instance_bytes', 'instance_matrices', 'table', 'token_of', 'unsupported_reason']
 
 #: The format of the motion texture: the shift in x and y, 0, and 1 where a draw wrote it.
 FORMAT = TextureFormat.RGBA16_FLOAT
 
-#: The fragment entry of ``pbr_lit.wgsl`` the pass draws with, and the override that skips the lights in its pipelines.
+#: The fragment entries of ``pbr_lit.wgsl`` the pass draws with, and the override that skips the lights in its pipelines.
 ENTRY = 'fragment_motion'
+INSTANCED_ENTRY = 'fragment_instanced_motion'
 CONSTANTS = dict(webgpugbuffer.CONSTANTS)
 
 #: The pass's depth state: equal to what the colour passes left.
 DEPTH = webgpugbuffer.DEPTH
 
-#: Where the pass's pipelines read the table, in the frame's bind group.
-FRAME_BINDING = BindingLayout(1, BindingKind.STORAGE, ShaderStages.FRAGMENT)
+#: What the pass's pipelines read beside the frame block, in the frame's bind group: the table of :func:`table`, the joint palette of the
+#: frame before and the model-view each instance of an instanced draw had.
+FRAME_BINDINGS = (
+    BindingLayout(1, BindingKind.STORAGE, ShaderStages.GRAPHICS),
+    BindingLayout(2, BindingKind.STORAGE, ShaderStages.VERTEX),
+    BindingLayout(3, BindingKind.STORAGE, ShaderStages.VERTEX),
+)
+
+
+def entries(instanced: bool, skinned: bool, mapped: bool) -> tuple[str, str]:
+    """The vertex and fragment entries of ``pbr_lit.wgsl`` the pass draws a draw with: an instanced draw reads its records, a skinned one is posed, a mapped one has tangents and a second coordinate set."""
+    vertex = 'vertex_motion' + ('_skinned' if skinned else '') + ('_instanced' if instanced else '') + ('_mapped' if mapped and not skinned else '')
+    return vertex, INSTANCED_ENTRY if instanced else ENTRY
 
 
 def unsupported_reason(device: Device) -> Optional[str]:
@@ -55,6 +73,84 @@ def table(clip: Any, clip_before: Any, model_views: Any) -> bytes:
     """The bytes ``motion_table`` of ``pbr_lit.wgsl`` reads: this frame's projection and the frame before's, in WebGPU's clip space, then each moved draw's previous model-view."""
     return (webgpuscene.matrix_bytes(clip) + webgpuscene.matrix_bytes(clip_before)
             + b''.join(webgpuscene.matrix_bytes(each) for each in model_views))
+
+
+#: Bytes of one matrix in the tables the pass reads: 4 by 4 floats.
+MATRIX_BYTES = 64
+
+
+class MotionBuffers:
+    """The storage buffers the motion pass reads beside the frame block: the table of :func:`table`, the joint palette as the frame before left it, and the model-view each instance had.
+
+    The pass binds the three as ``motion_table``, ``previous_palette`` and ``instance_before`` of ``pbr_lit.wgsl``. A palette or an instance table that
+    nothing has made is bound as a spare matrix, which no draw reads.
+
+    The previous palette is a copy of the device's :class:`~OpenGLContext.passes.webgpuskin.SkinPalette` made at the end of each frame
+    drawn over time (:meth:`keep`). Where the palette's ranges have been given out or back or its buffer made again since that copy, the
+    copy holds other figures' joints, so :meth:`prepare` copies the present palette first and the figures show the motion of their transform alone for
+    that frame.
+    """
+
+    def __init__(self, device: Device) -> None:
+        self._device = device
+        self._spare = device.create_buffer(BufferUsage.STORAGE, size=MATRIX_BYTES)
+        self._table: Optional[Buffer] = None
+        self._palette: Optional[Buffer] = None
+        self._instances: Optional[Buffer] = None
+        #: The ``(stamp, generation)`` of the palette as it was when it was last copied; None where no copy is held.
+        self._kept: Optional[tuple[int, int]] = None
+
+    def forget(self) -> None:
+        """Hold no copy of the palette: a frame not drawn over time leaves the next one nothing to compare with."""
+        self._kept = None
+
+    def bound(self) -> tuple[Buffer, Buffer, Buffer]:
+        """The buffers as the frame group binds them: a bind group made over them is valid while these are the same objects."""
+        spare = self._spare
+        return self._table or spare, self._palette or spare, self._instances or spare
+
+    def bindings(self) -> list[BufferBinding]:
+        """The bindings of the frame group beside the frame block."""
+        return [BufferBinding(layout.index, held) for layout, held in zip(FRAME_BINDINGS, self.bound(), strict=True)]
+
+    def write_table(self, data: bytes) -> None:
+        """Write the table of :func:`table`."""
+        self._table = self._grown(self._table, len(data))
+        self._table.write(data)
+
+    def write_instances(self, spans: Sequence[tuple[int, bytes]]) -> None:
+        """Write each ``(first instance, matrices)`` span of :func:`instance_bytes` at its place in the table, which is large enough for the last."""
+        if not spans:
+            return
+        self._instances = self._grown(self._instances, max(first * MATRIX_BYTES + len(data) for first, data in spans))
+        for first, data in spans:
+            self._instances.write(data, first * MATRIX_BYTES)
+
+    def prepare(self, frame: Frame, palette: Any) -> None:
+        """Make the previous palette hold the joints of the figures about to be drawn: copy ``palette`` where the copy held is not of these ranges."""
+        if palette is None:
+            return
+        if self._palette is None or self._kept != (palette.stamp, palette.generation):
+            self._copy(frame, palette)
+
+    def keep(self, frame: Frame, palette: Any) -> None:
+        """Copy ``palette`` as the frame leaves it, after the passes recorded so far, for the next frame's motion pass."""
+        if palette is not None:
+            self._copy(frame, palette)
+
+    def _copy(self, frame: Frame, palette: Any) -> None:
+        wanted = palette.buffer.size
+        if self._palette is None or self._palette.size < wanted:
+            self._palette = self._device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_DST, size=wanted)
+        used = palette.used * MATRIX_BYTES
+        if used:
+            frame.copy_buffer(palette.buffer, self._palette, used)
+        self._kept = (palette.stamp, palette.generation)
+
+    def _grown(self, held: Optional[Buffer], size: int) -> Buffer:
+        if held is not None and held.size >= size:
+            return held
+        return self._device.create_buffer(BufferUsage.STORAGE, size=max(size, 2 * (held.size if held else 0), MATRIX_BYTES))
 
 
 class MotionTexture:
@@ -86,51 +182,111 @@ class Moved(NamedTuple):
     model_views: np.ndarray
     #: The unjittered projection of the frame before.
     projection: np.ndarray
+    #: For every row asked about: whether it moved.
+    changed: np.ndarray = np.zeros(0, dtype=bool)
+    #: For every row asked about: the world transform it had a frame ago, its present one where it was not drawn then, ``(rows, 4, 4)``.
+    then: np.ndarray = np.zeros((0, 4, 4))
+    #: The camera's model-view of the frame before; None where there is none.
+    camera: Optional[np.ndarray] = None
+
+
+class Movers:
+    """The shapes an instanced draw stands for, in the order of its instances' records.
+
+    ``tokens``, ``worlds`` (``(n, 4, 4)``) and ``poses`` are one entry for each shape, as :meth:`ShapeHistory.step` takes them.
+    ``placements`` has, for each shape, the matrices of the instances it stands for (a shape of placements), or None for a shape that is
+    one instance; None for no shape having any.
+    """
+
+    def __init__(self, tokens: Sequence[object], worlds: np.ndarray, poses: Sequence[object],
+                 placements: Optional[Sequence[Optional[np.ndarray]]] = None) -> None:
+        self.tokens = tokens
+        self.worlds = worlds
+        self.poses = poses
+        self.placements = placements
+
+    def __len__(self) -> int:
+        """The instances the shapes make."""
+        if self.placements is None:
+            return len(self.tokens)
+        return sum(1 if each is None else len(each) for each in self.placements)
+
+
+def instance_matrices(movers: Movers, then: np.ndarray, camera: Any) -> np.ndarray:
+    """The model-view each instance of ``movers`` had a frame ago, ``(instances, 4, 4)``.
+
+    ``then`` is each shape's world transform of the frame before and ``camera`` that frame's model-view. A placement is a local matrix
+    applied before the shape's own model-view.
+    """
+    base: np.ndarray = np.matmul(then, np.asarray(camera, dtype=np.float64))
+    if movers.placements is None:
+        return base
+    return np.concatenate([base[row:row + 1] if each is None else np.matmul(np.asarray(each, dtype=np.float64).reshape(-1, 4, 4), base[row])
+                           for row, each in enumerate(movers.placements)])
+
+
+def instance_bytes(movers: Movers, then: np.ndarray, camera: Any) -> bytes:
+    """:func:`instance_matrices` as the bytes ``instance_before`` of ``pbr_lit.wgsl`` reads."""
+    return webgpuscene.matrix_bytes(instance_matrices(movers, then, camera))
 
 
 class ShapeHistory:
-    """Each shape's world transform and the camera of the frame before the one being planned."""
+    """Each shape's world transform, pose and the camera of the frame before the one being planned."""
 
     def __init__(self) -> None:
         self._tokens: list[object] = []
         self._worlds: np.ndarray = np.zeros((0, 4, 4))
+        self._poses: list[object] = []
         self._camera: Optional[tuple[np.ndarray, np.ndarray]] = None
 
     def forget(self) -> None:
         """Drop what the frame before held: the next frame has nothing to compare with."""
         self._tokens = []
         self._worlds = np.zeros((0, 4, 4))
+        self._poses = []
         self._camera = None
 
-    def step(self, tokens: list[object], worlds: list[Any], model_view: Any, projection: Any) -> Moved:
-        """The draws whose ``worlds`` differ from the ones their ``tokens`` had a frame ago, and what the frame is kept as for the next.
+    def step(self, tokens: list[object], worlds: Any, model_view: Any, projection: Any, poses: Optional[Sequence[object]] = None) -> Moved:
+        """The draws whose ``worlds`` or ``poses`` differ from the ones their ``tokens`` had a frame ago, and what the frame is kept as for the next.
 
-        ``model_view`` and ``projection`` are the camera's of this frame, the projection without a jitter. A token not seen in the frame
+        ``model_view`` and ``projection`` are the camera's of this frame, the projection without a jitter. A pose is any value that is the
+        same while the shape's pose is (a skinned mesh's ``skin_version``), None for a shape that has none. A token not seen in the frame
         before has not moved; nor has any draw in the first frame.
         """
         current = np.asarray(worlds, dtype=np.float64).reshape(-1, 4, 4)
-        camera, before, held = self._camera, self._tokens, self._worlds
-        self._tokens, self._worlds = list(tokens), current
+        count = len(current)
+        stamps: list[object] = [None] * count if poses is None else list(poses)
+        camera, before, held, held_stamps = self._camera, self._tokens, self._worlds, self._poses
+        self._tokens, self._worlds, self._poses = list(tokens), current, stamps
         self._camera = (np.asarray(model_view, dtype=np.float64), np.asarray(projection, dtype=np.float64))
         none = Moved([], np.zeros((0, 4, 4)), np.identity(4))
-        if camera is None or not len(current) or not before:
+        if camera is None or not count or not before:
             return none
-        found = self._previous_of(tokens, before, held)
-        if found is None:
-            return none
-        rows, then = found
-        differs = np.any(then != current[rows], axis=(1, 2))
-        return Moved([int(row) for row in rows[differs]], np.matmul(then[differs], camera[0]), camera[1])
+        if len(before) == count and before == tokens:
+            # The same shapes in the same order, which is nearly every frame: the rows are those of the frame before.
+            then = held
+            changed = np.any(held != current, axis=(1, 2))
+            if stamps != held_stamps:
+                changed |= np.fromiter(map(operator.ne, stamps, held_stamps), dtype=bool, count=count)
+        else:
+            found = self._previous_of(tokens, before)
+            if found is None:
+                return none
+            now, then_rows = found
+            then = current.copy()
+            then[now] = held[then_rows]
+            changed = np.zeros(count, dtype=bool)
+            changed[now] = (np.any(then[now] != current[now], axis=(1, 2))
+                            | np.fromiter((stamps[a] != held_stamps[b] for a, b in zip(now.tolist(), then_rows.tolist(), strict=True)),
+                                          dtype=bool, count=len(now)))
+        rows = np.flatnonzero(changed)
+        return Moved([int(row) for row in rows], np.matmul(then[rows], camera[0]), camera[1], changed, then, camera[0])
 
     @staticmethod
-    def _previous_of(tokens: list[object], before: list[object], held: np.ndarray) -> Optional[tuple[np.ndarray, np.ndarray]]:
-        """The rows of this frame's draws that were drawn in the frame before, and the transform each had then; None where none were."""
-        if len(before) == len(tokens) and all(a is b for a, b in zip(before, tokens, strict=True)):
-            return np.arange(len(tokens)), held
+    def _previous_of(tokens: list[object], before: list[object]) -> Optional[tuple[np.ndarray, np.ndarray]]:
+        """The rows of this frame's draws that were drawn in the frame before and the rows they were drawn at; None where none were."""
         index = {token: row for row, token in enumerate(before)}
         pairs = [(row, index[token]) for row, token in enumerate(tokens) if token in index]
         if not pairs:
             return None
-        now = np.array([each[0] for each in pairs])
-        then = np.array([each[1] for each in pairs])
-        return now, held[then]
+        return np.array([each[0] for each in pairs]), np.array([each[1] for each in pairs])

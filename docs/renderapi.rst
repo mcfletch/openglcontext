@@ -2406,23 +2406,38 @@ projects now. The G-buffer has no room for it (a seventh attachment takes 36 byt
 :mod:`OpenGLContext.passes.webgpumotion` draws it in a pass of its own, after the colour passes, in every frame the resolve runs
 (``taa`` or ``taau``), with or without the G-buffer options.
 
-* :class:`~OpenGLContext.passes.webgpumotion.ShapeHistory` keeps each shape's world transform from one resolved frame to the next, by a token
-  on the shape's path, with the camera's model-view and unjittered projection of the frame before. A shape whose transform changed has moved;
-  one that did not is carried by the camera, which the resolve's own reprojection follows.
-* The pass draws only the opaque lit draws that moved, each on its own, into an RGBA16F texture of the scene's size, cleared to zero. The pipelines
-  are the lit pipelines with the vertex entries of the pick pass and the fragment entry ``fragment_motion`` of ``shaders/pbr_lit.wgsl``, with the
-  depth the colour passes left held read-only and tested for equality, and ``GBUFFER_ONLY`` skipping the lights. Each draw's first instance is its
-  place in ``motion_table``, a storage buffer in the frame's bind group that holds this frame's unjittered projection, the frame before's, and the
-  model-view each moved draw had. The fragment places the vertex's own position by the two and writes the difference in normalised device
-  coordinates in red and green and 1 in alpha.
+* :class:`~OpenGLContext.passes.webgpumotion.ShapeHistory` keeps each shape's world transform and pose from one resolved frame to the next, by a
+  token on the shape's path, with the camera's model-view and unjittered projection of the frame before. A shape whose transform or pose changed
+  has moved; one that did not is carried by the camera, which the resolve's own reprojection follows. A skinned mesh's pose is its
+  ``skin_version``, and a pose a compute pass writes (a ``Crowd`` posed on the GPU) is new in every frame.
+* The pass draws the opaque lit draws that moved into an RGBA16F texture of the scene's size, cleared to zero. The pipelines are the lit pipelines
+  with the vertex entries ``vertex_motion*`` and the fragment entries ``fragment_motion`` and ``fragment_instanced_motion`` of ``shaders/pbr_lit.wgsl``,
+  with the depth the colour passes left held read-only and tested for equality, and ``GBUFFER_ONLY`` skipping the lights. The vertex entry places
+  the vertex's own position by the matrices of the frame before and writes the clip position that gives in ``previous``; the fragment writes the
+  difference from where the vertex is now in normalised device coordinates in red and green and 1 in alpha. The frame group of the pass holds three
+  storage buffers beside the frame block (:class:`~OpenGLContext.passes.webgpumotion.MotionBuffers`):
+
+  - ``motion_table``, this frame's unjittered projection, the frame before's, and the model-view each draw of one shape had; that draw's first
+    instance is its place in the table.
+  - ``previous_palette``, a copy of the joint palette as the frame before left it, made at the end of each resolved frame. A skinned draw's vertex
+    is posed by the palette of the frame before and placed by the model-view of the frame before, so a figure whose pose changes on a transform
+    that stands still has motion. Where the palette's ranges were given out or back, or its buffer made again, since the copy, the figures
+    show the motion of their transform alone for that frame.
+  - ``instance_before``, the model-view each instance of an instanced draw had, in the order of the instances' records.
+* A draw of one shape is drawn alone. An instanced draw (a crowd, a shape of placements, shapes that draw alike) is drawn whole in the frame any
+  shape it stands for moved, from the records of the colour pass: an instance that did not move has the motion of the camera, which is what the
+  resolve finds without the pass. A placement of an ``InstancedShape`` is placed within the node's model-view of the frame before, so a placement that
+  moves within the node is not followed.
 * ``shaders/taa_resolve.wgsl`` reads the texture at the nearest depth of each pixel's 3 by 3 neighbourhood. Where its alpha is 1 the history is found
   by that motion, as the GL resolve finds it by the G-buffer's; elsewhere by the camera's.
-* A skinned draw moves by its model-view; the pose it changed to is not carried. An instanced group, a crowd, an octahedral impostor, water,
-  a draw of the triangles' edges or corners, glass and blended draws are moved by the camera.
+* An octahedral impostor, water, a draw of the triangles' edges or corners, glass and blended draws are moved by the camera.
 * A frame in which nothing moved draws no pass. The first frame, a frame after the option was off and a shape new to the scene have nothing to compare with.
 
 On the ball of ``test_motion_frame.py`` moved 0.4 m the motion at its centre is 0.0406 against the projected shift 0.0408, and a ball moved half a
-metre a frame resolves to a mean difference of 0.44 levels from the unresolved frame with the motion and 0.77 without (GL: 0.46 and 0.70).
+metre a frame resolves to a mean difference of 0.44 levels from the unresolved frame with the motion and 0.77 without (GL: 0.46 and 0.70). Eight spheres in
+one instanced group moved 0.12 m a frame for 14 frames resolve to a mean error of 2.84 grey levels against a 2x supersampled reference, from 6.09 with the
+camera's motion alone; the same spheres drawn one at a time give 2.84 (GL: 2.75 and 6.04). A crowd whose pose a compute pass writes has the motion of the
+same crowd the processor poses, to 0.002.
 Tests: ``tests/unit/test_webgpu_motion_frame.py`` and ``tests/unit/test_webgpu_motion.py``.
 
 
