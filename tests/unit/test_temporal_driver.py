@@ -144,7 +144,7 @@ def test_a_new_scene_resets_the_history(definition):
     assert driver._frame.history_valid  # noqa: SLF001 what the next resolve is given
     driver.resolve('s', 'd')
     driver.begin_draw([view()], SIZE, second)
-    assert driver._frame.reset_reason == 'scene change'  # noqa: SLF001
+    assert driver._frame.reset_reason == 'scene change'  # noqa: SLF001 the frame the next resolve is given
 
 
 def test_texture_sharpening_is_the_definitions(definition):
@@ -156,7 +156,7 @@ def test_releasing_gives_the_history_back(definition):
     driver = driver_for(definition, temporalAA='taa')
     driver.begin_draw([view()], SIZE, object())
     driver.resolve('s', 'd')
-    resolver = driver._resolver  # noqa: SLF001
+    resolver = driver._resolver  # noqa: SLF001 the fake whose release is checked
     driver.release()
     assert resolver.released
     driver.release()
