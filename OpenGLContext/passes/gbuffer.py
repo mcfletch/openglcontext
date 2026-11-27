@@ -13,6 +13,7 @@ index  format     holds
 4      RGBA16F    the image-based diffuse light the surface reflects, before occlusion
 5      RGBA16F    the image-based specular light it reflects, before occlusion
 6      RGBA8      what the specular lobe multiplies the radiance arriving along the reflection by
+7      RG16F      the surface point's motion since the frame before, in normalised device coordinates
 =====  =========  ====================================================================
 
 The two light attachments are the terms ambient occlusion and reflections scale: a pass that finds
@@ -39,12 +40,12 @@ from OpenGLContext.render.device import (
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.state import ColorMask, StateCache
 
-__all__ = ['DRAW_BUFFERS', 'OBJECT_ID', 'NORMAL', 'SURFACE', 'AMBIENT_DIFFUSE', 'AMBIENT_SPECULAR', 'SPECULAR_WEIGHT', 'LIGHT_ATTACHMENTS',
+__all__ = ['DRAW_BUFFERS', 'OBJECT_ID', 'NORMAL', 'SURFACE', 'AMBIENT_DIFFUSE', 'AMBIENT_SPECULAR', 'SPECULAR_WEIGHT', 'MOTION', 'LIGHT_ATTACHMENTS',
            'SURFACE_NONE', 'SURFACE_OPAQUE', 'SURFACE_REFLECTOR', 'GBufferTextures', 'set_writing',
            'decode_surface', 'decode_normal']
 
-#: The draw buffers a scene target with the G-buffer has: colour, object id and the five attachments.
-DRAW_BUFFERS = 7
+#: The draw buffers a scene target with the G-buffer has: colour, object id and the six attachments.
+DRAW_BUFFERS = 8
 
 #: Colour attachment indices of the scene target. Attachment 1 carries object ids where a draw writes them.
 OBJECT_ID = 1
@@ -53,8 +54,9 @@ SURFACE = 3
 AMBIENT_DIFFUSE = 4
 AMBIENT_SPECULAR = 5
 SPECULAR_WEIGHT = 6
+MOTION = 7
 #: The attachments the lit pass writes for the passes that follow.
-LIGHT_ATTACHMENTS = (NORMAL, SURFACE, AMBIENT_DIFFUSE, AMBIENT_SPECULAR, SPECULAR_WEIGHT)
+LIGHT_ATTACHMENTS = (NORMAL, SURFACE, AMBIENT_DIFFUSE, AMBIENT_SPECULAR, SPECULAR_WEIGHT, MOTION)
 
 #: ``surface class`` values: what kind of surface a pixel shows.
 SURFACE_NONE = 0
@@ -73,7 +75,7 @@ def _texture(width: int, height: int, format: TextureFormat) -> TextureObject:
 
 @dataclass(frozen=True)
 class GBufferTextures:
-    """The textures behind attachments 1 to 6 of a scene target of one size."""
+    """The textures behind attachments 1 to 7 of a scene target of one size."""
 
     size: tuple[int, int]
     object_id: TextureObject
@@ -82,6 +84,7 @@ class GBufferTextures:
     ambient_diffuse: TextureObject
     ambient_specular: TextureObject
     specular_weight: TextureObject
+    motion: TextureObject
 
     @classmethod
     def make(cls, width: int, height: int) -> GBufferTextures:
@@ -93,18 +96,19 @@ class GBufferTextures:
             _texture(width, height, TextureFormat.RGBA8_UNORM),
             _texture(width, height, TextureFormat.RGBA16_FLOAT),
             _texture(width, height, TextureFormat.RGBA16_FLOAT),
-            _texture(width, height, TextureFormat.RGBA8_UNORM))
+            _texture(width, height, TextureFormat.RGBA8_UNORM),
+            _texture(width, height, TextureFormat.RG16_FLOAT))
 
     @property
     def attachments(self) -> list[TextureObject]:
         """The textures in attachment order, from attachment 1."""
         return [self.object_id, self.normal, self.surface, self.ambient_diffuse, self.ambient_specular,
-                self.specular_weight]
+                self.specular_weight, self.motion]
 
     @staticmethod
     def clears() -> list[ColorOps]:
-        """The ops that start a frame: attachments 1 to 6 cleared to zero, so every pixel is surface class 0."""
-        return [ColorOps(clear=(0.0, 0.0, 0.0, 0.0)) for _ in range(6)]
+        """The ops that start a frame: attachments 1 to 7 cleared to zero, so every pixel is surface class 0."""
+        return [ColorOps(clear=(0.0, 0.0, 0.0, 0.0)) for _ in range(7)]
 
     def delete(self) -> None:
         """Give the textures back; each is deleted whatever the driver says of the others."""

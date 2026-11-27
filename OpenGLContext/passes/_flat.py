@@ -1455,7 +1455,12 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         # The shapes' matrices are worked out together, and each draw reads its row.
         install = getattr(shader, 'set_draw_records', None)
         if install is not None:
-            install([record[1] for _obj_index, record in singles])
+            matrices = [record[1] for _obj_index, record in singles]
+            previous = self.previousMatrices([record for _obj_index, record in singles], matrices)
+            if previous is None:
+                install(matrices)
+            else:
+                install(matrices, previous)
         records = getattr(shader, '_draw_records', None) if install is not None else None
         planned = (plan_run(self, shader, singles, selection, records)
                    if records is not None and frame_allows(self, shader, id_map) else None)
@@ -2946,6 +2951,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                 self.renderReflections(frames, lighting)
                 shared: Optional[dict[int, Any]] = None
                 self.beginTemporalDraw( frames )
+                self.beginMotion( frames )
                 try:
                     if self.sharesViews( frames ):
                         for frame in frames:

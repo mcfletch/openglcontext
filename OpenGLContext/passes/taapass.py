@@ -93,7 +93,8 @@ class TemporalResolve:
             self._program = programs.build_program(
                 vertex=preprocess_shader('taa_resolve.vert'), fragment=preprocess_shader('taa_resolve.frag'),
                 label='temporal resolve').id
-            uniforms.set_sampler_units(self._program, {'scene': 0, 'sceneDepth': 1, 'history': 2})
+            uniforms.set_sampler_units(self._program, {
+                'scene': 0, 'sceneDepth': 1, 'history': 2, 'gMotion': 3, 'gSurface': 4})
             self._vao = resources.create_vertex_array()
         if self._size == size:
             return False
@@ -107,11 +108,14 @@ class TemporalResolve:
         return True
 
     def resolve(self, scene: TextureObject, depth: TextureObject, frame: temporalaa.FramePlan,
-                view_projection: np.ndarray, history_length: int = temporalaa.HISTORY_LENGTH) -> TextureObject:
+                view_projection: np.ndarray, history_length: int = temporalaa.HISTORY_LENGTH,
+                motion: Optional[TextureObject] = None, surface: Optional[TextureObject] = None) -> TextureObject:
         """Blend the frame into the history; answers the texture holding the result.
 
         ``scene`` and ``depth`` are the frame as drawn with ``frame.jitter``. ``view_projection`` is
-        the camera's world-to-clip matrix without the jitter, in the row-vector convention. The
+        the camera's world-to-clip matrix without the jitter, in the row-vector convention. ``motion`` and
+        ``surface`` are the G-buffer's attachments of the frame: where given, a surface the lit pass drew is
+        reprojected by its own motion, which holds what moved of its own accord as well as the camera. The
         texture answered is valid until the next call.
         """
         width, height = frame.output_size
@@ -122,7 +126,7 @@ class TemporalResolve:
         if usable:
             assert self._previous is not None
             reproject = np.linalg.inv(current) @ self._previous
-        motion = camera_motion_pixels(reproject, (width, height)) if usable else 0.0
+        speed = camera_motion_pixels(reproject, (width, height)) if usable else 0.0
         weight = 1.0 / min(max(frame.index, 0) + 1, max(1, history_length))
 
         block = self._block
@@ -130,7 +134,8 @@ class TemporalResolve:
         block.set('jitter', (2.0 * frame.jitter[0] / width, 2.0 * frame.jitter[1] / height,
                              1.0 if usable else 0.0, weight))
         block.set('texel', (1.0 / width, 1.0 / height, 0.0, 0.0))
-        block.set('clip', (colour_box_sigmas(motion), 0.0, 0.0, 0.0))
+        own_motion = motion is not None and surface is not None
+        block.set('clip', (colour_box_sigmas(speed), 1.0 if own_motion else 0.0, 0.0, 0.0))
 
         read_texture = self._history[1 - self._write][0]
         write_texture, write_target = self._history[self._write]
@@ -144,6 +149,12 @@ class TemporalResolve:
             scene.bind(0)
             depth.bind(1)
             read_texture.bind(2)
+            if motion is not None and surface is not None:
+                motion.bind(3)
+                surface.bind(4)
+            else:
+                scene.bind(3)
+                scene.bind(4)
             block.commit()
             draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
         resources.unbind_vertex_array()

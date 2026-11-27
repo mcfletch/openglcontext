@@ -789,6 +789,30 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
     #: :mod:`OpenGLContext.passes.gbuffer`). A program is compiled one way or the other.
     gbuffer: bool = False
 
+    #: This frame's projection and the frame before's, without jitter, which the lit pass's motion is made with.
+    _motion_projections: Optional[tuple[Any, Any]] = None
+
+    def set_motion_projections(self, current: Any, previous: Any) -> None:
+        """Make the programs draw this frame's motion between ``previous`` and ``current``, both unjittered projections."""
+        self._motion_projections = (current, previous)
+
+    def set_projection(self, projection: Any, program: int) -> None:
+        """The projection, and with the G-buffer the two the motion is made with."""
+        super().set_projection(projection, program)
+        if self.gbuffer and self._motion_projections is not None:
+            current, previous = self._motion_projections
+            self._set_matrix_cached('motionProjection', current, program)
+            self._set_matrix_cached('previousProjection', previous, program)
+
+    def set_previous_matrices(self, program: int, modelview: Any, row: Optional[int]) -> None:
+        """The draw's modelview a frame ago: its row of the run's previous matrices, or ``modelview`` where it has none."""
+        if not self.gbuffer:
+            return
+        records = self._draw_records
+        before = getattr(records, 'previous', None)
+        matrix = before[row] if before is not None and row is not None else modelview
+        self._set_matrix_cached('previousModelViewMatrix', matrix, program)
+
     def set_gbuffer(self, wanted: bool) -> bool:
         """Have the lit programs write the G-buffer, or not, from the next draw; True where that changed them.
 
@@ -995,7 +1019,8 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             # compiles the skinning out and the deform stays on the CPU.
             self.skinning_supported = palette_supported()
             skin_defines = ['#define PBR_SKINNING %d'
-                            % (1 if self.skinning_supported else 0)]
+                            % (1 if self.skinning_supported else 0),
+                            '#define PBR_GBUFFER %d' % (1 if self.gbuffer else 0)]
             self._defines = (ext_defines, skin_defines)
             # validate=False: PBR + shadow samplers of several targets default to
             # unit 0 at link time; real units are assigned before drawing.

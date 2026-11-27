@@ -11,12 +11,14 @@ layout(std140) uniform TaaBlock {
     mat4 reproject;   // the unjittered current NDC to the previous frame's NDC, for this camera
     vec4 jitter;      // xy: this frame's jitter in NDC; z: 1 where the history is usable; w: this frame's weight
     vec4 texel;       // xy: one texel in texture coordinates
-    vec4 clip;        // x: half-width of the colour box in standard deviations
+    vec4 clip;        // x: half-width of the colour box in standard deviations, y: 1 where the G-buffer's motion is read
 };
 
 uniform sampler2D scene;
 uniform sampler2D sceneDepth;
 uniform sampler2D history;
+uniform sampler2D gMotion;
+uniform sampler2D gSurface;
 
 vec3 compress(vec3 c) {
     return c / (1.0 + dot(c, vec3(0.25, 0.5, 0.25)));
@@ -98,6 +100,12 @@ void main() {
     vec2 ndc = (vec2(nearestPixel) + 0.5) * texel.xy * 2.0 - 1.0 - jitter.xy;
     vec4 before = reproject * vec4(ndc, nearest * 2.0 - 1.0, 1.0);
     vec2 moved = before.xy / before.w - ndc;
+    // A surface the lit pass drew carries its own motion, the camera's and its own together; the rest is
+    // moved by the camera alone.
+    if (clip.y > 0.5 && texelFetch(gSurface, nearestPixel, 0).b > 0.002) {
+        moved = -texelFetch(gMotion, nearestPixel, 0).rg;
+        before.w = 1.0;
+    }
     vec2 uvPrevious = (vec2(pixel) + 0.5) * texel.xy + moved * 0.5;
     if (before.w <= 0.0 || any(lessThan(uvPrevious, vec2(0.0))) || any(greaterThan(uvPrevious, vec2(1.0)))) {
         frag = vec4(current, 1.0);

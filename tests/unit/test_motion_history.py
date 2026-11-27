@@ -1,0 +1,63 @@
+"""The modelview each shape had a frame ago (no GL)."""
+import numpy as np
+import pytest
+
+from OpenGLContext.passes.motionhistory import MotionHistory
+
+
+def moved(x):
+    matrix = np.identity(4, np.float32)
+    matrix[3, 0] = x
+    return matrix
+
+
+def test_a_shape_seen_for_the_first_time_has_not_moved():
+    history = MotionHistory()
+    history.begin_frame(np.identity(4))
+    assert np.array_equal(history.previous_of('a', moved(2.0)), moved(2.0))
+
+
+def test_the_next_frame_is_given_the_matrix_of_the_one_before():
+    history = MotionHistory()
+    history.begin_frame(np.identity(4))
+    history.previous_of('a', moved(1.0))
+    history.begin_frame(np.identity(4))
+    assert history.previous_of('a', moved(3.0))[3, 0] == pytest.approx(1.0)
+
+
+def test_a_shape_the_frame_before_did_not_draw_has_not_moved():
+    history = MotionHistory()
+    history.begin_frame(np.identity(4))
+    history.previous_of('a', moved(1.0))
+    history.begin_frame(np.identity(4))
+    history.begin_frame(np.identity(4))
+    assert history.previous_of('a', moved(5.0))[3, 0] == pytest.approx(5.0)
+
+
+def test_several_shapes_are_looked_up_together_by_their_keys():
+    history = MotionHistory()
+    history.begin_frame(np.identity(4))
+    history.previous(['a', 'b'], np.stack([moved(1.0), moved(10.0)]))
+    history.begin_frame(np.identity(4))
+    result = history.previous(['b', 'a', 'c'], np.stack([moved(11.0), moved(2.0), moved(7.0)]))
+    assert result[:, 3, 0] == pytest.approx([10.0, 1.0, 7.0])
+
+
+def test_the_projection_of_the_frame_before_is_kept_and_the_first_frame_has_its_own():
+    history = MotionHistory()
+    first, second = np.identity(4), np.diag([2.0, 2.0, 1.0, 1.0])
+    history.begin_frame(first)
+    assert np.array_equal(history.previous_projection, first)
+    history.begin_frame(second)
+    assert np.array_equal(history.previous_projection, first)
+    assert np.array_equal(history.projection, second)
+
+
+def test_the_matrices_given_are_not_changed():
+    history = MotionHistory()
+    history.begin_frame(np.identity(4))
+    history.previous_of('a', moved(1.0))
+    history.begin_frame(np.identity(4))
+    given = moved(4.0)
+    history.previous_of('a', given)
+    assert given[3, 0] == 4.0

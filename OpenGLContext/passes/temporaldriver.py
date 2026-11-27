@@ -132,25 +132,32 @@ class TemporalDriver:
         return self.plan.mip_bias
 
     # -- the resolve -------------------------------------------------------
-    def resolve(self, scene: Any, depth: Any) -> Any:
-        """The frame blended into the history, or None where it was not jittered or the resolve failed."""
+    def resolve(self, scene: Any, depth: Any, motion: Any = None, surface: Any = None) -> Any:
+        """The frame blended into the history, or None where it was not jittered or the resolve failed.
+
+        ``motion`` and ``surface`` are the G-buffer's attachments where the frame wrote them.
+        """
         frame, view_projection = self._frame, self._view_projection
         self._frame = None
         if frame is None or view_projection is None or depth is None:
             return None
-        image = self._guard.run(self._blend, scene, depth, frame, view_projection)
+        image = self._guard.run(self._blend, scene, depth, frame, view_projection, motion, surface)
         if image is None:
             self.plan.failed()
         return image
 
-    def _blend(self, scene: Any, depth: Any, frame: FramePlan, view_projection: np.ndarray) -> Any:
+    def _blend(self, scene: Any, depth: Any, frame: FramePlan, view_projection: np.ndarray,
+               motion: Any = None, surface: Any = None) -> Any:
         if self._resolver is None:
             if self._make_resolve is not None:
                 self._resolver = self._make_resolve()
             else:
                 from OpenGLContext.passes.taapass import TemporalResolve
                 self._resolver = TemporalResolve()
-        return self._resolver.resolve(scene, depth, frame, view_projection, self.plan.history_length)
+        if motion is None:
+            return self._resolver.resolve(scene, depth, frame, view_projection, self.plan.history_length)
+        return self._resolver.resolve(scene, depth, frame, view_projection, self.plan.history_length,
+                                      motion, surface)
 
     def _lost(self) -> None:
         """What a failed resolve leaves: no frame in flight, and no history to trust."""

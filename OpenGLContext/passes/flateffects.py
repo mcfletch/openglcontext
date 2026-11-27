@@ -26,6 +26,7 @@ from OpenGLContext.passes.layerguard import LayerGuard
 from OpenGLContext.passes import gbuffer as gbuffer_module
 from OpenGLContext.passes.gbuffer import DRAW_BUFFERS as GBUFFER_DRAW_BUFFERS
 from OpenGLContext.passes.ambientocclusion import AmbientOcclusion
+from OpenGLContext.passes.motionhistory import MotionHistory
 from OpenGLContext.passes.screenspacereflections import ScreenSpaceReflections
 from OpenGLContext.passes.temporaldriver import TemporalDriver
 from OpenGLContext.passes.reflectionpass import ReflectionsMixin
@@ -117,6 +118,9 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _ambient_occlusion: Optional[AmbientOcclusion] = None
     #: Screen-space reflections (``screenSpaceReflections``), made on the first frame that asks for them.
     _reflections: Optional[ScreenSpaceReflections] = None
+    #: Where the shapes and the camera were a frame ago, for the motion the G-buffer holds.
+    _motion: Optional[MotionHistory] = None
+    _motion_keys = 0
     _screen_space_guard: Optional[LayerGuard] = None
     #: Whether the log has said the context has too few draw buffers for the G-buffer.
     _screen_space_refused = False
@@ -754,6 +758,32 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         if driver.begin_draw(frames, size, getattr(self, 'scene', None)):
             self.projectionJitter = driver.jitter
 
+    def beginMotion(self, frames: Sequence[Any]) -> None:
+        """Start the frame's motion: this frame's projection and the one before, which the lit programs draw it between."""
+        if not self._gbuffer_active or len(frames) != 1:
+            return
+        if self._motion is None:
+            self._motion = MotionHistory()
+        self._motion.begin_frame(frames[0].projection)
+        program = self._litProgram()
+        if hasattr(program, 'set_motion_projections'):
+            program.set_motion_projections(self._motion.projection, self._motion.previous_projection)
+
+    def previousMatrices(self, records: Sequence[Any], matrices: Sequence[Any]) -> Optional[np.ndarray]:
+        """The modelview each of ``records`` had a frame ago, for the matrices it has now; None where no motion is drawn."""
+        history = self._motion
+        if history is None or not self._gbuffer_active:
+            return None
+        keys = []
+        for record in records:
+            path = record[4]
+            key = getattr(path, '_motion_key', 0)
+            if not key:
+                self._motion_keys += 1
+                key = path._motion_key = self._motion_keys
+            keys.append(key)
+        return history.previous(keys, np.asarray(matrices, dtype=np.float32))
+
     def endTemporalDraw(self) -> None:
         """Draw from here on with the projection the camera made."""
         self.projectionJitter = None
@@ -778,8 +808,11 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             source = None
             corrected = self._screenSpaceGuard().run(self.applyScreenSpace, pass_) if self._gbuffer_active else None
             if self._temporal is not None and self._temporal.active:
+                buffers = pass_.gbuffer_textures
                 source = self._temporal.resolve(
-                    corrected if corrected is not None else pass_.scene_texture, pass_.depth_texture)
+                    corrected if corrected is not None else pass_.scene_texture, pass_.depth_texture,
+                    buffers.motion if buffers is not None else None,
+                    buffers.surface if buffers is not None else None)
             if source is None:
                 source = corrected
             if self._gbuffer_active and renderoptions.flag(self, 'screenSpaceReflections', False):

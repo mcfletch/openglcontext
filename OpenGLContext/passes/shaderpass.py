@@ -414,13 +414,16 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
     #: The :class:`~OpenGLContext.passes.selfdraw.OwnState` each program was left in by a draw from a record of a geometry that draws itself; forgotten as each run of draws starts and ends.
     _own_applied: Optional[dict[int, Any]] = None
 
-    def set_draw_records(self, matrices: Sequence[Any]) -> None:
+    def set_previous_matrices(self, program: int, modelview: Any, row: Optional[int]) -> None:
+        """Give ``program`` the draw's modelview of a frame ago; a program that draws no motion takes none."""
+
+    def set_draw_records(self, matrices: Sequence[Any], previous: Optional[Any] = None) -> None:
         """Work out the modelview and normal matrices of ``matrices``, the draws of a run, together.
 
         A later :meth:`set_matrices` given one of these matrix objects reads its row.  No matrices
         clear the records.
         """
-        self._draw_records = DrawRecords(matrices) if len(matrices) else None
+        self._draw_records = DrawRecords(matrices, previous) if len(matrices) else None
         self._own_applied = None
 
     def clear_draw_records(self) -> None:
@@ -958,6 +961,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
             mv_loc = self._get_location('modelViewMatrix', program)
             if mv_loc != -1:
                 (self._mat4 or self.setters.mat4)(mv_loc, mv)
+        self.set_previous_matrices(program, mv, row)
         # The projection is constant across every object in a frame; only upload
         # it when it actually changes (camera/frustum), not once per shape.
         self.set_projection(projection, program)

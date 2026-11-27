@@ -59,13 +59,13 @@ Differences from the design above, and what is open:
 
 - There is no `FrameTargets` object; `BloomPass` owns the HDR scene target and the G-buffer attachments, and the
   resolve and the screen-space passes own their textures.
-- Object motion (phase 3b) is not built. The resolve and the reflections reproject by the camera's matrices, so a
-  shape that moves on its own leaves a short trail until the colour box cuts it away and is reflected where it was a
-  frame ago. It needs the previous modelview of each draw in four draw paths (the uniform path, shape records, instance
-  groups, pooled meshes) and the previous skin palette.
+- Object motion (phase 3b) is built for the shapes the PBR program draws one at a time, through the uniform path
+  and shape records: `MotionHistory` keeps each path's modelview, `pbr.vert` writes the motion between the unjittered
+  projections to attachment 7, and the resolve reprojects a surface the lit pass drew by it. Instance groups, skinned
+  vertices (the previous palette is not kept) and impostors are moved by the camera alone, and the reflections still
+  reproject by the camera.
 - Terrain, vegetation and other own-program draws write no G-buffer, so they are neither occluded nor reflecting.
-- Reflection rays are not shared between neighbouring pixels, and a hit is not checked against the previous
-  frame's depth.
+- Reflection rays are not shared between neighbouring pixels. A hit is checked against the previous frame's depth.
 - WebGPU does not run these passes; the GLES backend refuses them where it has fewer than seven draw buffers.
 - Phase 11 (SSGI) has no go: the costs above are what a decision would be made from.
 

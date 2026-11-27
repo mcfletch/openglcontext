@@ -34,6 +34,13 @@ layout(location = 15) in vec4 aTexCoord3D;         // optional: a 3D texture's (
 
 uniform mat4 modelViewMatrix;
 uniform mat4 projectionMatrix;
+#if PBR_GBUFFER
+uniform mat4 previousModelViewMatrix;   // this draw's modelview a frame ago
+uniform mat4 motionProjection;          // this frame's projection, without the jitter
+uniform mat4 previousProjection;        // the frame before's, without the jitter
+out vec4 vMotionNow;
+out vec4 vMotionBefore;
+#endif
 uniform mat3 normalMatrix;
 uniform bool instancingEnabled;   // read model + id from instance attributes
 uniform int materialIndex;        // record of the material block's array a draw that is not instanced reads
@@ -195,6 +202,14 @@ void main() {
     vObjectId = aInstanceObjectId;
     vMaterialIndex = instancingEnabled ? aInstanceMaterial : uint(materialIndex);
     gl_Position = projectionMatrix * eyePosition;
+#if PBR_GBUFFER
+    // Where this point was, and is, on the screen without the jitter. An instance and an impostor have no
+    // modelview of a frame ago, so they stand where they are; so does a skinned vertex's pose.
+    vec4 eyeBefore = (instancingEnabled || impostorGrid > 0) ? eyePosition
+                                                              : previousModelViewMatrix * vec4(position, 1.0);
+    vMotionNow = motionProjection * eyePosition;
+    vMotionBefore = previousProjection * eyeBefore;
+#endif
     clipByPlanes(position);
     // Point primitives (glTF POINTS mode) default to 1px, which is invisible on a
     // hi-dpi capture. Give them a fixed screen size scaled down with distance so a

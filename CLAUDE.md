@@ -424,6 +424,7 @@ OpenGLContext/
 │   │                 # lit -- docs/renderpasses.rst#depth-prepass
 │   ├── gbuffer.py    # The attachments the lit pass writes for the screen-space passes
 │   │                 # that follow it: normal, surface, image-based light -- docs/lighting-pipeline.rst
+│   ├── motionhistory.py # Each shape's modelview a frame ago, for the G-buffer's motion -- no GL
 │   ├── ambientocclusion.py # Ground-truth ambient occlusion over the G-buffer and its
 │   │                 # correction of the lit colour -- docs/lighting-pipeline.rst#ambient-occlusion
 │   ├── hiz.py        # The nearest-depth pyramid of a frame's depth, for traces

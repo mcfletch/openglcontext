@@ -688,6 +688,9 @@ layout(location = 3) out vec4 gSurface;          // r: roughness, g: metallic, b
 layout(location = 4) out vec4 gAmbientDiffuse;   // rgb: the image-based diffuse light, before screen-space occlusion
 layout(location = 5) out vec4 gAmbientSpecular;  // rgb: the image-based specular light, before screen-space occlusion
 layout(location = 6) out vec4 gSpecularWeight;   // rgb: what the specular lobe multiplies incoming radiance by (F0 * A + F90 * B)
+layout(location = 7) out vec4 gMotion;           // rg: the point's motion since the frame before, in normalised device coordinates
+in vec4 vMotionNow;
+in vec4 vMotionBefore;
 #include "_octahedral_inc.glsl"
 #endif
 
@@ -904,6 +907,7 @@ void shadeFragment() {
     gAmbientDiffuse = vec4(0.0);
     gAmbientSpecular = vec4(0.0);
     gSpecularWeight = vec4(0.0);
+    gMotion = vec4(0.0);
 #endif
     faceNormal = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
     vec4 hatched;
@@ -1615,6 +1619,9 @@ void shadeFragment() {
     gAmbientDiffuse = vec4(ambDiffuse * cameraExposure, 1.0);
     gAmbientSpecular = vec4(ambSpecular * cameraExposure, 1.0);
     gSpecularWeight = vec4(iblSpecularWeight, 1.0);
+    if (vMotionBefore.w > 1e-4 && vMotionNow.w > 1e-4) {
+        gMotion = vec4(vMotionNow.xy / vMotionNow.w - vMotionBefore.xy / vMotionBefore.w, 0.0, 1.0);
+    }
 #endif
 }
 
