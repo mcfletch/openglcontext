@@ -1,0 +1,163 @@
+"""One pass's temporal anti-aliasing, a frame at a time: whether it runs, the jitter, the resolve.
+
+The pass holds one :class:`TemporalDriver`. A frame goes through it in four steps:
+
+1. :meth:`~TemporalDriver.configure` reads ``temporalAA``, ``renderScale`` and ``textureLodBias``
+   from the context definition.
+2. :meth:`~TemporalDriver.begin_draw` is called with the views about to be drawn. It plans the frame
+   and, where the frame can be resolved, makes :meth:`~TemporalDriver.jitter` move the projection each
+   view is drawn with.
+3. :meth:`~TemporalDriver.end_draw` returns the projection to what the camera gave.
+4. :meth:`~TemporalDriver.resolve` blends the frame into the history and answers the image to show.
+
+A frame is resolved only when the window is one view. A window of several views, or of layers, is
+drawn as it would be without the option: each part has a rectangle of its own and a camera of its own,
+which a history of the whole window does not describe.
+"""
+from __future__ import annotations
+
+import logging
+import weakref
+from collections.abc import Callable, Sequence
+from typing import Any, Optional
+
+import numpy as np
+
+from OpenGLContext import renderoptions
+from OpenGLContext.passes import temporalaa
+from OpenGLContext.passes.layerguard import LayerGuard
+from OpenGLContext.passes.temporalaa import FramePlan, TemporalPlan
+
+log = logging.getLogger(__name__)
+
+__all__ = ['TemporalDriver']
+
+
+class TemporalDriver:
+    """The temporal anti-aliasing state of one render pass."""
+
+    def __init__(self, make_resolve: Optional[Callable[[], Any]] = None) -> None:
+        self.plan = TemporalPlan()
+        #: Makes the object that blends a frame into the history; the GL one unless a test gives another.
+        self._make_resolve = make_resolve
+        self._resolver: Any = None
+        self._guard = LayerGuard('temporal resolve', off=self._lost, logger=log)
+        self._frame: Optional[FramePlan] = None
+        self._view_projection: Optional[np.ndarray] = None
+        self._jittering = False
+        self._warned: set[str] = set()
+        self._scene: Any = None
+        self._scenes = 0
+
+    # -- configuration -----------------------------------------------------
+    def configure(self, source: Any) -> None:
+        """Read the options from the context definition ``source`` finds."""
+        mode = renderoptions.choice(source, 'temporalAA', 'off')
+        if mode == 'taau':
+            self._warn_once('taau', "temporalAA 'taau' draws at the window's size until render scaling is available")
+            mode = 'taa'
+        if mode not in temporalaa.MODES:
+            mode = 'off'
+        self.plan.configure(mode, 1.0)
+        self.plan.lod_bias = float(renderoptions.number(source, 'textureLodBias', 0.0))
+
+    @property
+    def wanted(self) -> bool:
+        """Whether the option is on and has not been switched off by a failure."""
+        return self.plan.active and not self._guard.failed
+
+    @property
+    def active(self) -> bool:
+        """Whether the frame being drawn has been jittered, and so is to be resolved."""
+        return self._frame is not None
+
+    # -- a frame -----------------------------------------------------------
+    def begin_draw(self, frames: Sequence[Any], size: tuple[int, int], scene: Any) -> bool:
+        """Plan the frame whose ``frames`` views are about to be drawn; True where it will be jittered."""
+        self._frame = None
+        self._jittering = False
+        if not self.wanted:
+            return False
+        if len(frames) != 1 or getattr(frames[0], 'part', None) is not None:
+            self._warn_once('views', 'temporal anti-aliasing resolves a window of one view; '
+                                     'this frame is drawn without it')
+            return False
+        view = frames[0]
+        frustum = getattr(view.camera, 'frustum', None)
+        fov = float(frustum[0]) if frustum else 0.0
+        planned = self.plan.begin_frame(size, fov, 'one', self._scene_number(scene))
+        self._frame = planned
+        self._view_projection = np.asarray(view.modelproj, dtype='d')
+        self._jittering = True
+        return True
+
+    def _scene_number(self, scene: Any) -> int:
+        """A number that changes when ``scene`` is not the scene of the frame before.
+
+        Compared by identity, since two scenes that are equal as values are still two scenes; the
+        previous scene is held weakly where it can be.
+        """
+        previous = self._scene() if isinstance(self._scene, weakref.ref) else self._scene
+        if scene is not previous:
+            self._scenes += 1
+            try:
+                self._scene = weakref.ref(scene)
+            except TypeError:
+                self._scene = scene
+        return self._scenes
+
+    def jitter(self, projection: Any) -> Any:
+        """``projection`` moved by this frame's offset while the views are drawn; as given otherwise."""
+        frame = self._frame
+        if not self._jittering or frame is None:
+            return projection
+        return self.plan.jitter.jittered(np.asarray(projection), frame.index, frame.internal_size)
+
+    def end_draw(self) -> None:
+        """Stop jittering: what is drawn from here on is drawn as the camera has it."""
+        self._jittering = False
+
+    @property
+    def mip_bias(self) -> float:
+        """The bias material textures are sampled with this frame."""
+        return self.plan.mip_bias
+
+    # -- the resolve -------------------------------------------------------
+    def resolve(self, scene: Any, depth: Any) -> Any:
+        """The frame blended into the history, or None where it was not jittered or the resolve failed."""
+        frame, view_projection = self._frame, self._view_projection
+        self._frame = None
+        if frame is None or view_projection is None or depth is None:
+            return None
+        image = self._guard.run(self._blend, scene, depth, frame, view_projection)
+        if image is None:
+            self.plan.failed()
+        return image
+
+    def _blend(self, scene: Any, depth: Any, frame: FramePlan, view_projection: np.ndarray) -> Any:
+        if self._resolver is None:
+            if self._make_resolve is not None:
+                self._resolver = self._make_resolve()
+            else:
+                from OpenGLContext.passes.taapass import TemporalResolve
+                self._resolver = TemporalResolve()
+        return self._resolver.resolve(scene, depth, frame, view_projection, self.plan.history_length)
+
+    def _lost(self) -> None:
+        """What a failed resolve leaves: no frame in flight, and no history to trust."""
+        self._frame = None
+        self._jittering = False
+
+    def release(self) -> None:
+        """Give back the history's GL objects."""
+        resolver, self._resolver = self._resolver, None
+        if resolver is not None:
+            try:
+                resolver.release()
+            except Exception:
+                log.debug('releasing the temporal history failed', exc_info=True)
+
+    def _warn_once(self, key: str, message: str) -> None:
+        if key not in self._warned:
+            self._warned.add(key)
+            log.info(message)

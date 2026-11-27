@@ -12,7 +12,7 @@ combined class.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
@@ -23,6 +23,7 @@ from OpenGLContext.render.state import BLEND_ALPHA
 from OpenGLContext import renderoptions
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.passes.layerguard import LayerGuard
+from OpenGLContext.passes.temporaldriver import TemporalDriver
 from OpenGLContext.passes.reflectionpass import ReflectionsMixin
 from OpenGLContext.debug.logs import getTraceback
 from OpenGLContext.passes import localfog, shading, shapestate, tonemapping
@@ -58,6 +59,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         projection: Any
         viewport: Any
         viewFrames: Sequence[Any]
+        projectionJitter: Optional[Callable[[Any], Any]]
         frustum: Any
         renderPath: Any
         transparent: bool
@@ -100,6 +102,10 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
 
     _bloom_pass: Optional["BloomPass"] = None
     _bloom_active = False
+    #: Whether the frame in the HDR target gets its bloom, as against only its tone curve.
+    _bloom_glow = True
+    #: Temporal anti-aliasing (``temporalAA``), made on the first frame that asks about it.
+    _temporal: Optional[TemporalDriver] = None
     #: What switches bloom off for good if it raises.
     _bloom_guard: Optional[LayerGuard] = None
     #: Whether this pass's colour can be composited through the HDR bloom
@@ -112,6 +118,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         """Release the environment probe, bloom and the transmission backdrop."""
         let_go(self, '_ibl_probe')
         let_go(self, '_bloom_pass')
+        let_go(self, '_temporal')
         let_go(self, '_transmission_backdrops')
         let_go(self, '_scatter_buffer')
         self._bloom_active = False
@@ -593,6 +600,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     def _bloomOff(self) -> None:
         """Draw to the window again: a frame that failed in bloom may be bound to its target."""
         self._bloom_active = False
+        self.endTemporalDraw()
         try:
             if self._bloom_pass is not None:
                 self._bloom_pass.abandon()
@@ -607,22 +615,55 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         """
         from OpenGLContext.passes import bloom
         self._bloom_active = False
-        if not self.supports_bloom or not bloom.bloom_enabled(self):
+        glow = self.supports_bloom and bloom.bloom_enabled(self)
+        temporal = False
+        if self.supports_bloom:
+            driver = self.temporalDriver()
+            driver.configure(self)
+            temporal = driver.wanted
+        if not (glow or temporal):
             return False
         # The window, not the pass's viewport: with several views the viewport
         # is one view's tile, and the target holds all of them.
         w, h = (int(value) for value in self.context.getViewPort())
         if not w or not h or self._bloomGuard().failed:
             return False
-        self._bloom_active = bool(self._bloomGuard().run(self._startBloom, w, h))
+        self._bloom_glow = glow
+        self._bloom_active = bool(self._bloomGuard().run(self._startBloom, w, h, temporal))
         return self._bloom_active
 
-    def _startBloom(self, width: int, height: int) -> bool:
+    def _startBloom(self, width: int, height: int, sample_depth: bool = False) -> bool:
         from OpenGLContext.passes import bloom
         if self._bloom_pass is None:
             self._bloom_pass = bloom.BloomPass()
-        self._bloom_pass.begin(width, height)
+        self._bloom_pass.begin(width, height, sample_depth)
         return True
+
+    def temporalDriver(self) -> TemporalDriver:
+        """The pass's temporal anti-aliasing, made on first use."""
+        if self._temporal is None:
+            self._temporal = TemporalDriver()
+        return self._temporal
+
+    def beginTemporalDraw(self, frames: Sequence[Any]) -> None:
+        """Plan a frame resolved over time and jitter the views about to be drawn.
+
+        Called with the frame's views just before they are drawn; a window of one view is jittered and
+        any other is drawn as it would be without the option.
+        """
+        driver = self._temporal
+        self.projectionJitter = None
+        if driver is None or not self._bloom_active:
+            return
+        size = (int(self.context.getViewPort()[0]), int(self.context.getViewPort()[1]))
+        if driver.begin_draw(frames, size, getattr(self, 'scene', None)):
+            self.projectionJitter = driver.jitter
+
+    def endTemporalDraw(self) -> None:
+        """Draw from here on with the projection the camera made."""
+        self.projectionJitter = None
+        if self._temporal is not None:
+            self._temporal.end_draw()
 
     def _end_bloom(self) -> None:
         """Composite the glow onto the frame, each view within its own rectangle.
@@ -639,7 +680,11 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         pass_ = self._bloom_pass
         self._bloom_active = False
         if pass_ is not None:
+            source = None
+            if self._temporal is not None and self._temporal.active:
+                source = self._temporal.resolve(pass_.scene_texture, pass_.depth_texture)
             self._bloomGuard().run(
                 pass_.composite, rects,
                 clear=rects is not None and not covers(rects, width, height),
-                display=tonemapping.frame_display(self))
+                display=tonemapping.frame_display(self),
+                source=source, glow=self._bloom_glow)

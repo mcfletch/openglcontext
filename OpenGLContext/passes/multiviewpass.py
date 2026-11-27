@@ -14,7 +14,7 @@ the class. See docs/multiview.rst.
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy
@@ -364,6 +364,10 @@ class MultiviewPassMixin( PassResources ):
     #: Whether the views are confined to their rectangles by the scissor
     #: test, which a frame of more than one view needs and one view does not.
     _scissorViews = False
+    #: Moves the projection a view is drawn with, for a frame resolved over time
+    #: (:mod:`~OpenGLContext.passes.temporaldriver`); None draws each view with the projection
+    #: its camera made. Only the stages that draw the frame's views set it.
+    projectionJitter: Optional[Callable[[Any], Any]] = None
     #: How this pass draws a frame of several views, settled the first time it
     #: draws one and again when the definition asks for another; see
     #: :mod:`OpenGLContext.multiview.strategy`.
@@ -504,7 +508,8 @@ class MultiviewPassMixin( PassResources ):
         self.setDrawingFrame( frame )
         self.viewPlatform = frame.camera
         self.modelView = frame.modelView
-        self.projection = frame.projection
+        jitter = self.projectionJitter
+        self.projection = frame.projection if jitter is None else jitter( frame.projection )
         self.modelproj = frame.modelproj
         self.frustum = frame.frustum
         self.viewport = frame.rect

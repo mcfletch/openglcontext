@@ -198,7 +198,9 @@ class _Targets:
     bloom_size: tuple[int, int]
     scene: RenderTarget
     scene_tex: TextureObject
-    depth_rb: Renderbuffer
+    #: The scene's depth, as a renderbuffer, or as a texture where a resolve reads it.
+    depth_rb: Optional[Renderbuffer]
+    depth_tex: Optional[TextureObject]
     ping: tuple[RenderTarget, RenderTarget]
     ping_tex: tuple[TextureObject, TextureObject]
 
@@ -236,8 +238,11 @@ class BloomPass(object):
         return self._targets.bloom_size if self._targets else None
 
     # -- lifecycle --------------------------------------------------------
-    def _ensure(self, w: int, h: int) -> tuple[_Chain, _Targets]:
-        """The chain and the targets for a frame this size, made if need be."""
+    def _ensure(self, w: int, h: int, sample_depth: bool = False) -> tuple[_Chain, _Targets]:
+        """The chain and the targets for a frame this size, made if need be.
+
+        ``sample_depth`` gives the scene a depth texture a shader can read, in place of a renderbuffer.
+        """
         if self._chain is None:
             self._chain = _Chain(
                 vao=resources.create_vertex_array(),
@@ -248,24 +253,50 @@ class BloomPass(object):
             uniforms.set_sampler_units(self._chain.bright, {'scene': 0})
             uniforms.set_sampler_units(self._chain.blur, {'image': 0})
             uniforms.set_sampler_units(self._chain.composite, {'scene': 0, 'bloom': 1})
-        if self._targets is not None and self._targets.size == (w, h):
+        if (self._targets is not None and self._targets.size == (w, h)
+                and (self._targets.depth_tex is not None) == sample_depth):
             return self._chain, self._targets
         self._release_targets()
         scene_tex = _color_tex(w, h)
-        depth_rb = targets.create_renderbuffer(w, h, TextureFormat.DEPTH24)
-        scene = targets.create_target([TextureTarget(scene_tex)], TextureTarget(depth_rb), 'bloom scene')
+        depth_rb: Optional[Renderbuffer] = None
+        depth_tex: Optional[TextureObject] = None
+        if sample_depth:
+            depth_tex = resources.create_texture(TextureDescription(
+                w, h, TextureFormat.DEPTH32_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER))
+            depth_tex.set_sampling(SamplerDescription(
+                FilterMode.NEAREST, FilterMode.NEAREST, MipmapMode.NONE,
+                WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+            depth_tex.unbind()
+            depth_target = TextureTarget(depth_tex)
+        else:
+            depth_rb = targets.create_renderbuffer(w, h, TextureFormat.DEPTH24)
+            depth_target = TextureTarget(depth_rb)
+        scene = targets.create_target([TextureTarget(scene_tex)], depth_target, 'bloom scene')
         bw, bh = max(1, w // 2), max(1, h // 2)     # half-res bloom
         ping_tex = (_color_tex(bw, bh), _color_tex(bw, bh))
         ping = tuple(targets.create_target([TextureTarget(texture)], None, 'bloom blur') for texture in ping_tex)
         self._targets = _Targets(
             size=(w, h), bloom_size=(bw, bh), scene=scene, scene_tex=scene_tex, depth_rb=depth_rb,
-            ping=(ping[0], ping[1]), ping_tex=ping_tex,
+            depth_tex=depth_tex, ping=(ping[0], ping[1]), ping_tex=ping_tex,
         )
         return self._chain, self._targets
 
-    def begin(self, w: int, h: int) -> bool:
-        """Begin a pass on the HDR scene target, cleared; returns True if bloom is active."""
-        _chain, held = self._ensure(w, h)
+    @property
+    def scene_texture(self) -> Optional[TextureObject]:
+        """The colour the scene is drawn into, or None while there is no target."""
+        return self._targets.scene_tex if self._targets else None
+
+    @property
+    def depth_texture(self) -> Optional[TextureObject]:
+        """The scene's depth where :meth:`begin` was asked for a readable one, else None."""
+        return self._targets.depth_tex if self._targets else None
+
+    def begin(self, w: int, h: int, sample_depth: bool = False) -> bool:
+        """Begin a pass on the HDR scene target, cleared; returns True if bloom is active.
+
+        ``sample_depth`` makes the scene's depth a texture, :attr:`depth_texture`.
+        """
+        _chain, held = self._ensure(w, h, sample_depth)
         self.abandon()
         self._previous = targets.current_target()
         self._scene_pass = held.scene.begin([ColorOps(clear=(0.0, 0.0, 0.0, 1.0))], DepthOps(), viewport=(0, 0, w, h))
@@ -273,7 +304,9 @@ class BloomPass(object):
 
     def composite(self, rects: Optional[Sequence[Rect]] = None,
                   clear: bool = False,
-                  display: Optional[tonemapping.Display] = None) -> None:
+                  display: Optional[tonemapping.Display] = None,
+                  source: Optional[TextureObject] = None,
+                  glow: bool = True) -> None:
         """Bright-pass + blur the HDR scene and composite it to the previous target.
 
         ``rects`` are the views' rectangles in window pixels; each is blurred
@@ -283,6 +316,9 @@ class BloomPass(object):
         the composite would otherwise leave holding an earlier frame.
         ``display`` gives the tone curve and colour space the frame is
         written with; None is the engine's default (:class:`tonemapping.Display`).
+        ``source`` is the HDR image to show where it is not the one the scene was drawn into: a
+        temporal resolve's result, which is the scene's size. ``glow`` False leaves the
+        bloom out and only tone-maps the image.
 
         Does nothing where :meth:`begin` has not run: there is no scene to
         composite, and every name below would be missing.
@@ -295,6 +331,7 @@ class BloomPass(object):
         assert previous is not None
         w, h = held.size
         bw, bh = held.bloom_size
+        shown_tex = source if source is not None else held.scene_tex
         tiles = list(rects) if rects else [(0, 0, w, h)]
         pipeline = render_state.cache()
         before = pipeline.snapshot()
@@ -302,7 +339,7 @@ class BloomPass(object):
         chain.vao.bind()
 
         blurred = 0
-        for tile in tiles:
+        for tile in (tiles if glow else ()):
             half = scaled_rect(tile, (w, h), (bw, bh))
             region, half_bounds = tile_uniforms(half, (bw, bh))
             _region, full_bounds = tile_uniforms(tile, (w, h))
@@ -310,7 +347,7 @@ class BloomPass(object):
             # 1. bright pass -> ping[0] (half res)
             with held.ping[0].begin([ColorOps(load=LoadOp.LOAD)], viewport=half) as render:
                 programs.use_program(chain.bright)
-                self._bind_tex(chain.bright, 'scene', held.scene_tex, 0)
+                self._bind_tex(chain.bright, 'scene', shown_tex, 0)
                 self._draw_values(region, full_bounds, threshold=self.THRESHOLD)
                 draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
 
@@ -337,8 +374,8 @@ class BloomPass(object):
         ops = ColorOps(clear=(0.0, 0.0, 0.0, 1.0)) if clear else ColorOps(load=LoadOp.LOAD)
         with previous.begin([ops], DepthOps() if clear else None, viewport=(0, 0, w, h)) as drawing:
             programs.use_program(chain.composite)
-            self._bind_tex(chain.composite, 'scene', held.scene_tex, 0)
-            self._bind_tex(chain.composite, 'bloom', held.ping_tex[blurred], 1)
+            self._bind_tex(chain.composite, 'scene', shown_tex, 0)
+            self._bind_tex(chain.composite, 'bloom', held.ping_tex[blurred] if glow else shown_tex, 1)
             shown = display if display is not None else tonemapping.Display()
             tonemapping.commit_display(shown)
             for tile in tiles:
@@ -346,7 +383,7 @@ class BloomPass(object):
                 _half_region, half_bounds = tile_uniforms(
                     scaled_rect(tile, (w, h), (bw, bh)), (bw, bh))
                 drawing.set_viewport(*tile)
-                self._draw_values(region, half_bounds, strength=self.STRENGTH)
+                self._draw_values(region, half_bounds, strength=self.STRENGTH if glow else 0.0)
                 draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
 
         resources.unbind_vertex_array()
@@ -412,7 +449,9 @@ class BloomPass(object):
                 tex.delete()
             except Exception:
                 pass
-        try:
-            held.depth_rb.delete()
-        except Exception:
-            pass
+        for depth in (held.depth_rb, held.depth_tex):
+            if depth is not None:
+                try:
+                    depth.delete()
+                except Exception:
+                    pass

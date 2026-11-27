@@ -2924,6 +2924,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                 # reflection atlas, and a view reads them as it shades.
                 self.renderReflections(frames, lighting)
                 shared: Optional[dict[int, Any]] = None
+                self.beginTemporalDraw( frames )
                 try:
                     if self.sharesViews( frames ):
                         for frame in frames:
@@ -2937,6 +2938,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                                               background=shared is None,
                                               shared=joined)
                 finally:
+                    self.endTemporalDraw()
                     self.finishViews()
 
                 try:
