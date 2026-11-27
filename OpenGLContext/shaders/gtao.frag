@@ -31,13 +31,20 @@ float gradientNoise(vec2 p) {
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
 
+// The centre of the scene's texel that holds `at`: a depth is the depth of its texel's centre.
+vec2 texelCentre(vec2 at) {
+    return (floor(at / sizes.xy) + 0.5) * sizes.xy;
+}
+
 float horizonDepth(vec2 at) {
     return texture(sceneDepth, at).r;
 }
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy) * 2;
-    vec2 centre = (vec2(pixel) + 1.0) * sizes.xy;
+    // The pixel the target's texel stands for is the corner of its 2 x 2 block, so its depth is read there
+    // and its position is that pixel's own.
+    vec2 centre = (vec2(pixel) + 0.5) * sizes.xy;
     float depth = texelFetch(sceneDepth, pixel, 0).r;
     float surface = texelFetch(gSurface, pixel, 0).b * 255.0;
     if (surface < 0.5 || depth >= 1.0) {
@@ -79,22 +86,23 @@ void main() {
             float s = (float(tap) + noiseStep) / float(STEPS);
             s = s * s + 0.01;
             vec2 offset = omega * s * pixelRadius * sizes.xy;
-            vec2 at0 = centre + offset;
-            vec2 at1 = centre - offset;
+            vec2 at0 = texelCentre(centre + offset);
+            vec2 at1 = texelCentre(centre - offset);
             float d0 = horizonDepth(at0);
             float d1 = horizonDepth(at1);
-            if (d0 < 1.0) {
-                vec3 delta = viewPositionAt(at0, d0) - P;
-                float dist = length(delta);
-                float shc = dot(delta / max(dist, 1e-4), V);
-                shc = mix(low0, shc, clamp(dist * falloffMul + falloffAdd, 0.0, 1.0));
+            vec3 delta0 = d0 < 1.0 ? viewPositionAt(at0, d0) - P : vec3(0.0);
+            float dist0 = length(delta0);
+            // A sample in the pixel's own texel is the surface itself and says nothing of its horizon.
+            if (dist0 > 1e-3) {
+                float shc = dot(delta0 / dist0, V);
+                shc = mix(low0, shc, clamp(dist0 * falloffMul + falloffAdd, 0.0, 1.0));
                 horizon0 = max(horizon0, shc);
             }
-            if (d1 < 1.0) {
-                vec3 delta = viewPositionAt(at1, d1) - P;
-                float dist = length(delta);
-                float shc = dot(delta / max(dist, 1e-4), V);
-                shc = mix(low1, shc, clamp(dist * falloffMul + falloffAdd, 0.0, 1.0));
+            vec3 delta1 = d1 < 1.0 ? viewPositionAt(at1, d1) - P : vec3(0.0);
+            float dist1 = length(delta1);
+            if (dist1 > 1e-3) {
+                float shc = dot(delta1 / dist1, V);
+                shc = mix(low1, shc, clamp(dist1 * falloffMul + falloffAdd, 0.0, 1.0));
                 horizon1 = max(horizon1, shc);
             }
         }

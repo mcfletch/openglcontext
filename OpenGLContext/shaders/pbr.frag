@@ -687,6 +687,7 @@ layout(location = 2) out vec4 gNormal;           // rg: the view-space shading n
 layout(location = 3) out vec4 gSurface;          // r: roughness, g: metallic, b: surface class / 255, a: base colour luminance
 layout(location = 4) out vec4 gAmbientDiffuse;   // rgb: the image-based diffuse light, before screen-space occlusion
 layout(location = 5) out vec4 gAmbientSpecular;  // rgb: the image-based specular light, before screen-space occlusion
+layout(location = 6) out vec4 gSpecularWeight;   // rgb: what the specular lobe multiplies incoming radiance by (F0 * A + F90 * B)
 #include "_octahedral_inc.glsl"
 #endif
 
@@ -902,6 +903,7 @@ void shadeFragment() {
     gSurface = vec4(0.0);
     gAmbientDiffuse = vec4(0.0);
     gAmbientSpecular = vec4(0.0);
+    gSpecularWeight = vec4(0.0);
 #endif
     faceNormal = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
     vec4 hatched;
@@ -1420,6 +1422,7 @@ void shadeFragment() {
     vec3 Rw = normalize(e2w * reflect(-V, reflectN));
     vec3 ambDiffuse;
     vec3 ambSpecular;
+    vec3 iblSpecularWeight = vec3(0.0);
     // Irradiance arriving on the BACK hemisphere (-N), for KHR_materials_diffuse_transmission:
     // a thin translucent surface (leaf, lampshade, wax) also scatters the light hitting
     // its far side through to the camera, so it glows with the environment behind it.
@@ -1435,7 +1438,8 @@ void shadeFragment() {
             envRadiance(Rw, roughness) * mix(iblFill, 1.0, metallic), N, roughness);
         vec2 ab = iblMode == 2 ? texture(brdfLUT, vec2(NdotV, roughness)).rg
                                : envBRDFApprox(NdotV, roughness);
-        ambSpecular = pre * (F0 * ab.x + specF90 * ab.y) * ao;
+        iblSpecularWeight = F0 * ab.x + specF90 * ab.y;
+        ambSpecular = pre * iblSpecularWeight * ao;
         if (retroEff > 0.0) {
             // Mirrored, the reflection is the light arriving from the eye's side.
             vec3 Rr = normalize(e2w * reflect(-reflect(-V, reflectN), reflectN));
@@ -1607,8 +1611,10 @@ void shadeFragment() {
 #endif
     gSurface = vec4(roughness, metallic, surfaceClass / 255.0,
                     clamp(dot(albedo, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
-    gAmbientDiffuse = vec4(ambDiffuse, 1.0);
-    gAmbientSpecular = vec4(ambSpecular, 1.0);
+    // The terms are written as they enter the colour, which the camera's exposure has multiplied.
+    gAmbientDiffuse = vec4(ambDiffuse * cameraExposure, 1.0);
+    gAmbientSpecular = vec4(ambSpecular * cameraExposure, 1.0);
+    gSpecularWeight = vec4(iblSpecularWeight, 1.0);
 #endif
 }
 

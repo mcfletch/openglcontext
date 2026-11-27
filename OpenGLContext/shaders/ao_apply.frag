@@ -67,7 +67,7 @@ void main() {
     // The occlusion target is half the scene's size: its four nearest texels, weighted by how near they are
     // and how alike their surface is, so the occlusion does not bleed across a depth edge.
     ivec2 limit = ivec2(1.0 / sizes.zw) - 1;
-    vec2 halfPosition = (vec2(pixel) + 0.5) * 0.5 - 0.5;
+    vec2 halfPosition = vec2(pixel) * 0.5;
     ivec2 base = ivec2(floor(halfPosition));
     vec2 f = halfPosition - vec2(base);
     float visibility = 0.0;
@@ -90,16 +90,24 @@ void main() {
     }
     visibility = pow(clamp(visibility / total, 0.0, 1.0), params.w);
     bent = dot(bent, bent) > 1e-8 ? normalize(bent) : N;
+    // A surface seen edge on has too little of its area in a pixel for the search to read: its occlusion
+    // fades out as the angle between its normal and the view closes to a right angle.
+    vec3 position = viewPositionAt((vec2(pixel) + 0.5) * sizes.xy, depth);
+    visibility = mix(1.0, visibility, smoothstep(0.0, 0.12, dot(N, normalize(-position))));
+    // Where nothing occludes, the bent normal is the normal; it leans only as far as the occlusion says.
+    bent = normalize(mix(N, bent, smoothstep(0.0, 0.3, 1.0 - visibility)));
 
     float diffuseVisible = multiBounce(visibility, surface.a);
     float specularVisible = 1.0;
     if (kind < 4.5) {
-        vec3 P = viewPositionAt((vec2(pixel) + 0.5) * sizes.xy, depth);
-        vec3 R = reflect(normalize(P), N);
+        vec3 R = reflect(normalize(position), N);
         float lobe = clamp(0.5 * PI * surface.r, 0.05, 0.5 * PI);
         float cone = asin(sqrt(clamp(visibility, 0.0, 1.0)));
         float delta = acos(clamp(dot(bent, R), -1.0, 1.0));
-        specularVisible = clamp(capOverlap(cone, lobe, delta), 0.0, 1.0);
+        // Against what the lobe overlaps of an open hemisphere: the part of a lobe that points below the
+        // surface is not occlusion.
+        float open = capOverlap(0.5 * PI, lobe, acos(clamp(dot(N, R), -1.0, 1.0)));
+        specularVisible = clamp(capOverlap(cone, lobe, delta) / max(open, 1e-3), 0.0, 1.0);
     }
     vec3 diffuse = texelFetch(gAmbientDiffuse, pixel, 0).rgb;
     vec3 specular = texelFetch(gAmbientSpecular, pixel, 0).rgb;

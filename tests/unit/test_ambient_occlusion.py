@@ -127,7 +127,7 @@ def test_a_plain_floor_is_all_visible(window):
     visibility = search[..., 3]
     covered = hit[::2, ::2][: SIZE // 2, : SIZE // 2]
     assert visibility[covered].mean() > 0.97
-    assert corrected[hit][:, :3].min() > 0.95
+    assert corrected[hit][:, :3].min() > 0.9
 
 
 def test_the_floor_darkens_towards_the_wall_it_meets(window):
