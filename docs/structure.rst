@@ -211,7 +211,8 @@ simulation packages update.
      - :doc:`Core-Profile Rendering <renderpasses>`, :doc:`Core vs.
        Compatibility Contexts <profiles>`, :doc:`PBR <pbr>`,
        :doc:`Shadows <shadows>`, :doc:`Reflections <reflections>`,
-       :doc:`Temporal rendering <lighting-pipeline>`, :doc:`Zones <zones>`, :doc:`Level of detail <lod>`,
+       :doc:`Temporal rendering <lighting-pipeline>`, :doc:`Zones <zones>`,
+       :doc:`Light-probe grids <probegrid>`, :doc:`Level of detail <lod>`,
        :doc:`Instancing <instancing>`
    * - ``render``, ``backends``
      - The render device interface, what a device can do, the shader text
@@ -282,7 +283,7 @@ simulation packages update.
        :doc:`Text <text>`, :doc:`NURBS <nurbs>`, :doc:`Extrusions <extrusions>`,
        :doc:`Terrain <terrain>`, :doc:`Water <water>`, :doc:`Roads <roads>`,
        :doc:`Vegetation <vegetation>`, :doc:`Surfaces <surfaces>`,
-       :doc:`Zones <zones>`, :doc:`Particles <particles>`
+       :doc:`Zones <zones>`, :doc:`Light-probe grids <probegrid>`, :doc:`Particles <particles>`
    * - ``loaders``
      - File formats into the scenegraph: glTF and GLB, X3D, VRML97, OBJ and
        streamed 3D Tiles, and the ``SceneLoader`` every context holds to read

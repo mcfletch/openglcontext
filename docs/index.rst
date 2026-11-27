@@ -147,6 +147,9 @@ Features
   - :doc:`Temporal anti-aliasing <lighting-pipeline>`: a frame blended into
     the frames before it, off by default
 
+  - :doc:`Light-probe grids <probegrid>`: a box of baked probes that lights
+    what moves, with visibility so a probe behind a wall adds nothing
+
   - :doc:`Zones <zones>`: regions of a scene with their own image-based light,
     lamps that light only their room, local ambience and reverb, visibility
     and gravity
@@ -356,6 +359,7 @@ Documentation
    vegetation
    zones
    zones-internals
+   probegrid
    water
    roads
    baking

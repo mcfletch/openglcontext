@@ -237,7 +237,9 @@ The environment
      - false
      - Captures an environment probe inside the zone: ``true`` from the
        shape's centre, ``{"position": [x, y, z]}`` from a point in the node's
-       frame.
+       frame. ``{"size": n}`` is the width in texels of each face of the
+       capture: a power of two from 32 to 512 (a request is rounded down to
+       one), 128 where it is not given.
 
 Without a capture, the zone scales the scene's environment by ``intensity``.
 With one, the probe captured inside the zone replaces the scene's environment

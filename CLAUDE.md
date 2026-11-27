@@ -219,6 +219,9 @@ OpenGLContext/
 │   ├── panorama.py   # Environment panoramas: which sources are (.hdr, .pic,
 │   │                 # .exr) and one decode for all of them -- docs/pbr.rst
 │   ├── hdr.py        # Radiance .hdr read and written (save_hdr) -- no GL
+│   ├── probegridfile.py  # The baked light-probe grid file, irradiance or
+│   │                 # visibility records as half floats -- no GL
+│   │                 # -- docs/probegrid.rst#probegrid-file
 │   ├── notices.py    # A file's copyright and licence notices, as Notice
 │   │                 # records a loader fills -- docs/viewer.rst#viewer-notices
 │   ├── resolver.py   # Where a document's references may lead; ContainedPath
@@ -414,6 +417,13 @@ OpenGLContext/
 │   │                 # drawn into
 │   ├── zonebake.py   # Every capturing zone captured once and read back,
 │   │                 # for a world to ship as image lights -- docs/zones.rst
+│   ├── probegrid.py  # A light-probe grid's arithmetic: SH projection and
+│   │                 # irradiance, probe layout and weights, visibility
+│   │                 # records, the lookup, ProbeSchedule -- no GL -- docs/probegrid.rst
+│   ├── probegridpass.py  # The pass's side of the grid: its textures, uniforms
+│   │                 # and the probes kept fresh a few a frame
+│   ├── probegridbake.py  # bake_probe_grid, and ProbeUpdater (no GL), which keeps
+│   │                 # a grid's probes fresh -- docs/probegrid.rst#probegrid-bake
 │   ├── layerguard.py # An optional frame layer, switched off at its first
 │   │                 # failure while the frame is drawn without it
 │   ├── shadow*.py    # Shadow mapping -- docs/shadows.rst
@@ -709,6 +719,11 @@ OpenGLContext/
 │   │                 # finely over the coarse terrain -- docs/terrain.rst
 │   ├── varied.py     # Varied: a node's copy with some fields changed
 │   ├── lightgrid.py  # Baked irradiance grid: lights what a lightmap cannot
+│   ├── lightprobegrid.py  # LightProbeGrid: a box of SH probes with visibility,
+│   │                 # read from data files, in X3D's OpenGLContext component
+│   │                 # -- docs/probegrid.rst
+│   ├── probegridhooks.py  # The probegrid OGLC_hook kind: a tagged glTF node as
+│   │                 # a LightProbeGrid -- docs/probegrid.rst#probegrid-gltf
 │   ├── zone.py       # Zone and its settings nodes; placing a frame's zones
 │   │                 # -- docs/zones.rst
 │   ├── zones.py      # Zones' arithmetic: shapes, distances, layering -- no GL

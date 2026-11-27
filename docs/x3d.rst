@@ -101,7 +101,7 @@ for. A document names it with ``<component name='OpenGLContext' level='1'/>``
 (``COMPONENT OpenGLContext:1`` in the ClassicVRML encoding), and the writers
 write a scene holding one of its nodes with that statement. A browser without
 the component does not read such a document. ``CoordinateDeformer`` is
-described in :doc:`NURBS <nurbs>`, and ``Cloth`` and ``Ragdoll`` below.
+described in :doc:`NURBS <nurbs>`, ``LightProbeGrid`` in :doc:`probegrid`, and ``Cloth`` and ``Ragdoll`` below.
 ``Teapot`` (the Utah teapot, with ``size``, ``solid``, ``lid`` and ``steps``) and
 ``HDRBackground`` (an equirectangular ``.hdr`` or ``.exr`` panorama named by
 ``url``, as the sky and the environment; see :doc:`pbr`) are in it too, so an

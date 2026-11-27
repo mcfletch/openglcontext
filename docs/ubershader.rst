@@ -607,6 +607,8 @@ comma-separated list compiles just those:
      - A zone's own environment probe (:doc:`zones`).
    * - ``volume-scatter``
      - The scattering buffer of volume materials.
+   * - ``probe-grid``
+     - A light-probe grid's coefficients and visibility records (:doc:`probegrid`).
 
 A part that is left out of a fixed program draws as if the material did not ask
 for it: a mirror reflects the environment probe, a transmissive surface is
@@ -654,6 +656,11 @@ material and without GL:
    * - ``volume-scatter``
      - the material has a ``VolumeScatterMaterialExtension`` or sets
        ``multiscatterColor``.
+   * - ``probe-grid``
+     - the frame has a filled ``LightProbeGrid``: every opaque draw of the
+       frame needs it, whatever its material. The part needs two fragment
+       samplers, and a variant holds it even where the program with every other
+       part has none left.
 
 A shape whose appearance brings a GLSL program of its own (a ``Shader`` node)
 is not drawn by the lit program and needs none of these parts.

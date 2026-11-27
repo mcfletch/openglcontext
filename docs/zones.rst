@@ -192,6 +192,10 @@ inside it. The renderer draws the scene into a cube from ``captureCentre``
 which replaces the scene's environment inside the zone. A room lit through one
 door is then dark with a bright doorway, and its metals and water reflect the
 room rather than the sky. ``intensity`` scales the captured probe.
+``captureSize`` is the width in texels of each face of the capture, 0 taking the
+probe's own 128; a request is rounded down to a power of two from 32 to 512, and
+a face of 64 costs a quarter of the memory of one of 128. A
+:doc:`light-probe grid <probegrid>` lights what a zone's capture leaves.
 
 A captured zone is drawn:
 
@@ -203,7 +207,7 @@ A captured zone is drawn:
   not have loaded what surrounds a zone until the camera is near it.
 
 At most one zone is captured a frame, nearest to the camera first. Each
-capture is six draws of the scene into a 128-pixel cube; ``zoneCaptureFaces``
+capture is six draws of the scene into a cube of ``captureSize`` texels a face (128 by default); ``zoneCaptureFaces``
 (``OPENGLCONTEXT_ZONE_CAPTURE_FACES``) spreads one capture over several
 frames, from 6 faces a frame down to 1.
 

@@ -365,8 +365,8 @@ class ContextDefinition( node.Node ):
                                             'OPENGLCONTEXT_PLANAR_REFLECTIONS', True))
     #: The optional parts the PBR program is compiled with: "auto" (the default), "all",
     #: "none", or a comma-separated list of clearcoat, sheen, transmission,
-    #: extension-textures, texture-layers, planar-reflection, zone-probes and
-    #: volume-scatter (env: OPENGLCONTEXT_SHADER_FEATURES). "auto" draws each
+    #: extension-textures, texture-layers, planar-reflection, zone-probes,
+    #: volume-scatter and probe-grid (env: OPENGLCONTEXT_SHADER_FEATURES). "auto" draws each
     #: opaque shape with a program holding the parts its material needs and no
     #: others, compiled the first time a shape needs it. "all" is one program with
     #: every part the driver has units for; "none" and a list are one program
