@@ -1450,6 +1450,7 @@ class WebGPUPass:
         self._frames += 1
         if self._temporal is not None:
             self._temporal.next_frame()
+        self.note_unsupported_lighting(context)
         scene = context.getSceneGraph()
         quality.use(*quality.chosen(context))
         nodes = self._nodes = scene.renderedChildren() if scene is not None else context.renderedChildren()
@@ -1898,6 +1899,19 @@ class WebGPUPass:
         if shadows:
             self.plan_shadows(planned, context, walked, lamps, projection, model_view)
         return planned
+
+    def note_unsupported_lighting(self, context: Any) -> None:
+        """Say once, for each option that is on and that this pass does not apply, that the frame is drawn without it.
+
+        A WebGPU frame writes no G-buffer, so ``ambientOcclusion`` and ``screenSpaceReflections`` have nothing to read, and
+        ``dynamicResolution`` has nothing to move: the scale is ``renderScale``.
+        """
+        if renderoptions.choice(context, 'ambientOcclusion', 'off') != 'off':
+            self.note('ambient-occlusion', 'ambientOcclusion is off: a WebGPU frame writes no G-buffer for it to read')
+        if renderoptions.flag(context, 'screenSpaceReflections', False):
+            self.note('screen-space-reflections', 'screenSpaceReflections is off: a WebGPU frame writes no G-buffer for it to read')
+        if renderoptions.flag(context, 'dynamicResolution', False) and renderoptions.choice(context, 'temporalAA', 'off') == 'taau':
+            self.note('dynamic-resolution', 'dynamicResolution is off: a WebGPU frame is drawn at renderScale')
 
     @staticmethod
     def temporal_wanted(context: Any) -> bool:

@@ -262,6 +262,58 @@ Limits:
 - Rays are not shared between neighbouring pixels.
 - The same limits on what writes the G-buffer apply as for ambient occlusion.
 
+.. _lighting-backends:
+
+Backends
+--------
+
+Each option is off on a context that cannot run it: the frame is drawn as it is with the option off, and the
+log says once that the option is off and why.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 22 28 30
+
+   * - Option
+     - ``gl``
+     - ``gles``
+     - ``webgpu``
+   * - ``temporalAA`` ``taa``
+     - yes
+     - yes where the context renders to RGBA16F: ES 3.2, or ES 3.0 and 3.1 with ``GL_EXT_color_buffer_float``
+     - yes where the device reads a depth texture texel by texel; wgpu's OpenGL backend cannot
+   * - ``temporalAA`` ``taau``, ``renderScale``
+     - yes
+     - as ``taa``
+     - as ``taa``
+   * - Texture mip bias (``log2(renderScale)``, ``textureLodBias``)
+     - every mipmapped texture
+     - none: ES has no texture LOD bias, so the textures keep their levels
+     - the material maps of the lit surface (base colour, metallic-roughness, normal, occlusion, emissive, light and the
+       extension maps), by ``textureSampleBias``; texture layers and the environment probe keep their levels
+   * - ``dynamicResolution``
+     - yes where the driver has timer queries
+     - yes where the driver has timer queries
+     - no: the scale is ``renderScale``; the pass does not time the world's draw
+   * - ``ambientOcclusion``
+     - yes
+     - yes where the context has 8 draw buffers and 8 colour attachments; ES guarantees 4
+     - no: a frame writes no G-buffer. The lit surface has one colour target; the G-buffer is 40 bytes a sample against
+       the 32 a device guarantees
+   * - ``screenSpaceReflections``
+     - yes
+     - as ``ambientOcclusion``
+     - no: the same G-buffer, and the Hi-Z pyramid, trace and previous-frame buffers on top of it
+   * - Own motion of shapes in the G-buffer
+     - yes
+     - yes
+     - no: the history is moved by the camera alone
+
+On WebGPU a frame is resolved where the window is one view, no pointer event is waiting for a pick and the frame is the
+window's own frame (a capture's drawing is not). Layer nodes (terrain, vegetation, particles, splats, volumes) are drawn
+into the same target; their measures in pixels are in scene pixels at ``renderScale`` below 1. See
+:ref:`webgpu-temporal` for the pass.
+
 .. _lighting-lab:
 
 Demo

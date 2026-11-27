@@ -335,6 +335,14 @@ three. The table lists where the APIs differ.
      - reference
      - 21 parity scenes, pixel-identical on llvmpipe
      - parity scenes within 1 of 255 for most, listed in the engineering reference
+   * - Temporal anti-aliasing and ``renderScale`` (:ref:`temporal-aa`)
+     - yes
+     - yes where the context renders to RGBA16F
+     - yes where the device reads depth texels
+   * - Ambient occlusion and screen-space reflections (:ref:`ambient-occlusion`)
+     - yes
+     - yes with 8 draw buffers
+     - no, drawn as off
    * - Mirror probes (:ref:`mirror-probes`)
      - yes
      - yes
@@ -371,6 +379,7 @@ Limits that matter when choosing:
   device's storage buffer. A device that allows fewer than ten storage buffers
   to a compute stage blends clips on the CPU and composes on the device.
 - WebGPU lines are one pixel wide.
+- The options of :ref:`lighting-backends` that a context cannot run are drawn as off, and the log says once which and why.
 - ``temporalVisibility`` (:ref:`temporal-visibility`) leaves static shapes undrawn on desktop OpenGL and OpenGL ES,
   which have occlusion queries; a WebGPU frame draws every shape and the setting changes nothing.
 - On wgpu's OpenGL backend a surface with texture layers draws as its material, soft spot

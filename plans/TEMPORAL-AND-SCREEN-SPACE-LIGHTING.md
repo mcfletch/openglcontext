@@ -115,7 +115,9 @@ Differences from the design above, and what is open:
   scene before it.
 - Vegetation dither is not frame-varying.
 - A window of several views or of layers is not resolved and ignores `renderScale`.
-- WebGPU does not run these passes; the GLES backend refuses them where it has fewer than seven draw buffers.
+- WebGPU runs `taa` and `taau` and draws the screen-space options as off ("WebGPU parity" below). The GL passes
+  refuse bloom, the resolve and the screen-space passes where the context cannot render to RGBA16F
+  (`float_render_target`), and the screen-space passes where it has fewer than 8 draw buffers or colour attachments.
 - Phase 11 (SSGI) has no go: the costs above are what a decision would be made from.
 
 ## WebGPU parity
@@ -155,10 +157,43 @@ Per option:
 
 | Option | Built in the pass as it is | Needs | Estimate |
 |---|---|---|---|
-| `temporalAA='taa'` | Yes | A scene target and depth of the internal size; the jitter on the frame block's clip matrix; `taa_resolve.wgsl`; two history textures; an HDR composite where bloom is off | 3 days |
-| `temporalAA='taau'` with `renderScale` | Yes, with the same changes | As above at `renderScale` of the window; node layers read `NodeFrame.size`, so their pixel measures are in scene pixels; a frame with pointer events is drawn without the option | included |
+| `temporalAA='taa'` | Yes | A scene target and depth of the internal size; the jitter on the frame block's clip matrix; `taa_resolve.wgsl`; two history textures; an HDR composite where bloom is off | 3 days; built |
+| `temporalAA='taau'` with `renderScale` | Yes, with the same changes | As above at `renderScale` of the window; node layers read `NodeFrame.size`, so their pixel measures are in scene pixels; a frame with pointer events is drawn without the option; a sampler bias, which WebGPU lacks, as `textureSampleBias` on the material maps | included; built |
 | `ambientOcclusion='gtao'` | Not yet | The G-buffer: normal, surface and the two light terms written by a second fragment entry of `pbr_lit.wgsl` (40 bytes a sample, so the device's limit raised or the attachments packed); `gtao.wgsl` at half size; the bilateral upsample and apply; the frame's depth sampled | 5 to 7 days |
 | `screenSpaceReflections` | Not yet | The G-buffer above plus motion; a Hi-Z pyramid (a pass a level, WGSL has no `textureGather` on depth mips); the trace, resolve and apply; the previous frame's colour and depth kept | 8 to 10 days after the G-buffer |
+
+Result (branch `webgpu-lighting`, 2026-11-27, llvmpipe through wgpu's Vulkan backend, 64 by 64 and 96 by 96):
+
+- `taa` and `taau` run on WebGPU with `shaders/taa_resolve.wgsl`, `passes/webgputemporal.py` and a jitter on the clip matrix
+  of the main frame. The resolve's settings are computed by the GL resolve's own helpers (`camera_motion_pixels`,
+  `colour_box_sigmas`, `kernel_sigma`).
+- On a device the resolve of a slanted edge at 64 by 64 has a mean error of 0.0017 against the 8 by 8 supersampled
+  reference after 16 frames of `taa`, against 0.0042 for one sample a pixel; `taau` at 0.5 after 32 frames is 0.0021 against
+  0.0090 for a bilinear upscale of one 32 by 32 frame (`tests/unit/test_webgpu_resolve.py`).
+- On a context at 96 by 96 the bounds of `test_taau_quality.py` hold for the slanted edge (error below 1.1 levels, 0.6
+  of one sample a pixel, 0.3 of a bilinear upscale, over 30 dB), the checker floor's bias test (1.5 times) and the moving
+  camera. The checker floor's comparison with one sample a pixel reads 7.74 against 6.62 levels on WebGPU (7.17 against 7.92 on
+  GL), and its bound is 1.25 times: a two-texel checker at the horizon is a moire pattern whose error depends on the
+  sampling of the texture unit (`tests/unit/test_webgpu_temporal_frame.py`).
+- An option a WebGPU context does not apply (`ambientOcclusion`, `screenSpaceReflections`, `dynamicResolution` with
+  `taau`, `taa` on a device with no depth texel reads, in a window of several views or with a pointer event) draws as off and
+  logs once (`tests/unit/test_webgpu_lighting_options.py`).
+- Not built: the G-buffer attachments of `pbr_lit.wgsl` (a second fragment entry writing normal, surface class and the two
+  image-based light terms, with the device's colour attachment byte limit raised from 32 to 40 or the terms packed), `gtao.wgsl`,
+  `ao_apply.wgsl` and the bilateral upsample (5 to 7 days), and the Hi-Z pyramid, `ssr_*.wgsl` and the previous-frame
+  buffers (8 to 10 days after the G-buffer).
+
+Parity per option:
+
+| Option | GL | GLES | WebGPU |
+|---|---|---|---|
+| `taa` | yes | where the context renders to RGBA16F | where the device reads depth texels |
+| `taau`, `renderScale` | yes | as `taa` | as `taa` |
+| Texture mip bias | every mipmapped texture | none (no LOD bias on ES) | the material maps of the lit surface |
+| `dynamicResolution` | with timer queries | with timer queries | no |
+| `ambientOcclusion` | yes | with 8 draw buffers and 8 colour attachments | no |
+| `screenSpaceReflections` | yes | with 8 draw buffers and 8 colour attachments | no |
+| Own motion of shapes | yes | yes | no |
 
 ## Why this belongs in the engine
 
@@ -547,10 +582,11 @@ Dynamic resolution (a `renderScale` that follows the GPU timer in
 ### Backends
 
 GL is first. Each pass has a GLSL and a WGSL source under the two-source rule. WebGPU follows in
-phase 10 with the same GL-free planners. GLES gets TAA and the G-buffer; its draw-buffer minimum
-(4 in ES 3.0) is enough for the three-attachment prepass, and Hi-Z uses the fragment path. A
-backend without a needed feature does not enable the option, and the settings page marks it
-unavailable with the capability named ([BACKEND-PARITY.md](BACKEND-PARITY.md)).
+phase 10 with the same GL-free planners: `taa` and `taau` are built, the screen-space passes are not ("WebGPU parity"). The G-buffer
+as built has eight attachments, so GLES runs the screen-space passes where the context reports 8 draw buffers and 8 colour attachments (ES
+guarantees 4); bloom, the resolve and the screen-space passes need `float_render_target` (RGBA16F). A
+backend without a needed feature does not enable the option, and the log says so once
+([BACKEND-PARITY.md](BACKEND-PARITY.md)); the settings page does not yet mark an option unavailable.
 
 ## Phases
 

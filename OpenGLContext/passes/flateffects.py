@@ -127,6 +127,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _screen_space_guard: Optional[LayerGuard] = None
     #: Whether the log has said the context has too few draw buffers for the G-buffer.
     _screen_space_refused = False
+    #: Whether the log has said the context cannot render to RGBA16F, which bloom, the resolve and the G-buffer are drawn into.
+    _float_refused = False
     #: Frames the screen-space passes have run, which turns their sampling pattern from one to the next.
     _screen_space_frames = 0
     #: What switches bloom off for good if it raises.
@@ -752,6 +754,10 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         self._bloom_active = False
         self._gbuffer_active = False
         self._leaveDrawingSize()
+        if self.supports_bloom and not self.hdrTargetsSupported():
+            self.applyMipBias(0.0)
+            self._askForConvergence()
+            return False
         glow = self.supports_bloom and bloom.bloom_enabled(self)
         temporal = False
         screen_space = False
@@ -785,6 +791,29 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             self._scaleViews((w, h), scene)
         return self._bloom_active
 
+    def hdrTargetsSupported(self) -> bool:
+        """False where an option is on that draws into RGBA16F targets and the context cannot render to them.
+
+        Bloom, the temporal resolve and the screen-space passes all draw the scene into a linear RGBA16F target
+        (``float_render_target`` of :class:`~OpenGLContext.render.capabilities.RenderCapabilities`: ``GL_EXT_color_buffer_float``
+        on ES 3.0 and 3.1). Where the context cannot, the frame is drawn straight to the window as it is with the options off,
+        and the log says so once.
+        """
+        wanted = (renderoptions.flag(self, 'bloom', renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False))
+                  or renderoptions.choice(self, 'temporalAA', 'off') != 'off'
+                  or renderoptions.choice(self, 'ambientOcclusion', 'off') != 'off'
+                  or renderoptions.flag(self, 'screenSpaceReflections', False))
+        if not wanted:
+            return True
+        from OpenGLContext.render.capabilities import RenderCapabilities
+        if RenderCapabilities.detect().has('float_render_target'):
+            return True
+        if not self._float_refused:
+            self._float_refused = True
+            log.info('bloom, temporalAA, ambientOcclusion and screenSpaceReflections draw into RGBA16F targets and this '
+                     'context cannot render to them; they are off')
+        return False
+
     def applyMipBias(self, bias: float) -> None:
         """Sample the context's mipmapped textures with the LOD ``bias`` from this frame on.
 
@@ -808,12 +837,14 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         if not (wanted and hasattr(self._litProgram(), 'set_gbuffer')):
             return False
         from OpenGLContext.render.capabilities import RenderCapabilities
-        buffers = int(RenderCapabilities.detect().limit('max_draw_buffers', GBUFFER_DRAW_BUFFERS) or 0)
+        capabilities = RenderCapabilities.detect()
+        buffers = min(int(capabilities.limit('max_draw_buffers', GBUFFER_DRAW_BUFFERS) or 0),
+                      int(capabilities.limit('max_color_attachments', GBUFFER_DRAW_BUFFERS) or 0))
         if buffers < GBUFFER_DRAW_BUFFERS:
             if not self._screen_space_refused:
                 self._screen_space_refused = True
-                log.info('ambient occlusion and screen-space reflections need %d draw buffers and this context '
-                         'has %d; they are off', GBUFFER_DRAW_BUFFERS, buffers)
+                log.info('ambient occlusion and screen-space reflections need %d draw buffers and colour attachments and this '
+                         'context has %d; they are off', GBUFFER_DRAW_BUFFERS, buffers)
             return False
         return True
 
