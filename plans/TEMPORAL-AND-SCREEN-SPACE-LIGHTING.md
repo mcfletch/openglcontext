@@ -14,6 +14,40 @@ the checklist. The algorithms come from the published papers listed under "Refer
 Three.js code is copied. Its timings are from Three.js on other hardware (an Apple M3 for the SSGI
 figures) and are not targets here.
 
+## Progress (branch `temporal-lighting`, 2026-11-27)
+
+Built, with tests, off by default:
+
+- The six options (`temporalAA`, `renderScale`, `textureLodBias`, `ambientOcclusion`,
+  `screenSpaceReflections`, `ssrMaxRoughness`), their environment variables and the settings screen
+  entries. Only `temporalAA` acts; the rest are read by nothing yet.
+- `passes/temporalaa.py`: Halton jitter, `ProjectionJitter` (a clip-space shift, same pixels at every
+  depth, perspective and orthographic), `TemporalPlan` (sizes, reset reasons, frames to converge, mip
+  bias).
+- `passes/normalcoding.py` and `shaders/_octahedral_inc.glsl`: the octahedral pair, with the shader held
+  to the NumPy one by a rendered test.
+- `passes/taapass.py` with `shaders/taa_resolve.*`: the resolve. Tests render a slanted edge with
+  the jittered projection and compare the resolve with the same edge drawn at eight times the size:
+  the error falls to under half of the aliased frame's after 16 frames (the mean of eight exact samples
+  is the bound, 0.0011 against the resolve's 0.0016 and the aliased 0.0042), and a camera told it stood
+  still smears the edge at more than twice the error of one given its matrices.
+- `passes/temporaldriver.py`, `BloomPass` (depth as a texture, composite from a given source, optional
+  glow) and `FlatEffects`: a window of one view draws jittered and shows the resolve. A context test
+  draws a sphere with `temporalAA='taa'`: the converged edge has partial-coverage pixels the plain frame
+  lacks, the interior is unchanged, and frame to frame change is under a twelfth of the range.
+- `docs/lighting-pipeline.rst`.
+
+Differences from the design above, and what is open:
+
+- There is no `FrameTargets` object yet; `BloomPass` still owns the HDR scene target and the resolve
+  owns the history. Previous-frame matrices live in the resolve.
+- `taau` draws at the window's size. Drawing at `renderScale` needs every reader of the window's
+  viewport inside the world draw (text and UI nodes, level of detail, picking, line widths) to read the
+  internal size, which is the work of phase 4 still to do. `textureLodBias` and the mip bias follow it.
+- Phase 0's measurements (fragment-stage prepass cost, memory at 4K) are not made.
+- Not started: the G-buffer prepass and its draw variants (phase 2), object motion (3b), GTAO (5), SSR
+  (6), the probe grid (7, 8), lightmaps (9), WebGPU and GLES (10), SSGI (11).
+
 ## Why this belongs in the engine
 
 The 4K frame is GPU-bound in the demos. [FRAME-TIME-HEADROOM.md](FRAME-TIME-HEADROOM.md) records
