@@ -9,6 +9,7 @@ import pytest
 from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.passes import gbuffer, normalcoding, webgpugbuffer
 from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.passes.webgpuambientocclusion import WebGPUAmbientOcclusion
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import api_unavailable
@@ -99,12 +100,13 @@ def test_the_attachments_have_the_size_of_the_frame_and_fit_the_bytes_a_device_g
         assert (texture.width, texture.height) == (SIZE, SIZE)
 
 
-def test_the_lit_colour_is_the_same_with_the_attachments_as_without():
+def test_the_lit_colour_is_the_same_with_the_attachments_as_without(monkeypatch):
+    monkeypatch.setattr(WebGPUAmbientOcclusion, 'apply', lambda self, frame, scene, *args, **named: scene)
     with scene_context(sphere(), size=(SIZE, SIZE), api='webgpu') as context:
         plain = drawn_image(context).astype(int)
     with scene_context(sphere(), size=(SIZE, SIZE), api='webgpu', ambientOcclusion='gtao') as context:
         written = drawn_image(context).astype(int)
-    assert np.abs(plain - written).max() <= 6
+    assert np.abs(plain - written).max() <= 2
 
 
 def test_a_surface_the_nearer_one_hides_is_not_written():

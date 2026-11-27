@@ -1,0 +1,80 @@
+"""A full-screen draw on a WebGPU device: the building block of the screen-space passes.
+
+A :class:`ScreenPass` is one fragment entry of a WGSL module that reads a list of textures and a block of numbers and writes one or more
+textures of one size. Its module starts with ``shaders/fullscreen.wgsl``, whose ``screen_vertex`` covers the target with one triangle.
+The textures are read texel by texel (``textureLoad``), so a colour input binds as an unfilterable float texture and a depth input as
+a depth texture; an input that is sampled binds as a filterable one beside the pass's sampler.
+"""
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Optional
+
+from OpenGLContext.backends.webgpu import pipelines
+from OpenGLContext.backends.webgpu.targets import begin_pass
+from OpenGLContext.render.device import (
+    BindGroup, BindingKind, BindingLayout, BufferBinding, BufferUsage, Device, Frame, Pipeline, Sampler, SamplerBinding,
+    ShaderStages, Texture, TextureBinding, TextureFormat,
+)
+from OpenGLContext.render.state import PipelineState
+
+__all__ = ['COLOUR', 'DEPTH', 'SAMPLED', 'ScreenPass']
+
+#: What an input is read as: a colour texel by texel, a depth texel by texel, or a colour by the pass's sampler.
+COLOUR = BindingKind.TEXTURE_UNFILTERABLE
+DEPTH = BindingKind.DEPTH_TEXTURE
+SAMPLED = BindingKind.TEXTURE
+
+#: The bind groups a pass keeps for the textures it was last given.
+_KEPT_GROUPS = 8
+
+
+class ScreenPass:
+    """One full-screen draw: ``entry`` of ``source`` over ``inputs`` into textures of ``formats``.
+
+    The uniform block is group 0, binding 0; the inputs are group 1 from binding 0 in the order given, and the sampler where one
+    is asked for follows them. The block is written when the pass is run, so a pass is run once a frame.
+    """
+
+    def __init__(self, device: Device, source: str, entry: str, formats: Sequence[TextureFormat], inputs: Sequence[BindingKind],
+                 block_bytes: int, label: str = '', filter: Optional[str] = None) -> None:
+        self._device = device
+        group = tuple(BindingLayout(index, kind, ShaderStages.FRAGMENT) for index, kind in enumerate(inputs))
+        self._sampler: Optional[Sampler] = None
+        if filter is not None:
+            group += (BindingLayout(len(inputs), BindingKind.SAMPLER, ShaderStages.FRAGMENT),)
+            self._sampler = device.create_sampler(filter=filter, wrap='clamp')
+        self._sampler_index = len(inputs)
+        self._pipeline: Pipeline = device.create_pipeline(pipelines.description(
+            PipelineState(), shader=source, vertex_entry='screen_vertex', fragment_entry=entry,
+            bind_groups=((BindingLayout(0, BindingKind.UNIFORM, ShaderStages.FRAGMENT),), group),
+            color_format=formats[0], extra_color_formats=tuple(formats[1:]), label=label))
+        self._block_bytes = block_bytes
+        self._buffer = device.create_buffer(BufferUsage.UNIFORM, size=block_bytes)
+        self._block_group: BindGroup = device.create_bind_group(self._pipeline, 0, [BufferBinding(0, self._buffer, size=block_bytes)])
+        self._groups: dict[tuple[Texture, ...], BindGroup] = {}
+
+    def run(self, frame: Frame, outputs: Sequence[Texture], block: bytes, inputs: Sequence[Texture],
+            clear: Sequence[float] = (0.0, 0.0, 0.0, 1.0)) -> None:
+        """Record the draw into ``frame``: ``block`` is the uniform block, ``outputs`` are cleared to ``clear`` and then drawn over."""
+        assert len(block) == self._block_bytes, 'the block is %d bytes' % self._block_bytes
+        self._buffer.write(block)
+        key = tuple(inputs)
+        images = self._groups.get(key)
+        if images is None:
+            if len(self._groups) >= _KEPT_GROUPS:
+                self._groups.clear()
+            entries: list[BufferBinding | TextureBinding | SamplerBinding] = [
+                TextureBinding(index, texture) for index, texture in enumerate(inputs)]
+            if self._sampler is not None:
+                entries.append(SamplerBinding(self._sampler_index, self._sampler))
+            images = self._groups[key] = self._device.create_bind_group(self._pipeline, 1, entries)
+        with begin_pass(frame, outputs[0], None, clear=clear, extra_colors=tuple(outputs[1:])) as encoder:
+            encoder.set_pipeline(self._pipeline)
+            encoder.set_bind_group(0, self._block_group)
+            encoder.set_bind_group(1, images)
+            encoder.draw(3)
+
+    def release(self) -> None:
+        """Forget the bind groups, which hold the textures they were made for."""
+        self._groups.clear()

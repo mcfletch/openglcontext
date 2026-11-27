@@ -70,7 +70,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer)
+    shadowcascades, webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpuambientocclusion)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.passes.shadersource import SHADER_DIR, conditioned, wgsl_label, wgsl_source
@@ -869,6 +869,9 @@ class WebGPUPass:
         #: The G-buffer the last frame wrote for the screen-space passes, None where it wrote none, and whether the pass being encoded writes it.
         self._gbuffer: Optional[webgpugbuffer.GBufferTextures] = None
         self._gbuffering = False
+        #: Ambient occlusion (``ambientOcclusion``), made when the option is first on, and the frames it has been run for.
+        self._occlusion: Optional[webgpuambientocclusion.WebGPUAmbientOcclusion] = None
+        self._screen_frames = 0
         #: Why this device writes no G-buffer, or None where it can.
         self._screen_space_reason: Optional[str] = None
         self._post_buffer: Optional[Buffer] = None
@@ -1140,10 +1143,12 @@ class WebGPUPass:
         self._reading_backdrop = None
         self._reading_scatter = None
         self._shadow_slot = self._shadow_off_slot
+        corrected = None
         if planned.screen_space:
-            self.encode_gbuffer(device, frame, planned, depth, maps, cubes)
+            gbuffer = self.encode_gbuffer(device, frame, planned, depth, maps, cubes)
+            corrected = self.encode_screen_space(context, device, frame, planned, target, depth, gbuffer)
         else:
-            self._gbuffer = None
+            self.release_screen_space()
         picks = self.pick_targets(device, target.width, target.height) if planned.pick_events and self._can_pick else None
         reading = None
         if picks is not None:
@@ -1167,8 +1172,8 @@ class WebGPUPass:
             shown = None
             if scene is not None:
                 assert self._temporal is not None
-                shown = self._temporal.resolve(frame, scene)
-            self.encode_bloom(device, frame, chain, system.color, planned, shown or (scene.color if scene is not None else chain.scene))
+                shown = self._temporal.resolve(frame, scene, corrected)
+            self.encode_bloom(device, frame, chain, system.color, planned, shown or corrected or (scene.color if scene is not None else chain.scene))
         self.encode_overlay(context, frame, system.color)
         self._groups = self._used_groups
         device.submit(frame)
@@ -4597,6 +4602,30 @@ class WebGPUPass:
             self._gbuffering = False
             self._shadow_slot = self._shadow_off_slot
         return gbuffer
+
+    def encode_screen_space(self, context: Any, device: Device, frame: Frame, plan: _Planned, lit: Texture, depth: Texture,
+                            gbuffer: webgpugbuffer.GBufferTextures) -> Optional[Texture]:
+        """The corrections of the screen-space options that are on, recorded over the lit colour ``lit``; the corrected colour, or None where none is on.
+
+        The projection is the one the frame was drawn with, the jitter of a frame resolved over time included. A correction reads the G-buffer
+        and the depth the colour passes left.
+        """
+        number = self._screen_frames
+        self._screen_frames += 1
+        corrected: Optional[Texture] = None
+        if renderoptions.choice(context, 'ambientOcclusion', 'off') != 'off':
+            if self._occlusion is None:
+                self._occlusion = webgpuambientocclusion.WebGPUAmbientOcclusion(device)
+            radius = float(renderoptions.number(context, 'ambientOcclusionRadius', webgpuambientocclusion.DEFAULT_RADIUS))
+            corrected = self._occlusion.apply(frame, lit, depth, gbuffer, plan.clip_projection, radius, 1.0, number)
+        return corrected
+
+    def release_screen_space(self) -> None:
+        """Give back what the screen-space options hold: the G-buffer and the passes' targets, which a frame with the options off does not use."""
+        self._gbuffer = None
+        occlusion, self._occlusion = self._occlusion, None
+        if occlusion is not None:
+            occlusion.release()
 
     def encode_bloom(self, device: Device, frame: Frame, chain: _Bloom, color: Texture,
                      planned: _Planned, source: Optional[Texture] = None) -> None:

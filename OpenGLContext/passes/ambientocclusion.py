@@ -32,13 +32,13 @@ from OpenGLContext.render.targets import RenderTarget
 
 log = logging.getLogger(__name__)
 
-__all__ = ['AmbientOcclusion', 'DEFAULT_RADIUS']
+__all__ = ['AmbientOcclusion', 'DEFAULT_RADIUS', 'FALLOFF']
 
 #: The distance in metres within which a surface occludes another, where the definition names none.
 DEFAULT_RADIUS = 0.6
 
 #: How much of the radius the occlusion fades out over, towards its edge.
-_FALLOFF = 0.6
+FALLOFF = 0.6
 
 
 def _texture(width: int, height: int, format: TextureFormat, filter: FilterMode) -> TextureObject:
@@ -95,7 +95,7 @@ class AmbientOcclusion:
         width, height = size
         block = self._block
         block.set('invProjection', np.linalg.inv(np.asarray(projection, dtype='d')))
-        block.set('params', (radius, _FALLOFF, float(frame % 64), intensity))
+        block.set('params', (radius, FALLOFF, float(frame % 64), intensity))
         block.set('sizes', (1.0 / width, 1.0 / height, 1.0 / self._occlusion.width, 1.0 / self._occlusion.height))
         block.set('projection', (float(projection[0][0]), float(projection[1][1]), 0.0, 0.0))
 

@@ -273,10 +273,13 @@ class WebGPUTemporal:
             self._scene = SceneTarget(self._device, size, depth_format)
         return self._scene
 
-    def resolve(self, commands: Frame, scene: SceneTarget) -> Optional[Texture]:
-        """Record the resolve of the frame just drawn into ``scene``; the texture holding the image, or None where it failed."""
+    def resolve(self, commands: Frame, scene: SceneTarget, color: Optional[Texture] = None) -> Optional[Texture]:
+        """Record the resolve of the frame just drawn into ``scene``; the texture holding the image, or None where it failed.
+
+        ``color`` is the frame's colour where a pass has corrected what the scene target holds.
+        """
         self._resolve.begin(commands)
-        shown = self.driver.resolve(scene.color, scene.depth)
+        shown = self.driver.resolve(color if color is not None else scene.color, scene.depth)
         return shown if isinstance(shown, Texture) else None
 
     def converging(self) -> int:

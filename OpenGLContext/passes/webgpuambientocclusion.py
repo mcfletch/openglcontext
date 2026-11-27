@@ -1,0 +1,96 @@
+"""Ambient occlusion on WebGPU: the search and the correction of one view's frames, from the G-buffer of :mod:`OpenGLContext.passes.webgpugbuffer`.
+
+The two draws of :class:`~OpenGLContext.passes.ambientocclusion.AmbientOcclusion`, in WGSL: ``shaders/gtao.wgsl`` finds the
+visibility and the bent normal of each pixel at half the scene's size, and ``shaders/ao_apply.wgsl`` upsamples that with a
+joint bilateral filter and takes the occluded share of the image-based light out of the lit colour. Direct light is not
+occluded, and a pixel no lit draw wrote (surface class 0) is left as it was. The projection is the one the frame was drawn
+with, the jittered one for a frame resolved over time.
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+import numpy as np
+
+from OpenGLContext.passes import webgpuscene
+from OpenGLContext.passes.ambientocclusion import DEFAULT_RADIUS, FALLOFF
+from OpenGLContext.passes.shadersource import wgsl_label, wgsl_source
+from OpenGLContext.passes.webgpugbuffer import GBufferTextures
+from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, ScreenPass
+from OpenGLContext.render.device import Device, Frame, Texture, TextureFormat, TextureUsage
+
+__all__ = ['BLOCK_BYTES', 'DEFAULT_RADIUS', 'WebGPUAmbientOcclusion', 'block']
+
+#: The bytes of the uniform block both draws read: the inverse projection and three vectors.
+BLOCK_BYTES = 64 + 3 * 16
+
+_PREFIX = ('fullscreen.wgsl', 'octahedral.wgsl', 'gbuffer_view.wgsl')
+_SEARCH = (*_PREFIX, 'gtao.wgsl')
+_APPLY = (*_PREFIX, 'ao_apply.wgsl')
+
+_USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
+
+
+def block(projection: np.ndarray, size: tuple[int, int], half: tuple[int, int], radius: float, intensity: float, frame: int) -> bytes:
+    """The uniform block of a frame ``size`` pixels across and high, whose occlusion target is ``half`` of it.
+
+    ``projection`` is the row-vector matrix the frame was drawn with, in the depth range of OpenGL's -1 to 1.
+    """
+    matrix = np.asarray(projection, dtype=np.float64)
+    width, height = size
+    return webgpuscene.matrix_bytes(np.linalg.inv(matrix)) + np.array([
+        (radius, FALLOFF, float(frame % 64), intensity),
+        (1.0 / width, 1.0 / height, 1.0 / half[0], 1.0 / half[1]),
+        (matrix[0][0], matrix[1][1], 0.0, 0.0)], dtype=np.float32).tobytes()
+
+
+class WebGPUAmbientOcclusion:
+    """The search and the correction of one view's frames, recorded into the frame being encoded."""
+
+    def __init__(self, device: Device) -> None:
+        self._device = device
+        self._search = ScreenPass(
+            device, wgsl_source(*_SEARCH), 'search_fragment', (TextureFormat.RGBA8_UNORM,), (DEPTH, COLOUR, COLOUR), BLOCK_BYTES,
+            label=wgsl_label(*_SEARCH))
+        self._correct = ScreenPass(
+            device, wgsl_source(*_APPLY), 'apply_fragment', (TextureFormat.RGBA16_FLOAT,),
+            (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), BLOCK_BYTES, label=wgsl_label(*_APPLY))
+        self._size: Optional[tuple[int, int]] = None
+        self._occlusion: Optional[Texture] = None
+        self._corrected: Optional[Texture] = None
+
+    def _fit(self, size: tuple[int, int]) -> tuple[Texture, Texture]:
+        if self._size != size or self._occlusion is None or self._corrected is None:
+            width, height = size
+            self._search.release()
+            self._correct.release()
+            self._occlusion = self._device.create_texture(max(1, (width + 1) // 2), max(1, (height + 1) // 2),
+                                                          TextureFormat.RGBA8_UNORM, _USAGE)
+            self._corrected = self._device.create_texture(width, height, TextureFormat.RGBA16_FLOAT, _USAGE)
+            self._size = size
+        return self._occlusion, self._corrected
+
+    def search(self, frame: Frame, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray, radius: float,
+               number: int = 0) -> Texture:
+        """Record the search; the visibility (alpha) and bent normal (rgb) of the frame at half its size, valid until the next call."""
+        occlusion, _corrected = self._fit(gbuffer.size)
+        self._search.run(frame, (occlusion,), block(projection, gbuffer.size, (occlusion.width, occlusion.height), radius, 1.0, number),
+                         (depth, gbuffer.normal, gbuffer.surface))
+        return occlusion
+
+    def apply(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
+              radius: float = DEFAULT_RADIUS, intensity: float = 1.0, number: int = 0) -> Texture:
+        """Record the search and the correction; ``scene`` with the occlusion taken out of its image-based light, valid until the next call."""
+        occlusion = self.search(frame, depth, gbuffer, projection, radius, number)
+        _occlusion, corrected = self._fit(gbuffer.size)
+        self._correct.run(
+            frame, (corrected,), block(projection, gbuffer.size, (occlusion.width, occlusion.height), radius, intensity, number),
+            (scene, depth, gbuffer.normal, gbuffer.surface, gbuffer.ambient_diffuse, gbuffer.ambient_specular, occlusion))
+        return corrected
+
+    def release(self) -> None:
+        """Give back the targets; the next call makes them again."""
+        self._search.release()
+        self._correct.release()
+        self._occlusion = self._corrected = None
+        self._size = None
