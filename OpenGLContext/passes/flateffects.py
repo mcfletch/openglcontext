@@ -33,6 +33,7 @@ from OpenGLContext.scenegraph import fog as fognode
 
 if TYPE_CHECKING:
     from OpenGLContext.passes.bloom import BloomPass
+    from OpenGLContext.passes.gputimer import GpuTimer
     from OpenGLContext.passes.ibl import IBLController, IBLProbe
     from OpenGLContext.passes.scatter import ScatterBuffer
     from OpenGLContext.passes.transmission import TransmissionBackdrops
@@ -110,6 +111,12 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _temporal: Optional[TemporalDriver] = None
     #: What switches bloom off for good if it raises.
     _bloom_guard: Optional[LayerGuard] = None
+    #: The GPU time of the world's draw and resolve while ``dynamicResolution`` moves the render scale.
+    _temporal_timer: Optional["GpuTimer"] = None
+    #: How many of the timer's readings the driver has been given.
+    _timer_readings = 0
+    #: Whether the timer is bracketing a stretch of this frame.
+    _timer_open = False
     #: The size the frame's views are drawn at while a temporal resolve upscales them, else None.
     _drawing_size: Optional[tuple[int, int]] = None
     #: Whether the frame being drawn is jittered and resolved, which the pick of the frame reads.
@@ -129,6 +136,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         let_go(self, '_ibl_probe')
         let_go(self, '_bloom_pass')
         let_go(self, '_temporal')
+        let_go(self, '_temporal_timer')
         let_go(self, '_transmission_backdrops')
         let_go(self, '_scatter_buffer')
         self._bloom_active = False
@@ -611,6 +619,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         """Draw to the window again: a frame that failed in bloom may be bound to its target."""
         self._bloom_active = False
         self.endTemporalDraw()
+        self._endTemporalTimer()
         self._leaveDrawingSize()
         try:
             if self._bloom_pass is not None:
@@ -786,6 +795,31 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             return
         if driver.begin_draw(frames, self.windowSize(), getattr(self, 'scene', None)):
             self.projectionJitter = driver.jitter
+            self._beginTemporalTimer(driver)
+
+    def _beginTemporalTimer(self, driver: TemporalDriver) -> None:
+        """Time the world's draw and the resolve of this frame, and give the driver the readings that have arrived.
+
+        Only where ``dynamicResolution`` is on. A reading is a frame or two late and is tagged with
+        the scale its frame was drawn at, so the controller can tell it from one of the scale since.
+        """
+        if driver.dynamic is None:
+            return
+        if self._temporal_timer is None:
+            from OpenGLContext.passes.gputimer import GpuTimer  # noqa: PLC0415 only a pass that measures asks
+            self._temporal_timer = GpuTimer()
+        timer = self._temporal_timer
+        timer.begin(tag=driver.plan.effective_scale)
+        self._timer_open = True
+        if timer.reading != self._timer_readings and timer.milliseconds is not None:
+            self._timer_readings = timer.reading
+            driver.observe_gpu(timer.milliseconds, float(timer.tag))
+
+    def _endTemporalTimer(self) -> None:
+        """Stop the timer if this frame started it."""
+        if self._timer_open and self._temporal_timer is not None:
+            self._timer_open = False
+            self._temporal_timer.end()
 
     def endTemporalDraw(self) -> None:
         """Draw from here on with the projection the camera made."""
@@ -808,12 +842,15 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         width, height = self.windowSize()
         pass_ = self._bloom_pass
         self._bloom_active = False
-        if pass_ is not None:
-            source = None
-            if self._temporal is not None and self._temporal.active:
-                source = self._temporal.resolve(pass_.scene_texture, pass_.depth_texture)
-            self._bloomGuard().run(
-                pass_.composite, rects,
-                clear=rects is not None and not covers(rects, width, height),
-                display=tonemapping.frame_display(self),
-                source=source, glow=self._bloom_glow)
+        try:
+            if pass_ is not None:
+                source = None
+                if self._temporal is not None and self._temporal.active:
+                    source = self._temporal.resolve(pass_.scene_texture, pass_.depth_texture)
+                self._bloomGuard().run(
+                    pass_.composite, rects,
+                    clear=rects is not None and not covers(rects, width, height),
+                    display=tonemapping.frame_display(self),
+                    source=source, glow=self._bloom_glow)
+        finally:
+            self._endTemporalTimer()

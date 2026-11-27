@@ -213,3 +213,63 @@ def test_releasing_gives_the_history_back(definition):
     driver.release()
     assert resolver.released
     driver.release()
+
+
+class TestDynamicResolution:
+    def test_it_is_off_unless_the_definition_asks(self, definition):
+        driver = driver_for(definition, temporalAA='taau', renderScale=0.8)
+        assert driver.dynamic is None
+        assert driver.plan.scale == 0.8
+
+    def test_render_scale_is_the_largest_scale_it_uses(self, definition):
+        driver = driver_for(definition, temporalAA='taau', renderScale=0.8, dynamicResolution=True)
+        assert driver.dynamic.scale == 0.8
+        assert driver.dynamic.steps == (0.5, 0.588, 0.667, 0.8)
+        assert driver.plan.scale == 0.8
+
+    def test_a_reading_over_the_target_lowers_the_scale_the_next_frame_is_drawn_at(self, definition):
+        driver = driver_for(definition, temporalAA='taau', dynamicResolution=True)
+        for _ in range(3):
+            driver.observe_gpu(driver.target_milliseconds * 1.5, driver.plan.scale)
+        assert driver.plan.scale == 1.0
+        driver.configure(definition)
+        assert driver.plan.scale < 1.0
+        assert driver.scene_size([view()], SIZE)[0] < SIZE[0]
+
+    def test_a_new_scale_drops_the_history(self, definition):
+        driver = driver_for(definition, temporalAA='taau', dynamicResolution=True)
+        for _ in range(3):
+            driver.begin_draw([view()], SIZE, 'scene')
+            driver.resolve('s', 'd')
+        for _ in range(3):
+            driver.observe_gpu(driver.target_milliseconds * 1.5, driver.plan.scale)
+        driver.configure(definition)
+        driver.begin_draw([view()], SIZE, 'scene')
+        assert driver._frame.reset_reason == 'settings change'  # noqa: SLF001 what the resolve is given
+
+    def test_it_does_nothing_for_a_frame_that_is_not_upscaled(self, definition):
+        driver = driver_for(definition, temporalAA='taa', dynamicResolution=True)
+        assert driver.dynamic is None
+        assert driver.plan.effective_scale == 1.0
+
+    def test_the_target_is_the_applications_to_set(self, definition):
+        driver = driver_for(definition, temporalAA='taau', dynamicResolution=True)
+        driver.target_milliseconds = 8.0
+        driver.configure(definition)
+        assert driver.dynamic.target == 8.0
+
+    def test_switching_it_off_puts_the_scale_back_to_the_definitions(self, definition):
+        driver = driver_for(definition, temporalAA='taau', renderScale=0.8, dynamicResolution=True)
+        for _ in range(3):
+            driver.observe_gpu(driver.target_milliseconds * 1.5, 0.8)
+        driver.configure(definition)
+        assert driver.plan.scale < 0.8
+        definition.dynamicResolution = False
+        driver.configure(definition)
+        assert driver.plan.scale == 0.8
+        assert driver.dynamic is None
+
+    def test_a_reading_with_no_controller_is_ignored(self, definition):
+        driver = driver_for(definition, temporalAA='taau')
+        driver.observe_gpu(100.0, 1.0)
+        assert driver.plan.scale == 1.0

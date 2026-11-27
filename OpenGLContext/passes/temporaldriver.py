@@ -25,12 +25,16 @@ import numpy as np
 
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import temporalaa
+from OpenGLContext.passes.dynamicresolution import DynamicResolution
 from OpenGLContext.passes.layerguard import LayerGuard
 from OpenGLContext.passes.temporalaa import FramePlan, TemporalPlan
 
 log = logging.getLogger(__name__)
 
-__all__ = ['TemporalDriver']
+__all__ = ['TARGET_MILLISECONDS', 'TemporalDriver']
+
+#: The GPU time a frame is to take where ``dynamicResolution`` is on: a 60 Hz frame with a little to spare.
+TARGET_MILLISECONDS = 15.0
 
 
 class TemporalDriver:
@@ -38,6 +42,10 @@ class TemporalDriver:
 
     def __init__(self, make_resolve: Optional[Callable[[], Any]] = None) -> None:
         self.plan = TemporalPlan()
+        #: The milliseconds of GPU time a frame is to take where ``dynamicResolution`` moves the scale to meet it.
+        self.target_milliseconds = TARGET_MILLISECONDS
+        #: The render scale's controller while ``dynamicResolution`` is on and the frame is ``taau``, else None.
+        self.dynamic: Optional[DynamicResolution] = None
         #: Makes the object that blends a frame into the history; the GL one unless a test gives another.
         self._make_resolve = make_resolve
         self._resolver: Any = None
@@ -55,8 +63,21 @@ class TemporalDriver:
         mode = renderoptions.choice(source, 'temporalAA', 'off')
         if mode not in temporalaa.MODES:
             mode = 'off'
-        self.plan.configure(mode, float(renderoptions.number(source, 'renderScale', 1.0)))
+        scale = min(1.0, max(temporalaa.MIN_SCALE, float(renderoptions.number(source, 'renderScale', 1.0))))
+        if mode == 'taau' and renderoptions.flag(source, 'dynamicResolution', False):
+            if self.dynamic is None or self.dynamic.steps[-1] != scale:
+                self.dynamic = DynamicResolution(self.target_milliseconds, ceiling=scale)
+            self.dynamic.target = self.target_milliseconds
+            scale = self.dynamic.scale
+        else:
+            self.dynamic = None
+        self.plan.configure(mode, scale)
         self.plan.lod_bias = float(renderoptions.number(source, 'textureLodBias', 0.0))
+
+    def observe_gpu(self, milliseconds: float, scale: float) -> None:
+        """Give the controller one reading of the GPU's time for a frame drawn at ``scale``, if there is one."""
+        if self.dynamic is not None:
+            self.dynamic.observe(milliseconds, scale)
 
     @property
     def wanted(self) -> bool:

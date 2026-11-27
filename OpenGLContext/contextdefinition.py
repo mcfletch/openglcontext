@@ -495,6 +495,11 @@ class ContextDefinition( node.Node ):
     renderScale = field.newField( "renderScale", "SFFloat", 1,
                                   lambda: min(1.0, max(0.5, renderoptions.env_number(
                                       'OPENGLCONTEXT_RENDER_SCALE', 1.0))))
+    #: Move ``renderScale`` among its presets by the GPU's frame time, so a ``taau`` frame is drawn as large
+    #: as the frame budget allows; ``renderScale`` is then the largest scale it uses (env:
+    #: OPENGLCONTEXT_DYNAMIC_RESOLUTION). See docs/lighting-pipeline.rst.
+    dynamicResolution = field.newField( "dynamicResolution", "SFBool", 1,
+                                        lambda: renderoptions.env_flag('OPENGLCONTEXT_DYNAMIC_RESOLUTION', False))
     #: Added to the mip bias a resolve from a lower resolution applies to material textures,
     #: log2(renderScale); negative sharpens (env: OPENGLCONTEXT_TEXTURE_LOD_BIAS).
     textureLodBias = field.newField( "textureLodBias", "SFFloat", 1,
@@ -644,6 +649,7 @@ class ContextDefinition( node.Node ):
                        'options': renderoptions.CHOICES['temporalAA'],
                        'optionLabels': renderoptions.LABELS['temporalAA']},
         'renderScale': {'label': 'Render scale', 'minimum': 0.5, 'maximum': 1.0, 'step': 0.05},
+        'dynamicResolution': {'label': 'Render scale follows the frame time'},
         'textureLodBias': {'label': 'Texture sharpening', 'minimum': -2.0, 'maximum': 1.0, 'step': 0.25},
         'ambientOcclusion': {'label': 'Ambient occlusion',
                              'options': renderoptions.CHOICES['ambientOcclusion'],
@@ -683,7 +689,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'temporalAA', 'renderScale', 'textureLodBias', 'ambientOcclusion', 'screenSpaceReflections', 'ssrMaxRoughness', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'textureLodBias', 'ambientOcclusion', 'screenSpaceReflections', 'ssrMaxRoughness', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

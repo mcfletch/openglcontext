@@ -108,3 +108,50 @@ def test_a_pick_names_the_object_under_the_pointer_in_the_windows_pixels(definit
         for _ in range(3):
             context.OnDraw(force=1)
         assert bool(_named(_pick(context, point))) is hits
+
+
+class CostModel:
+    """A stand-in for the GPU timer: each frame costs ``fixed`` plus ``variable`` times the square of its scale."""
+
+    def __init__(self, fixed, variable):
+        self.fixed, self.variable = fixed, variable
+        self.milliseconds = None
+        self.reading = 0
+        self.tag = None
+        self.open = 0
+
+    def begin(self, tag=None):
+        self.tag = tag
+        self.milliseconds = self.fixed + self.variable * float(tag) ** 2
+        self.reading += 1
+        self.open += 1
+
+    def end(self):
+        self.open -= 1
+
+    def release(self):
+        pass
+
+
+def test_the_render_scale_settles_where_the_frame_fits_the_target(resolves):
+    scene = Loader.loads(SPHERE, 'sphere.x3d')
+    with scene_context(scene, size=(160, 96), temporalAA='taau', dynamicResolution=True) as context:
+        context.OnDraw(force=1)
+        pass_ = context.drawingPass()
+        timer = pass_._temporal_timer = CostModel(4.0, 25.0)  # noqa: SLF001 stands in for the GPU timer
+        for _ in range(120):
+            context.OnDraw(force=1)
+        assert timer.open == 0
+    sizes = [seen[2] for seen in resolves]
+    assert sizes[0] == (160, 96)
+    assert sizes[-1] == (94, 56)
+    assert sizes[-30:] == [(94, 56)] * 30
+    widths = [size[0] for size in sizes]
+    assert widths == sorted(widths, reverse=True)
+
+
+def test_no_timer_is_made_where_the_scale_is_the_definitions(resolves):
+    scene = Loader.loads(SPHERE, 'sphere.x3d')
+    with scene_context(scene, size=WINDOW, temporalAA='taau', renderScale=0.5) as context:
+        context.OnDraw(force=1)
+        assert context.drawingPass()._temporal_timer is None  # noqa: SLF001 whether the pass made one

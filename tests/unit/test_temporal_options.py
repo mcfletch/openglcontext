@@ -10,6 +10,7 @@ from OpenGLContext import contextdefinition, renderoptions
 FIELDS = {
     'temporalAA': ('OPENGLCONTEXT_TAA', 'off'),
     'renderScale': ('OPENGLCONTEXT_RENDER_SCALE', 1.0),
+    'dynamicResolution': ('OPENGLCONTEXT_DYNAMIC_RESOLUTION', False),
     'textureLodBias': ('OPENGLCONTEXT_TEXTURE_LOD_BIAS', 0.0),
     'ambientOcclusion': ('OPENGLCONTEXT_AO', 'off'),
     'screenSpaceReflections': ('OPENGLCONTEXT_SSR', False),
@@ -42,6 +43,7 @@ def test_a_settings_screen_offers_every_option(name):
 def test_the_environment_sets_the_default(monkeypatch):
     monkeypatch.setenv('OPENGLCONTEXT_TAA', 'taau')
     monkeypatch.setenv('OPENGLCONTEXT_RENDER_SCALE', '0.5')
+    monkeypatch.setenv('OPENGLCONTEXT_DYNAMIC_RESOLUTION', 'yes')
     monkeypatch.setenv('OPENGLCONTEXT_AO', 'gtao')
     monkeypatch.setenv('OPENGLCONTEXT_SSR', 'yes')
     monkeypatch.setenv('OPENGLCONTEXT_TEXTURE_LOD_BIAS', '-0.5')
@@ -50,6 +52,7 @@ def test_the_environment_sets_the_default(monkeypatch):
     definition = contextdefinition.ContextDefinition()
     assert definition.temporalAA == 'taau'
     assert definition.renderScale == 0.5
+    assert definition.dynamicResolution is True
     assert definition.ambientOcclusion == 'gtao'
     assert definition.screenSpaceReflections is True
     assert definition.textureLodBias == -0.5
