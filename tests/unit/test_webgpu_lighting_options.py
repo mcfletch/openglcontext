@@ -35,24 +35,6 @@ def said(caplog, text):
     return len([record for record in caplog.records if text in record.getMessage()])
 
 
-@pytest.mark.parametrize('option, value, text', [
-    ('screenSpaceReflections', True, 'screenSpaceReflections is off'),
-])
-class TestOptionsThatNeedAPass:
-    def test_the_frame_is_the_frame_the_option_being_off_draws(self, option, value, text):
-        assert np.array_equal(drawn(2, **{option: value}), drawn(2))
-
-    def test_the_log_says_once_that_it_is_off(self, option, value, text, caplog):
-        with caplog.at_level(logging.INFO, logger=LOGGER):
-            drawn(4, **{option: value})
-        assert said(caplog, text) == 1
-
-    def test_an_option_that_is_off_says_nothing(self, option, value, text, caplog):
-        with caplog.at_level(logging.INFO, logger=LOGGER):
-            drawn(2)
-        assert said(caplog, text) == 0
-
-
 class TestDynamicResolution:
     def test_the_frame_is_drawn_at_the_render_scale_and_the_log_says_so_once(self, caplog):
         with caplog.at_level(logging.INFO, logger=LOGGER):

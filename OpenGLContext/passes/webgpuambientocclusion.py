@@ -79,13 +79,17 @@ class WebGPUAmbientOcclusion:
         return occlusion
 
     def apply(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
-              radius: float = DEFAULT_RADIUS, intensity: float = 1.0, number: int = 0) -> Texture:
-        """Record the search and the correction; ``scene`` with the occlusion taken out of its image-based light, valid until the next call."""
+              radius: float = DEFAULT_RADIUS, intensity: float = 1.0, number: int = 0, ambient_specular: Optional[Texture] = None) -> Texture:
+        """Record the search and the correction; ``scene`` with the occlusion taken out of its image-based light, valid until the next call.
+
+        ``ambient_specular`` is the image-based specular light to scale where it is not the G-buffer's: what is left of it once reflections have replaced part.
+        """
         occlusion = self.search(frame, depth, gbuffer, projection, radius, number)
         _occlusion, corrected = self._fit(gbuffer.size)
         self._correct.run(
             frame, (corrected,), block(projection, gbuffer.size, (occlusion.width, occlusion.height), radius, intensity, number),
-            (scene, depth, gbuffer.normal, gbuffer.surface, gbuffer.ambient_diffuse, gbuffer.ambient_specular, occlusion))
+            (scene, depth, gbuffer.normal, gbuffer.surface, gbuffer.ambient_diffuse,
+             ambient_specular if ambient_specular is not None else gbuffer.ambient_specular, occlusion))
         return corrected
 
     def release(self) -> None:

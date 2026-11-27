@@ -1,0 +1,78 @@
+"""A WebGPU context drawing a polished metal floor in front of a red wall with screenSpaceReflections on: the cases of
+``test_screen_space_reflections_frame.py`` (GL), and the options on a device that cannot trace.
+"""
+import logging
+
+import numpy as np
+import pytest
+
+from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.render.device import TextureFormat
+from OpenGLContext.testing.glcontext import api_unavailable
+from OpenGLContext.testing.scenes import drawn_image, scene_context
+from tests.unit.test_screen_space_reflections_frame import SIZE, redness, room
+
+
+@pytest.fixture(autouse=True)
+def webgpu_is_available():
+    reason = api_unavailable('webgpu')
+    if reason:
+        pytest.skip(reason)
+
+
+def frames(count, **definition):
+    with scene_context(room(), size=(SIZE, SIZE), api='webgpu', **definition) as context:
+        return [drawn_image(context).astype(int) for _ in range(count)]
+
+
+def test_the_wall_is_reflected_in_the_floor_once_there_is_a_frame_to_trace_in():
+    plain = frames(1)[0]
+    traced = frames(5, screenSpaceReflections=True)
+    assert redness(traced[-1]) > redness(plain) + 4
+
+
+def test_the_first_frame_has_nothing_to_trace_in_and_draws_as_without_the_option():
+    plain = frames(1)[0]
+    first = frames(1, screenSpaceReflections=True)[0]
+    assert np.abs(plain - first).max() <= 3
+
+
+def test_a_rougher_floor_than_the_limit_is_not_reflected():
+    plain = frames(1)[0]
+    traced = frames(5, screenSpaceReflections=True, ssrMaxRoughness=0.01)
+    assert abs(redness(traced[-1]) - redness(plain)) < 1.5
+
+
+def test_reflections_with_temporal_anti_aliasing_and_occlusion_draw():
+    sequence = frames(8, screenSpaceReflections=True, temporalAA='taa', ambientOcclusion='gtao')
+    assert redness(sequence[-1]) > redness(frames(1)[0]) + 3
+    assert np.isfinite(sequence[-1]).all()
+
+
+def test_reflections_and_occlusion_under_temporal_upscaling_draw_at_the_windows_size():
+    sequence = frames(8, screenSpaceReflections=True, ambientOcclusion='gtao', temporalAA='taau', renderScale=0.5)
+    assert sequence[-1].shape == (SIZE, SIZE, 3)
+    assert redness(sequence[-1]) > redness(frames(1)[0]) + 2
+    assert np.isfinite(sequence[-1]).all()
+
+
+def test_the_option_stopping_gives_the_history_back_and_the_frame_is_the_plain_one_again():
+    with scene_context(room(), size=(SIZE, SIZE), api='webgpu', screenSpaceReflections=True) as context:
+        for _ in range(3):
+            drawn_image(context)
+        assert webgpu_pass(context)._reflections is not None
+        context.contextDefinition.screenSpaceReflections = False
+        again = drawn_image(context).astype(int)
+        assert webgpu_pass(context)._reflections is None
+    assert np.abs(again - frames(1)[0]).max() <= 2
+
+
+def test_a_device_that_cannot_render_to_a_32_bit_float_says_so_once_and_draws_without_reflections(caplog):
+    with scene_context(room(), size=(SIZE, SIZE), api='webgpu', screenSpaceReflections=True, ambientOcclusion='gtao') as context:
+        context.windowsystem.liveDevice()._renderable[TextureFormat.R32_FLOAT] = False
+        with caplog.at_level(logging.INFO, logger='OpenGLContext.passes.webgpupass'):
+            sequence = [drawn_image(context).astype(int) for _ in range(4)]
+        assert webgpu_pass(context).gbuffer_textures is not None
+    said = [record for record in caplog.records if 'screenSpaceReflections is off: the device cannot render to r32float' in record.getMessage()]
+    assert len(said) == 1
+    assert abs(redness(sequence[-1]) - redness(frames(1)[0])) < 3

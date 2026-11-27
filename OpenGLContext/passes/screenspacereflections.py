@@ -36,7 +36,7 @@ from OpenGLContext.render.targets import RenderTarget
 
 log = logging.getLogger(__name__)
 
-__all__ = ['ScreenSpaceReflections', 'DEFAULT_THICKNESS', 'DEFAULT_REACH']
+__all__ = ['ScreenSpaceReflections', 'DEFAULT_THICKNESS', 'DEFAULT_REACH', 'ITERATIONS', 'NEW_FRAME']
 
 #: How far behind a surface a ray may be and still hit it, in metres.
 DEFAULT_THICKNESS = 0.5
@@ -44,9 +44,9 @@ DEFAULT_THICKNESS = 0.5
 DEFAULT_REACH = 100.0
 
 #: The steps a trace takes through the pyramid at most.
-_ITERATIONS = 48
+ITERATIONS = 48
 #: The share of the filtered result a new frame has once there is a history.
-_NEW_FRAME = 0.3
+NEW_FRAME = 0.3
 
 
 def _texture(width: int, height: int, format: TextureFormat = TextureFormat.RGBA16_FLOAT,
@@ -144,7 +144,7 @@ class ScreenSpaceReflections:
         block.set('eyeToPrevious', eye_to_previous)
         block.set('params', (max_roughness, thickness, float(frame % 64), reach))
         block.set('sizes', (1.0 / width, 1.0 / height, 1.0 / traced.width, 1.0 / traced.height))
-        block.set('history', (1.0 if usable else 0.0, float(_ITERATIONS), float(self._hiz.levels - 1), _NEW_FRAME))
+        block.set('history', (1.0 if usable else 0.0, float(ITERATIONS), float(self._hiz.levels - 1), NEW_FRAME))
 
         # With no frame before, the trace stops at its first test and reads neither history texture
         history = self._textures.get('history', scene)

@@ -70,7 +70,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpuambientocclusion)
+    shadowcascades, webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpuambientocclusion, webgpureflections)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.passes.shadersource import SHADER_DIR, conditioned, wgsl_label, wgsl_source
@@ -693,6 +693,8 @@ class _Planned:
         self.reflects = False
         #: Whether the frame writes the G-buffer for the screen-space passes, and the opaque lit draws it writes it with.
         self.screen_space = False
+        #: Which of ``ambientOcclusion`` and ``screenSpaceReflections`` the frame applies.
+        self.screen_space_options = (False, False)
         self.gbuffer_draws: list[_Draw] = []
         #: The projection the frame's draws were made with, the jitter of a frame resolved over time included.
         self.clip_projection: np.ndarray = np.identity(4)
@@ -871,6 +873,9 @@ class WebGPUPass:
         self._gbuffering = False
         #: Ambient occlusion (``ambientOcclusion``), made when the option is first on, and the frames it has been run for.
         self._occlusion: Optional[webgpuambientocclusion.WebGPUAmbientOcclusion] = None
+        #: Screen-space reflections (``screenSpaceReflections``), made when the option is first on, and why this device cannot trace them.
+        self._reflections: Optional[webgpureflections.WebGPUReflections] = None
+        self._reflections_reason: Optional[str] = None
         self._screen_frames = 0
         #: Why this device writes no G-buffer, or None where it can.
         self._screen_space_reason: Optional[str] = None
@@ -1173,7 +1178,9 @@ class WebGPUPass:
             if scene is not None:
                 assert self._temporal is not None
                 shown = self._temporal.resolve(frame, scene, corrected)
-            self.encode_bloom(device, frame, chain, system.color, planned, shown or corrected or (scene.color if scene is not None else chain.scene))
+            image = shown or corrected or (scene.color if scene is not None else chain.scene)
+            self.remember_frame(frame, planned, image, depth)
+            self.encode_bloom(device, frame, chain, system.color, planned, image)
         self.encode_overlay(context, frame, system.color)
         self._groups = self._used_groups
         device.submit(frame)
@@ -1407,6 +1414,7 @@ class WebGPUPass:
         self._layers_bound = layers_fit(device.texture_stage_limit)
         self._depth_loads = device.depth_texel_reads
         self._screen_space_reason = webgpugbuffer.unsupported_reason(device)
+        self._reflections_reason = webgpureflections.unsupported_reason(device)
         self._can_pick = device.can_render_to(webgpupick.DEPTH_FORMAT)
         self._scatter_fits = device.can_render_to(webgpuscatter.COLOR_FORMAT)
         if not self._can_pick:
@@ -1843,7 +1851,8 @@ class WebGPUPass:
                 assert self._temporal is not None
                 clip_projection = self._temporal.jitter(projection)
                 self._temporal.end()
-        screen_space = main and not self._capturing and self.screen_space_wanted(context)
+        options = self.screen_space_options(context) if main and not self._capturing else (False, False)
+        screen_space = any(options)
         bloom = self._capture_hdr or glow or resolved_at is not None or screen_space
         target_size = window if resolved_at is None else resolved_at
         frame_block = webgpuscene.pack_frame(
@@ -1917,6 +1926,7 @@ class WebGPUPass:
         planned.bloom = bloom
         planned.glow = glow
         planned.screen_space = screen_space
+        planned.screen_space_options = options
         planned.clip_projection = clip_projection
         if screen_space:
             planned.gbuffer_draws = [each for each in opaque if each.kind == 'mesh' and each.wire is None]
@@ -1928,22 +1938,26 @@ class WebGPUPass:
             self.plan_shadows(planned, context, walked, lamps, projection, model_view)
         return planned
 
-    def screen_space_wanted(self, context: Any) -> bool:
-        """Whether the frame being planned writes the G-buffer for the screen-space passes: one of their options is on and the device can."""
-        if renderoptions.choice(context, 'ambientOcclusion', 'off') == 'off':
-            return False
-        if self._screen_space_reason is not None:
-            self.note('screen-space-device', 'ambientOcclusion is off: %s' % (self._screen_space_reason,))
-            return False
-        return True
+    def screen_space_options(self, context: Any) -> tuple[bool, bool]:
+        """Whether the frame being planned applies ``ambientOcclusion`` and ``screenSpaceReflections``: the option is on and the device can.
+
+        An option the device cannot apply says why once and is drawn as off.
+        """
+        occlusion = renderoptions.choice(context, 'ambientOcclusion', 'off') != 'off'
+        reflections = renderoptions.flag(context, 'screenSpaceReflections', False)
+        for wanted, key, name, reason in ((occlusion, 'ambient-occlusion', 'ambientOcclusion', self._screen_space_reason),
+                                          (reflections, 'screen-space-reflections', 'screenSpaceReflections',
+                                           self._screen_space_reason or self._reflections_reason)):
+            if wanted and reason is not None:
+                self.note(key, '%s is off: %s' % (name, reason))
+        return (occlusion and self._screen_space_reason is None,
+                reflections and self._screen_space_reason is None and self._reflections_reason is None)
 
     def note_unsupported_lighting(self, context: Any) -> None:
         """Say once, for each option that is on and that this pass does not apply, that the frame is drawn without it.
 
-        ``screenSpaceReflections`` has no pass yet, and ``dynamicResolution`` has nothing to move: the scale is ``renderScale``.
+        ``dynamicResolution`` has nothing to move: the scale is ``renderScale``.
         """
-        if renderoptions.flag(context, 'screenSpaceReflections', False):
-            self.note('screen-space-reflections', 'screenSpaceReflections is off: a WebGPU frame writes no G-buffer for it to read')
         if renderoptions.flag(context, 'dynamicResolution', False) and renderoptions.choice(context, 'temporalAA', 'off') == 'taau':
             self.note('dynamic-resolution', 'dynamicResolution is off: a WebGPU frame is drawn at renderScale')
 
@@ -4612,12 +4626,27 @@ class WebGPUPass:
         """
         number = self._screen_frames
         self._screen_frames += 1
+        occlusion, reflections = plan.screen_space_options
         corrected: Optional[Texture] = None
-        if renderoptions.choice(context, 'ambientOcclusion', 'off') != 'off':
+        probe_specular: Optional[Texture] = None
+        if reflections:
+            if self._reflections is None:
+                self._reflections = webgpureflections.WebGPUReflections(device)
+            corrected, probe_specular = self._reflections.apply(
+                frame, lit, depth, gbuffer, plan.clip_projection, plan.model_view,
+                float(renderoptions.number(context, 'ssrMaxRoughness', 0.6)), number=number)
+        elif self._reflections is not None:
+            self._reflections.release()
+            self._reflections = None
+        if occlusion:
             if self._occlusion is None:
                 self._occlusion = webgpuambientocclusion.WebGPUAmbientOcclusion(device)
             radius = float(renderoptions.number(context, 'ambientOcclusionRadius', webgpuambientocclusion.DEFAULT_RADIUS))
-            corrected = self._occlusion.apply(frame, lit, depth, gbuffer, plan.clip_projection, radius, 1.0, number)
+            corrected = self._occlusion.apply(frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection,
+                                              radius, 1.0, number, ambient_specular=probe_specular)
+        elif self._occlusion is not None:
+            self._occlusion.release()
+            self._occlusion = None
         return corrected
 
     def release_screen_space(self) -> None:
@@ -4626,6 +4655,14 @@ class WebGPUPass:
         occlusion, self._occlusion = self._occlusion, None
         if occlusion is not None:
             occlusion.release()
+        reflections, self._reflections = self._reflections, None
+        if reflections is not None:
+            reflections.release()
+
+    def remember_frame(self, frame: Frame, plan: _Planned, shown: Optional[Texture], depth: Texture) -> None:
+        """Keep the finished colour and the depth of the frame, ``shown`` being the HDR image before the bloom composite, for the reflections of the next."""
+        if self._reflections is not None and plan.screen_space_options[1] and shown is not None:
+            self._reflections.remember(frame, shown, np.asarray(plan.model_view, dtype=np.float64) @ np.asarray(plan.projection, dtype=np.float64), depth)
 
     def encode_bloom(self, device: Device, frame: Frame, chain: _Bloom, color: Texture,
                      planned: _Planned, source: Optional[Texture] = None) -> None:
