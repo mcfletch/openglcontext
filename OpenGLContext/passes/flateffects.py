@@ -1027,7 +1027,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         if hasattr(program, 'set_motion_projections'):
             program.set_motion_projections(self._motion.projection, self._motion.previous_projection)
 
-    def previousMatrices(self, records: Sequence[Any], matrices: Sequence[Any]) -> Optional[np.ndarray]:
+    def previousMatrices(self, records: Sequence[Any], matrices: "Sequence[Any] | np.ndarray") -> Optional[np.ndarray]:
         """The modelview each of ``records`` had a frame ago, for the matrices it has now; None where no motion is drawn."""
         history = self._motion
         if history is None or not self._gbuffer_active:

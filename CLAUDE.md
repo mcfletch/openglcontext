@@ -444,6 +444,8 @@ OpenGLContext/
 │   ├── gbuffer.py    # The attachments the lit pass writes for the screen-space passes
 │   │                 # that follow it: normal, surface, image-based light -- docs/lighting-pipeline.rst
 │   ├── motionhistory.py # Each shape's modelview a frame ago, for the G-buffer's motion -- no GL
+│   ├── instancemotion.py # The texel buffer of each instance's modelview a frame ago, for an
+│   │                 # instanced group's motion -- docs/lighting-pipeline.rst
 │   ├── ambientocclusion.py # Ground-truth ambient occlusion over the G-buffer and its
 │   │                 # correction of the lit colour -- docs/lighting-pipeline.rst#ambient-occlusion
 │   ├── optionsupport.py # Which lighting options an API and a context can run, with the reason, for the settings page -- no GL

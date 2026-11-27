@@ -762,7 +762,8 @@ def per_instance(values: list[Any], counts: list[int]) -> list[Any]:
 def instance_matrices(records: list[tuple], index: int = 1,
                       after: Any = None,
                       visible: Optional[dict] = None,
-                      stack: Optional[np.ndarray] = None) -> np.ndarray:
+                      stack: Optional[np.ndarray] = None,
+                      placed: Optional[np.ndarray] = None) -> np.ndarray:
     """Every instance's matrix for a set of records, as an ``(N,4,4)`` f32 array.
 
     ``index`` picks which of the record's own matrices to place within -- 1 for
@@ -772,17 +773,22 @@ def instance_matrices(records: list[tuple], index: int = 1,
     placements contributes one matrix per placement, each placed inside its
     record's own; every other record contributes its own. ``stack`` is the records'
     matrices of ``index`` 1 as one array, where the caller holds them, and is read in
-    place of stacking the records'.
+    place of stacking the records'. ``placed`` is one matrix per record to place the
+    instances within in place of the records' own, which is how the modelviews of the
+    frame before are put through the placements of the frame being drawn.
     """
     if not records:
         out = np.zeros((0, 4, 4), dtype='f')
     elif not stand_for_sets(records):
-        out = stack if stack is not None and index == 1 and len(stack) == len(records) else np.array(
-            [record[index] for record in records], dtype='f')
+        if placed is not None:
+            out = np.asarray(placed, dtype='f')
+        else:
+            out = stack if stack is not None and index == 1 and len(stack) == len(records) else np.array(
+                [record[index] for record in records], dtype='f')
     else:
         rows: list[np.ndarray] = []
-        for record in records:
-            matrix = np.asarray(record[index], dtype='f')
+        for number, record in enumerate(records):
+            matrix = np.asarray(record[index] if placed is None else placed[number], dtype='f')
             placements = record_placements(record, visible)
             rows.append(matrix[None, :, :] if placements is None
                         else np.matmul(placements, matrix))

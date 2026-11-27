@@ -173,6 +173,21 @@ class TestTheMatricesItDrawsAt:
     def test_no_records_is_an_empty_array_not_an_error(self) -> None:
         assert instance_matrices([]).shape == (0, 4, 4)
 
+    def test_the_given_matrices_stand_in_for_the_records_own(self) -> None:
+        """The modelviews of a frame ago, put through the placements of this one."""
+        node = InstancedShape(geometry=_mesh(),
+                              placements=placement_matrices(
+                                  translations=[(1, 0, 0), (2, 0, 0)]))
+        plain = Shape(geometry=_mesh())
+        out = instance_matrices([_record(node, _at(10.0)), _record(plain, _at(99.0))],
+                                placed=np.array([_at(20.0), _at(77.0)]))
+        assert [float(m[3, 0]) for m in out] == [21.0, 22.0, 77.0]
+
+    def test_given_matrices_for_plain_records_are_the_instances(self) -> None:
+        records = [_record(Shape(geometry=_mesh()), _at(1.0)), _record(Shape(geometry=_mesh()), _at(2.0))]
+        out = instance_matrices(records, placed=np.array([_at(5.0), _at(6.0)]))
+        assert [float(m[3, 0]) for m in out] == [5.0, 6.0]
+
 
 class TestGroupingCountsInstances:
     def test_one_node_of_many_placements_is_worth_a_group(self) -> None:

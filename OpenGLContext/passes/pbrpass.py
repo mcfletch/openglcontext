@@ -35,6 +35,7 @@ from OpenGLContext.passes.shaderfeatures import (  # noqa: F401 re-exported: cal
 )
 from OpenGLContext.passes.depthprepass import DepthPrepassMixin
 from OpenGLContext.passes.shapedraw import ShapeDrawMixin
+from OpenGLContext.passes.instancemotion import INSTANCE_MOTION_UNIT, InstanceMotionBuffer, instance_motion_supported
 from OpenGLContext.passes.instancing import instance_collapse_is_enabled
 from OpenGLContext.passes.shaderpass import (
     VRML97ShaderProgram, link_program, load_fragment_source, resolve_shadow_config,
@@ -837,6 +838,16 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         matrix = before[row] if before is not None and row is not None else modelview
         self._set_matrix_cached('previousModelViewMatrix', matrix, program)
 
+    def set_instance_motion(self, base: Optional[int], program: Optional[int] = None) -> None:
+        """Draw the next instanced group with the modelviews its instances had a frame ago, from instance ``base`` of the
+        instance motion buffer; with ``None`` the group is drawn without motion of its own."""
+        if not self.gbuffer:
+            return
+        target = program if program is not None else (getattr(self, '_active_program', 0) or self.program)
+        self._set_uniform1i('hasInstanceMotion', 0 if base is None else 1, target)
+        if base is not None:
+            self._set_uniform1i('instanceMotionBase', int(base), target)
+
     def set_gbuffer(self, wanted: bool) -> bool:
         """Have the lit programs write the G-buffer, or not, from the next draw; True where that changed them.
 
@@ -1263,6 +1274,11 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self._set_uniform1i('scatterPass', 0, self.program)
         self._set_uniform1i('fogDepths', FOG_DEPTH_UNIT, self.program)
         self._set_uniform1i('hasFogDepths', 0, self.program)
+        if self.gbuffer:
+            # A buffer sampler left at unit 0 would share it with the lightmap's 2D one, which a draw refuses.
+            self._set_uniform1i('instanceBefore', INSTANCE_MOTION_UNIT, self.program)
+            self._set_uniform1i('hasInstanceMotion', 0, self.program)
+            self._set_uniform1i('instanceMotionBase', 0, self.program)
         if self.volume_scatter_supported:
             self._set_uniform1i('scatterBuffer', SCATTER_UNIT, self.program)
             self._set_uniform1i('hasScatterBuffer', 0, self.program)
@@ -1961,15 +1977,20 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
     _instance_material_ubo: Optional[BufferObject] = None
     #: What :attr:`_instance_material_ubo` was last filled with.
     _instance_material_data: Optional[np.ndarray] = None
+    #: The modelviews the instanced groups' instances had a frame ago, made when a group first moves in a resolved frame.
+    _instance_motion: Optional[InstanceMotionBuffer] = None
 
     def disposeResources(self) -> None:
-        """Release the instanced groups' material buffer, then the rest."""
+        """Release the instanced groups' material buffer and motion buffer, then the rest."""
         buffer, self._instance_material_ubo = self._instance_material_ubo, None
         if buffer is not None:
             try:
                 buffer.delete()
             except Exception:
                 log.debug('deleting the instance material buffer failed', exc_info=True)
+        motion, self._instance_motion = self._instance_motion, None
+        if motion is not None:
+            motion.release()
         super().disposeResources()
 
     def instanceMinimum(self) -> int:
@@ -2115,6 +2136,27 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         buf.bind_base(MATERIAL_UBO_BINDING)
         return buf
 
+    def _instanceMotionBase(self, members: list, modelviews: np.ndarray, stack: Optional[np.ndarray]) -> Optional[int]:
+        """Where in the instance motion buffer the instances of ``members`` find the modelviews they had a frame ago.
+
+        None where the frame draws no motion, the instances stand where they stood, the driver has no unit for the
+        buffer or the buffer is full: the group is then drawn without motion of its own. ``modelviews`` is what the
+        instances are drawn with now. The matrices of a frame ago are each member's, placed within as the members'
+        placement sets are now.
+        """
+        from OpenGLContext.passes.instancing import instance_matrices
+        history = self._motion
+        before = self.previousMatrices(members, stack if stack is not None else [record[1] for record in members])
+        if history is None or before is None or not instance_motion_supported():
+            return None
+        previous = instance_matrices(members, visible=self.visiblePlacements, placed=before)
+        if np.array_equal(previous, modelviews):
+            return None
+        buffer = self._instance_motion
+        if buffer is None:
+            buffer = self._instance_motion = InstanceMotionBuffer()
+        return buffer.write(history.frame, previous)
+
     def _drawInstanceGroup(self, group: Any, shader: Any, prog: Any,
                            id_map: Optional[dict]) -> None:
         """Draw a whole InstanceGroup with one glDrawElementsInstanced per chunk.
@@ -2171,8 +2213,9 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
                 # A member standing for a whole placement set expands to one
                 # instance per placement; its pick id and its material go to all
                 # of them, since they are one node.
-                modelviews = instance_matrices(members, visible=self.visiblePlacements,
-                                               stack=group.stack if members is group.members else None)
+                stack = group.stack if members is group.members else None
+                modelviews = instance_matrices(members, visible=self.visiblePlacements, stack=stack)
+                shader.set_instance_motion(self._instanceMotionBase(members, modelviews, stack), program=prog)
                 counts = instance_counts(members, visible=self.visiblePlacements)
                 if id_map is not None:
                     oids = [self._objectIdFor(rec[4]) if self._shapePickable(rec[5])
@@ -2189,6 +2232,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
                                     copies=self.viewCopies)
         finally:
             shader.set_instancing(False, program=prog)
+            shader.set_instance_motion(None, program=prog)
             # The transient array UBO replaced the single-material binding; force
             # the next single shape to rebind its own material block.
             shader._appearance_material = _APPEARANCE_UNSET

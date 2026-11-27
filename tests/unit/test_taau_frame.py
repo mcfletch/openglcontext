@@ -18,9 +18,9 @@ def resolves(monkeypatch):
     seen = []
     real = taapass.TemporalResolve.resolve
 
-    def recording(self, scene, depth, frame, view_projection, history_length=16):
+    def recording(self, scene, depth, frame, view_projection, *given, **named):
         seen.append(((scene.width, scene.height), (depth.width, depth.height), frame.internal_size, frame.output_size))
-        return real(self, scene, depth, frame, view_projection, history_length)
+        return real(self, scene, depth, frame, view_projection, *given, **named)
 
     monkeypatch.setattr(taapass.TemporalResolve, 'resolve', recording)
     return seen

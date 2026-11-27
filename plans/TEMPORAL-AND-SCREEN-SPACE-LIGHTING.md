@@ -135,8 +135,14 @@ Differences from the design above, and what is open:
   projections to attachment 7, and the resolve reprojects a surface the lit pass drew by it. Skinned vertices carry their
   pose's motion: `JointPalette.track_previous` keeps a buffer copy (`Buffer.copy_from`, on the device, at the start
   of each frame) of the palette as the frame before left it on texture unit 31, and `pbr.vert` skins the position
-  by both. Instance groups and impostors are moved by the camera alone, and the reflections still reproject by the
-  camera.
+  by both. Instance groups carry the modelview of each instance a frame ago: `InstanceMotionBuffer`
+  (`passes/instancemotion.py`) is one texel buffer per pass on texture unit 40, written by each group that moved
+  (`PBRPass._instanceMotionBase`, from `previousMatrices` and the group's placements) and read in `pbr.vert` by
+  `gl_InstanceID`. A vertex attribute could not carry it: locations 0 to 15 are taken. An 8-sphere group moving
+  0.12 m a frame resolved to an error of 2.75 grey levels against a 2x supersampled reference, from 6.04 with
+  the camera's motion alone (single shapes 2.69). A placement of an `InstancedShape` is placed within the node's
+  previous modelview, so a placement that moves within the node is not followed. Impostors are moved by the camera
+  alone, and the reflections still reproject by the camera.
 - Terrain and the vegetation meshes write the G-buffer through programs compiled with `LAYER_GBUFFER` (`ViewPrograms` forms are keyed by it). Vegetation cards and other own-program draws write none, so they are not occluded.
 - Terrain, vegetation and the unlit and background programs wrote display-referred colour into the linear HDR frame, which the composite tone-mapped and encoded a second time: a meadow was 60 levels brighter with `taa` on. `Display.hdr` / `DisplayBlock.frameHdr` make them write `untoned()` of the colour, and `SimpleBackground` clears to `displayed_to_hdr` of its colour (`tests/unit/test_hdr_frame_layers.py`).
 - Reflection rays are not shared between neighbouring pixels: sharing was built (each pixel reweighting its neighbours' rays by
@@ -251,7 +257,7 @@ change to the lightmap format.
 | 0 Spikes and baselines | Costs of each option measured at 1080p and 4K (Progress). The fragment-stage prepass was not built (D1 revised), so its cost was not measured. The three starting facts were not confirmed. |
 | 1 Frame targets, jitter, previous-frame matrices | Options, jitter and plan, previous matrices in `MotionHistory`, the bloom target carrying the scene and the G-buffer. No `FrameTargets` object. |
 | 2 G-buffer | Written by the lit pass for opaque PBR draws, the ground of a `SplatTerrain` and the vegetation tree and clump meshes (attachments 1 to 7, `_layer_gbuffer_inc.glsl`). Vegetation cards and other own-program draws write none. |
-| 3 Motion | Camera motion by depth, and per-shape motion for shapes drawn one at a time. Skinned vertices carry their previous pose. Instance groups and impostors move with the camera. |
+| 3 Motion | Camera motion by depth, and per-shape motion for shapes drawn one at a time. Skinned vertices carry their previous pose. Instance groups carry their instances' previous modelviews. Impostors move with the camera. |
 | 4 TAA and TAAU | Done: `taa`, `taau`, render scale, mip bias, dynamic resolution, convergence frames, vegetation dither. The transparency decision: blended surfaces and OIT stay composited before the resolve; a pane crossing a textured wall leaves 0.01 levels of red excess one frame after it leaves (`test_taa_blended.py`), so no reactive mask is built. The 4 by 4 reference exit is not measured. |
 | 5 Ambient occlusion | Done, with the cost over target noted in Progress. |
 | 6 Screen-space reflections | Done except ray sharing between pixels. |
