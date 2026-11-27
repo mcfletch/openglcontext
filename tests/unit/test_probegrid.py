@@ -237,6 +237,21 @@ def test_a_layout_refuses_a_count_below_one_and_a_negative_size():
         probegrid.ProbeLayout((0, 0, 0), (-1, 1, 1), (2, 2, 2))
 
 
+def test_coverage_is_one_inside_the_box_and_eases_to_nought_one_spacing_outside_it():
+    grid = layout(counts=(3, 3, 3), size=(4.0, 4.0, 4.0), center=(0.0, 0.0, 0.0))
+    assert grid.fade == pytest.approx(2.0)
+    inside = grid.coverage(np.array([[0.0, 0.0, 0.0], [2.0, 2.0, 2.0]]))
+    assert inside == pytest.approx([1.0, 1.0])
+    halfway = grid.coverage(np.array([[3.0, 0.0, 0.0]]))
+    assert halfway[0] == pytest.approx(0.5)
+    assert grid.coverage(np.array([[4.0, 0.0, 0.0], [9.0, 9.0, 9.0]])) == pytest.approx([0.0, 0.0])
+
+
+def test_a_single_probe_fades_over_half_its_box():
+    grid = layout(counts=(1, 1, 1), size=(2.0, 2.0, 2.0), center=(0.0, 0.0, 0.0))
+    assert grid.fade == pytest.approx(1.0)
+
+
 # Visibility -------------------------------------------------------------------------------------------
 
 def test_a_surface_nearer_than_the_mean_distance_is_fully_visible():
@@ -471,3 +486,27 @@ def test_a_schedule_with_no_probes_is_empty_and_a_bad_budget_is_refused():
     assert plan.batch(camera=(0.0, 0.0, 0.0)) == []
     with pytest.raises(ValueError):
         probegrid.ProbeSchedule(np.zeros((2, 3)), 0)
+
+
+# Texture layouts --------------------------------------------------------------------------------------
+
+def test_the_sh_volume_puts_probe_ijk_coefficient_n_at_ij_9k_plus_n():
+    grid = layout()
+    stored = np.random.default_rng(5).uniform(0.0, 2.0, (grid.count, 9, 3))
+    volume = probegrid.sh_volume(grid, stored)
+    nx, ny, nz = grid.counts
+    assert volume.shape == (9 * nz, ny, nx, 3)
+    assert volume.dtype == np.float16
+    probe = grid.index(2, 1, 3)
+    assert volume[9 * 3 + 4, 1, 2] == pytest.approx(stored[probe, 4], abs=2e-3)
+
+
+def test_the_visibility_atlas_puts_probe_ijk_at_8i_8_j_plus_ny_k():
+    grid = layout()
+    tiles = np.random.default_rng(6).uniform(0.5, 4.0, (grid.count, 8, 8, 2))
+    atlas = probegrid.visibility_atlas(grid, tiles)
+    nx, ny, nz = grid.counts
+    assert atlas.shape == (8 * ny * nz, 8 * nx, 2)
+    probe = grid.index(1, 1, 2)
+    origin_row, origin_column = 8 * (1 + ny * 2), 8 * 1
+    assert atlas[origin_row + 3, origin_column + 5] == pytest.approx(tiles[probe, 3, 5], abs=2e-3)

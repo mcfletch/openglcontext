@@ -577,6 +577,8 @@ uniform float prefilterMaxLod;       // highest mip level of prefilterMap
 
 // The zones this draw reaches; see _zone_inc.glsl.
 #include "_zone_inc.glsl"
+// A light-probe grid's irradiance, where the program has one; see _probegrid_inc.glsl.
+#include "_probegrid_inc.glsl"
 
 uniform mat4 eyeToWorld;
 
@@ -1453,6 +1455,12 @@ void shadeFragment() {
         ambDiffuse += gridLight * albedo * (1.0 - metallic) * ao;
         ambSpecular += gridLight * (F0 * lgAB.x + specF90 * lgAB.y) * ao;
         irrBack += gridLight;
+    }
+    // A probe grid takes over the environment's diffuse light where it covers this fragment and no
+    // zone capture does. A lightmap or a LightGrid has already lit this surface.
+    if (hasProbeGrid && !hasLightmap && !hasLightGrid) {
+        ambDiffuse = probeGridBlend(ambDiffuse, (eyeToWorld * vec4(vPosition, 1.0)).xyz, Nw,
+                                    albedo * (1.0 - metallic) * ao);
     }
     // Diffuse transmission gives up some reflected-diffuse energy to a back-lit lobe
     // fed by the environment behind the surface (the punctual back lobe is added in

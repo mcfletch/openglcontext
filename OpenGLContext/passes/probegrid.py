@@ -178,6 +178,29 @@ class ProbeLayout:
         """How many probes the grid has."""
         return self.counts[0] * self.counts[1] * self.counts[2]
 
+    @property
+    def box_minimum(self) -> np.ndarray:
+        """The corner of the box the grid covers with the least coordinates."""
+        return np.asarray(self.center - 0.5 * self.size)
+
+    @property
+    def box_maximum(self) -> np.ndarray:
+        """The corner of the box the grid covers with the greatest coordinates."""
+        return np.asarray(self.center + 0.5 * self.size)
+
+    @property
+    def fade(self) -> float:
+        """How far outside the box the grid's coverage runs out: one probe spacing, or half the box for a single probe."""
+        widest = float(self.spacing.max())
+        return widest if widest > 0.0 else max(0.5 * float(self.size.max()), 1e-3)
+
+    def coverage(self, points: np.ndarray) -> np.ndarray:
+        """How far the grid lights each point: one inside the box, easing to nought over :attr:`fade` outside it."""
+        p = np.atleast_2d(np.asarray(points, dtype='d'))
+        outside = np.maximum(np.maximum(self.box_minimum - p, p - self.box_maximum), 0.0)
+        t = np.clip(np.linalg.norm(outside, axis=1) / self.fade, 0.0, 1.0)
+        return np.asarray(1.0 - t * t * (3.0 - 2.0 * t))
+
     def index(self, i: int, j: int, k: int) -> int:
         """The number of probe ``(i, j, k)``."""
         return int(i) + self.counts[0] * (int(j) + self.counts[1] * int(k))
