@@ -1,0 +1,92 @@
+Temporal rendering and screen-space lighting
+============================================
+
+.. rst-class:: introduction
+
+A frame can be drawn with its projection moved by a fraction of a pixel and blended into the frames
+before it. The edges of shapes, the specular glints on curved surfaces and the alpha-tested leaves of
+foliage then converge on the coverage each pixel has, which the window's multisample buffer does not
+do for the last two, and the cost is one full-screen pass. Every option on this page is off by
+default, and a context that sets none of them draws no differently.
+
+.. _temporal-aa:
+
+Temporal anti-aliasing
+----------------------
+
+.. code-block:: python
+
+   from OpenGLContext.contextdefinition import ContextDefinition
+
+   class Game(Context):
+       contextDefinition = ContextDefinition(temporalAA='taa')
+
+``temporalAA`` (environment ``OPENGLCONTEXT_TAA``) is ``off``, ``taa`` or ``taau``. ``taa`` draws
+each frame at the window's size with a jitter that cycles through 8 offsets, and the resolve blends
+the frame into the history:
+
+- The history is carried to the frame by reprojecting each pixel with the camera's matrices of the
+  two frames, so a surface that does not move keeps its history while the camera does.
+- The history is sampled with a Catmull-Rom filter, which blurs less each frame than bilinear
+  filtering does.
+- The history is clipped to the colour range of the 3 by 3 neighbourhood in the current frame
+  (two standard deviations for a still camera, narrowing to 0.75 for one that moves four pixels a
+  frame or more), which cuts away what no longer belongs where it was.
+- Colours are blended compressed by their luminance, so one very bright sample does not outweigh
+  the frames before it. The history itself is linear HDR.
+- Each frame enters at the weight 1 / (frames of history, to 16), so an edge pixel of a still image
+  moves by up to about one twelfth of its range from frame to frame.
+
+``taau`` takes the same path and draws at the window's size.
+
+The image shown is the resolve's, tone-mapped as the frame is; the resolve turns on the same linear
+HDR target bloom uses, so the lit passes write linear light whenever either option is on.
+
+Limits
+~~~~~~
+
+- A window of one view is resolved. A window of several views or of layers is drawn without the
+  option, and the log says so once.
+- The history follows the camera. A shape that moves on its own leaves a short trail until the
+  colour range cuts it away.
+- A frame the resolve fails to draw is shown as drawn, and the option stays off from then on.
+- Mirror, water and zone-capture views are drawn without jitter.
+
+Options
+-------
+
+The environment variables and their defaults are in :doc:`environment`.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Field
+     - Default
+     - Meaning
+   * - ``temporalAA``
+     - ``off``
+     - ``off``, ``taa`` or ``taau``.
+   * - ``renderScale``
+     - 1.0
+     - The fraction of the window's width and height the scene is drawn at, 0.5 to 1.0.
+   * - ``textureLodBias``
+     - 0
+     - Added to the mip bias a scaled frame applies to material textures.
+   * - ``ambientOcclusion``
+     - ``off``
+     - ``off`` or ``gtao``.
+   * - ``screenSpaceReflections``
+     - off
+     - Reflections traced in the depth buffer.
+   * - ``ssrMaxRoughness``
+     - 0.6
+     - Surfaces rougher than this take no screen-space reflection.
+
+Helpers
+-------
+
+``OpenGLContext.passes.temporalaa`` holds the jitter sequence and the frame plan with no GL:
+``halton``, ``ProjectionJitter`` and ``TemporalPlan``, which says what size a frame is drawn at, which
+offset it takes and whether its history is usable. ``OpenGLContext.passes.normalcoding`` encodes unit
+vectors as the two octahedral numbers the G-buffer stores.

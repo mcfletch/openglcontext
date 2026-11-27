@@ -337,6 +337,7 @@ How much work per frame
      - ``off``, ``taa``, ``taau``
      - off
      - Temporal anti-aliasing, and with ``taau`` a resolve from ``OPENGLCONTEXT_RENDER_SCALE`` to the window's size.
+       See :doc:`lighting-pipeline`.
    * - ``OPENGLCONTEXT_RENDER_SCALE``
      - 0.5 to 1.0
      - 1.0

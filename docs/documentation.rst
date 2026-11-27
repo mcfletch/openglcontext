@@ -342,6 +342,9 @@ Rendering
   the reflections are drawn as views of their own, the budget they are drawn
   within, and the ``oglc-mirrors`` demo.
 
+- :doc:`Temporal rendering <lighting-pipeline>` -- temporal anti-aliasing, its
+  options and limits.
+
 - :doc:`Instanced Geometry <instancing>` -- drawing many copies of one shape in
   a single draw call: grouping, per-instance data, picking, caching and cluster
   culling.

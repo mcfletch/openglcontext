@@ -211,7 +211,7 @@ simulation packages update.
      - :doc:`Core-Profile Rendering <renderpasses>`, :doc:`Core vs.
        Compatibility Contexts <profiles>`, :doc:`PBR <pbr>`,
        :doc:`Shadows <shadows>`, :doc:`Reflections <reflections>`,
-       :doc:`Zones <zones>`, :doc:`Level of detail <lod>`,
+       :doc:`Temporal rendering <lighting-pipeline>`, :doc:`Zones <zones>`, :doc:`Level of detail <lod>`,
        :doc:`Instancing <instancing>`
    * - ``render``, ``backends``
      - The render device interface, what a device can do, the shader text

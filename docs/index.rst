@@ -144,6 +144,9 @@ Features
   - :doc:`Planar reflections <reflections>`: mirrors, polished floors and water
     that reflect the scene, a dozen in a frame within a budget
 
+  - :doc:`Temporal anti-aliasing <lighting-pipeline>`: a frame blended into
+    the frames before it, off by default
+
   - :doc:`Zones <zones>`: regions of a scene with their own image-based light,
     lamps that light only their room, local ambience and reverb, visibility
     and gravity
@@ -320,6 +323,7 @@ Documentation
    glslversions
    shadows
    reflections
+   lighting-pipeline
    instancing
    lod
    multiview
