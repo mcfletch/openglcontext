@@ -1500,8 +1500,9 @@ void shadeFragment() {
     // lightmap or a LightGrid has already lit this surface.
     if (hasProbeGrid && !hasLightmap && !hasLightGrid) {
         vec3 gridWorld = (eyeToWorld * vec4(vPosition, 1.0)).xyz;
-        ambSpecular *= probeGridNormalisation(gridWorld, Nw, envIrradiance(Nw));
-        ambDiffuse = probeGridBlend(ambDiffuse, gridWorld, Nw, albedo * (1.0 - metallic) * ao);
+        vec3 gridDiffuse = probeGridCoverage(gridWorld) > 0.0 ? probeGridDiffuse(gridWorld, Nw) : vec3(0.0);
+        ambSpecular *= probeGridNormalisationWith(gridWorld, gridDiffuse, envIrradiance(Nw));
+        ambDiffuse = probeGridBlendWith(ambDiffuse, gridWorld, gridDiffuse, albedo * (1.0 - metallic) * ao);
     }
     // Diffuse transmission gives up some reflected-diffuse energy to a back-lit lobe
     // fed by the environment behind the surface (the punctual back lobe is added in

@@ -32,15 +32,19 @@ uniform float probeGridFade;                 // metres outside the box over whic
 uniform float probeGridBias;                 // metres a receiver is moved along its normal
 uniform float probeGridIntensity;
 
-// The cosine-convolved irradiance (E / pi) of probe `cell` for normal `n`.
-vec3 probeGridProbe(ivec3 cell, vec3 n) {
+// The nine spherical-harmonic basis values for the unit direction `n`.
+void probeGridBasis(vec3 n, out float basis[9]) {
     float x = n.x, y = n.y, z = n.z;
-    float basis[9] = float[9](
+    basis = float[9](
         0.28209479177387814,
         0.4886025119029199 * y, 0.4886025119029199 * z, 0.4886025119029199 * x,
         1.0925484305920792 * x * y, 1.0925484305920792 * y * z,
         0.31539156525252005 * (3.0 * z * z - 1.0),
         1.0925484305920792 * x * z, 0.5462742152960396 * (x * x - y * y));
+}
+
+// The cosine-convolved irradiance (E / pi) of probe `cell` for the normal whose basis values are given.
+vec3 probeGridProbe(ivec3 cell, float basis[9]) {
     vec3 found = vec3(0.0);
     int layer = 9 * cell.z;
     for (int i = 0; i < 9; ++i) {
@@ -65,8 +69,14 @@ float probeGridVisible(float distance, vec2 record) {
     return bound * bound * bound;
 }
 
-// Adds probe `cell`, weighted by `spatial`, to a receiver's blend.
-void probeGridAdd(ivec3 cell, float spatial, vec3 receiver, vec3 n, inout vec3 sum, inout float total) {
+// The probes a lookup blends and their weights, found before any coefficient is read: a probe the receiver
+// cannot see, or that its blend gives nothing, is not read.
+ivec3 probeGridCell[8];
+float probeGridWeight[8];
+int probeGridTaps;
+
+// Notes probe `cell`, weighted by `spatial`, as one the receiver blends.
+void probeGridAdd(ivec3 cell, float spatial, vec3 receiver, vec3 n) {
     if (spatial <= 0.0) return;
     vec3 toReceiver = receiver - (probeGridMinimum + vec3(cell) * probeGridSpacing);
     float distance = length(toReceiver);
@@ -76,8 +86,9 @@ void probeGridAdd(ivec3 cell, float spatial, vec3 receiver, vec3 n, inout vec3 s
     if (probeGridHasVisibility) {
         weight *= max(probeGridVisible(distance, probeGridRecord(cell, dir)), 1e-6);
     }
-    sum += weight * probeGridProbe(cell, n);
-    total += weight;
+    probeGridCell[probeGridTaps] = cell;
+    probeGridWeight[probeGridTaps] = weight;
+    probeGridTaps++;
 }
 
 // The grid's E / pi at `world` for a surface facing `n`.
@@ -89,8 +100,7 @@ vec3 probeGridDiffuse(vec3 world, vec3 n) {
     ivec3 base = clamp(ivec3(floor(g)), ivec3(0), max(counts - 2, ivec3(0)));
     vec3 f = g - vec3(base);
     ivec3 more = ivec3(greaterThan(counts, ivec3(1)));
-    vec3 sum = vec3(0.0);
-    float total = 0.0;
+    probeGridTaps = 0;
     if (probeGridTetrahedral) {
         // the tetrahedron of the cell's six that holds the point: the corner path along the axes in
         // order of falling fraction
@@ -101,18 +111,36 @@ vec3 probeGridDiffuse(vec3 world, vec3 n) {
         int a3 = a2 == r0 ? r1 : r0;
         ivec3 c1 = base + more * ivec3(a1 == 0, a1 == 1, a1 == 2);
         ivec3 c2 = c1 + more * ivec3(a2 == 0, a2 == 1, a2 == 2);
-        probeGridAdd(base, 1.0 - f[a1], receiver, n, sum, total);
-        probeGridAdd(c1, f[a1] - f[a2], receiver, n, sum, total);
-        probeGridAdd(c2, f[a2] - f[a3], receiver, n, sum, total);
-        probeGridAdd(base + more, f[a3], receiver, n, sum, total);
+        probeGridAdd(base, 1.0 - f[a1], receiver, n);
+        probeGridAdd(c1, f[a1] - f[a2], receiver, n);
+        probeGridAdd(c2, f[a2] - f[a3], receiver, n);
+        probeGridAdd(base + more, f[a3], receiver, n);
     } else {
         for (int c = 0; c < 8; ++c) {
             ivec3 bits = ivec3(c & 1, (c >> 1) & 1, (c >> 2) & 1);
             vec3 w = mix(vec3(1.0) - f, f, vec3(bits));
-            probeGridAdd(base + bits * more, w.x * w.y * w.z, receiver, n, sum, total);
+            probeGridAdd(base + bits * more, w.x * w.y * w.z, receiver, n);
         }
     }
-    return sum / total;
+    float total = 0.0;
+    float heaviest = 0.0;
+    for (int i = 0; i < probeGridTaps; ++i) {
+        total += probeGridWeight[i];
+        heaviest = max(heaviest, probeGridWeight[i]);
+    }
+    // A probe that weighs under a ten thousandth of the heaviest changes the answer by less than that.
+    float floorWeight = heaviest * 1e-4;
+    float basis[9];
+    probeGridBasis(n, basis);
+    vec3 sum = vec3(0.0);
+    float kept = 0.0;
+    for (int i = 0; i < probeGridTaps; ++i) {
+        if (probeGridWeight[i] >= floorWeight) {
+            sum += probeGridWeight[i] * probeGridProbe(probeGridCell[i], basis);
+            kept += probeGridWeight[i];
+        }
+    }
+    return sum / max(kept, 1e-30);
 }
 
 // One inside the box the grid covers, fading to nought over probeGridFade metres outside it.
@@ -134,22 +162,30 @@ float probeGridShare() {
 // `ambient`, the environment's diffuse light for this fragment, with the grid's laid over it where
 // the grid covers the fragment and no zone capture does. `reflectance` is what the surface multiplies
 // irradiance by: albedo, less metal, times occlusion.
-vec3 probeGridBlend(vec3 ambient, vec3 world, vec3 n, vec3 reflectance) {
+vec3 probeGridBlendWith(vec3 ambient, vec3 world, vec3 gridDiffuse, vec3 reflectance) {
     float share = probeGridCoverage(world) * probeGridShare();
     if (share <= 0.0) return ambient;
-    return mix(ambient, probeGridDiffuse(world, n) * probeGridIntensity * reflectance, share);
+    return mix(ambient, gridDiffuse * probeGridIntensity * reflectance, share);
+}
+
+vec3 probeGridBlend(vec3 ambient, vec3 world, vec3 n, vec3 reflectance) {
+    return probeGridBlendWith(ambient, world, probeGridCoverage(world) > 0.0 ? probeGridDiffuse(world, n) : vec3(0.0), reflectance);
 }
 
 // The factor a probe's reflection is scaled by where the grid covers the fragment: the grid's diffuse light
 // over `probeDiffuse`, the probe's own, by luminance and held to 0 to 1, so a dark corner stops reflecting the
 // bright room its probe was captured in.
-float probeGridNormalisation(vec3 world, vec3 n, vec3 probeDiffuse) {
+float probeGridNormalisationWith(vec3 world, vec3 gridDiffuse, vec3 probeDiffuse) {
     float coverage = probeGridCoverage(world);
     const vec3 luminance = vec3(0.2126, 0.7152, 0.0722);
     float probe = dot(probeDiffuse, luminance);
     if (coverage <= 0.0 || probe <= 1e-4) return 1.0;
-    float grid = dot(probeGridDiffuse(world, n) * probeGridIntensity, luminance);
+    float grid = dot(gridDiffuse * probeGridIntensity, luminance);
     return mix(1.0, clamp(grid / probe, 0.0, 1.0), coverage);
+}
+
+float probeGridNormalisation(vec3 world, vec3 n, vec3 probeDiffuse) {
+    return probeGridNormalisationWith(world, probeGridCoverage(world) > 0.0 ? probeGridDiffuse(world, n) : vec3(0.0), probeDiffuse);
 }
 
 #else
@@ -158,5 +194,9 @@ const bool hasProbeGrid = false;
 
 vec3 probeGridBlend(vec3 ambient, vec3 world, vec3 n, vec3 reflectance) { return ambient; }
 float probeGridNormalisation(vec3 world, vec3 n, vec3 probeDiffuse) { return 1.0; }
+float probeGridCoverage(vec3 world) { return 0.0; }
+vec3 probeGridDiffuse(vec3 world, vec3 n) { return vec3(0.0); }
+vec3 probeGridBlendWith(vec3 ambient, vec3 world, vec3 gridDiffuse, vec3 reflectance) { return ambient; }
+float probeGridNormalisationWith(vec3 world, vec3 gridDiffuse, vec3 probeDiffuse) { return 1.0; }
 
 #endif
