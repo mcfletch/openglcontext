@@ -51,3 +51,10 @@ def test_reflections_with_temporal_anti_aliasing_and_occlusion_draw():
     sequence = frames(8, screenSpaceReflections=True, temporalAA='taa', ambientOcclusion='gtao')
     assert redness(sequence[-1]) > redness(frames(1)[0]) + 3
     assert np.isfinite(sequence[-1]).all()
+
+
+def test_reflections_and_occlusion_under_temporal_upscaling_draw_at_the_windows_size():
+    sequence = frames(8, screenSpaceReflections=True, ambientOcclusion='gtao', temporalAA='taau', renderScale=0.5)
+    assert sequence[-1].shape == (SIZE, SIZE, 3)
+    assert redness(sequence[-1]) > redness(frames(1)[0]) + 2
+    assert np.isfinite(sequence[-1]).all()
