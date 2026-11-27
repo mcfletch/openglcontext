@@ -118,6 +118,48 @@ Differences from the design above, and what is open:
 - WebGPU does not run these passes; the GLES backend refuses them where it has fewer than seven draw buffers.
 - Phase 11 (SSGI) has no go: the costs above are what a decision would be made from.
 
+## WebGPU parity
+
+Survey of `passes/webgpupass.py` (2026-11-27), before phase 10's code.
+
+How a WebGPU frame is drawn:
+
+- `draw_frame` encodes, in order: the shadow maps (depth-only passes into the map and cube arrays), the generated
+  plans (mirror views into the atlas, zone probe faces, rendered textures), the stack's colour passes, the pick
+  pass, the bloom chain and the overlay. One `Frame` is submitted.
+- The colour passes draw into `system.color` (RGBA8, the window's size) or, where `planned.bloom` is set, into
+  `chain.scene` (RGBA16F, the window's size, `_Bloom`). Depth is always `system.depth` (DEPTH24, the window's size),
+  made by `WebGPUTargets.makeTargets(width, height)` when the window opens or resizes. A pipeline's colour format is
+  `HDR_FORMAT` while `self._hdr` is set, else `COLOR_FORMAT`, and its depth format is `DEPTH_FORMAT`.
+- HDR path: `_prepare_part` sets `bloom` from the `bloom` option (or a capture's `_capture_hdr`). The frame block's
+  `hdr` flag makes `pbr_lit.wgsl` write linear light, and `encode_bloom` runs a bright pass, a separable blur at half
+  size (`BloomPass.BLUR_ITERATIONS * 2` draws) and a composite into `system.color` that adds the glow, applies the
+  tone curve and sRGB-encodes (`bloom.wgsl`). The overlay is drawn after it, at the window's size.
+- Projection: `camera()` answers `(projection, model_view)` from the view platform. `_prepare_part` keeps the
+  unjittered `projection` (with the far plane trimmed where every shape has bounds) in `self._projection` and
+  `planned.projection`, and packs `webgpu_clip(projection)` into the `Frame` block and into `NodeFrame.clip` for the
+  layer nodes. Shadow fitting, mirror views, zone captures and picks read `planned.projection`.
+  A jitter goes on the clip matrix of the frame block and of `NodeFrame`, for the plan of the main frame of one part,
+  and nowhere else.
+- Sizes: the transmission backdrop, scatter buffer, OIT targets and pick targets are made from `target.width` and
+  `target.height`, so a scene target of another size than the window's needs no change in them. The frame block's
+  `target` size feeds the shader's texel reads of the backdrop and scatter buffers and is the scene target's size;
+  its `viewport` is the size a point's pixel size is placed against and stays the window's.
+- Reading depth: a sampled `DEPTH_TEXTURE` binding with `textureLoad` reads a depth texel. `Device.depth_texel_reads`
+  is False on wgpu's OpenGL backend, which cannot.
+- Colour attachments: a pipeline takes `extra_color_formats` (the pick and OIT passes use them). The default limit on
+  bytes per sample across the attachments is 32, and the G-buffer of the GL passes is 40 bytes with its colour (RGBA16F
+  8, RG16F 4, RGBA8 4, RGBA16F 8, RGBA16F 8, RGBA8 4, RG16F 4) before the object id.
+
+Per option:
+
+| Option | Built in the pass as it is | Needs | Estimate |
+|---|---|---|---|
+| `temporalAA='taa'` | Yes | A scene target and depth of the internal size; the jitter on the frame block's clip matrix; `taa_resolve.wgsl`; two history textures; an HDR composite where bloom is off | 3 days |
+| `temporalAA='taau'` with `renderScale` | Yes, with the same changes | As above at `renderScale` of the window; node layers read `NodeFrame.size`, so their pixel measures are in scene pixels; a frame with pointer events is drawn without the option | included |
+| `ambientOcclusion='gtao'` | Not yet | The G-buffer: normal, surface and the two light terms written by a second fragment entry of `pbr_lit.wgsl` (40 bytes a sample, so the device's limit raised or the attachments packed); `gtao.wgsl` at half size; the bilateral upsample and apply; the frame's depth sampled | 5 to 7 days |
+| `screenSpaceReflections` | Not yet | The G-buffer above plus motion; a Hi-Z pyramid (a pass a level, WGSL has no `textureGather` on depth mips); the trace, resolve and apply; the previous frame's colour and depth kept | 8 to 10 days after the G-buffer |
+
 ## Why this belongs in the engine
 
 The 4K frame is GPU-bound in the demos. [FRAME-TIME-HEADROOM.md](FRAME-TIME-HEADROOM.md) records
