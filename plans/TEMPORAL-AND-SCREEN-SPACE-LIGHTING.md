@@ -109,8 +109,9 @@ Differences from the design above, and what is open:
   reproject by the camera.
 - Terrain, vegetation and other own-program draws write no G-buffer, so they are neither occluded nor reflecting.
 - Reflection rays are not shared between neighbouring pixels. A hit is checked against the previous frame's depth.
-- Phase 4's exit asks for 2 dB of a 4 by 4 reference at 0.67; the tests measure against 2 by 2. Nothing was
-  measured on 4K timings of `taau`: the dynamic resolution controller has only been driven by a cost model.
+- Phase 4's exit against a 4 by 4 reference at 0.667: a converged still edge resolves to 32.6 dB (mean error 0.82
+  levels) against 24.3 dB for one sample a pixel at the window's size (`test_taau_quality.py`). The dynamic
+  resolution controller has only been driven by a cost model.
 - The transparency decision (OIT composited before or after the resolve) is not made; OIT is composited into the
   scene before it.
 - Vegetation dither moves each jittered frame (`uDitherShift` of the vegetation block).
