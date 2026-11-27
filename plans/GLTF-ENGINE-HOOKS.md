@@ -244,6 +244,30 @@ records a `WaterBody` — the mesh, the style and the world-space `Volume` — i
 `shareable=False`, because the box is round *this* copy of the surface. Lava is
 the same hook with a different medium and material; it needs no second kind.
 
+### The other built-in kinds
+
+`mirror` (a material or an object; `OpenGLContext.scenegraph.mirrorhooks`, [docs/reflections.rst](../docs/reflections.rst)),
+`cloth`, `fire`, `smoke` and `sparks` ship registered beside `water`.
+
+`kind: "probegrid"` (2026-11-27), on a node, makes a `LightProbeGrid`
+([TEMPORAL-AND-SCREEN-SPACE-LIGHTING.md](TEMPORAL-AND-SCREEN-SPACE-LIGHTING.md), phase 7):
+`OpenGLContext.scenegraph.probegridhooks`, registered `shareable=False`.
+
+| Parameter | |
+|---|---|
+| `size` | The box in metres along x, y, z, default `[8, 4, 8]` |
+| `resolution` | Probes along each axis, default `[5, 3, 5]` |
+| `bias` | Metres a surface is moved along its normal before the lookup, default `0.2` |
+| `intensity` | Multiplier, default `1` |
+| `interpolation` | `TRILINEAR` (eight probes, default) or `TETRAHEDRAL` (four) |
+| `irradiance`, `visibility` | A `data:` URI or a file beside the document of the baked coefficients and distance records (`loaders/probegridfile.py`); read as the document loads |
+
+The grid's centre is the node's origin, so the node's translation places the box. The
+node's children are kept and drawn as before. `hook_for(grid)` writes the block a grid
+loads back from, with its data as `data:` URIs; the 3D Tiles baker names files instead.
+A file that does not read, or holds other counts than `resolution`, leaves the grid
+empty with one warning.
+
 ### Writing it back
 
 The writer emits no `extras` at all today. Materials and nodes gain `extras`

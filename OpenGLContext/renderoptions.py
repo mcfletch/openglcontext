@@ -102,6 +102,7 @@ ENVIRONMENT: tuple[str, ...] = (
     # comparing frames must not inherit one. See docs/lighting-pipeline.rst.
     'OPENGLCONTEXT_TAA', 'OPENGLCONTEXT_RENDER_SCALE', 'OPENGLCONTEXT_DYNAMIC_RESOLUTION', 'OPENGLCONTEXT_TEXTURE_LOD_BIAS',
     'OPENGLCONTEXT_AO', 'OPENGLCONTEXT_AO_RADIUS', 'OPENGLCONTEXT_SSR', 'OPENGLCONTEXT_SSR_MAX_ROUGHNESS',
+    'OPENGLCONTEXT_PROBE_GRID',
     # How a streamed world's draws and GL objects are made: the same pixels by a different route, and
     # a capture comparing routes must not inherit one. See docs/renderpasses.rst and docs/loading.rst.
     'OPENGLCONTEXT_DEPTH_PREPASS', 'OPENGLCONTEXT_MESH_POOL', 'OPENGLCONTEXT_SHAPE_RECORDS', 'OPENGLCONTEXT_MATERIAL_POOL', 'OPENGLCONTEXT_TEMPORAL_VISIBILITY', 'OPENGLCONTEXT_TEMPORAL_FRAMES',

@@ -184,7 +184,7 @@ Lighting and shadows
        with a program holding the parts its material needs and no others. ``all`` is one
        program with every part, ``none`` one with none, and a comma-separated list one with
        ``clearcoat``, ``sheen``, ``transmission``, ``extension-textures``,
-       ``texture-layers``, ``planar-reflection``, ``zone-probes`` or ``volume-scatter``. A part
+       ``texture-layers``, ``planar-reflection``, ``zone-probes``, ``volume-scatter`` or ``probe-grid``. A part
        left out lightens every pixel's shading, and a scene that draws one it left out of a
        fixed program draws without it. It takes effect when the program is compiled, at the
        first frame.
@@ -369,6 +369,11 @@ How much work per frame
      - 0 to 1
      - 0.6
      - Surfaces rougher than this take no screen-space reflection.
+   * - ``OPENGLCONTEXT_PROBE_GRID``
+     - yes/no
+     - on
+     - Light what moves from the scene's ``LightProbeGrid``. ``no`` leaves the environment's own diffuse light on
+       everything. See :doc:`probegrid`.
    * - ``OPENGLCONTEXT_SHAPE_RECORDS``
      - yes/no
      - on

@@ -91,6 +91,7 @@ from OpenGLContext.scenegraph.light import DirectionalLight as DirectionalLight
 from OpenGLContext.scenegraph.light import PointLight as PointLight
 from OpenGLContext.scenegraph.light import SpotLight as SpotLight
 from OpenGLContext.scenegraph.lightmap import Lightmap as Lightmap
+from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid as LightProbeGrid
 from OpenGLContext.scenegraph.lod import LOD as LOD
 from OpenGLContext.scenegraph.lod import ScreenCoverageLOD as ScreenCoverageLOD
 from OpenGLContext.scenegraph.material import Material as Material
@@ -530,6 +531,7 @@ __all__ = [
     'Layout',
     'LayoutGroup',
     'LayoutLayer',
+    'LightProbeGrid',
     'Lightmap',
     'LinePickSensor',
     'LineProperties',

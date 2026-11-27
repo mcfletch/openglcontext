@@ -31,7 +31,7 @@ from types import MappingProxyType
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from typing import Any, NamedTuple, Optional, TYPE_CHECKING, cast
 
-from OpenGLContext.scenegraph import nodepath,switch,boundingvolume,lod,lightgrid,billboard,layering
+from OpenGLContext.scenegraph import nodepath,switch,boundingvolume,lod,lightgrid,lightprobegrid,billboard,layering
 from OpenGLContext.scenegraph import rendermodes
 from OpenGLContext.scenegraph import zone as zonenodes
 from OpenGLContext.scenegraph import bindable
@@ -118,6 +118,7 @@ from OpenGLContext.passes.multiviewpass import MultiviewPassMixin
 from OpenGLContext.passes.temporalpass import TemporalVisibilityMixin
 from OpenGLContext.passes.volumepass import VolumePassMixin
 from OpenGLContext.passes.zonepass import ZonesMixin
+from OpenGLContext.passes.probegridpass import ProbeGridMixin
 from OpenGLContext.passes.clippass import ClipPlanesMixin
 from OpenGLContext.passes.generatedtextures import GeneratedTexturesMixin
 from OpenGLContext.passes.projectorpass import ProjectorsMixin
@@ -876,7 +877,7 @@ def _lamp_distance(lamp: tuple[Any, Any, Any]) -> float:
 
 
 class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, LayeringPassMixin, MultiviewPassMixin,
-                ZonesMixin, ClipPlanesMixin,
+                ProbeGridMixin, ZonesMixin, ClipPlanesMixin,
                 GeneratedTexturesMixin, ProjectorsMixin, SelectionMixin, SGObserver ):
     """Flat rendering pass with a single function to render scenegraph
 
@@ -1727,6 +1728,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         # Likewise: the baked irradiance grid is looked up once a frame and
         # then sampled per object, so it is found the same way a light is.
         lightgrid.LightGrid,
+        # The light-probe grid is found the same way and handed to the lit program once a frame.
+        lightprobegrid.LightProbeGrid,
         # And the zones, which are placed once a frame and then decide the
         # environment and lights of each object drawn, and a scene's own
         # image-based light, which fills the scene's layer of the probe.
@@ -3108,6 +3111,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         shader_program.set_default_material()
         shader_program.set_scene_ambient(self.sceneAmbient())
         self.setupLightGrid()
+        self.setupProbeGrid()
         self.setupZones(matrix)
 
     #: The fill a context that says nothing gets: VRML97's stand-in for the

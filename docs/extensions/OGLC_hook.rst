@@ -261,6 +261,53 @@ the top of the scene. See :doc:`../physics`.
      - 0 0 0
      - A force in newtons shared among the vertices every step.
 
+``probegrid``
+-------------
+
+Read on a node. The node gains a ``LightProbeGrid`` (:doc:`../probegrid`) centred on its origin, beside the
+node's own content, so the node's translation places the box. Rotation and scale of the node and its parents do
+not turn or resize it.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 16 12 12 60
+
+   * - Parameter
+     - Type
+     - Default
+     - Meaning
+   * - ``size``
+     - three numbers
+     - 8 4 8
+     - The box in metres along x, y and z.
+   * - ``resolution``
+     - three numbers
+     - 5 3 5
+     - Probes along each axis, whole numbers of at least 1.
+   * - ``bias``
+     - number
+     - 0.2
+     - Metres a surface is moved along its normal before its lookup; at least 0.
+   * - ``intensity``
+     - number
+     - 1
+     - A multiplier on the light; at least 0.
+   * - ``interpolation``
+     - string
+     - TRILINEAR
+     - ``TRILINEAR`` (eight probes) or ``TETRAHEDRAL`` (four).
+   * - ``irradiance``
+     - string
+     - none
+     - A ``data:`` URI, or a file beside the document, of the baked coefficients.
+   * - ``visibility``
+     - string
+     - none
+     - The same for the distance records. Read only where ``irradiance`` is.
+
+A file that does not read, or holds other probe counts than ``resolution``, leaves the grid empty with one
+warning. A tag on a material is not read.
+
 ``fire``, ``smoke`` and ``sparks``
 ----------------------------------
 

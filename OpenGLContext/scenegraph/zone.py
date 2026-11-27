@@ -92,7 +92,9 @@ class ZoneEnvironment(ZoneSetting):
     centre by default) the first time something the zone lights is drawn,
     and captured again the first time the camera is inside the zone. The
     probe replaces the scene's environment inside the zone rather than being
-    added to it. ``light`` names an ``ImageBasedLight`` to use as the probe
+    added to it. ``captureSize`` is the width in texels of each face of the capture: 0 takes the probe's own
+    (128), and a request is rounded down to a power of two from 32 to 512, a face of 64 costing a quarter of the
+    memory of one of 128. ``light`` names an ``ImageBasedLight`` to use as the probe
     instead, which is what a document's ``EXT_lights_image_based`` block
     becomes.
 
@@ -104,6 +106,7 @@ class ZoneEnvironment(ZoneSetting):
     intensity = field.newField('intensity', 'SFFloat', 1, 1.0)
     capture = field.newField('capture', 'SFBool', 1, False)
     captureCentre = field.newField('captureCentre', 'SFVec3f', 1, (0.0, 0.0, 0.0))
+    captureSize = field.newField('captureSize', 'SFInt32', 1, 0)
     light = field.newField('light', 'SFNode', 1, node.NULL)
 
 

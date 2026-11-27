@@ -33,7 +33,7 @@ from OpenGLContext.passes import lightscope
 from OpenGLContext.passes.zonelayers import (
     NO_ENVIRONMENT, SCENE_PROBE, ObjectBoxes, ZonePack,
 )
-from OpenGLContext.passes.zoneprobes import FACES_PER_FRAME, CaptureSchedule, CaptureTarget
+from OpenGLContext.passes.zoneprobes import FACES_PER_FRAME, CaptureSchedule, CaptureTarget, capture_size
 from OpenGLContext.scenegraph import zone as zonenodes
 from OpenGLContext.scenegraph import zones as zonemath
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
@@ -830,26 +830,36 @@ class ZonesMixin(PassResources):
             renderoptions.env_number_once('OPENGLCONTEXT_ZONE_CAPTURE_FACES',
                                           FACES_PER_FRAME, integer=True)))))
 
-    def requestMirrorProbe(self, centre: Sequence[float], size: int = 256) -> Any:
+    def requestMirrorProbe(self, centre: Sequence[float], size: int = 256, depth: bool = False) -> Any:
         """Ask for a capture of the scene from ``centre``, in the world, as the six faces of a probe.
 
         Returns a :class:`~OpenGLContext.passes.mirrorprobecapture.ProbeRequest`, answered by the
         frame that draws it, which is the next one: its ``faces`` are the ``(6, size, size, 3)`` array
-        of linear radiance, or None while it is waiting; ``failed`` is True where drawing raised.
+        of linear radiance, or None while it is waiting; ``failed`` is True where drawing raised. With
+        ``depth`` the request's ``depth`` is each face's depth as well
+        (:class:`~OpenGLContext.passes.zoneprobes.DepthCapture`).
         """
         from OpenGLContext.passes.mirrorprobecapture import ProbeRequest
-        request = ProbeRequest((float(centre[0]), float(centre[1]), float(centre[2])), int(size))
+        request = ProbeRequest((float(centre[0]), float(centre[1]), float(centre[2])), int(size), wants_depth=bool(depth))
         if self._probeRequests is None:
             self._probeRequests = []
         self._probeRequests.append(request)
         return request
 
+    def updateProbeGrids(self, frames: Sequence[Any]) -> None:
+        """Take in the captures of the grids kept fresh, and ask for more; :class:`~OpenGLContext.passes.probegridpass.ProbeGridMixin` does."""
+
+    def probeGridCaptureLimit(self) -> int:
+        """How many probe captures a frame may serve; one, unless the grids kept fresh ask for more."""
+        return 1
+
     def renderZoneProbes(self, frames: Sequence[Any], lighting: Any) -> None:
         """Draw this frame's share of the zone captures, before any view is drawn."""
         self._zoneLighting = lighting
+        self.updateProbeGrids(frames)
         if self._probeRequests:
             from OpenGLContext.passes import mirrorprobecapture
-            mirrorprobecapture.serve(self, self._probeRequests, frames, lighting)
+            mirrorprobecapture.serve(self, self._probeRequests, frames, lighting, self.probeGridCaptureLimit())
             self._probeRequests[:] = [request for request in self._probeRequests if not request.settled]
         probe = getattr(self, '_ibl_probe', None)
         signature = (None if lighting is None else lighting[0], probe,
@@ -914,7 +924,7 @@ class ZonesMixin(PassResources):
             layer = schedule.layer_of(key)
             target = self._captureTarget
             if target is not None and target.cube is not None and layer is not None \
-                    and probe.convolve(target.cube.id, layer):
+                    and probe.convolve(target.cube.id, layer, target.size):
                 schedule.finished(key)
                 self._probeVersion += 1
                 log.info('zone %r captured into probe layer %d (capture %d)',
@@ -968,21 +978,24 @@ class ZonesMixin(PassResources):
         """
         probe = self._ibl_probe
         target = self._captureTarget
-        if target is None or target.size != probe.ENV_SIZE:
+        setting = zone.setting(ENVIRONMENT)
+        size = capture_size(int(getattr(setting, 'captureSize', 0) or 0), probe.ENV_SIZE)
+        if target is None or target.size != size:
             if target is not None:
                 target.release()
-            target = self._captureTarget = CaptureTarget(probe.ENV_SIZE)
-        setting = zone.setting(ENVIRONMENT)
+            target = self._captureTarget = CaptureTarget(size)
         centre = zone.to_world(getattr(setting, 'captureCentre', (0.0, 0.0, 0.0)))
         return self.drawCubeFaces(target, centre, faces, frames, lighting, whole, zone.zone)
 
     def drawCubeFaces(self, target: CaptureTarget, centre: Any, faces: Sequence[int],
                       frames: Sequence[Any], lighting: Any, whole: bool,
-                      zone: Any = None) -> bool:
+                      zone: Any = None, depth: Any = None) -> bool:
         """Draw ``faces`` of the cube ``target`` holds, seen from ``centre`` in the world.
 
         ``zone`` is the zone whose own environment the capture is drawn without, or None
-        for a capture the scene's environment lights. False where there was nothing to
+        for a capture the scene's environment lights. ``depth`` is a
+        :class:`~OpenGLContext.passes.zoneprobes.DepthCapture` that is given the planes of
+        the projection and each face's depth as it is drawn. False where there was nothing to
         draw from. What drawing raises is raised, with the caller's target, view and
         program put back.
         """
@@ -997,6 +1010,8 @@ class ZonesMixin(PassResources):
         gathered = self.frameGather()
         near, far = self._captureDepth(template)
         projection = shadowmath.cube_projection(near, far)
+        if depth is not None:
+            depth.near, depth.far = float(near), float(far)
         active = self.activeFrame
         # A capture is seen from somewhere no mirror was drawn for, so the
         # mirrors in it show the probe rather than another view's reflection.
@@ -1026,6 +1041,8 @@ class ZonesMixin(PassResources):
                 shader.set_hdr_output(True)
                 PBRMesh.reset_draw_state(self)
                 self.shaderRenderOpaque(records, None)
+                if depth is not None:
+                    depth.faces.append(target.read_depth())
             completed = True
         finally:
             target.end(whole=whole and completed)

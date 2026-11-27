@@ -1,0 +1,227 @@
+Light-probe grids
+=================
+
+.. rst-class:: introduction
+
+A lightmap lights the surfaces that were there when the world was baked. A character, a vehicle or a door has
+no lightmap coordinates, and a ``LightProbeGrid`` lights it. The grid is a box of probes, each holding the light
+that reaches its point from every direction as nine spherical-harmonic coefficients of colour, and optionally
+the distance to the nearest surface in every direction. A surface inside the box is lit by the probes around it.
+
+.. _probegrid-document:
+
+A grid in a document
+--------------------
+
+``LightProbeGrid`` is a node of the engine's ``OpenGLContext`` component, so an X3D document of any encoding
+names it (:ref:`x3d-node-samples`):
+
+.. code-block:: xml
+
+   <component name="OpenGLContext" level="1"/>
+   ...
+   <LightProbeGrid center="0 1.5 0" size="6 3 4" resolution="4 2 3"
+                   irradiance='"hall.probes"' visibility='"hall.visibility"'/>
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Field
+     - Type, default
+     - Meaning
+   * - ``center``, ``size``
+     - SFVec3f, ``0 0 0`` and ``8 4 8``
+     - The box in metres. A negative size is its magnitude.
+   * - ``resolution``
+     - SFVec3f, ``5 3 5``
+     - Probes along x, y and z, rounded to whole numbers of at least 1. The first and last probe of an axis are on
+       the box's faces; an axis with one probe puts it at the centre.
+   * - ``irradiance``
+     - MFString, empty
+     - The file of coefficients, or a ``data:`` URL, read in the background relative to the document. A grid with
+       no irradiance lights nothing.
+   * - ``visibility``
+     - MFString, empty
+     - The file of distance records. Without it the probes around a surface are weighted by position alone.
+   * - ``bias``
+     - SFFloat, 0.2
+     - Metres a surface is moved along its normal before its lookup, which keeps a surface from reading the probes
+       behind it.
+   * - ``intensity``
+     - SFFloat, 1
+     - A multiplier on the grid's light.
+   * - ``interpolation``
+     - SFString, ``TRILINEAR``
+     - ``TRILINEAR`` blends eight probes; ``TETRAHEDRAL`` four, which is half the probe reads and
+       shows creases on smooth surfaces and more places where visibility rejects all four.
+   * - ``probesPerFrame``
+     - SFInt32, 0
+     - Probes captured again each frame; see :ref:`probegrid-fresh`.
+   * - ``enabled``
+     - SFBool, true
+     - False leaves the node in place and the grid unused.
+
+The box is placed by the transforms above the node through its centre. Their rotation and scale do not turn or
+resize it, because the lookup is made in an axis-aligned frame. One grid lights a frame: the first filled one in the
+scene.
+
+From Python, ``set_probes(coefficients, tiles)`` holds data made in memory, ``embed()`` writes it into the url
+fields as ``data:`` URLs so a document carries it, and ``sample(points, normals)`` answers what the shader would.
+
+.. _probegrid-lighting:
+
+How a surface is lit
+--------------------
+
+For a fragment at a point with normal ``n``, the shader moves the point ``bias`` metres along ``n`` and takes the
+probes of the cell it is in: eight with trilinear weights, or four of the cell's six tetrahedra. Each probe's weight
+is the product of
+
+- the probe's place in the cell (the trilinear or tetrahedral weight),
+- how far the probe is in front of the surface, ``((cos + 1) / 2)^2 + 0.2`` with ``cos`` the angle between the
+  normal and the direction to the probe,
+- the probe's visibility of the point, where the grid has records: Chebyshev's bound on the stored mean and mean
+  squared distance in the direction of the point, cubed, held to at least ``1e-6``. A point nearer than the mean
+  distance sees the probe fully; a point beyond a wall of no spread sees none of it.
+
+The light is the weighted mean of each probe's irradiance for ``n`` (the nine coefficients are stored already
+convolved with the cosine lobe, so one dot product with the nine basis values gives ``E / pi``), clamped at zero,
+multiplied by ``intensity``. A receiver hidden from every probe still blends them by position.
+
+The grid lights the diffuse term. Where it covers a fragment it takes the place of the environment's diffuse light:
+
+- Coverage is 1 inside the box and eases to 0 over one probe spacing outside it (half the box for a single probe).
+- A fragment inside a zone with an environment probe of its own is lit by the zone's capture, and the grid takes the
+  share the zones leave: the grid's weight is the coverage times one minus the zones' own shares.
+- A surface that a lightmap or a ``LightGrid`` lights is not lit by the probe grid.
+
+The grid has no specular term. The probes' reflection is scaled by the ratio of the grid's diffuse light to the
+probe's own, by luminance, held between 0 and 1 and eased in by the coverage. A dark corner stops reflecting a bright
+room, and a probe with no diffuse light of its own is left as it is.
+
+``shaders/_probegrid_inc.glsl`` is the shader's side. ``OpenGLContext.passes.probegrid`` is the same arithmetic in
+NumPy (spherical-harmonic projection by exact texel solid angle, the layout and weights, visibility records and the
+whole lookup), and the shader is held to it by a rendered test.
+
+.. _probegrid-bake:
+
+Baking
+------
+
+``bake_probe_grid(context, grid)`` mirrors ``bake_zone_lights``. It stands the camera at each probe, has the pass
+capture the scene into a cube of 64 texels a face with the distance to what each texel shows, projects the cube to
+coefficients and a visibility tile, and writes the result into the node:
+
+.. code-block:: python
+
+   from OpenGLContext.passes.probegridbake import bake_probe_grid
+
+   class Baker(Context):
+       windowSystemName = 'offscreen'
+       renderer = 'pbr'
+       def OnInit(self):
+           self.sg = sceneGraph(children=[sky, sun, world, grid])
+
+   with Baker(size=(256, 256)) as context:
+       bake_probe_grid(context, grid, bounces=2)
+   grid.embed()
+
+``bounces`` (2 by default) is how many times the grid is baked. The first pass is lit by the environment and the
+scene's lights, and each later one by the grid the pass before made, which adds the light bouncing once more off the
+surfaces. ``size`` is the width of a capture's face; ``before_frame(point)`` and ``frames_before`` let a world that
+streams in around the camera arrive before a capture; ``progress(done, total)`` is called after each probe of each
+bounce. The grid keeps the last pass's data.
+
+A visibility record is the mean distance and mean squared distance to the nearest surface, gathered over the cube's
+texels around each of 36 octahedral directions with weights of solid angle and the cosine to the power 50, and held
+at twice the box's diagonal (sky and anything farther are that distance).
+
+.. _probegrid-fresh:
+
+Keeping a grid fresh
+--------------------
+
+A grid with ``probesPerFrame`` above 0 has that many probes captured each frame by the render pass, the ones nearest
+the camera and the scene's point and spot lights first (``ProbeSchedule``), and each probe again after one sweep of
+the grid. A node with no data is filled once every probe has been captured, so it never lights with a half-made
+grid, and a node with data is updated a few probes at a time; the context uploads only the probes that changed.
+Each capture is six draws of the scene, so the rate is a cost the application chooses, and a frame is drawn every
+frame while it is above 0. Probes recaptured this way are lit by the grid as it stands, which adds a bounce over
+time.
+
+.. _probegrid-gltf:
+
+In a glTF document
+------------------
+
+A node tagged with the ``probegrid`` kind of ``OGLC_hook`` is a ``LightProbeGrid`` centred on the node's origin:
+
+.. code-block:: json
+
+   {"OGLC_hook": {"kind": "probegrid", "size": [6, 3, 4], "resolution": [4, 2, 3],
+                  "irradiance": "hall.probes", "visibility": "hall.visibility"}}
+
+The parameters are ``size``, ``resolution``, ``bias``, ``intensity`` and ``interpolation`` of the node, and
+``irradiance`` and ``visibility``, each a ``data:`` URI or a file beside the document. A file that does not read, or
+holds other counts than ``resolution``, leaves the grid empty with one warning. The node's children are kept.
+``OpenGLContext.scenegraph.probegridhooks.hook_for(grid)`` writes the block a grid loads back from, with its data as
+``data:`` URIs. See :ref:`hooks` and :doc:`extensions/OGLC_hook`.
+
+.. _probegrid-file:
+
+The data files
+--------------
+
+An irradiance file and a visibility file share one layout, little-endian:
+
+.. list-table::
+   :widths: auto
+
+   * - 4 bytes
+     - ``OGPG``
+   * - 1 byte each
+     - version (1), kind (1 irradiance, 2 visibility)
+   * - 2 bytes
+     - zero
+   * - 12 bytes
+     - probe counts along x, y, z, three uint32
+   * - then
+     - half floats. Irradiance: per probe 9 coefficients of RGB (27 values). Visibility: per probe an 8 x 8 tile of
+       (mean distance, mean squared distance); the tile's outer texel is the border the octahedral map is filtered
+       through, and holds the texels across the map's fold.
+
+Probes are in the grid's order, ``i + nx * (j + ny * k)``. A file is read only if its length is the header plus
+exactly the values its counts name and it holds at most 262144 probes. ``OpenGLContext.loaders.probegridfile``
+reads and writes them. A probe is 54 bytes of coefficients and 256 bytes of visibility, so a grid of 32 by 8 by 32
+probes is 0.4 MB and 2.1 MB.
+
+On the GPU the coefficients are a 3D texture of ``9 * nz`` slices, probe ``(i, j, k)`` coefficient ``n`` at texel
+``(i, j, 9k + n)``, and the visibility an atlas ``8 * nx`` wide and ``8 * ny * nz`` tall. A driver whose texture
+limits are below those sizes does not make them, and the grid is not used.
+
+.. _probegrid-zones:
+
+Zone captures
+-------------
+
+A zone that captures its environment (:doc:`zones`) takes a probe of 128 texels a face by default. ``captureSize``
+of its ``ZoneEnvironment`` (``capture.size`` in ``OGLC_zone``) asks for another: a request is rounded down to a
+power of two from 32 to 512. A face of 64 costs a quarter of the memory of one of 128.
+
+Configuration
+-------------
+
+``ContextDefinition.probeGrid`` (environment ``OPENGLCONTEXT_PROBE_GRID``, :doc:`environment`) is on by default,
+and a scene with no grid pays nothing. Off, every surface is lit by the environment's diffuse light.
+
+Limits
+------
+
+- The grid lights the opaque draws of a program that has the ``probe-grid`` part. The part needs two fragment
+  samplers (units 38 and 39) and is compiled into the variants the frame needs (``shaderFeatures`` ``auto``) even
+  where the program holding every other part has none left. Blended and transparent draws are drawn with that
+  program and take the environment's diffuse light.
+- It is a feature of the OpenGL passes; the WebGPU pass draws without it.
+- Metals have no diffuse light, so a metal in a scene with no environment shows no light from the grid.
+- Spherical harmonics of three bands rings below zero beside a bright patch and the lookup clamps it.

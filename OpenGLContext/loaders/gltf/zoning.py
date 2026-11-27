@@ -249,16 +249,18 @@ def _environment(block: object, values: DocumentValues) -> Optional[ZoneEnvironm
         return None
     raw = block.get('capture', False)
     centre: tuple[float, ...] = (0.0, 0.0, 0.0)
+    size = 0
     if isinstance(raw, dict):
         centre = values.vector(raw.get('position'), centre,
                                'the environment capture position')
+        size = values.integer(raw.get('size'), 0, 'the environment capture size', minimum=0)
         capture = True
     else:
         capture = values.flag(raw, False, 'the environment capture')
     return ZoneEnvironment(
         intensity=values.number(block.get('intensity'), 1.0,
                                 'the environment intensity', minimum=0.0),
-        capture=capture, captureCentre=centre)
+        capture=capture, captureCentre=centre, captureSize=size)
 
 
 def _reverb(block: object, values: DocumentValues) -> Optional[ZoneReverb]:

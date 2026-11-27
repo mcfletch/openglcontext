@@ -220,6 +220,39 @@ change to the lightmap format.
 | 10 WebGPU and GLES parity | See "WebGPU parity" where an agent has written it; the GLES backend refuses the G-buffer options below seven draw buffers. |
 | 11 SSGI | No go for now. It needs the base colour of each surface (the G-buffer's eight draw buffers are used; attachment 1, the object id, is the one to give up while the G-buffer is written), costs a search at the size of the occlusion one, and the measured 4K costs above (occlusion 1.6 ms, reflections 3.7 ms over the HDR wrap) leave it for after the occlusion and reflection costs are brought down. |
 
+## Progress: the light-probe grid (branch `probe-grid`, 2026-11-27)
+
+Phase 7 is built on `temporal-lighting`, with tests, and phase 8 is not:
+
+- `passes/probegrid.py` (NumPy, no GL): L2 projection of a radiance cube by exact texel solid angle
+  (reconstruction error 0.008 per cent of a band-2 radiance at 64 texels a face, 0.03 per cent at 32),
+  cosine-lobe convolution, trilinear and tetrahedral weights, Chebyshev visibility with octahedral
+  records and tiles, the whole lookup, `ProbeSchedule`, probe normalisation.
+- `shaders/_probegrid_inc.glsl`: the lookup, held to the NumPy one by rendered tests in both modes, with
+  visibility and with the zone share. `pbr.frag` takes an include and one block beside the `LightGrid`
+  block.
+- `LightProbeGrid` (fields `center`, `size`, `resolution`, `irradiance`, `visibility`, `bias`,
+  `intensity`, `interpolation`, `probesPerFrame`, `enabled`): X3D in the `OpenGLContext` component, the
+  `probegrid` `OGLC_hook` kind ([GLTF-ENGINE-HOOKS.md](GLTF-ENGINE-HOOKS.md)), the data file
+  (`loaders/probegridfile.py`) and `docs/samples/nodes/LightProbeGrid.x3d`.
+- `bake_probe_grid(context, grid)` (`passes/probegridbake.py`): per-probe cube captures with depth,
+  multi-bounce, visibility from the depth cube; `ProbeUpdater` keeps probes fresh a few a frame.
+- Zone captures: `ZoneEnvironment.captureSize` (default 128, from 32 to 512), `IBLProbe.convolve` takes
+  the cube's size.
+- `docs/probegrid.rst`.
+
+Open:
+
+- Phase 8: the editor's bake commands and the 3D Tiles output of grids per tile, in
+  `openglcontext-editor`. The engine side is `bake_probe_grid`, `probegridfile` and the hook.
+- Eight probes a pass through an array of cameras (the batching line of the design) is not built; each
+  probe is one cube capture of six draws.
+- The WebGPU pass draws without the grid. Blended and transparent draws use the program holding every
+  part that fits and take the environment's diffuse light.
+- The grid has no specular term of its own; it scales the probes' reflection.
+- The reference comparison a character crossing a street is held to is made on a room: the grid
+  between probes against a capture made at that point, within 20 per cent of the peak.
+
 ## Why this belongs in the engine
 
 The 4K frame is GPU-bound in the demos. [FRAME-TIME-HEADROOM.md](FRAME-TIME-HEADROOM.md) records

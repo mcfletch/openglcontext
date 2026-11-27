@@ -463,6 +463,12 @@ Worlds and content
   by priority, weighted per fragment, captured into probe layers, and handed
   to the audio and physics engines.
 
+- :doc:`Light-probe Grids <probegrid>` -- a box of probes holding spherical-harmonic
+  irradiance and visibility records that lights what moves: the node in X3D
+  and glTF, how a surface blends the probes around it, baking a grid from the
+  scene, keeping probes fresh as frames are drawn, the data files and the
+  capture size of a zone's probe.
+
 - :doc:`Water <water>` -- lakes, rivers and choppy weather from one wave field
   computed from world position and time and applied in the vertex shader,
   glints as a river's level of detail, and the view from underwater, where the

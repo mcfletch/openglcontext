@@ -41,6 +41,7 @@ EXTENSION_NODES = {
     'CoordinateDeformer': ('OpenGLContext.scenegraph.coordinatedeformer', 'CoordinateDeformer'),
     'Cloth': ('OpenGLContext.scenegraph.softnodes', 'Cloth'),
     'Ragdoll': ('OpenGLContext.scenegraph.softnodes', 'Ragdoll'),
+    'LightProbeGrid': ('OpenGLContext.scenegraph.lightprobegrid', 'LightProbeGrid'),
     'Teapot': ('OpenGLContext.scenegraph.teapot', 'Teapot'),
     'HDRBackground': ('OpenGLContext.scenegraph.hdrbackground', 'HDRBackground'),
     'Lightmap': ('OpenGLContext.scenegraph.lightmap', 'Lightmap'),

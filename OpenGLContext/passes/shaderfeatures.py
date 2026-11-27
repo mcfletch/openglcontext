@@ -45,10 +45,11 @@ log = logging.getLogger(__name__)
 #: maps of the glTF material extensions (iridescence thickness, transmission and the like);
 #: ``texture-layers`` an X3D appearance's texture layers and projectors;
 #: ``planar-reflection`` the reflection atlas; ``zone-probes`` a zone's own environment
-#: probe; ``volume-scatter`` the volume scattering buffer.
+#: probe; ``volume-scatter`` the volume scattering buffer; ``probe-grid`` a LightProbeGrid's
+#: coefficients and visibility records.
 SHADER_FEATURES: tuple[str, ...] = (
     'clearcoat', 'sheen', 'transmission', 'extension-textures', 'texture-layers',
-    'planar-reflection', 'zone-probes', 'volume-scatter')
+    'planar-reflection', 'zone-probes', 'volume-scatter', 'probe-grid')
 
 #: The ``shaderFeatures`` value that has each shape drawn with a program holding the parts it needs.
 AUTOMATIC = 'auto'
@@ -259,15 +260,18 @@ def _compute_shape_needs(shape: Any) -> frozenset[str]:
     return needed
 
 
-def frame_needs(*, environment_zones: bool = False, projectors: bool = False) -> frozenset[str]:
+def frame_needs(*, environment_zones: bool = False, projectors: bool = False,
+                probe_grid: bool = False) -> frozenset[str]:
     """The parts the frame adds to what every draw needs
 
-    A zone with an environment of its own is read by the draws inside it, and a texture
-    projector lights every draw it reaches.
+    A zone with an environment of its own is read by the draws inside it, a texture
+    projector lights every draw it reaches, and a probe grid lights all that it covers.
     """
     needed: set[str] = set()
     if environment_zones:
         needed.add('zone-probes')
+    if probe_grid:
+        needed.add('probe-grid')
     if projectors:
         needed.add('texture-layers')
     return _closed(needed)

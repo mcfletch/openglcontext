@@ -1,0 +1,196 @@
+"""Baking a LightProbeGrid from captures of the scene, and keeping a few of its probes fresh as a frame is drawn.
+
+:func:`bake_probe_grid` mirrors :func:`~OpenGLContext.passes.zonebake.bake_zone_lights`: it stands the
+camera at each probe, has the render pass capture the scene into a cube (colour and the distance to what each
+texel shows), projects the cube to spherical harmonics and a visibility record
+(:func:`~OpenGLContext.passes.probegrid.bake_capture`), and writes the result into the grid node. A grid is
+baked ``bounces`` times; each pass after the first draws the scene lit by the grid the pass before made, which
+adds the light bouncing once more off the surfaces. ::
+
+    class Baker(Context):
+        windowSystemName = 'offscreen'
+        renderer = 'pbr'
+        def OnInit(self):
+            self.sg = sceneGraph(children=[sky, sun, world, grid])
+
+    with Baker(size=(256, 256)) as context:
+        bake_probe_grid(context, grid)
+    grid.embed()                     # or write the data to files and name them in the grid's urls
+
+A grid whose ``probesPerFrame`` is above 0 is kept up to date by :class:`ProbeUpdater`, which the render
+pass steps each frame (:meth:`~OpenGLContext.passes.probegridpass.ProbeGridMixin.updateProbeGrids`): it
+asks for that many captures a frame, the probes nearest to the camera and the scene's lights first
+(:class:`~OpenGLContext.passes.probegrid.ProbeSchedule`), and writes the arrivals into the node. A node
+with no data yet is filled once every probe has been captured, so it never lights with a half-made grid.
+"""
+from __future__ import annotations
+
+import logging
+import math
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Any, Optional
+
+import numpy as np
+
+from OpenGLContext.passes import probegrid
+from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
+
+log = logging.getLogger(__name__)
+
+__all__ = ['BOUNCES', 'FRAMES_BEFORE', 'FRAMES_PER_PROBE', 'SIZE', 'ProbeGridBake', 'ProbeUpdater',
+           'bake_probe_grid', 'capture_distance']
+
+#: Texels on a side of each face of a probe's capture.
+SIZE = 64
+
+#: How many times a grid is baked: the first lit by the environment alone, each later one by the grid before.
+BOUNCES = 2
+
+#: The frames drawn at a probe before its capture is asked for, for a world that streams in around the camera.
+FRAMES_BEFORE = 2
+
+#: The frames a capture is given before it is given up.
+FRAMES_PER_PROBE = 10
+
+Point = tuple[float, float, float]
+
+
+def capture_distance(grid: LightProbeGrid) -> float:
+    """The farthest distance a visibility record keeps for ``grid``: twice the box's diagonal, at least a metre.
+
+    Sky and anything farther are held at it, which keeps the variance of a probe that sees open sky
+    from being dominated by the draw distance.
+    """
+    return max(1.0, 2.0 * float(np.linalg.norm(grid.layout.size)))
+
+
+@dataclass
+class ProbeGridBake:
+    """What a bake made: the probes' coefficients ``(count, 9, 3)`` and visibility tiles ``(count, 8, 8, 2)``."""
+
+    coefficients: np.ndarray
+    tiles: np.ndarray
+    bounces: int
+
+
+def bake_probe_grid(context: Any, grid: LightProbeGrid, size: int = SIZE, bounces: int = BOUNCES,
+                    frames_before: int = FRAMES_BEFORE, frames_per_probe: int = FRAMES_PER_PROBE,
+                    before_frame: Optional[Callable[[Point], None]] = None,
+                    progress: Optional[Callable[[int, int], None]] = None) -> ProbeGridBake:
+    """Capture every probe of ``grid`` from ``context``'s scene and write the result into the node.
+
+    ``context`` is an open context (an offscreen one, usually) whose scene holds the world and the grid.
+    ``size`` is the width of a capture's faces. ``before_frame(point)`` is called before each frame with the
+    camera's position, for a world that streams in; ``frames_before`` frames are drawn at a probe before its
+    capture is asked for. ``progress(done, total)`` is called after each probe of each bounce. The node's
+    data is cleared first, so the first bounce is lit by the environment and the scene's lights alone.
+    ``RuntimeError`` where the context drew no render pass that captures, or a capture was not drawn within
+    ``frames_per_probe`` frames. The grid keeps the last bounce's data and its visibility.
+    """
+    from OpenGLContext.passes import probegridpass, renderpass
+    context.OnDraw(force=1)
+    flat = renderpass.current_pass()
+    if flat is None or not hasattr(flat, 'requestMirrorProbe'):
+        raise RuntimeError('the context drew no render pass that captures probes')
+    positions = probegridpass.world_positions(grid, _matrix_of(flat, grid))
+    cap = capture_distance(grid)
+    count = len(positions)
+    grid.set_probes(None)
+    coefficients = np.zeros((count, 9, 3), dtype='f4')
+    tiles = np.zeros((count, 8, 8, 2), dtype='f4')
+    total = count * max(1, int(bounces))
+    for bounce in range(max(1, int(bounces))):
+        for index, centre in enumerate(positions):
+            point = (float(centre[0]), float(centre[1]), float(centre[2]))
+            faces, distances = _capture(context, flat, point, int(size), cap, frames_before, frames_per_probe,
+                                        before_frame)
+            coefficients[index], tiles[index] = probegrid.bake_capture(faces, distances)
+            if progress is not None:
+                progress(bounce * count + index + 1, total)
+        grid.set_probes(coefficients.copy(), tiles.copy())
+    return ProbeGridBake(coefficients, tiles, max(1, int(bounces)))
+
+
+def _matrix_of(flat: Any, grid: LightProbeGrid) -> Optional[np.ndarray]:
+    """The matrix of ``grid``'s path in ``flat``'s scene, or None where the pass has not found it."""
+    for path in flat.paths.get(LightProbeGrid, ()):
+        if path[-1] is grid:
+            return np.asarray(path.transformMatrix(), dtype='d')
+    return None
+
+
+def _capture(context: Any, flat: Any, point: Point, size: int, cap: float, frames_before: int,
+             frames_per_probe: int, before_frame: Optional[Callable[[Point], None]]) -> tuple[np.ndarray, np.ndarray]:
+    """Draw the scene into a cube at ``point``: the radiance faces and the distance faces, each ``(6, size, size)`` deep."""
+    context.platform.setPosition(point)
+    for _ in range(max(0, int(frames_before))):
+        if before_frame is not None:
+            before_frame(point)
+        context.OnDraw(force=1)
+    request = flat.requestMirrorProbe(point, size, depth=True)
+    for _ in range(max(1, int(frames_per_probe))):
+        if before_frame is not None:
+            before_frame(point)
+        context.OnDraw(force=1)
+        if request.settled:
+            break
+    if request.faces is None or request.depth is None:
+        raise RuntimeError('the probe at %r was not captured' % (point,))
+    distances = probegrid.depth_to_distance(request.depth.stacked(), request.depth.near, request.depth.far, cap)
+    return request.faces, distances
+
+
+class ProbeUpdater:
+    """The recapture of a grid's probes a few a frame, with no GL.
+
+    ``grid`` is the node; ``per_frame`` how many probes are asked for in a frame; ``positions`` the probes'
+    places in the world. :meth:`wanted` answers the probes to capture now; :meth:`arrived` takes a capture of
+    one of them; :meth:`commit` writes what arrived into the node. A node without data is filled in one write
+    once every probe has arrived, and updated a frame's arrivals at a time after that.
+    """
+
+    def __init__(self, grid: LightProbeGrid, per_frame: int, positions: np.ndarray) -> None:
+        self.grid = grid
+        self.counts = grid.counts
+        self.schedule = probegrid.ProbeSchedule(
+            positions, per_frame, max_age=max(1, math.ceil(len(positions) / max(1, int(per_frame)))))
+        self._coefficients = np.zeros((len(positions), 9, 3), dtype='f4')
+        self._tiles = np.zeros((len(positions), 8, 8, 2), dtype='f4')
+        self._seen = np.zeros(len(positions), dtype=bool)
+        self._arrived: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+
+    @property
+    def per_frame(self) -> int:
+        """How many probes are asked for in a frame."""
+        return self.schedule.per_frame
+
+    def matches(self, grid: LightProbeGrid, per_frame: int, positions: np.ndarray) -> bool:
+        """Whether this updater still describes ``grid`` as it is: its counts, its rate and where its probes are."""
+        return (grid.counts == self.counts and int(per_frame) == self.per_frame
+                and positions.shape == self.schedule.positions.shape
+                and bool(np.allclose(positions, self.schedule.positions)))
+
+    def wanted(self, camera: Sequence[float], lights: Sequence[Sequence[float]] = ()) -> list[int]:
+        """The probes to capture this frame, nearest to ``camera`` and ``lights`` first."""
+        return self.schedule.batch(camera, lights)
+
+    def arrived(self, index: int, coefficients: np.ndarray, tile: np.ndarray) -> None:
+        """Take the capture of probe ``index``."""
+        self._arrived[int(index)] = (np.asarray(coefficients, dtype='f4'), np.asarray(tile, dtype='f4'))
+
+    def commit(self) -> bool:
+        """Write the arrivals into the node; whether it changed."""
+        if not self._arrived:
+            return False
+        rows = np.array(sorted(self._arrived), dtype=np.intp)
+        for index in rows:
+            self._coefficients[index], self._tiles[index] = self._arrived[int(index)]
+        self._seen[rows] = True
+        self._arrived.clear()
+        grid = self.grid
+        if grid.filled and grid.counts == self.counts:
+            grid.update_probes(rows, self._coefficients[rows], self._tiles[rows])
+        elif bool(self._seen.all()):
+            grid.set_probes(self._coefficients.copy(), self._tiles.copy())
+        return True
