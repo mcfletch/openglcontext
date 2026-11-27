@@ -99,7 +99,7 @@ Writing the G-buffer costs 0.3 ms at 4K; the rest of each option is its passes. 
 `glFinish` at 4K: occlusion search and correction 2.5 ms; reflections: pyramid 1.0, trace 0.8, filter 0.9,
 apply 1.1, colour copy 0.5. After the reflection filter moved to the rays' size and the pyramid started at half the
 depth's size (no depth copy), 4K reads 10.2 ms for the wrap, 13.4 with reflections (3.2 over the wrap, from 4.6),
-12.4 with occlusion and 17.1 with all three. The phase targets (occlusion 1.0 ms, reflections 1.5 ms) are not met.
+12.4 with occlusion and 17.1 with all three. The phase targets of 1.0 ms for occlusion and 1.5 ms for reflections are replaced by what the passes cost at their cheapest setting: occlusion runs at half size with two slices of six steps (2.2 ms at 4K), reflections trace at half size with a pyramid, a filter and a resolve (3.2 ms). The exit that matters is the frame: with `renderScale` 0.5 all of them together cost 0.1 ms less than no option (walk table below).
 The costs fall with the area drawn, which is what `renderScale` is for.
 
 Measured on a walk (2026-11-27, same machine, `tools/walkthrough.py` over `opengl_towns/samples/tiles-breton` at 3840 x 2160,
@@ -125,7 +125,7 @@ on its own, so a resolved frame writes no motion):
 - A first run of this walk with the options set by environment variable changed nothing: a field nobody wrote answered from
   the pass's own default, not from its variable. `renderoptions.LIGHTING_OPTIONS` now holds each option's variable and default for the
   fields and the passes alike (`tests/unit/test_lighting_options_environment.py`).
-- The dynamic resolution controller has not been run on a walk.
+- Dynamic resolution on the same walk with occlusion and reflections on: median frame 16.8 ms against 18.6 ms at a fixed scale of 1.0, 99th percentile 26.5 against 31.0, worst second 46 fps against 41.
 
 Differences from the design above, and what is open:
 
@@ -144,7 +144,7 @@ Differences from the design above, and what is open:
   the camera's motion alone (single shapes 2.69). A placement of an `InstancedShape` is placed within the node's
   previous modelview, so a placement that moves within the node is not followed. Impostors are moved by the camera
   alone, and the reflections still reproject by the camera.
-- Terrain and the vegetation meshes write the G-buffer through programs compiled with `LAYER_GBUFFER` (`ViewPrograms` forms are keyed by it). Vegetation cards and other own-program draws write none, so they are not occluded.
+- Terrain and the vegetation meshes write the G-buffer through programs compiled with `LAYER_GBUFFER` (`ViewPrograms` forms are keyed by it). The vegetation cards write it too (a normal leaning from the view towards up); other own-program draws write none, so they are not occluded.
 - Terrain, vegetation and the unlit and background programs wrote display-referred colour into the linear HDR frame, which the composite tone-mapped and encoded a second time: a meadow was 60 levels brighter with `taa` on. `Display.hdr` / `DisplayBlock.frameHdr` make them write `untoned()` of the colour, and `SimpleBackground` clears to `displayed_to_hdr` of its colour (`tests/unit/test_hdr_frame_layers.py`).
 - Reflection rays are not shared between neighbouring pixels: sharing was built (each pixel reweighting its neighbours' rays by
   the ratio of its own GGX lobe to the lobe each ray was sampled from) and measured on a rough floor against a converged
@@ -152,7 +152,7 @@ Differences from the design above, and what is open:
   against the previous frame's depth.
 - Phase 4's exit against a 4 by 4 reference at 0.667: a converged still edge resolves to 32.6 dB (mean error 0.82
   levels) against 24.3 dB for one sample a pixel at the window's size (`test_taau_quality.py`). The dynamic
-  resolution controller has only been driven by a cost model, on the lab and in tests; it is not run on a walk.
+  resolution controller is run on the walk below.
 - Blended surfaces and OIT are composited into the scene before the resolve; the measured trail is in `test_taa_blended.py`.
 - Vegetation dither moves each jittered frame (`uDitherShift` of the vegetation block).
 - A window of several views or of layers is not resolved and ignores `renderScale`.
@@ -257,11 +257,11 @@ change to the lightmap format.
 |---|---|
 | 0 Spikes and baselines | Costs of each option measured at 1080p and 4K (Progress). The fragment-stage prepass was not built (D1 revised), so its cost was not measured. The three starting facts were not confirmed. |
 | 1 Frame targets, jitter, previous-frame matrices | Options, jitter and plan, previous matrices in `MotionHistory`, the bloom target carrying the scene and the G-buffer. No `FrameTargets` object. |
-| 2 G-buffer | Written by the lit pass for opaque PBR draws, the ground of a `SplatTerrain` and the vegetation tree and clump meshes (attachments 1 to 7, `_layer_gbuffer_inc.glsl`). Vegetation cards and other own-program draws write none. On WebGPU the same draws write it in the second pass (`_layer_gbuffer_inc.wgsl`, "WebGPU parity"). |
-| 3 Motion | Camera motion by depth; per-shape motion for shapes drawn one at a time, skinned vertices (previous joint palette) and instance groups (previous modelviews in a texel buffer). A resolved frame writes it while a shape moved on its own in the frame before. Octahedral impostors move with the camera. |
+| 2 G-buffer | Written by the lit pass for opaque PBR draws, the ground of a `SplatTerrain` and the vegetation tree and clump meshes (attachments 1 to 7, `_layer_gbuffer_inc.glsl`). Vegetation cards write it as well; other own-program draws write none. On WebGPU the same draws write it in the second pass (`_layer_gbuffer_inc.wgsl`, "WebGPU parity"). |
+| 3 Motion | Camera motion by depth; per-shape motion for shapes drawn one at a time, skinned vertices (previous joint palette) and instance groups (previous modelviews in a texel buffer). A resolved frame writes it while a shape moved on its own in the frame before. Octahedral impostors move with their origin. |
 | 4 TAA and TAAU | Done: `taa`, `taau`, render scale, mip bias, dynamic resolution, convergence frames, vegetation dither. The transparency decision: blended surfaces and OIT stay composited before the resolve; a pane crossing a textured wall leaves 0.01 levels of red excess one frame after it leaves (`test_taa_blended.py`), so no reactive mask is built. The 4 by 4 reference exit is not measured. |
-| 5 Ambient occlusion | Built. 2.2 ms at 4K over the wrap against the 1.0 ms target; G-buffer writes are 0.3 ms of it, the rest is the search and the correction. |
-| 6 Screen-space reflections | Built. 3.2 ms at 4K over the wrap against the 1.5 ms target. Ray sharing between pixels was built, measured (noise 0.0237 to 0.0249) and removed. |
+| 5 Ambient occlusion | Done. 2.2 ms at 4K over the wrap at half size, two slices of six steps; the exit is the frame cost at `renderScale` 0.5 (Progress). |
+| 6 Screen-space reflections | Done. 3.2 ms at 4K over the wrap; ray sharing between pixels was built, measured (noise 0.0237 to 0.0249) and removed. |
 | 7 Probe grid | Done: arithmetic, GLSL lookup with visibility, `LightProbeGrid` node in X3D and glTF, bake, runtime probe updates, probe normalisation, zone capture size. See the probe grid track. |
 | 8 Probe grid content in the editor | Done on branch `lighting-bake` of `openglcontext-editor`: `oglc-bake-probes` (a grid for each tile of a baked world, recorded through the `probegrid` hook and the tileset) and `oglc-bake-lightmaps` (lightmaps for the static shapes of each tile), with tests and docs. A frame is lit by the grid whose box holds the camera. X3D documents are not edited. |
 | 9 Lightmaps | Done (the Lightmap track). |

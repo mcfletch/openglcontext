@@ -199,8 +199,8 @@ Limits
   writes nothing. A node that stands for many placements (``InstancedShape``) places its own modelview of the
   frame before within the placements of this frame, so its motion is the node's and the camera's; a placement
   that moves within the node, between one frame and the next, is not followed. A driver with no unit 40 or a
-  frame with more instances in moving groups than a texel buffer addresses draws the rest of them as it draws
-  an octahedral impostor, which stands where it is.
+  frame with more instances in moving groups than a texel buffer addresses draws the rest of them with the
+  camera's motion alone. An octahedral impostor's card moves as the object's origin does.
   On WebGPU a pass of its own draws the motion of the opaque lit shapes that moved, with or without the
   G-buffer options (:ref:`webgpu-motion`); a skinned figure and an instanced group there move by the camera and their modelview alone.
 - A frame the resolve fails to draw is shown as drawn, and the option stays off from then on.
@@ -238,9 +238,9 @@ occlusion). Direct light is not occluded.
 Limits:
 
 - An opaque draw with the PBR program, the ground of a ``SplatTerrain`` and the tree and clump meshes of the vegetation
-  layers write the G-buffer. Their ambient light is the hemisphere light their programs light them with, so occlusion
-  darkens it and nothing else. Vegetation cards (billboards), transparent surfaces, particles and other draws with a
-  program of their own are not occluded; they do occlude, since their depth is in the frame's depth.
+  layers write the G-buffer, and so do the vegetation cards (billboards, with a normal leaning from the view towards
+  up). Their ambient light is the hemisphere light their programs light them with, so occlusion darkens it and nothing
+  else. Transparent surfaces, particles and other draws with a program of their own are not occluded; they do occlude, since their depth is in the frame's depth.
 - Clearcoat, sheen, transmission and the light of lamps and the sun are not occluded.
 - A window of several views is drawn without it.
 - While the option is on, mouse picking uses the region render path in place of the id attachment.
