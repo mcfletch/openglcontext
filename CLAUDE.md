@@ -524,6 +524,15 @@ OpenGLContext/
 │   │                 # frame, drawn as instanced groups -- no device
 │   ├── webgputemporal.py  # temporalAA on WebGPU: the scene target, the history and the
 │   │                 # resolve, with shaders/taa_resolve.wgsl -- docs/renderapi.rst#webgpu-temporal
+│   ├── webgpugbuffer.py  # The G-buffer on WebGPU: its five attachments and the entries of
+│   │                 # pbr_lit.wgsl that write them -- docs/renderapi.rst#webgpu-screen-space
+│   ├── webgpuscreenpass.py  # A full-screen draw over textures read texel by texel, with
+│   │                 # shaders/fullscreen.wgsl: what the screen-space passes are built from
+│   ├── webgpuambientocclusion.py  # ambientOcclusion on WebGPU, with shaders/gtao.wgsl and
+│   │                 # ao_apply.wgsl -- docs/renderapi.rst#webgpu-screen-space
+│   ├── webgpureflections.py  # screenSpaceReflections on WebGPU: the nearest-depth pyramid,
+│   │                 # the trace, the filter and the correction, with shaders/hiz.wgsl and
+│   │                 # ssr_*.wgsl -- docs/renderapi.rst#webgpu-screen-space
 │   └── webgpuoverlay.py  # The HUD and the overlay panels on WebGPU: the batches of
 │                     # ui/draw.py recorded into the frame, with shaders/overlay.wgsl
 │                     # -- docs/renderapi.rst#webgpu-overlay
@@ -792,7 +801,7 @@ OpenGLContext/
 │                     # by family -- docs/text.rst#text-font-library
 ├── shaders/          # GLSL sources (.vert/.frag plus shared _*.glsl includes), and
 │                     # layer_display.wgsl (the display and fog the layer shaders end in),
-│                     # terrain.wgsl, vegetation.wgsl, vegetation_cull.wgsl, particles.wgsl, overlay.wgsl, splats.wgsl, pbr_lit.wgsl, the WebGPU pass's lit surface, taa_resolve.wgsl, its temporal resolve, bloom.wgsl and
+│                     # terrain.wgsl, vegetation.wgsl, vegetation_cull.wgsl, particles.wgsl, overlay.wgsl, splats.wgsl, pbr_lit.wgsl, the WebGPU pass's lit surface, taa_resolve.wgsl, its temporal resolve, gtao.wgsl, ao_apply.wgsl, hiz.wgsl and ssr_*.wgsl, its screen-space passes (with fullscreen.wgsl, octahedral.wgsl and gbuffer_view.wgsl in their modules), bloom.wgsl and
 │                     # ibl.wgsl, transmission.wgsl and oit.wgsl, its post-process,
 │                     # environment probe, glass backdrop and transparency composite
 ├── telemetry/        # A whole session to one file, and back -- docs/telemetry.rst

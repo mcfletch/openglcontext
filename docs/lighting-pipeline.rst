@@ -301,16 +301,20 @@ log says once that the option is off and why.
    * - ``ambientOcclusion``
      - yes
      - yes where the context has 8 draw buffers and 8 colour attachments; ES guarantees 4
-     - no: a frame writes no G-buffer. The lit surface has one colour target; the G-buffer is 40 bytes a sample against
-       the 32 a device guarantees
+     - yes where the device reads a depth texture texel by texel and renders to RG16F, RGBA8 and RGBA16F; the opaque lit
+       surfaces are drawn again into a G-buffer of 28 bytes a sample (:ref:`webgpu-screen-space`)
    * - ``screenSpaceReflections``
      - yes
      - as ``ambientOcclusion``
-     - no: the same G-buffer, and the Hi-Z pyramid, trace and previous-frame buffers on top of it
+     - as ``ambientOcclusion``, and where the device renders to R32F
    * - Own motion of shapes in the G-buffer
      - yes
      - yes
      - no: the history is moved by the camera alone
+
+On WebGPU the two screen-space options correct a window of one view; a window of several views or of layers is drawn without them.
+Pointer events do not stop them. Draws with renderers of their own (terrain, vegetation, particles, splats, volumes, layer
+nodes), glass and blended draws write no G-buffer, as on GL. See :ref:`webgpu-screen-space` for the pass.
 
 On WebGPU a frame is resolved where the window is one view, no pointer event is waiting for a pick and the frame is the
 window's own frame (a capture's drawing is not). Layer nodes (terrain, vegetation, particles, splats, volumes) are drawn

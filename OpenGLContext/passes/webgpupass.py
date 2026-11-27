@@ -1521,6 +1521,9 @@ class WebGPUPass:
         else:
             if self.temporal_wanted(context):
                 self.note('temporal-views', 'temporalAA resolves a window of one view: a window of several views or of layers is drawn without it')
+            if renderoptions.choice(context, 'ambientOcclusion', 'off') != 'off' or renderoptions.flag(context, 'screenSpaceReflections', False):
+                self.note('screen-space-views', 'ambientOcclusion and screenSpaceReflections correct a window of one view: '
+                                                'a window of several views or of layers is drawn without them')
             planned = self.prepare_stack(context, scene, walked, parts, window, bound)
             self.shade_mirror_views(planned, self._stack_mirrors)
             self.shade_mirror_views(planned, [each for each in generated if each.of_frame])

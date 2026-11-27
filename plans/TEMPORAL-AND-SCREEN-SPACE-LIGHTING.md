@@ -115,7 +115,7 @@ Differences from the design above, and what is open:
   scene before it.
 - Vegetation dither moves each jittered frame (`uDitherShift` of the vegetation block).
 - A window of several views or of layers is not resolved and ignores `renderScale`.
-- WebGPU runs `taa` and `taau` and draws the screen-space options as off ("WebGPU parity" below). The GL passes
+- WebGPU runs `taa`, `taau`, `ambientOcclusion` and `screenSpaceReflections` ("WebGPU parity" below). The GL passes
   refuse bloom, the resolve and the screen-space passes where the context cannot render to RGBA16F
   (`float_render_target`), and the screen-space passes where it has fewer than 8 draw buffers or colour attachments.
 - Phase 11 (SSGI) has no go: the costs above are what a decision would be made from.
@@ -220,7 +220,7 @@ change to the lightmap format.
 | 7 Probe grid | Done: arithmetic, GLSL lookup with visibility, `LightProbeGrid` node in X3D and glTF, bake, runtime probe updates, probe normalisation, zone capture size. See the probe grid track. |
 | 8 Probe grid content in the editor | Not done: the bake commands and 3D Tiles output live in `openglcontext-editor`, which this plan did not touch. The engine functions they call exist (`bake_probe_grid`, `probegridfile`). |
 | 9 Lightmaps | Done (the Lightmap track). |
-| 10 WebGPU and GLES parity | See "WebGPU parity" where an agent has written it; the GLES backend refuses the G-buffer options below seven draw buffers. |
+| 10 WebGPU and GLES parity | WebGPU: `taa`, `taau`, the G-buffer pass, `ambientOcclusion` and `screenSpaceReflections` ("WebGPU parity"). The GLES backend refuses the G-buffer options below seven draw buffers. |
 | 11 SSGI | No go for now. It needs the base colour of each surface (the G-buffer's eight draw buffers are used; attachment 1, the object id, is the one to give up while the G-buffer is written), costs a search at the size of the occlusion one, and the measured 4K costs above (occlusion 1.6 ms, reflections 3.7 ms over the HDR wrap) leave it for after the occlusion and reflection costs are brought down. |
 
 ## Progress: the light-probe grid (branch `probe-grid`, 2026-11-27)
@@ -295,8 +295,8 @@ Per option:
 |---|---|---|---|
 | `temporalAA='taa'` | Yes | A scene target and depth of the internal size; the jitter on the frame block's clip matrix; `taa_resolve.wgsl`; two history textures; an HDR composite where bloom is off | 3 days; built |
 | `temporalAA='taau'` with `renderScale` | Yes, with the same changes | As above at `renderScale` of the window; node layers read `NodeFrame.size`, so their pixel measures are in scene pixels; a frame with pointer events is drawn without the option; a sampler bias, which WebGPU lacks, as `textureSampleBias` on the material maps | included; built |
-| `ambientOcclusion='gtao'` | Not yet | The G-buffer: normal, surface and the two light terms written by a second fragment entry of `pbr_lit.wgsl` (40 bytes a sample, so the device's limit raised or the attachments packed); `gtao.wgsl` at half size; the bilateral upsample and apply; the frame's depth sampled | 5 to 7 days |
-| `screenSpaceReflections` | Not yet | The G-buffer above plus motion; a Hi-Z pyramid (a pass a level, WGSL has no `textureGather` on depth mips); the trace, resolve and apply; the previous frame's colour and depth kept | 8 to 10 days after the G-buffer |
+| `ambientOcclusion='gtao'` | Yes (below) | The G-buffer: normal, surface and the two light terms written by a second pass of the opaque lit draws (28 bytes a sample); `gtao.wgsl` at half size; the bilateral upsample and apply; the frame's depth sampled | estimated 5 to 7 days; built |
+| `screenSpaceReflections` | Yes (below) | The G-buffer above; a Hi-Z pyramid (a pass a level, WGSL has no `textureGather` on depth mips); the trace, resolve and apply; the previous frame's colour and depth kept | estimated 8 to 10 days after the G-buffer; built |
 
 Result (branch `webgpu-lighting`, 2026-11-27, llvmpipe through wgpu's Vulkan backend, 64 by 64 and 96 by 96):
 
@@ -314,10 +314,37 @@ Result (branch `webgpu-lighting`, 2026-11-27, llvmpipe through wgpu's Vulkan bac
 - An option a WebGPU context does not apply (`ambientOcclusion`, `screenSpaceReflections`, `dynamicResolution` with
   `taau`, `taa` on a device with no depth texel reads, in a window of several views or with a pointer event) draws as off and
   logs once (`tests/unit/test_webgpu_lighting_options.py`).
-- Not built: the G-buffer attachments of `pbr_lit.wgsl` (a second fragment entry writing normal, surface class and the two
-  image-based light terms, with the device's colour attachment byte limit raised from 32 to 40 or the terms packed), `gtao.wgsl`,
-  `ao_apply.wgsl` and the bilateral upsample (5 to 7 days), and the Hi-Z pyramid, `ssr_*.wgsl` and the previous-frame
-  buffers (8 to 10 days after the G-buffer).
+- Built on the branch `webgpu-gbuffer`: the G-buffer pass, `gtao.wgsl`, `ao_apply.wgsl`, the Hi-Z pyramid, `ssr_*.wgsl` and the
+  previous-frame buffers (results below).
+
+Result (branch `webgpu-gbuffer`, 2026-11-27, llvmpipe through wgpu's Vulkan backend, 96 by 96, measured against the GL passes on llvmpipe):
+
+- The G-buffer pass (`passes/webgpugbuffer.py`, the entries `fragment_gbuffer` and `fragment_instanced_gbuffer`) draws `planned.gbuffer_draws`, the
+  opaque lit `mesh` draws, with depth `equal` and read-only after the colour passes. `@invariant` on the position of `VertexOutput` keeps
+  the depths equal; without it wgpu warns that an `Equal` pipeline can see different depths. `GBUFFER_ONLY` skips the lights.
+  The sphere of `test_gbuffer.py` reads normal, roughness 0.3, metallic 0.8, class 1 and nonzero ambient light on a device
+  (`tests/unit/test_webgpu_gbuffer.py`, 14 cases).
+- Ambient occlusion (`passes/webgpuambientocclusion.py`, `gtao.wgsl`, `ao_apply.wgsl`): both shaders count pixels from the bottom, as the GL
+  passes do, so a texel is the pixel the GL pass computes. On the floor and wall of `test_ambient_occlusion.py` the half-size result is within 0.0005
+  of the GL pass's and the corrected colour identical. On the room of `test_ambient_occlusion_frame.py` the crease darkens by 43.7 levels
+  (GL 44.0) and 97 per cent of the frame is unchanged (GL 97 per cent). The tests keep the GL cases' thresholds.
+- Reflections (`passes/webgpureflections.py`, `hiz.wgsl`, `ssr_trace.wgsl`, `ssr_resolve.wgsl`, `ssr_apply.wgsl`, `ssr_history.wgsl`): the
+  corrected colour of the mirror floor of `test_screen_space_reflections.py` is within 0.0005 of the GL pass's and the specular light it leaves
+  is identical. In the room of `test_screen_space_reflections_frame.py` the lower half's redness (red minus blue) goes from 3.0 to 14.2 after 5
+  frames, on both backends. The pyramid is held to a NumPy reduction at 96 by 96, 37 by 21 and 64 by 17.
+- `passes/webgpuscreenpass.py` is the full-screen draw the passes share.
+
+Differences from the GL passes:
+
+- The G-buffer has no motion and no object id, so reflections reproject by the camera (as on GL for instance groups, skinned meshes and impostors).
+- The G-buffer is a second walk of the opaque lit draws. Its fragments read the material and the environment and skip the lights, so the
+  cost is the vertex work, the material reads and the environment lookups of every opaque lit pixel; it was not timed against the lit pass.
+- A surface hidden by glass, or one a draw with a renderer of its own covers, fails the depth test and has class 0. On GL the attachments
+  of a covered PBR pixel keep what the PBR draw wrote.
+- A frame with pointer events keeps both options (`temporalAA` does not).
+- A document's Phong material writes class 0 on both backends.
+- Open: a timing of the G-buffer pass at 1080p and 4K on a GPU adapter. A skinned draw uses `vertex_skinned` with the same fragment entries and
+  has no test of its own. Surface class 5 for a mirror is written and has no test.
 
 Parity per option:
 
@@ -327,8 +354,8 @@ Parity per option:
 | `taau`, `renderScale` | yes | as `taa` | as `taa` |
 | Texture mip bias | every mipmapped texture | none (no LOD bias on ES) | the material maps of the lit surface |
 | `dynamicResolution` | with timer queries | with timer queries | no |
-| `ambientOcclusion` | yes | with 8 draw buffers and 8 colour attachments | no |
-| `screenSpaceReflections` | yes | with 8 draw buffers and 8 colour attachments | no |
+| `ambientOcclusion` | yes | with 8 draw buffers and 8 colour attachments | where the device reads depth texels and renders to RG16F, RGBA8, RGBA16F |
+| `screenSpaceReflections` | yes | with 8 draw buffers and 8 colour attachments | as `ambientOcclusion`, and where it renders to R32F |
 | Own motion of shapes | yes | yes | no |
 
 ### WebGPU G-buffer, occlusion and reflections: design (branch `webgpu-gbuffer`, 2026-11-27)
@@ -351,7 +378,7 @@ specular weight RGBA8 (4): 28 bytes a sample, inside the guaranteed 32 with no r
 - The pass draws `planned.gbuffer_draws` (the opaque `mesh` draws, instanced groups and crowds included) with a depth test of `equal`
   against the depth the colour passes left, which it holds read-only. A surface the colour passes hid, or one glass overdrew, fails
   the test and keeps class 0. The vertex entry is the lit pass's, so its depth is the same.
-- `ambientOcclusion` turns the frame into the HDR path (a linear RGBA16F scene target, as `bloom` and `temporalAA` do) and the
+- `ambientOcclusion` and `screenSpaceReflections` turn the frame into the HDR path (a linear RGBA16F scene target, as `bloom` and `temporalAA` do) and the
   correction is applied after the G pass and before the temporal resolve or the bloom composite.
 - `webgpuambientocclusion.py` and `shaders/gtao.wgsl`, `ao_apply.wgsl`: the two GL draws, with the arithmetic of `gtao.frag` and
   `ao_apply.frag` and the rows counted from the top.

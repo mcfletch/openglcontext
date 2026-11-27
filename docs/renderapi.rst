@@ -2373,7 +2373,7 @@ resolve's; the resolve is ``shaders/taa_resolve.wgsl``.
 * The resolve writes an RGBA16F history texture of the window's size, whose alpha is the weight the colour has accumulated
   at upscale. The bloom composite reads it, tone-maps it and writes the window's colour target; the overlay
   is drawn after, at the window's size. Where ``bloom`` is off the composite adds no glow.
-* The history is moved by the camera: a WebGPU frame writes no G-buffer, so a surface that moves of its own accord is
+* The history is moved by the camera: a WebGPU frame writes no motion, so a surface that moves of its own accord is
   cut away by the colour box and leaves a short trail.
 * Material maps (base colour, metallic-roughness, normal, occlusion, emissive, light and the extension maps) are
   sampled with ``textureSampleBias`` at ``log2(renderScale) + textureLodBias``, the value in the ``Frame`` block's
@@ -2389,6 +2389,71 @@ resolve's; the resolve is ``shaders/taa_resolve.wgsl``.
 
 Tests: ``tests/unit/test_webgpu_resolve.py`` (the resolve on a device, against a supersampled edge) and
 ``tests/unit/test_webgpu_temporal_frame.py`` (a context frame, and the bounds of ``test_taau_quality.py``).
+
+
+.. _webgpu-screen-space:
+
+Ambient occlusion and screen-space reflections
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``ambientOcclusion`` and ``screenSpaceReflections`` (:ref:`ambient-occlusion`, :ref:`screen-space-reflections`) run on a
+device that reads a depth texture texel by texel and renders to RG16F, RGBA8 and RGBA16F (reflections also need R32F).
+A frame that applies one is drawn as linear HDR into an RGBA16F target, as ``bloom`` and ``temporalAA`` draw it, and the
+corrections are recorded after the colour passes and before the temporal resolve or the bloom composite.
+
+The G-buffer pass
+    A colour pass is the pass of every pipeline of a frame (terrain, vegetation, particles, text, lines), and a pipeline's
+    targets must match its pass, so the lit pass keeps its one colour target. :mod:`OpenGLContext.passes.webgpugbuffer`
+    describes a second pass that draws the frame's opaque lit draws again (instanced groups and crowds included) into five
+    attachments, with the depth the colour passes left held read-only and tested for equality. The pipelines are the lit
+    pipelines with the fragment entries ``fragment_gbuffer`` and ``fragment_instanced_gbuffer`` of ``shaders/pbr_lit.wgsl``;
+    the vertex stage is the lit pass's, with ``@invariant`` on its position so the depths match. The override ``GBUFFER_ONLY``
+    skips the loop over the lights, so the pass reads the material and the environment and takes no shadow samples.
+
+    ======  =========  ====================================================================
+    index   format     holds
+    ======  =========  ====================================================================
+    0       RG16F      the view-space shading normal, octahedral (``shaders/octahedral.wgsl``)
+    1       RGBA8      roughness, metallic, surface class / 255 (1 opaque, 5 planar reflector), base colour luminance
+    2       RGBA16F    the image-based diffuse light the surface reflects, before occlusion
+    3       RGBA16F    the image-based specular light it reflects, before occlusion
+    4       RGBA8      what the specular lobe multiplies the radiance arriving along the reflection by
+    ======  =========  ====================================================================
+
+    The attachments take 28 bytes a sample, inside the 32 a device guarantees. They are the GL G-buffer's without the object
+    id (the pick pass has its own) and the motion (a WebGPU frame has none of its own). A pixel no opaque lit draw owns,
+    because nothing drew it, glass or a draw with a renderer of its own is nearer, or the fragment is unlit or a document's
+    Phong material, is zero: surface class 0, which the passes leave as it was. The textures are the size of the scene
+    target, the window's or ``renderScale`` of it, and ``WebGPUPass.gbuffer_textures`` answers them for a frame that wrote them.
+
+Ambient occlusion
+    :mod:`OpenGLContext.passes.webgpuambientocclusion` records two draws, ``shaders/gtao.wgsl`` at half size and
+    ``shaders/ao_apply.wgsl`` at the scene's size. They are ``gtao.frag`` and ``ao_apply.frag`` with the pixels counted from the
+    bottom, as the GL passes count them, so each texel is the pixel the GL pass computes: on the floor and wall of
+    ``test_ambient_occlusion.py`` the half-size result differs from the GL pass's by at most 0.0005 and the corrected colour by 0.
+    The projection is the one the frame was drawn with, the jittered one under ``temporalAA``.
+
+Reflections
+    :mod:`OpenGLContext.passes.webgpureflections` builds the nearest-depth pyramid (``shaders/hiz.wgsl``, a draw a level over an
+    R32F texture with a mip chain, rows from the bottom), traces one ray a pixel at half size (``ssr_trace.wgsl``), filters and
+    blends the rays (``ssr_resolve.wgsl``) and corrects the colour (``ssr_apply.wgsl``, two targets: the colour and the specular
+    light left uncovered, which the occlusion correction then scales). After the frame is resolved, its colour is copied to a
+    history texture and its depth drawn into an R32F one (``ssr_history.wgsl``) for the next frame's rays. The first frame, a frame
+    after a resize and a frame after the option was off trace nothing. On the mirror floor of ``test_screen_space_reflections.py``
+    the corrected colour differs from the GL pass's by at most 0.0005.
+
+* A window of several views or of layers and a capture's drawing are drawn without the options, and the pass logs once for the
+  windows. A frame with pointer events keeps them.
+* Terrain, vegetation, particles, splats, volumes, text and the other draws with renderers of their own, glass and the draws of
+  the blended passes write no G-buffer: they are neither occluded nor reflecting.
+* An option the device cannot apply says why once and is drawn as off. Where reflections cannot run and occlusion can, occlusion runs.
+* The G-buffer pass walks the opaque lit draws a second time. Occlusion then records 2 full-screen draws, and reflections one
+  draw a level of the pyramid, 4 more (trace, resolve, correction, the kept depth) and a texture copy.
+
+Tests: ``tests/unit/test_webgpu_gbuffer.py`` (the sphere of ``test_gbuffer.py``, instanced draws, document materials),
+``tests/unit/test_webgpu_ambient_occlusion.py`` and ``tests/unit/test_webgpu_screen_space_reflections.py`` (the synthetic
+frames of the GL tests, and the pyramid at odd sizes), ``tests/unit/test_webgpu_ambient_occlusion_frame.py`` and
+``tests/unit/test_webgpu_screen_space_reflections_frame.py`` (context frames), and ``tests/unit/test_webgpu_lighting_options.py``.
 
 
 .. _webgpu-gaps:
