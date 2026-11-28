@@ -51,6 +51,19 @@ At default settings none of it costs anything measurable. The same 4K walk of `t
 The engine is still a forward renderer. The G-buffer is extra attachments written by the lit pass for the options that read
 it.
 
+## Decisions so far
+
+Made by the project's owner; the rest of this document is the evidence they were made from and the evidence still wanted.
+
+| Part | Decision | What is still to find out |
+|---|---|---|
+| Light probe grid | Keep. | |
+| Screen-space reflections | Worth having (a visible gain). Not yet decided against world-space reflections. | Flat surfaces beside the planar reflector and the mirror probe; curved surfaces beside a reflection cube captured at the object (a spike on a teapot). |
+| TAAU | Useful; keep. | |
+| TAA at native size | Leaning against: it seems not worth its cost. Not removed. | Whether anything else needs the machinery it shares with TAAU. |
+| Lightmaps | Not shown to be worth it: no scene yet looks noticeably better lightmapped. | A scene that would, and its comparison. |
+| Ambient occlusion, screen-space GI | Open. | AO in a room lit only from outside, where ambient is most of the light. |
+
 ## Temporal anti-aliasing and upscaling (`taa`, `taau`, `renderScale`)
 
 Static camera, the hall at 1080p, against the 16-sample supersampled frame:
