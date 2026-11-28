@@ -490,3 +490,44 @@ def test_a_sky_over_a_wall_leans_toward_the_sky_and_its_model_runs_a_third_above
     true = (1 + np.sin(np.radians(30))) / 2
     modelled = lightmapcoding.irradiance(*terms, tilt)[0, 0]
     assert modelled / true == pytest.approx(1.33, abs=0.05)
+
+
+def slab_over_floor():
+    """``(points, normals, triangles, facing)``: a floor, a ceiling facing it and a slab standing over half the floor, with the slab's top up."""
+    def quad(y, x0, x1, up):
+        corners = np.array([[x0, y, -1], [x1, y, -1], [x1, y, 1], [x0, y, 1]], float)
+        return np.stack([corners[[0, 1, 2]], corners[[0, 2, 3]]]), np.tile([0.0, 1.0 if up else -1.0, 0.0], (2, 1))
+    pieces = [quad(0.0, -2, 2, True), quad(4.0, -2, 2, False), quad(1.0, 0, 2, True)]
+    triangles = np.concatenate([p[0] for p in pieces])
+    facing = np.concatenate([p[1] for p in pieces])
+    return triangles, facing
+
+
+def test_a_floor_texel_under_a_slab_is_buried_and_one_in_the_open_is_not():
+    triangles, facing = slab_over_floor()
+    points = np.array([[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [1.0, 1.0, 0.0]])
+    up = np.tile([0.0, 1.0, 0.0], (3, 1))
+    buried = bake.buried_points(points, up, triangles, facing, reach=20.0)
+    assert buried.tolist() == [True, False, False]
+
+
+def test_a_texel_is_buried_by_which_way_a_surface_faces_and_not_by_its_winding():
+    triangles, facing = slab_over_floor()
+    flipped = triangles[:, [0, 2, 1]]
+    points = np.array([[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0]])
+    up = np.tile([0.0, 1.0, 0.0], (2, 1))
+    assert bake.buried_points(points, up, flipped, facing, reach=20.0).tolist() == [True, False]
+
+
+def test_a_ray_that_meets_nothing_buries_nothing():
+    triangles, facing = slab_over_floor()
+    out = bake.buried_points([[0.0, 5.0, 0.0]], [[0.0, 1.0, 0.0]], triangles, facing, reach=20.0)
+    assert not out.any()
+    assert not bake.buried_points(np.zeros((0, 3)), np.zeros((0, 3)), triangles, facing, reach=1.0).any()
+
+
+def test_buried_samples_are_dropped_and_a_chart_that_would_have_none_keeps_them():
+    chosen = np.array([10, 11, 12, 13, 14])
+    chart = np.array([0, 0, 0, 1, 1])
+    buried = np.array([True, False, False, True, True])
+    assert bake.drop_buried(chosen, chart, buried).tolist() == [11, 12, 13, 14]

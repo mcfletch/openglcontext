@@ -160,3 +160,27 @@ def test_a_shape_outside_the_scene_or_without_a_physical_material_is_refused():
             lightmapcapture.bake_lightmaps(context, [stranger], bounces=0)
         with pytest.raises(ValueError):
             lightmapcapture.bake_lightmaps(context, [plain], bounces=0)
+
+
+def glow_room():
+    """The box room with its lamp off and its red wall emitting, a white cube standing on the floor: ``(children, receivers)``."""
+    from tests.unit.lightmap_box import box_room
+    children, receivers = box_room()
+    lamp_of(children).on = False
+    red = next(node for node in receivers if tuple(node.appearance.material.baseColor)[0] > 0.5 > tuple(node.appearance.material.baseColor)[1])
+    red.appearance.material.emissiveColor = (0.9, 0.06, 0.05)
+    return children, receivers
+
+
+def test_the_floor_beside_a_cube_is_as_dark_as_its_shadow_from_the_cube_s_foot():
+    """The cube shades the floor beside it from the red wall's light, so the texels along its foot, on either side of its edge, are in shadow. A cube drawn from a texel beside the foot is not clipped by a near plane that reaches past the cube, and one drawn from under the cube sees the wall through its open base and lights no texel."""
+    children, receivers = glow_room()
+    with scene_context(children, size=(64, 64), environment=DARK) as context:
+        baked = lightmapcapture.bake_lightmaps(context, receivers, bounces=3, texels_per_unit=24, sample_step=2, cube_size=16)
+    floor = next(item for item in baked if (item.texels.normal[:, 1] > 0.99).all() and abs(item.texels.position[:, 1]).max() < 1e-6)
+    position, light = floor.texels.position, floor.irradiance
+    along_the_foot = np.abs(position[:, 2] + 0.3) < 0.04
+    in_shadow = light[along_the_foot & (position[:, 0] > 0.3) & (position[:, 0] < 1.0)].min()
+    at_the_foot = light[along_the_foot & (np.abs(position[:, 0] - 0.3) < 2.0 / 24)]
+    assert in_shadow > 0.0
+    assert at_the_foot.max() < 2.0 * in_shadow

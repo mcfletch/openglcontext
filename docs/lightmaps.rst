@@ -207,6 +207,14 @@ terms: the direction is that of the irradiance vector, the directional colour is
 and the ambient is what remains at the surface's own normal, so the surface drawn without a normal
 map receives exactly the irradiance the bake found.
 
+A cube is captured 4 mm above the texel's surface, with a near plane at 1 cm, so a surface within a texel of
+the texel (a box's foot on a floor) is in the picture. A lattice texel that lies inside a solid, because the first
+surface along its normal faces away from it (the floor under a box), is left out of the lattice: a capture
+from there sees the room through the solid's open faces, and the texels beside it take their light from the
+samples around them. A chart whose every lattice texel is inside a solid keeps them. A surface counts as
+facing by its normals, which are what the lit pass shades by, and not by its winding. ``capture='scene'`` draws its
+cubes with the render pass's own near plane, which is further out.
+
 ``capture='gpu'`` draws the cubes with a program of its own (:mod:`OpenGLContext.passes.lightmapgpu`).
 The shapes of the scene are gathered once into one vertex buffer and one index buffer, in the world.
 Each draw of a shape is instanced once for every face of a batch of up to 128 cubes, and each instance

@@ -49,7 +49,11 @@ __all__ = ['BakedShape', 'bake_lightmaps', 'bake_lights', 'capture_cubes', 'mete
 log = logging.getLogger(__name__)
 
 #: How far above a texel's surface its radiance cube is captured from, in the world's units.
-CAPTURE_LIFT = 0.02
+CAPTURE_LIFT = 0.004
+
+#: The near plane of a radiance cube drawn on the GPU. It is past :data:`CAPTURE_LIFT`, so the texel's own surface is not in the
+#: picture, and short of half a texel, so a surface a texel from the texel's is.
+CAPTURE_NEAR = 0.01
 
 #: Frames a capture is given before it is given up.
 #: The cubes :func:`capture_cubes` has one frame draw together.
@@ -248,7 +252,7 @@ class _GpuBounces:
                 progress: Callable[[int, int], None]) -> np.ndarray:
         """The radiance cubes at ``centres``, with each baked shape lit by its entry of ``lightmaps``."""
         lit = [None if index is None else lightmaps[index] for index in self.receiver_of]
-        return self.capture_.capture(centres, self.size, lit, mode=self.flat, sky=self.sky, progress=progress)
+        return self.capture_.capture(centres, self.size, lit, mode=self.flat, sky=self.sky, near=CAPTURE_NEAR, progress=progress)
 
     def close(self) -> None:
         self.capture_.close()
@@ -372,11 +376,14 @@ def bake_lightmaps(context: Any, shapes: Sequence[Any], *, texels_per_unit: floa
     missing = [shape for shape in shapes if shape not in placed]
     if missing:
         raise ValueError('%d of the shapes are not in the context\'s scene or draw no triangles' % len(missing))
-    occluders = []
+    occluders, fronts = [], []
     for shape, matrix in placed.values():
-        positions, _normals, triangles = _world(geometry_arrays(shape.geometry), matrix)
+        positions, normals, triangles = _world(geometry_arrays(shape.geometry), matrix)
         occluders.append(positions[triangles])
+        fronts.append(normals[triangles].sum(axis=1))
     solids = np.concatenate(occluders) if occluders else np.zeros((0, 3, 3))
+    fronts_of = np.concatenate(fronts) if fronts else np.zeros((0, 3))
+    fronts_of /= np.maximum(np.linalg.norm(fronts_of, axis=1, keepdims=True), 1e-12)
     lights = bake_lights(root)
     receivers = []
     for shape in shapes:
@@ -394,6 +401,13 @@ def bake_lightmaps(context: Any, shapes: Sequence[Any], *, texels_per_unit: floa
     switched = [light for light, _path in _nodes([root], nodepath.NodePath([]))
                 if isinstance(light, (lamps.DirectionalLight, lamps.PointLight)) and light.on]
     weights = lightmapbake.ambient_cube_weights(cube_size)
+    reach = 10.0 * max(extent, 1.0)
+    samples = []
+    for receiver in receivers:
+        chosen = lightmapbake.sample_lattice(receiver.texels, receiver.texel_chart, int(sample_step))
+        buried = lightmapbake.buried_points(receiver.texels.position[chosen], receiver.texels.normal[chosen],
+                                            solids, fronts_of, reach, bias=max(1e-4, 1e-3 * extent))
+        samples.append(lightmapbake.drop_buried(chosen, receiver.texel_chart[chosen], buried))
     drawn = _GpuBounces.start(context, placed, receivers, cube_size) if _use_gpu(capture) else None
     try:
         for bounce in range(int(bounces)):
@@ -403,11 +417,8 @@ def bake_lightmaps(context: Any, shapes: Sequence[Any], *, texels_per_unit: floa
                 for receiver, lightmap in zip(receivers, current):
                     receiver.shape.geometry = receiver.geometry
                     lightmap.apply(receiver.shape)
-            samples, centres = [], []
-            for receiver in receivers:
-                chosen = lightmapbake.sample_lattice(receiver.texels, receiver.texel_chart, int(sample_step))
-                samples.append(chosen)
-                centres.append(receiver.texels.position[chosen] + receiver.texels.normal[chosen] * CAPTURE_LIFT)
+            centres = [receiver.texels.position[chosen] + receiver.texels.normal[chosen] * CAPTURE_LIFT
+                       for receiver, chosen in zip(receivers, samples)]
             stage = 'bounce %d' % (bounce + 1)
 
             def captured(done: int, total: int, stage: str = stage) -> None:

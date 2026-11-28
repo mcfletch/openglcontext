@@ -62,9 +62,8 @@ from OpenGLContext.passes.mirrorprobe import FACE_TABLE
 __all__ = [
     'MAX_CHART_ANGLE', 'BakeLight', 'Layout', 'Texels', 'ambient_cube', 'ambient_cube_weights',
     'cube_directions', 'cube_irradiance', 'cube_solid_angles', 'dilate', 'direct_irradiance',
-    'directional_blocked', 'point_blocked',
-    'fit_directional', 'generate_layout', 'interpolate_samples', 'pack_rectangles', 'sample_lattice',
-    'segment_blocked', 'texel_samples', 'uv_islands',
+    'buried_points', 'directional_blocked', 'drop_buried', 'fit_directional', 'generate_layout', 'interpolate_samples',
+    'pack_rectangles', 'point_blocked', 'sample_lattice', 'segment_blocked', 'texel_samples', 'uv_islands',
 ]
 
 #: The angle, in radians, a triangle's normal may differ from its chart's first triangle's.
@@ -439,9 +438,9 @@ class BakeLight:
     cutoff: float = 0.785398
 
 
-def _crossings(origin: np.ndarray, extent: np.ndarray, v0: np.ndarray, edge1: np.ndarray,
-               edge2: np.ndarray) -> np.ndarray:
-    """``(N, T)`` booleans: segment ``n``, from ``origin[n]`` along ``extent[n]``, crosses triangle ``t``.
+def _hits(origin: np.ndarray, extent: np.ndarray, v0: np.ndarray, edge1: np.ndarray,
+          edge2: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """``(N, T)`` booleans and distances: segment ``n``, from ``origin[n]`` along ``extent[n]``, crosses triangle ``t``, at the share ``t`` of its length.
 
     ``origin`` and ``extent`` are ``(N, 3)``; ``v0``, ``edge1`` and ``edge2`` are ``(T, 3)`` and each
     triangle is solid from both sides. A crossing within a millionth of a segment's length of its far
@@ -458,7 +457,13 @@ def _crossings(origin: np.ndarray, extent: np.ndarray, v0: np.ndarray, edge1: np
     v = np.einsum('ntj,ntj->nt', d, qvec) * inverse
     t = np.einsum('tj,ntj->nt', edge2, qvec) * inverse
     crossing: np.ndarray = valid & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 1e-9) & (t < 1 - 1e-6)
-    return crossing
+    return crossing, t
+
+
+def _crossings(origin: np.ndarray, extent: np.ndarray, v0: np.ndarray, edge1: np.ndarray,
+               edge2: np.ndarray) -> np.ndarray:
+    """``(N, T)`` booleans: segment ``n``, from ``origin[n]`` along ``extent[n]``, crosses triangle ``t`` (see :func:`_hits`)."""
+    return _hits(origin, extent, v0, edge1, edge2)[0]
 
 
 def segment_blocked(origins: np.ndarray, targets: np.ndarray, triangles: np.ndarray,
@@ -576,6 +581,72 @@ def directional_blocked(origins: np.ndarray, toward: np.ndarray, triangles: np.n
     return _binned_blocked(flat.min(axis=1), flat.max(axis=1), np.arange(len(triangles)), start,
                            np.arange(len(origins)), _tester(origins, extents, triangles, chunk), bounds,
                            len(origins))
+
+
+def _meets_back_face(origins: np.ndarray, extents: np.ndarray, triangles: np.ndarray, facing: np.ndarray,
+                     chunk: int) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
+    """The ``test`` of :func:`_binned_blocked` for whether the first triangle segment ``origins[i]`` along ``extents[i]`` crosses is seen from behind.
+
+    ``facing[t]`` is the side of triangle ``t`` that is its front, a unit vector; a segment going along it meets the back.
+    """
+    v0 = triangles[:, 0]
+    edge1 = triangles[:, 1] - v0
+    edge2 = triangles[:, 2] - v0
+
+    def test(rays: np.ndarray, near: np.ndarray) -> np.ndarray:
+        answer = np.zeros(len(rays), dtype=bool)
+        step = max(1, chunk // len(near))
+        for begin in range(0, len(rays), step):
+            part = rays[begin:begin + step]
+            crossing, along = _hits(origins[part], extents[part], v0[near], edge1[near], edge2[near])
+            first = np.argmin(np.where(crossing, along, np.inf), axis=1)
+            found = crossing[np.arange(len(part)), first]
+            behind = np.einsum('nj,nj->n', extents[part], facing[near][first]) > 0.0
+            answer[begin:begin + step] = found & behind
+        return answer
+    return test
+
+
+#: The unit a ray direction is rounded to in :func:`buried_points`, so that rays share a grid of triangles: about 5 degrees.
+DIRECTION_STEP = 0.09
+
+
+def buried_points(points: np.ndarray, normals: np.ndarray, triangles: np.ndarray, facing: np.ndarray,
+                  reach: float, bias: float = 1e-3, chunk: int = 1 << 18) -> np.ndarray:
+    """Which of ``points``, each facing along its ``normals``, lie inside a solid: the first triangle a ray from just in front of the point meets is seen from behind.
+
+    ``triangles`` is ``(T, 3, 3)`` and ``facing`` ``(T, 3)`` the unit direction each one's front looks along, which is
+    the way its lighting is computed and not necessarily its winding. A ray runs ``reach`` from ``bias`` in front of
+    the point. A texel under a box standing on a floor meets the box's top from underneath; a texel of the visible
+    floor meets the ceiling's lit side. Rays are grouped by their direction rounded to :data:`DIRECTION_STEP`, which
+    a flat chart has one of, and each group is tested against a grid of the triangles.
+    """
+    points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+    normals = np.asarray(normals, dtype=np.float64).reshape(-1, 3)
+    triangles = np.asarray(triangles, dtype=np.float64).reshape(-1, 3, 3)
+    facing = np.asarray(facing, dtype=np.float64).reshape(-1, 3)
+    buried = np.zeros(len(points), dtype=bool)
+    if not len(triangles) or not len(points):
+        return buried
+    rounded = np.round(normals / DIRECTION_STEP)
+    groups, group_of = np.unique(rounded, axis=0, return_inverse=True)
+    for index, key in enumerate(groups):
+        length = np.linalg.norm(key)
+        if length == 0.0:
+            continue
+        toward = key / length
+        members = np.nonzero(group_of.ravel() == index)[0]
+        origins = points[members] + normals[members] * bias
+        along = np.broadcast_to(toward * reach, origins.shape)
+        across = np.stack(_basis(toward), axis=1)
+        flat = triangles @ across
+        start = origins @ across
+        bounds = (np.minimum(flat.min(axis=(0, 1)), start.min(axis=0)),
+                  np.maximum(flat.max(axis=(0, 1)), start.max(axis=0)))
+        buried[members] = _binned_blocked(
+            flat.min(axis=1), flat.max(axis=1), np.arange(len(triangles)), start, np.arange(len(origins)),
+            _meets_back_face(origins, along, triangles, facing, chunk), bounds, len(origins))
+    return buried
 
 
 def point_blocked(origins: np.ndarray, light: np.ndarray, triangles: np.ndarray,
@@ -777,6 +848,23 @@ def sample_lattice(texels: Texels, chart: np.ndarray, step: int) -> np.ndarray:
             picked = members[[int(np.argmin(np.linalg.norm(where - middle, axis=1)))]]
         chosen.extend(int(i) for i in picked)
     return np.asarray(chosen, dtype=np.int64)
+
+
+def drop_buried(chosen: np.ndarray, chart: np.ndarray, buried: np.ndarray) -> np.ndarray:
+    """``chosen``, the sample indices of :func:`sample_lattice`, less those whose texel is ``buried``, except that a chart keeps its samples where every one is buried.
+
+    ``chart`` and ``buried`` are the chart and the answer of :func:`buried_points` for each of ``chosen``. A buried
+    texel's light is a capture from inside a solid, which is not light that reaches anything; the texels beside it take
+    the light of the samples around them instead.
+    """
+    chosen = np.asarray(chosen, dtype=np.int64)
+    keep = ~np.asarray(buried, dtype=bool)
+    for index in np.unique(chart):
+        mine = chart == index
+        if not keep[mine].any():
+            keep[mine] = True
+    kept: np.ndarray = chosen[keep]
+    return kept
 
 
 #: Texel-by-sample distances held at once by :func:`interpolate_samples`: 4 million, about 32 MB.
