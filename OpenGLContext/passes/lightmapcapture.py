@@ -15,35 +15,36 @@
 :func:`bake_lightmaps` gives each shape a :class:`~OpenGLContext.scenegraph.lightmap.Lightmap`. The
 direct light of the scene's lamps is worked out for every texel, with shadows
 (:func:`~OpenGLContext.passes.lightmapbake.direct_irradiance`). The light that arrives after
-bouncing off other surfaces is read from radiance cubes the render pass captures at a coarse lattice
-of texels (:func:`capture_cubes`, through
-:meth:`~OpenGLContext.passes.zonepass.ZonesMixin.requestMirrorProbe`) and spread over the texels
-between; each further bounce draws the scene lit by the lightmaps the bounce before made, with its
-lamps off. The arithmetic is :mod:`OpenGLContext.passes.lightmapbake`; ``docs/lightmaps.rst`` has
-the limits.
+bouncing off other surfaces is read from radiance cubes captured at a coarse lattice of texels and
+spread over the texels between. Each bounce draws the scene lit by the lightmaps the bounce before made:
+:mod:`~OpenGLContext.passes.lightmapgpu` draws every face of a batch of cubes in one draw of each shape, and
+:func:`capture_cubes` has the render pass draw the scene (through
+:meth:`~OpenGLContext.passes.zonepass.ZonesMixin.requestMirrorProbe`), the first bounce lit by the scene's
+lamps and the later ones by lightmaps with the lamps off. The arithmetic is
+:mod:`OpenGLContext.passes.lightmapbake`; ``docs/lightmaps.rst`` has the limits.
 
-The context needs the PBR pass. Its environment is read as the scene draws it, so a bake of an
-enclosed room wants ``ibl='off'``: the sky's diffuse light reaches every surface of the scene
-unshadowed, and a room baked under it holds that light. A sky the background draws is seen by the
-captures through the openings it is visible through.
+The context needs the PBR pass. A scene capture reads its environment as the scene draws it, so a bake of
+an enclosed room wants ``ibl='off'``: the sky's diffuse light reaches every surface of the scene
+unshadowed, and a room baked under it holds that light. A GPU capture does not draw the environment; a sky the
+background draws is seen by the captures through the openings it is visible through.
 """
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional
 
 import numpy as np
 from PIL import Image
 
-from OpenGLContext.passes import lightmapbake, lightmapcoding
+from OpenGLContext.passes import lightmapbake, lightmapcoding, lightmapgpu
 from OpenGLContext.scenegraph import nodepath
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.lightmap import Lightmap
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 
-__all__ = ['BakedShape', 'bake_lightmaps', 'bake_lights', 'capture_cubes', 'scene_shapes']
+__all__ = ['BakedShape', 'bake_lightmaps', 'bake_lights', 'capture_cubes', 'metered_exposure', 'scene_shapes']
 
 log = logging.getLogger(__name__)
 
@@ -70,6 +71,9 @@ class BakedShape:
     layout: Optional[lightmapbake.Layout]
     #: The texels some triangle covers: where each is in the atlas, its position and normal in the world.
     texels: lightmapbake.Texels
+    #: The light each of those texels holds, a luminance in the lightmap's units (the irradiance on the
+    #: texel's own normal, averaged over the colour channels).
+    irradiance: np.ndarray = field(default_factory=lambda: np.zeros(0))
 
     @property
     def holds_light(self) -> bool:
@@ -184,6 +188,72 @@ def capture_cubes(context: Any, centres: Any, size: int = 16,
     return out
 
 
+#: Frames a bake gives the shapes' textures to load before it draws a capture without them.
+FRAMES_FOR_TEXTURES = 30
+
+
+def _use_gpu(capture: str) -> bool:
+    """Whether a bake draws its cubes with :mod:`~OpenGLContext.passes.lightmapgpu`, for the ``capture`` it was asked for."""
+    if capture not in ('auto', 'gpu', 'scene'):
+        raise ValueError("capture is 'auto', 'gpu' or 'scene', not %r" % (capture,))
+    if capture == 'scene':
+        return False
+    available = lightmapgpu.layer_stage_available() is not None
+    if capture == 'gpu' and not available:
+        raise RuntimeError('the driver cannot draw into the layers of an array texture')
+    return available
+
+
+class _GpuBounces:
+    """A bake's GPU capture: the scene's shapes gathered once, the sky captured once, and the lightmap each draw is lit by."""
+
+    def __init__(self, capture: lightmapgpu.GpuCubeCapture, flat: Any, sky: Optional[np.ndarray],
+                 receiver_of: list[Optional[int]], size: int) -> None:
+        self.capture_ = capture
+        self.flat = flat
+        self.sky = sky
+        self.receiver_of = receiver_of
+        self.size = size
+
+    @classmethod
+    def start(cls, context: Any, placed: dict[Any, tuple[Any, np.ndarray]], receivers: Sequence[Any],
+              size: int) -> '_GpuBounces':
+        from OpenGLContext.passes import renderpass
+        from OpenGLContext.passes.mirrorprobecapture import capture_exposure
+        context.OnDraw(force=1)
+        flat = renderpass.current_pass()
+        if flat is None:
+            raise RuntimeError('the context drew no render pass')
+        baked = {receiver.shape: index for index, receiver in enumerate(receivers)}
+        shapes = []
+        for shape, matrix in placed.values():
+            index = baked.get(shape)
+            shapes.append((shape, matrix, shape.geometry if index is None else receivers[index].geometry))
+        scene = lightmapgpu.CaptureScene.gather(shapes)
+        for _frame in range(FRAMES_FOR_TEXTURES):
+            if not scene.pending_textures(flat):
+                break
+            context.OnDraw(force=1)
+        else:
+            log.warning('%d textures of the scene have not loaded; they are left off the capture', scene.pending_textures(flat))
+        sky = flat.captureSky(size) if hasattr(flat, 'captureSky') else None
+        if sky is not None:
+            sky = sky / capture_exposure(flat)
+        receiver_of = []
+        for draw in scene.draws:
+            receiver_of.append(baked.get(draw.shape))
+        return cls(lightmapgpu.GpuCubeCapture(scene), flat, sky, receiver_of, size)
+
+    def capture(self, centres: np.ndarray, lightmaps: Sequence[Lightmap],
+                progress: Callable[[int, int], None]) -> np.ndarray:
+        """The radiance cubes at ``centres``, with each baked shape lit by its entry of ``lightmaps``."""
+        lit = [None if index is None else lightmaps[index] for index in self.receiver_of]
+        return self.capture_.capture(centres, self.size, lit, mode=self.flat, sky=self.sky, progress=progress)
+
+    def close(self) -> None:
+        self.capture_.close()
+
+
 def _world(arrays: Any, matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """``(positions, normals, triangles)`` of a shape's arrays, placed in the world."""
     positions = arrays.attributes['POSITION'].astype(np.float64) @ matrix[:3, :3] + matrix[3, :3]
@@ -256,6 +326,7 @@ class _Receiver:
         self.direct = np.zeros((len(self.texels.pixel), 3))
         self.vector = np.zeros((len(self.texels.pixel), 3, 3))
         self.lightmap: Optional[Lightmap] = None
+        self.irradiance = np.zeros(len(self.texels.pixel))
 
     def lightmap_from(self, indirect: Optional[np.ndarray]) -> Lightmap:
         """The lightmap of the direct light and ``indirect`` (an ambient cube a texel, or None for none)."""
@@ -263,6 +334,7 @@ class _Receiver:
         if indirect is not None:
             irradiance = irradiance + lightmapbake.cube_irradiance(indirect, self.texels.normal)
             vector = vector + lightmapbake.cube_vector(indirect)
+        self.irradiance = irradiance.mean(axis=1)
         ambient, direction, directional = lightmapbake.fit_directional(vector, irradiance, self.texels.normal)
         first, second, intensity = _images(self.texels, ambient, direction, directional)
         return Lightmap(texture=ImageDataTexture(image=first), directionTexture=ImageDataTexture(image=second),
@@ -271,8 +343,8 @@ class _Receiver:
 
 def bake_lightmaps(context: Any, shapes: Sequence[Any], *, texels_per_unit: float = 16.0,
                    max_size: int = 1024, size: int = 256, bounces: int = 1, sample_step: int = 8,
-                   cube_size: int = 16, progress: Optional[Callable[[str, int, int], None]] = None
-                   ) -> list[BakedShape]:
+                   cube_size: int = 16, capture: str = 'auto',
+                   progress: Optional[Callable[[str, int, int], None]] = None) -> list[BakedShape]:
     """A :class:`BakedShape` for each of ``shapes``, which are shapes of ``context``'s scene.
 
     ``texels_per_unit`` and ``max_size`` lay out a shape without a second texture coordinate set
@@ -282,6 +354,12 @@ def bake_lightmaps(context: Any, shapes: Sequence[Any], *, texels_per_unit: floa
     bounce captures a radiance cube of ``cube_size`` texels a face at every ``sample_step``-th texel of
     each chart and spreads the result over the texels between.
 
+    ``capture`` says how the cubes are drawn: ``'gpu'`` draws them from the lightmaps of the bounce
+    before with a program of its own (:mod:`~OpenGLContext.passes.lightmapgpu`), every face of a batch of
+    cubes in one draw of each shape, and it is the first bounce's too, lit by the direct light the lightmaps hold;
+    ``'scene'`` has the render pass draw the scene (:func:`capture_cubes`), the first bounce lit by the scene's lamps;
+    ``'auto'`` is ``'gpu'`` where the driver can draw into the layers of an array texture and ``'scene'`` otherwise.
+
     The scene's lamps that are on and the triangles of every shape in it are the direct light and
     the shadows. The shapes the scene is left as it was found; :meth:`BakedShape.install` gives a
     shape its lightmap. A shape the scene has that is not in ``shapes`` is not lit by the bounces,
@@ -290,8 +368,8 @@ def bake_lightmaps(context: Any, shapes: Sequence[Any], *, texels_per_unit: floa
     if not shapes:
         return []
     root = context.getSceneGraph()
-    placed = {id(shape): (shape, matrix) for shape, matrix in scene_shapes(root)}
-    missing = [shape for shape in shapes if id(shape) not in placed]
+    placed = {shape: (shape, matrix) for shape, matrix in scene_shapes(root)}
+    missing = [shape for shape in shapes if shape not in placed]
     if missing:
         raise ValueError('%d of the shapes are not in the context\'s scene or draw no triangles' % len(missing))
     occluders = []
@@ -302,7 +380,7 @@ def bake_lightmaps(context: Any, shapes: Sequence[Any], *, texels_per_unit: floa
     lights = bake_lights(root)
     receivers = []
     for shape in shapes:
-        _shape, matrix = placed[id(shape)]
+        _shape, matrix = placed[shape]
         receivers.append(_Receiver(shape, matrix, geometry_arrays(shape.geometry), texels_per_unit, max_size, size))
     extent = float(np.ptp(solids.reshape(-1, 3), axis=0).max()) if len(solids) else 1.0
     for index, receiver in enumerate(receivers):
@@ -316,9 +394,10 @@ def bake_lightmaps(context: Any, shapes: Sequence[Any], *, texels_per_unit: floa
     switched = [light for light, _path in _nodes([root], nodepath.NodePath([]))
                 if isinstance(light, (lamps.DirectionalLight, lamps.PointLight)) and light.on]
     weights = lightmapbake.ambient_cube_weights(cube_size)
+    drawn = _GpuBounces.start(context, placed, receivers, cube_size) if _use_gpu(capture) else None
     try:
         for bounce in range(int(bounces)):
-            if bounce:
+            if bounce and drawn is None:
                 for light in switched:
                     light.on = False
                 for receiver, lightmap in zip(receivers, current):
@@ -335,7 +414,10 @@ def bake_lightmaps(context: Any, shapes: Sequence[Any], *, texels_per_unit: floa
                 if progress is not None:
                     progress(stage, done, total)
 
-            faces = capture_cubes(context, np.concatenate(centres), cube_size, progress=captured)
+            if drawn is not None:
+                faces = drawn.capture(np.concatenate(centres), current, captured)
+            else:
+                faces = capture_cubes(context, np.concatenate(centres), cube_size, progress=captured)
             cubes = np.einsum('ks,nsc->nkc', weights, faces.reshape(len(faces), -1, 3).astype(np.float64))
             at = 0
             current = []
@@ -347,10 +429,44 @@ def bake_lightmaps(context: Any, shapes: Sequence[Any], *, texels_per_unit: floa
                     receiver.texels.pixel, receiver.texel_chart)
                 current.append(receiver.lightmap_from(indirect))
     finally:
+        if drawn is not None:
+            drawn.close()
         for light in switched:
             light.on = True
         for receiver in receivers:
             receiver.shape.geometry = receiver.original_geometry
             receiver.shape.appearance = receiver.original_appearance
-    return [BakedShape(receiver.shape, lightmap, receiver.geometry, receiver.layout, receiver.texels)
+    return [BakedShape(receiver.shape, lightmap, receiver.geometry, receiver.layout, receiver.texels,
+                       receiver.irradiance)
             for receiver, lightmap in zip(receivers, current)]
+
+
+#: The luminance a metered exposure gives a surface of the average albedo that holds the average light: a
+#: stop under middle grey (0.18), since a sunlit surface holds twenty times the light of the shade and a meter
+#: that puts the average at middle grey clips the sunlit ones.
+METERING_KEY = 0.09
+
+#: The albedo the metering assumes of the surfaces it meters; a surface lighter or darker than this
+#: comes out brighter or darker than the key.
+AVERAGE_ALBEDO = 0.5
+
+#: The exposures :func:`metered_exposure` answers lie between these.
+EXPOSURE_RANGE = (0.125, 64.0)
+
+
+def metered_exposure(baked: Sequence[BakedShape], *, key: float = METERING_KEY,
+                     albedo: float = AVERAGE_ALBEDO) -> float:
+    """The camera exposure that shows the average baked light at ``key``, as a light meter would set it.
+
+    The light the lightmaps hold is physical: a room lit as a window lights it holds a few hundredths of the
+    light of a sunlit wall, and drawn at exposure 1 reads as night. The exposure is ``key`` over the
+    luminance a surface of ``albedo`` sends back from the log-average light of the baked texels, between
+    :data:`EXPOSURE_RANGE`. A scene with no light in it is exposed at 1.
+    """
+    levels = [item.irradiance[item.irradiance > 1e-6] for item in baked]
+    found = np.concatenate(levels) if levels else np.zeros(0)
+    if not len(found):
+        return 1.0
+    average = float(np.exp(np.log(found).mean()))
+    low, high = EXPOSURE_RANGE
+    return float(min(max(key / (albedo * average), low), high))

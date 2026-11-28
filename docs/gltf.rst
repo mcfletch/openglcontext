@@ -650,6 +650,24 @@ as flat or crossed quads, and a collision mesh made from those quads is a wall t
 In the scenegraph, the flag becomes ``Shape.collides``, true by default, and ``physics.gltf_world.iter_meshes`` (which the
 scenery colliders, the walker and X3D's collision sensing read) does not meet a shape whose ``collides`` is false.
 
+.. _baked-exposure:
+
+The exposure of a baked scene
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Set ``OGLC_exposure`` in the ``extras`` of a glTF scene to the camera exposure its baked light is shown at, a number above 0.
+The light in a lightmap is physical: a sun-lit wall holds twenty times the light of a gallery in its shade, and a scene drawn at
+exposure 1 reads as night. ``oglc-bake-lightmaps`` measures the baked light (:func:`~OpenGLContext.passes.lightmapcapture.metered_exposure`)
+and writes the exposure it chose here.
+
+.. code-block:: json
+
+   "scenes": [{"nodes": [0, 1, 2], "extras": {"OGLC_exposure": 4.2}}]
+
+``GLTFScene.baked_exposure`` is the number, or None where the scene gives none or an unusable one. The viewer multiplies the
+frame's exposure by it whatever the backdrop, and ``OPENGLCONTEXT_EXPOSURE`` multiplies the result. A tileset's tiles are each
+written with an exposure of their own, so a world streamed as tiles is shown at the exposure its application sets.
+
 .. _omi:
 
 OMI extensions

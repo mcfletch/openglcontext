@@ -88,6 +88,9 @@ CASTS_SHADOW = 'OGLC_castsShadow'
 SHADOW_ONLY = 'OGLC_shadowOnly'
 #: The ``extras`` key that lets the player and physics bodies pass through a node's geometry. See :func:`_collides`.
 COLLIDES = 'OGLC_collides'
+#: The ``extras`` key of a glTF scene that gives the camera exposure its baked light is shown at
+#: (``lightmapcapture.metered_exposure``). See :func:`_baked_exposure`.
+BAKED_EXPOSURE = 'OGLC_exposure'
 
 
 class GLTFScene(object):
@@ -182,6 +185,9 @@ class GLTFScene(object):
         # scene carries absolute-unit KHR_lights_punctual lights; a viewer forwards
         # it to the PBR pass so the frame doesn't clip to white.
         self.exposure = 1.0
+        # The exposure the scene's own document asks for, which a baked scene's lightmaps are
+        # measured to (extras ``OGLC_exposure`` of the glTF scene); None where it asks for none.
+        self.baked_exposure: Optional[float] = None
         # What the OGLC_hook hooks recorded while the scene was built, keyed by
         # the kind that recorded it: the bodies of water in the file, the
         # trigger volumes, whatever a game's own kind put there. Empty for a
@@ -305,6 +311,17 @@ class GLTFScene(object):
 def _active_scene(g: "pygltflib.GLTF2") -> Any:
     """The scene being built, or None where the document declares none."""
     return g.scenes[g.scene or 0] if g.scenes else None
+
+
+def _baked_exposure(g: "pygltflib.GLTF2") -> Optional[float]:
+    """The camera exposure the active glTF scene's ``extras`` give its baked light, or None."""
+    extras = getattr(_active_scene(g), 'extras', None)
+    value = extras.get(BAKED_EXPOSURE) if isinstance(extras, dict) else None
+    try:
+        found = float(value) if value is not None else 0.0
+    except (TypeError, ValueError):
+        return None
+    return found if found > 0.0 and np.isfinite(found) else None
 
 
 def _extension_holder(holder: Any) -> dict:
@@ -1347,6 +1364,7 @@ class _SceneBuilder:
                           minimum=box[0], maximum=box[1])
         scene.node_morph = self.node_morph
         scene.exposure = _meter_exposure(self.light_meter, center)
+        scene.baked_exposure = _baked_exposure(g)
         scene.skins = self.skins
         scene.sky = sky
         if framed is not None:

@@ -722,9 +722,14 @@ class SceneViewerMixin( CaptionMixin,
 
         glTF has no ambient term at all; it is zeroed so a self-lit scene reads
         dark with crisp lights rather than washed flat.
+
+        A baked scene's document may give the exposure its lightmaps are metered
+        to (the glTF scene's ``extras.OGLC_exposure``); that applies whatever the
+        backdrop, since the light it holds is the scene's own.
         """
         metered = float(getattr(scene, 'exposure', 1.0))
-        self.gltf_exposure = metered if self.options.background == 'none' else 1.0
+        baked = getattr(scene, 'baked_exposure', None)
+        self.gltf_exposure = (metered if self.options.background == 'none' else 1.0) * (baked or 1.0)
         self.gltf_scene_ambient = 0.0
 
     # -- the backdrop -----------------------------------------------------

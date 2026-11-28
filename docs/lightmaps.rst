@@ -184,6 +184,10 @@ and the lightmap on a material of its own. The scene is left as it was found unt
    * - ``cube_size``
      - 16
      - Texels on a side of a captured cube's faces.
+   * - ``capture``
+     - ``'auto'``
+     - How the cubes are drawn: ``'gpu'``, ``'scene'``, or ``'auto'`` for ``'gpu'`` where the driver can
+       draw into the layers of an array texture.
 
 The direct light is each lamp that is on (``DirectionalLight``, ``PointLight`` and ``SpotLight``,
 placed by the transforms above them) with its attenuation, radius and cone as the lit pass applies
@@ -195,18 +199,46 @@ on each face of a cube around it (``point_blocked``). Both give the answers of t
 against every triangle (``segment_blocked``). Sponza (262 000 triangles, 103 lightmaps, 1 texel to
 a metre, a sun and a fill lamp) takes 75 seconds for its direct light.
 
-A bounce is the light that arrives from other surfaces. The render pass captures the scene's
-radiance into a cube at the lattice of texels, each cube is reduced to six irradiances (one for each
-axis direction), and the light between the lattice's texels of a chart is interpolated from the
-four nearest. The first bounce draws the scene lit by its lamps; each later one draws it lit by the
-lightmaps the bounce before made, with the lamps off. ``capture_cubes`` draws 16 cubes to a frame, the
-faces being views of one shared submission (``renderShared``) in tiles of an atlas, so the scene is
-walked once for sixteen faces; ``per_frame=1`` draws one cube at a time. Sponza at 1 texel to a metre
-takes 3 minutes for one bounce and 7.6 minutes for three. The light at a texel is then
-the direct light plus the interpolated cubes, reduced to the directional lightmap's terms: the
-direction is that of the irradiance vector, the directional colour is the vector along it, and the
-ambient is what remains at the surface's own normal, so the surface drawn without a normal map
-receives exactly the irradiance the bake found.
+A bounce is the light that arrives from other surfaces. Radiance is captured into a cube at the
+lattice of texels, each cube is reduced to six irradiances (one for each axis direction), and the
+light between the lattice's texels of a chart is interpolated from the four nearest. The light at a
+texel is then the direct light plus the interpolated cubes, reduced to the directional lightmap's
+terms: the direction is that of the irradiance vector, the directional colour is the vector along it,
+and the ambient is what remains at the surface's own normal, so the surface drawn without a normal
+map receives exactly the irradiance the bake found.
+
+``capture='gpu'`` draws the cubes with a program of its own (:mod:`OpenGLContext.passes.lightmapgpu`).
+The shapes of the scene are gathered once into one vertex buffer and one index buffer, in the world.
+Each draw of a shape is instanced once for every face of a batch of up to 128 cubes, and each instance
+lands in its own layer of an array texture (``gl_Layer``, written by the vertex stage where the driver
+has ``GL_ARB_shader_viewport_layer_array`` and by a geometry stage where it has not). A surface sends
+back its albedo times the baked irradiance of its lightmap plus what it emits; the maps read are the
+base colour, metallic/roughness, occlusion and emissive maps with the texture coordinate sets and
+transforms of the shape's appearance, and a blended surface is not drawn. A face texel no surface covers
+is the scene's background, captured once and put in. Every bounce, the first included, draws the
+scene lit by the lightmaps the bounce before made, the first by the lightmaps of the direct light. A
+shape that is not baked sends back what it emits and occludes the rest. The tiles of a batch are laid
+out in one 2D texture and read back once.
+
+``capture='scene'`` has the render pass draw the scene (``capture_cubes``) 16 cubes to a frame, the faces
+being views of one shared submission (``renderShared``) in tiles of an atlas; ``per_frame=1`` draws one
+cube at a time. The first bounce draws the scene lit by its lamps and the environment the context
+draws, each later one lit by the lightmaps the bounce before made with the lamps off.
+
+Sponza at 1 texel to a metre (262 000 triangles, 103 lightmaps, a sun and the sky) takes 87 seconds
+for three bounces on the GPU capture, 75 of them the direct light; the scene capture takes 3 minutes
+for one bounce and 7.6 minutes for three. A cube costs 0.15 ms to draw and read back on the GPU
+capture, 4.8 ms on the scene capture at 16 to a frame, and 24 ms at one to a frame.
+
+Exposure
+~~~~~~~~
+
+The lightmaps hold physical light, so a scene lit by a sun and a sky holds a few hundredths of the sun's light in its shade, and
+drawn at exposure 1 it reads as night. ``metered_exposure(baked)`` answers the camera exposure that shows the log-average light of
+the baked texels, on a surface of albedo 0.5, at 0.09 (a stop under middle grey: a sunlit surface holds twenty times the light of the
+shade, and a meter that puts the average at middle grey clips the sunlit ones), between 0.125 and 64. Sponza with a sun and a sky
+meters at about 4. ``oglc-bake-lightmaps`` writes it into the glTF scene (``OGLC_exposure``, :ref:`baked-exposure`) and the viewer
+applies it.
 
 A baked room's picture differs from the room lit by its lamp by 3 to 5 per cent of its mean
 (``tests/unit/test_lightmap_bake_room.py`` holds it under 6): the lightmap leaves out the lit pass's
@@ -239,11 +271,18 @@ Limits of a bake
   surface unshadowed, so an enclosed room baked under one holds that light on all its surfaces.
   Bake with ``ibl='off'``: the sky a background draws is seen by the captures through the openings it
   is visible through.
-- A bounce draws the scene lit by lightmaps alone. A shape that is not baked is dark in every bounce
-  after the first, and every triangle shadows whether or not its material is transparent.
+- A GPU capture draws the diffuse light a surface sends back; the normal map and the specular
+  reflection of the lightmap (other than the share a surface's reflectance at normal incidence gives)
+  are not in it, and the light the environment gives an unshadowed surface reaches the bake only
+  through the sky seen by the captures. A scene capture draws the scene as the render pass does,
+  with the environment.
+- A shape that is not baked sends back only what it emits in every bounce of a GPU capture, and in every
+  bounce after the first of a scene capture. Every triangle shadows whether or not its material is
+  transparent.
 - The scene's headlight and any light that is not a ``DirectionalLight``, ``PointLight`` or
   ``SpotLight`` are not baked.
-- The captures are taken by the pass of a window or a pbuffer context, one cube a frame.
+- The captures are taken by a window or a pbuffer context with a GL render pass; a GPU capture also needs
+  the driver to draw into the layers of an array texture (``capture='auto'`` falls back to the scene capture without it).
 
 .. _lightmap-x3d:
 

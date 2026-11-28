@@ -1140,6 +1140,51 @@ class ZonesMixin(PassResources):
                 self.applyViewFrame(active, gl=False)
         return out
 
+    def captureSky(self, size: int) -> Optional[np.ndarray]:
+        """The scene's background seen along each face of a cube: ``(6, size, size, 3)`` radiance, in :mod:`~OpenGLContext.passes.mirrorprobe`'s face order.
+
+        A background is infinitely far, so every point sees the same one. The radiance is as the pass writes it,
+        the camera's exposure not divided out. None where nothing could be drawn; zeros where the scene has no background.
+        """
+        from OpenGLContext import frustum as frustummodule
+        from OpenGLContext.multiview.strategy import ViewFrame
+        from OpenGLContext.passes import shadowmath
+        from OpenGLContext.passes.reflectionatlas import ReflectionAtlas
+        template = self.activeFrame
+        if template is None or self.shader_program is None:
+            return None
+        atlas = self._probeAtlas
+        if atlas is None:
+            atlas = self._probeAtlas = ReflectionAtlas()
+        columns = 3
+        atlas.ensure_size(columns * size, 2 * size)
+        near, far = self._captureDepth(template)
+        projection = shadowmath.cube_projection(near, far)
+        out = np.zeros((6, size, size, 3), dtype=np.float32)
+        self.claimReflectionUnit()
+        atlas.unbind()
+        drawing = atlas.begin()
+        try:
+            for face in range(6):
+                view = shadowmath.cube_face_view((0.0, 0.0, 0.0), face)
+                modelproj = np.dot(view, projection)
+                rect = ((face % columns) * size, (face // columns) * size, size, size)
+                frame = ViewFrame(
+                    template.view, template.camera, rect, view, projection, modelproj,
+                    frustummodule.Frustum.fromViewingMatrix(modelproj, normalize=1), fitted=False)
+                self.applyViewFrame(frame, gl=False)
+                atlas.clear(frame.rect)
+                self.captureBackground(view)
+        finally:
+            atlas.end(drawing)
+            render_state.set_scissor(None)
+            self.applyViewFrame(template, gl=False)
+        image = np.asarray(atlas.texture.read(0, floats=True), dtype=np.float32)[..., :3]
+        for face in range(6):
+            x, y = (face % columns) * size, (face // columns) * size
+            out[face] = image[y:y + size, x:x + size]
+        return out
+
     def _drawCubeViews(self, atlas: Any, batch: list[Any], lighting: Any, template: Any) -> bool:
         """Draw the views of ``batch`` into their tiles of ``atlas``; False where the driver cannot share the draw."""
         from OpenGLContext.scenegraph.pbrmesh import PBRMesh

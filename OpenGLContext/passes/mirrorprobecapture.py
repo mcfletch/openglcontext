@@ -30,7 +30,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-__all__ = ['FRAMES_BEFORE', 'FRAMES_PER_PROBE', 'SIZE', 'ProbeRequest', 'bake_mirror_probes', 'serve']
+__all__ = ['FRAMES_BEFORE', 'FRAMES_PER_PROBE', 'SIZE', 'ProbeRequest', 'bake_mirror_probes', 'capture_exposure', 'serve']
 
 log = logging.getLogger(__name__)
 
@@ -92,7 +92,7 @@ def serve(flat: Any, requests: list[ProbeRequest], frames: Sequence[Any], lighti
             drawn = flat.drawCubeFaces(target, request.centre, range(6), frames, lighting, False, depth=depth)
             if not drawn:
                 return
-            request.faces = read_faces(target) / _exposure(flat)
+            request.faces = read_faces(target) / capture_exposure(flat)
             request.depth = depth
         except Exception:
             log.exception('the mirror probe at %r was not captured', request.centre)
@@ -111,12 +111,12 @@ def _serve_together(flat: Any, waiting: list[ProbeRequest], frames: Sequence[Any
             faces = None
         if faces is None:
             continue
-        faces = np.clip(np.nan_to_num(faces, nan=0.0, posinf=BRIGHTEST, neginf=0.0), 0.0, BRIGHTEST) / _exposure(flat)
+        faces = np.clip(np.nan_to_num(faces, nan=0.0, posinf=BRIGHTEST, neginf=0.0), 0.0, BRIGHTEST) / capture_exposure(flat)
         for request, cube in zip(same, faces):
             request.faces = cube.astype(np.float32)
 
 
-def _exposure(flat: Any) -> float:
+def capture_exposure(flat: Any) -> float:
     """The multiplier the pass's colour is written with, which a capture holds"""
     metered = float(getattr(getattr(flat, 'context', None), 'gltf_exposure', 1.0))
     return max(metered * float(flat.frameDisplay().exposure), 1e-6)

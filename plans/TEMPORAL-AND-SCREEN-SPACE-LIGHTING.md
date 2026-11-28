@@ -194,6 +194,14 @@ Built, with tests:
   interpolated. A baked room matches the room lit by its lamp within 4 per cent of its mean, and
   turning a normal map changes the baked room's picture about 80 times as much as it changes one with
   irradiance alone (`tests/unit/test_lightmap_bake_room.py`).
+- `passes/lightmapgpu.py`: the bounces' cubes drawn by a program of their own. The scene's shapes are
+  gathered once (`CaptureScene`); every face of a batch of up to 128 cubes is one instance of one indexed
+  draw of each shape, landing in a layer of an array texture (`gl_Layer` from the vertex stage, or a
+  geometry stage), the tiles laid out in a 2D texture and read once. A cube costs 0.15 ms against 4.8 ms
+  for the render pass at 16 to a frame; Sponza (262 000 triangles, 103 lightmaps) bakes three bounces in
+  87 s, 75 of them the direct light, where the scene capture took 7.6 minutes. The cubes equal the render
+  pass's for the same lightmaps (`tests/unit/test_lightmap_gpu.py`). `bake_lightmaps(capture='auto')`
+  uses it where the driver can draw into array layers.
 - `docs/lightmaps.rst`.
 
 Not done:
