@@ -147,7 +147,8 @@ class SceneSpec:
             if mesh['normals'] is not None:
                 out['normals'] = mesh['normals'].tolist()
             if mesh['uv'] is not None:
-                out['uv'] = mesh['uv'].tolist()
+                # the engine's v runs down a picture and Blender's up it
+                out['uv'] = np.column_stack([mesh['uv'][:, 0], 1.0 - mesh['uv'][:, 1]]).tolist()
             return out
         document: dict[str, Any] = {'size': list(self.size), 'camera': {'position': list(self.eye), 'target': list(self.target),
                                                                           'fov_degrees': self.fov_degrees},

@@ -114,6 +114,67 @@ is exact for a flat floor (not measured here).
 
 Live: `PYTHONPATH=openglcontext .venv/bin/python -m OpenGLContext.bin.lighting_lab --ssr` (`r` toggles).
 
+## Screen-space reflections against world-space reflections
+
+The engine already reflects in world space: a `PlanarReflector` draws the scene again mirrored, a mirror probe or a zone's capture
+is a cube read through a box (`docs/reflections.rst`, `docs/zones.rst`). `reflection_spike.py` puts those beside
+`screenSpaceReflections` in one room against Cycles. Every surface but the two mirrors is emissive, so a pixel is the radiance the room
+sends it and what is compared is where a reflection falls. The room holds a mirror floor (metallic, roughness 0.03), a mirror teapot
+(Utah teapot's shell, 2048 triangles, same triangles in both renderers), two balls, a block and a pillar, all in view of a camera
+2.6 m to the side. Errors are the mean absolute difference in linear light over the pixels of each surface (floor 96 562 pixels, teapot
+17 449), and the share of those pixels within 0.05 of Cycles.
+
+| Mode | Floor error | Floor within 0.05 | Teapot error | Teapot within 0.05 | Frame ms |
+|---|---|---|---|---|---|
+| no reflection | 0.221 | 0.33 | 0.219 | 0.16 | 2.4 |
+| screen-space | 0.131 | 0.53 | 0.205 | 0.17 | 8.1 |
+| cube at the teapot's middle, read through the room's box | 0.185 | 0.40 | 0.113 | 0.46 | 7.0 |
+| cube captured at the floor, in front of the teapot | 0.164 | 0.39 | 0.124 | 0.44 | 3.5 |
+| screen-space over the cube at the teapot | 0.102 | 0.53 | 0.122 | 0.42 | 8.8 |
+| planar floor, cube at the teapot | 0.033 | 0.82 | 0.113 | 0.46 | 8.9 |
+| planar floor, screen-space teapot | 0.052 | 0.79 | 0.205 | 0.17 | 7.8 |
+
+Frame times are the median of 60 settled frames at 640 by 480 with the read-back included, in a scene of twelve shapes, under
+the GPU lock; they say what the passes cost relative to one another in a small scene and nothing of how they scale. The cube at the
+teapot's middle costs twice the one captured at the floor, which is not explained by anything the capture does once.
+
+![The room in Cycles and in each mode](img/reflection-modes.jpg)
+![The teapot and the floor around it in Cycles and in each mode](img/reflection-close-up.jpg)
+
+What the pictures show:
+
+- The planar floor is the reference's floor to within 0.033: the teapot, the balls and the pillar are where Cycles puts them. It costs a second draw of the scene.
+- Screen-space reflections trace the floor's reflection of what is on screen (the ball and the walls), at 0.131 against 0.033, and the reflection is soft at
+  roughness 0.03 where Cycles' is sharp. The teapot's reflection of itself in the floor is missing, since the reflected ray
+  goes below the visible floor, and the floor's reflection of the teapot and the ball is smeared where the ray hits a surface's edge.
+- A curved mirror reflects the hemisphere around it, and for a camera outside the object most of that is behind the camera. Screen-space reflections have
+  only the picture to trace in, so the teapot is black except for the edge where its normals turn toward the room in view (0.205, no better than none, 0.219).
+  A cube captured at the teapot's middle puts the whole room on it (0.113). Its panels are where Cycles puts them and the distortion of the checkers follows the
+  curvature; the detail near the rim differs.
+- A cube is captured from one point and read through a box, so a near object in a flat mirror lands in the wrong place: the red ball in the floor is
+  twice its size and displaced, and the teapot, which the cube at its own middle cannot see, is not in the floor at all. The cube captured at the floor
+  puts the teapot into the floor and is no nearer the reference (0.164).
+- Screen-space reflections over the cube keep the cube where the trace finds nothing. They improve the floor over either alone (0.102) and leave the teapot where the
+  cube had it (0.122 against 0.113): the trace adds the on-screen floor and ball to the teapot's lower half as a smear.
+
+So, in this room: a flat mirror is served by a planar reflection (0.033), at the cost of drawing the scene again; where a second draw is not affordable,
+screen-space reflections are the cheaper approximation for what is on screen (0.131). A curved mirror is served by a cube captured at the object (0.113)
+and not by screen-space reflections (0.205). The engine does the cube today as a zone's capture: `ZoneEnvironment(capture=True, captureCentre=...)` in a
+`Zone` that spans the room, which parallax-corrects the read. What it does not have is the cube attached to the object: a `PhysicalMaterial` or a shape that
+names its own capture point and proxy box, and bakes the cube once with the world (`zonebake`) the way `bake_mirror_probes` does for a flat mirror.
+
+Reproducing it, from the repository root with the workspace virtualenv (Blender 4.5 for the reference, 5 s):
+
+```bash
+D=/tmp/spike
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/reflection_spike.py $D
+blender --background --python openglcontext/plans/lighting-decisions/scene_reference.py -- $D
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/reflection_spike.py $D --compare
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/reflection_spike.py $D --time
+```
+
+`--compare` writes `metrics.json`, `sheet.png` and `close-up.png` in `$D`.
+
 ## Screen-space global illumination (`screenSpaceGI`)
 
 It replaces part of the environment's diffuse light with the colour of what the pixel sees on screen. In the glow room the
