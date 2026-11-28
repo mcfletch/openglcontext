@@ -71,7 +71,7 @@ What it argues for: upscaling is the only part with a measured performance gain,
 at all while being faster. What it argues against: native `taa` costs 41 per cent of the frame for 2.9 dB, a Python-bound
 frame hides the GPU saving, and the ghosting a moving camera produces is the usual weakness of the method and is not measured.
 
-Live: `PYTHONPATH=openglcontext .venv/bin/oglc-lighting-lab --taa taau --render-scale 0.667` (`t` steps off, `taa`, `taau`;
+Live: `PYTHONPATH=openglcontext .venv/bin/python -m OpenGLContext.bin.lighting_lab --taa taau --render-scale 0.667` (`t` steps off, `taa`, `taau`;
 `m` steps the scale).
 
 ## Ambient occlusion (`ambientOcclusion`)
@@ -85,7 +85,7 @@ It darkens indirect light only. In the lamp-lit box room the error against the p
 The contact shadow under the sphere is the intended result. The ordered dither across the lower half of the sphere and the
 black belly are not, and the grain at the foot of the column is added noise more than occlusion.
 
-Live: `oglc-lighting-lab --ao` (`o` toggles; `[` and `]` change the radius).
+Live: `PYTHONPATH=openglcontext .venv/bin/python -m OpenGLContext.bin.lighting_lab --ao` (`o` toggles; `[` and `]` change the radius).
 
 ## Screen-space reflections (`screenSpaceReflections`)
 
@@ -99,7 +99,7 @@ What it argues for: a visible gain on flat reflective floors, the case a game or
 +3.2 ms, reflections only of what is on screen, the blotchy result on curved surfaces, and the engine's planar mirror, which
 is exact for a flat floor (not measured here).
 
-Live: `oglc-lighting-lab --ssr` (`r` toggles).
+Live: `PYTHONPATH=openglcontext .venv/bin/python -m OpenGLContext.bin.lighting_lab --ssr` (`r` toggles).
 
 ## Screen-space global illumination (`screenSpaceGI`)
 
