@@ -51,6 +51,9 @@ log = logging.getLogger(__name__)
 CAPTURE_LIFT = 0.02
 
 #: Frames a capture is given before it is given up.
+#: The cubes :func:`capture_cubes` has one frame draw together.
+CUBES_PER_FRAME = 16
+
 FRAMES_PER_CAPTURE = 10
 
 
@@ -143,12 +146,15 @@ def bake_lights(root: Any) -> list[lightmapbake.BakeLight]:
 
 def capture_cubes(context: Any, centres: Any, size: int = 16,
                   frames_per_capture: int = FRAMES_PER_CAPTURE,
-                  progress: Optional[Callable[[int, int], None]] = None) -> np.ndarray:
+                  progress: Optional[Callable[[int, int], None]] = None,
+                  per_frame: int = CUBES_PER_FRAME) -> np.ndarray:
     """The scene's radiance seen from each of ``centres``: ``(N, 6, size, size, 3)``, linear, in
     :mod:`~OpenGLContext.passes.mirrorprobe`'s face order.
 
-    ``context`` is an open context whose pass captures probes. A capture that is not drawn within
-    ``frames_per_capture`` frames raises ``RuntimeError``.
+    ``context`` is an open context whose pass captures probes. ``per_frame`` cubes are asked for
+    at a time and drawn together by one frame, their faces views of one shared submission where the
+    driver allows it; 1 draws a cube at a time. A capture that is not drawn within ``frames_per_capture``
+    frames raises ``RuntimeError``.
     """
     from OpenGLContext.passes import renderpass
     context.OnDraw(force=1)
@@ -156,17 +162,25 @@ def capture_cubes(context: Any, centres: Any, size: int = 16,
     if flat is None or not hasattr(flat, 'requestMirrorProbe'):
         raise RuntimeError('the context drew no render pass that captures probes')
     out = np.zeros((len(centres), 6, size, size, 3), dtype=np.float32)
-    for index, centre in enumerate(centres):
-        request = flat.requestMirrorProbe((float(centre[0]), float(centre[1]), float(centre[2])), size)
-        for _ in range(max(1, int(frames_per_capture))):
-            context.OnDraw(force=1)
-            if request.settled:
-                break
-        if request.faces is None:
-            raise RuntimeError('the radiance at %r was not captured' % (tuple(centre),))
-        out[index] = request.faces
-        if progress is not None:
-            progress(index + 1, len(centres))
+    per_frame = max(1, int(per_frame))
+    held = flat.captureBatch
+    flat.captureBatch = per_frame
+    try:
+        for first in range(0, len(centres), per_frame):
+            group = [(index, flat.requestMirrorProbe(tuple(float(c) for c in centres[index]), size))
+                     for index in range(first, min(first + per_frame, len(centres)))]
+            for _ in range(max(1, int(frames_per_capture))):
+                context.OnDraw(force=1)
+                if all(request.settled for _index, request in group):
+                    break
+            for index, request in group:
+                if request.faces is None:
+                    raise RuntimeError('the radiance at %r was not captured' % (tuple(centres[index]),))
+                out[index] = request.faces
+            if progress is not None:
+                progress(group[-1][0] + 1, len(centres))
+    finally:
+        flat.captureBatch = held
     return out
 
 

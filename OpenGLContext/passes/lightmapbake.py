@@ -26,8 +26,11 @@ Texels
 
 Direct light
     :func:`direct_irradiance` works out what the scene's punctual lights (:class:`BakeLight`) give a
-    texel, shadowed by the scene's triangles (:func:`segment_blocked`, a test of every ray against
-    every triangle, so a bake's direct light costs texels x lights x triangles).
+    texel, shadowed by the scene's triangles. A directional light's rays are parallel, and
+    :func:`directional_blocked` bins the triangles in a grid across the light and tests each ray
+    against the triangles over its cell; :func:`point_blocked` does the same for a point or spot
+    light, in a grid over each face of a cube around the light. :func:`segment_blocked` tests every
+    ray against every triangle and is what both are checked against.
 
 Indirect light
     A radiance cube captured at a point is reduced to six irradiances, one for each axis direction
@@ -50,7 +53,7 @@ Model
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Callable, Optional
 
 import numpy as np
 
@@ -59,6 +62,7 @@ from OpenGLContext.passes.mirrorprobe import FACE_TABLE
 __all__ = [
     'MAX_CHART_ANGLE', 'BakeLight', 'Layout', 'Texels', 'ambient_cube', 'ambient_cube_weights',
     'cube_directions', 'cube_irradiance', 'cube_solid_angles', 'dilate', 'direct_irradiance',
+    'directional_blocked', 'point_blocked',
     'fit_directional', 'generate_layout', 'interpolate_samples', 'pack_rectangles', 'sample_lattice',
     'segment_blocked', 'texel_samples', 'uv_islands',
 ]
@@ -435,6 +439,28 @@ class BakeLight:
     cutoff: float = 0.785398
 
 
+def _crossings(origin: np.ndarray, extent: np.ndarray, v0: np.ndarray, edge1: np.ndarray,
+               edge2: np.ndarray) -> np.ndarray:
+    """``(N, T)`` booleans: segment ``n``, from ``origin[n]`` along ``extent[n]``, crosses triangle ``t``.
+
+    ``origin`` and ``extent`` are ``(N, 3)``; ``v0``, ``edge1`` and ``edge2`` are ``(T, 3)`` and each
+    triangle is solid from both sides. A crossing within a millionth of a segment's length of its far
+    end, or a billionth of its start, does not count.
+    """
+    d = extent[:, None, :]
+    pvec = np.cross(d, edge2[None])
+    det = np.einsum('ntj,tj->nt', pvec, edge1)
+    valid = np.abs(det) > 1e-14
+    inverse = 1.0 / np.where(valid, det, 1.0)
+    tvec = origin[:, None, :] - v0[None]
+    u = np.einsum('ntj,ntj->nt', tvec, pvec) * inverse
+    qvec = np.cross(tvec, edge1[None])
+    v = np.einsum('ntj,ntj->nt', d, qvec) * inverse
+    t = np.einsum('tj,ntj->nt', edge2, qvec) * inverse
+    crossing: np.ndarray = valid & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 1e-9) & (t < 1 - 1e-6)
+    return crossing
+
+
 def segment_blocked(origins: np.ndarray, targets: np.ndarray, triangles: np.ndarray,
                     chunk: int = 1 << 20) -> np.ndarray:
     """Which of the segments ``origins[i]`` to ``targets[i]`` a triangle crosses, as ``(N,)`` booleans.
@@ -454,19 +480,150 @@ def segment_blocked(origins: np.ndarray, targets: np.ndarray, triangles: np.ndar
     edge2 = triangles[:, 2] - v0
     step = max(1, chunk // len(triangles))
     for start in range(0, len(origins), step):
-        o = origins[start:start + step, None, :]
-        d = (targets[start:start + step] - origins[start:start + step])[:, None, :]
-        pvec = np.cross(d, edge2[None])
-        det = np.einsum('ntj,tj->nt', pvec, edge1)
-        valid = np.abs(det) > 1e-14
-        inverse = 1.0 / np.where(valid, det, 1.0)
-        tvec = o - v0[None]
-        u = np.einsum('ntj,ntj->nt', tvec, pvec) * inverse
-        qvec = np.cross(tvec, edge1[None])
-        v = np.einsum('ntj,ntj->nt', d, qvec) * inverse
-        t = np.einsum('tj,ntj->nt', edge2, qvec) * inverse
-        hit = valid & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 1e-9) & (t < 1 - 1e-6)
-        blocked[start:start + step] = hit.any(axis=1)
+        stop = start + step
+        blocked[start:stop] = _crossings(origins[start:stop], targets[start:stop] - origins[start:stop],
+                                         v0, edge1, edge2).any(axis=1)
+    return blocked
+
+
+#: Triangles a cell of the grids of :func:`directional_blocked` and :func:`point_blocked` holds, on average.
+CELL_LOAD = 8
+#: The most cells along a side of those grids.
+MAX_GRID = 512
+
+
+def _binned_blocked(low: np.ndarray, high: np.ndarray, members: np.ndarray, points: np.ndarray,
+                    rays: np.ndarray, test: Callable[[np.ndarray, np.ndarray], np.ndarray],
+                    bounds: tuple[np.ndarray, np.ndarray], count: int) -> np.ndarray:
+    """``(count,)`` booleans: whether ``test(rays, triangles)`` holds for each ray against the triangles over its cell.
+
+    Triangle ``members[i]`` covers the box ``low[i]`` to ``high[i]`` of a plane; ray ``rays[j]`` sits at
+    ``points[j]`` of it. The plane, inside ``bounds``, is cut into a grid sized to the triangles, and a ray is
+    tested against the triangles whose boxes cover its cell. ``test(rays, triangles)`` answers, for those ray
+    indices and triangle indices, whether each ray is blocked by any of the triangles.
+    """
+    blocked = np.zeros(count, dtype=bool)
+    if not len(members) or not len(rays):
+        return blocked
+    origin, top = bounds
+    side = int(np.clip(np.sqrt(len(members) / CELL_LOAD), 1, MAX_GRID))
+    size = np.maximum((top - origin) / side, 1e-12)
+
+    def cells(at: np.ndarray) -> np.ndarray:
+        cell: np.ndarray = np.clip(((at - origin) / size).astype(np.int64), 0, side - 1)
+        return cell
+
+    first, last = cells(low), cells(high)
+    spans = last - first + 1
+    pairs = spans[:, 0] * spans[:, 1]
+    owner = np.repeat(np.arange(len(members)), pairs)
+    within = np.arange(len(owner)) - np.repeat(np.cumsum(pairs) - pairs, pairs)
+    cell = (first[owner, 0] + within % spans[owner, 0]) * side + first[owner, 1] + within // spans[owner, 0]
+    order = np.argsort(cell, kind='stable')
+    listed = members[owner[order]]
+    triangle_edges = np.searchsorted(cell[order], np.arange(side * side + 1))
+    where = cells(points)
+    ray_cell = where[:, 0] * side + where[:, 1]
+    arranged = np.argsort(ray_cell, kind='stable')
+    ray_edges = np.searchsorted(ray_cell[arranged], np.arange(side * side + 1))
+    for index in np.nonzero((np.diff(triangle_edges) > 0) & (np.diff(ray_edges) > 0))[0]:
+        mine = arranged[ray_edges[index]:ray_edges[index + 1]]
+        blocked[rays[mine]] = test(rays[mine], listed[triangle_edges[index]:triangle_edges[index + 1]])
+    return blocked
+
+
+def _tester(origins: np.ndarray, extents: np.ndarray, triangles: np.ndarray,
+            chunk: int) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
+    """The ``test`` of :func:`_binned_blocked` for segments ``origins[i]`` along ``extents[i]`` and ``triangles``."""
+    v0 = triangles[:, 0]
+    edge1 = triangles[:, 1] - v0
+    edge2 = triangles[:, 2] - v0
+
+    def test(rays: np.ndarray, near: np.ndarray) -> np.ndarray:
+        answer = np.zeros(len(rays), dtype=bool)
+        step = max(1, chunk // len(near))
+        for begin in range(0, len(rays), step):
+            part = rays[begin:begin + step]
+            answer[begin:begin + step] = _crossings(origins[part], extents[part],
+                                                    v0[near], edge1[near], edge2[near]).any(axis=1)
+        return answer
+    return test
+
+
+def directional_blocked(origins: np.ndarray, toward: np.ndarray, triangles: np.ndarray, reach: float,
+                        chunk: int = 1 << 18) -> np.ndarray:
+    """Which of the segments from ``origins[i]`` ``reach`` along ``toward`` a triangle crosses, as ``(N,)`` booleans.
+
+    The answers are :func:`segment_blocked`'s for the segments ``origins`` to ``origins + toward *
+    reach``. The segments are parallel, so each one sees a triangle only where the triangle's
+    outline, projected along ``toward``, covers the segment's start. The triangles are binned by the
+    cells of a grid across ``toward`` that their projected boxes cover, and a segment is tested
+    against the triangles of its own cell alone, in blocks of about ``chunk`` pairs.
+    """
+    origins = np.asarray(origins, dtype=np.float64).reshape(-1, 3)
+    triangles = np.asarray(triangles, dtype=np.float64).reshape(-1, 3, 3)
+    if not len(triangles) or not len(origins):
+        return np.zeros(len(origins), dtype=bool)
+    toward = np.asarray(toward, dtype=np.float64)
+    toward = toward / np.linalg.norm(toward)
+    u, w = _basis(toward)
+    across = np.stack([u, w], axis=1)
+    flat = triangles @ across
+    start = origins @ across
+    bounds = (np.minimum(flat.min(axis=(0, 1)), start.min(axis=0)),
+              np.maximum(flat.max(axis=(0, 1)), start.max(axis=0)))
+    extents = np.broadcast_to(toward * reach, origins.shape)
+    return _binned_blocked(flat.min(axis=1), flat.max(axis=1), np.arange(len(triangles)), start,
+                           np.arange(len(origins)), _tester(origins, extents, triangles, chunk), bounds,
+                           len(origins))
+
+
+def point_blocked(origins: np.ndarray, light: np.ndarray, triangles: np.ndarray,
+                  chunk: int = 1 << 18) -> np.ndarray:
+    """Which of the segments from ``origins[i]`` to the point ``light`` a triangle crosses, as ``(N,)`` booleans.
+
+    The answers are :func:`segment_blocked`'s for ``origins`` to ``light``. Every segment is a line
+    of sight from the light, so it sees a triangle only where the triangle's outline, as the light sees it,
+    covers the direction to the segment's start. The directions fall on the six faces of a cube
+    around the light, and on each face the triangles are binned by the cells of a grid over the
+    face that their projected boxes cover; a triangle that reaches behind the face's plane through the light is
+    kept in every cell of the face. A segment is tested against the triangles of its own cell alone, in blocks
+    of about ``chunk`` pairs.
+    """
+    origins = np.asarray(origins, dtype=np.float64).reshape(-1, 3)
+    light = np.asarray(light, dtype=np.float64).reshape(3)
+    triangles = np.asarray(triangles, dtype=np.float64).reshape(-1, 3, 3)
+    blocked = np.zeros(len(origins), dtype=bool)
+    if not len(triangles) or not len(origins):
+        return blocked
+    extents = light - origins
+    test = _tester(origins, extents, triangles, chunk)
+    seen = origins - light
+    relative = triangles - light
+    major = np.argmax(np.abs(seen), axis=1)
+    toward_face = np.take_along_axis(seen, major[:, None], axis=1)[:, 0] > 0
+    unit = np.array([-1.0, 1.0])
+    for axis in range(3):
+        across = [a for a in range(3) if a != axis]
+        for sign in unit:
+            on_face = np.nonzero((major == axis) & (toward_face == (sign > 0)))[0]
+            if not len(on_face):
+                continue
+            depth = relative[:, :, axis] * sign
+            ahead = depth > 0.0
+            reaching = ahead.any(axis=1)
+            whole = reaching & ~ahead.all(axis=1)
+            members = np.nonzero(reaching)[0]
+            projected = relative[members][:, :, across] / np.where(ahead[members], depth[members], 1.0)[:, :, None]
+            low = np.where(ahead[members][:, :, None], projected, np.inf).min(axis=1)
+            high = np.where(ahead[members][:, :, None], projected, -np.inf).max(axis=1)
+            low[whole[members]] = -1.0
+            high[whole[members]] = 1.0
+            point = seen[on_face][:, across] / np.maximum(np.abs(seen[on_face][:, axis]), 1e-12)[:, None]
+            reach = (point.min(axis=0), point.max(axis=0))
+            overlapping = (high >= reach[0]).all(axis=1) & (low <= reach[1]).all(axis=1)
+            blocked |= _binned_blocked(np.clip(low[overlapping], *reach), np.clip(high[overlapping], *reach),
+                                       members[overlapping], point, on_face, test, reach, len(origins))
     return blocked
 
 
@@ -520,7 +677,10 @@ def direct_irradiance(points: np.ndarray, normals: np.ndarray, lights: list[Bake
         lit = weight > 0.0
         if triangles is not None and lit.any():
             index = np.nonzero(lit)[0]
-            lit[index] = ~segment_blocked(origins[index], far[index], triangles)
+            if light.kind == 'directional':
+                lit[index] = ~directional_blocked(origins[index], toward[0], triangles, reach)
+            else:
+                lit[index] = ~point_blocked(origins[index], far[0], triangles)
         weight = np.where(lit, weight, 0.0) / np.pi
         radiance = weight[:, None] * colour[None, :]
         irradiance += radiance * np.maximum(facing, 0.0)[:, None]

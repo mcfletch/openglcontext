@@ -199,10 +199,10 @@ Built, with tests:
 Not done:
 
 - WGSL: the WebGPU pass draws a surface with a directional lightmap without it.
-- Direct light by ray tests against every triangle (about 20 million tests a second): a scene of
-  100 000 triangles wants a bounding volume hierarchy. A bake of a town tile is the work of
-  `openglcontext-editor`, which calls the same functions per tile and writes the images through the
-  glTF extension.
+- Direct light by ray tests is binned in a grid across a directional lamp and on each face of a cube
+  around a point or spot lamp; a bounding volume hierarchy is not built. A bake of a town tile is the
+  work of `openglcontext-editor`, which calls the same functions per tile and writes the images through
+  the glTF extension.
 - A lightmap per shape needs a material per shape; a shared material cannot carry one.
 - Shadows are exact (ray tests) in the bake and soft-shadow-mapped in the dynamic render, so the
   edge of a shadow differs by a texel.

@@ -194,6 +194,7 @@ class ProbeGridMixin(PassResources):
     shader_program: Any
     _frameCamera: Any
     requestMirrorProbe: Any
+    captureBatch: int
     _askForFrame: Any
     _probeGridTextures: Optional[ProbeGridTextures] = None
     #: Whether the frame has a grid the program is told about: the lit program parts a frame needs.
@@ -224,8 +225,8 @@ class ProbeGridMixin(PassResources):
     _probeGridLimit = 1
 
     def probeGridCaptureLimit(self) -> int:
-        """How many probe captures a frame may serve: one, or as many as a recaptured grid asks for a frame."""
-        return self._probeGridLimit
+        """How many probe captures a frame may serve: one, or as many as a recaptured grid or a bake asks for a frame."""
+        return max(self._probeGridLimit, int(self.captureBatch))
 
     def updateProbeGrids(self, frames: Sequence[Any]) -> None:
         """Take the captures of last frame into the grids that are kept fresh, and ask for this frame's.

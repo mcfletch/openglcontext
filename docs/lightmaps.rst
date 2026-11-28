@@ -188,16 +188,21 @@ and the lightmap on a material of its own. The scene is left as it was found unt
 The direct light is each lamp that is on (``DirectionalLight``, ``PointLight`` and ``SpotLight``,
 placed by the transforms above them) with its attenuation, radius and cone as the lit pass applies
 them, and shadows from every triangle of every shape of the scene. It is worked out for every texel
-by casting a ray from the texel to the lamp against every triangle, so it costs texels times lamps
-times triangles, at about 20 million ray-triangle tests a second: 100 000 texels, one lamp and
-2000 triangles take 10 seconds.
+by casting a ray from the texel to the lamp. A directional lamp's rays are parallel, so the triangles
+are binned in a grid across the lamp (``directional_blocked``) and a ray is tested against the
+triangles over its cell; a point or spot lamp's rays all end at the lamp, and the same grid is laid
+on each face of a cube around it (``point_blocked``). Both give the answers of testing every ray
+against every triangle (``segment_blocked``). Sponza (262 000 triangles, 103 lightmaps, 1 texel to
+a metre, a sun and a fill lamp) takes 75 seconds for its direct light.
 
 A bounce is the light that arrives from other surfaces. The render pass captures the scene's
 radiance into a cube at the lattice of texels, each cube is reduced to six irradiances (one for each
 axis direction), and the light between the lattice's texels of a chart is interpolated from the
 four nearest. The first bounce draws the scene lit by its lamps; each later one draws it lit by the
-lightmaps the bounce before made, with the lamps off. A capture costs about 5 ms on a software
-rasteriser at 16 texels a face, whatever the scene's triangle count. The light at a texel is then
+lightmaps the bounce before made, with the lamps off. ``capture_cubes`` draws 16 cubes to a frame, the
+faces being views of one shared submission (``renderShared``) in tiles of an atlas, so the scene is
+walked once for sixteen faces; ``per_frame=1`` draws one cube at a time. Sponza at 1 texel to a metre
+takes 3 minutes for one bounce and 7.6 minutes for three. The light at a texel is then
 the direct light plus the interpolated cubes, reduced to the directional lightmap's terms: the
 direction is that of the irradiance vector, the directional colour is the vector along it, and the
 ambient is what remains at the surface's own normal, so the surface drawn without a normal map

@@ -260,6 +260,52 @@ def test_segments_are_blocked_by_triangles_from_either_side_and_not_at_their_end
     assert not bake.segment_blocked(above, above + [0.0, 1.0, 0.0], tri)[0]
 
 
+def _triangle_soup(count, seed):
+    """``count`` small triangles scattered in a 20 m box, and a floor-sized one that spans many cells."""
+    rng = np.random.default_rng(seed)
+    centres = rng.uniform(-10.0, 10.0, (count, 1, 3))
+    soup = centres + rng.uniform(-0.6, 0.6, (count, 3, 3))
+    floor = np.array([[[-30.0, -10.5, -30.0], [30.0, -10.5, -30.0], [0.0, -10.5, 40.0]]])
+    return np.concatenate([soup, floor])
+
+
+@pytest.mark.parametrize('seed', [1, 2, 3])
+@pytest.mark.parametrize('toward', [(0.0, 1.0, 0.0), (0.4, 0.8, -0.3), (-0.9, 0.1, 0.2)])
+def test_a_directional_search_agrees_with_testing_every_triangle(seed, toward):
+    rng = np.random.default_rng(seed + 10)
+    origins = rng.uniform(-12.0, 12.0, (1500, 3))
+    toward = np.asarray(toward) / np.linalg.norm(toward)
+    triangles = _triangle_soup(400, seed)
+    reach = 50.0
+    expected = bake.segment_blocked(origins, origins + toward * reach, triangles)
+    found = bake.directional_blocked(origins, toward, triangles, reach)
+    assert expected.any() and not expected.all()
+    assert (found == expected).all()
+
+
+@pytest.mark.parametrize('seed', [1, 2, 3])
+@pytest.mark.parametrize('light', [(0.5, 2.0, -1.0), (40.0, 60.0, -50.0), (0.0, -30.0, 3.0), (9.0, 9.0, 9.0)])
+def test_a_point_search_agrees_with_testing_every_triangle(seed, light):
+    rng = np.random.default_rng(seed + 20)
+    origins = rng.uniform(-12.0, 12.0, (1500, 3))
+    triangles = _triangle_soup(400, seed)
+    expected = bake.segment_blocked(origins, np.tile(light, (len(origins), 1)), triangles)
+    found = bake.point_blocked(origins, np.asarray(light), triangles)
+    assert expected.any() and not expected.all()
+    assert (found == expected).all()
+
+
+def test_a_point_search_with_no_triangles_blocks_nothing():
+    origins = np.zeros((4, 3))
+    assert not bake.point_blocked(origins, np.array([0.0, 5.0, 0.0]), np.zeros((0, 3, 3))).any()
+
+
+def test_a_directional_search_with_no_triangles_blocks_nothing():
+    origins = np.zeros((4, 3))
+    assert not bake.directional_blocked(origins, np.array([0.0, 1.0, 0.0]), np.zeros((0, 3, 3)), 10.0).any()
+    assert not bake.directional_blocked(origins[:0], np.array([0.0, 1.0, 0.0]), np.zeros((1, 3, 3)), 10.0).any()
+
+
 # --- the radiance cube ------------------------------------------------------------------------
 
 @pytest.mark.parametrize('size', [8, 16, 32])

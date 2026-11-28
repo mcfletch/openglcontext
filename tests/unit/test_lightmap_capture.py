@@ -77,3 +77,32 @@ def test_a_lamp_gives_a_bake_with_no_bounce_light():
     with scene_context(scene, size=(32, 32), environment=DARK) as context:
         baked = lightmapcapture.bake_lightmaps(context, [floor], texels_per_unit=2.0, size=16, bounces=0)
     assert baked[0].holds_light
+
+
+def _lit_room():
+    from OpenGLContext.scenegraph import light as lamps
+    floor = _floor_shape()
+    return [lamps.DirectionalLight(direction=(0.3, -1.0, 0.2), color=(1.0, 0.9, 0.8), intensity=2.0), floor,
+            lamp_at((1.0, 1.5, -0.5), 0.3), lamp_at((-1.2, 0.8, 1.0), 0.2)]
+
+
+CENTRES = [(0.0, 0.6, 0.0), (1.0, 0.5, 1.0), (-1.0, 1.0, -0.5), (0.5, 0.3, -1.2), (-0.5, 0.7, 0.8), (1.4, 1.1, 0.0),
+           (0.0, 2.0, 0.0), (-1.4, 0.4, 1.4), (0.8, 0.9, -0.9), (-0.2, 1.3, 0.3)]
+
+
+def test_cubes_captured_together_are_the_cubes_captured_one_at_a_time():
+    with scene_context(_lit_room(), size=(32, 32), environment=DARK) as context:
+        alone = lightmapcapture.capture_cubes(context, CENTRES, 16, per_frame=1)
+        together = lightmapcapture.capture_cubes(context, CENTRES, 16, per_frame=8)
+    assert together.shape == alone.shape == (len(CENTRES), 6, 16, 16, 3)
+    assert alone.max() > 0.5
+    assert together == pytest.approx(alone, abs=2e-3, rel=2e-3)
+
+
+def test_cubes_captured_together_take_a_frame_for_all_of_a_batch():
+    with scene_context(_lit_room(), size=(32, 32), environment=DARK) as context:
+        drawn = []
+        original = context.OnDraw
+        context.OnDraw = lambda *args, **kwargs: (drawn.append(1), original(*args, **kwargs))[1]
+        lightmapcapture.capture_cubes(context, CENTRES, 16, per_frame=8)
+    assert len(drawn) <= 6

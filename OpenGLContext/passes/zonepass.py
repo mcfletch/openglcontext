@@ -30,6 +30,7 @@ from OpenGLContext import renderoptions
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.passes import lightscope
+from OpenGLContext.render import state as render_state
 from OpenGLContext.passes.zonelayers import (
     NO_ENVIRONMENT, SCENE_PROBE, ObjectBoxes, ZonePack,
 )
@@ -138,6 +139,12 @@ class ZonesMixin(PassResources):
         def shaderRenderOpaque(self, records: Any, frustum: Any) -> Any: ...
         def clearPlanarReflection(self) -> None: ...
         def currentBackground(self) -> Any: ...
+        layered: Any
+
+        def settleMultiview(self) -> str: ...
+        def claimReflectionUnit(self) -> None: ...
+        def renderShared(self, frames: Any, id_map: Any, lighting: Any = None, mirrored: bool = False,
+                         capacity: int = 0, into_atlas: bool = False) -> Optional[dict[int, Any]]: ...
 
     # The defaults below are read-only or None: each pass makes its own
     # containers, so nothing one pass does is seen by another.
@@ -173,6 +180,7 @@ class ZonesMixin(PassResources):
     #: The cube a mirror probe's capture is drawn into, and the captures asked for
     #: that have no answer yet (:mod:`~OpenGLContext.passes.mirrorprobecapture`).
     _probeTarget: Optional[CaptureTarget] = None
+    _probeAtlas: Any = None
     _probeRequests: Optional[list[Any]] = None
     #: The zone whose probe is being drawn, while it is.
     _zoneCapturing: Any = None
@@ -217,6 +225,7 @@ class ZonesMixin(PassResources):
         """Release the target zone probes are captured into."""
         let_go(self, '_captureTarget')
         let_go(self, '_probeTarget')
+        let_go(self, '_probeAtlas')
         self._probeRequests = None
         super().disposeResources()
 
@@ -849,9 +858,12 @@ class ZonesMixin(PassResources):
     def updateProbeGrids(self, frames: Sequence[Any]) -> None:
         """Take in the captures of the grids kept fresh, and ask for more; :class:`~OpenGLContext.passes.probegridpass.ProbeGridMixin` does."""
 
+    #: The captures a frame serves when a bake asks for many at once; :func:`~OpenGLContext.passes.lightmapcapture.capture_cubes` sets it.
+    captureBatch = 1
+
     def probeGridCaptureLimit(self) -> int:
-        """How many probe captures a frame may serve; one, unless the grids kept fresh ask for more."""
-        return 1
+        """How many probe captures a frame may serve; one, unless the grids kept fresh or a bake ask for more."""
+        return max(1, int(self.captureBatch))
 
     def renderZoneProbes(self, frames: Sequence[Any], lighting: Any) -> None:
         """Draw this frame's share of the zone captures, before any view is drawn."""
@@ -1056,6 +1068,110 @@ class ZonesMixin(PassResources):
             if active is not None:
                 self.applyViewFrame(active, gl=False)
         return True
+
+    def drawCubeBatch(self, centres: Sequence[Any], size: int, frames: Sequence[Any],
+                      lighting: Any) -> Optional[np.ndarray]:
+        """The scene seen from each of ``centres``, drawn many faces to a submission: ``(N, 6, size, size, 3)`` radiance.
+
+        The faces are views of one shared submission (:meth:`renderShared`), each in a tile of an atlas,
+        as many to a submission as the driver has viewports, so the scene is walked once for sixteen faces
+        where :meth:`drawCubeFaces` walks it for each. The radiance is as the pass writes it, the
+        camera's exposure not divided out. None where nothing could be drawn or the driver cannot share a
+        submission across views; the caller then draws a cube at a time.
+        """
+        from OpenGLContext import frustum as frustummodule
+        from OpenGLContext.multiview.strategy import MultiviewCapabilities, ViewFrame
+        from OpenGLContext.passes import shadowmath
+        from OpenGLContext.passes.reflectionatlas import ReflectionAtlas
+        from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+        template = self.activeFrame if self.activeFrame is not None else (frames[0] if frames else None)
+        shader = self.shader_program
+        if template is None or shader is None or self.settleMultiview() not in ('geometry', 'vertex') or self.layered:
+            return None
+        limit = min(16, max(1, MultiviewCapabilities.detect().max_views))
+        if limit < 2:
+            return None
+        columns = int(np.ceil(np.sqrt(limit)))
+        atlas = self._probeAtlas
+        if atlas is None:
+            atlas = self._probeAtlas = ReflectionAtlas()
+        atlas.ensure_size(columns * size, int(np.ceil(limit / columns)) * size)
+        gathered = self.frameGather()
+        near, far = self._captureDepth(template)
+        projection = shadowmath.cube_projection(near, far)
+        jobs = [(index, face) for index in range(len(centres)) for face in range(6)]
+        out = np.zeros((len(centres), 6, size, size, 3), dtype=np.float32)
+        active = self.activeFrame
+        lookups = getattr(self, '_reflection_lookups', None)
+        try:
+            self._reflection_lookups = {}
+            self._zoneCapturing = None
+            self._probeVersion += 1
+            self.claimReflectionUnit()
+            atlas.unbind()
+            for start in range(0, len(jobs), limit):
+                part = jobs[start:start + limit]
+                batch = []
+                for slot, (index, face) in enumerate(part):
+                    view = shadowmath.cube_face_view(centres[index], face)
+                    modelproj = np.dot(view, projection)
+                    rect = ((slot % columns) * size, (slot // columns) * size, size, size)
+                    frame = ViewFrame(
+                        template.view, template.camera, rect, view, projection, modelproj,
+                        frustummodule.Frustum.fromViewingMatrix(modelproj, normalize=1), fitted=False)
+                    self.applyViewFrame(frame, gl=False)
+                    frame.toRender = [record for record in self.renderSet(view, gathered, self.layerMask(gathered))
+                                      if not record[0][0]]
+                    batch.append(frame)
+                if not self._drawCubeViews(atlas, batch, lighting, template):
+                    return None
+                image = np.asarray(atlas.texture.read(0, floats=True), dtype=np.float32)[..., :3]
+                for slot, (index, face) in enumerate(part):
+                    x, y = (slot % columns) * size, (slot // columns) * size
+                    out[index, face] = image[y:y + size, x:x + size]
+        finally:
+            PBRMesh.reset_draw_state(self)
+            shader.use(lit=True)
+            shader.set_hdr_output(bool(getattr(self, '_bloom_active', False)))
+            self._probeVersion += 1
+            self._reflection_lookups = lookups if lookups is not None else {}
+            self.clearPlanarReflection()
+            if active is not None:
+                self.applyViewFrame(active, gl=False)
+        return out
+
+    def _drawCubeViews(self, atlas: Any, batch: list[Any], lighting: Any, template: Any) -> bool:
+        """Draw the views of ``batch`` into their tiles of ``atlas``; False where the driver cannot share the draw."""
+        from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+        shader = self.shader_program
+        assert shader is not None, 'a capture is drawn with the pass program'
+        drawing = atlas.begin()
+        completed = False
+        try:
+            for frame in batch:
+                self.applyViewFrame(frame, gl=False)
+                atlas.clear(frame.rect)
+                self.captureBackground(frame.modelView)
+            found = self.renderShared(batch, None, lighting, capacity=len(batch), into_atlas=True)
+            if found is None:
+                return False
+            for frame in batch:
+                records = [record for record in frame.toRender if found.get(id(record[4])) is not record[4]]
+                if not records:
+                    continue
+                self.applyViewFrame(frame, gl=False)
+                render_state.set_viewport(*frame.rect)
+                render_state.set_scissor(tuple(frame.rect))
+                self.setupViewLighting(frame.modelView, lighting, fitted=False)
+                shader.use(lit=True)
+                shader.set_hdr_output(True)
+                PBRMesh.reset_draw_state(self)
+                self.shaderRenderOpaque(records, None)
+            completed = True
+        finally:
+            atlas.end(drawing)
+            render_state.set_scissor(None)
+        return completed
 
     @staticmethod
     def _captureDepth(template: Any) -> tuple[float, float]:
