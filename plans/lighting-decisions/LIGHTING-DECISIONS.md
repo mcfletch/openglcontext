@@ -1,0 +1,256 @@
+# What the lighting pipeline adds, and what it costs
+
+Written for: the maintainer deciding which parts of the temporal and screen-space lighting work
+([TEMPORAL-AND-SCREEN-SPACE-LIGHTING.md](../TEMPORAL-AND-SCREEN-SPACE-LIGHTING.md)) stay, change or go.
+Nothing here removes anything. Every number comes from a script in this directory, listed at the end, and the live
+commands in each section open the same scenes in a window.
+
+## How the evidence was gathered
+
+Content that shows each feature properly did not exist, so it was built:
+
+- A box room with a red wall, a green wall, a white cube and one lamp (`cornell`); the same room with no lamp and a glowing
+  red wall (`glow`, which is the best case for anything that gathers coloured bounce light); the room with three white balls
+  standing in it (`probes`, the best case for the light probe grid, which lights moving objects).
+- Each room is path traced with Blender 4.5 Cycles (1024 samples, 12 bounces, CPU). That picture is the answer the engine's
+  modes are measured against, so the question is how close each comes, and not only whether it looks different.
+- The engine's pictures are linear light with the tone curve off, so a pixel is the light the surface sends to the camera. The
+  lamp's units differ between the two renderers, so the reference is scaled on the direct light alone and what is compared is
+  the indirect light. The error is the mean absolute difference in linear light over the lit pixels (0 is identical; the whole
+  scale is about 0.1).
+- The lighting lab's hall (polished marble, brick, metal spheres) shows anti-aliasing, ambient occlusion and reflections, with
+  a 16-sample supersampled frame at the same texture detail as the reference.
+- Sponza shows lightmaps on real content.
+- Frame times are at 3840 by 2160 on a Radeon 8060S under the GPU lock, median of 60 frames.
+
+Limits: three small rooms and two models, one GPU, a static camera for every image-quality number, and the path tracer is
+a different renderer, so a gap of a few per cent is not a verdict. A moving camera was not measured.
+
+## Summary
+
+| Part | What it measured against the path-traced rooms | Frame cost at 4K | Bake cost | Own code (non-blank lines) | Reach into other code |
+|---|---|---|---|---|---|
+| G-buffer and motion | nothing on its own; the other options read it | none at defaults | none | 656 source, 109 shader, 1392 tests | 210 lines in 26 files |
+| TAA and TAAU | +2.9 dB over no AA at native size; at 0.667 +1.7 dB on 44% of the pixels; at 0.5 equal to no AA on 25% | +5.0 ms for `taa`; -1.1 ms at 0.667; -2.5 ms at 0.5 | none | 1334 source, 380 shader, 1400 tests | 67 lines in 11 files |
+| Ambient occlusion | error 0.0232 to 0.0233 (no change); visible darkening on metal | +2.0 ms | none | 236 source, 442 shader, 323 tests | 39 lines in 7 files |
+| Screen-space reflections | clear gain on a polished floor; blotchy on curved metal | +3.2 ms | none | 498 source, 703 shader, 480 tests | 29 lines in 6 files |
+| Screen-space GI | 6 per cent of the true bounce light in the best case; error down 3 to 4 per cent | +12.8 ms | none | 255 source, 467 shader, 89 tests | 21 lines in 5 files |
+| Light probe grid | error 0.0245 to 0.0152 on moving objects; they take the wall colours | not measurable (within 1.5 ms of noise) | 3.5 s for 125 probes | 1779 source, 181 shader, 1766 tests, 181 docs | 64 lines in 11 files |
+| Lightmaps | error 0.0232 to 0.0099 (lamp) and 0.1661 to 0.0129 (glow) | one texture read a fragment; not measured separately | 2 to 17 s for the box room; 87 to 101 s for Sponza | 2260 source, 194 shader, 2037 tests, 410 docs | 153 lines in 22 files |
+
+Together: 7018 lines of source, 2476 of shader, 7487 of tests and 591 of documentation. Of that, 1011 lines of source, 1068
+of WGSL and 1287 of tests are the WebGPU copies of the G-buffer, motion, temporal, occlusion, reflection and bounce passes.
+
+At default settings none of it costs anything measurable. The same 4K walk of `tiles-breton`, two runs each:
+
+| Engine | median ms | p99 ms | fps |
+|---|---|---|---|
+| before this work (`e09b6e5a`) | 14.6, 14.4 | 26.0, 25.8 | 66.4, 67.0 |
+| develop | 14.7, 14.6 | 26.8, 25.9 | 65.3, 65.7 |
+
+The engine is still a forward renderer. The G-buffer is extra attachments written by the lit pass for the options that read
+it.
+
+## Temporal anti-aliasing and upscaling (`taa`, `taau`, `renderScale`)
+
+Static camera, the hall at 1080p, against the 16-sample supersampled frame:
+
+| Mode | PSNR dB | SSIM | 4K frame, hall |
+|---|---|---|---|
+| no anti-aliasing | 34.73 | 0.9869 | 12.05 ms |
+| `taa`, native size | 37.64 | 0.9927 | 17.00 ms |
+| `taau`, scale 0.667 | 36.41 | 0.9914 | 10.93 ms |
+| `taau`, scale 0.5 | 34.86 | 0.9866 | 9.59 ms |
+
+`renderScale` below 1 acts only with `taau`. Earlier recorded walk of `tiles-breton` at 4K: no options 11.6 ms, `taa` 14.4,
+`taau` at 0.667 10.7, at 0.5 8.9.
+
+![Edges and thin lines, no AA, taa, taau 0.667, taau 0.5, the supersampled reference](img/aa-edges.jpg)
+
+What it argues for: upscaling is the only part with a measured performance gain, and 0.667 is better than not anti-aliasing
+at all while being faster. What it argues against: native `taa` costs 41 per cent of the frame for 2.9 dB, a Python-bound
+frame hides the GPU saving, and the ghosting a moving camera produces is the usual weakness of the method and is not measured.
+
+Live: `PYTHONPATH=openglcontext .venv/bin/oglc-lighting-lab --taa taau --render-scale 0.667` (`t` steps off, `taa`, `taau`;
+`m` steps the scale).
+
+## Ambient occlusion (`ambientOcclusion`)
+
+It darkens indirect light only. In the lamp-lit box room the error against the path tracer does not move (0.0232 without,
+0.0233 with); in the hall it changes 10 per cent of the pixels, and the largest change is on the metal spheres.
+
+![Gold sphere on the marble floor, without and with ambient occlusion](img/ao-sphere.jpg)
+![Foot of a column, without and with ambient occlusion](img/ao-column.jpg)
+
+The contact shadow under the sphere is the intended result. The ordered dither across the lower half of the sphere and the
+black belly are not, and the grain at the foot of the column is added noise more than occlusion.
+
+Live: `oglc-lighting-lab --ao` (`o` toggles; `[` and `]` change the radius).
+
+## Screen-space reflections (`screenSpaceReflections`)
+
+On the polished floor it puts the walls, columns and spheres into the marble, which nothing else in the engine does without a
+mirror node. On curved metal it is noisy.
+
+![The polished floor without and with screen-space reflections](img/ssr-floor.jpg)
+![The grey sphere without and with screen-space reflections](img/ssr-sphere.jpg)
+
+What it argues for: a visible gain on flat reflective floors, the case a game or a showroom has most. What it argues against:
++3.2 ms, reflections only of what is on screen, the blotchy result on curved surfaces, and the engine's planar mirror, which
+is exact for a flat floor (not measured here).
+
+Live: `oglc-lighting-lab --ssr` (`r` toggles).
+
+## Screen-space global illumination (`screenSpaceGI`)
+
+It replaces part of the environment's diffuse light with the colour of what the pixel sees on screen. In the glow room the
+floor beside the red wall should receive about 0.54 red. The engine as it is gives 0.445 of grey, with the green wall and the
+ceiling lit the same; SSGI with the environment off adds 0.03 red, about 6 per cent of the bounce; the lightmaps give 0.475.
+
+![The glowing room: path traced, direct only, engine, AO, SSGI, lightmaps](img/glow-modes.jpg)
+
+| Room | direct only | engine as it is | + AO | + SSGI |
+|---|---|---|---|---|
+| lamp | 0.0436 | 0.0232 | 0.0233 | 0.0223 |
+| glow | 0.0703 | 0.1661 | 0.1618 | 0.1605 |
+
+It costs +12.8 ms at 4K (the largest single option; the hall's frame went from 12.05 to 24.84 ms) and was judged by eye when
+it was built. Its code is 255 lines of source and 467 of shader, with a WebGPU copy of each.
+
+Live: `compare_live.py glow` (`g` toggles).
+
+## Light probe grid (`LightProbeGrid`)
+
+A grid of probes baked into the world lights things that move through it, which a lightmap cannot. With three white balls in
+the box room, the ball beside the red wall should come out red-tinted at 0.026, 0.020, 0.015. The engine as it is lights every
+ball with the same 0.05 of grey; the grid gives 0.022, 0.018, 0.016. The ball in the cube's shadow should be at 0.005: the
+engine gives 0.048 and the grid 0.027.
+
+![The box room with three balls: path traced, direct only, engine, probe grid](img/probes-modes.jpg)
+
+Over the whole picture the error goes from 0.0245 to 0.0152. The grid bakes in 3.5 s (125 probes, two bounces) and costs
+nothing measurable per frame (four runs at 4K between 3.3 and 5.6 ms, overlapping). It is also the only part that works on a
+shape that moves.
+
+Live: `compare_live.py probes` (`p` bakes the grid on the first press and toggles it; `j` and `k` move the middle ball).
+
+## Lightmaps (`Lightmap`, `oglc-bake-lightmaps`)
+
+In both rooms they are the closest to the path tracer:
+
+| Room | engine as it is | lightmaps, 1 bounce | lightmaps, 3 bounces |
+|---|---|---|---|
+| lamp | 0.0232 | 0.0151 | 0.0099 |
+| glow | 0.1661 | 0.0370 | 0.0129 |
+
+![The lamp-lit room: path traced, direct only, engine, AO, SSGI, lightmaps](img/cornell-modes.jpg)
+
+In the lamp room the white floor beside the red wall should be 0.126, 0.078, 0.067: the engine as it is gives a neutral
+0.109, the lightmaps 0.125, 0.089, 0.080. The cube's shadow on the floor should be 0.084, 0.031, 0.024 and comes out 0.074,
+0.036, 0.031 from the lightmaps and a flat 0.067 from the engine. The lightmaps are slightly too bright overall (mean 0.100
+against 0.092).
+
+Costs:
+
+| Bake | Time |
+|---|---|
+| box room, 51 000 texels, 3 bounces, a cube every 0.33 m | 2.0 s |
+| the same, a cube every 0.08 m | 16.7 s |
+| Sponza (262 000 triangles, 103 shapes, 2 texels a metre), 3 bounces | 87 to 101 s, of which about 75 s is the shadow rays on the CPU |
+| a town tile, when first measured | about 10 minutes |
+
+Any change to geometry or to a lamp bakes the affected tiles again; there is no incremental bake. The baked light cannot move.
+A dynamic light still lights a baked surface: the pictures below add a warm lamp to the baked and the unbaked model.
+
+Artefacts: the 8-bit lightmap shows contour lines on smooth walls (the lamp room's back wall, contrast stretched, below); a bake
+darkens a few texels in a crease where a surface meets the floor; the bounce light assumes the surfaces are diffuse.
+
+![The baked back wall and the same with contrast stretched](img/lightmap-banding.jpg)
+
+Sponza, three views. The unbaked model has the same sun as a directional light and the engine's analytic sky. The baked one
+is the tile `oglc-bake-lightmaps` wrote, shown at the exposure the bake measured (6.91). The unbaked model is shown at the
+viewer's exposure (1.0, dark) and at the exposure that gives its pictures the baked ones' mean light (3.67), so the middle
+and right columns differ in how the light falls and not in how much there is.
+
+![Sponza unbaked at exposure 1, unbaked at matched exposure, baked](img/sponza-views.jpg)
+![Sponza with a warm lamp added, unbaked and baked](img/sponza-lamp.jpg)
+
+What it argues for: the one part that reproduces the room's colour and shade against a path tracer, at the cost of one texture
+read a fragment, and it works with dynamic lights on top. What it argues against: the bake time and the rebake on every change, a static sun, the
+code (2260 lines of source with the editor tools, 22 shared files) and the second use case it needs, an editor step in the
+content pipeline.
+
+Live: `compare_live.py cornell` or `glow` (`b` switches between the baked and unbaked room, `l` the lamp). For Sponza,
+with the bake used here:
+
+```
+PYTHONPATH=openglcontext .venv/bin/oglc-view ~/oglc-demos/sponza/sun9/Sponza.gltf --lights off --physics
+PYTHONPATH=openglcontext .venv/bin/oglc-view ~/oglc-demos/sponza/base/Sponza.gltf --physics
+```
+
+## What each part adds to the code around it
+
+| Part | Own files | Shared files it reaches into, by lines | Needs |
+|---|---|---|---|
+| G-buffer and motion | 20 | `webgpupass.py` 35, `pbr.frag` 33, `flateffects.py` 31, `bloom.py` 17, `pbrpass.py` 13 | the lit pass writes it; every other draw class has to write or mask it |
+| TAA and TAAU | 23 | `flateffects.py` 26, `contextdefinition.py` 16, `webgpupass.py` 6, `renderoptions.py` 5 | motion, the frame history, a jittered projection, a render target of its own |
+| Ambient occlusion | 10 | `flateffects.py` 12, `contextdefinition.py` 10, `webgpupass.py` 10 | the G-buffer |
+| Screen-space reflections | 16 | `flateffects.py` 10, `webgpupass.py` 8, `contextdefinition.py` 7 | the G-buffer, the frame history |
+| Screen-space GI | 10 | `flateffects.py` 8, `webgpupass.py` 7, `contextdefinition.py` 4 | the G-buffer, the frame history |
+| Light probe grid | 18 | `pbrpass.py` 34, `contextdefinition.py` 6, `pbr.frag` 6 | nothing |
+| Lightmaps | 28 | `pbr.frag` 28, `pbrpass.py` 22, `physicalmaterial.py` 21, `materials.py` 13, `shapedraw.py` 11 | nothing |
+
+`pbr.frag` is 1659 lines. It carries 5 G-buffer blocks, 9 lightmap sites, 4 probe grid sites and 8 occlusion sites; a change to
+the option set recompiles the lit programs. The frame orchestration (`flateffects.py` for GL, `webgpupass.py` for WebGPU)
+carries every screen-space option's branches, so a new frame-level feature changes both. The G-buffer, AO, reflection and
+bounce options also need seven or more draw buffers, which the GLES backend refuses below.
+
+## Choices
+
+These are the options as I see them, so they can be argued with. None is done.
+
+| Part | Keep as an option | Keep and cap | Remove |
+|---|---|---|---|
+| G-buffer and motion | needed while any of the next four stays | | goes only with all of them |
+| TAA and TAAU | upscaling at 0.667 as the supported setting | drop native `taa` (+41% for 2.9 dB) and keep `taau` only | |
+| Ambient occlusion | as it is | limit to non-metals | no measured gain in the lamp room; the noise and dither on metal are defects |
+| Screen-space reflections | flat floors | limit to a roughness band and to flat surfaces | |
+| Screen-space GI | | | 6 per cent of the bounce for +12.8 ms and 722 lines with WebGPU copies; no demo uses it |
+| Light probe grid | as it is | | |
+| Lightmaps | an editor-side tool for static interiors | a cap on the bake (texel density, cube spacing) with a time estimate | whole path, if no shipped content wants a static baked room |
+
+Questions that would change the picture and that I cannot answer from here:
+
+- Which shipped demos have reflective floors, interiors, or moving objects among static ones? The forest, towns, racing,
+  FPS and marble demos are mostly open and dynamic, which is where lightmaps do least and a probe grid or reflections may do most.
+- Is the Python-bound frame the real limit? If it is, the GPU savings of upscaling matter less than they look here.
+- Would a cheaper static light (a per-room ambient colour, or the zone captures the engine already has) close enough of the
+  glow room's gap to make the bake unnecessary? The engine as it is has an error of 0.1661 there against 0.0129 for the lightmaps,
+  and a per-zone ambient is not measured.
+
+## Reproducing it
+
+From the repository root, with the workspace virtualenv and a GPU:
+
+```
+# the rooms, the path-traced reference, and the comparison (scene: cornell, glow, probes)
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/cornell_engine.py /tmp/ld --scene glow
+blender --background --python openglcontext/plans/lighting-decisions/cornell_reference.py -- /tmp/ld/glow
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/cornell_compare.py /tmp/ld/glow
+
+# the hall: pictures (and the supersampled reference), then frame times (hold the GPU lock for these)
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/lab_hall.py stills /tmp/hall
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/hall_compare.py /tmp/hall
+flock /tmp/gpu.lock env PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/lab_hall.py timing
+
+# Sponza: SPONZA is the downloaded model, BAKED the same model after oglc-bake-lightmaps
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/sponza_compare.py SPONZA BAKED /tmp/sponza
+
+# the figures of this document
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/make_figures.py /tmp openglcontext/plans/lighting-decisions/img
+```
+
+The code-size table counts non-blank lines in the files each part owns (source, shaders, the tests named for it, its own
+documentation) and, separately, the lines in other files that mention it. Tests that exercise several parts at once are not
+attributed. The default-settings walk is `tools/walkthrough.py opengl_towns/samples/tiles-breton --size 3840x2160` with
+`PYTHONPATH` set to each engine in turn.
