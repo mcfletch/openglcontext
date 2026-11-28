@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import probegrid, probegridbake
-from OpenGLContext.scenegraph.basenodes import Appearance, Box, PointLight, Shape, Transform
+from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, PointLight, Shape, Transform
 from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -137,3 +137,30 @@ def test_a_grid_with_no_rate_is_not_captured():
         for _ in range(6):
             drawn_image(context)
     assert not node.filled
+
+
+def basenodes_emissive_wall(half):
+    """The -x wall of a box of half side ``half`` about (0, 2, 0), radiance 1 and no reflectance, a slab 1 m thick behind its face."""
+    material = PhysicalMaterial(baseColor=(0.0, 0.0, 0.0), emissiveColor=(1.0, 1.0, 1.0), metallic=0.0, roughness=1.0)
+    return Transform(translation=(-half - 0.5, 2.0, 0.0), children=[Shape(
+        appearance=Appearance(material=material), geometry=Box(size=(1, 2 * half + 1, 2 * half + 1)))])
+
+
+def test_the_first_bounce_of_a_grid_holds_the_light_of_an_emissive_wall():
+    """A probe at the middle of a closed box whose -x wall emits radiance 1 holds E / pi toward the wall equal to that wall's form factor from the probe."""
+    half = 2.0
+    emitter = basenodes_emissive_wall(half)
+    others = [wall(position, size, (0.7, 0.7, 0.7)) for position, size in (
+        ((half + 0.5, 2.0, 0.0), (1, 2 * half + 1, 2 * half + 1)), ((0.0, 2.0 - half - 0.5, 0.0), (2 * half + 1, 1, 2 * half + 1)),
+        ((0.0, 2.0 + half + 0.5, 0.0), (2 * half + 1, 1, 2 * half + 1)), ((0.0, 2.0, half + 0.5), (2 * half + 1, 2 * half + 1, 1)),
+        ((0.0, 2.0, -half - 0.5), (2 * half + 1, 2 * half + 1, 1)))]
+    grid = LightProbeGrid(center=(0.0, 2.0, 0.0), size=(1.0, 1.0, 1.0), resolution=(3, 3, 3))
+    environment = {'OPENGLCONTEXT_IBL': 'off', 'OPENGLCONTEXT_TONE_MAPPING': 'none', 'OPENGLCONTEXT_EXPOSURE': '1.0'}
+    with scene_context([NavigationInfo(headlight=False, type=['NONE']), emitter, *others, grid], size=(64, 64), environment=environment) as context:
+        baked = probegridbake.bake_probe_grid(context, grid, size=32, bounces=1, frames_before=0)
+    held = probegrid.evaluate(baked.coefficients[13], np.array([-1.0, 0.0, 0.0])).mean()
+    s = (np.arange(200) + 0.5) / 200 * 2 * half - half
+    y, z = np.meshgrid(s, s)
+    r2 = half ** 2 + y ** 2 + z ** 2
+    form_factor = (half * half / (np.pi * r2 ** 2) * (2 * half / 200) ** 2).sum()
+    assert held == pytest.approx(form_factor, rel=0.03)

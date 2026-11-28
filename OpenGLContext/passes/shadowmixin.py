@@ -92,6 +92,10 @@ class _CasterBoxes:
         self.centres, self.halves, self.matrices = centres, halves, matrices
 
 
+#: The eight corners of the cube of half-side 1 about the origin.
+_CUBE_CORNERS = np.array([[x, y, z] for x in (-1.0, 1.0) for y in (-1.0, 1.0) for z in (-1.0, 1.0)])
+
+
 class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     """Adds shadow-map depth pre-pass + uniform binding to a FlatPass."""
 
@@ -202,6 +206,10 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     def _caster_sig(self, value: Optional[tuple]) -> None:
         self._caster_signature = value
         self._caster_version += 1
+
+    #: The point a cube capture is drawn around and the distance its probes spread over, while a capture's shadows are drawn
+    #: (:meth:`shadowsAround`); None for a frame's own, whose cascades are fitted to the view.
+    _shadow_fit: Optional[tuple[np.ndarray, float]] = None
 
     @property
     def _directional_memo(self) -> dict[tuple[Any, int], tuple[tuple[Any, ...], dict]]:
@@ -528,7 +536,14 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         if direction is None:
             return None
         # Fit cascades over the visible depth range bounded by the occluders.
-        near, far = self._scene_depth_range(camera_view, occluder_points)
+        fit = self._shadow_fit
+        if fit is None:
+            near, far = self._scene_depth_range(camera_view, occluder_points)
+        else:
+            # a capture looks every way from its point: the cascades are nested cubes about it, out to the farthest caster
+            pool = self._caster_points_raw if self._caster_points_raw is not None else occluder_points
+            far = max(1.0, float(np.linalg.norm(np.asarray(pool, dtype='d').reshape(-1, 3) - fit[0], axis=1).max()) + fit[1])
+            near = max(0.1, 0.05 * far)
         distance = float(renderoptions.number(self, 'shadowDistance', 0.0))
         fade = shadowmath.shadow_fade(distance)
         if fade is not None:
@@ -545,6 +560,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         memo_key = None
         if interval == 1:
             memo_key = (light_node, direction.tobytes(), camera_view.tobytes(), camera_proj.tobytes(),
+                        None if fit is None else (fit[0].tobytes(), fit[1]),
                         occluder_points.tobytes(), self._caster_version, self._caster_poses, count, near, far, distance,
                         self.shadow_resolution, self._array_layers(), light_depth_bias(light_node))
             remembered = self._directional_memo.get((smap.texture, base_layer))
@@ -564,10 +580,13 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         prev = near
         for c in range(count):
             far_d = splits[c]
-            near_frac = self._depth01(camera_proj, prev)
-            far_frac = self._depth01(camera_proj, far_d)
-            corners = shadowmath.frustum_corners_world(
-                camera_view, camera_proj, near_frac, far_frac)
+            if fit is None:
+                near_frac = self._depth01(camera_proj, prev)
+                far_frac = self._depth01(camera_proj, far_d)
+                corners = shadowmath.frustum_corners_world(
+                    camera_view, camera_proj, near_frac, far_frac)
+            else:
+                corners = fit[0] + far_d * _CUBE_CORNERS
             reused = False
             if interval > 1 and c > 0:
                 held = kept.get(c) if kept is not None else None

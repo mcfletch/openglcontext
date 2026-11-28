@@ -216,6 +216,29 @@ Live, from the repository root on a display (the grid is baked before the window
 PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/compare_live.py probes
 ```
 
+### The grid in a windowed room
+
+In the sunroom (the room of "A room lightmaps should win") the grid baked at two bounces was brighter than the room: error 0.0516, mean
+light 0.085 against 0.036. The grid's arithmetic is not the cause. A closed white box with one emissive wall, where a radiosity solve (24 by 24 patches a wall) gives each
+bounce for a probe at the middle, matches the first bounce to within 2 per cent (0.559 against 0.554 toward the wall, 0.109 against 0.112 across it),
+the second 3 to 8 per cent under, and the fourth 4 to 18 per cent under: the grid falls short of the solve by a share that grows with
+the bounce, which is the opposite of a gain error and was not run down.
+
+The cause was the sun's shadow. A capture moves the camera to the probe and looks in all six directions, and the directional shadow
+cascades are fitted to that camera's view, so the red wall, behind and beside the camera, took the sun that enters only through the window. The
+same probe captured with the camera turned three ways held 0.109, 0.055 and 0.148 on the red wall's face. Each capture now draws the
+directional shadows as nested cubes about its own point (`ZonesMixin.shadowsAround`, tested in `test_capture_shadows_gl.py`) and the same
+probe holds 0.017 however the camera faces. This applies to every cube capture: a zone's environment, a mirror probe and a grid's probes.
+
+| Light probe grid in the sunroom | Error before | Error after |
+|---|---|---|
+| 1 bounce | 0.0263 | 0.0148 |
+| 2 bounces | 0.0516 | 0.0066 |
+| 2 bounces, environment off | 0.0473 | 0.0097 |
+
+The grid's mean light is now 0.031 against the reference's 0.036 (86 per cent), and its error is below the zone capture's (0.0122) and not far from
+the lightmaps' (0.0049 to 0.0076).
+
 ## Lightmaps (`Lightmap`, `oglc-bake-lightmaps`)
 
 In both rooms they are the closest to the path tracer:

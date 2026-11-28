@@ -18,9 +18,10 @@ pays a dictionary lookup per draw. A scene with no zones pays one test.
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 from types import MappingProxyType
-from collections.abc import Hashable, Mapping, Sequence
+from collections.abc import Hashable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
@@ -129,7 +130,11 @@ class ZonesMixin(PassResources):
         visiblePlacements: Any
         matrix: Any
         _reflection_lookups: Mapping[Any, Any]
+        _shadow_fit: Optional[tuple[np.ndarray, float]]
+        _directional_memo: dict[Any, Any]
 
+        def renderFrameShadows(self, frames: Sequence[Any], active: Any) -> None: ...
+        def shadowFrames(self, frames: Sequence[Any]) -> list[Any]: ...
         def applyViewFrame(self, frame: Any, gl: bool = True) -> None: ...
         def renderSet(self, matrix: Any, gathered: Any, among: Any = None) -> list[Any]: ...
         def layerMask(self, gathered: Any, frame: Any = None) -> Any: ...
@@ -999,9 +1004,38 @@ class ZonesMixin(PassResources):
         centre = zone.to_world(getattr(setting, 'captureCentre', (0.0, 0.0, 0.0)))
         return self.drawCubeFaces(target, centre, faces, frames, lighting, whole, zone.zone)
 
+    @contextlib.contextmanager
+    def shadowsAround(self, centres: Sequence[Any], frames: Sequence[Any]) -> Iterator[None]:
+        """Draw the directional shadows a capture from ``centres`` reads, and put the frame's own back afterwards.
+
+        A frame's cascades are fitted to one camera's view, and a cube capture looks every way from a point the
+        camera was moved to, so a surface behind the camera or beside it would take the sun with no shadow. Inside the
+        block the cascades are nested cubes about the mean of ``centres``, out to the farthest caster.
+        """
+        if not getattr(self, 'use_shadows', False):
+            yield
+            return
+        points = np.asarray(centres, dtype='d').reshape(-1, 3)
+        middle = points.mean(axis=0)
+        self._shadow_fit = (middle, float(np.linalg.norm(points - middle, axis=1).max()))
+        self._directional_memo.clear()
+        try:
+            self.renderFrameShadows(self.shadowFrames(frames), self.activeFrame)
+            yield
+        finally:
+            self._shadow_fit = None
+            self._directional_memo.clear()
+            self.renderFrameShadows(self.shadowFrames(frames), self.activeFrame)
+
     def drawCubeFaces(self, target: CaptureTarget, centre: Any, faces: Sequence[int],
                       frames: Sequence[Any], lighting: Any, whole: bool,
                       zone: Any = None, depth: Any = None) -> bool:
+        with self.shadowsAround([centre], frames):
+            return self._drawCubeFaces(target, centre, faces, frames, lighting, whole, zone, depth)
+
+    def _drawCubeFaces(self, target: CaptureTarget, centre: Any, faces: Sequence[int],
+                       frames: Sequence[Any], lighting: Any, whole: bool,
+                       zone: Any = None, depth: Any = None) -> bool:
         """Draw ``faces`` of the cube ``target`` holds, seen from ``centre`` in the world.
 
         ``zone`` is the zone whose own environment the capture is drawn without, or None
@@ -1071,6 +1105,11 @@ class ZonesMixin(PassResources):
 
     def drawCubeBatch(self, centres: Sequence[Any], size: int, frames: Sequence[Any],
                       lighting: Any) -> Optional[np.ndarray]:
+        with self.shadowsAround(centres, frames):
+            return self._drawCubeBatch(centres, size, frames, lighting)
+
+    def _drawCubeBatch(self, centres: Sequence[Any], size: int, frames: Sequence[Any],
+                       lighting: Any) -> Optional[np.ndarray]:
         """The scene seen from each of ``centres``, drawn many faces to a submission: ``(N, 6, size, size, 3)`` radiance.
 
         The faces are views of one shared submission (:meth:`renderShared`), each in a tile of an atlas,

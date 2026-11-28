@@ -128,7 +128,9 @@ coefficients and a visibility tile, and writes the result into the node:
        bake_probe_grid(context, grid, bounces=2)
    grid.embed()
 
-``bounces`` (2 by default) is how many times the grid is baked. The first pass is lit by the environment and the
+Each capture is drawn with the sun's and the other directional lights' shadows fitted around the probe (see :doc:`shadows`),
+so the light a probe holds does not depend on which way the camera that stands at it faces. ``bounces`` (2 by default) is
+how many times the grid is baked. The first pass is lit by the environment and the
 scene's lights, and each later one by the grid the pass before made, which adds the light bouncing once more off the
 surfaces. ``size`` is the width of a capture's face; ``before_frame(point)`` and ``frames_before`` let a world that
 streams in around the camera arrive before a capture; ``progress(done, total)`` is called after each probe of each
