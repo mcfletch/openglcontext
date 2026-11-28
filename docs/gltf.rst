@@ -652,8 +652,8 @@ scenery colliders, the walker and X3D's collision sensing read) does not meet a 
 
 .. _baked-exposure:
 
-The exposure of a baked scene
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+The exposure and headlight of a baked scene
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Set ``OGLC_exposure`` in the ``extras`` of a glTF scene to the camera exposure its baked light is shown at, a number above 0.
 The light in a lightmap is physical: a sun-lit wall holds twenty times the light of a gallery in its shade, and a scene drawn at
@@ -663,6 +663,11 @@ and writes the exposure it chose here.
 .. code-block:: json
 
    "scenes": [{"nodes": [0, 1, 2], "extras": {"OGLC_exposure": 4.2}}]
+
+A baked scene also says ``"OGLC_headlight": false`` there. The lit pass adds a headlight to a scene that has no lights and no
+NavigationInfo, which lights whatever faces the camera and leaves what the baked light left dark, so a wall reads brighter
+face-on than from the side. With the flag the loader mounts a ``NavigationInfo`` with ``headlight`` off beside the scene's
+nodes. ``oglc-bake-lightmaps`` writes both keys.
 
 ``GLTFScene.baked_exposure`` is the number, or None where the scene gives none or an unusable one. The viewer multiplies the
 frame's exposure by it whatever the backdrop, and ``OPENGLCONTEXT_EXPOSURE`` multiplies the result. A tileset's tiles are each

@@ -32,6 +32,7 @@ import numpy as np
 from omi_audio import model as audiomodel
 from omi_audio.library import AudioLibrary
 
+from OpenGLContext.scenegraph.basenodes import NavigationInfo
 from OpenGLContext.scenegraph.scenegraph import SceneGraph
 from OpenGLContext.scenegraph import audio as audionodes
 from OpenGLContext.scenegraph.instancedshape import (
@@ -91,6 +92,9 @@ COLLIDES = 'OGLC_collides'
 #: The ``extras`` key of a glTF scene that gives the camera exposure its baked light is shown at
 #: (``lightmapcapture.metered_exposure``). See :func:`_baked_exposure`.
 BAKED_EXPOSURE = 'OGLC_exposure'
+#: The ``extras`` key of a glTF scene that says whether the viewer adds a headlight to it: ``false`` for a scene
+#: that carries its own light (a baked one). See :func:`_headlight`.
+HEADLIGHT = 'OGLC_headlight'
 
 
 class GLTFScene(object):
@@ -322,6 +326,13 @@ def _baked_exposure(g: "pygltflib.GLTF2") -> Optional[float]:
     except (TypeError, ValueError):
         return None
     return found if found > 0.0 and np.isfinite(found) else None
+
+
+def _headlight(g: "pygltflib.GLTF2") -> Optional[bool]:
+    """What the active glTF scene's ``extras`` say of a headlight: False for none, True for the default, None where they say nothing."""
+    extras = getattr(_active_scene(g), 'extras', None)
+    value = extras.get(HEADLIGHT) if isinstance(extras, dict) else None
+    return value if isinstance(value, bool) else None
 
 
 def _extension_holder(holder: Any) -> dict:
@@ -1336,6 +1347,11 @@ class _SceneBuilder:
         backdrop = environment_sky.background_for(sky, g, self.resolver)
         if backdrop is not None:
             root_children.append(backdrop)
+        # A scene that carries its own light has the NavigationInfo a document brings to say so; without one the
+        # lit pass adds a headlight to a scene with no lights, which lights what faces the camera more than
+        # what the light of the scene left dark.
+        if _headlight(g) is False:
+            root_children.append(NavigationInfo(headlight=False, type=['ANY']))
         # children is a VRML ChildrenTypedField descriptor that coerces a node list.
         root.children = root_children
         self.scene_graph.children = [root]

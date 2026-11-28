@@ -1,15 +1,12 @@
 """The camera exposure a baked scene is shown at: metered from its lightmaps, carried in the glTF scene's extras (no GL)."""
-import json
-import struct
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from OpenGLContext.loaders import gltf
-from OpenGLContext.loaders.gltf.writer import SceneNode, write_glb
 from OpenGLContext.passes import lightmapcapture
-from tests.unit.lightmap_scenes import brick_wall
+from tests.unit.lightmap_scenes import glb_with_scene_extras
 
 
 def baked(*levels):
@@ -51,24 +48,27 @@ def test_exposures_stay_within_the_range():
     assert lightmapcapture.metered_exposure(baked([1e9] * 10)) == low
 
 
-def _with_scene_extras(extras):
-    """A glb of one mesh whose active scene has ``extras``."""
-    blob = write_glb(SceneNode(mesh=brick_wall(None)[-1].geometry))
-    length = struct.unpack_from('<I', blob, 12)[0]
-    document = json.loads(blob[20:20 + length])
-    document['scenes'][0]['extras'] = extras
-    text = json.dumps(document).encode()
-    text += b' ' * (-len(text) % 4)
-    rest = blob[20 + length:]
-    return (blob[:8] + struct.pack('<I', 12 + 8 + len(text) + len(rest)) + struct.pack('<I', len(text)) + blob[16:20]
-            + text + rest)
-
-
 def test_the_loader_reads_the_exposure_of_the_scene():
-    assert gltf.load_gltf(_with_scene_extras({'OGLC_exposure': 3.5})).baked_exposure == 3.5
+    assert gltf.load_gltf(glb_with_scene_extras({'OGLC_exposure': 3.5})).baked_exposure == 3.5
 
 
 @pytest.mark.parametrize('extras', [{}, {'OGLC_exposure': 0}, {'OGLC_exposure': -2.0}, {'OGLC_exposure': 'bright'},
                                     {'OGLC_exposure': None}, {'OGLC_exposure': float('inf')}])
 def test_a_scene_that_gives_no_usable_exposure_has_none(extras):
-    assert gltf.load_gltf(_with_scene_extras(extras)).baked_exposure is None
+    assert gltf.load_gltf(glb_with_scene_extras(extras)).baked_exposure is None
+
+
+def test_a_scene_that_says_it_carries_its_own_light_has_no_headlight():
+    from OpenGLContext.move import navigationinfo
+    from OpenGLContext.scenegraph.basenodes import NavigationInfo
+    group = gltf.load_gltf(glb_with_scene_extras({'OGLC_headlight': False})).group
+    found = [child for child in group.children if isinstance(child, NavigationInfo)]
+    assert len(found) == 1
+    assert not navigationinfo.headlight(found[0], 0)
+
+
+@pytest.mark.parametrize('extras', [{}, {'OGLC_headlight': True}, {'OGLC_headlight': 0}, {'OGLC_headlight': 'no'}])
+def test_a_scene_that_does_not_say_so_is_left_with_the_default_headlight(extras):
+    from OpenGLContext.scenegraph.basenodes import NavigationInfo
+    group = gltf.load_gltf(glb_with_scene_extras(extras)).group
+    assert not [child for child in group.children if isinstance(child, NavigationInfo)]

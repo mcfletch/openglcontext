@@ -42,6 +42,23 @@ def irradiance_lightmap(colour, side=SIDE, **named):
     return Lightmap(texture=ImageDataTexture(image=Image.fromarray(image, 'RGBA')), **named)
 
 
+def glb_with_scene_extras(extras, lightmap=None):
+    """A glb of one lightmapped wall whose active glTF scene has ``extras``."""
+    import json
+    import struct
+
+    from OpenGLContext.loaders.gltf.writer import SceneNode, write_glb
+    blob = write_glb(SceneNode(mesh=brick_wall(lightmap)[-1].geometry))
+    length = struct.unpack_from('<I', blob, 12)[0]
+    document = json.loads(blob[20:20 + length])
+    document['scenes'][0]['extras'] = extras
+    text = json.dumps(document).encode()
+    text += b' ' * (-len(text) % 4)
+    rest = blob[20 + length:]
+    return (blob[:8] + struct.pack('<I', 12 + 8 + len(text) + len(rest)) + struct.pack('<I', len(text)) + blob[16:20]
+            + text + rest)
+
+
 def brick_wall(lightmap, turn=0, size=2.0, relief=3.0):
     """A brick wall facing +z with ``lightmap`` on its material, its normal map turned ``turn`` quarter turns.
 
