@@ -270,6 +270,115 @@ PYTHONPATH=openglcontext .venv/bin/oglc-view ~/oglc-demos/sponza/sun9/Sponza.glt
 PYTHONPATH=openglcontext .venv/bin/oglc-view ~/oglc-demos/sponza/base/Sponza.gltf --physics
 ```
 
+## A room lightmaps should win
+
+The rooms above are lit by a lamp, which the engine draws with a shadow and its own environment light, and the lightmaps' gain there
+is mostly the colour bleed. A baked room earns its keep where most of the light is indirect: a closed room lit through one window,
+where the sky and the sun's patch reach the walls and ceiling only by bouncing. The engine's environment light is the engine's own
+sky and does not know where the window is, so that is the case it can least answer.
+
+![The sunroom drawn by Cycles and by each lighting mode](img/sunroom-modes.jpg)
+
+The room is 6 m by 7 m by 3 m, a red wall on the left, white walls, a light floor, two blocks of furniture and one window in the
+right wall. The sun (intensity 3, 20 degrees above the horizon) shines through the window across the floor to the red wall. The sky
+is a constant colour outside. Nothing else lights the room. The walls are exact quads facing in, which are what is baked, with a black
+shell of boxes a millimetre behind them so that no sun or sky gets in except at the window; the furniture is baked too. Materials are
+matte. The reference is Cycles at 3072 samples with 12 diffuse bounces.
+
+The two renderers' light was made the same in two steps. Cycles drew the room with the sun alone and no sky, and the engine's
+sun-only picture divided by it over the 16 600 pixels the sun lights gave a gain of 2.99, 3.01 and 3.07 for the three channels, that
+is, a Cycles sun of 3.02 W/m2 for an engine intensity of 3.0; that gain is in the reference's sun. The sky is the radiance the engine
+draws in the window, so a ray that leaves through the window finds the same light in both. Errors are the mean absolute difference in
+linear light over the picture outside the window (the window is the same pixels in every mode); the light is a mean of 0.036 there.
+
+What each mode does with the sky and the sun's patch:
+
+* Sun only: the patch, and nothing else.
+* The engine as it is: the engine's own environment light, which it draws from its built-in sky and which does not depend on the
+  room. It is the same in a room with no window.
+* Ambient occlusion and screen-space GI: the same environment light, darkened in creases by AO; SSGI gathers bounce light from the
+  frame's lit pixels, which here is the small patch.
+* Zone capture: a `Zone` with `capture` over the room, captured once from its middle, read by direction with the box correction.
+* Light probe grid: 7 by 4 by 8 probes over the room, baked in a context of its own with the environment off.
+* Lightmaps: baked with the sun, the sky seen through the window and the room's own bounces; drawn with the sun and the
+  environment off. 24 texels a metre, a radiance cube at every second texel.
+
+| Mode | Error (linear) | Share of the light | Bake |
+|---|---|---|---|
+| Sun only | 0.0261 | 74 % | |
+| The engine as it is | 0.0250 | 70 % | |
+| Ambient occlusion | 0.0242 | 68 % | |
+| Screen-space GI | 0.0242 | 68 % | |
+| Zone capture | 0.0122 | 34 % | one capture, at load |
+| Light probe grid, 1 bounce | 0.0263 | 74 % | 4 s |
+| Light probe grid, 2 bounces | 0.0516 | 145 % | 22 s |
+| Lightmaps, 1 bounce | 0.0164 | 46 % | 17 s |
+| Lightmaps, 3 bounces | 0.0076 | 22 % | 48 s |
+| Lightmaps, 3 bounces, rim texels moved 2 cm inside | 0.0068 | 19 % | 49 s |
+| The same with 32 texel cubes (16 above) | 0.0049 | 14 % | 73 s |
+
+At six places in the picture (luminance, linear):
+
+| Place | Cycles | The engine as it is | Zone capture | Lightmaps (inset, 32 texel cubes) |
+|---|---|---|---|---|
+| Floor in the sun | 0.2065 | 0.2472 | 0.2175 | 0.2122 |
+| Floor in the shade, in front | 0.0168 | 0.0537 | 0.0246 | 0.0149 |
+| Floor in the sideboard's shadow | 0.0152 | 0.0537 | 0.0246 | 0.0140 |
+| Ceiling | 0.0364 | 0.0044 | 0.0410 | 0.0418 |
+| Back wall | 0.0185 | 0.0382 | 0.0299 | 0.0153 |
+| Blue chest, the face toward the camera | 0.0052 | 0.0110 | 0.0082 | 0.0049 |
+
+The engine as it is lights the shade three times too brightly and the ceiling eight times too dimly, because its sky lights what
+faces up and the ceiling faces down; ambient occlusion and screen-space GI leave that where it is. The zone capture takes the
+room's colour and its brightness from the room itself and gets the ceiling right, but it is one light for the whole room (the
+floor in the shade and the floor in the sideboard's shadow both read 0.0246) and its tint is warm where Cycles' is blue. The lightmaps follow the
+gradient from the window across the ceiling and the back wall, the blue of the sky in the shade and the red of the wall on the
+floor beside it, within about 20 % at every place measured.
+
+Looked at, the lightmapped room reads as the path traced one and the engine's as a different light: the shade is blue and falls
+off from the window, the ceiling is lit, the red wall tints the floor at its foot. That holds once the bake's edge defect, below,
+is out of the way. The lightmaps' limits show too: the sun's patch has a stepped edge (a texel is 4 cm and the sun is baked), a
+baked sun does not move, and a block of furniture that was moved would take its baked light with it.
+
+![The room's far corner baked as it is and with rim texels inside](img/sunroom-seams.jpg)
+
+**Findings in the engine** (not changed here):
+
+* The bake draws a bright line along every edge of a room. A texel at the rim of a chart sits on the chart's edge, which is on the
+  plane of the wall beside it, so half of the radiance cube captured from there looks out through that wall; the shell behind it is
+  inside the cube's 1 cm near plane, and what is seen is the sky. On the back wall the edge texel holds 0.23 where the wall
+  holds 0.008, and the line is the filter reading it. Moving rim texels 2 cm inside their faces before the capture
+  (`sunroom_engine.inset_rim`, applied here by replacing `lightmapbake.texel_samples`) removes the lines. The table's rows for
+  lightmaps of 1 and 3 bounces carry the defect and the rows that say inset do not.
+* A radiance cube of 16 texels a face gives streaks and blotches in a 3-bounce room; 32 texels takes the error from 0.0068 to 0.0049
+  for 24 s more on a 49 s bake.
+* The light probe grid baked in this room is brighter than the room: 1.5 times at one bounce and 2.4 times at two (mean light 0.085
+  against 0.036), with the engine's environment on or off when it is drawn. It was not looked into further.
+
+The bake is minutes, and the lightmaps are a texture read a fragment. With the rim defect out of the way a room like this one
+is shown better by lightmaps than by anything the dynamic engine has: the zone capture is the nearest, at 34 % against 14 %,
+and it is a capture and not a bake. A world whose interiors are windowed rooms, authored once and lit by a sun that does not
+move, is what the lightmaps are for; the forest, towns, racing and marble demos are mostly open and dynamic (see Choices).
+
+Live, from the repository root on a display (`b` switches between the baked and unbaked room; the room is baked, about 75 s, before the
+window opens):
+
+```bash
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/sunroom_live.py
+```
+
+The pictures, the reference and the numbers (`sunroom_engine.py`, `sunroom_compare.py`, `sunroom_figures.py`), from the repository
+root:
+
+```bash
+ENGINE="env -u WAYLAND_DISPLAY -u DISPLAY EGL_PLATFORM=surfaceless PYOPENGL_PLATFORM=egl OPENGLCONTEXT_TEST_WINDOWING=offscreen PYTHONPATH=openglcontext"
+$ENGINE .venv/bin/python openglcontext/plans/lighting-decisions/sunroom_engine.py /tmp/sunroom
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/sunroom_compare.py calibrate /tmp/sunroom
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/sunroom_compare.py reference /tmp/sunroom
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/sunroom_compare.py compare /tmp/sunroom
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/sunroom_figures.py /tmp/sunroom openglcontext/plans/lighting-decisions/img
+```
+
 ## What each part adds to the code around it
 
 | Part | Own files | Shared files it reaches into, by lines | Needs |
