@@ -36,7 +36,7 @@ a different renderer, so a gap of a few per cent is not a verdict. A moving came
 | Screen-space reflections | clear gain on a polished floor; blotchy on curved metal | +3.2 ms | none | 498 source, 703 shader, 480 tests | 29 lines in 6 files |
 | Screen-space GI | 6 per cent of the true bounce light in the best case; error down 3 to 4 per cent | +12.8 ms | none | 255 source, 467 shader, 89 tests | 21 lines in 5 files |
 | Light probe grid | error 0.0245 to 0.0152 on moving objects; they take the wall colours | not measurable (within 1.5 ms of noise) | 3.5 s for 125 probes | 1779 source, 181 shader, 1766 tests, 181 docs | 64 lines in 11 files |
-| Lightmaps | error 0.0232 to 0.0099 (lamp) and 0.1661 to 0.0129 (glow) | one texture read a fragment; not measured separately | 2 to 17 s for the box room; 87 to 101 s for Sponza | 2260 source, 194 shader, 2037 tests, 410 docs | 153 lines in 22 files |
+| Lightmaps | error 0.0232 to 0.0097 (lamp) and 0.1661 to 0.0129 (glow) | one texture read a fragment; not measured separately | 2 to 17 s for the box room; 87 to 101 s for Sponza | 2260 source, 194 shader, 2037 tests, 410 docs | 153 lines in 22 files |
 
 Together: 7018 lines of source, 2476 of shader, 7487 of tests and 591 of documentation. Of that, 1011 lines of source, 1068
 of WGSL and 1287 of tests are the WebGPU copies of the G-buffer, motion, temporal, occlusion, reflection and bounce passes.
@@ -148,8 +148,8 @@ In both rooms they are the closest to the path tracer:
 
 | Room | engine as it is | lightmaps, 1 bounce | lightmaps, 3 bounces |
 |---|---|---|---|
-| lamp | 0.0232 | 0.0151 | 0.0099 |
-| glow | 0.1661 | 0.0370 | 0.0129 |
+| lamp | 0.0232 | 0.0152 | 0.0097 |
+| glow | 0.1661 | 0.0369 | 0.0129 |
 
 ![The lamp-lit room: path traced, direct only, engine, AO, SSGI, lightmaps](img/cornell-modes.jpg)
 
