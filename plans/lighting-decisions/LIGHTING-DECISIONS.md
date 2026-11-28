@@ -61,7 +61,7 @@ Made by the project's owner; the rest of this document is the evidence they were
 | Screen-space reflections | Worth having (a visible gain). Not yet decided against world-space reflections. | Flat surfaces beside the planar reflector and the mirror probe; curved surfaces beside a reflection cube captured at the object (a spike on a teapot). |
 | TAAU | Useful; keep. | |
 | TAA at native size | Leaning against: it seems not worth its cost. Not removed. | Whether anything else needs the machinery it shares with TAAU. |
-| Lightmaps | Not shown to be worth it: no scene yet looks noticeably better lightmapped. | A scene that would, and its comparison. |
+| Lightmaps | One windowed room looks noticeably better lightmapped than in the engine as it is (0.0067 against 0.0250), and the probe grid, kept, reaches 0.0066 in it. | A scene where the grid and the zone capture are not enough: detail finer than a probe, or a surface the grid cannot light. |
 | Ambient occlusion, screen-space GI | Open. | AO in a room lit only from outside, where ambient is most of the light. |
 
 ## Temporal anti-aliasing and upscaling (`taa`, `taau`, `renderScale`)
@@ -332,32 +332,33 @@ What each mode does with the sky and the sun's patch:
 | The engine as it is | 0.0250 | 70 % | |
 | Ambient occlusion | 0.0242 | 68 % | |
 | Screen-space GI | 0.0242 | 68 % | |
-| Zone capture | 0.0122 | 34 % | one capture, at load |
-| Light probe grid, 1 bounce | 0.0263 | 74 % | 4 s |
-| Light probe grid, 2 bounces | 0.0516 | 145 % | 22 s |
+| Zone capture | 0.0104 | 29 % | one capture, at load |
+| Light probe grid, 1 bounce | 0.0148 | 42 % | 5 s |
+| Light probe grid, 2 bounces | 0.0066 | 19 % | 12 s |
 | Lightmaps, 1 bounce | 0.0153 | 43 % | 15 s |
 | Lightmaps, 3 bounces | 0.0067 | 19 % | 39 s |
 | Lightmaps, 3 bounces, 32 texel cubes (16 above) | 0.0049 | 14 % | 66 s |
 
 At six places in the picture (luminance, linear):
 
-| Place | Cycles | The engine as it is | Zone capture | Lightmaps (3 bounces, 32 texel cubes) |
-|---|---|---|---|---|
-| Floor in the sun | 0.2065 | 0.2472 | 0.2175 | 0.2122 |
-| Floor in the shade, in front | 0.0168 | 0.0537 | 0.0246 | 0.0149 |
-| Floor in the sideboard's shadow | 0.0152 | 0.0537 | 0.0246 | 0.0140 |
-| Ceiling | 0.0364 | 0.0044 | 0.0410 | 0.0418 |
-| Back wall | 0.0185 | 0.0382 | 0.0299 | 0.0163 |
-| Blue chest, the face toward the camera | 0.0052 | 0.0110 | 0.0082 | 0.0049 |
+| Place | Cycles | The engine as it is | Zone capture | Probe grid, 2 bounces | Lightmaps (3 bounces, 32 texel cubes) |
+|---|---|---|---|---|---|
+| Floor in the sun | 0.2065 | 0.2472 | 0.2139 | 0.2069 | 0.2122 |
+| Floor in the shade, in front | 0.0168 | 0.0537 | 0.0201 | 0.0169 | 0.0150 |
+| Floor in the sideboard's shadow | 0.0152 | 0.0537 | 0.0201 | 0.0160 | 0.0140 |
+| Ceiling | 0.0364 | 0.0044 | 0.0374 | 0.0318 | 0.0418 |
+| Back wall | 0.0185 | 0.0382 | 0.0198 | 0.0152 | 0.0163 |
+| Blue chest, the face toward the camera | 0.0052 | 0.0110 | 0.0038 | 0.0016 | 0.0049 |
 
 The engine as it is lights the shade three times too brightly and the ceiling eight times too dimly, because its sky lights what
 faces up and the ceiling faces down; ambient occlusion and screen-space GI leave that where it is. The zone capture takes the
 room's colour and its brightness from the room itself and gets the ceiling right, but it is one light for the whole room (the
-floor in the shade and the floor in the sideboard's shadow both read 0.0246) and its tint is warm where Cycles' is blue. The lightmaps follow the
-gradient from the window across the ceiling and the back wall, the blue of the sky in the shade and the red of the wall on the
-floor beside it, within about 20 % at every place measured.
+floor in the shade and the floor in the sideboard's shadow both read 0.0201) and its tint is warm where Cycles' is blue. The probe grid
+and the lightmaps both follow the gradient from the window across the ceiling and the back wall, the blue of the sky in the shade and the
+red of the wall on the floor beside it. The lightmaps are within about 20 % at every place measured; the grid is within 20 % at five of the six,
+and reads the blue chest's face at 0.0016 against 0.0052.
 
-Looked at, the lightmapped room reads as the path traced one and the engine's as a different light: the shade is blue and falls
+Looked at, the grid's and the lightmaps' rooms read as the path traced one and the engine's as a different light: the shade is blue and falls
 off from the window, the ceiling is lit, the red wall tints the floor at its foot. The lightmaps' limits show too: the sun's patch has a stepped edge (a texel is 4 cm and the sun is baked), a
 baked sun does not move, and a block of furniture that was moved would take its baked light with it.
 
@@ -369,13 +370,16 @@ baked sun does not move, and a block of furniture that was moved would take its 
   from the samples around them (`lightmapbake.rim_texels`); the 3-bounce error went from 0.0076 to 0.0067.
 * A radiance cube of 16 texels a face gives streaks and blotches in a 3-bounce room; 32 texels takes the error from 0.0067 to 0.0049
   for 27 s more on a 39 s bake.
-* The light probe grid baked in this room is brighter than the room: 1.5 times at one bounce and 2.4 times at two (mean light 0.085
-  against 0.036), with the engine's environment on or off when it is drawn.
+* The light probe grid baked in this room was brighter than the room (1.5 times at one bounce, 2.4 at two) until the sun's shadow was drawn in
+  the captures: see "The grid in a windowed room", under the light probe grid. The zone capture's error went from 0.0122 to 0.0104 with it.
 
-The bake is minutes, and the lightmaps are a texture read a fragment. A room like this one
-is shown better by lightmaps than by anything the dynamic engine has: the zone capture is the nearest, at 34 % against 14 %,
-and it is a capture and not a bake. A world whose interiors are windowed rooms, authored once and lit by a sun that does not
-move, is what the lightmaps are for; the forest, towns, racing and marble demos are mostly open and dynamic (see Choices).
+In this room the two bakes are level. The probe grid at two bounces has an error of 0.0066 in 12 s, and the lightmaps 0.0067 in 39 s (0.0049
+in 66 s with 32 texel cubes). The grid is a box of probes with no texture coordinates, a texture read a fragment and no atlas, and it lights what moves
+through the room; the lightmaps need a chart layout, an image a surface and a bake of the room again where a wall moves. What the lightmaps can hold that the grid cannot
+is detail finer than a probe (the grid here has a probe every 0.9 m); this room's six places measured do not show that difference, and a room with
+such detail would be the one to compare them in. Either bake beats the engine's 0.0250 by
+about four times, and the zone capture alone (29 %) is already nearer than the engine's own sky (70 %). A world whose interiors are windowed rooms, authored once and
+lit by a sun that does not move, is what both are for; the forest, towns, racing and marble demos are mostly open and dynamic (see Choices).
 
 Live, from the repository root on a display (`b` switches between the baked and unbaked room; the room is baked, about 75 s, before the
 window opens):
