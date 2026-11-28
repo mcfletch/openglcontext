@@ -4,8 +4,7 @@ Run from the repository root with the workspace virtualenv, on a display::
 
     PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/sunroom_live.py
 
-The room is baked into lightmaps before the window opens (about 75 s: three bounces, 32 texel cubes, rim texels moved inside their
-faces). The window starts with what the engine draws without any of the options: the sun and the engine's own environment light.
+The room is baked into lightmaps before the window opens (about 75 s: three bounces, 32 texel cubes). The window starts with what the engine draws without any of the options: the sun and the engine's own environment light.
 
 ``b``
     The room lit by its baked lightmaps, with the sun and the environment off, and back.

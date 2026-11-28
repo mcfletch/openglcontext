@@ -66,9 +66,6 @@ THICK = 0.25
 WINDOW_Z = (-2.6, -0.6)
 WINDOW_Y = (0.9, 2.3)
 
-#: How far inside its chart a rim texel is captured from in the ``inset`` modes, metres.
-RIM_INSET = 0.02
-
 #: name -> (environment, bounces baked or None, probe grid bounces or None, a zone captures the room, bake options)
 MODES: dict[str, tuple[dict[str, str], Any, Any, bool, dict[str, Any]]] = {
     'direct': (NO_ENVIRONMENT, None, None, False, {}),
@@ -81,8 +78,7 @@ MODES: dict[str, tuple[dict[str, str], Any, Any, bool, dict[str, Any]]] = {
     'probe-grid-1-bounce': (NO_ENVIRONMENT, None, 1, False, {}),
     'lightmap-1-bounce': (NO_ENVIRONMENT, 1, None, False, {}),
     'lightmap-3-bounces': (NO_ENVIRONMENT, 3, None, False, {}),
-    'lightmap-3-inset': (NO_ENVIRONMENT, 3, None, False, {'inset': True}),
-    'lightmap-3-inset-cube32': (NO_ENVIRONMENT, 3, None, False, {'inset': True, 'cube_size': 32}),
+    'lightmap-3-cube32': (NO_ENVIRONMENT, 3, None, False, {'cube_size': 32}),
 }
 
 
@@ -178,44 +174,17 @@ def probe_grid() -> Any:
     return LightProbeGrid(center=((X0 + X1) / 2.0, 1.5, (Z0 + Z1) / 2.0), size=(X1 - X0 - 0.4, 2.6, Z1 - Z0 - 0.4), resolution=(7, 4, 8))
 
 
-def inset_rim(texels: Any, amount: float) -> Any:
-    """``texels`` with every texel moved ``amount`` inside the flat, axis-aligned face it lies on.
-
-    A texel at the rim of a chart sits on the chart's edge, which is on the plane of the wall beside it: half of a cube captured
-    there looks out through that wall, past a near plane that clips the shell behind it, at the sky. The faces are found by their
-    normal and plane, and each in-plane coordinate is held at least ``amount`` inside the face's extent.
-    """
-    position = texels.position
-    keys = np.round(np.concatenate([texels.normal, (texels.normal * position).sum(axis=1, keepdims=True)], axis=1), 4)
-    for key in np.unique(keys, axis=0):
-        members = np.nonzero((keys == key).all(axis=1))[0]
-        for axis in range(3):
-            low, high = position[members, axis].min(), position[members, axis].max()
-            if high - low > 4 * amount:
-                position[members, axis] = np.clip(position[members, axis], low + amount, high - amount)
-    return texels
-
-
-def baked_room(bounces: int = 3, cube_size: int = 32, inset: bool = True) -> tuple[list[Any], list[Any], Any, float]:
+def baked_room(bounces: int = 3, cube_size: int = 32) -> tuple[list[Any], list[Any], Any, float]:
     """``(children, receivers, sun, seconds)``: the room with its lightmaps installed and the sun off, baked in a context of its own.
-
-    ``inset`` moves the rim texels :data:`RIM_INSET` inside their faces before the bake (see :func:`inset_rim`).
     """
     import time
-    from OpenGLContext.passes import lightmapbake
     children, receivers, sun = room()
-    original = lightmapbake.texel_samples
-    if inset:
-        lightmapbake.texel_samples = lambda *a, **k: inset_rim(original(*a, **k), RIM_INSET)
-    try:
-        with scene_context(children, size=(64, 64), environment=NO_ENVIRONMENT) as context:
-            started = time.time()
-            for baked in lightmapcapture.bake_lightmaps(context, receivers, bounces=bounces, texels_per_unit=24, sample_step=2,
-                                                        cube_size=cube_size):
-                baked.install()
-            spent = time.time() - started
-    finally:
-        lightmapbake.texel_samples = original
+    with scene_context(children, size=(64, 64), environment=NO_ENVIRONMENT) as context:
+        started = time.time()
+        for baked in lightmapcapture.bake_lightmaps(context, receivers, bounces=bounces, texels_per_unit=24, sample_step=2,
+                                                    cube_size=cube_size):
+            baked.install()
+        spent = time.time() - started
     sun.on = False
     return children, receivers, sun, spent
 
@@ -241,17 +210,9 @@ def render(name: str, out: str) -> float:
     with scene_context(children, size=SIZE, environment=environment) as context:
         if bounces is not None:
             started = time.time()
-            if options.get('inset'):
-                from OpenGLContext.passes import lightmapbake
-                original = lightmapbake.texel_samples
-                lightmapbake.texel_samples = lambda *a, **k: inset_rim(original(*a, **k), RIM_INSET)
-            try:
-                for baked in lightmapcapture.bake_lightmaps(context, receivers, bounces=bounces, texels_per_unit=24, sample_step=2,
-                                                            cube_size=options.get('cube_size', 16)):
-                    baked.install()
-            finally:
-                if options.get('inset'):
-                    lightmapbake.texel_samples = original
+            for baked in lightmapcapture.bake_lightmaps(context, receivers, bounces=bounces, texels_per_unit=24, sample_step=2,
+                                                        cube_size=options.get('cube_size', 16)):
+                baked.install()
             spent = time.time() - started
             sun.on = False
         for _frame in range(SETTLE):

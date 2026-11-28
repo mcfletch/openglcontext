@@ -19,7 +19,7 @@ from make_figures import grid, labelled, save  # noqa: E402 beside this file
 
 MODES = [('direct', 'sun only'), ('engine-default', 'the engine as it is'), ('ao', 'AO'), ('ssgi', 'SSGI'), ('zone', 'zone capture'),
          ('probe-grid', 'light probe grid, 2 bounces'), ('lightmap-3-bounces', 'lightmaps, 3 bounces'),
-         ('lightmap-3-inset-cube32', 'lightmaps, rim texels inset, 32 texel cubes')]
+         ('lightmap-3-cube32', 'lightmaps, 3 bounces, 32 texel cubes')]
 
 
 def read(directory, name):
@@ -34,19 +34,9 @@ def modes(data, out):
     save(grid(tiles, 3), out, 'sunroom-modes.jpg')
 
 
-def seams(data, out):
-    """The far corner of the room, where the stock bake draws a bright line along every edge."""
-    box = (250, 30, 640, 330)
-    tiles = [labelled(read(data, name).crop(box), title, 390)
-             for name, title in (('reference-display', 'path traced'), ('lightmap-3-bounces', 'lightmaps as baked'),
-                                 ('lightmap-3-inset', 'rim texels moved 2 cm inside'))]
-    save(grid(tiles, 3), out, 'sunroom-seams.jpg')
-
-
 def main(data, out):
     os.makedirs(out, exist_ok=True)
     modes(data, out)
-    seams(data, out)
     return 0
 
 
