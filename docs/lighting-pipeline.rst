@@ -369,6 +369,41 @@ Limits: the first frame and a frame after a resize gather nothing; only what is 
 moves lends its colour from where it was a frame ago; and the same limits on what writes the G-buffer apply as for
 ambient occlusion. While the G-buffer is written, its attachment 1 holds the diffuse colour in place of object ids.
 
+.. _debug-view:
+
+Debug views
+-----------
+
+``debugView`` (environment ``OPENGLCONTEXT_DEBUG_VIEW``) draws one input or term of the PBR lighting in place of the
+lit colour, so the contribution that makes a pixel what it is can be read off the screen. ``off`` draws the scene;
+the others are the names in ``renderoptions.DEBUG_VIEWS``:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 78
+
+   * - View
+     - What each pixel shows
+   * - ``albedo``
+     - The base colour after its texture and vertex colour.
+   * - ``normal``
+     - The shading normal in world space, each component halved and shifted by a half.
+   * - ``roughness``, ``metallic``, ``occlusion``
+     - The value as grey, from 0 black to 1 white; ``occlusion`` is the material's own occlusion map.
+   * - ``shadow``
+     - The share of the light facing the surface that its shadow maps let through, 1 white to 0 black. Blue is a
+       surface no light faces.
+   * - ``direct-diffuse``, ``direct-specular``
+     - The punctual lights' diffuse and specular light, with shadows.
+   * - ``ambient-diffuse``, ``ambient-specular``
+     - The environment's, a lightmap's, a light grid's or a probe grid's diffuse light and reflection.
+
+A term is drawn with the camera's exposure and the frame's tone curve, as the sum of the terms is, so a term compares
+with the frame. An input is drawn as the number it is. The views cover surfaces lit by the PBR shader; a document's
+Phong surfaces and unlit ones draw as they do with ``off``. Screen-space passes that follow the lit pass (ambient
+occlusion, reflections, bounce light, temporal resolve) still run over the view, so switch them off to read the
+terms alone.
+
 .. _lighting-lab:
 
 Demo

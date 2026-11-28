@@ -1926,6 +1926,10 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self._set_uniform1i('flatShading', int(shading == 'flat'), self.program)
         self._set_uniform1i('gouraudShading', int(shading != 'phong'), self.program)
 
+    def set_debug_view(self, view: str) -> None:
+        """Draw ``view``, one of :data:`OpenGLContext.renderoptions.DEBUG_VIEWS`, in place of the lit colour; ``off`` draws the scene"""
+        self._set_uniform1i('debugView', renderoptions.DEBUG_VIEWS.index(view), self.program)
+
     def set_transmission(self, transmission_factor: float, material: Any = None) -> None:
         """Set the frame-gated transmission factor (volume params are in the UBO)."""
         self._set_uniform1f('transmissionFactor', float(transmission_factor), self.program)

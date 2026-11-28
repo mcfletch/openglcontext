@@ -20,6 +20,7 @@ SETTINGS = {
     'screenSpaceReflections': (True, 'OPENGLCONTEXT_SSR'),
     'ssrMaxRoughness': (0.25, 'OPENGLCONTEXT_SSR_MAX_ROUGHNESS'),
     'probeGrid': (False, 'OPENGLCONTEXT_PROBE_GRID'),
+    'debugView': ('shadow', 'OPENGLCONTEXT_DEBUG_VIEW'),
 }
 
 

@@ -378,6 +378,12 @@ How much work per frame
      - on
      - Light what moves from the scene's ``LightProbeGrid``. ``no`` leaves the environment's own diffuse light on
        everything. See :doc:`probegrid`.
+   * - ``OPENGLCONTEXT_DEBUG_VIEW``
+     - name
+     - off
+     - Draw one input or term of the PBR lighting in place of the lit colour: ``albedo``, ``normal``, ``roughness``,
+       ``metallic``, ``occlusion``, ``shadow``, ``direct-diffuse``, ``direct-specular``, ``ambient-diffuse`` or
+       ``ambient-specular``. See :ref:`debug-view`.
    * - ``OPENGLCONTEXT_SHAPE_RECORDS``
      - yes/no
      - on

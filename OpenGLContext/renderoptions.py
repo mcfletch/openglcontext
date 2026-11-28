@@ -103,7 +103,7 @@ ENVIRONMENT: tuple[str, ...] = (
     # comparing frames must not inherit one. See docs/lighting-pipeline.rst.
     'OPENGLCONTEXT_TAA', 'OPENGLCONTEXT_RENDER_SCALE', 'OPENGLCONTEXT_DYNAMIC_RESOLUTION', 'OPENGLCONTEXT_TEXTURE_LOD_BIAS',
     'OPENGLCONTEXT_AO', 'OPENGLCONTEXT_AO_RADIUS', 'OPENGLCONTEXT_SSGI', 'OPENGLCONTEXT_SSR', 'OPENGLCONTEXT_SSR_MAX_ROUGHNESS',
-    'OPENGLCONTEXT_PROBE_GRID',
+    'OPENGLCONTEXT_PROBE_GRID', 'OPENGLCONTEXT_DEBUG_VIEW',
     # How a streamed world's draws and GL objects are made: the same pixels by a different route, and
     # a capture comparing routes must not inherit one. See docs/renderpasses.rst and docs/loading.rst.
     'OPENGLCONTEXT_DEPTH_PREPASS', 'OPENGLCONTEXT_MESH_POOL', 'OPENGLCONTEXT_SHAPE_RECORDS', 'OPENGLCONTEXT_MATERIAL_POOL', 'OPENGLCONTEXT_TEMPORAL_VISIBILITY', 'OPENGLCONTEXT_TEMPORAL_FRAMES',
@@ -210,6 +210,20 @@ def clean_environment(base: Optional[dict[str, str]] = None,
     found.update({name: str(value) for name, value in pinned.items()})
     return found
 
+
+#: What the PBR shader draws in place of the lit colour for ``debugView``, in the order of the shader's ``debugView`` index:
+#: each names one input or one term of the lighting sum. The terms are linear light times the camera's exposure, drawn
+#: without the tone curve; the inputs are drawn as they are.
+DEBUG_VIEWS: tuple[str, ...] = (
+    'off', 'albedo', 'normal', 'roughness', 'metallic', 'occlusion', 'shadow',
+    'direct-diffuse', 'direct-specular', 'ambient-diffuse', 'ambient-specular',
+)
+
+DEBUG_VIEW_LABELS: tuple[str, ...] = (
+    'Off', 'Base colour', 'Normal (world)', 'Roughness', 'Metallic', 'Occlusion', 'Direct light reaching the surface',
+    'Direct diffuse', 'Direct specular', 'Ambient diffuse', 'Ambient specular',
+)
+
 #: The values each three-valued option accepts, in the order a settings screen
 #: cycles them.  ``auto`` is first because it is the default.
 CHOICES: dict[str, tuple[str, ...]] = {
@@ -219,6 +233,7 @@ CHOICES: dict[str, tuple[str, ...]] = {
     'multiview': ('auto', 'vertex', 'geometry', 'sequential'),
     'temporalAA': ('off', 'taa', 'taau'),
     'ambientOcclusion': ('off', 'gtao'),
+    'debugView': DEBUG_VIEWS,
     'renderer': ('pbr','vrml97'),
     'lighting': ('auto', 'x3d', 'engine'),
 }
@@ -236,6 +251,7 @@ LABELS: dict[str, tuple[str, ...]] = {
     'multiview': ('Automatic', 'Vertex shader', 'Geometry shader', 'One view at a time'),
     'temporalAA': ('Off', 'Temporal anti-aliasing', 'Temporal upscaling'),
     'ambientOcclusion': ('Off', 'Ground-truth occlusion'),
+    'debugView': DEBUG_VIEW_LABELS,
     'renderer': ('Physically Based','VRML97'),
     'lighting': ('By the scene', 'X3D', 'Engine'),
 }
@@ -521,6 +537,7 @@ LIGHTING_OPTIONS: dict[str, tuple[str, str, Any, Optional[tuple[float, float]]]]
     'screenSpaceReflections': ('OPENGLCONTEXT_SSR', 'flag', False, None),
     'ssrMaxRoughness': ('OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 'number', 0.6, (0.0, 1.0)),
     'probeGrid': ('OPENGLCONTEXT_PROBE_GRID', 'flag', True, None),
+    'debugView': ('OPENGLCONTEXT_DEBUG_VIEW', 'choice', 'off', None),
 }
 
 

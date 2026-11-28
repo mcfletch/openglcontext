@@ -301,6 +301,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         # Bloom: the scene renders into a linear HDR target, so the PBR shader emits
         # linear HDR (tone-mapping moves to the bloom composite). Off by default.
         if hasattr(shader, 'set_hdr_output'):
+        if hasattr(shader, 'set_debug_view'):
+            shader.set_debug_view(renderoptions.option_choice(self, 'debugView'))
             shader.set_hdr_output(bool(getattr(self, '_bloom_active', False)))
         return mode
 

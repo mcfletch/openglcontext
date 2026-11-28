@@ -349,6 +349,7 @@ uniform bool hdrOutput;
 // own normal; Gouraud lights a document's Material without its textures and
 // multiplies the result by its main texture (19775-1, 17.2.2.7).
 uniform bool flatShading;
+uniform int debugView;            // 0 draws the scene; else the index of renderoptions.DEBUG_VIEWS
 uniform bool gouraudShading;
 
 // KHR_materials_transmission backdrop. The backdrop is the opaque scene captured
@@ -912,6 +913,27 @@ vec3 facingNormal() {
 
 #include "_oit_inc.glsl"
 
+// The colour debugView draws in place of the lit one. A term of the lighting sum goes through the
+// tone curve with the camera's exposure, as the sum does, so the terms compare with the frame; an input
+// is drawn as the number it is (a world normal as its components halved and shifted by a half).
+// `unshadowed` is the share of the light facing the surface that its shadows let through, -1 where none faces it.
+vec3 debugColor(vec3 lit, vec3 albedo, vec3 Nw, float roughness, float metallic, float ao, float unshadowed,
+                vec3 directDiffuse, vec3 directSpecular, vec3 ambientDiffuse, vec3 ambientSpecular) {
+    vec3 data;
+    if (debugView == 1) return finished(albedo, false);
+    else if (debugView == 2) data = Nw * 0.5 + 0.5;
+    else if (debugView == 3) data = vec3(roughness);
+    else if (debugView == 4) data = vec3(metallic);
+    else if (debugView == 5) data = vec3(ao);
+    else if (debugView == 6) data = unshadowed < 0.0 ? vec3(0.0, 0.0, 0.4) : vec3(unshadowed);
+    else if (debugView == 7) return displayed(directDiffuse * cameraExposure);
+    else if (debugView == 8) return displayed(directSpecular * cameraExposure);
+    else if (debugView == 9) return displayed(ambientDiffuse * cameraExposure);
+    else if (debugView == 10) return displayed(ambientSpecular * cameraExposure);
+    else return displayed(lit);
+    return finished(toLinear(data), false);
+}
+
 void shadeFragment() {
 #if PBR_GBUFFER
     gNormal = vec4(0.0);
@@ -1277,6 +1299,8 @@ void shadeFragment() {
     vec3 LoDiffuse = vec3(0.0);
     vec3 LoSpecular = vec3(0.0);
     vec3 LoSheen = vec3(0.0);          // KHR_materials_sheen, accumulated separately
+    float shadowWeight = 0.0;          // for debugView: the light facing the surface, and the part of it unshadowed
+    float shadowSeen = 0.0;
     for (int i = 0; i < MAX_LIGHTS; i++) {
         if (i >= numLights) break;
         if (lightType[i] == LIGHT_OFF) continue;
@@ -1304,6 +1328,11 @@ void shadeFragment() {
         float NdotL = max(dot(N, L), 0.0);
         if (atten <= 0.0) continue;
         vec3 radianceBase = lightColor[i] * lightIntensity[i] * atten * lightShadow[i];
+        if (debugView == 6) {
+            float facing = dot(lightColor[i] * lightIntensity[i] * atten, vec3(0.2126, 0.7152, 0.0722)) * NdotL;
+            shadowWeight += facing;
+            shadowSeen += facing * lightShadow[i];
+        }
 
         // KHR_materials_diffuse_transmission: light entering the far side scatters
         // through and exits toward the camera (thin translucency -- leaves, wax,
@@ -1630,7 +1659,13 @@ void shadeFragment() {
     // job a real camera's aperture/ISO does. See gltf_view exposure handling.
     color *= cameraExposure;
 
-    color = displayed(color);
+    if (debugView != 0) {
+        color = debugColor(color, albedo, Nw, roughness, metallic, ao,
+                           shadowWeight > 0.0 ? shadowSeen / shadowWeight : -1.0,
+                           LoDiffuse, LoSpecular, ambDiffuse, ambSpecular);
+    } else {
+        color = displayed(color);
+    }
     fragColor = vec4(color, alpha);
     fragObjectId = encodeObjectId(effectiveObjectId());
 #if PBR_GBUFFER
