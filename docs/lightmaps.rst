@@ -211,7 +211,9 @@ A cube is captured 4 mm above the texel's surface, with a near plane at 1 cm, so
 the texel (a box's foot on a floor) is in the picture. A lattice texel that lies inside a solid, because the first
 surface along its normal faces away from it (the floor under a box), is left out of the lattice: a capture
 from there sees the room through the solid's open faces, and the texels beside it take their light from the
-samples around them. A chart whose every lattice texel is inside a solid keeps them. A surface counts as
+samples around them. So is a texel at a chart's rim, whose middle is on the chart's edge and so in the plane of the surface
+beside it (the wall a floor meets): a cube captured there looks out through that surface to what is behind it. A chart whose
+every lattice texel is dropped keeps them. A surface counts as
 facing by its normals, which are what the lit pass shades by, and not by its winding. ``capture='scene'`` draws its
 cubes with the render pass's own near plane, which is further out.
 

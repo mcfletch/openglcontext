@@ -62,8 +62,8 @@ from OpenGLContext.passes.mirrorprobe import FACE_TABLE
 __all__ = [
     'MAX_CHART_ANGLE', 'BakeLight', 'Layout', 'Texels', 'ambient_cube', 'ambient_cube_weights',
     'cube_directions', 'cube_irradiance', 'cube_solid_angles', 'dilate', 'direct_irradiance',
-    'buried_points', 'directional_blocked', 'drop_buried', 'fit_directional', 'generate_layout', 'interpolate_samples',
-    'pack_rectangles', 'point_blocked', 'sample_lattice', 'segment_blocked', 'texel_samples', 'uv_islands',
+    'buried_points', 'directional_blocked', 'drop_samples', 'fit_directional', 'generate_layout', 'interpolate_samples',
+    'pack_rectangles', 'point_blocked', 'rim_texels', 'sample_lattice', 'segment_blocked', 'texel_samples', 'uv_islands',
 ]
 
 #: The angle, in radians, a triangle's normal may differ from its chart's first triangle's.
@@ -850,15 +850,33 @@ def sample_lattice(texels: Texels, chart: np.ndarray, step: int) -> np.ndarray:
     return np.asarray(chosen, dtype=np.int64)
 
 
-def drop_buried(chosen: np.ndarray, chart: np.ndarray, buried: np.ndarray) -> np.ndarray:
-    """``chosen``, the sample indices of :func:`sample_lattice`, less those whose texel is ``buried``, except that a chart keeps its samples where every one is buried.
+def rim_texels(pixel: np.ndarray, chart: np.ndarray) -> np.ndarray:
+    """``(N,)`` booleans: the texel at ``pixel`` of ``chart`` has a side-neighbour that its chart does not cover.
 
-    ``chart`` and ``buried`` are the chart and the answer of :func:`buried_points` for each of ``chosen``. A buried
-    texel's light is a capture from inside a solid, which is not light that reaches anything; the texels beside it take
-    the light of the samples around them instead.
+    A rim texel's middle is on the chart's edge, which lies in the plane of the surface beside it (the wall a floor
+    meets), and a cube captured there looks out through that surface to what is behind it.
+    """
+    pixel = np.asarray(pixel, dtype=np.int64).reshape(-1, 2)
+    chart = np.asarray(chart, dtype=np.int64)
+    side = int(pixel.max()) + 3 if len(pixel) else 1
+    held = np.sort((chart * side + pixel[:, 1] + 1) * side + pixel[:, 0] + 1)
+    rim = np.zeros(len(pixel), dtype=bool)
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        asked = (chart * side + pixel[:, 1] + dy + 1) * side + pixel[:, 0] + dx + 1
+        at = np.minimum(np.searchsorted(held, asked), len(held) - 1)
+        rim |= held[at] != asked
+    return rim
+
+
+def drop_samples(chosen: np.ndarray, chart: np.ndarray, dropped: np.ndarray) -> np.ndarray:
+    """``chosen``, the sample indices of :func:`sample_lattice`, less those that are ``dropped``, except that a chart keeps its samples where every one is dropped.
+
+    ``chart`` and ``dropped`` are the chart and the verdict for each of ``chosen``: texels :func:`buried_points` finds
+    inside a solid, whose capture sees the room through the solid's open faces, and :func:`rim_texels`, whose capture looks
+    out through the neighbouring surface. The texels beside a dropped one take the light of the samples around them.
     """
     chosen = np.asarray(chosen, dtype=np.int64)
-    keep = ~np.asarray(buried, dtype=bool)
+    keep = ~np.asarray(dropped, dtype=bool)
     for index in np.unique(chart):
         mine = chart == index
         if not keep[mine].any():

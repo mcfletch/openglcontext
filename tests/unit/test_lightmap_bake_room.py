@@ -184,3 +184,18 @@ def test_the_floor_beside_a_cube_is_as_dark_as_its_shadow_from_the_cube_s_foot()
     at_the_foot = light[along_the_foot & (np.abs(position[:, 0] - 0.3) < 2.0 / 24)]
     assert in_shadow > 0.0
     assert at_the_foot.max() < 2.0 * in_shadow
+
+
+def test_a_texel_at_the_edge_of_a_wall_is_lit_as_the_texels_beside_it():
+    """The room is open at the front and lit only by the bright sky seen through that opening. A cube captured on the back wall's edge looks out through the red wall beside it, which is a plane edge-on there, to the sky behind it, unless the texel is left out of the capture."""
+    from tests.unit.lightmap_box import HALF, box_room
+    children, receivers = box_room(lamp=False, cube=False)
+    children.append(basenodes.Background(skyColor=[(0.9, 0.9, 1.0)]))
+    with scene_context(children, size=(64, 64), environment=DARK) as context:
+        baked = lightmapcapture.bake_lightmaps(context, receivers, bounces=1, texels_per_unit=24, sample_step=2, cube_size=16)
+    back = next(item for item in baked if (item.texels.normal[:, 2] > 0.99).all() and abs(item.texels.position[:, 2] + HALF).max() < 1e-6)
+    position, light = back.texels.position, back.irradiance
+    middle_of_the_wall = np.abs(position[:, 1] - 2.0) < 0.2
+    at_the_edge = light[middle_of_the_wall & (position[:, 0] < -HALF + 0.03)]
+    beside_it = light[middle_of_the_wall & (position[:, 0] > -HALF + 0.05) & (position[:, 0] < -HALF + 0.2)]
+    assert at_the_edge.max() < 1.5 * beside_it.max()

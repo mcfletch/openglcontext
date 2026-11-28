@@ -526,8 +526,28 @@ def test_a_ray_that_meets_nothing_buries_nothing():
     assert not bake.buried_points(np.zeros((0, 3)), np.zeros((0, 3)), triangles, facing, reach=1.0).any()
 
 
-def test_buried_samples_are_dropped_and_a_chart_that_would_have_none_keeps_them():
+def test_dropped_samples_are_dropped_and_a_chart_that_would_have_none_keeps_them():
     chosen = np.array([10, 11, 12, 13, 14])
     chart = np.array([0, 0, 0, 1, 1])
     buried = np.array([True, False, False, True, True])
-    assert bake.drop_buried(chosen, chart, buried).tolist() == [11, 12, 13, 14]
+    assert bake.drop_samples(chosen, chart, buried).tolist() == [11, 12, 13, 14]
+
+
+def test_the_rim_texels_of_a_chart_are_those_with_a_side_neighbour_it_does_not_cover():
+    columns, rows = np.meshgrid(np.arange(5), np.arange(5))
+    square = np.stack([columns.ravel(), rows.ravel()], axis=1)
+    pixel = np.concatenate([square, square + [10, 0]])
+    chart = np.repeat([0, 1], 25)
+    rim = bake.rim_texels(pixel, chart)
+    assert rim[:25].sum() == 16
+    assert not rim[:25].reshape(5, 5)[1:4, 1:4].any()
+    assert (rim[:25] == rim[25:]).all()
+
+
+def test_two_charts_side_by_side_in_the_atlas_are_each_rimmed():
+    pixel = np.array([[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2], [2, 2],
+                      [3, 0], [4, 0], [5, 0], [3, 1], [4, 1], [5, 1], [3, 2], [4, 2], [5, 2]])
+    chart = np.repeat([0, 1], 9)
+    rim = bake.rim_texels(pixel, chart)
+    assert [int(i) for i in np.nonzero(~rim)[0]] == [4, 13]
+    assert not bake.rim_texels(np.zeros((0, 2)), np.zeros(0)).any()

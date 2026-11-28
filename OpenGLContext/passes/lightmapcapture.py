@@ -407,7 +407,8 @@ def bake_lightmaps(context: Any, shapes: Sequence[Any], *, texels_per_unit: floa
         chosen = lightmapbake.sample_lattice(receiver.texels, receiver.texel_chart, int(sample_step))
         buried = lightmapbake.buried_points(receiver.texels.position[chosen], receiver.texels.normal[chosen],
                                             solids, fronts_of, reach, bias=max(1e-4, 1e-3 * extent))
-        samples.append(lightmapbake.drop_buried(chosen, receiver.texel_chart[chosen], buried))
+        rim = lightmapbake.rim_texels(receiver.texels.pixel, receiver.texel_chart)[chosen]
+        samples.append(lightmapbake.drop_samples(chosen, receiver.texel_chart[chosen], buried | rim))
     drawn = _GpuBounces.start(context, placed, receivers, cube_size) if _use_gpu(capture) else None
     try:
         for bounce in range(int(bounces)):
