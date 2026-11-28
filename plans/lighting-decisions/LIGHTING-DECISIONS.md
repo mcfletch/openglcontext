@@ -117,7 +117,11 @@ ceiling lit the same; SSGI with the environment off adds 0.03 red, about 6 per c
 It costs +12.8 ms at 4K (the largest single option; the hall's frame went from 12.05 to 24.84 ms) and was judged by eye when
 it was built. Its code is 255 lines of source and 467 of shader, with a WebGPU copy of each.
 
-Live: `compare_live.py glow` (`g` toggles).
+Live, from the repository root on a display (`g` toggles):
+
+```bash
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/compare_live.py glow
+```
 
 ## Light probe grid (`LightProbeGrid`)
 
@@ -132,7 +136,11 @@ Over the whole picture the error goes from 0.0245 to 0.0152. The grid bakes in 3
 nothing measurable per frame (four runs at 4K between 3.3 and 5.6 ms, overlapping). It is also the only part that works on a
 shape that moves.
 
-Live: `compare_live.py probes` (`p` bakes the grid on the first press and toggles it; `j` and `k` move the middle ball).
+Live, from the repository root on a display (the grid is baked before the window opens; `p` toggles it; `j` and `k` move the middle ball):
+
+```bash
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/compare_live.py probes
+```
 
 ## Lightmaps (`Lightmap`, `oglc-bake-lightmaps`)
 
@@ -180,7 +188,7 @@ read a fragment, and it works with dynamic lights on top. What it argues against
 code (2260 lines of source with the editor tools, 22 shared files) and the second use case it needs, an editor step in the
 content pipeline.
 
-Live: `compare_live.py cornell` or `glow` (`b` switches between the baked and unbaked room, `l` the lamp). For Sponza,
+Live, from the repository root on a display, `cornell` or `glow` (`b` switches between the baked and unbaked room, `l` the lamp). For Sponza,
 with the bake used here:
 
 ```

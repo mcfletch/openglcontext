@@ -7,19 +7,24 @@ Run from the repository root with the workspace virtualenv, on a display::
     PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/compare_live.py probes
 
 ``cornell`` is a room with a red and a green wall, a cube and one lamp; ``glow`` is the same room with no lamp and a
-glowing red wall; ``probes`` is the room with three white balls standing in it. The room is baked into lightmaps at
-start (about 20 s) the first time. The window starts with what the engine draws without any of the options.
+glowing red wall; ``probes`` is the room with three white balls standing in it. The room is baked into lightmaps
+(``cornell`` and ``glow``, about 20 s the first time) or its probe grid is baked (``probes``, about 10 s) before the
+window opens. The window starts with what the engine draws without any of the options.
 
 ``b``
-    The room lit by its baked lightmaps, with the lamp off, and back.
+    The room lit by its baked lightmaps, with the lamp and the environment off, and back (``cornell`` and ``glow``).
 ``l``
-    The lamp on and off (on a baked room the lamp then lights it again, as a moving light would).
+    The lamp on and off (on a baked room the lamp then lights it again, as a moving light would). With the lamp off
+    and the environment on, the room is lit by the engine's built-in sky alone, which a scene with no light of its
+    own gets at full strength.
+``i``
+    The environment (image-based light) on and off.
 ``o``
     Ambient occlusion. ``g`` screen-space global illumination. ``r`` screen-space reflections.
 ``t``
     Temporal anti-aliasing: off, ``taa``, ``taau``. ``m`` steps the render scale of ``taau``.
 ``p``
-    The light probe grid (``probes`` only; the first press bakes it, about 10 s).
+    The light probe grid (``probes`` only).
 ``j`` and ``k``
     Move the middle ball left and right.
 """
@@ -70,12 +75,23 @@ def bake(path, scene):
     tiles.write_tile(path, shapes, exposure)
 
 
+def bake_grid(grid):
+    """Bake ``grid`` in a context of its own, which is gone before the window opens: the bake moves the camera to each probe and draws them."""
+    from OpenGLContext.passes import probegridbake
+    from OpenGLContext.testing.scenes import scene_context
+    print('baking the probe grid ...', flush=True)
+    children, _receivers, _lamp = cornell_engine.room('probes')
+    with scene_context(children + [grid], size=(64, 64), environment=cornell_engine.ENGINE_ENVIRONMENT) as baking:
+        probegridbake.bake_probe_grid(baking, grid, size=24, bounces=2, frames_before=0)
+
+
 class LiveCompare:
     """The room and what each key does to it; no GL."""
 
     KEYS: ClassVar[dict[str, str]] = {
-        'b': 'the baked lightmaps (the lamp goes off) and back',
+        'b': 'the baked lightmaps (the lamp and the environment go off) and back (cornell, glow)',
         'l': 'the lamp on and off',
+        'i': 'the environment (image-based light) on and off',
         'o': 'ambient occlusion on and off',
         'g': 'screen-space global illumination on and off',
         'r': 'screen-space reflections on and off',
@@ -102,15 +118,21 @@ class LiveCompare:
             from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
             self.grid = LightProbeGrid(center=(0.0, 2.0, 0.0), size=(3.2, 3.2, 3.2), resolution=(5, 5, 5))
             self.children.append(self.grid)
-        self.grid_baked = False
-        self.pending: Any = None
 
     def press(self, key: str, definition: Any) -> str:
         """Apply ``key`` to ``definition``; what it now is, or an empty answer for a key the room does not use."""
-        if key == 'b' and len(self.choices) > 1:
+        if key == 'b':
+            if len(self.choices) < 2:
+                return 'this room has no baked lightmaps (cornell and glow have)'
             self.switch.whichChoice = 1 - int(self.switch.whichChoice)
-            self.lamp.on = int(self.switch.whichChoice) == 0
-            return 'lightmaps %s, lamp %s' % ('on' if self.switch.whichChoice else 'off', 'on' if self.lamp.on else 'off')
+            baked = int(self.switch.whichChoice) == 1
+            self.lamp.on = not baked
+            definition.ibl = 'off' if baked else 'auto'
+            return 'lightmaps %s, lamp %s, environment %s' % (
+                'on' if baked else 'off', 'on' if self.lamp.on else 'off', definition.ibl)
+        if key == 'i':
+            definition.ibl = 'auto' if definition.ibl == 'off' else 'off'
+            return 'environment %s' % definition.ibl
         if key == 'l':
             self.lamp.on = not self.lamp.on
             return 'lamp %s' % ('on' if self.lamp.on else 'off')
@@ -157,6 +179,8 @@ def main(argv: list[str]) -> int:
     from OpenGLContext.loaders import gltf  # noqa: PLC0415 only the command needs it
     baked = gltf.load_gltf(baked_room(scene)).group if scene != 'probes' else None
     room = LiveCompare(scene, baked)
+    if room.grid is not None:
+        bake_grid(room.grid)
 
     class RoomContext(BaseContext):
         renderer = 'pbr'
@@ -168,11 +192,6 @@ def main(argv: list[str]) -> int:
             print('compare_live %s\n%s' % (scene, LiveCompare.help()))
 
         def OnKey(self, event: Any) -> None:
-            if event.name == 'p' and room.grid is not None and not room.grid_baked:
-                from OpenGLContext.passes import probegridbake  # noqa: PLC0415 only the first press needs it
-                print('baking the probe grid ...')
-                probegridbake.bake_probe_grid(self, room.grid, size=24, bounces=2, frames_before=0)
-                room.grid_baked = True
             said = room.press(event.name, self.contextDefinition)
             if said:
                 print(said)
