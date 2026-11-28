@@ -102,6 +102,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     # Image-based lighting (environment reflection for metals). Resolved once from
     # the GL renderer; the probe is built lazily on the first 'full' frame.
     _ibl_controller: Optional["IBLController"] = None
+    #: The ``ibl`` choice ``_ibl_controller`` was made for: a different one makes the controller again.
+    _ibl_requested: str = ''
     _ibl_probe: Optional["IBLProbe"] = None
 
     # Cluster-cull the per-object frustum test when there are at least this many
@@ -194,8 +196,9 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         if shader is None or not hasattr(shader, 'set_ibl_mode'):
             return 'off', None
         from OpenGLContext.passes import ibl
-        if self._ibl_controller is None:
-            requested = renderoptions.choice(self, 'ibl', 'auto')
+        requested = renderoptions.choice(self, 'ibl', 'auto')
+        if self._ibl_controller is None or requested != self._ibl_requested:
+            self._ibl_requested = requested
             base = ibl.resolve_ibl_mode(self._gl_renderer, requested=requested)
             self._ibl_controller = ibl.IBLController(
                 base, adaptive=ibl.ibl_is_adaptive(
@@ -298,11 +301,11 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                 float(getattr(getattr(self, 'context', None), 'gltf_exposure', 1.0)))
         if hasattr(shader, 'set_shading'):
             shader.set_shading(shading.frame_shading(self))
+        if hasattr(shader, 'set_debug_view'):
+            shader.set_debug_view(renderoptions.option_choice(self, 'debugView'))
         # Bloom: the scene renders into a linear HDR target, so the PBR shader emits
         # linear HDR (tone-mapping moves to the bloom composite). Off by default.
         if hasattr(shader, 'set_hdr_output'):
-        if hasattr(shader, 'set_debug_view'):
-            shader.set_debug_view(renderoptions.option_choice(self, 'debugView'))
             shader.set_hdr_output(bool(getattr(self, '_bloom_active', False)))
         return mode
 
