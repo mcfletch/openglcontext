@@ -98,7 +98,8 @@ class TestTheProgramAPI:
         calls = []
         program._set_uniform1i = lambda name, value, prog=None: calls.append((name, int(value)))  # noqa: ARG005 the signature of ShaderProgram._set_uniform1i
         program._get_location = lambda name, prog=None: {'zoneKind': 1, 'zoneToLocal': 2,  # noqa: ARG005 the signature of ShaderProgram._get_location
-                                                         'zoneShape': 3, 'zoneLight': 4}[name]
+                                                         'zoneShape': 3, 'zoneLight': 4,
+                                                         'zoneVolume': 5, 'zoneCapture': 6}[name]
         monkeypatch.setattr(pbrpass, '_INT', lambda loc, value: calls.append(('1iv', loc, len(value))))
         monkeypatch.setattr(pbrpass, '_VEC4', lambda loc, value: calls.append(('4fv', loc, len(value))))
         monkeypatch.setattr(pbrpass, '_MAT4', lambda loc, value: calls.append(('m4', loc, len(value), False)))
@@ -119,6 +120,7 @@ class TestTheProgramAPI:
         assert ('1iv', 1, MAX_ZONE_LAYERS) in calls
         assert ('m4', 2, MAX_ZONE_LAYERS, False) in calls
         assert ('4fv', 3, MAX_ZONE_LAYERS) in calls and ('4fv', 4, MAX_ZONE_LAYERS) in calls
+        assert ('1iv', 5, MAX_ZONE_LAYERS) in calls and ('4fv', 6, MAX_ZONE_LAYERS) in calls
 
     def test_the_light_mask(self, monkeypatch):
         from OpenGLContext.passes import frameblocks  # noqa: PLC0415 kept with its use

@@ -777,8 +777,9 @@ vec3 envRadiance(vec3 d, float rough) {
         float lod = rough * prefilterMaxLod;
         vec3 c = probeRadiance(d, lod, 0.0) * zoneScene;
 #if PBR_ZONE_PROBES
+        vec3 here = (eyeToWorld * vec4(vPosition, 1.0)).xyz;
         for (int i = 0; i < zoneLayers; ++i) {
-            if (zoneShare[i] > 0.0) c += probeRadiance(d, lod, zoneLight[i].z) * zoneShare[i];
+            if (zoneShare[i] > 0.0) c += probeRadiance(zoneParallax(i, here, d), lod, zoneLight[i].z) * zoneShare[i];
         }
 #endif
         return c * iblIntensity;

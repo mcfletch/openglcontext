@@ -85,6 +85,10 @@ class ZonePack:
     #: Whether more zones crossed the object than there are layers, so which
     #: were kept depends on where the camera is.
     limited: bool = False
+    #: Each layer's shape for correcting the parallax of its probe (0 none, 1 box, 2 sphere), and the world
+    #: point the probe was captured at; ``None`` for a pack made without them.
+    volumes: Optional[np.ndarray] = None
+    captures: Optional[np.ndarray] = None
 
 
 def largest_scale(matrix: Any) -> float:
@@ -164,14 +168,19 @@ def _pack(stack: Sequence[tuple[PlacedZone, bool, float, float]],
     to_local = np.zeros((MAX_ZONE_LAYERS, 4, 4), dtype=np.float32)
     shape = np.zeros((MAX_ZONE_LAYERS, 4), dtype=np.float32)
     light = np.zeros((MAX_ZONE_LAYERS, 4), dtype=np.float32)
+    volumes = np.zeros(MAX_ZONE_LAYERS, dtype=np.int32)
+    captures = np.zeros((MAX_ZONE_LAYERS, 4), dtype=np.float32)
     key = []
     for index, (placed, inside, intensity, probe) in enumerate(stack):
         kinds[index] = 0 if inside else zones.shader_kind(placed.shape.kind)
         to_local[index] = placed.shape.to_local
         shape[index] = _params(placed.shape)
         light[index] = (intensity, placed.blend, probe, 0.0)
+        if probe >= 0 and placed.shape.kind in (zones.BOX, zones.SPHERE):
+            volumes[index] = zones.shader_kind(placed.shape.kind)
+            captures[index, :3] = placed.to_world(getattr(placed.setting(ENVIRONMENT), 'captureCentre', (0.0, 0.0, 0.0)))[:3]
         key.append((placed, inside, intensity, probe))
-    return ZonePack(len(stack), kinds, to_local, shape, light, tuple(key), limited)
+    return ZonePack(len(stack), kinds, to_local, shape, light, tuple(key), limited, volumes, captures)
 
 
 def world_reach(placed: PlacedZone) -> tuple[np.ndarray, np.ndarray]:

@@ -197,6 +197,15 @@ probe's own 128; a request is rounded down to a power of two from 32 to 512, and
 a face of 64 costs a quarter of the memory of one of 128. A
 :doc:`light-probe grid <probegrid>` lights what a zone's capture leaves.
 
+A probe is captured at one point, so a surface cannot read it by the direction it reflects alone: that would put
+everything the room holds at infinity, and a ball standing by a wall would reflect the room as the centre sees it.
+Where a zone is a box or a sphere and holds a probe of its own, a surface inside it follows its reflected ray to where
+the ray leaves the zone's shape (the walls the capture saw) and reads the probe towards that point from
+``captureCentre``. The shape should be the room, so that its faces are the walls. Reflections of what is inside the room,
+the balls on a hall's floor, are small objects in the probe and are not put in the right place by this: they are what
+``screenSpaceReflections`` draws. The diffuse light of the probe is read by direction, and the WebGPU pass reads both by
+direction.
+
 A captured zone is drawn:
 
 - when something it lights is first drawn, twice: the first capture draws the

@@ -38,6 +38,18 @@ BOX = ((-1, -1, -1), (1, 1, 1))
 
 
 class TestEnvironmentLayers:
+    def test_a_zone_with_a_probe_of_its_own_says_where_the_probe_was_captured_and_what_to_correct_it_against(self):
+        zones = place((room(environment=ZoneEnvironment(intensity=0.5, capture=True, captureCentre=(1.0, 0.5, 0.0))), (3, 2, 0)))
+        pack = environment_layers(zones, *BOX, lambda _zone: 2.0)
+        assert pack.kinds[0] == 0
+        assert pack.volumes[0] == 1
+        assert pack.captures[0][:3] == pytest.approx((4.0, 2.5, 0.0))
+
+    def test_a_zone_that_reads_the_scenes_probe_is_not_corrected(self):
+        zones = place((room(environment=ZoneEnvironment(intensity=0.5)), (0, 0, 0)))
+        pack = environment_layers(zones, *BOX, scene_probe)
+        assert pack.volumes[0] == 0
+
     def test_no_zone_reaches_an_object_far_away(self):
         zones = place((room(environment=ZoneEnvironment(intensity=0.1)), (50, 0, 0)))
         assert environment_layers(zones, *BOX, scene_probe) is None

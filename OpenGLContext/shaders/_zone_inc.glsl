@@ -22,6 +22,9 @@ uniform mat4 zoneToLocal[MAX_ZONE_LAYERS];   // world -> the shape's rigid frame
 uniform vec4 zoneShape[MAX_ZONE_LAYERS];     // the shape's dimensions, by kind
 uniform vec4 zoneLight[MAX_ZONE_LAYERS];     // intensity, blend (m), probe layer
                                              // (-1 the scene's, -2 none), unused
+uniform int zoneVolume[MAX_ZONE_LAYERS];     // the shape a layer's probe is corrected against
+                                             // (0 none, 1 box, 2 sphere), whatever kind says
+uniform vec4 zoneCapture[MAX_ZONE_LAYERS];   // where the layer's probe was captured, in the world
 
 // Each layer's share of the environment once scaled by its intensity, for a
 // layer read from a probe of its own; and the share read from the scene's
@@ -70,6 +73,34 @@ float zoneDistance(int i, vec3 p) {
     vec2 cb = q - k1 + k2 * clamp(dot(k1 - q, k2) / max(dot(k2, k2), 1e-12), 0.0, 1.0);
     float sgn = (cb.x < 0.0 && ca.y < 0.0) ? -1.0 : 1.0;
     return sgn * sqrt(min(dot(ca, ca), dot(cb, cb)));
+}
+
+// The direction to read layer `i`'s probe in for a ray from the world point `world` along the unit
+// direction `d`. A probe is captured at one point, so reading it by `d` alone puts everything the
+// room holds at infinity: a surface by a wall reflects what lies beyond the room's centre, not the wall
+// beside it. The surface's ray is instead followed to where it leaves the zone's shape (the walls the
+// capture saw), and the probe is read towards that point from where it was captured. A point outside
+// the shape, or a layer with no shape to correct against, reads by `d`.
+vec3 zoneParallax(int i, vec3 world, vec3 d) {
+    int volume = zoneVolume[i];
+    if (volume == 0) return d;
+    mat3 turn = mat3(zoneToLocal[i]);
+    vec3 p = (zoneToLocal[i] * vec4(world, 1.0)).xyz;
+    vec3 q = turn * d;
+    vec3 s = zoneShape[i].xyz;
+    float t;
+    if (volume == 1) {                       // box, centred on the frame's origin
+        if (any(greaterThan(abs(p), s))) return d;
+        vec3 face = vec3(q.x >= 0.0 ? s.x : -s.x, q.y >= 0.0 ? s.y : -s.y, q.z >= 0.0 ? s.z : -s.z);
+        vec3 slope = vec3(abs(q.x) < 1e-6 ? 1e-6 : q.x, abs(q.y) < 1e-6 ? 1e-6 : q.y, abs(q.z) < 1e-6 ? 1e-6 : q.z);
+        vec3 reach = (face - p) / slope;
+        t = min(reach.x, min(reach.y, reach.z));
+    } else {                                 // sphere of radius s.x
+        if (dot(p, p) > s.x * s.x) return d;
+        float b = dot(p, q);
+        t = -b + sqrt(max(b * b - (dot(p, p) - s.x * s.x), 0.0));
+    }
+    return normalize(world + d * max(t, 0.0) - zoneCapture[i].xyz);
 }
 
 // One on and inside the surface, nought `blend` metres out.

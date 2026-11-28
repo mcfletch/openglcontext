@@ -1549,6 +1549,12 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         loc = self._get_location('zoneLight', target)
         if loc != -1:
             _VEC4(loc, pack.light)
+        loc = self._get_location('zoneVolume', target)
+        if loc != -1:
+            _INT(loc, pack.volumes if pack.volumes is not None else np.zeros_like(pack.kinds))
+        loc = self._get_location('zoneCapture', target)
+        if loc != -1:
+            _VEC4(loc, pack.captures if pack.captures is not None else np.zeros_like(pack.light))
         self._set_uniform1i('zoneLayers', pack.count, target)
 
     def set_vertex_color(self, enabled: bool) -> None:
