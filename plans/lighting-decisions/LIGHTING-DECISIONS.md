@@ -58,11 +58,11 @@ Made by the project's owner; the rest of this document is the evidence they were
 | Part | Decision | What is still to find out |
 |---|---|---|
 | Light probe grid | Keep. | |
-| Screen-space reflections | Worth having (a visible gain). Not yet decided against world-space reflections. | Flat surfaces beside the planar reflector and the mirror probe; curved surfaces beside a reflection cube captured at the object (a spike on a teapot). |
+| Screen-space reflections | Worth having (a visible gain). Not yet decided against world-space reflections. | Measured (above): a planar reflector beats them on a flat floor; a cube at the object beats them on a curved mirror, and a cube at each of two mirrors beats one cube for the room (0.089 against 0.156 on the farther one). |
 | TAAU | Useful; keep. | |
 | TAA at native size | Leaning against: it seems not worth its cost. Not removed. | Whether anything else needs the machinery it shares with TAAU. |
-| Lightmaps | One windowed room looks noticeably better lightmapped than in the engine as it is (0.0067 against 0.0250), and the probe grid, kept, reaches 0.0066 in it. | A scene where the grid and the zone capture are not enough: detail finer than a probe, or a surface the grid cannot light. |
-| Ambient occlusion, screen-space GI | Open. | AO in a room lit only from outside, where ambient is most of the light. |
+| Lightmaps | One windowed room looks noticeably better lightmapped than in the engine as it is (0.0067 against 0.0250), and the probe grid, kept, reaches 0.0066 in it. | A scene where the grid and the zone capture are not enough: detail finer than a probe, or a surface the grid cannot light. The Parthenon's cella (below) is not one: lightmaps 0.0086 after a 274 s bake, a zone 0.0063, a grid with probes 2.5 m apart 0.0077 after 41 s. |
+| Ambient occlusion, screen-space GI | Open. | Measured in a roofed hall lit only from outside (below): AO moves the picture 2 to 12 per cent and screen-space GI 0.3 per cent, and neither changes a zone's or a grid's picture. |
 
 ## Temporal anti-aliasing and upscaling (`taa`, `taau`, `renderScale`)
 
@@ -174,6 +174,34 @@ PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions
 ```
 
 `--compare` writes `metrics.json`, `sheet.png` and `close-up.png` in `$D`.
+
+### A cube at each mirror
+
+A zone has one capture point, and a room can hold more than one curved mirror. `reflection_objects.py` adds a chrome ball to the room, 3.1 m
+from the room's middle and 3.2 m from the teapot, and draws the room with the cube captured at the room's middle, at the teapot and at the ball.
+`per-object` takes the teapot's pixels from the first of those and the ball's from the second, which is what a cube attached to each object draws;
+the engine attaches a capture to a zone and not to an object, so that row is composed from two pictures and not drawn in one frame.
+
+| Mode | Floor error | Teapot error | Teapot within 0.05 | Ball error | Ball within 0.05 |
+|---|---|---|---|---|---|
+| no reflection | 0.224 | 0.221 | 0.16 | 0.254 | 0.19 |
+| screen-space | 0.132 | 0.206 | 0.17 | 0.224 | 0.22 |
+| one cube, at the room's middle | 0.149 | 0.116 | 0.42 | 0.156 | 0.47 |
+| one cube, at the teapot | 0.187 | 0.114 | 0.46 | 0.179 | 0.44 |
+| one cube, at the ball | 0.206 | 0.179 | 0.28 | 0.089 | 0.66 |
+| a cube at each object | 0.149 | 0.114 | 0.46 | 0.089 | 0.66 |
+
+![The room with two curved mirrors in Cycles, with screen-space reflections, with one cube and with a cube at each object](img/reflection-objects.jpg)
+
+- The teapot, 1.2 m from the room's middle, reads the room's cube as well as its own (0.116 against 0.114). The ball, 3.2 m away, reads its own
+  cube at 0.089 and the room's at 0.156: the box correction places the walls, and what is near the ball (the teapot, the red ball, the pillar) is placed
+  as the capture point saw it.
+- A cube at an object costs one capture (six draws of the scene) when the object is placed. A cube captured at one mirror serves the other less well
+  than the room's cube does (0.179 for the teapot with the ball's cube, against 0.116).
+- The gain is for the objects far from the capture point; where the mirrors are within a metre or two of it, one cube serves them all.
+
+Reproducing it: `reflection_objects.py $D`, `blender --background --python scene_reference.py -- $D`, `reflection_objects.py $D --compare`, as in the
+script's docstring.
 
 ## Screen-space global illumination (`screenSpaceGI`)
 
@@ -398,6 +426,68 @@ PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions
 PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/sunroom_compare.py reference /tmp/sunroom
 PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/sunroom_compare.py compare /tmp/sunroom
 PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/sunroom_figures.py /tmp/sunroom openglcontext/plans/lighting-decisions/img
+```
+
+## A roofed hall lit from outside (the Parthenon's cella)
+
+AO and screen-space GI were measured in rooms a lamp lights or the sun and sky fill. The hall here has no lamp: `parthenon_scene.py` reads
+`parthenon/parthenon.gltf` without the two doorway spot lights and the zones it carries, gives every material a matte colour, leaves out the pool's
+water and stands the model on a ground plane. The cella is 46 m by 21 m by 10 m under a ceiling, with a doorway 5.4 m wide at each end. The sun (intensity 3, 15 degrees
+above the horizon) comes from the east and reaches the floor through the east doorway as a strip about 1.6 m wide from the door to 17 m inside; the
+rest of the light is the sky seen through the two doorways and what the walls, columns and ceiling send back. The camera stands at (3, 6.5, 8.6) looking at
+(17, 2, -1.5). The reference is Cycles at 2048 samples with 12 diffuse bounces. Errors are the mean absolute difference in linear light over the picture;
+the reference holds a mean light of 0.017.
+
+![The cella in Cycles and in each lighting mode, at four times the exposure the numbers are taken at](img/parthenon-modes.jpg)
+
+| Mode | Error | Share of the reference's light | Mean light | Bake |
+|---|---|---|---|---|
+| sun only | 0.0109 | 63% | 0.007 | |
+| the engine as it is (studio sky, full strength) | 0.0341 | 196% | 0.049 | |
+| AO, radius 0.6 m | 0.0334 | 192% | 0.048 | |
+| AO, radius 4 m | 0.0323 | 185% | 0.047 | |
+| AO, radius 12 m | 0.0299 | 172% | 0.045 | |
+| screen-space GI | 0.0340 | 195% | 0.049 | |
+| one zone capturing the cella from its middle | 0.0063 | 36% | 0.015 | |
+| the zone with AO (1.5 m) | 0.0063 | 36% | 0.014 | |
+| the zone with screen-space GI | 0.0063 | 36% | 0.015 | |
+| probe grid, 2 bounces, probes 4 m apart (288) | 0.0209 | 120% | 0.033 | 11.5 s |
+| probe grid, 4 bounces, probes 4 m apart | 0.0222 | 127% | 0.036 | 30.5 s |
+| probe grid, 2 bounces, probes 2.5 m apart (855) | 0.0077 | 44% | 0.016 | 41 s |
+| the 2.5 m grid with AO (1.5 m) | 0.0076 | 44% | 0.016 | 39 s |
+| lightmaps, 3 bounces, 3 texels a metre (364 000 texels) | 0.0086 | 49% | 0.019 | 274 s |
+
+A second view, from (16, 4.5, 6) at the statue (reference mean light 0.023): the engine as it is 0.0290, AO at 12 m 0.0239, screen-space GI 0.0286,
+the zone 0.0074, the 2.5 m grid 0.0072, sun only 0.0120. `parthenon_engine.py --view=naos-statue` makes those pictures.
+
+What the numbers and pictures show:
+
+- The engine's own environment light puts the full studio sky into a roofed hall: 2.9 times the light Cycles finds. The environment light is read from the
+  scene's sky and is not occluded by the roof.
+- AO moves the picture 2 to 12 per cent, more at larger radii, and never closer than 172% of the true light. It samples the frame's depth within a radius
+  projected on the screen; for a floor pixel the ceiling 10 m above is out of that neighbourhood in this view, so room-scale occlusion is not
+  seen. At 12 m the floor shows an ordered dither. With the zone or the grid supplying the ambient light, AO changes nothing measurable (0.0063
+  and 0.0063; 0.0077 and 0.0076).
+- Screen-space GI changes the error by 0.0001. It gathers from the frame before, which is lit by the same sky.
+- A zone that captures the cella reaches 0.0063, the lowest error in the table. It is one probe: the picture is evenly dim, and the light the sun
+  strip sends to the floor beside it, to the column bases and to the walls is not there (the reference's floor is brighter beside the strip).
+- The probe grid is a different shape. At 4 m a probe near a doorway sees the sky and its light spreads over the 4 m round it; the room takes the
+  sky's blue (the architrave and the floor in the figure), and more bounces make it brighter (0.0222). At 2.5 m the grid is at 0.0077 and has the strip's
+  bounce, with a blue cast left on the architrave and the nearer floor. The spacing that works is set by the openings, not the room.
+- Lightmaps reach 0.0086 with the strip's bounce on the floor and the lower walls, after 274 s. Along the sides of the pool's curb, the figure shows thin sky-blue
+  lines that Cycles does not have. The curb's faces are 0.18 m high, narrower than a texel (0.33 m): the one texel such a face owns has its sample on the
+  face's edge, at the foot on the floor for a vertical face, and what is baked there is bluer than the face is in the reference: in a 12 m room with a
+  0.2 m curb the engine's curb is blue-white and Cycles' is white. The cause of the colour is not established and nothing is changed for it.
+- A zone's box whose face the floor lies on, as this one's does, decided its floor by rounding (the floor read the scene's sky, or each fragment
+  chose by chance): a zone with no blend now has a hard edge 2 mm outside its shape.
+
+```bash
+ENGINE="env -u WAYLAND_DISPLAY -u DISPLAY EGL_PLATFORM=surfaceless PYOPENGL_PLATFORM=egl OPENGLCONTEXT_TEST_WINDOWING=offscreen PYTHONPATH=openglcontext"
+$ENGINE .venv/bin/python openglcontext/plans/lighting-decisions/parthenon_engine.py /tmp/parthenon          # every mode; the lightmaps take 4 minutes
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/parthenon_compare.py calibrate /tmp/parthenon
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/parthenon_compare.py reference /tmp/parthenon
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/parthenon_compare.py compare /tmp/parthenon
+PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/parthenon_figures.py /tmp/parthenon openglcontext/plans/lighting-decisions/img
 ```
 
 ## What each part adds to the code around it
