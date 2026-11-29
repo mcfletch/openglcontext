@@ -62,6 +62,12 @@ class TestEnvironmentLayers:
         assert pack.light[0][0] == pytest.approx(0.1)
         assert pack.light[0][2] == SCENE_PROBE
 
+    def test_an_object_lying_on_the_zones_face_takes_the_zone_as_a_constant(self):
+        zones = place((room(environment=ZoneEnvironment(intensity=0.1)), (0, 0, 0)))
+        below = -5.0 - zonelayers.zones.EDGE / 2
+        pack = environment_layers(zones, (-1, below, -1), (1, below, 1), scene_probe)
+        assert pack.count == 1 and pack.kinds[0] == 0
+
     def test_an_object_across_the_edge_is_weighted_per_fragment(self):
         zones = place((room(blend=1.0, environment=ZoneEnvironment(intensity=0.1)),
                        (0, 0, 0)))

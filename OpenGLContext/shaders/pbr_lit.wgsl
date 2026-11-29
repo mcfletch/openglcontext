@@ -1870,13 +1870,17 @@ fn zone_distance(i: u32, p: vec3<f32>) -> f32 {
     return sign_of * sqrt(min(dot(ca, ca), dot(cb, cb)));
 }
 
+// A surface within this many metres outside a zone with no blend is in it (`zones.EDGE`): a floor lying on the zone's bottom face
+// is at a distance of rounding noise from it.
+const ZONE_EDGE: f32 = 0.002;
+
 // One on and inside the surface of layer `i`, nought `blend` metres out.
 fn zone_weight(i: u32, world: vec3<f32>) -> f32 {
     if (zone_states[zone_slot].kinds[i] < 0.5) { return 1.0; }
     let p = (zone_states[zone_slot].to_local[i] * vec4<f32>(world, 1.0)).xyz;
     let d = zone_distance(i, p);
     let blend = zone_states[zone_slot].light[i].y;
-    if (blend <= 0.0) { return select(0.0, 1.0, d <= 0.0); }
+    if (blend <= 0.0) { return select(0.0, 1.0, d <= ZONE_EDGE); }
     return 1.0 - smoothstep(0.0, blend, d);
 }
 

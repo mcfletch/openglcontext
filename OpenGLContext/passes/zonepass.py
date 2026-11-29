@@ -131,7 +131,8 @@ class ZonesMixin(PassResources):
         matrix: Any
         _reflection_lookups: Mapping[Any, Any]
         _shadow_fit: Optional[tuple[np.ndarray, float]]
-        _directional_memo: dict[Any, Any]
+        @property
+        def _directional_memo(self) -> dict[Any, Any]: ...
 
         def renderFrameShadows(self, frames: Sequence[Any], active: Any) -> None: ...
         def shadowFrames(self, frames: Sequence[Any]) -> list[Any]: ...

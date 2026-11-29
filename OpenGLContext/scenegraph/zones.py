@@ -165,10 +165,10 @@ class PlacedShape:
         corners = _corners(minimum, maximum)
         local = self.local(corners)
         low, high = local.min(axis=0), local.max(axis=0)
-        reach = np.asarray(self.reach, dtype='d') + max(float(blend), 0.0)
+        reach = np.asarray(self.reach, dtype='d') + max(float(blend), 0.0) + EDGE
         if np.any(low > reach) or np.any(high < -reach):
             return OUTSIDE
-        if np.all(_distance(self.kind, self.params, local) <= 0.0):
+        if np.all(_distance(self.kind, self.params, local) <= EDGE):
             return INSIDE
         return STRADDLES
 
@@ -229,19 +229,25 @@ def _triple(values: Any) -> tuple[float, float, float]:
     return (x, y, z)
 
 
+#: Metres outside a zone's surface that still count as inside it where it has no blend, and the tolerance of
+#: :meth:`PlacedShape.classify`. A floor lying on a zone's bottom face is at a distance of rounding noise from it,
+#: and ``ZONE_EDGE`` in ``_zone_inc.glsl`` is this number.
+EDGE = 0.002
+
+
 def weight(distance: ArrayLike, blend: ArrayLike) -> np.ndarray:
     """How much a point at ``distance`` from a zone's surface is inside it.
 
     One on and inside the surface, nought ``blend`` metres out and beyond,
     and a smoothstep between, which is what ``_zone_inc.glsl`` computes per
-    fragment. With no blend the edge is hard. ``blend`` is one number, or one
+    fragment. With no blend the edge is hard, ``EDGE`` metres outside the surface. ``blend`` is one number, or one
     for each distance.
     """
     d = np.asarray(distance, dtype='d')
     b = np.asarray(blend, dtype='d')
     t = np.clip(d / np.where(b > 0.0, b, 1.0), 0.0, 1.0)
     found: np.ndarray = np.where(b > 0.0, 1.0 - t * t * (3.0 - 2.0 * t),
-                                 np.where(d <= 0.0, 1.0, 0.0))
+                                 np.where(d <= EDGE, 1.0, 0.0))
     return found
 
 

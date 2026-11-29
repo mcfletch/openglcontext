@@ -60,9 +60,11 @@ room on one face and the sky on the other.
 ``priority`` decides between overlapping zones: the higher one wins, and a tie
 goes to the smaller zone, the more specific one. ``blend`` is how many metres
 beyond the shape a zone's effect takes to fade to nothing, so a doorway or a
-tunnel's portal changes gradually. Each kind of setting is decided on its own,
-so one zone can decide an object's lighting while another decides what the
-camera hears.
+tunnel's portal changes gradually. A zone with no ``blend`` has a hard edge
+2 mm outside its shape (``zones.EDGE``), so a room's floor that lies on the
+bottom face of the room's zone is inside it. Each kind of setting is decided
+on its own, so one zone can decide an object's lighting while another decides
+what the camera hears.
 
 A setting whose ``enabled`` is false switches its kind off inside the zone:
 ``ZoneLights(enabled=False)`` turns off every light for what is inside,

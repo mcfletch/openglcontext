@@ -141,12 +141,22 @@ class TestWeight:
         assert weight(0.0, 0.0) == 1.0
         assert weight(0.01, 0.0) == 0.0
 
+    def test_with_no_blend_a_point_rounding_puts_just_outside_is_inside(self):
+        assert weight(zones.EDGE / 2, 0.0) == 1.0
+
 
 class TestClassify:
     room = place(ShapeSpec(BOX, size=(10.0, 4.0, 10.0)))
 
     def test_an_object_inside(self):
         assert self.room.classify((-1, -1, -1), (1, 1, 1)) == INSIDE
+
+    def test_a_floor_lying_on_the_bottom_face_is_inside(self):
+        below = -2.0 - zones.EDGE / 2
+        assert self.room.classify((-1, below, -1), (1, below, 1)) == INSIDE
+
+    def test_a_floor_a_hand_below_the_bottom_face_is_outside(self):
+        assert self.room.classify((-1, -2.1, -1), (1, -2.1, 1)) == OUTSIDE
 
     def test_an_object_far_away(self):
         assert self.room.classify((20, 0, 0), (22, 1, 1), blend=2.0) == OUTSIDE

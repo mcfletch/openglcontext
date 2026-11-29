@@ -103,13 +103,17 @@ vec3 zoneParallax(int i, vec3 world, vec3 d) {
     return normalize(world + d * max(t, 0.0) - zoneCapture[i].xyz);
 }
 
+// A surface within this many metres outside a zone with no blend is in it: a floor that lies on the zone's bottom
+// face is at a distance of rounding noise from it, and must not be in or out by the sign of that.
+const float ZONE_EDGE = 0.002;
+
 // One on and inside the surface, nought `blend` metres out.
 float zoneWeight(int i, vec3 world) {
     if (zoneKind[i] == 0) return 1.0;
     vec3 p = (zoneToLocal[i] * vec4(world, 1.0)).xyz;
     float d = zoneDistance(i, p);
     float blend = zoneLight[i].y;
-    if (blend <= 0.0) return d <= 0.0 ? 1.0 : 0.0;
+    if (blend <= 0.0) return d <= ZONE_EDGE ? 1.0 : 0.0;
     return 1.0 - smoothstep(0.0, blend, d);
 }
 

@@ -284,7 +284,7 @@ class ZoneTable:
         """
         low = np.asarray(minimum, dtype='d')
         high = np.asarray(maximum, dtype='d')
-        overlapping = np.all((self.world_low <= high) & (self.world_high >= low), axis=1)
+        overlapping = np.all((self.world_low - zones.EDGE <= high) & (self.world_high + zones.EDGE >= low), axis=1)
         return np.flatnonzero(overlapping).astype(np.intp)
 
     def _local_to(self, which: Any, points: np.ndarray) -> np.ndarray:
@@ -339,8 +339,8 @@ class ZoneTable:
             return [[] for _ in range(count)]
         # Which world reach of the zones near the chunk each box overlaps, as
         # (M, N): what is carried through is only the zones some box is near.
-        overlaps = (np.all(low_in[:, None, :] <= self.world_high[nearby][None], axis=2)
-                    & np.all(high_in[:, None, :] >= self.world_low[nearby][None], axis=2))
+        overlaps = (np.all(low_in[:, None, :] <= self.world_high[nearby][None] + zones.EDGE, axis=2)
+                    & np.all(high_in[:, None, :] >= self.world_low[nearby][None] - zones.EDGE, axis=2))
         touched = overlaps.any(axis=0)
         which = nearby[touched]
         if not len(which):
@@ -352,10 +352,10 @@ class ZoneTable:
         # Corners leading, since numpy reduces a short trailing axis slowly.
         local = local.reshape(len(which), count, 8, 3).transpose(2, 1, 0, 3)
         low, high = local.min(axis=0), local.max(axis=0)               # (M, W, 3)
-        reach = self.reach[which][None]
+        reach = self.reach[which][None] + zones.EDGE
         near = (overlaps
                 & ~(np.any(low > reach, axis=2) | np.any(high < -reach, axis=2)))
-        half = self.half[which][None]
+        half = self.half[which][None] + zones.EDGE
         inside = np.all(low >= -half, axis=2) & np.all(high <= half, axis=2)
         found: list[list[tuple[PlacedZone, bool]]] = [[] for _ in range(count)]
         rows, columns = np.nonzero(near)
@@ -367,7 +367,7 @@ class ZoneTable:
             if not box[at]:
                 shape = answers[at][0][0].shape
                 within = bool(np.all(zones._distance(
-                    shape.kind, shape.params, local[:, row, at]) <= 0.0))
+                    shape.kind, shape.params, local[:, row, at]) <= zones.EDGE))
             found[row].append(answers[at][within])
         return found
 
