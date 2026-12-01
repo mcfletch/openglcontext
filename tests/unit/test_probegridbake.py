@@ -86,3 +86,15 @@ def test_the_world_positions_are_the_layouts_moved_by_the_path():
     assert found == pytest.approx(np.array([[10.0, 2.0, 2.0], [12.0, 2.0, 2.0]]))
     assert probegridpass.world_positions(node, None) == pytest.approx(np.array([[0.0, 2.0, 3.0], [2.0, 2.0, 3.0]]))
     assert probegridbake.BOUNCES >= 2
+
+
+def test_a_buried_probe_is_never_asked_for_and_holds_no_visibility():
+    node = grid()
+    plan = ProbeUpdater(node, 3, node.layout.positions(), buried=np.array([False, True, False]))
+    assert sorted(plan.wanted((0.0, 0.0, 0.0))) == [0, 2]
+    plan.arrived(0, *captured(1.0))
+    plan.arrived(2, *captured(3.0))
+    plan.commit()
+    assert node.filled
+    assert node.visibility_tiles[1] == pytest.approx(0.0)
+    assert node.coefficients[1] == pytest.approx(0.0)

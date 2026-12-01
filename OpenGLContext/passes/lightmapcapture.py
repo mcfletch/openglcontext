@@ -31,7 +31,7 @@ background draws is seen by the captures through the openings it is visible thro
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -44,7 +44,7 @@ from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.lightmap import Lightmap
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 
-__all__ = ['BakedShape', 'bake_lightmaps', 'bake_lights', 'capture_cubes', 'metered_exposure', 'scene_shapes']
+__all__ = ['BakedShape', 'bake_lightmaps', 'bake_lights', 'capture_cubes', 'metered_exposure', 'scene_shapes', 'scene_solids']
 
 log = logging.getLogger(__name__)
 
@@ -110,6 +110,23 @@ def scene_shapes(root: Any) -> list[tuple[Any, np.ndarray]]:
         if getattr(node, 'geometry', None) is not None and geometry_arrays(node.geometry) is not None:
             found.append((node, np.asarray(path.transformMatrix(), dtype=np.float64)))
     return found
+
+
+def scene_solids(placed: Iterable[tuple[Any, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
+    """``(triangles, facing)`` of the shapes ``placed`` (the pairs :func:`scene_shapes` answers).
+
+    ``triangles`` is ``(T, 3, 3)`` in the world and ``facing`` ``(T, 3)`` the unit direction each triangle's front looks
+    along, from its vertex normals: the side it is lit on, which is not always the side its winding gives.
+    """
+    occluders, fronts = [], []
+    for shape, matrix in placed:
+        positions, normals, triangles = _world(geometry_arrays(shape.geometry), matrix)
+        occluders.append(positions[triangles])
+        fronts.append(normals[triangles].sum(axis=1))
+    solids = np.concatenate(occluders) if occluders else np.zeros((0, 3, 3))
+    facing = np.concatenate(fronts) if fronts else np.zeros((0, 3))
+    facing /= np.maximum(np.linalg.norm(facing, axis=1, keepdims=True), 1e-12)
+    return solids, facing
 
 
 def _triple(values: Any) -> tuple[float, float, float]:
@@ -376,14 +393,7 @@ def bake_lightmaps(context: Any, shapes: Sequence[Any], *, texels_per_unit: floa
     missing = [shape for shape in shapes if shape not in placed]
     if missing:
         raise ValueError('%d of the shapes are not in the context\'s scene or draw no triangles' % len(missing))
-    occluders, fronts = [], []
-    for shape, matrix in placed.values():
-        positions, normals, triangles = _world(geometry_arrays(shape.geometry), matrix)
-        occluders.append(positions[triangles])
-        fronts.append(normals[triangles].sum(axis=1))
-    solids = np.concatenate(occluders) if occluders else np.zeros((0, 3, 3))
-    fronts_of = np.concatenate(fronts) if fronts else np.zeros((0, 3))
-    fronts_of /= np.maximum(np.linalg.norm(fronts_of, axis=1, keepdims=True), 1e-12)
+    solids, fronts_of = scene_solids(placed.values())
     lights = bake_lights(root)
     receivers = []
     for shape in shapes:

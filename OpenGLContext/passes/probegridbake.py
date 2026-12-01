@@ -67,11 +67,13 @@ def capture_distance(grid: LightProbeGrid) -> float:
 
 @dataclass
 class ProbeGridBake:
-    """What a bake made: the probes' coefficients ``(count, 9, 3)`` and visibility tiles ``(count, 8, 8, 2)``."""
+    """What a bake made: the probes' coefficients ``(count, 9, 3)`` and visibility tiles ``(count, 8, 8, 2)``, and ``buried``
+    ``(count,)``, the probes found inside a solid, which were not captured and hold nothing."""
 
     coefficients: np.ndarray
     tiles: np.ndarray
     bounces: int
+    buried: np.ndarray
 
 
 def bake_probe_grid(context: Any, grid: LightProbeGrid, size: int = SIZE, bounces: int = BOUNCES,
@@ -86,7 +88,9 @@ def bake_probe_grid(context: Any, grid: LightProbeGrid, size: int = SIZE, bounce
     capture is asked for. ``progress(done, total)`` is called after each probe of each bounce. The node's
     data is cleared first, so the first bounce is lit by the environment and the scene's lights alone.
     ``RuntimeError`` where the context drew no render pass that captures, or a capture was not drawn within
-    ``frames_per_probe`` frames. The grid keeps the last bounce's data and its visibility.
+    ``frames_per_probe`` frames. The grid keeps the last bounce's data and its visibility. A probe inside a solid
+    (:func:`buried_in`) is not captured: its light and its visibility record are nought, and the probes around it
+    light what it would have.
     """
     from OpenGLContext.passes import probegridpass, renderpass
     context.OnDraw(force=1)
@@ -96,20 +100,29 @@ def bake_probe_grid(context: Any, grid: LightProbeGrid, size: int = SIZE, bounce
     positions = probegridpass.world_positions(grid, _matrix_of(flat, grid))
     cap = capture_distance(grid)
     count = len(positions)
+    buried = buried_in(context.getSceneGraph(), positions, cap)
     grid.set_probes(None)
     coefficients = np.zeros((count, 9, 3), dtype='f4')
     tiles = np.zeros((count, 8, 8, 2), dtype='f4')
     total = count * max(1, int(bounces))
     for bounce in range(max(1, int(bounces))):
         for index, centre in enumerate(positions):
-            point = (float(centre[0]), float(centre[1]), float(centre[2]))
-            faces, distances = _capture(context, flat, point, int(size), cap, frames_before, frames_per_probe,
-                                        before_frame)
-            coefficients[index], tiles[index] = probegrid.bake_capture(faces, distances)
+            if not buried[index]:
+                point = (float(centre[0]), float(centre[1]), float(centre[2]))
+                faces, distances = _capture(context, flat, point, int(size), cap, frames_before, frames_per_probe,
+                                            before_frame)
+                coefficients[index], tiles[index] = probegrid.bake_capture(faces, distances)
             if progress is not None:
                 progress(bounce * count + index + 1, total)
         grid.set_probes(coefficients.copy(), tiles.copy())
-    return ProbeGridBake(coefficients, tiles, max(1, int(bounces)))
+    return ProbeGridBake(coefficients, tiles, max(1, int(bounces)), buried)
+
+
+def buried_in(root: Any, positions: np.ndarray, reach: float) -> np.ndarray:
+    """Which of the probes at ``positions`` stand inside a solid of the scene under ``root`` (:func:`probegrid.buried_probes`)."""
+    from OpenGLContext.passes import lightmapcapture
+    triangles, facing = lightmapcapture.scene_solids(lightmapcapture.scene_shapes(root))
+    return probegrid.buried_probes(positions, triangles, facing, reach)
 
 
 def _matrix_of(flat: Any, grid: LightProbeGrid) -> Optional[np.ndarray]:
@@ -147,17 +160,24 @@ class ProbeUpdater:
     ``grid`` is the node; ``per_frame`` how many probes are asked for in a frame; ``positions`` the probes'
     places in the world. :meth:`wanted` answers the probes to capture now; :meth:`arrived` takes a capture of
     one of them; :meth:`commit` writes what arrived into the node. A node without data is filled in one write
-    once every probe has arrived, and updated a frame's arrivals at a time after that.
+    once every probe has arrived, and updated a frame's arrivals at a time after that. ``buried`` marks the probes inside a
+    solid, which are never asked for and hold nought.
     """
 
-    def __init__(self, grid: LightProbeGrid, per_frame: int, positions: np.ndarray) -> None:
+    def __init__(self, grid: LightProbeGrid, per_frame: int, positions: np.ndarray,
+                 buried: Optional[np.ndarray] = None) -> None:
         self.grid = grid
         self.counts = grid.counts
+        self.positions = np.asarray(positions, dtype='d')
+        hidden = np.zeros(len(self.positions), dtype=bool) if buried is None else np.asarray(buried, dtype=bool)
+        #: The probes that are captured, by index: every probe but those ``buried`` inside a solid.
+        self._live = np.flatnonzero(~hidden)
+        live = self.positions[self._live]
         self.schedule = probegrid.ProbeSchedule(
-            positions, per_frame, max_age=max(1, math.ceil(len(positions) / max(1, int(per_frame)))))
-        self._coefficients = np.zeros((len(positions), 9, 3), dtype='f4')
-        self._tiles = np.zeros((len(positions), 8, 8, 2), dtype='f4')
-        self._seen = np.zeros(len(positions), dtype=bool)
+            live, per_frame, max_age=max(1, math.ceil(len(live) / max(1, int(per_frame)))))
+        self._coefficients = np.zeros((len(self.positions), 9, 3), dtype='f4')
+        self._tiles = np.zeros((len(self.positions), 8, 8, 2), dtype='f4')
+        self._seen = hidden.copy()
         self._arrived: dict[int, tuple[np.ndarray, np.ndarray]] = {}
 
     @property
@@ -168,12 +188,12 @@ class ProbeUpdater:
     def matches(self, grid: LightProbeGrid, per_frame: int, positions: np.ndarray) -> bool:
         """Whether this updater still describes ``grid`` as it is: its counts, its rate and where its probes are."""
         return (grid.counts == self.counts and int(per_frame) == self.per_frame
-                and positions.shape == self.schedule.positions.shape
-                and bool(np.allclose(positions, self.schedule.positions)))
+                and positions.shape == self.positions.shape
+                and bool(np.allclose(positions, self.positions)))
 
     def wanted(self, camera: Sequence[float], lights: Sequence[Sequence[float]] = ()) -> list[int]:
         """The probes to capture this frame, nearest to ``camera`` and ``lights`` first."""
-        return self.schedule.batch(camera, lights)
+        return [int(self._live[index]) for index in self.schedule.batch(camera, lights)]
 
     def arrived(self, index: int, coefficients: np.ndarray, tile: np.ndarray) -> None:
         """Take the capture of probe ``index``."""

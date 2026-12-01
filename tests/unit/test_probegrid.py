@@ -598,3 +598,41 @@ def test_a_probe_with_no_light_of_its_own_is_left_alone_and_many_rows_are_read_a
     assert probegrid.specular_normalisation(np.ones(3), np.zeros(3)) == pytest.approx(1.0)
     many = probegrid.specular_normalisation(np.array([[0.5, 0.5, 0.5], [2.0, 2.0, 2.0]]), np.ones((2, 3)))
     assert many == pytest.approx([0.5, 1.0])
+
+
+# Probes inside solids ----------------------------------------------------------------------------------
+
+def box_triangles(half, inward=False):
+    """``(triangles, facing)`` of a closed box about the origin, its faces looking out (or in, for a room)."""
+    triangles, facing = [], []
+    for axis in range(3):
+        for sign in (-1.0, 1.0):
+            u, v = [a for a in range(3) if a != axis]
+            corners = []
+            for du, dv in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                point = np.zeros(3)
+                point[axis], point[u], point[v] = sign * half[axis], du * half[u], dv * half[v]
+                corners.append(point)
+            out = np.zeros(3)
+            out[axis] = sign
+            for a, b, c in ((0, 1, 2), (0, 2, 3)):
+                triangles.append([corners[a], corners[b], corners[c]])
+                facing.append(-out if inward else out)
+    return np.array(triangles), np.array(facing)
+
+
+def test_a_probe_inside_a_wall_is_buried():
+    triangles, facing = box_triangles(np.array([0.5, 3.0, 4.0]))
+    found = probegrid.buried_probes(np.array([[0.1, 0.0, 0.0], [3.0, 0.0, 0.0], [-0.6, 1.0, 0.0]]), triangles, facing, reach=20.0)
+    assert found.tolist() == [True, False, False]
+
+
+def test_a_probe_in_a_closed_room_is_not_buried():
+    triangles, facing = box_triangles(np.array([3.0, 3.0, 3.0]), inward=True)
+    found = probegrid.buried_probes(np.array([[0.0, 0.0, 0.0], [2.9, -2.9, 0.0]]), triangles, facing, reach=20.0)
+    assert found.tolist() == [False, False]
+
+
+def test_with_nothing_about_no_probe_is_buried():
+    found = probegrid.buried_probes(np.zeros((2, 3)), np.zeros((0, 3, 3)), np.zeros((0, 3)), reach=20.0)
+    assert found.tolist() == [False, False]

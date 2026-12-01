@@ -136,6 +136,14 @@ surfaces. ``size`` is the width of a capture's face; ``before_frame(point)`` and
 streams in around the camera arrive before a capture; ``progress(done, total)`` is called after each probe of each
 bounce. The grid keeps the last pass's data.
 
+A probe that stands inside a solid, a grid laid over a building whose walls some probes fall in, is not captured: a
+capture there sees the world behind the wall through the wall's back faces, and the surfaces beside the wall would take
+that light. The bake casts fourteen rays from each probe (the axes and the diagonals) against the scene's triangles, and a
+probe where at least half of them first meet a triangle from behind is buried
+(``probegrid.buried_probes``; the side a triangle is lit on comes from its vertex normals). A buried probe holds no light
+and a visibility record of nought, so the probes around it light the surfaces it would have. ``ProbeGridBake.buried`` says
+which they were, and a grid kept fresh (``probesPerFrame``) never asks for them.
+
 A visibility record is the mean distance and mean squared distance to the nearest surface, gathered over the cube's
 texels around each of 36 octahedral directions with weights of solid angle and the cosine to the power 50, and held
 at twice the box's diagonal (sky and anything farther are that distance).

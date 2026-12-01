@@ -189,7 +189,8 @@ class ProbeGridTextures:
 class ProbeGridMixin(PassResources):
     """A pass's once-a-frame choice of its probe grid, and the handing of it to the lit program."""
 
-    #: What the pass the mixin is part of provides: the scene's paths by node class, and the lit program.
+    #: What the pass the mixin is part of provides: the scene, its paths by node class, and the lit program.
+    scene: Any
     paths: Any
     shader_program: Any
     _frameCamera: Any
@@ -254,7 +255,8 @@ class ProbeGridMixin(PassResources):
             positions = world_positions(node, path.transformMatrix())
             held = updaters.get(node)
             if held is None or not held[0].matches(node, per_frame, positions):
-                held = updaters[node] = (probegridbake.ProbeUpdater(node, per_frame, positions), [])
+                buried = probegridbake.buried_in(self.scene, positions, probegridbake.capture_distance(node))
+                held = updaters[node] = (probegridbake.ProbeUpdater(node, per_frame, positions, buried), [])
             updater, waiting = held
             for index, request in [entry for entry in waiting if entry[1].settled]:
                 waiting.remove((index, request))

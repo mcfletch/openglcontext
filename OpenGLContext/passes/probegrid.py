@@ -31,13 +31,13 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext.passes import normalcoding
+from OpenGLContext.passes import lightmapbake, normalcoding
 from OpenGLContext.scenegraph import imagebasedlight
 
 __all__ = [
     'BAND_FACTORS', 'DEFAULT_BIAS', 'DC_SCALE', 'MODES', 'TILE', 'TILE_INTERIOR',
     'LUMINANCE', 'ProbeLayout', 'ProbeSchedule',
-    'bake_capture', 'chebyshev_visibility', 'cube_directions', 'evaluate', 'irradiance_coefficients', 'project_cube',
+    'bake_capture', 'buried_probes', 'chebyshev_visibility', 'cube_directions', 'evaluate', 'irradiance_coefficients', 'project_cube',
     'depth_to_distance', 'project_visibility', 'sample_irradiance', 'sh_basis', 'sh_volume',
     'specular_normalisation', 'texel_solid_angles', 'visibility_atlas', 'visibility_lookup', 'visibility_tile',
 ]
@@ -533,3 +533,32 @@ class ProbeSchedule:
         self._dirty[chosen] = False
         self._age[chosen] = 0
         return [int(i) for i in chosen]
+
+
+#: The directions :func:`buried_probes` casts from each probe: the six axes and the eight diagonals.
+BURIAL_DIRECTIONS = np.array([d for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))]
+                             + [(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], dtype='d')
+BURIAL_DIRECTIONS /= np.linalg.norm(BURIAL_DIRECTIONS, axis=1, keepdims=True)
+
+#: The share of :data:`BURIAL_DIRECTIONS` whose first surface is seen from behind that makes a probe buried.
+BURIED_SHARE = 0.5
+
+
+def buried_probes(positions: np.ndarray, triangles: np.ndarray, facing: np.ndarray, reach: float) -> np.ndarray:
+    """Which of the probes at ``positions`` ``(P, 3)`` stand inside a solid: ``(P,)`` booleans.
+
+    A ray is cast from each probe along each of :data:`BURIAL_DIRECTIONS`, out to ``reach``; a probe is buried where at
+    least :data:`BURIED_SHARE` of them meet the back of a triangle first. ``triangles`` ``(T, 3, 3)`` and ``facing``
+    ``(T, 3)`` are the scene's, as :func:`~OpenGLContext.passes.lightmapcapture.scene_solids` makes them. The capture of
+    a probe inside a wall sees the world behind the wall through the wall's culled back faces, and the surfaces beside
+    the wall would take that light.
+    """
+    points = np.asarray(positions, dtype='d').reshape(-1, 3)
+    if not len(points) or not len(triangles):
+        return np.zeros(len(points), dtype=bool)
+    count = len(BURIAL_DIRECTIONS)
+    behind = lightmapbake.buried_points(np.repeat(points, count, axis=0), np.tile(BURIAL_DIRECTIONS, (len(points), 1)),
+                                        triangles, facing, float(reach), bias=0.0)
+    found: np.ndarray = behind.reshape(len(points), count).mean(axis=1) >= BURIED_SHARE
+    return found
+

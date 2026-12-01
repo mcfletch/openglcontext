@@ -164,3 +164,15 @@ def test_the_first_bounce_of_a_grid_holds_the_light_of_an_emissive_wall():
     r2 = half ** 2 + y ** 2 + z ** 2
     form_factor = (half * half / (np.pi * r2 ** 2) * (2 * half / 200) ** 2).sum()
     assert held == pytest.approx(form_factor, rel=0.03)
+
+
+def test_a_probe_inside_a_wall_is_not_captured_and_lights_nothing():
+    """The outer probes stand inside the brick and plaster walls, whose captures would see the world behind them."""
+    node = LightProbeGrid(center=(0, 0, 0), size=(7, 2, 4), resolution=(3, 2, 2))
+    with scene_context(room() + [node], size=(48, 48)) as context:
+        result = probegridbake.bake_probe_grid(context, node, size=SIZE, bounces=1, frames_before=0)
+    inside = np.abs(node.layout.positions()[:, 0]) > 3.0
+    assert inside.sum() == 8
+    assert result.buried.tolist() == inside.tolist()
+    assert np.all(node.tiles[inside] == 0.0)
+    assert np.all(node.tiles[~inside][..., 0].max(axis=(1, 2)) > 1.0)
