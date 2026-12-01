@@ -54,6 +54,12 @@ MIRROR_EDGES = {'a mirror on the wall': 16, 'a mirror that replaces the surface'
 #: compilers round differently, so most of the sheet differs by 1 (the mean) and up to 11 pixels by up to 9 where a crest, a reflected edge or a shadow's
 #: edge stands.  The largest difference, the pixels over MAX_DIFFERENCE and the mean allowed.
 WATER = {'largest': 10, 'pixels': 16, 'mean': 0.6}
+#: Scenes with the edge of a sun's shadow in view, and the pixels that may differ by more than MAX_DIFFERENCE (for water, the largest
+#: difference and those pixels). The two rasterisers filter a shadow comparison differently where a lookup falls on the boundary
+#: between two texels, so a pixel on a shadow's edge comes out a few levels apart; which pixels fall there depends on where the
+#: cascade's texel grid stands in the world (``shadowmath.GRID_PHASE``).
+SHADOW_EDGES = {'shadows in a rendered texture': 4}
+WATER_SHADOW_EDGES = {'water over a bed': (14, 40)}
 #: A node a zone hides still moves the desktop picture: 56 pixels in the middle of the floor are up to 3 levels darker than in the
 #: same scene without the node, which the WebGPU picture, drawn without the node, does not show.
 HIDDEN_NODE = {}
@@ -181,8 +187,9 @@ def assert_the_pictures_match(name, desktop, webgpu):
         assert float(difference.mean()) <= mean
         return
     if name in water_scenes.SCENES:
-        assert difference.max() <= WATER['largest'], '%s: the largest channel difference is %d' % (name, difference.max())
-        assert int((difference > MAX_DIFFERENCE).sum()) <= WATER['pixels'], '%s: %d pixels differ' % (name, (difference > MAX_DIFFERENCE).sum())
+        largest, pixels = WATER_SHADOW_EDGES.get(name, (WATER['largest'], WATER['pixels']))
+        assert difference.max() <= largest, '%s: the largest channel difference is %d' % (name, difference.max())
+        assert int((difference > MAX_DIFFERENCE).sum()) <= pixels, '%s: %d pixels differ' % (name, (difference > MAX_DIFFERENCE).sum())
         assert float(difference.mean()) <= WATER['mean']
         return
     if name in CUBE_SEAMS:
@@ -190,7 +197,7 @@ def assert_the_pictures_match(name, desktop, webgpu):
         assert int((difference > MAX_DIFFERENCE).sum()) <= pixels, '%s: %d pixels differ' % (name, (difference > MAX_DIFFERENCE).sum())
         assert float(difference.mean()) <= mean
         return
-    edges = {**HARD_ZONE_EDGES, **MIRROR_EDGES}
+    edges = {**HARD_ZONE_EDGES, **MIRROR_EDGES, **SHADOW_EDGES}
     if name in edges or name in HIDDEN_NODE:
         allowed, largest = (edges[name], MAX_DIFFERENCE) if name in edges else (HIDDEN_NODE[name][0], HIDDEN_NODE[name][1])
         assert int((difference > largest).sum()) <= allowed, '%s: %d pixels differ by more than %d' % (name, (difference > largest).sum(), largest)

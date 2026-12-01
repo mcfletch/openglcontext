@@ -230,6 +230,50 @@ def cascade_splits(near: float, far: float, count: int, blend: float = 0.5) -> l
     return splits
 
 
+#: Steps per doubling that a snapped cascade's radius is rounded up to: its texels keep their size while a slice grows
+#: or shrinks by less than one step (9 per cent), which the slices do as the farthest caster's distance changes.
+RADIUS_STEPS = 8
+
+
+#: Where a snapped cascade's texel centres stand in the world, as a share of a texel past the grid's whole multiples. Not a
+#: simple fraction: geometry at the world's origin or on a plane through it (a clip plane at x = 0) then lies neither on a
+#: texel's centre nor on its edge, where a rasteriser's coverage and clipping rules break a tie one way or the other.
+GRID_PHASE = 0.382
+
+
+def stable_radius(radius: float) -> float:
+    """``radius`` rounded up to the next of :data:`RADIUS_STEPS` steps a doubling."""
+    if not (math.isfinite(radius) and radius > 0.0):
+        return radius
+    return float(2.0 ** (math.ceil(math.log2(radius) * RADIUS_STEPS - 1e-9) / RADIUS_STEPS))
+
+
+def enclosing_sphere(corners_world: np.ndarray) -> tuple[np.ndarray, float]:
+    """``(centre, radius)`` of a sphere holding every one of ``corners_world`` ``(N, 3)``.
+
+    Eight corners in the order :func:`frustum_corners_world` answers them, the near face's four then the far face's, are a
+    slice of a view: each face is a rectangle about the view's axis, and the smallest sphere holding both has its centre on
+    that axis, near the far face where the far face is the wider. The radius depends only on the slice's shape, so it is
+    the same while the camera walks and turns. Otherwise, and where it is smaller, the sphere is about the corners' mean.
+    """
+    corners = np.asarray(corners_world, dtype='d').reshape(-1, 3)
+    centre = corners.mean(axis=0)
+    radius = float(np.max(np.linalg.norm(corners - centre, axis=1)))
+    if len(corners) == 8:
+        near_middle, far_middle = corners[:4].mean(axis=0), corners[4:].mean(axis=0)
+        axis = far_middle - near_middle
+        length = float(np.linalg.norm(axis))
+        if length > 0.0:
+            near_half = float(np.max(np.linalg.norm(corners[:4] - near_middle, axis=1)))
+            far_half = float(np.max(np.linalg.norm(corners[4:] - far_middle, axis=1)))
+            along = min(max((length * length + far_half * far_half - near_half * near_half) / (2.0 * length), 0.0), length)
+            axial = near_middle + axis * (along / length)
+            reach = float(np.max(np.linalg.norm(corners - axial, axis=1)))
+            if reach < radius:
+                centre, radius = axial, reach
+    return centre, radius
+
+
 def directional_cascade(light_dir: Vec3, corners_world: np.ndarray,
                         texel_snap: int = 0,
                         caster_bounds: Optional[np.ndarray] = None) -> tuple[Matrix4, Matrix4]:
@@ -237,8 +281,11 @@ def directional_cascade(light_dir: Vec3, corners_world: np.ndarray,
 
     light_dir -- direction the light travels (world space).
     corners_world -- (N,3) world points the cascade must cover.
-    texel_snap -- if > 0, snap the ortho extents to this texel resolution to
-                  reduce shimmering as the camera moves.
+    texel_snap -- the map's width in texels. Where it is given the cascade is a square about the corners' smallest
+                  sphere (:func:`enclosing_sphere`), its radius rounded up by :func:`stable_radius`, and its centre moved to a whole texel of a
+                  grid fixed in the world: a texel then covers the same patch of ground from frame to frame while the
+                  camera walks and turns, and a shadow's edge does not move with the camera. Without it the cascade
+                  is the tightest box about the corners, which the caster cull uses.
     caster_bounds -- optional (K,8,3) array of per-caster world-space AABB
                   corners. The frustum corners bound only the *receivers* (what
                   the camera sees), so the ortho near plane would clip any caster
@@ -249,19 +296,29 @@ def directional_cascade(light_dir: Vec3, corners_world: np.ndarray,
     Returns (view, ortho_projection), row-vector form.
     """
     corners = np.asarray(corners_world, dtype='d')
-    center = corners.mean(axis=0)
-    radius = float(np.max(np.linalg.norm(corners - center, axis=1)))
+    snapped = bool(texel_snap and texel_snap > 0)
+    if snapped:
+        center, radius = enclosing_sphere(corners)
+    else:
+        center = corners.mean(axis=0)
+        radius = float(np.max(np.linalg.norm(corners - center, axis=1)))
     f = _normalize(np.asarray(light_dir, dtype='d')[:3])
+    if snapped and radius > 0.0:
+        # the light's turn alone, so that a point's light-space x and y are fixed in the world
+        turn = look_at_matrix((0.0, 0.0, 0.0), f).astype('d')[:3, :3]
+        half = stable_radius(radius) * texel_snap / max(texel_snap - 2.0, 1.0)
+        texel = 2.0 * half / float(texel_snap)
+        across = center @ turn
+        across[:2] = (np.floor(across[:2] / texel) + GRID_PHASE) * texel
+        center = across @ turn.T
     eye = center - f * (radius * 2.0)
     view = look_at_matrix(eye, f).astype('d')
     local = np.concatenate([corners, np.ones((corners.shape[0], 1))], axis=1) @ view
     mins = local[:, :3].min(axis=0)
     maxs = local[:, :3].max(axis=0)
-    if texel_snap and texel_snap > 0:
-        units_per_texel = (maxs[:2] - mins[:2]) / float(texel_snap)
-        units_per_texel[units_per_texel == 0] = 1e-6
-        mins[:2] = np.floor(mins[:2] / units_per_texel) * units_per_texel
-        maxs[:2] = np.floor(maxs[:2] / units_per_texel) * units_per_texel
+    if snapped and radius > 0.0:
+        mins[:2] = -half
+        maxs[:2] = half
     # eye looks down -Z; near/far span the local z range (negated)
     near = -maxs[2] - radius
     far = -mins[2] + radius

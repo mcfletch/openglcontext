@@ -178,6 +178,17 @@ camera's slices cover only its own view. Each capture draws the directional shad
 nested cubes about the capture's point, the farthest reaching the farthest caster (or ``shadowDistance``), and the frame's own
 slices are drawn again after it. A capture's shadows are therefore the same whichever way the camera that asked for it faces.
 
+.. _shadows-stable-cascades:
+
+A cascade is a square about the smallest sphere that holds its slice (``shadowmath.enclosing_sphere``), its radius
+rounded up to the next of eight steps a doubling (``shadowmath.stable_radius``), and its centre moved onto a texel of a
+grid that is fixed in the world. The sphere's size depends only on the slice's shape, not on which way the camera faces.
+As the camera walks or turns, a texel of the map covers the same patch of ground from one frame to the next, so the
+edge of a shadow stays where it is instead of crawling by a fraction of a texel each step. The texel size changes
+only when a slice grows or shrinks across one of those steps, about 9 per cent, as happens when the farthest caster
+comes nearer or goes farther. The square about a sphere has fewer texels to the metre than a box fitted tightly to
+the slice.
+
 .. _shadows-far-interval:
 
 Each cascade is a depth draw of every caster that reaches it, so a scene with three cascades

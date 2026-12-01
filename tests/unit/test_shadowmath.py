@@ -237,6 +237,75 @@ class TestDirectionalCascade:
         assert np.allclose(lp0, lp1)
 
 
+class TestStableCascade:
+    """A cascade fitted with ``texel_snap`` keeps its texels where they are in the world while the camera walks and turns.
+
+    A grid that moves with the camera moves every shadow edge by a fraction of a texel each step, which is seen as shimmer,
+    and a texel size that follows the slice's extent changes the edges' steps each step.
+    """
+
+    LIGHT = (-0.96, -0.26, 0.08)
+    RESOLUTION = 2048
+    POINTS = np.array([[3.1, 0.0, -4.2], [-7.3, 1.5, -12.9], [0.4, 3.3, -20.0], [5.5, 0.2, -1.7]])
+
+    @staticmethod
+    def _slice(eye, yaw, near=1.0, far=40.0, fov_degrees=70.0, aspect=16.0 / 9.0):
+        """The eight world corners of the view from ``eye`` turned ``yaw`` radians about up, between ``near`` and ``far``."""
+        fov = np.radians(fov_degrees)
+        forward = np.array([np.sin(yaw), 0.0, -np.cos(yaw)])
+        view = shadowmath.look_at_matrix(eye, forward)
+        proj = shadowmath.perspective_matrix(fov, aspect, 0.1, 500.0)
+
+        def depth01(distance):
+            clip = np.array([0, 0, -distance, 1.0]) @ proj.astype('d')
+            return float(0.5 * clip[2] / clip[3] + 0.5)
+
+        return shadowmath.frustum_corners_world(view, proj, depth01(near), depth01(far))
+
+    def _texels(self, corners):
+        """Where :attr:`POINTS` fall in the map fitted to ``corners``, in texels."""
+        view, proj = shadowmath.directional_cascade(self.LIGHT, corners, texel_snap=self.RESOLUTION)
+        h = np.concatenate([self.POINTS, np.ones((len(self.POINTS), 1))], axis=1)
+        ndc = (h @ view.astype('d') @ proj.astype('d'))[:, :2]
+        return (ndc * 0.5 + 0.5) * self.RESOLUTION
+
+    def test_a_step_moves_the_map_by_whole_texels(self):
+        before = self._texels(self._slice((0.0, 1.7, 0.0), 0.3))
+        after = self._texels(self._slice((0.37, 1.7, -0.29), 0.3))
+        moved = after - before
+        assert np.allclose(moved, np.round(moved), atol=0.02)
+
+    def test_turning_keeps_the_texel_size(self):
+        before = self._texels(self._slice((0.0, 1.7, 0.0), 0.3))
+        after = self._texels(self._slice((0.0, 1.7, 0.0), 0.71))
+        moved = after - before
+        assert np.allclose(moved, np.round(moved), atol=0.02)
+
+    def test_a_slightly_longer_slice_keeps_the_texel_size(self):
+        before = self._texels(self._slice((0.0, 1.7, 0.0), 0.3, far=40.0))
+        after = self._texels(self._slice((0.0, 1.7, 0.0), 0.3, far=40.6))
+        moved = after - before
+        assert np.allclose(moved, np.round(moved), atol=0.02)
+
+    def test_the_square_is_as_small_as_the_slices_smallest_sphere_allows(self):
+        near, far, fov, aspect = 1.0, 40.0, np.radians(70.0), 16.0 / 9.0
+        corners = self._slice((0.0, 1.7, 0.0), 0.3, near=near, far=far)
+        view, proj = shadowmath.directional_cascade(self.LIGHT, corners, texel_snap=self.RESOLUTION)
+        half = 1.0 / float(proj[0, 0])
+        far_half = far * np.tan(fov / 2.0) * np.hypot(1.0, aspect)       # the far face's half diagonal
+        near_half = far_half * near / far
+        length = far - near
+        along = (length ** 2 + far_half ** 2 - near_half ** 2) / (2.0 * length)   # the centre's distance from the near face
+        smallest = np.hypot(along, near_half) if along < length else max(far_half, np.hypot(length, near_half))
+        assert half <= smallest * 1.1
+
+    def test_the_slice_is_covered(self):
+        for yaw in (0.0, 0.3, 1.1, 2.9):
+            corners = self._slice((2.0, 1.7, -3.0), yaw)
+            view, proj = shadowmath.directional_cascade(self.LIGHT, corners, texel_snap=self.RESOLUTION)
+            assert shadowmath.cascade_covers(view, proj, corners, tolerance=0.0)
+
+
 class TestNormalizeDegenerate:
     def test_zero_vector_returned_unchanged(self):
         """A (near-)zero vector has no direction, so it is returned as-is
