@@ -490,6 +490,11 @@ PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions
 PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/parthenon_figures.py /tmp/parthenon openglcontext/plans/lighting-decisions/img
 ```
 
+Live, with every pass the G-buffer feeds switched on and a key for each (`--grid` bakes the 2.5 m probe grid first, about 40 s):
+`PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/parthenon_live.py --grid`. The model as it ships, with its doorway
+lamps, zones, textures and pool, under the same options:
+`OPENGLCONTEXT_TAA=taa OPENGLCONTEXT_AO=gtao OPENGLCONTEXT_AO_RADIUS=1.5 OPENGLCONTEXT_SSR=1 OPENGLCONTEXT_SSGI=1 .venv/bin/oglc-view parthenon/parthenon.gltf --camera 5-naos-entering`.
+
 ## What each part adds to the code around it
 
 | Part | Own files | Shared files it reaches into, by lines | Needs |
