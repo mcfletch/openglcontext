@@ -61,7 +61,7 @@ Made by the project's owner; the rest of this document is the evidence they were
 | Screen-space reflections | Worth having (a visible gain). Not yet decided against world-space reflections. | Measured (above): a planar reflector beats them on a flat floor; a cube at the object beats them on a curved mirror, and a cube at each of two mirrors beats one cube for the room (0.089 against 0.156 on the farther one). |
 | TAAU | Useful; keep. | |
 | TAA at native size | Leaning against: it seems not worth its cost. Not removed. | Whether anything else needs the machinery it shares with TAAU. |
-| Lightmaps | One windowed room looks noticeably better lightmapped than in the engine as it is (0.0067 against 0.0250), and the probe grid, kept, reaches 0.0066 in it. | A scene where the grid and the zone capture are not enough: detail finer than a probe, or a surface the grid cannot light. The Parthenon's cella (below) is not one: lightmaps 0.0086 after a 274 s bake, a zone 0.0063, a grid with probes 2.5 m apart 0.0077 after 41 s. |
+| Lightmaps | One windowed room looks noticeably better lightmapped than in the engine as it is (0.0067 against 0.0250), and the probe grid, kept, reaches 0.0066 in it. | A scene where the grid and the zone capture are not enough: detail finer than a probe, or a surface the grid cannot light. The Parthenon's cella (below) is not one: lightmaps 0.0086 after a 263 s bake, a zone a room 0.0059, a grid with probes 4 m apart 0.0061 after 10 s. |
 | Ambient occlusion, screen-space GI | Open. | Measured in a roofed hall lit only from outside (below): AO moves the picture 2 to 12 per cent and screen-space GI 0.3 per cent, and neither changes a zone's or a grid's picture. |
 
 ## Temporal anti-aliasing and upscaling (`taa`, `taau`, `renderScale`)
@@ -442,44 +442,63 @@ the reference holds a mean light of 0.017.
 
 | Mode | Error | Share of the reference's light | Mean light | Bake |
 |---|---|---|---|---|
-| sun only | 0.0109 | 63% | 0.007 | |
-| the engine as it is (studio sky, full strength) | 0.0341 | 196% | 0.049 | |
-| AO, radius 0.6 m | 0.0334 | 192% | 0.048 | |
-| AO, radius 4 m | 0.0323 | 185% | 0.047 | |
-| AO, radius 12 m | 0.0299 | 172% | 0.045 | |
-| screen-space GI | 0.0340 | 195% | 0.049 | |
-| one zone capturing the cella from its middle | 0.0063 | 36% | 0.015 | |
-| the zone with AO (1.5 m) | 0.0063 | 36% | 0.014 | |
-| the zone with screen-space GI | 0.0063 | 36% | 0.015 | |
-| probe grid, 2 bounces, probes 4 m apart (288) | 0.0209 | 120% | 0.033 | 11.5 s |
-| probe grid, 4 bounces, probes 4 m apart | 0.0222 | 127% | 0.036 | 30.5 s |
-| probe grid, 2 bounces, probes 2.5 m apart (855) | 0.0077 | 44% | 0.016 | 41 s |
-| the 2.5 m grid with AO (1.5 m) | 0.0076 | 44% | 0.016 | 39 s |
-| lightmaps, 3 bounces, 3 texels a metre (364 000 texels) | 0.0086 | 49% | 0.019 | 274 s |
+| sun only | 0.0107 | 62% | 0.007 | |
+| the engine as it is (studio sky, full strength) | 0.0343 | 197% | 0.049 | |
+| AO, radius 0.6 m | 0.0335 | 193% | 0.049 | |
+| AO, radius 4 m | 0.0325 | 187% | 0.047 | |
+| AO, radius 12 m | 0.0301 | 173% | 0.045 | |
+| screen-space GI | 0.0342 | 197% | 0.049 | |
+| a zone capturing each room from its middle | 0.0059 | 34% | 0.018 | |
+| the zones with AO (1.5 m) | 0.0058 | 33% | 0.017 | |
+| the zones with screen-space GI | 0.0058 | 33% | 0.017 | |
+| probe grid, 2 bounces, probes 4 m apart (216) | 0.0061 | 35% | 0.012 | 10.5 s |
+| the same without the environment light | 0.0069 | 40% | 0.011 | 8.5 s |
+| probe grid, 4 bounces, probes 4 m apart | 0.0055 | 32% | 0.012 | 22 s |
+| probe grid, 2 bounces, probes 2.5 m apart (720, 40 inside walls) | 0.0069 | 40% | 0.011 | 34 s |
+| the 2.5 m grid with AO (1.5 m) | 0.0070 | 40% | 0.011 | 42 s |
+| lightmaps, 3 bounces, 3 texels a metre (364 000 texels) | 0.0086 | 49% | 0.019 | 263 s |
 
-A second view, from (16, 4.5, 6) at the statue (reference mean light 0.023): the engine as it is 0.0290, AO at 12 m 0.0239, screen-space GI 0.0286,
-the zone 0.0074, the 2.5 m grid 0.0072, sun only 0.0120. `parthenon_engine.py --view=naos-statue` makes those pictures.
+A second view, from (16, 4.5, 6) at the statue (reference mean light 0.023): the engine as it is 0.0288, AO at 12 m 0.0237, screen-space GI 0.0284,
+the zones 0.0055, the 2.5 m grid 0.0074, sun only 0.0120. `parthenon_engine.py --view=naos-statue` makes those pictures.
+
+The cella is two rooms, the naos (x from -7.5 to 22.1 m) and the west chamber (-22.1 to -8.5 m), between side walls whose inner faces are at
+z = ±9.53 m, under a ceiling at 11.6 m. Each room has a zone whose box is its walls, floor and ceiling; the grid spans both rooms 0.4 m inside the outer
+walls, and the probes that fall inside the wall between the rooms are found buried by the bake and left out.
 
 What the numbers and pictures show:
 
 - The engine's own environment light puts the full studio sky into a roofed hall: 2.9 times the light Cycles finds. The environment light is read from the
   scene's sky and is not occluded by the roof.
-- AO moves the picture 2 to 12 per cent, more at larger radii, and never closer than 172% of the true light. It samples the frame's depth within a radius
+- AO moves the picture 2 to 12 per cent, more at larger radii, and never closer than 173% of the true light. It samples the frame's depth within a radius
   projected on the screen; for a floor pixel the ceiling 10 m above is out of that neighbourhood in this view, so room-scale occlusion is not
-  seen. At 12 m the floor shows an ordered dither. With the zone or the grid supplying the ambient light, AO changes nothing measurable (0.0063
-  and 0.0063; 0.0077 and 0.0076).
+  seen. At 12 m the floor shows an ordered dither. With the zones or the grid supplying the ambient light, AO changes the error by 0.0001.
 - Screen-space GI changes the error by 0.0001. It gathers from the frame before, which is lit by the same sky.
-- A zone that captures the cella reaches 0.0063, the lowest error in the table. It is one probe: the picture is evenly dim, and the light the sun
-  strip sends to the floor beside it, to the column bases and to the walls is not there (the reference's floor is brighter beside the strip).
-- The probe grid is a different shape. At 4 m a probe near a doorway sees the sky and its light spreads over the 4 m round it; the room takes the
-  sky's blue (the architrave and the floor in the figure), and more bounces make it brighter (0.0222). At 2.5 m the grid is at 0.0077 and has the strip's
-  bounce, with a blue cast left on the architrave and the nearer floor. The spacing that works is set by the openings, not the room.
-- Lightmaps reach 0.0086 with the strip's bounce on the floor and the lower walls, after 274 s. Along the sides of the pool's curb, the figure shows thin sky-blue
+- A zone that captures its room reaches 0.0059, with the mean light of the reference. It is one probe a room: the picture is evenly dim, and the light the
+  sun strip sends to the floor beside it, to the column bases and to the walls is not there (the reference's floor is brighter beside the strip).
+- The probe grid reaches 0.0055 to 0.0069 and has the strip's bounce on the floor and the lower walls, but holds two thirds of the reference's light
+  (0.011 to 0.012 against 0.017). More bounces bring it nearer (0.0055 at four). Spacing makes little difference here, 4 m or 2.5 m.
+- Lightmaps reach 0.0086 with the strip's bounce on the floor and the lower walls, after 263 s. Along the sides of the pool's curb, the figure shows thin sky-blue
   lines that Cycles does not have. The curb's faces are 0.18 m high, narrower than a texel (0.33 m): the one texel such a face owns has its sample on the
   face's edge, at the foot on the floor for a vertical face, and what is baked there is bluer than the face is in the reference: in a 12 m room with a
   0.2 m curb the engine's curb is blue-white and Cycles' is white. The cause of the colour is not established and nothing is changed for it.
-- A zone's box whose face the floor lies on, as this one's does, decided its floor by rounding (the floor read the scene's sky, or each fragment
-  chose by chance): a zone with no blend now has a hard edge 2 mm outside its shape.
+
+Engine defects this room found, and what changed:
+
+- A probe inside a wall saw the sky behind it through the wall's back faces and lit the foot of the wall blue. The first grid here spanned the side
+  walls and the wall between the rooms, and read 0.0209 at 4 m spacing, 120 per cent of the light. A bake now finds the probes inside a solid and leaves them
+  out (`docs/probegrid.rst`, `probegrid.buried_probes`).
+- A zone's box whose face the floor lies on decided its floor by rounding (the floor read the scene's sky, or each fragment chose by chance). A zone
+  with no blend has a hard edge 2 mm outside its shape (`zones.EDGE`).
+- The sun's shadows crawled and jumped as the camera walked: each cascade's texel size followed the slice's extent, and its texels were snapped in a
+  frame that moved with the camera. A cascade is now a square about the slice's smallest sphere on a texel grid fixed in the world (`docs/shadows.rst`).
+  Seen from above as the camera steps 9 cm, with the picture's shift taken out, the old fit changed 340 to 1000 pixels of the floor at each of five
+  steps; the new one changes 0 to 25 at four of them and 520 at the fifth. The square about a sphere has fewer texels to the metre than the tight box:
+  four demo scripts' reference images (the fox of `character_*.py`) moved past their 2 per cent tolerance, the fox's shadow a little softer, and were
+  made again.
+- The engine chooses the number of cascades by the frame rate: one, a second above 90 frames a second, back to one below 60. The cella with every
+  screen-space pass on at 3840 by 2056 draws at about 13 frames a second, so it has one cascade over the whole view, out to the far edge of the ground,
+  with texels more than a decimetre wide; the porch columns' shadows on the floor are then blurred and loose at their bases. The live
+  window pins four cascades within 60 m (`shadowCascades`, `shadowDistance`). The rule that picks the count is unchanged.
 
 ```bash
 ENGINE="env -u WAYLAND_DISPLAY -u DISPLAY EGL_PLATFORM=surfaceless PYOPENGL_PLATFORM=egl OPENGLCONTEXT_TEST_WINDOWING=offscreen PYTHONPATH=openglcontext"
@@ -490,10 +509,10 @@ PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions
 PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/parthenon_figures.py /tmp/parthenon openglcontext/plans/lighting-decisions/img
 ```
 
-Live, with every pass the G-buffer feeds switched on and a key for each (`--grid` bakes the 2.5 m probe grid first, about 40 s):
+Live, with every pass the G-buffer feeds switched on and a key for each (`--grid` bakes the 2.5 m probe grid first, about 30 s):
 `PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions/parthenon_live.py --grid`. The model as it ships, with its doorway
 lamps, zones, textures and pool, under the same options:
-`OPENGLCONTEXT_TAA=taa OPENGLCONTEXT_AO=gtao OPENGLCONTEXT_AO_RADIUS=1.5 OPENGLCONTEXT_SSR=1 OPENGLCONTEXT_SSGI=1 .venv/bin/oglc-view parthenon/parthenon.gltf --camera 5-naos-entering`.
+`OPENGLCONTEXT_TAA=taa OPENGLCONTEXT_AO=gtao OPENGLCONTEXT_AO_RADIUS=1.5 OPENGLCONTEXT_SSR=1 OPENGLCONTEXT_SSGI=1 OPENGLCONTEXT_SHADOW_CASCADES=4 OPENGLCONTEXT_SHADOW_DISTANCE=80 .venv/bin/oglc-view parthenon/parthenon.gltf --camera 5-naos-entering`.
 
 ## What each part adds to the code around it
 

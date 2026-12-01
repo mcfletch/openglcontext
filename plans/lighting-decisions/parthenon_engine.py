@@ -71,17 +71,24 @@ def room(view: str) -> tuple[list[Any], list[Any], Any]:
 
 
 def capturing_zone() -> Any:
-    (x0, y0, z0), (x1, y1, z1) = scene.CELLA
-    y0 -= 0.65     # the floor is not on the zone's boundary: a fragment exactly on it is in the zone or out of it by rounding
-    middle = ((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0)
-    return basenodes.Transform(translation=middle, children=[basenodes.Zone(
-        size=(x1 - x0, y1 - y0, z1 - z0), blend=0.0, settings=[basenodes.ZoneEnvironment(capture=True, intensity=1.0)])])
+    """A zone over each room of the cella that captures its light from the room's middle; the box is the room's walls."""
+    zones = []
+    for (x0, y0, z0), (x1, y1, z1) in scene.ROOMS.values():
+        middle = ((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0)
+        zones.append(basenodes.Transform(translation=middle, children=[basenodes.Zone(
+            size=(x1 - x0, y1 - y0, z1 - z0), blend=0.0, settings=[basenodes.ZoneEnvironment(capture=True, intensity=1.0)])]))
+    return basenodes.Group(children=zones)
+
+
+#: How far inside the walls, floor and ceiling the outermost probes stand, metres.
+GRID_MARGIN = 0.4
 
 
 def probe_grid(spacing: float = 4.0) -> Any:
+    """A grid over both rooms with probes about ``spacing`` apart; those inside the wall between the rooms are found buried by the bake."""
     from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
     (x0, y0, z0), (x1, y1, z1) = scene.CELLA
-    size = (x1 - x0 - 1.0, y1 - y0 - 1.0, z1 - z0 - 1.0)
+    size = (x1 - x0 - 2 * GRID_MARGIN, y1 - y0 - 2 * GRID_MARGIN, z1 - z0 - 2 * GRID_MARGIN)
     return LightProbeGrid(center=((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0), size=size,
                           resolution=tuple(max(2, round(s / spacing) + 1) for s in size))
 

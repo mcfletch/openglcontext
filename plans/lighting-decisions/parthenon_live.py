@@ -6,7 +6,9 @@ Run from the repository root with the workspace virtualenv, on a display::
 
 The cella is lit by the sun through the east doorway and the sky through both; the model's doorway lamps are not read. The
 window opens with every pass the G-buffer feeds switched on: temporal anti-aliasing, ambient occlusion (1.5 m), screen-space
-reflections and screen-space global illumination, over the engine's own environment light. ``--view`` names a camera of
+reflections and screen-space global illumination, over the engine's own environment light. The sun's shadows have four
+cascades within 60 m of the camera (``shadowCascades``, ``shadowDistance``): the count the engine chooses by itself follows
+the frame rate, and at the rate this scene draws at it is one cascade over the whole view. ``--view`` names a camera of
 ``parthenon_scene.VIEWS`` (``naos-floor`` by default); ``--grid`` bakes a light probe grid with probes 2.5 m apart before the
 window opens (about 40 s) and puts it on the ``p`` key.
 
@@ -26,6 +28,12 @@ window opens (about 40 s) and puts it on the ``p`` key.
     The baked probe grid on and off (with ``--grid``).
 ``l``
     The sun on and off.
+``-`` and ``=``
+    The exposure halved and doubled. The cella lit by the sun and sky alone holds a few per cent of the light of the day
+    outside, as the path-traced reference does; the engine has no eye adaptation, so the exposure is set by hand.
+
+The environment light is pinned to ``full``: in ``auto`` it steps down to ``analytic`` when the frame rate falls below 45, which
+changes every surface at once and leaves a zone nothing to capture into.
 """
 from __future__ import annotations
 
@@ -53,6 +61,8 @@ KEYS = {
     'z': 'a zone capturing the cella on and off',
     'p': 'the baked probe grid on and off (with --grid)',
     'l': 'the sun on and off',
+    '-': 'half the exposure',
+    '=': 'twice the exposure',
 }
 MODES = ('off', 'taa', 'taau')
 #: The occlusion radius the ``[`` and ``]`` keys move between, in metres.
@@ -93,8 +103,11 @@ class LiveCella:
             definition.temporalAA = MODES[(MODES.index(now) + 1) % len(MODES)] if now in MODES else MODES[1]
             return 'temporal anti-aliasing: %s' % definition.temporalAA
         if key == 'i':
-            definition.ibl = 'auto' if definition.ibl == 'off' else 'off'
+            definition.ibl = 'full' if definition.ibl == 'off' else 'off'
             return 'environment %s' % definition.ibl
+        if key in '-=':
+            definition.exposure = float(definition.exposure) * (0.5 if key == '-' else 2.0)
+            return 'exposure %g' % definition.exposure
         if key == 'z':
             return 'zone capture %s' % ('on' if self._flip(self.zone) else 'off')
         if key == 'p':
@@ -108,7 +121,7 @@ class LiveCella:
 
 
 def baked_grid(view: str) -> Any:
-    """A probe grid over the cella, 2.5 m apart and two bounces, baked in a context of its own."""
+    """A probe grid over the cella's two rooms, 2.5 m apart and two bounces, baked in a context of its own."""
     import time
     from OpenGLContext.passes import probegridbake
     from OpenGLContext.testing.scenes import scene_context
@@ -148,7 +161,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     CellaContext.ContextMainLoop(definition=ContextDefinition(
         title='the cella', size=(1280, 960), temporalAA='taa', ambientOcclusion='gtao', ambientOcclusionRadius=1.5,
-        screenSpaceReflections=True, screenSpaceGI=True, probeGrid=True))
+        screenSpaceReflections=True, screenSpaceGI=True, probeGrid=True, shadowCascades=4, shadowDistance=60.0, ibl='full'))
     return 0
 
 

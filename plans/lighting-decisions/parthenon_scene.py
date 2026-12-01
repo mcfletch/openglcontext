@@ -41,14 +41,21 @@ GROUND_Y = -0.6
 #: View name -> (eye, target, vertical field of view in degrees), from the model's own cameras.
 VIEWS = {
     'naos-floor': ((3.0, 6.5, 8.6), (17.0, 2.0, -1.5), 80.0),
+    'naos-axis': ((3.5, 3.45, 0.0), (23.0, 3.2, 0.0), 70.0),
     'naos-statue': ((16.0, 4.5, 6.0), (-2.0, 5.0, -1.0), 85.0),
     'naos-look-out': ((3.3, 3.45, 0.0), (23.0, 5.2, 0.0), 76.0),
     'naos-entering': ((20.0, 3.45, 0.0), (-10.0, 4.5, 0.0), 80.0),
     'west-chamber': ((-9.5, 3.45, 0.0), (10.0, 4.0, 0.0), 80.0),
 }
 
-#: The cella's inside, metres: the room the zone and the probe grid cover.
-CELLA = ((-23.0, 1.65, -10.4), (23.0, 11.3, 10.4))
+#: The cella's two rooms, inside their walls, metres: the naos (the statue's room, entered from the east) and the west chamber,
+#: with the wall between them from x = -8.5 to -7.5. Each has a zone; the probe grid spans both.
+ROOMS = {
+    'naos': ((-7.5, 1.65, -9.53), (22.1, 11.6, 9.53)),
+    'west chamber': ((-22.1, 1.65, -9.53), (-8.5, 11.6, 9.53)),
+}
+#: The box both rooms are inside.
+CELLA = ((-22.1, 1.65, -9.53), (22.1, 11.6, 9.53))
 
 
 def _read_accessor(document: dict[str, Any], buffer: bytes, index: int) -> np.ndarray:
