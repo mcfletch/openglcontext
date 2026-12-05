@@ -1,7 +1,7 @@
 """Ambient occlusion on WebGPU: the search and the correction of one view's frames, from the G-buffer of :mod:`OpenGLContext.passes.webgpugbuffer`.
 
-The two draws of :class:`~OpenGLContext.passes.ambientocclusion.AmbientOcclusion`, in WGSL: ``shaders/gtao.wgsl`` finds the
-visibility and the bent normal of each pixel at half the scene's size, and ``shaders/ao_apply.wgsl`` upsamples that with a
+The two draws of :class:`~OpenGLContext.passes.ambientocclusion.AmbientOcclusion`, in Slang: ``shaders/slang/gtao.slang`` finds the
+visibility and the bent normal of each pixel at half the scene's size, and ``shaders/slang/ao_apply.slang`` upsamples that with a
 joint bilateral filter and takes the occluded share of the image-based light out of the lit colour. Direct light is not
 occluded, and a pixel no lit draw wrote (surface class 0) is left as it was. The projection is the one the frame was drawn
 with, the jittered one for a frame resolved over time.
@@ -14,7 +14,6 @@ import numpy as np
 
 from OpenGLContext.passes import webgpuscene
 from OpenGLContext.passes.ambientocclusion import DEFAULT_RADIUS, FALLOFF
-from OpenGLContext.passes.shadersource import wgsl_label, wgsl_source
 from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, ScreenPass
 from OpenGLContext.render.device import Device, Frame, Texture, TextureFormat, TextureUsage
@@ -23,10 +22,6 @@ __all__ = ['BLOCK_BYTES', 'DEFAULT_RADIUS', 'WebGPUAmbientOcclusion', 'block']
 
 #: The bytes of the uniform block both draws read: the inverse projection and three vectors.
 BLOCK_BYTES = 64 + 3 * 16
-
-_PREFIX = ('fullscreen.wgsl', 'octahedral.wgsl', 'gbuffer_view.wgsl')
-_SEARCH = (*_PREFIX, 'gtao.wgsl')
-_APPLY = (*_PREFIX, 'ao_apply.wgsl')
 
 _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
 
@@ -50,11 +45,10 @@ class WebGPUAmbientOcclusion:
     def __init__(self, device: Device) -> None:
         self._device = device
         self._search = ScreenPass(
-            device, wgsl_source(*_SEARCH), 'search_fragment', (TextureFormat.RGBA8_UNORM,), (DEPTH, COLOUR, COLOUR), BLOCK_BYTES,
-            label=wgsl_label(*_SEARCH))
+            device, 'gtao', 'search_fragment', (TextureFormat.RGBA8_UNORM,), (DEPTH, COLOUR, COLOUR), BLOCK_BYTES)
         self._correct = ScreenPass(
-            device, wgsl_source(*_APPLY), 'apply_fragment', (TextureFormat.RGBA16_FLOAT,),
-            (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), BLOCK_BYTES, label=wgsl_label(*_APPLY))
+            device, 'ao_apply', 'apply_fragment', (TextureFormat.RGBA16_FLOAT,),
+            (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), BLOCK_BYTES)
         self._size: Optional[tuple[int, int]] = None
         self._occlusion: Optional[Texture] = None
         self._corrected: Optional[Texture] = None

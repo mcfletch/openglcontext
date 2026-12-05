@@ -15,9 +15,9 @@ import sys
 from collections.abc import Sequence
 from typing import Any, Optional
 
-from OpenGLContext.passes.shadersource import wgsl_source
+from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
-    BindGroup, BindingKind, BindingLayout, Device, Pipeline, PipelineDescription, ShaderStages, SourceProgram,
+    BindGroup, BindingKind, BindingLayout, Device, Pipeline, PipelineDescription, ShaderStages,
     Surface, SurfaceLost, SurfaceOccluded, Texture, TextureBinding, TextureFormat,
 )
 
@@ -93,7 +93,8 @@ class Presenter:
     put on the surface.
     """
 
-    SHADER = 'present.wgsl'
+    #: The Slang module of the copy.
+    SHADER = 'present'
     #: Frames in a row that get no texture before the error is raised: a resize or a lost surface is over in one or two.
     GIVE_UP = 10
 
@@ -189,7 +190,11 @@ class Presenter:
     def pipeline(self) -> Pipeline:
         """The pipeline of the copy into this surface's format, made on first use."""
         if self._pipeline is None:
-            self._pipeline = self.device.create_pipeline(PipelineDescription(program=SourceProgram.of(wgsl_source(self.SHADER), 'present_vertex', 'present_srgb_fragment' if self.decodes else 'present_fragment'), bind_groups=((BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT),),), color_formats=(self.format,)))
+            program = slang.module_program(self.device, self.SHADER, vertex='present_vertex',
+                                           fragment='present_srgb_fragment' if self.decodes else 'present_fragment')
+            self._pipeline = self.device.create_pipeline(PipelineDescription(
+                program=program, bind_groups=((BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT),),),
+                color_formats=(self.format,)))
         return self._pipeline
 
     def close(self) -> None:

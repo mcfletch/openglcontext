@@ -10,12 +10,11 @@ The shading is in ``shaders/pbr_lit.wgsl``.
 from __future__ import annotations
 
 import math
-import os
 from typing import Any, NamedTuple, Optional
 
 from OpenGLContext.passes import webgpuscene
-from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.backends.webgpu import pipelines
+from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.render.device import (
     BindingKind, BindingLayout, Device, Frame, Pipeline, SamplerBinding, ShaderStages, Texture, TextureBinding,
@@ -28,17 +27,6 @@ __all__ = ['BACKDROP_FORMAT', 'Backdrop', 'Routing', 'glass_bytes', 'levels_of',
 BACKDROP_FORMAT = TextureFormat.RGBA8_UNORM
 #: The opacity under which the blended stand-in for glass does not go.
 GLASS_MIN_OPACITY = 0.08
-
-_SHADER: Optional[str] = None
-
-
-def shader_source() -> str:
-    """The WGSL of the backdrop's passes, read once."""
-    global _SHADER
-    if _SHADER is None:
-        with open(os.path.join(SHADER_DIR, 'transmission.wgsl'), encoding='utf-8') as handle:
-            _SHADER = handle.read()
-    return _SHADER
 
 
 class Routing(NamedTuple):
@@ -102,7 +90,7 @@ class Backdrop:
     def pipeline(self, entry: str) -> Pipeline:
         if entry not in self._pipelines:
             self._pipelines[entry] = self.device.create_pipeline(pipelines.description(
-                PipelineState(), shader=shader_source(), vertex_entry='screen_vertex', fragment_entry=entry,
+                PipelineState(), program=slang.module_program(self.device, 'transmission', vertex='screen_vertex', fragment=entry),
                 bind_groups=(self.GROUP[:1] if entry == 'copy_fragment' else self.GROUP,), color_format=BACKDROP_FORMAT))
         return self._pipelines[entry]
 

@@ -1,8 +1,9 @@
-"""A full-screen draw on a WebGPU device: the building block of the screen-space passes.
+"""A full-screen draw on a device: the building block of the screen-space passes.
 
-A :class:`ScreenPass` is one fragment entry of a WGSL module that reads a list of textures and a block of numbers and writes one or more
-textures of one size. Its module starts with ``shaders/fullscreen.wgsl``, whose ``screen_vertex`` covers the target with one triangle.
-The textures are read texel by texel (``textureLoad``), so a colour input binds as an unfilterable float texture and a depth input as
+A :class:`ScreenPass` is one fragment entry of a Slang module (:mod:`OpenGLContext.render.slang`) that reads a list of textures and a block
+of numbers and writes one or more textures of one size. Its module includes ``shaders/slang/_fullscreen.slang``, whose ``screen_vertex``
+covers the target with one triangle.
+The textures are read texel by texel (``Load``), so a colour input binds as an unfilterable float texture and a depth input as
 a depth texture; an input that is sampled binds as a filterable one beside the pass's sampler.
 """
 from __future__ import annotations
@@ -12,6 +13,7 @@ from typing import Optional
 
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.targets import begin_pass
+from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, BufferBinding, BufferUsage, Device, Frame, Pipeline, Sampler, SamplerBinding,
     ShaderStages, Texture, TextureBinding, TextureFormat,
@@ -30,14 +32,14 @@ _KEPT_GROUPS = 8
 
 
 class ScreenPass:
-    """One full-screen draw: ``entry`` of ``source`` over ``inputs`` into textures of ``formats``.
+    """One full-screen draw: ``entry`` of the Slang module ``module`` over ``inputs`` into textures of ``formats``.
 
     The uniform block is group 0, binding 0; the inputs are group 1 from binding 0 in the order given, and the sampler where one
     is asked for follows them. The block is written when the pass is run, so a pass is run once a frame.
     """
 
-    def __init__(self, device: Device, source: str, entry: str, formats: Sequence[TextureFormat], inputs: Sequence[BindingKind],
-                 block_bytes: int, label: str = '', filter: Optional[str] = None) -> None:
+    def __init__(self, device: Device, module: str, entry: str, formats: Sequence[TextureFormat], inputs: Sequence[BindingKind],
+                 block_bytes: int, filter: Optional[str] = None) -> None:
         self._device = device
         group = tuple(BindingLayout(index, kind, ShaderStages.FRAGMENT) for index, kind in enumerate(inputs))
         self._sampler: Optional[Sampler] = None
@@ -46,9 +48,9 @@ class ScreenPass:
             self._sampler = device.create_sampler(filter=filter, wrap='clamp')
         self._sampler_index = len(inputs)
         self._pipeline: Pipeline = device.create_pipeline(pipelines.description(
-            PipelineState(), shader=source, vertex_entry='screen_vertex', fragment_entry=entry,
+            PipelineState(), program=slang.module_program(device, module, vertex='screen_vertex', fragment=entry),
             bind_groups=((BindingLayout(0, BindingKind.UNIFORM, ShaderStages.FRAGMENT),), group),
-            color_format=formats[0], extra_color_formats=tuple(formats[1:]), label=label))
+            color_format=formats[0], extra_color_formats=tuple(formats[1:])))
         self._block_bytes = block_bytes
         self._buffer = device.create_buffer(BufferUsage.UNIFORM, size=block_bytes)
         self._block_group: BindGroup = device.create_bind_group(self._pipeline, 0, [BufferBinding(0, self._buffer, size=block_bytes)])

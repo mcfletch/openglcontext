@@ -1,0 +1,23 @@
+// The uniform block of the screen-space reflection passes (passes/webgpureflections.block). A module includes this after
+// _gbuffer_view.slang.
+#ifndef OGLC_SSR
+#define OGLC_SSR
+
+struct Ssr {
+    float4x4 inverse_projection;   // eye from clip, for the projection the frame was drawn with
+    float4x4 projection;           // clip from eye
+    float4x4 eye_to_previous;      // eye of this frame to the clip of the frame before
+    float4 params;                 // x: roughness above which there is no reflection, y: thickness in metres, z: frame, w: reach in metres
+    float4 sizes;                  // xy: one texel of the scene, zw: one texel of the rays' target
+    float4 history;                // x: 1 where there is a frame before, y: iterations the trace may take, z: the top level of the traversal,
+                                   // w: weight of the new frame
+};
+
+[[vk::binding(0, 0)]] ConstantBuffer<Ssr> ssr;
+
+// The distance in front of the eye of a depth.
+float eye_distance(float depth) {
+    return -view_position(ssr.inverse_projection, float2(0.5), depth).z;
+}
+
+#endif
