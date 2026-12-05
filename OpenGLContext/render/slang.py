@@ -24,7 +24,8 @@ Conventions of the engine's modules:
   ``slangc`` reads for SPIR-V, and a semantic ending in ``n`` (``LOCATION5``),
   which it reads for WGSL.
 * A module built with preprocessor definitions says each combination in a line
-  ``// variants: LAYERS=0|1 BLOCKERS=0|1``.
+  ``// variants: LAYERS=0|1 BLOCKERS=0|1``, and a definition whose variants use
+  what WGSL lacks, ray queries say, in ``// spirv only: RAY_SHADOWS=1``.
 * A module whose vertex positions are the same, bit for bit, from every pipeline
   that draws them, for a pass that tests depth equal against another's, says
   ``// invariant: position``.  ``slangc`` has no spelling for WGSL's
@@ -58,7 +59,7 @@ from OpenGLContext.render.device import Device, DeviceUnavailable, SourceProgram
 
 __all__ = [
     'COMPILED_DIR', 'COMPILER_VARIABLE', 'LANGUAGES', 'SLANG_DIR', 'CompiledModule', 'build',
-    'compiler_found', 'digest', 'forget', 'load', 'module_program', 'sources', 'variant_name', 'variants',
+    'compiler_found', 'digest', 'forget', 'languages_of', 'load', 'module_program', 'sources', 'variant_name', 'variants',
 ]
 
 _SHADERS = pathlib.Path(__file__).resolve().parent.parent / 'shaders'
@@ -77,6 +78,7 @@ LANGUAGES = {'wgsl': 'wgsl', 'spirv': 'spv'}
 _MANIFEST = 'manifest.json'
 _CONSTANT = re.compile(r'\[\[vk::constant_id\((\d+)\)\]\]\s*(?:static\s+)?const\s+(\w+)\s+(\w+)')
 _VARIANTS = re.compile(r'^//\s*variants:\s*(.+)$', re.MULTILINE)
+_SPIRV_ONLY = re.compile(r'^//\s*spirv only:\s*(.+)$', re.MULTILINE)
 _INCLUDE = re.compile(r'^\s*#include\s+"([^"]+)"', re.MULTILINE)
 _INVARIANT = re.compile(r'^//\s*invariant:\s*position\s*$', re.MULTILINE)
 #: SPIR-V's opcodes and decorations that make a position invariant.
@@ -143,6 +145,15 @@ def variants(directory: pathlib.Path) -> dict[str, list[dict[str, int]]]:
                    for name, values in (word.split('=') for word in (asked.group(1).split() if asked else ()))]
         found[path.stem] = [dict(combination) for combination in itertools.product(*choices)]
     return found
+
+
+def languages_of(path: pathlib.Path, defines: Mapping[str, int]) -> list[str]:
+    """The languages the variant of the module at ``path`` with ``defines`` is translated to."""
+    asked = _SPIRV_ONLY.search(path.read_text(encoding='utf-8'))
+    held = {(name, int(value)) for name, value in (word.split('=') for word in (asked.group(1).split() if asked else ()))}
+    if held & set(defines.items()):
+        return ['spirv']
+    return sorted(LANGUAGES)
 
 
 def _constants(path: pathlib.Path) -> tuple[tuple[str, int, str], ...]:
@@ -247,6 +258,8 @@ def load(module: str, language: str, defines: Optional[Mapping[str, int]] = None
     path = directory / (module + '.slang')
     if not path.is_file():
         raise FileNotFoundError('there is no Slang module %s' % (path,))
+    if language not in languages_of(path, defines or {}):
+        raise ValueError('%s with %s is not translated to %s' % (module, defines, language))
     name = variant_name(module, defines or {})
     key = (str(directory), str(compiled), name, language)
     found = _loaded.get(key)
@@ -289,7 +302,8 @@ def build(directory: pathlib.Path = SLANG_DIR, compiled: pathlib.Path = COMPILED
         path = directory / (module + '.slang')
         for defines in wanted:
             name = variant_name(module, defines)
-            for language, suffix in sorted(LANGUAGES.items()):
+            for language in languages_of(path, defines):
+                suffix = LANGUAGES[language]
                 code = _compile(path, language, defines)
                 atomicfiles.write_bytes(str(compiled / ('%s.%s' % (name, suffix))),
                                         code.encode('utf-8') if isinstance(code, str) else code)

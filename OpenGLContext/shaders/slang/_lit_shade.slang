@@ -230,7 +230,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
             Light light = frame.lights[i];
             if (int(light.kind.x + 0.5) == 0 || (lights_off & (1u << i)) != 0u) continue;
             float shadow = 1.0;
-            if (shadows.params.x > 0.5) shadow = shadow_factor(i, input.eye, normalize(input.normal));
+            if (shadows_wanted()) shadow = shadow_factor(i, input.eye, normalize(input.normal));
             lit = lit + phong_light(light, n, v, input.eye, diffuse, ambient_material, specular_material, shininess, shadow);
         }
         float3 color = surface.emissive.rgb * glow + occlusion * lit;
@@ -364,7 +364,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         float n_dot_l = max(dot(n, l), 0.0);
         if (attenuation <= 0.0) continue;
         float shadow = 1.0;
-        if (shadows.params.x > 0.5 && (n_dot_l > 0.0 || translucency > 0.0)) {
+        if (shadows_wanted() && (n_dot_l > 0.0 || translucency > 0.0)) {
             shadow = shadow_factor(i, input.eye, normalize(input.normal));
         }
         float3 radiance_base = light.color.rgb * light.kind.y * attenuation * shadow;

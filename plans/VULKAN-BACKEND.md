@@ -138,6 +138,17 @@ compiler is needed, except to draw X3D volumes on Vulkan, which needs `naga`
 `pytest tests/unit/test_vulkan_device.py tests/unit/test_vulkan_window.py`
 (the window test needs `xvfb-run` and is skipped without it).
 
+## Ray features in the raster pass
+
+- Traced shadows (`rayTracedShadows`), done 2026-12-05:
+  `passes/webgpurayshadows.py`, `shaders/slang/_lit_rays.slang`.
+- Next: reflections traced over the G-buffer, in place of the screen-space
+  ones, with the hit's material read through bindless textures; then ambient
+  occlusion.
+- Not traced yet: skinned and vertex-moved casters (acceleration structure
+  refits from a compute pass), alpha-masked cut-outs (candidate hits), layer
+  nodes, soft shadows.
+
 ## Open
 
 - Barriers per use, in place of whole-pipeline ones.

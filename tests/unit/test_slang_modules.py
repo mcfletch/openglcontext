@@ -217,7 +217,8 @@ def test_the_built_modules_are_those_of_the_sources():
         for defines in asked:
             name = slang.variant_name(module, defines)
             assert name in manifest['modules']
-            for suffix in ('wgsl', 'spv'):
+            for language in slang.languages_of(slang.SLANG_DIR / (module + '.slang'), defines):
+                suffix = slang.LANGUAGES[language]
                 assert (slang.COMPILED_DIR / ('%s.%s' % (name, suffix))).is_file(), name
 
 
@@ -279,3 +280,13 @@ def test_a_module_declares_the_variants_it_is_built_in(tmp_path):
     assert sorted(slang.variant_name('varied', each) for each in found['varied']) == [
         'varied+BLOCKERS=0+LAYERS=0', 'varied+BLOCKERS=0+LAYERS=1',
         'varied+BLOCKERS=1+LAYERS=0', 'varied+BLOCKERS=1+LAYERS=1']
+
+
+def test_a_variant_that_wgsl_cannot_say_is_built_for_vulkan_alone(tmp_path):
+    (tmp_path / 'traced.slang').write_text(
+        '// variants: RAYS=0|1\n// spirv only: RAYS=1\n[shader("compute")] [numthreads(1,1,1)] void run() {}\n',
+        encoding='utf-8')
+    assert slang.languages_of(tmp_path / 'traced.slang', {'RAYS': 0}) == ['spirv', 'wgsl']
+    assert slang.languages_of(tmp_path / 'traced.slang', {'RAYS': 1}) == ['spirv']
+    with pytest.raises(ValueError, match='not translated to wgsl'):
+        slang.load('traced', 'wgsl', {'RAYS': 1}, directory=tmp_path, compiled=tmp_path / 'none')

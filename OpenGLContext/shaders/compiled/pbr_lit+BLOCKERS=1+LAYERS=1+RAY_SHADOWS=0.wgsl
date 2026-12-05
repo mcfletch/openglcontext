@@ -3942,6 +3942,11 @@ fn planar_reflected_0( eye_6 : vec3<f32>,  probe_0 : vec3<f32>,  n_1 : vec3<f32>
     return vec3<f32>(mirror_states_0[mirror_slot_0].flags_2.y) * mix(probe_0, mirrored_0.xyz / vec3<f32>(max(frame_0.display_0.x, 9.99999997475242708e-07f)), vec3<f32>(mirrored_0.w));
 }
 
+fn shadows_wanted_0() -> bool
+{
+    return (shadows_0.params_1.x) > 0.5f;
+}
+
 fn light_clip_0( layer_1 : i32,  eye_7 : vec3<f32>) -> vec3<f32>
 {
     var lc_0 : vec4<f32> = (((vec4<f32>(eye_7, 1.0f)) * (mat4x4<f32>(shadows_0.matrices_0.data_5[layer_1].data_0[i32(0)][i32(0)], shadows_0.matrices_0.data_5[layer_1].data_0[i32(1)][i32(0)], shadows_0.matrices_0.data_5[layer_1].data_0[i32(2)][i32(0)], shadows_0.matrices_0.data_5[layer_1].data_0[i32(3)][i32(0)], shadows_0.matrices_0.data_5[layer_1].data_0[i32(0)][i32(1)], shadows_0.matrices_0.data_5[layer_1].data_0[i32(1)][i32(1)], shadows_0.matrices_0.data_5[layer_1].data_0[i32(2)][i32(1)], shadows_0.matrices_0.data_5[layer_1].data_0[i32(3)][i32(1)], shadows_0.matrices_0.data_5[layer_1].data_0[i32(0)][i32(2)], shadows_0.matrices_0.data_5[layer_1].data_0[i32(1)][i32(2)], shadows_0.matrices_0.data_5[layer_1].data_0[i32(2)][i32(2)], shadows_0.matrices_0.data_5[layer_1].data_0[i32(3)][i32(2)], shadows_0.matrices_0.data_5[layer_1].data_0[i32(0)][i32(3)], shadows_0.matrices_0.data_5[layer_1].data_0[i32(1)][i32(3)], shadows_0.matrices_0.data_5[layer_1].data_0[i32(2)][i32(3)], shadows_0.matrices_0.data_5[layer_1].data_0[i32(3)][i32(3)]))));
@@ -5512,7 +5517,7 @@ fn shade_0( _S388 : VertexOutput_0,  _S389 : bool,  _S390 : bool) -> vec4<f32>
                 i_14 = i_14 + u32(1);
                 continue;
             }
-            if((shadows_0.params_1.x) > 0.5f)
+            if(shadows_wanted_0())
             {
                 shadow_2 = shadow_factor_0(i_14, _S388.eye_0, n_5);
             }
@@ -5859,7 +5864,7 @@ fn shade_0( _S388 : VertexOutput_0,  _S389 : bool,  _S390 : bool) -> vec4<f32>
             i_14 = i_14 + u32(1);
             continue;
         }
-        if((shadows_0.params_1.x) > 0.5f)
+        if(shadows_wanted_0())
         {
             if(_S443 > 0.0f)
             {
@@ -7012,7 +7017,7 @@ fn shade_1( _S527 : VertexOutput_0,  _S528 : bool,  _S529 : u32,  _S530 : bool) 
                 i_16 = i_16 + u32(1);
                 continue;
             }
-            if((shadows_0.params_1.x) > 0.5f)
+            if(shadows_wanted_0())
             {
                 shadow_3 = shadow_factor_0(i_16, _S527.eye_0, n_8);
             }
@@ -7359,7 +7364,7 @@ fn shade_1( _S527 : VertexOutput_0,  _S528 : bool,  _S529 : u32,  _S530 : bool) 
             i_16 = i_16 + u32(1);
             continue;
         }
-        if((shadows_0.params_1.x) > 0.5f)
+        if(shadows_wanted_0())
         {
             if(_S583 > 0.0f)
             {

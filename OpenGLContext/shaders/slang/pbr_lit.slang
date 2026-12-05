@@ -24,7 +24,11 @@
 // textures.  With BLOCKERS 0 a soft spot shadow filters over a fixed radius where it would search the shadow map for the
 // blockers, for a device that cannot read a depth texture texel by texel.
 //
-// variants: LAYERS=0|1 BLOCKERS=0|1
+// With RAY_SHADOWS 1, for a device with ray queries, a light's shadow is a ray to it in place of its map (_lit_rays.slang);
+// the module of that variant is built for Vulkan alone.
+//
+// variants: LAYERS=0|1 BLOCKERS=0|1 RAY_SHADOWS=0|1
+// spirv only: RAY_SHADOWS=1
 // invariant: position
 
 #include "_lit_frame.slang"

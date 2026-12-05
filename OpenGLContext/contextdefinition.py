@@ -263,6 +263,12 @@ class ContextDefinition( node.Node ):
     #: (env: OPENGLCONTEXT_RAY_TRACING).
     rayTracing = field.newField( "rayTracing", "SFBool", 1,
                                  lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_TRACING', False))
+    #: Trace each light's shadow in place of its map, in the raster pass, on a
+    #: device with ray queries (api='vulkan'); elsewhere the maps are drawn.
+    #: Casters posed or waved in their vertex stage cast no traced shadow.
+    #: env: OPENGLCONTEXT_RAY_SHADOWS
+    rayTracedShadows = field.newField( "rayTracedShadows", "SFBool", 1,
+                                       lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_SHADOWS', False))
     #: Shadow maps (env: OPENGLCONTEXT_SHADOWS). The single most expensive
     #: feature, and the first thing to turn off on a weak GPU.
     shadows = field.newField( "shadows", "SFBool", 1,
