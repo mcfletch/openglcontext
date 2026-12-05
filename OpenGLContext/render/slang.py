@@ -20,8 +20,17 @@ Conventions of the engine's modules:
   ``SV_VulkanInstanceID``, which count from the draw's base on every API.
 * A constant a pipeline sets is ``[[vk::constant_id(n)]] const``, and is set by
   its name.
+* A varying given a location says it twice: ``[[vk::location(n)]]``, which
+  ``slangc`` reads for SPIR-V, and a semantic ending in ``n`` (``LOCATION5``),
+  which it reads for WGSL.
 * A module built with preprocessor definitions says each combination in a line
   ``// variants: LAYERS=0|1 BLOCKERS=0|1``.
+* A module whose vertex positions are the same, bit for bit, from every pipeline
+  that draws them, for a pass that tests depth equal against another's, says
+  ``// invariant: position``.  ``slangc`` has no spelling for WGSL's
+  ``@invariant`` or SPIR-V's ``Invariant``, so the translated module is given them.
+* SPIR-V is translated without optimization, which would inline every function
+  into each entry point of a module; the driver optimizes each pipeline.
 """
 from __future__ import annotations
 
@@ -33,6 +42,7 @@ import os
 import pathlib
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -64,6 +74,10 @@ _MANIFEST = 'manifest.json'
 _CONSTANT = re.compile(r'\[\[vk::constant_id\((\d+)\)\]\]\s*(?:static\s+)?const\s+(\w+)\s+(\w+)')
 _VARIANTS = re.compile(r'^//\s*variants:\s*(.+)$', re.MULTILINE)
 _INCLUDE = re.compile(r'^\s*#include\s+"([^"]+)"', re.MULTILINE)
+_INVARIANT = re.compile(r'^//\s*invariant:\s*position\s*$', re.MULTILINE)
+#: SPIR-V's opcodes and decorations that make a position invariant.
+_OP_DECORATE, _OP_MEMBER_DECORATE = 71, 72
+_BUILT_IN, _POSITION, _INVARIANT_DECORATION = 11, 0, 18
 
 _loaded: dict[tuple[str, str, str, str], CompiledModule] = {}
 _digests: dict[str, str] = {}
@@ -141,6 +155,23 @@ def _constants(path: pathlib.Path) -> tuple[tuple[str, int, str], ...]:
     return tuple(sorted(found, key=lambda constant: constant[1]))
 
 
+def _invariant_spirv(code: bytes) -> bytes:
+    """``code`` with every variable and member that is the Position built-in decorated ``Invariant``."""
+    words = struct.unpack('<%dI' % (len(code) // 4), code)
+    made = list(words[:5])
+    at = 5
+    while at < len(words):
+        count, opcode = words[at] >> 16, words[at] & 0xffff
+        instruction = words[at:at + count]
+        made.extend(instruction)
+        if opcode == _OP_DECORATE and instruction[2:4] == (_BUILT_IN, _POSITION):
+            made.extend(((3 << 16) | _OP_DECORATE, instruction[1], _INVARIANT_DECORATION))
+        elif opcode == _OP_MEMBER_DECORATE and instruction[3:5] == (_BUILT_IN, _POSITION):
+            made.extend(((4 << 16) | _OP_MEMBER_DECORATE, instruction[1], instruction[2], _INVARIANT_DECORATION))
+        at += count
+    return struct.pack('<%dI' % len(made), *made)
+
+
 def _compile(path: pathlib.Path, language: str, defines: Mapping[str, int]) -> Union[str, bytes]:
     compiler = compiler_found()
     assert compiler is not None, 'compiling follows finding a compiler'
@@ -149,7 +180,7 @@ def _compile(path: pathlib.Path, language: str, defines: Mapping[str, int]) -> U
         command = [compiler, str(path), '-target', language, '-matrix-layout-column-major',
                    '-I', str(path.parent), '-o', target]
         if language == 'spirv':
-            command.append('-fvk-use-entrypoint-name')
+            command += ['-fvk-use-entrypoint-name', '-O0']
         for name, value in sorted(defines.items()):
             command.append('-D%s=%d' % (name, value))
         done = subprocess.run(command, capture_output=True, text=True, timeout=600)
@@ -157,7 +188,11 @@ def _compile(path: pathlib.Path, language: str, defines: Mapping[str, int]) -> U
             raise ValueError('%s does not compile to %s:\n%s' % (path.name, language, done.stdout + done.stderr))
         with open(target, 'rb') as handle:
             code = handle.read()
-    return code.decode('utf-8') if language == 'wgsl' else code
+    invariant = _INVARIANT.search(path.read_text(encoding='utf-8')) is not None
+    if language == 'spirv':
+        return _invariant_spirv(code) if invariant else code
+    text = code.decode('utf-8')
+    return text.replace('@builtin(position)', '@invariant @builtin(position)') if invariant else text
 
 
 def _manifest(compiled: pathlib.Path) -> dict:

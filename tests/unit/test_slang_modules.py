@@ -136,6 +136,72 @@ def test_a_constant_the_module_has_not(device, probe):
         drawn(device, probe, {'NOSUCH': 1})
 
 
+PLACED = """
+struct Varying { float4 position : SV_Position; };
+[shader("vertex")] Varying place(uint vertex : SV_VulkanVertexID) {
+    Varying made;
+    made.position = float4(float((vertex << 1u) & 2u), float(vertex & 2u), 0.0, 1.0);
+    return made;
+}
+[shader("fragment")] float4 paint(Varying found) : SV_Target { return found.position; }
+"""
+
+
+def invariant_positions(spirv):
+    """The ids a SPIR-V module gives the Position built-in, and those it decorates Invariant."""
+    words = np.frombuffer(spirv, '<u4')
+    positions, invariant, at = set(), set(), 5
+    while at < len(words):
+        count, opcode = int(words[at]) >> 16, int(words[at]) & 0xffff
+        instruction = [int(word) for word in words[at:at + count]]
+        if opcode == 71 and instruction[2:4] == [11, 0]:   # OpDecorate BuiltIn Position
+            positions.add(instruction[1])
+        if opcode == 71 and instruction[2:] == [18]:   # OpDecorate Invariant
+            invariant.add(instruction[1])
+        at += count
+    return positions, invariant
+
+
+@pytest.mark.parametrize('marked', [True, False])
+def test_a_module_that_asks_has_invariant_positions_in_each_language(tmp_path, marked):
+    if not slang.compiler_found():
+        pytest.skip('no slangc')
+    (tmp_path / 'placed.slang').write_text(('// invariant: position\n' if marked else '') + PLACED, encoding='utf-8')
+    wgsl = slang.load('placed', 'wgsl', directory=tmp_path, compiled=tmp_path / 'none').code
+    assert wgsl.count('@builtin(position)') >= 2, 'the vertex output and the fragment input'
+    assert wgsl.count('@invariant @builtin(position)') == (wgsl.count('@builtin(position)') if marked else 0)
+    positions, invariant = invariant_positions(slang.load('placed', 'spirv', directory=tmp_path, compiled=tmp_path / 'none').code)
+    assert positions
+    assert invariant == (positions if marked else set())
+
+
+def test_a_module_with_invariant_positions_draws(device, tmp_path):
+    if not slang.compiler_found():
+        pytest.skip('no slangc')
+    (tmp_path / 'placed.slang').write_text('// invariant: position\n' + PLACED, encoding='utf-8')
+    program = slang.module_program(
+        device, 'placed', vertex='place', fragment='paint', directory=tmp_path, compiled=tmp_path / 'none')
+    pipeline = device.create_pipeline(PipelineDescription(program=program, color_formats=(TextureFormat.RGBA32_FLOAT,)))
+    target = device.create_texture(4, 4, TextureFormat.RGBA32_FLOAT, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+    frame = device.begin_frame()
+    with frame.render_pass(target) as pass_:
+        pass_.set_pipeline(pipeline)
+        pass_.draw(3)
+    device.submit(frame)
+    image = device.read_texture(target)
+    assert np.allclose(image[0, 3, :2], (3.5, 0.5)), 'the triangle covers the upper right, and a fragment reads its pixel'
+    assert not image[3, 0, :3].any(), 'the lower left is the clear colour'
+
+
+def test_engine_modules_give_each_varying_one_location_in_each_language():
+    """slangc takes a varying's location from ``[[vk::location(n)]]`` for SPIR-V and from the semantic's number for WGSL."""
+    for path in slang.sources(slang.SLANG_DIR):
+        text = re.sub(r'//[^\n]*', '', open(path, encoding='utf-8').read())
+        for location, semantic in re.findall(r'\[\[vk::location\((\d+)\)\]\][^;,()]*?:\s*(\w+)', text):
+            assert re.search(r'\D(\d+)$', semantic), '%s: %s has no number' % (path.name, semantic)
+            assert re.search(r'\D(\d+)$', semantic).group(1) == location, '%s: location %s is %s' % (path.name, location, semantic)
+
+
 def test_engine_modules_number_vertices_and_instances_as_vulkan_does():
     """``SV_InstanceID`` and ``SV_VertexID`` subtract the base on Vulkan and not on WebGPU."""
     for path in slang.sources(slang.SLANG_DIR):

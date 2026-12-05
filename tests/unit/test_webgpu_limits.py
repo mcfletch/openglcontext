@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import shadersource, webgpupass
+from OpenGLContext.render import slang
 from OpenGLContext.render.device import BindingKind, DeviceUnavailable, ShaderStages, TextureFormat, TextureUsage
 
 
@@ -67,21 +68,31 @@ class TestTheGroups:
         assert webgpupass.lit_groups(webgpupass.SHADOW_GROUP, layers=False) == webgpupass.SHADOW_GROUP
 
 
+def lit_wgsl(layers=True, blockers=True):
+    """The lit surface's WGSL in a variant."""
+    return slang.load(webgpupass.LIT_MODULE, 'wgsl', webgpupass.lit_defines(layers, blockers)).code
+
+
+def object_bindings(text):
+    """The bindings of the object group the WGSL ``text`` declares."""
+    return {int(binding) for binding in re.findall(r'@binding\((\d+)\) @group\(1\)', text)}
+
+
 class TestTheShader:
     def test_the_full_module_declares_the_layer_textures(self):
-        text = webgpupass.shader_source(layers=True)
-        assert 'var layer_texture0: texture_2d<f32>' in text and 'var layer_volume' in text
-        assert 'textureSample(layer_texture0' in text
+        text = lit_wgsl(layers=True)
+        assert set(webgpupass.LAYER_BINDINGS) <= object_bindings(text)
+        assert re.search(r'var layer_texture0\w* : texture_2d<f32>', text) and re.search(r'var layer_volume\w* : texture_3d<f32>', text)
+        assert re.search(r'textureSample\(\(?layer_texture0', text)
 
     def test_the_module_without_layers_declares_and_reads_none(self):
-        text = webgpupass.shader_source(layers=False)
-        assert not re.search(r'var layer_', text)
-        assert 'layer_cube' not in text and 'layer_volume' not in text and 'layer_sampler' not in text
-        assert 'textureSample(layer_' not in text
-        assert not any(line.strip().startswith('// #') for line in text.split('\n'))
+        text = lit_wgsl(layers=False)
+        assert not set(webgpupass.LAYER_BINDINGS) & object_bindings(text)
+        assert not re.search(r'\blayer_(cube|volume|sampler|texture\d)', text)
 
     @pytest.mark.parametrize('layers', [True, False])
-    def test_each_module_compiles(self, layers):
+    @pytest.mark.parametrize('blockers', [True, False])
+    def test_each_variant_compiles(self, layers, blockers):
         from OpenGLContext.testing.glcontext import webgpu_unavailable
 
         reason = webgpu_unavailable()
@@ -91,10 +102,14 @@ class TestTheShader:
 
         device = WebGPUDevice.create(prefer='software')
         try:
-            module = device.wgpu.create_shader_module(code=webgpupass.shader_source(layers))
+            module = device.wgpu.create_shader_module(code=lit_wgsl(layers, blockers))
             assert module is not None
         finally:
             device.close()
+
+    def test_only_a_device_that_reads_depth_texels_searches_for_blockers(self):
+        assert 'blocker_depth' in lit_wgsl(blockers=True)
+        assert 'blocker_depth' not in lit_wgsl(blockers=False)
 
     def test_the_conditions_are_the_ones_a_volume_module_uses(self):
         from OpenGLContext.passes import volumewgsl

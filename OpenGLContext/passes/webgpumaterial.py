@@ -2,7 +2,7 @@
 
 ``pbr.frag`` reads the glTF material extensions (clearcoat, sheen, specular, iridescence, anisotropy,
 diffuse transmission, retroreflection and the volume's thickness) from its material block and from up to
-14 extension maps.  ``pbr_lit.wgsl`` reads the same factors from the end of its ``Mapping`` block
+14 extension maps.  ``pbr_lit.slang`` reads the same factors from the end of its ``Mapping`` block
 (:func:`pack_extension`) and the maps from one 2D array texture, a layer for each map the material has
 (:func:`extension_layers`, :func:`extension_images`).  A map takes the coordinate set and transform
 that :mod:`~OpenGLContext.scenegraph.texturemapping` gives its channel.

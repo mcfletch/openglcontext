@@ -1,6 +1,6 @@
 // The display and fog of a layer node (terrain, vegetation, particles, splats): the frame's exposure,
 // tone curve and fog as the node's own uniform block holds them (passes/webgpunodes.display_block), and
-// the order the GL layer shaders finish a colour in.  The tone curves are those of pbr_lit.wgsl's.
+// the order the GL layer shaders finish a colour in.  The tone curves are those of pbr_lit.slang's.
 struct LayerDisplay {
     // x: exposure, y: tone curve code, z: 1 where colours are written encoded to sRGB, w: 1 for a document
     display: vec4<f32>,

@@ -20,6 +20,9 @@ Requirements
 * ``naga``, which translates the engine's WGSL shaders to SPIR-V:
   ``cargo install naga-cli``. It is found on ``PATH``, or named by
   ``OPENGLCONTEXT_NAGA``.
+* ``slangc``, where a Slang source in ``OpenGLContext/shaders/slang`` is newer
+  than its translation in ``shaders/compiled`` (:ref:`Slang modules <webgpu-slang>`). It is
+  found on ``PATH``, or named by ``OPENGLCONTEXT_SLANGC``.
 * For ray tracing, a driver with ``VK_KHR_ray_tracing_pipeline``.
 * For a program of your own written in GLSL, ``glslangValidator``
   (``glslang-tools``).
@@ -164,7 +167,7 @@ Using the device and the tracer directly
 :py:class:`~OpenGLContext.backends.vulkan.device.VulkanDevice` implements the
 engine's :py:class:`~OpenGLContext.render.device.Device` interface: buffers,
 textures, samplers, render and compute pipelines, bind groups, frames,
-readback and GPU timers. Its programs are WGSL, or Vulkan GLSL
+readback and GPU timers. Its programs are SPIR-V, WGSL, or Vulkan GLSL
 (``layout(set = group, binding = slot)``, separate textures and samplers).
 Clip space is y up with depth 0 to 1.
 

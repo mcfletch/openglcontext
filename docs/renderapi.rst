@@ -634,7 +634,7 @@ Paths are relative to ``OpenGLContext/backends/`` unless they name another packa
    * - Shader text (``render.shading``)
      - ``dialect.py``: the text as written
      - ``dialect.py``: ``ShaderDialect``
-     - WGSL in ``shaders/*.wgsl``, joined by ``passes/shadersource.py``
+     - Slang in ``shaders/slang`` (``render/slang.py``) and WGSL in ``shaders/*.wgsl``, joined by ``passes/shadersource.py``
      - ``shadertext.py``
    * - Depth probe (``DepthProbe``)
      - ``depthprobe.py``
@@ -1518,10 +1518,19 @@ or of the wrong kind of texel; mesh draws record through
 buffers, textures, bind groups and the uniform bytes.
 
 Shader modules: ``WebGPUDevice.shader_module(code)`` makes the module of a WGSL source once and answers the same module to every
-pipeline of that source, since a module holds all of its entry points.  Parsing the lit surface's 2,600 lines takes about 7 ms on lavapipe,
-which each pipeline variant would pay again.  ``ProgramDescription.label`` names the module in a
-compile error.  The lit surface's label (``passes.webgpupass.SHADER_LABEL``) gives the line each file starts at, and ``conditioned()``
-turns the lines of a branch not taken into empty lines, so the line number in a compile error is the number in that file.
+pipeline of that source, since a module holds all of its entry points and each pipeline variant would otherwise parse it again.
+``ProgramDescription.label`` names the module in a compile error.  A module joined from WGSL files is labelled with the line each
+file starts at (``shadersource.wgsl_label``), and ``conditioned()`` turns the lines of a branch not taken into empty lines, so the
+line number in a compile error is the number in that file.
+
+.. _webgpu-slang:
+
+Slang modules: the lit surface (``shaders/slang/pbr_lit.slang`` and the ``_lit_*.slang`` files it includes) and the bloom
+(``bloom.slang``) are written in Slang, which :mod:`OpenGLContext.render.slang` translates to WGSL for WebGPU and SPIR-V for
+Vulkan.  The translations are built into ``shaders/compiled`` by ``python -m OpenGLContext.render.slang``; where a source is newer
+than they are, ``slangc`` compiles it as it is asked for.  ``pbr_lit`` has a variant for each value of ``LAYERS`` and
+``BLOCKERS`` (``passes.webgpupass.lit_defines``), and says ``// invariant: position``: its positions are invariant in both
+languages, since the G-buffer and motion passes test depth equal against the colour pass's.
 
 .. _webgpu-device-loss:
 
@@ -1670,12 +1679,12 @@ that gains the feature fails them until the entry is removed.
 
 Texture layers: the lit pipelines bind 22 sampled textures to the fragment stage, 13 in the object group (six material maps, the
 extension array, four layer textures, a cube array and a 3D texture), 2 of shadows and 7 of the environment.  A device whose
-``texture_stage_limit`` is under 22 makes them from ``pbr_lit.wgsl`` with ``LAYERS`` off, which has no layer bindings, and a
+``texture_stage_limit`` is under 22 makes them from ``pbr_lit.slang`` with ``LAYERS`` off, which has no layer bindings, and a
 surface with a ``MultiTexture``, a cube or 3D layer, or a texture generator draws as its material.  A device under 16 raises
 ``DeviceUnavailable`` naming ``max-sampled-textures-per-shader-stage``.
 
 Depth reads: wgpu's OpenGL backend cannot ``textureLoad`` a depth texture.  The soft spot shadow's blocker search (``BLOCKERS``
-in ``pbr_lit.wgsl``) filters over 4 texels where a device that can read depth searches for the blockers and widens the radius
+in ``pbr_lit.slang``) filters over 4 texels where a device that can read depth searches for the blockers and widens the radius
 with their distance.  The volume march (``VOLUME_SCENE_DEPTH`` in ``volume.wgsl``) is not stopped by opaque surfaces, so a
 volume behind a box is drawn over it.  A ``RenderedTexture`` with ``depthMap`` reads as the far plane.  ``Device.depth_texel_reads``
 says which.
@@ -1901,7 +1910,7 @@ the rest pose and nothing is uploaded when the pose changes except the matrices:
   with normals of different lengths interpolate as GL's do.
 * A skinned caster is drawn into each shadow map by its own entry point (``shadow_skinned_vertex``) with its own range of the palette.
   Casters of one mesh are one instanced draw in each map (``shadow_skinned_instanced_vertex``): an instance's record is its model-view in the
-  light's view and the first joint of its figure's range (``CasterView`` in ``pbr_lit.wgsl``, 80 bytes, which every instanced caster uses).
+  light's view and the first joint of its figure's range (``CasterView`` in ``pbr_lit.slang``, 80 bytes, which every instanced caster uses).
   A caster's box for the map's culling is that of the posed mesh (``posed_corners``: ``PBRMesh.posed_extent``, the joints' reach carried by the pose).
 * The pick pass draws a skinned shape through ``vertex_skinned_pick``, so a pick finds the shape where it is posed.
 
@@ -1972,7 +1981,7 @@ water's wave (:ref:`webgpu-water`).
 A frame whose scene has none of the nodes below draws as before: its table is the empty state and its draws carry index 0.
 
 The vertex and fragment stages read the table, the planes, the zones, the mirror, the wave and the impostor's card only in a pipeline compiled for them: the shader's
-``FEATURES`` (a WGSL ``override``, ``webgpustate.shader_features``) has a bit for each of those six, and a pipeline is made for the union of what its draws
+``FEATURES`` (a pipeline constant, ``webgpustate.shader_features``) has a bit for each of those six, and a pipeline is made for the union of what its draws
 carry (``PipelineDescription.constants``).  A draw with no state is drawn by a pipeline with none of the reads.  Each read left in costs
 a fragment about 0.15 ms of a 4K frame of 24 large spheres on a Radeon 8060S (0.85 ms with none, 1.2 ms with the first four): a state read in
 a branch of a uniform value is not removed by the driver's compiler, a constant is.
@@ -2079,7 +2088,7 @@ pass makes the draw records they read (``webgpumirrors.mirror_record``) and draw
   transform, the bounds, the plane normal and distortion, and whether the surface is replaced, its reflectance and the blurred levels).  The draw's state names
   it in ``DrawState.grid_ambient.w`` (:ref:`webgpu-local-state`).  The atlas is a texture of group 3 (binding 8): the one the frame's mirror views are drawn into for the main
   views, and a copy of it made before the frame's mirror views are drawn for a mirror seen in a mirror view, since a pass may not read the texture it draws into.
-  ``planar_reflected`` of ``pbr_lit.wgsl`` is ``pbr.frag``'s ``planarReflection``: the lookup through the lookup matrix, the crop, the distortion by the normal
+  ``planar_reflected`` of ``pbr_lit.slang`` is ``pbr.frag``'s ``planarReflection``: the lookup through the lookup matrix, the crop, the distortion by the normal
   map, the blurred level a rough surface reads, the probe where the tile drew nothing, and the surface's own colour and Fresnel or, with ``replace``, none of them.
 * The blurred levels are the bilinear read of the level above, made after the frame's last mirror view where a reflector is rough (``Atlas.mipmap``).
 * The budget is the definition's (:doc:`reflections`): ``reflectionViews`` mirror views a frame, 2 where it is 0 (each view is a pass, as under GL's ``sequential`` strategy),
@@ -2111,7 +2120,7 @@ moved and shaded as GL moves and shades it.  Its draw carries the style's amplit
 geometry's ``wave_time``, in the last two vectors of its state (``webgpustate.wave_rows``), read from the table once a frame, so that advancing
 ``wave_time`` uploads nothing but the table.
 
-* The vertex stage (``waved`` in ``pbr_lit.wgsl``, from ``_wave_inc.glsl``'s ``applyWave``) adds the three crossing trains to the vertex's height from its
+* The vertex stage (``waved`` in ``pbr_lit.slang``, from ``_wave_inc.glsl``'s ``applyWave``) adds the three crossing trains to the vertex's height from its
   own x and z and sets the normal from their slopes, before the model-view places it.  Every vertex entry that places a vertex does this,
   so the pick pass, the wireframe and point shadings and the mirror views see the moved sheet.
 * The fragment stage tilts the normal by the ripple (``wave_ripple``, from ``waveRipple``: six trains in gusts, each fading as its wavelength falls from four
@@ -2140,7 +2149,7 @@ the node's bounding sphere spans for a ``ScreenCoverageLOD``, with the node's hy
 frame that changes none does not walk it.  The shadow maps and the pick pass see the level the camera chose.
 
 A material with ``octahedralViews`` is an impostor: its draw carries the atlas's views along a side, its layout and half a texel of the atlas in the
-card row of its state, and the vertex stage (``place`` in ``pbr_lit.wgsl``, from ``pbr.vert``) hangs the quad off the object's origin turned flat to the
+card row of its state, and the vertex stage (``place`` in ``pbr_lit.slang``, from ``pbr.vert``) hangs the quad off the object's origin turned flat to the
 viewer, scaled by the model-view's mean scale, with the texture coordinate moved into the tile of the direction it is looked at from
 (``octahedral_uv``, the arithmetic of ``scenegraph/octahedral.py``).  Impostors of one material may be one instanced draw.  An impostor casts no
 shadow, as on GL (``shadowmath.casts_shadow``).
@@ -2411,7 +2420,7 @@ projects now. The G-buffer has no room for it (a seventh attachment takes 36 byt
   has moved; one that did not is carried by the camera, which the resolve's own reprojection follows. A skinned mesh's pose is its
   ``skin_version``, and a pose a compute pass writes (a ``Crowd`` posed on the GPU) is new in every frame.
 * The pass draws the opaque lit draws that moved into an RGBA16F texture of the scene's size, cleared to zero. The pipelines are the lit pipelines
-  with the vertex entries ``vertex_motion*`` and the fragment entries ``fragment_motion`` and ``fragment_instanced_motion`` of ``shaders/pbr_lit.wgsl``,
+  with the vertex entries ``vertex_motion*`` and the fragment entries ``fragment_motion`` and ``fragment_instanced_motion`` of ``shaders/slang/pbr_lit.slang``,
   with the depth the colour passes left held read-only and tested for equality, and ``GBUFFER_ONLY`` skipping the lights. The vertex entry places
   the vertex's own position by the matrices of the frame before and writes the clip position that gives in ``previous``; the fragment writes the
   difference from where the vertex is now in normalised device coordinates in red and green and 1 in alpha. The frame group of the pass holds three
@@ -2463,8 +2472,8 @@ The G-buffer pass
     targets must match its pass, so the lit pass keeps its one colour target. :mod:`OpenGLContext.passes.webgpugbuffer`
     describes a second pass that draws the frame's opaque lit draws again (instanced groups and crowds included), and the opaque draws of
     the layers that write it (terrain, vegetation meshes and clumps), into six attachments, with the depth the colour passes left held
-    read-only and tested for equality. The lit draws' pipelines are the lit pipelines with the fragment entries ``fragment_gbuffer`` and ``fragment_instanced_gbuffer`` of ``shaders/pbr_lit.wgsl``;
-    the vertex stage is the lit pass's, with ``@invariant`` on its position so the depths match. The override ``GBUFFER_ONLY``
+    read-only and tested for equality. The lit draws' pipelines are the lit pipelines with the fragment entries ``fragment_gbuffer`` and ``fragment_instanced_gbuffer`` of ``shaders/slang/pbr_lit.slang``;
+    the vertex stage is the lit pass's, with an invariant position so the depths match. The pipeline constant ``GBUFFER_ONLY``
     skips the loop over the lights, so the pass reads the material and the environment and takes no shadow samples.
 
     ======  =========  ====================================================================
@@ -2533,7 +2542,7 @@ frames of the GL tests, and the pyramid at odd sizes), ``tests/unit/test_webgpu_
 What GL draws that WebGPU does not
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.wgsl`` in full: skinning, ``FogCoordinate``, ``LocalFog``, ``ClipPlane``,
+The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.slang`` in full: skinning, ``FogCoordinate``, ``LocalFog``, ``ClipPlane``,
 ``LightGrid``, planar reflections, water, impostors, levels of detail and the material extensions (:ref:`webgpu-skinning`, :ref:`webgpu-local-state`,
 :ref:`webgpu-mirrors`, :ref:`webgpu-water`, :ref:`webgpu-lod`).  What a WebGPU frame leaves out, and why:
 
@@ -2553,7 +2562,7 @@ Document lighting and shading
 
 A scene read from a VRML97 or X3D document is lit by X3D's rules, as on GL
 (``lighting``, :mod:`OpenGLContext.lighting`); a scene built in code is lit by the engine's.
-``pbr_lit.wgsl`` reads the draw's flag bits (``pbrpass.PHONG_BIT``, ``DISPLAYED_BIT``,
+``pbr_lit.slang`` reads the draw's flag bits (``pbrpass.PHONG_BIT``, ``DISPLAYED_BIT``,
 ``BAKED_LIGHT_BIT``) from its ``Mapping`` block and does what ``pbr.frag`` does for each.
 
 * A document's ``Material`` is drawn by X3D's equation (19775-1, 17.2.2.5) on the colour values as
@@ -2597,7 +2606,7 @@ Texture layers, texture projectors and specular-glossiness
 
 A ``MultiTexture``, a cube map or a 3D texture in an appearance's ``texture`` field is drawn as the stage chain
 of ``texturelayers.texture_layers``, with the arithmetic of ``_layers_inc.glsl`` (``texture_layered`` in
-``pbr_lit.wgsl``).  The chain starts from the diffuse colour (the base colour of a ``PhysicalMaterial``, the
+``pbr_lit.slang``).  The chain starts from the diffuse colour (the base colour of a ``PhysicalMaterial``, the
 emissive colour of an ``UnlitMaterial``, the vertex colour where the geometry has one) and ends as the surface's
 diffuse colour, in a ``PhysicalMaterial`` and, as GL has it, in a document's Material: ``phong`` shading multiplies the
 chain into the diffuse colour and ``gouraud`` shading puts the lit colour through it.
@@ -2679,7 +2688,7 @@ Environment probe
 ``ibl='full'`` (and ``auto`` on a hardware adapter, where GL chooses the same) lights a
 surface from a probe built on the device with render passes, as ``IBLProbe`` builds it
 for GL.  ``shaders/ibl.wgsl`` holds the passes, ``passes/webgpuibl.py`` the choice of
-environment and the build, and ``pbr_lit.wgsl`` reads the result as ``pbr.frag``'s
+environment and the build, and ``pbr_lit.slang`` reads the result as ``pbr.frag``'s
 ``iblMode`` 2 does.  The probe is three textures of half floats:
 
 * the irradiance map, a cube of 32 texels a side: the cosine-weighted hemisphere
