@@ -158,12 +158,6 @@ float3 importance_sample_ggx(float2 xi, float3 n, float alpha) {
     return normalize(tangent * h.x + bitangent * h.y + n * h.z);
 }
 
-float d_ggx(float n_dot_h, float alpha) {
-    float a2 = alpha * alpha;
-    float d = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0;
-    return a2 / max(PI * d * d, 1e-7);
-}
-
 static const uint PREFILTER_SAMPLES = 128u;
 
 // The environment filtered by the GGX lobe of one roughness, the level of the specular chain it is drawn into.

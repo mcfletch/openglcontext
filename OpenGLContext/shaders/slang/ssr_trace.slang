@@ -23,22 +23,7 @@
 static const float PI = 3.14159265;
 static const int MAX_ITERATIONS = 64;
 
-// A direction from the distribution of the normals visible from `view`, both in the surface's frame (z is the normal).
-float3 sample_visible_normal(float3 view, float alpha, float2 u) {
-    float3 h = normalize(float3(alpha * view.x, alpha * view.y, view.z));
-    float lensq = h.x * h.x + h.y * h.y;
-    float3 t1 = float3(1.0, 0.0, 0.0);
-    if (lensq > 0.0) t1 = float3(-h.y, h.x, 0.0) * rsqrt(lensq);
-    float3 t2 = cross(h, t1);
-    float r = sqrt(u.x);
-    float phi = 2.0 * PI * u.y;
-    float a = r * cos(phi);
-    float b = r * sin(phi);
-    float s = 0.5 * (1.0 + h.z);
-    b = (1.0 - s) * sqrt(max(1.0 - a * a, 0.0)) + s * b;
-    float3 n = a * t1 + b * t2 + sqrt(max(1.0 - a * a - b * b, 0.0)) * h;
-    return normalize(float3(alpha * n.x, alpha * n.y, max(0.0, n.z)));
-}
+#include "_visible_normal.slang"
 
 // The scene point on the screen: uv and depth in [0, 1] of a point in the eye's space.
 float3 screen_of(float3 eye) {
@@ -80,18 +65,8 @@ float4 trace_fragment(Screen input) : SV_Target {
     float3 p = view_position(ssr.inverse_projection, (float2(pixel) + 0.5) * ssr.sizes.xy, depth);
     float3 incident = normalize(p);
 
-    // A visible normal for this pixel's roughness, in the frame of n, and the reflection about it.
-    float3 up = float3(1.0, 0.0, 0.0);
-    if (abs(n.z) < 0.99) up = float3(0.0, 0.0, 1.0);
-    float3 tangent = normalize(cross(up, n));
-    float3 bitangent = cross(n, tangent);
-    float3 view = float3(dot(-incident, tangent), dot(-incident, bitangent), dot(-incident, n));
-    float noise = ssr.params.z;
     float2 frag_pos = float2(input.clip.x, float(half_height) - input.clip.y);
-    float2 u = float2(gradient_noise(frag_pos + 5.588238 * noise), gradient_noise(frag_pos.yx * 1.7 + 11.2 * noise + 3.0));
-    float alpha = max(roughness * roughness, 1e-3);
-    float3 h = sample_visible_normal(view, alpha, u);
-    float3 r = reflect(incident, normalize(h.x * tangent + h.y * bitangent + h.z * n));
+    float3 r = sample_reflection(incident, n, roughness, frag_pos, ssr.params.z);
     if (dot(r, n) <= 0.0) return float4(0.0);
 
     // The ray as a segment on the screen, from the surface to where it leaves the reach or the near plane.

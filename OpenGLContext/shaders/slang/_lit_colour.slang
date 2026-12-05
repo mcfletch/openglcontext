@@ -5,12 +5,6 @@
 #include "_display.slang"
 #include "_lit_frame.slang"
 
-float3 srgb_to_linear(float3 c) {
-    float3 low = c / 12.92;
-    float3 high = pow((c + float3(0.055)) / 1.055, float3(2.4));
-    return select(c <= float3(0.04045), low, high);
-}
-
 float3 frame_tone_curve(float3 x) {
     return tone_curve(x, int(frame.display.y + 0.5));
 }

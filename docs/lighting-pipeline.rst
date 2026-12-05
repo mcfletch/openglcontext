@@ -282,7 +282,8 @@ Limits:
 - The first frame, a frame after a window resize and a frame after a failure have no previous colour and take
   no reflections.
 - A shape that moves is reflected where it was a frame ago.
-- Only what is on screen is reflected. A ray that leaves it falls back to the probe.
+- Only what is on screen is reflected. A ray that leaves it falls back to the probe. On ``api='vulkan'``,
+  :ref:`traced reflections <vulkan-ray-reflections>` show what is out of view.
 - Rays are not shared between neighbouring pixels.
 - The same limits on what writes the G-buffer apply as for ambient occlusion.
 

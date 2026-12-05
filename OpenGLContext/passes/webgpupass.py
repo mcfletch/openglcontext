@@ -71,7 +71,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpurayshadows, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory)
+    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.backends.webgpu import pipelines
@@ -461,6 +461,8 @@ class _Draw:
         self.instances = 1
         self.first_instance = 0
         self.instance_blocks = b''
+        #: For the instanced draw of a crowd: the world matrix of each of its figures.
+        self.ray_worlds: Optional[np.ndarray] = None
 
     def instancePlacements(self) -> Optional[np.ndarray]:
         """The placements the shape stands for, or None for a shape of one draw: what the instancing module counts by."""
@@ -573,6 +575,25 @@ def _placed_worlds(draw: _Draw) -> Iterable[np.ndarray]:
     return list(np.matmul(np.asarray(draw.placements, dtype=np.float64).reshape(-1, 4, 4), world))
 
 
+def _reflected(plan: '_Planned', states: webgpustate.StateTable) -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
+    """What reflections of the view ``plan`` show: each opaque triangle mesh that is not posed or waved by its vertex stage, placed, with its material."""
+    for draw in plan.draws_of_shapes:
+        if draw.kind != 'mesh' or draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None:
+            continue
+        material = webgpurays.HitMaterial(draw.tail, draw.mapping, draw.resources, states.zone_of(draw.tail))
+        for world in _placed_worlds(draw):
+            yield draw.mesh, world, material
+    for draw in plan.crowd_draws:
+        if draw.skin is not None:
+            continue
+        assert draw.ray_worlds is not None
+        # Each figure's record is its two matrices and then its material.
+        tail = webgpuscene.OBJECT_BYTES - 2 * 64
+        for number, world in enumerate(draw.ray_worlds):
+            at = number * webgpuscene.OBJECT_BYTES + 2 * 64
+            yield draw.mesh, world, webgpurays.HitMaterial(draw.instance_blocks[at:at + tail], draw.mapping, draw.resources)
+
+
 def _world_of(draw: _Draw) -> np.ndarray:
     """The world matrix a draw was placed with this frame."""
     world = draw.world
@@ -641,6 +662,10 @@ class _Planned:
         self.casters: list[_Draw] = []
         #: The crowds drawn from a table of figures, which have no draws of their own, and the casters among them.
         self.crowd_casters: list[_CasterBatch] = []
+        #: The instanced draw of each of those crowds.
+        self.crowd_draws: list[_Draw] = []
+        #: Whether the view's reflections are traced by ray query.
+        self.traced_reflections = False
         self.crowd_shapes: set[Any] = set()
         #: The part's frame as the layer nodes are given it, and the renderers and paths of those that cast shadows.
         self.node_frame: Any = None
@@ -870,6 +895,8 @@ class WebGPUPass:
         #: The G-buffer the last frame wrote for the screen-space passes, None where it wrote none, and whether the pass being encoded writes it.
         self._gbuffer: Optional[webgpugbuffer.GBufferTextures] = None
         self._gbuffering = False
+        #: Whether the G-buffer pass being encoded is of a view whose reflections are traced.
+        self._weighing = False
         #: The motion of the shapes that move on their own in a frame resolved over time: each shape's place a frame ago, the texture the motion
         #: pass draws into, the table of the matrices it reads, and whether the pass being encoded is that pass.
         self._shape_motion = webgpumotion.ShapeHistory()
@@ -995,9 +1022,10 @@ class WebGPUPass:
         #: scope of an EnvironmentLight whose ``global`` is false.
         self._scopes = lightscope.ScopeMasks()
         self._environment_scope = lightscope.ScopeMasks()
-        #: Whether this frame's shadows are traced (``rayTracedShadows`` on a device with ray queries), the ray scene
-        #: and block they are traced with, and the lights of the main view that cast.
+        #: Whether this frame's shadows are traced (``rayTracedShadows`` on a device with ray queries), what the rays of
+        #: a frame meet, the block traced shadows are drawn with, and the lights of the main view that cast.
         self._traced = False
+        self._scene_rays: Optional[webgpurays.FrameRays] = None
         self._rays: Optional[webgpurayshadows.RayShadows] = None
         self._ray_mask = 0
 
@@ -1014,16 +1042,43 @@ class WebGPUPass:
                 and renderoptions.flag(context, 'rayTracedShadows', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_SHADOWS', False))
                 and renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)))
 
+    @staticmethod
+    def traced_reflections(context: Any, device: Device) -> bool:
+        """Whether the frames of ``context`` on ``device`` trace their reflections."""
+        return (webgpurayreflections.supported(device)
+                and renderoptions.flag(context, 'rayTracedReflections',
+                                       renderoptions.env_flag_once('OPENGLCONTEXT_RAY_REFLECTIONS', False)))
+
+    def scene_rays(self, device: Device) -> webgpurays.FrameRays:
+        """What the rays of a frame meet, made when a frame first traces any."""
+        if self._scene_rays is None:
+            self._scene_rays = webgpurays.FrameRays(device, white=self.white(device))
+        return self._scene_rays
+
     def upload_rays(self, device: Device, planned: '_Planned') -> None:
-        """The ray scene of the frame's casters: the triangle meshes that are not posed or waved by their vertex stage."""
-        if self._rays is None:
-            self._rays = webgpurayshadows.RayShadows(device)
+        """The ray scene of the frame: the triangle meshes that are not posed or waved by their vertex stage.
+
+        The casters are placed for the rays of shadows, and where the frame's reflections are traced, the opaque
+        surfaces for those of reflections, with the material each is drawn with.
+        """
         main = (planned.stack or [planned])[0]
+        rays = self.scene_rays(device)
         single = ((draw.mesh, world) for draw in main.casters
                   if draw.kind == 'mesh' and draw.skin is None and not draw.waved for world in _placed_worlds(draw))
         # Shapes drawn as one instanced batch are held apart, as columns of their places.
         batched = ((batch.mesh, world) for batch in main.crowd_casters if batch.skin is None for world in batch.worlds)
-        self._rays.update(itertools.chain(single, batched), self._ray_mask)
+        rays.update(itertools.chain(single, batched), _reflected(main, self._states) if main.traced_reflections else None)
+        if self._traced:
+            if self._rays is None:
+                self._rays = webgpurayshadows.RayShadows(rays)
+            self._rays.update(self._ray_mask)
+
+    def traced_frame(self, device: Device, plan: '_Planned') -> webgpurayreflections.TracedFrame:
+        """What the reflections of the main view ``plan`` are traced with."""
+        irradiance, prefilter, _table, sampler = self.environment_probe(device)
+        assert self._zone_buffer is not None
+        return webgpurayreflections.TracedFrame(
+            self.scene_rays(device), plan.frame_block, self._ray_mask, irradiance, prefilter, sampler, self._zone_buffer)
 
     def __call__(self, context: Any) -> bool:
         """Draw the context's frame; False where there was none to draw.
@@ -1044,7 +1099,7 @@ class WebGPUPass:
 
     def _begin_encoding(self) -> None:
         """Put the flags that say what the pass being encoded is where a frame starts, whatever the frame before did."""
-        self._hdr = self._scattering = self._gbuffering = self._moving = False
+        self._hdr = self._scattering = self._gbuffering = self._weighing = self._moving = False
         self._reading_depth = self._reading_backdrop = self._reading_scatter = self._reading_atlas = None
         self._shadow_slot = self._shadow_off_slot
 
@@ -1061,7 +1116,7 @@ class WebGPUPass:
         self._ray_mask = 0
         planned = self.prepare(context)
         self.upload(device, planned)
-        if self._traced:
+        if self._traced or (planned.stack or [planned])[0].traced_reflections:
             self.upload_rays(device, planned)
         self._used_groups = {}
         frame = device.begin_frame()
@@ -1854,7 +1909,7 @@ class WebGPUPass:
                      and len(lamps) < webgpuscene.MAX_LIGHTS)
         slots: dict[int, int] = {}
         lights = webgpuscene.light_records(lamps, headlight, slots)
-        if self._main_part:
+        if self._main_part and renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)):
             self._ray_mask = webgpurayshadows.casting_mask(lamps, slots)
         # A light whose ``global`` is false lights only the descendants of its parent: each draw is told the lights it is outside.
         projector_block, projector_scopes = self.projectors(device, walked)
@@ -1951,6 +2006,8 @@ class WebGPUPass:
         planned.draws_of_shapes = draws
         planned.casters = casters
         planned.crowd_casters = crowd_casters
+        planned.crowd_draws = crowd_draws
+        planned.traced_reflections = options[1] and self.traced_reflections(context, device)
         planned.crowd_shapes = crowd_shapes
         planned.node_frame = node_frame
         planned.node_casters = [(drawer, path) for shape, path, node in self._node_shapes
@@ -2068,8 +2125,10 @@ class WebGPUPass:
 
         An option the device cannot apply says why once and is drawn as off.
         """
+        device = self._device
+        assert device is not None
         wanted = (renderoptions.option_choice(context, 'ambientOcclusion') != 'off',
-                  renderoptions.option_flag(context, 'screenSpaceReflections'),
+                  renderoptions.option_flag(context, 'screenSpaceReflections') or self.traced_reflections(context, device),
                   renderoptions.option_flag(context, 'screenSpaceGI'))
         reasons = (self._screen_space_reason, self._screen_space_reason or self._reflections_reason, self._screen_space_reason)
         names = (('ambient-occlusion', 'ambientOcclusion'), ('screen-space-reflections', 'screenSpaceReflections'),
@@ -2077,6 +2136,9 @@ class WebGPUPass:
         for on, reason, (key, name) in zip(wanted, reasons, names):
             if on and reason is not None:
                 self.note(key, '%s is off: %s' % (name, reason))
+        if not webgpurayreflections.supported(device) and renderoptions.flag(
+                context, 'rayTracedReflections', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_REFLECTIONS', False)):
+            self.note('ray-reflections', 'rayTracedReflections is off: %s traces no rays over a table of textures' % (device.description,))
         occlusion, reflections, bounce = (on and reason is None for on, reason in zip(wanted, reasons))
         return occlusion, reflections, bounce
 
@@ -2679,23 +2741,24 @@ class WebGPUPass:
         return [BufferBinding(0, block, size=webgpushadow.SHADOWS_BYTES), TextureBinding(1, maps), SamplerBinding(2, self._samplers['shadow']),
                 TextureBinding(3, cubes)]
 
+    def environment_probe(self, device: Device) -> tuple[Texture, Texture, Texture, Sampler]:
+        """The irradiance and specular cubes, the BRDF table and the sampler of the frame's probe, or one-texel stand-ins where there is none."""
+        probe = self._lit_by
+        if probe is not None:
+            return probe.irradiance, probe.prefilter, probe.brdf, probe.sampler
+        if self._no_probe is None:
+            self._no_probe = webgpuibl.dummy_probe_textures(device)
+            self._groups.clear()
+        if 'environment' not in self._samplers:
+            self._samplers['environment'] = device.create_sampler(filter='linear', wrap='clamp')
+        return self._no_probe[0], self._no_probe[0], self._no_probe[1], self._samplers['environment']
+
     def environment_bindings(self, device: Device, scatter: Texture) -> list[Any]:
         """The bindings of the probe a lit draw reads: the frame's probe, or one-texel stand-ins where there is none.
 
         Then the backdrop, the projectors' pictures, the scatter buffer ``scatter`` (:meth:`scatter_texture`) and the samples it is read by.
         """
-        probe = self._lit_by
-        if probe is not None:
-            irradiance, prefilter, table, sampler = probe.irradiance, probe.prefilter, probe.brdf, probe.sampler
-        else:
-            if self._no_probe is None:
-                self._no_probe = webgpuibl.dummy_probe_textures(device)
-                self._groups.clear()
-            irradiance = prefilter = self._no_probe[0]
-            table = self._no_probe[1]
-            if 'environment' not in self._samplers:
-                self._samplers['environment'] = device.create_sampler(filter='linear', wrap='clamp')
-            sampler = self._samplers['environment']
+        irradiance, prefilter, table, sampler = self.environment_probe(device)
         return [TextureBinding(0, irradiance), TextureBinding(1, prefilter),
                 TextureBinding(2, table), SamplerBinding(3, sampler),
                 TextureBinding(4, self.backdrop_texture(device)),
@@ -3000,6 +3063,7 @@ class WebGPUPass:
         draw.instanced, draw.instances = True, len(group)
         draw.skin = first.skin
         draw.instance_blocks = blocks
+        draw.ray_worlds = group.worlds
         draw.movers = group.movers(self._frames)
         self._crowd_draws.append(draw)
         self.stats.instanceGroups += 1
@@ -3064,6 +3128,7 @@ class WebGPUPass:
         draw.instanced, draw.instances = True, len(indices)
         draw.skin = first.skin
         draw.instance_blocks = b''.join(blocks)
+        draw.ray_worlds = np.asarray([entries[index][2] for index in indices], dtype=np.float64).reshape(-1, 4, 4)
         draw.movers = webgpumotion.Movers(
             [webgpumotion.token_of(entries[index][3]) for index in indices],
             np.asarray([entries[index][2] for index in indices], dtype=np.float64).reshape(-1, 4, 4),
@@ -4399,7 +4464,7 @@ class WebGPUPass:
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
-               self._traced)
+               self._traced, self._weighing)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -4497,7 +4562,7 @@ class WebGPUPass:
                 entries = (entries[0], webgpugbuffer.INSTANCED_ENTRY if draw.instanced else webgpugbuffer.ENTRY)
                 blend, color, extra = None, webgpugbuffer.FORMATS[0], webgpugbuffer.FORMATS[1:]
                 depth = webgpugbuffer.DEPTH
-                constants.update(webgpugbuffer.CONSTANTS)
+                constants.update(webgpugbuffer.TRACED_CONSTANTS if self._weighing else webgpugbuffer.CONSTANTS)
             if self._moving:
                 # How far the surface moved since the frame before, in the motion texture, against the depth the colour passes left.
                 entries = webgpumotion.entries(draw.instanced, draw.skin is not None, draw.extras, draw.wire)
@@ -4751,13 +4816,13 @@ class WebGPUPass:
             self._gbuffer = webgpugbuffer.GBufferTextures(device, size)
         gbuffer = self._gbuffer
         self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
-        self._gbuffering = True
+        self._gbuffering, self._weighing = True, plan.traced_reflections
         try:
             with begin_pass(frame, gbuffer.diffuse_colour, depth, clear=(0.0, 0.0, 0.0, 0.0), extra_colors=gbuffer.attachments[1:],
                             depth_read_only=True) as encoder:
                 self.encode(device, encoder, plan.gbuffer_draws, plan.frame_slot, maps, cubes)
         finally:
-            self._gbuffering = False
+            self._gbuffering = self._weighing = False
             self._shadow_slot = self._shadow_off_slot
         return gbuffer
 
@@ -4817,7 +4882,8 @@ class WebGPUPass:
                 self._reflections = webgpureflections.WebGPUReflections(device, self._frame_history)
             corrected, probe_specular = self._reflections.apply(
                 frame, lit, depth, gbuffer, plan.clip_projection, plan.model_view,
-                float(renderoptions.option_number(context, 'ssrMaxRoughness')), number=number)
+                float(renderoptions.option_number(context, 'ssrMaxRoughness')), number=number,
+                traced_frame=self.traced_frame(device, plan) if plan.traced_reflections else None)
         elif self._reflections is not None:
             self._reflections.release()
             self._reflections = None

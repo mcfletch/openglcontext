@@ -290,3 +290,9 @@ def test_a_variant_that_wgsl_cannot_say_is_built_for_vulkan_alone(tmp_path):
     assert slang.languages_of(tmp_path / 'traced.slang', {'RAYS': 1}) == ['spirv']
     with pytest.raises(ValueError, match='not translated to wgsl'):
         slang.load('traced', 'wgsl', {'RAYS': 1}, directory=tmp_path, compiled=tmp_path / 'none')
+
+
+def test_a_module_that_wgsl_cannot_say_at_all_is_built_for_vulkan_alone(tmp_path):
+    (tmp_path / 'traced.slang').write_text(
+        '// spirv only\n[shader("compute")] [numthreads(1,1,1)] void run() {}\n', encoding='utf-8')
+    assert slang.languages_of(tmp_path / 'traced.slang', {}) == ['spirv']

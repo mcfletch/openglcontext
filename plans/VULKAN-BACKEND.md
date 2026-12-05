@@ -142,9 +142,16 @@ compiler is needed, except to draw X3D volumes on Vulkan, which needs `naga`
 
 - Traced shadows (`rayTracedShadows`), done 2026-12-05:
   `passes/webgpurayshadows.py`, `shaders/slang/_lit_rays.slang`.
-- Next: reflections traced over the G-buffer, in place of the screen-space
-  ones, with the hit's material read through bindless textures; then ambient
-  occlusion.
+- Traced reflections (`rayTracedReflections`), done 2026-12-05:
+  `passes/webgpurays.py`, `webgpurayreflections.py`,
+  `shaders/slang/rt_reflect.slang`. A hit on screen a frame ago takes that
+  frame's colour; any other is shaded from a record per material and a table of
+  1,024 textures. A mirror floor in the lab hall matches the view from the
+  mirrored camera within a few levels.
+- Next: ambient occlusion traced.
+- For reflections later: a denoiser for rough surfaces (one ray a pixel
+  shows grain where a bright lamp is in the lobe), the light probe grid and
+  lightmaps at a hit, and a second bounce.
 - Not traced yet: skinned and vertex-moved casters (acceleration structure
   refits from a compute pass), alpha-masked cut-outs (candidate hits), layer
   nodes, soft shadows.

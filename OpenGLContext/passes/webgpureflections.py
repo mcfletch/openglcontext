@@ -9,7 +9,10 @@ The draws of :class:`~OpenGLContext.passes.screenspacereflections.ScreenSpaceRef
 3. ``shaders/slang/ssr_resolve.slang`` filters the rays, radiance and coverage together at the rays' size, and blends them with the frame before.
 4. ``shaders/slang/ssr_apply.slang`` replaces the covered share of the image-based specular light by what the rays found.
 
-A frame with no frame before it traces nothing. The frame before is a :class:`~OpenGLContext.passes.webgpuframehistory.WebGPUFrameHistory`,
+A frame whose reflections are traced by ray query (:mod:`~OpenGLContext.passes.webgpurayreflections`) has its rays from
+that pass in place of the second step, and traces them with or without a frame before.
+
+A frame with no frame before it traces nothing in the pyramid. The frame before is a :class:`~OpenGLContext.passes.webgpuframehistory.WebGPUFrameHistory`,
 which the pass shares with the other passes that read it, and its pyramid, which the pass keeps beside this frame's.
 The pyramid's rows are counted from the bottom, as the trace's arithmetic counts them; every other texture's run from the top.
 """
@@ -26,6 +29,7 @@ from OpenGLContext.passes.hiz import level_count
 from OpenGLContext.passes.screenspacereflections import DEFAULT_REACH, DEFAULT_THICKNESS, ITERATIONS, NEW_FRAME
 from OpenGLContext.passes.webgpuframehistory import WebGPUFrameHistory
 from OpenGLContext.passes.webgpugbuffer import GBufferTextures
+from OpenGLContext.passes.webgpurayreflections import RayReflections, TracedFrame
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
@@ -141,6 +145,8 @@ class WebGPUReflections:
                                    (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED), BLOCK_BYTES, filter='linear')
         self._apply = ScreenPass(device, 'ssr_apply', 'apply_fragment', (rgba, rgba),
                                  (COLOUR, COLOUR, COLOUR, COLOUR, COLOUR, DEPTH, COLOUR), BLOCK_BYTES)
+        #: The rays traced by ray query, made when a frame first asks for them.
+        self._rays: Optional[RayReflections] = None
         self._size: Optional[tuple[int, int]] = None
         self._textures: dict[str, Texture] = {}
         #: Which of the two filtered textures the next resolve writes, the other being the one before.
@@ -156,18 +162,21 @@ class WebGPUReflections:
         half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
         sizes = {'traced': half, 'filtered0': half, 'filtered1': half, 'corrected': size, 'specular': size}
         self._textures = {name: self._device.create_texture(*extent, TextureFormat.RGBA16_FLOAT, _USAGE) for name, extent in sizes.items()}
-        for each in (self._trace, self._resolve, self._apply):
-            each.release()
+        for each in (self._trace, self._resolve, self._apply, self._rays):
+            if each is not None:
+                each.release()
         self._size = size
         self._write = 0
 
     def apply(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
               model_view: np.ndarray, max_roughness: float, thickness: float = DEFAULT_THICKNESS, reach: float = DEFAULT_REACH,
-              number: int = 0, ambient_specular: Optional[Texture] = None) -> tuple[Texture, Texture]:
+              number: int = 0, ambient_specular: Optional[Texture] = None,
+              traced_frame: Optional[TracedFrame] = None) -> tuple[Texture, Texture]:
         """Record the reflections: ``scene`` with them traced, and the image-based specular light they leave uncovered.
 
         ``projection`` is what the frame was drawn with and ``model_view`` the camera's world-to-eye matrix, in the row-vector
-        convention, without jitter. Both textures answered are valid until the next call.
+        convention, without jitter. ``traced_frame`` is what the rays are traced with by ray query, None for a walk through
+        the depth pyramid. Both textures answered are valid until the next call.
         """
         size = gbuffer.size
         self._fit(size)
@@ -184,7 +193,13 @@ class WebGPUReflections:
         # With no frame before, the trace stops at its first test and reads neither history texture.
         history = self.history.texture if usable and self.history.texture is not None else scene
         history_depth = earlier if usable and earlier is not None else pyramid
-        self._trace.run(frame, (traced,), packed, (depth, gbuffer.normal, gbuffer.surface, pyramid, history, history_depth), clear=(0.0,) * 4)
+        if traced_frame is None:
+            self._trace.run(frame, (traced,), packed, (depth, gbuffer.normal, gbuffer.surface, pyramid, history, history_depth), clear=(0.0,) * 4)
+        else:
+            if self._rays is None:
+                self._rays = RayReflections(self._device, BLOCK_BYTES)
+            self._rays.run(frame, traced, packed, (depth, gbuffer.normal, gbuffer.surface, history, history_depth),
+                           model_view, projection, traced_frame)
         self._resolve.run(frame, (written,), packed, (depth, gbuffer.normal, gbuffer.surface, traced, previous), clear=(0.0,) * 4)
         probe = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
         corrected, specular = self._textures['corrected'], self._textures['specular']
@@ -207,5 +222,6 @@ class WebGPUReflections:
             self.history.release()
         for each in (*self._hizs, self._trace, self._resolve, self._apply):
             each.release()
+        self._rays = None
         self._textures = {}
         self._size = None
