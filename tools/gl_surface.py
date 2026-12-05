@@ -102,7 +102,7 @@ def fixed_function_calls(tree: ast.AST) -> list[str]:
 API_BACKENDS = ('gl', 'gles', 'webgpu')
 
 #: The WebGPU pass modules.  Each builds its pipelines with ``backends.webgpu.pipelines`` (and the larger
-#: ones draw through ``backends.webgpu.draws`` and ``backends.webgpu.targets``), which have no GL
+#: ones begin their passes through ``backends.webgpu.targets``), which have no GL
 #: counterpart, since a GL pass draws through ``render/``.  The paths are relative to ``OpenGLContext/``.
 WEBGPU_PASSES = 'a WebGPU pass module: it builds its pipelines with backends.webgpu'
 

@@ -99,7 +99,8 @@ OpenGLContext/
 │                     # scene nodes -- docs/audio.rst#audio-vehicle
 ├── backends/         # The graphics APIs, one package each, registered in render/api.py
 │   │                 # -- docs/renderapi.rst, docs/adding-a-graphics-api.rst
-│   ├── common/       # Pure Python the backends share; no API import: shader
+│   ├── common/       # Pure Python the backends share; no API import: the draws
+│   │                 # recorded into a device's render pass (passdraws.py), shader
 │   │                 # text parsing, draw-buffer and pixel arithmetic, depth
 │   │                 # probe shaders, the driver's limit names, uniform ring
 │   │                 # arithmetic, the buffer, texture, sampler, vertex array
@@ -130,8 +131,7 @@ OpenGLContext/
 │   ├── windowing/    # The windowing libraries PyOpenGL binds, a module each
 │   │                 # (EGL, GLX, WGL, CGL, GLUT, Tk): window systems and
 │   │                 # swapcontrol import them here and name no OpenGL package
-│   └── webgpu/       # The WebGPU backend object; its draws record into a render
-│                     # pass (draws.py), targets.py begins one, and pipelines.py
+│   └── webgpu/       # The WebGPU backend object; targets.py begins a render pass, and pipelines.py
 │                     # makes the device's PipelineDescription from a PipelineState
 ├── bin/              # The console commands (see [project.scripts]) -- docs/viewer.rst
 │   ├── lighting_lab.py  # oglc-lighting-lab: the hall with a polished floor and metal spheres
@@ -1019,7 +1019,7 @@ def _render_shader(self, mode):
 graphics API, and the GL and GLES backends answer its module-level verbs on the
 current backend (docs/renderapi.rst#draws). A WebGPU draw is recorded into a
 render pass: `Backend.draws(encoder)` of the `webgpu` backend returns the same verbs
-over that pass (`backends/webgpu/draws.py`), and `render.backend.current_gl()`
+over that pass (`backends/common/passdraws.py`), and `render.backend.current_gl()`
 raises for it.
 
 ### Shader Programs

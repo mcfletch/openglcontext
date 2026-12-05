@@ -78,11 +78,11 @@ def test_every_directory_of_python_modules_is_a_package_or_named_here():
     assert not missing, missing
 
 
-def test_the_wgsl_shaders_are_all_in_one_directory_the_patterns_name():
-    """A ``.wgsl`` file anywhere else would be matched by no ``shaders/*.wgsl`` pattern."""
+def test_the_wgsl_shaders_are_all_in_directories_the_patterns_name():
+    """A ``.wgsl`` file anywhere else would be matched by no ``shaders/*.wgsl`` or ``shaders/compiled/*`` pattern."""
     elsewhere = sorted(
         str(path.relative_to(PACKAGE)) for path in PACKAGE.rglob('*.wgsl')
-        if path.parent != PACKAGE / 'shaders')
+        if path.parent not in (PACKAGE / 'shaders', PACKAGE / 'shaders' / 'compiled'))
     assert not elsewhere, elsewhere
 
 

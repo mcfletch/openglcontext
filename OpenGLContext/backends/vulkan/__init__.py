@@ -75,7 +75,7 @@ class VulkanBackend:
         raise DeviceUnavailable('a Vulkan context has no GL-family driver report; ask its device')
 
     def draws(self, encoder: Any) -> Any:
-        """The draw verbs and meshes, recording into ``encoder``, a render pass; see :mod:`OpenGLContext.backends.webgpu.draws`."""
-        from OpenGLContext.backends.webgpu.draws import PassDraws
+        """The draw verbs and meshes, recording into ``encoder``, a render pass; see :mod:`OpenGLContext.backends.common.passdraws`."""
+        from OpenGLContext.backends.common.passdraws import PassDraws
 
         return PassDraws(encoder)

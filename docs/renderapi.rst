@@ -1067,7 +1067,7 @@ into their buffers for the draw and back after it. ``mesh.set_instance_divisor(n
 serve ``n`` instances, which a shared draw of several views uses.
 
 On WebGPU ``backends.for_api('webgpu').draws(encoder)`` makes the same verbs over a render pass
-(``OpenGLContext.backends.webgpu.draws.PassDraws``), and its meshes hold their vertex buffers and index
+(``OpenGLContext.backends.common.passdraws.PassDraws``), and its meshes hold their vertex buffers and index
 buffer and bind them to the pass at each draw; ``mesh.layouts()`` is what the pipeline that draws it is
 made with. Base vertex and first instance are core WebGPU, and an indirect draw reads a buffer made with the
 ``INDIRECT`` usage.
@@ -1514,7 +1514,7 @@ shape state's (``passes/shapestate.py``).  The colour, scatter, weighted, pick a
 ``backends/webgpu/targets.begin_pass``, which begins a render pass in the frame on the device's textures and yields its
 encoder, with the viewport and scissor of its ``rect`` counted from the lower left and a ``TargetIncomplete`` for attachments of different sizes
 or of the wrong kind of texel; mesh draws record through
-:class:`~OpenGLContext.backends.webgpu.draws.PassDraws`.  What stays in the WebGPU pass is the device's own resources: mesh
+:class:`~OpenGLContext.backends.common.passdraws.PassDraws`.  What stays in the WebGPU pass is the device's own resources: mesh
 buffers, textures, bind groups and the uniform bytes.
 
 Shader modules: ``WebGPUDevice.shader_module(code)`` makes the module of a WGSL source once and answers the same module to every

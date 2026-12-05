@@ -7,7 +7,7 @@ instance, indirect, several draws, and meshes. A topology WebGPU does not have i
 import numpy as np
 import pytest
 
-from OpenGLContext.backends.webgpu.draws import PassDraws
+from OpenGLContext.backends.common.passdraws import PassDraws
 from OpenGLContext.render.device import (
     BufferUsage, DeviceUnavailable, IndexFormat, PipelineDescription, PrimitiveTopology, SourceProgram,
     TextureFormat, TextureUsage, VertexAttribute, VertexFormat, VertexLayout, VertexStep,
