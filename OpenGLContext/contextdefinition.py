@@ -269,6 +269,13 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_RAY_SHADOWS
     rayTracedShadows = field.newField( "rayTracedShadows", "SFBool", 1,
                                        lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_SHADOWS', False))
+    #: Trace reflections by ray query, in the raster pass, on a device with ray
+    #: queries (api='vulkan'): a surface reflects what is out of view as well as
+    #: what is on screen, up to ssrMaxRoughness. Elsewhere screenSpaceReflections
+    #: decides. Meshes posed or waved in their vertex stage are not reflected.
+    #: env: OPENGLCONTEXT_RAY_REFLECTIONS
+    rayTracedReflections = field.newField( "rayTracedReflections", "SFBool", 1,
+                                           lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_REFLECTIONS', False))
     #: Shadow maps (env: OPENGLCONTEXT_SHADOWS). The single most expensive
     #: feature, and the first thing to turn off on a weak GPU.
     shadows = field.newField( "shadows", "SFBool", 1,

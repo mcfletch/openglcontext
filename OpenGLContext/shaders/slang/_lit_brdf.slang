@@ -1,35 +1,9 @@
-// The metallic/roughness terms of a light on the surface: GGX/Smith/Schlick, the spot cone, the thin film of
-// KHR_materials_iridescence and the diffusion profile of KHR_materials_volume_scatter.
+// The terms of a light on the lit surface beyond those of _brdf_terms.slang: the thin film of KHR_materials_iridescence and
+// the diffusion profile of KHR_materials_volume_scatter.
 #ifndef OGLC_LIT_BRDF
 #define OGLC_LIT_BRDF
 #include "_lit_frame.slang"
 #include "_brdf_terms.slang"
-
-float d_ggx(float n_dot_h, float alpha) {
-    float a2 = alpha * alpha;
-    float d = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0;
-    return a2 / max(PI * d * d, 1e-7);
-}
-
-float v_smith_ggx_correlated(float n_dot_v, float n_dot_l, float alpha) {
-    float a2 = alpha * alpha;
-    float ggx_v = n_dot_l * sqrt(n_dot_v * n_dot_v * (1.0 - a2) + a2);
-    float ggx_l = n_dot_v * sqrt(n_dot_l * n_dot_l * (1.0 - a2) + a2);
-    return 0.5 / max(ggx_v + ggx_l, 1e-5);
-}
-
-float3 f_schlick(float cos_theta, float3 f0, float f90) {
-    return f0 + (float3(f90) - f0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
-}
-
-float spot_attenuation(Light light, float3 to_light) {
-    float3 spot_direction = normalize(light.direction.xyz);
-    float cos_a = dot(-to_light, spot_direction);
-    float cutoff = cos(light.spot.y);
-    float beam = cos(light.spot.x);
-    float t = clamp((cos_a - cutoff) / max(beam - cutoff, 1e-4), 0.0, 1.0);
-    return t * t;
-}
 
 // --- KHR_materials_iridescence: thin-film interference, the Khronos reference as pbr.frag has it ---
 

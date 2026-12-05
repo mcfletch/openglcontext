@@ -1,22 +1,18 @@
 """Shadows traced by ray query for the raster pass, on a device with ray queries.
 
-:class:`RayShadows` holds the ray scene of a frame's shadow casters and the
-block the lit surface reads (``shaders/slang/_lit_rays.slang``): which lights
-cast, and how far a ray starts off a surface.  It names no graphics API; the
-device builds what rays traverse.
+:class:`RayShadows` holds the block the lit surface reads
+(``shaders/slang/_lit_rays.slang``) beside the frame's ray scene
+(:mod:`~OpenGLContext.passes.webgpurays`): which lights cast, and how far a ray
+starts off a surface.  It names no graphics API.
 """
 from __future__ import annotations
 
-import weakref
-from collections.abc import Iterable
-from typing import Any, Optional
+from typing import Any
 
 import numpy as np
 
-from OpenGLContext.render.device import (
-    AccelerationBinding, BindingKind, BindingLayout, BufferBinding, BufferUsage, Device, RayGeometry, RayPlacement,
-    ShaderStages,
-)
+from OpenGLContext.passes.webgpurays import FrameRays
+from OpenGLContext.render.device import AccelerationBinding, BindingKind, BindingLayout, BufferBinding, BufferUsage, ShaderStages
 
 __all__ = ['BIAS', 'GROUP', 'REACH', 'RayShadows', 'casting_mask']
 
@@ -42,40 +38,19 @@ def casting_mask(lamps: list, slots: dict[int, int]) -> int:
 
 
 class RayShadows:
-    """The ray scene of one device's frames, and the block that says which lights trace."""
+    """The block that says which lights of a frame trace, over the frame's :class:`~OpenGLContext.passes.webgpurays.FrameRays`."""
 
-    def __init__(self, device: Device) -> None:
-        self.scene = device.create_ray_scene()
-        self.block = device.create_buffer(BufferUsage.UNIFORM, _BLOCK_BYTES)
-        #: Counts the scenes built, so that a bind group naming one is made again with the next.
-        self.serial = 0
-        self._geometry: weakref.WeakKeyDictionary[Any, RayGeometry] = weakref.WeakKeyDictionary()
+    def __init__(self, rays: FrameRays) -> None:
+        self.rays = rays
+        self.block = rays.device.create_buffer(BufferUsage.UNIFORM, _BLOCK_BYTES)
 
-    def geometry(self, mesh: Any) -> Optional[RayGeometry]:
-        """The triangles rays meet of the pass's mesh ``mesh``, the same object while the mesh is; None where it has none."""
-        found = self._geometry.get(mesh)
-        if found is None:
-            arrays = mesh.arrays
-            if arrays is None:
-                return None
-            positions = np.asarray(arrays.attributes['POSITION'], dtype=np.float32)
-            indices = arrays.indices
-            if indices is None:
-                indices = np.arange(len(positions) - len(positions) % 3, dtype=np.uint32)
-            if len(indices) < 3:
-                return None
-            found = self._geometry[mesh] = RayGeometry(positions, np.asarray(indices, dtype=np.uint32))
-        return found
+    @property
+    def serial(self) -> int:
+        """Counts the changes of the ray scene, so that a bind group naming it is made again with the next."""
+        return self.rays.serial
 
-    def update(self, casters: Iterable[tuple[Any, np.ndarray]], mask: int) -> None:
-        """The frame's ``(mesh, world)`` casters, and the ``mask`` of the lights that trace toward them."""
-        placed = []
-        for mesh, world in casters:
-            geometry = self.geometry(mesh)
-            if geometry is not None:
-                placed.append(RayPlacement(geometry, world))
-        if self.scene.set(placed):
-            self.serial += 1
+    def update(self, mask: int) -> None:
+        """The ``mask`` of the lights that trace toward the casters."""
         block = np.zeros(8, np.float32)
         block[:1] = np.array([mask], np.uint32).view(np.float32)
         block[4:6] = (BIAS, REACH)
@@ -83,4 +58,4 @@ class RayShadows:
 
     def bindings(self) -> list[Any]:
         """The bindings of :data:`GROUP`."""
-        return [AccelerationBinding(0, self.scene), BufferBinding(1, self.block, size=_BLOCK_BYTES)]
+        return [AccelerationBinding(0, self.rays.scene), BufferBinding(1, self.block, size=_BLOCK_BYTES)]

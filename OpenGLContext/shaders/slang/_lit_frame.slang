@@ -3,6 +3,7 @@
 // passes/webgpuscene.py, webgpumaterial.py, webgpustate.py, webgpushadow.py, webgpuzones.py and webgpumirrors.py.
 #ifndef OGLC_LIT_FRAME
 #define OGLC_LIT_FRAME
+#include "_frame.slang"
 
 // What a draw's fragment stage reads of its state (webgpustate.shader_features), set for each pipeline from the draws it serves: a
 // state read, the clip planes, the zones, the mirror, the water's wave and the octahedral impostor's card.  A bit that is clear compiles its code out of the stage.
@@ -15,60 +16,13 @@ static const uint FEATURE_WAVES = 16u;
 static const uint FEATURE_CARDS = 32u;
 
 // Set for the pipelines of the G-buffer pass (passes/webgpugbuffer.py): the fragment skips the lights, since the pass keeps only the
-// environment's terms and the surface.
+// environment's terms and the surface.  2 for one of a frame whose reflections are traced, which weighs the reflection of a
+// surface lit by no environment as well.
 [[vk::constant_id(1)]] const uint GBUFFER_ONLY = 0u;
 
 static const uint MAX_LIGHTS = 8u;
 static const float PI = 3.14159265358979;
 static const float INV_PI = 0.31830988618379;
-
-struct Light {
-    // x: 0 off, 1 directional, 2 point, 3 spot. y: intensity. z: radius (0 for none). w: attenuation floor.
-    float4 kind;
-    // rgb: the colour, w: X3D's ambientIntensity
-    float4 color;
-    float4 position;
-    float4 direction;
-    // constant, linear, quadratic, range (0 for none)
-    float4 attenuation;
-    // beam width, cut-off angle (radians)
-    float4 spot;
-};
-
-struct Frame {
-    float4x4 projection;
-    // rgb: the flat ambient fill, w: 1 for a document, whose displayed colours are tone-mapped
-    float4 ambient;
-    // x: exposure, y: tone curve code, z: 1 where colours are lit in linear light, w: lights in use
-    float4 display;
-    // rgb: the fog colour, w: its density (the reciprocal of the visibility range)
-    float4 fog;
-    // x: the fog mode: 0 none, 1 aerial, 2 linear, 3 exponential, yz: the target's size in pixels,
-    // w: 1 where the frame is drawn as linear HDR for the bloom composite to tone-map
-    float4 extras;
-    // x: the environment light, 0 off, 1 the analytic sky or 2 the prefiltered probe, y: its intensity,
-    // z: the studio fill of a non-metal, w: the highest mip level of the probe's specular map
-    float4 ibl;
-    // eye space to world space, which the sky is in
-    float4x4 eye_to_world;
-    // x: 1 where every face is lit with its own normal, y: 1 where colours X3D gives as displayed are lit in linear
-    // light, z: 1 where a document's Material is lit without its textures and the result multiplied by its main texture
-    float4 x3d;
-    Light lights[8];
-    // The texture projectors: world space to each one's clip space; the colour with its intensity in w; the place with
-    // 1 in w for a perspective; the direction with the bounds in w (bit 0 near, bit 1 far); x of the count: how many cast
-    float4x4 projector_matrices[4];
-    float4 projector_colors[4];
-    float4 projector_places[4];
-    float4 projector_aims[4];
-    uint4 projector_count;
-    // The rectangle this view or layer is drawn into, in pixels of the target from its top left (x, y, width, height), and
-    // the target's size in xy and the level-of-detail bias of the material maps in z
-    float4 area;
-    float4 target_size;
-    // the colour a view is cleared to (ViewStyle.background), which `fill_fragment` draws over the view's area
-    float4 fill;
-};
 
 struct Object {
     float4x4 model_view;
@@ -122,20 +76,6 @@ struct MirrorState {
     // x: 1 to show the reflection in place of the shading, y: the share of the light the mirror reflects, z: the blurred
     // mip levels a rough mirror may read
     float4 flags;
-};
-
-// The environment layers of the zones that reach a draw (_zone_inc.glsl's uniforms), bottom first.
-struct ZoneState {
-    // x: how many layers are in use
-    float4 count;
-    // each layer's shape: 0 where the object is wholly inside, so the layer is a constant, 1 box, 2 sphere, 3 ellipsoid, 4 capsule, 5 cylinder
-    float4 kinds;
-    // world space to the shape's own frame
-    float4x4 to_local[4];
-    // the shape's dimensions, by kind
-    float4 shape[4];
-    // each layer's intensity, blend in metres and probe layer (-1 the scene's, -2 none)
-    float4 light[4];
 };
 
 // Where each map reads its texture coordinates, and the transforms (pbr.frag's channelCodes and

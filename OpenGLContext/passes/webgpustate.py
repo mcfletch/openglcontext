@@ -90,6 +90,10 @@ def wave_rows(geometry: Any) -> Optional[np.ndarray]:
                      (style.ripple, style.flow[0], style.flow[1], float(getattr(geometry, 'wave_time', 0.0) or 0.0))], dtype=np.float32)
 
 
+#: Where a ``DrawState``'s place in the table of zone states is: the fourth value of its fifth vector.
+_ZONE_AT = 4 * 16 + 12
+
+
 def pack_state(fog: Optional[tuple[int, float, tuple[float, float, float]]] = None, fog_depths: bool = False,
                planes: Any = None, grid: Optional[tuple[Any, Any, Any]] = None, zone: int = 0, mirror: int = 0,
                wave: Optional[np.ndarray] = None, card: Optional[np.ndarray] = None) -> bytes:
@@ -161,6 +165,11 @@ class StateTable:
     def data(self) -> bytes:
         """The table as the bytes of the storage buffer."""
         return b''.join(self._blocks)
+
+    def zone_of(self, tail: bytes) -> int:
+        """The place in the table of zone states that the draw of ``tail``, the material half of its object block, reads; 0 for none."""
+        index = int(np.frombuffer(tail, np.float32, 1, len(tail) - 12)[0] + 0.5)
+        return 0 if not index else int(np.frombuffer(self._blocks[index], np.float32, 1, _ZONE_AT)[0] + 0.5)
 
 
 def carries_lightmap(shape: Any) -> bool:

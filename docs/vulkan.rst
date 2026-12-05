@@ -105,6 +105,77 @@ camera, with maps and traced: four shapes and a floor 1.7 and 0.6, 2,000
 distinct boxes 51 and 24, ``tests/gallery/gallery.glb`` 2.5 and 1.8,
 ``tests/wrls/pyopenglchapel.wrl`` 1.0 and 1.0.
 
+.. _vulkan-ray-reflections:
+
+Traced reflections
+------------------
+
+With ``rayTracedReflections`` on (``Context(api='vulkan',
+rayTracedReflections=True)``, or ``OPENGLCONTEXT_RAY_REFLECTIONS=1``), on a
+device with ray queries and a table of 1,024 textures, the raster pass traces
+its reflections against the scene, in place of :ref:`screen-space reflections
+<screen-space-reflections>`. A surface reflects what is out of view or hidden,
+as well as what is on screen. Elsewhere ``screenSpaceReflections`` decides, and
+the log says why once.
+
+The rays, the roughness limit (``ssrMaxRoughness``) and the filter are those of
+the screen-space reflections: one ray a pixel at half resolution. What differs
+is what a ray finds.
+
+* A hit that was on the screen a frame ago takes the colour it had there.
+* Any other hit is shaded where the ray meets it: the material's base colour,
+  metalness, roughness and emission with their maps and texture transforms,
+  vertex colours, the environment light with the zones that reach the surface,
+  and each light that reaches it, with a traced shadow where shadows are on.
+* A ray that leaves the scene keeps the environment the reflecting surface was
+  lit with.
+* A surface reflects with or without an environment light.
+
+Limits of a hit that is shaded where the ray meets it:
+
+* Normal, occlusion and light maps, the light probe grid, local fog and the
+  scene's fog, and the material extensions (clearcoat, sheen, transmission and
+  the rest) are not applied.
+* Skinned meshes, water and other shapes moved in their vertex stage, blended
+  and transmissive surfaces, and terrain, vegetation and the other layer nodes
+  are not reflected.
+* A reflection is not reflected in turn, except where the surface hit was on
+  screen.
+* The textures of the surfaces of one frame beyond 1,023 are left out, which the
+  log reports.
+* A rough surface that reflects a small bright light shows grain.
+
+On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
+camera, with no reflections, screen-space and traced:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Scene
+     - None
+     - Screen space
+     - Traced
+   * - Four shapes and a floor
+     - 1.8
+     - 1.9
+     - 1.9
+   * - The hall of ``oglc-lighting-lab``
+     - 2.1
+     - 2.9
+     - 3.0
+   * - ``tests/gallery/gallery.glb``
+     - 2.6
+     - 3.3
+     - 3.9
+   * - ``tests/wrls/pyopenglchapel.wrl``
+     - 1.0
+     - 1.7
+     - 1.8
+   * - 2,000 distinct boxes
+     - 50
+     - 61
+     - 67
+
 .. _vulkan-ray-tracing:
 
 Ray tracing
@@ -163,7 +234,21 @@ The slot is a ``BindingKind.ACCELERATION_STRUCTURE``. A geometry is built into
 what rays traverse once, and kept while the ``RayGeometry`` is; the scene is
 built again when ``set`` is given other placements, after which the bind groups
 naming it are made again. ``data`` is what a shader reads as the instance's
-custom index.
+custom index, and ``mask`` (8 bits) says which rays meet the placement: those
+whose own mask shares a bit with it.
+
+A ``BindingKind.TEXTURE_TABLE`` slot holds an array of 2D textures that a shader
+picks from by any index it computes. The slot's ``count`` is at most
+:py:attr:`Device.texture_table_size`, which is 0 where the device binds none and
+4,096 at most on Vulkan; a
+:py:class:`~OpenGLContext.render.device.TextureTableBinding` fills it:
+
+.. code-block:: python
+
+   layout = BindingLayout(1, BindingKind.TEXTURE_TABLE, ShaderStages.FRAGMENT, count=1024)
+   group = device.create_bind_group(pipeline, 0, [TextureTableBinding(1, (white, bricks, tiles))])
+
+Places past the textures given read the first of them.
 
 .. _vulkan-speed:
 

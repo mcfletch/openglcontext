@@ -117,6 +117,11 @@ Choosing the renderer
      - ``0``
      - The default of the definition's ``rayTracedShadows``: an ``api='vulkan'``
        context traces shadows in its raster pass. See :ref:`vulkan-ray-shadows`.
+   * - ``OPENGLCONTEXT_RAY_REFLECTIONS``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``rayTracedReflections``: an ``api='vulkan'``
+       context traces reflections in its raster pass. See :ref:`vulkan-ray-reflections`.
    * - ``OPENGLCONTEXT_NAGA``
      - a path or a command name
      - ``naga`` on ``PATH``

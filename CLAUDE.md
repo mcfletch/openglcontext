@@ -522,8 +522,13 @@ OpenGLContext/
 │   │                 # built with shaders/slang/ibl.slang -- docs/renderapi.rst#webgpu-environment-probe
 │   ├── webgputext.py # Text on WebGPU: the font atlas's pages on a device and the
 │   │                 # quads over each line's ink
-│   ├── webgpurayshadows.py  # rayTracedShadows: the ray scene of a frame's casters and the
-│   │                 # block the lit surface traces with -- docs/vulkan.rst#vulkan-ray-shadows
+│   ├── webgpurays.py # What a frame's rays meet: the ray scene, the hit records and the
+│   │                 # table of textures -- no API import -- docs/vulkan.rst#vulkan-ray-reflections
+│   ├── webgpurayshadows.py  # rayTracedShadows: the block the lit surface traces with
+│   │                 # -- docs/vulkan.rst#vulkan-ray-shadows
+│   ├── webgpurayreflections.py  # rayTracedReflections: the trace of
+│   │                 # shaders/slang/rt_reflect.slang in place of the screen-space one
+│   │                 # -- docs/vulkan.rst#vulkan-ray-reflections
 │   ├── webgpushadow.py  # The shadow maps of a WebGPU frame, with no device: which
 │   │                 # lights make them, their matrices and the Shadows block
 │   ├── webgpunodes.py  # Layer nodes on WebGPU: the registry of their renderers, the

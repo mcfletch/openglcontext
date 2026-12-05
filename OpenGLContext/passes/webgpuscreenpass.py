@@ -9,7 +9,7 @@ a depth texture; an input that is sampled binds as a filterable one beside the p
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Optional
+from typing import Any, Optional
 
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.targets import begin_pass
@@ -35,11 +35,12 @@ class ScreenPass:
     """One full-screen draw: ``entry`` of the Slang module ``module`` over ``inputs`` into textures of ``formats``.
 
     The uniform block is group 0, binding 0; the inputs are group 1 from binding 0 in the order given, and the sampler where one
-    is asked for follows them. The block is written when the pass is run, so a pass is run once a frame.
+    is asked for follows them. ``further`` is the layout of a group 2 the caller binds (:meth:`group`), for what is not a
+    texture of this kind. The block is written when the pass is run, so a pass is run once a frame.
     """
 
     def __init__(self, device: Device, module: str, entry: str, formats: Sequence[TextureFormat], inputs: Sequence[BindingKind],
-                 block_bytes: int, filter: Optional[str] = None) -> None:
+                 block_bytes: int, filter: Optional[str] = None, further: Sequence[BindingLayout] = ()) -> None:
         self._device = device
         group = tuple(BindingLayout(index, kind, ShaderStages.FRAGMENT) for index, kind in enumerate(inputs))
         self._sampler: Optional[Sampler] = None
@@ -49,15 +50,20 @@ class ScreenPass:
         self._sampler_index = len(inputs)
         self._pipeline: Pipeline = device.create_pipeline(pipelines.description(
             PipelineState(), program=slang.module_program(device, module, vertex='screen_vertex', fragment=entry),
-            bind_groups=((BindingLayout(0, BindingKind.UNIFORM, ShaderStages.FRAGMENT),), group),
+            bind_groups=((BindingLayout(0, BindingKind.UNIFORM, ShaderStages.FRAGMENT),), group,
+                         *((tuple(further),) if further else ())),
             color_format=formats[0], extra_color_formats=tuple(formats[1:])))
         self._block_bytes = block_bytes
         self._buffer = device.create_buffer(BufferUsage.UNIFORM, size=block_bytes)
         self._block_group: BindGroup = device.create_bind_group(self._pipeline, 0, [BufferBinding(0, self._buffer, size=block_bytes)])
         self._groups: dict[tuple[Texture, ...], BindGroup] = {}
 
+    def group(self, entries: Sequence[Any]) -> BindGroup:
+        """The bind group of ``entries`` for the pass's ``further`` layout."""
+        return self._device.create_bind_group(self._pipeline, 2, entries)
+
     def run(self, frame: Frame, outputs: Sequence[Texture], block: bytes, inputs: Sequence[Texture],
-            clear: Sequence[float] = (0.0, 0.0, 0.0, 1.0)) -> None:
+            clear: Sequence[float] = (0.0, 0.0, 0.0, 1.0), further: Optional[BindGroup] = None) -> None:
         """Record the draw into ``frame``: ``block`` is the uniform block, ``outputs`` are cleared to ``clear`` and then drawn over."""
         assert len(block) == self._block_bytes, 'the block is %d bytes' % self._block_bytes
         self._buffer.write(block)
@@ -75,6 +81,8 @@ class ScreenPass:
             encoder.set_pipeline(self._pipeline)
             encoder.set_bind_group(0, self._block_group)
             encoder.set_bind_group(1, images)
+            if further is not None:
+                encoder.set_bind_group(2, further)
             encoder.draw(3)
 
     def release(self) -> None:

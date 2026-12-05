@@ -348,19 +348,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         int kind = int(light.kind.x + 0.5);
         if (kind == 0 || (lights_off & (1u << i)) != 0u) continue;
         float3 l;
-        float attenuation = 1.0;
-        if (kind == 1) {
-            l = normalize(-light.direction.xyz);
-        } else {
-            float3 to_light = light.position.xyz - input.eye;
-            float dist = length(to_light);
-            l = to_light / max(dist, 1e-4);
-            float3 a = light.attenuation.xyz;
-            attenuation = 1.0 / max(a.x + a.y * dist + a.z * dist * dist, max(light.kind.w, 1e-4));
-            if (light.attenuation.w > 0.0) attenuation = attenuation * clamp(1.0 - pow(dist / light.attenuation.w, 4.0), 0.0, 1.0);
-            if (light.kind.z > 0.0 && dist > light.kind.z) attenuation = 0.0;
-            if (kind == 3) attenuation = attenuation * spot_attenuation(light, l);
-        }
+        float attenuation = light_attenuation(light, input.eye, l);
         float n_dot_l = max(dot(n, l), 0.0);
         if (attenuation <= 0.0) continue;
         float shadow = 1.0;
@@ -473,6 +461,10 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
             float3 back = env_radiance(back_direction, roughness) * lerp(fill, 1.0, metallic);
             reflection = lerp(reflection, back * (f0 * ab_table.x + f90 * ab_table.y) * occlusion, retro);
         }
+    }
+    if (GBUFFER_ONLY == 2u && ibl_mode() <= 0.5) {
+        float2 traced_ab = env_brdf_approx(n_dot_v, roughness);
+        ibl_weight = f0 * traced_ab.x + f90 * traced_ab.y;
     }
     if ((maps & 32u) != 0u) {
         float2 baked_ab = env_brdf_approx(n_dot_v, roughness);

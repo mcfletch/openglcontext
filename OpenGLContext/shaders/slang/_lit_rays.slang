@@ -34,7 +34,8 @@ float traced_shadow(uint index, float3 eye, float3 normal) {
     ray.TMin = 0.0;
     ray.TMax = max(distance - 2.0 * ray_shadows.reach.x, 0.0);
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> query;
-    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, 0xff, ray);
+    // The mask of the placements that cast (webgpurays.CASTS).
+    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, 1u, ray);
     query.Proceed();
     return query.CommittedStatus() == COMMITTED_NOTHING ? 1.0 : 0.0;
 }

@@ -32,7 +32,7 @@ from typing import Optional
 
 from OpenGLContext.render.device import CompareFunction, DepthState, Device, Texture, TextureFormat, TextureUsage
 
-__all__ = ['FORMATS', 'BYTES_PER_SAMPLE', 'ENTRY', 'INSTANCED_ENTRY', 'CONSTANTS', 'DEPTH', 'GBufferTextures', 'unsupported_reason']
+__all__ = ['FORMATS', 'BYTES_PER_SAMPLE', 'ENTRY', 'INSTANCED_ENTRY', 'CONSTANTS', 'TRACED_CONSTANTS', 'DEPTH', 'GBufferTextures', 'unsupported_reason']
 
 #: The formats of the six attachments, in the order of the fragment entries' locations.
 FORMATS = (TextureFormat.RGBA8_UNORM, TextureFormat.RG16_FLOAT, TextureFormat.RGBA8_UNORM, TextureFormat.RGBA16_FLOAT,
@@ -47,6 +47,9 @@ INSTANCED_ENTRY = 'fragment_instanced_gbuffer'
 
 #: The pipeline constant that skips the lights in those entries' pipelines.
 CONSTANTS = {'GBUFFER_ONLY': 1.0}
+#: The same for a frame whose reflections are traced: a surface is also given its reflection's weight where it has no
+#: environment, since what a traced ray meets is there to be reflected without one.
+TRACED_CONSTANTS = {'GBUFFER_ONLY': 2.0}
 
 #: The depth state of every pipeline of the pass: equal to what the colour passes left, which the pass holds read-only.
 DEPTH = DepthState(write=False, compare=CompareFunction.EQUAL)

@@ -1,9 +1,26 @@
-// The BRDF terms of _brdf_inc.glsl that a lit surface and the probe's table share: the
+// The BRDF terms of _brdf_inc.glsl that the shaders share: GGX with Smith's correlated visibility and Schlick's Fresnel, the
 // Charlie distribution and the Estevez-Kulla visibility of KHR_materials_sheen, and the anisotropic
 // GGX terms of KHR_materials_anisotropy.  `alpha` is the squared perceptual roughness, except where a
 // function says it takes the roughness itself.  The module that includes this file defines `PI`.
 #ifndef OGLC_BRDF_TERMS
 #define OGLC_BRDF_TERMS
+
+float d_ggx(float n_dot_h, float alpha) {
+    float a2 = alpha * alpha;
+    float d = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0;
+    return a2 / max(PI * d * d, 1e-7);
+}
+
+float v_smith_ggx_correlated(float n_dot_v, float n_dot_l, float alpha) {
+    float a2 = alpha * alpha;
+    float ggx_v = n_dot_l * sqrt(n_dot_v * n_dot_v * (1.0 - a2) + a2);
+    float ggx_l = n_dot_v * sqrt(n_dot_l * n_dot_l * (1.0 - a2) + a2);
+    return 0.5 / max(ggx_v + ggx_l, 1e-5);
+}
+
+float3 f_schlick(float cos_theta, float3 f0, float f90) {
+    return f0 + (float3(f90) - f0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
+}
 
 float d_charlie(float sheen_roughness, float n_dot_h) {
     float r = max(sheen_roughness, 0.000001);

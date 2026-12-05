@@ -25,7 +25,8 @@ Conventions of the engine's modules:
   which it reads for WGSL.
 * A module built with preprocessor definitions says each combination in a line
   ``// variants: LAYERS=0|1 BLOCKERS=0|1``, and a definition whose variants use
-  what WGSL lacks, ray queries say, in ``// spirv only: RAY_SHADOWS=1``.
+  what WGSL lacks, ray queries say, in ``// spirv only: RAY_SHADOWS=1``, and
+  a module that uses it throughout in a line ``// spirv only``.
 * A module whose vertex positions are the same, bit for bit, from every pipeline
   that draws them, for a pass that tests depth equal against another's, says
   ``// invariant: position``.  ``slangc`` has no spelling for WGSL's
@@ -79,6 +80,7 @@ _MANIFEST = 'manifest.json'
 _CONSTANT = re.compile(r'\[\[vk::constant_id\((\d+)\)\]\]\s*(?:static\s+)?const\s+(\w+)\s+(\w+)')
 _VARIANTS = re.compile(r'^//\s*variants:\s*(.+)$', re.MULTILINE)
 _SPIRV_ONLY = re.compile(r'^//\s*spirv only:\s*(.+)$', re.MULTILINE)
+_SPIRV_MODULE = re.compile(r'^//\s*spirv only\s*$', re.MULTILINE)
 _INCLUDE = re.compile(r'^\s*#include\s+"([^"]+)"', re.MULTILINE)
 _INVARIANT = re.compile(r'^//\s*invariant:\s*position\s*$', re.MULTILINE)
 #: SPIR-V's opcodes and decorations that make a position invariant.
@@ -149,7 +151,10 @@ def variants(directory: pathlib.Path) -> dict[str, list[dict[str, int]]]:
 
 def languages_of(path: pathlib.Path, defines: Mapping[str, int]) -> list[str]:
     """The languages the variant of the module at ``path`` with ``defines`` is translated to."""
-    asked = _SPIRV_ONLY.search(path.read_text(encoding='utf-8'))
+    text = path.read_text(encoding='utf-8')
+    if _SPIRV_MODULE.search(text):
+        return ['spirv']
+    asked = _SPIRV_ONLY.search(text)
     held = {(name, int(value)) for name, value in (word.split('=') for word in (asked.group(1).split() if asked else ()))}
     if held & set(defines.items()):
         return ['spirv']
