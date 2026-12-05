@@ -55,9 +55,9 @@ import time
 import logging
 
 if TYPE_CHECKING:
-    # 3.11's Self; the runtime floor is 3.10 and `from __future__ import
-    # annotations` leaves every annotation unevaluated.
-    from typing import Self
+    # `typing` has Self from 3.11 and the floor is 3.10, so a checker reads it
+    # from `typing_extensions`; nothing imports it at run time.
+    from typing_extensions import Self
     from configparser import ConfigParser
 
     from OpenGLContext.gpuupload import UploadThread

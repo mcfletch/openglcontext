@@ -14,12 +14,12 @@ everywhere.
 import os
 import re
 import sys
-import tomllib
 from types import SimpleNamespace
 
 import pytest
 
 from OpenGLContext.testing.paths import tests_root
+from tests.helpers.tomlreader import tomllib
 
 HERE = str(tests_root(__file__))
 REPO = os.path.dirname(HERE)

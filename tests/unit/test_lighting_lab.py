@@ -2,7 +2,6 @@
 
 :class:`LightingLab` is the demo without a window: the scene and what each key does.
 """
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -11,6 +10,7 @@ from OpenGLContext.bin import lighting_lab
 from OpenGLContext.bin.lighting_lab import MODES, RADII, SCALES, SPHERES, LightingLab
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.scenegraph import basenodes
+from tests.helpers.tomlreader import tomllib
 
 
 def test_the_scene_holds_the_hall_a_polished_floor_and_the_spheres():

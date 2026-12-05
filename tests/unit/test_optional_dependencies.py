@@ -108,6 +108,7 @@ def test_webgpu_with_no_wgpu_names_the_extra_that_installs_it():
     found = run(MAKES, ['wgpu', 'rendercanvas'], 'webgpu', '')
     assert 'DeviceUnavailable' in found['type']
     assert 'pip install OpenGLContext[webgpu]' in found['message']
+    assert 'Python 3.11' in found['message']
 
 
 def test_gles_with_no_egl_binding_says_what_es_draws_through():
@@ -163,4 +164,5 @@ class TestTheInstallInstruction:
         assert str(contexts.explain_import_failure('webgpu', error)).startswith(str(error))
         assert str(contexts.explain_import_failure('webgpu', error)).endswith(
             'pip install OpenGLContext[webgpu]')
+        assert 'Python 3.11' in str(contexts.explain_import_failure('webgpu', error))
         assert 'libEGL' in str(contexts.explain_import_failure('gles', error))

@@ -26,6 +26,7 @@ import pytest
 from OpenGLContext.contentpacks.archive import UnsafeArchive
 from OpenGLContext.viewer import source as viewersource
 from OpenGLContext.contentpacks import archive, catalog, ContentStore, publish
+from tests.helpers.tomlreader import tomllib
 
 
 def _tar(path, names, payload=b'glTF-ish'):
@@ -312,7 +313,6 @@ class TestAPackTheEngineOffers:
         assert 'openglcontext/gallery' in str(raised.value)
 
     def test_the_engines_registry_ships_in_the_wheel(self):
-        tomllib = pytest.importorskip('tomllib')
         here = os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(__file__))))
         with open(os.path.join(here, 'pyproject.toml'), 'rb') as handle:

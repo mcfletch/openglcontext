@@ -63,7 +63,7 @@ Optional extras add the packages for particular features:
 ``OpenGLContext[webgpu]``
    WebGPU as a :doc:`graphics API <rendering-apis>` (``api='webgpu'``,
    ``--api webgpu``), through wgpu-py, with ``rendercanvas`` and GLFW for the
-   window it presents into.
+   window it presents into. Needs Python 3.11 or newer.
 ``OpenGLContext[all]``
    GLFW, Pygame, Draco, OpenEXR, audio playback and WebGPU together.
 

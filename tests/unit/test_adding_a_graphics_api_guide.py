@@ -13,7 +13,6 @@ import os
 import re
 import subprocess
 import sys
-import tomllib
 from importlib import metadata
 
 import pytest
@@ -26,6 +25,7 @@ from OpenGLContext.render.backend import Backend
 from OpenGLContext.testing import conformance
 from OpenGLContext.testing.paths import tests_root
 from OpenGLContext.windowsystem import registered as registered_window_systems
+from tests.helpers.tomlreader import tomllib
 
 ROOT = tests_root(__file__).parent
 PACKAGE = ROOT / 'OpenGLContext'

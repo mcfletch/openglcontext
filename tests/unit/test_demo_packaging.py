@@ -14,11 +14,11 @@ See `OpenGLContext/demos/packaging/README.md`.
 import importlib
 import os
 import runpy
-import tomllib
 
 import pytest
 
 import OpenGLContext
+from tests.helpers.tomlreader import tomllib
 
 PACKAGING = os.path.join(os.path.dirname(OpenGLContext.__file__),
                          'demos', 'packaging')

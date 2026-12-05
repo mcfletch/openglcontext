@@ -8,12 +8,12 @@ so the pointers are checked mechanically rather than by remembering.
 """
 import ast
 import re
-import tomllib
 
 import pytest
 
 from OpenGLContext.testing.paths import tests_root
 from OpenGLContext import renderoptions
+from tests.helpers.tomlreader import tomllib
 
 ROOT = tests_root(__file__).parent
 PACKAGE = ROOT / 'OpenGLContext'
@@ -76,6 +76,7 @@ SIBLING_COMMANDS = {
     'oglc-forest': 'openglcontext-forest-demo',
     'oglc-marble': 'openglcontext-marble-demo',
     'oglc-bake-plants': 'openglcontext-editor',
+    'oglc-bake-lightmaps': 'openglcontext-editor',
     'oglc-check': 'openglcontext-checks',
     'oglc-town': 'opengl_towns',
 }

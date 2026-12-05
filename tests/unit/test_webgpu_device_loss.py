@@ -88,7 +88,7 @@ class TestTheDeviceHearsOfTheLoss:
         """The watch matches wgpu's text; a wording change in the pinned wgpu fails here, where it would otherwise turn detection off."""
         import inspect
 
-        from wgpu.backends.wgpu_native import _api
+        _api = pytest.importorskip('wgpu.backends.wgpu_native._api')
 
         from OpenGLContext.renderapi.webgpu import device as webgpudevice
 

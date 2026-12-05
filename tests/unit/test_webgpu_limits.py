@@ -26,7 +26,10 @@ LIT_GROUPS = (webgpupass.OBJECT_GROUP, webgpupass.SHADOW_GROUP, webgpupass.ENVIR
 
 
 def a_device_on(backend):
-    """A device on an adapter of ``backend``, hardware or software; skips where the machine has none."""
+    """A device on an adapter of ``backend``, hardware or software; skips where the machine has none.
+
+    ``OPENGLCONTEXT_WEBGPU_ADAPTER`` outranks the adapter asked for, so it is unset while the device is made.
+    """
     from OpenGLContext.testing.glcontext import webgpu_unavailable
 
     reason = webgpu_unavailable()
@@ -34,11 +37,13 @@ def a_device_on(backend):
         pytest.skip(reason)
     from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 
-    for kind in ('software', 'hardware'):
-        try:
-            return WebGPUDevice.create(prefer='%s:%s' % (kind, backend))
-        except DeviceUnavailable:
-            continue
+    with pytest.MonkeyPatch.context() as environment:
+        environment.delenv('OPENGLCONTEXT_WEBGPU_ADAPTER', raising=False)
+        for kind in ('software', 'hardware'):
+            try:
+                return WebGPUDevice.create(prefer='%s:%s' % (kind, backend))
+            except DeviceUnavailable:
+                continue
     pytest.skip('no %s adapter' % (backend,))
 
 

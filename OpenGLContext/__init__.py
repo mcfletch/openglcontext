@@ -72,7 +72,9 @@ RenderAPI(
 )
 RenderAPI(
     'webgpu', 'OpenGLContext.backends.webgpu.WebGPUBackend',
-    install="api='webgpu' needs the wgpu package: pip install OpenGLContext[webgpu]",
+    install=(
+        "api='webgpu' needs the wgpu package, which runs on Python 3.11 or newer: "
+        'pip install OpenGLContext[webgpu]' ),
     windowsystem='webgpu',
     windowsystems={
         'egl': 'webgpu', 'wgl': 'webgpu', 'offscreen': 'webgpu', 'glfw': 'webgpu-glfw',

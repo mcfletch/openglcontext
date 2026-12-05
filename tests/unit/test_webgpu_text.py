@@ -206,7 +206,7 @@ class TestPlacedVertices:
     def font_and_lines(self, text, **named):
         from types import SimpleNamespace
 
-        from OpenGLContext.scenegraph.text import fontprovider
+        from OpenGLContext.scenegraph.text import fontprovider, toolsfont  # noqa: F401 toolsfont registers the solid provider
 
         style = basenodes.FontStyle3D(size=1.0, **named)
         mode = SimpleNamespace(shader_mode=True, context=None)

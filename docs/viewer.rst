@@ -283,7 +283,8 @@ desktop OpenGL, OpenGL ES 3 or WebGPU. Without it the API is
    oglc-view model.glb --api webgpu --size 1280x720
    oglc-view model.glb --api webgpu --capture shot.png
 
-``--api webgpu`` needs ``pip install "OpenGLContext[webgpu]"``. A WebGPU
+``--api webgpu`` needs Python 3.11 or newer and
+``pip install "OpenGLContext[webgpu]"``. A WebGPU
 viewer opens its window through GLFW's ``webgpu-glfw`` window system, and a
 WebGPU capture draws with no window. ``--api gles`` makes an OpenGL ES context
 through EGL or GLFW. The line a capture prints begins ``CAPTURE_STATS`` and

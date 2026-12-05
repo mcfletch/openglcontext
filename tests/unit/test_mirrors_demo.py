@@ -4,7 +4,6 @@
 does. The hall is held to what the page says is in it, and drawn once for
 real.
 """
-import tomllib
 from pathlib import Path
 import numpy as np
 import pytest
@@ -14,6 +13,7 @@ from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.passes import reflection, renderpass
 from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.bin import mirrors_demo
+from tests.helpers.tomlreader import tomllib
 
 
 def _placed(node, matrix=None, out=None):

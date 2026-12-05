@@ -12,10 +12,11 @@ No graphics context is opened.
 """
 
 import importlib.util
-import tomllib
 from pathlib import Path
 
 import pytest
+
+from tests.helpers.tomlreader import tomllib
 
 PROJECT = Path(__file__).resolve().parents[2]
 PYPROJECT = PROJECT / 'pyproject.toml'

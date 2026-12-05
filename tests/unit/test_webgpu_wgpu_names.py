@@ -28,7 +28,7 @@ class TestTheRequirement:
         assert 'extra' not in requirement
 
     def test_a_name_wgpu_lacks_is_refused_with_the_requirement_and_the_version(self):
-        import wgpu
+        wgpu = pytest.importorskip('wgpu')
 
         with pytest.raises(DeviceUnavailable) as caught:
             webgpudevice.require_attributes(object(), ('_thread_event',), 'a buffer map promise')
@@ -37,6 +37,7 @@ class TestTheRequirement:
         assert webgpudevice.wgpu_requirement() in message and wgpu.__version__ in message
 
     def test_every_name_that_is_missing_is_listed(self):
+        pytest.importorskip('wgpu')
         with pytest.raises(DeviceUnavailable, match='_a.*_b'):
             webgpudevice.require_attributes(object(), ('_a', '_b'), 'a thing')
 
@@ -90,6 +91,7 @@ class TestAMissingName:
         assert device.timestamp_period > 0
 
     def test_a_promise_without_its_event_is_refused_naming_it(self):
+        pytest.importorskip('wgpu')
         class Promise:
             def sync_wait(self):
                 return None

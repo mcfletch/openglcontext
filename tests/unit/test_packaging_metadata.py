@@ -7,15 +7,15 @@ package reads at runtime -- shaders, and the environment cube maps the demo
 backgrounds use -- has to be declared as package data, or a pip install has the
 modules and none of the files they open.
 """
-import tomllib
 import glob
-import subprocess
-import sys
 import zipfile
 
 import pytest
+from packaging.requirements import Requirement
 
 from OpenGLContext.testing.paths import tests_root
+from tests.helpers.tomlreader import tomllib
+from tests.helpers.wheelbuild import build_wheel
 ROOT = tests_root(__file__).parent
 
 
@@ -116,6 +116,15 @@ class TestTheWebGPUExtra:
     def test_all_includes_it(self):
         assert 'webgpu' in self._extras()['all'][0]
 
+    @pytest.mark.parametrize('python,installed', [('3.10', False), ('3.11', True), ('3.14', True)])
+    def test_wgpu_is_asked_for_only_where_it_installs(self, python, installed):
+        # wgpu 0.33 requires Python 3.11, and `all` and `dev` include this extra,
+        # so an unmarked requirement makes both unresolvable on 3.10.
+        [wgpu] = [
+            requirement for requirement in map(Requirement, self._extras()['webgpu'])
+            if requirement.name == 'wgpu']
+        assert (wgpu.marker is None or wgpu.marker.evaluate({'python_version': python})) is installed
+
     def test_the_core_install_does_not_require_wgpu(self):
         assert not any(
             requirement.startswith(('wgpu', 'rendercanvas'))
@@ -155,15 +164,7 @@ class TestTheTypeDeclarationsShip:
         wheel, so this builds one and looks inside it.
         """
 
-        result = subprocess.run(
-            [sys.executable, '-m', 'pip', 'wheel', '--no-deps',
-             '--no-build-isolation', '-q', '-w', str(tmp_path), str(ROOT)],
-            capture_output=True, text=True,
-        )
-        assert result.returncode == 0, result.stderr[-4000:]
-        wheels = list(tmp_path.glob('*.whl'))
-        assert wheels, sorted(p.name for p in tmp_path.iterdir())
-        with zipfile.ZipFile(wheels[0]) as archive:
+        with zipfile.ZipFile(build_wheel(ROOT, tmp_path)) as archive:
             names = set(archive.namelist())
         for wanted in ('OpenGLContext/py.typed',
                        'OpenGLContext/scenegraph/basenodes.pyi'):

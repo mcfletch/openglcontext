@@ -154,6 +154,7 @@ carries no environment, and a publisher that names one will not match.
 - WebGPU - `api='webgpu'` draws through wgpu, which reaches Vulkan, Metal and
   Direct3D 12, with no GL context and WGSL shaders in `shaders/*.wgsl`.
   `pip install "OpenGLContext[webgpu]"` installs wgpu, rendercanvas and GLFW.
+  wgpu needs Python 3.11 or newer; on 3.10 the extra installs without it.
   The `webgpu` window system draws offscreen and reads the frame back; the
   `webgpu-glfw` window system presents into a GLFW window. It draws lit
   materials and their glTF extensions, shadows, image-based light, bloom,

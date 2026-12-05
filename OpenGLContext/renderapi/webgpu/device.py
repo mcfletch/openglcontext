@@ -85,7 +85,8 @@ def _wgpu() -> Any:
         import wgpu
     except ImportError as err:
         raise DeviceUnavailable(
-            'WebGPU needs the wgpu package (pip install OpenGLContext[webgpu]): %s' % (err,)) from err
+            'WebGPU needs the wgpu package, which runs on Python 3.11 or newer '
+            '(pip install OpenGLContext[webgpu]): %s' % (err,)) from err
     return wgpu
 
 

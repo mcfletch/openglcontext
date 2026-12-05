@@ -332,8 +332,12 @@ class TestAdaptingToTheFrameRate:
     def hardware_auto(self, monkeypatch):
         """A scene drawn with ``auto`` on an adapter that would choose the probe, whose frame rate the test sets."""
         from OpenGLContext.passes import ibl
+        from OpenGLContext.testing.glcontext import api_unavailable
         from OpenGLContext.testing.scenes import scene_context
 
+        reason = api_unavailable('webgpu')
+        if reason:
+            pytest.skip(reason)
         monkeypatch.setattr(ibl, 'resolve_ibl_mode', lambda renderer, requested='auto', probe=None: 'full')
         with scene_context(scenes.probe_of_the_studio_and_a_sun(), size=(16, 16), api='webgpu', ibl='auto',
                            environment={'OPENGLCONTEXT_IBL': 'auto'}) as context:

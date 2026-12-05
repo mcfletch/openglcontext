@@ -19,7 +19,7 @@ SIZE = 96
 AGREEMENT = 0.25
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture(scope='module', autouse=True)
 def webgpu_is_available():
     reason = api_unavailable('webgpu')
     if reason:

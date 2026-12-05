@@ -25,11 +25,10 @@ from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any, Optional, cast
 
 if TYPE_CHECKING:
-    # 3.11's Self, used to say that a widget's callback is handed *that*
-    # widget.  Under TYPE_CHECKING because the runtime floor is 3.10 and
-    # `from __future__ import annotations` above leaves every annotation a
-    # string, so nothing evaluates it there.
-    from typing import Self
+    # Self says that a widget's callback is handed *that* widget.  `typing` has
+    # it from 3.11 and the floor is 3.10, so a checker reads it from
+    # `typing_extensions`; nothing imports it at run time.
+    from typing_extensions import Self
 
 from vrml import field, node
 

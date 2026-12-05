@@ -91,8 +91,8 @@ Installing
 
 Desktop OpenGL and OpenGL ES need nothing beyond the core install and a window
 system (:doc:`backends`). OpenGL ES needs the platform's EGL and OpenGL ES
-libraries, which Mesa and GPU vendor drivers provide on Linux. WebGPU needs the
-``webgpu`` extra:
+libraries, which Mesa and GPU vendor drivers provide on Linux. WebGPU needs
+Python 3.11 or newer and the ``webgpu`` extra:
 
 .. code-block:: bash
 
@@ -104,7 +104,8 @@ files needs only ``wgpu``. Without the extra, ``import OpenGLContext`` and
 every desktop OpenGL and OpenGL ES program work as they do with it, and making a
 WebGPU context raises :py:class:`~OpenGLContext.render.device.DeviceUnavailable`
 with the install command in its message. ``OpenGLContext[all]`` includes the
-extra.
+extra. On Python 3.10, which ``wgpu`` does not support, both extras install
+without it and a WebGPU context raises the same exception.
 
 Selecting
 ---------

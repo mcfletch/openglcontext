@@ -5,14 +5,14 @@ A source checkout has every file in the package directory; a wheel has the ones
 is present in every test run and absent from every install.
 """
 import fnmatch
-import subprocess
-import sys
-import tomllib
 import zipfile
 from pathlib import Path
 
 import pytest
 from setuptools import find_packages
+
+from tests.helpers.tomlreader import tomllib
+from tests.helpers.wheelbuild import build_wheel
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / 'OpenGLContext'
@@ -89,13 +89,7 @@ def test_the_wgsl_shaders_are_all_in_one_directory_the_patterns_name():
 @pytest.mark.slow
 def test_a_built_wheel_carries_the_backends_and_the_wgsl_shaders(tmp_path):
     """The patterns above describe the checkout; the wheel is what pip installs."""
-    result = subprocess.run(
-        [sys.executable, '-m', 'pip', 'wheel', '--no-deps', '--no-build-isolation',
-         '-q', '-w', str(tmp_path), str(ROOT)],
-        capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr[-4000:]
-    (wheel,) = tmp_path.glob('*.whl')
-    with zipfile.ZipFile(wheel) as archive:
+    with zipfile.ZipFile(build_wheel(ROOT, tmp_path)) as archive:
         names = set(archive.namelist())
     wanted = {f'OpenGLContext/shaders/{name}' for name in SHADERS if name.endswith('.wgsl')}
     for package in RENDER_PACKAGES:

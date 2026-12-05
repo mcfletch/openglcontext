@@ -82,8 +82,10 @@ basisu = ["opengl_basisu>=0.1.0a1"]
 # upper bounds are the next minor of wgpu, whose 0.x API moves between minor
 # versions and whose private modules the device and the surface reach into
 # (`wgpu.backends.wgpu_native._api` and the canvas context's
-# `_get_capabilities`), and the next major of rendercanvas and glfw.
-webgpu = ["wgpu>=0.33.0,<0.34", "rendercanvas>=3.0.1,<4", "glfw>=2.0,<3"]
+# `_get_capabilities`), and the next major of rendercanvas and glfw. wgpu 0.33
+# requires Python 3.11, so on 3.10 the extra installs no wgpu and WebGPU is
+# unavailable there.
+webgpu = ["wgpu>=0.33.0,<0.34; python_version >= '3.11'", "rendercanvas>=3.0.1,<4", "glfw>=2.0,<3"]
 # gltf is now pretty much core to OpenGLContext...
 gltf = []
 draco = ["DracoPy>=1.4"]
@@ -114,11 +116,13 @@ all = ["OpenGLContext[pygame,glfw,gltf,draco,exr,audio,accelerate,webgpu]"]
 docs = ["sphinx>=7", "furo", "sphinxcontrib-mermaid", "pyyaml"]
 # The development environment builds the documentation too: the workspace
 # syncs each project's dev extra, and a docs extra it skipped would leave
-# `build-docs.py` without sphinxcontrib-mermaid. trimesh is the reference
+# `build-docs.py` without sphinxcontrib-mermaid. The wheel-contents tests build
+# with `pip`, which a uv environment has only where something asks for it, and
+# tests read TOML through `tomli` on Python 3.10. trimesh is the reference
 # tests/unit/test_obj_trimesh.py compares OBJ reading with. omi_physics, which
 # tests/unit/test_physics_cooking.py compares the hull and decomposition with
 # where it is installed, is not here: it is deprecated and the workspace installs it.
-dev = ["OpenGLContext[all,docs]", "pytest", "pytest-cov", "pytest-html", "pytest-timeout", "psutil", "ruff", "mypy", "trimesh"]
+dev = ["OpenGLContext[all,docs]", "pytest", "pytest-cov", "pytest-html", "pytest-timeout", "psutil", "ruff", "mypy", "trimesh", "pip", "tomli; python_version < '3.11'"]
 
 [project.scripts]
 oglc-test = "OpenGLContext.bin.gltest:main"

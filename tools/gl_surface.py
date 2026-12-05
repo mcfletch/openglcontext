@@ -21,8 +21,12 @@ import collections
 import json
 import re
 import sys
-import tomllib
 from pathlib import Path
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib  # the same reader, which the dev extra installs on 3.10
 
 ROOT = Path(__file__).resolve().parent.parent / 'OpenGLContext'
 BACKENDS = ('backends',)
