@@ -53,7 +53,9 @@ def with_sun(source, target):
     os.makedirs(target, exist_ok=True)
     for name in os.listdir(source):
         if name != 'Sponza.gltf' and not os.path.exists(os.path.join(target, name)):
-            shutil.copy2(os.path.join(source, name), os.path.join(target, name))
+            with open(os.path.join(source, name), 'rb') as original, \
+                    atomicfiles.staged_file(os.path.join(target, name)) as copy:
+                shutil.copyfileobj(original, copy)
     with open(os.path.join(source, 'Sponza.gltf')) as handle:
         document = json.load(handle)
     document.setdefault('extensionsUsed', []).append('KHR_lights_punctual')
