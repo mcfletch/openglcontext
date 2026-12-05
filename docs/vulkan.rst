@@ -83,6 +83,28 @@ desktop GL and on Vulkan and compares the pictures.
 A GPU timer is available (``Device.create_timer``), so ``dynamicResolution``
 works.
 
+.. _vulkan-ray-shadows:
+
+Traced shadows
+--------------
+
+With ``rayTracedShadows`` on (``Context(api='vulkan', rayTracedShadows=True)``,
+or ``OPENGLCONTEXT_RAY_SHADOWS=1``), on a device with ray queries, the raster
+pass traces a ray from each surface to each light that casts, in place of the
+shadow maps. The shadows are hard-edged and have no resolution or distance
+limit. Everything else is drawn as without it.
+
+* Skinned meshes, water and other shapes moved in their vertex stage cast no
+  traced shadow.
+* Cut-out (alpha-masked) surfaces cast the shadow of their whole triangles.
+* Terrain, vegetation and the other layer nodes read shadow maps, which are
+  still drawn where a scene has them; they cast no traced shadow.
+
+On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
+camera, with maps and traced: four shapes and a floor 1.7 and 0.6, 2,000
+distinct boxes 51 and 24, ``tests/gallery/gallery.glb`` 2.5 and 1.8,
+``tests/wrls/pyopenglchapel.wrl`` 1.0 and 1.0.
+
 .. _vulkan-ray-tracing:
 
 Ray tracing

@@ -5,6 +5,9 @@
 #include "_lit_frame.slang"
 #include "_lit_vertex.slang"
 #include "_lit_streams.slang"
+#if RAY_SHADOWS
+#include "_lit_rays.slang"
+#endif
 
 static const float PCSS_SEARCH_SCALE = 300.0;
 static const float PCSS_PENUMBRA_SCALE = 3000.0;
@@ -134,7 +137,19 @@ float cube_shadow(uint cube, float3 receiver) {
 }
 
 // How much of light `index` reaches the surface at `eye`: 1 where it casts no shadow.
+// Whether any light of the frame casts a shadow the surface is to be asked about.
+bool shadows_wanted() {
+#if RAY_SHADOWS
+    return ray_shadows.casting.x != 0u;
+#else
+    return shadows.params.x > 0.5;
+#endif
+}
+
 float shadow_factor(uint index, float3 eye, float3 normal) {
+#if RAY_SHADOWS
+    return traced_shadow(index, eye, normal);
+#else
     float3 receiver = eye + normal * shadows.params.y;
     uint slots = uint(shadows.params.x + 0.5);
     for (uint s = 0u; s < slots; s++) {
@@ -150,6 +165,7 @@ float shadow_factor(uint index, float3 eye, float3 normal) {
         return lerp(1.0, lit, shadows.info[s].z);
     }
     return 1.0;
+#endif
 }
 
 // `position` placed in the view of the draw's object block, which in a shadow pass is the light's.

@@ -56,6 +56,7 @@ from __future__ import annotations
 import contextlib
 from types import SimpleNamespace
 import functools
+import itertools
 import hashlib
 import operator
 import logging
@@ -70,7 +71,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory)
+    shadowcascades, webgpucrowd, webgpurayshadows, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.backends.webgpu import pipelines
@@ -106,15 +107,16 @@ __all__ = ['WebGPUPass']
 LIT_MODULE = 'pbr_lit'
 
 
-def lit_defines(layers: bool = True, blockers: bool = True) -> dict[str, int]:
-    """The definitions of the variant of :data:`LIT_MODULE` for a choice of ``layers`` and ``blockers``.
+def lit_defines(layers: bool = True, blockers: bool = True, rays: bool = False) -> dict[str, int]:
+    """The definitions of the variant of :data:`LIT_MODULE` for a choice of ``layers``, ``blockers`` and ``rays``.
 
     With ``layers`` false the module has no texture layer bindings and a chain reads white, for a device whose stages
     bind fewer than :data:`LIT_TEXTURES` textures (:func:`layers_fit`).  With ``blockers`` false a soft spot shadow
     filters over a fixed radius where the module would search the shadow map for the blockers, for a device that cannot
-    read a depth texture texel by texel.
+    read a depth texture texel by texel.  With ``rays`` its lights' shadows are traced
+    (:mod:`~OpenGLContext.passes.webgpurayshadows`), which Vulkan alone has.
     """
-    return {'LAYERS': int(layers), 'BLOCKERS': int(blockers)}
+    return {'LAYERS': int(layers), 'BLOCKERS': int(blockers), 'RAY_SHADOWS': int(rays)}
 
 
 #: The sampled textures the lit pipelines bind to the fragment stage: 13 in the object group, the shadow maps' 2 and the environment's 7.
@@ -993,13 +995,36 @@ class WebGPUPass:
         #: scope of an EnvironmentLight whose ``global`` is false.
         self._scopes = lightscope.ScopeMasks()
         self._environment_scope = lightscope.ScopeMasks()
+        #: Whether this frame's shadows are traced (``rayTracedShadows`` on a device with ray queries), the ray scene
+        #: and block they are traced with, and the lights of the main view that cast.
+        self._traced = False
+        self._rays: Optional[webgpurayshadows.RayShadows] = None
+        self._ray_mask = 0
 
     def lit_program(self, device: Device, vertex: str, fragment: Optional[str] = None) -> SourceProgram:
         """The lit surface's program with the entry points named, in the variant this pass's device takes."""
         return slang.module_program(device, LIT_MODULE, vertex=vertex, fragment=fragment,
-                                    defines=lit_defines(self._layers_bound, self._depth_loads))
+                                    defines=lit_defines(self._layers_bound, self._depth_loads, self._traced))
 
     # -- the frame ----------------------------------------------------------
+    @staticmethod
+    def traced_shadows(context: Any, device: Device) -> bool:
+        """Whether the frames of ``context`` on ``device`` trace their shadows."""
+        return (device.ray_queries
+                and renderoptions.flag(context, 'rayTracedShadows', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_SHADOWS', False))
+                and renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)))
+
+    def upload_rays(self, device: Device, planned: '_Planned') -> None:
+        """The ray scene of the frame's casters: the triangle meshes that are not posed or waved by their vertex stage."""
+        if self._rays is None:
+            self._rays = webgpurayshadows.RayShadows(device)
+        main = (planned.stack or [planned])[0]
+        single = ((draw.mesh, world) for draw in main.casters
+                  if draw.kind == 'mesh' and draw.skin is None and not draw.waved for world in _placed_worlds(draw))
+        # Shapes drawn as one instanced batch are held apart, as columns of their places.
+        batched = ((batch.mesh, world) for batch in main.crowd_casters if batch.skin is None for world in batch.worlds)
+        self._rays.update(itertools.chain(single, batched), self._ray_mask)
+
     def __call__(self, context: Any) -> bool:
         """Draw the context's frame; False where there was none to draw.
 
@@ -1032,8 +1057,12 @@ class WebGPUPass:
             self._fit(device)
         self._layered = False
         self._begin_encoding()
+        self._traced = self.traced_shadows(context, device)
+        self._ray_mask = 0
         planned = self.prepare(context)
         self.upload(device, planned)
+        if self._traced:
+            self.upload_rays(device, planned)
         self._used_groups = {}
         frame = device.begin_frame()
         maps = self.shadow_maps(device, planned.shadows)
@@ -1825,6 +1854,8 @@ class WebGPUPass:
                      and len(lamps) < webgpuscene.MAX_LIGHTS)
         slots: dict[int, int] = {}
         lights = webgpuscene.light_records(lamps, headlight, slots)
+        if self._main_part:
+            self._ray_mask = webgpurayshadows.casting_mask(lamps, slots)
         # A light whose ``global`` is false lights only the descendants of its parent: each draw is told the lights it is outside.
         projector_block, projector_scopes = self.projectors(device, walked)
         self._scopes = lightscope.ScopeMasks(tuple(
@@ -2306,6 +2337,10 @@ class WebGPUPass:
         """
         memory = self._shadow_memory
         if not renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)):
+            memory.unshadowed()
+            return
+        if self._traced and not planned.node_casters:
+            # Every surface that reads shadows traces them; maps are drawn only for the layer nodes, which read maps.
             memory.unshadowed()
             return
         casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
@@ -4363,7 +4398,8 @@ class WebGPUPass:
     def pipeline(self, device: Device, system: Any, draw: _Draw) -> Pipeline:
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
-               draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving)
+               draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
+               self._traced)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -4446,6 +4482,8 @@ class WebGPUPass:
                     layouts = ()
                     groups = (FRAME_GROUP, WIRE_GROUP if draw.skin is None else SKINNED_WIRE_GROUP, SHADOW_GROUP, ENVIRONMENT_GROUP)
                     topology = PrimitiveTopology.LINE_LIST if draw.wire == 'line' else PrimitiveTopology.POINT_LIST
+                if self._traced:
+                    groups = (*groups, webgpurayshadows.GROUP)
 
             blend = BlendState.alpha_over() if draw.blended else None
             extra: tuple[TextureFormat, ...] = ()
@@ -4922,6 +4960,10 @@ class WebGPUPass:
                                               self.backdrop_texture(device), self.projector_texture(device),
                                               scatter, self.atlas_texture(device)),
                         functools.partial(self.environment_bindings, device, scatter), used))
+                    if self._traced:
+                        assert self._rays is not None
+                        encoder.set_bind_group(4, self.group_for(
+                            device, pipeline, 4, ('rays', kind, self._rays.serial), self._rays.bindings, used))
                 current = pipeline
                 bound = None
             self.bind_object(device, encoder, pipeline, draw, kind)
