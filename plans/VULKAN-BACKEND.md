@@ -2,7 +2,7 @@
 
 **Status:** spike on branch `vk-spike`, 2026-12-05. Not merged. It needs the
 PyOpenGL branch of the same name, which adds `OpenGL.vk`
-(`pyopengl/plans/VULKAN.md`), and `naga`. User documentation is
+(`pyopengl/plans/VULKAN.md`). User documentation is
 `docs/vulkan.rst`.
 
 **Goal:** the engine uses what Vulkan has and the other APIs lack, ray tracing
@@ -18,26 +18,29 @@ bindings: `OpenGL.vk`'s C implementation records a command-buffer call in 44 to
 |---|---|
 | backend object, registered as `vulkan` | `backends/vulkan/__init__.py` |
 | `Device` interface over Vulkan 1.3 | `backends/vulkan/device.py`, `formats.py` |
-| WGSL and GLSL to SPIR-V | `backends/vulkan/shaders.py` |
+| Slang modules to SPIR-V and WGSL; WGSL and GLSL to SPIR-V | `render/slang.py`, `backends/vulkan/shaders.py` |
+| shared memory, frames in flight, swapchain | `backends/vulkan/memory.py`, `submission.py`, `surface.py` |
 | acceleration structures and the tracing pipeline | `backends/vulkan/raytracing.py`, `shaders/vulkan/` |
 | the scenegraph drawn by tracing | `passes/vulkanraytracepass.py` |
-| offscreen window system | `windowsystem/vulkan.py`, `devicewindow.py` |
+| window systems | `windowsystem/vulkan.py`, `vulkanwindow.py`, `devicewindow.py` |
 | demo | `oglc-raytrace` (`bin/raytrace_demo.py`) |
 | tests | `tests/unit/test_vulkan_device.py`, `test_vulkan_raytracing.py`, `test_vulkan_parity.py`, `test_vulkan_without_wgpu.py`, the device conformance cases |
 
 ## Decisions
 
 - **The raster pass is the WebGPU one.** `WebGPUPass` draws through the device
-  interface alone, so a Vulkan context runs it with the same WGSL, translated
-  to SPIR-V as each pipeline is made. This keeps two hand-written shader sets
-  (`RENDERING-BACKENDS.md`) and adds none.
-- **naga translates**, run as a program. It is the translator wgpu uses, and
-  version 29.0.3 matches `wgpu` 0.33.0. A translation takes about 20 ms for the
-  lit surface and is kept for the process.
+  interface alone, so a Vulkan context runs it.
+- **Slang is the source of the WebGPU and Vulkan shaders** (2026-12-05),
+  built to WGSL and SPIR-V in `shaders/compiled` and committed
+  (`render/slang.py`). It replaces the hand-written WGSL of
+  `RENDERING-BACKENDS.md`'s two sources; the GL family's GLSL is unchanged.
+  The X3D volume shaders, generated at run time, stay WGSL, which naga
+  translates on Vulkan.
 - **Ray tracing is an option of the context** (`rayTracing`), with its own GLSL
   shaders, shipped as SPIR-V.
-- **Synchronisation is coarse**: a full barrier between uses, textures resting
-  in one layout, and `submit` waiting.
+- **Frames in flight**: two, with what the host writes meanwhile staged ahead
+  of the next submission (`backends/vulkan/submission.py`). Barriers are
+  whole-pipeline between uses.
 
 ## Measured, 2026-12-05
 
@@ -80,9 +83,10 @@ Proposed from that, not yet agreed:
 
 Order of work:
 
-1. A window with a swapchain, and frames in flight. A default target needs both.
-2. Memory suballocation, and barriers from declared pass inputs and outputs.
-3. The shader language, settled before new shaders are written (below).
+1. Done: a window with a swapchain, and frames in flight.
+2. Memory suballocation is done; barriers from declared pass inputs and outputs
+   are not.
+3. Done: Slang.
 4. GPU-driven drawing. 2,000 distinct boxes take 52 ms a frame, which per-object
    Python work is the likely cause of; profile before designing. It is the item
    WebGPU and GL 4.3 or later would gain from too: one layout of instance and
@@ -92,50 +96,63 @@ Order of work:
 6. What users install: a PyOpenGL release with `OpenGL.vk` and its `.pyi` stubs,
    and the shader compiler or its built output.
 
-## Shader language, under consideration
+## Shader language: what slangc 2026.12 needed
 
-Probed 2026-12-05 with `naga` 29.0.3 and `slangc` 2026.12 on small shaders.
+- `SV_InstanceID` and `SV_VertexID` subtract the base on Vulkan and not on
+  WebGPU: the modules use the `SV_Vulkan*` forms.
+- WGSL output of a negated vector loses the parentheses of its operand;
+  `render/slang.py` puts them back (`_whole_negations`).
+- There is no spelling for an invariant position, so a module that asks
+  (`// invariant: position`) has it added to the output.
+- SPIR-V is built with `-O0`, without which a few pictures differed from
+  WebGPU's by a level.
+- GLSL output is `#version 450` only.
 
-| need | WGSL through naga | Slang |
-|---|---|---|
-| ray queries in a raster shader | valid SPIR-V | not probed |
-| ray tracing pipeline to SPIR-V | refused by validation (wgpu's changelog lists SPIR-V output in 30.0.0) | valid SPIR-V |
-| sized binding arrays | valid SPIR-V | not probed |
-| buffer device addresses | WGSL has no pointer from an address | not probed |
-| WGSL output | | accepted by naga; `override` constants carried; comparison sampling needs the `DepthTexture*` types |
-| GLSL output | | `#version 450` only: a `glsl_330` profile is upgraded |
+## Trying the branch on another machine
 
-The Vulkan device takes SPIR-V from any source, so a Vulkan-only pass is not
-held to WGSL: the tracer's shaders are GLSL. The limit applies to a Vulkan-only
-feature added inside a shader the raster pass shares with WebGPU.
+Both repositories have a `vk-spike` branch. Python 3.12, a current graphics
+driver (it carries the Vulkan loader), git, and on Windows the Visual Studio
+C++ Build Tools, which compile PyOpenGL's C dispatch. In PowerShell:
 
-Slang would suit WebGPU and Vulkan, replacing the 6,600 lines of WGSL, with the
-GL family's GLSL (8,100 lines) still written by hand, where it is also what a
-reader learning GLSL reads. It would revisit "two hand-written sources" in
-`RENDERING-BACKENDS.md` only as to which the second one is. To settle before
-porting: the shaders composed at run time (`volumewgsl.py`, the `conditioned`
-defines), whether the compiler runs for users or its output ships built, and how
-readable a compile error is. A first port of one self-contained pass, held by
-the parity cases, would answer them.
+```powershell
+py -3.12 -m venv vk
+vk\Scripts\Activate.ps1
+$env:PYOPENGL_REQUIRE_C_DISPATCH = "1"
+pip install --pre "PyOpenGL @ git+https://github.com/mcfletch/pyopengl@vk-spike" "PyOpenGL-accelerate @ git+https://github.com/mcfletch/pyopengl@vk-spike#subdirectory=accelerate" "OpenGLContext[webgpu,glfw] @ git+https://github.com/mcfletch/openglcontext@vk-spike"
+oglc-raytrace -o metals.png
+```
+
+`PYOPENGL_REQUIRE_C_DISPATCH=1` makes the install fail where the C code does
+not compile, which would otherwise fall back to ctypes. The window:
+
+```powershell
+$env:OPENGLCONTEXT_API = "vulkan"
+$env:OPENGLCONTEXT_BACKEND = "glfw"
+oglc-view model.glb
+```
+
+`OPENGLCONTEXT_VULKAN_VALIDATION=1` with the Vulkan SDK installed reports the
+validation layer's errors. The engine's shaders ship built, so no shader
+compiler is needed, except to draw X3D volumes on Vulkan, which needs `naga`
+(`cargo install naga-cli`). The tests are run from a clone of the branch:
+`pytest tests/unit/test_vulkan_device.py tests/unit/test_vulkan_window.py`
+(the window test needs `xvfb-run` and is skipped without it).
 
 ## Open
 
-- Frames in flight. `submit` waits, so a program drawing back to back loses the
-  overlap of CPU and GPU: `gallery.glb` takes 4.5 ms a frame on Vulkan and
-  2.7 ms on WebGPU. It needs buffer and texture writes staged behind the frames
-  in flight, and destruction held until their fences signal.
-- A window: surface and swapchain as a `render.device.Surface`, which
-  `webgpupresent.py` already presents through.
-- naga for users: a wheel carrying the translator, or SPIR-V built with the
-  package for every shader the pass composes.
+- Barriers per use, in place of whole-pipeline ones.
+- A window on macOS (a Metal layer, through MoltenVK).
+- A second queue for compute and transfers.
+- Volume shaders in Slang, which needs the compiler at run time or the plans
+  built ahead.
+- A compiler for users who change shaders, and naga for volumes: neither
+  installs with the package.
 - The WebGPU suite run against Vulkan in the repository, not by a scratch
-  plugin: the tests that read `wgpu` internals need a device-neutral read-back.
+  plugin.
 - The chapel difference between desktop GL and the device pass.
 - Textures, vertex colours, transparency, fog and environment light in the
   tracer; skinned and deforming meshes (acceleration structure refits).
 - Per-frame cost of the tracer on large scenes: it walks the scenegraph and
   asks each geometry for its arrays every frame.
-- Memory suballocation.
-- A hybrid: traced shadows or reflections over a raster frame.
 - The `pyproject.toml` floor on PyOpenGL waits for a PyOpenGL release with
   `OpenGL.vk`.

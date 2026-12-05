@@ -538,7 +538,7 @@ OpenGLContext/
 │   ├── webgpucrowd.py  # A crowd's figures on WebGPU kept as columns from frame to
 │   │                 # frame, drawn as instanced groups -- no device
 │   ├── webgputemporal.py  # temporalAA on WebGPU: the scene target, the history and the
-│   │                 # resolve, with shaders/taa_resolve.slang -- docs/renderapi.rst#webgpu-temporal
+│   │                 # resolve, with shaders/slang/taa_resolve.slang -- docs/renderapi.rst#webgpu-temporal
 │   ├── webgpugbuffer.py  # The G-buffer on WebGPU: its five attachments and the entries of
 │   │                 # pbr_lit.slang that write them -- docs/renderapi.rst#webgpu-screen-space
 │   ├── webgpumotion.py  # The motion of the shapes that move on their own on WebGPU: which
@@ -547,14 +547,14 @@ OpenGLContext/
 │   │                 # the joint palette of the frame before among them -- docs/renderapi.rst#webgpu-motion
 │   ├── webgpuscreenpass.py  # A full-screen draw over textures read texel by texel, with
 │   │                 # shaders/slang/_fullscreen.slang: what the screen-space passes are built from
-│   ├── webgpuambientocclusion.py  # ambientOcclusion on WebGPU, with shaders/gtao.slang and
+│   ├── webgpuambientocclusion.py  # ambientOcclusion on WebGPU, with shaders/slang/gtao.slang and
 │   │                 # ao_apply.slang -- docs/renderapi.rst#webgpu-screen-space
 │   ├── webgpuframehistory.py  # The finished colour of the frame before on WebGPU, which the
 │   │                 # reflections and the bounce light shade with
-│   ├── webgpugi.py   # screenSpaceGI on WebGPU, with shaders/ssgi_*.slang
+│   ├── webgpugi.py   # screenSpaceGI on WebGPU, with shaders/slang/ssgi_*.slang
 │   │                 # -- docs/renderapi.rst#webgpu-screen-space
 │   ├── webgpureflections.py  # screenSpaceReflections on WebGPU: the nearest-depth pyramid,
-│   │                 # the trace, the filter and the correction, with shaders/hiz.slang and
+│   │                 # the trace, the filter and the correction, with shaders/slang/hiz.slang and
 │   │                 # ssr_*.slang -- docs/renderapi.rst#webgpu-screen-space
 │   └── webgpuoverlay.py  # The HUD and the overlay panels on WebGPU: the batches of
 │                     # ui/draw.py recorded into the frame, with shaders/slang/overlay.slang
