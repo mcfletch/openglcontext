@@ -1,0 +1,132 @@
+"""Ray scenes of the device interface on Vulkan: traced from a raster shader by ray query, with the validation layer watching."""
+import numpy as np
+import pytest
+
+pytest.importorskip('OpenGL.vk')
+
+from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
+from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
+from OpenGLContext.render.device import (  # noqa: E402 after the skip
+    AccelerationBinding, BindingKind, BindingLayout, BufferUsage, DeviceUnavailable, PipelineDescription,
+    RayGeometry, RayPlacement, ShaderStages, SourceProgram, TextureFormat, TextureUsage, VertexAttribute,
+    VertexFormat, VertexLayout,
+)
+from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
+
+# A ray down -z through each pixel of an 8x8 target spanning -1 to 1: red where it meets a triangle, with the
+# instance's data in green.
+LOOKING = """
+enable wgpu_ray_query;
+@group(0) @binding(0) var scene: acceleration_structure;
+@vertex fn place(@location(0) position: vec3<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(position, 1.0);
+}
+@fragment fn paint(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let origin = vec3<f32>(at.x / 4.0 - 1.0, 1.0 - at.y / 4.0, 1.0);
+    var query: ray_query;
+    rayQueryInitialize(&query, scene, RayDesc(0u, 0xffu, 0.001, 10.0, origin, vec3<f32>(0.0, 0.0, -1.0)));
+    while (rayQueryProceed(&query)) {}
+    let found = rayQueryGetCommittedIntersection(&query);
+    if (found.kind == RAY_QUERY_INTERSECTION_NONE) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+    return vec4<f32>(1.0, f32(found.instance_custom_data) / 255.0, 0.0, 1.0);
+}
+"""
+
+SQUARE = RayGeometry(
+    np.array([(-0.4, -0.4, 0), (0.4, -0.4, 0), (0.4, 0.4, 0), (-0.4, 0.4, 0)], np.float32),
+    np.array([(0, 1, 2), (0, 2, 3)], np.uint32))
+CORNERS = np.array([(-1, -1, 0.5), (1, -1, 0.5), (1, 1, 0.5), (-1, 1, 0.5)], np.float32)
+INDICES = np.array([0, 1, 2, 0, 2, 3], np.uint32)
+
+
+def moved(x, y):
+    """A row-vector transform that moves to (x, y)."""
+    matrix = np.eye(4)
+    matrix[3, :2] = (x, y)
+    return matrix
+
+
+@pytest.fixture(scope='module')
+def shared():
+    if not translator_found():
+        pytest.skip('no WGSL to SPIR-V translator (naga)')
+    reason = vulkan_unavailable()
+    if reason:
+        pytest.skip(reason)
+    device = VulkanDevice.create(validation=True)
+    if not device.ray_queries:
+        device.close()
+        pytest.skip('%s offers no ray queries' % (device.description,))
+    yield device
+    device.close()
+    assert not device.messages
+
+
+@pytest.fixture
+def device(shared):
+    before = len(shared.messages)
+    yield shared
+    assert not shared.messages[before:], 'the validation layer reported errors'
+
+
+def looked(device, scene):
+    """The picture of ``scene`` the rays of LOOKING see."""
+    pipeline = device.create_pipeline(PipelineDescription(
+        program=SourceProgram.of(LOOKING, vertex='place', fragment='paint'),
+        vertex_layouts=(VertexLayout(12, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0),)),),
+        bind_groups=((BindingLayout(0, BindingKind.ACCELERATION_STRUCTURE, ShaderStages.FRAGMENT),),),
+        color_formats=(TextureFormat.RGBA8_UNORM,)))
+    group = device.create_bind_group(pipeline, 0, [AccelerationBinding(0, scene)])
+    color = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
+    frame = device.begin_frame()
+    with frame.render_pass(color) as pass_:
+        pass_.set_pipeline(pipeline)
+        pass_.set_bind_group(0, group)
+        pass_.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=CORNERS))
+        pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=INDICES))
+        pass_.draw_indexed(6)
+    device.submit(frame)
+    return device.read_texture(color)
+
+
+def test_a_placed_triangle_is_found_with_its_data(device):
+    scene = device.create_ray_scene()
+    assert scene.set([RayPlacement(SQUARE, moved(-0.5, 0.5), data=7), RayPlacement(SQUARE, moved(0.5, -0.5), data=200)])
+    picture = looked(device, scene)
+    assert tuple(picture[1, 1]) == (255, 7, 0, 255)
+    assert tuple(picture[6, 6]) == (255, 200, 0, 255)
+    assert tuple(picture[1, 6]) == (0, 0, 0, 255)
+
+
+def test_a_scene_is_built_again_only_when_it_changes(device):
+    scene = device.create_ray_scene()
+    placements = [RayPlacement(SQUARE, moved(-0.5, 0.5))]
+    assert scene.set(placements)
+    assert not scene.set([RayPlacement(SQUARE, moved(-0.5, 0.5))])
+    assert scene.set([RayPlacement(SQUARE, moved(0.5, 0.5))])
+    assert looked(device, scene)[1, 6, 0] == 255
+
+
+def test_an_empty_scene_has_nothing_to_find(device):
+    scene = device.create_ray_scene()
+    scene.set([])
+    assert (looked(device, scene)[..., 0] == 0).all()
+
+
+def test_a_device_with_ray_queries_off_makes_no_scene():
+    reason = vulkan_unavailable()
+    if reason:
+        pytest.skip(reason)
+    device = VulkanDevice.create(ray_tracing=False)
+    try:
+        assert not device.ray_queries
+        with pytest.raises(DeviceUnavailable, match='traces no rays'):
+            device.create_ray_scene()
+    finally:
+        device.close()
+
+
+def test_a_scene_is_bound_after_it_is_set(device):
+    scene = device.create_ray_scene()
+    with pytest.raises(ValueError, match='after set'):
+        looked(device, scene)

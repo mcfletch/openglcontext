@@ -124,7 +124,7 @@ OpenGLContext/
 │   ├── vulkan/       # Vulkan 1.3 through OpenGL.vk: device.py (render/device.py's
 │   │                 # Device), memory.py (resources in shared blocks, no API),
 │   │                 # submission.py (frames in flight and uploads), surface.py
-│   │                 # (the swapchain), shaders.py (WGSL and GLSL to SPIR-V, with naga and
+│   │                 # (the swapchain), acceleration.py (ray scenes), shaders.py (WGSL and GLSL to SPIR-V, with naga and
 │   │                 # glslang), raytracing.py (RayTracer: acceleration structures,
 │   │                 # the pipeline over shaders/vulkan/), formats.py (the enums as
 │   │                 # Vulkan's) -- docs/vulkan.rst

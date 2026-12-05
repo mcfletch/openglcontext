@@ -123,6 +123,26 @@ follows.
 
    context.backend.drawing_pass(context).bounces = 4
 
+Ray queries
+~~~~~~~~~~~
+
+Where :py:attr:`Device.ray_queries` is true, a shader traces rays against a
+:py:class:`~OpenGLContext.render.device.RayScene` from any stage:
+
+.. code-block:: python
+
+   from OpenGLContext.render.device import AccelerationBinding, RayGeometry, RayPlacement
+
+   scene = device.create_ray_scene()
+   scene.set([RayPlacement(RayGeometry(positions, indices), transform, data=7)])
+   group = device.create_bind_group(pipeline, 0, [AccelerationBinding(0, scene)])
+
+The slot is a ``BindingKind.ACCELERATION_STRUCTURE``. A geometry is built into
+what rays traverse once, and kept while the ``RayGeometry`` is; the scene is
+built again when ``set`` is given other placements, after which the bind groups
+naming it are made again. ``data`` is what a shader reads as the instance's
+custom index.
+
 .. _vulkan-speed:
 
 Speed

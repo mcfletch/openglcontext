@@ -21,6 +21,7 @@ import numpy as np
 from OpenGL import vk
 
 from OpenGLContext.backends.vulkan import shaders
+from OpenGLContext.backends.vulkan.acceleration import Structure, bottom_level, top_level
 from OpenGLContext.backends.vulkan.device import VulkanBuffer, VulkanDevice, VulkanTexture
 from OpenGLContext.render.device import BufferUsage, DeviceUnavailable, TextureUsage
 
@@ -107,62 +108,12 @@ def _aligned(value: int, alignment: int) -> int:
     return (value + alignment - 1) // alignment * alignment
 
 
-class _Structure:
-    """An acceleration structure and the buffers it is built from and lives in."""
-
-    def __init__(self, tracer: RayTracer, kind: int, geometry: Any, count: int, inputs: Sequence[VulkanBuffer]) -> None:
-        device = tracer.device
-        handle = device.handle
-        info = vk.VkAccelerationStructureBuildGeometryInfoKHR(
-            type=kind, flags=vk.VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR,
-            mode=vk.VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR, pGeometries=[geometry])
-        sizes = vk.vkGetAccelerationStructureBuildSizesKHR(
-            handle, vk.VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, info, [count])
-        self.inputs = tuple(inputs)
-        self.storage = device.create_buffer(
-            BufferUsage.STORAGE, sizes.accelerationStructureSize, device_address=True,
-            extra_usage=vk.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR)
-        structure = vk.vkCreateAccelerationStructureKHR(handle, vk.VkAccelerationStructureCreateInfoKHR(
-            buffer=self.storage.handle, size=sizes.accelerationStructureSize, type=kind))
-        device.own(self, lambda: vk.vkDestroyAccelerationStructureKHR(handle, structure))
-        self.handle = structure
-        scratch = device.create_buffer(
-            BufferUsage.STORAGE, sizes.buildScratchSize + tracer.scratch_alignment, device_address=True)
-        info.dstAccelerationStructure = structure
-        info.scratchData = vk.VkDeviceOrHostAddressKHR(
-            deviceAddress=_aligned(scratch.address, tracer.scratch_alignment))
-        ranges = vk.VkAccelerationStructureBuildRangeInfoKHR(primitiveCount=count)
-        with device.immediate() as commands:
-            device.barrier(commands)
-            vk.vkCmdBuildAccelerationStructuresKHR(commands, 1, [info], [ranges])
-            device.barrier(commands)
-        self.address = vk.vkGetAccelerationStructureDeviceAddressKHR(
-            handle, vk.VkAccelerationStructureDeviceAddressInfoKHR(accelerationStructure=structure))
-
-
 class _Mesh:
-    """A :class:`RayMesh` on the device: its buffers and bottom level structure."""
+    """A :class:`RayMesh` on the device: its bottom level structure, and the normals the hit shader reads."""
 
-    def __init__(self, tracer: RayTracer, mesh: RayMesh) -> None:
-        device = tracer.device
-        inputs = vk.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
-        positions = device.create_buffer(
-            BufferUsage.STORAGE, data=mesh.positions, device_address=True, extra_usage=inputs)
-        self.indices = device.create_buffer(
-            BufferUsage.STORAGE, data=mesh.indices, device_address=True, extra_usage=inputs)
+    def __init__(self, device: VulkanDevice, mesh: RayMesh) -> None:
+        self.structure, _positions, self.indices = bottom_level(device, mesh.positions, mesh.indices)
         self.normals = device.create_buffer(BufferUsage.STORAGE, data=mesh.normals, device_address=True)
-        geometry = vk.VkAccelerationStructureGeometryKHR(
-            geometryType=vk.VK_GEOMETRY_TYPE_TRIANGLES_KHR,
-            geometry=vk.VkAccelerationStructureGeometryDataKHR(
-                triangles=vk.VkAccelerationStructureGeometryTrianglesDataKHR(
-                    vertexFormat=vk.VK_FORMAT_R32G32B32_SFLOAT,
-                    vertexData=vk.VkDeviceOrHostAddressConstKHR(deviceAddress=positions.address),
-                    vertexStride=12, maxVertex=len(mesh.positions) - 1, indexType=vk.VK_INDEX_TYPE_UINT32,
-                    indexData=vk.VkDeviceOrHostAddressConstKHR(deviceAddress=self.indices.address))),
-            flags=vk.VK_GEOMETRY_OPAQUE_BIT_KHR)
-        self.structure = _Structure(
-            tracer, vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, geometry, len(mesh.indices),
-            (positions, self.indices))
 
 
 class RayTracer:
@@ -173,13 +124,11 @@ class RayTracer:
         if not device.ray_tracing:
             raise DeviceUnavailable('%s offers no Vulkan ray tracing' % (device.description,))
         self.device = device
-        structure_properties = vk.VkPhysicalDeviceAccelerationStructurePropertiesKHR()
-        pipeline_properties = vk.VkPhysicalDeviceRayTracingPipelinePropertiesKHR(pNext=structure_properties)
+        pipeline_properties = vk.VkPhysicalDeviceRayTracingPipelinePropertiesKHR()
         vk.vkGetPhysicalDeviceProperties2(device.physical, vk.VkPhysicalDeviceProperties2(pNext=pipeline_properties))
-        self.scratch_alignment = max(1, structure_properties.minAccelerationStructureScratchOffsetAlignment)
         self._meshes: weakref.WeakKeyDictionary[RayMesh, _Mesh] = weakref.WeakKeyDictionary()
         self._signature: tuple[Any, ...] = ()
-        self._top: _Structure | None = None
+        self._top: Structure | None = None
         self._built: list[_Mesh] = []
         self._records: VulkanBuffer | None = None
         self._create_pipeline()
@@ -266,35 +215,21 @@ class RayTracer:
             for each in instances)
         if self._top is not None and signature == self._signature:
             return False
-        placements = (vk.VkAccelerationStructureInstanceKHR * max(len(instances), 1))()
         records = np.zeros(max(len(instances), 1), dtype=_INSTANCE_RECORD)
         built = []
         for number, each in enumerate(instances):
             made = self._meshes.get(each.mesh)
             if made is None:
-                made = self._meshes[each.mesh] = _Mesh(self, each.mesh)
+                made = self._meshes[each.mesh] = _Mesh(self.device, each.mesh)
             built.append(made)
-            matrix = np.asarray(each.transform, dtype=np.float32).T[:3]
-            placements[number] = vk.VkAccelerationStructureInstanceKHR(
-                transform=vk.VkTransformMatrixKHR(matrix=matrix), instanceCustomIndex=number, mask=0xFF,
-                flags=vk.VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR,
-                accelerationStructureReference=made.structure.address)
             material = each.material
             records[number] = (
                 made.normals.address, made.indices.address, (*material.base, material.metallic),
                 (*material.emissive, material.roughness), (1.0 if material.unlit else 0.0, 0.0, 0.0, 0.0))
-        placed = self.device.create_buffer(
-            BufferUsage.STORAGE, data=memoryview(placements).cast('B'), device_address=True,
-            extra_usage=vk.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR)
-        geometry = vk.VkAccelerationStructureGeometryKHR(
-            geometryType=vk.VK_GEOMETRY_TYPE_INSTANCES_KHR,
-            geometry=vk.VkAccelerationStructureGeometryDataKHR(
-                instances=vk.VkAccelerationStructureGeometryInstancesDataKHR(
-                    data=vk.VkDeviceOrHostAddressConstKHR(deviceAddress=placed.address))))
-        self._top = _Structure(
-            self, vk.VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, geometry, len(instances),
-            [placed])
-        # The bottom level structures live as long as the top level one names them.
+        self._top = top_level(self.device, [
+            (made.structure, np.asarray(each.transform, dtype=np.float32), number)
+            for number, (made, each) in enumerate(zip(built, instances, strict=True))])
+        # The normals live as long as the top level structure the hit shader reads them with.
         self._built = built
         self._records = self.device.create_buffer(BufferUsage.STORAGE, data=records.tobytes())
         self._signature = signature
