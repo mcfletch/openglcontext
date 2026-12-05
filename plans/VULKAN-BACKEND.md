@@ -60,6 +60,32 @@ lock: the demo scene (5 instances, 1,336 triangles, 2 lights) takes 11 ms for
 the first frame and 1 ms for the next; `tests/gallery/gallery.glb` (275
 instances, 2.1 million triangles, 1 light) 50 ms and 21 ms.
 
+## Shader language, under consideration
+
+Probed 2026-12-05 with `naga` 29.0.3 and `slangc` 2026.12 on small shaders.
+
+| need | WGSL through naga | Slang |
+|---|---|---|
+| ray queries in a raster shader | valid SPIR-V | not probed |
+| ray tracing pipeline to SPIR-V | refused by validation (wgpu's changelog lists SPIR-V output in 30.0.0) | valid SPIR-V |
+| sized binding arrays | valid SPIR-V | not probed |
+| buffer device addresses | WGSL has no pointer from an address | not probed |
+| WGSL output | | accepted by naga; `override` constants carried; comparison sampling needs the `DepthTexture*` types |
+| GLSL output | | `#version 450` only: a `glsl_330` profile is upgraded |
+
+The Vulkan device takes SPIR-V from any source, so a Vulkan-only pass is not
+held to WGSL: the tracer's shaders are GLSL. The limit applies to a Vulkan-only
+feature added inside a shader the raster pass shares with WebGPU.
+
+Slang would suit WebGPU and Vulkan, replacing the 6,600 lines of WGSL, with the
+GL family's GLSL (8,100 lines) still written by hand, where it is also what a
+reader learning GLSL reads. It would revisit "two hand-written sources" in
+`RENDERING-BACKENDS.md` only as to which the second one is. To settle before
+porting: the shaders composed at run time (`volumewgsl.py`, the `conditioned`
+defines), whether the compiler runs for users or its output ships built, and how
+readable a compile error is. A first port of one self-contained pass, held by
+the parity cases, would answer them.
+
 ## Open
 
 - Frames in flight. `submit` waits, so a program drawing back to back loses the
