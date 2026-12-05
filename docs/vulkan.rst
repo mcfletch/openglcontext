@@ -7,9 +7,8 @@ Vulkan
 
 A context made with ``api='vulkan'`` draws on a Vulkan 1.3 device through
 :py:mod:`OpenGL.vk`. It draws its scene with the same raster pass and the same
-shaders as ``api='webgpu'``, or by ray tracing where ``rayTracing`` is on. The
-context renders offscreen: there is no window, and the finished frame is read
-back.
+shaders as ``api='webgpu'``, or by ray tracing where ``rayTracing`` is on. It
+renders offscreen, with the finished frame read back, or into a GLFW window.
 
 Requirements
 ------------
@@ -49,8 +48,22 @@ Drawing a scene
    context.releaseWindow()
 
 ``OPENGLCONTEXT_API=vulkan`` names the API for a run, as for the others.
-``windowsystem`` may be left out unless ``OPENGLCONTEXT_BACKEND`` names a GL
-toolkit.
+
+.. _vulkan-window:
+
+A window
+--------
+
+``windowsystem='glfw'``, or ``OPENGLCONTEXT_BACKEND=glfw``, presents the frames
+to a GLFW window through a swapchain, with the events, resizing and vsync of the
+other GLFW contexts:
+
+.. code-block:: console
+
+   $ OPENGLCONTEXT_API=vulkan OPENGLCONTEXT_BACKEND=glfw oglc-view model.glb
+
+Windows, X11 and Wayland windows are presented to. macOS is not: its surface
+needs a Metal layer.
 
 What the raster pass draws
 --------------------------
@@ -164,7 +177,8 @@ Using the device and the tracer directly
 :py:class:`~OpenGLContext.backends.vulkan.device.VulkanDevice` implements the
 engine's :py:class:`~OpenGLContext.render.device.Device` interface: buffers,
 textures, samplers, render and compute pipelines, bind groups, frames,
-readback and GPU timers. Its programs are WGSL, or Vulkan GLSL
+readback, GPU timers and surfaces. ``submit`` does not wait: up to two frames
+run while the next is recorded. Its programs are SPIR-V, WGSL, or Vulkan GLSL
 (``layout(set = group, binding = slot)``, separate textures and samplers).
 Clip space is y up with depth 0 to 1.
 
@@ -194,10 +208,8 @@ its material changes.
 Limits
 ------
 
-* There is no window or swapchain.
-* ``submit`` waits for the GPU, so frames are not in flight together.
-* Each resource has a memory allocation of its own, which drivers limit in
-  number.
+* No window on macOS.
+* One graphics and compute queue.
 
 The ray tracing shaders are in ``OpenGLContext/shaders/vulkan``, each with its
 compiled ``.spv``; ``python -m OpenGLContext.backends.vulkan.shaders``
