@@ -24,7 +24,7 @@ for this one is that it matches it.
 :class:`SkeletonCompute` is what the crowd talks to, and what the two implementations share: the packing of
 skins and clips into the flat tables a compute shader reads.  :class:`GPUSkeleton` runs the GLSL compute
 shaders of the shader directory; :class:`~OpenGLContext.character.webgpuskeleton.WebGPUSkeleton` runs the
-WGSL ones on a WebGPU device.  :func:`skeleton_for` chooses by the context's API.
+Slang modules on a WebGPU or Vulkan device.  :func:`skeleton_for` chooses by the context's API.
 
 Matrices keep the renderer's row-vector convention (``p * M``, ``world = local
 * parent``). A GLSL ``mat4`` holds the transpose of such a matrix -- its

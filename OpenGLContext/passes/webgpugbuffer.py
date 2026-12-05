@@ -8,7 +8,7 @@ the targets of :class:`GBufferTextures`, through the entries ``fragment_gbuffer`
 so a pixel no opaque lit draw owns keeps surface class 0.
 
 Terrain and the vegetation meshes and clumps, which draw with shaders of their own, are drawn in the pass too, through the ``*_gbuffer`` fragment
-entries of ``shaders/terrain.wgsl`` and ``shaders/vegetation.wgsl`` (``NodeDraw.gbuffer``), which write what ``shaders/_layer_gbuffer_inc.wgsl`` holds:
+entries of ``shaders/slang/terrain.slang`` and ``vegetation.slang`` (``NodeDraw.gbuffer``), which write what ``_layer_gbuffer.slang`` holds:
 class 1, the normal, roughness 0.9, no metal and the ambient light times the exposure, as the GL layers' ``_layer_gbuffer_inc.glsl`` does.
 Vegetation cards write none.
 

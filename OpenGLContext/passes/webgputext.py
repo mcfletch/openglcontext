@@ -22,7 +22,6 @@ import numpy as np
 
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import webgpunodes
-from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, BufferBinding, Device, Pipeline, PrimitiveTopology, RenderPassEncoder,
     SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
@@ -213,7 +212,7 @@ class BitmapText:
 
             state = PipelineState(topology=PrimitiveTopology.TRIANGLE_LIST, blend=BLEND_ALPHA)
             found = self._pipelines[key] = self.device.create_pipeline(pipelines.description(
-                state, shader=wgsl_source('overlay.wgsl'), vertex_entry='overlay_vertex', fragment_entry='overlay_fragment',
+                state, program=webgpuoverlay.overlay_program(self.device),
                 vertex_layouts=(webgpuoverlay.VERTEX_LAYOUT,), bind_groups=(_GLYPH_GROUP,), color_format=target.color_format,
                 depth_format=target.depth_format))
         return found

@@ -2,7 +2,7 @@
 
 :class:`~OpenGLContext.passes.ibl.IBLProbe` builds these for GL; this module builds the same three
 textures on a :class:`~OpenGLContext.render.device.Device`, with the render passes of
-``shaders/ibl.wgsl``, so a surface reads them as ``pbr.frag``'s ``iblMode`` 2 does.
+``shaders/slang/ibl.slang``, so a surface reads them as ``pbr.frag``'s ``iblMode`` 2 does.
 
 * the irradiance map: a cube of 32 texels a side, the cosine-weighted hemisphere about each
   direction, in the units ``pbr.frag`` multiplies by the albedo (irradiance over pi);
@@ -26,8 +26,9 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGLContext.passes import webgpuscene
-from OpenGLContext.passes.shadersource import SHADER_DIR, wgsl_source
+from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.backends.webgpu import pipelines
+from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.render.device import (
     BindingKind, BindingLayout, BufferBinding, BufferUsage, Device, Frame, Pipeline, Sampler, SamplerBinding,
@@ -39,7 +40,7 @@ log = logging.getLogger(__name__)
 __all__ = [
     'BRDF_SIZE', 'ENVIRONMENT_GROUP', 'ENV_SIZE', 'EnvironmentSource', 'IRRADIANCE_SIZE', 'PREFILTER_LEVELS',
     'PREFILTER_SIZE', 'Probe', 'build_probe', 'choose_source', 'dummy_probe_textures', 'float_mip_chain',
-    'half_faces', 'shader_source', 'turn_columns', 'convolve_cube', 'upload_light',
+    'half_faces', 'turn_columns', 'convolve_cube', 'upload_light',
 ]
 
 #: The sizes the GL probe builds, which ``IBLProbe`` states.
@@ -62,16 +63,6 @@ ENVIRONMENT_GROUP = (
     BindingLayout(2, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
     BindingLayout(3, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
 )
-
-_SHADER: Optional[str] = None
-
-
-def shader_source() -> str:
-    """The WGSL of the probe's passes, read once."""
-    global _SHADER
-    if _SHADER is None:
-        _SHADER = wgsl_source('ibl.wgsl', 'brdf_terms.wgsl')
-    return _SHADER
 
 
 @dataclass(frozen=True)
@@ -262,7 +253,7 @@ class _Recorder:
             if self.layouts[entry]:
                 groups.append(self.layouts[entry])
             self.pipelines[entry] = self.device.create_pipeline(pipelines.description(
-                PipelineState(), shader=shader_source(), vertex_entry='screen_vertex', fragment_entry=entry,
+                PipelineState(), program=slang.module_program(self.device, 'ibl', vertex='screen_vertex', fragment=entry),
                 bind_groups=tuple(groups), color_format=FORMAT))
         return self.pipelines[entry]
 

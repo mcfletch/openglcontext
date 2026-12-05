@@ -298,7 +298,7 @@ DISPLAY_BYTES = 48
 
 
 def display_block(frame: NodeFrame, scene_fog_only: bool = False) -> bytes:
-    """The display and fog of ``frame`` as the three ``vec4`` of ``layer_display.wgsl``'s ``LayerDisplay``.
+    """The display and fog of ``frame`` as the three ``float4`` of ``_layer_display.slang``'s ``LayerDisplay``.
 
     The rows are ``(exposure, tone curve code, 1 where colours are written encoded to sRGB, 1 for a document)``,
     the fog colour with its density, and the fog mode in x with 1 in y where the frame is linear HDR.  With ``scene_fog_only`` the fog is the scene's own Fog and none where the scene binds

@@ -1,11 +1,11 @@
 """Composing a crowd's skeletons and joint palettes on a WebGPU device.
 
 :class:`WebGPUSkeleton` is :class:`~OpenGLContext.character.gpuskeleton.GPUSkeleton` on the WebGPU
-device's compute passes: the same three dispatches over the same tables, with the shaders in WGSL
-(``skeleton_world.wgsl``, ``skeleton_palette.wgsl``, ``pose_blend.wgsl``, each after
-``_skeleton_inc.wgsl``).  Per frame the pose, or the clips being played, is the only thing that
-crosses to the device; the palettes are written into the storage buffer of the device's
-:class:`~OpenGLContext.passes.webgpuskin.SkinPalette`, which the skinned vertex stage reads.
+device's compute passes: the same three dispatches over the same tables, with the Slang modules
+``skeleton_world``, ``skeleton_palette`` and ``pose_blend`` of ``shaders/slang``.  Per frame the pose,
+or the clips being played, is the only thing that crosses to the device; the palettes are written into
+the storage buffer of the device's :class:`~OpenGLContext.passes.webgpuskin.SkinPalette`, which the
+skinned vertex stage reads.
 
 Each call that dispatches submits its own frame, so the palette is written before the render frame
 that draws it, which the device's queue runs afterwards.
@@ -20,18 +20,18 @@ import numpy as np
 
 from OpenGLContext.character import gpuskeleton
 from OpenGLContext.character.gpuskeleton import GROUP, SkeletonCompute
-from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpuskin import SkinPalette
+from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, ComputePipelineDescription, Device,
-    Pipeline, ShaderStages, SourceProgram,
+    Pipeline, ShaderStages,
 )
 
 log = logging.getLogger(__name__)
 
 __all__ = ['WebGPUSkeleton']
 
-#: Bytes of the ``Skeleton`` record of ``_skeleton_inc.wgsl``: eight 32-bit integers.
+#: Bytes of the ``Skeleton`` record of ``_skeleton.slang``: eight 32-bit integers.
 RECORD_BYTES = 32
 
 #: The storage buffers one dispatch of the blend reads and writes; a device that allows fewer to a stage cannot run it.
@@ -58,11 +58,11 @@ def _layout(reads: int, writes: Sequence[int] = ()) -> tuple[BindingLayout, ...]
                         for index in range(1, reads + 1)))
 
 
-#: The pipelines, by name: the entry point, the shader files, and the bind group.
+#: The pipelines, by name: the module, its entry point, and the bind group.
 _PIPELINES = {
-    'world': ('compose_worlds', ('_skeleton_inc.wgsl', 'skeleton_world.wgsl'), _layout(3, (3,))),
-    'palette': ('compose_palette', ('_skeleton_inc.wgsl', 'skeleton_palette.wgsl'), _layout(6, (6,))),
-    'blend': ('blend_pose', ('_skeleton_inc.wgsl', 'pose_blend.wgsl'), _layout(10, (1,))),
+    'world': ('skeleton_world', 'compose_worlds', _layout(3, (3,))),
+    'palette': ('skeleton_palette', 'compose_palette', _layout(6, (6,))),
+    'blend': ('pose_blend', 'blend_pose', _layout(10, (1,))),
 }
 
 #: The tables each pipeline binds, in binding order from 1.
@@ -97,7 +97,7 @@ class _Table:
 
 
 class WebGPUSkeleton(SkeletonCompute):
-    """The skeleton and palette arithmetic of one crowd, run by WGSL compute passes on a device.
+    """The skeleton and palette arithmetic of one crowd, run by compute passes on a device.
 
     Built for one rig layout and reused; :meth:`run` takes a frame's poses and the skins to write, and
     leaves the palettes on the device.
@@ -133,9 +133,9 @@ class WebGPUSkeleton(SkeletonCompute):
                     and int(getattr(self.device, 'storage_stage_limit', 0)) >= BLEND_BUFFERS):
                 names.append('blend')
             for name in names:
-                entry, files, group = _PIPELINES[name]
+                module, entry, group = _PIPELINES[name]
                 self._pipelines[name] = self.device.create_compute_pipeline(
-                    ComputePipelineDescription(SourceProgram.of(wgsl_source(*files), compute=entry), (group,)))
+                    ComputePipelineDescription(slang.module_program(self.device, module, compute=entry), (group,)))
             for table in {each for name in names for each in _BOUND[name]} - {'palette'}:
                 self._tables[table] = _Table(self.device)
             self._stride = -(-RECORD_BYTES // self.device.uniform_alignment) * self.device.uniform_alignment
