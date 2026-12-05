@@ -35,12 +35,12 @@ from typing import Any, Optional, Protocol, Union
 import numpy as np
 
 __all__ = [
-    'ALL_LAYERS', 'APIUnavailable', 'Attachment', 'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
+    'ALL_LAYERS', 'APIUnavailable', 'AccelerationBinding', 'Attachment', 'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
     'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'ColorOps', 'CompareFunction',
     'ComputePassEncoder', 'ComputePipelineDescription', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
     'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'GpuTimer', 'IndexFormat', 'LoadOp',
     'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PrimitiveTopology', 'Program',
-    'ProgramDescription', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
+    'ProgramDescription', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages', 'SourceProgram',
     'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Swizzle', 'TargetIncomplete', 'Texture', 'TextureBinding',
     'TextureDescription', 'TextureDimension', 'TextureFormat', 'TextureKind', 'TextureTarget', 'TextureUsage',
@@ -531,6 +531,8 @@ class BindingKind(enum.Enum):
     DEPTH_CUBE_ARRAY = 'depth-cube-array'
     SAMPLER = 'sampler'
     COMPARISON_SAMPLER = 'comparison-sampler'
+    #: A :class:`RayScene`, which shaders trace rays against.
+    ACCELERATION_STRUCTURE = 'acceleration-structure'
 
 
 class UniformType(enum.Enum):
@@ -1152,6 +1154,50 @@ class TextureBinding:
     levels: Optional[tuple[int, int]] = None
 
 
+@dataclass(frozen=True, eq=False)
+class RayGeometry:
+    """Triangles rays can meet: ``(N, 3)`` positions and ``(T, 3)`` indices, in their own frame.
+
+    A device builds what it traces them with once, and keeps it while this object is.
+    """
+
+    positions: np.ndarray
+    indices: np.ndarray
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, 'positions', np.ascontiguousarray(self.positions, dtype=np.float32).reshape(-1, 3))
+        object.__setattr__(self, 'indices', np.ascontiguousarray(self.indices, dtype=np.uint32).reshape(-1, 3))
+        if not len(self.indices):
+            raise ValueError('a geometry has at least one triangle')
+        if int(self.indices.max()) >= len(self.positions):
+            raise ValueError('an index of the geometry names no position')
+
+
+@dataclass(frozen=True, eq=False)
+class RayPlacement:
+    """A :class:`RayGeometry` placed in the world by the row-vector 4x4 ``transform``, carrying ``data`` (24 bits)."""
+
+    geometry: RayGeometry
+    transform: np.ndarray
+    data: int = 0
+
+
+class RayScene(abc.ABC):
+    """Geometry placed in the world, which shaders trace rays against through an :class:`AccelerationBinding`."""
+
+    @abc.abstractmethod
+    def set(self, placements: Sequence[RayPlacement]) -> bool:
+        """Place the scene's geometry; True where it changed, after which bind groups naming the scene are made again."""
+
+
+@dataclass(frozen=True)
+class AccelerationBinding:
+    """A :class:`RayScene`, as it is set, in slot ``index`` of a bind group."""
+
+    index: int
+    scene: RayScene
+
+
 @dataclass(frozen=True)
 class SamplerBinding:
     """A sampler in slot ``index`` of a bind group."""
@@ -1505,6 +1551,8 @@ class Device(abc.ABC):
     texture_stage_limit: int = 16
     #: Whether a shader can read one texel of a depth texture without a sampler, which wgpu's OpenGL backend cannot.
     depth_texel_reads: bool = True
+    #: Whether shaders trace rays against a :class:`RayScene` (ray queries).
+    ray_queries: bool = False
 
     @property
     def lost(self) -> Optional[str]:
@@ -1582,6 +1630,10 @@ class Device(abc.ABC):
         ``region`` is ``(x, y, width, height)`` of the level to read, the whole level where it is None.
         8-bit formats read as ``uint8``, float formats as ``float32`` and 32-bit integer formats as ``uint32``.
         """
+
+    def create_ray_scene(self) -> RayScene:
+        """A scene for shaders to trace rays against; :class:`DeviceUnavailable` where :attr:`ray_queries` is False."""
+        raise DeviceUnavailable('this device traces no rays')
 
     def create_timer(self) -> Optional[GpuTimer]:
         """A timer for the GPU time of a stretch of a frame, or None where the adapter has no timestamp queries."""

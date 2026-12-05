@@ -42,12 +42,13 @@ from OpenGL.vk import debug
 
 from OpenGLContext import renderoptions
 from OpenGLContext.backends.vulkan import formats, shaders
+from OpenGLContext.backends.vulkan.acceleration import VulkanRayScene, scratch_alignment
 from OpenGLContext.backends.vulkan.memory import Allocation, MemoryPool
 from OpenGLContext.backends.vulkan.submission import Timeline
 from OpenGLContext.render.device import (
-    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction,
+    AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction,
     ComputePassEncoder, ComputePipelineDescription, Device, DeviceClosed, DeviceUnavailable, FilterMode, Frame,
-    GpuTimer, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, Readback,
+    GpuTimer, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, RayScene, Readback,
     RenderPassEncoder, Sampler, SamplerBinding, ShaderStage, Texture, TextureBinding, TextureFormat,
     TextureUsage, WrapMode,
 )
@@ -71,6 +72,8 @@ SURFACE_EXTENSIONS = {
     'x11': 'VK_KHR_xlib_surface', 'wayland': 'VK_KHR_wayland_surface',
 }
 
+#: What ray queries need, and what the ray tracing pipeline needs.
+QUERY_EXTENSIONS = ('VK_KHR_acceleration_structure', 'VK_KHR_ray_query', 'VK_KHR_deferred_host_operations')
 RAY_TRACING_EXTENSIONS = (
     'VK_KHR_acceleration_structure', 'VK_KHR_ray_tracing_pipeline', 'VK_KHR_deferred_host_operations',
 )
@@ -117,7 +120,8 @@ class VulkanDevice(Device):
     frames_in_flight = 2
 
     def __init__(self, instance: Any, messenger: Any, physical: Any, properties: Any,
-                 ray_tracing: bool, surface_platforms: frozenset[str] = frozenset()) -> None:
+                 ray_tracing: bool, surface_platforms: frozenset[str] = frozenset(),
+                 ray_queries: bool = False) -> None:
         self.instance = instance
         #: The kinds of window surface the device presents to; empty where it was not made for one.
         self.surface_platforms = surface_platforms
@@ -133,6 +137,7 @@ class VulkanDevice(Device):
         self.storage_stage_limit = int(limits.maxPerStageDescriptorStorageBuffers)
         self.texture_stage_limit = int(limits.maxPerStageDescriptorSampledImages)
         self.ray_tracing = ray_tracing
+        self.ray_queries = ray_queries
         self.memory_properties = vk.vkGetPhysicalDeviceMemoryProperties(physical)
         #: The blocks of device memory resources are placed in.
         self.memory = MemoryPool(self._allocate_block, self._free_block)
@@ -147,6 +152,7 @@ class VulkanDevice(Device):
         self.family = self._queue_family(physical)
         self.handle = self._create_device(ray_tracing)
         self.queue = vk.vkGetDeviceQueue(self.handle, self.family, 0)
+        self.scratch_alignment = scratch_alignment(self) if ray_tracing or ray_queries else 1
         families = vk.vkGetPhysicalDeviceQueueFamilyProperties(physical)
         #: Whether the queue writes the timestamps a GPU timer reads.
         self.timestamps = families[self.family].timestampValidBits > 0
@@ -206,10 +212,11 @@ class VulkanDevice(Device):
             physical, properties = choose_adapter(candidates, prefer)
             offered = {each.extensionName.decode()
                        for each in vk.vkEnumerateDeviceExtensionProperties(physical, None)}
+            queries = ray_tracing and set(QUERY_EXTENSIONS) <= offered
             tracing = ray_tracing and set(RAY_TRACING_EXTENSIONS) <= offered
             if platforms and 'VK_KHR_swapchain' not in offered:
                 raise DeviceUnavailable('%s has no swapchain' % (properties.deviceName.decode('utf-8', 'replace'),))
-            return cls(instance, messenger, physical, properties, tracing, platforms)
+            return cls(instance, messenger, physical, properties, tracing, platforms, queries)
         except BaseException:
             if messenger is not None:
                 messenger.close()
@@ -239,10 +246,14 @@ class VulkanDevice(Device):
             # A point list's shader need not write the point's size, which is then 1.
             extensions.append('VK_KHR_maintenance5')
             chain.append(vk.VkPhysicalDeviceMaintenance5FeaturesKHR(maintenance5=True))
-        if ray_tracing:
-            extensions.extend(RAY_TRACING_EXTENSIONS)
+        if ray_tracing or self.ray_queries:
+            wanted = (RAY_TRACING_EXTENSIONS if ray_tracing else ()) + (QUERY_EXTENSIONS if self.ray_queries else ())
+            extensions.extend(dict.fromkeys(wanted))
             chain.append(vk.VkPhysicalDeviceAccelerationStructureFeaturesKHR(accelerationStructure=True))
+        if ray_tracing:
             chain.append(vk.VkPhysicalDeviceRayTracingPipelineFeaturesKHR(rayTracingPipeline=True))
+        if self.ray_queries:
+            chain.append(vk.VkPhysicalDeviceRayQueryFeaturesKHR(rayQuery=True))
         for first, second in zip(chain, chain[1:]):
             first.pNext = second
         return vk.vkCreateDevice(self.physical, vk.VkDeviceCreateInfo(
@@ -597,7 +608,8 @@ class VulkanDevice(Device):
         types = sorted(set(formats.BINDINGS.values()) | {
             vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC,
             vk.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}
-            | ({vk.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR} if self.ray_tracing else set()))
+            - ({vk.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR} if not (self.ray_tracing or self.ray_queries)
+               else set()))
         pool = vk.vkCreateDescriptorPool(self.handle, vk.VkDescriptorPoolCreateInfo(
             flags=vk.VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, maxSets=256,
             pPoolSizes=[vk.VkDescriptorPoolSize(type=kind, descriptorCount=2048) for kind in types]))
@@ -645,6 +657,15 @@ class VulkanDevice(Device):
                 assert isinstance(texture, VulkanTexture)
                 write.pImageInfo = [vk.VkDescriptorImageInfo(
                     imageView=texture.sampled_view(slot.kind, entry.levels), imageLayout=texture.resting)]
+            elif isinstance(entry, AccelerationBinding):
+                scene = entry.scene
+                assert isinstance(scene, VulkanRayScene)
+                if scene.structure is None:
+                    raise ValueError('a ray scene is bound after set has placed it')
+                # The set names this structure: it lives as long as the group.
+                group.structures.append(scene.structure)
+                write.pNext = vk.VkWriteDescriptorSetAccelerationStructureKHR(
+                    pAccelerationStructures=[scene.structure.handle])
             elif isinstance(entry, SamplerBinding):
                 assert isinstance(entry.sampler, _VulkanSampler)
                 write.pImageInfo = [vk.VkDescriptorImageInfo(sampler=entry.sampler.handle)]
@@ -659,6 +680,10 @@ class VulkanDevice(Device):
     def begin_frame(self) -> Frame:
         self.alive()
         return _VulkanFrame(self)
+
+    def create_ray_scene(self) -> RayScene:
+        self.alive()
+        return VulkanRayScene(self)
 
     def create_timer(self) -> Optional[GpuTimer]:
         self.alive()
@@ -1070,6 +1095,7 @@ class _VulkanBindGroup(BindGroup):
     def __init__(self, entries: list[Any]) -> None:
         #: Held so that what the set names lives as long as the group.
         self.entries = entries
+        self.structures: list[Any] = []
         self.set: Any = None
 
 
