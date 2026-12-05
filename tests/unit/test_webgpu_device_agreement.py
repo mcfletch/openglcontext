@@ -71,11 +71,12 @@ def test_a_volume_is_picked_where_a_cpu_picks_it_whatever_the_gpu(devices):
 
 def shader_sources():
     root = Path(OpenGLContext.__file__).parent / 'shaders'
-    return sorted(path for path in root.iterdir() if path.suffix in ('.frag', '.vert', '.geom', '.comp', '.glsl', '.wgsl'))
+    sources = [path for path in root.iterdir() if path.suffix in ('.frag', '.vert', '.geom', '.comp', '.glsl', '.wgsl')]
+    return sorted(sources + list((root / 'slang').glob('*.slang')))
 
 
 @pytest.mark.parametrize('path', shader_sources(), ids=lambda path: path.name)
 def test_no_shader_hashes_a_value_with_a_sine(path):
     """The fractional part of a large multiple of a sine is the device's rounding of the sine, so no two devices draw the same pattern."""
-    found = [line.strip() for line in path.read_text(encoding='utf-8').splitlines() if re.search(r'fract\s*\(\s*sin\s*\(', line)]
+    found = [line.strip() for line in path.read_text(encoding='utf-8').splitlines() if re.search(r'\b(fract|frac)\s*\(\s*sin\s*\(', line)]
     assert not found, 'hashes a value with a sine: %s' % (found,)

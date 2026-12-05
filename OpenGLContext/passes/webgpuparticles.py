@@ -2,7 +2,7 @@
 
 The node simulates as it does on GL, from its draw (``ParticleEmitter._advance``, ``ParticleSystem.advance``), and each frame
 its living particles are rows of a pool (``ParticlePool.instances``) that one instanced draw shows: a quad strip for a sprite or a
-quad, a line, or a quad of a point's pixels for a point, since WebGPU has no point size.  ``shaders/particles.wgsl`` is
+quad, a line, or a quad of a point's pixels for a point, since WebGPU has no point size.  ``shaders/slang/particles.slang`` is
 ``particle.vert`` and ``particle.frag``: the size over the particle's life, its colour between two ends, a texture or a soft dot or a flat
 colour, frames of a texture, a texture transform, and the alpha cutoff.  An additive or alpha-blended system is depth tested and writes
 no depth, and is ordered farthest first with the blended shapes; an opaque one writes depth.  A GEOMETRY system is drawn by its copies of
@@ -22,13 +22,13 @@ import numpy as np
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import clipscope, webgpunodes, webgpuscene
 from OpenGLContext.passes.drawrecords import DrawRecords
-from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode, DepthState,
     Device, Pipeline, RenderPassEncoder, SamplerBinding, ShaderStages, TextureBinding, TextureFormat, TextureUsage,
     VertexAttribute, VertexFormat, VertexLayout, VertexStep,
 )
+from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.scenegraph.instancedgl import rgba_image
 from OpenGLContext.scenegraph.particles import (
@@ -37,7 +37,7 @@ from OpenGLContext.scenegraph.particlesim import INSTANCE_FLOATS
 
 __all__ = ['ParticleDrawer']
 
-#: The bytes of ``Particles`` in ``particles.wgsl``: three matrices, twelve vectors, the clip planes (a count and eight), the frames and the lights.
+#: The bytes of ``Particles`` in ``particles.slang``: three matrices, twelve vectors, the clip planes (a count and eight), the frames and the lights.
 PARTICLE_BYTES = 3 * 64 + 12 * 16 + (1 + clipscope.MAX_PLANES) * 16 + MAX_FRAMES * 4 * 16 + webgpuscene.MAX_LIGHTS * 96
 _GROUP = (
     BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
@@ -48,16 +48,6 @@ _CORNER_LAYOUT = VertexLayout(8, (VertexAttribute(VertexFormat.FLOAT32X2, 0, 0),
 _ROW_LAYOUT = VertexLayout(INSTANCE_FLOATS * 4, (
     VertexAttribute(VertexFormat.FLOAT32X4, 0, 1), VertexAttribute(VertexFormat.FLOAT32X4, 16, 2),
     VertexAttribute(VertexFormat.FLOAT32X4, 32, 3), VertexAttribute(VertexFormat.FLOAT32X3, 48, 4)), step=VertexStep.INSTANCE)
-
-_SHADER: Optional[str] = None
-
-
-def shader_source() -> str:
-    """The WGSL of the particles, read once."""
-    global _SHADER
-    if _SHADER is None:
-        _SHADER = wgsl_source('particles.wgsl')
-    return _SHADER
 
 
 class _Picture:
@@ -192,7 +182,7 @@ class ParticleDrawer(NodeDrawer):
             state = PipelineState(topology=primitive, cull=CullMode.NONE, blend=factors,
                                   depth=DepthState(factors is None, CompareFunction.LESS))
             found = self._pipelines[key] = self.device.create_pipeline(pipelines.description(
-                state, shader=shader_source(), vertex_entry='particle_vertex', fragment_entry='particle_fragment',
+                state, program=slang.module_program(self.device, 'particles', vertex='particle_vertex', fragment='particle_fragment'),
                 vertex_layouts=(_CORNER_LAYOUT, _ROW_LAYOUT), bind_groups=(_GROUP,), color_format=target.color_format,
                 depth_format=target.depth_format))
         return found

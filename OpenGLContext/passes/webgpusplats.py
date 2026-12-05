@@ -3,7 +3,7 @@
 The splats are packed once (:meth:`~OpenGLContext.scenegraph.gaussiansplats.GaussianSplats.splats`) and kept on the device as two storage
 buffers of ``vec4``: three texels of geometry a splat and the spherical-harmonic coefficients, as half floats widened to 32 bits as a GL
 texel fetch widens them.  Each draw is one instanced strip of four vertices, an instance a splat, in a back-to-front order the node keeps for the view
-(:class:`~OpenGLContext.scenegraph.splatmath.DepthOrder`, sorted again when the camera has moved far enough): ``shaders/splats.wgsl`` projects the
+(:class:`~OpenGLContext.scenegraph.splatmath.DepthOrder`, sorted again when the camera has moved far enough): ``shaders/slang/splats.slang`` projects the
 covariance to a screen-space ellipse, reads the colour along the view direction and blends premultiplied colour over the frame, depth tested and not
 written.  A shadow map's draw keeps the cores of the splats (opacity of one half) in the splats' own order.
 
@@ -19,20 +19,20 @@ import numpy as np
 
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import shadowmath, webgpunodes, webgpuscene
-from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode, DepthState,
     Device, Pipeline, PrimitiveTopology, RenderPassEncoder, ShaderStages, VertexAttribute, VertexFormat,
     VertexLayout, VertexStep,
 )
+from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.scenegraph import splatmath
 from OpenGLContext.scenegraph.gaussiansplats import PREMULTIPLIED, SORT_TOLERANCE
 
 __all__ = ['SplatDrawer']
 
-#: The bytes of ``Splats`` in ``splats.wgsl``: three matrices, two vectors and the display.
+#: The bytes of ``Splats`` in ``splats.slang``: three matrices, two vectors and the display.
 SPLAT_BYTES = 3 * 64 + 2 * 16 + webgpunodes.DISPLAY_BYTES
 _GROUP = (
     BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
@@ -46,16 +46,6 @@ _ID_OFFSET = 3 * 64 + 8
 #: The order buffers a node keeps, each for the view that last used it; a frame that draws more views makes another.
 _ORDER_SLOTS = 4
 _CLOCK = itertools.count()
-
-_SHADER: Optional[str] = None
-
-
-def shader_source() -> str:
-    """The WGSL of the splats, read once."""
-    global _SHADER
-    if _SHADER is None:
-        _SHADER = wgsl_source('layer_display.wgsl', 'splats.wgsl')
-    return _SHADER
 
 
 class _Order:
@@ -137,19 +127,19 @@ class SplatDrawer(NodeDrawer):
                 # The cores into the id and depth targets, nearest kept by the pick's depth buffer.
                 state = PipelineState(topology=PrimitiveTopology.TRIANGLE_STRIP, cull=CullMode.NONE, depth=DepthState(True, CompareFunction.LESS_EQUAL))
                 found = self.device.create_pipeline(pipelines.description(
-                    state, shader=shader_source(), vertex_entry='splat_depth_vertex', fragment_entry='splat_pick_fragment',
+                    state, program=slang.module_program(self.device, 'splats', vertex='splat_depth_vertex', fragment='splat_pick_fragment'),
                     vertex_layouts=(_ORDER_LAYOUT,), bind_groups=(_GROUP,), color_format=target.color_format,
                     depth_format=target.depth_format, extra_color_formats=target.extra_formats))
             elif target.shadow:
                 state = PipelineState(topology=PrimitiveTopology.TRIANGLE_STRIP, cull=CullMode.NONE, depth=_SHADOW_DEPTH)
                 found = self.device.create_pipeline(pipelines.description(
-                    state, shader=shader_source(), vertex_entry='splat_depth_vertex', fragment_entry='splat_depth_fragment',
+                    state, program=slang.module_program(self.device, 'splats', vertex='splat_depth_vertex', fragment='splat_depth_fragment'),
                     vertex_layouts=(_ORDER_LAYOUT,), bind_groups=(_GROUP,), color_format=None, depth_format=target.depth_format))
             else:
                 state = PipelineState(topology=PrimitiveTopology.TRIANGLE_STRIP, cull=CullMode.NONE, blend=PREMULTIPLIED,
                                       depth=DepthState(False, CompareFunction.LESS))
                 found = self.device.create_pipeline(pipelines.description(
-                    state, shader=shader_source(), vertex_entry='splat_vertex', fragment_entry='splat_fragment',
+                    state, program=slang.module_program(self.device, 'splats', vertex='splat_vertex', fragment='splat_fragment'),
                     vertex_layouts=(_ORDER_LAYOUT,), bind_groups=(_GROUP,), color_format=target.color_format,
                     depth_format=target.depth_format))
             self._pipelines[key] = found
