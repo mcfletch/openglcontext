@@ -337,7 +337,7 @@ class RayTracer:
             vk.VkWriteDescriptorSet(
                 dstSet=descriptors, dstBinding=1, descriptorType=vk.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
                 pImageInfo=[vk.VkDescriptorImageInfo(
-                    imageView=target.sampled_view((0, 1)), imageLayout=target.resting)]),
+                    imageView=target.view(vk.VK_IMAGE_VIEW_TYPE_2D, 0, 1, 0, 1), imageLayout=target.resting)]),
         ]
         for number, kind, buffer in (
                 (2, vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, self._view),

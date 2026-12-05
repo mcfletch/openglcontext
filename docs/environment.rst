@@ -85,7 +85,7 @@ Choosing the renderer
        :ref:`OpenGL core profile support <core-profile>` and
        :doc:`Core-profile rendering <renderpasses>`.
    * - ``OPENGLCONTEXT_API``
-     - a registered API: ``gl``, ``gles``, ``webgpu``, or one a package registers
+     - a registered API: ``gl``, ``gles``, ``webgpu``, ``vulkan``, or one a package registers
      - ``gl``
      - The graphics API a definition's ``api`` field names where it names none.
        Either case is accepted, the variable is read once, and a value that names no
@@ -98,6 +98,24 @@ Choosing the renderer
        ``d3d12``), or a part of an adapter's name, joined by ``:`` as in
        ``hardware:vulkan`` or ``software:opengl``. With it unset the definition's
        ``webgpuAdapter`` applies, and then ``LIBGL_ALWAYS_SOFTWARE`` selects software.
+   * - ``OPENGLCONTEXT_VULKAN_ADAPTER``
+     - ``software``, ``hardware`` or part of a device's name, joined by ``:``
+     - a GPU before a CPU rasteriser
+     - The device an ``api='vulkan'`` context draws on. With it unset,
+       ``LIBGL_ALWAYS_SOFTWARE`` selects software. See :doc:`vulkan`.
+   * - ``OPENGLCONTEXT_VULKAN_VALIDATION``
+     - ``1`` or ``0``
+     - ``0``
+     - Enables the Khronos validation layer where it is installed.
+   * - ``OPENGLCONTEXT_RAY_TRACING``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``rayTracing``: an ``api='vulkan'``
+       context draws by ray tracing. See :ref:`vulkan-ray-tracing`.
+   * - ``OPENGLCONTEXT_NAGA``
+     - a path or a command name
+     - ``naga`` on ``PATH``
+     - The WGSL translator an ``api='vulkan'`` context runs.
    * - ``OPENGLCONTEXT_BACKEND``
      - ``glfw``, ``glut``, ``pygame``, ``tk``, ``wx``, ``qt``, ``egl``,
        ``wgl``, ``offscreen``, or the name a third-party window system

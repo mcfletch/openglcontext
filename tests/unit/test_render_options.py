@@ -456,6 +456,9 @@ class TestACleanRenderingEnvironment:
             # The same question of a Vulkan context: which device it renders on.
             # See OpenGLContext.backends.vulkan.device.
             'OPENGLCONTEXT_VULKAN_ADAPTER',
+            # Where the WGSL translator is: the same shaders whichever process
+            # reads it.  See OpenGLContext.backends.vulkan.shaders.
+            'OPENGLCONTEXT_NAGA',
             # Whether the Vulkan validation layer watches.  A diagnostic: the
             # frame is the same with it, and a child of a validated run should
             # be validated too.

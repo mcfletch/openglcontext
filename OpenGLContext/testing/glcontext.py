@@ -1014,33 +1014,34 @@ def webgpu_unavailable(prefer: str = '') -> str | None:
     return _WEBGPU_REFUSAL[prefer]
 
 
-#: What making a Vulkan device answered, by whether ray tracing was asked for; ``None`` where one was made.
-_VULKAN_REFUSAL: dict[bool, Optional[str]] = {}
+#: What making a Vulkan device answered, by whether ray tracing was asked for and the adapter; ``None`` where one was made.
+_VULKAN_REFUSAL: dict[tuple[bool, str], Optional[str]] = {}
 
 
-def vulkan_unavailable(ray_tracing: bool = False) -> str | None:
+def vulkan_unavailable(ray_tracing: bool = False, prefer: str = '') -> str | None:
     """Why this machine will not give a Vulkan device, or one with ray tracing where asked, or ``None``.
 
-    One probe device for each question for the process, on the adapter
-    ``OPENGLCONTEXT_VULKAN_ADAPTER`` and ``LIBGL_ALWAYS_SOFTWARE`` choose.  A PyOpenGL without
+    One probe device for each question for the process, on the adapter ``prefer`` names unless
+    ``OPENGLCONTEXT_VULKAN_ADAPTER`` or ``LIBGL_ALWAYS_SOFTWARE`` choose another.  A PyOpenGL without
     ``OpenGL.vk`` is a reason; any other failure to import the backend is raised.
     """
-    if ray_tracing not in _VULKAN_REFUSAL:
+    asked = (ray_tracing, prefer)
+    if asked not in _VULKAN_REFUSAL:
         import importlib.util
 
         if importlib.util.find_spec('OpenGL.vk') is None:
-            _VULKAN_REFUSAL[ray_tracing] = 'this PyOpenGL has no OpenGL.vk'
+            _VULKAN_REFUSAL[asked] = 'this PyOpenGL has no OpenGL.vk'
         else:
-            _VULKAN_REFUSAL[ray_tracing] = _vulkan_probe(ray_tracing)
-    return _VULKAN_REFUSAL[ray_tracing]
+            _VULKAN_REFUSAL[asked] = _vulkan_probe(ray_tracing, prefer)
+    return _VULKAN_REFUSAL[asked]
 
 
-def _vulkan_probe(ray_tracing: bool) -> str | None:
+def _vulkan_probe(ray_tracing: bool, prefer: str) -> str | None:
     from OpenGLContext.backends.vulkan.device import VulkanDevice
     from OpenGLContext.render.device import DeviceUnavailable
 
     try:
-        device = VulkanDevice.create()
+        device = VulkanDevice.create(prefer)
     except DeviceUnavailable as err:
         return 'no Vulkan device here: %s' % (err,)
     try:
@@ -1107,31 +1108,37 @@ def software_settings(api: str) -> tuple[dict[str, Any], dict[str, str]]:
     """The definition fields and the environment that draw a scene of ``api`` on a CPU rasteriser.
 
     Desktop GL needs none where the run's GL is a CPU rasteriser; on a GPU it is the EGL window system
-    on the software device (``LIBGL_ALWAYS_SOFTWARE``).  WebGPU is the software adapter, which
-    ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names so that it outranks the adapter a definition or the environment of the run asks for.
-    :func:`software_unavailable` says whether the machine has the device; any other ``api`` is a ``ValueError``.
+    on the software device (``LIBGL_ALWAYS_SOFTWARE``).  WebGPU and Vulkan are the software adapter, which
+    ``OPENGLCONTEXT_WEBGPU_ADAPTER`` and ``OPENGLCONTEXT_VULKAN_ADAPTER`` name so that they outrank the adapter a definition or
+    the environment of the run asks for.  :func:`software_unavailable` says whether the machine has the device; any other
+    ``api`` is a ``ValueError``.
     """
     if api == 'webgpu':
         return {}, {'OPENGLCONTEXT_WEBGPU_ADAPTER': 'software'}
+    if api == 'vulkan':
+        return {}, {'OPENGLCONTEXT_VULKAN_ADAPTER': 'software'}
     if api == 'gl':
         found = describe_gl()
         if found is not None and found.software:
             return {}, {}
         return {'windowsystem': 'egl'}, {'LIBGL_ALWAYS_SOFTWARE': '1'}
-    raise ValueError('there is no CPU rasteriser setting for the %r API: desktop GL and WebGPU have one' % (api,))
+    raise ValueError('there is no CPU rasteriser setting for the %r API: desktop GL, WebGPU and Vulkan have one' % (api,))
 
 
 def software_unavailable(api: str) -> str | None:
     """Why this machine will not draw ``api`` on a CPU rasteriser, or ``None``.
 
     The question :func:`software_settings` is the answer to: a desktop GL context on the software device of
-    an EGL display (:func:`software_gl_unavailable`), or a WebGPU device on the software adapter (:func:`webgpu_unavailable`).
+    an EGL display (:func:`software_gl_unavailable`), or a WebGPU or Vulkan device on the software adapter
+    (:func:`webgpu_unavailable`, :func:`vulkan_unavailable`).
     """
     if api == 'webgpu':
         return webgpu_unavailable('software')
+    if api == 'vulkan':
+        return vulkan_unavailable(prefer='software')
     if api == 'gl':
         return software_gl_unavailable()
-    return 'there is no CPU rasteriser setting for the %r API: desktop GL and WebGPU have one' % (api,)
+    return 'there is no CPU rasteriser setting for the %r API: desktop GL, WebGPU and Vulkan have one' % (api,)
 
 
 def api_unavailable(api: str, profile: str = 'core', *, software: bool = False) -> str | None:

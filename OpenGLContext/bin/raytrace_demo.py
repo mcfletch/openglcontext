@@ -9,7 +9,7 @@ draws that instead, from the file's viewpoint, or one fitted to the model.
     oglc-raytrace model.glb --size 1920x1080 -o model.png
 
 It needs a Vulkan 1.3 device with ray tracing; lavapipe has it, as do current
-AMD, Intel and NVIDIA drivers.  See docs/raytracing.rst.
+AMD, Intel and NVIDIA drivers.  See docs/vulkan.rst.
 """
 from __future__ import annotations
 
@@ -102,7 +102,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if options.bounces < 0:
         parser.error('--bounces is 0 or more')
     try:
-        context = Context(api='vulkan', size=options.size)
+        context = Context(api='vulkan', size=options.size, rayTracing=True)
     except APIUnavailable as err:
         print('oglc-raytrace: %s' % (err,), file=sys.stderr)
         return 1

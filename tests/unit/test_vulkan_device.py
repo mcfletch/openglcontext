@@ -15,6 +15,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan.device import VulkanDevice, choose_adapter  # noqa: E402 after the skip
+from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.render.device import (  # noqa: E402 after the skip
     BindingKind, BindingLayout, BlendState, BufferBinding, BufferUsage, CompareFunction,
@@ -74,6 +75,7 @@ LAYOUT = VertexLayout(stride=36, attributes=(
     VertexAttribute(VertexFormat.FLOAT32X4, 12, 1),
     VertexAttribute(VertexFormat.FLOAT32X2, 28, 2),
 ))
+LAYOUT_NO_UV = VertexLayout(stride=36, attributes=LAYOUT.attributes[:2])
 GROUPS = (
     (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS),),
     (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
@@ -262,7 +264,7 @@ class TestComputeAndCopies:
 class TestRefusals:
     def test_texels_that_do_not_fit(self, device):
         texture = device.create_texture(2, 2, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED)
-        with pytest.raises(ValueError, match='do not fit'):
+        with pytest.raises(ValueError, match='goes past the 2x2 texture'):
             texture.write(np.zeros((3, 3, 4), np.uint8))
 
     def test_a_bind_group_missing_a_slot(self, device):
@@ -272,7 +274,7 @@ class TestRefusals:
 
     def test_a_shader_that_does_not_compile(self, device):
         with pytest.raises(ValueError, match='does not compile'):
-            pipeline_of(device, 'not GLSL')
+            pipeline_of(device, '#version 450\nnot GLSL')
 
     def test_a_closed_device(self):
         required()
@@ -288,3 +290,294 @@ class TestRefusals:
 
         with pytest.raises(DeviceUnavailable, match='A GPU'):
             choose_adapter([(object(), Properties())], 'nonesuch')
+
+
+WGSL = """
+override LEVEL: u32 = 1u;
+struct Frame { tint: vec4<f32> }
+@group(0) @binding(0) var<uniform> frame: Frame;
+struct Varying { @builtin(position) position: vec4<f32>, @location(0) shade: vec4<f32> }
+@vertex fn place(@location(0) position: vec3<f32>, @location(1) colour: vec4<f32>) -> Varying {
+    return Varying(vec4<f32>(position, 1.0), colour);
+}
+@fragment fn paint(found: Varying) -> @location(0) vec4<f32> {
+    return found.shade * frame.tint * vec4<f32>(f32(LEVEL), 1.0, 1.0, 1.0);
+}
+"""
+
+DEPTH_READER = """
+@group(0) @binding(0) var depths: texture_depth_2d;
+@vertex fn place(@location(0) position: vec3<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(position, 1.0);
+}
+@fragment fn paint(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let found = textureLoad(depths, vec2<i32>(at.xy), 0);
+    return vec4<f32>(found, 0.0, 0.0, 1.0);
+}
+"""
+
+LEVEL_READER = """
+@group(0) @binding(0) var above: texture_2d<f32>;
+@vertex fn place(@location(0) position: vec3<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(position, 1.0);
+}
+@fragment fn paint() -> @location(0) vec4<f32> {
+    return textureLoad(above, vec2<i32>(0, 0), 0);
+}
+"""
+
+CUBES = """
+@group(0) @binding(0) var skies: texture_cube_array<f32>;
+@group(0) @binding(1) var filtering: sampler;
+@vertex fn place(@location(0) position: vec3<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(position, 1.0);
+}
+@fragment fn paint() -> @location(0) vec4<f32> {
+    return textureSampleLevel(skies, filtering, vec3<f32>(1.0, 0.0, 0.0), 0, 0.0);
+}
+"""
+
+
+@pytest.fixture(scope='module')
+def translating():
+    """A validating device for WGSL programs."""
+    if not translator_found():
+        pytest.skip('no WGSL to SPIR-V translator (naga)')
+    required()
+    device = VulkanDevice.create(validation=True)
+    yield device
+    device.close()
+    assert not device.messages
+
+
+@pytest.fixture
+def wgsl(translating):
+    before = len(translating.messages)
+    yield translating
+    assert not translating.messages[before:], 'the validation layer reported errors'
+
+
+def wgsl_pipeline(device, source, groups, layout=LAYOUT, **named):
+    named.setdefault('color_formats', (TextureFormat.RGBA8_UNORM,))
+    return device.create_pipeline(PipelineDescription(
+        program=SourceProgram.of(source, vertex='place', fragment='paint'),
+        vertex_layouts=(layout,), bind_groups=groups, **named))
+
+
+def full_screen(device, pass_):
+    pass_.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=quad(0.5, (1, 1, 1, 1))))
+    pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=INDICES))
+    pass_.draw_indexed(6)
+
+
+UNIFORM_GROUP = ((BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS),),)
+POSITIONS = VertexLayout(stride=36, attributes=(VertexAttribute(VertexFormat.FLOAT32X3, 0, 0),))
+
+
+class TestWGSL:
+    """WGSL programs, the language the engine's raster passes are written in."""
+
+    @pytest.mark.parametrize('constants,red', [({}, 128), ({'LEVEL': 0}, 0)])
+    def test_a_wgsl_program_draws_with_its_constants(self, wgsl, constants, red):
+        pipeline = wgsl_pipeline(wgsl, WGSL, UNIFORM_GROUP, LAYOUT_NO_UV, constants=constants)
+        group = tint(wgsl, pipeline, (0.5, 1, 1, 1))
+        color = wgsl.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
+        frame = wgsl.begin_frame()
+        with frame.render_pass(color) as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_bind_group(0, group)
+            full_screen(wgsl, pass_)
+        wgsl.submit(frame)
+        found = wgsl.read_texture(color)[4, 4]
+        assert abs(int(found[0]) - red) <= 1 and list(found[1:]) == [255, 255, 255]
+
+    def test_a_bind_group_set_before_its_pipeline(self, wgsl):
+        pipeline = wgsl_pipeline(wgsl, WGSL, UNIFORM_GROUP, LAYOUT_NO_UV)
+        group = tint(wgsl, pipeline, (0, 1, 0, 1))
+        color = wgsl.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
+        frame = wgsl.begin_frame()
+        with frame.render_pass(color) as pass_:
+            pass_.set_bind_group(0, group)
+            pass_.set_pipeline(pipeline)
+            full_screen(wgsl, pass_)
+        wgsl.submit(frame)
+        assert list(wgsl.read_texture(color)[4, 4]) == [0, 255, 0, 255]
+
+    def test_a_source_that_does_not_translate(self, wgsl):
+        with pytest.raises(ValueError, match='does not translate'):
+            wgsl_pipeline(wgsl, 'fn place( {', UNIFORM_GROUP, LAYOUT_NO_UV)
+
+
+class TestWhatTheRasterPassesNeed:
+    def test_a_depth_texture_read_while_it_is_tested_read_only(self, wgsl):
+        depth = wgsl.create_texture(8, 8, TextureFormat.DEPTH32_FLOAT, TextureUsage.RENDER | TextureUsage.SAMPLED)
+        color = wgsl.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
+        groups = ((BindingLayout(0, BindingKind.DEPTH_TEXTURE, ShaderStages.FRAGMENT),),)
+        pipeline = wgsl_pipeline(
+            wgsl, DEPTH_READER, groups, POSITIONS, depth_format=TextureFormat.DEPTH32_FLOAT,
+            depth=DepthState(write=False, compare=CompareFunction.ALWAYS))
+        group = wgsl.create_bind_group(pipeline, 0, [TextureBinding(0, depth)])
+        frame = wgsl.begin_frame()
+        with frame.render_pass(None, depth, depth_clear=0.5):
+            pass
+        with frame.render_pass(color, depth, depth_read_only=True) as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_bind_group(0, group)
+            full_screen(wgsl, pass_)
+        wgsl.submit(frame)
+        assert abs(int(wgsl.read_texture(color)[4, 4, 0]) - 128) <= 1
+
+    def test_a_mip_level_drawn_from_the_level_above_it(self, wgsl):
+        chain = wgsl.create_texture(8, 8, TextureFormat.RGBA8_UNORM,
+                                    TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_DST, mip_levels=2)
+        chain.write(np.full((8, 8, 4), 200, np.uint8))
+        groups = ((BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT),),)
+        pipeline = wgsl_pipeline(wgsl, LEVEL_READER, groups, POSITIONS)
+        group = wgsl.create_bind_group(pipeline, 0, [TextureBinding(0, chain, levels=(0, 1))])
+        frame = wgsl.begin_frame()
+        with frame.render_pass(chain, color_level=1) as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_bind_group(0, group)
+            full_screen(wgsl, pass_)
+        wgsl.submit(frame)
+        assert list(wgsl.read_texture(chain, level=1)[2, 2]) == [200, 200, 200, 200]
+
+    def test_one_cube_bound_as_an_array_of_cubes(self, wgsl):
+        cube = wgsl.create_texture(2, 2, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+                                   layers=6, cube=True)
+        for face in range(6):
+            cube.write(np.full((2, 2, 4), 40 * face, np.uint8), layer=face)
+        groups = ((BindingLayout(0, BindingKind.TEXTURE_CUBE_ARRAY, ShaderStages.FRAGMENT),
+                   BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT)),)
+        pipeline = wgsl_pipeline(wgsl, CUBES, groups, POSITIONS)
+        group = wgsl.create_bind_group(
+            pipeline, 0, [TextureBinding(0, cube), SamplerBinding(1, wgsl.create_sampler('nearest', 'clamp'))])
+        color = wgsl.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
+        frame = wgsl.begin_frame()
+        with frame.render_pass(color) as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_bind_group(0, group)
+            full_screen(wgsl, pass_)
+        wgsl.submit(frame)
+        assert list(wgsl.read_texture(color)[2, 2]) == [0, 0, 0, 0]
+
+    def test_an_integer_target_is_cleared_to_a_whole_number(self, device):
+        ids = device.create_texture(2, 2, TextureFormat.R32_UINT, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+        frame = device.begin_frame()
+        with frame.render_pass(ids, clear=(7.0, 0.0, 0.0, 0.0)):
+            pass
+        device.submit(frame)
+        assert (device.read_texture(ids) == 7).all()
+
+    def test_a_timer_measures_a_frame(self, device):
+        timer = device.create_timer()
+        if timer is None:
+            pytest.skip('%s has no timestamp queries' % (device.description,))
+        color = device.create_texture(64, 64, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
+        assert timer.idle and timer.milliseconds is None
+        frame = device.begin_frame()
+        frame.stamp(timer, 0)
+        with frame.render_pass(color):
+            pass
+        frame.stamp(timer, 1)
+        frame.resolve(timer, 'first')
+        assert not timer.idle
+        device.submit(frame)
+        timer.wait()
+        assert timer.idle and timer.reading == 1 and timer.tag == 'first'
+        assert 0.0 <= timer.milliseconds < 1000.0
+
+
+class TestTheContractTheWebGPUDeviceKeeps:
+    """What the raster pass and its tests rely on of any device."""
+
+    @pytest.mark.parametrize('format', [TextureFormat.RGBA8_UNORM, TextureFormat.RGBA16_FLOAT,
+                                        TextureFormat.DEPTH32_FLOAT, TextureFormat.R32_UINT])
+    def test_a_new_texture_reads_as_zero(self, device, format):
+        for _ in range(2):
+            texture = device.create_texture(8, 8, format, TextureUsage.SAMPLED | TextureUsage.RENDER,
+                                            mip_levels=2, layers=2)
+            assert (device.read_texture(texture, layer=1, level=1) == 0).all()
+            if not format.is_depth:
+                texture.write(np.full((8, 8, device.read_texture(texture).shape[2]), 7,
+                                      device.read_texture(texture).dtype))
+            del texture
+            device.begin_frame()
+
+    def test_a_new_buffer_holds_zeros(self, device):
+        for _ in range(2):
+            buffer = device.create_buffer(BufferUsage.COPY_DST, 4096)
+            assert buffer.read(4096) == bytes(4096)
+            buffer.write(b'\xff' * 4096)
+            del buffer
+            device.submit(device.begin_frame())
+
+    @pytest.mark.parametrize('asked,message', [
+        ({'mip_levels': 4}, '4 mip levels do not fit a 4x4 texture'),
+        ({'mip_levels': 2, 'depth': 4}, 'a 3D texture has one mip level and no layers'),
+    ])
+    def test_a_texture_that_cannot_be_made(self, device, asked, message):
+        with pytest.raises(ValueError, match=message):
+            device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED, **asked)
+
+    def test_levels_and_layers_past_a_texture(self, device):
+        texture = device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.RENDER,
+                                        mip_levels=3, layers=2)
+        texels = np.zeros((1, 1, 4), np.uint8)
+        with pytest.raises(ValueError, match='mip level 3 is not in a texture of 3 levels'):
+            texture.write(texels, level=3)
+        with pytest.raises(ValueError, match='layer 2 is not in a texture of 2 layers'):
+            texture.write(texels, layer=2)
+        with pytest.raises(ValueError, match='past the 2x2 texture'):
+            texture.write(np.zeros((4, 4, 4), np.uint8), level=1)
+        with pytest.raises(ValueError, match='mip level 3 is not in a texture of 3 levels'):
+            device.begin_frame().render_pass(texture, None, color_level=3).__enter__()
+        pipeline = pipeline_of(device, SAMPLED, GROUPS)
+        with pytest.raises(ValueError, match='mip levels 2 to 3 are not in a texture of 3 levels'):
+            device.create_bind_group(pipeline, 1, [
+                TextureBinding(0, texture, levels=(2, 2)), SamplerBinding(1, device.create_sampler())])
+
+    def test_a_timer_is_free_again_after_a_submit_that_fails(self, device, monkeypatch):
+        timer = device.create_timer()
+        if timer is None:
+            pytest.skip('%s has no timestamp queries' % (device.description,))
+        frame = device.begin_frame()
+        frame.stamp(timer, 0)
+        frame.stamp(timer, 1)
+        frame.resolve(timer)
+
+        def refused(commands):
+            raise RuntimeError('refused')
+
+        monkeypatch.setattr(device, 'execute', refused)
+        with pytest.raises(RuntimeError, match='refused'):
+            device.submit(frame)
+        assert timer.idle and timer.reading == 0
+
+    def test_a_depth_layer_past_a_texture(self, device):
+        depth = device.create_texture(4, 4, TextureFormat.DEPTH24, TextureUsage.RENDER, layers=2)
+        with pytest.raises(ValueError, match='layer 2 is not in a texture of 2 layers'):
+            device.begin_frame().render_pass(None, depth, depth_layer=2).__enter__()
+
+    def test_an_index_format_named_by_its_value(self, device):
+        pipeline = pipeline_of(device)
+        color = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
+        depth = device.create_texture(8, 8, TextureFormat.DEPTH24, TextureUsage.RENDER)
+        frame = device.begin_frame()
+        with frame.render_pass(color, depth) as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_bind_group(0, tint(device, pipeline, (0, 1, 0, 1)))
+            pass_.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=quad(0.5, (1, 1, 1, 1))))
+            pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=INDICES), 'uint32')
+            pass_.draw_indexed(6)
+        device.submit(frame)
+        assert list(device.read_texture(color)[4, 4]) == [0, 255, 0, 255]
+
+    def test_a_readback_read_a_second_time(self, device):
+        texture = device.create_texture(2, 2, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
+        frame = device.begin_frame()
+        readback = frame.read_texels([(texture, [(0, 0)])])
+        device.submit(frame)
+        readback.result()
+        with pytest.raises(RuntimeError, match='read or released'):
+            readback.result()

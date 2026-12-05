@@ -125,7 +125,7 @@ Installing the package puts these commands on your path:
    and screen-space reflections. See :doc:`Temporal rendering <lighting-pipeline>`.
 ``oglc-raytrace``
    Metals and a cylinder on a floor, or a model file, ray traced on Vulkan into
-   a picture. See :doc:`Vulkan Ray Tracing <raytracing>`.
+   a picture. See :ref:`Vulkan ray tracing <vulkan-ray-tracing>`.
 ``oglc-mirrors``
    A hall of mirrors: a polished marble floor, a large wall mirror, a corridor
    of small mirrors, a pool and a window that shows only its reflection, with
@@ -384,8 +384,8 @@ Rendering
   the API with ``OPENGLCONTEXT_API``, ``ContextDefinition(api=)`` or ``--api``,
   what each API draws, measured frame times and the platforms it has been run on.
 
-- :doc:`Vulkan Ray Tracing <raytracing>` - ``api='vulkan'``: a scene drawn by
-  ray tracing with traced shadows and reflections, ``oglc-raytrace``, and the
+- :doc:`Vulkan <vulkan>` - ``api='vulkan'``: requirements, what the raster pass
+  and the ray tracer draw, measured frame times, ``oglc-raytrace``, and the
   Vulkan device and ray tracer used directly.
 
 - :doc:`Rendering APIs <renderapi>` - the engineering reference: the ``api`` field (desktop OpenGL,

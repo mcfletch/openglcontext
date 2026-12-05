@@ -1,4 +1,4 @@
-"""The frame of an ``api='vulkan'`` context, drawn by ray tracing.
+"""The frame of an ``api='vulkan'`` context with ``rayTracing`` on.
 
 :class:`VulkanRayTracePass` walks the context's scenegraph each frame: every
 shape that draws triangles becomes an instance of its geometry's mesh, placed by

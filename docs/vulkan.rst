@@ -1,0 +1,204 @@
+.. _vulkan:
+
+Vulkan
+======
+
+.. rst-class:: introduction
+
+A context made with ``api='vulkan'`` draws on a Vulkan 1.3 device through
+:py:mod:`OpenGL.vk`. It draws its scene with the same raster pass and the same
+shaders as ``api='webgpu'``, or by ray tracing where ``rayTracing`` is on. The
+context renders offscreen: there is no window, and the finished frame is read
+back.
+
+Requirements
+------------
+
+* A PyOpenGL that has :py:mod:`OpenGL.vk`.
+* The Vulkan loader (``libvulkan1`` on Debian and Ubuntu; the graphics driver
+  on Windows) and a Vulkan 1.3 driver. Mesa's lavapipe draws in software.
+* ``naga``, which translates the engine's WGSL shaders to SPIR-V:
+  ``cargo install naga-cli``. It is found on ``PATH``, or named by
+  ``OPENGLCONTEXT_NAGA``.
+* For ray tracing, a driver with ``VK_KHR_ray_tracing_pipeline``.
+* For a program of your own written in GLSL, ``glslangValidator``
+  (``glslang-tools``).
+
+``wgpu`` is not needed.
+
+Drawing a scene
+---------------
+
+.. code-block:: python
+
+   from OpenGLContext.context import Context
+   from OpenGLContext.scenegraph.basenodes import (
+       Appearance, DirectionalLight, Shape, Sphere, Viewpoint, sceneGraph,
+   )
+   from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+
+   context = Context(api='vulkan', windowsystem='vulkan', size=(1280, 720))
+   context.sg = sceneGraph(children=[
+       Viewpoint(position=(0, 0, 5)),
+       DirectionalLight(direction=(-1, -1, -1), intensity=2.0),
+       Shape(geometry=Sphere(radius=1.0), appearance=Appearance(
+           material=PhysicalMaterial(baseColor=(1.0, 0.71, 0.29), metallic=1.0, roughness=0.05))),
+   ])
+   context.OnDraw(force=1)
+   picture = context.windowsystem.readFrame()   # (720, 1280, 3) uint8, top row first
+   context.releaseWindow()
+
+``OPENGLCONTEXT_API=vulkan`` names the API for a run, as for the others.
+``windowsystem`` may be left out unless ``OPENGLCONTEXT_BACKEND`` names a GL
+toolkit.
+
+What the raster pass draws
+--------------------------
+
+What a WebGPU context draws, with the same options and the same gaps
+(:ref:`webgpu-gaps`): physically based materials and their glTF extensions,
+X3D's Phong materials, shadows, image-based light, transparency, bloom, ambient
+occlusion, screen-space reflections, temporal anti-aliasing, volumes, terrain,
+vegetation, particles, text, picking and the overlay UI.
+
+``tests/unit/test_vulkan_parity.py`` draws each of the WebGPU parity scenes on
+desktop GL and on Vulkan and compares the pictures.
+
+A GPU timer is available (``Device.create_timer``), so ``dynamicResolution``
+works.
+
+.. _vulkan-ray-tracing:
+
+Ray tracing
+-----------
+
+With ``rayTracing`` on (``Context(api='vulkan', rayTracing=True)``, or
+``OPENGLCONTEXT_RAY_TRACING=1``) every light casts a traced shadow, and smooth
+metals reflect the scene around them.
+
+.. code-block:: console
+
+   $ oglc-raytrace -o metals.png
+   $ oglc-raytrace model.glb --size 1920x1080 -o model.png
+
+What the tracer draws:
+
+* Every shape whose geometry gives triangles (``meshArrays``): boxes, spheres,
+  cylinders, face sets, extrusions, glTF meshes. Shapes sharing a geometry node
+  share its acceleration structure.
+* Each material's base colour, metalness, roughness and emission. X3D and
+  VRML97 ``Material`` colours are display colours and are converted to linear
+  light.
+* Directional, point and spot lights with their attenuation, each with a traced
+  shadow. A scene with no light gets a headlight where its ``NavigationInfo``
+  asks for one.
+* The bound ``Viewpoint``; the first sky colour of the ``Background`` for rays
+  that leave the scene.
+
+The tracer does not draw textures, vertex colours, transparency, fog,
+image-based light, skinning, instanced layers, or the nodes that draw
+themselves (text, points, lines, terrain, vegetation, particles). An enclosed
+room lit only from outside is dark apart from a small ambient term.
+
+``VulkanRayTracePass.bounces`` (default 2) is how many mirror reflections a ray
+follows.
+
+.. code-block:: python
+
+   context.backend.drawing_pass(context).bounces = 4
+
+.. _vulkan-speed:
+
+Speed
+-----
+
+Median frame times in ms at 1920 by 1080 on a Radeon 8060S through Mesa, with
+two shadow cascades and a camera that moves each frame. Each frame is timed to
+the end of the GPU's work:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 20 20 20
+
+   * - Scene
+     - ``gl``
+     - ``webgpu``
+     - ``vulkan``
+   * - four shapes and a floor
+     - 4.2
+     - 1.8
+     - 1.6
+   * - 2,000 boxes, each its own geometry and material
+     - 61
+     - 72
+     - 52
+   * - ``tests/gallery/gallery.glb`` (2.1 million triangles)
+     - 7.8
+     - 4.7
+     - 4.4
+   * - ``tests/wrls/pyopenglchapel.wrl``
+     - 6.3
+     - 1.4
+     - 1.3
+
+A program that draws frames one after another gets less from ``vulkan`` than
+those figures suggest, because :py:meth:`submit` waits for the GPU and so the
+next frame's Python work does not overlap it. Mean time per frame over 120
+frames drawn back to back, the same scenes: 2.0, 77, 4.5 and 1.5 ms on
+``vulkan``; 1.3, 90, 2.7 and 1.1 ms on ``webgpu``; 1.7, 73, 3.2 and 2.8 ms on
+``gl``.
+
+Choosing the device
+-------------------
+
+``OPENGLCONTEXT_VULKAN_ADAPTER`` names it: ``software`` (lavapipe),
+``hardware``, or text found in the device name, joined by ``:``.
+``LIBGL_ALWAYS_SOFTWARE=1`` asks for software. With nothing asked, a GPU is
+taken before a CPU rasteriser. ``OPENGLCONTEXT_VULKAN_VALIDATION=1`` enables
+the Khronos validation layer; its errors are logged and collect in
+``context.windowsystem.device.messages``.
+
+Using the device and the tracer directly
+----------------------------------------
+
+:py:class:`~OpenGLContext.backends.vulkan.device.VulkanDevice` implements the
+engine's :py:class:`~OpenGLContext.render.device.Device` interface: buffers,
+textures, samplers, render and compute pipelines, bind groups, frames,
+readback and GPU timers. Its programs are WGSL, or Vulkan GLSL
+(``layout(set = group, binding = slot)``, separate textures and samplers).
+Clip space is y up with depth 0 to 1.
+
+:py:class:`~OpenGLContext.backends.vulkan.raytracing.RayTracer` traces meshes
+of your own into a storage texture:
+
+.. code-block:: python
+
+   import numpy as np
+   from OpenGLContext.backends.vulkan.device import VulkanDevice
+   from OpenGLContext.backends.vulkan.raytracing import RayInstance, RayLight, RayMesh, RayTracer
+   from OpenGLContext.render.device import TextureFormat, TextureUsage
+
+   device = VulkanDevice.create()
+   mesh = RayMesh(positions, normals, indices)
+   tracer = RayTracer(device)
+   tracer.set_scene([RayInstance(mesh, np.eye(4))])
+   target = device.create_texture(640, 480, TextureFormat.RGBA8_UNORM, TextureUsage.STORAGE)
+   tracer.render(target, np.linalg.inv(view @ projection), [RayLight(direction=(0, -1, -1))])
+   picture = device.read_texture(target)
+   device.close()
+
+A mesh's acceleration structure is built once and kept while the ``RayMesh``
+object is; the top level structure is rebuilt when an instance, its place or
+its material changes.
+
+Limits
+------
+
+* There is no window or swapchain.
+* ``submit`` waits for the GPU, so frames are not in flight together.
+* Each resource has a memory allocation of its own, which drivers limit in
+  number.
+
+The ray tracing shaders are in ``OpenGLContext/shaders/vulkan``, each with its
+compiled ``.spv``; ``python -m OpenGLContext.backends.vulkan.shaders``
+recompiles them.

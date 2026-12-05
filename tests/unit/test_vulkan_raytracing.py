@@ -195,7 +195,7 @@ def scene():
 
 @pytest.fixture
 def context(shared, validated):
-    made = Context(api='vulkan', windowsystem='vulkan', size=(SIZE, SIZE))
+    made = Context(api='vulkan', windowsystem='vulkan', size=(SIZE, SIZE), rayTracing=True)
     yield made
     messages = made.windowsystem.device.messages
     made.releaseWindow()
@@ -231,3 +231,25 @@ class TestTheContext:
         context.OnResize(40, 20)
         context.OnDraw(force=1)
         assert context.windowsystem.readFrame().shape == (20, 40, 3)
+
+
+class TestTheRasterContext:
+    """An ``api='vulkan'`` context draws by raster unless ``rayTracing`` asks otherwise."""
+
+    @pytest.fixture
+    def raster(self, shared, validated):
+        if not shaders.translator_found():
+            pytest.skip('no WGSL to SPIR-V translator (naga)')
+        made = Context(api='vulkan', windowsystem='vulkan', size=(SIZE, SIZE))
+        yield made
+        messages = made.windowsystem.device.messages
+        made.releaseWindow()
+        assert not messages
+
+    def test_a_scenegraph_is_drawn_by_the_raster_pass(self, raster):
+        raster.sg = scene()
+        raster.OnDraw(force=1)
+        raster.OnDraw(force=1)
+        red, green, blue = raster.windowsystem.readFrame().astype(int)[SIZE // 2, SIZE // 2]
+        assert red > 120 and green < 80 and blue < 80
+        assert type(raster.backend.drawing_pass(raster)).__name__ == 'WebGPUPass'

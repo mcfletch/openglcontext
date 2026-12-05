@@ -36,8 +36,8 @@ WebGPU (``webgpu``)
    program that is limited by the time Python spends issuing draw calls: a
    frame costs less CPU time on WebGPU (:ref:`rendering-apis-speed`).
 
-A fourth API, Vulkan (``vulkan``), draws offscreen by ray tracing and has its
-own page: :doc:`raytracing`.
+A fourth API, Vulkan (``vulkan``), draws offscreen with the WebGPU raster pass
+or by ray tracing, and has its own page: :doc:`vulkan`.
 
 .. _rendering-apis-layers:
 

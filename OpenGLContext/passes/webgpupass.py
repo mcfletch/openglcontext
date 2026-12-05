@@ -1,6 +1,6 @@
-"""The render pass of a ``api='webgpu'`` context.
+"""The raster pass of an ``api='webgpu'`` or ``api='vulkan'`` context.
 
-:class:`WebGPUPass` draws a context's scenegraph through its WebGPU device.  It
+:class:`WebGPUPass` draws a context's scenegraph through its window system's :class:`~OpenGLContext.render.device.Device`.  It
 takes everything it can from the GL pass's own Python so a scene means the same
 here: the camera is the context's view platform, the lights are recorded by
 :func:`~OpenGLContext.passes.shaderpass.configure_light_from_node`, a material's
@@ -1297,7 +1297,7 @@ class WebGPUPass:
 
     def encode_fill(self, device: Device, encoder: RenderPassEncoder, frame_slot: int) -> None:
         """Draw the fill colour of the frame block ``frame_slot`` and the far depth over the area the pass draws into."""
-        from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
+        from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
         color = HDR_FORMAT if self._hdr else COLOR_FORMAT
         key = ('fill', color)
@@ -3296,7 +3296,7 @@ class WebGPUPass:
             return []
         atlas = self._atlas
         if atlas is None or atlas.size != size:
-            from OpenGLContext.windowsystem.webgpu import DEPTH_FORMAT  # noqa: PLC0415 kept with its use
+            from OpenGLContext.windowsystem.devicewindow import DEPTH_FORMAT  # noqa: PLC0415 kept with its use
 
             atlas = self._atlas = webgpumirrors.Atlas(device, size[0], size[1], DEPTH_FORMAT)
             self._groups.clear()
@@ -3526,7 +3526,7 @@ class WebGPUPass:
         """
         from OpenGLContext.multiview.views import View  # noqa: PLC0415 kept with its use
         from OpenGLContext.passes import shadowmath  # noqa: PLC0415 kept with its use
-        from OpenGLContext.windowsystem.webgpu import DEPTH_FORMAT  # noqa: PLC0415 kept with its use
+        from OpenGLContext.windowsystem.devicewindow import DEPTH_FORMAT  # noqa: PLC0415 kept with its use
 
         layers = self._zone_layers
         device = self._device
@@ -4070,7 +4070,7 @@ class WebGPUPass:
         ``static`` is made again with it.  The shape wearing the node asks for it to be drawn
         (:meth:`generated_schedule`).
         """
-        from OpenGLContext.windowsystem.webgpu import DEPTH_FORMAT
+        from OpenGLContext.windowsystem.devicewindow import DEPTH_FORMAT
 
         cube = isinstance(node, x3dnodes.GeneratedCubeMapTexture)
         size: Any = max(1, int(node.size)) if cube else (max(1, int(node.width)), max(1, int(node.height)))
@@ -4383,7 +4383,7 @@ class WebGPUPass:
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving)
         if key not in self._pipelines:
-            from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
+            from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
             topology = PrimitiveTopology.TRIANGLE_LIST
             lit = False
@@ -5011,7 +5011,7 @@ class WebGPUPass:
 
     def node_target(self, draw: _Draw) -> webgpunodes.NodeTarget:
         """The formats of the pass a layer node's draw is recorded into."""
-        from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
+        from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
         if draw.shadow_node:
             return webgpunodes.NodeTarget(None, SHADOW_FORMAT, True)

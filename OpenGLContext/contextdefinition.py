@@ -258,6 +258,11 @@ class ContextDefinition( node.Node ):
     # so a script or a CI run pins one exactly as before. Read through
     # :mod:`OpenGLContext.renderoptions`, which is where the passes ask.
 
+    #: Draw by ray tracing, on an API that has it (api='vulkan' on a device
+    #: with VK_KHR_ray_tracing_pipeline), in place of the raster passes
+    #: (env: OPENGLCONTEXT_RAY_TRACING).
+    rayTracing = field.newField( "rayTracing", "SFBool", 1,
+                                 lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_TRACING', False))
     #: Shadow maps (env: OPENGLCONTEXT_SHADOWS). The single most expensive
     #: feature, and the first thing to turn off on a weak GPU.
     shadows = field.newField( "shadows", "SFBool", 1,

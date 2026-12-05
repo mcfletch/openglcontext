@@ -1,8 +1,9 @@
 """A render device over Vulkan 1.3, through ``OpenGL.vk``.
 
 :class:`VulkanDevice` implements :class:`~OpenGLContext.render.device.Device`.
-Programs are GLSL written for Vulkan (``layout(set = group, binding = slot)``,
-separate textures and samplers), compiled to SPIR-V; see
+Programs are WGSL, which the engine's raster passes are written in, or Vulkan
+GLSL (``layout(set = group, binding = slot)``, separate textures and samplers),
+translated to SPIR-V as a pipeline is made; see
 :mod:`OpenGLContext.backends.vulkan.shaders`.  Clip space is the device
 interface's: y up and depth 0 to 1, which a viewport of negative height gives.
 Rendering is dynamic rendering, with no render pass objects.
@@ -19,9 +20,7 @@ Where the device offers Vulkan's ray tracing extensions they are enabled and
 :mod:`OpenGLContext.backends.vulkan.raytracing`.
 
 Limits: :meth:`VulkanDevice.submit` waits for the GPU to finish, so frames are
-not in flight together; each resource has its own memory allocation, which the
-driver limits to a few thousand live resources; there is no GPU timer, no
-read-only depth attachment and no pipeline constant by name.
+not in flight together, and each resource has its own memory allocation.
 """
 from __future__ import annotations
 
@@ -29,7 +28,7 @@ import collections
 import itertools
 import logging
 import weakref
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any, Callable, Optional
 
@@ -40,7 +39,7 @@ from OpenGL.vk import debug
 from OpenGLContext import renderoptions
 from OpenGLContext.backends.vulkan import formats, shaders
 from OpenGLContext.render.device import (
-    BindGroup, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction,
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction,
     ComputePassEncoder, ComputePipelineDescription, Device, DeviceClosed, DeviceUnavailable, FilterMode, Frame,
     GpuTimer, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, Readback,
     RenderPassEncoder, Sampler, SamplerBinding, ShaderStage, Texture, TextureBinding, TextureFormat,
@@ -127,9 +126,14 @@ class VulkanDevice(Device):
         self._closed = False
         self._programs: dict[ProgramDescription, _VulkanProgram] = {}
         self._descriptor_pools: list[Any] = []
+        self._set_layouts: dict[tuple[BindingLayout, ...], Any] = {}
         self.family = self._queue_family(physical)
         self.handle = self._create_device(ray_tracing)
         self.queue = vk.vkGetDeviceQueue(self.handle, self.family, 0)
+        families = vk.vkGetPhysicalDeviceQueueFamilyProperties(physical)
+        #: Whether the queue writes the timestamps a GPU timer reads.
+        self.timestamps = families[self.family].timestampValidBits > 0
+        self.timestamp_period = float(limits.timestampPeriod)
         self.command_pool = vk.vkCreateCommandPool(self.handle, vk.VkCommandPoolCreateInfo(
             queueFamilyIndex=self.family, flags=vk.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT))
 
@@ -192,20 +196,27 @@ class VulkanDevice(Device):
     def _create_device(self, ray_tracing: bool) -> Any:
         offered = vk.vkGetPhysicalDeviceFeatures(self.physical)
         self.anisotropy = bool(offered.samplerAnisotropy)
-        core = vk.VkPhysicalDeviceFeatures(
-            samplerAnisotropy=offered.samplerAnisotropy, fillModeNonSolid=offered.fillModeNonSolid,
-            independentBlend=offered.independentBlend, imageCubeArray=offered.imageCubeArray,
-            depthBiasClamp=offered.depthBiasClamp)
+        # What the physical device offers is enabled, as the shaders translated from WGSL use it, without
+        # the bounds checking of every buffer access, which costs on the GPUs that do it in the shader.
+        offered.robustBufferAccess = False
+        names = {each.extensionName.decode()
+                 for each in vk.vkEnumerateDeviceExtensionProperties(self.physical, None)}
         vulkan13 = vk.VkPhysicalDeviceVulkan13Features(dynamicRendering=True, synchronization2=True)
         vulkan12 = vk.VkPhysicalDeviceVulkan12Features(bufferDeviceAddress=True, pNext=vulkan13)
+        chain: list[Any] = [vulkan13]
         extensions: list[str] = []
+        if 'VK_KHR_maintenance5' in names:
+            # A point list's shader need not write the point's size, which is then 1.
+            extensions.append('VK_KHR_maintenance5')
+            chain.append(vk.VkPhysicalDeviceMaintenance5FeaturesKHR(maintenance5=True))
         if ray_tracing:
             extensions.extend(RAY_TRACING_EXTENSIONS)
-            vulkan13.pNext = vk.VkPhysicalDeviceAccelerationStructureFeaturesKHR(
-                accelerationStructure=True,
-                pNext=vk.VkPhysicalDeviceRayTracingPipelineFeaturesKHR(rayTracingPipeline=True))
+            chain.append(vk.VkPhysicalDeviceAccelerationStructureFeaturesKHR(accelerationStructure=True))
+            chain.append(vk.VkPhysicalDeviceRayTracingPipelineFeaturesKHR(rayTracingPipeline=True))
+        for first, second in zip(chain, chain[1:]):
+            first.pNext = second
         return vk.vkCreateDevice(self.physical, vk.VkDeviceCreateInfo(
-            pNext=vulkan12, pEnabledFeatures=core, ppEnabledExtensionNames=extensions,
+            pNext=vulkan12, pEnabledFeatures=offered, ppEnabledExtensionNames=extensions,
             pQueueCreateInfos=[vk.VkDeviceQueueCreateInfo(queueFamilyIndex=self.family, pQueuePriorities=[1.0])]))
 
     # -- lifetime --------------------------------------------------------------------
@@ -258,6 +269,9 @@ class VulkanDevice(Device):
         for pool in self._descriptor_pools:
             vk.vkDestroyDescriptorPool(self.handle, pool)
         self._descriptor_pools = []
+        for layout in self._set_layouts.values():
+            vk.vkDestroyDescriptorSetLayout(self.handle, layout)
+        self._set_layouts.clear()
         self._programs.clear()
         vk.vkDestroyCommandPool(self.handle, self.command_pool)
         vk.vkDestroyDevice(self.handle)
@@ -325,8 +339,13 @@ class VulkanDevice(Device):
             0, None, 0, None)
 
     @staticmethod
-    def transition(commands: Any, texture: VulkanTexture, old: int, new: int) -> None:
-        """Move all of ``texture`` from layout ``old`` to ``new``, with every earlier write visible."""
+    def transition(commands: Any, texture: VulkanTexture, old: int, new: int,
+                   level: Optional[int] = None, layer: Optional[int] = None) -> None:
+        """Move ``texture`` from layout ``old`` to ``new``, with every earlier write visible.
+
+        All of it, or mip ``level`` of array layer ``layer`` alone, which leaves the rest readable
+        while that subresource is drawn into.
+        """
         vk.vkCmdPipelineBarrier(
             commands, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
             0, None, 0, None, 1, [vk.VkImageMemoryBarrier(
@@ -335,8 +354,10 @@ class VulkanDevice(Device):
                 oldLayout=old, newLayout=new,
                 srcQueueFamilyIndex=vk.VK_QUEUE_FAMILY_IGNORED, dstQueueFamilyIndex=vk.VK_QUEUE_FAMILY_IGNORED,
                 image=texture.image, subresourceRange=vk.VkImageSubresourceRange(
-                    aspectMask=texture.aspect, levelCount=vk.VK_REMAINING_MIP_LEVELS,
-                    layerCount=vk.VK_REMAINING_ARRAY_LAYERS))])
+                    aspectMask=texture.aspect,
+                    baseMipLevel=level or 0, levelCount=vk.VK_REMAINING_MIP_LEVELS if level is None else 1,
+                    baseArrayLayer=layer or 0,
+                    layerCount=vk.VK_REMAINING_ARRAY_LAYERS if layer is None else 1))])
 
     # -- resources ------------------------------------------------------------------------
 
@@ -363,7 +384,11 @@ class VulkanDevice(Device):
                        samples: int = 1) -> VulkanTexture:
         self.alive()
         if cube and (layers < 6 or layers % 6):
-            raise ValueError('a cube map array has layers in sixes, not %d' % (layers,))
+            raise ValueError('a texture of cubes has a multiple of 6 layers, not %d' % (layers,))
+        if depth and (layers or cube or mip_levels != 1):
+            raise ValueError('a 3D texture has one mip level and no layers')
+        if not 1 <= mip_levels <= max(width, height).bit_length():
+            raise ValueError('%d mip levels do not fit a %dx%d texture' % (mip_levels, width, height))
         return VulkanTexture(self, width, height, format, usage, layers, mip_levels, cube, depth, samples)
 
     def create_sampler(self, filter: str = 'linear', wrap: str = 'repeat',
@@ -393,7 +418,7 @@ class VulkanDevice(Device):
         return _VulkanSampler(self, vk.vkCreateSampler(self.handle, info))
 
     def create_program(self, description: ProgramDescription) -> Program:
-        """The shader modules of ``description``'s GLSL stages, made once for each description."""
+        """The program of ``description``, one for each; its shader modules are made as pipelines ask for them."""
         self.alive()
         found = self._programs.get(description)
         if found is None:
@@ -408,10 +433,14 @@ class VulkanDevice(Device):
 
     # -- pipelines and bind groups ---------------------------------------------------------
 
-    def set_layout(self, group: Sequence[BindingLayout], owner: object) -> Any:
-        """The descriptor set layout of one bind group's slots, destroyed with ``owner``."""
+    def set_layout(self, group: Sequence[BindingLayout]) -> Any:
+        """The descriptor set layout of one bind group's slots, one for each list of slots."""
+        key = tuple(group)
+        found = self._set_layouts.get(key)
+        if found is not None:
+            return found
         bindings = []
-        for slot in group:
+        for slot in key:
             kind = formats.BINDINGS[slot.kind]
             if slot.dynamic:
                 dynamic = formats.dynamic_binding(slot.kind)
@@ -421,13 +450,12 @@ class VulkanDevice(Device):
             bindings.append(vk.VkDescriptorSetLayoutBinding(
                 binding=slot.index, descriptorType=kind, descriptorCount=1,
                 stageFlags=formats.stage_flags(slot.visibility)))
-        layout = vk.vkCreateDescriptorSetLayout(
+        found = self._set_layouts[key] = vk.vkCreateDescriptorSetLayout(
             self.handle, vk.VkDescriptorSetLayoutCreateInfo(pBindings=bindings))
-        self.own(owner, _destroyer(vk.vkDestroyDescriptorSetLayout, self.handle, layout))
-        return layout
+        return found
 
     def _pipeline_layout(self, pipeline: _VulkanPipeline) -> Any:
-        pipeline.set_layouts = [self.set_layout(group, pipeline) for group in pipeline.bind_groups]
+        pipeline.set_layouts = [self.set_layout(group) for group in pipeline.bind_groups]
         layout = vk.vkCreatePipelineLayout(
             self.handle, vk.VkPipelineLayoutCreateInfo(pSetLayouts=pipeline.set_layouts))
         self.own(pipeline, _destroyer(vk.vkDestroyPipelineLayout, self.handle, layout))
@@ -440,21 +468,17 @@ class VulkanDevice(Device):
 
     def create_compute_pipeline(self, description: ComputePipelineDescription) -> Pipeline:
         self.alive()
-        if description.constants:
-            raise DeviceUnavailable('a Vulkan pipeline takes no shader constants by name')
         program = self._program_of(description.program)
         pipeline = _VulkanPipeline(description.bind_groups, vk.VK_PIPELINE_BIND_POINT_COMPUTE)
         pipeline.layout = self._pipeline_layout(pipeline)
         [handle] = vk.vkCreateComputePipelines(self.handle, 0, 1, [vk.VkComputePipelineCreateInfo(
-            stage=program.stage(ShaderStage.COMPUTE), layout=pipeline.layout)])
+            stage=program.stage(ShaderStage.COMPUTE, description.constants), layout=pipeline.layout)])
         pipeline.handle = handle
         self.own(pipeline, _destroyer(vk.vkDestroyPipeline, self.handle, handle))
         return pipeline
 
     def create_pipeline(self, description: PipelineDescription) -> Pipeline:
         self.alive()
-        if description.constants:
-            raise DeviceUnavailable('a Vulkan pipeline takes no shader constants by name')
         topology = formats.TOPOLOGY.get(description.topology)
         if topology is None:
             raise DeviceUnavailable('a Vulkan device draws no %s' % (description.topology.value,))
@@ -491,7 +515,7 @@ class VulkanDevice(Device):
             if depth_format is not None and depth_format.has_stencil else 0)
         info = vk.VkGraphicsPipelineCreateInfo(
             pNext=rendering,
-            pStages=program.stages(),
+            pStages=program.stages(description.constants),
             pVertexInputState=vk.VkPipelineVertexInputStateCreateInfo(
                 pVertexBindingDescriptions=bindings, pVertexAttributeDescriptions=attributes),
             pInputAssemblyState=vk.VkPipelineInputAssemblyStateCreateInfo(topology=topology),
@@ -529,7 +553,7 @@ class VulkanDevice(Device):
             | ({vk.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR} if self.ray_tracing else set()))
         pool = vk.vkCreateDescriptorPool(self.handle, vk.VkDescriptorPoolCreateInfo(
             flags=vk.VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, maxSets=256,
-            pPoolSizes=[vk.VkDescriptorPoolSize(type=kind, descriptorCount=256) for kind in types]))
+            pPoolSizes=[vk.VkDescriptorPoolSize(type=kind, descriptorCount=2048) for kind in types]))
         self._descriptor_pools.append(pool)
         return self._descriptor_set(pool, layout, owner)
 
@@ -573,7 +597,7 @@ class VulkanDevice(Device):
                 texture = entry.texture
                 assert isinstance(texture, VulkanTexture)
                 write.pImageInfo = [vk.VkDescriptorImageInfo(
-                    imageView=texture.sampled_view(entry.levels), imageLayout=texture.resting)]
+                    imageView=texture.sampled_view(slot.kind, entry.levels), imageLayout=texture.resting)]
             elif isinstance(entry, SamplerBinding):
                 assert isinstance(entry.sampler, _VulkanSampler)
                 write.pImageInfo = [vk.VkDescriptorImageInfo(sampler=entry.sampler.handle)]
@@ -589,15 +613,26 @@ class VulkanDevice(Device):
         self.alive()
         return _VulkanFrame(self)
 
+    def create_timer(self) -> Optional[GpuTimer]:
+        self.alive()
+        return _VulkanTimer(self) if self.timestamps else None
+
     def submit(self, frame: Frame) -> None:
         self.alive()
         assert isinstance(frame, _VulkanFrame)
         commands, frame.commands = frame.commands, None
         if commands is None:
             raise ValueError('the frame has been submitted already')
-        self.execute(commands)
+        try:
+            self.execute(commands)
+        except BaseException:
+            for timer in frame.timers:
+                timer.cancel()
+            raise
         for readback in frame.readbacks:
             readback.done = True
+        for timer in frame.timers:
+            timer.submitted()
         frame.kept.clear()
         self.collect()
 
@@ -668,6 +703,8 @@ class VulkanBuffer(Buffer):
             device_address)
         vk.vkBindBufferMemory(handle, self.handle, memory, 0)
         self._view = vk.map_memory(handle, memory, 0, size)
+        # A new buffer holds zeros, as the interface's other devices give it.
+        np.frombuffer(self._view, np.uint8)[:] = 0
         self.address = int(vk.vkGetBufferDeviceAddress(
             handle, vk.VkBufferDeviceAddressInfo(buffer=self.handle))) if device_address else 0
         buffer = self.handle
@@ -716,6 +753,9 @@ class VulkanTexture(Texture):
                       else vk.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
         if usage & TextureUsage.STORAGE or not usage & TextureUsage.SAMPLED:
             self.resting = int(vk.VK_IMAGE_LAYOUT_GENERAL)
+        elif format.is_depth:
+            # The layout a depth buffer is tested against read-only in, and sampled in at the same time.
+            self.resting = int(vk.VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL)
         else:
             self.resting = int(vk.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
         info = vk.VkImageCreateInfo(
@@ -744,7 +784,20 @@ class VulkanTexture(Texture):
 
         device.own(self, destroy)
         with device.immediate() as commands:
-            device.transition(commands, self, vk.VK_IMAGE_LAYOUT_UNDEFINED, self.resting)
+            self._clear(commands)
+
+    def _clear(self, commands: Any) -> None:
+        """Fill a new image with zeros and leave it in its resting layout."""
+        destination = vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+        self.device.transition(commands, self, vk.VK_IMAGE_LAYOUT_UNDEFINED, destination)
+        whole = vk.VkImageSubresourceRange(
+            aspectMask=self.aspect, levelCount=vk.VK_REMAINING_MIP_LEVELS, layerCount=vk.VK_REMAINING_ARRAY_LAYERS)
+        if self.format.is_depth:
+            vk.vkCmdClearDepthStencilImage(
+                commands, self.image, destination, vk.VkClearDepthStencilValue(0.0, 0), 1, [whole])
+        else:
+            vk.vkCmdClearColorImage(commands, self.image, destination, vk.VkClearColorValue(), 1, [whole])
+        self.device.transition(commands, self, destination, self.resting)
 
     def view(self, kind: int, level: int, levels: int, layer: int, layers: int) -> Any:
         """A view of ``levels`` mip levels from ``level`` and ``layers`` layers from ``layer``, made once."""
@@ -761,31 +814,35 @@ class VulkanTexture(Texture):
                     baseArrayLayer=layer, layerCount=layers)))
         return found
 
-    def sampled_view(self, levels: Optional[tuple[int, int]] = None) -> Any:
-        """The view a shader reads: every layer, and ``(first, count)`` of the mips, all where None."""
+    def sampled_view(self, binding: BindingKind, levels: Optional[tuple[int, int]] = None) -> Any:
+        """The view a shader reads through a ``binding`` slot: every layer, and ``(first, count)`` of the mips, all where None."""
         first, count = levels if levels is not None else (0, self.mip_levels)
-        if self.depth:
-            kind, layers = vk.VK_IMAGE_VIEW_TYPE_3D, 1
-        elif self.cube:
-            layers = self.layers
-            kind = vk.VK_IMAGE_VIEW_TYPE_CUBE if layers == 6 else vk.VK_IMAGE_VIEW_TYPE_CUBE_ARRAY
-        elif self.layers:
-            kind, layers = vk.VK_IMAGE_VIEW_TYPE_2D_ARRAY, self.layers
-        else:
-            kind, layers = vk.VK_IMAGE_VIEW_TYPE_2D, 1
+        if first < 0 or count < 1 or first + count > self.mip_levels:
+            raise ValueError('mip levels %d to %d are not in a texture of %d levels'
+                             % (first, first + count - 1, self.mip_levels))
+        kind = formats.VIEWS.get(binding)
+        if kind is None:
+            kind = vk.VK_IMAGE_VIEW_TYPE_3D if self.depth else (
+                vk.VK_IMAGE_VIEW_TYPE_2D_ARRAY if self.layers else vk.VK_IMAGE_VIEW_TYPE_2D)
+        arrayed = kind in (vk.VK_IMAGE_VIEW_TYPE_2D_ARRAY, vk.VK_IMAGE_VIEW_TYPE_CUBE_ARRAY)
+        layers = (self.layers or 1) if arrayed else (6 if kind == vk.VK_IMAGE_VIEW_TYPE_CUBE else 1)
         return self.view(kind, first, count, 0, layers)
 
     def level_size(self, level: int) -> tuple[int, int]:
         """The ``(width, height)`` of mip ``level``; ``ValueError`` past the chain."""
         if not 0 <= level < self.mip_levels:
-            raise ValueError('the texture has %d mip levels, not a level %d' % (self.mip_levels, level))
+            raise ValueError('mip level %d is not in a texture of %d levels' % (level, self.mip_levels))
         return max(self.width >> level, 1), max(self.height >> level, 1)
+
+    def check_layer(self, level: int, layer: int) -> None:
+        """``ValueError`` where mip ``level`` has no ``layer``, or no slice of a 3D texture, of that number."""
+        slices = max(self.depth >> level, 1) if self.depth else (self.layers or 1)
+        if not 0 <= layer < slices:
+            raise ValueError('layer %d is not in a texture of %d layers' % (layer, slices))
 
     def copy_region(self, level: int, layer: int, x: int, y: int, width: int, height: int) -> Any:
         """The ``VkBufferImageCopy`` of a rectangle of one level of one layer, or one slice of a 3D texture."""
-        slices = max(self.depth >> level, 1) if self.depth else (self.layers or 1)
-        if not 0 <= layer < slices:
-            raise ValueError('the level has %d layers, not a layer %d' % (slices, layer))
+        self.check_layer(level, layer)
         aspect = self.aspect & ~int(vk.VK_IMAGE_ASPECT_STENCIL_BIT)
         return vk.VkBufferImageCopy(
             imageSubresource=vk.VkImageSubresourceLayers(
@@ -798,15 +855,16 @@ class VulkanTexture(Texture):
         device.alive()
         kind, channels = formats.texel_layout(self.format)
         width, height = self.level_size(level)
+        self.check_layer(level, layer)
         texels = np.asarray(texels)
         if texels.ndim == 2:
             texels = texels[:, :, None]
-        if texels.ndim != 3 or texels.shape[2] != channels:
-            raise ValueError('a %s texture takes (height, width, %d) texels, not %s'
-                             % (self.format.value, channels, texels.shape))
+        if texels.ndim != 3:
+            raise ValueError('a texture takes a (height, width, channels) array, not shape %s' % (texels.shape,))
         h, w = texels.shape[:2]
-        if x < 0 or y < 0 or x + w > width or y + h > height:
-            raise ValueError('%dx%d texels at (%d, %d) do not fit the %dx%d level' % (w, h, x, y, width, height))
+        if texels.shape[2] != channels or x < 0 or y < 0 or x + w > width or y + h > height:
+            raise ValueError('an array of shape %s written at (%d, %d) goes past the %dx%d texture '
+                             'or does not match its %s texels' % (texels.shape, x, y, width, height, self.format.value))
         staging = device.create_buffer(BufferUsage.COPY_SRC, data=np.ascontiguousarray(texels, dtype=kind))
         with device.immediate() as commands:
             device.transition(commands, self, self.resting, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
@@ -823,25 +881,38 @@ class _VulkanSampler(Sampler):
 
 
 class _VulkanProgram:
-    """A ``VkShaderModule`` for each stage of a description."""
+    """The ``VkShaderModule`` of each stage of a description, made for each set of constants asked for."""
 
     def __init__(self, device: VulkanDevice, description: ProgramDescription) -> None:
+        self._device = device
         self._description = description
-        self._modules = {}
-        for source in description.stages:
-            code = shaders.compile_glsl(source.text, shaders.STAGE_SUFFIXES[source.stage])
-            self._modules[source.stage] = (device.shader_module(code, self), source.entry)
+        self._modules: dict[tuple[str, tuple[tuple[str, float], ...]], Any] = {}
 
     @property
     def description(self) -> ProgramDescription:
         return self._description
 
-    def stage(self, stage: ShaderStage) -> Any:
-        module, entry = self._modules[stage]
-        return vk.VkPipelineShaderStageCreateInfo(stage=formats.SHADER_STAGES[stage], module=module, pName=entry)
+    def stage(self, stage: ShaderStage, constants: Mapping[str, float]) -> Any:
+        """The pipeline stage of ``stage``, with the ``override`` constants of WGSL set."""
+        source = self._description.stage(stage)
+        if source is None:
+            raise ValueError('the program has no %s stage' % (stage.value,))
+        glsl = shaders.is_glsl(source.text)
+        if glsl and constants:
+            raise DeviceUnavailable('a GLSL program takes no shader constants by name')
+        key = (source.text, tuple(sorted(constants.items())))
+        module = self._modules.get(key)
+        if module is None:
+            if glsl:
+                code = shaders.compile_glsl(source.text, shaders.STAGE_SUFFIXES[stage])
+            else:
+                code = shaders.compile_wgsl(source.text, constants, self._description.label)
+            module = self._modules[key] = self._device.shader_module(code, self)
+        return vk.VkPipelineShaderStageCreateInfo(
+            stage=formats.SHADER_STAGES[stage], module=module, pName=source.entry)
 
-    def stages(self) -> list[Any]:
-        return [self.stage(stage) for stage in self._modules]
+    def stages(self, constants: Mapping[str, float]) -> list[Any]:
+        return [self.stage(each.stage, constants) for each in self._description.stages]
 
 
 class _VulkanPipeline(Pipeline):
@@ -861,11 +932,17 @@ class _VulkanBindGroup(BindGroup):
 
 
 class _Encoder:
-    """What a render pass and a compute pass both record."""
+    """What a render pass and a compute pass both record.
+
+    A bind group is bound at the draw that uses it, so it can be set before its pipeline and stays
+    set across a change of pipeline.
+    """
 
     def __init__(self, frame: _VulkanFrame) -> None:
         self.frame = frame
         self.pipeline: Optional[_VulkanPipeline] = None
+        self.groups: dict[int, tuple[_VulkanBindGroup, tuple[int, ...]]] = {}
+        self.unbound: set[int] = set()
 
     @property
     def commands(self) -> Any:
@@ -873,18 +950,33 @@ class _Encoder:
 
     def set_pipeline(self, pipeline: Pipeline) -> None:
         assert isinstance(pipeline, _VulkanPipeline)
+        if pipeline is self.pipeline:
+            return
         self.pipeline = pipeline
+        self.unbound = set(self.groups)
         self.frame.kept.append(pipeline)
         vk.vkCmdBindPipeline(self.commands, pipeline.point, pipeline.handle)
 
     def set_bind_group(self, index: int, group: BindGroup, offsets: Sequence[int] = ()) -> None:
         assert isinstance(group, _VulkanBindGroup)
-        if self.pipeline is None:
-            raise ValueError('a bind group is set after the pipeline it belongs to')
         self.frame.kept.append(group)
-        vk.vkCmdBindDescriptorSets(
-            self.commands, self.pipeline.point, self.pipeline.layout, index, 1, [group.set],
-            len(offsets), list(offsets) or None)
+        self.groups[index] = (group, tuple(offsets))
+        self.unbound.add(index)
+
+    def bind(self) -> None:
+        """Bind the groups the pipeline reads that are not bound under it yet."""
+        pipeline = self.pipeline
+        if pipeline is None:
+            raise ValueError('a draw is made after a pipeline is set')
+        if not self.unbound:
+            return
+        for index in sorted(self.unbound):
+            if index < len(pipeline.bind_groups):
+                group, offsets = self.groups[index]
+                vk.vkCmdBindDescriptorSets(
+                    self.commands, pipeline.point, pipeline.layout, index, 1, [group.set],
+                    len(offsets), list(offsets) or None)
+        self.unbound.clear()
 
 
 class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
@@ -907,26 +999,32 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
     def set_index_buffer(self, buffer: Buffer, format: IndexFormat = IndexFormat.UINT32) -> None:
         assert isinstance(buffer, VulkanBuffer)
         self.frame.kept.append(buffer)
-        vk.vkCmdBindIndexBuffer(self.commands, buffer.handle, 0, formats.INDEX[format])
+        vk.vkCmdBindIndexBuffer(self.commands, buffer.handle, 0, formats.INDEX[IndexFormat(format)])
 
     def draw(self, vertex_count: int, instance_count: int = 1, first_instance: int = 0, *,
              first_vertex: int = 0) -> None:
+        self.bind()
         vk.vkCmdDraw(self.commands, vertex_count, instance_count, first_vertex, first_instance)
 
     def draw_indexed(self, index_count: int, instance_count: int = 1, first_instance: int = 0, *,
                      first_index: int = 0, base_vertex: int = 0) -> None:
+        self.bind()
         vk.vkCmdDrawIndexed(self.commands, index_count, instance_count, first_index, base_vertex, first_instance)
 
     def draw_indirect(self, buffer: Buffer, offset: int = 0, indexed: bool = False) -> None:
         assert isinstance(buffer, VulkanBuffer)
         self.frame.kept.append(buffer)
+        self.bind()
         draw = vk.vkCmdDrawIndexedIndirect if indexed else vk.vkCmdDrawIndirect
         draw(self.commands, buffer.handle, offset, 1, 20 if indexed else 16)
 
 
 class _VulkanComputeEncoder(_Encoder, ComputePassEncoder):
     def dispatch(self, x: int, y: int = 1, z: int = 1) -> None:
+        self.bind()
         vk.vkCmdDispatch(self.commands, x, y, z)
+        # What one dispatch writes, the next of the pass reads.
+        self.frame.device.barrier(self.commands)
 
 
 class _VulkanReadback(Readback):
@@ -938,10 +1036,8 @@ class _VulkanReadback(Readback):
         return self.done
 
     def result(self) -> list[np.ndarray]:
-        if self.parts is None:
-            raise ValueError('a readback is read once')
-        if not self.done:
-            raise ValueError('a readback is read after its frame is submitted')
+        if self.parts is None or not self.done:
+            raise RuntimeError('the readback has no texels: it was read or released, or its frame was not submitted')
         found = []
         for buffer, count, kind, channels in self.parts:
             values: np.ndarray = np.frombuffer(buffer.read(count * 4), dtype=kind).reshape(count, channels).copy()
@@ -953,6 +1049,56 @@ class _VulkanReadback(Readback):
         self.parts = None
 
 
+class _VulkanTimer(GpuTimer):
+    """Two timestamps in a query pool."""
+
+    def __init__(self, device: VulkanDevice) -> None:
+        self.device = device
+        self.queries = vk.vkCreateQueryPool(device.handle, vk.VkQueryPoolCreateInfo(
+            queryType=vk.VK_QUERY_TYPE_TIMESTAMP, queryCount=2))
+        device.own(self, _destroyer(vk.vkDestroyQueryPool, device.handle, self.queries))
+        self._outstanding = False
+        self._ran = False
+        self._tag: Any = None
+
+    @property
+    def idle(self) -> bool:
+        return not self._outstanding
+
+    def record(self, tag: Any) -> None:
+        """The frame being recorded measures this timer, with ``tag``."""
+        self._outstanding, self._ran, self._tag = True, False, tag
+
+    def cancel(self) -> None:
+        """The frame that measures this timer was not run."""
+        self._outstanding = False
+
+    def submitted(self) -> None:
+        """The frame that measures this timer has been submitted."""
+        self._ran = True
+
+    def poll(self) -> None:
+        if self._ran:
+            self._collect(0)
+
+    def wait(self) -> None:
+        if self._ran:
+            self._collect(int(vk.VK_QUERY_RESULT_WAIT_BIT))
+
+    def _collect(self, flags: int) -> None:
+        stamps = np.zeros(2, np.uint64)
+        found = vk.vkGetQueryPoolResults(
+            self.device.handle, self.queries, 0, 2, stamps.nbytes, stamps, 8,
+            vk.VK_QUERY_RESULT_64_BIT | flags)
+        if found == vk.VK_NOT_READY:
+            return
+        self._outstanding = self._ran = False
+        if stamps[1] >= stamps[0]:
+            self.milliseconds = float(stamps[1] - stamps[0]) * self.device.timestamp_period * 1e-6
+            self.reading += 1
+            self.tag = self._tag
+
+
 class _VulkanFrame(Frame):
     def __init__(self, device: VulkanDevice) -> None:
         self.device = device
@@ -960,6 +1106,7 @@ class _VulkanFrame(Frame):
         #: What the recorded commands name, held until they have run.
         self.kept: list[object] = []
         self.readbacks: list[_VulkanReadback] = []
+        self.timers: list[_VulkanTimer] = []
 
     def recording(self) -> Any:
         if self.commands is None:
@@ -973,10 +1120,16 @@ class _VulkanFrame(Frame):
         self.device.barrier(self.recording())
 
     def stamp(self, timer: GpuTimer, index: int) -> None:
-        raise DeviceUnavailable('this device has no GPU timer')
+        assert isinstance(timer, _VulkanTimer)
+        commands = self.recording()
+        vk.vkCmdResetQueryPool(commands, timer.queries, index, 1)
+        vk.vkCmdWriteTimestamp(commands, vk.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timer.queries, index)
+        self.kept.append(timer)
 
     def resolve(self, timer: GpuTimer, tag: Any = None) -> None:
-        raise DeviceUnavailable('this device has no GPU timer')
+        assert isinstance(timer, _VulkanTimer)
+        timer.record(tag)
+        self.timers.append(timer)
 
     def read_texels(self, reads: Sequence[tuple[Texture, Sequence[tuple[int, int]]]]) -> Readback:
         commands = self.recording()
@@ -986,10 +1139,10 @@ class _VulkanFrame(Frame):
             assert isinstance(texture, VulkanTexture)
             kind, channels = formats.texel_layout(texture.format)
             if texture.format.texel_bytes != 4:
-                raise ValueError('single texels are read from a 4-byte format, not %s' % (texture.format.value,))
+                raise ValueError('a texel of %s is not 4 bytes, which a readback takes' % (texture.format.value,))
             for x, y in points:
                 if not (0 <= x < texture.width and 0 <= y < texture.height):
-                    raise ValueError('the texel (%d, %d) is outside the texture' % (x, y))
+                    raise ValueError('the texel (%d, %d) is not in a %dx%d texture' % (x, y, texture.width, texture.height))
             staging = device.create_buffer(BufferUsage.COPY_DST, max(4 * len(points), 4))
             device.transition(commands, texture, texture.resting, vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
             for number, (x, y) in enumerate(points):
@@ -1057,8 +1210,6 @@ class _VulkanFrame(Frame):
     ) -> Iterator[RenderPassEncoder]:
         if color is None and depth is None:
             raise ValueError('a render pass has a colour or a depth target')
-        if depth_read_only:
-            raise DeviceUnavailable('this device has no read-only depth attachment')
         commands = self.recording()
         device = self.device
         colours: list[tuple[VulkanTexture, int, int, Optional[Sequence[float]]]] = []
@@ -1069,38 +1220,47 @@ class _VulkanFrame(Frame):
             assert isinstance(texture, VulkanTexture)
             own = extra_clears[number] if number < len(extra_clears) else clear
             colours.append((texture, 0, 0, own))
-        deep = depth
-        if deep is not None:
-            assert isinstance(deep, VulkanTexture)
-        first = colours[0][0] if colours else deep
-        assert first is not None
-        width, height = first.level_size(colours[0][2] if colours else 0)
+        if depth is not None:
+            assert isinstance(depth, VulkanTexture)
+            width, height = depth.level_size(0)
+            depth.check_layer(0, depth_layer)
+        if colours:
+            width, height = colours[0][0].level_size(colours[0][2])
         device.barrier(commands)
+        drawn = vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
         attachments = []
         for texture, layer, level, value in colours:
-            device.transition(commands, texture, texture.resting, vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
-            clear_value = vk.VkClearValue()
-            if value is not None:
-                clear_value.color = vk.VkClearColorValue(float32=tuple(float(part) for part in value))
+            texture.check_layer(level, layer)
+            device.transition(commands, texture, texture.resting, drawn, level, layer)
             attachments.append(vk.VkRenderingAttachmentInfo(
-                imageView=texture.view(vk.VK_IMAGE_VIEW_TYPE_2D, level, 1, layer, 1),
-                imageLayout=vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                imageView=texture.view(vk.VK_IMAGE_VIEW_TYPE_2D, level, 1, layer, 1), imageLayout=drawn,
                 loadOp=vk.VK_ATTACHMENT_LOAD_OP_LOAD if value is None else vk.VK_ATTACHMENT_LOAD_OP_CLEAR,
-                storeOp=vk.VK_ATTACHMENT_STORE_OP_STORE, clearValue=clear_value))
+                storeOp=vk.VK_ATTACHMENT_STORE_OP_STORE, clearValue=_clear_colour(texture.format, value)))
         info = vk.VkRenderingInfo(
             renderArea=vk.VkRect2D(extent=vk.VkExtent2D(width, height)), layerCount=1,
             pColorAttachments=attachments or None)
-        if deep is not None:
-            layout = vk.VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
-            device.transition(commands, deep, deep.resting, layout)
-            depth_value = vk.VkClearValue(depthStencil=vk.VkClearDepthStencilValue(depth_clear, 0))
+        deep: Optional[tuple[VulkanTexture, int]] = None
+        if depth is not None:
+            assert isinstance(depth, VulkanTexture)
+            if depth_read_only:
+                layout = (depth.resting if depth.resting == vk.VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                          else int(vk.VK_IMAGE_LAYOUT_GENERAL))
+                load, store = vk.VK_ATTACHMENT_LOAD_OP_LOAD, vk.VK_ATTACHMENT_STORE_OP_NONE
+            else:
+                layout = int(vk.VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
+                load = vk.VK_ATTACHMENT_LOAD_OP_LOAD if keep_depth else vk.VK_ATTACHMENT_LOAD_OP_CLEAR
+                store = vk.VK_ATTACHMENT_STORE_OP_STORE
+            if layout != depth.resting:
+                device.transition(commands, depth, depth.resting, layout, 0, depth_layer)
+                deep = (depth, layout)
             attached = vk.VkRenderingAttachmentInfo(
-                imageView=deep.view(vk.VK_IMAGE_VIEW_TYPE_2D, 0, 1, depth_layer, 1), imageLayout=layout,
-                loadOp=vk.VK_ATTACHMENT_LOAD_OP_LOAD if keep_depth else vk.VK_ATTACHMENT_LOAD_OP_CLEAR,
-                storeOp=vk.VK_ATTACHMENT_STORE_OP_STORE, clearValue=depth_value)
+                imageView=depth.view(vk.VK_IMAGE_VIEW_TYPE_2D, 0, 1, depth_layer, 1), imageLayout=layout,
+                loadOp=load, storeOp=store,
+                clearValue=vk.VkClearValue(depthStencil=vk.VkClearDepthStencilValue(depth_clear, 0)))
             info.pDepthAttachment = attached
-            if deep.format.has_stencil:
+            if depth.format.has_stencil:
                 info.pStencilAttachment = attached
+            self.kept.append(depth)
         encoder = _VulkanRenderEncoder(self)
         vk.vkCmdBeginRendering(commands, info)
         try:
@@ -1108,10 +1268,19 @@ class _VulkanFrame(Frame):
             yield encoder
         finally:
             vk.vkCmdEndRendering(commands)
-            for texture, _layer, _level, _value in colours:
-                device.transition(commands, texture, vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, texture.resting)
+            for texture, layer, level, _value in colours:
+                device.transition(commands, texture, drawn, texture.resting, level, layer)
                 self.kept.append(texture)
             if deep is not None:
-                device.transition(commands, deep, vk.VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-                                  deep.resting)
-                self.kept.append(deep)
+                device.transition(commands, deep[0], deep[1], deep[0].resting, 0, depth_layer)
+
+
+def _clear_colour(format: TextureFormat, value: Optional[Sequence[float]]) -> Any:
+    """The ``VkClearValue`` of a colour target, whole numbers for an integer format."""
+    made = vk.VkClearValue()
+    if value is not None:
+        if format is TextureFormat.R32_UINT:
+            made.color = vk.VkClearColorValue(uint32=tuple(int(part) for part in value))
+        else:
+            made.color = vk.VkClearColorValue(float32=tuple(float(part) for part in value))
+    return made

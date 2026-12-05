@@ -121,9 +121,10 @@ OpenGLContext/
 │   ├── gles/         # OpenGL ES 3; imports OpenGL.GLES3 only: the same, with
 │   │                 # ShaderDialect, the ES compile and the ES forms of each call
 │   ├── vulkan/       # Vulkan 1.3 through OpenGL.vk: device.py (render/device.py's
-│   │                 # Device), raytracing.py (RayTracer: acceleration structures,
-│   │                 # the pipeline over shaders/vulkan/), shaders.py (GLSL to
-│   │                 # SPIR-V), formats.py (the enums as Vulkan's) -- docs/raytracing.rst
+│   │                 # Device), shaders.py (WGSL and GLSL to SPIR-V, with naga and
+│   │                 # glslang), raytracing.py (RayTracer: acceleration structures,
+│   │                 # the pipeline over shaders/vulkan/), formats.py (the enums as
+│   │                 # Vulkan's) -- docs/vulkan.rst
 │   ├── windowing/    # The windowing libraries PyOpenGL binds, a module each
 │   │                 # (EGL, GLX, WGL, CGL, GLUT, Tk): window systems and
 │   │                 # swapcontrol import them here and name no OpenGL package
@@ -481,11 +482,11 @@ OpenGLContext/
 │   ├── uploadbudget.py # The time a frame may spend making GL objects --
 │   │                 # docs/renderpasses.rst#upload-budget
 │   ├── shaderpass.py # VRML97ShaderProgram -- compiles and holds the programs
-│   ├── vulkanraytracepass.py  # The pass of an api='vulkan' context: the scene's
+│   ├── vulkanraytracepass.py  # The pass of an api='vulkan' context with rayTracing: the scene's
 │   │                 # shapes, materials and lights ray traced -- no API import
-│   │                 # -- docs/raytracing.rst
-│   ├── webgpupass.py # The pass of an api='webgpu' context: opaque then blended draws
-│   │                 # through a wgpu device -- docs/backends.rst#webgpu-window-system
+│   │                 # -- docs/vulkan.rst
+│   ├── webgpupass.py # The raster pass of an api='webgpu' or api='vulkan' context: opaque
+│   │                 # then blended draws through a render device -- docs/backends.rst#webgpu-window-system
 │   ├── webgpuscene.py  # What a WebGPU frame is made from, with no device: clip space,
 │   │                 # vertex and uniform packing, light records, the scene walk
 │   ├── webgpumaterial.py  # The glTF material extensions of a WebGPU draw: the factor
@@ -868,8 +869,10 @@ OpenGLContext/
 │   ├── base.py       # WindowSystem: the protocol, and the shared main loop
 │   ├── glfw.py, glut.py, pygame.py, tk.py, wx.py   # A window through each toolkit
 │   ├── egl.py, wgl.py  # No window: a pbuffer on Linux or Windows -- docs/offscreen.rst
-│   ├── vulkan.py     # No window, no GL: a Vulkan device and an offscreen target
-│   │                 # for api='vulkan' -- docs/raytracing.rst
+│   ├── devicewindow.py  # The targets of the APIs that draw through a device, and the
+│   │                 # window system with no window that webgpu and vulkan share
+│   ├── vulkan.py     # No window, no GL: a Vulkan device and offscreen targets
+│   │                 # for api='vulkan' -- docs/vulkan.rst
 │   ├── webgpu.py     # No window, no GL: a wgpu device and offscreen targets for
 │   │                 # api='webgpu', the frame read back -- docs/backends.rst#webgpu-window-system
 │   ├── webgpuwindow.py  # api='webgpu' in a GLFW window: those targets presented to a

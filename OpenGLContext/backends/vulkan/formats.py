@@ -14,7 +14,7 @@ from OpenGLContext.render.device import (
 
 __all__ = [
     'BINDINGS', 'BLEND_FACTORS', 'BLEND_OPERATIONS', 'COMPARE', 'CULL', 'FILTERS', 'FRONT_FACE', 'INDEX',
-    'LOAD', 'MIPMAP', 'SHADER_STAGES', 'STORE', 'TEXTURES', 'TOPOLOGY', 'VERTEX', 'WRAP', 'dynamic_binding',
+    'LOAD', 'MIPMAP', 'SHADER_STAGES', 'STORE', 'TEXTURES', 'TOPOLOGY', 'VERTEX', 'VIEWS', 'WRAP', 'dynamic_binding',
     'stage_flags', 'texel_layout',
 ]
 
@@ -219,6 +219,17 @@ BINDINGS: dict[BindingKind, int] = {
     BindingKind.DEPTH_CUBE_ARRAY: vk.VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
     BindingKind.SAMPLER: vk.VK_DESCRIPTOR_TYPE_SAMPLER,
     BindingKind.COMPARISON_SAMPLER: vk.VK_DESCRIPTOR_TYPE_SAMPLER,
+}
+
+
+#: The image view each texture binding reads; a kind not here reads the texture as it is made.
+VIEWS: dict[BindingKind, int] = {
+    BindingKind.TEXTURE_ARRAY: vk.VK_IMAGE_VIEW_TYPE_2D_ARRAY,
+    BindingKind.DEPTH_TEXTURE_ARRAY: vk.VK_IMAGE_VIEW_TYPE_2D_ARRAY,
+    BindingKind.TEXTURE_3D: vk.VK_IMAGE_VIEW_TYPE_3D,
+    BindingKind.TEXTURE_CUBE: vk.VK_IMAGE_VIEW_TYPE_CUBE,
+    BindingKind.TEXTURE_CUBE_ARRAY: vk.VK_IMAGE_VIEW_TYPE_CUBE_ARRAY,
+    BindingKind.DEPTH_CUBE_ARRAY: vk.VK_IMAGE_VIEW_TYPE_CUBE_ARRAY,
 }
 
 

@@ -336,7 +336,7 @@ Documentation
    particles
    profiles
    rendering-apis
-   raytracing
+   vulkan
    renderapi
    adding-a-graphics-api
 
