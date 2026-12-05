@@ -3,7 +3,7 @@
 :class:`~OpenGLContext.ui.draw.OverlayRenderer` batches quads on the processor and flushes each batch with a GL draw.
 :class:`WebGPUOverlayRenderer` keeps that batching (every widget paints through the same calls) and records the batches instead:
 the frame's vertices go to one buffer, and one render pass over the frame's colour target, with its colour kept, draws each batch from its
-range with its texture, its blend (alpha, or additive for the focus glow) and its scissor rectangle.  ``shaders/overlay.wgsl`` is the
+range with its texture, its blend (alpha, or additive for the focus glow) and its scissor rectangle.  ``shaders/slang/overlay.slang`` is the
 GL program.  The font is the shader font's atlas (``scenegraph/text/fonts``) read without a GL texture.
 
 The pass hands the renderer the frame and the target before it asks the context to draw the overlay (:meth:`WebGPUOverlayRenderer.attach`).
@@ -19,12 +19,12 @@ import numpy as np
 
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.targets import begin_pass
-from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Pipeline, PrimitiveTopology,
-    Sampler, SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage, VertexAttribute,
+    Sampler, SamplerBinding, ShaderStages, SourceProgram, Texture, TextureBinding, TextureFormat, TextureUsage, VertexAttribute,
     VertexFormat, VertexLayout,
 )
+from OpenGLContext.render import slang
 from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA, PipelineState
 from OpenGLContext.scenegraph.text.shadertext import ShaderTextRenderer
 from OpenGLContext.ui.draw import DISC_SIZE, STRIDE, OverlayRenderer, disc_coverage
@@ -32,7 +32,7 @@ from OpenGLContext.ui.geometry import Rect
 
 log = logging.getLogger(__name__)
 
-__all__ = ['VERTEX_LAYOUT', 'WebGPUFont', 'WebGPUOverlayRenderer']
+__all__ = ['VERTEX_LAYOUT', 'WebGPUFont', 'WebGPUOverlayRenderer', 'overlay_program']
 
 _GROUP = (
     BindingLayout(0, BindingKind.UNIFORM, ShaderStages.VERTEX),
@@ -44,15 +44,10 @@ VERTEX_LAYOUT = VertexLayout(STRIDE * 4, (
     VertexAttribute(VertexFormat.FLOAT32X2, 0, 0), VertexAttribute(VertexFormat.FLOAT32X2, 8, 1),
     VertexAttribute(VertexFormat.FLOAT32X4, 16, 2), VertexAttribute(VertexFormat.FLOAT32, 32, 3)))
 
-_SHADER: Optional[str] = None
 
-
-def shader_source() -> str:
-    """The WGSL of the overlay, read once."""
-    global _SHADER
-    if _SHADER is None:
-        _SHADER = wgsl_source('overlay.wgsl')
-    return _SHADER
+def overlay_program(device: Device) -> SourceProgram:
+    """The program of ``shaders/slang/overlay.slang`` for ``device``: textured and coloured quads in pixels."""
+    return slang.module_program(device, 'overlay', vertex='overlay_vertex', fragment='overlay_fragment')
 
 
 class WebGPUFont(ShaderTextRenderer):
@@ -211,7 +206,7 @@ class WebGPUOverlayRenderer(OverlayRenderer):
         if found is None:
             state = PipelineState(topology=PrimitiveTopology.TRIANGLE_LIST, blend=BLEND_ADDITIVE if additive else BLEND_ALPHA)
             found = self._pipelines[key] = self.device.create_pipeline(pipelines.description(
-                state, shader=shader_source(), vertex_entry='overlay_vertex', fragment_entry='overlay_fragment',
+                state, program=overlay_program(self.device),
                 vertex_layouts=(VERTEX_LAYOUT,), bind_groups=(_GROUP,), color_format=color_format))
         return found
 

@@ -1,13 +1,13 @@
 """Instanced vegetation on WebGPU: tree meshes (``InstancedMeshLOD``), grass clumps (``InstancedClumps``) and cards (``InstancedBillboards``).
 
 Each node holds its instances as rows of six floats (x, y, z, yaw, scale, shade).  The set is uploaded once, when it is
-staged, as a storage buffer, and every draw of it first runs a compute pass (``shaders/vegetation_cull.wgsl``) that keeps the
+staged, as a storage buffer, and every draw of it first runs a compute pass (``shaders/slang/vegetation_cull.slang``) that keeps the
 instances whose box reaches into the view and the disc, packing them into a buffer of their own and counting them in an
 indirect draw command, which the render pass draws from.  A node is drawn more than once a frame (each part of the frame, each
 shadow map), and every draw has a visible buffer and a command of its own, so one draw's rows are not another's.  A node whose
 ``cull`` is False draws the whole set from the staged buffer without the pass.
 
-``shaders/vegetation.wgsl`` is ``veg_mesh``, ``veg_clump`` and ``veg_billboard`` of the GL layers, with the dithered
+``shaders/slang/vegetation.slang`` is ``veg_mesh``, ``veg_clump`` and ``veg_billboard`` of the GL layers, with the dithered
 cross-fades between levels of detail counted from the lower left of the target as ``gl_FragCoord`` is.  Only the near meshes
 cast shadows, as they do on GL: the same vertices placed by the light and the cutout of the atlas.  The meshes and the clumps write the
 G-buffer the screen-space passes read (the ``*_fragment_gbuffer`` entries); the cards do not.
@@ -20,23 +20,23 @@ import numpy as np
 
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import shadowmath, webgpugbuffer, webgpunodes, webgpuscene
-from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, ComputePassEncoder,
     ComputePipelineDescription, CullMode, DepthState, Device, FrontFace, Pipeline, RenderPassEncoder, SamplerBinding,
-    ShaderStages, SourceProgram, TextureBinding, TextureFormat, TextureUsage, VertexAttribute, VertexFormat,
+    ShaderStages, TextureBinding, TextureFormat, TextureUsage, VertexAttribute, VertexFormat,
     VertexLayout, VertexStep,
 )
+from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.scenegraph.instancedgl import INSTANCE_FLOATS, rgba_image
 from OpenGLContext.scenegraph.vegetation.base import LOD_FAR, LOD_NEAR
 
 __all__ = ['BillboardDrawer', 'ClumpDrawer', 'MeshDrawer']
 
-#: The bytes of ``Veg`` in ``vegetation.wgsl``: two matrices, eight vectors and the display.
+#: The bytes of ``Veg`` in ``vegetation.slang``: two matrices, eight vectors and the display.
 VEG_BYTES = 2 * 64 + 8 * 16 + webgpunodes.DISPLAY_BYTES
-#: The bytes of ``Cull`` in ``vegetation_cull.wgsl``: eight planes and four vectors.
+#: The bytes of ``Cull`` in ``vegetation_cull.slang``: eight planes and four vectors.
 CULL_BYTES = 8 * 16 + 3 * 16
 MAX_PLANES = 8
 #: The bytes of an indirect draw command: five 32-bit words.
@@ -78,32 +78,13 @@ SKY_AMBIENT = (0.5, 0.58, 0.66)
 GROUND_AMBIENT = (0.14, 0.16, 0.11)
 UP_WORLD = np.array([0.0, 1.0, 0.0])
 
-_SHADER: Optional[str] = None
-_CULL_SHADER: Optional[str] = None
-
-
-def shader_source() -> str:
-    """The WGSL of the layers, read once."""
-    global _SHADER
-    if _SHADER is None:
-        _SHADER = wgsl_source('layer_display.wgsl', 'octahedral.wgsl', '_layer_gbuffer_inc.wgsl', 'vegetation.wgsl')
-    return _SHADER
-
-
-def cull_source() -> str:
-    """The WGSL of the cull, read once."""
-    global _CULL_SHADER
-    if _CULL_SHADER is None:
-        _CULL_SHADER = wgsl_source('vegetation_cull.wgsl')
-    return _CULL_SHADER
-
 
 class _Culler:
     """The cull's pipeline and uniform blocks, which every set on a device shares."""
 
     def __init__(self, device: Device) -> None:
         self.device = device
-        self.pipeline = device.create_compute_pipeline(ComputePipelineDescription(SourceProgram.of(cull_source(), compute='cull_rows'), (_CULL_GROUP,)))
+        self.pipeline = device.create_compute_pipeline(ComputePipelineDescription(slang.module_program(device, 'vegetation_cull', compute='cull_rows'), (_CULL_GROUP,)))
         self.ring = UniformRing(device, CULL_BYTES)
 
     def block(self, planes: Optional[np.ndarray], disc: Optional[tuple[float, float, float]], extent: tuple[float, float, float],
@@ -259,7 +240,7 @@ class _Layer(NodeDrawer):
                 state = PipelineState(cull=CullMode.NONE, front_face=FrontFace(front_face),
                                       depth=webgpugbuffer.DEPTH if target.gbuffer else DepthState(True, CompareFunction.LESS))
             found = self._pipelines[key] = self.device.create_pipeline(pipelines.description(
-                state, shader=shader_source(), vertex_entry=vertex, fragment_entry=fragment, vertex_layouts=layouts,
+                state, program=slang.module_program(self.device, 'vegetation', vertex=vertex, fragment=fragment), vertex_layouts=layouts,
                 bind_groups=(_GROUP,), color_format=target.color_format, depth_format=target.depth_format,
                 extra_color_formats=target.extra_formats))
         return found

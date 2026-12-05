@@ -159,8 +159,8 @@ OpenGLContext/
 │   ├── gpuskeleton.py   # SkeletonCompute (what a crowd asks of the GPU's skeleton
 │   │                 # arithmetic), GPUSkeleton (GLSL compute) and skeleton_for
 │   │                 # -- docs/characters.rst
-│   ├── webgpuskeleton.py  # WebGPUSkeleton: the same on a WebGPU device, in WGSL
-│   │                 # compute passes -- docs/renderapi.rst#webgpu-skinning
+│   ├── webgpuskeleton.py  # WebGPUSkeleton: the same on a WebGPU or Vulkan device, with
+│   │                 # shaders/slang/skeleton_*.slang and pose_blend.slang -- docs/renderapi.rst#webgpu-skinning
 │   ├── crowdbodies.py  # A crowd's figures as bodies in the physics world: held
 │   │                 # apart, and the one that walked into another turns away
 │   │                 # -- no GL -- docs/characters.rst#characters-crowd-contacts
@@ -517,7 +517,7 @@ OpenGLContext/
 │   │                 # their composite and the runs of draws -- docs/renderapi.rst#webgpu-oit
 │   ├── webgpuibl.py  # The environment probe of a WebGPU frame: which environment it
 │   │                 # is made of, and the irradiance, specular and BRDF textures
-│   │                 # built with shaders/ibl.wgsl -- docs/renderapi.rst#webgpu-environment-probe
+│   │                 # built with shaders/slang/ibl.slang -- docs/renderapi.rst#webgpu-environment-probe
 │   ├── webgputext.py # Text on WebGPU: the font atlas's pages on a device and the
 │   │                 # quads over each line's ink
 │   ├── webgpushadow.py  # The shadow maps of a WebGPU frame, with no device: which
@@ -526,13 +526,13 @@ OpenGLContext/
 │   │                 # NodeFrame they are given, UniformRing and SharedResources
 │   │                 # -- docs/renderapi.rst#webgpu-nodes
 │   ├── webgputerrain.py  # SplatTerrain and GroundPatch on WebGPU, with
-│   │                 # shaders/terrain.wgsl -- docs/renderapi.rst#webgpu-terrain
+│   │                 # shaders/slang/terrain.slang -- docs/renderapi.rst#webgpu-terrain
 │   ├── webgpuvegetation.py  # Tree meshes, clumps and cards on WebGPU: the compute cull
 │   │                 # and the indirect draws -- docs/renderapi.rst#webgpu-vegetation
 │   ├── webgpuparticles.py  # Particle emitters and systems on WebGPU, with
-│   │                 # shaders/particles.wgsl -- docs/renderapi.rst#webgpu-particles
+│   │                 # shaders/slang/particles.slang -- docs/renderapi.rst#webgpu-particles
 │   ├── webgpusplats.py  # Gaussian splats on WebGPU: the storage buffers, the sorted
-│   │                 # instances and shaders/splats.wgsl -- docs/renderapi.rst#webgpu-splats
+│   │                 # instances and shaders/slang/splats.slang -- docs/renderapi.rst#webgpu-splats
 │   ├── webgpucrowd.py  # A crowd's figures on WebGPU kept as columns from frame to
 │   │                 # frame, drawn as instanced groups -- no device
 │   ├── webgputemporal.py  # temporalAA on WebGPU: the scene target, the history and the
@@ -555,7 +555,7 @@ OpenGLContext/
 │   │                 # the trace, the filter and the correction, with shaders/hiz.wgsl and
 │   │                 # ssr_*.wgsl -- docs/renderapi.rst#webgpu-screen-space
 │   └── webgpuoverlay.py  # The HUD and the overlay panels on WebGPU: the batches of
-│                     # ui/draw.py recorded into the frame, with shaders/overlay.wgsl
+│                     # ui/draw.py recorded into the frame, with shaders/slang/overlay.slang
 │                     # -- docs/renderapi.rst#webgpu-overlay
 ├── __pyinstaller/    # PyInstaller hooks, found by entry point -- docs/packaging.rst
 ├── physics/          # The physics service every context hosts, and what it needs -- docs/physics.rst
@@ -825,10 +825,11 @@ OpenGLContext/
 │       └── fontlibrary.py  # X3D's FontLibrary: a document's own font files,
 │                     # by family -- docs/text.rst#text-font-library
 ├── shaders/          # GLSL sources (.vert/.frag plus shared _*.glsl includes), and
-│                     # layer_display.wgsl (the display and fog the layer shaders end in),
-│                     # terrain.wgsl, vegetation.wgsl, vegetation_cull.wgsl, particles.wgsl, overlay.wgsl, splats.wgsl, pbr_lit.wgsl, the WebGPU pass's lit surface, taa_resolve.wgsl, its temporal resolve, gtao.wgsl, ao_apply.wgsl, hiz.wgsl and ssr_*.wgsl, its screen-space passes (with fullscreen.wgsl, octahedral.wgsl and gbuffer_view.wgsl in their modules), bloom.wgsl and
-│                     # ibl.wgsl, transmission.wgsl and oit.wgsl, its post-process,
-│                     # environment probe, glass backdrop and transparency composite; vulkan/, the
+│                     # layer_display.wgsl (the display and fog the volume shaders end in),
+│                     # slang/ (the Slang modules of WebGPU and Vulkan: the layer nodes, the overlay, the environment
+│                     # probe, the skeleton passes and bloom), pbr_lit.wgsl, the WebGPU pass's lit surface, taa_resolve.wgsl, its temporal resolve, gtao.wgsl, ao_apply.wgsl, hiz.wgsl and ssr_*.wgsl, its screen-space passes (with fullscreen.wgsl, octahedral.wgsl and gbuffer_view.wgsl in their modules),
+│                     # transmission.wgsl and oit.wgsl, its post-process,
+│                     # glass backdrop and transparency composite; vulkan/, the
 │                     # ray tracing GLSL of api='vulkan' and its SPIR-V
 ├── telemetry/        # A whole session to one file, and back -- docs/telemetry.rst
 ├── testing/          # The shipped test machinery conftest.py imports
