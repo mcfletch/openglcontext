@@ -55,8 +55,8 @@ from OpenGLContext.render.device import (
 log = logging.getLogger(__name__)
 
 __all__ = [
-    'ADAPTER_VARIABLE', 'RAY_TRACING_EXTENSIONS', 'VALIDATION_VARIABLE', 'VulkanBuffer', 'VulkanDevice',
-    'VulkanTexture', 'choose_adapter',
+    'ADAPTER_VARIABLE', 'RAY_TRACING_EXTENSIONS', 'SURFACE_EXTENSIONS', 'VALIDATION_VARIABLE', 'VulkanBuffer',
+    'VulkanDevice', 'VulkanSwapImage', 'VulkanTexture', 'choose_adapter',
 ]
 
 #: Names the physical device: ``software``, ``hardware`` or text in its name, joined by ``:``.
@@ -64,6 +64,12 @@ ADAPTER_VARIABLE = 'OPENGLCONTEXT_VULKAN_ADAPTER'
 
 #: Enables the Khronos validation layer where it is installed.
 VALIDATION_VARIABLE = 'OPENGLCONTEXT_VULKAN_VALIDATION'
+
+#: The instance extension each kind of window surface is made with.
+SURFACE_EXTENSIONS = {
+    'headless': 'VK_EXT_headless_surface', 'windows': 'VK_KHR_win32_surface',
+    'x11': 'VK_KHR_xlib_surface', 'wayland': 'VK_KHR_wayland_surface',
+}
 
 RAY_TRACING_EXTENSIONS = (
     'VK_KHR_acceleration_structure', 'VK_KHR_ray_tracing_pipeline', 'VK_KHR_deferred_host_operations',
@@ -111,8 +117,10 @@ class VulkanDevice(Device):
     frames_in_flight = 2
 
     def __init__(self, instance: Any, messenger: Any, physical: Any, properties: Any,
-                 ray_tracing: bool) -> None:
+                 ray_tracing: bool, surface_platforms: frozenset[str] = frozenset()) -> None:
         self.instance = instance
+        #: The kinds of window surface the device presents to; empty where it was not made for one.
+        self.surface_platforms = surface_platforms
         self._messenger = messenger
         self.physical = physical
         self.properties = properties
@@ -150,11 +158,13 @@ class VulkanDevice(Device):
     # -- making the device ----------------------------------------------------------
 
     @classmethod
-    def create(cls, prefer: str = '', validation: Optional[bool] = None, ray_tracing: bool = True) -> VulkanDevice:
+    def create(cls, prefer: str = '', validation: Optional[bool] = None, ray_tracing: bool = True,
+               surface: bool = False) -> VulkanDevice:
         """A device on the adapter ``prefer`` names; :class:`DeviceUnavailable` where there is none.
 
         ``validation`` enables the validation layer; None follows :data:`VALIDATION_VARIABLE`.
-        ``ray_tracing=False`` leaves the ray tracing extensions off.
+        ``ray_tracing=False`` leaves the ray tracing extensions off.  ``surface=True`` makes a device
+        that presents to windows (:mod:`~OpenGLContext.backends.vulkan.surface`).
         """
         if not vk.loader_available():
             raise DeviceUnavailable('no Vulkan loader (libvulkan) can be opened')
@@ -171,6 +181,14 @@ class VulkanDevice(Device):
                 extensions.append(vk.VK_EXT_DEBUG_UTILS_EXTENSION_NAME)
             else:
                 log.warning('%s is set and the Khronos validation layer is not installed', VALIDATION_VARIABLE)
+        platforms: frozenset[str] = frozenset()
+        if surface:
+            offered_here = {each.extensionName.decode() for each in vk.vkEnumerateInstanceExtensionProperties(None)}
+            platforms = frozenset(name for name, extension in SURFACE_EXTENSIONS.items() if extension in offered_here)
+            if 'VK_KHR_surface' not in offered_here or not platforms:
+                raise DeviceUnavailable('this Vulkan loader makes no window surfaces')
+            extensions.append('VK_KHR_surface')
+            extensions.extend(SURFACE_EXTENSIONS[name] for name in sorted(platforms))
         try:
             instance = vk.vkCreateInstance(vk.VkInstanceCreateInfo(
                 pApplicationInfo=vk.VkApplicationInfo(pEngineName='OpenGLContext', apiVersion=vk.VK_API_VERSION_1_3),
@@ -189,7 +207,9 @@ class VulkanDevice(Device):
             offered = {each.extensionName.decode()
                        for each in vk.vkEnumerateDeviceExtensionProperties(physical, None)}
             tracing = ray_tracing and set(RAY_TRACING_EXTENSIONS) <= offered
-            return cls(instance, messenger, physical, properties, tracing)
+            if platforms and 'VK_KHR_swapchain' not in offered:
+                raise DeviceUnavailable('%s has no swapchain' % (properties.deviceName.decode('utf-8', 'replace'),))
+            return cls(instance, messenger, physical, properties, tracing, platforms)
         except BaseException:
             if messenger is not None:
                 messenger.close()
@@ -214,7 +234,7 @@ class VulkanDevice(Device):
         vulkan13 = vk.VkPhysicalDeviceVulkan13Features(dynamicRendering=True, synchronization2=True)
         vulkan12 = vk.VkPhysicalDeviceVulkan12Features(bufferDeviceAddress=True, pNext=vulkan13)
         chain: list[Any] = [vulkan13]
-        extensions: list[str] = []
+        extensions: list[str] = ['VK_KHR_swapchain'] if self.surface_platforms else []
         if 'VK_KHR_maintenance5' in names:
             # A point list's shader need not write the point's size, which is then 1.
             extensions.append('VK_KHR_maintenance5')
@@ -943,6 +963,34 @@ class VulkanTexture(Texture):
             uploads, staging.handle, self.image, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, [region])
         device.transition(uploads, self, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, self.resting)
         timeline.keep(self)
+
+
+class VulkanSwapImage(VulkanTexture):
+    """An image of a swapchain: a colour target the presentation engine owns, resting ready to be presented."""
+
+    def __init__(self, device: VulkanDevice, image: Any, width: int, height: int, format: TextureFormat,
+                 vk_format: int) -> None:
+        self.device = device
+        self.image = image
+        self.width, self.height, self.format, self.vk_format = width, height, format, vk_format
+        self.usage = TextureUsage.RENDER | TextureUsage.COPY_SRC
+        self.layers, self.mip_levels, self.cube, self.depth, self.samples = 0, 1, False, 0, 1
+        self.aspect = int(vk.VK_IMAGE_ASPECT_COLOR_BIT)
+        self.resting = int(vk.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR)
+        self._views = {}
+        self._prepared = False
+
+    def prepare(self) -> None:
+        """Give an image acquired for the first time its resting layout, in the uploads."""
+        if not self._prepared:
+            self._prepared = True
+            self.device.transition(self.device.timeline.uploads(), self, vk.VK_IMAGE_LAYOUT_UNDEFINED, self.resting)
+
+    def release(self) -> None:
+        """Destroy the views of the image, whose swapchain is going; the device is idle."""
+        for view in self._views.values():
+            vk.vkDestroyImageView(self.device.handle, view)
+        self._views.clear()
 
 
 class _VulkanSampler(Sampler):

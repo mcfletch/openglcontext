@@ -49,6 +49,8 @@ class Timeline:
         self._fences: list[Any] = []
         self._uploads: Any = None
         self._upload_kept: list[object] = []
+        #: Semaphores the next submission waits for, and what to call once it has run.
+        self._waits: list[tuple[Any, Callable[[], None]]] = []
         #: The staging buffers of the uploads being recorded, the last of them filled up to ``_offset``.
         self._staging: list[Any] = []
         self._offset = 0
@@ -93,10 +95,16 @@ class Timeline:
         self._offset = offset + size
         return buffer, offset
 
-    def submit(self, commands: Sequence[Any], kept: Optional[list[object]] = None, frame: bool = False) -> int:
+    def wait_on(self, semaphore: Any, release: Callable[[], None]) -> None:
+        """Make the next submission wait for ``semaphore``, and call ``release`` once it has run."""
+        self._waits.append((semaphore, release))
+
+    def submit(self, commands: Sequence[Any], kept: Optional[list[object]] = None, frame: bool = False,
+               signal: Sequence[Any] = ()) -> int:
         """Submit the uploads and then ``commands``; the submission's number.
 
-        ``kept`` is held until it has run, and ``frame`` counts it among :attr:`frames_pending`.
+        ``kept`` is held until it has run, ``frame`` counts it among :attr:`frames_pending`, and the
+        semaphores of ``signal`` are signalled by it.
         """
         device = self.device
         batch = list(commands)
@@ -107,15 +115,22 @@ class Timeline:
         for each in commands:
             vk.vkEndCommandBuffer(each)
         fence = self._fences.pop() if self._fences else vk.vkCreateFence(device.handle, vk.VkFenceCreateInfo())
+        waits, self._waits = self._waits, []
+        info = vk.VkSubmitInfo(pCommandBuffers=batch)
+        if waits:
+            info.pWaitSemaphores = [semaphore for semaphore, _release in waits]
+            info.pWaitDstStageMask = [vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT] * len(waits)
+        if signal:
+            info.pSignalSemaphores = list(signal)
         try:
-            vk.vkQueueSubmit(device.queue, 1, [vk.VkSubmitInfo(pCommandBuffers=batch)], fence)
+            vk.vkQueueSubmit(device.queue, 1, [info], fence)
         except vk.VkErrorDeviceLost as err:
             device.note_lost(str(err))
             raise
         self.submitted += 1
         self._pending.append(_Submission(
-            self.submitted, fence, batch, (kept or []) + self._upload_kept, device.take_retired(),
-            self._staging, frame))
+            self.submitted, fence, batch, (kept or []) + self._upload_kept,
+            device.take_retired() + [release for _semaphore, release in waits], self._staging, frame))
         self._uploads, self._upload_kept, self._staging, self._offset = None, [], [], 0
         return self.submitted
 
