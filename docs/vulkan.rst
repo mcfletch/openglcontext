@@ -102,7 +102,7 @@ limit. Everything else is drawn as without it.
 
 On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
 camera, with maps and traced: four shapes and a floor 1.7 and 0.6, 2,000
-distinct boxes 51 and 24, ``tests/gallery/gallery.glb`` 2.5 and 1.8,
+distinct boxes 51 and 24, ``tests/gallery/gallery.glb`` 2.6 and 1.8,
 ``tests/wrls/pyopenglchapel.wrl`` 1.0 and 1.0.
 
 .. _vulkan-ray-reflections:
@@ -128,7 +128,7 @@ is what a ray finds.
   vertex colours, the environment light with the zones that reach the surface,
   and each light that reaches it, with a traced shadow where shadows are on.
 * A ray that leaves the scene keeps the environment the reflecting surface was
-  lit with.
+  lit with, which ambient occlusion then leaves as it is.
 * A surface reflects with or without an environment light.
 
 Limits of a hit that is shaded where the ray meets it:
@@ -173,6 +173,65 @@ camera, with no reflections, screen-space and traced:
      - 1.8
    * - 2,000 distinct boxes
      - 50
+     - 61
+     - 67
+
+.. _vulkan-ray-occlusion:
+
+Traced ambient occlusion
+------------------------
+
+With ``rayTracedOcclusion`` on (``Context(api='vulkan',
+rayTracedOcclusion=True)``, or ``OPENGLCONTEXT_RAY_OCCLUSION=1``), on a device
+with ray queries, the raster pass traces its ambient occlusion against the
+scene, in place of the search in the depth buffer of :ref:`ambient occlusion
+<ambient-occlusion>`. It turns occlusion on whatever ``ambientOcclusion`` says.
+What is out of view or hidden occludes as what is on screen does, and nothing
+farther than ``ambientOcclusionRadius`` does. Elsewhere ``ambientOcclusion``
+decides, and the log says why once.
+
+* Four rays a pixel at half resolution, over the hemisphere above the surface.
+  An occluder counts whole as far as 40 per cent of the radius and fades to
+  nothing at the radius.
+* The rays are filtered over their neighbours and accumulated over frames. A
+  view that stays as it is draws 24 more frames, over which the grain goes.
+* The correction is that of the screen-space occlusion, which scales diffuse and
+  specular light by what is open. Turn ``rayTracedReflections`` on with it:
+  without, a metal surface that mirrors what hides the sky from it goes dark,
+  where with them it shows what it mirrors.
+* Skinned meshes, water and other shapes moved in their vertex stage, blended
+  and transmissive surfaces, and terrain, vegetation and the other layer nodes
+  occlude nothing. Where those are what should darken a scene, the screen-space
+  search sees whatever of them is in view.
+
+On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
+camera and a radius of 1.5 m:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Scene
+     - None
+     - Screen space
+     - Traced
+   * - Four shapes and a floor
+     - 1.8
+     - 1.5
+     - 1.7
+   * - The hall of ``oglc-lighting-lab``
+     - 2.2
+     - 2.6
+     - 3.0
+   * - ``tests/gallery/gallery.glb``
+     - 2.6
+     - 2.9
+     - 3.6
+   * - ``tests/wrls/pyopenglchapel.wrl``
+     - 1.0
+     - 1.3
+     - 1.5
+   * - 2,000 distinct boxes
+     - 51
      - 61
      - 67
 

@@ -11,6 +11,7 @@ struct Ssr {
     float4 sizes;                  // xy: one texel of the scene, zw: one texel of the rays' target
     float4 history;                // x: 1 where there is a frame before, y: iterations the trace may take, z: the top level of the traversal,
                                    // w: weight of the new frame
+    float4 traced;                 // x: 1 where the rays are traced by ray query, which a ray that finds nothing has left the scene
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Ssr> ssr;

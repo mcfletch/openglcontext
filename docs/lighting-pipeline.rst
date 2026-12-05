@@ -248,6 +248,8 @@ Limits:
   else. Transparent surfaces, particles and other draws with a program of their own are not occluded; they do occlude, since their depth is in the frame's depth.
 - Clearcoat, sheen, transmission and the light of lamps and the sun are not occluded.
 - A window of several views is drawn without it.
+- The search sees what is on screen. On ``api='vulkan'``, :ref:`traced ambient occlusion <vulkan-ray-occlusion>`
+  sees what is out of view as well.
 - While the option is on, mouse picking uses the region render path in place of the id attachment.
 - The lit programs are compiled with the G-buffer outputs while the option is on, and compile again when
   it changes.
