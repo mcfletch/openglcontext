@@ -188,6 +188,8 @@ class _Gathered:
     """A frame's walk with one mirror in it."""
 
     paths = (object(),)
+    #: The mirror's shape, which names no probe.
+    nodes = (object(),)
 
 
 def _failing_pass():
@@ -305,7 +307,7 @@ def _drawing_pass(records, **fields):
     effects.context = _Context(ContextDefinition(**fields))
     effects.multiviewStrategy = 'vertex'
     effects.shader_program = _LitProgram()
-    gathered = types.SimpleNamespace(paths=[record[4] for record in records])
+    gathered = types.SimpleNamespace(paths=[record[4] for record in records], nodes=[record[5] for record in records])
     effects.frameGather = lambda: gathered
     effects.sceneMirrors = lambda: np.arange(len(records))
     effects.activeFrame = None

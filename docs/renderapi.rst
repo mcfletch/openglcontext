@@ -609,7 +609,7 @@ Paths are relative to ``OpenGLContext/backends/`` unless they name another packa
    * - Draws (``DrawBackend``)
      - ``draws.py``: ``KIT``
      - ``draws.py``: ``KIT``
-     - ``draws.py``: ``PassDraws``, which records into a render pass
+     - ``backends/common/passdraws.py``: ``PassDraws``, which records into a render pass
      - ``draws.py``: ``DrawKit``
    * - Targets (``TargetBackend``)
      - ``targets.py``: ``KIT``
