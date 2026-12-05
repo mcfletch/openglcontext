@@ -205,7 +205,8 @@ def test_a_module_declares_the_variants_it_is_built_in(tmp_path):
     entry = '[shader("compute")] [numthreads(1,1,1)] void run() {}\n'
     (tmp_path / 'plain.slang').write_text(entry, encoding='utf-8')
     (tmp_path / 'varied.slang').write_text('// variants: LAYERS=0|1 BLOCKERS=0|1\n' + entry, encoding='utf-8')
-    (tmp_path / 'included.slang').write_text('float twice(float x) { return 2 * x; }\n', encoding='utf-8')
+    (tmp_path / '_shared.slang').write_text(entry, encoding='utf-8')
+    (tmp_path / 'declarations.slang').write_text('float twice(float x) { return 2 * x; }\n', encoding='utf-8')
     found = slang.variants(tmp_path)
     assert sorted(found) == ['plain', 'varied']
     assert found['plain'] == [{}]

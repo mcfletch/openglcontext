@@ -3,7 +3,7 @@
 // composite adds the glow and writes it through the frame's tone curve, encoded to
 // sRGB where the frame is.
 
-#include "display.slang"
+#include "_display.slang"
 
 struct Post {
     // x: the bright-pass threshold, y: the composite's strength, z: the tone curve code, w: 1 where the frame is encoded to sRGB
