@@ -60,6 +60,35 @@ lock: the demo scene (5 instances, 1,336 triangles, 2 lights) takes 11 ms for
 the first frame and 1 ms for the next; `tests/gallery/gallery.glb` (275
 instances, 2.1 million triangles, 1 light) 50 ms and 21 ms.
 
+## Direction, set 2026-12-05
+
+The engine aims at AAA rendering quality, with many features beyond what it has
+now. Vulkan, with ray tracing and current GPU features, is likely to become the
+default target. OpenGL/GLSL or WebGPU stay as fallbacks, for macOS in
+particular.
+
+Proposed from that, not yet agreed:
+
+- The fallbacks keep the current feature set. A new feature lands on Vulkan
+  first, and the parity scenes hold what the APIs share.
+- WebGPU, on Metal, is the stronger macOS fallback: macOS OpenGL stops at 4.1,
+  which has no compute shaders.
+- The Vulkan renderer grows its own pass and its own interface where
+  `render.device.Device`, shaped by WebGPU, has no place for a feature: bindless
+  resources, indirect draw counts, ray queries, several queues, finer barriers.
+  `WebGPUPass` stays the fallback and the reference picture.
+
+Order of work:
+
+1. A window with a swapchain, and frames in flight. A default target needs both.
+2. Memory suballocation, and barriers from declared pass inputs and outputs.
+3. The shader language, settled before new shaders are written (below).
+4. GPU-driven drawing. 2,000 distinct boxes take 52 ms a frame, which per-object
+   Python work is the likely cause of; profile before designing.
+5. Ray-traced shadows, reflections and global illumination over the raster frame.
+6. What users install: a PyOpenGL release with `OpenGL.vk` and its `.pyi` stubs,
+   and the shader compiler or its built output.
+
 ## Shader language, under consideration
 
 Probed 2026-12-05 with `naga` 29.0.3 and `slangc` 2026.12 on small shaders.
