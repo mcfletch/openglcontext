@@ -2,7 +2,7 @@
 
 A lit draw carries an index into the frame's table of states in the second float of the object block's scope row (``Object.scope.y``).
 The state at index 0 is all zeros, which is what a draw with none of these reads.  A state is 16 vectors of four floats
-(``DrawState`` in ``shaders/pbr_lit.wgsl``): the LocalFog's colour and density; its mode plus one, whether the geometry has a
+(``DrawState`` of ``shaders/slang/pbr_lit.slang``): the LocalFog's colour and density; its mode plus one, whether the geometry has a
 FogCoordinate, how many planes clip the draw and whether the light grid lights it; the grid's light at the object; and up to
 8 planes in the object's own space, the water's wave (two vectors) and the impostor's card (one).
 
@@ -28,7 +28,7 @@ STATE_BYTES = (5 + MAX_PLANES + 3) * 16
 #: The state of a draw that has none.
 NO_STATE = bytes(STATE_BYTES)
 
-#: What a lit draw's fragment stage reads of its state, the bits of the shader's ``FEATURES`` constant (``FEATURE_*`` in ``pbr_lit.wgsl``):
+#: What a lit draw's fragment stage reads of its state, the bits of the shader's ``FEATURES`` constant (``FEATURE_*`` in ``_lit_frame.slang``):
 #: the table entry (the LocalFog, the fog depths, the baked light), the planes that clip, the zones' layers and the mirror's reflection.
 #: A pipeline is compiled for the union of what its draws read, so that a draw with none pays for none of it.
 READS_STATE = 1
@@ -46,7 +46,7 @@ def shader_features(index: int, clipped: bool, zoned: bool, mirrored: bool, wave
     return (READS_STATE | (CLIPS if clipped else 0) | (ZONES if zoned else 0) | (MIRRORS if mirrored else 0) | (WAVES if waved else 0) | (CARDS if carded else 0))
 
 
-#: Each train's share of the amplitude (``WAVE_TRAINS`` of ``pbr_lit.wgsl``), which sum to the highest the surface rises.
+#: Each train's share of the amplitude (``WAVE_TRAINS`` of ``_lit_waves.slang``), which sum to the highest the surface rises.
 WAVE_SHARES = (1.0, 0.55, 0.34)
 
 

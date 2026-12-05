@@ -5,7 +5,7 @@ of the frame read at the refracted point.  The GL pass copies the colour buffer 
 shapes into a mip-mapped texture (:class:`~OpenGLContext.passes.transmission.TransmissionBuffer`)
 and draws the glass over it, back to front.  This module works out which draws are glass under each
 of the GL pass's three modes (:func:`route`) and makes the backdrop on a device (:class:`Backdrop`).
-The shading is in ``shaders/pbr_lit.wgsl``.
+The shading is in ``shaders/slang/pbr_lit.slang``.
 """
 from __future__ import annotations
 

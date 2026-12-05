@@ -4,7 +4,7 @@ The GL lit pass writes the G-buffer of :mod:`OpenGLContext.passes.gbuffer` as it
 pass of every pipeline of a frame (terrain, vegetation, particles, text, lines), and a pipeline's targets must match
 its pass, so the lit pass is left as it is and :class:`WebGPUPass` draws the opaque ``mesh`` draws a second time into
 the targets of :class:`GBufferTextures`, through the entries ``fragment_gbuffer`` and ``fragment_instanced_gbuffer`` of
-``shaders/pbr_lit.wgsl``. The pass tests depth for equality against the depth the colour passes left, held read-only,
+``shaders/slang/pbr_lit.slang``. The pass tests depth for equality against the depth the colour passes left, held read-only,
 so a pixel no opaque lit draw owns keeps surface class 0.
 
 Terrain and the vegetation meshes and clumps, which draw with shaders of their own, are drawn in the pass too, through the ``*_gbuffer`` fragment
@@ -41,11 +41,11 @@ FORMATS = (TextureFormat.RGBA8_UNORM, TextureFormat.RG16_FLOAT, TextureFormat.RG
 #: The bytes the attachments take a sample (4 + 4 + 4 + 8 + 8 + 4); a device guarantees 32.
 BYTES_PER_SAMPLE = 32
 
-#: The fragment entries of ``pbr_lit.wgsl`` the pass draws with, for a draw of one and an instanced group.
+#: The fragment entries of ``pbr_lit.slang`` the pass draws with, for a draw of one and an instanced group.
 ENTRY = 'fragment_gbuffer'
 INSTANCED_ENTRY = 'fragment_instanced_gbuffer'
 
-#: The override that skips the lights in those entries' pipelines.
+#: The pipeline constant that skips the lights in those entries' pipelines.
 CONSTANTS = {'GBUFFER_ONLY': 1.0}
 
 #: The depth state of every pipeline of the pass: equal to what the colour passes left, which the pass holds read-only.

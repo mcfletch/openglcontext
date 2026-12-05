@@ -5,6 +5,7 @@ import pytest
 from vrml.x3d import nodes as x3dnodes
 
 from OpenGLContext.passes import webgpuscene, webgpustate
+from OpenGLContext.render import slang
 from OpenGLContext.scenegraph import basenodes, meshgeometry
 from OpenGLContext.scenegraph.billboard import UNTURNED, Billboard
 from OpenGLContext.scenegraph.fog import FOG_LINEAR, LocalFog
@@ -326,12 +327,10 @@ class TestShaderFeatures:
         assert everything == (webgpustate.READS_STATE | webgpustate.CLIPS | webgpustate.ZONES | webgpustate.MIRRORS)
 
     def test_the_bits_are_the_ones_the_shader_declares(self):
-        from OpenGLContext.passes import webgpupass
-
-        source = webgpupass.shader_source()
+        source = (slang.SLANG_DIR / '_lit_frame.slang').read_text(encoding='utf-8')
         for name, bit in (('FEATURE_STATE', webgpustate.READS_STATE), ('FEATURE_PLANES', webgpustate.CLIPS),
                           ('FEATURE_ZONES', webgpustate.ZONES), ('FEATURE_MIRRORS', webgpustate.MIRRORS)):
-            assert 'const %s: u32 = %du;' % (name, bit) in source
+            assert 'static const uint %s = %du;' % (name, bit) in source
 
 
 @pytest.mark.usefixtures('webgpu_is_available')

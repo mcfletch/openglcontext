@@ -73,14 +73,13 @@ from OpenGLContext.passes import (
     shadowcascades, webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
-from OpenGLContext.passes.shadersource import SHADER_DIR, conditioned, wgsl_label, wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.draws import PassDraws
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, BlendState, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode,
     DepthState, Device, DeviceUnavailable, Frame, FrontFace, GpuTimer, IndexFormat, Pipeline, PrimitiveTopology,
-    RenderPassEncoder, Sampler, SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
+    RenderPassEncoder, Sampler, SamplerBinding, ShaderStages, SourceProgram, Texture, TextureBinding, TextureFormat, TextureUsage,
     VertexLayout,
 )
 from OpenGLContext.render import slang
@@ -103,26 +102,19 @@ log = logging.getLogger(__name__)
 
 __all__ = ['WebGPUPass']
 
-_SHADERS: dict[tuple[bool, bool], str] = {}
+#: The Slang module of the lit surface, which also draws the backgrounds, lines, points, shadow casters, picks, G-buffer and motion.
+LIT_MODULE = 'pbr_lit'
 
 
-#: The files the lit surface's module is joined from, and what names it in a compile error.
-SHADER_FILES = ('pbr_lit.wgsl', 'brdf_terms.wgsl', 'octahedral.wgsl')
-SHADER_LABEL = wgsl_label(*SHADER_FILES)
-
-
-def shader_source(layers: bool = True, blockers: bool = True) -> str:
-    """The WGSL of the lit surface, read once for each choice of ``layers`` and ``blockers``.
+def lit_defines(layers: bool = True, blockers: bool = True) -> dict[str, int]:
+    """The definitions of the variant of :data:`LIT_MODULE` for a choice of ``layers`` and ``blockers``.
 
     With ``layers`` false the module has no texture layer bindings and a chain reads white, for a device whose stages
     bind fewer than :data:`LIT_TEXTURES` textures (:func:`layers_fit`).  With ``blockers`` false a soft spot shadow
     filters over a fixed radius where the module would search the shadow map for the blockers, for a device that cannot
     read a depth texture texel by texel.
     """
-    key = (layers, blockers)
-    if key not in _SHADERS:
-        _SHADERS[key] = conditioned(wgsl_source(*SHADER_FILES), {'LAYERS': int(layers), 'BLOCKERS': int(blockers)})
-    return _SHADERS[key]
+    return {'LAYERS': int(layers), 'BLOCKERS': int(blockers)}
 
 
 #: The sampled textures the lit pipelines bind to the fragment stage: 13 in the object group, the shadow maps' 2 and the environment's 7.
@@ -1002,9 +994,10 @@ class WebGPUPass:
         self._scopes = lightscope.ScopeMasks()
         self._environment_scope = lightscope.ScopeMasks()
 
-    def shader_source(self) -> str:
-        """The lit surface's WGSL, as this pass's device takes it."""
-        return shader_source(self._layers_bound, self._depth_loads)
+    def lit_program(self, device: Device, vertex: str, fragment: Optional[str] = None) -> SourceProgram:
+        """The lit surface's program with the entry points named, in the variant this pass's device takes."""
+        return slang.module_program(device, LIT_MODULE, vertex=vertex, fragment=fragment,
+                                    defines=lit_defines(self._layers_bound, self._depth_loads))
 
     # -- the frame ----------------------------------------------------------
     def __call__(self, context: Any) -> bool:
@@ -1292,7 +1285,7 @@ class WebGPUPass:
         key = ('fill', color)
         if key not in self._pipelines:
             self._pipelines[key] = device.create_pipeline(pipelines.description(
-                pipelines.OVERWRITE_DEPTH, shader=self.shader_source(), vertex_entry='depth_reset_vertex', fragment_entry='fill_fragment',
+                pipelines.OVERWRITE_DEPTH, program=self.lit_program(device, 'depth_reset_vertex', 'fill_fragment'),
                 bind_groups=(FRAME_GROUP,), color_format=color, depth_format=DEPTH_FORMAT))
         pipeline = self._pipelines[key]
         frames = self._frame_buffer
@@ -1310,7 +1303,7 @@ class WebGPUPass:
         key = ('depth-reset', depth.format)
         if key not in self._pipelines:
             self._pipelines[key] = device.create_pipeline(pipelines.description(
-                pipelines.OVERWRITE_DEPTH, shader=self.shader_source(), vertex_entry='depth_reset_vertex', fragment_entry=None, color_format=None,
+                pipelines.OVERWRITE_DEPTH, program=self.lit_program(device, 'depth_reset_vertex'), color_format=None,
                 depth_format=depth.format))
         with begin_pass(frame, None, depth, keep_depth=True, rect=rect) as encoder:
             encoder.set_pipeline(self._pipelines[key])
@@ -4493,10 +4486,9 @@ class WebGPUPass:
                 topology=topology, cull=CullMode.NONE if draw.wire else CullMode(draw.cull), front_face=FrontFace(draw.front_face),
                 depth=depth, blend=blend)
             self._pipelines[key] = device.create_pipeline(pipelines.description(
-                state, shader=self.shader_source(), vertex_entry=entries[0], fragment_entry=entries[1],
+                state, program=self.lit_program(device, entries[0], entries[1]),
                 vertex_layouts=layouts, bind_groups=tuple(lit_groups(group, self._layers_bound) for group in groups), color_format=color, depth_format=depth_format,
-                extra_color_formats=extra, constants=constants,
-                label=SHADER_LABEL))
+                extra_color_formats=extra, constants=constants))
         return self._pipelines[key]
 
     def group_for(self, device: Device, pipeline: Pipeline, index: int,

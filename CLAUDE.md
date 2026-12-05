@@ -538,7 +538,7 @@ OpenGLContext/
 │   ├── webgputemporal.py  # temporalAA on WebGPU: the scene target, the history and the
 │   │                 # resolve, with shaders/taa_resolve.wgsl -- docs/renderapi.rst#webgpu-temporal
 │   ├── webgpugbuffer.py  # The G-buffer on WebGPU: its five attachments and the entries of
-│   │                 # pbr_lit.wgsl that write them -- docs/renderapi.rst#webgpu-screen-space
+│   │                 # pbr_lit.slang that write them -- docs/renderapi.rst#webgpu-screen-space
 │   ├── webgpumotion.py  # The motion of the shapes that move on their own on WebGPU: which
 │   │                 # shapes moved or changed pose, the pass that draws them (single draws,
 │   │                 # skinned figures, instanced groups, crowds, lines and points) and the buffers it reads,
@@ -824,10 +824,15 @@ OpenGLContext/
 │   └── text/         # Text rendering and font providers -- docs/text.rst
 │       └── fontlibrary.py  # X3D's FontLibrary: a document's own font files,
 │                     # by family -- docs/text.rst#text-font-library
-├── shaders/          # GLSL sources (.vert/.frag plus shared _*.glsl includes), and
-│                     # layer_display.wgsl (the display and fog the layer shaders end in),
-│                     # terrain.wgsl, vegetation.wgsl, vegetation_cull.wgsl, particles.wgsl, overlay.wgsl, splats.wgsl, pbr_lit.wgsl, the WebGPU pass's lit surface, taa_resolve.wgsl, its temporal resolve, gtao.wgsl, ao_apply.wgsl, hiz.wgsl and ssr_*.wgsl, its screen-space passes (with fullscreen.wgsl, octahedral.wgsl and gbuffer_view.wgsl in their modules), bloom.wgsl and
-│                     # ibl.wgsl, transmission.wgsl and oit.wgsl, its post-process,
+├── shaders/          # GLSL sources (.vert/.frag plus shared _*.glsl includes);
+│                     # slang/, the Slang modules of the WebGPU and Vulkan pass (pbr_lit.slang,
+│                     # the lit surface, with its _lit_*.slang includes; bloom.slang), built into
+│                     # compiled/ (render/slang.py); the pass's WGSL: layer_display.wgsl (the display
+│                     # and fog the layer shaders end in), terrain.wgsl, vegetation.wgsl,
+│                     # vegetation_cull.wgsl, particles.wgsl, overlay.wgsl, splats.wgsl,
+│                     # taa_resolve.wgsl, its temporal resolve, gtao.wgsl, ao_apply.wgsl, hiz.wgsl and
+│                     # ssr_*.wgsl, its screen-space passes (with fullscreen.wgsl, octahedral.wgsl and
+│                     # gbuffer_view.wgsl in their modules), ibl.wgsl, transmission.wgsl and oit.wgsl, its
 │                     # environment probe, glass backdrop and transparency composite; vulkan/, the
 │                     # ray tracing GLSL of api='vulkan' and its SPIR-V
 ├── telemetry/        # A whole session to one file, and back -- docs/telemetry.rst

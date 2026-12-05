@@ -116,6 +116,11 @@ Choosing the renderer
      - a path or a command name
      - ``naga`` on ``PATH``
      - The WGSL translator an ``api='vulkan'`` context runs.
+   * - ``OPENGLCONTEXT_SLANGC``
+     - a path or a command name
+     - ``slangc`` on ``PATH``
+     - The compiler of the engine's Slang modules, run where a source is newer
+       than its translation. See :ref:`Slang modules <webgpu-slang>`.
    * - ``OPENGLCONTEXT_BACKEND``
      - ``glfw``, ``glut``, ``pygame``, ``tk``, ``wx``, ``qt``, ``egl``,
        ``wgl``, ``offscreen``, or the name a third-party window system
