@@ -766,6 +766,13 @@ def _watch_for_loss() -> None:
             logging.getLogger('wgpu').addHandler(_WATCH[0])
 
 
+def _constants_of(program: Program, constants: Mapping[str, float]) -> dict[str, float]:
+    """``constants`` as wgpu takes them: by name, or by number for a program whose constants are numbered."""
+    if not program.description.constant_ids:
+        return dict(constants)
+    return {str(number): value for number, value, _kind in program.description.numbered(constants)}
+
+
 class WebGPUDevice(Device):
     """A wgpu device and its queue."""
 
@@ -997,6 +1004,8 @@ class WebGPUDevice(Device):
         found = program.description.stage(stage)
         if found is None:
             return None
+        if found.spirv:
+            raise DeviceUnavailable('a WebGPU stage is WGSL text, not SPIR-V')
         return self.shader_module(found.text, program.description.label), found.entry
 
     def create_compute_pipeline(self, description: ComputePipelineDescription) -> Pipeline:
@@ -1007,7 +1016,7 @@ class WebGPUDevice(Device):
         group_layouts = self._group_layouts(description.bind_groups)
         compute: dict[str, Any] = {'module': module, 'entry_point': entry}
         if description.constants:
-            compute['constants'] = dict(description.constants)
+            compute['constants'] = _constants_of(description.program, description.constants)
         pipeline = self.wgpu.create_compute_pipeline(
             layout=self.wgpu.create_pipeline_layout(bind_group_layouts=group_layouts), compute=compute)
         return _Pipeline(pipeline, group_layouts, _views_of(description.bind_groups))
@@ -1067,13 +1076,13 @@ class WebGPUDevice(Device):
             }
         vertex: dict[str, Any] = {'module': module, 'entry_point': vertex_entry, 'buffers': buffers}
         if description.constants:
-            vertex['constants'] = dict(description.constants)
+            vertex['constants'] = _constants_of(description.program, description.constants)
         fragment = None
         if fragment_stage is not None:
             # A fragment stage that only discards has no colour target.
             fragment = {'module': fragment_stage[0], 'entry_point': fragment_stage[1], 'targets': targets}
             if description.constants:
-                fragment['constants'] = dict(description.constants)
+                fragment['constants'] = _constants_of(description.program, description.constants)
         pipeline = self.wgpu.create_render_pipeline(
             layout=layout,
             vertex=vertex,

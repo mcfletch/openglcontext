@@ -661,6 +661,10 @@ OpenGLContext/
 │   ├── resources.py  # Buffer, texture, sampler and vertex array protocols for a
 │   │                 # GL-family backend, and create_buffer, create_texture ... on
 │   │                 # the current backend
+│   ├── slang.py      # The engine's Slang modules (shaders/slang) as WGSL for WebGPU
+│   │                 # and SPIR-V for Vulkan: built into shaders/compiled and
+│   │                 # committed (python -m OpenGLContext.render.slang), or compiled
+│   │                 # by slangc where a source is newer -- docs/vulkan.rst
 │   ├── shading.py    # compileShader, compileProgram and translate, on the
 │   │                 # current backend; ShaderDialectError
 │   ├── targets.py    # RenderTarget and RenderPass (attachments, load and store

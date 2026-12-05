@@ -1,0 +1,254 @@
+"""Slang shader modules, translated for the devices that draw them: WGSL for WebGPU, SPIR-V for Vulkan.
+
+A module is ``<name>.slang`` in :data:`SLANG_DIR`, with its entry points marked
+``[shader(...)]`` and what it shares with other modules in files it
+``#include``s.  :func:`module_program` makes the program of a module for a
+device.  Each module is built into :data:`COMPILED_DIR` and committed, in each
+variant it declares, so drawing needs no compiler::
+
+    python -m OpenGLContext.render.slang
+
+A module whose sources are newer than the built ones, or a variant that was not
+built, is compiled as it is asked for where ``slangc`` is on ``PATH`` or named
+by :data:`COMPILER_VARIABLE`.
+
+Conventions of the engine's modules:
+
+* Matrices are column major, and ``mul(matrix, vector)`` transforms a column
+  vector by the matrix as the engine uploads it.
+* Vertex and instance numbers are ``SV_VulkanVertexID`` and
+  ``SV_VulkanInstanceID``, which count from the draw's base on every API.
+* A constant a pipeline sets is ``[[vk::constant_id(n)]] const``, and is set by
+  its name.
+* A module built with preprocessor definitions says each combination in a line
+  ``// variants: LAYERS=0|1 BLOCKERS=0|1``.
+"""
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import itertools
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections.abc import Mapping, Sequence
+from typing import Optional, Union
+
+from OpenGLContext import atomicfiles, renderoptions
+from OpenGLContext.render.device import Device, DeviceUnavailable, SourceProgram
+
+__all__ = [
+    'COMPILED_DIR', 'COMPILER_VARIABLE', 'LANGUAGES', 'SLANG_DIR', 'CompiledModule', 'build',
+    'compiler_found', 'digest', 'forget', 'load', 'module_program', 'sources', 'variant_name', 'variants',
+]
+
+_SHADERS = pathlib.Path(__file__).resolve().parent.parent / 'shaders'
+
+#: Where the engine's Slang sources are.
+SLANG_DIR = _SHADERS / 'slang'
+#: Where their WGSL and SPIR-V are built to.
+COMPILED_DIR = _SHADERS / 'compiled'
+
+#: Names the ``slangc`` that compiles, where it is not on ``PATH``.
+COMPILER_VARIABLE = 'OPENGLCONTEXT_SLANGC'
+
+#: The language a device takes, and the suffix of the file it is built into.
+LANGUAGES = {'wgsl': 'wgsl', 'spirv': 'spv'}
+
+_MANIFEST = 'manifest.json'
+_CONSTANT = re.compile(r'\[\[vk::constant_id\((\d+)\)\]\]\s*(?:static\s+)?const\s+(\w+)\s+(\w+)')
+_VARIANTS = re.compile(r'^//\s*variants:\s*(.+)$', re.MULTILINE)
+_INCLUDE = re.compile(r'^\s*#include\s+"([^"]+)"', re.MULTILINE)
+
+_loaded: dict[tuple[str, str, str, str], CompiledModule] = {}
+_digests: dict[str, str] = {}
+
+
+@dataclasses.dataclass(frozen=True)
+class CompiledModule:
+    """A module in one language: WGSL text or SPIR-V bytes, and its constants as ``(name, id, type)``."""
+
+    code: Union[str, bytes]
+    constants: tuple[tuple[str, int, str], ...]
+
+
+def compiler_found() -> Optional[str]:
+    """The ``slangc`` that compiles, or None where there is none."""
+    named = renderoptions.env_text(COMPILER_VARIABLE).strip()
+    return shutil.which(named or 'slangc')
+
+
+def forget() -> None:
+    """Drop what has been loaded, for a process that has changed a source."""
+    _loaded.clear()
+    _digests.clear()
+
+
+def sources(directory: pathlib.Path) -> list[pathlib.Path]:
+    """The Slang files of ``directory``, by name."""
+    return sorted(pathlib.Path(directory).glob('*.slang'))
+
+
+def digest(directory: pathlib.Path) -> str:
+    """What the sources of ``directory`` are, as the hash a built set is checked against."""
+    key = str(directory)
+    found = _digests.get(key)
+    if found is None:
+        hashed = hashlib.sha256()
+        for path in sources(directory):
+            hashed.update(path.name.encode('utf-8') + b'\0')
+            hashed.update(path.read_bytes().replace(b'\r\n', b'\n') + b'\0')
+        found = _digests[key] = hashed.hexdigest()
+    return found
+
+
+def variant_name(module: str, defines: Mapping[str, int]) -> str:
+    """The name a variant is built under: the module, then each definition."""
+    return module + ''.join('+%s=%d' % (name, value) for name, value in sorted(defines.items()))
+
+
+def variants(directory: pathlib.Path) -> dict[str, list[dict[str, int]]]:
+    """Each module of ``directory``, a file with entry points, and the definitions of each variant it declares."""
+    found: dict[str, list[dict[str, int]]] = {}
+    for path in sources(directory):
+        text = path.read_text(encoding='utf-8')
+        if '[shader(' not in text:
+            continue
+        asked = _VARIANTS.search(text)
+        choices = [[(name, int(value)) for value in values.split('|')]
+                   for name, values in (word.split('=') for word in (asked.group(1).split() if asked else ()))]
+        found[path.stem] = [dict(combination) for combination in itertools.product(*choices)]
+    return found
+
+
+def _constants(path: pathlib.Path) -> tuple[tuple[str, int, str], ...]:
+    """The constants the module at ``path`` and the files it includes declare."""
+    found: list[tuple[str, int, str]] = []
+    pending, seen = [path], set()
+    while pending:
+        each = pending.pop(0)
+        if each in seen or not each.is_file():
+            continue
+        seen.add(each)
+        text = re.sub(r'//[^\n]*', '', each.read_text(encoding='utf-8'))
+        found.extend((name, int(number), kind) for number, kind, name in _CONSTANT.findall(text))
+        pending.extend(each.parent / included for included in _INCLUDE.findall(text))
+    return tuple(sorted(found, key=lambda constant: constant[1]))
+
+
+def _compile(path: pathlib.Path, language: str, defines: Mapping[str, int]) -> Union[str, bytes]:
+    compiler = compiler_found()
+    assert compiler is not None, 'compiling follows finding a compiler'
+    with tempfile.TemporaryDirectory(prefix='oglc-slang-') as scratch:
+        target = os.path.join(scratch, 'module.' + LANGUAGES[language])
+        command = [compiler, str(path), '-target', language, '-matrix-layout-column-major',
+                   '-I', str(path.parent), '-o', target]
+        if language == 'spirv':
+            command.append('-fvk-use-entrypoint-name')
+        for name, value in sorted(defines.items()):
+            command.append('-D%s=%d' % (name, value))
+        done = subprocess.run(command, capture_output=True, text=True, timeout=600)
+        if done.returncode:
+            raise ValueError('%s does not compile to %s:\n%s' % (path.name, language, done.stdout + done.stderr))
+        with open(target, 'rb') as handle:
+            code = handle.read()
+    return code.decode('utf-8') if language == 'wgsl' else code
+
+
+def _manifest(compiled: pathlib.Path) -> dict:
+    try:
+        with open(pathlib.Path(compiled) / _MANIFEST, encoding='utf-8') as handle:
+            found = json.load(handle)
+    except FileNotFoundError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def load(module: str, language: str, defines: Optional[Mapping[str, int]] = None,
+         directory: pathlib.Path = SLANG_DIR, compiled: pathlib.Path = COMPILED_DIR) -> CompiledModule:
+    """``module`` in ``language`` (``wgsl`` or ``spirv``) with ``defines``: as built, or compiled now.
+
+    ``FileNotFoundError`` where there is no such module, ``ValueError`` where it does not compile,
+    and :class:`~OpenGLContext.render.device.DeviceUnavailable` where it needs compiling and there
+    is no ``slangc``.
+    """
+    if language not in LANGUAGES:
+        raise ValueError('a module is translated to %s, not %r' % (' or '.join(sorted(LANGUAGES)), language))
+    directory, compiled = pathlib.Path(directory), pathlib.Path(compiled)
+    path = directory / (module + '.slang')
+    if not path.is_file():
+        raise FileNotFoundError('there is no Slang module %s' % (path,))
+    name = variant_name(module, defines or {})
+    key = (str(directory), str(compiled), name, language)
+    found = _loaded.get(key)
+    if found is not None:
+        return found
+    manifest = _manifest(compiled)
+    entry = manifest.get('modules', {}).get(name)
+    if entry is not None and manifest.get('digest') == digest(directory):
+        built = compiled / ('%s.%s' % (name, LANGUAGES[language]))
+        code: Union[str, bytes] = built.read_bytes()
+        if language == 'wgsl':
+            code = bytes(code).decode('utf-8')  # type: ignore[arg-type]  # read as bytes above
+        constants = tuple((str(a), int(b), str(c)) for a, b, c in entry['constants'])
+    elif compiler_found():
+        code = _compile(path, language, defines or {})
+        constants = _constants(path)
+    else:
+        raise DeviceUnavailable(
+            'the Slang module %s is not built for these sources, and there is no slangc to compile it '
+            '(on PATH, or named by %s)' % (name, COMPILER_VARIABLE))
+    found = _loaded[key] = CompiledModule(code, constants)
+    return found
+
+
+def build(directory: pathlib.Path = SLANG_DIR, compiled: pathlib.Path = COMPILED_DIR,
+          asked: Optional[Mapping[str, Sequence[Mapping[str, int]]]] = None) -> list[str]:
+    """Compile every variant of each module (or of ``asked``) into ``compiled``, in each language; the names built.
+
+    Files of variants that are no longer asked for are removed.
+    """
+    directory, compiled = pathlib.Path(directory), pathlib.Path(compiled)
+    if not compiler_found():
+        raise DeviceUnavailable('building the Slang modules needs slangc, on PATH or named by %s'
+                                % (COMPILER_VARIABLE,))
+    forget()
+    compiled.mkdir(parents=True, exist_ok=True)
+    modules: dict[str, dict] = {}
+    kept = {_MANIFEST}
+    for module, wanted in sorted((variants(directory) if asked is None else asked).items()):
+        path = directory / (module + '.slang')
+        for defines in wanted:
+            name = variant_name(module, defines)
+            for language, suffix in sorted(LANGUAGES.items()):
+                code = _compile(path, language, defines)
+                atomicfiles.write_bytes(str(compiled / ('%s.%s' % (name, suffix))),
+                                        code.encode('utf-8') if isinstance(code, str) else code)
+                kept.add('%s.%s' % (name, suffix))
+            modules[name] = {'constants': [list(each) for each in _constants(path)]}
+    for stale in compiled.iterdir():
+        if stale.name not in kept and stale.suffix in ('.wgsl', '.spv'):
+            stale.unlink()
+    atomicfiles.write_text(
+        str(compiled / _MANIFEST),
+        json.dumps({'digest': digest(directory), 'modules': modules}, indent=1, sort_keys=True) + '\n')
+    return sorted(modules)
+
+
+def module_program(device: Device, module: str, vertex: Optional[str] = None, fragment: Optional[str] = None,
+                   compute: Optional[str] = None, defines: Optional[Mapping[str, int]] = None,
+                   directory: pathlib.Path = SLANG_DIR, compiled: pathlib.Path = COMPILED_DIR) -> SourceProgram:
+    """The program of ``module`` for ``device``, with the named entry points as its stages."""
+    found = load(module, device.shader_language, defines, directory, compiled)
+    return SourceProgram.of(found.code, vertex=vertex, fragment=fragment, compute=compute, label=module,
+                            constant_ids=found.constants)
+
+
+if __name__ == '__main__':
+    print('\n'.join(build()))
+    sys.exit(0)
