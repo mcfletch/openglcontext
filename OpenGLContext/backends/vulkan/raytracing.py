@@ -354,8 +354,8 @@ class RayTracer:
                 commands, vk.VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, self._layout, 0, 1, [descriptors], 0, None)
             vk.vkCmdTraceRaysKHR(commands, *self._regions, target.width, target.height, 1)
             device.barrier(commands)
+        # The set goes with the holder, after the next submission has run.
         del holder
-        device.collect()
 
 
 class _Binding:

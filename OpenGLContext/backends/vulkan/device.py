@@ -21,8 +21,9 @@ Where the device offers Vulkan's ray tracing extensions they are enabled and
 
 Resources share blocks of device memory (:mod:`~OpenGLContext.backends.vulkan.memory`).
 
-Limits: :meth:`VulkanDevice.submit` waits for the GPU to finish, so frames are
-not in flight together.
+:meth:`VulkanDevice.submit` does not wait: up to :attr:`VulkanDevice.frames_in_flight`
+frames run while the host records the next.  What the host writes meanwhile is
+staged behind them (:mod:`~OpenGLContext.backends.vulkan.submission`).
 """
 from __future__ import annotations
 
@@ -42,6 +43,7 @@ from OpenGL.vk import debug
 from OpenGLContext import renderoptions
 from OpenGLContext.backends.vulkan import formats, shaders
 from OpenGLContext.backends.vulkan.memory import Allocation, MemoryPool
+from OpenGLContext.backends.vulkan.submission import Timeline
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction,
     ComputePassEncoder, ComputePipelineDescription, Device, DeviceClosed, DeviceUnavailable, FilterMode, Frame,
@@ -66,8 +68,6 @@ VALIDATION_VARIABLE = 'OPENGLCONTEXT_VULKAN_VALIDATION'
 RAY_TRACING_EXTENSIONS = (
     'VK_KHR_acceleration_structure', 'VK_KHR_ray_tracing_pipeline', 'VK_KHR_deferred_host_operations',
 )
-
-_WAIT = 30 * 10 ** 9
 
 _FILTER_WORDS = {'nearest': FilterMode.NEAREST, 'linear': FilterMode.LINEAR}
 _WRAP_WORDS = {'repeat': WrapMode.REPEAT, 'clamp': WrapMode.CLAMP_TO_EDGE, 'mirror': WrapMode.MIRROR_REPEAT}
@@ -107,6 +107,8 @@ class VulkanDevice(Device):
 
     api = 'vulkan'
     shader_language = 'spirv'
+    #: How many submitted frames may be running or waiting to when :meth:`submit` returns.
+    frames_in_flight = 2
 
     def __init__(self, instance: Any, messenger: Any, physical: Any, properties: Any,
                  ray_tracing: bool) -> None:
@@ -143,6 +145,7 @@ class VulkanDevice(Device):
         self.timestamp_period = float(limits.timestampPeriod)
         self.command_pool = vk.vkCreateCommandPool(self.handle, vk.VkCommandPoolCreateInfo(
             queueFamilyIndex=self.family, flags=vk.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT))
+        self.timeline = Timeline(self)
 
     # -- making the device ----------------------------------------------------------
 
@@ -248,7 +251,7 @@ class VulkanDevice(Device):
             raise DeviceClosed('the Vulkan device was lost: %s' % (self._lost,))
 
     def own(self, resource: object, destroy: Callable[[], None]) -> int:
-        """Call ``destroy`` when ``resource`` is collected, at the next idle device, or at :meth:`close`.
+        """Call ``destroy`` after ``resource`` is collected and every submission that could use it has run, or at :meth:`close`.
 
         ``destroy`` must not refer to ``resource``.
         """
@@ -257,12 +260,31 @@ class VulkanDevice(Device):
         weakref.finalize(resource, self._retired.append, serial)
         return serial
 
-    def collect(self) -> None:
-        """Destroy what Python has collected since the last call.  The device must be idle."""
+    def take_retired(self) -> list[Callable[[], None]]:
+        """The destructions of what Python has collected since the last submission, for the next to run."""
+        taken = []
         while self._retired:
             destroy = self._live.pop(self._retired.popleft(), None)
             if destroy is not None:
-                destroy()
+                taken.append(destroy)
+        return taken
+
+    def note_lost(self, reason: str) -> None:
+        """Record that the driver took the device away; every call on it then raises :class:`DeviceClosed`."""
+        if self._lost is None:
+            self._lost = reason
+
+    @property
+    def frames_pending(self) -> int:
+        """How many submitted frames have not been seen to run."""
+        return self.timeline.frames_pending
+
+    def wait_idle(self) -> None:
+        """Wait for everything submitted and every upload, and destroy what Python has collected."""
+        self.alive()
+        self.timeline.wait_all()
+        for destroy in self.take_retired():
+            destroy()
 
     def close(self) -> None:
         """Wait for the device, destroy everything made on it, and the instance; calling it again does nothing."""
@@ -271,6 +293,7 @@ class VulkanDevice(Device):
         self._closed = True
         if self._lost is None:
             vk.vkDeviceWaitIdle(self.handle)
+        self.timeline.close()
         for serial in sorted(self._live, reverse=True):
             self._live.pop(serial)()
         for pool in self._descriptor_pools:
@@ -322,20 +345,8 @@ class VulkanDevice(Device):
         return commands
 
     def execute(self, commands: Any) -> None:
-        """End ``commands``, submit them and wait for the GPU to finish."""
-        try:
-            vk.vkEndCommandBuffer(commands)
-            fence = vk.vkCreateFence(self.handle, vk.VkFenceCreateInfo())
-            try:
-                vk.vkQueueSubmit(self.queue, 1, [vk.VkSubmitInfo(pCommandBuffers=[commands])], fence)
-                if vk.vkWaitForFences(self.handle, 1, [fence], True, _WAIT) != vk.VK_SUCCESS:
-                    raise vk.VkError(vk.VK_TIMEOUT, 'vkWaitForFences')
-            finally:
-                vk.vkDestroyFence(self.handle, fence)
-        except vk.VkErrorDeviceLost as err:
-            self._lost = str(err)
-            raise
-        vk.vkFreeCommandBuffers(self.handle, self.command_pool, 1, [commands])
+        """End ``commands``, submit them after the uploads and wait until they have run."""
+        self.timeline.wait_for(self.timeline.submit([commands]))
 
     @contextmanager
     def immediate(self) -> Iterator[Any]:
@@ -639,18 +650,21 @@ class VulkanDevice(Device):
         commands, frame.commands = frame.commands, None
         if commands is None:
             raise ValueError('the frame has been submitted already')
+        kept, frame.kept = frame.kept, []
+        number = self.timeline.next_number
+        for each in kept:
+            _mark_used(each, number)
         try:
-            self.execute(commands)
+            self.timeline.submit([commands], kept, frame=True)
         except BaseException:
             for timer in frame.timers:
                 timer.cancel()
             raise
         for readback in frame.readbacks:
-            readback.done = True
+            readback.number = number
         for timer in frame.timers:
-            timer.submitted()
-        frame.kept.clear()
-        self.collect()
+            timer.submitted(number)
+        self.timeline.wait_for_frames(self.frames_in_flight)
 
     def read_texture(self, texture: Texture, layer: int = 0, level: int = 0,
                      region: Optional[tuple[int, int, int, int]] = None) -> np.ndarray:
@@ -684,6 +698,16 @@ class _Block:
     view: Any
 
 
+def _mark_used(resource: object, number: int) -> None:
+    """Say that submission ``number`` uses ``resource``: the buffer, or the buffers a bind group shows."""
+    if isinstance(resource, VulkanBuffer):
+        resource.used = number
+    elif isinstance(resource, _VulkanBindGroup):
+        for entry in resource.entries:
+            if isinstance(entry, BufferBinding):
+                _mark_used(entry.buffer, number)
+
+
 def _destroyer(destroy: Callable[..., Any], device: Any, handle: Any) -> Callable[[], None]:
     def run() -> None:
         destroy(device, handle)
@@ -708,6 +732,8 @@ class VulkanBuffer(Buffer):
         self.device = device
         self.size = size
         self.usage = usage
+        #: The number of the last submission, or upload, that uses the buffer.
+        self.used = 0
         flags = int(vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT | vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT) | extra_usage
         for named, bit in (
                 (BufferUsage.VERTEX, vk.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT),
@@ -740,14 +766,33 @@ class VulkanBuffer(Buffer):
         device.own(self, destroy)
 
     def write(self, data: Any, offset: int = 0) -> None:
-        self.device.alive()
+        device = self.device
+        device.alive()
         view = _bytes_of(data)
         if offset < 0 or offset + len(view) > self.size:
             raise ValueError('%d bytes at %d do not fit a buffer of %d' % (len(view), offset, self.size))
+        if not len(view):
+            return
+        if device.timeline.finished(self.used):
+            self.fill(view, offset)
+            return
+        # A submission or an upload that has not run reads the buffer: the write goes behind it.
+        timeline = device.timeline
+        staging, at = timeline.stage(view)
+        uploads = timeline.uploads()
+        vk.vkCmdCopyBuffer(uploads, staging.handle, self.handle, 1, [vk.VkBufferCopy(at, offset, len(view))])
+        device.barrier(uploads)
+        timeline.keep(self)
+        self.used = timeline.next_number
+
+    def fill(self, view: memoryview, offset: int) -> None:
+        """Put ``view`` in the buffer now; nothing the GPU has yet to run reads it."""
         self._view[offset:offset + len(view)] = view
 
     def read(self, size: int, offset: int = 0) -> bytes:
-        """``size`` bytes from ``offset``; the caller has waited for what wrote them."""
+        """``size`` bytes from ``offset``, once everything submitted that uses the buffer has run."""
+        if not self.device.timeline.finished(self.used):
+            self.device.timeline.wait_for(self.used)
         return bytes(self._view[offset:offset + size])
 
 
@@ -807,8 +852,8 @@ class VulkanTexture(Texture):
             pool.release(place)
 
         device.own(self, destroy)
-        with device.immediate() as commands:
-            self._clear(commands)
+        self._clear(device.timeline.uploads())
+        device.timeline.keep(self)
 
     def _clear(self, commands: Any) -> None:
         """Fill a new image with zeros and leave it in its resting layout."""
@@ -889,13 +934,15 @@ class VulkanTexture(Texture):
         if texels.shape[2] != channels or x < 0 or y < 0 or x + w > width or y + h > height:
             raise ValueError('an array of shape %s written at (%d, %d) goes past the %dx%d texture '
                              'or does not match its %s texels' % (texels.shape, x, y, width, height, self.format.value))
-        staging = device.create_buffer(BufferUsage.COPY_SRC, data=np.ascontiguousarray(texels, dtype=kind))
-        with device.immediate() as commands:
-            device.transition(commands, self, self.resting, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-            vk.vkCmdCopyBufferToImage(
-                commands, staging.handle, self.image, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
-                [self.copy_region(level, layer, x, y, w, h)])
-            device.transition(commands, self, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, self.resting)
+        region = self.copy_region(level, layer, x, y, w, h)
+        timeline = device.timeline
+        staging, region.bufferOffset = timeline.stage(_bytes_of(np.ascontiguousarray(texels, dtype=kind)))
+        uploads = timeline.uploads()
+        device.transition(uploads, self, self.resting, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+        vk.vkCmdCopyBufferToImage(
+            uploads, staging.handle, self.image, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, [region])
+        device.transition(uploads, self, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, self.resting)
+        timeline.keep(self)
 
 
 class _VulkanSampler(Sampler):
@@ -1075,16 +1122,19 @@ class _VulkanComputeEncoder(_Encoder, ComputePassEncoder):
 
 
 class _VulkanReadback(Readback):
-    def __init__(self, parts: list[tuple[VulkanBuffer, int, type, int]]) -> None:
+    def __init__(self, device: VulkanDevice, parts: list[tuple[VulkanBuffer, int, type, int]]) -> None:
+        self.device = device
         self.parts: Optional[list[tuple[VulkanBuffer, int, type, int]]] = parts
-        self.done = False
+        #: The number of the submission that copies the texels, None until the frame is submitted.
+        self.number: Optional[int] = None
 
     def ready(self) -> bool:
-        return self.done
+        return self.parts is None or (self.number is not None and self.device.timeline.finished(self.number))
 
     def result(self) -> list[np.ndarray]:
-        if self.parts is None or not self.done:
+        if self.parts is None or self.number is None:
             raise RuntimeError('the readback has no texels: it was read or released, or its frame was not submitted')
+        self.device.timeline.wait_for(self.number)
         found = []
         for buffer, count, kind, channels in self.parts:
             values: np.ndarray = np.frombuffer(buffer.read(count * 4), dtype=kind).reshape(count, channels).copy()
@@ -1105,7 +1155,8 @@ class _VulkanTimer(GpuTimer):
             queryType=vk.VK_QUERY_TYPE_TIMESTAMP, queryCount=2))
         device.own(self, _destroyer(vk.vkDestroyQueryPool, device.handle, self.queries))
         self._outstanding = False
-        self._ran = False
+        #: The submission that measures, None while there is none.
+        self._number: Optional[int] = None
         self._tag: Any = None
 
     @property
@@ -1114,32 +1165,33 @@ class _VulkanTimer(GpuTimer):
 
     def record(self, tag: Any) -> None:
         """The frame being recorded measures this timer, with ``tag``."""
-        self._outstanding, self._ran, self._tag = True, False, tag
+        self._outstanding, self._number, self._tag = True, None, tag
 
     def cancel(self) -> None:
         """The frame that measures this timer was not run."""
         self._outstanding = False
 
-    def submitted(self) -> None:
-        """The frame that measures this timer has been submitted."""
-        self._ran = True
+    def submitted(self, number: int) -> None:
+        """The frame that measures this timer is submission ``number``."""
+        self._number = number
 
     def poll(self) -> None:
-        if self._ran:
-            self._collect(0)
+        if self._number is not None and self.device.timeline.finished(self._number):
+            self._collect()
 
     def wait(self) -> None:
-        if self._ran:
-            self._collect(int(vk.VK_QUERY_RESULT_WAIT_BIT))
+        if self._number is not None:
+            self.device.timeline.wait_for(self._number)
+            self._collect()
 
-    def _collect(self, flags: int) -> None:
+    def _collect(self) -> None:
         stamps = np.zeros(2, np.uint64)
         found = vk.vkGetQueryPoolResults(
             self.device.handle, self.queries, 0, 2, stamps.nbytes, stamps, 8,
-            vk.VK_QUERY_RESULT_64_BIT | flags)
-        if found == vk.VK_NOT_READY:
+            vk.VK_QUERY_RESULT_64_BIT | vk.VK_QUERY_RESULT_WAIT_BIT)
+        if found != vk.VK_SUCCESS:
             return
-        self._outstanding = self._ran = False
+        self._outstanding, self._number = False, None
         if stamps[1] >= stamps[0]:
             self.milliseconds = float(stamps[1] - stamps[0]) * self.device.timestamp_period * 1e-6
             self.reading += 1
@@ -1201,7 +1253,7 @@ class _VulkanFrame(Frame):
             self.kept.extend((texture, staging))
             parts.append((staging, len(points), kind, channels))
         device.barrier(commands)
-        readback = _VulkanReadback(parts)
+        readback = _VulkanReadback(device, parts)
         self.readbacks.append(readback)
         return readback
 

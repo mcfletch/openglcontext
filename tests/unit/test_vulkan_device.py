@@ -7,6 +7,7 @@ skipped where there is no Vulkan 1.3 device, no ``OpenGL.vk`` or no GLSL
 compiler.
 """
 
+import gc
 import shutil
 
 import numpy as np
@@ -249,6 +250,7 @@ class TestComputeAndCopies:
         frame.copy_texture(color, other, 2, 2, destination_origin=(2, 2))
         readback = frame.read_texels([(other, [(3, 3)])])
         device.submit(frame)
+        device.wait_idle()
         assert readback.ready()
         [found] = readback.result()
         assert list(found[0]) == [0, 255, 0, 255]
@@ -546,10 +548,10 @@ class TestTheContractTheWebGPUDeviceKeeps:
         frame.stamp(timer, 1)
         frame.resolve(timer)
 
-        def refused(commands):
+        def refused(commands, kept=None, frame=False):
             raise RuntimeError('refused')
 
-        monkeypatch.setattr(device, 'execute', refused)
+        monkeypatch.setattr(device.timeline, 'submit', refused)
         with pytest.raises(RuntimeError, match='refused'):
             device.submit(frame)
         assert timer.idle and timer.reading == 0
@@ -601,3 +603,115 @@ class TestMemory:
         assert device.memory.blocks - before <= 1
         for number, texture in enumerate(textures):
             assert device.read_texture(texture)[10, 10, 0] == number
+
+
+# A tint read after work that takes the device a while, so that what the host writes next arrives before the draw runs.
+SLOW = """#version 450
+layout(set = 0, binding = 0) uniform Frame { vec4 tint; } frame;
+layout(location = 0) in vec4 shade;
+layout(location = 0) out vec4 result;
+void main() {
+    float spun = shade.r;
+    for (int i = 0; i < 4000; ++i) spun = fract(spun * 1.0001 + 0.31);
+    result = frame.tint + vec4(spun * 1e-7);
+}
+"""
+
+
+class TestFramesInFlight:
+    """``submit`` does not wait, and what the host writes after it belongs to the next frame."""
+
+    def painted(self, device, pipeline, group, target):
+        frame = device.begin_frame()
+        with frame.render_pass(target) as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_bind_group(0, group)
+            pass_.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=quad(0.5, (1, 1, 1, 1))))
+            pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=INDICES))
+            pass_.draw_indexed(6)
+        device.submit(frame)
+
+    def slow(self, device):
+        pipeline = device.create_pipeline(PipelineDescription(
+            program=program(SLOW), vertex_layouts=(LAYOUT,), bind_groups=GROUPS[:1]))
+        buffer = device.create_buffer(BufferUsage.UNIFORM, data=np.array((1, 0, 0, 1), np.float32))
+        targets = [device.create_texture(64, 64, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER) for _ in range(3)]
+        return pipeline, buffer, device.create_bind_group(pipeline, 0, [BufferBinding(0, buffer)]), targets
+
+    def test_a_submitted_frame_is_not_waited_for(self, device):
+        pipeline, _buffer, group, targets = self.slow(device)
+        device.wait_idle()
+        self.painted(device, pipeline, group, targets[0])
+        assert device.frames_pending == 1
+        device.wait_idle()
+        assert device.frames_pending == 0
+
+    def test_no_more_frames_pend_than_are_allowed(self, device):
+        pipeline, _buffer, group, targets = self.slow(device)
+        for number in range(6):
+            self.painted(device, pipeline, group, targets[number % 3])
+            assert device.frames_pending <= device.frames_in_flight
+
+    def test_a_buffer_written_after_a_submit_belongs_to_the_next_frame(self, device):
+        pipeline, buffer, group, targets = self.slow(device)
+        self.painted(device, pipeline, group, targets[0])
+        buffer.write(np.array((0, 1, 0, 1), np.float32))
+        self.painted(device, pipeline, group, targets[1])
+        buffer.write(np.array((0, 0, 1, 1), np.float32))
+        buffer.write(np.array((1, 1, 0, 1), np.float32))
+        self.painted(device, pipeline, group, targets[2])
+        found = [tuple(device.read_texture(target)[32, 32][:3]) for target in targets]
+        assert found == [(255, 0, 0), (0, 255, 0), (255, 255, 0)]
+
+    def test_a_buffer_read_has_what_was_written_last(self, device):
+        pipeline, buffer, group, targets = self.slow(device)
+        self.painted(device, pipeline, group, targets[0])
+        buffer.write(np.array((0, 1, 0, 1), np.float32))
+        assert list(np.frombuffer(buffer.read(16), np.float32)) == [0, 1, 0, 1]
+
+    def test_a_texture_written_after_a_submit_belongs_to_the_next_frame(self, device):
+        pipeline = pipeline_of(device, SAMPLED, GROUPS)
+        texture = device.create_texture(1, 1, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+        texture.write(np.array([[[255, 0, 0, 255]]], np.uint8))
+        groups = [tint(device, pipeline), device.create_bind_group(
+            pipeline, 1, [TextureBinding(0, texture), SamplerBinding(1, device.create_sampler('nearest', 'clamp'))])]
+        targets = [device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER) for _ in range(2)]
+        for number, colour in enumerate(([255, 0, 0, 255], [0, 255, 0, 255])):
+            texture.write(np.array([[colour]], np.uint8))
+            frame = device.begin_frame()
+            with frame.render_pass(targets[number], device.create_texture(
+                    8, 8, TextureFormat.DEPTH24, TextureUsage.RENDER)) as pass_:
+                pass_.set_pipeline(pipeline)
+                for index, group in enumerate(groups):
+                    pass_.set_bind_group(index, group)
+                pass_.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=quad(0.5, (1, 1, 1, 1))))
+                pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=INDICES))
+                pass_.draw_indexed(6)
+            device.submit(frame)
+        assert [tuple(device.read_texture(each)[4, 4][:2]) for each in targets] == [(255, 0), (0, 255)]
+
+    def test_what_a_frame_in_flight_uses_is_kept_until_it_has_run(self, device):
+        pipeline, buffer, group, targets = self.slow(device)
+        self.painted(device, pipeline, group, targets[0])
+        del buffer, group, pipeline
+        gc.collect()
+        for _ in range(4):
+            device.submit(device.begin_frame())
+        assert tuple(device.read_texture(targets[0])[32, 32][:3]) == (255, 0, 0)
+
+    def test_a_readback_is_ready_when_its_frame_has_run(self, device):
+        pipeline, _buffer, group, targets = self.slow(device)
+        self.painted(device, pipeline, group, targets[0])
+        frame = device.begin_frame()
+        readback = frame.read_texels([(targets[0], [(5, 5)])])
+        device.submit(frame)
+        [found] = readback.result()
+        assert list(found[0]) == [255, 0, 0, 255]
+
+    def test_closing_with_frames_in_flight(self):
+        required()
+        made = VulkanDevice.create(validation=True)
+        pipeline, _buffer, group, targets = self.slow(made)
+        self.painted(made, pipeline, group, targets[0])
+        made.close()
+        assert not made.messages

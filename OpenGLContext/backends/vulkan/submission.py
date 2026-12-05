@@ -1,0 +1,177 @@
+"""The order of a Vulkan device's work: what is submitted, what has run, and what waits to.
+
+:class:`Timeline` numbers each submission to the device's queue and tells when
+one has run.  What the host writes while the GPU may still be reading goes into
+a command buffer of *uploads*, which runs ahead of the next submission; staging
+memory for it is taken from buffers used again once their submission has run.
+A resource let go is destroyed after the next submission has run, by which time
+every frame that could have used it has too.
+"""
+from __future__ import annotations
+
+import collections
+from collections.abc import Callable, Sequence
+from typing import Any, Optional
+
+from OpenGL import vk
+
+from OpenGLContext.render.device import BufferUsage
+
+__all__ = ['STAGING_SIZE', 'Timeline']
+
+#: The size of a staging buffer; a larger upload has one of its size.
+STAGING_SIZE = 4 * 1024 * 1024
+
+_WAIT = 30 * 10 ** 9
+
+
+class _Submission:
+    def __init__(self, number: int, fence: Any, commands: list[Any], kept: list[object],
+                 retired: list[Callable[[], None]], staging: list[Any], frame: bool) -> None:
+        self.number = number
+        self.fence = fence
+        self.commands = commands
+        self.kept = kept
+        self.retired = retired
+        self.staging = staging
+        self.frame = frame
+
+
+class Timeline:
+    """The submissions of one device's queue, in order."""
+
+    def __init__(self, device: Any) -> None:
+        self.device = device
+        #: The number of the last submission made, and of the last that has run.
+        self.submitted = 0
+        self.completed = 0
+        self._pending: collections.deque[_Submission] = collections.deque()
+        self._fences: list[Any] = []
+        self._uploads: Any = None
+        self._upload_kept: list[object] = []
+        #: The staging buffers of the uploads being recorded, the last of them filled up to ``_offset``.
+        self._staging: list[Any] = []
+        self._offset = 0
+        self._free: list[Any] = []
+
+    @property
+    def frames_pending(self) -> int:
+        """How many submitted frames have not been seen to run."""
+        return sum(1 for each in self._pending if each.frame)
+
+    @property
+    def next_number(self) -> int:
+        """The number the next submission has, which the uploads being recorded run in."""
+        return self.submitted + 1
+
+    def uploads(self) -> Any:
+        """The command buffer that runs ahead of the next submission."""
+        if self._uploads is None:
+            self._uploads = self.device.begin_commands()
+            # After everything submitted before: an upload overwrites what those frames read.
+            self.device.barrier(self._uploads)
+        return self._uploads
+
+    def keep(self, resource: object) -> None:
+        """Hold ``resource`` until the uploads being recorded have run."""
+        self._upload_kept.append(resource)
+
+    def stage(self, data: memoryview, alignment: int = 16) -> tuple[Any, int]:
+        """``(buffer, offset)`` of staging memory holding ``data``, for the uploads being recorded."""
+        size = len(data)
+        offset = (self._offset + alignment - 1) // alignment * alignment
+        if not self._staging or offset + size > self._staging[-1].size:
+            found = next((each for each in self._free if each.size >= size), None)
+            if found is None:
+                found = self.device.create_buffer(BufferUsage.COPY_SRC, max(size, STAGING_SIZE))
+            else:
+                self._free.remove(found)
+            self._staging.append(found)
+            offset = 0
+        buffer = self._staging[-1]
+        buffer.fill(data, offset)
+        self._offset = offset + size
+        return buffer, offset
+
+    def submit(self, commands: Sequence[Any], kept: Optional[list[object]] = None, frame: bool = False) -> int:
+        """Submit the uploads and then ``commands``; the submission's number.
+
+        ``kept`` is held until it has run, and ``frame`` counts it among :attr:`frames_pending`.
+        """
+        device = self.device
+        batch = list(commands)
+        if self._uploads is not None:
+            device.barrier(self._uploads)
+            vk.vkEndCommandBuffer(self._uploads)
+            batch.insert(0, self._uploads)
+        for each in commands:
+            vk.vkEndCommandBuffer(each)
+        fence = self._fences.pop() if self._fences else vk.vkCreateFence(device.handle, vk.VkFenceCreateInfo())
+        try:
+            vk.vkQueueSubmit(device.queue, 1, [vk.VkSubmitInfo(pCommandBuffers=batch)], fence)
+        except vk.VkErrorDeviceLost as err:
+            device.note_lost(str(err))
+            raise
+        self.submitted += 1
+        self._pending.append(_Submission(
+            self.submitted, fence, batch, (kept or []) + self._upload_kept, device.take_retired(),
+            self._staging, frame))
+        self._uploads, self._upload_kept, self._staging, self._offset = None, [], [], 0
+        return self.submitted
+
+    def finished(self, number: int) -> bool:
+        """Whether submission ``number`` has run, without waiting."""
+        while self.completed < number and self._pending:
+            oldest = self._pending[0]
+            if vk.vkGetFenceStatus(self.device.handle, oldest.fence) != vk.VK_SUCCESS:
+                break
+            self._retire()
+        return self.completed >= number
+
+    def wait_for(self, number: int) -> None:
+        """Wait until submission ``number`` has run, submitting the uploads first where they are what ``number`` is."""
+        if number > self.submitted:
+            self.submit([])
+        while self.completed < number and self._pending:
+            try:
+                found = vk.vkWaitForFences(self.device.handle, 1, [self._pending[0].fence], True, _WAIT)
+                if found != vk.VK_SUCCESS:
+                    raise vk.VkError(found, 'vkWaitForFences')
+            except vk.VkErrorDeviceLost as err:
+                self.device.note_lost(str(err))
+                raise
+            self._retire()
+
+    def wait_for_frames(self, allowed: int) -> None:
+        """Wait until no more than ``allowed`` frames pend."""
+        while self.frames_pending > allowed:
+            self.wait_for(next(each.number for each in self._pending if each.frame))
+
+    def wait_all(self) -> None:
+        """Wait until everything submitted, and every upload recorded, has run."""
+        self.wait_for(self.next_number if self._uploads is not None else self.submitted)
+
+    def _retire(self) -> None:
+        device = self.device
+        done = self._pending.popleft()
+        self.completed = done.number
+        vk.vkResetFences(device.handle, 1, [done.fence])
+        self._fences.append(done.fence)
+        if done.commands:
+            vk.vkFreeCommandBuffers(device.handle, device.command_pool, len(done.commands), done.commands)
+        self._free.extend(done.staging)
+        done.kept.clear()
+        for destroy in done.retired:
+            destroy()
+
+    def close(self) -> None:
+        """Forget what is pending and destroy the fences; the caller has waited for the device."""
+        while self._pending:
+            done = self._pending.popleft()
+            for destroy in done.retired:
+                destroy()
+            self._fences.append(done.fence)
+        for fence in self._fences:
+            vk.vkDestroyFence(self.device.handle, fence)
+        self._fences, self._staging, self._free, self._upload_kept = [], [], [], []
+        self._uploads = None
