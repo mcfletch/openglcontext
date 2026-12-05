@@ -11,7 +11,7 @@ drawn after the colour passes:
 - The pass draws the opaque lit draws that moved, into a texture of the scene's size (:class:`MotionTexture`), against the depth the
   colour passes left held read-only and tested for equality. A draw of one shape is drawn alone; an instanced draw (a crowd, a shape of
   placements, shapes that draw alike) is drawn whole, with the model-view each instance had (:func:`instance_matrices`). The vertex
-  entries ``vertex_motion*`` of ``shaders/pbr_lit.wgsl`` place the vertex's own position by the matrices of the frame before, and by the
+  entries ``vertex_motion*`` of ``shaders/slang/pbr_lit.slang`` place the vertex's own position by the matrices of the frame before, and by the
   joint palette of the frame before for a skinned draw (:class:`~OpenGLContext.passes.webgpuskin.SkinPalette` keeps it), and the
   fragment entries write the shift in normalised device coordinates in red and green and 1 in alpha.
 - ``shaders/slang/taa_resolve.slang`` reads the texture at the nearest depth of each pixel's neighbourhood; where its alpha is 1 the history is
@@ -41,7 +41,7 @@ __all__ = ['FORMAT', 'ENTRY', 'INSTANCED_ENTRY', 'CONSTANTS', 'DEPTH', 'FRAME_BI
 #: The format of the motion texture: the shift in x and y, 0, and 1 where a draw wrote it.
 FORMAT = TextureFormat.RGBA16_FLOAT
 
-#: The fragment entries of ``pbr_lit.wgsl`` the pass draws with, and the override that skips the lights in its pipelines.
+#: The fragment entries of ``pbr_lit.slang`` the pass draws with, and the pipeline constant that skips the lights in its pipelines.
 ENTRY = 'fragment_motion'
 INSTANCED_ENTRY = 'fragment_instanced_motion'
 CONSTANTS = dict(webgpugbuffer.CONSTANTS)
@@ -59,7 +59,7 @@ FRAME_BINDINGS = (
 
 
 def entries(instanced: bool, skinned: bool, mapped: bool, wire: Optional[str] = None) -> tuple[str, str]:
-    """The vertex and fragment entries of ``pbr_lit.wgsl`` the pass draws a draw with.
+    """The vertex and fragment entries of ``pbr_lit.slang`` the pass draws a draw with.
 
     An instanced draw reads its records, a skinned one is posed, a mapped one has tangents and a second coordinate set, and a draw of the
     triangles' edges or corners (``wire`` is ``'line'`` or ``'point'``) fetches its vertices from the mesh's storage.
@@ -78,7 +78,7 @@ def unsupported_reason(device: Device) -> Optional[str]:
 
 
 def table(clip: Any, clip_before: Any, model_views: Any) -> bytes:
-    """The bytes ``motion_table`` of ``pbr_lit.wgsl`` reads: this frame's projection and the frame before's, in WebGPU's clip space, then each moved draw's previous model-view."""
+    """The bytes ``motion_table`` of ``pbr_lit.slang`` reads: this frame's projection and the frame before's, in WebGPU's clip space, then each moved draw's previous model-view."""
     return (webgpuscene.matrix_bytes(clip) + webgpuscene.matrix_bytes(clip_before)
             + b''.join(webgpuscene.matrix_bytes(each) for each in model_views))
 
@@ -90,7 +90,7 @@ MATRIX_BYTES = 64
 class MotionBuffers:
     """The storage buffers the motion pass reads beside the frame block: the table of :func:`table`, the joint palette as the frame before left it, and the model-view each instance had.
 
-    The pass binds the three as ``motion_table``, ``previous_palette`` and ``instance_before`` of ``pbr_lit.wgsl``. A palette or an instance table that
+    The pass binds the three as ``motion_table``, ``previous_palette`` and ``instance_before`` of ``pbr_lit.slang``. A palette or an instance table that
     nothing has made is bound as a spare matrix, which no draw reads.
 
     The previous palette is a copy of the device's :class:`~OpenGLContext.passes.webgpuskin.SkinPalette` made at the end of each frame
@@ -234,7 +234,7 @@ def instance_matrices(movers: Movers, then: np.ndarray, camera: Any) -> np.ndarr
 
 
 def instance_bytes(movers: Movers, then: np.ndarray, camera: Any) -> bytes:
-    """:func:`instance_matrices` as the bytes ``instance_before`` of ``pbr_lit.wgsl`` reads."""
+    """:func:`instance_matrices` as the bytes ``instance_before`` of ``pbr_lit.slang`` reads."""
     return webgpuscene.matrix_bytes(instance_matrices(movers, then, camera))
 
 

@@ -56,4 +56,54 @@ float3 tone_curve(float3 x, int code) {
     return x;
 }
 
+// Each row of these is a column of the matrix, which a colour multiplies from the left.
+static const float3x3 ACES_INPUT_INVERSE = float3x3(
+    1.764740972, -0.147027852, -0.036336830,
+    -0.675777678, 1.160251512, -0.162436437,
+    -0.088963294, -0.013223660, 1.198773267);
+static const float3x3 ACES_OUTPUT_INVERSE = float3x3(
+    0.643038249, 0.059268690, 0.005961901,
+    0.311186752, 0.931436487, 0.063929016,
+    0.045775457, 0.009294916, 0.930118384);
+
+// The colour tone_curve takes to `shown`, for shown in [0, 1]: _tonemap_inc.glsl's untoneCurve.
+float3 untone_curve(float3 shown, int code) {
+    float3 y = clamp(shown, 0.0, 1.0);
+    if (code == 1) {
+        const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+        y = min(y, float3(1.0 - 1e-6));
+        float3 qa = c * y - a;
+        float3 qb = d * y - b;
+        float3 qc = e * y;
+        return (-qb - sqrt(max(qb * qb - 4.0 * qa * qc, float3(0.0)))) / (2.0 * qa);
+    }
+    if (code == 2 || code == 3) {
+        float3 f = clamp(mul(y, ACES_OUTPUT_INVERSE), 0.0, 1.0);
+        float3 qa = 1.0 - 0.983729 * f;
+        float3 qb = 0.0245786 - 0.4329510 * f;
+        float3 qc = -(0.000090537 + 0.238081 * f);
+        float3 v = (-qb + sqrt(max(qb * qb - 4.0 * qa * qc, float3(0.0)))) / (2.0 * qa);
+        float3 x = mul(v, ACES_INPUT_INVERSE);
+        if (code == 3) return x * 0.6;
+        return x;
+    }
+    if (code == 4) {
+        y = min(y, float3(1.0 - 1e-6));
+        const float start = 0.8 - 0.04;
+        float new_peak = max(y.r, max(y.g, y.b));
+        float3 color = y;
+        if (new_peak >= start) {
+            float d = 1.0 - start;
+            float peak = d * d / (1.0 - new_peak) - d + start;
+            float g = 1.0 - 1.0 / (0.15 * (peak - new_peak) + 1.0);
+            color = (y - g * new_peak) / (1.0 - g) * (peak / new_peak);
+        }
+        float low = max(min(color.r, min(color.g, color.b)), 0.0);
+        float original = low + 0.04;
+        if (low < 0.04) original = sqrt(low / 6.25);
+        return color + (original - low);
+    }
+    return y;
+}
+
 #endif

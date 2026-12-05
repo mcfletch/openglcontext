@@ -1,0 +1,142 @@
+// The metallic/roughness surface of pbr.frag, for the WebGPU and Vulkan devices (passes/webgpupass.py).
+//
+// What it computes: the glTF GGX/Smith/Schlick specular and Lambert diffuse
+// over the engine's directional, point and spot lights in eye space, a flat
+// ambient fill, emissive colour, the camera exposure, the tone curve and the
+// sRGB encode, with a base colour factor, vertex colours and the base colour,
+// metallic-roughness, normal, occlusion, emissive and light maps (each read
+// through its own coordinate set and texture transform, pbr.frag's uvFor),
+// the spot, directional and point shadow maps of _shadow_inc.glsl, the
+// analytic sky of pbr.frag's iblMode 1 and the prefiltered probe of its iblMode 2, and the glTF
+// material extensions: clearcoat, sheen, specular and index of refraction, iridescence, anisotropy,
+// diffuse transmission, retroreflection, and the transmission and volume of glass.  The extension
+// factors are in the `Mapping` block and their maps are the layers of one array texture.
+// A document's Material is lit by X3D's Phong equation (phong_light), with the Gouraud, flat and Phong
+// shadings, light scope, FillProperties hatches and, for the point and wireframe shadings, vertex
+// entry points that read the mesh as storage (vertex_wire_lines, vertex_wire_points).
+// X3D's MultiTexture, a cube map or a 3D texture as a stage chain (texture_layered, _layers_inc.glsl), the texture
+// projectors (projected_color, _projectors_inc.glsl), specular-glossiness materials (flag bit 512) and the subsurface light of
+// KHR_materials_volume_scatter (subsurface_light, which reads the scatter buffer the fragment_scatter entry points fill).
+// The module also draws the Background, lines and points, the shadow casters, the ids of picks, the G-buffer and the motion
+// pass, in the files it includes.
+//
+// With LAYERS 0 the module declares no texture layer bindings and a chain reads white, for a device whose stages bind too few
+// textures.  With BLOCKERS 0 a soft spot shadow filters over a fixed radius where it would search the shadow map for the
+// blockers, for a device that cannot read a depth texture texel by texel.
+//
+// variants: LAYERS=0|1 BLOCKERS=0|1
+// invariant: position
+
+#include "_lit_frame.slang"
+#include "_lit_vertex.slang"
+#include "_lit_streams.slang"
+#include "_lit_shadows.slang"
+#include "_lit_shade.slang"
+#include "_lit_motion.slang"
+
+[shader("fragment")]
+float4 fragment_main(VertexOutput input, bool front : SV_IsFrontFace) : SV_Target {
+    return shade(input, front, object, false);
+}
+
+[shader("fragment")]
+float4 fragment_instanced(VertexOutput input, bool front : SV_IsFrontFace) : SV_Target {
+    return shade(input, front, instances[input.instance], false);
+}
+
+[shader("fragment")]
+float4 fragment_scatter(VertexOutput input, bool front : SV_IsFrontFace) : SV_Target {
+    return shade(input, front, object, true);
+}
+
+[shader("fragment")]
+float4 fragment_instanced_scatter(VertexOutput input, bool front : SV_IsFrontFace) : SV_Target {
+    return shade(input, front, instances[input.instance], true);
+}
+
+// The G-buffer pass's fragment (webgpugbuffer.py): the surface `shade` found, in the attachments of passes/gbuffer.py less the motion.
+struct GBufferOutput {
+    float4 colour : SV_Target0;
+    float4 normal : SV_Target1;
+    float4 surface : SV_Target2;
+    float4 diffuse : SV_Target3;
+    float4 specular : SV_Target4;
+    float4 weight : SV_Target5;
+};
+
+GBufferOutput gbuffer_output() {
+    GBufferOutput result;
+    result.colour = float4(g_colour, 1.0);
+    result.normal = float4(g_normal, 0.0, 1.0);
+    result.surface = g_surface;
+    result.diffuse = float4(g_diffuse, 1.0);
+    result.specular = float4(g_specular, 1.0);
+    result.weight = float4(g_weight, 1.0);
+    return result;
+}
+
+[shader("fragment")]
+GBufferOutput fragment_gbuffer(VertexOutput input, bool front : SV_IsFrontFace) {
+    shade(input, front, object, false);
+    return gbuffer_output();
+}
+
+[shader("fragment")]
+GBufferOutput fragment_instanced_gbuffer(VertexOutput input, bool front : SV_IsFrontFace) {
+    shade(input, front, instances[input.instance], false);
+    return gbuffer_output();
+}
+
+// The motion pass shades as a lit draw does, so that it discards where a lit one does.
+[shader("fragment")]
+float4 fragment_motion(VertexOutput input, bool front : SV_IsFrontFace) : SV_Target {
+    shade(input, front, object, false);
+    return motion_shift(input);
+}
+
+[shader("fragment")]
+float4 fragment_instanced_motion(VertexOutput input, bool front : SV_IsFrontFace) : SV_Target {
+    shade(input, front, instances[input.instance], false);
+    return motion_shift(input);
+}
+
+struct PickOutput {
+    uint id : SV_Target0;
+    float depth : SV_Target1;
+};
+
+[shader("fragment")]
+PickOutput fragment_pick_stream(float4 clip : SV_Position) {
+    PickOutput result;
+    result.id = uint(object.scope.y + 0.5);
+    result.depth = clip.z;
+    return result;
+}
+
+[shader("fragment")]
+PickOutput fragment_pick(VertexOutput input, bool front : SV_IsFrontFace) {
+    shade(input, front, object, false);
+    PickOutput result;
+    result.id = input.instance;
+    result.depth = input.clip.z;
+    return result;
+}
+
+// A transparent surface drawn into the two targets of order-independent transparency (oit.py): its colour
+// times its opacity a and the weight w, with the opacity for the product of (1 - a), and a * w.  The weight is
+// _oit_inc.glsl's: nearer and more opaque fragments count for more.
+struct WeightedOutput {
+    float4 accumulated : SV_Target0;
+    float4 weight : SV_Target1;
+};
+
+[shader("fragment")]
+WeightedOutput fragment_weighted(VertexOutput input, bool front : SV_IsFrontFace) {
+    float4 shaded = shade(input, front, object, false);
+    float a = shaded.a;
+    float w = clamp(pow(min(1.0, a * 10.0) + 0.01, 3.0) * 1e8 * pow(1.0 - input.clip.z * 0.9, 3.0), 1e-2, 3e3);
+    WeightedOutput result;
+    result.accumulated = float4(shaded.rgb * a * w, a);
+    result.weight = float4(a * w, 0.0, 0.0, 0.0);
+    return result;
+}

@@ -2,7 +2,7 @@
 
 A skinned :class:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh` keeps its rest pose in its
 arrays and its pose as one matrix for each joint, which the vertex stage blends four at a time
-(``skinned`` in ``shaders/pbr_lit.wgsl``, as ``_skinning_inc.glsl`` does).  The matrices of every
+(``pose_of`` of ``shaders/slang/pbr_lit.slang``, as ``_skinning_inc.glsl`` does).  The matrices of every
 skinned mesh of a device are in one storage buffer, the palette: a mesh is given a range of it,
 writes its matrices there when its pose changes, and its draws carry the first joint of the
 range in the fourth component of the object block's scope row.

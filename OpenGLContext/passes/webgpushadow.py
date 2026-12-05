@@ -5,7 +5,7 @@ cascades fitted to the camera's view, both drawn from the matrices of
 :mod:`OpenGLContext.passes.shadowmath` that the GL pass uses, with the same
 bias in shadow texels.  :func:`plan_shadows` works out each map's view and
 projection and :func:`pack_shadows` writes the ``Shadows`` block of
-``shaders/pbr_lit.wgsl``.  Nothing here touches a device.
+``shaders/slang/pbr_lit.slang``.  Nothing here touches a device.
 
 A point light, and a spot whose cone is too wide for one perspective map, are
 shadowed by a cube map, as on GL: six faces from the light's position under a
