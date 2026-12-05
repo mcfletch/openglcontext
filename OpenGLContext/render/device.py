@@ -43,7 +43,7 @@ __all__ = [
     'ProgramDescription', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages', 'SourceProgram',
     'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Swizzle', 'TargetIncomplete', 'Texture', 'TextureBinding',
-    'TextureDescription', 'TextureDimension', 'TextureFormat', 'TextureKind', 'TextureTarget', 'TextureUsage',
+    'TextureDescription', 'TextureDimension', 'TextureFormat', 'TextureKind', 'TextureTableBinding', 'TextureTarget', 'TextureUsage',
     'UniformBlockLayout', 'UniformField', 'UniformSlot', 'UniformStruct', 'UniformType', 'VertexAttribute', 'VertexFormat',
     'VertexLayout', 'VertexStep', 'WrapMode',
 ]
@@ -533,6 +533,8 @@ class BindingKind(enum.Enum):
     COMPARISON_SAMPLER = 'comparison-sampler'
     #: A :class:`RayScene`, which shaders trace rays against.
     ACCELERATION_STRUCTURE = 'acceleration-structure'
+    #: An array of 2D colour textures a shader picks from by an index, filled by a :class:`TextureTableBinding`.
+    TEXTURE_TABLE = 'texture-table'
 
 
 class UniformType(enum.Enum):
@@ -976,18 +978,23 @@ class BindingLayout:
     """One slot of a bind group a pipeline reads.
 
     A ``dynamic`` buffer binding takes an offset at each draw, so one buffer holds every draw's block.
+    ``count`` is how many textures a ``TEXTURE_TABLE`` slot holds, at most the device's
+    :attr:`~Device.texture_table_size`; every other slot holds one thing.
     """
 
     index: int
     kind: BindingKind
     visibility: ShaderStages
     dynamic: bool = False
+    count: int = 1
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, BindingKind):
             raise TypeError('a binding kind is a BindingKind, not %r' % (self.kind,))
         if not isinstance(self.visibility, ShaderStages):
             raise TypeError('binding visibility is a set of ShaderStages, not %r' % (self.visibility,))
+        if self.count < 1 or (self.count > 1 and self.kind is not BindingKind.TEXTURE_TABLE):
+            raise ValueError('a %s slot holds one thing and a texture table one or more, not %d' % (self.kind.value, self.count))
 
 
 @dataclass(frozen=True)
@@ -1175,11 +1182,22 @@ class RayGeometry:
 
 @dataclass(frozen=True, eq=False)
 class RayPlacement:
-    """A :class:`RayGeometry` placed in the world by the row-vector 4x4 ``transform``, carrying ``data`` (24 bits)."""
+    """A :class:`RayGeometry` placed in the world by the row-vector 4x4 ``transform``.
+
+    ``data`` (24 bits) is what a shader reads of the placement a ray hits. ``mask`` (8 bits) says which rays meet it:
+    those whose own mask shares a bit with it.
+    """
 
     geometry: RayGeometry
     transform: np.ndarray
     data: int = 0
+    mask: int = 0xFF
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.data < 1 << 24:
+            raise ValueError('the data of a placement is 24 bits, not %d' % (self.data,))
+        if not 0 <= self.mask <= 0xFF:
+            raise ValueError('the mask of a placement is 8 bits, not %d' % (self.mask,))
 
 
 class RayScene(abc.ABC):
@@ -1196,6 +1214,21 @@ class AccelerationBinding:
 
     index: int
     scene: RayScene
+
+
+@dataclass(frozen=True)
+class TextureTableBinding:
+    """The textures of the table in slot ``index`` of a bind group, at the places a shader reads them by.
+
+    A table given fewer textures than its slot's ``count`` reads the first in the places left over.
+    """
+
+    index: int
+    textures: tuple[Texture, ...]
+
+    def __post_init__(self) -> None:
+        if not self.textures:
+            raise ValueError('a texture table is given at least one texture')
 
 
 @dataclass(frozen=True)
@@ -1553,6 +1586,8 @@ class Device(abc.ABC):
     depth_texel_reads: bool = True
     #: Whether shaders trace rays against a :class:`RayScene` (ray queries).
     ray_queries: bool = False
+    #: The most textures a ``TEXTURE_TABLE`` slot holds, indexed by any value a shader computes; 0 where the device binds no table.
+    texture_table_size: int = 0
 
     @property
     def lost(self) -> Optional[str]:

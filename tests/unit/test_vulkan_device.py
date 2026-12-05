@@ -22,7 +22,7 @@ from OpenGLContext.render.device import (  # noqa: E402 after the skip
     BindingKind, BindingLayout, BlendState, BufferBinding, BufferUsage, CompareFunction,
     ComputePipelineDescription, CullMode, DepthState, DeviceClosed, DeviceUnavailable, FrontFace,
     PipelineDescription, ProgramDescription, SamplerBinding, ShaderStage, ShaderStages, ShaderStageSource,
-    SourceProgram, TextureBinding, TextureFormat, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
+    SourceProgram, TextureBinding, TextureFormat, TextureTableBinding, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
 )
 
 VERTEX = """#version 450
@@ -715,3 +715,64 @@ class TestFramesInFlight:
         self.painted(made, pipeline, group, targets[0])
         made.close()
         assert not made.messages
+
+
+PICKED = """#version 450
+layout(set = 0, binding = 0) uniform Frame { vec4 tint; } frame;
+layout(set = 1, binding = 0) uniform texture2D pictures[4];
+layout(set = 1, binding = 1) uniform sampler filtering;
+layout(location = 1) in vec2 at;
+layout(location = 0) out vec4 result;
+void main() { result = texture(sampler2D(pictures[int(frame.tint.r)], filtering), at); }
+"""
+
+
+def table_groups(count):
+    return (GROUPS[0], (BindingLayout(0, BindingKind.TEXTURE_TABLE, ShaderStages.FRAGMENT, count=count),
+                        BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT)))
+
+
+def solid(device, colour):
+    texture = device.create_texture(1, 1, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+    texture.write(np.array([[colour]], np.uint8))
+    return texture
+
+
+class TestTextureTables:
+    @pytest.fixture(autouse=True)
+    def tables(self, device):
+        if not device.texture_table_size:
+            pytest.skip('%s indexes no table of textures' % (device.description,))
+
+    def test_a_table_holds_no_more_than_the_pools_are_sized_for(self, device):
+        assert 1024 <= device.texture_table_size <= 4096
+
+    def test_a_shader_reads_the_texture_it_picks(self, device):
+        pipeline = pipeline_of(device, PICKED, table_groups(4))
+        textures = (solid(device, (255, 0, 0, 255)), solid(device, (0, 255, 0, 255)))
+        table = device.create_bind_group(pipeline, 1, [TextureTableBinding(0, textures), SamplerBinding(1, device.create_sampler())])
+        for index, colour in ((0, (255, 0, 0, 255)), (1, (0, 255, 0, 255)), (3, (255, 0, 0, 255))):
+            picture = draw(device, [(pipeline, quad(0.5, (1, 1, 1, 1)), INDICES, [tint(device, pipeline, (index, 0, 0, 0)), table])])
+            assert tuple(picture[4, 4]) == colour, index
+
+    def test_many_groups_with_and_without_a_table_are_made(self, device):
+        pipeline = pipeline_of(device, PICKED, table_groups(1024))
+        textures, sampler = (solid(device, (255, 255, 255, 255)),), device.create_sampler()
+        held = [device.create_bind_group(pipeline, 1, [TextureTableBinding(0, textures), SamplerBinding(1, sampler)])
+                for _ in range(48)]
+        held += [tint(device, pipeline) for _ in range(700)]
+        assert len(held) == 748
+
+    def test_a_table_given_more_than_its_slot_holds(self, device):
+        pipeline = pipeline_of(device, PICKED, table_groups(4))
+        textures = (solid(device, (255, 0, 0, 255)),) * 5
+        with pytest.raises(ValueError, match='holds 4'):
+            device.create_bind_group(pipeline, 1, [TextureTableBinding(0, textures), SamplerBinding(1, device.create_sampler())])
+
+    def test_a_table_with_no_texture_is_none(self):
+        with pytest.raises(ValueError, match='at least one'):
+            TextureTableBinding(0, ())
+
+    def test_only_a_table_slot_holds_several(self):
+        with pytest.raises(ValueError, match='one thing'):
+            BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT, count=2)
