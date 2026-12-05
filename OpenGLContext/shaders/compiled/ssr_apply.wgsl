@@ -17,6 +17,7 @@ struct Ssr_std140_0
     @align(16) params_0 : vec4<f32>,
     @align(16) sizes_0 : vec4<f32>,
     @align(16) history_0 : vec4<f32>,
+    @align(16) traced_0 : vec4<f32>,
 };
 
 @binding(0) @group(0) var<uniform> ssr_0 : Ssr_std140_0;
@@ -118,6 +119,7 @@ struct pixelInput_0
 @fragment
 fn apply_fragment( _S7 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -> Applied_0
 {
+    var untraced_0 : f32;
     var _S8 : vec2<i32> = vec2<i32>(clip_1.xy);
     var _S9 : vec3<i32> = vec3<i32>(_S8, i32(0));
     var colour_1 : vec4<f32> = (textureLoad((scene_0), ((_S9)).xy, ((_S9)).z));
@@ -175,39 +177,46 @@ fn apply_fragment( _S7 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) ->
             }
             var at_0 : vec2<i32> = clamp(_S14 + vec2<i32>(dx_0, dy_0), vec2<i32>(i32(0)), _S13);
             var other_0 : vec2<i32> = at_0 * vec2<i32>(i32(2));
-            var _S16 : f32;
             if(dx_0 == i32(0))
             {
-                _S16 = 1.0f - _S15.x;
+                untraced_0 = 1.0f - _S15.x;
             }
             else
             {
-                _S16 = _S15.x;
+                untraced_0 = _S15.x;
             }
-            var _S17 : f32;
+            var _S16 : f32;
             if(dy_0 == i32(0))
             {
-                _S17 = 1.0f - _S15.y;
+                _S16 = 1.0f - _S15.y;
             }
             else
             {
-                _S17 = _S15.y;
+                _S16 = _S15.y;
             }
-            var w_0 : f32 = _S16 * _S17 * exp(- abs(eye_distance_0(depth_at_0(other_0)) - _S12) / (0.02999999932944775f * _S12 + 0.01999999955296516f)) * pow(max(dot(_S11, view_normal_at_0(other_0)), 0.0f), 16.0f) + 0.00000999999974738f;
-            var _S18 : vec3<i32> = vec3<i32>(at_0.x, _S13.y - at_0.y, i32(0));
-            var _S19 : vec4<f32> = found_0 + vec4<f32>(w_0) * (textureLoad((reflection_0), ((_S18)).xy, ((_S18)).z));
-            var _S20 : f32 = total_0 + w_0;
-            var _S21 : i32 = dx_0 + i32(1);
-            found_0 = _S19;
-            total_0 = _S20;
-            dx_0 = _S21;
+            var w_0 : f32 = untraced_0 * _S16 * exp(- abs(eye_distance_0(depth_at_0(other_0)) - _S12) / (0.02999999932944775f * _S12 + 0.01999999955296516f)) * pow(max(dot(_S11, view_normal_at_0(other_0)), 0.0f), 16.0f) + 0.00000999999974738f;
+            var _S17 : vec3<i32> = vec3<i32>(at_0.x, _S13.y - at_0.y, i32(0));
+            var _S18 : vec4<f32> = found_0 + vec4<f32>(w_0) * (textureLoad((reflection_0), ((_S17)).xy, ((_S17)).z));
+            var _S19 : f32 = total_0 + w_0;
+            var _S20 : i32 = dx_0 + i32(1);
+            found_0 = _S18;
+            total_0 = _S19;
+            dx_0 = _S20;
         }
         dy_0 = dy_0 + i32(1);
     }
     var found_1 : vec4<f32> = found_0 / vec4<f32>(total_0);
     var coverage_0 : f32 = clamp(found_1.w, 0.0f, 1.0f) * fade_0;
     applied_0.colour_0 = vec4<f32>(max(colour_1.xyz - vec3<f32>(coverage_0) * specular_1 + found_1.xyz * vec3<f32>(fade_0) * (textureLoad((g_weight_0), ((_S9)).xy, ((_S9)).z)).xyz, vec3<f32>(0.0f)), colour_1.w);
-    applied_0.specular_0 = vec4<f32>(vec3<f32>((1.0f - coverage_0)) * specular_1, 1.0f);
+    if((ssr_0.traced_0.x) > 0.5f)
+    {
+        untraced_0 = 1.0f - fade_0;
+    }
+    else
+    {
+        untraced_0 = 1.0f - coverage_0;
+    }
+    applied_0.specular_0 = vec4<f32>(vec3<f32>(untraced_0) * specular_1, 1.0f);
     return applied_0;
 }
 

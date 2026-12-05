@@ -122,6 +122,11 @@ Choosing the renderer
      - ``0``
      - The default of the definition's ``rayTracedReflections``: an ``api='vulkan'``
        context traces reflections in its raster pass. See :ref:`vulkan-ray-reflections`.
+   * - ``OPENGLCONTEXT_RAY_OCCLUSION``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``rayTracedOcclusion``: an ``api='vulkan'``
+       context traces ambient occlusion in its raster pass. See :ref:`vulkan-ray-occlusion`.
    * - ``OPENGLCONTEXT_NAGA``
      - a path or a command name
      - ``naga`` on ``PATH``

@@ -71,7 +71,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory)
+    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.backends.webgpu import pipelines
@@ -664,8 +664,9 @@ class _Planned:
         self.crowd_casters: list[_CasterBatch] = []
         #: The instanced draw of each of those crowds.
         self.crowd_draws: list[_Draw] = []
-        #: Whether the view's reflections are traced by ray query.
+        #: Whether the view's reflections and its ambient occlusion are traced by ray query.
         self.traced_reflections = False
+        self.traced_occlusion = False
         self.crowd_shapes: set[Any] = set()
         #: The part's frame as the layer nodes are given it, and the renderers and paths of those that cast shadows.
         self.node_frame: Any = None
@@ -722,6 +723,11 @@ class _Planned:
         self.motion_table = b''
         #: The projection the frame's draws were made with, the jitter of a frame resolved over time included.
         self.clip_projection: np.ndarray = np.identity(4)
+
+    @property
+    def traces_surfaces(self) -> bool:
+        """Whether rays meet the view's surfaces, for its reflections or its occlusion."""
+        return self.traced_reflections or self.traced_occlusion
 
 
 def _origin_depth(draw: _Draw) -> float:
@@ -1049,6 +1055,12 @@ class WebGPUPass:
                 and renderoptions.flag(context, 'rayTracedReflections',
                                        renderoptions.env_flag_once('OPENGLCONTEXT_RAY_REFLECTIONS', False)))
 
+    @staticmethod
+    def traced_occlusion(context: Any, device: Device) -> bool:
+        """Whether the frames of ``context`` on ``device`` trace their ambient occlusion."""
+        return device.ray_queries and renderoptions.flag(context, 'rayTracedOcclusion',
+                                                         renderoptions.env_flag_once('OPENGLCONTEXT_RAY_OCCLUSION', False))
+
     def scene_rays(self, device: Device) -> webgpurays.FrameRays:
         """What the rays of a frame meet, made when a frame first traces any."""
         if self._scene_rays is None:
@@ -1058,8 +1070,8 @@ class WebGPUPass:
     def upload_rays(self, device: Device, planned: '_Planned') -> None:
         """The ray scene of the frame: the triangle meshes that are not posed or waved by their vertex stage.
 
-        The casters are placed for the rays of shadows, and where the frame's reflections are traced, the opaque
-        surfaces for those of reflections, with the material each is drawn with.
+        The casters are placed for the rays of shadows, and where the frame's reflections or occlusion are traced,
+        the opaque surfaces for those, with the material each is drawn with where reflections show it.
         """
         main = (planned.stack or [planned])[0]
         rays = self.scene_rays(device)
@@ -1067,7 +1079,12 @@ class WebGPUPass:
                   if draw.kind == 'mesh' and draw.skin is None and not draw.waved for world in _placed_worlds(draw))
         # Shapes drawn as one instanced batch are held apart, as columns of their places.
         batched = ((batch.mesh, world) for batch in main.crowd_casters if batch.skin is None for world in batch.worlds)
-        rays.update(itertools.chain(single, batched), _reflected(main, self._states) if main.traced_reflections else None)
+        seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]] = None
+        if main.traced_reflections:
+            seen = _reflected(main, self._states)
+        elif main.traced_occlusion:
+            seen = ((mesh, world, None) for mesh, world, _material in _reflected(main, self._states))
+        rays.update(itertools.chain(single, batched), seen)
         if self._traced:
             if self._rays is None:
                 self._rays = webgpurayshadows.RayShadows(rays)
@@ -1116,7 +1133,7 @@ class WebGPUPass:
         self._ray_mask = 0
         planned = self.prepare(context)
         self.upload(device, planned)
-        if self._traced or (planned.stack or [planned])[0].traced_reflections:
+        if self._traced or (planned.stack or [planned])[0].traces_surfaces:
             self.upload_rays(device, planned)
         self._used_groups = {}
         frame = device.begin_frame()
@@ -1295,6 +1312,8 @@ class WebGPUPass:
     def ask_for_convergence(self, context: Any) -> None:
         """Tell the context how many more frames a still camera wants for the history to converge, and ask for the next one if any."""
         wanted = self._temporal.converging() if self._temporal is not None else 0
+        if self._occlusion is not None:
+            wanted = max(wanted, self._occlusion.converging)
         note = getattr(context, 'noteConvergence', None)
         if note is not None:
             note(wanted)
@@ -2008,6 +2027,7 @@ class WebGPUPass:
         planned.crowd_casters = crowd_casters
         planned.crowd_draws = crowd_draws
         planned.traced_reflections = options[1] and self.traced_reflections(context, device)
+        planned.traced_occlusion = options[0] and self.traced_occlusion(context, device)
         planned.crowd_shapes = crowd_shapes
         planned.node_frame = node_frame
         planned.node_casters = [(drawer, path) for shape, path, node in self._node_shapes
@@ -2127,7 +2147,7 @@ class WebGPUPass:
         """
         device = self._device
         assert device is not None
-        wanted = (renderoptions.option_choice(context, 'ambientOcclusion') != 'off',
+        wanted = (renderoptions.option_choice(context, 'ambientOcclusion') != 'off' or self.traced_occlusion(context, device),
                   renderoptions.option_flag(context, 'screenSpaceReflections') or self.traced_reflections(context, device),
                   renderoptions.option_flag(context, 'screenSpaceGI'))
         reasons = (self._screen_space_reason, self._screen_space_reason or self._reflections_reason, self._screen_space_reason)
@@ -2139,6 +2159,9 @@ class WebGPUPass:
         if not webgpurayreflections.supported(device) and renderoptions.flag(
                 context, 'rayTracedReflections', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_REFLECTIONS', False)):
             self.note('ray-reflections', 'rayTracedReflections is off: %s traces no rays over a table of textures' % (device.description,))
+        if not device.ray_queries and renderoptions.flag(
+                context, 'rayTracedOcclusion', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_OCCLUSION', False)):
+            self.note('ray-occlusion', 'rayTracedOcclusion is off: %s traces no rays' % (device.description,))
         occlusion, reflections, bounce = (on and reason is None for on, reason in zip(wanted, reasons))
         return occlusion, reflections, bounce
 
@@ -4900,8 +4923,11 @@ class WebGPUPass:
             if self._occlusion is None:
                 self._occlusion = webgpuambientocclusion.WebGPUAmbientOcclusion(device)
             radius = float(renderoptions.option_number(context, 'ambientOcclusionRadius'))
+            traced = (webgpurayocclusion.TracedOcclusion(self.scene_rays(device), plan.model_view, plan.projection)
+                      if plan.traced_occlusion else None)
             corrected = self._occlusion.apply(frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection,
-                                              radius, 1.0, number, ambient_specular=probe_specular, ambient_diffuse=probe_diffuse)
+                                              radius, 1.0, number, ambient_specular=probe_specular, ambient_diffuse=probe_diffuse,
+                                              traced=traced)
         elif self._occlusion is not None:
             self._occlusion.release()
             self._occlusion = None

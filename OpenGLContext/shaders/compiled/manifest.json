@@ -1,7 +1,10 @@
 {
- "digest": "998ea4130f3daec876ea770080b3ba9ea3a78b10a6fd14376acd8d2a6a70feb2",
+ "digest": "65156ae1e0efb0b741a62cd20a827b9938b50047f8abbdff59d3330460f81493",
  "modules": {
   "ao_apply": {
+   "constants": []
+  },
+  "ao_resolve": {
    "constants": []
   },
   "bloom": {
@@ -153,6 +156,9 @@
    "constants": []
   },
   "rt_reflect": {
+   "constants": []
+  },
+  "rtao": {
    "constants": []
   },
   "skeleton_palette": {

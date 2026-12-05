@@ -276,6 +276,13 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_RAY_REFLECTIONS
     rayTracedReflections = field.newField( "rayTracedReflections", "SFBool", 1,
                                            lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_REFLECTIONS', False))
+    #: Trace ambient occlusion by ray query, in the raster pass, on a device
+    #: with ray queries (api='vulkan'): what is out of view occludes as what is
+    #: on screen does, out to ambientOcclusionRadius. Elsewhere ambientOcclusion
+    #: decides. Meshes posed or waved in their vertex stage occlude nothing.
+    #: env: OPENGLCONTEXT_RAY_OCCLUSION
+    rayTracedOcclusion = field.newField( "rayTracedOcclusion", "SFBool", 1,
+                                         lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_OCCLUSION', False))
     #: Shadow maps (env: OPENGLCONTEXT_SHADOWS). The single most expensive
     #: feature, and the first thing to turn off on a weak GPU.
     shadows = field.newField( "shadows", "SFBool", 1,

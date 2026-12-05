@@ -8,6 +8,8 @@ The draws of :class:`~OpenGLContext.passes.screenspacereflections.ScreenSpaceRef
    A hit is checked against the previous frame's pyramid.
 3. ``shaders/slang/ssr_resolve.slang`` filters the rays, radiance and coverage together at the rays' size, and blends them with the frame before.
 4. ``shaders/slang/ssr_apply.slang`` replaces the covered share of the image-based specular light by what the rays found.
+   What it leaves for ambient occlusion to scale is the uncovered share, or with traced rays only that of surfaces too rough to
+   send one, a traced ray that found nothing having seen the environment.
 
 A frame whose reflections are traced by ray query (:mod:`~OpenGLContext.passes.webgpurayreflections`) has its rays from
 that pass in place of the second step, and traces them with or without a frame before.
@@ -39,8 +41,8 @@ from OpenGLContext.render.state import PipelineState
 
 __all__ = ['BLOCK_BYTES', 'FORMATS', 'WebGPUHiZ', 'WebGPUReflections', 'block', 'unsupported_reason']
 
-#: The bytes of the uniform block the draws read: three matrices and three vectors.
-BLOCK_BYTES = 3 * 64 + 3 * 16
+#: The bytes of the uniform block the draws read: three matrices and four vectors.
+BLOCK_BYTES = 3 * 64 + 4 * 16
 
 #: The formats the pass renders to besides the G-buffer's: the pyramid and the kept depth are 32-bit float, the rest 16-bit.
 FORMATS = (TextureFormat.R32_FLOAT, TextureFormat.RGBA16_FLOAT)
@@ -57,18 +59,19 @@ def unsupported_reason(device: Device) -> Optional[str]:
 
 
 def block(projection: np.ndarray, eye_to_previous: np.ndarray, size: tuple[int, int], traced: tuple[int, int], max_roughness: float,
-          thickness: float, number: int, reach: float, usable: bool, top_level: int, new_frame: float) -> bytes:
+          thickness: float, number: int, reach: float, usable: bool, top_level: int, new_frame: float, traced_rays: bool = False) -> bytes:
     """The uniform block of a frame ``size`` pixels across and high whose rays are ``traced`` of it.
 
     ``projection`` is the row-vector matrix the frame was drawn with, ``eye_to_previous`` takes the eye of this frame to the clip of
-    the frame before, and ``usable`` says that there is one.
+    the frame before, ``usable`` says that there is one, and ``traced_rays`` that the rays are traced by ray query.
     """
     matrix = np.asarray(projection, dtype=np.float64)
     return (webgpuscene.matrix_bytes(np.linalg.inv(matrix)) + webgpuscene.matrix_bytes(matrix)
             + webgpuscene.matrix_bytes(eye_to_previous) + np.array([
                 (max_roughness, thickness, float(number % 64), reach),
                 (1.0 / size[0], 1.0 / size[1], 1.0 / traced[0], 1.0 / traced[1]),
-                (1.0 if usable else 0.0, float(ITERATIONS), float(top_level), new_frame)], dtype=np.float32).tobytes())
+                (1.0 if usable else 0.0, float(ITERATIONS), float(top_level), new_frame),
+                (1.0 if traced_rays else 0.0, 0.0, 0.0, 0.0)], dtype=np.float32).tobytes())
 
 
 class WebGPUHiZ:
@@ -189,7 +192,7 @@ class WebGPUReflections:
         previous = self._textures['filtered%d' % (1 - self._write)]
         written = self._textures['filtered%d' % self._write]
         packed = block(projection, found if found is not None else np.identity(4), size, (traced.width, traced.height), max_roughness,
-                       thickness, number, reach, usable, current.levels, NEW_FRAME)
+                       thickness, number, reach, usable, current.levels, NEW_FRAME, traced_frame is not None)
         # With no frame before, the trace stops at its first test and reads neither history texture.
         history = self.history.texture if usable and self.history.texture is not None else scene
         history_depth = earlier if usable and earlier is not None else pyramid

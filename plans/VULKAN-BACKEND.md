@@ -148,7 +148,12 @@ compiler is needed, except to draw X3D volumes on Vulkan, which needs `naga`
   frame's colour; any other is shaded from a record per material and a table of
   1,024 textures. A mirror floor in the lab hall matches the view from the
   mirrored camera within a few levels.
-- Next: ambient occlusion traced.
+- Traced ambient occlusion (`rayTracedOcclusion`), done 2026-12-05:
+  `passes/webgpurayocclusion.py`, `shaders/slang/rtao.slang`, `ao_resolve.slang`.
+  Where reflections are traced too, occlusion leaves the specular light of rays
+  that left the scene.
+- Next: what casts, mirrors and occludes nothing yet: skinned and
+  vertex-moved meshes, cut-outs, the layer nodes.
 - For reflections later: a denoiser for rough surfaces (one ray a pixel
   shows grain where a bright lamp is in the lobe), the light probe grid and
   lightmaps at a hit, and a second bounce.

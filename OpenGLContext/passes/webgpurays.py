@@ -4,7 +4,7 @@
 frame's meshes, which traced shadows (:mod:`~OpenGLContext.passes.webgpurayshadows`)
 and traced reflections (:mod:`~OpenGLContext.passes.webgpurayreflections`) share.
 Each placement's mask says which rays meet it: :data:`CASTS` a mesh that casts a
-shadow, :data:`SEEN` one that reflections show.  A placement that is seen carries
+shadow, :data:`SEEN` one that reflections show and that occludes ambient light.  A placement that is seen carries
 the number of its hit record: the material factors, the places of its maps in a
 table of textures, and where its vertices and indices start in two buffers
 (``shaders/slang/rt_reflect.slang``'s ``HitRecord``).
@@ -32,7 +32,7 @@ __all__ = [
 
 #: The bit of a placement's mask, and of a ray's, for meshes that cast shadows.
 CASTS = 1
-#: The bit for meshes that reflections show.
+#: The bit for meshes that reflections show and traced occlusion meets.
 SEEN = 2
 #: The textures a frame's hit records read from, the first of them white: ``HIT_TEXTURES`` of rt_reflect.slang.
 HIT_TEXTURES = 1024
@@ -161,8 +161,10 @@ class FrameRays:
         return found
 
     def update(self, casters: Iterable[tuple[Any, np.ndarray]],
-               seen: Optional[Iterable[tuple[Any, np.ndarray, HitMaterial]]] = None) -> None:
-        """Place a frame's meshes: ``(mesh, world)`` ``casters``, and ``(mesh, world, material)`` that reflections show.
+               seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]] = None) -> None:
+        """Place a frame's meshes: ``(mesh, world)`` ``casters``, and ``(mesh, world, material)`` that reflections show and occlude.
+
+        A ``material`` of None places a mesh that occludes and has no record, for a frame that traces no reflections.
 
         A mesh that is both at one place is placed once.  ``seen`` None places the casters alone and writes no
         records.  A frame that places what the frame before placed builds nothing.
@@ -177,7 +179,7 @@ class FrameRays:
             geometry = self.geometry(mesh)
             if geometry is None:
                 continue
-            number = materials.setdefault((mesh, *material), len(materials))
+            number = 0 if material is None else materials.setdefault((mesh, *material), len(materials))
             entry = placed.setdefault((geometry, np.asarray(world, np.float32).tobytes()), [0, 0])
             if not entry[0] & SEEN:
                 entry[0] |= SEEN

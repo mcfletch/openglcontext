@@ -15,6 +15,7 @@ struct Ssr_std140_0
     @align(16) params_0 : vec4<f32>,
     @align(16) sizes_0 : vec4<f32>,
     @align(16) history_0 : vec4<f32>,
+    @align(16) traced_0 : vec4<f32>,
 };
 
 @binding(0) @group(0) var<uniform> ssr_0 : Ssr_std140_0;

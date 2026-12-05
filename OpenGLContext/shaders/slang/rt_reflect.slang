@@ -26,6 +26,7 @@
 #include "_ssr.slang"
 #include "_gradient_noise.slang"
 #include "_frame.slang"
+#include "_geometric_normal.slang"
 
 static const float PI = 3.14159265358979;
 static const float INV_PI = 0.31830988618379;
@@ -252,8 +253,11 @@ float4 trace_fragment(Screen input) : SV_Target {
     float3 r = sample_reflection(incident, n, roughness, frag_pos, ssr.params.z);
     if (dot(r, n) <= 0.0) return float4(0.0);
 
+    // A ray below the triangle itself, which a normal map's tilt can ask for, would start inside the surface.
+    float3 flat_normal = geometric_normal(ssr.inverse_projection, ssr.sizes.xy, pixel, p, n);
+    if (dot(r, flat_normal) <= 0.0) return float4(0.0);
     // The surface is found from the depth buffer, whose precision falls with distance, so the ray starts further off it there.
-    float3 start = p + n * max(ray_view.reach.x, 0.001 * -p.z);
+    float3 start = p + flat_normal * max(ray_view.reach.x, 0.001 * -p.z);
     RayDesc ray;
     ray.Origin = mul(ray_view.eye_to_world, float4(start, 1.0)).xyz;
     ray.Direction = normalize(mul(ray_view.eye_to_world, float4(r, 0.0)).xyz);

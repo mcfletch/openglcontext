@@ -556,6 +556,8 @@ OpenGLContext/
 │   │                 # shaders/slang/_fullscreen.slang: what the screen-space passes are built from
 │   ├── webgpuambientocclusion.py  # ambientOcclusion on WebGPU, with shaders/slang/gtao.slang and
 │   │                 # ao_apply.slang -- docs/renderapi.rst#webgpu-screen-space
+│   ├── webgpurayocclusion.py  # rayTracedOcclusion: the rays of rtao.slang and the filter of
+│   │                 # ao_resolve.slang in place of the search -- docs/vulkan.rst#vulkan-ray-occlusion
 │   ├── webgpuframehistory.py  # The finished colour of the frame before on WebGPU, which the
 │   │                 # reflections and the bounce light shade with
 │   ├── webgpugi.py   # screenSpaceGI on WebGPU, with shaders/slang/ssgi_*.slang
