@@ -120,13 +120,13 @@ def _entries(table: contextresources.ContextNames, node: Any) -> dict[Any, Any]:
 #: Each node's buffers per context: 'geometry' and 'harmonics' as (buffer,
 #: generation, splat count), each order slot as (name, DepthOrder, when it
 #: was last drawn by :data:`_CLOCK`), and 'unordered' as (buffer, splat count).
-_BUFFERS = contextresources.ContextNames('_splat_buffers', _delete_object, _first)
+_BUFFERS = contextresources.ContextNames('_splat_buffers', _delete_object, _first, shared=True)
 #: Each node's texel-buffer textures per context, by the buffer they read.
-_TEXTURES = contextresources.ContextNames('_splat_textures', _delete_object)
+_TEXTURES = contextresources.ContextNames('_splat_textures', _delete_object, shared=True)
 #: Each node's vertex arrays per context, by order slot or 'unordered', as (vertex array,).
 _ARRAYS = contextresources.ContextNames('_splat_arrays', _delete_object, _first)
 #: The program per context, as (name, uniform locations, texel limit).
-_PROGRAMS = contextresources.ContextNames('_splat_programs', programs.delete_program, _first)
+_PROGRAMS = contextresources.ContextNames('_splat_programs', programs.delete_program, _first, shared=True)
 
 
 #: Ticks once per ordered draw: which order slot was drawn longest ago.

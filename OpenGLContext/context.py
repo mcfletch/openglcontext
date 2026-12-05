@@ -1495,9 +1495,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
     def closeServices(self) -> None:
         """Stop the physics worker and close the audio and the upload thread, where a context made them."""
         self.unfollow()
-        uploads = self.__dict__.pop('_uploads', None)
-        if uploads is not None:
-            uploads.close()
+        _end_uploads(self)
         queue = getattr(self, 'renderQueue', None)
         service = self.__dict__.pop('_physics', None)
         if service is not None:
@@ -1777,6 +1775,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         that is current.  A window system that never named its handle
         (:meth:`bindContextResources`) is taken to have its context current.
         """
+        # First, while this context can still be handed what the upload thread made.
+        _end_uploads(self)
         backend = self.backend
         own = getattr(self, '_ownContext', None)
         if own is None or (handle is not None
@@ -2541,6 +2541,13 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             log.warning("The configured window system is not usable: %s", err)
             return None
         return type("TestingContext", (Context,), {"contextDefinition": definition})
+
+
+def _end_uploads(context: Any) -> None:
+    """End the upload thread of ``context``, where it made one, which hands what the thread made to the context."""
+    uploads = vars(context).pop('_uploads', None)
+    if uploads is not None:
+        uploads.close()
 
 
 class Context(OverlayStackMixin, ViewPlatformMixin, EventHandlerMixin,
