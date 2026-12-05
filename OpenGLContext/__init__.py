@@ -55,6 +55,7 @@ WindowSystem( 'wgl', 'OpenGLContext.windowsystem.wgl.WGLWindowSystem' )
 # WebGPU through wgpu: a device and offscreen targets, no GL context at all.
 WindowSystem( 'webgpu', 'OpenGLContext.windowsystem.webgpu.WebGPUWindowSystem' )
 WindowSystem( 'vulkan', 'OpenGLContext.windowsystem.vulkan.VulkanWindowSystem' )
+WindowSystem( 'vulkan-glfw', 'OpenGLContext.windowsystem.vulkanwindow.VulkanGLFWWindowSystem' )
 # WebGPU frames presented into a GLFW window.  A WebGPU context asks for it by naming `glfw`.
 WindowSystem( 'webgpu-glfw', 'OpenGLContext.windowsystem.webgpuwindow.WebGPUGLFWWindowSystem' )
 
@@ -87,7 +88,7 @@ RenderAPI(
         "api='vulkan' needs a Vulkan 1.3 loader and driver, naga on PATH to draw a scene, "
         'and a PyOpenGL that has OpenGL.vk' ),
     windowsystem='vulkan',
-    windowsystems={'egl': 'vulkan', 'wgl': 'vulkan', 'offscreen': 'vulkan'},
+    windowsystems={'egl': 'vulkan', 'wgl': 'vulkan', 'offscreen': 'vulkan', 'glfw': 'vulkan-glfw'},
 )
 
 # The movement modes a navigation declaration names, and the gestures a view
