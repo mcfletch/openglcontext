@@ -146,10 +146,8 @@ bool shadows_wanted() {
 #endif
 }
 
-float shadow_factor(uint index, float3 eye, float3 normal) {
-#if RAY_SHADOWS
-    return traced_shadow(index, eye, normal);
-#else
+// The share of light `index` its shadow map lets through to the surface at `eye`; 1 for a light with no map.
+float mapped_shadow(uint index, float3 eye, float3 normal) {
     float3 receiver = eye + normal * shadows.params.y;
     uint slots = uint(shadows.params.x + 0.5);
     for (uint s = 0u; s < slots; s++) {
@@ -165,6 +163,18 @@ float shadow_factor(uint index, float3 eye, float3 normal) {
         return lerp(1.0, lit, shadows.info[s].z);
     }
     return 1.0;
+}
+
+// The share of light `index` that reaches the surface at `eye`.  Where rays are traced, what they meet is found by them
+// and what they do not (posed and waved shapes, and layer nodes' casters) by the maps, which then hold those; a surface
+// takes the darker of the two.
+float shadow_factor(uint index, float3 eye, float3 normal) {
+#if RAY_SHADOWS
+    float traced = traced_shadow(index, eye, normal);
+    if (traced <= 0.0 || shadows.params.x <= 0.5) return traced;
+    return min(traced, mapped_shadow(index, eye, normal));
+#else
+    return mapped_shadow(index, eye, normal);
 #endif
 }
 

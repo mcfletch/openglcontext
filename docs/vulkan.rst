@@ -90,15 +90,18 @@ Traced shadows
 
 With ``rayTracedShadows`` on (``Context(api='vulkan', rayTracedShadows=True)``,
 or ``OPENGLCONTEXT_RAY_SHADOWS=1``), on a device with ray queries, the raster
-pass traces a ray from each surface to each light that casts, in place of the
-shadow maps. The shadows are hard-edged and have no resolution or distance
-limit. Everything else is drawn as without it.
+pass traces a ray from each surface to each light that casts. Those shadows are
+hard-edged and have no resolution or distance limit. Everything else is drawn as
+without it.
 
-* Skinned meshes, water and other shapes moved in their vertex stage cast no
-  traced shadow.
+What rays do not meet casts into shadow maps, which the surfaces read beside
+their rays, so it casts as it does without the option: skinned meshes, water and
+other shapes moved in their vertex stage, lines and points, and terrain,
+vegetation and the other layer nodes. A scene with none of these draws no maps.
+A scene with layer nodes, which read shadows from the maps alone, draws every
+caster into them.
+
 * Cut-out (alpha-masked) surfaces cast the shadow of their whole triangles.
-* Terrain, vegetation and the other layer nodes read shadow maps, which are
-  still drawn where a scene has them; they cast no traced shadow.
 
 On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
 camera, with maps and traced: four shapes and a floor 1.7 and 0.6, 2,000

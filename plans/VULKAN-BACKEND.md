@@ -152,14 +152,15 @@ compiler is needed, except to draw X3D volumes on Vulkan, which needs `naga`
   `passes/webgpurayocclusion.py`, `shaders/slang/rtao.slang`, `ao_resolve.slang`.
   Where reflections are traced too, occlusion leaves the specular light of rays
   that left the scene.
-- Next: what casts, mirrors and occludes nothing yet: skinned and
-  vertex-moved meshes, cut-outs, the layer nodes.
+- Casters rays do not meet (skinned and vertex-moved meshes, lines, layer
+  nodes) cast into maps that surfaces read beside their rays.
+- Not yet: those meshes in reflections and occlusion (acceleration structures
+  refitted from a compute skinning pass), and alpha-masked cut-outs
+  (candidate hits).
 - For reflections later: a denoiser for rough surfaces (one ray a pixel
   shows grain where a bright lamp is in the lobe), the light probe grid and
   lightmaps at a hit, and a second bounce.
-- Not traced yet: skinned and vertex-moved casters (acceleration structure
-  refits from a compute pass), alpha-masked cut-outs (candidate hits), layer
-  nodes, soft shadows.
+- Not traced yet: soft shadows.
 
 ## Open
 
