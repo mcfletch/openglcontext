@@ -46,6 +46,7 @@ __all__ = [
     'ContextKey',
     'on_context_lost',
     'forget_context_lost',
+    'hand_over',
     'context_lost',
     'context_key',
     'current_handle',
@@ -243,6 +244,21 @@ def _itself(entry: Any) -> Iterable[Any]:
     return (entry,)
 
 
+#: Every table of names, for a context that ends and leaves its names to another.
+_tables: 'weakref.WeakSet[ContextNames]' = weakref.WeakSet()
+
+
+def hand_over(gone: ContextKey, heir: Optional[ContextKey]) -> None:
+    """The context ``gone`` is ending, and ``heir``, where it is not None, shares its objects.
+
+    The names of each table of shared kinds (:class:`ContextNames` with ``shared``) become ``heir``'s, to be
+    deleted there; the others, and all of them with no heir, are forgotten, going with their context.  Nothing
+    is deleted here.  Call it before the context is destroyed, since a context made later may be given its handle.
+    """
+    for table in list(_tables):
+        table._hand_over(gone, heir)
+
+
 class _Held:
     """What one owner holds: for each context, its entries by key."""
 
@@ -275,11 +291,17 @@ class ContextNames:
         _LISTS = ContextNames('_displayLists', lambda name: glDeleteLists(name, 1))
 
         lists = _LISTS.entries(font)          # this context's, made on first use
+
+    ``shared`` says that contexts which share objects share these names, so that
+    those made in a context that ends are handed to one that shares them
+    (:func:`hand_over`).
     """
 
     def __init__(self, attribute: str, delete: Callable[[Any], None],
-                 names: Callable[[Any], Iterable[Any]] = _itself) -> None:
+                 names: Callable[[Any], Iterable[Any]] = _itself, shared: bool = False) -> None:
         self.attribute = attribute
+        #: Whether contexts that share objects share these: textures, buffers and programs, not vertex arrays.
+        self.shared = shared
         self._delete = delete
         self._names = names
         #: Every owner's entries, so a lost context's can be found and deleted.
@@ -290,6 +312,7 @@ class ContextNames:
         self._orphans: dict[Optional[ContextKey], list[Any]] = {}
         self._lock = threading.Lock()
         on_context_lost(self._context_lost)
+        _tables.add(self)
 
     def entries(self, owner: Any) -> Optional[dict[Hashable, Any]]:
         """``owner``'s entries for the current context; None where it cannot hold any.
@@ -356,6 +379,22 @@ class ContextNames:
             if entries and delete:
                 self._delete_all(
                     [name for entry in entries.values() for name in self._names(entry)])
+
+    def _hand_over(self, gone: ContextKey, heir: Optional[ContextKey]) -> None:
+        """Move what is filed under ``gone`` to ``heir`` where these names are shared with it, else forget it (:func:`hand_over`)."""
+        keep = self.shared and heir is not None
+        with self._lock:
+            waiting = self._orphans.pop(gone, [])
+            if keep and waiting:
+                self._orphans.setdefault(heir, []).extend(waiting)
+        for held in list(self._holders):
+            entries = held.by_context.pop(gone, None)
+            if not entries or not keep:
+                continue
+            kept = held.by_context.setdefault(heir, {})
+            for key, entry in entries.items():
+                # An entry the heir has under the same key stays; the one moved is held beside it until its owner goes.
+                kept[key if key not in kept else (gone, key)] = entry
 
     def _delete_all(self, names: Iterable[Any]) -> None:
         for name in names:

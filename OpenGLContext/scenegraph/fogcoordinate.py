@@ -51,8 +51,8 @@ def _delete(held: Any) -> None:
 
 #: Each mesh's depth texture and its buffer in each context, deleted with the
 #: mesh or the context.
-_TEXTURES = contextresources.ContextNames('_fogDepthTextures', _delete)
-_BUFFERS = contextresources.ContextNames('_fogDepthBuffers', _delete)
+_TEXTURES = contextresources.ContextNames('_fogDepthTextures', _delete, shared=True)
+_BUFFERS = contextresources.ContextNames('_fogDepthBuffers', _delete, shared=True)
 
 
 def bind_depths(owner: Any, depths: np.ndarray) -> bool:
