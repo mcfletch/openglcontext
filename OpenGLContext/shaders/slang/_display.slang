@@ -1,4 +1,6 @@
 // How a linear colour is shown: the tone curves of passes/tonemapping.py and the sRGB encoding.
+#ifndef OGLC_DISPLAY
+#define OGLC_DISPLAY
 
 float3 srgb_encode(float3 value) {
     float3 c = clamp(value, 0.0, 1.0);
@@ -53,3 +55,5 @@ float3 tone_curve(float3 x, int code) {
     if (code == 4) return tone_khronos_neutral(x);
     return x;
 }
+
+#endif

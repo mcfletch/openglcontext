@@ -1,8 +1,8 @@
 """Slang shader modules, translated for the devices that draw them: WGSL for WebGPU, SPIR-V for Vulkan.
 
 A module is ``<name>.slang`` in :data:`SLANG_DIR`, with its entry points marked
-``[shader(...)]`` and what it shares with other modules in files it
-``#include``s.  :func:`module_program` makes the program of a module for a
+``[shader(...)]``.  What modules share is in files named ``_<name>.slang``,
+which they ``#include``.  :func:`module_program` makes the program of a module for a
 device.  Each module is built into :data:`COMPILED_DIR` and committed, in each
 variant it declares, so drawing needs no compiler::
 
@@ -113,11 +113,11 @@ def variant_name(module: str, defines: Mapping[str, int]) -> str:
 
 
 def variants(directory: pathlib.Path) -> dict[str, list[dict[str, int]]]:
-    """Each module of ``directory``, a file with entry points, and the definitions of each variant it declares."""
+    """Each module of ``directory``, a file with entry points whose name does not start ``_``, and the definitions of each variant it declares."""
     found: dict[str, list[dict[str, int]]] = {}
     for path in sources(directory):
         text = path.read_text(encoding='utf-8')
-        if '[shader(' not in text:
+        if path.name.startswith('_') or '[shader(' not in text:
             continue
         asked = _VARIANTS.search(text)
         choices = [[(name, int(value)) for value in values.split('|')]
