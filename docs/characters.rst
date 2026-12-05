@@ -1093,9 +1093,9 @@ or an attachment whose transform is read) is blended in numpy instead, with
 the same result, more slowly. ``OPENGLCONTEXT_GPU_BLEND=0`` blends every
 figure in numpy.
 
-On a WebGPU context (``api='webgpu'``) the same work runs in WGSL compute
-passes (``shaders/pose_blend.wgsl``, ``skeleton_world.wgsl``,
-``skeleton_palette.wgsl``) over the same tables and with the same dispatches,
+On a WebGPU context (``api='webgpu'``) and a Vulkan one (``api='vulkan'``) the
+same work runs in the device's compute passes (``shaders/slang/pose_blend.slang``,
+``skeleton_world.slang``, ``skeleton_palette.slang``) over the same tables and with the same dispatches,
 and the palettes are written into the device's joint palette, the storage
 buffer the skinned vertex stage reads (:ref:`webgpu-skinning`). A crowd is
 given the context in ``update(dt, mode=context)``, as on GL, and chooses the

@@ -1807,7 +1807,7 @@ A ``PhysicalMaterial``'s glTF extensions are drawn with the formulas of ``pbr.fr
 * ``sheenColor`` and ``sheenRoughness``: the Charlie distribution with the Estevez-Kulla
   visibility for each light, and for the environment the sheen's directional albedo, which
   the base layer gives up.  The albedo is the blue channel of the BRDF table in the
-  ``full`` probe, built with ``shaders/ibl.wgsl``, and ``pbr.frag``'s fit of the roughness
+  ``full`` probe, built with ``shaders/slang/ibl.slang``, and ``pbr.frag``'s fit of the roughness
   and the view cosine in the analytic sky and with image-based light off.
 * ``specular`` and ``specularColor``: the colour tints the dielectric F0 that ``ior``
   gives, and the factor is the reflectance at grazing angles.  A metal keeps a grazing
@@ -1928,8 +1928,8 @@ for figures a compute pass poses).  A clipped or waving caster, or a layer node 
 ``WebGPUPass.shadow_passes_drawn`` counts the depth passes a frame encoded.
 A directional light's cascades are counted by ``shadowcascades.CascadeCount`` from ``context.frameCounter.recentFps()`` (one, two with sustained headroom), the GL pass's thresholds; ``shadowCascades`` pins the count.
 
-A ``Crowd`` composes its figures' skeletons and palettes in WGSL compute passes (``character/webgpuskeleton.py``, ``skeleton_world.wgsl``, ``skeleton_palette.wgsl``,
-``pose_blend.wgsl``, each after ``_skeleton_inc.wgsl``), with the dispatches and tables of GL's ``gpuskeleton``: one thread per joint composes the worlds by walking to the root, one thread per
+A ``Crowd`` composes its figures' skeletons and palettes in compute passes (``character/webgpuskeleton.py`` with the Slang modules ``skeleton_world``,
+``skeleton_palette`` and ``pose_blend``), with the dispatches and tables of GL's ``gpuskeleton``: one thread per joint composes the worlds by walking to the root, one thread per
 joint of each skin writes ``inverse_bind * world * inverse(world of the mesh node)`` straight into the joint palette, and the blend samples the clips for every figure.  The palette is the
 device's ``SkinPalette``: ``reserve`` gives a mesh a range for a pass to fill (``PBRMesh.skin_from_gpu``), the draw reads the range without writing it (``joint_base``), and a palette that outgrows its buffer
 copies the filled ranges to the new buffer on the device (``Frame.copy_buffer``).  The inverse of the mesh node's world is the affine inverse of the 3 by 3 block, since a world matrix is built from translations, rotations and scales.
@@ -2174,8 +2174,8 @@ drawn without it.
 
 A renderer keeps its uniform blocks in a ``UniformRing``: one buffer, a block to each ``uniform_alignment`` step, started over
 each frame and replaced by a larger one when it fills, so every draw of every part and map has a block of its own.  What nodes
-share, as terrain tiles share the textures of one ground shading, is held per object in ``SharedResources``.  The WGSL of a layer
-ends its colours with ``ld_finish`` of ``shaders/layer_display.wgsl``: the aerial haze mixed in linear light, the exposure and tone
+share, as terrain tiles share the textures of one ground shading, is held per object in ``SharedResources``.  A layer's shader
+ends its colours with ``ld_finish`` of ``shaders/slang/_layer_display.slang``: the aerial haze mixed in linear light, the exposure and tone
 curve, a gamma of 2.2, and X3D's Fog mixed into the colour as displayed, in the order the GL layer shaders have them.
 
 The device has compute passes for a renderer that needs one: ``Frame.compute_pass()`` yields a ``ComputePassEncoder`` (``set_pipeline``,
@@ -2191,7 +2191,7 @@ Terrain
 ^^^^^^^
 
 ``SplatTerrain`` and the ``GroundPatch`` meshes of a streamed world's tiles are drawn by ``passes/webgputerrain.py`` and
-``shaders/terrain.wgsl``, which follow ``terrain_splat.frag``: up to four detail materials blended by the control map over world
+``shaders/slang/terrain.slang``, which follow ``terrain_splat.frag``: up to four detail materials blended by the control map over world
 XZ, each read at a detail and a macro scale, the detail normals perturbing the surface normal, the baked sun term, the hemispheric
 ambient, and the display and fog of the frame.  The detail colours and normals are array textures with their mip levels (the box
 average of each level, the one the GL driver makes), the control map and the baked light are 2D textures.  They are made once for
@@ -2215,7 +2215,7 @@ Vegetation
 ^^^^^^^^^^
 
 ``InstancedMeshLOD`` (the trees near the camera, an opaque and a foliage part for each species), ``InstancedClumps`` (grass-clump meshes) and
-``InstancedBillboards`` (cards that face the camera) are drawn by ``passes/webgpuvegetation.py`` with ``shaders/vegetation.wgsl``, which follows
+``InstancedBillboards`` (cards that face the camera) are drawn by ``passes/webgpuvegetation.py`` with ``shaders/slang/vegetation.slang``, which follows
 ``veg_mesh``, ``veg_clump`` and ``veg_billboard``: an alpha cutout, the hemispheric ambient and the sun on the instance's shade, the dithered
 cross-fades between a mesh, its clump's coarse level and its cards (counted from the lower left of the target, as ``gl_FragCoord`` is, so the
 pattern is GL's), and the display and fog of the frame.  The pictures are sRGB textures with their mip levels; a card's is clamped to its edges and
@@ -2224,7 +2224,7 @@ a mesh's and a clump's repeat, as the GL nodes' are.  The meshes and the clumps 
 
 The cull is the GPU's.  A set is uploaded once, as a storage buffer.  Each draw of a node (each part of the frame, each shadow map) has a slot of its
 own, a visible buffer and an indirect command, so one draw's rows are not another's, and the frame's single compute pass
-(``NodeDraw.compute``, recorded before the render passes) runs ``vegetation_cull.wgsl`` once for each slot: one thread an instance, which keeps it
+(``NodeDraw.compute``, recorded before the render passes) runs ``vegetation_cull.slang`` once for each slot: one thread an instance, which keeps it
 where its box reaches into every plane of the view and into the node's ``disc``, packs it into the slot's visible buffer and counts it in the
 command.  A shadow map's draw has no planes.  The render pass draws from the command.  The staged set is read again when the node's arrays change
 (a card or clump node: the arrays it holds are replaced) or its ``generation`` moves (the near meshes); the slots are used again by the next frame.
@@ -2243,7 +2243,7 @@ Particles
 ^^^^^^^^^
 
 ``ParticleEmitter`` and X3D's ``ParticleSystem`` (every ``geometryType`` but GEOMETRY, whose copies of the geometry are drawn as shapes) are drawn by
-``passes/webgpuparticles.py`` with ``shaders/particles.wgsl``, which follows ``particle.vert`` and ``particle.frag``.  The node simulates as it does on
+``passes/webgpuparticles.py`` with ``shaders/slang/particles.slang``, which follows ``particle.vert`` and ``particle.frag``.  The node simulates as it does on
 GL, from its draw, and the living particles are the rows of its pool: one instanced draw of a quad strip for a sprite or a quad, of two vertices for a line, or of a
 quad of ``size`` pixels for a point (WebGPU has no point size; the attenuation and the least and most size of ``PointProperties`` apply as they do on GL), and a strip
 across a line wider than a pixel.  The particle is its texture, a soft round dot or its flat colour, times its colour between the two ends of its life, with the
@@ -2267,7 +2267,7 @@ The HUD layers, the developer overlay and the panels of the overlay stack are dr
 through the calls of :class:`~OpenGLContext.ui.draw.OverlayRenderer` (``rect``, ``frame``, ``ninepatch``, ``disc``, ``pill``, ``segment``, ``glow``, ``text``,
 ``pushScissor``), and ``WebGPUOverlayRenderer`` keeps that batching and records the batches where the GL renderer draws them: the frame's vertices go to one buffer, and one
 render pass over the frame's colour target (its colour kept) draws each batch from its range with its texture, its blend (alpha, or additive for the focus glow) and its scissor
-rectangle, which counts from the lower left as the GL box does.  ``shaders/overlay.wgsl`` is the GL program: a glyph carries its coverage in alpha, artwork modulates in full colour.  The
+rectangle, which counts from the lower left as the GL box does.  ``shaders/slang/overlay.slang`` is the GL program: a glyph carries its coverage in alpha, artwork modulates in full colour.  The
 font is the shader font's atlas read as a device texture (``WebGPUFont``), the pictures of nine-slice skins come through the same ``PictureCache`` and are device textures, and a context with
 no GL makes its renderer through ``OverlayRenderer.createFor``.  The pass gives the renderer the frame and the target (``WebGPUPass.overlay_frame``, ``overlay_target``) while it asks the context to draw
 the overlay, after the bloom composite.  A renderer that fails to build leaves the frame without an overlay.
@@ -2281,8 +2281,8 @@ the run medians): 3.15 ms on GL and 3.09 ms on WebGPU, with 2.37 and 2.24 ms of 
 Gaussian splats
 ^^^^^^^^^^^^^^^
 
-X3D's ``GaussianSplats`` are drawn by ``passes/webgpusplats.py`` with ``shaders/splats.wgsl``, which follows ``gaussian_splat.vert`` and ``gaussian_splat.frag``.  The packed set
-(``GaussianSplats.splats()``) is kept as two storage buffers of ``vec4``, three texels of geometry and the harmonic coefficients a splat (half floats widened to 32 bits, as a GL
+X3D's ``GaussianSplats`` are drawn by ``passes/webgpusplats.py`` with ``shaders/slang/splats.slang``, which follows ``gaussian_splat.vert`` and ``gaussian_splat.frag``.  The packed set
+(``GaussianSplats.splats()``) is kept as two storage buffers of ``float4``, three texels of geometry and the harmonic coefficients a splat (half floats widened to 32 bits, as a GL
 texel fetch widens them), made again when the node's ``generation`` moves and cut to what the device's ``storage_limit`` holds.  A draw is one instanced strip of four vertices, an instance
 a splat, in a back-to-front order the node keeps for the view (``splatmath.DepthOrder``, sorted again when the camera has moved far enough), which the vertex stage reads as an instance
 attribute: it projects the covariance with the Jacobian of the perspective or orthographic map to an ellipse at three deviations, evaluates the harmonics along the view direction, and the fragment
@@ -2357,7 +2357,7 @@ The furniture of several views
 A window of several views (``MultiViewContext.startViews``) puts its furniture on the overlay stack: each view's name, axes and expand button and the splitters between them
 (``ui/viewchrome.py``).  The overlay draws on WebGPU (:ref:`webgpu-overlay`), so a window's furniture is drawn as any panel is; the scene of four views with its furniture matches GL within 1 of 255.  The grid of
 a view (``ViewStyle.grid`` with a ``Grid`` node in the scene, ``multiview/grid.py``) is the scene's: ``passes/webgpugrid.py`` draws the node's own lines (``Grid.linesFor`` and ``vertices``, ruled to the view of each part,
-``NodeFrame.view``) as one list of lines under the part's camera, depth tested, with ``shaders/grid.wgsl`` fogging each colour by the scene's Fog (none where the scene binds none) and displaying it as the GL line program does.  A
+``NodeFrame.view``) as one list of lines under the part's camera, depth tested, with ``shaders/slang/grid.slang`` fogging each colour by the scene's Fog (none where the scene binds none) and displaying it as the GL line program does.  A
 window of one view draws no grid, as on GL.  Four scenes (the furniture alone, a grid by each view's scale, a pinned grid in its own colours, a grid in fog; 256 by 256) match GL within 2 of 255
 except along a grid line that lies on a view's lower edge, which Vulkan puts on the view's last row and GL's diamond-exit rule leaves out (42 pixels).
 
@@ -2510,10 +2510,10 @@ Bounce light
 * A window of several views or of layers and a capture's drawing are drawn without the options, and the pass logs once for the
   windows. A frame with pointer events keeps them.
 * Terrain (``SplatTerrain`` and the ground patches of a streamed world) and the vegetation meshes and clumps write the G-buffer
-  through the ``*_gbuffer`` fragment entries of ``shaders/terrain.wgsl`` and ``shaders/vegetation.wgsl``, which share
-  ``shaders/_layer_gbuffer_inc.wgsl`` with the arithmetic of the GL layers' ``_layer_gbuffer_inc.glsl``: class 1, the eye-space
+  through the ``*_gbuffer`` fragment entries of ``shaders/slang/terrain.slang`` and ``vegetation.slang``, which share
+  ``_layer_gbuffer.slang`` with the arithmetic of the GL layers' ``_layer_gbuffer_inc.glsl``: class 1, the eye-space
   normal, roughness 0.9, no metal, the ambient light they were lit with times the frame's exposure, and no specular light.
-  Their vertex outputs are ``@invariant``, so the depth the pass tests for equality is the colour pass's. Particles, splats,
+  Their vertex positions are invariant (``// invariant: position``), so the depth the pass tests for equality is the colour pass's. Particles, splats,
   volumes, text, vegetation cards, the other draws with renderers of their own, glass and the draws of the blended passes write
   no G-buffer: they are neither occluded nor reflecting.
 * An option the device cannot apply says why once and is drawn as off. Where reflections cannot run and occlusion can, occlusion runs.
@@ -2678,7 +2678,7 @@ Environment probe
 
 ``ibl='full'`` (and ``auto`` on a hardware adapter, where GL chooses the same) lights a
 surface from a probe built on the device with render passes, as ``IBLProbe`` builds it
-for GL.  ``shaders/ibl.wgsl`` holds the passes, ``passes/webgpuibl.py`` the choice of
+for GL.  ``shaders/slang/ibl.slang`` holds the passes, ``passes/webgpuibl.py`` the choice of
 environment and the build, and ``pbr_lit.wgsl`` reads the result as ``pbr.frag``'s
 ``iblMode`` 2 does.  The probe is three textures of half floats:
 
