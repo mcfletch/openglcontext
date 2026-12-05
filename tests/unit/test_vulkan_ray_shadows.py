@@ -16,6 +16,8 @@ from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from tests.unit import webgpu_layer_scenes as layers  # noqa: E402 after the skip
+from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
 
 SIZE = (64, 64)
 #: The columns of the middle row that see the floor in the occluder's shadow, and out of it.
@@ -122,3 +124,69 @@ def test_repeated_shapes_cast_too():
     children.extend(Transform(translation=(0.0, 2.0, 20.0 + 3.0 * number), children=[occluder]) for number in range(40))
     shaded, lit, _picture = drawn(children=children, rayTracedShadows=True)
     assert shaded < 0.6 * lit, (shaded, lit)
+
+
+def shadowed(children, **definition):
+    """The picture of ``children`` on Vulkan, with shadow maps or traced shadows."""
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    with scene_context(children, size=(128, 128), api='vulkan', software=True, ibl='off', shadowCascades=2, **definition) as context:
+        for _ in range(3):
+            picture = drawn_image(context)
+        device = context.windowsystem.device
+        if not device.ray_queries:
+            pytest.skip('no ray queries')
+        assert not device.messages
+    return picture.astype(int)
+
+
+def shade_of(picture, plain):
+    """Where ``picture`` is much darker than ``plain``, the same scene with nothing casting."""
+    return (plain - picture).max(axis=2) > 40
+
+
+def test_a_posed_figure_rays_cannot_meet_casts_its_shadow():
+    """A skinned mesh is posed in its vertex stage, where no ray meets it: it casts into a shadow map the surfaces read beside their rays."""
+    plain = shadowed(scenes.the_shadow_of_a_skinned_bar(), shadows=False)
+    mapped = shade_of(shadowed(scenes.the_shadow_of_a_skinned_bar()), plain)
+    traced = shade_of(shadowed(scenes.the_shadow_of_a_skinned_bar(), rayTracedShadows=True), plain)
+    assert mapped.sum() > 100
+    assert (mapped & traced).sum() > 0.9 * mapped.sum(), (mapped.sum(), traced.sum())
+
+
+def test_a_figure_and_a_solid_both_cast():
+    def children():
+        found = scenes.the_shadow_of_a_skinned_bar()
+        return [*found, Transform(translation=(1.8, 0.0, 1.0), children=[Shape(geometry=Box(size=(0.8, 0.8, 0.8)), appearance=white())])]
+
+    plain = shadowed(children(), shadows=False)
+    mapped = shade_of(shadowed(children()), plain)
+    traced = shade_of(shadowed(children(), rayTracedShadows=True), plain)
+    assert (mapped & traced).sum() > 0.9 * mapped.sum(), (mapped.sum(), traced.sum())
+
+
+def test_with_nothing_but_what_rays_meet_no_map_is_drawn():
+    from OpenGLContext.passes.renderpass import webgpu_pass
+
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    with scene_context(scene(sun()), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+        drawn_image(context)
+        if not context.windowsystem.device.ray_queries:
+            pytest.skip('no ray queries')
+        assert not webgpu_pass(context).prepare(context).layer_draws
+
+
+def test_what_a_layer_node_casts_falls_on_the_surfaces_that_trace():
+    """Trees are drawn by a layer node, which rays do not meet: their shadows reach the floor by the maps."""
+    def children():
+        light = DirectionalLight(direction=(-0.6, -1.0, -0.3), intensity=2.0, shadows=True)
+        return [layers.seen_from(position=(0, 7.0, 12.0), pitch=-0.5), light, layers.floor(), layers.trees(count=12)]
+
+    plain = shadowed(children(), shadows=False)
+    mapped = shade_of(shadowed(children()), plain)
+    traced = shade_of(shadowed(children(), rayTracedShadows=True), plain)
+    assert mapped.sum() > 100, mapped.sum()
+    assert (mapped & traced).sum() > 0.9 * mapped.sum(), (mapped.sum(), traced.sum())

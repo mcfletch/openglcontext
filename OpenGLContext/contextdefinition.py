@@ -265,7 +265,8 @@ class ContextDefinition( node.Node ):
                                  lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_TRACING', False))
     #: Trace each light's shadow in place of its map, in the raster pass, on a
     #: device with ray queries (api='vulkan'); elsewhere the maps are drawn.
-    #: Casters posed or waved in their vertex stage cast no traced shadow.
+    #: What rays do not meet (casters posed or waved in their vertex stage,
+    #: lines, layer nodes) casts into shadow maps read beside the rays.
     #: env: OPENGLCONTEXT_RAY_SHADOWS
     rayTracedShadows = field.newField( "rayTracedShadows", "SFBool", 1,
                                        lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_SHADOWS', False))

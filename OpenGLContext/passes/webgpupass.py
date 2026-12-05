@@ -575,6 +575,11 @@ def _placed_worlds(draw: _Draw) -> Iterable[np.ndarray]:
     return list(np.matmul(np.asarray(draw.placements, dtype=np.float64).reshape(-1, 4, 4), world))
 
 
+def _rays_meet(draw: _Draw) -> bool:
+    """Whether rays meet the caster ``draw``: triangles where its arrays put them, not posed or waved by their vertex stage."""
+    return draw.kind == 'mesh' and draw.skin is None and not draw.waved
+
+
 def _reflected(plan: '_Planned', states: webgpustate.StateTable) -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
     """What reflections of the view ``plan`` show: each opaque triangle mesh that is not posed or waved by its vertex stage, placed, with its material."""
     for draw in plan.draws_of_shapes:
@@ -662,6 +667,11 @@ class _Planned:
         self.casters: list[_Draw] = []
         #: The crowds drawn from a table of figures, which have no draws of their own, and the casters among them.
         self.crowd_casters: list[_CasterBatch] = []
+        #: The casters and crowd casters the shadow maps are drawn from: all of them, or where rays trace the rest, those rays do not meet.
+        self.map_casters: list[_Draw] = []
+        self.map_crowd_casters: list[_CasterBatch] = []
+        #: Whether layer nodes are drawn, which read the shadow maps.
+        self.layer_nodes = False
         #: The instanced draw of each of those crowds.
         self.crowd_draws: list[_Draw] = []
         #: Whether the view's reflections and its ambient occlusion are traced by ray query.
@@ -1068,15 +1078,14 @@ class WebGPUPass:
         return self._scene_rays
 
     def upload_rays(self, device: Device, planned: '_Planned') -> None:
-        """The ray scene of the frame: the triangle meshes that are not posed or waved by their vertex stage.
+        """The ray scene of the frame: the triangle meshes that are not posed or waved by their vertex stage (:func:`_rays_meet`).
 
         The casters are placed for the rays of shadows, and where the frame's reflections or occlusion are traced,
         the opaque surfaces for those, with the material each is drawn with where reflections show it.
         """
         main = (planned.stack or [planned])[0]
         rays = self.scene_rays(device)
-        single = ((draw.mesh, world) for draw in main.casters
-                  if draw.kind == 'mesh' and draw.skin is None and not draw.waved for world in _placed_worlds(draw))
+        single = ((draw.mesh, world) for draw in main.casters if _rays_meet(draw) for world in _placed_worlds(draw))
         # Shapes drawn as one instanced batch are held apart, as columns of their places.
         batched = ((batch.mesh, world) for batch in main.crowd_casters if batch.skin is None for world in batch.worlds)
         seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]] = None
@@ -2025,6 +2034,7 @@ class WebGPUPass:
         planned.draws_of_shapes = draws
         planned.casters = casters
         planned.crowd_casters = crowd_casters
+        planned.layer_nodes = bool(self._node_shapes)
         planned.crowd_draws = crowd_draws
         planned.traced_reflections = options[1] and self.traced_reflections(context, device)
         planned.traced_occlusion = options[0] and self.traced_occlusion(context, device)
@@ -2424,12 +2434,14 @@ class WebGPUPass:
         if not renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)):
             memory.unshadowed()
             return
-        if self._traced and not planned.node_casters:
-            # Every surface that reads shadows traces them; maps are drawn only for the layer nodes, which read maps.
-            memory.unshadowed()
-            return
+        planned.map_casters, planned.map_crowd_casters = planned.casters, planned.crowd_casters
+        if self._traced and not planned.layer_nodes:
+            # Surfaces trace the casters rays meet, and read maps of the rest.  Layer nodes read maps alone, so with
+            # any of those drawn the maps hold every caster.
+            planned.map_casters = [draw for draw in planned.casters if not _rays_meet(draw)]
+            planned.map_crowd_casters = [batch for batch in planned.crowd_casters if batch.skin is not None]
         casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
-        if not casting or not (planned.casters or planned.node_casters or planned.crowd_casters):
+        if not casting or not (planned.map_casters or planned.node_casters or planned.map_crowd_casters):
             memory.unshadowed()
             return
         resolution = shadowmath.per_light_shadow_resolution(casting, webgpushadow.DEFAULT_RESOLUTION)
@@ -2455,7 +2467,7 @@ class WebGPUPass:
         def crowd_boxes() -> list[np.ndarray]:
             """The world boxes of the crowds' casters, made once and only where the maps are fitted or drawn."""
             if not boxes:
-                boxes.append([webgpuscene.world_corners(each.local(), each.worlds) for each in planned.crowd_casters])
+                boxes.append([webgpuscene.world_corners(each.local(), each.worlds) for each in planned.map_crowd_casters])
             return boxes[0]
 
         if made.arrays is webgpushadow._UNSET:
@@ -2513,7 +2525,7 @@ class WebGPUPass:
         objects: list[Any] = []
         values: list[Any] = [shapestate.generation(), self.instancing_enabled(), self.instance_minimum()]
         dynamic = False
-        for draw in planned.casters:
+        for draw in planned.map_casters:
             objects += (draw.mesh, draw.world)
             if draw.skin is not None:
                 objects.append(draw.skin)
@@ -2522,7 +2534,7 @@ class WebGPUPass:
                 dynamic = True
             if draw.placements is not None:
                 values.append(np.asarray(draw.placements, dtype=np.float64).tobytes())
-        for batch in planned.crowd_casters:
+        for batch in planned.map_crowd_casters:
             objects.append(batch.mesh)
             values += (batch.worlds.tobytes(), None if batch.joints is None else batch.joints.tobytes(), batch.poses)
         for drawer, path in planned.node_casters:
@@ -2576,8 +2588,8 @@ class WebGPUPass:
         """What the casters of a frame are drawn into every map from: the line and point casters and their boxes, the casters drawn singly and at
         each placement, with their boxes, and the instanced batches (mesh, worlds, first joints, boxes and the geometry that poses them)."""
         # Lines and points cast too, as vertices drawn singly; triangles may be drawn instanced.
-        streams = [d for d in planned.casters if d.kind != 'mesh']
-        casters = [d for d in planned.casters if d.kind == 'mesh']
+        streams = [d for d in planned.map_casters if d.kind != 'mesh']
+        casters = [d for d in planned.map_casters if d.kind == 'mesh']
         # A clipped caster reads its planes and a waved one its wave, so each is drawn alone.
         alone = [d for d in casters if d.clipped or d.waved]
         casters = [d for d in casters if not d.clipped and not d.waved]
@@ -2600,7 +2612,7 @@ class WebGPUPass:
             batches.append((mesh, worlds, np.repeat([webgpuskin.scope_joint(d.tail) for d in members], counts),
                             webgpuscene.world_corners(np.repeat(self.posed_boxes([d.skin for d in members]), counts, axis=0), worlds),
                             members[0].skin))
-        batches.extend((each.mesh, each.worlds, each.joints, box, each.skin) for each, box in zip(planned.crowd_casters, crowd_boxes, strict=True))
+        batches.extend((each.mesh, each.worlds, each.joints, box, each.skin) for each, box in zip(planned.map_crowd_casters, crowd_boxes, strict=True))
         single_worlds = np.asarray([world for _each, world in placed]).reshape(-1, 4, 4)
         single_boxes = webgpuscene.world_corners(
             np.asarray([webgpustate.raised(d.mesh.corners(), d.reach) if d.reach else d.mesh.corners() if d.skin is None
