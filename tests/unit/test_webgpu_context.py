@@ -25,9 +25,9 @@ class TestTheDefinition:
         finally:
             renderoptions.reset_env_cache()
 
-    def test_an_unknown_api_names_all_three(self):
-        with pytest.raises(ValueError, match='gl, gles, webgpu'):
-            Context.resolveDefinition(api='vulkan')
+    def test_an_unknown_api_names_the_registered_ones(self):
+        with pytest.raises(ValueError, match='gl, gles, webgpu, vulkan'):
+            Context.resolveDefinition(api='metal')
 
 
 class TestWhatItCombinesWith:

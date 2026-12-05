@@ -134,6 +134,7 @@ oglc-gltf-regression = "OpenGLContext.bin.gltf_regression:main"
 oglc-x3d-regression = "OpenGLContext.bin.x3d_regression:main"
 oglc-ui-demo = "OpenGLContext.bin.ui_demo:main"
 oglc-mirrors = "OpenGLContext.bin.mirrors_demo:main"
+oglc-raytrace = "OpenGLContext.bin.raytrace_demo:main"
 oglc-lighting-lab = "OpenGLContext.bin.lighting_lab:main"
 oglc-audio-demo = "OpenGLContext.bin.audio_demo:main"
 oglc-physics-events = "OpenGLContext.bin.physics_events_demo:main"
@@ -201,6 +202,8 @@ OpenGLContext = [
     "scenegraph/*.pyi",
     "shaders/*.vert", "shaders/*.frag", "shaders/*.geom", "shaders/*.comp", "shaders/*.glsl",
     "shaders/*.wgsl",
+    # Vulkan GLSL, each with the SPIR-V compiled from it.
+    "shaders/vulkan/*",
     "resources/environment/*.jpg",
     # The X3D documents `oglc-x3d`, `oglc-x3d-nurbs`, `oglc-x3d-shaders`,
     # `oglc-x3d-particles`, `oglc-x3d-rigidbody`, `oglc-x3d-sound`,
@@ -434,6 +437,8 @@ open_audit_sanctioned = [
     "OpenGLContext.atomicfiles",
     "OpenGLContext.loaders.hdr",
     "OpenGLContext.loaders.hdri",
+    # the engine's Vulkan shader sources, and the temporary files its compiler reads
+    "OpenGLContext.backends.vulkan.shaders",
     "OpenGLContext.testing",
     # Programs, tools and the files their user names: the command line, a
     # screenshot, a recording, a session journal, the user's settings.

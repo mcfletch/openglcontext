@@ -51,9 +51,10 @@ from OpenGLContext.render import api as render_api, backend as render_backend
 from OpenGLContext.render.backend import GLFamilyBackend
 from OpenGLContext.render.capabilities import FEATURES, DriverReport, RenderCapabilities
 from OpenGLContext.render.device import (
-    BufferHint, BufferUsage, ColorOps, DepthOps, DeviceClosed, DeviceUnavailable, IndexFormat, LoadOp, PipelineDescription,
-    PrimitiveTopology, SamplerDescription, ShaderStage, SourceProgram, TargetIncomplete, TextureDescription, TextureFormat,
-    TextureTarget, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
+    APIUnavailable, BufferHint, BufferUsage, ColorOps, DepthOps, DeviceClosed, DeviceUnavailable, IndexFormat, LoadOp,
+    PipelineDescription, PrimitiveTopology, ProgramDescription, SamplerDescription, ShaderStage, ShaderStageSource,
+    SourceProgram, TargetIncomplete, TextureDescription, TextureFormat, TextureTarget, TextureUsage, VertexAttribute,
+    VertexFormat, VertexLayout,
 )
 from OpenGLContext.render.draws import DrawBackend
 from OpenGLContext.render.programs import MemoryBarrier, ProgramBackend, ProgramError, stage_description
@@ -168,9 +169,21 @@ def open_target(api: str) -> Iterator[ConformanceTarget]:
                 'no context to make for the %s API: this fixture opens a hidden window for gl and gles and asks '
                 'a device-driven backend for create_device(); give the project its own conformance fixture '
                 '(docs/adding-a-graphics-api.rst)' % (api,))
-        device = make_device()
         try:
-            yield ConformanceTarget(api, backend, device)
+            device = make_device()
+        except APIUnavailable as err:
+            pytest.skip(str(err))
+
+        @contextlib.contextmanager
+        def another() -> Iterator[Any]:
+            other = make_device()
+            try:
+                yield other
+            finally:
+                other.close()
+
+        try:
+            yield ConformanceTarget(api, backend, device, another)
         finally:
             device.close()
         return
@@ -973,12 +986,22 @@ class ErrorConformance:
 
 # -- the device interface -----------------------------------------------------------------------------
 
-#: Draws a triangle that covers the target in red; the shading language of the WebGPU device.
-DEVICE_SHADERS = {
+#: Draws a triangle that covers the target in red, in each device's shading language: a text holding the
+#: entry points ``vs`` and ``fs``, or a program of separate stages.
+DEVICE_SHADERS: dict[str, Any] = {
     'webgpu': """
 @vertex fn vs(@location(0) pos: vec2<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(pos, 0.0, 1.0); }
 @fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0, 0.0, 0.0, 1.0); }
 """,
+    'vulkan': SourceProgram(ProgramDescription((
+        ShaderStageSource(ShaderStage.VERTEX, """#version 450
+layout(location = 0) in vec2 pos;
+void main() { gl_Position = vec4(pos, 0.0, 1.0); }
+"""),
+        ShaderStageSource(ShaderStage.FRAGMENT, """#version 450
+layout(location = 0) out vec4 colour;
+void main() { colour = vec4(1.0, 0.0, 0.0, 1.0); }
+""")))),
 }
 
 
@@ -1023,7 +1046,7 @@ class DeviceConformance:
             pytest.skip('no shader of the %s device is given to the conformance suite' % (conformance.api,))
         color = device.create_texture(SIZE, SIZE, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
         pipeline = device.create_pipeline(PipelineDescription(
-            program=SourceProgram.of(shader, 'vs', 'fs'),
+            program=SourceProgram.of(shader, 'vs', 'fs') if isinstance(shader, str) else shader,
             vertex_layouts=(VertexLayout(8, (VertexAttribute(VertexFormat.FLOAT32X2, 0, 0),)),),
             color_formats=(TextureFormat.RGBA8_UNORM,)))
         frame = device.begin_frame()

@@ -86,8 +86,8 @@ class TestAThirdPartyApi:
 
 class TestTheNames:
     def test_an_unknown_name_names_the_registered_apis(self):
-        with pytest.raises(ValueError, match=r"'vulkan'.*gl, gles, webgpu"):
-            render_api.for_api('vulkan')
+        with pytest.raises(ValueError, match=r"'metal'.*gl, gles, webgpu, vulkan"):
+            render_api.for_api('metal')
 
     @pytest.mark.parametrize('spelling', ['GLES', ' gles ', 'Gles'])
     def test_a_spelling_is_the_name_in_lower_case(self, spelling):

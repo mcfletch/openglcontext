@@ -336,6 +336,7 @@ Documentation
    particles
    profiles
    rendering-apis
+   raytracing
    renderapi
    adding-a-graphics-api
 

@@ -298,8 +298,8 @@ class TestForApi:
         assert backends.for_api('gles').api == 'gles'
 
     def test_an_api_with_no_backend_is_refused(self):
-        with pytest.raises(ValueError, match='vulkan'):
-            backends.for_api('vulkan')
+        with pytest.raises(ValueError, match='metal'):
+            backends.for_api('metal')
 
 
 class TestForApiWhileABackendImports:

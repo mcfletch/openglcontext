@@ -76,16 +76,16 @@ class TestOneReader:
 
 class TestAValueThatNamesNoApi:
     def test_it_is_a_warning_naming_the_variable_and_the_apis(self, api_variable, caplog):
-        api_variable('vulkan')
+        api_variable('metal')
         with caplog.at_level(logging.WARNING, logger=LOG):
             assert render_api.default_api() == 'gl'
         assert len(caplog.records) == 1
         text = caplog.records[0].getMessage()
-        assert 'OPENGLCONTEXT_API' in text and "'vulkan'" in text
+        assert 'OPENGLCONTEXT_API' in text and "'metal'" in text
         assert 'gl, gles, webgpu' in text
 
     def test_a_loader_thread_calling_current_many_times_warns_once(self, api_variable, caplog):
-        api_variable('vulkan')
+        api_variable('metal')
         seen = []
         with caplog.at_level(logging.WARNING, logger=LOG):
             def load():
@@ -97,7 +97,7 @@ class TestAValueThatNamesNoApi:
         assert len([r for r in caplog.records if 'OPENGLCONTEXT_API' in r.getMessage()]) == 1
 
     def test_the_definition_default_does_not_warn_again(self, api_variable, caplog):
-        api_variable('vulkan')
+        api_variable('metal')
         with caplog.at_level(logging.WARNING, logger=LOG):
             ContextDefinition()
             ContextDefinition()
@@ -119,8 +119,8 @@ class TestAValueThatNamesNoApi:
     def test_the_field_is_checked_by_the_same_function(self):
         from OpenGLContext.context import Context
 
-        with pytest.raises(ValueError, match="'vulkan'.*gl, gles, webgpu"):
-            Context.resolveDefinition(api='vulkan')
+        with pytest.raises(ValueError, match="'metal'.*gl, gles, webgpu"):
+            Context.resolveDefinition(api='metal')
         assert Context.resolveDefinition(api='GLES').api == 'gles'
 
 

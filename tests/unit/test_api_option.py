@@ -45,7 +45,7 @@ class TestTheSharedOption:
 
     def test_an_unknown_api_is_refused(self, capsys):
         with pytest.raises(SystemExit):
-            self.parser().parse_args(['--api', 'vulkan'])
+            self.parser().parse_args(['--api', 'metal'])
         assert 'gles' in capsys.readouterr().err
 
     def test_the_help_names_the_environment_variable_and_the_extra(self):

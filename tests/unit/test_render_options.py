@@ -453,6 +453,13 @@ class TestACleanRenderingEnvironment:
             # did not inherit it would render on a different device from the run
             # that started it. See OpenGLContext.renderapi.webgpu.device.
             'OPENGLCONTEXT_WEBGPU_ADAPTER',
+            # The same question of a Vulkan context: which device it renders on.
+            # See OpenGLContext.backends.vulkan.device.
+            'OPENGLCONTEXT_VULKAN_ADAPTER',
+            # Whether the Vulkan validation layer watches.  A diagnostic: the
+            # frame is the same with it, and a child of a validated run should
+            # be validated too.
+            'OPENGLCONTEXT_VULKAN_VALIDATION',
         }
         assert not (seen - set(renderoptions.ENVIRONMENT) - allowed)
 

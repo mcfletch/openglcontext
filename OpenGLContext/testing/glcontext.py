@@ -1014,6 +1014,43 @@ def webgpu_unavailable(prefer: str = '') -> str | None:
     return _WEBGPU_REFUSAL[prefer]
 
 
+#: What making a Vulkan device answered, by whether ray tracing was asked for; ``None`` where one was made.
+_VULKAN_REFUSAL: dict[bool, Optional[str]] = {}
+
+
+def vulkan_unavailable(ray_tracing: bool = False) -> str | None:
+    """Why this machine will not give a Vulkan device, or one with ray tracing where asked, or ``None``.
+
+    One probe device for each question for the process, on the adapter
+    ``OPENGLCONTEXT_VULKAN_ADAPTER`` and ``LIBGL_ALWAYS_SOFTWARE`` choose.  A PyOpenGL without
+    ``OpenGL.vk`` is a reason; any other failure to import the backend is raised.
+    """
+    if ray_tracing not in _VULKAN_REFUSAL:
+        import importlib.util
+
+        if importlib.util.find_spec('OpenGL.vk') is None:
+            _VULKAN_REFUSAL[ray_tracing] = 'this PyOpenGL has no OpenGL.vk'
+        else:
+            _VULKAN_REFUSAL[ray_tracing] = _vulkan_probe(ray_tracing)
+    return _VULKAN_REFUSAL[ray_tracing]
+
+
+def _vulkan_probe(ray_tracing: bool) -> str | None:
+    from OpenGLContext.backends.vulkan.device import VulkanDevice
+    from OpenGLContext.render.device import DeviceUnavailable
+
+    try:
+        device = VulkanDevice.create()
+    except DeviceUnavailable as err:
+        return 'no Vulkan device here: %s' % (err,)
+    try:
+        if ray_tracing and not device.ray_tracing:
+            return '%s offers no Vulkan ray tracing' % (device.description,)
+        return None
+    finally:
+        device.close()
+
+
 @contextlib.contextmanager
 def webgpu_device(prefer: str = 'software') -> Iterator[Any]:
     """A WebGPU device for the body, closed afterwards.
@@ -1109,6 +1146,8 @@ def api_unavailable(api: str, profile: str = 'core', *, software: bool = False) 
         return es_unavailable()
     if api == 'webgpu':
         return webgpu_unavailable()
+    if api == 'vulkan':
+        return vulkan_unavailable()
     return profile_unavailable(profile)
 
 

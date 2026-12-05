@@ -101,8 +101,8 @@ class TestPreferring:
         assert render_backend.current().api == render_api.default_api()
 
     def test_a_name_that_is_no_api_is_refused_where_the_definition_is_resolved(self):
-        with pytest.raises(ValueError, match="'vulkan'.*apiFallback|apiFallback.*'vulkan'"):
-            Context.resolveDefinition(api='gl', apiFallback=['vulkan'])
+        with pytest.raises(ValueError, match="'metal'.*apiFallback|apiFallback.*'metal'"):
+            Context.resolveDefinition(api='gl', apiFallback=['metal'])
 
     def test_a_spelling_is_made_the_registered_name(self):
         assert list(Context.resolveDefinition(api='gles', apiFallback=['GL']).apiFallback) == ['gl']

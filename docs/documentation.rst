@@ -123,6 +123,9 @@ Installing the package puts these commands on your path:
 ``oglc-lighting-lab``
    The hall with a polished floor and metal spheres, with keys for temporal anti-aliasing, ambient occlusion
    and screen-space reflections. See :doc:`Temporal rendering <lighting-pipeline>`.
+``oglc-raytrace``
+   Metals and a cylinder on a floor, or a model file, ray traced on Vulkan into
+   a picture. See :doc:`Vulkan Ray Tracing <raytracing>`.
 ``oglc-mirrors``
    A hall of mirrors: a polished marble floor, a large wall mirror, a corridor
    of small mirrors, a pool and a window that shows only its reflection, with
@@ -380,6 +383,10 @@ Rendering
   and WebGPU: when to choose which, installing the ``webgpu`` extra, selecting
   the API with ``OPENGLCONTEXT_API``, ``ContextDefinition(api=)`` or ``--api``,
   what each API draws, measured frame times and the platforms it has been run on.
+
+- :doc:`Vulkan Ray Tracing <raytracing>` - ``api='vulkan'``: a scene drawn by
+  ray tracing with traced shadows and reflections, ``oglc-raytrace``, and the
+  Vulkan device and ray tracer used directly.
 
 - :doc:`Rendering APIs <renderapi>` - the engineering reference: the ``api`` field (desktop OpenGL,
   OpenGL ES 3 and WebGPU), the render package and the backends, the device

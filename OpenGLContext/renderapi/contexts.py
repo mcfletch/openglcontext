@@ -15,6 +15,10 @@ those :mod:`OpenGLContext.render.api` registers.  The engine's own:
     context owns a wgpu device and no GL context, and is drawn by
     :class:`~OpenGLContext.passes.webgpupass.WebGPUPass`.  It has no
     compatibility profile either.
+``vulkan``
+    Vulkan 1.3 through ``OpenGL.vk``.  The context owns a Vulkan device and no
+    GL context, and is drawn by ray tracing
+    (:class:`~OpenGLContext.passes.vulkanraytracepass.VulkanRayTracePass`).
 
 The window system makes the context, and a window system says which APIs it
 makes contexts for (:attr:`~OpenGLContext.windowsystem.WindowSystem.apis`);
