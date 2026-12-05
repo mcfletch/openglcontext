@@ -16,9 +16,9 @@ Requirements
 * A PyOpenGL that has :py:mod:`OpenGL.vk`.
 * The Vulkan loader (``libvulkan1`` on Debian and Ubuntu; the graphics driver
   on Windows) and a Vulkan 1.3 driver. Mesa's lavapipe draws in software.
-* ``naga``, which translates the engine's WGSL shaders to SPIR-V:
-  ``cargo install naga-cli``. It is found on ``PATH``, or named by
-  ``OPENGLCONTEXT_NAGA``.
+* For X3D volume rendering, whose shaders are generated as WGSL: ``naga``, which
+  translates them to SPIR-V (``cargo install naga-cli``), found on ``PATH`` or
+  named by ``OPENGLCONTEXT_NAGA``.
 * ``slangc``, where a Slang source in ``OpenGLContext/shaders/slang`` is newer
   than its translation in ``shaders/compiled`` (:ref:`Slang modules <webgpu-slang>`). It is
   found on ``PATH``, or named by ``OPENGLCONTEXT_SLANGC``.
