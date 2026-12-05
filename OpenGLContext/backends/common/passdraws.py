@@ -1,8 +1,8 @@
-"""Draws recorded into a WebGPU render pass; see :mod:`OpenGLContext.render.draws`.
+"""Draws recorded into a device's render pass, which the WebGPU and Vulkan backends share; see :mod:`OpenGLContext.render.draws`.
 
-A WebGPU draw is a command in a pass whose pipeline has already fixed the topology, so the verbs
+A draw is a command in a pass whose pipeline has already fixed the topology, so the verbs
 here take a pass to record into where the GL family's take none, and a topology that is checked
-against the ones WebGPU has: ``LINE_LOOP``, ``TRIANGLE_FAN`` and ``PATCH_LIST`` raise
+against the ones the device interface draws in a pass: ``LINE_LOOP``, ``TRIANGLE_FAN`` and ``PATCH_LIST`` raise
 :class:`~OpenGLContext.render.device.DeviceUnavailable`.  A mesh holds its vertex buffers and
 index buffer and binds them to the pass at each draw; its layouts (:meth:`Mesh.layouts`) are what
 the pipeline that draws it is made with.  Base vertex and first instance are core WebGPU.

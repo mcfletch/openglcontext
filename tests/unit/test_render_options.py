@@ -456,6 +456,9 @@ class TestACleanRenderingEnvironment:
             # The same question of a Vulkan context: which device it renders on.
             # See OpenGLContext.backends.vulkan.device.
             'OPENGLCONTEXT_VULKAN_ADAPTER',
+            # Where the Slang compiler is: the same modules whichever process
+            # reads it.  See OpenGLContext.render.slang.
+            'OPENGLCONTEXT_SLANGC',
             # Where the WGSL translator is: the same shaders whichever process
             # reads it.  See OpenGLContext.backends.vulkan.shaders.
             'OPENGLCONTEXT_NAGA',
