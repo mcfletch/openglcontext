@@ -581,3 +581,23 @@ class TestTheContractTheWebGPUDeviceKeeps:
         readback.result()
         with pytest.raises(RuntimeError, match='read or released'):
             readback.result()
+
+
+class TestMemory:
+    def test_many_buffers_share_a_few_blocks_of_memory(self, device):
+        before = device.memory.blocks
+        buffers = [device.create_buffer(BufferUsage.UNIFORM, data=np.full(16, number, np.uint32))
+                   for number in range(2000)]
+        assert device.memory.blocks - before <= 1
+        for number, buffer in enumerate(buffers):
+            assert np.frombuffer(buffer.read(64), np.uint32)[15] == number
+
+    def test_textures_share_blocks_too(self, device):
+        before = device.memory.blocks
+        textures = [device.create_texture(64, 64, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+                    for _ in range(50)]
+        for number, texture in enumerate(textures):
+            texture.write(np.full((64, 64, 4), number, np.uint8))
+        assert device.memory.blocks - before <= 1
+        for number, texture in enumerate(textures):
+            assert device.read_texture(texture)[10, 10, 0] == number

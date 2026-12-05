@@ -1,0 +1,97 @@
+"""Sharing device memory: the free ranges of a block, and the blocks of a pool.  No Vulkan."""
+import pytest
+
+from OpenGLContext.backends.vulkan.memory import MemoryPool, Ranges
+
+
+class TestRanges:
+    def test_ranges_are_taken_at_their_alignment(self):
+        ranges = Ranges(1024)
+        assert ranges.take(100, 1) == 0
+        assert ranges.take(100, 256) == 256
+        assert ranges.take(100, 1) == 100, 'the gap the alignment left is used'
+
+    def test_a_block_with_no_room_refuses(self):
+        ranges = Ranges(256)
+        assert ranges.take(200, 1) == 0
+        assert ranges.take(100, 1) is None
+
+    def test_freed_ranges_join_their_neighbours(self):
+        ranges = Ranges(300)
+        first, second, third = ranges.take(100, 1), ranges.take(100, 1), ranges.take(100, 1)
+        ranges.give(first, 100)
+        ranges.give(third, 100)
+        assert not ranges.empty
+        ranges.give(second, 100)
+        assert ranges.empty
+        assert ranges.take(300, 1) == 0
+
+    def test_a_range_given_twice(self):
+        ranges = Ranges(100)
+        at = ranges.take(10, 1)
+        ranges.give(at, 10)
+        with pytest.raises(ValueError, match='is free'):
+            ranges.give(at, 10)
+
+
+class Driver:
+    """Blocks as numbers, so that what the pool asks of a driver is seen."""
+
+    def __init__(self):
+        self.made, self.freed = [], []
+
+    def allocate(self, key, size):
+        self.made.append((key, size))
+        return len(self.made)
+
+    def free(self, handle):
+        self.freed.append(handle)
+
+
+@pytest.fixture
+def driver():
+    return Driver()
+
+
+@pytest.fixture
+def pool(driver):
+    return MemoryPool(driver.allocate, driver.free, block_size=1000)
+
+
+def test_small_allocations_share_a_block(pool, driver):
+    first, second = pool.allocate('host', 100, 4), pool.allocate('host', 100, 4)
+    assert first.handle == second.handle and first.offset != second.offset
+    assert driver.made == [('host', 1000)]
+
+
+def test_each_kind_of_memory_has_blocks_of_its_own(pool, driver):
+    assert pool.allocate('host', 10, 1).handle != pool.allocate('device', 10, 1).handle
+
+
+def test_a_large_allocation_has_a_block_to_itself(pool, driver):
+    large = pool.allocate('host', 600, 1)
+    small = pool.allocate('host', 10, 1)
+    assert large.handle != small.handle and driver.made[0] == ('host', 600)
+    pool.release(large)
+    assert driver.freed == [large.handle]
+
+
+def test_a_full_block_is_followed_by_another(pool, driver):
+    made = [pool.allocate('host', 400, 1) for _ in range(3)]
+    assert len({each.handle for each in made}) == 2
+
+
+def test_one_empty_block_of_a_kind_is_kept(pool, driver):
+    made = [pool.allocate('host', 400, 1) for _ in range(4)]
+    for each in made:
+        pool.release(each)
+    assert len(driver.freed) == 1
+    again = pool.allocate('host', 400, 1)
+    assert len(driver.made) == 2 and again.handle not in driver.freed
+
+
+def test_closing_frees_every_block(pool, driver):
+    pool.allocate('host', 100, 1)
+    pool.allocate('device', 100, 1)
+    pool.close()
+    assert sorted(driver.freed) == [1, 2]

@@ -19,12 +19,15 @@ Where the device offers Vulkan's ray tracing extensions they are enabled and
 :attr:`VulkanDevice.ray_tracing` is true; see
 :mod:`OpenGLContext.backends.vulkan.raytracing`.
 
+Resources share blocks of device memory (:mod:`~OpenGLContext.backends.vulkan.memory`).
+
 Limits: :meth:`VulkanDevice.submit` waits for the GPU to finish, so frames are
-not in flight together, and each resource has its own memory allocation.
+not in flight together.
 """
 from __future__ import annotations
 
 import collections
+import dataclasses
 import itertools
 import logging
 import weakref
@@ -38,6 +41,7 @@ from OpenGL.vk import debug
 
 from OpenGLContext import renderoptions
 from OpenGLContext.backends.vulkan import formats, shaders
+from OpenGLContext.backends.vulkan.memory import Allocation, MemoryPool
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction,
     ComputePassEncoder, ComputePipelineDescription, Device, DeviceClosed, DeviceUnavailable, FilterMode, Frame,
@@ -120,6 +124,8 @@ class VulkanDevice(Device):
         self.texture_stage_limit = int(limits.maxPerStageDescriptorSampledImages)
         self.ray_tracing = ray_tracing
         self.memory_properties = vk.vkGetPhysicalDeviceMemoryProperties(physical)
+        #: The blocks of device memory resources are placed in.
+        self.memory = MemoryPool(self._allocate_block, self._free_block)
         self._serials = itertools.count()
         self._live: dict[int, Callable[[], None]] = {}
         self._retired: collections.deque[int] = collections.deque()
@@ -274,6 +280,7 @@ class VulkanDevice(Device):
             vk.vkDestroyDescriptorSetLayout(self.handle, layout)
         self._set_layouts.clear()
         self._programs.clear()
+        self.memory.close()
         vk.vkDestroyCommandPool(self.handle, self.command_pool)
         vk.vkDestroyDevice(self.handle)
         if self._messenger is not None:
@@ -289,14 +296,22 @@ class VulkanDevice(Device):
                 return index
         raise DeviceUnavailable('no memory type with the flags 0x%x' % (flags,))
 
-    def allocate(self, requirements: Any, flags: int, device_address: bool = False) -> Any:
-        """Device memory meeting ``requirements`` with the property ``flags``."""
-        info = vk.VkMemoryAllocateInfo(
-            allocationSize=requirements.size,
-            memoryTypeIndex=self.memory_type(requirements.memoryTypeBits, flags))
+    def reserve(self, requirements: Any, flags: int, content: str, device_address: bool = False) -> Allocation:
+        """Memory meeting ``requirements`` with the property ``flags``, for a ``content`` of ``buffer`` or ``image``."""
+        key = (self.memory_type(requirements.memoryTypeBits, flags), content, device_address)
+        return self.memory.allocate(key, requirements.size, requirements.alignment)
+
+    def _allocate_block(self, key: Any, size: int) -> _Block:
+        index, _content, device_address = key
+        info = vk.VkMemoryAllocateInfo(allocationSize=size, memoryTypeIndex=index)
         if device_address:
             info.pNext = vk.VkMemoryAllocateFlagsInfo(flags=vk.VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT)
-        return vk.vkAllocateMemory(self.handle, info)
+        memory = vk.vkAllocateMemory(self.handle, info)
+        visible = self.memory_properties.memoryTypes[index].propertyFlags & vk.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
+        return _Block(memory, vk.map_memory(self.handle, memory, 0, size) if visible else None)
+
+    def _free_block(self, block: _Block) -> None:
+        vk.vkFreeMemory(self.handle, block.memory)
 
     def begin_commands(self) -> Any:
         """A command buffer being recorded."""
@@ -661,6 +676,14 @@ class VulkanDevice(Device):
         return texels.copy()
 
 
+@dataclasses.dataclass(eq=False)
+class _Block:
+    """A block of device memory, and where it is mapped if the host can see it."""
+
+    memory: Any
+    view: Any
+
+
 def _destroyer(destroy: Callable[..., Any], device: Any, handle: Any) -> Callable[[], None]:
     def run() -> None:
         destroy(device, handle)
@@ -699,20 +722,20 @@ class VulkanBuffer(Buffer):
         handle = device.handle
         self.handle = vk.vkCreateBuffer(handle, vk.VkBufferCreateInfo(size=size, usage=flags))
         requirements = vk.vkGetBufferMemoryRequirements(handle, self.handle)
-        memory = device.allocate(
+        place = device.reserve(
             requirements, vk.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | vk.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-            device_address)
-        vk.vkBindBufferMemory(handle, self.handle, memory, 0)
-        self._view = vk.map_memory(handle, memory, 0, size)
+            'buffer', device_address)
+        vk.vkBindBufferMemory(handle, self.handle, place.handle.memory, place.offset)
+        self._view = memoryview(place.handle.view)[place.offset:place.offset + size].cast('B')
         # A new buffer holds zeros, as the interface's other devices give it.
         np.frombuffer(self._view, np.uint8)[:] = 0
         self.address = int(vk.vkGetBufferDeviceAddress(
             handle, vk.VkBufferDeviceAddressInfo(buffer=self.handle))) if device_address else 0
-        buffer = self.handle
+        buffer, pool = self.handle, device.memory
 
         def destroy() -> None:
             vk.vkDestroyBuffer(handle, buffer)
-            vk.vkFreeMemory(handle, memory)
+            pool.release(place)
 
         device.own(self, destroy)
 
@@ -771,17 +794,17 @@ class VulkanTexture(Texture):
         except vk.VkError as err:
             raise DeviceUnavailable('this Vulkan device makes no %s texture of that usage: %s'
                                     % (format.value, err)) from err
-        memory = device.allocate(vk.vkGetImageMemoryRequirements(handle, self.image),
-                                 vk.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
-        vk.vkBindImageMemory(handle, self.image, memory, 0)
+        place = device.reserve(vk.vkGetImageMemoryRequirements(handle, self.image),
+                               vk.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 'image')
+        vk.vkBindImageMemory(handle, self.image, place.handle.memory, place.offset)
         self._views: dict[tuple[int, int, int, int, int], Any] = {}
-        image, views = self.image, self._views
+        image, views, pool = self.image, self._views, device.memory
 
         def destroy() -> None:
             for view in views.values():
                 vk.vkDestroyImageView(handle, view)
             vk.vkDestroyImage(handle, image)
-            vk.vkFreeMemory(handle, memory)
+            pool.release(place)
 
         device.own(self, destroy)
         with device.immediate() as commands:
