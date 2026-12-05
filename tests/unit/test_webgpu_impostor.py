@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import webgpustate
+from OpenGLContext.render import slang
 from OpenGLContext.scenegraph import basenodes, octahedral
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -29,10 +30,8 @@ class TestTheCardOfADraw:
         assert webgpustate.shader_features(1, False, False, False, carded=True) == webgpustate.READS_STATE | webgpustate.CARDS
 
     def test_the_fold_of_the_shader_is_the_one_of_the_python(self):
-        from OpenGLContext.passes import webgpupass
-
-        source = webgpupass.shader_source()
-        assert 'fn octahedral_uv(' in source
+        source = (slang.SLANG_DIR / '_lit_vertex.slang').read_text(encoding='utf-8')
+        assert 'float2 octahedral_uv(float3 direction, bool hemi)' in source
         assert octahedral.direction_to_uv((0.3, 0.8, 0.5)) == pytest.approx(octahedral.direction_to_uv((0.6, 1.6, 1.0)))
 
 

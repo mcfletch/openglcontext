@@ -20,6 +20,9 @@ Conventions of the engine's modules:
   ``SV_VulkanInstanceID``, which count from the draw's base on every API.
 * A constant a pipeline sets is ``[[vk::constant_id(n)]] const``, and is set by
   its name.
+* A varying given a location says it twice: ``[[vk::location(n)]]``, which
+  ``slangc`` reads for SPIR-V, and a semantic ending in ``n`` (``LOCATION5``),
+  which it reads for WGSL.
 * A module built with preprocessor definitions says each combination in a line
   ``// variants: LAYERS=0|1 BLOCKERS=0|1``.
 * A module whose vertex positions are the same, bit for bit, from every pipeline

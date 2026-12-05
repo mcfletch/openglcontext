@@ -44,7 +44,7 @@ __all__ = [
     'NO_GLASS', 'pack_glass',
 ]
 
-#: Lights the shader holds; ``shaders/pbr_lit.wgsl`` declares the same.
+#: Lights the shader holds; ``shaders/slang/pbr_lit.slang`` declares the same.
 MAX_LIGHTS = 8
 
 #: Position, normal, texture coordinates and colour of a vertex, in floats.

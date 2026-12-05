@@ -3,7 +3,7 @@
 :mod:`OpenGLContext.passes.scatter` describes the method for GL.  Before the opaque draws, the shapes whose material
 scatters light beneath its surface are drawn into :class:`ScatterTargets`: the light their diffuse transmission takes in
 in the colour channels and the distance in front of the eye in the alpha, in a 32-bit float target with a depth buffer of its
-own (``fragment_scatter`` of ``shaders/pbr_lit.wgsl``).  The lit draws read it texel by texel around each fragment of a
+own (``fragment_scatter`` of ``shaders/slang/pbr_lit.slang``).  The lit draws read it texel by texel around each fragment of a
 scattering material, weighted by the Burley profile (``subsurface_light``), at the offsets :func:`samples_block` holds.
 """
 from __future__ import annotations
