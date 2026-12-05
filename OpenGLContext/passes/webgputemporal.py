@@ -3,7 +3,7 @@
 ``temporalAA`` of ``taa`` or ``taau`` draws the frame of a one-part window through a projection moved by the
 sub-pixel offset of :class:`~OpenGLContext.passes.temporalaa.ProjectionJitter`, into a linear HDR colour target and
 a depth target of ``renderScale`` times the window's size, and :class:`WebGPUResolve` blends that frame into the
-history of the frames before it with ``shaders/taa_resolve.wgsl``. The bloom composite then reads the resolved
+history of the frames before it with ``shaders/slang/taa_resolve.slang``. The bloom composite then reads the resolved
 image, tone-maps it and writes the window's colour target.
 
 The frame plan, the jitter and the arithmetic of the resolve's settings are those of the GL resolve
@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import logging
 import math
-import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -24,13 +23,13 @@ import numpy as np
 
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import temporalaa, webgpuscene
-from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.passes.taapass import camera_motion_pixels, colour_box_sigmas, kernel_sigma
 from OpenGLContext.passes.temporaldriver import TemporalDriver
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, BufferBinding, BufferUsage, Device, Frame, GpuTimer, Pipeline, Sampler, SamplerBinding,
     ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
 )
+from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 
 log = logging.getLogger(__name__)
@@ -52,17 +51,6 @@ _IMAGE_GROUP = (
     BindingLayout(3, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
     BindingLayout(4, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
 )
-
-_SOURCE: Optional[str] = None
-
-
-def resolve_source() -> str:
-    """The WGSL of the resolve, read once."""
-    global _SOURCE
-    if _SOURCE is None:
-        with open(os.path.join(SHADER_DIR, 'taa_resolve.wgsl'), encoding='utf-8') as handle:
-            _SOURCE = handle.read()
-    return _SOURCE
 
 
 def unsupported_reason(device: Device) -> Optional[str]:
@@ -172,8 +160,8 @@ class WebGPUResolve:
     def _pipeline_for(self) -> Pipeline:
         if self._pipeline is None:
             self._pipeline = self._device.create_pipeline(pipelines.description(
-                PipelineState(), shader=resolve_source(), vertex_entry='resolve_vertex', fragment_entry='resolve_fragment',
-                bind_groups=(_SETTINGS_GROUP, _IMAGE_GROUP), color_format=HDR_FORMAT, label='temporal resolve'))
+                PipelineState(), program=slang.module_program(self._device, 'taa_resolve', vertex='resolve_vertex', fragment='resolve_fragment'),
+                bind_groups=(_SETTINGS_GROUP, _IMAGE_GROUP), color_format=HDR_FORMAT))
             self._sampler = self._device.create_sampler(filter='linear', wrap='clamp')
         return self._pipeline
 
