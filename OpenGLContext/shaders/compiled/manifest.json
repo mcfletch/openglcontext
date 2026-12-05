@@ -1,7 +1,141 @@
 {
- "digest": "85e926b4e49c21a30529a9cffd7521246d052abed71f792eeafb8b0063be7d9d",
+ "digest": "33c5014f252475e865d0a7fe97d2c02d3d3585f476c662b29fa8170c73c4e85a",
  "modules": {
+  "ao_apply": {
+   "constants": []
+  },
   "bloom": {
+   "constants": []
+  },
+  "generated": {
+   "constants": []
+  },
+  "grid": {
+   "constants": []
+  },
+  "gtao": {
+   "constants": []
+  },
+  "hiz": {
+   "constants": []
+  },
+  "ibl": {
+   "constants": []
+  },
+  "mirrors": {
+   "constants": []
+  },
+  "oit": {
+   "constants": []
+  },
+  "overlay": {
+   "constants": []
+  },
+  "particles": {
+   "constants": []
+  },
+  "pbr_lit+BLOCKERS=0+LAYERS=0": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=0+LAYERS=1": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=1+LAYERS=0": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ]
+   ]
+  },
+  "pbr_lit+BLOCKERS=1+LAYERS=1": {
+   "constants": [
+    [
+     "FEATURES",
+     0,
+     "uint"
+    ],
+    [
+     "GBUFFER_ONLY",
+     1,
+     "uint"
+    ]
+   ]
+  },
+  "pose_blend": {
+   "constants": []
+  },
+  "present": {
+   "constants": []
+  },
+  "skeleton_palette": {
+   "constants": []
+  },
+  "skeleton_world": {
+   "constants": []
+  },
+  "splats": {
+   "constants": []
+  },
+  "ssgi_apply": {
+   "constants": []
+  },
+  "ssgi_resolve": {
+   "constants": []
+  },
+  "ssgi_trace": {
+   "constants": []
+  },
+  "ssr_apply": {
+   "constants": []
+  },
+  "ssr_resolve": {
+   "constants": []
+  },
+  "ssr_trace": {
+   "constants": []
+  },
+  "taa_resolve": {
+   "constants": []
+  },
+  "terrain": {
+   "constants": []
+  },
+  "transmission": {
+   "constants": []
+  },
+  "vegetation": {
+   "constants": []
+  },
+  "vegetation_cull": {
    "constants": []
   }
  }
