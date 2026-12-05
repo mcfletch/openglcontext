@@ -30,7 +30,7 @@ import re
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from typing import Any, Optional, Protocol
+from typing import Any, Optional, Protocol, Union
 
 import numpy as np
 
@@ -897,12 +897,14 @@ class ShaderStageSource:
     """The source of one stage: its ``text`` in the language the device takes, and its ``entry`` point.
 
     GLSL stages are separate texts whose entry is ``main``.  A WGSL module holds every stage in one
-    text and each stage names its entry point.
+    text, and a SPIR-V module every stage in one ``spirv``, which a stage given as SPIR-V has in place
+    of text; each stage names its entry point.
     """
 
     stage: ShaderStage
     text: str
     entry: str = 'main'
+    spirv: bytes = b''
 
 
 @dataclass(frozen=True)
@@ -911,6 +913,17 @@ class ProgramDescription:
 
     stages: tuple[ShaderStageSource, ...]
     label: str = ''
+    #: ``(name, id, type)`` of each constant the stages take by number (:mod:`~OpenGLContext.render.slang`);
+    #: empty where the source names its constants itself.
+    constant_ids: tuple[tuple[str, int, str], ...] = ()
+
+    def numbered(self, constants: Mapping[str, float]) -> list[tuple[int, float, str]]:
+        """``(id, value, type)`` of each of ``constants``; ``ValueError`` naming one the program has not."""
+        known = {name: (number, kind) for name, number, kind in self.constant_ids}
+        missing = sorted(set(constants) - set(known))
+        if missing:
+            raise ValueError('the program %s has no constant %s' % (self.label, ', '.join(missing)))
+        return [(known[name][0], value, known[name][1]) for name, value in sorted(constants.items())]
 
     def __post_init__(self) -> None:
         kinds = [item.stage for item in self.stages]
@@ -943,15 +956,17 @@ class SourceProgram:
     description: ProgramDescription
 
     @classmethod
-    def of(cls, text: str, vertex: Optional[str] = None, fragment: Optional[str] = None,
-           compute: Optional[str] = None, label: str = '') -> SourceProgram:
+    def of(cls, text: Union[str, bytes], vertex: Optional[str] = None, fragment: Optional[str] = None,
+           compute: Optional[str] = None, label: str = '',
+           constant_ids: tuple[tuple[str, int, str], ...] = ()) -> SourceProgram:
         """The program of ``text``, whose entry points are named for the stages it has: ``vertex`` and ``fragment`` for a draw, ``compute`` for a dispatch.
 
         ``label`` names the text in a compile error.  ``ValueError`` where the stages are not a program (see :class:`ProgramDescription`).
         """
         stages = [(ShaderStage.VERTEX, vertex), (ShaderStage.FRAGMENT, fragment), (ShaderStage.COMPUTE, compute)]
         return cls(ProgramDescription(
-            tuple(ShaderStageSource(stage, text, entry) for stage, entry in stages if entry is not None), label))
+            tuple(ShaderStageSource(stage, '', entry, text) if isinstance(text, bytes) else ShaderStageSource(stage, text, entry)
+                  for stage, entry in stages if entry is not None), label, constant_ids))
 
 
 @dataclass(frozen=True)
@@ -1478,6 +1493,8 @@ class Device(abc.ABC):
     description: str
     #: Whether the adapter is a CPU rasteriser.
     software: bool = False
+    #: What :mod:`~OpenGLContext.render.slang` translates a module to for this device: ``wgsl`` or ``spirv``.
+    shader_language: str = 'wgsl'
     #: The multiple a dynamic uniform offset has to be.
     uniform_alignment: int
     #: The most bytes of one storage buffer a bind group can show a shader.

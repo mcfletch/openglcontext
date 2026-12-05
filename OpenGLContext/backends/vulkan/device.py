@@ -1,8 +1,8 @@
 """A render device over Vulkan 1.3, through ``OpenGL.vk``.
 
 :class:`VulkanDevice` implements :class:`~OpenGLContext.render.device.Device`.
-Programs are WGSL, which the engine's raster passes are written in, or Vulkan
-GLSL (``layout(set = group, binding = slot)``, separate textures and samplers),
+Programs are SPIR-V, which :mod:`~OpenGLContext.render.slang` builds, or WGSL
+or Vulkan GLSL (``layout(set = group, binding = slot)``, separate textures and samplers),
 translated to SPIR-V as a pipeline is made; see
 :mod:`OpenGLContext.backends.vulkan.shaders`.  Clip space is the device
 interface's: y up and depth 0 to 1, which a viewport of negative height gives.
@@ -102,6 +102,7 @@ class VulkanDevice(Device):
     """A Vulkan device with one graphics and compute queue."""
 
     api = 'vulkan'
+    shader_language = 'spirv'
 
     def __init__(self, instance: Any, messenger: Any, physical: Any, properties: Any,
                  ray_tracing: bool) -> None:
@@ -881,38 +882,61 @@ class _VulkanSampler(Sampler):
 
 
 class _VulkanProgram:
-    """The ``VkShaderModule`` of each stage of a description, made for each set of constants asked for."""
+    """The ``VkShaderModule`` of each stage of a description, made as pipelines ask for them.
+
+    A stage is SPIR-V bytes, whose constants a pipeline sets by specialization, or WGSL or GLSL
+    text translated here, with WGSL's ``override`` constants set as it is translated.
+    """
 
     def __init__(self, device: VulkanDevice, description: ProgramDescription) -> None:
         self._device = device
         self._description = description
-        self._modules: dict[tuple[str, tuple[tuple[str, float], ...]], Any] = {}
+        self._modules: dict[tuple[Any, tuple[tuple[str, float], ...]], Any] = {}
 
     @property
     def description(self) -> ProgramDescription:
         return self._description
 
     def stage(self, stage: ShaderStage, constants: Mapping[str, float]) -> Any:
-        """The pipeline stage of ``stage``, with the ``override`` constants of WGSL set."""
+        """The pipeline stage of ``stage``, with ``constants`` set."""
         source = self._description.stage(stage)
         if source is None:
             raise ValueError('the program has no %s stage' % (stage.value,))
-        glsl = shaders.is_glsl(source.text)
-        if glsl and constants:
-            raise DeviceUnavailable('a GLSL program takes no shader constants by name')
-        key = (source.text, tuple(sorted(constants.items())))
+        built = bool(source.spirv)
+        specialized = _specialization(self._description, constants) if built else None
+        translated = () if built else tuple(sorted(constants.items()))
+        key = (source.spirv if built else source.text, translated)
         module = self._modules.get(key)
         if module is None:
-            if glsl:
+            if built:
+                code = source.spirv
+            elif shaders.is_glsl(source.text):
+                if constants:
+                    raise DeviceUnavailable('a GLSL program takes no shader constants by name')
                 code = shaders.compile_glsl(source.text, shaders.STAGE_SUFFIXES[stage])
             else:
                 code = shaders.compile_wgsl(source.text, constants, self._description.label)
             module = self._modules[key] = self._device.shader_module(code, self)
         return vk.VkPipelineShaderStageCreateInfo(
-            stage=formats.SHADER_STAGES[stage], module=module, pName=source.entry)
+            stage=formats.SHADER_STAGES[stage], module=module, pName=source.entry,
+            pSpecializationInfo=specialized)
 
     def stages(self, constants: Mapping[str, float]) -> list[Any]:
         return [self.stage(each.stage, constants) for each in self._description.stages]
+
+
+def _specialization(description: ProgramDescription, constants: Mapping[str, float]) -> Any:
+    """The ``VkSpecializationInfo`` setting ``constants`` of a SPIR-V program, or None where there are none."""
+    if not constants:
+        return None
+    numbered = description.numbered(constants)
+    values = np.zeros(len(numbered), np.uint32)
+    entries = []
+    for index, (number, value, kind) in enumerate(numbered):
+        values[index] = (np.array(value, np.float32).view(np.uint32) if kind == 'float'
+                         else np.array(int(value), np.int64).astype(np.uint32))
+        entries.append(vk.VkSpecializationMapEntry(constantID=number, offset=4 * index, size=4))
+    return vk.VkSpecializationInfo(pMapEntries=entries, dataSize=values.nbytes, pData=values.tobytes())
 
 
 class _VulkanPipeline(Pipeline):

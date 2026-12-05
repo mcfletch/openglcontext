@@ -83,6 +83,7 @@ from OpenGLContext.render.device import (
     RenderPassEncoder, Sampler, SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
     VertexLayout,
 )
+from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.passes import webgputext
 from OpenGLContext.passes import quality
@@ -241,18 +242,6 @@ POST_IMAGE_GROUP = (
 )
 #: Bytes of one post-process block: settings, direction and bounds, four floats each.
 POST_BYTES = 48
-
-_BLOOM_SHADER: Optional[str] = None
-
-
-def bloom_source() -> str:
-    """The WGSL of the bloom chain, read once."""
-    global _BLOOM_SHADER
-    if _BLOOM_SHADER is None:
-        with open(os.path.join(SHADER_DIR, 'bloom.wgsl'), encoding='utf-8') as handle:
-            _BLOOM_SHADER = handle.read()
-    return _BLOOM_SHADER
-
 
 class _Bloom:
     """The scene's HDR target and the two half-size targets the glow is blurred between.
@@ -4713,7 +4702,7 @@ class WebGPUPass:
         key = ('post', name)
         if key not in self._pipelines:
             self._pipelines[key] = device.create_pipeline(pipelines.description(
-                PipelineState(), shader=bloom_source(), vertex_entry='screen_vertex', fragment_entry=entry,
+                PipelineState(), program=slang.module_program(device, 'bloom', vertex='screen_vertex', fragment=entry),
                 bind_groups=(POST_UNIFORM_GROUP, POST_IMAGE_GROUP), color_format=target))
         return self._pipelines[key]
 

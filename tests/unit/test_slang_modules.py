@@ -1,0 +1,214 @@
+"""Slang shader modules: translated to WGSL and SPIR-V, and drawing the same on WebGPU and Vulkan.
+
+The WGSL and SPIR-V of the engine's modules are built into ``shaders/compiled``
+and committed, so drawing needs no compiler.  The tests that compile skip where
+there is no ``slangc``.
+"""
+import json
+import re
+
+import numpy as np
+import pytest
+
+from OpenGLContext.render import slang
+from OpenGLContext.render.device import (
+    BindingKind, BindingLayout, BufferBinding, BufferUsage, DeviceUnavailable, PipelineDescription,
+    ShaderStages, TextureFormat, TextureUsage,
+)
+from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable
+
+# A full-screen triangle; each pixel's column picks what is written: a matrix
+# from a uniform block times a vector, one from a storage buffer, an override
+# constant, and the instance and vertex numbers with their bases.
+PROBE = """
+struct Block { float4x4 transform; float3 first; float second; float4 list[2]; };
+[[vk::binding(0, 0)]] ConstantBuffer<Block> block;
+struct Item { float3 position; uint which; float4x4 transform; };
+[[vk::binding(1, 0)]] StructuredBuffer<Item> items;
+[[vk::constant_id(0)]] const uint SCALE = 3u;
+struct Varying { float4 position : SV_Position; nointerpolation uint who : TEXCOORD0; };
+[shader("vertex")] Varying place(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanInstanceID) {
+    uint corner = vertex - 3u;
+    float2 at = float2(float((corner << 1u) & 2u), float(corner & 2u));
+    Varying made;
+    made.position = float4(at * 2.0 - 1.0, 0.0, 1.0);
+    made.who = instance;
+    return made;
+}
+[shader("fragment")] float4 paint(Varying found) : SV_Target {
+    uint column = uint(found.position.x);
+    if (column == 0u) return mul(block.transform, float4(1.0, 2.0, 3.0, 1.0));
+    if (column == 1u) return mul(items[1].transform, float4(items[1].position, 1.0));
+    if (column == 2u) return float4(block.first, block.second) + block.list[1];
+    return float4(float(SCALE), float(found.who), float(items[1].which), 0.0);
+}
+"""
+
+MATRIX = np.array([[1, 0, 0, 0], [0, 2, 0, 0], [0, 0, 3, 0], [10, 20, 30, 1]], np.float32)   # row-vector: a translation
+
+
+def uniform_bytes():
+    """The Block: the matrix as the engine uploads it (its rows are WGSL's columns), a vec3 and a float, two vec4s."""
+    return np.concatenate([
+        MATRIX.ravel(), np.array([1, 2, 3, 4], np.float32), np.array([0, 0, 0, 0, 100, 200, 300, 400], np.float32),
+    ]).astype(np.float32).tobytes()
+
+
+def item_bytes():
+    record = np.zeros(2, dtype=[('position', '<f4', 3), ('which', '<u4'), ('transform', '<f4', 16)])
+    record[1] = ((1, 1, 1), 42, MATRIX.ravel())
+    return record.tobytes()
+
+
+def device_of(api):
+    if api == 'webgpu':
+        reason = webgpu_unavailable('software')
+        if reason:
+            pytest.skip(reason)
+        from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+
+        return WebGPUDevice.create('software')
+    pytest.importorskip('OpenGL.vk')
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    from OpenGLContext.backends.vulkan.device import VulkanDevice
+
+    return VulkanDevice.create('software', validation=True)
+
+
+@pytest.fixture(params=['webgpu', 'vulkan'])
+def device(request, monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_WEBGPU_ADAPTER', 'software')
+    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_ADAPTER', 'software')
+    made = device_of(request.param)
+    yield made
+    messages = list(getattr(made, 'messages', []))
+    made.close()
+    assert not messages
+
+
+@pytest.fixture
+def probe(tmp_path):
+    if not slang.compiler_found():
+        pytest.skip('no slangc')
+    (tmp_path / 'probe.slang').write_text(PROBE, encoding='utf-8')
+    return tmp_path
+
+
+def drawn(device, directory, constants=None):
+    """The four columns the probe writes, drawn with instance 5 of a draw that starts at vertex 3."""
+    program = slang.module_program(
+        device, 'probe', vertex='place', fragment='paint', directory=directory, compiled=directory / 'none')
+    pipeline = device.create_pipeline(PipelineDescription(
+        program=program, bind_groups=((BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS),
+                                       BindingLayout(1, BindingKind.STORAGE, ShaderStages.GRAPHICS)),),
+        color_formats=(TextureFormat.RGBA32_FLOAT,), constants=constants or {}))
+    group = device.create_bind_group(pipeline, 0, [
+        BufferBinding(0, device.create_buffer(BufferUsage.UNIFORM, data=uniform_bytes())),
+        BufferBinding(1, device.create_buffer(BufferUsage.STORAGE, data=item_bytes()))])
+    target = device.create_texture(4, 4, TextureFormat.RGBA32_FLOAT, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+    frame = device.begin_frame()
+    with frame.render_pass(target) as pass_:
+        pass_.set_pipeline(pipeline)
+        pass_.set_bind_group(0, group)
+        pass_.draw(3, 1, first_instance=5, first_vertex=3)
+    device.submit(frame)
+    return device.read_texture(target)[1]
+
+
+def test_a_module_draws_alike_on_each_api(device, probe):
+    uniform, stored, mixed, numbers = drawn(device, probe)
+    # The engine's row-vector matrix, uploaded as its rows, transforms a column vector in the shader.
+    expected = np.array([1, 2, 3, 1], np.float32) @ MATRIX
+    assert np.allclose(uniform, expected)
+    assert np.allclose(stored, np.array([1, 1, 1, 1], np.float32) @ MATRIX)
+    assert np.allclose(mixed, [101, 202, 303, 404])
+    assert np.allclose(numbers, [3, 5, 42, 0])
+
+
+def test_a_constant_set_by_name(device, probe):
+    assert drawn(device, probe, {'SCALE': 9})[3][0] == 9
+
+
+def test_a_constant_the_module_has_not(device, probe):
+    with pytest.raises(ValueError, match='NOSUCH'):
+        drawn(device, probe, {'NOSUCH': 1})
+
+
+def test_engine_modules_number_vertices_and_instances_as_vulkan_does():
+    """``SV_InstanceID`` and ``SV_VertexID`` subtract the base on Vulkan and not on WebGPU."""
+    for path in slang.sources(slang.SLANG_DIR):
+        text = re.sub(r'//[^\n]*', '', open(path, encoding='utf-8').read())
+        assert not re.search(r'\bSV_(InstanceID|VertexID)\b', text), path
+
+
+def test_the_built_modules_are_those_of_the_sources():
+    """``python -m OpenGLContext.render.slang`` after a source changes."""
+    manifest = json.loads((slang.COMPILED_DIR / 'manifest.json').read_text(encoding='utf-8'))
+    assert manifest['digest'] == slang.digest(slang.SLANG_DIR)
+    for module, asked in slang.variants(slang.SLANG_DIR).items():
+        for defines in asked:
+            name = slang.variant_name(module, defines)
+            assert name in manifest['modules']
+            for suffix in ('wgsl', 'spv'):
+                assert (slang.COMPILED_DIR / ('%s.%s' % (name, suffix))).is_file(), name
+
+
+class TestWithoutACompiler:
+    @pytest.fixture
+    def built(self, probe, tmp_path, monkeypatch):
+        output = tmp_path / 'compiled'
+        slang.build(probe, output, {'probe': ({},)})
+        monkeypatch.setattr(slang, 'compiler_found', lambda: None)
+        slang.forget()
+        return probe, output
+
+    def test_the_built_module_is_loaded(self, built):
+        directory, output = built
+        wgsl = slang.load('probe', 'wgsl', directory=directory, compiled=output)
+        spirv = slang.load('probe', 'spirv', directory=directory, compiled=output)
+        assert 'fn paint' in wgsl.code
+        assert spirv.code[:4] == b'\x03\x02#\x07'
+        assert wgsl.constants == spirv.constants == (('SCALE', 0, 'uint'),)
+
+    def test_a_built_module_older_than_its_source_is_refused(self, built):
+        directory, output = built
+        (directory / 'probe.slang').write_text(PROBE + '\n// changed\n', encoding='utf-8')
+        slang.forget()
+        with pytest.raises(DeviceUnavailable, match='slangc'):
+            slang.load('probe', 'wgsl', directory=directory, compiled=output)
+
+    def test_a_variant_that_was_not_built_is_refused(self, built):
+        directory, output = built
+        with pytest.raises(DeviceUnavailable, match='probe'):
+            slang.load('probe', 'wgsl', {'OTHER': 1}, directory=directory, compiled=output)
+
+
+def test_a_source_that_does_not_compile(probe):
+    (probe / 'broken.slang').write_text('[shader("fragment")] float4 paint() : SV_Target { return nothing; }', 'utf-8')
+    with pytest.raises(ValueError, match='nothing'):
+        slang.load('broken', 'wgsl', directory=probe, compiled=probe / 'none')
+
+
+def test_a_module_that_is_not_there(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        slang.load('absent', 'wgsl', directory=tmp_path, compiled=tmp_path / 'none')
+
+
+def test_a_language_that_is_neither():
+    with pytest.raises(ValueError, match='glsl'):
+        slang.load('bloom', 'glsl')
+
+
+def test_a_module_declares_the_variants_it_is_built_in(tmp_path):
+    entry = '[shader("compute")] [numthreads(1,1,1)] void run() {}\n'
+    (tmp_path / 'plain.slang').write_text(entry, encoding='utf-8')
+    (tmp_path / 'varied.slang').write_text('// variants: LAYERS=0|1 BLOCKERS=0|1\n' + entry, encoding='utf-8')
+    (tmp_path / 'included.slang').write_text('float twice(float x) { return 2 * x; }\n', encoding='utf-8')
+    found = slang.variants(tmp_path)
+    assert sorted(found) == ['plain', 'varied']
+    assert found['plain'] == [{}]
+    assert sorted(slang.variant_name('varied', each) for each in found['varied']) == [
+        'varied+BLOCKERS=0+LAYERS=0', 'varied+BLOCKERS=0+LAYERS=1',
+        'varied+BLOCKERS=1+LAYERS=0', 'varied+BLOCKERS=1+LAYERS=1']

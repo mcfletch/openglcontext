@@ -201,6 +201,7 @@ OpenGLContext = [
     # declarations and this ships them.
     "scenegraph/*.pyi",
     "shaders/*.vert", "shaders/*.frag", "shaders/*.geom", "shaders/*.comp", "shaders/*.glsl",
+    "shaders/slang/*.slang", "shaders/compiled/*",
     "shaders/*.wgsl",
     # Vulkan GLSL, each with the SPIR-V compiled from it.
     "shaders/vulkan/*",
@@ -439,6 +440,8 @@ open_audit_sanctioned = [
     "OpenGLContext.loaders.hdri",
     # the engine's Vulkan shader sources, and the temporary files its compiler reads
     "OpenGLContext.backends.vulkan.shaders",
+    # the engine's Slang sources and what they are built into, and the temporary files slangc writes
+    "OpenGLContext.render.slang",
     "OpenGLContext.testing",
     # Programs, tools and the files their user names: the command line, a
     # screenshot, a recording, a session journal, the user's settings.
