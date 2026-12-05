@@ -2369,7 +2369,7 @@ Temporal anti-aliasing and upscaling
 ``temporalAA`` of ``taa`` or ``taau`` with ``renderScale`` (:ref:`temporal-aa`) is drawn by
 :mod:`OpenGLContext.passes.webgputemporal`. The frame plan, the Halton jitter and the settings of the resolve
 (the colour box's width, the Gaussian's deviation of 0.24 window pixels and the history length) are the GL
-resolve's; the resolve is ``shaders/taa_resolve.wgsl``.
+resolve's; the resolve is ``shaders/slang/taa_resolve.slang``.
 
 * The frame is drawn into an RGBA16F target and a depth target of ``renderScale`` times the window's size.
   The jitter is on the clip matrix of the ``Frame`` block and of the layer nodes' ``NodeFrame``; shadow fitting,
@@ -2428,7 +2428,7 @@ projects now. The G-buffer has no room for it (a seventh attachment takes 36 byt
   shape it stands for moved, from the records of the colour pass: an instance that did not move has the motion of the camera, which is what the
   resolve finds without the pass. A placement of an ``InstancedShape`` is placed within the node's model-view of the frame before, so a placement that
   moves within the node is not followed.
-* ``shaders/taa_resolve.wgsl`` reads the texture at the nearest depth of each pixel's 3 by 3 neighbourhood. Where its alpha is 1 the history is found
+* ``shaders/slang/taa_resolve.slang`` reads the texture at the nearest depth of each pixel's 3 by 3 neighbourhood. Where its alpha is 1 the history is found
   by that motion, as the GL resolve finds it by the G-buffer's; elsewhere by the camera's.
 * A mesh drawn in the ``wireframe`` or ``point`` shading (:ref:`webgpu-skinning`) is drawn in the pass as one instance: ``vertex_motion_wire_lines`` and
   ``vertex_motion_wire_points`` take the triangle from the vertex index (six vertices a triangle for the edges, three for the corners) and the
@@ -2485,25 +2485,25 @@ The G-buffer pass
     target, the window's or ``renderScale`` of it, and ``WebGPUPass.gbuffer_textures`` answers them for a frame that wrote them.
 
 Ambient occlusion
-    :mod:`OpenGLContext.passes.webgpuambientocclusion` records two draws, ``shaders/gtao.wgsl`` at half size and
-    ``shaders/ao_apply.wgsl`` at the scene's size. They are ``gtao.frag`` and ``ao_apply.frag`` with the pixels counted from the
+    :mod:`OpenGLContext.passes.webgpuambientocclusion` records two draws, ``shaders/slang/gtao.slang`` at half size and
+    ``shaders/slang/ao_apply.slang`` at the scene's size. They are ``gtao.frag`` and ``ao_apply.frag`` with the pixels counted from the
     bottom, as the GL passes count them, so each texel is the pixel the GL pass computes: on the floor and wall of
     ``test_ambient_occlusion.py`` the half-size result differs from the GL pass's by at most 0.0005 and the corrected colour by 0.
     The projection is the one the frame was drawn with, the jittered one under ``temporalAA``.
 
 Reflections
-    :mod:`OpenGLContext.passes.webgpureflections` builds the nearest-depth pyramid (``shaders/hiz.wgsl``, a draw a level over an
+    :mod:`OpenGLContext.passes.webgpureflections` builds the nearest-depth pyramid (``shaders/slang/hiz.slang``, a draw a level over an
     R32F texture with a mip chain from half the depth's size, rows from the bottom), traces one ray a pixel at half size
-    (``ssr_trace.wgsl``), filters and blends the rays at their size (``ssr_resolve.wgsl``) and corrects the colour (``ssr_apply.wgsl``,
+    (``ssr_trace.slang``), filters and blends the rays at their size (``ssr_resolve.slang``) and corrects the colour (``ssr_apply.slang``,
     two targets: the colour and the specular light left uncovered, which the occlusion correction then scales). A hit is checked against
     the pyramid of the frame before, which the pass keeps beside this frame's. The finished frame's colour is copied to
     :class:`~OpenGLContext.passes.webgpuframehistory.WebGPUFrameHistory` after the resolve, for the rays of the next frame. The first
     frame, a frame after a resize and a frame after the option was off trace nothing.
 
 Bounce light
-    :mod:`OpenGLContext.passes.webgpugi` gathers the light of what is on screen: ``ssgi_trace.wgsl`` searches two slices through each
+    :mod:`OpenGLContext.passes.webgpugi` gathers the light of what is on screen: ``ssgi_trace.slang`` searches two slices through each
     pixel at half size and lends each surface it sees the colour it had a frame ago (the same history the reflections read),
-    ``ssgi_resolve.wgsl`` filters and blends the estimates, and ``ssgi_apply.wgsl`` replaces the covered share of the image-based
+    ``ssgi_resolve.slang`` filters and blends the estimates, and ``ssgi_apply.slang`` replaces the covered share of the image-based
     diffuse light by the seen colour times the diffuse colour attachment, leaving the rest for the occlusion correction to scale.
     The order is reflections, bounce light, occlusion.
 
@@ -2916,7 +2916,7 @@ A ``GeneratedCubeMapTexture`` is the scene drawn into the six faces of a cube fr
   headlight).  In a scene with a ``LayerSet`` the frame's own scene is drawn in the layer navigation drives, and its Billboards are turned for the cameras of the frame that draws it.
 * A ``RenderedTexture`` is read through a copy with a mip chain, each level the bilinear read of the one above
   (``webgpuglass.Backdrop``).  A ``GeneratedCubeMapTexture`` has a mip chain down to one texel, made after its six faces are drawn: each level of
-  a face is the bilinear read of the one above (``face_downsample_fragment`` in ``shaders/generated.wgsl``, one pass for each level and
+  a face is the bilinear read of the one above (``face_downsample_fragment`` in ``shaders/slang/generated.slang``, one pass for each level and
   face), the 2 by 2 average of a face of even sides, as ``glGenerateMipmap`` makes the GL cube's.  A cube read at a distance blurs
   as GL's does.  A ``RenderedTexture`` with ``depthMap`` true is read as the depth buffer as a grey picture (``depth_fragment`` writes the
   depth in every colour channel with an alpha of 1 into a 16-bit float picture the size of the target, made when the node's ``depthMap``
@@ -3002,7 +3002,7 @@ none stay offscreen, as the suite needs them to.
   full screen behave as they do there.
 * Each frame is drawn into a colour and a depth target of the size of the window's *framebuffer*, which a
   scaled display makes larger than the window.  The swap copies the colour target into the surface's texture
-  with one full-screen draw (``shaders/present.wgsl``) and presents it.  The target stays what a capture and
+  with one full-screen draw (``shaders/slang/present.slang``) and presents it.  The target stays what a capture and
   the screenshot key read.
 * The surface's format is the target's ``rgba8unorm`` where the surface has it, else ``bgra8unorm``, else any
   other that is not sRGB; a surface that offers only sRGB formats is given linear light, since it encodes

@@ -1,0 +1,233 @@
+// The temporal resolve of taa_resolve.frag in Slang: this frame's jittered scene blended into the history of
+// the frames before it (passes/webgputemporal.py). Colours are blended compressed by their luminance, so a single
+// very bright sample does not outweigh the frames before it, and the history is held in linear HDR.
+//
+// Texel rows run from the top and normalised device coordinates from the bottom, so every conversion between
+// the two flips y. The history is moved by the camera, and where the motion pass drew a surface (webgpumotion.py) by that surface's own motion.
+
+struct Taa {
+    // the unjittered current NDC to the previous frame's NDC, for this camera
+    float4x4 reproject;
+    // xy: this frame's jitter in NDC; z: 1 where the history is usable; w: this frame's weight
+    float4 jitter;
+    // xy: one output texel in texture coordinates; zw: one scene texel
+    float4 texel;
+    // x: half-width of the colour box in standard deviations; y: 1 / (2 sigma^2) of the gather's kernel, in scene
+    // pixels; z: the cap on the weight a history accumulates; w: 1 where the motion texture is read
+    float4 clip;
+};
+
+[[vk::binding(0, 0)]] ConstantBuffer<Taa> taa;
+[[vk::binding(0, 1)]] Texture2D<float4> scene;
+[[vk::binding(1, 1)]] DepthTexture2D scene_depth;
+[[vk::binding(2, 1)]] Texture2D<float4> history;
+[[vk::binding(3, 1)]] SamplerState history_sampler;
+// The motion pass's texture: the shift of a surface's pixel in NDC since the frame before, with 1 in alpha where a draw wrote it.
+[[vk::binding(4, 1)]] Texture2D<float4> motion;
+
+struct Screen {
+    float4 clip : SV_Position;
+    float2 uv : TEXCOORD0;
+};
+
+[shader("vertex")]
+Screen resolve_vertex(uint index : SV_VulkanVertexID) {
+    Screen result;
+    float2 p = float2(float((index << 1u) & 2u), float(index & 2u));
+    result.uv = float2(p.x, 1.0 - p.y);
+    result.clip = float4(p * 2.0 - 1.0, 0.0, 1.0);
+    return result;
+}
+
+// This frame's jitter, in scene pixels counted down from the top.
+float2 jitter_pixels() {
+    return float2(taa.jitter.x, -taa.jitter.y) * 0.5 / taa.texel.zw;
+}
+
+static const float3 LUMINANCE_WEIGHTS = float3(0.25, 0.5, 0.25);
+
+float3 compress(float3 c) {
+    return c / (1.0 + dot(c, LUMINANCE_WEIGHTS));
+}
+
+float3 expand(float3 c) {
+    return c / max(1.0 - dot(c, LUMINANCE_WEIGHTS), 1e-4);
+}
+
+float3 to_ycocg(float3 c) {
+    return float3(dot(c, float3(0.25, 0.5, 0.25)), dot(c, float3(0.5, 0.0, -0.5)), dot(c, float3(-0.25, 0.5, -0.25)));
+}
+
+float3 from_ycocg(float3 c) {
+    return float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
+}
+
+float3 scene_colour(int2 pixel, int2 last) {
+    return scene.Load(int3(clamp(pixel, int2(0), last), 0)).rgb;
+}
+
+float4 history_sample(float u, float v) {
+    return history.SampleLevel(history_sampler, float2(u, v), 0.0);
+}
+
+// The history at uvp by a Catmull-Rom filter in five taps, which blurs less each frame than the bilinear one the
+// texture unit offers. The alpha is the weight the colour has accumulated.
+float4 history_at(float2 uvp) {
+    float2 size = 1.0 / taa.texel.xy;
+    float2 position = uvp * size;
+    float2 centre = floor(position - 0.5) + 0.5;
+    float2 f = position - centre;
+    float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    float2 w3 = f * f * (-0.5 + 0.5 * f);
+    float2 w12 = w1 + w2;
+    float2 t12 = (centre + w2 / w12) / size;
+    float2 t0 = (centre - 1.0) / size;
+    float2 t3 = (centre + 2.0) / size;
+    float a = w12.x * w0.y;
+    float b = w0.x * w12.y;
+    float c = w12.x * w12.y;
+    float d = w3.x * w12.y;
+    float e = w12.x * w3.y;
+    float4 sum = history_sample(t12.x, t0.y) * a
+               + history_sample(t0.x, t12.y) * b
+               + history_sample(t12.x, t12.y) * c
+               + history_sample(t3.x, t12.y) * d
+               + history_sample(t12.x, t3.y) * e;
+    return max(sum / (a + b + c + d + e), float4(0.0));
+}
+
+struct Gathered {
+    float3 colour;
+    float total;
+};
+
+// The scene's samples around an output pixel, weighted by their distance from it: the weighted mean of their
+// compressed colours, with `total` the sum of the weights. A sample's centre is where the jittered projection put
+// it, so its distance from the output pixel is measured from there. The four by four samples nearest are visited,
+// which reach two scene pixels. The mean is taken with weights relative to the nearest sample, so that a pixel with
+// no sample close to it still gets the colour of the nearest rather than a quotient of two numbers too small to hold.
+Gathered gather(int2 base, float2 at, int2 last) {
+    float3 colours[16];
+    float distances[16];
+    float nearest_distance = 1e9;
+    float2 shift = jitter_pixels();
+    for (int y = 0; y < 4; y++) {
+        for (int x = 0; x < 4; x++) {
+            int2 pixel = base + int2(x - 1, y - 1);
+            float2 d = float2(pixel) + 0.5 - shift - at;
+            colours[y * 4 + x] = compress(scene_colour(pixel, last));
+            distances[y * 4 + x] = dot(d, d);
+            nearest_distance = min(nearest_distance, distances[y * 4 + x]);
+        }
+    }
+    float3 sum = float3(0.0);
+    float relative = 0.0;
+    float total = 0.0;
+    for (int i = 0; i < 16; i++) {
+        float w = exp(-(distances[i] - nearest_distance) * taa.clip.y);
+        sum = sum + colours[i] * w;
+        relative = relative + w;
+        total = total + exp(-distances[i] * taa.clip.y);
+    }
+    Gathered gathered;
+    gathered.colour = sum / relative;
+    gathered.total = total;
+    return gathered;
+}
+
+[shader("fragment")]
+float4 resolve_fragment(Screen input) : SV_Target {
+    int2 pixel = int2(floor(input.clip.xy));
+    uint width, height;
+    scene.GetDimensions(width, height);
+    int2 scene_size = int2(int(width), int(height));
+    int2 last = scene_size - 1;
+    float2 uv_out = (float2(pixel) + 0.5) * taa.texel.xy;
+    // The output pixel's centre in scene pixels, and the scene pixel that holds it.
+    float2 at = uv_out * float2(scene_size);
+    int2 centre = clamp(int2(floor(at)), int2(0), last);
+
+    float weights = 1.0;
+    bool upscaling = taa.texel.z != taa.texel.x || taa.texel.w != taa.texel.y;
+    float3 current;
+    if (upscaling) {
+        Gathered gathered = gather(int2(floor(at + jitter_pixels())), at, last);
+        current = to_ycocg(gathered.colour);
+        weights = gathered.total;
+    } else {
+        current = to_ycocg(compress(scene_colour(centre, last)));
+    }
+    float fresh_alpha = 1.0;
+    if (upscaling) fresh_alpha = min(weights, taa.clip.z);
+    if (taa.jitter.z < 0.5) {
+        return float4(expand(from_ycocg(current)), fresh_alpha);
+    }
+
+    // The colour box of the 3 x 3 neighbourhood, and the nearest depth in it: at an edge the nearer surface is the
+    // one that moved.
+    float3 m1 = float3(0.0);
+    float3 m2 = float3(0.0);
+    float nearest = 2.0;
+    int2 nearest_pixel = centre;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            int2 pixel_at = clamp(centre + int2(x, y), int2(0), last);
+            float3 c = to_ycocg(compress(scene.Load(int3(pixel_at, 0)).rgb));
+            m1 = m1 + c;
+            m2 = m2 + c * c;
+            float z = scene_depth.Load(int3(pixel_at, 0));
+            if (z < nearest) {
+                nearest = z;
+                nearest_pixel = pixel_at;
+            }
+        }
+    }
+    m1 = m1 / 9.0;
+    float3 sigma = sqrt(max(m2 / 9.0 - m1 * m1, float3(0.0)));
+
+    // How far the nearest surface of the neighbourhood moved between the two frames, measured from where its sample
+    // was without this frame's jitter. The pixel's history is found that far from the pixel.
+    float2 p = (float2(nearest_pixel) + 0.5) * taa.texel.zw;
+    float2 ndc = float2(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0) - taa.jitter.xy;
+    float4 before = mul(taa.reproject, float4(ndc, nearest * 2.0 - 1.0, 1.0));
+    float2 moved = before.xy / before.w - ndc;
+    float before_w = before.w;
+    // A surface the motion pass drew carries its own motion, the camera's and its own together.
+    if (taa.clip.w > 0.5) {
+        float4 own = motion.Load(int3(nearest_pixel, 0));
+        if (own.a > 0.5) {
+            moved = -own.xy;
+            before_w = 1.0;
+        }
+    }
+    float2 uv_previous = uv_out + float2(moved.x, -moved.y) * 0.5;
+    if (before_w <= 0.0 || any(uv_previous < float2(0.0)) || any(uv_previous > float2(1.0))) {
+        return float4(expand(from_ycocg(current)), fresh_alpha);
+    }
+
+    // The history clipped along the line to the box's centre where it leaves the box.
+    float4 stored = history_at(uv_previous);
+    float3 h = to_ycocg(compress(stored.rgb));
+    float3 extent = max(sigma * taa.clip.x, float3(1e-4));
+    float3 offset = h - m1;
+    float3 scaled = abs(offset) / extent;
+    float outside = max(scaled.x, max(scaled.y, scaled.z));
+    float trust = 1.0;
+    if (outside > 1.0) {
+        h = m1 + offset / outside;
+        trust = 1.0 / outside;
+    }
+    if (!upscaling) {
+        return float4(expand(from_ycocg(lerp(h, current, taa.jitter.w))), 1.0);
+    }
+
+    // Upscaling: the history's alpha is the weight its colour has accumulated, up to the cap in clip.z, and this
+    // frame's samples add the weight their kernel gave them. A pixel whose samples were all far from it this frame
+    // takes little from them, so the colour is the kernel's weighted mean over the frames and not that of whichever
+    // sample happened to be nearest each time.
+    float kept = min(stored.a, taa.clip.z) * trust;
+    float3 blended = lerp(h, current, weights / (kept + weights + 1e-6));
+    return float4(expand(from_ycocg(blended)), kept + weights);
+}

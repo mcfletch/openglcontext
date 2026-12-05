@@ -14,7 +14,7 @@ drawn after the colour passes:
   entries ``vertex_motion*`` of ``shaders/pbr_lit.wgsl`` place the vertex's own position by the matrices of the frame before, and by the
   joint palette of the frame before for a skinned draw (:class:`~OpenGLContext.passes.webgpuskin.SkinPalette` keeps it), and the
   fragment entries write the shift in normalised device coordinates in red and green and 1 in alpha.
-- ``shaders/taa_resolve.wgsl`` reads the texture at the nearest depth of each pixel's neighbourhood; where its alpha is 1 the history is
+- ``shaders/slang/taa_resolve.slang`` reads the texture at the nearest depth of each pixel's neighbourhood; where its alpha is 1 the history is
   found by that motion in place of the camera's.
 
 A draw of the triangles' edges or corners (the ``wireframe`` and ``point`` shadings) is drawn as one instance whose vertices are the

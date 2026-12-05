@@ -4,15 +4,14 @@
 into two float targets, depth-tested against the frame's opaque depth: the first adds each fragment's
 colour times its opacity ``a`` and its weight ``w`` and keeps the product of ``1 - a`` in its alpha, the
 second adds ``a * w``.  The composite lays ``(1 - product) * sum(c a w) / sum(a w)`` over the frame.  The
-weight is ``fragment_weighted`` of ``shaders/pbr_lit.wgsl`` and the composite ``shaders/oit.wgsl``.
+weight is ``fragment_weighted`` of ``shaders/pbr_lit.wgsl`` and the composite ``shaders/slang/oit.slang``.
 """
 from __future__ import annotations
 
-import os
 from typing import Optional
 
-from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.backends.webgpu import pipelines
+from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, BlendFactor, BlendOperation, BlendState, Device, Frame, Pipeline,
@@ -30,17 +29,6 @@ ACCUMULATE_BLEND = BlendState(BlendFactor.ONE, BlendFactor.ONE, BlendOperation.A
 COMPOSE_BLEND = BlendState(BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA, BlendOperation.ADD, BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA)
 #: What the targets start as: nothing added, and all of the light let through.
 CLEAR = (0.0, 0.0, 0.0, 1.0)
-
-_SHADER: Optional[str] = None
-
-
-def shader_source() -> str:
-    """The WGSL of the composite, read once."""
-    global _SHADER
-    if _SHADER is None:
-        with open(os.path.join(SHADER_DIR, 'oit.wgsl'), encoding='utf-8') as handle:
-            _SHADER = handle.read()
-    return _SHADER
 
 
 def runs_of(weighted: list[bool]) -> list[tuple[bool, int, int]]:
@@ -78,7 +66,7 @@ class Targets:
         """The composite into a colour target of ``color_format``."""
         if color_format not in self._pipelines:
             self._pipelines[color_format] = self.device.create_pipeline(pipelines.description(
-                PipelineState(blend=COMPOSE_BLEND), shader=shader_source(), vertex_entry='screen_vertex', fragment_entry='compose_fragment',
+                PipelineState(blend=COMPOSE_BLEND), program=slang.module_program(self.device, 'oit', vertex='screen_vertex', fragment='compose_fragment'),
                 bind_groups=(self.GROUP,), color_format=color_format))
         return self._pipelines[color_format]
 

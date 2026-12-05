@@ -1,13 +1,13 @@
 """Screen-space reflections on WebGPU: the pyramid, the trace, the filter and the correction of one view's frames.
 
-The draws of :class:`~OpenGLContext.passes.screenspacereflections.ScreenSpaceReflections`, in WGSL, on the G-buffer of
+The draws of :class:`~OpenGLContext.passes.screenspacereflections.ScreenSpaceReflections`, in Slang, on the G-buffer of
 :mod:`OpenGLContext.passes.webgpugbuffer`:
 
-1. ``shaders/hiz.wgsl`` makes the nearest-depth pyramid of the frame's depth (:class:`WebGPUHiZ`), from half its size, a level a draw.
-2. ``shaders/ssr_trace.wgsl`` sends one ray a pixel at half resolution through it, and shades the hit with the previous frame's colour.
+1. ``shaders/slang/hiz.slang`` makes the nearest-depth pyramid of the frame's depth (:class:`WebGPUHiZ`), from half its size, a level a draw.
+2. ``shaders/slang/ssr_trace.slang`` sends one ray a pixel at half resolution through it, and shades the hit with the previous frame's colour.
    A hit is checked against the previous frame's pyramid.
-3. ``shaders/ssr_resolve.wgsl`` filters the rays, radiance and coverage together at the rays' size, and blends them with the frame before.
-4. ``shaders/ssr_apply.wgsl`` replaces the covered share of the image-based specular light by what the rays found.
+3. ``shaders/slang/ssr_resolve.slang`` filters the rays, radiance and coverage together at the rays' size, and blends them with the frame before.
+4. ``shaders/slang/ssr_apply.slang`` replaces the covered share of the image-based specular light by what the rays found.
 
 A frame with no frame before it traces nothing. The frame before is a :class:`~OpenGLContext.passes.webgpuframehistory.WebGPUFrameHistory`,
 which the pass shares with the other passes that read it, and its pyramid, which the pass keeps beside this frame's.
@@ -24,10 +24,10 @@ from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.passes import webgpuscene
 from OpenGLContext.passes.hiz import level_count
 from OpenGLContext.passes.screenspacereflections import DEFAULT_REACH, DEFAULT_THICKNESS, ITERATIONS, NEW_FRAME
-from OpenGLContext.passes.shadersource import wgsl_label, wgsl_source
 from OpenGLContext.passes.webgpuframehistory import WebGPUFrameHistory
 from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
+from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
     BindGroup, BindingLayout, Device, Frame, Pipeline, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
 )
@@ -41,7 +41,6 @@ BLOCK_BYTES = 3 * 64 + 3 * 16
 #: The formats the pass renders to besides the G-buffer's: the pyramid and the kept depth are 32-bit float, the rest 16-bit.
 FORMATS = (TextureFormat.R32_FLOAT, TextureFormat.RGBA16_FLOAT)
 
-_PREFIX = ('fullscreen.wgsl', 'octahedral.wgsl', 'gbuffer_view.wgsl')
 _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
 
 
@@ -76,17 +75,15 @@ class WebGPUHiZ:
 
     def __init__(self, device: Device) -> None:
         self._device = device
-        source = wgsl_source('fullscreen.wgsl', 'hiz.wgsl')
-        label = wgsl_label('fullscreen.wgsl', 'hiz.wgsl')
-        self._base = self._pipeline(source, 'hiz_base', BindingLayout(0, DEPTH, ShaderStages.FRAGMENT), label)
-        self._reduce = self._pipeline(source, 'hiz_reduce', BindingLayout(1, COLOUR, ShaderStages.FRAGMENT), label)
+        self._base = self._pipeline('hiz_base', BindingLayout(0, DEPTH, ShaderStages.FRAGMENT))
+        self._reduce = self._pipeline('hiz_reduce', BindingLayout(1, COLOUR, ShaderStages.FRAGMENT))
         self._texture: Optional[Texture] = None
         self._groups: dict[tuple[object, ...], BindGroup] = {}
 
-    def _pipeline(self, source: str, entry: str, binding: BindingLayout, label: str) -> Pipeline:
+    def _pipeline(self, entry: str, binding: BindingLayout) -> Pipeline:
         return self._device.create_pipeline(pipelines.description(
-            PipelineState(), shader=source, vertex_entry='screen_vertex', fragment_entry=entry, bind_groups=((binding,),),
-            color_format=TextureFormat.R32_FLOAT, label=label))
+            PipelineState(), program=slang.module_program(self._device, 'hiz', vertex='screen_vertex', fragment=entry),
+            bind_groups=((binding,),), color_format=TextureFormat.R32_FLOAT))
 
     @property
     def levels(self) -> int:
@@ -138,15 +135,12 @@ class WebGPUReflections:
         self._hizs = (WebGPUHiZ(device), WebGPUHiZ(device))
         self._hiz_index = 0
         rgba = TextureFormat.RGBA16_FLOAT
-        trace = (*_PREFIX, 'ssr_trace.wgsl')
-        resolve = (*_PREFIX, 'ssr_resolve.wgsl')
-        apply = (*_PREFIX, 'ssr_apply.wgsl')
-        self._trace = ScreenPass(device, wgsl_source(*trace), 'trace_fragment', (rgba,),
-                                 (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR), BLOCK_BYTES, label=wgsl_label(*trace), filter='linear')
-        self._resolve = ScreenPass(device, wgsl_source(*resolve), 'resolve_fragment', (rgba,),
-                                   (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED), BLOCK_BYTES, label=wgsl_label(*resolve), filter='linear')
-        self._apply = ScreenPass(device, wgsl_source(*apply), 'apply_fragment', (rgba, rgba),
-                                 (COLOUR, COLOUR, COLOUR, COLOUR, COLOUR, DEPTH, COLOUR), BLOCK_BYTES, label=wgsl_label(*apply))
+        self._trace = ScreenPass(device, 'ssr_trace', 'trace_fragment', (rgba,),
+                                 (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR), BLOCK_BYTES, filter='linear')
+        self._resolve = ScreenPass(device, 'ssr_resolve', 'resolve_fragment', (rgba,),
+                                   (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED), BLOCK_BYTES, filter='linear')
+        self._apply = ScreenPass(device, 'ssr_apply', 'apply_fragment', (rgba, rgba),
+                                 (COLOUR, COLOUR, COLOUR, COLOUR, COLOUR, DEPTH, COLOUR), BLOCK_BYTES)
         self._size: Optional[tuple[int, int]] = None
         self._textures: dict[str, Texture] = {}
         #: Which of the two filtered textures the next resolve writes, the other being the one before.
