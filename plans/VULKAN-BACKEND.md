@@ -84,7 +84,10 @@ Order of work:
 2. Memory suballocation, and barriers from declared pass inputs and outputs.
 3. The shader language, settled before new shaders are written (below).
 4. GPU-driven drawing. 2,000 distinct boxes take 52 ms a frame, which per-object
-   Python work is the likely cause of; profile before designing.
+   Python work is the likely cause of; profile before designing. It is the item
+   WebGPU and GL 4.3 or later would gain from too: one layout of instance and
+   material tables, a culling shader in Slang for WebGPU and Vulkan and in GLSL
+   for GL, and submission per API. macOS GL (4.1) has no compute.
 5. Ray-traced shadows, reflections and global illumination over the raster frame.
 6. What users install: a PyOpenGL release with `OpenGL.vk` and its `.pyi` stubs,
    and the shader compiler or its built output.
