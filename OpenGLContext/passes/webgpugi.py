@@ -1,12 +1,12 @@
 """Screen-space bounce light on WebGPU: the search, the filter and the correction of one view's frames.
 
-The draws of :class:`~OpenGLContext.passes.screenspacegi.ScreenSpaceGI`, in WGSL, on the G-buffer of :mod:`OpenGLContext.passes.webgpugbuffer`
+The draws of :class:`~OpenGLContext.passes.screenspacegi.ScreenSpaceGI`, in Slang, on the G-buffer of :mod:`OpenGLContext.passes.webgpugbuffer`
 and the colour of the frame before (:class:`~OpenGLContext.passes.webgpuframehistory.WebGPUFrameHistory`):
 
-1. ``shaders/ssgi_trace.wgsl`` searches two screen-space slices through each pixel at half the scene's size, and gathers the colour the
+1. ``shaders/slang/ssgi_trace.slang`` searches two screen-space slices through each pixel at half the scene's size, and gathers the colour the
    surfaces it sees had a frame ago.
-2. ``shaders/ssgi_resolve.wgsl`` filters the estimates, radiance and coverage together, and blends them with the frame before.
-3. ``shaders/ssgi_apply.wgsl`` replaces the covered share of the image-based diffuse light by the seen colour times the surface's diffuse
+2. ``shaders/slang/ssgi_resolve.slang`` filters the estimates, radiance and coverage together, and blends them with the frame before.
+3. ``shaders/slang/ssgi_apply.slang`` replaces the covered share of the image-based diffuse light by the seen colour times the surface's diffuse
    colour, and leaves the rest for ambient occlusion to scale.
 
 A frame with no frame before it gathers nothing. A pixel no lit draw wrote (surface class 0) is left as it was.
@@ -19,7 +19,6 @@ import numpy as np
 
 from OpenGLContext.passes import webgpuscene
 from OpenGLContext.passes.screenspacegi import DEFAULT_RADIUS, NEW_FRAME
-from OpenGLContext.passes.shadersource import wgsl_label, wgsl_source
 from OpenGLContext.passes.webgpuframehistory import WebGPUFrameHistory
 from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
@@ -30,7 +29,6 @@ __all__ = ['BLOCK_BYTES', 'DEFAULT_RADIUS', 'WebGPUGI', 'block']
 #: The bytes of the uniform block the draws read: two matrices and three vectors.
 BLOCK_BYTES = 2 * 64 + 3 * 16
 
-_PREFIX = ('fullscreen.wgsl', 'octahedral.wgsl', 'gbuffer_view.wgsl')
 _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
 
 
@@ -55,13 +53,12 @@ class WebGPUGI:
         self._device = device
         self.history = history
         rgba = TextureFormat.RGBA16_FLOAT
-        trace, resolve, apply = ((*_PREFIX, 'ssgi_%s.wgsl' % name) for name in ('trace', 'resolve', 'apply'))
-        self._trace = ScreenPass(device, wgsl_source(*trace), 'trace_fragment', (rgba,), (DEPTH, COLOUR, COLOUR, SAMPLED), BLOCK_BYTES,
-                                 label=wgsl_label(*trace), filter='linear')
-        self._resolve = ScreenPass(device, wgsl_source(*resolve), 'resolve_fragment', (rgba,), (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED),
-                                   BLOCK_BYTES, label=wgsl_label(*resolve), filter='linear')
-        self._apply = ScreenPass(device, wgsl_source(*apply), 'apply_fragment', (rgba, rgba),
-                                 (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), BLOCK_BYTES, label=wgsl_label(*apply))
+        self._trace = ScreenPass(device, 'ssgi_trace', 'trace_fragment', (rgba,), (DEPTH, COLOUR, COLOUR, SAMPLED), BLOCK_BYTES,
+                                 filter='linear')
+        self._resolve = ScreenPass(device, 'ssgi_resolve', 'resolve_fragment', (rgba,), (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED),
+                                   BLOCK_BYTES, filter='linear')
+        self._apply = ScreenPass(device, 'ssgi_apply', 'apply_fragment', (rgba, rgba),
+                                 (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), BLOCK_BYTES)
         self._size: Optional[tuple[int, int]] = None
         self._textures: dict[str, Texture] = {}
         self._write = 0
