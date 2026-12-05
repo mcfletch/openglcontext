@@ -978,7 +978,7 @@ class WebGPUDevice(Device):
             entries = []
             for slot in group:
                 if slot.kind not in _BINDING_ENTRY:
-                    raise DeviceUnavailable('WebGPU has no %s binding, only cube arrays' % (slot.kind.value,))
+                    raise DeviceUnavailable('WebGPU has no %s binding' % (slot.kind.value,))
                 key, description = _BINDING_ENTRY[slot.kind]
                 entry: dict[str, Any] = {'binding': slot.index, 'visibility': _stage_flags(slot.visibility),
                                          key: dict(description)}

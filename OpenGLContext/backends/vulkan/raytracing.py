@@ -227,7 +227,7 @@ class RayTracer:
                 made.normals.address, made.indices.address, (*material.base, material.metallic),
                 (*material.emissive, material.roughness), (1.0 if material.unlit else 0.0, 0.0, 0.0, 0.0))
         self._top = top_level(self.device, [
-            (made.structure, np.asarray(each.transform, dtype=np.float32), number)
+            (made.structure, np.asarray(each.transform, dtype=np.float32), number, 0xFF)
             for number, (made, each) in enumerate(zip(built, instances, strict=True))])
         # The normals live as long as the top level structure the hit shader reads them with.
         self._built = built

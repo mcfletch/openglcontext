@@ -50,7 +50,7 @@ from OpenGLContext.render.device import (
     ComputePassEncoder, ComputePipelineDescription, Device, DeviceClosed, DeviceUnavailable, FilterMode, Frame,
     GpuTimer, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, RayScene, Readback,
     RenderPassEncoder, Sampler, SamplerBinding, ShaderStage, Texture, TextureBinding, TextureFormat,
-    TextureUsage, WrapMode,
+    TextureTableBinding, TextureUsage, WrapMode,
 )
 
 log = logging.getLogger(__name__)
@@ -111,6 +111,10 @@ def choose_adapter(candidates: Sequence[tuple[Any, Any]], prefer: str = '') -> t
     return pool[0]
 
 
+#: The most textures a table slot of this device is made with; the descriptor pools are sized by it.
+TEXTURE_TABLE_LIMIT = 4096
+
+
 class VulkanDevice(Device):
     """A Vulkan device with one graphics and compute queue."""
 
@@ -149,6 +153,7 @@ class VulkanDevice(Device):
         self._programs: dict[ProgramDescription, _VulkanProgram] = {}
         self._descriptor_pools: list[Any] = []
         self._set_layouts: dict[tuple[BindingLayout, ...], Any] = {}
+        self.texture_table_size = _texture_table_size(physical, limits)
         self.family = self._queue_family(physical)
         self.handle = self._create_device(ray_tracing)
         self.queue = vk.vkGetDeviceQueue(self.handle, self.family, 0)
@@ -239,7 +244,9 @@ class VulkanDevice(Device):
         names = {each.extensionName.decode()
                  for each in vk.vkEnumerateDeviceExtensionProperties(self.physical, None)}
         vulkan13 = vk.VkPhysicalDeviceVulkan13Features(dynamicRendering=True, synchronization2=True)
-        vulkan12 = vk.VkPhysicalDeviceVulkan12Features(bufferDeviceAddress=True, pNext=vulkan13)
+        vulkan12 = vk.VkPhysicalDeviceVulkan12Features(
+            bufferDeviceAddress=True, shaderSampledImageArrayNonUniformIndexing=self.texture_table_size > 0,
+            pNext=vulkan13)
         chain: list[Any] = [vulkan13]
         extensions: list[str] = ['VK_KHR_swapchain'] if self.surface_platforms else []
         if 'VK_KHR_maintenance5' in names:
@@ -506,7 +513,7 @@ class VulkanDevice(Device):
                     raise ValueError('only a buffer binding takes a dynamic offset, not %s' % (slot.kind.value,))
                 kind = dynamic
             bindings.append(vk.VkDescriptorSetLayoutBinding(
-                binding=slot.index, descriptorType=kind, descriptorCount=1,
+                binding=slot.index, descriptorType=kind, descriptorCount=slot.count,
                 stageFlags=formats.stage_flags(slot.visibility)))
         found = self._set_layouts[key] = vk.vkCreateDescriptorSetLayout(
             self.handle, vk.VkDescriptorSetLayoutCreateInfo(pBindings=bindings))
@@ -612,7 +619,10 @@ class VulkanDevice(Device):
                else set()))
         pool = vk.vkCreateDescriptorPool(self.handle, vk.VkDescriptorPoolCreateInfo(
             flags=vk.VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, maxSets=256,
-            pPoolSizes=[vk.VkDescriptorPoolSize(type=kind, descriptorCount=2048) for kind in types]))
+            pPoolSizes=[vk.VkDescriptorPoolSize(
+                type=kind, descriptorCount=2048 + (8 * self.texture_table_size
+                                                   if kind == vk.VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE else 0))
+                for kind in types]))
         self._descriptor_pools.append(pool)
         return self._descriptor_set(pool, layout, owner)
 
@@ -657,6 +667,17 @@ class VulkanDevice(Device):
                 assert isinstance(texture, VulkanTexture)
                 write.pImageInfo = [vk.VkDescriptorImageInfo(
                     imageView=texture.sampled_view(slot.kind, entry.levels), imageLayout=texture.resting)]
+            elif isinstance(entry, TextureTableBinding):
+                if slot.kind is not BindingKind.TEXTURE_TABLE or len(entry.textures) > slot.count:
+                    raise ValueError('slot %d holds %d textures of a %s, and was given a table of %d'
+                                     % (number, slot.count, slot.kind.value, len(entry.textures)))
+                shown = []
+                for texture in entry.textures:
+                    assert isinstance(texture, VulkanTexture)
+                    shown.append(vk.VkDescriptorImageInfo(
+                        imageView=texture.sampled_view(BindingKind.TEXTURE), imageLayout=texture.resting))
+                write.descriptorCount = slot.count
+                write.pImageInfo = shown + shown[:1] * (slot.count - len(shown))
             elif isinstance(entry, AccelerationBinding):
                 scene = entry.scene
                 assert isinstance(scene, VulkanRayScene)
@@ -741,6 +762,17 @@ class _Block:
 
     memory: Any
     view: Any
+
+
+def _texture_table_size(physical: Any, limits: Any) -> int:
+    """The most textures one slot of ``physical`` holds for a shader to index freely; 0 where it indexes none so."""
+    found = vk.VkPhysicalDeviceVulkan12Features()
+    vk.vkGetPhysicalDeviceFeatures2(physical, vk.VkPhysicalDeviceFeatures2(pNext=found))
+    if not found.shaderSampledImageArrayNonUniformIndexing:
+        return 0
+    # Room is left under the stage's limit for the textures a pass binds beside its table.
+    room = min(int(limits.maxPerStageDescriptorSampledImages), int(limits.maxDescriptorSetSampledImages)) - 64
+    return max(0, min(room, TEXTURE_TABLE_LIMIT))
 
 
 def _mark_used(resource: object, number: int) -> None:

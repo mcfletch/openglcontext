@@ -83,15 +83,13 @@ def bottom_level(device: Any, positions: np.ndarray, indices: np.ndarray) -> tup
     return made, vertices, corners
 
 
-def top_level(device: Any, placed: Sequence[tuple[Structure, np.ndarray, int]]) -> Structure:
-    """The structure of ``(bottom level, row-vector 4x4 transform, 24-bit data)`` placements; it may be empty."""
+def top_level(device: Any, placed: Sequence[tuple[Structure, np.ndarray, int, int]]) -> Structure:
+    """The structure of ``(bottom level, row-vector 4x4 transform, 24-bit data, 8-bit mask)`` placements; it may be empty."""
     records = (vk.VkAccelerationStructureInstanceKHR * max(len(placed), 1))()
-    for number, (below, transform, data) in enumerate(placed):
-        if not 0 <= data < 1 << 24:
-            raise ValueError('the data of a placement is 24 bits, not %d' % (data,))
+    for number, (below, transform, data, mask) in enumerate(placed):
         records[number] = vk.VkAccelerationStructureInstanceKHR(
             transform=vk.VkTransformMatrixKHR(matrix=np.asarray(transform, dtype=np.float32).T[:3]),
-            instanceCustomIndex=data, mask=0xFF,
+            instanceCustomIndex=data, mask=mask,
             flags=vk.VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR,
             accelerationStructureReference=below.address)
     inputs = device.create_buffer(
@@ -103,7 +101,7 @@ def top_level(device: Any, placed: Sequence[tuple[Structure, np.ndarray, int]]) 
                 data=vk.VkDeviceOrHostAddressConstKHR(deviceAddress=inputs.address))))
     # The structures below are held as long as the one that names them.
     return Structure(device, vk.VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, geometry, len(placed),
-                     [inputs, *(below for below, _transform, _data in placed)])
+                     [inputs, *(below for below, _transform, _data, _mask in placed)])
 
 
 class VulkanRayScene(RayScene):
@@ -122,7 +120,7 @@ class VulkanRayScene(RayScene):
         """Place the scene's geometry; True where the top level structure was built again."""
         self.device.alive()
         signature = tuple(
-            (each.geometry, np.asarray(each.transform, dtype=np.float32).tobytes(), each.data) for each in placements)
+            (each.geometry, np.asarray(each.transform, dtype=np.float32).tobytes(), each.data, each.mask) for each in placements)
         if self.structure is not None and signature == self._signature:
             return False
         placed = []
@@ -131,7 +129,7 @@ class VulkanRayScene(RayScene):
             if below is None:
                 below = self._below[each.geometry] = bottom_level(
                     self.device, each.geometry.positions, each.geometry.indices)[0]
-            placed.append((below, np.asarray(each.transform, dtype=np.float32), each.data))
+            placed.append((below, np.asarray(each.transform, dtype=np.float32), each.data, each.mask))
         self.structure = top_level(self.device, placed)
         self._signature = signature
         return True
