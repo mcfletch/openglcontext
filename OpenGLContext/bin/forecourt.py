@@ -222,12 +222,12 @@ class Forecourt:
                 point[1] -= sag * 4.0 * fraction * (1.0 - fraction)
                 kind = (number + 2 * string) % len(BULB_COLOURS)
                 light = basenodes.PointLight(
-                    location=(float(point[0]), float(point[1]), float(point[2])), color=BULB_COLOURS[kind], intensity=1.8,
-                    attenuation=(0.0, 0.0, 1.0), radius=7.0)
+                    location=(float(point[0]), float(point[1]), float(point[2])), color=BULB_COLOURS[kind], intensity=0.6,
+                    attenuation=(0.0, 0.0, 1.0), radius=30.0)
                 self.bulbs.append(light)
                 scene.append(light)
                 scene.append(basenodes.Transform(translation=(float(point[0]), float(point[1]), float(point[2])), children=[
-                    basenodes.Shape(geometry=basenodes.Sphere(radius=0.07), appearance=looks[kind])]))
+                    basenodes.Shape(geometry=basenodes.Sphere(radius=0.07), appearance=looks[kind], castShadow=False)]))
         for x in (-14.0, 14.0):
             for y, z in ((4.4, 9.0), (4.0, 14.0), (3.6, 19.0)):
                 scene.append(basenodes.Transform(translation=(x, y / 2, z), children=[
