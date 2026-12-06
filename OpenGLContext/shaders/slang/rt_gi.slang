@@ -1,14 +1,16 @@
 // Diffuse global illumination traced by ray query, at half resolution (passes/webgpuraygi.py): a ray from each pixel over
 // the cosine-weighted hemisphere of its normal, and the light that arrives along it.  A ray is first walked through the
-// nearest-depth pyramid of the frame's depth; where it meets a surface the screen shows, from the front, the colour the frame
+// nearest-depth pyramid of the frame's depth; where it meets the front of a surface the screen shows, the colour the frame
 // before gave that surface is the light.  A ray that leaves the screen, finds only the back of what the screen shows or
-// passes behind it is traced against the frame's ray scene, and a hit there takes the colour of the frame before where it
-// was on screen and is shaded where the ray meets it elsewhere (_rt_hit.slang): its emission, the frame's lights with a ray
-// toward each that casts, and the environment.  A ray that leaves the scene, or goes farther than the range, brings the
-// environment's diffuse light from its direction, so that a surface nothing stands near is lit as the environment alone lights it.
+// passes behind it is traced against the frame's ray scene.  A hit there that was on the screen a frame ago takes the colour it
+// had.  Any other hit is shaded where the ray meets it (_rt_hit.slang): its emission, the frame's lights with a ray toward each
+// that casts, the share of the environment that reaches it, and the light the pixel the ray left received a frame ago, times the
+// hit's diffuse colour, for what the hit receives from the surfaces about it.  A ray that leaves the scene, or goes farther than
+// the range, brings the environment's diffuse light from its direction, so that a surface nothing stands near is lit as the
+// environment alone lights it.
 //
 // The output is the mean radiance of the rays, times the intensity, in rgb, and 1 in alpha where a pixel was traced.
-// ao_resolve.slang filters and accumulates it, and ssgi_apply.slang takes the image-based diffuse light out of the lit colour
+// rt_gi_resolve.slang filters and accumulates it, and ssgi_apply.slang takes the image-based diffuse light out of the lit colour
 // and puts the diffuse colour times this in its place.
 //
 // Pixels and `uv` are counted from the bottom as _gbuffer_view.slang says; the previous frame's textures are read with
@@ -94,15 +96,9 @@ bool screen_hit(float3 start, float3 direction, out float3 colour) {
 // chosen by `u`: the share of the points whose ray goes the whole range is the share of the environment's diffuse light that
 // reaches the surface.
 float environment_reaches(float3 position, float3 normal, float2 u) {
-    float3 up = float3(1.0, 0.0, 0.0);
-    if (abs(normal.y) < 0.99) up = float3(0.0, 1.0, 0.0);
-    float3 tangent = normalize(cross(up, normal));
-    float3 bitangent = cross(normal, tangent);
-    float across = sqrt(u.x);
-    float turn = 2.0 * PI * u.y;
     RayDesc ray;
     ray.Origin = position + normal * ray_view.reach.x;
-    ray.Direction = across * cos(turn) * tangent + across * sin(turn) * bitangent + sqrt(max(1.0 - u.x, 0.0)) * normal;
+    ray.Direction = cosine_direction(normal, u);
     ray.TMin = 0.0;
     ray.TMax = ssr.params.w;
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> query;
