@@ -3221,10 +3221,10 @@ class WebGPUPass:
 
     def stores(self, device: Device) -> bool:
         """Whether the view being prepared draws its static pooled shapes from the store: on a device that makes
-        multi-draws, a view in which none of them has a state of its own, and that no pick or capture reads."""
+        multi-draws, a view in which none of them has a state of its own, and that no pick reads."""
         sources = self._sources
         plain = sources is None or (not sources[0] and not sources[1] and sources[2] is None and not sources[3])
-        return (device.multi_draw and plain and not self._capturing and not self._picking and self._wire is None
+        return (device.multi_draw and plain and not self._picking and self._wire is None
                 and not self._scopes and not self._environment_scope and self.instancing_enabled())
 
     def storable(self, static: _Static, shape: Any) -> bool:
