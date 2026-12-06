@@ -299,6 +299,14 @@ bounce light is not darkened twice. What ambient occlusion still scales is the s
 replace where they are on. ``rayTracedOcclusion`` traces rays of its own for that; leave it off with ``rayTracedGI``
 unless the specular occlusion of a surface without reflections is wanted.
 
+On a Radeon 8060S through Mesa, drawing 3840 by 2160 from 1920 by 1080 (``temporalAA='taau'``, ``renderScale=0.5``) in the
+courtyard of the Khronos Sponza under a sun, with traced shadows and reflections, one ray a traced pixel, the graphics
+card's time (timestamp queries) is 0.05 ms for the pyramid, 5.1 ms for the rays, 1.4 ms for the filter and 0.3 ms for the
+correction: 6.9 ms. The frame takes 13.9 ms with the traced bounce light, 11.4 ms with traced occlusion in its place, and
+15.7 ms with both. In a street of the ``opengl_towns`` fantasy city at dusk, walked at 15 m/s with traced shadows, reflections and
+occlusion, a frame takes 12.8 ms without the traced bounce light and 20.5 ms with it. ``rayTracedGIRays`` multiplies the cost of the rays, and the cost of a ray grows with the size of the ray scene and with how far
+the ray goes before it hits something or leaves.
+
 Limits:
 
 * Normal, occlusion and light maps, the light probe grid, local fog and the scene's fog, and the material extensions
