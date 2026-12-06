@@ -443,6 +443,8 @@ The budget is for a whole frame, across every view.
        Vulkan, of the pixels the frame is drawn at where ``temporalAA`` is
        ``taau``). A frame's drawn
        tiles are budgeted to half the atlas, and its shelves pack that half.
+       0.25 where ``api='vulkan'`` traces shadows, whose mirror views trace
+       per fragment.
    * - ``reflectionMilliseconds``
      - ``OPENGLCONTEXT_REFLECTION_MS``
      - 0 (none)
