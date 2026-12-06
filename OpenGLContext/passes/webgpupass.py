@@ -879,6 +879,25 @@ def _glowing(draws: Iterable['_Draw'], threshold: float) -> Optional[webgpuemitt
                                       np.stack([emissive for _mesh, _world, emissive in found]).astype(np.float64), threshold)
 
 
+def _glowing_instances(draws: Iterable['_Draw'], threshold: float) -> Optional[webgpuemitters.Emitters]:
+    """The lights of the shapes drawn as instances among ``draws`` that glow: the records of an unskinned draw hold each instance's place and material."""
+    found: list[Optional[webgpuemitters.Emitters]] = []
+    floats = webgpuscene.OBJECT_BYTES // 4
+    for draw in draws:
+        if draw.skin is not None or draw.ray_worlds is None or draw.instance_blocks is None or not len(draw.ray_worlds):
+            continue
+        records = np.frombuffer(draw.instance_blocks, np.float32).reshape(-1, floats)[:len(draw.ray_worlds)]
+        emissive = records[:, 36:39]
+        glowing = np.nonzero(emissive.max(axis=1) >= threshold)[0]
+        if not len(glowing):
+            continue
+        box = np.array(draw.mesh.box(), dtype=np.float64)
+        worlds = np.asarray(draw.ray_worlds, dtype=np.float64).reshape(-1, 4, 4)[glowing]
+        found.append(webgpuemitters.emitters_of(worlds, np.tile(box[:3], (len(glowing), 1)), np.tile(box[3:], (len(glowing), 1)),
+                                                emissive[glowing].astype(np.float64), threshold))
+    return webgpuemitters.joined(*found)
+
+
 def _world_of(draw: _Draw) -> np.ndarray:
     """The world matrix a draw was placed with this frame."""
     world = draw.world
@@ -2392,7 +2411,7 @@ class WebGPUPass:
         screen_space = any(options)
         bloom = self._capture_hdr or glow or resolved_at is not None or screen_space
         target_size = window if resolved_at is None else resolved_at
-        emitted = self.emissive_lights(context, draws)
+        emitted = self.emissive_lights(context, draws, crowd_draws)
         frame_clip = (webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped'
                       else webgpuscene.webgpu_clip(clip_projection))
         frame_view = (0.0, 0.0, 0.0, 0.0) if part is None else webgpuparts.area_of(part, window[1])
@@ -5436,12 +5455,12 @@ class WebGPUPass:
         self._groups = kept
         self._asked = {key: self._asked[key] for key in self._groups}
 
-    def emissive_lights(self, context: Any, draws: list['_Draw']) -> Optional[webgpuemitters.Emitters]:
-        """The lights of the shapes that glow (``emissiveLights``): those the static store holds, from its columns, and the frame's other opaque meshes."""
+    def emissive_lights(self, context: Any, draws: list['_Draw'], crowd_draws: list['_Draw']) -> Optional[webgpuemitters.Emitters]:
+        """The lights of the shapes that glow (``emissiveLights``): those the static store holds, from its columns, and the frame's other opaque meshes, among them the shapes drawn as instances."""
         if not renderoptions.flag(context, 'emissiveLights', renderoptions.env_flag_once('OPENGLCONTEXT_EMISSIVE_LIGHTS', False)):
             return None
         threshold = renderoptions.number(context, 'emissiveLightThreshold', renderoptions.env_number_once('OPENGLCONTEXT_EMISSIVE_THRESHOLD', 1.0))
-        return webgpuemitters.joined(self._store.emitters(threshold), _glowing(draws, threshold))
+        return webgpuemitters.joined(self._store.emitters(threshold), _glowing(draws, threshold), _glowing_instances(crowd_draws, threshold))
 
     def upload_lights(self, device: Device, stack: list['_Planned']) -> None:
         """Write the lights and tile lists of ``stack``'s views, and tell each view's frame block where they are."""

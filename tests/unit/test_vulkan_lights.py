@@ -10,7 +10,7 @@ pytest.importorskip('OpenGL.vk')
 from OpenGLContext.passes import webgpulights, webgpurayshadows  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
-from OpenGLContext.scenegraph.basenodes import PointLight, Shape, Sphere, Transform  # noqa: E402 after the skip
+from OpenGLContext.scenegraph.basenodes import Box, PointLight, Shape, Sphere, Transform  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_light_scenes as scenes  # noqa: E402 after the skip
@@ -216,6 +216,14 @@ class TestEmissiveLights:
             drawn_image(context)
             after = webgpu_pass(context).prepare(context).view_lights.rows[:, webgpulights.POSITION]
         assert np.allclose(np.linalg.norm(after - before, axis=1), 2.0, atol=1e-4)
+
+    def test_identical_shapes_drawn_as_instances_each_light(self):
+        """Five boxes of one material and size are drawn as one instanced draw, and each is a light."""
+        look = scenes.neon_appearance((0.1, 1.0, 0.2), 6.0)
+        boxes = [Transform(translation=(x, 1.0, 1.0), children=[Shape(geometry=Box(size=(0.5, 0.5, 0.5)), appearance=look)])
+                 for x in (-3.0, -1.5, 0.0, 1.5, 3.0)]
+        base = planned_lights(scenes.neon_street(), emissiveLights=True).count
+        assert planned_lights([*scenes.neon_street(), *boxes], emissiveLights=True).count == base + 5
 
     def test_a_glowing_sphere_is_one_light(self):
         children = scenes.neon_street()

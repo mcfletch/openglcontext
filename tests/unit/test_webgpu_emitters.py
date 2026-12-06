@@ -113,9 +113,9 @@ class TestRows:
     def test_the_rows_of_a_frame_without_traced_shadows_are_not_sampled(self):
         assert found().rows(np.eye(4), sampled=False)[0, 22] == 0.0
 
-    def test_a_point_beside_the_shape_is_lit_no_more_than_one_on_it(self):
+    def test_a_point_nearer_a_light_than_its_part_is_long_is_lit_as_if_it_were_that_far(self):
         row = found().rows(np.eye(4))
-        assert row[0, lights.FLOOR] == pytest.approx(0.25)
+        assert row[0, lights.FLOOR] == pytest.approx(1.0)
 
     def test_the_rows_of_no_lights_are_empty(self):
         made = emitters.Emitters(np.zeros((0, 3)), np.zeros((0, 3)), np.zeros(0), np.zeros(0))

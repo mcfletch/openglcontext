@@ -216,8 +216,8 @@ A shape of extents ``a``, ``b`` and ``c`` in world units is taken to emit like a
 surface ``S = 2(ab + bc + ca)``. The light's colour is ``L`` and its intensity ``S / 4``, the area the body shows on average, so a point at
 distance ``d`` that faces the shape is lit by ``L S / (4 d^2)`` (``webgpuemitters.py``). A shape longer than it is wide is divided along
 its longest side into one light for each width of it, at most 16, which share the intensity equally. A light's source radius is half the
-larger of a part's length and the shape's greatest width; the square of it is the light's attenuation floor, so a point beside a shape is lit
-no more than a point on it.
+larger of a part's length and the shape's greatest width. The light's attenuation floor is the square of twice the radius: a point nearer
+the light than that is lit as if it were that far off, so the lights of a strip do not show as spots on a surface beside it.
 
 Where ``rayTracedShadows`` is on, the lights are sampled lights (:ref:`vulkan-sampled-shadows`) with soft traced shadows, each ray aimed at
 a point of its light's source. Without it the lights cast no shadow. A shape held by the static store lights from the store's columns of
