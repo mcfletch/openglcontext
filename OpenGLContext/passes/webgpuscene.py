@@ -29,7 +29,7 @@ from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3dnodes
 
 __all__ = [
-    'BACKGROUND_LAYOUT', 'FRAME_BYTES', 'LightRecord', 'MAX_LIGHTS', 'OBJECT_BYTES', 'VERTEX_FLOATS',
+    'BACKGROUND_LAYOUT', 'FRAME_BYTES', 'LAYER_LIGHTS', 'LIGHT_BYTES', 'LIGHT_INFO_OFFSET', 'LightRecord', 'NO_TILES', 'OBJECT_BYTES', 'VERTEX_FLOATS',
     'VERTEX_LAYOUT', 'Walked', 'has_headlight', 'light_records', 'matrix_bytes',
     'normal_matrix_bytes', 'pack_frame', 'pack_object', 'scene_ambient', 'texture_texels',
     'vertex_data', 'walk', 'webgpu_clip', 'background_mesh', 'fog_parameters',
@@ -41,11 +41,12 @@ __all__ = [
     'CASTER_BYTES', 'caster_groups', 'caster_views', 'content_key', 'mirrored', 'object_head_rows', 'placed_blocks', 'turned_front_face',
     'FACE_INDICES', 'FACE_LAYOUT', 'SKYBOX_INDICES', 'SKYBOX_LAYOUT', 'SKYBOX_POSITIONS', 'face_vertices',
     'half_panorama', 'panorama_tail', 'SceneWalk', 'StructureWatch', 'box_corners', 'cube_face_clip', 'world_corners', 'box_weights',
-    'NO_GLASS', 'pack_glass',
+    'NO_GLASS', 'pack_glass', 'frame_area', 'with_light_info',
 ]
 
-#: Lights the shader holds; ``shaders/slang/pbr_lit.slang`` declares the same.
-MAX_LIGHTS = 8
+#: Lights the block of a layer node (particles, terrain, vegetation, volumes) holds; the node is given the strongest of a frame's.
+#: The lit surface reads its lights from a buffer that holds as many as the scene has (:mod:`~OpenGLContext.passes.webgpulights`).
+LAYER_LIGHTS = 8
 
 #: Position, normal, texture coordinates and colour of a vertex, in floats.
 VERTEX_FLOATS = 12
@@ -94,9 +95,15 @@ MAPPING_BYTES = 16 + 8 * 16 + 2 * 16 + webgpumaterial.EXTENSION_BYTES + webgpula
 #: Two matrices and five vectors: the shader's ``Object``.  The last vector is the draw's scope: x, the lights that
 #: do not light it (:func:`scoped_tail`).
 OBJECT_BYTES = 2 * 64 + 5 * 16
-#: The projection, the fill and display vectors, and the lights: ``Frame``.
-_LIGHT_BYTES = 6 * 16
-FRAME_BYTES = 64 + 5 * 16 + 64 + 16 + MAX_LIGHTS * _LIGHT_BYTES + webgpulayers.PROJECTOR_BYTES + 3 * 16
+#: One light as the shader's ``Light`` holds it.
+LIGHT_BYTES = 6 * 16
+#: The projection, the fill and display vectors, where the view's lights are in the light buffer (``light_info``), the projectors and
+#: the view's rectangle: ``Frame``.
+FRAME_BYTES = 64 + 5 * 16 + 64 + 16 + 16 + webgpulayers.PROJECTOR_BYTES + 3 * 16
+#: Where ``Frame.light_info`` starts: after the projection, the five vectors, the matrix and the ``x3d`` vector.
+LIGHT_INFO_OFFSET = 64 + 5 * 16 + 64 + 16
+#: ``light_info.y`` of a view whose pixels read every light of its list in turn, with no tile lists.
+NO_TILES = 0xFFFFFFFF
 
 
 def webgpu_clip(projection: Any) -> np.ndarray:
@@ -619,6 +626,10 @@ class LightRecord:
     cutoff_angle: float = 0.785
     #: X3D's ``ambientIntensity``: the share of the colour a light adds to a Material's ambient term.
     ambient: float = 0.0
+    #: Whether the light's shadow is one ray a pixel toward a light chosen from those that reach the pixel, in place of a ray of its own.
+    sampled: bool = False
+    #: The radius of the sphere the light is emitted from, in eye-space units; a sampled shadow ray goes to a point of it.
+    source_radius: float = 0.0
 
     def pack(self) -> bytes:
         rows = [
@@ -627,7 +638,7 @@ class LightRecord:
             (*self.position, 1.0),
             (*self.direction, 0.0),
             (*self.attenuation, self.light_range),
-            (self.beam_width, self.cutoff_angle, 0.0, 0.0),
+            (self.beam_width, self.cutoff_angle, 1.0 if self.sampled else 0.0, self.source_radius),
         ]
         return np.array(rows, dtype=np.float32).tobytes()
 
@@ -721,7 +732,7 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
                hdr: bool = False, x3d: Sequence[float] = (0.0, 0.0, 0.0, 0.0),
                projectors: bytes = webgpulayers.NO_PROJECTORS, view: Sequence[float] = (0.0, 0.0, 0.0, 0.0),
                target: Sequence[float] = (0.0, 0.0), fill: Sequence[float] = (0.0, 0.0, 0.0, 0.0),
-               lod_bias: float = 0.0) -> bytes:
+               lod_bias: float = 0.0, more_lights: int = 0) -> bytes:
     """The frame's ``Frame`` block: projection, fill light, display settings, fog and lights.
 
     ``document`` says the scene is drawn by X3D's rules, which tone-maps what a
@@ -737,28 +748,43 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
     is :func:`~OpenGLContext.passes.webgpulayers.pack_projectors`'s answer.  ``view`` is the rectangle of the target the frame is drawn into,
     ``(x, y, width, height)`` from its top left, and ``target`` the target's size, which a transmissive draw and the scatter buffer
     are read by; a ``view`` of zeros is the whole target.  ``fill`` is the colour the view is cleared to.  ``lod_bias`` is added to the
-    mip level the material's maps are read at.
+    mip level the material's maps are read at.  ``more_lights`` is how many lights the light buffer holds after ``lights``.
     """
-    held = list(lights)[:MAX_LIGHTS]
+    held = list(lights)
     mode, density, colour = fog if fog is not None else (0, 0.0, (0.0, 0.0, 0.0))
     head = np.array([
         (float(ambient[0]), float(ambient[1]), float(ambient[2]), 1.0 if document else 0.0),
-        (float(exposure), float(tone_curve), 1.0 if linear else 0.0, float(len(held))),
+        (float(exposure), float(tone_curve), 1.0 if linear else 0.0, float(len(held) + more_lights)),
         (float(colour[0]), float(colour[1]), float(colour[2]), float(density)),
         (float(mode), float(viewport[0]), float(viewport[1]), 1.0 if hdr else 0.0),
         (float(ibl[0]), float(ibl[1]), float(ibl[2]), float(ibl[3])),
     ], dtype=np.float32).tobytes()
     head += matrix_bytes(np.eye(4) if eye_to_world is None else eye_to_world)
     head += np.array([tuple(float(v) for v in x3d)], dtype=np.float32).tobytes()
-    packed = b''.join(light.pack() for light in held)
-    packed += bytes(_LIGHT_BYTES * (MAX_LIGHTS - len(held)))
-    area = tuple(float(v) for v in view)
-    if not any(area):
-        area = (0.0, 0.0, float(target[0]), float(target[1]))
-    block = matrix_bytes(clip) + head + packed + projectors + np.array(
+    light_info = np.array([(0, NO_TILES, 0, 0)], dtype=np.uint32).tobytes()
+    area = frame_area(view, target)
+    block = matrix_bytes(clip) + head + light_info + projectors + np.array(
         [area, (float(target[0]), float(target[1]), float(lod_bias), 0.0), tuple(float(v) for v in fill)], dtype=np.float32).tobytes()
     assert len(block) == FRAME_BYTES
     return block
+
+
+def frame_area(view: Sequence[float], target: Sequence[float]) -> tuple[float, float, float, float]:
+    """The rectangle a view is drawn into, ``(x, y, width, height)`` from the target's top left: ``view``, or the whole ``target`` where ``view`` is zeros."""
+    area = (float(view[0]), float(view[1]), float(view[2]), float(view[3]))
+    if not any(area):
+        return (0.0, 0.0, float(target[0]), float(target[1]))
+    return area
+
+
+def with_light_info(block: bytes, first: int, tile_base: int = NO_TILES, grid_width: int = 0) -> bytes:
+    """``block``, a frame's block, told where its lights are in the light buffer.
+
+    ``first`` is the buffer's index of the view's first light, ``tile_base`` the index in the tile buffer of the view's tile lists
+    (:data:`NO_TILES` for a view whose pixels read all its lights) and ``grid_width`` the tiles of a row of them.
+    """
+    info = np.array([(first, tile_base, grid_width, 0)], dtype=np.uint32).tobytes()
+    return block[:LIGHT_INFO_OFFSET] + info + block[LIGHT_INFO_OFFSET + 16:]
 
 
 def x3d_shading(shading: str, color_space: str) -> tuple[float, float, float, float]:

@@ -1,0 +1,262 @@
+"""The lights of a Vulkan or WebGPU frame: how many the scene may have, and which of them reach a pixel.
+
+A frame's lights are records in a storage buffer (:data:`~OpenGLContext.passes.webgpuscene.LIGHT_BYTES` each) that holds as
+many as the scene has; the limit is the device's storage buffer range.  A view with more than :data:`TILED_FROM` lights is
+divided into tiles of :data:`TILE` pixels square, and each tile lists the lights whose reach touches it.  A lit pixel shades
+by the lights of its tile.  A view with fewer lights has no tile lists and a pixel shades by all of them.
+
+A light reaches as far as its colour, intensity and attenuation leave a contribution of at least :data:`CUTOFF`, its ``range``
+or its ``radius`` where the light sets one.  A directional light, and a point or spot light that nothing attenuates, reach every
+pixel and are in every tile's list ahead of the others.  The tile lists of a view take at most :data:`TILE_WORDS` words in all;
+past that a tile keeps its strongest lights.
+
+Everything here is NumPy over arrays and names no device.
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Optional
+
+import numpy as np
+
+from OpenGLContext.passes.webgpuscene import NO_TILES, LightRecord
+
+__all__ = ['CUTOFF', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows',
+           'importance', 'importances', 'reach', 'reaches', 'rows_of', 'strongest', 'view_lights']
+
+#: The side of a tile in pixels; ``TILE_SIZE`` in ``shaders/slang/_lit_frame.slang`` is the same.
+TILE = 32
+#: The words the tile lists of one view may take (a start word for each tile and a word for each light a tile lists).
+TILE_WORDS = 1 << 24
+#: The least lights a tile may list however many tiles the view has.
+_TILE_FLOOR = 32
+#: A view with more lights than this is tiled.
+TILED_FROM = 8
+#: The radiance, in the light's own units, below which a light is taken to reach nothing: under half a level of an 8-bit
+#: channel after the surface's colour and the 1/pi of Lambert's law.
+CUTOFF = 1.0 / 512.0
+
+#: The lights a draw's light scope (X3D's ``global`` field) can leave off it: a bit each of the draw's scope word, below the texture projectors'.
+SCOPED_LIGHTS = 16
+
+_KIND_DIRECTIONAL = 1
+
+
+#: The columns of a light's row, the floats of :meth:`~OpenGLContext.passes.webgpuscene.LightRecord.pack` in order.
+KIND, INTENSITY, RADIUS, FLOOR = 0, 1, 2, 3
+COLOUR, AMBIENT = slice(4, 7), 7
+POSITION = slice(8, 11)
+ATTENUATION, RANGE = slice(16, 19), 19
+#: The floats of a light's row.
+ROW_FLOATS = 24
+
+
+def rows_of(records: Sequence[LightRecord]) -> np.ndarray:
+    """``records`` as an ``(n, ROW_FLOATS)`` array of the floats the light buffer holds."""
+    if not records:
+        return np.zeros((0, ROW_FLOATS), dtype=np.float32)
+    return np.frombuffer(b''.join(each.pack() for each in records), dtype=np.float32).reshape(-1, ROW_FLOATS)
+
+
+def importances(rows: np.ndarray) -> np.ndarray:
+    """The brightest channel of each light's colour times its intensity: how strongly it lights a surface it touches at a metre's distance."""
+    peak: np.ndarray = rows[:, COLOUR].max(axis=1).astype(np.float64) * rows[:, INTENSITY] * np.maximum(1.0, rows[:, AMBIENT])
+    return peak
+
+
+def reaches(rows: np.ndarray, cutoff: float = CUTOFF) -> np.ndarray:
+    """How far in eye-space units each light's contribution is at least ``cutoff``: infinite for a light that attenuation does not end.
+
+    A light's ``range`` and ``radius``, where set, end it earlier, and a light of no brightness reaches nowhere.
+    """
+    peak = importances(rows)
+    constant, linear, quadratic = (rows[:, ATTENUATION][:, at].astype(np.float64) for at in range(3))
+    wanted = peak / cutoff
+    with np.errstate(divide='ignore', invalid='ignore', over='ignore'):
+        discriminant = linear * linear - 4.0 * quadratic * (constant - wanted)
+        by_square = (-linear + np.sqrt(np.maximum(discriminant, 0.0))) / (2.0 * quadratic)
+        by_line = (wanted - constant) / linear
+    distance = np.where(quadratic > 0.0, np.where(discriminant >= 0.0, by_square, 0.0),
+                        np.where(linear > 0.0, by_line, np.where(constant <= wanted, np.inf, 0.0)))
+    # attenuation never exceeds 1 / its floor, so a light whose brightest point is under the cutoff reaches nowhere
+    distance = np.where(peak / np.maximum(rows[:, FLOOR].astype(np.float64), 1e-4) < cutoff, 0.0, distance)
+    for column in (RANGE, RADIUS):
+        limit = rows[:, column].astype(np.float64)
+        distance = np.where(limit > 0.0, np.minimum(distance, limit), distance)
+    distance = np.where(rows[:, KIND] == _KIND_DIRECTIONAL, np.inf, np.where(peak <= 0.0, 0.0, distance))
+    return np.maximum(distance, 0.0)
+
+
+def importance(record: LightRecord) -> float:
+    """:func:`importances` of one record."""
+    return float(importances(rows_of([record]))[0])
+
+
+def reach(record: LightRecord, cutoff: float = CUTOFF) -> float:
+    """:func:`reaches` of one record."""
+    return float(reaches(rows_of([record]), cutoff)[0])
+
+
+def strongest(records: Sequence[LightRecord], count: int) -> list[LightRecord]:
+    """The ``count`` most important of ``records``, in their own order; directional lights count as the most."""
+    if len(records) <= count:
+        return list(records)
+    rows = rows_of(records)
+    ranked = np.lexsort((np.arange(len(records)), -importances(rows), rows[:, KIND] != _KIND_DIRECTIONAL))
+    return [records[at] for at in sorted(ranked[:count].tolist())]
+
+
+@dataclass
+class LightTiles:
+    """A view's tile lists: a word for the start of each tile's list and one past the last, then the lists, tiles in rows from the top."""
+
+    #: Tiles across and down.
+    grid: tuple[int, int]
+    #: The words the shader reads: ``tiles + 1`` starts (counted from the first word), then the lights of each tile in turn.
+    words: np.ndarray
+    #: Lights that did not fit the budget of a tile that reaches them, summed over the tiles.
+    dropped: int = 0
+
+    @property
+    def tiles(self) -> int:
+        return self.grid[0] * self.grid[1]
+
+    def lights_of(self, x: int, y: int) -> list[int]:
+        """The light indices tile ``(x, y)`` lists."""
+        tile = y * self.grid[0] + x
+        return [int(each) for each in self.words[self.words[tile]:self.words[tile + 1]]]
+
+
+@dataclass
+class ViewLights:
+    """The lights of one view as the buffers hold them: a row of floats each, and the tile lists where the view is tiled."""
+
+    rows: np.ndarray
+    tiles: Optional[LightTiles] = None
+
+    @property
+    def count(self) -> int:
+        return len(self.rows)
+
+    @property
+    def records(self) -> bytes:
+        return self.rows.tobytes()
+
+    @property
+    def tile_base(self) -> int:
+        return NO_TILES if self.tiles is None else 0
+
+
+def _screen_rects(centres: np.ndarray, radii: np.ndarray, clip: np.ndarray, area: tuple[float, float, float, float],
+                  grid: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
+    """The tiles each sphere (eye-space ``centres`` and ``radii``) can touch, as ``(n, 4)`` first and last columns and rows, and which are on screen.
+
+    The rectangle is that of the sphere's eye-space box over its range of depths, which contains the sphere's own;
+    a projection of any other form than a perspective or an orthographic one has every sphere touch every tile.
+    """
+    count = len(centres)
+    whole = np.tile(np.array([0, grid[0] - 1, 0, grid[1] - 1]), (count, 1))
+    if (abs(clip[0, 1]) > 1e-9 or abs(clip[1, 0]) > 1e-9 or abs(clip[0, 3]) > 1e-9 or abs(clip[1, 3]) > 1e-9):
+        return whole, np.ones(count, bool)
+    left, right = centres[:, 0] - radii, centres[:, 0] + radii
+    low, high = centres[:, 1] - radii, centres[:, 1] + radii
+    if abs(clip[2, 3] + 1.0) < 1e-9 and abs(clip[3, 3]) < 1e-9:
+        distance_near = np.maximum(-centres[:, 2] - radii, 1e-3)
+        distance_far = -centres[:, 2] + radii
+        seen = distance_far > 0.0
+        # x / depth over the box: the extremes are at the near depth for the side that is farther from the axis, else the far depth
+        t_low = np.where(left < 0.0, left / distance_near, left / np.maximum(distance_far, 1e-3))
+        t_high = np.where(right > 0.0, right / distance_near, right / np.maximum(distance_far, 1e-3))
+        u_low = np.where(low < 0.0, low / distance_near, low / np.maximum(distance_far, 1e-3))
+        u_high = np.where(high > 0.0, high / distance_near, high / np.maximum(distance_far, 1e-3))
+        ndc_x = (clip[0, 0] * t_low - clip[2, 0], clip[0, 0] * t_high - clip[2, 0])
+        ndc_y = (clip[1, 1] * u_low - clip[2, 1], clip[1, 1] * u_high - clip[2, 1])
+    elif abs(clip[2, 3]) < 1e-9 and abs(clip[3, 3] - 1.0) < 1e-9:
+        seen = np.ones(count, bool)
+        ndc_x = (clip[0, 0] * left + clip[3, 0], clip[0, 0] * right + clip[3, 0])
+        ndc_y = (clip[1, 1] * low + clip[3, 1], clip[1, 1] * high + clip[3, 1])
+    else:
+        return whole, np.ones(count, bool)
+    x_a, x_b = np.minimum(*ndc_x), np.maximum(*ndc_x)
+    y_a, y_b = np.minimum(*ndc_y), np.maximum(*ndc_y)
+    left_pixel = (x_a * 0.5 + 0.5) * area[2]
+    right_pixel = (x_b * 0.5 + 0.5) * area[2]
+    # rows run down the target, and clip y runs up
+    top_pixel = (0.5 - 0.5 * y_b) * area[3]
+    bottom_pixel = (0.5 - 0.5 * y_a) * area[3]
+    seen &= (right_pixel >= -1.0) & (left_pixel <= area[2] + 1.0) & (bottom_pixel >= -1.0) & (top_pixel <= area[3] + 1.0)
+    first_x = np.clip(np.floor((left_pixel - 1.0) / TILE), 0, grid[0] - 1)
+    last_x = np.clip(np.floor((right_pixel + 1.0) / TILE), 0, grid[0] - 1)
+    first_y = np.clip(np.floor((top_pixel - 1.0) / TILE), 0, grid[1] - 1)
+    last_y = np.clip(np.floor((bottom_pixel + 1.0) / TILE), 0, grid[1] - 1)
+    return np.stack([first_x, last_x, first_y, last_y], axis=1).astype(np.int64), seen
+
+
+def bin_rows(rows: np.ndarray, clip: np.ndarray, area: tuple[float, float, float, float], budget: int = TILE_WORDS) -> LightTiles:
+    """The tile lists of the lights ``rows`` (:func:`rows_of`), of a view of ``area`` (pixels: x, y, width, height) drawn with the row-vector projection ``clip``.
+
+    ``clip`` is the projection the view's pixels are drawn with, jitter included; the lights' positions are in eye space.
+    A tile lists the lights that reach it, directional and unattenuated ones first and then by importance.  The lists take
+    at most ``budget`` words; where more would be listed, each tile keeps the strongest ``budget`` allows.
+    """
+    grid = (max(1, math.ceil(area[2] / TILE)), max(1, math.ceil(area[3] / TILE)))
+    tiles = grid[0] * grid[1]
+    empty = LightTiles(grid, np.full(tiles + 1, tiles + 1, dtype=np.uint32))
+    if len(rows) == 0:
+        return empty
+    clip = np.asarray(clip, dtype=np.float64)
+    distances = reaches(rows)
+    everywhere = np.isinf(distances)
+    rects, seen = _screen_rects(rows[:, POSITION].astype(np.float64), np.where(everywhere, 0.0, distances), clip, area, grid)
+    rects[everywhere] = (0, grid[0] - 1, 0, grid[1] - 1)
+    seen = (seen & (distances > 0.0)) | everywhere
+    ranked = np.lexsort((np.arange(len(rows)), -importances(rows), ~everywhere))
+    ranked = ranked[seen[ranked]]
+    if len(ranked) == 0:
+        return empty
+    wide = rects[ranked, 1] - rects[ranked, 0] + 1
+    high = rects[ranked, 3] - rects[ranked, 2] + 1
+    sizes = wide * high
+    light_of = np.repeat(ranked, sizes)
+    rank_of = np.repeat(np.arange(len(ranked)), sizes)
+    first = np.cumsum(sizes) - sizes
+    inside = np.arange(sizes.sum()) - np.repeat(first, sizes)
+    row = inside // np.repeat(wide, sizes)
+    column = inside - row * np.repeat(wide, sizes)
+    tile_of = (np.repeat(rects[ranked, 2], sizes) + row) * grid[0] + np.repeat(rects[ranked, 0], sizes) + column
+    by_tile = np.lexsort((rank_of, tile_of))
+    tile_of, light_of = tile_of[by_tile], light_of[by_tile]
+    counts = np.bincount(tile_of, minlength=tiles)
+    dropped = 0
+    if tiles + 1 + len(tile_of) > budget:
+        # the strongest lights of each tile are first in its list, so the list is cut at what the budget leaves each tile
+        allowed = max(_TILE_FLOOR, (budget - tiles - 1) // tiles)
+        starts = np.cumsum(counts) - counts
+        position = np.arange(len(tile_of)) - starts[tile_of]
+        kept = position < allowed
+        dropped = int(len(tile_of) - kept.sum())
+        tile_of, light_of = tile_of[kept], light_of[kept]
+        counts = np.bincount(tile_of, minlength=tiles)
+    words = np.empty(tiles + 1 + len(light_of), dtype=np.uint32)
+    words[0] = tiles + 1
+    words[1:tiles + 1] = tiles + 1 + np.cumsum(counts)
+    words[tiles + 1:] = light_of
+    return LightTiles(grid, words, dropped)
+
+
+def bin_lights(records: Sequence[LightRecord], clip: np.ndarray, area: tuple[float, float, float, float],
+               budget: int = TILE_WORDS) -> LightTiles:
+    """:func:`bin_rows` of ``records``."""
+    return bin_rows(rows_of(records), clip, area, budget)
+
+
+def view_lights(records: Sequence[LightRecord], clip: np.ndarray, area: tuple[float, float, float, float],
+                tiled_from: Optional[int] = None, more: Optional[np.ndarray] = None) -> ViewLights:
+    """The buffers' contents for a view: ``records`` and the ``more`` rows (:func:`rows_of`) after them, and tile lists where there are more than ``tiled_from`` lights (:data:`TILED_FROM`)."""
+    rows = rows_of(records)
+    if more is not None and len(more):
+        rows = np.concatenate([rows, more.astype(np.float32)])
+    tiles = bin_rows(rows, clip, area) if len(rows) > (TILED_FROM if tiled_from is None else tiled_from) else None
+    return ViewLights(rows, tiles)

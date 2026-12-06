@@ -126,6 +126,82 @@ camera, with maps and traced: four shapes and a floor 1.7 and 0.6, 2,000
 distinct boxes 51 and 24, ``tests/gallery/gallery.glb`` 2.6 and 1.8,
 ``tests/wrls/pyopenglchapel.wrl`` 1.0 and 1.0.
 
+.. _vulkan-lights:
+
+Lights
+------
+
+A frame of an ``api='vulkan'`` or ``api='webgpu'`` context has as many lights as the scene has. The lights are records of a storage
+buffer, 96 bytes each. The device's storage buffer range divided by 96 is how many a frame holds: about 1.3 million where the range is
+128 MB. The lit surface reads a light by its index, and the frame block holds none.
+
+A view with 8 lights or fewer shades each pixel by all of them. A view with more is divided into tiles of 32 by 32 pixels, and each tile
+lists the lights that reach it (``webgpulights.py``: NumPy, once for each view, about 1.5 ms for 300 lights at 1920 by 1080). A pixel shades
+by the lights of its tile. A light reaches as far as its colour, intensity and attenuation leave 1/512 of a unit of radiance, or as far as
+its ``radius`` or range if that is nearer, so a tiled view differs from the loop over all the lights by less than half a level of an 8-bit
+channel. A directional light and a light that attenuation does not end are in every tile. A tile's list is as long as the number of lights
+that reach it. The lists of a view take at most 16 million words, and past that each tile keeps its strongest lights.
+
+Frame times in ms on the Radeon 8060S at 1920 by 1080 with 200 boxes and a floor, under point lights spaced one to 8.4 square metres of
+floor (about three reach a pixel, and the camera sees 14), median of 60 frames, shaded by the loop over every light and by tiles:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Lights
+     - Loop
+     - Tiles
+   * - 20
+     - 4.6
+     - 3.8
+   * - 100
+     - 10.7
+     - 6.0
+   * - 300
+     - 27.2
+     - 9.8
+   * - 1,000
+     - 89.5
+     - 23.6
+   * - 3,000
+     - 284.7
+     - 62.1
+
+Of the tiled times above 100 lights, most is the CPU: each light of the scene is made into a record in Python once a frame, about 26
+microseconds a light.
+
+Limits:
+
+* A light's scope (X3D's ``global`` field) applies to the first 16 lights. The lights after them light everything.
+* Layer nodes (particles, terrain, vegetation, volumes) read a block of 8 lights of their own: the 8 strongest of the frame, directional
+  lights first.
+* Shadow maps are made for the first 4 lights that cast, directional lights first.
+
+.. _vulkan-sampled-shadows:
+
+Shadows of many lights
+~~~~~~~~~~~~~~~~~~~~~~
+
+With ``rayTracedShadows`` on, the first 8 lights that cast, directional lights first and then in the scene's order, each trace a ray of
+their own, the first four from the shadow mask. Every other point or spot light that casts has a sampled shadow, which costs a
+fixed number of rays a pixel however many lights reach it.
+
+A pixel weighs the lights of its tile as it shades them, by the brightness of each light's unshadowed contribution there
+(``shaders/slang/_lit_rays.slang``). The two brightest (``TOP_LIGHTS``) trace a ray each. The others are one choice, made as they are
+met by weighted reservoir sampling, and one ray goes to the light chosen. Where that ray meets something, the chosen light's contribution,
+scaled up to stand for all the others, is taken from the sum. The expected value is the sum with a ray for each light. A pixel that none of
+the traced rays is blocked at has no noise, and where one is, the choice changes each frame, so ``temporalAA`` averages it out. Without
+``temporalAA`` a still frame shows the noise.
+
+For 12 lights of 3 m reach over boxes, each sampled, the mean difference from a ray for each light is 1.0 levels of 255 for one frame and
+0.17 for the mean of 32 frames.
+
+A light with a source radius (``LightRecord.source_radius``, which :ref:`emissive lights <vulkan-emissive-lights>` set) has its ray aimed
+at a random point of a disc of that radius facing the surface, so its shadow is soft, and what lies within the radius of the light does not
+shadow it. A device with no ray queries has no sampled shadows, and the lights past the first 4 that cast are unshadowed. Sampled shadows
+darken the diffuse and specular light of a surface's base layer: the sheen, clearcoat and transmission terms, and the lights of a document's
+Phong materials, are not shadowed by them.
+
 .. _vulkan-ray-reflections:
 
 Traced reflections

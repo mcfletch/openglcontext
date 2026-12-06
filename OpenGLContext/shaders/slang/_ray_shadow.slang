@@ -5,7 +5,8 @@
 #define OGLC_RAY_SHADOW
 
 struct RayShadows {
-    // x: the lights that cast a traced shadow, a bit each
+    // x: the lights that cast a traced shadow of their own, a bit each of the first 32, y: the frame's number, which the choice
+    // of the light a pixel traces its sampled shadow toward is made with
     uint4 casting;
     // x: how far a ray starts off the surface, y: how far a ray toward a directional light goes, in world units
     float4 reach;
@@ -20,7 +21,8 @@ uint mask_channel(uint casting, uint index) {
 }
 
 // 1 where nothing that casts (webgpurays.CASTS) is between `light` and the point `eye` (eye space) lifted `lift` along
-// `normal`, 0 where something is.
+// `normal`, 0 where something is.  What is within the light's source radius (Light.spot.w) of the light does not shadow it, so that
+// an emissive shape does not shadow its own light.
 float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal, float lift, float reach) {
     float3 toward;
     float distance;
@@ -31,6 +33,7 @@ float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal
         float3 away = light.position.xyz - eye;
         distance = length(away);
         toward = away / max(distance, 1e-4);
+        distance = max(distance - light.spot.w, 0.0);
     }
     // A surface facing away from the light is in the shadow of itself: the ray would meet the surface it starts on.
     if (dot(normal, toward) < -0.05) return 0.0;
@@ -43,6 +46,32 @@ float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, 1u, ray);
     query.Proceed();
     return query.CommittedStatus() == COMMITTED_NOTHING ? 1.0 : 0.0;
+}
+
+// The light a sampled shadow is traced toward is chosen with the pixel, the frame and the light: a PCG hash, two numbers from 0 to 1.
+uint pcg_hash(uint v) {
+    uint state = v * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+float2 sample_noise(uint2 pixel, uint seed, uint salt) {
+    uint h = pcg_hash(pixel.x + pcg_hash(pixel.y + pcg_hash(seed + pcg_hash(salt))));
+    uint g = pcg_hash(h);
+    return float2(float(h >> 8) * (1.0 / 16777216.0), float(g >> 8) * (1.0 / 16777216.0));
+}
+
+// As ray_to_light, toward a point of the light's source: a point of the disc of the light's source radius (Light.spot.w) that
+// faces the surface, placed by `noise`.  A light with no source radius is a point.
+float ray_to_source(Light light, float4x4 eye_to_world, float3 eye, float3 normal, float lift, float reach, float2 noise) {
+    if (int(light.kind.x + 0.5) != 1 && light.spot.w > 0.0) {
+        float3 axis = normalize(light.position.xyz - eye);
+        float3 side = normalize(cross(axis, abs(axis.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+        float3 up = cross(axis, side);
+        float angle = 6.2831853 * noise.y;
+        light.position.xyz = light.position.xyz + (side * cos(angle) + up * sin(angle)) * (light.spot.w * sqrt(noise.x));
+    }
+    return ray_to_light(light, eye_to_world, eye, normal, lift, reach);
 }
 
 #endif

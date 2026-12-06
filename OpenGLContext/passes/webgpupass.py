@@ -72,7 +72,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory)
+    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory, webgpulights, webgpulightstore)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.backends.webgpu import pipelines
@@ -149,7 +149,9 @@ def lit_groups(group: tuple[BindingLayout, ...], layers: bool) -> tuple[BindingL
     return tuple(each for each in group if each.index not in LAYER_BINDINGS)
 
 
-FRAME_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),)
+#: The frame's bind group: the view's ``Frame`` block, the lights of the frame and the tile lists of the views that have them.
+FRAME_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
+               BindingLayout(4, BindingKind.STORAGE, ShaderStages.FRAGMENT), BindingLayout(5, BindingKind.STORAGE, ShaderStages.FRAGMENT))
 #: The motion pass's frame group: the frame block, the table of the matrices of the draws that moved, the joint palette of the frame before
 #: and the model-view each instance of an instanced draw had.
 MOTION_FRAME_GROUP = (*FRAME_GROUP, *webgpumotion.FRAME_BINDINGS)
@@ -909,6 +911,8 @@ class _Planned:
         self.linear = False
         self.shadows: Optional[webgpushadow.ShadowPlan] = None
         self.shadow_block = bytes(webgpushadow.SHADOWS_BYTES)
+        #: The view's lights as the light buffer and the tile buffer hold them.
+        self.view_lights = webgpulights.ViewLights(webgpulights.rows_of([]))
         #: For each map: the ``Frame`` block its pass reads and its casters.
         self.layer_blocks: list[bytes] = []
         self.layer_draws: list[list[_Draw]] = []
@@ -1271,6 +1275,8 @@ class WebGPUPass:
         self._zones = webgpuzones.FrameZones()
         self._zone_states = webgpustate.StateTable(webgpuzones.ZONE_BYTES)
         self._zone_buffer: Optional[Buffer] = None
+        #: The lights of the frame and the tile lists of its views (:mod:`~OpenGLContext.passes.webgpulightstore`), made with the first frame.
+        self._light_store: Optional[webgpulightstore.LightStore] = None
         #: Which layer of the probe each zone's environment is in, the cube each capturing zone is drawn into, the zone being captured
         #: now, the cubes the probe's arrays are made to hold, and the nodes the zones hide from the frame's camera.
         self._zone_layers: Optional[webgpuzones.ProbeLayers] = None
@@ -1409,14 +1415,15 @@ class WebGPUPass:
         if self._traced:
             if self._rays is None:
                 self._rays = webgpurayshadows.RayShadows(rays)
-            self._rays.update(self._ray_mask)
+            self._rays.update(self._ray_mask, self._frames)
 
     def traced_frame(self, device: Device, plan: '_Planned') -> webgpurayreflections.TracedFrame:
         """What the reflections of the main view ``plan`` are traced with."""
         irradiance, prefilter, _table, sampler = self.environment_probe(device)
-        assert self._zone_buffer is not None
+        assert self._zone_buffer is not None and self._light_store is not None
         return webgpurayreflections.TracedFrame(
-            self.scene_rays(device), plan.frame_block, self._ray_mask, irradiance, prefilter, sampler, self._zone_buffer)
+            self.scene_rays(device), plan.frame_block, self._ray_mask, irradiance, prefilter, sampler, self._zone_buffer,
+            self._light_store.lights, self._frames)
 
     def __call__(self, context: Any) -> bool:
         """Draw the context's frame; False where there was none to draw.
@@ -1766,7 +1773,7 @@ class WebGPUPass:
         encoder.set_pipeline(pipeline)
         encoder.set_bind_group(0, self.group_for(
             device, pipeline, 0, ('fill-frame', color),
-            lambda: [BufferBinding(0, frames, size=webgpuscene.FRAME_BYTES)]),
+            lambda: self.frame_bindings(frames)),
             offsets=(frame_slot * self._frame_stride,))
         encoder.draw(3)
 
@@ -2295,19 +2302,21 @@ class WebGPUPass:
         if part is not None and part.view.style.wireframe:
             self._wire = 'line'
         ambient = webgpuscene.scene_ambient(context, x3d_lit)
-        lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), model_view))
-                 for node, path in walked.lights][:webgpuscene.MAX_LIGHTS]
-        headlight = (webgpuscene.has_headlight(len(lamps), x3d_lit, navigation)
-                     and len(lamps) < webgpuscene.MAX_LIGHTS)
+        lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), model_view)) for node, path in walked.lights]
+        headlight = webgpuscene.has_headlight(len(lamps), x3d_lit, navigation)
         slots: dict[int, int] = {}
         lights = webgpuscene.light_records(lamps, headlight, slots)
-        if self._main_part and renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)):
-            self._ray_mask = webgpurayshadows.casting_mask(lamps, slots)
+        shadowing = renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True))
+        dedicated = webgpurayshadows.casting_mask(lamps, slots)
+        if self._traced:
+            lights = webgpurayshadows.sampled_records(lamps, slots, lights, dedicated)
+        if self._main_part and shadowing:
+            self._ray_mask = dedicated
         # A light whose ``global`` is false lights only the descendants of its parent: each draw is told the lights it is outside.
         projector_block, projector_scopes = self.projectors(device, walked)
         self._scopes = lightscope.ScopeMasks(tuple(
             (slots[slot], ancestors)
-            for slot, ancestors in lightscope.scoped_lights([path for _node, path, _matrix in lamps]) if slot in slots
+            for slot, ancestors in lightscope.scoped_lights([path for _node, path, _matrix in lamps]) if slots.get(slot, webgpulights.SCOPED_LIGHTS) < webgpulights.SCOPED_LIGHTS
         ) + projector_scopes)
         sky = self.environment(context, shown.document, bool(lamps), model_view, walked)
         self._environment_scope = self.environment_scopes(walked)
@@ -2318,9 +2327,10 @@ class WebGPUPass:
         sky_draws = [] if fill is not None else self.background_draws(device, walked, model_view, shown.exposure)
 
         self._flip_winding = part is not None and part.clip == 'flipped'
-        slot_lights: list[Any] = [None] * webgpuscene.MAX_LIGHTS
+        slot_lights: list[Any] = [None] * webgpulights.SCOPED_LIGHTS
         for lamp, slot in slots.items():
-            slot_lights[slot] = lamps[lamp][0]
+            if slot < webgpulights.SCOPED_LIGHTS:
+                slot_lights[slot] = lamps[lamp][0]
         self._sources = self.local_sources(walked)
         self._zones.view(model_view, slot_lights)
         if not self._capturing:
@@ -2350,15 +2360,19 @@ class WebGPUPass:
         screen_space = any(options)
         bloom = self._capture_hdr or glow or resolved_at is not None or screen_space
         target_size = window if resolved_at is None else resolved_at
+        frame_clip = (webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped'
+                      else webgpuscene.webgpu_clip(clip_projection))
+        frame_view = (0.0, 0.0, 0.0, 0.0) if part is None else webgpuparts.area_of(part, window[1])
         frame_block = webgpuscene.pack_frame(
-            webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(clip_projection),
+            frame_clip,
             lights, ambient, lit_exposure,
             tonemapping.operator_code(shown.operator),
             tonemapping.color_space_code(shown.color_space) != 0,
             document=shown.document, fog=fog, viewport=size,
             ibl=sky[0], eye_to_world=sky[1], hdr=bloom, x3d=webgpuscene.x3d_shading(shaded, shown.color_space),
-            projectors=projector_block, view=(0.0, 0.0, 0.0, 0.0) if part is None else webgpuparts.area_of(part, window[1]),
+            projectors=projector_block, view=frame_view,
             target=target_size, fill=fill or (0.0, 0.0, 0.0, 0.0), lod_bias=0.0 if resolved_at is None else self._temporal_bias())
+        view_lights = webgpulights.view_lights(lights, frame_clip, webgpuscene.frame_area(frame_view, target_size))
         opaque: list[_Draw] = []
         glass: list[_Draw] = []
         blended: list[_Draw] = []
@@ -2388,7 +2402,7 @@ class WebGPUPass:
             lit_exposure, tonemapping.operator_code(shown.operator), tonemapping.color_space_code(shown.color_space) != 0,
             shown.document,
             fog if binding.current_path([p for _n, p in walked.fogs]) is not None else instancedgl.DEFAULT_FOG,
-            size if resolved_at is None else resolved_at, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=lights,
+            size if resolved_at is None else resolved_at, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=webgpulights.strongest(lights, webgpuscene.LAYER_LIGHTS),
             window_height=target_size[1],
             origin=(0, 0) if part is None else (int(part.rect[0]), int(part.rect[1])), scopes=self._scopes, clips=self._clips, view=None if part is None else part.view,
             fog_bound=binding.current_path([p for _n, p in walked.fogs]) is not None)
@@ -2397,6 +2411,7 @@ class WebGPUPass:
         blended.extend(each for each in layered if each.blended)
         blended.sort(key=lambda d: d.depth)
         planned = _Planned(solid + glass + blended, frame_block)
+        planned.view_lights = view_lights
         planned.steps = self.plan_steps(solid, glass, blended)
         planned.part = part
         planned.fill = fill is not None
@@ -5385,6 +5400,19 @@ class WebGPUPass:
         self._groups = kept
         self._asked = {key: self._asked[key] for key in self._groups}
 
+    def upload_lights(self, device: Device, stack: list['_Planned']) -> None:
+        """Write the lights and tile lists of ``stack``'s views, and tell each view's frame block where they are."""
+        if self._light_store is None:
+            self._light_store = webgpulightstore.LightStore(device)
+            self._groups.clear()
+        store = self._light_store
+        serial = store.serial
+        places = store.write([plan.view_lights for plan in stack])
+        if store.serial != serial:
+            self._groups.clear()
+        for plan, place in zip(stack, places, strict=True):
+            plan.frame_block = webgpuscene.with_light_info(plan.frame_block, *place)
+
     def upload(self, device: Device, planned: _Planned) -> None:
         """Write the frame's blocks: every draw's object block, the frame blocks and the shadow block.
 
@@ -5425,6 +5453,7 @@ class WebGPUPass:
         self._caster_views = self.upload_instances(
             device, self._caster_views, [d for each in planned.layer_draws for d in each], webgpuscene.CASTER_BYTES,
             BufferUsage.STORAGE)
+        self.upload_lights(device, stack)
         frames = [plan.frame_block for plan in stack] + planned.layer_blocks
         for slot, plan in enumerate(stack):
             plan.frame_slot = slot
@@ -5629,10 +5658,11 @@ class WebGPUPass:
             self._shadow_slot = self._shadow_off_slot
         for each in meshes:
             each.prepassed = True
+        assert self._light_store is not None
         if self._shadow_mask is None:
             self._shadow_mask = webgpurayshadows.ShadowMask(device)
         assert self._rays is not None
-        return self._shadow_mask.run(frame, depth, plan.clip_projection, plan.frame_block, self._rays)
+        return self._shadow_mask.run(frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights)
 
     def encode_lit_gbuffer(self, device: Device, frame: Frame, plan: _Planned, target: Texture, depth: Texture, draws: list[_Draw],
                            maps: Texture, cubes: Texture, rect: Optional[tuple[int, int, int, int]], backwards: bool) -> None:
@@ -5998,7 +6028,8 @@ class WebGPUPass:
 
     def frame_bindings(self, frames: Buffer) -> list[Any]:
         """The bindings of group 0: the frame block, and in the motion pass the buffers it reads (:class:`~OpenGLContext.passes.webgpumotion.MotionBuffers`)."""
-        bindings: list[Any] = [BufferBinding(0, frames, size=webgpuscene.FRAME_BYTES)]
+        assert self._light_store is not None
+        bindings: list[Any] = [BufferBinding(0, frames, size=webgpuscene.FRAME_BYTES), *self._light_store.bindings()]
         if self._moving:
             assert self._motion_buffers is not None
             bindings.extend(self._motion_buffers.bindings())

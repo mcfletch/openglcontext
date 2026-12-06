@@ -149,11 +149,28 @@ class TestBlocks:
         assert tuple(head[0][:3]) == pytest.approx((0.2, 0.2, 0.2))
         assert tuple(head[1]) == (1.5, 1.0, 1.0, 1.0)
 
-    def test_more_lights_than_the_shader_holds_are_left_out(self):
-        lights = [scene.LightRecord(kind=1)] * (scene.MAX_LIGHTS + 3)
+    def test_every_light_of_the_frame_is_counted(self):
+        lights = [scene.LightRecord(kind=1)] * 300
         block = scene.pack_frame(np.eye(4), lights, (0, 0, 0), 1.0, 0, True)
         head = np.frombuffer(block[64:96], np.float32).reshape(2, 4)
-        assert head[1][3] == scene.MAX_LIGHTS
+        assert head[1][3] == 300
+
+    def test_a_frame_block_names_no_tiles_until_it_is_told_where_its_lights_are(self):
+        block = scene.pack_frame(np.eye(4), [], (0, 0, 0), 1.0, 0, True)
+        info = np.frombuffer(block, np.uint32, 4, scene.LIGHT_INFO_OFFSET)
+        assert info.tolist() == [0, scene.NO_TILES, 0, 0]
+
+    def test_a_frame_block_is_told_where_its_lights_and_their_tiles_are(self):
+        block = scene.pack_frame(np.eye(4), [], (0, 0, 0), 1.0, 0, True)
+        told = scene.with_light_info(block, 40, 330, 20)
+        assert len(told) == scene.FRAME_BYTES
+        assert np.frombuffer(told, np.uint32, 4, scene.LIGHT_INFO_OFFSET).tolist() == [40, 330, 20, 0]
+        assert told[:scene.LIGHT_INFO_OFFSET] == block[:scene.LIGHT_INFO_OFFSET]
+        assert told[scene.LIGHT_INFO_OFFSET + 16:] == block[scene.LIGHT_INFO_OFFSET + 16:]
+
+    def test_a_light_that_is_sampled_says_so_and_its_source_radius(self):
+        row = np.frombuffer(scene.LightRecord(kind=2, sampled=True, source_radius=0.3).pack(), np.float32).reshape(6, 4)[5]
+        assert row.tolist() == pytest.approx([1.57, 0.785, 1.0, 0.3])
 
 
 class TestLights:
