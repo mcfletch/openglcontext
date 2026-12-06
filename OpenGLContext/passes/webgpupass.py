@@ -3160,19 +3160,24 @@ class WebGPUPass:
         self._crowd_draws, self._crowd_casters, self._crowd_shapes, self._crowd_used = [], [], set(), 0
         drawn = self.crowds_from_columns(device, shapes, camera)
         bounded = self._crowd_rows.bounded if drawn else True
+        # Each shape of the frame is asked of the store: whether it holds an entry made for this place and for the static the shape has now.
+        stored, find, static_of = self._stored, self._store.find, self.context.cache.getData
         for shape, path in shapes:
-            if shape in drawn:
+            if drawn and shape in drawn:
                 continue
             matrix = path.transformMatrix()
             worlds.append(matrix)
             if hidden and any(node in hidden for node in path):
                 continue
             if holding:
-                entry = self.held_entry(shape, matrix)
-                if entry is not None:
-                    self._stored.append(entry)
-                    bounded = bounded and entry.static.bounded
-                    continue
+                entry = find(shape)
+                if entry is not None and entry.matrix is matrix:
+                    held = entry.static
+                    if static_of(shape, _STATIC_KEY) is held and held.current():
+                        stored.append(entry)
+                        if not held.bounded:
+                            bounded = False
+                        continue
             try:
                 static = self.static_for(device, shape)
             except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
@@ -3256,14 +3261,6 @@ class WebGPUPass:
                 or static.mirror or static.fog_depths or static.transmissive)
                 and static.back is None and static.skin is None and static.wave is None and static.card is None
                 and not static.generated and not hasattr(shape, 'instancePlacements'))
-
-    def held_entry(self, shape: Any, matrix: Any) -> Optional[webgpustore.Entry]:
-        """The store's entry of ``shape`` where it is still drawn as it was held: placed by ``matrix``, with the static it has now."""
-        entry = self._store.find(shape)
-        if (entry is None or entry.matrix is not matrix or self.context.cache.getData(shape, _STATIC_KEY) is not entry.static
-                or not entry.static.current()):
-            return None
-        return entry
 
     def stored_draw(self, run: webgpustore.Run, turned: bool) -> _Draw:
         """The multi-draw of one run of the store."""
