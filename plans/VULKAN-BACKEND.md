@@ -166,6 +166,34 @@ compiler is needed, except to draw X3D volumes on Vulkan, which needs `naga`
   lightmaps at a hit, and a second bounce.
 - Not traced yet: soft shadows.
 
+## Large worlds, 2026-12-06
+
+Frames a second on the Radeon 8060S offscreen, mean over a walk; OpenGL is
+`develop` with default features, "traced" is all three ray options.  Target set
+by the maintainer: traced no worse than about 10% under OpenGL, at least 60.
+
+| walk | OpenGL | Vulkan before | Vulkan | traced before | traced |
+|---|---|---|---|---|---|
+| town 1080p | 114 | 39 | 72 | 10 | 31 |
+| forest 1080p | 120 | 150 | 151 | 79 | 82 |
+| forest 4K | 109 | 103 | 104 | 37 | 42 |
+
+Town slowest 1% of frames: OpenGL 30 ms, Vulkan 55 (was 179), traced 237 (was
+1,663).
+
+What is left, by what it costs:
+
+- Per-draw Python.  The town draws about 700 times a frame, each recorded from
+  Python; OpenGL draws runs from a mesh pool.  Plain Vulkan needs about half its
+  CPU time to reach OpenGL, which multi-draw indirect over shared vertex pools
+  gives (the groundwork of GPU-driven drawing).
+- Traced town frames: the per-frame cost of the ray scene, the G-buffer's draws,
+  and mirror views, which trace their shadows as they shade.
+- Graphics card time at 4K in the forest: the two half-resolution resolves
+  (4 ms) and the corrections (2 ms).  Rendering below the window's size with
+  temporal upscaling has not been measured.
+- New tiles: buffers are made on the render thread.
+
 ## Open
 
 - Barriers per use, in place of whole-pipeline ones.
