@@ -1074,11 +1074,26 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         # A bounded run counts no frames while loads are arriving (loadsPending), so it draws on until it has
         # counted the frames it was asked for: a scene whose textures take longer than the loop's own frames would end
         # uncaptured.
-        return self.framesToConverge() > 0 or (
+        return self.framesToConverge() > 0 or self.shapesPreparing() > 0 or (
             self._autoExitFrames is not None and self._autoExitFrameCount < self._autoExitFrames)
 
     #: Frames a resolve over time still wants with the camera where it is; see :meth:`noteConvergence`.
     _framesToConverge = 0
+
+    #: How many shapes the render pass left for a later frame to prepare; see :meth:`notePreparing`.
+    _shapesPreparing = 0
+
+    def notePreparing(self, shapes: int) -> None:
+        """Record how many shapes the pass has still to prepare, as the frame that left them for a later one ends.
+
+        A pass spreads the preparation of a large scene over frames.  An offscreen run asks for frames until this is 0
+        (:meth:`wantsMoreFrames`), so a capture shows the scene and not what had been prepared by its last frame.
+        """
+        self._shapesPreparing = max(0, int(shapes))
+
+    def shapesPreparing(self) -> int:
+        """How many shapes the pass left for a later frame to prepare (:meth:`notePreparing`); 0 where it has them all."""
+        return self._shapesPreparing
 
     def noteConvergence(self, frames: int) -> None:
         """Record how many more frames the pass's temporal resolve wants drawn, which it counts as each frame ends."""
