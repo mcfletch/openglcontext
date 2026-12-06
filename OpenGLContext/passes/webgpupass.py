@@ -74,6 +74,7 @@ from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
     shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory)
 from OpenGLContext.passes import zonelayers
+from OpenGLContext.passes import webgpufog
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.common.passdraws import PassDraws
@@ -987,6 +988,8 @@ class _Planned:
         self.motion_table = b''
         #: The projection the frame's draws were made with, the jitter of a frame resolved over time included.
         self.clip_projection: np.ndarray = np.identity(4)
+        #: The volumetric fog of the frame (:func:`~OpenGLContext.passes.webgpufog.plan_for`), None where it has none.
+        self.fog: Optional[webgpufog.FogPlan] = None
 
     @property
     def traces_surfaces(self) -> bool:
@@ -1222,6 +1225,8 @@ class WebGPUPass:
         #: Bounce light (``screenSpaceGI``), and the frame before, which it and the reflections shade with.
         self._bounce: Optional[webgpugi.WebGPUGI] = None
         self._frame_history: Optional[webgpuframehistory.WebGPUFrameHistory] = None
+        #: Volumetric fog (``volumetricFog``), made when a frame first has it.
+        self._fog: Optional[webgpufog.WebGPUFog] = None
         self._screen_frames = 0
         #: Why this device writes no G-buffer, or None where it can.
         self._screen_space_reason: Optional[str] = None
@@ -1609,6 +1614,11 @@ class WebGPUPass:
             corrected = self.encode_screen_space(context, device, frame, planned, target, depth, gbuffer)
         else:
             self.release_screen_space(keep_gbuffer=prepassed)
+        if planned.fog is not None:
+            corrected = self.encode_fog(device, frame, planned, corrected if corrected is not None else target, depth, maps, cubes)
+        elif self._fog is not None:
+            self._fog.release()
+            self._fog = None
         picks = self.pick_targets(device, target.width, target.height) if planned.pick_events and self._can_pick else None
         reading = None
         if picks is not None:
@@ -2348,7 +2358,12 @@ class WebGPUPass:
                 self._temporal.end()
         options = self.screen_space_options(context) if main and not self._capturing else (False, False, False)
         screen_space = any(options)
-        bloom = self._capture_hdr or glow or resolved_at is not None or screen_space
+        fogged = None
+        if main and not self._capturing and webgpufog.supported(device):
+            fogged = webgpufog.plan_for(context, device, walked, lights, headlight, self._ray_mask, lit_exposure, model_view, projection, clip_projection)
+        if fogged is not None:
+            fog = webgpufog.NO_FOG
+        bloom = self._capture_hdr or glow or resolved_at is not None or screen_space or fogged is not None
         target_size = window if resolved_at is None else resolved_at
         frame_block = webgpuscene.pack_frame(
             webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(clip_projection),
@@ -2434,6 +2449,7 @@ class WebGPUPass:
         planned.screen_space = screen_space
         planned.screen_space_options = options
         planned.clip_projection = clip_projection
+        planned.fog = fogged
         if screen_space or (main and self._traced and not self._capturing):
             planned.gbuffer_draws = [each for each in opaque if each.kind == 'mesh' and each.wire is None]
             planned.gbuffer_draws += [each for each in layered if each.kind == 'node' and each.node.gbuffer and not each.blended]
@@ -5763,6 +5779,19 @@ class WebGPUPass:
             self._occlusion.release()
             self._occlusion = None
         return corrected
+
+    def encode_fog(self, device: Device, frame: Frame, plan: _Planned, lit: Texture, depth: Texture, maps: Texture, cubes: Texture) -> Texture:
+        """The volumetric fog of the frame recorded over the lit colour ``lit``: the colour with the medium's light and transmittance applied.
+
+        A light's visibility in the grid is traced where the frame traces its shadows and read from the shadow maps where it does not.
+        """
+        assert plan.fog is not None
+        if self._fog is None:
+            self._fog = webgpufog.WebGPUFog(device)
+        rays = self.scene_rays(device) if self._traced else None
+        source = (webgpufog.FogSource(rays=rays, settling=bool(rays.scene.pending or rays.waiting)) if rays is not None
+                  else webgpufog.FogSource(shadows=(plan.shadow_block, maps, cubes)))
+        return self._fog.apply(frame, lit, depth, plan.fog, source)
 
     def release_screen_space(self, keep_gbuffer: bool = False) -> None:
         """Give back what the screen-space options hold: the passes' targets, the frame before and, unless ``keep_gbuffer``, the G-buffer, which a frame with the options off does not use."""

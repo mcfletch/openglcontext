@@ -49,6 +49,13 @@ class TestTheGrid:
         with pytest.raises(ValueError):
             FogGrid(**sizes)
 
+    def test_a_grid_the_device_could_not_hold_is_cut_to_the_most_cells(self):
+        definition = ContextDefinition()
+        definition.volumetricFogGrid = [4000, 4000, 4000]
+        grid = fogvolume.grid_of(definition)
+        assert (grid.columns, grid.rows, grid.slices) == fogvolume.MOST_CELLS
+        assert grid.cells * 16 < 128 * 1024 * 1024
+
     def test_the_definition_names_the_grid(self):
         definition = ContextDefinition()
         assert fogvolume.grid_of(definition) == FogGrid()
@@ -143,3 +150,34 @@ class TestTheMediumAFogNodeGives:
 
     def test_the_anisotropy_is_held_inside_the_range_the_phase_function_allows(self):
         assert Fog(extinction=0.01, anisotropy=5.0).volumetricMedium(np.identity(4)).anisotropy < 1.0
+
+
+@pytest.mark.parametrize('encoding', ['xml', 'classic', 'json'])
+def test_the_medium_travels_through_an_x3d_document(encoding):
+    from vrml import x3d as vrml_x3d  # noqa: PLC0415 kept with its use
+    from vrml.x3d.scene import X3DScene  # noqa: PLC0415 kept with its use
+
+    fog = Fog(visibilityRange=80.0, color=(0.9, 0.8, 0.6), extinction=0.03, anisotropy=0.7, ambientIntensity=0.25,
+              heightFalloff=0.2, baseHeight=3.0)
+    text = vrml_x3d.dumps(X3DScene(children=[fog]), encoding=encoding)
+    read = vrml_x3d.loads(text, prototypes={'Fog': Fog})
+    assert not [problem for problem in read.problems if problem.severity == 'error']
+    found = read.children[0]
+    assert isinstance(found, Fog)
+    assert (found.extinction, found.anisotropy, found.ambientIntensity, found.heightFalloff, found.baseHeight) == pytest.approx(
+        (0.03, 0.7, 0.25, 0.2, 3.0))
+    assert found.visibilityRange == pytest.approx(80.0)
+
+
+def test_the_params_block_turns_a_depth_buffer_value_into_a_depth_along_the_view():
+    near, far = 0.3, 500.0
+    perspective = np.zeros((4, 4))
+    perspective[0][0] = perspective[1][1] = 1.7
+    perspective[2][2] = -(far + near) / (far - near)
+    perspective[2][3] = -1.0
+    perspective[3][2] = -2.0 * far * near / (far - near)
+    block = fogvolume.params_block(plan(drawn=perspective), None, 0, (0.005, 10000.0), 1.0)
+    reach = np.frombuffer(block, np.float32, count=4, offset=192 + 6 * 16)
+    for depth in (near, 2.0, 40.0, far):
+        ndc = -perspective[2][2] - perspective[3][2] / -depth
+        assert reach[2] / (ndc + reach[3]) == pytest.approx(depth, rel=1e-4)

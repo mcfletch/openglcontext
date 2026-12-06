@@ -21,12 +21,14 @@ from OpenGLContext.passes import webgpuscene
 from OpenGLContext.scenegraph.fog import VolumetricMedium
 
 __all__ = [
-    'APPLY_BYTES', 'DEFAULT_COLUMNS', 'DEFAULT_RANGE', 'DEFAULT_ROWS', 'DEFAULT_SLICES', 'HISTORY_WEIGHT', 'MAX_FOG_LIGHTS', 'NEAR', 'PARAMS_BYTES',
+    'APPLY_BYTES', 'DEFAULT_COLUMNS', 'DEFAULT_RANGE', 'DEFAULT_ROWS', 'DEFAULT_SLICES', 'HISTORY_WEIGHT', 'MAX_FOG_LIGHTS', 'MOST_CELLS', 'NEAR', 'PARAMS_BYTES',
     'SKY_REACH', 'TRACED_LIGHTS', 'FogGrid', 'FogPlan', 'apply_block', 'fog_lights', 'grid_of', 'jitter', 'params_block', 'traced_mask',
 ]
 
 #: The grid's default size in cells across, up and in depth: 160 by 88 by 64, a 16:9 view with a cell every 12 pixels at 1080p.
 DEFAULT_COLUMNS, DEFAULT_ROWS, DEFAULT_SLICES = 160, 88, 64
+#: The most cells a grid has across, up and in depth: 7.4 million cells, which at 16 bytes each is under the 128 MB a storage buffer may hold on any Vulkan device.
+MOST_CELLS = (320, 180, 128)
 #: How far, in metres, the default grid reaches from the eye.
 DEFAULT_RANGE = 160.0
 #: Where the first slice starts, in metres of depth along the view axis.  Fog nearer than this is not drawn.
@@ -81,9 +83,10 @@ class FogGrid:
 
 
 def grid_of(source: Any) -> FogGrid:
-    """The grid ``source``'s definition asks for: ``volumetricFogGrid`` (columns, rows, slices) and ``volumetricFogRange``."""
+    """The grid ``source``'s definition asks for: ``volumetricFogGrid`` (columns, rows, slices, each held to :data:`MOST_CELLS`) and ``volumetricFogRange``."""
     sizes = renderoptions.sequence(source, 'volumetricFogGrid', (DEFAULT_COLUMNS, DEFAULT_ROWS, DEFAULT_SLICES))
-    columns, rows, slices = (max(1, int(each)) for each in (tuple(sizes) + (DEFAULT_COLUMNS, DEFAULT_ROWS, DEFAULT_SLICES)[len(sizes):])[:3])
+    given = (tuple(sizes) + (DEFAULT_COLUMNS, DEFAULT_ROWS, DEFAULT_SLICES)[len(sizes):])[:3]
+    columns, rows, slices = (min(max(1, int(each)), most) for each, most in zip(given, MOST_CELLS))
     return FogGrid(columns, rows, slices, max(NEAR * 2.0, renderoptions.number(source, 'volumetricFogRange', DEFAULT_RANGE)))
 
 
@@ -147,9 +150,11 @@ def params_block(plan: FogPlan, previous: Optional[np.ndarray], frame: int, reac
 
     ``previous`` is the row-vector model-view and projection of the frame before, multiplied (None where the history of the grid
     is not to be read), ``frame`` counts the frames and picks the jitter, and ``reach`` is how far a ray starts off a point and
-    how far a ray toward a directional light goes, in metres.  ``history`` is the weight of the frame against the history.
+    how far a ray toward a directional light goes, in metres.  ``history`` is the weight of the frame against the history.  The block
+    also holds the terms of ``plan.drawn`` that turn a depth buffer value into a depth along the view axis.
     """
     grid, medium = plan.grid, plan.medium
+    drawn = np.asarray(plan.drawn, dtype=np.float64)
     model_view = np.asarray(plan.model_view, dtype=np.float64)
     eye_to_world = np.linalg.inv(model_view)
     inverse_projection = np.linalg.inv(np.asarray(plan.projection, dtype=np.float64))
@@ -163,7 +168,7 @@ def params_block(plan: FogPlan, previous: Optional[np.ndarray], frame: int, reac
         (*medium.color, history),
         (medium.ambient, medium.ambient, medium.ambient, 0.0),
         (jx, jy, jz, float(frame)),
-        (reach[0], reach[1], 0.0, 0.0),
+        (reach[0], reach[1], drawn[3][2], drawn[2][2]),
     ], dtype=np.float32).tobytes()
     counts = np.array([len(plan.lights), plan.traced, 0, 0], dtype=np.uint32).tobytes()
     lights = b''.join(light.pack() for light in plan.lights) + bytes(_LIGHT_BYTES * (MAX_FOG_LIGHTS - len(plan.lights)))
