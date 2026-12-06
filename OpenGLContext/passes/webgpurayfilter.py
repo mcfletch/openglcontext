@@ -1,0 +1,102 @@
+"""The filter and accumulation of traced samples, for the passes that trace a few rays a pixel at half resolution.
+
+:class:`RayFilter` runs ``shaders/slang/ao_resolve.slang`` over a texture of samples (one pixel for each 2 x 2 of the frame): each
+pixel takes its neighbours weighted by their distance, depth and normal, and the result is blended with the frame before, found
+where the surface was, within the range of the samples around it.  The first frames of a view are averaged evenly, later ones
+weigh :data:`NEW_FRAME`.  Traced occlusion (:mod:`~OpenGLContext.passes.webgpurayocclusion`) and traced global illumination
+(:mod:`~OpenGLContext.passes.webgpuraygi`) are filtered by it.  It names no graphics API.
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+import numpy as np
+
+from OpenGLContext.passes import webgpuscene
+from OpenGLContext.passes.webgpugbuffer import GBufferTextures
+from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
+from OpenGLContext.render.device import Device, Frame, Texture, TextureFormat, TextureUsage
+
+__all__ = ['NEW_FRAME', 'RESOLVE_BYTES', 'SETTLE', 'RayFilter', 'resolve_block']
+
+#: The bytes of the filter's uniform block: two matrices and two vectors.
+RESOLVE_BYTES = 2 * 64 + 2 * 16
+#: The least a new frame weighs against the frames before it.
+NEW_FRAME = 0.08
+#: The frames drawn with the camera and the scene where they are before the grain is gone, which a still view asks for.
+SETTLE = 24
+_USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
+
+
+def resolve_block(drawn: np.ndarray, eye_to_previous: Optional[np.ndarray], size: tuple[int, int], weight: float) -> bytes:
+    """The filter's uniform block for a frame ``size`` pixels, drawn with the row-vector projection ``drawn``.
+
+    ``eye_to_previous`` takes the eye of this frame to the clip of the frame before, None where there is none, and
+    ``weight`` is what this frame weighs against it.
+    """
+    previous = np.identity(4) if eye_to_previous is None else eye_to_previous
+    return (webgpuscene.matrix_bytes(np.linalg.inv(np.asarray(drawn, dtype=np.float64))) + webgpuscene.matrix_bytes(previous)
+            + np.array([(1.0 / size[0], 1.0 / size[1], 0.0, 0.0),
+                        (0.0 if eye_to_previous is None else 1.0, weight, 0.0, 0.0)], dtype=np.float32).tobytes())
+
+
+class RayFilter:
+    """One view's samples filtered, and what has accumulated of them."""
+
+    def __init__(self, device: Device) -> None:
+        self._device = device
+        self._resolve = ScreenPass(device, 'ao_resolve', 'resolve_fragment', (TextureFormat.RGBA16_FLOAT,),
+                                   (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED), RESOLVE_BYTES, filter='linear')
+        self._textures: Optional[tuple[Texture, Texture]] = None
+        self._write = 0
+        #: The model-view and projection of the frame before, and how many frames have accumulated.
+        self._camera: Optional[np.ndarray] = None
+        self._age = 0
+        self._serial = 0
+        self._still = 0
+
+    @property
+    def converging(self) -> int:
+        """The frames still wanted of a view that stays as it is before its grain is gone."""
+        return max(0, SETTLE - self._still)
+
+    def fit(self, samples: Texture) -> None:
+        """Make the targets the size of ``samples``, forgetting what had accumulated where that is another size."""
+        size = (samples.width, samples.height)
+        if self._textures is None or (self._textures[0].width, self._textures[0].height) != size:
+            self._textures = (self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE),
+                              self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE))
+            self._resolve.release()
+            self._camera, self._age, self._write = None, 0, 0
+
+    def run(self, frame: Frame, depth: Texture, gbuffer: GBufferTextures, samples: Texture, drawn: np.ndarray, model_view: np.ndarray,
+            projection: np.ndarray, serial: int) -> Texture:
+        """Record the filter over ``samples``; the filtered and accumulated texture, valid until the next call.
+
+        ``drawn`` is the row-vector projection the frame was drawn with, ``model_view`` and ``projection`` the camera's
+        without jitter, and ``serial`` counts the changes of the scene the samples were traced against.
+        """
+        self.fit(samples)
+        assert self._textures is not None
+        written, previous = self._textures[self._write], self._textures[1 - self._write]
+        model_view = np.asarray(model_view, dtype=np.float64)
+        eye_to_world = np.linalg.inv(model_view)
+        camera = model_view @ np.asarray(projection, dtype=np.float64)
+        moved = self._camera is None or not np.allclose(camera, self._camera, rtol=0.0, atol=1e-7)
+        changed = self._serial != serial
+        self._still = 0 if moved or changed else self._still + 1
+        eye_to_previous = None if self._camera is None else eye_to_world @ self._camera
+        # The first frames are averaged evenly, and later ones weigh enough to follow what changes.
+        weight = max(NEW_FRAME, 1.0 / (self._age + 1))
+        self._resolve.run(frame, (written,), resolve_block(drawn, eye_to_previous, (depth.width, depth.height), weight),
+                          (depth, gbuffer.normal, gbuffer.surface, samples, previous))
+        self._camera, self._serial = camera, serial
+        self._age += 1
+        self._write = 1 - self._write
+        return written
+
+    def release(self) -> None:
+        """Give back the targets; the next call makes them again, with no frame before."""
+        self._resolve.release()
+        self._textures = self._camera = None
+        self._age = self._still = self._write = 0
