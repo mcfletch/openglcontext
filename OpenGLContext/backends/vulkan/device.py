@@ -1288,10 +1288,18 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
 
     def set_viewport(self, x: int, y: int, width: int, height: int) -> None:
         # A viewport of negative height puts clip space's y up, as the interface draws it.
-        vk.vkCmdSetViewport(self.commands, 0, 1, [vk.VkViewport(x, y + height, width, -height, 0.0, 1.0)])
+        key = ('viewport', x, y, width, height)
+        found = _AREAS.get(key)
+        if found is None:
+            found = _remember(key, [vk.VkViewport(x, y + height, width, -height, 0.0, 1.0)])
+        vk.vkCmdSetViewport(self.commands, 0, 1, found)
 
     def set_scissor(self, x: int, y: int, width: int, height: int) -> None:
-        vk.vkCmdSetScissor(self.commands, 0, 1, [vk.VkRect2D(vk.VkOffset2D(x, y), vk.VkExtent2D(width, height))])
+        key = ('scissor', x, y, width, height)
+        found = _AREAS.get(key)
+        if found is None:
+            found = _remember(key, [vk.VkRect2D(vk.VkOffset2D(x, y), vk.VkExtent2D(width, height))])
+        vk.vkCmdSetScissor(self.commands, 0, 1, found)
 
     def set_vertex_buffer(self, slot: int, buffer: Buffer) -> None:
         assert isinstance(buffer, VulkanBuffer)
@@ -1680,10 +1688,13 @@ class _VulkanFrame(Frame):
             if layout != depth.resting:
                 device.transition(commands, depth, depth.resting, layout, 0, depth_layer)
                 deep = (depth, layout)
-            attached = vk.VkRenderingAttachmentInfo(
-                imageView=depth.view(vk.VK_IMAGE_VIEW_TYPE_2D, 0, 1, depth_layer, 1), imageLayout=layout,
-                loadOp=load, storeOp=store,
-                clearValue=vk.VkClearValue(depthStencil=vk.VkClearDepthStencilValue(depth_clear, 0)))
+            key = ('depth', depth_layer, layout, int(load), int(store), depth_clear)
+            attached = depth.attachments.get(key)
+            if attached is None:
+                attached = depth.attachments[key] = vk.VkRenderingAttachmentInfo(
+                    imageView=depth.view(vk.VK_IMAGE_VIEW_TYPE_2D, 0, 1, depth_layer, 1), imageLayout=layout,
+                    loadOp=load, storeOp=store,
+                    clearValue=vk.VkClearValue(depthStencil=vk.VkClearDepthStencilValue(depth_clear, 0)))
             info.pDepthAttachment = attached
             if depth.format.has_stencil:
                 info.pStencilAttachment = attached
@@ -1704,6 +1715,16 @@ class _VulkanFrame(Frame):
 
 #: The global memory barrier of :meth:`VulkanDevice.barrier`, made when first needed.
 _MEMORY_BARRIER: Optional[list[Any]] = None
+#: The viewports and scissor rectangles made, by what they say; the few sizes a program draws at.
+_AREAS: dict[tuple[Any, ...], list[Any]] = {}
+
+
+def _remember(key: tuple[Any, ...], made: list[Any]) -> list[Any]:
+    """Keep ``made`` as the answer for ``key``, and the table small where sizes keep changing."""
+    if len(_AREAS) > 512:
+        _AREAS.clear()
+    _AREAS[key] = made
+    return made
 
 
 def _clear_colour(format: TextureFormat, value: Optional[Sequence[float]]) -> Any:
