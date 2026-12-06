@@ -439,10 +439,7 @@ class VulkanDevice(Device):
             size = max(size, len(payload))
         if size <= 0:
             raise ValueError('a buffer needs a size or data')
-        made = VulkanBuffer(self, size, usage, device_address, extra_usage)
-        if payload is not None:
-            made.write(payload)
-        return made
+        return VulkanBuffer(self, size, usage, device_address, extra_usage, payload)
 
     def create_texture(self, width: int, height: int, format: TextureFormat, usage: TextureUsage,
                        layers: int = 0, mip_levels: int = 1, cube: bool = False, depth: int = 0,
@@ -833,7 +830,7 @@ class VulkanBuffer(Buffer):
     """A host-visible, coherent buffer, mapped for as long as it lives."""
 
     def __init__(self, device: VulkanDevice, size: int, usage: BufferUsage, device_address: bool,
-                 extra_usage: int) -> None:
+                 extra_usage: int, data: Optional[memoryview] = None) -> None:
         self.device = device
         self.size = size
         self.usage = usage
@@ -858,8 +855,11 @@ class VulkanBuffer(Buffer):
             'buffer', device_address)
         vk.vkBindBufferMemory(handle, self.handle, place.handle.memory, place.offset)
         self._view = memoryview(place.handle.view)[place.offset:place.offset + size].cast('B')
-        # A new buffer holds zeros, as the interface's other devices give it.
-        np.frombuffer(self._view, np.uint8)[:] = 0
+        # A new buffer holds its data, and zeros where it has none, as the interface's other devices give it.
+        given = 0 if data is None else len(data)
+        if data is not None:
+            self._view[:given] = data
+        np.frombuffer(self._view, np.uint8)[given:] = 0
         self.address = int(vk.vkGetBufferDeviceAddress(
             handle, vk.VkBufferDeviceAddressInfo(buffer=self.handle))) if device_address else 0
         buffer, pool = self.handle, device.memory
