@@ -367,7 +367,7 @@ def test_meshes_not_placed_for_a_while_give_their_room_before_the_buffers_grow(r
     assert rays.vertices is vertices
     assert not any(each in rays._meshes.starts for each in first)
     assert not any(rays._held.holds((each, *material())) for each in first)
-    for number, each in enumerate(arriving):
+    for each in arriving:
         start, _index = rays._meshes.starts[each]
         assert np.array_equal(vertex_at(rays, start + 1), webgpurays.hit_vertices(each.arrays)[1])
     assert all(each not in rays._vertices for each in first)
