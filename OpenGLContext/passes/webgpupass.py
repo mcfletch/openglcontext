@@ -2267,6 +2267,9 @@ class WebGPUPass:
         size = window if part is None else (part.rect[2], part.rect[3])
         self._part_size = (int(size[0]), int(size[1]))
         shown = tonemapping.display(context, scene)
+        # A glTF scene whose lights are in absolute units has a metered exposure, which the lit surfaces are scaled by; the sky
+        # applies it itself (HDRBackground._effective_exposure).
+        lit_exposure = shown.exposure * float(getattr(context, 'gltf_exposure', 1.0))
         chosen = renderoptions.choice(context, 'lighting', renderoptions.default_lighting())
         lighting.use(chosen)
         x3d_lit = lighting.scene_x3d_lit(scene, chosen)
@@ -2332,7 +2335,7 @@ class WebGPUPass:
         target_size = window if resolved_at is None else resolved_at
         frame_block = webgpuscene.pack_frame(
             webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(clip_projection),
-            lights, ambient, shown.exposure,
+            lights, ambient, lit_exposure,
             tonemapping.operator_code(shown.operator),
             tonemapping.color_space_code(shown.color_space) != 0,
             document=shown.document, fog=fog, viewport=size,
@@ -2365,7 +2368,7 @@ class WebGPUPass:
         node_frame = None if not self._node_shapes else webgpunodes.NodeFrame(
             device, np.asarray(model_view, dtype=np.float64), np.asarray(projection, dtype=np.float64),
             webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(clip_projection),
-            shown.exposure, tonemapping.operator_code(shown.operator), tonemapping.color_space_code(shown.color_space) != 0,
+            lit_exposure, tonemapping.operator_code(shown.operator), tonemapping.color_space_code(shown.color_space) != 0,
             shown.document,
             fog if binding.current_path([p for _n, p in walked.fogs]) is not None else instancedgl.DEFAULT_FOG,
             size if resolved_at is None else resolved_at, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=lights,
