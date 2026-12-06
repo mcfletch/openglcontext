@@ -48,7 +48,7 @@ from OpenGLContext.backends.vulkan.submission import Timeline
 from OpenGLContext.render.device import (
     AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction,
     ComputePassEncoder, ComputePipelineDescription, Device, DeviceClosed, DeviceUnavailable, FilterMode, Frame,
-    GpuTimer, OcclusionQueries, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, RayScene, Readback,
+    GpuTimer, OcclusionQueries, RunPlan, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, RayScene, Readback,
     RenderPassEncoder, Sampler, SamplerBinding, ShaderStage, Texture, TextureBinding, TextureFormat,
     TextureTableBinding, TextureUsage, WrapMode,
 )
@@ -1214,6 +1214,14 @@ class _Encoder:
         self.unbound.clear()
 
 
+try:
+    import opengl_render_core as _native
+except ImportError:
+    _native = None
+#: The native loop (``native/render_core``) that records runs, None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``.
+NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
+
+
 class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
     def set_area(self, x: int, y: int, width: int, height: int) -> None:
         self.set_viewport(x, y, width, height)
@@ -1252,6 +1260,40 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         self.bind()
         draw = vk.vkCmdDrawIndexedIndirect if indexed else vk.vkCmdDrawIndirect
         draw(self.commands, buffer.handle, offset, 1, 20 if indexed else 16)
+
+    def draw_runs(self, shared: Sequence[tuple[int, BindGroup, Sequence[int]]],
+                  runs: Sequence[tuple[RunPlan, int, Buffer, int, int]]) -> None:
+        device = self.frame.device
+        if NATIVE is None or not device.multi_draw or not runs:
+            super().draw_runs(shared, runs)
+            return
+        kept = self.frame.kept
+        made = []
+        for plan, mapping_offset, indirect, at, count in runs:
+            held = plan.prepared
+            if held is None:
+                assert isinstance(plan.pipeline, _VulkanPipeline) and isinstance(plan.group, _VulkanBindGroup)
+                assert isinstance(plan.vertices, VulkanBuffer) and isinstance(plan.indices, VulkanBuffer)
+                extras = plan.extras
+                assert extras is None or isinstance(extras, VulkanBuffer)
+                held = plan.prepared = (
+                    (int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), int(plan.vertices.handle),
+                     0 if extras is None else int(extras.handle), int(plan.indices.handle)),
+                    dict.fromkeys((plan.pipeline, plan.group, plan.vertices, plan.indices) if extras is None
+                                  else (plan.pipeline, plan.group, plan.vertices, plan.indices, extras)))
+            assert isinstance(indirect, VulkanBuffer)
+            handles = held[0]
+            made.append((handles[0], handles[1], handles[2], mapping_offset, handles[3], handles[4], handles[5],
+                         int(indirect.handle), at, count))
+            kept.update(held[1])
+            kept[indirect] = None
+        common = []
+        for index, group, offsets in shared:
+            assert isinstance(group, _VulkanBindGroup)
+            common.append((index, int(group.set), list(offsets)))
+            kept[group] = None
+        NATIVE.record_runs(int(device.instance), int(device.handle), int(self.commands), common, made, device.most_draws)
+        self.pipeline, self.groups, self.unbound = None, {}, set()
 
     def begin_occlusion(self, queries: OcclusionQueries, index: int) -> None:
         assert isinstance(queries, _VulkanOcclusion)

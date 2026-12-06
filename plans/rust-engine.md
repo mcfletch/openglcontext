@@ -52,3 +52,12 @@ Measured at the town's still view, 1080p, all ray options: preparing a frame
 now per run in Python.  Next is recording: a run's pipeline and bind groups
 cached by key, and one native call that binds and draws every run into the
 frame's command buffer through `ash` over the device handles of `OpenGL.vk`.
+
+- `native/render_core` `record_runs` (step 3): one call binds and draws every run
+  of a pass into its command buffer through `ash`, over the integer handles of
+  `OpenGL.vk`, skipping the binds the run before made.  A run's plan (pipeline,
+  bind group, buffers) is made once per pass kind and kept; the Vulkan device
+  turns it into handles once (`RunPlan.prepared`) and keeps the objects alive
+  with the frame.  `tests/unit/test_webgpu_static_store.py` draws the same scene
+  through the native and the Python recorder and requires identical pictures,
+  with the validation layers silent.

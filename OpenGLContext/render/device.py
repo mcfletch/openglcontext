@@ -1387,6 +1387,28 @@ class RenderPassEncoder(abc.ABC):
     def draw_indirect(self, buffer: Buffer, offset: int = 0, indexed: bool = False) -> None:
         """Draw with the arguments held in an ``INDIRECT`` buffer at byte ``offset``: four 32-bit words, or five where ``indexed``."""
 
+    def draw_runs(self, shared: Sequence[tuple[int, BindGroup, Sequence[int]]],
+                  runs: Sequence[tuple['RunPlan', int, Buffer, int, int]]) -> None:
+        """Bind and draw each of ``runs``: ``(plan, mapping offset, indirect buffer, byte offset of its records, record count)``.
+
+        ``shared`` are the bind groups every run reads, ``(index, group, dynamic offsets)``, bound each time the pipeline
+        changes.  Each run binds the group of its plan at index 1 with the mapping offset as its dynamic offset, then
+        the plan's vertex and index buffers, and makes its multi-draw.  A device records them in one command where it can.
+        """
+        current = None
+        for plan, mapping_offset, indirect, at, count in runs:
+            if plan.pipeline is not current:
+                current = plan.pipeline
+                self.set_pipeline(current)
+                for index, group, offsets in shared:
+                    self.set_bind_group(index, group, offsets)
+            self.set_bind_group(1, plan.group, (mapping_offset,))
+            self.set_vertex_buffer(0, plan.vertices)
+            if plan.extras is not None:
+                self.set_vertex_buffer(1, plan.extras)
+            self.set_index_buffer(plan.indices)
+            self.draw_indexed_indirect_many(indirect, at, count)
+
     def begin_occlusion(self, queries: 'OcclusionQueries', index: int) -> None:
         """Count into query ``index`` of ``queries`` the samples the draws from here pass the depth test with."""
         raise DeviceUnavailable('this device has no occlusion queries')
@@ -1473,6 +1495,21 @@ class GpuTimer(abc.ABC):
     @abc.abstractmethod
     def wait(self) -> None:
         """Collect the outstanding measurement, waiting for the GPU, and return at once where there is none."""
+
+
+@dataclass(eq=False)
+class RunPlan:
+    """What a run of draws binds that does not change from frame to frame: see :meth:`RenderPassEncoder.draw_runs`."""
+
+    pipeline: Pipeline
+    group: BindGroup
+    vertices: Buffer
+    extras: Optional[Buffer]
+    indices: Buffer
+    #: The frame of the pass that last drew the plan.
+    used: int = 0
+    #: What a device keeps of the plan, made for itself.
+    prepared: Any = None
 
 
 class OcclusionQueries(abc.ABC):
