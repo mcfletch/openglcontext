@@ -897,6 +897,8 @@ class _Planned:
         self.draws_of_shapes: list[_Draw] = []
         #: The shapes drawn from the static store, which have no draws of their own.
         self.stored: list[webgpustore.Entry] = []
+        #: The store's entry of each shape it holds this frame, by the shape.
+        self.stored_by_shape: dict[Any, webgpustore.Entry] = {}
         self.reads_shadows = True
         self.stack: list[_Planned] = []
         #: The plans that draw the generated textures due this frame, on the plan navigation drives; for one of those,
@@ -1232,6 +1234,8 @@ class WebGPUPass:
         self._no_atlas: Optional[Texture] = None
         self._reading_atlas: Optional[Texture] = None
         self._cull: Optional[np.ndarray] = None
+        #: What the static store's shapes cast, as arrays: the token of the set of entries it was made for, and the arrays.
+        self._stored_arrays: Optional[tuple[Any, Optional[tuple[np.ndarray, np.ndarray]]]] = None
         #: The frame number, the store's entry of each shape found for it and the matrices asked, which the views of the frame share.
         self._frame_entries: Optional[tuple[int, dict[Any, webgpustore.Entry], list[Any]]] = None
         #: The planes of the frustum of the view being prepared, outside which the static store's shapes are left out; None for none left out.
@@ -2286,6 +2290,7 @@ class WebGPUPass:
         planned.projection = projection
         planned.draws_of_shapes = draws
         planned.stored = stored
+        planned.stored_by_shape = self._frame_entries[1] if self._frame_entries is not None else {}
         planned.casters = casters
         planned.crowd_casters = crowd_casters
         planned.crowd_draws = crowd_draws
@@ -2723,9 +2728,11 @@ class WebGPUPass:
             return boxes[0]
 
         if made.arrays is webgpushadow._UNSET:
-            loose = [each for each in walked.shapes if each[0] not in planned.crowd_shapes] if planned.crowd_shapes else walked.shapes
-            made.arrays = webgpushadow.caster_arrays(
-                webgpushadow.caster_records([*loose, *planned.layer_casters], _TextMode(context)), crowd_boxes())
+            known = planned.stored_by_shape
+            loose = [each for each in walked.shapes if each[0] not in planned.crowd_shapes and each[0] not in known]
+            made.arrays = webgpushadow.join_arrays(
+                self.stored_caster_arrays(planned.stored),
+                webgpushadow.caster_arrays(webgpushadow.caster_records([*loose, *planned.layer_casters], _TextMode(context)), crowd_boxes()))
         plan = webgpushadow.plan_shadows(
             lamps, (), model_view, projection, arrays=made.arrays,
             resolution=resolution, cascades=settings[1], soft=soft, distance=distance,
@@ -2744,6 +2751,16 @@ class WebGPUPass:
         planned.layer_kept = memory.kept('maps', maps, keys[:mapped]) + memory.kept('cubes', cubes, keys[mapped:])
         self.shadow_layer_draws(planned, plan, crowd_boxes, made)
         planned.shadow_pending = (lit_by, made_of, plan, planned.shadow_block, planned.layer_blocks, keys, maps, cubes)
+
+    def stored_caster_arrays(self, stored: list[webgpustore.Entry]) -> Optional[tuple[np.ndarray, np.ndarray]]:
+        """The world points and boxes of what the shapes of the static store cast, made again only where the set of entries or one's place changes."""
+        token = (self._store.generation, tuple(map(id, stored)))
+        held = self._stored_arrays
+        if held is None or held[0] != token:
+            records = [(None, None, entry.world, entry.static.volume, None, None)
+                       for entry in stored if entry.static.casts and entry.static.volume is not None]
+            held = self._stored_arrays = (token, webgpushadow.caster_arrays(records))
+        return held[1]
 
     def shadow_cascades(self, context: Any) -> int:
         """The cascades of a directional light this frame: the definition's ``shadowCascades`` where it names a count, else the frame rate's (:class:`~OpenGLContext.passes.shadowcascades.CascadeCount`).
