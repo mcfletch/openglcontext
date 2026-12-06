@@ -1,5 +1,5 @@
 {
- "digest": "75b908bdbd216c85979e69cd1cb5cea21ab457e0d08ea4e3563086170dfce30f",
+ "digest": "33299642847249f595c16fc4101c9a9318ae2c383cb04c2fe898fdbdf407161b",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -425,6 +425,9 @@
    "constants": []
   },
   "present": {
+   "constants": []
+  },
+  "rt_gi": {
    "constants": []
   },
   "rt_reflect": {

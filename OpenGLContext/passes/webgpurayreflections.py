@@ -10,7 +10,7 @@ correction unchanged.  What the rays meet is a
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import NamedTuple, Optional
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
@@ -23,7 +23,7 @@ from OpenGLContext.render.device import (
     SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureTableBinding,
 )
 
-__all__ = ['VIEW_BYTES', 'RayReflections', 'TracedFrame', 'supported', 'view_block']
+__all__ = ['LAYOUT', 'VIEW_BYTES', 'RayReflections', 'TracedFrame', 'hit_bindings', 'supported', 'view_block']
 
 #: The bytes of the ``RayView`` block: two matrices and two vectors.
 VIEW_BYTES = 2 * 64 + 2 * 16
@@ -61,8 +61,8 @@ def view_block(model_view: np.ndarray, projection: np.ndarray, traced_height: in
 
 
 _FRAGMENT = ShaderStages.FRAGMENT
-#: Group 2 of the trace: the ray scene, the camera and frame blocks, the hit records and what they read.
-_LAYOUT = (
+#: Group 2 of a trace that shades what its rays hit: the ray scene, the camera and frame blocks, the hit records and what they read.
+LAYOUT = (
     BindingLayout(0, BindingKind.ACCELERATION_STRUCTURE, _FRAGMENT),
     BindingLayout(1, BindingKind.UNIFORM, _FRAGMENT),
     BindingLayout(2, BindingKind.UNIFORM, _FRAGMENT),
@@ -78,13 +78,33 @@ _LAYOUT = (
 )
 
 
+def hit_bindings(traced: TracedFrame, view: Buffer, frame: Buffer, sampler: Sampler) -> list[Any]:
+    """The bindings of :data:`LAYOUT`: ``view`` holds the camera's :func:`view_block` and ``frame`` the view's ``Frame`` block, and ``sampler`` reads the table of textures."""
+    rays = traced.rays
+    assert rays.records is not None and rays.vertices is not None and rays.indices is not None
+    return [
+        AccelerationBinding(0, rays.scene),
+        BufferBinding(1, view, size=VIEW_BYTES),
+        BufferBinding(2, frame, size=webgpuscene.FRAME_BYTES),
+        BufferBinding(3, rays.records),
+        BufferBinding(4, rays.vertices),
+        BufferBinding(5, rays.indices),
+        TextureTableBinding(6, rays.textures),
+        SamplerBinding(7, sampler),
+        TextureBinding(8, traced.irradiance),
+        TextureBinding(9, traced.prefilter),
+        SamplerBinding(10, traced.environment_sampler),
+        BufferBinding(11, traced.zones),
+    ]
+
+
 class RayReflections:
     """The traced rays of one view's frames."""
 
     def __init__(self, device: Device, block_bytes: int) -> None:
         self._device = device
         self._pass = ScreenPass(device, 'rt_reflect', 'trace_fragment', (TextureFormat.RGBA16_FLOAT,),
-                                (DEPTH, COLOUR, COLOUR, SAMPLED, COLOUR), block_bytes, filter='linear', further=_LAYOUT)
+                                (DEPTH, COLOUR, COLOUR, SAMPLED, COLOUR), block_bytes, filter='linear', further=LAYOUT)
         self._view = device.create_buffer(BufferUsage.UNIFORM, VIEW_BYTES)
         self._frame = device.create_buffer(BufferUsage.UNIFORM, webgpuscene.FRAME_BYTES)
         self._sampler = device.create_sampler(filter='linear', wrap='repeat')
@@ -101,22 +121,7 @@ class RayReflections:
         self._frame.write(traced.frame_block)
         key = (traced.rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones)
         if self._group is None or self._group[0] != key:
-            rays = traced.rays
-            assert rays.records is not None and rays.vertices is not None and rays.indices is not None
-            self._group = (key, self._pass.group([
-                AccelerationBinding(0, rays.scene),
-                BufferBinding(1, self._view, size=VIEW_BYTES),
-                BufferBinding(2, self._frame, size=webgpuscene.FRAME_BYTES),
-                BufferBinding(3, rays.records),
-                BufferBinding(4, rays.vertices),
-                BufferBinding(5, rays.indices),
-                TextureTableBinding(6, rays.textures),
-                SamplerBinding(7, self._sampler),
-                TextureBinding(8, traced.irradiance),
-                TextureBinding(9, traced.prefilter),
-                SamplerBinding(10, traced.environment_sampler),
-                BufferBinding(11, traced.zones),
-            ]))
+            self._group = (key, self._pass.group(hit_bindings(traced, self._view, self._frame, self._sampler)))
         self._pass.run(frame, (output,), block, inputs, clear=(0.0,) * 4, further=self._group[1])
 
     def release(self) -> None:
