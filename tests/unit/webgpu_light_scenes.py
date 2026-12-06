@@ -4,7 +4,7 @@ import math
 import numpy as np
 
 from OpenGLContext.scenegraph.basenodes import (
-    Appearance, Box, NavigationInfo, PointLight, Shape, Transform, Viewpoint,
+    Appearance, Box, NavigationInfo, PointLight, Shape, Sphere, Transform, Viewpoint,
 )
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 
@@ -81,4 +81,27 @@ def mirror_hall(near_lights):
         *far, *near,
         Transform(translation=(0.0, 1.0, -3.0), children=[Shape(geometry=Box(size=(6.0, 3.0, 0.1)), appearance=mirror)]),
         Transform(translation=(0.0, 1.0, 5.0), children=[Shape(geometry=Box(size=(12.0, 4.0, 0.1)), appearance=stone())]),
+    ]
+
+
+def lit_column(bulbs=40):
+    """A column beside a neon strip over a rough floor, under coloured bulbs: the surfaces whose traced shadows and reflections show noise.
+
+    The camera looks at the column and the floor before it; the strip is a metre from the column.
+    """
+    rng = np.random.default_rng(11)
+    lamps_over = []
+    for index in range(bulbs):
+        x, z = rng.uniform(-3.0, 3.0), rng.uniform(-3.5, 1.5)
+        colour = (1.0, 0.25, 0.2) if index % 3 == 0 else (0.2, 0.5, 1.0) if index % 3 == 1 else (0.9, 0.8, 0.2)
+        lamps_over.append(PointLight(location=(float(x), 2.6, float(z)), color=colour, intensity=110.0 / bulbs, attenuation=(0.0, 0.0, 1.0), radius=30.0))
+        lamps_over.append(Transform(translation=(float(x), 2.6, float(z)), children=[
+            Shape(geometry=Sphere(radius=0.08), appearance=neon_appearance(colour, 2.0), castShadow=False)]))
+    floor_look = Appearance(material=PhysicalMaterial(baseColor=(0.35, 0.35, 0.37), metallic=0.0, roughness=0.25))
+    return [
+        Viewpoint(position=(0.0, 1.6, 4.5), orientation=(0.0, 1.0, 0.0, 0.0)), NavigationInfo(headlight=False),
+        *lamps_over,
+        Transform(translation=(0.0, -0.1, 0.0), children=[Shape(geometry=Box(size=(30.0, 0.2, 30.0)), appearance=floor_look)]),
+        Transform(translation=(0.0, 1.5, -2.0), children=[Shape(geometry=Box(size=(0.5, 3.0, 0.5)), appearance=stone((0.8, 0.8, 0.82), 0.6))]),
+        Transform(translation=(1.2, 2.2, -2.0), children=[Shape(geometry=Box(size=(0.1, 3.0, 0.1)), appearance=neon_appearance((1.0, 0.1, 0.05), 9.0))]),
     ]
