@@ -8,12 +8,21 @@ so a later collection scans only what was made since.
 
 Objects frozen are never collected, cycles included: freeze once the program's long-lived state is made, not after each
 thing that is later let go.
+
+What is made afterwards, the tiles and tree fields that stream in and out, is still scanned.  Python starts a young
+collection after 700 more objects were made than freed, and a full one after ten of those and a quarter growth of the
+older objects, which with a world streaming is a full collection every few seconds of up to a third of a second.
+:func:`pace` raises those counts so a full collection is a rare event; the young ones stay cheap.
 """
 from __future__ import annotations
 
 import gc
 
-__all__ = ['freeze_loaded', 'frozen']
+__all__ = ['PACED', 'Pacing', 'freeze_loaded', 'frozen', 'pace']
+
+#: The collector's thresholds once paced: a young collection after 2000 objects more were made than freed, an older generation after
+#: ten young ones, and a full collection after a thousand of those.
+PACED = (2000, 10, 1000)
 
 
 def frozen() -> int:
@@ -27,3 +36,33 @@ def freeze_loaded() -> int:
     before = gc.get_freeze_count()
     gc.freeze()
     return gc.get_freeze_count() - before
+
+
+def pace(thresholds: tuple[int, int, int] = PACED) -> tuple[int, int, int]:
+    """Make full collections rare by setting the collector's ``thresholds``; the thresholds it had."""
+    before = gc.get_threshold()
+    gc.set_threshold(*thresholds)
+    return before
+
+
+class Pacing:
+    """A program's collector kept out of its frames from a frame it names: call :meth:`frame` once a frame.
+
+    On frame ``settle`` the program's long-lived state is collected once and frozen (:func:`freeze_loaded`) and collections are paced
+    (:func:`pace`).  A program that knows when its world is loaded does the two itself.
+    """
+
+    def __init__(self, settle: int = 120) -> None:
+        self.settle = settle
+        self.frames = 0
+        #: How many objects the freeze put out of the collector's reach; None before it.
+        self.frozen: int | None = None
+
+    def frame(self) -> bool:
+        """Count a frame; True on the one that froze the program's objects."""
+        self.frames += 1
+        if self.frozen is not None or self.frames < self.settle:
+            return False
+        self.frozen = freeze_loaded()
+        pace()
+        return True
