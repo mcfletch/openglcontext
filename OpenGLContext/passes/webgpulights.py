@@ -228,17 +228,20 @@ def bin_rows(rows: np.ndarray, clip: np.ndarray, area: tuple[float, float, float
     sizes = wide * high
     fits = np.cumsum(sizes) <= max(budget - tiles - 1, 0)
     dropped = int(sizes[~fits].sum())
-    ranked, wide, sizes = ranked[fits], wide[fits], sizes[fits]
+    ranked, wide, high, sizes = ranked[fits], wide[fits], high[fits], sizes[fits]
     if len(ranked) == 0:
         return LightTiles(grid, empty.words, dropped)
-    light_of = np.repeat(ranked, sizes)
-    rank_of = np.repeat(np.arange(len(ranked)), sizes)
-    first = np.cumsum(sizes) - sizes
-    inside = np.arange(sizes.sum()) - np.repeat(first, sizes)
-    row = inside // np.repeat(wide, sizes)
-    column = inside - row * np.repeat(wide, sizes)
-    tile_of = (np.repeat(rects[ranked, 2], sizes) + row) * grid[0] + np.repeat(rects[ranked, 0], sizes) + column
-    by_tile = np.lexsort((rank_of, tile_of))
+    # A light covers a rectangle of tiles: a run of consecutive tiles for each row of it.  The runs are made light by light in rank
+    # order, so a stable sort of the tiles of every run keeps each tile's lights in rank order; a 16-bit key is sorted by radix.
+    lights_in_rank = np.arange(len(ranked), dtype=np.int32)
+    run_light = np.repeat(lights_in_rank, high)
+    run_row = np.arange(len(run_light), dtype=np.int32) - np.repeat(np.cumsum(high) - high, high).astype(np.int32)
+    run_width = wide[run_light]
+    run_first = (rects[ranked, 2][run_light] + run_row) * grid[0] + rects[ranked, 0][run_light]
+    run_start = np.cumsum(run_width) - run_width
+    tile_of = np.repeat((run_first - run_start).astype(np.int32), run_width) + np.arange(int(sizes.sum()), dtype=np.int32)
+    light_of = np.repeat(ranked[run_light].astype(np.uint32), run_width)
+    by_tile = np.argsort(tile_of.astype(np.uint16 if tiles <= 0xFFFF else np.uint32), kind='stable')
     tile_of, light_of = tile_of[by_tile], light_of[by_tile]
     counts = np.bincount(tile_of, minlength=tiles)
     words = np.empty(tiles + 1 + len(light_of), dtype=np.uint32)
