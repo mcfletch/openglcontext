@@ -109,6 +109,19 @@ def test_a_hit_vertex_holds_what_a_hit_interpolates():
     assert rows[1] == pytest.approx((1, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0.5, 0.5))
 
 
+@pytest.mark.parametrize('extras', [(), ('TEXCOORD_0',), ('COLOR_0',), ('COLOR_0', 'TEXCOORD_1'), ('TEXCOORD_0', 'COLOR_0', 'TEXCOORD_1')])
+@pytest.mark.parametrize('colour_floats', [3, 4])
+def test_a_hit_vertex_made_from_the_arrays_is_the_one_made_from_their_packed_vertices(extras, colour_floats):
+    rng = np.random.default_rng(len(extras) * 7 + colour_floats)
+    count = 12
+    attributes = {'POSITION': rng.normal(size=(count, 3)).astype(np.float32), 'NORMAL': rng.normal(size=(count, 3)).astype(np.float32)}
+    for name in extras:
+        attributes[name] = rng.random(size=(count, colour_floats if name == 'COLOR_0' else 2)).astype(np.float32)
+    arrays = SimpleNamespace(attributes=attributes, indices=None)
+    packed = webgpuscene.vertex_data(arrays)
+    assert np.array_equal(webgpurays.hit_vertices(arrays), webgpurays.hit_vertices(arrays, packed))
+
+
 @pytest.fixture(scope='module')
 def device():
     pytest.importorskip('OpenGL.vk')
