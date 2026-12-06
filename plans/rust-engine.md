@@ -299,3 +299,14 @@ shapes drawn from the store, and z-fought the window mullions under the temporal
 list's member (`tests/unit/test_webgpu_shadow_only.py`).  The cause was found by drawing the store's runs and the unpooled meshes
 separately in the town capture; a scene of hundreds of distinct multi-map materials through the store, with and without the texture
 table, with shapes replaced every frame, draws as the shapes drawn one at a time do.
+
+Measured after the shadow-only fix (Radeon 8060S, 3840 by 2160 from 1920 by 1080 with `OPENGLCONTEXT_TAA=taau`, all three ray options, 60 s walks):
+
+| run | fps | median ms | p95 ms | p99 ms | frames over 33 ms |
+|---|---|---|---|---|---|
+| town | 66.8 | 13.4 | 26.8 | 38.7 | 77 of 4041 |
+| town, `--target-fps 62` (3 runs) | 77.4 to 77.8 | 11.8 | 19.7 to 20.2 | 31.7 to 32.4 | 38 to 39 of about 4700 |
+| forest | 66.6 | 13.6 | 27.6 | 34.7 | 37 of 2664 |
+
+The proxy was the largest draw in the frame (the tile's solid triangles as one mesh of 500,000 to 650,000 indices, each tile), so the median fell
+from 17.5 ms to 13.4 ms without a change to the rest of the pass.
