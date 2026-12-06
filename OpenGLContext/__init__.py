@@ -433,6 +433,7 @@ Node( 'CoordinateDeformer', 'OpenGLContext.scenegraph.coordinatedeformer.Coordin
 Node( 'Cloth', 'OpenGLContext.scenegraph.softnodes.Cloth' )
 Node( 'Ragdoll', 'OpenGLContext.scenegraph.softnodes.Ragdoll' )
 Node( 'LightProbeGrid', 'OpenGLContext.scenegraph.lightprobegrid.LightProbeGrid' )
+Node( 'Weather', 'OpenGLContext.scenegraph.weather.Weather' )
 Node( 'NurbsCurve', 'OpenGLContext.scenegraph.nurbs.NurbsCurve' )
 Node( 'NurbsCurve2D', 'OpenGLContext.scenegraph.nurbs.NurbsCurve2D' )
 Node( 'NurbsDomainDistanceSample', 'OpenGLContext.scenegraph.nurbs.NurbsDomainDistanceSample' )
