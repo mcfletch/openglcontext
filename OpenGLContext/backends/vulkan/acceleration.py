@@ -10,6 +10,7 @@ structure waits for nothing.
 """
 from __future__ import annotations
 
+import time
 import weakref
 from collections.abc import Sequence
 from typing import Any
@@ -133,14 +134,23 @@ class VulkanRayScene(RayScene):
         """Place the scene's geometry; True where the top level structure was built again."""
         self.device.alive()
         below = []
+        placed = []
+        began = time.perf_counter()
+        built = 0
+        self.pending = 0
         for each in placements:
             made = self._below.get(each.geometry)
             if made is None:
+                if self.build_seconds is not None and built and time.perf_counter() - began > self.build_seconds:
+                    self.pending += 1
+                    continue
                 made = self._below[each.geometry] = bottom_level(
                     self.device, each.geometry.positions, each.geometry.indices)[0]
+                built += 1
             below.append(made)
+            placed.append(each)
         records = instance_records([(made.address, each.transform, each.data, each.mask)
-                                    for made, each in zip(below, placements, strict=True)])
+                                    for made, each in zip(below, placed, strict=True)])
         signature = records.tobytes()
         if self.structure is not None and signature == self._signature:
             return False

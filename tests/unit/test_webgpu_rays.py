@@ -184,6 +184,22 @@ def test_fixed_placements_are_placed_with_what_a_frame_adds_to_them(rays):
     assert len(rays._placed) == 1
 
 
+def test_geometry_past_the_frames_build_time_is_placed_by_the_frames_after(rays, monkeypatch):
+    monkeypatch.setattr(rays.scene, 'build_seconds', 0.0)
+    meshes = [Mesh() for _ in range(4)]
+    seen = [(mesh, place(number), material()) for number, mesh in enumerate(meshes)]
+    rays.update([], seen)
+    assert rays.scene.pending == 3
+    rebuilt = 0
+    while rays.scene.pending and rebuilt < 6:
+        rays.update([], list(seen))
+        rebuilt += 1
+    assert rays.scene.pending == 0 and rebuilt == 3
+    serial = rays.serial
+    rays.update([], list(seen))
+    assert rays.serial == serial
+
+
 def test_what_moves_is_placed_again(rays):
     mesh, shown = Mesh(), material()
     rays.update([], [(mesh, place(0), shown)])

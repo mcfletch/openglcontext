@@ -95,3 +95,21 @@ def test_closing_frees_every_block(pool, driver):
     pool.allocate('device', 100, 1)
     pool.close()
     assert sorted(driver.freed) == [1, 2]
+
+
+def test_a_request_longer_than_any_free_range_is_refused_until_ranges_join():
+    ranges = Ranges(100)
+    kept = [ranges.take(10, 1) for _ in range(10)]
+    for index in range(0, 10, 2):
+        ranges.give(kept[index], 10)
+    assert ranges.take(11, 1) is None
+    ranges.give(kept[1], 10)
+    assert ranges.take(30, 1) == kept[0]
+    assert ranges.take(10, 1) == kept[4]
+
+
+def test_the_longest_range_is_found_again_after_it_is_taken():
+    ranges = Ranges(100)
+    first = ranges.take(60, 1)
+    assert first == 0 and ranges.take(41, 1) is None
+    assert ranges.take(40, 1) == 60 and ranges.take(1, 1) is None

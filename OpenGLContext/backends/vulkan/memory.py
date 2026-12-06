@@ -25,6 +25,8 @@ class Ranges:
         self.size = size
         #: ``(offset, size)`` of each free range, by offset.
         self._free: list[tuple[int, int]] = [(0, size)]
+        #: The length of the longest free range, None until it is next asked for; a request longer than it is refused with no scan.
+        self._longest: Optional[int] = size
 
     @property
     def empty(self) -> bool:
@@ -33,6 +35,10 @@ class Ranges:
 
     def take(self, size: int, alignment: int) -> Optional[int]:
         """The offset of ``size`` bytes at a multiple of ``alignment``, from the first free range with room; None where there is none."""
+        if self._longest is None:
+            self._longest = max((length for _offset, length in self._free), default=0)
+        if size > self._longest:
+            return None
         for index, (offset, length) in enumerate(self._free):
             start = (offset + alignment - 1) // alignment * alignment
             after = start + size
@@ -41,6 +47,8 @@ class Ranges:
             left = [(offset, start - offset)] if start > offset else []
             right = [(after, offset + length - after)] if offset + length > after else []
             self._free[index:index + 1] = left + right
+            if length == self._longest:
+                self._longest = None
             return start
         return None
 
@@ -57,6 +65,8 @@ class Ranges:
         if after is not None and after[0] == offset + size:
             length, last = length + after[1], index + 1
         self._free[first:last] = [(start, length)]
+        if self._longest is not None:
+            self._longest = max(self._longest, length)
 
 
 class _Block:
