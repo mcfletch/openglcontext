@@ -282,3 +282,14 @@ def coplanar():
 def test_surfaces_at_one_depth_show_the_one_they_show_without_a_prepass(monkeypatch):
     ahead, inline, _mask = traced_pictures(coplanar, monkeypatch)
     assert (np.abs(ahead - inline).max(axis=2) > 24).mean() < 0.01
+
+
+@pytest.mark.parametrize('ahead', [True, False], ids=['shadow pass', 'traced by the surface'])
+def test_a_surface_seen_from_behind_traces_from_the_side_it_is_seen_from(ahead, monkeypatch):
+    from OpenGLContext.passes.webgpupass import WebGPUPass
+    from tests.unit.test_shadow_back_faces import seen_from_behind
+
+    if not ahead:
+        monkeypatch.setattr(WebGPUPass, 'prepasses', lambda *given: False)
+    shaded, lit, _picture = drawn(children=seen_from_behind(), rayTracedShadows=True)
+    assert lit > 100 and shaded < 0.6 * lit, (shaded, lit)

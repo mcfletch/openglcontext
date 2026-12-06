@@ -106,9 +106,10 @@ uniform samplerCubeShadow shadowCube_3;
 #endif
 #endif
 
-// Surface position nudged along the normal to combat shadow acne (normal-offset).
+// Surface position nudged along the normal, on the side being drawn, to combat shadow acne (normal-offset).
 vec3 shadowSamplePos() {
-    return vPosition + normalize(vNormal) * shadowNormalOffset;
+    vec3 N = normalize(vNormal);
+    return vPosition + (gl_FrontFacing ? N : -N) * shadowNormalOffset;
 }
 
 // Variable-radius PCF over one layer of the shared depth array. Both the spot
