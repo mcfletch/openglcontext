@@ -27,8 +27,11 @@
 // With RAY_SHADOWS 1, for a device with ray queries, a light's shadow is a ray to it in place of its map (_lit_rays.slang);
 // the module of that variant is built for Vulkan alone.
 //
-// variants: LAYERS=0|1 BLOCKERS=0|1 RAY_SHADOWS=0|1
-// spirv only: RAY_SHADOWS=1
+// With TABLE 1, for a device that indexes a table of textures (Vulkan), a draw reads its maps from the table
+// (_lit_frame.slang), which draws of the static store need to differ in nothing else.
+//
+// variants: LAYERS=0|1 BLOCKERS=0|1 RAY_SHADOWS=0|1 TABLE=0|1
+// spirv only: RAY_SHADOWS=1 TABLE=1
 // invariant: position
 
 #include "_lit_frame.slang"

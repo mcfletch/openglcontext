@@ -64,32 +64,32 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     // Every map is read here, where the control flow depends on the uniform block alone.
     float4 base_texel = float4(1.0);
     if ((maps & 1u) != 0u) {
-        base_texel = base_texture.SampleBias(base_sampler, uv_for(0u, input.uv, input.uv1), frame.target_size.z);
+        base_texel = map_texel(0u, surface, base_texture, base_sampler, uv_for(0u, input.uv, input.uv1), frame.target_size.z);
     }
     float4 mr_texel = float4(1.0);
     if ((maps & 2u) != 0u) {
-        mr_texel = metallic_roughness_texture.SampleBias(metallic_roughness_sampler, uv_for(1u, input.uv, input.uv1), frame.target_size.z);
+        mr_texel = map_texel(1u, surface, metallic_roughness_texture, metallic_roughness_sampler, uv_for(1u, input.uv, input.uv1), frame.target_size.z);
     }
     float3 normal_texel = float3(0.5, 0.5, 1.0);
     if ((maps & 4u) != 0u) {
-        normal_texel = normal_texture.SampleBias(normal_sampler, uv_for(2u, input.uv, input.uv1), frame.target_size.z).xyz;
+        normal_texel = map_texel(2u, surface, normal_texture, normal_sampler, uv_for(2u, input.uv, input.uv1), frame.target_size.z).xyz;
     }
     float occlusion = 1.0;
     if ((maps & 8u) != 0u) {
-        float occluded = occlusion_texture.SampleBias(occlusion_sampler, uv_for(3u, input.uv, input.uv1), frame.target_size.z).r;
+        float occluded = map_texel(3u, surface, occlusion_texture, occlusion_sampler, uv_for(3u, input.uv, input.uv1), frame.target_size.z).r;
         occlusion = 1.0 + surface.flags.y * (occluded - 1.0);
     }
     // Where the vertex colours are baked light, their alpha is how much of the environment still reaches the surface.
     if (baked_light && surface.params.w > 0.5) occlusion = occlusion * input.color.a;
     float3 glow = float3(1.0);
     if ((maps & 16u) != 0u) {
-        glow = emissive_texture.SampleBias(emissive_sampler, uv_for(4u, input.uv, input.uv1), frame.target_size.z).rgb;
+        glow = map_texel(4u, surface, emissive_texture, emissive_sampler, uv_for(4u, input.uv, input.uv1), frame.target_size.z).rgb;
         if (draw_linear) glow = srgb_to_linear(glow);
     }
     float3 baked = float3(0.0);
     float3 light_texel = float3(0.0);
     if ((maps & 32u) != 0u) {
-        light_texel = light_texture.SampleBias(light_sampler, uv_for(5u, input.uv, input.uv1), frame.target_size.z).rgb;
+        light_texel = map_texel(5u, surface, light_texture, light_sampler, uv_for(5u, input.uv, input.uv1), frame.target_size.z).rgb;
         baked = light_texel * surface.emissive.w;
     }
     // The extension maps; white where the material has none.

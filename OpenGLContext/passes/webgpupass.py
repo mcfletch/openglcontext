@@ -87,7 +87,7 @@ from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.passes import webgputext
 from OpenGLContext.passes import quality
-from OpenGLContext.passes import priming, temporalaa, webgpumeshpool, webgpuprepare, webgpustore
+from OpenGLContext.passes import priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpustore
 from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, texturemapping
 from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers
@@ -108,16 +108,17 @@ __all__ = ['WebGPUPass']
 LIT_MODULE = 'pbr_lit'
 
 
-def lit_defines(layers: bool = True, blockers: bool = True, rays: bool = False) -> dict[str, int]:
-    """The definitions of the variant of :data:`LIT_MODULE` for a choice of ``layers``, ``blockers`` and ``rays``.
+def lit_defines(layers: bool = True, blockers: bool = True, rays: bool = False, tabled: bool = False) -> dict[str, int]:
+    """The definitions of the variant of :data:`LIT_MODULE` for a choice of ``layers``, ``blockers``, ``rays`` and ``tabled``.
 
     With ``layers`` false the module has no texture layer bindings and a chain reads white, for a device whose stages
     bind fewer than :data:`LIT_TEXTURES` textures (:func:`layers_fit`).  With ``blockers`` false a soft spot shadow
     filters over a fixed radius where the module would search the shadow map for the blockers, for a device that cannot
     read a depth texture texel by texel.  With ``rays`` its lights' shadows are traced
-    (:mod:`~OpenGLContext.passes.webgpurayshadows`), which Vulkan alone has.
+    (:mod:`~OpenGLContext.passes.webgpurayshadows`), which Vulkan alone has.  With ``tabled`` the maps are read from a table of
+    textures (:mod:`~OpenGLContext.passes.webgpumaptable`), which Vulkan alone binds.
     """
-    return {'LAYERS': int(layers), 'BLOCKERS': int(blockers), 'RAY_SHADOWS': int(rays)}
+    return {'LAYERS': int(layers), 'BLOCKERS': int(blockers), 'RAY_SHADOWS': int(rays), 'TABLE': int(tabled)}
 
 
 #: The sampled textures the lit pipelines bind to the fragment stage: 13 in the object group, the shadow maps' 2 and the environment's 7.
@@ -200,6 +201,9 @@ INSTANCED_OBJECT_GROUP = (
     *OBJECT_GROUP[2:],
     BindingLayout(14, BindingKind.STORAGE, ShaderStages.GRAPHICS),
 )
+#: The same for the static store's draws on a device with a table of textures: the maps are the table's, whose group
+#: (:data:`~OpenGLContext.passes.webgpumaptable.TABLE_GROUP`) is the pipeline's last.
+TABLED_OBJECT_GROUP = tuple(each for each in INSTANCED_OBJECT_GROUP if each.index not in range(2, 2 + len(webgpuscene.MAP_CHANNELS)))
 #: A skinned shape of placements also reads the joint palette.
 SKINNED_INSTANCED_OBJECT_GROUP = (*INSTANCED_OBJECT_GROUP, BindingLayout(30, BindingKind.STORAGE, ShaderStages.VERTEX))
 #: A shadow caster drawn instanced reads the matrix of each instance from a table.
@@ -432,6 +436,10 @@ class _Resources:
     shapes that read the same ones share a bind group.
     """
 
+    #: Whether the object is the shell of tabled draws: samplers, extension maps and layers, with no textures of its own
+    #: because the table holds them (:class:`~OpenGLContext.passes.webgpumaptable.MapTable`).
+    tabled = False
+
     def __init__(self, textures: tuple, samplers: tuple, extension: tuple, layers: _Layers) -> None:
         self.textures = textures
         self.samplers = samplers
@@ -450,6 +458,8 @@ class _Draw:
     reflecting: Any = None
     #: For a run of the static store: what its draws share (its key and winding), which its :class:`RunPlan` is made for.
     run_key: Optional[tuple] = None
+    #: Whether the draw reads its maps from the table of textures (:class:`~OpenGLContext.passes.webgpumaptable.MapTable`).
+    tabled = False
     #: For a run of pooled meshes drawn in one call: its indirect records, ``(n, 5)`` words, and where they and the
     #: same records last first are in the frame's indirect buffer.  None for a draw of one mesh.
     parts: Optional[np.ndarray] = None
@@ -585,6 +595,9 @@ class _Static:
         self.mesh: Optional[_Mesh] = None
         self.tail = b''
         self.resources: Optional[_Resources] = None
+        #: Where a run of the static store reads its maps from the table: the resources it binds in place of ``resources``, and the
+        #: static's row of the table, which ``tail`` names.  None for a static that is not tabled.
+        self.shell: Optional[_Resources] = None
         self.mapping: Optional[bytes] = None
         self.extras = False
         #: What two shapes share when one instanced draw can draw them both, or None for a shape that draws alone.
@@ -958,6 +971,8 @@ class WebGPUPass:
         #: The texture and sampler sets of lit draws, held for as long as a shape holds one.
         self._resources: 'weakref.WeakValueDictionary[tuple, _Resources]' = weakref.WeakValueDictionary()
         self._mappings: Optional[Buffer] = None
+        #: The table of textures the static store's draws read their maps from, on a device that has one.
+        self._map_table: Optional[webgpumaptable.MapTable] = None
         #: Meshes by what they hold (:func:`~OpenGLContext.passes.webgpuscene.content_key`), so geometries
         #: with the same triangles draw from one, and the tables of every instance's record the frame uploads.
         self._contents: 'weakref.WeakValueDictionary[tuple, _Mesh]' = weakref.WeakValueDictionary()
@@ -1186,10 +1201,10 @@ class WebGPUPass:
         self._rays: Optional[webgpurayshadows.RayShadows] = None
         self._ray_mask = 0
 
-    def lit_program(self, device: Device, vertex: str, fragment: Optional[str] = None) -> SourceProgram:
+    def lit_program(self, device: Device, vertex: str, fragment: Optional[str] = None, tabled: bool = False) -> SourceProgram:
         """The lit surface's program with the entry points named, in the variant this pass's device takes."""
         return slang.module_program(device, LIT_MODULE, vertex=vertex, fragment=fragment,
-                                    defines=lit_defines(self._layers_bound, self._depth_loads, self._traced))
+                                    defines=lit_defines(self._layers_bound, self._depth_loads, self._traced, tabled))
 
     # -- the frame ----------------------------------------------------------
     @staticmethod
@@ -3132,7 +3147,8 @@ class WebGPUPass:
             elif static.kind != 'none' and not self.draws_nothing(shape):
                 if holding and self.storable(static, shape):
                     self._stored.append(self._store.hold(shape, static, matrix, (
-                        static.mesh.pooled.page, static.resources, static.mapping, static.extras, static.cull, static.front_face)))
+                        static.mesh.pooled.page, self.run_resources(device, static), static.mapping, static.extras, static.cull,
+                        static.front_face)))
                     bounded = bounded and static.bounded
                     continue
                 entries.append((shape, static, matrix, path))
@@ -3218,7 +3234,42 @@ class WebGPUPass:
                      kind='mesh', mapping=mapping, extras=extras)
         draw.instanced, draw.instances, draw.instance_blocks, draw.parts = True, len(run.parts), run.blocks, run.parts
         draw.run_key = (*run.key, turned)
+        draw.tabled = resources.tabled
         return draw
+
+    def tabling(self, device: Device) -> bool:
+        """Whether the static store's draws read their maps from a table of textures on ``device``."""
+        return (device.texture_table_size >= webgpumaptable.MAP_TABLE_SIZE + 64 and device.multi_draw
+                and renderoptions.env_flag_once('OPENGLCONTEXT_MAP_TABLE', True))
+
+    def run_resources(self, device: Device, static: _Static) -> _Resources:
+        """What the run of the stored ``static`` binds: its own textures and samplers, or on a device with a table of
+        textures the shell of its samplers, extension maps and layers, its maps being places of the table.
+
+        A static with extension maps or texture layers, or one the table has no room for, binds its own.  Shapes of one
+        shell, whatever their textures, are one run.
+        """
+        held = static.shell
+        resources = static.resources
+        assert resources is not None
+        if held is not None:
+            return held
+        if not self.tabling(device) or resources.layers is not self.no_layers(device) or resources.extension[0] is not self.white_array(device):
+            return resources
+        if self._map_table is None:
+            self._map_table = webgpumaptable.MapTable(device, self.white(device))
+        row = self._map_table.row_for(resources, resources.textures)
+        if row is None:
+            return resources
+        key = ('shell', *resources.samplers, *resources.extension, *resources.layers.textures, *resources.layers.samplers,
+               resources.layers.cube, resources.layers.volume)
+        shell = self._resources.get(key)
+        if shell is None:
+            shell = self._resources[key] = _Resources((), resources.samplers, resources.extension, resources.layers)
+            shell.tabled = True
+        static.shell = shell
+        static.tail = webgpumaptable.with_row(static.tail, row)
+        return shell
 
     def stored_caster(self, entry: webgpustore.Entry) -> _Draw:
         """What a stored shape casts into a shadow map, made once for its entry."""
@@ -4840,7 +4891,7 @@ class WebGPUPass:
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
-               self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed, self._sighting)
+               self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed, self._sighting, draw.tabled)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -4910,8 +4961,8 @@ class WebGPUPass:
                            'fragment_instanced' if draw.instanced else 'fragment_main')
                 layouts = ((webgpuscene.VERTEX_LAYOUT, webgpuscene.EXTRAS_LAYOUT) if draw.extras
                            else (webgpuscene.VERTEX_LAYOUT,))
-                groups = (FRAME_GROUP, INSTANCED_OBJECT_GROUP if draw.instanced else OBJECT_GROUP, SHADOW_GROUP,
-                          ENVIRONMENT_GROUP)
+                groups = (FRAME_GROUP, TABLED_OBJECT_GROUP if draw.tabled else INSTANCED_OBJECT_GROUP if draw.instanced else OBJECT_GROUP,
+                          SHADOW_GROUP, ENVIRONMENT_GROUP)
                 if draw.skin is not None:
                     entries = ('vertex_skinned_instanced' if draw.instanced else 'vertex_skinned', entries[1])
                     layouts = (webgpuscene.VERTEX_LAYOUT, webgpuscene.EXTRAS_LAYOUT, webgpuskin.SKIN_LAYOUT)
@@ -4925,6 +4976,8 @@ class WebGPUPass:
                     topology = PrimitiveTopology.LINE_LIST if draw.wire == 'line' else PrimitiveTopology.POINT_LIST
                 if self._traced:
                     groups = (*groups, webgpurayshadows.GROUP)
+                if draw.tabled:
+                    groups = (*groups, webgpumaptable.TABLE_GROUP)
 
             blend = BlendState.alpha_over() if draw.blended else None
             extra: tuple[TextureFormat, ...] = ()
@@ -4975,7 +5028,7 @@ class WebGPUPass:
                     topology=topology, cull=state.cull, front_face=state.front_face,
                     depth=DepthState(write=False, compare=CompareFunction.LESS_EQUAL))
             self._pipelines[key] = device.create_pipeline(pipelines.description(
-                state, program=self.lit_program(device, entries[0], entries[1]),
+                state, program=self.lit_program(device, entries[0], entries[1], draw.tabled),
                 vertex_layouts=layouts, bind_groups=tuple(lit_groups(group, self._layers_bound) for group in groups), color_format=color, depth_format=depth_format,
                 extra_color_formats=extra, constants=constants))
         return self._pipelines[key]
@@ -5009,6 +5062,8 @@ class WebGPUPass:
         """
         if self._skin is not None:
             self._skin.flush()
+        if self._map_table is not None:
+            self._map_table.sync()
         align = device.uniform_alignment
         stride = -(-webgpuscene.OBJECT_BYTES // align) * align
         stack = planned.generated_plans + (planned.stack or [planned])
@@ -5528,7 +5583,7 @@ class WebGPUPass:
         return (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
                 draw.pick, draw.wire, self._scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow', self._gbuffering,
                 self._prepassing, self._masking and draw.prepassed, self._sighting,
-                self._moving)
+                self._moving, draw.tabled)
 
     def run_flags(self) -> tuple:
         """What a pipeline of the static store's runs depends on that the pass changes from one of its passes to the next."""
@@ -5573,6 +5628,9 @@ class WebGPUPass:
                 mask = self._mask_read or self.white(device)
                 found.append((4, self.group_for(
                     device, pipeline, 4, ('rays', kind, self._rays.serial, mask), functools.partial(self._rays.bindings, mask)), ()))
+            if draw.tabled:
+                assert self._map_table is not None
+                found.append((5 if self._traced else 4, self._map_table.group(pipeline, 5 if self._traced else 4), ()))
         return found
 
     def draw_wire(self, verbs: PassDraws, draw: _Draw) -> None:
@@ -5696,7 +5754,7 @@ class WebGPUPass:
     def map_bindings(self, resources: _Resources, extra: list[Any]) -> list[Any]:
         """The bindings of a lit draw's maps: the mapping block, a texture and a sampler for each map, and ``extra``."""
         assert self._mappings is not None and self._state_buffer is not None and self._zone_buffer is not None and self._mirror_buffer is not None
-        count = len(resources.textures)
+        count = len(webgpuscene.MAP_CHANNELS)
         return [*extra, BufferBinding(1, self._mappings, size=webgpuscene.MAPPING_BYTES),
                 BufferBinding(31, self._state_buffer), BufferBinding(32, self._zone_buffer), BufferBinding(33, self._mirror_buffer),
                 *(TextureBinding(2 + index, texture) for index, texture in enumerate(resources.textures)),

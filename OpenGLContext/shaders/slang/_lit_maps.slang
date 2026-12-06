@@ -16,6 +16,18 @@ float2 uv_for(uint channel, float2 uv0, float2 uv1) {
     return at;
 }
 
+// The texel of map `channel` (the order of Object.params.z's bits) of `surface`: of `plain`, or of the table's texture where
+// the module is built with TABLE.
+float4 map_texel(uint channel, Object surface, Texture2D<float4> plain, SamplerState state, float2 uv, float bias) {
+#if TABLE
+    TableMaterial row = table_materials[uint(surface.scope.y)];
+    uint place = channel < 4u ? row.places0[channel] : row.places1[channel - 4u];
+    return map_table[NonUniformResourceIndex(place)].SampleBias(state, uv, bias);
+#else
+    return plain.SampleBias(state, uv, bias);
+#endif
+}
+
 // The extension maps, numbered as EXTENSION_CHANNELS has them.
 static const uint EXT_TRANSMISSION = 0u;
 static const uint EXT_IRIDESCENCE_THICKNESS = 1u;

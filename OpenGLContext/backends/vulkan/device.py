@@ -675,7 +675,9 @@ class VulkanDevice(Device):
         if set(slots) != set(given):
             raise ValueError('group %d takes the slots %s and was given %s' % (index, sorted(slots), sorted(given)))
         group = _VulkanBindGroup(list(given.values()))
-        group.set = self.descriptor_set(pipeline.set_layouts[index], group)
+        group.layout = pipeline.set_layouts[index]
+        group.counts = {number: slot.count for number, slot in slots.items()}
+        group.set = self.descriptor_set(group.layout, group)
         writes = []
         for number, slot in sorted(slots.items()):
             entry = given[number]
@@ -723,6 +725,49 @@ class VulkanDevice(Device):
             writes.append(write)
         vk.vkUpdateDescriptorSets(self.handle, len(writes), writes, 0, None)
         return group
+
+    def update_texture_table(self, group: BindGroup, index: int, places: Mapping[int, Texture]) -> BindGroup:
+        assert isinstance(group, _VulkanBindGroup)
+        size = group.counts.get(index)
+        at = next((position for position, entry in enumerate(group.entries)
+                   if isinstance(entry, TextureTableBinding) and entry.index == index), None)
+        if size is None or size < 2 or at is None:
+            raise ValueError('slot %d of the group is not a texture table' % index)
+        if any(not 0 <= place < size for place in places):
+            raise ValueError('a table of %d textures has no place %d' % (size, max(places)))
+        held = group.entries[at]
+        assert isinstance(held, TextureTableBinding)
+        textures = list(held.textures)
+        textures += textures[:1] * (size - len(textures))
+        for place, texture in places.items():
+            textures[place] = texture
+        entries = list(group.entries)
+        entries[at] = TextureTableBinding(index, tuple(textures))
+        writes = []
+        if self.timeline.finished(group.used):
+            made = group
+            made.entries = entries
+            target = group.set
+        else:
+            made = _VulkanBindGroup(entries)
+            made.layout, made.counts = group.layout, group.counts
+            made.set = target = self.descriptor_set(group.layout, made)
+            copies = [vk.VkCopyDescriptorSet(srcSet=group.set, srcBinding=number, dstSet=target, dstBinding=number,
+                                             descriptorCount=count)
+                      for number, count in sorted(group.counts.items()) if number != index]
+            # The table's descriptors that stay are copied in one piece; the places written follow.
+            copies.append(vk.VkCopyDescriptorSet(srcSet=group.set, srcBinding=index, dstSet=target, dstBinding=index,
+                                                 descriptorCount=size))
+            vk.vkUpdateDescriptorSets(self.handle, 0, None, len(copies), copies)
+        for place, texture in sorted(places.items()):
+            assert isinstance(texture, VulkanTexture)
+            writes.append(vk.VkWriteDescriptorSet(
+                dstSet=target, dstBinding=index, dstArrayElement=place, descriptorCount=1,
+                descriptorType=formats.BINDINGS[BindingKind.TEXTURE_TABLE],
+                pImageInfo=[vk.VkDescriptorImageInfo(imageView=texture.sampled_view(BindingKind.TEXTURE), imageLayout=texture.resting)]))
+        if writes:
+            vk.vkUpdateDescriptorSets(self.handle, len(writes), writes, 0, None)
+        return made
 
     # -- frames ------------------------------------------------------------------------------
 
@@ -812,6 +857,7 @@ def _mark_used(resource: object, number: int) -> None:
     if isinstance(resource, VulkanBuffer):
         resource.used = number
     elif isinstance(resource, _VulkanBindGroup):
+        resource.used = number
         for entry in resource.entries:
             if isinstance(entry, BufferBinding):
                 _mark_used(entry.buffer, number)
@@ -1164,6 +1210,10 @@ class _VulkanBindGroup(BindGroup):
         self.entries = entries
         self.structures: list[Any] = []
         self.set: Any = None
+        #: The set layout it was made for, how many descriptors each of its bindings holds, and the number of the last submission that reads it.
+        self.layout: Any = None
+        self.counts: dict[int, int] = {}
+        self.used = 0
 
 
 class _Encoder:
