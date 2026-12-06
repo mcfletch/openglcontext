@@ -22,7 +22,8 @@
 [[vk::binding(3, 1)]] Texture2D<float4> pyramid;
 [[vk::binding(4, 1)]] Texture2D<float4> previous_colour;
 [[vk::binding(5, 1)]] Texture2D<float4> previous_depth;
-[[vk::binding(6, 1)]] SamplerState linear_sampler;
+[[vk::binding(6, 1)]] Texture2D<float4> previous_light;
+[[vk::binding(7, 1)]] SamplerState linear_sampler;
 
 #include "_fullscreen.slang"
 #include "_gbuffer_view.slang"
@@ -111,8 +112,9 @@ float environment_reaches(float3 position, float3 normal, float2 u) {
 }
 
 // The light that arrives from `direction`, a unit eye-space vector, at the eye-space point `start` of a surface at eye-space depth
-// `surface_z`; `u` chooses the ray a hit sends to see whether the environment reaches it.
-float3 gathered(float3 start, float3 direction, float surface_z, float2 u) {
+// `surface_z`; `u` chooses the ray a hit sends to see whether the environment reaches it, and `received` is the light the
+// surface received a frame ago, which stands for what a hit out of the screen's sight receives from the surfaces about it.
+float3 gathered(float3 start, float3 direction, float surface_z, float2 u, float3 received) {
     float3 colour;
     if (screen_hit(start, direction, colour)) return colour;
     RayDesc ray;
@@ -132,7 +134,18 @@ float3 gathered(float3 start, float3 direction, float surface_z, float2 u) {
     // The footprint widens with the distance from the camera, by the angle of a pixel.
     float width = (-surface_z + distance) * ray_view.reach.w;
     ambient_share = environment_reaches(position, hit.normal, u);
-    return shade_hit(hit, position, ray.Direction, width);
+    float3 direct = shade_hit(hit, position, ray.Direction, width);
+    return direct + hit_diffuse * received;
+}
+
+// The light the pixel at the eye-space point `p` received in the frame before, from the pyramid's texture of what that frame gathered.
+float3 received_before(float3 p) {
+    if (ssr.history.x < 0.5) return float3(0.0);
+    float4 before = mul(ssr.eye_to_previous, float4(p, 1.0));
+    float2 uv = before.xy / before.w * 0.5 + 0.5;
+    if (before.w <= 0.0 || any(uv < float2(0.0)) || any(uv > float2(1.0))) return float3(0.0);
+    float4 found = previous_light.SampleLevel(linear_sampler, float2(uv.x, 1.0 - uv.y), 0.0);
+    return found.rgb;
 }
 
 [shader("fragment")]
@@ -153,6 +166,7 @@ float4 trace_fragment(Screen input) : SV_Target {
 
     float2 at = float2(input.clip.x, float(half_height) - input.clip.y);
     float2 spread = float2(gradient_noise(at), gradient_noise(at.yx * 1.7 + 11.0));
+    float3 received = received_before(p);
     int rays = max(int(gi_view.params.x + 0.5), 1);
     float3 sum = float3(0.0);
     for (int number = 0; number < rays; number++) {
@@ -160,7 +174,7 @@ float4 trace_fragment(Screen input) : SV_Target {
         float2 u = frac(spread + (ssr.params.z + 0.5 * float(number)) * float2(GOLDEN_X, GOLDEN_Y));
         float3 direction = cosine_direction(n, u);
         if (dot(direction, flat_normal) <= 0.0) direction = reflect(direction, flat_normal);
-        float3 radiance = gathered(start, direction, p.z, frac(u.yx + float2(0.37, 0.61)));
+        float3 radiance = gathered(start, direction, p.z, frac(u.yx + float2(0.37, 0.61)), received);
         // Bright samples are clamped so a firefly does not compound through the frame to frame loop.
         float luminance = dot(radiance, float3(0.2126, 0.7152, 0.0722));
         sum = sum + radiance * min(1.0, 32.0 / max(luminance, 1e-4));

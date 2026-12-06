@@ -69,7 +69,7 @@ class WebGPURayGI:
         self._hizs = (WebGPUHiZ(device), WebGPUHiZ(device))
         self._hiz_index = 0
         rgba = TextureFormat.RGBA16_FLOAT
-        self._trace = ScreenPass(device, 'rt_gi', 'trace_fragment', (rgba,), (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR),
+        self._trace = ScreenPass(device, 'rt_gi', 'trace_fragment', (rgba,), (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR, SAMPLED),
                                  BLOCK_BYTES, filter='linear', further=_GI_LAYOUT)
         self._filter = RayFilter(device, 'rt_gi_resolve', STRIDES)
         self._apply = ScreenPass(device, 'ssgi_apply', 'apply_fragment', (rgba, rgba),
@@ -81,6 +81,8 @@ class WebGPURayGI:
         self._group: Optional[tuple[tuple[object, ...], BindGroup]] = None
         self._size: Optional[tuple[int, int]] = None
         self._textures: dict[str, Texture] = {}
+        #: The light the filter accumulated for the frame before, which a hit out of the screen's sight is given as the light it receives.
+        self._gathered: Optional[Texture] = None
 
     @property
     def converging(self) -> int:
@@ -96,7 +98,7 @@ class WebGPURayGI:
         self._textures = {name: self._device.create_texture(*extent, TextureFormat.RGBA16_FLOAT, _USAGE) for name, extent in sizes.items()}
         for each in (self._trace, self._apply):
             each.release()
-        self._group = None
+        self._gathered = self._group = None
         self._size = size
 
     def apply(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
@@ -128,9 +130,10 @@ class WebGPURayGI:
         if self._group is None or self._group[0] != key:
             entries = hit_bindings(traced, self._camera, self._frame, self._sampler)
             self._group = (key, self._trace.group([*entries, BufferBinding(len(LAYOUT), self._gi, size=GI_BYTES)]))
-        self._trace.run(frame, (target,), packed, (depth, gbuffer.normal, gbuffer.surface, pyramid, previous_colour, previous_depth),
+        self._trace.run(frame, (target,), packed, (depth, gbuffer.normal, gbuffer.surface, pyramid, previous_colour, previous_depth,
+                                                   self._gathered if self._gathered is not None and usable else previous_colour),
                         clear=(0.0,) * 4, further=self._group[1])
-        filtered = self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, traced.rays.serial)
+        filtered = self._gathered = self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, traced.rays.serial)
         probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
         corrected, diffuse = self._textures['corrected'], self._textures['diffuse']
         covered = apply_block(projection, np.identity(4), size, (target.width, target.height), DEFAULT_RADIUS, number, False)
@@ -144,5 +147,4 @@ class WebGPURayGI:
         for each in (*self._hizs, self._trace, self._filter, self._apply):
             each.release()
         self._textures = {}
-        self._group = None
-        self._size = None
+        self._gathered = self._group = self._size = None

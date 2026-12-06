@@ -134,6 +134,9 @@ bool lit_from(float3 origin, float3 toward, float distance) {
 // How much of the environment's light reaches the surface being shaded, which a caller that knows the surface to be enclosed lowers.
 static float ambient_share = 1.0;
 
+// What `shade_hit` leaves of the surface it shaded: its diffuse colour, which the light the surface receives from others multiplies.
+static float3 hit_diffuse = float3(0.0);
+
 // The light the surface met at `position` sends back along `-direction`, a world ray whose footprint is `width` wide there.
 float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
     HitRecord record = hit.record;
@@ -159,6 +162,7 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
     float3 v = -direction;
     float n_dot_v = max(dot(n, v), 1e-4);
     float3 f0 = lerp(float3(0.04), albedo, metallic);
+    hit_diffuse = albedo * (1.0 - metallic);
     float2 table = env_brdf_approx(n_dot_v, roughness);
     // The environment as the surface's own draw reads it: its zones, and whether the environment light reaches it.
     environment_scoped_out = record.surface.w > 0.5;

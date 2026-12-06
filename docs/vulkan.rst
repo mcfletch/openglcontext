@@ -274,7 +274,9 @@ How it is drawn, each frame of one view:
   as ``rayTracedGIRange``. A hit that was on the screen a frame ago takes the colour it had. Any other hit is shaded where
   the ray meets it, as a traced reflection's hit is (:ref:`vulkan-ray-reflections`): its emission, with the maps of its
   material, and each light that reaches it with a traced shadow. The environment's light reaches it by the share of its
-  hemisphere that is open, which one more ray along its normal answers.
+  hemisphere that is open, which one more ray along its normal answers. The light such a hit receives from the surfaces
+  about it is taken to be what the pixel the ray left received a frame ago, times the hit's diffuse colour, so that the
+  light of further bounces gathers in enclosed places.
 * The rays are filtered by two draws over their neighbours, the first over the 5 x 5 pixels about a pixel and the second over
   the 5 x 5 three pixels apart, each weighing a neighbour by its distance and by its depth and normal against the pixel's.
   The result is accumulated over frames: the first frames are averaged evenly and later ones weigh 8 per cent. A view that
@@ -302,10 +304,10 @@ Limits:
 * Normal, occlusion and light maps, the light probe grid, local fog and the scene's fog, and the material extensions
   (clearcoat, sheen, transmission and the rest) are not applied to a hit. The environment a ray brings is the scene's: the
   zones that reach the surface are not read.
-* A hit that was not on the screen a frame ago is lit by the lights, its emission and the share of the environment that
-  reaches it, and by nothing else: the light it receives from other surfaces is not gathered for it. A scene that is lit
-  mostly by bounces between surfaces out of the screen's sight is darker than a path tracer draws it, and
-  ``rayTracedGIIntensity`` lifts it.
+* A hit that was not on the screen a frame ago is lit by the lights, its emission, the share of the environment that
+  reaches it and the light the pixel the ray left received, and by nothing else: no ray is traced from the hit. Where the
+  light that reaches a place differs much from the light that reaches the surfaces it sees out of the screen's sight, the
+  picture differs from a path tracer's, and ``rayTracedGIIntensity`` scales the whole.
 * Skinned meshes, water and other shapes moved in their vertex stage, blended and transmissive surfaces, and terrain,
   vegetation and the other layer nodes are not in the ray scene, so rays pass through them where they are not on screen.
 * Light baked into a lightmap or the probe grid is part of the surface's image-based diffuse light, and is replaced.
