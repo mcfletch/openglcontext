@@ -32,8 +32,8 @@ Status is for `api='vulkan'` on the branch `rust-core`.
 
 | element of the scene | feature | built from | status |
 |---|---|---|---|
-| neon strip, price sign | emissive surfaces that glow, with bloom | `PhysicalMaterial` emissive, `bloom` | draws and blooms; the surface does not light its surroundings |
-| light the neon casts on the pavement, cars and canopy | emissive surfaces as local lights, with traced soft shadows | none | open |
+| neon strip, price sign | emissive surfaces that glow, with bloom | `PhysicalMaterial` emissive, `bloom` | done: glows and blooms, shows in traced reflections, and bounces through screen-space GI and baked lightmaps |
+| light the neon casts on the pavement, cars and canopy | emissive surfaces as direct lights, with traced soft shadows | none | open; needs more than the 8 lights a frame carries (`MAX_LIGHTS`) |
 | car and police lights | spot lights with traced shadows, animated colour | `SpotLight`, `rayTracedShadows` | spots and traced shadows for the first four casting lights; a light's colour animated each frame is not checked |
 | wet asphalt | low roughness, darker base colour, puddle reflections | `surfaces` materials, `rayTracedReflections` | traced reflections done; no wetness parameter on a material |
 | reflections in the canal and the yacht's hull | traced reflection and refraction of the water sheet | water nodes, `rayTracedReflections` | water is drawn by the planar mirror; the sheet is blended and not in the G-buffer, so traced reflection of it is open |
@@ -52,18 +52,21 @@ Status is for `api='vulkan'` on the branch `rust-core`.
 
 ## Order of work
 
-1. Build the scene from what exists (geometry, emissives, spots, traced shadows, reflections and occlusion,
-   pedestrians, palms, skyline) and measure it: this shows what the backend does today and gives the
-   frame-time budget the open features share.
-2. Material wetness and puddles; rain particles lit by the scene.
-3. Emissive surfaces as local lights, with soft traced shadows.
-4. Water traced reflection and refraction.
-5. Volumetric fog and light shafts.
+Set by the maintainer 2026-12-06: implement the features, then make sample content that demonstrates each.
+Each step below is a feature in the engine with its tests and its page in `docs/`, and a small sample that
+shows it; the showcase scene is assembled from the samples once the steps are in.
+
+1. More local lights than a frame block holds: a light buffer, clustered or tiled by the pass, with the first
+   few casting traced shadows.  The base of the next step.
+2. Emissive surfaces as direct lights, with soft traced shadows.
+3. Material wetness and puddles; rain particles lit by the scene.
+4. Volumetric fog and light shafts.
+5. Water traced reflection and refraction.
 6. Traced global illumination.
 7. Pedestrians and cars in the ray scene; coloured shadows through glass; skin.
 
-Each step ships with its page in `docs/`, a still beside the OpenGL renderer's picture of the same view, and
-the milliseconds it adds at 4K from 1080p.
+Each step is measured by a still beside the OpenGL renderer's picture of the same view and by the
+milliseconds it adds at 4K from 1080p.
 
 ## How it is judged
 
