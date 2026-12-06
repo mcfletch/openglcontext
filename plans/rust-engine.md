@@ -285,3 +285,10 @@ shadow block are made once.  Town walk 57.2 frames a second, CPU median 12.4 ms 
 `oglc-view --target-fps N` (`loaders/tiles3d/detail.py`, `DetailGovernor`): the tile error the runtime selects by follows the median of
 30 frame times, from `--sse` up to four times it.  Town, 4K from 1080p, all ray options, `--target-fps 62`: 68.6 frames a second,
 p99 38 ms, 65 of 4150 frames over 33 ms; GPU and CPU medians 13.3 and 11.0 ms.
+
+Where the town's frames over 33 ms come from, with `--target-fps` (65 to 70 of 4130 frames, 1.6%): single frames in which
+`plan_mirrors` takes 17 to 26 ms, `upload_rays` 60 to 110 ms (the hit rows and buffer writes of a tile's meshes), `shape_draws` 7 to 14 ms
+or `encode_screen_space` 15 to 20 ms.  Fewer tile workers (1 in place of 4: 62 frames) and a shorter thread switch interval change the count
+by under 10%, so the interpreter lock is not what makes them.  cProfile on Python 3.12 profiles every thread, which put the loader's
+glTF build into the render thread's profiles.
+
