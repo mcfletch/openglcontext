@@ -1,0 +1,166 @@
+"""Volumetric fog and light shafts in the raster pass of an ``api='vulkan'`` context (``volumetricFog``).
+
+The scenes are small and their pictures are read in linear light.  A wall that gives its own light is seen through a medium that
+absorbs or scatters, so the picture can be compared with the arithmetic of a homogeneous medium: what is behind a medium of
+extinction s and depth d keeps ``exp(-s * d)`` of its light, and what the medium scatters from an even light is ``L * (1 - exp(-s * d))``.
+"""
+import math
+
+import numpy as np
+import pytest
+
+pytest.importorskip('OpenGL.vk')
+
+from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
+    Appearance, Box, DirectionalLight, NavigationInfo, Shape, Transform, Viewpoint,
+)
+from OpenGLContext.scenegraph.fog import Fog  # noqa: E402 after the skip
+from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
+from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+
+SIZE = (64, 64)
+MIDDLE = (slice(28, 36), slice(28, 36))
+
+
+def wall(distance, emissive=(1.0, 1.0, 1.0)):
+    """A wall across the view, `distance` metres from the eye along its centre, that gives light of its own and reflects none."""
+    material = PhysicalMaterial(baseColor=(0.0, 0.0, 0.0), emissiveColor=emissive, metallic=0.0, roughness=1.0)
+    return Transform(translation=(0.0, 0.0, -distance), children=[
+        Shape(geometry=Box(size=(80.0, 80.0, 0.2)), appearance=Appearance(material=material))])
+
+
+def scene(*things, fog=None):
+    return [Viewpoint(position=(0.0, 0.0, 0.0)), NavigationInfo(headlight=False), *([fog] if fog is not None else []), *things]
+
+
+def linear(picture):
+    """The picture's light, 0 to 1, where it is encoded as sRGB."""
+    encoded = picture.astype(float) / 255.0
+    return np.where(encoded <= 0.04045, encoded / 12.92, ((encoded + 0.055) / 1.055) ** 2.4)
+
+
+def opened(children, api='vulkan', **definition):
+    reason = vulkan_unavailable(prefer='software') if api == 'vulkan' else webgpu_unavailable('software')
+    if reason:
+        pytest.skip(reason)
+    definition.setdefault('volumetricFog', True)
+    return scene_context(children, size=SIZE, api=api, software=True, ibl='off', toneMapping='none', colorSpace='linear', **definition)
+
+
+def settled(context, frames=12):
+    if context.windowsystem.device.api == 'vulkan' and not context.windowsystem.device.ray_queries:
+        pytest.skip('no ray queries')
+    for _ in range(frames):
+        picture = drawn_image(context)
+    assert not list(getattr(context.windowsystem.device, 'messages', []))
+    return linear(picture).mean(axis=2)
+
+
+def drawn(children, api='vulkan', frames=12, **definition):
+    with opened(children, api, **definition) as context:
+        return settled(context, frames)
+
+
+@pytest.fixture(autouse=True)
+def validating(monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
+
+
+def test_a_medium_absorbs_what_is_behind_it():
+    picture = drawn(scene(wall(20.0), fog=Fog(extinction=0.05, ambientIntensity=0.0)))
+    assert picture[MIDDLE].mean() == pytest.approx(math.exp(-0.05 * 19.9), rel=0.08)
+
+
+def test_a_wall_in_the_distance_keeps_less_of_its_light_than_one_near():
+    near = drawn(scene(wall(5.0), fog=Fog(extinction=0.05, ambientIntensity=0.0)))[MIDDLE].mean()
+    far = drawn(scene(wall(30.0), fog=Fog(extinction=0.05, ambientIntensity=0.0)))[MIDDLE].mean()
+    assert near == pytest.approx(math.exp(-0.05 * 4.9), rel=0.08)
+    assert far == pytest.approx(math.exp(-0.05 * 29.9), rel=0.15)
+
+
+def test_the_medium_scatters_the_even_light_it_is_given():
+    picture = drawn(scene(wall(20.0, emissive=(0.0, 0.0, 0.0)), fog=Fog(extinction=0.05, ambientIntensity=0.5)))
+    assert picture[MIDDLE].mean() == pytest.approx(0.5 * (1.0 - math.exp(-0.05 * 19.9)), rel=0.1)
+
+
+def test_the_density_scale_multiplies_the_extinction():
+    picture = drawn(scene(wall(20.0), fog=Fog(extinction=0.025, ambientIntensity=0.0)), volumetricFogDensity=2.0)
+    assert picture[MIDDLE].mean() == pytest.approx(math.exp(-0.05 * 19.9), rel=0.08)
+
+
+def test_the_medium_beyond_the_grid_continues_to_the_surface():
+    picture = drawn(scene(wall(20.0), fog=Fog(extinction=0.05, ambientIntensity=0.0)), volumetricFogRange=8.0)
+    assert picture[MIDDLE].mean() == pytest.approx(math.exp(-0.05 * 19.9), rel=0.1)
+
+
+def test_a_medium_that_thins_with_height_lets_more_through_above():
+    fog = Fog(extinction=0.06, ambientIntensity=0.0, heightFalloff=0.4, baseHeight=-1.0)
+    picture = drawn(scene(wall(20.0), fog=fog))
+    assert picture[2:8, 28:36].mean() > 1.5 * picture[56:62, 28:36].mean()
+
+
+def test_a_scene_with_no_fog_is_drawn_as_it_is_without_the_option():
+    plain = drawn(scene(wall(20.0)), volumetricFog=False)
+    assert np.array_equal(drawn(scene(wall(20.0))), plain)
+
+
+def test_without_the_option_the_fog_fades_by_distance_as_before():
+    fog = Fog(visibilityRange=40.0, color=(1.0, 0.0, 0.0), fogType='EXPONENTIAL')
+    off = drawn(scene(wall(20.0), fog=fog), volumetricFog=False)
+    on = drawn(scene(wall(20.0), fog=fog))
+    assert not np.allclose(off, on, atol=0.02)
+
+
+def shaft_scene():
+    """A sun straight down on air that a roof covers on the left of the view and leaves open on the right, before a dark wall."""
+    roof = Transform(translation=(-30.0, 5.0, -20.0), children=[
+        Shape(geometry=Box(size=(60.0, 0.2, 60.0)), appearance=Appearance(material=PhysicalMaterial(baseColor=(0.1, 0.1, 0.1))))])
+    return scene(DirectionalLight(direction=(0.0, -1.0, 0.0), intensity=3.0), roof, wall(40.0, emissive=(0.0, 0.0, 0.0)),
+                 fog=Fog(extinction=0.04, ambientIntensity=0.0, anisotropy=0.0))
+
+
+@pytest.mark.parametrize('traced', [True, False], ids=['rays', 'shadow maps'])
+def test_a_light_shows_in_the_air_it_reaches_and_not_in_the_air_it_does_not(traced):
+    picture = drawn(shaft_scene(), rayTracedShadows=traced, shadows=True)
+    left, right = picture[26:38, 4:20].mean(), picture[26:38, 44:60].mean()
+    assert right > 4.0 * left + 0.01, (left, right)
+
+
+def test_the_light_of_frames_drawn_before_the_ray_scene_is_built_is_not_kept():
+    """The hall's meshes take frames to build into the ray scene, and the air they shade is lit meanwhile as if they were not there."""
+    from OpenGLContext.bin.fog_demo import FogHall  # noqa: PLC0415 kept with its use
+    hall = FogHall()
+    for lamp in hall.lamps:
+        lamp.intensity = 0.0
+    with opened(hall.children, rayTracedShadows=True, volumetricFogGrid=[40, 22, 32]) as context:
+        pictures = []
+        for _ in range(40):
+            pictures.append(linear(drawn_image(context)).mean(axis=2)[2:10, 30:60].mean())
+        assert not list(getattr(context.windowsystem.device, 'messages', []))
+    assert pictures[10] < 1.5 * pictures[-1] + 0.01, (pictures[10], pictures[-1])
+
+
+def test_a_view_that_stays_as_it_is_settles():
+    with opened(shaft_scene(), rayTracedShadows=True) as context:
+        settled(context, 20)
+        first = settled(context, 1)
+        second = settled(context, 1)
+    assert np.abs(first - second).max() < 0.01
+
+
+def test_a_light_that_moves_is_followed():
+    sun = DirectionalLight(direction=(0.0, -1.0, 0.0), intensity=3.0)
+    children = scene(sun, wall(40.0, emissive=(0.0, 0.0, 0.0)), fog=Fog(extinction=0.04, ambientIntensity=0.0, anisotropy=0.0))
+    with opened(children) as context:
+        bright = settled(context, 30)[MIDDLE].mean()
+        sun.intensity = 0.0
+        dark = settled(context, 60)[MIDDLE].mean()
+    assert bright > 0.01 and dark < 0.1 * bright, (bright, dark)
+
+
+def test_a_device_that_cannot_run_it_draws_without():
+    children = scene(wall(20.0), fog=Fog(extinction=0.05, ambientIntensity=0.0))
+    with_option = drawn(children, api='webgpu')
+    without = drawn(children, api='webgpu', volumetricFog=False)
+    assert np.array_equal(with_option, without)
