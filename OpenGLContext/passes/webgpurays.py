@@ -124,10 +124,30 @@ def hit_record(material: HitMaterial, first_vertex: int, first_index: int, place
 
 
 def hit_vertices(arrays: Any, packed_data: Optional[tuple[bytes, int, np.ndarray]] = None) -> np.ndarray:
-    """``arrays`` (:class:`ComposedArrays`) as the ``(n, 14)`` floats a hit interpolates, from their packed vertices where those are at hand."""
-    packed, count, _indices = packed_data or webgpuscene.vertex_data(arrays)
-    rows = np.zeros((count, VERTEX_FLOATS), np.float32)
-    rows[:, :12] = np.frombuffer(packed, np.float32).reshape(count, -1)
+    """``arrays`` (:class:`ComposedArrays`) as the ``(n, 14)`` floats a hit interpolates, from their packed vertices where those are at hand.
+
+    The floats are those of :func:`~OpenGLContext.passes.webgpuscene.vertex_data` (position, normal, texture coordinates, colour) and the
+    second texture coordinates.
+    """
+    if packed_data is not None:
+        packed, count, _indices = packed_data
+        rows = np.zeros((count, VERTEX_FLOATS), np.float32)
+        rows[:, :12] = np.frombuffer(packed, np.float32).reshape(count, -1)
+    else:
+        attributes = arrays.attributes
+        positions = np.asarray(attributes['POSITION'], dtype=np.float32).reshape(-1, 3)
+        count = len(positions)
+        rows = np.empty((count, VERTEX_FLOATS), np.float32)
+        rows[:, 0:3] = positions
+        rows[:, 3:6] = np.asarray(attributes['NORMAL'], dtype=np.float32).reshape(-1, 3)
+        uv = attributes.get('TEXCOORD_0')
+        rows[:, 6:8] = 0.0 if uv is None else np.asarray(uv, dtype=np.float32).reshape(count, 2)
+        rows[:, 8:12] = 1.0
+        colours = attributes.get('COLOR_0')
+        if colours is not None:
+            colours = np.asarray(colours, dtype=np.float32).reshape(count, -1)
+            rows[:, 8:8 + colours.shape[1]] = colours
+        rows[:, 12:14] = 0.0
     second = arrays.attributes.get('TEXCOORD_1')
     if second is not None:
         rows[:, 12:14] = np.asarray(second, np.float32).reshape(count, 2)
