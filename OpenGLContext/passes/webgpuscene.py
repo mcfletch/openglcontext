@@ -812,6 +812,39 @@ def point_vertices(node: Any, solid: Sequence[float]) -> Optional[tuple[bytes, i
     return np.concatenate([positions, colours], axis=1).astype(np.float32).tobytes(), len(positions)
 
 
+def mesh_stream_vertices(mesh: Any, solid: Sequence[float]) -> Optional[tuple[str, bytes, int]]:
+    """The lines or points of a ``PBRMesh`` (glTF's primitive modes) as ``('line' or 'point', vertices, count)``, position then colour as
+    :func:`line_vertices` and :func:`point_vertices` give them; None for a mesh of triangles or one with none.
+
+    The colours are the mesh's, or ``solid`` where it has none.  A strip is a segment from each vertex to the next, and a loop closes it.
+    """
+    from OpenGLContext.scenegraph import pbrmesh
+
+    positions = getattr(mesh, 'positions', None)
+    if positions is None or not len(positions):
+        return None
+    corners = (np.arange(len(positions), dtype=np.int64) if mesh.indices is None else np.asarray(mesh.indices, dtype=np.int64).ravel())
+    mode = mesh.draw_mode
+    if mode == pbrmesh.POINTS:
+        kind, chosen = 'point', corners
+    elif mode in (pbrmesh.LINES, pbrmesh.LINE_STRIP, pbrmesh.LINE_LOOP):
+        if mode == pbrmesh.LINES:
+            pairs = corners[:len(corners) // 2 * 2].reshape(-1, 2)
+        else:
+            pairs = np.stack([corners[:-1], corners[1:]], axis=1) if len(corners) > 1 else np.zeros((0, 2), np.int64)
+            if mode == pbrmesh.LINE_LOOP and len(corners) > 2:
+                pairs = np.concatenate([pairs, [[corners[-1], corners[0]]]])
+        kind, chosen = 'line', pairs.ravel()
+    else:
+        return None
+    if not len(chosen):
+        return None
+    colours = (np.asarray(mesh.colors, dtype=np.float32)[:, :3] if getattr(mesh, 'colors', None) is not None
+               else np.tile(np.asarray(solid, dtype=np.float32), (len(positions), 1)))
+    rows = np.concatenate([np.asarray(positions, dtype=np.float32)[chosen], colours[chosen]], axis=1).astype(np.float32)
+    return kind, rows.tobytes(), len(rows)
+
+
 def point_size_of(node: Any, properties: Any) -> Any:
     """The :class:`~OpenGLContext.scenegraph.drawproperties.PointSize` a point set draws at."""
     return node.pointSize(properties)

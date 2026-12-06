@@ -77,6 +77,11 @@ X3D's Phong materials, shadows, image-based light, transparency, bloom, ambient
 occlusion, screen-space reflections, temporal anti-aliasing, volumes, terrain,
 vegetation, particles, text, picking and the overlay UI.
 
+A glTF mesh of points or lines is drawn as one-pixel lines and points in its vertex colours, or the material's base colour where it has none;
+they are not lit. A node whose ``visible`` is false (``KHR_node_visibility``) and everything under it is left out, and a shape with
+``shadowOnly`` is a shadow caster and is not drawn in the frame. The exposure a glTF scene's light meter sets scales the lit surfaces as it
+does on desktop GL.
+
 ``tests/unit/test_vulkan_parity.py`` draws each of the WebGPU parity scenes on
 desktop GL and on Vulkan and compares the pictures.
 
