@@ -146,7 +146,7 @@ that reach it. The lists of a view take at most 4 million words (16 MB), and pas
 Shading by the loop over every light costs the GPU in proportion to the lights of the scene, and shading by tiles in proportion to the lights
 that reach a pixel. On the Radeon 8060S at 1920 by 1080, with 200 boxes and a floor under point lights, one to each 8.4 square metres of
 floor (about three reach a pixel, and the camera sees 14 of them), median of 60 frames, the loop takes this many milliseconds longer than
-tiles do (the CPU's work is the same for both):
+tiles do:
 
 .. list-table::
    :header-rows: 1
