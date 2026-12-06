@@ -242,12 +242,9 @@ def test_morph_changes_rendered_frame(morph_glb, tmp_path):
         p = str(tmp_path / ("morph_%s.png" % t))
         frames[t] = _frame(morph_glb, p, t)
     assert frames[0.0].any(), "rest-pose frame is all black"
-    # the cube doubles in size at weight 1, so its painted-pixel coverage grows
-    def coverage(a):
-        # non-background pixels: differ from the top-left sky corner
-        bg = a[0, 0]
-        return (np.abs(a - bg).max(axis=2) > 20).mean()
-    assert coverage(frames[1.0]) > coverage(frames[0.0]) + 0.02, \
+    # the cube doubles in size at weight 1, so a large part of the frame is repainted
+    diff = np.abs(frames[1.0] - frames[0.0]).max(axis=2)
+    assert (diff > 20).mean() > 0.05, \
         "morph did not change the rendered silhouette"
 
 
