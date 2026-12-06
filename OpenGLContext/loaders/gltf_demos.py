@@ -286,7 +286,7 @@ DEMO_SCENES: tuple[SceneSpec, ...] = (
           description='Brass lamp; reflects the env (its own bulb only lights the '
                       'shade), so render against the image-cube, not black.'),
     SceneSpec('MaterialsVariantsShoe'),
-    SceneSpec('MorphPrimitivesTest', margin=0.95),
+    SceneSpec('MorphPrimitivesTest', margin=0.95, elevation=0.9, tilt=-0.6),
     SceneSpec('MorphStressTest', margin=0.95, anim_time=0.5),
     _studio('MosquitoInAmber'),
     SceneSpec('MultiUVTest', margin=0.95),
@@ -380,7 +380,7 @@ DEMO_SCENES: tuple[SceneSpec, ...] = (
     SceneSpec('Triangle', margin=0.95, description='The minimal single triangle.'),
     SceneSpec('TriangleWithoutIndices', margin=0.95,
               description='Single triangle, non-indexed.'),
-    SceneSpec('TwoSidedPlane', margin=0.95, description='Double-sided plane.'),
+    SceneSpec('TwoSidedPlane', margin=0.95, elevation=0.9, tilt=-0.6, description='Double-sided plane.'),
     # -- published elsewhere: fetched by URL, no upstream reference ---------
     SceneSpec('XRPublisherExampleScene', source=XR_PUBLISHER_EXAMPLE_SCENE,
               background='sky', upstream=False, cameras=(0,),
