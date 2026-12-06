@@ -141,7 +141,11 @@ compiler is needed, except to draw X3D volumes on Vulkan, which needs `naga`
 ## Ray features in the raster pass
 
 - Traced shadows (`rayTracedShadows`), done 2026-12-05:
-  `passes/webgpurayshadows.py`, `shaders/slang/_lit_rays.slang`.
+  `passes/webgpurayshadows.py`, `shaders/slang/_lit_rays.slang`.  2026-12-06:
+  traced once a pixel in a pass after a G-buffer prepass
+  (`rt_shadow_mask.slang`) for a frame of one view; in the `opengl_towns`
+  street at 1080p the colour pass fell from 20 ms of the 8060S to 3 ms with 2 ms
+  of shadow pass.
 - Traced reflections (`rayTracedReflections`), done 2026-12-05:
   `passes/webgpurays.py`, `webgpurayreflections.py`,
   `shaders/slang/rt_reflect.slang`. A hit on screen a frame ago takes that

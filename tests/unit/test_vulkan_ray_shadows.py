@@ -11,7 +11,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
-    Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, Viewpoint,
+    Appearance, Box, DirectionalLight, NavigationInfo, PixelTexture, PointLight, Shape, Transform, Viewpoint,
 )
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
@@ -205,3 +205,80 @@ def test_what_a_layer_node_casts_falls_on_the_surfaces_that_trace():
     traced = shade_of(shadowed(children(), rayTracedShadows=True), plain)
     assert mapped.sum() > 100, mapped.sum()
     assert (mapped & traced).sum() > 0.9 * mapped.sum(), (mapped.sum(), traced.sum())
+
+
+def lamps(count):
+    """``count`` shadow casting lamps in a ring above the occluder, past the four a shadow mask holds where more."""
+    found = []
+    for number in range(count):
+        turn = 2.0 * math.pi * number / count
+        found.append(PointLight(location=(2.0 * math.cos(turn), 4.0, 2.0 * math.sin(turn)), intensity=1.5 / count, shadows=True))
+    return found
+
+
+def traced_pictures(children, monkeypatch):
+    """The traced picture of ``children`` with the shadow pass, and with each surface tracing for itself, and the pass's mask."""
+    from OpenGLContext.passes.renderpass import webgpu_pass
+    from OpenGLContext.passes.webgpupass import WebGPUPass
+
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    found = []
+    for ahead in (True, False):
+        if not ahead:
+            monkeypatch.setattr(WebGPUPass, 'prepasses', lambda *given: False)
+        with scene_context(children(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+            for _ in range(3):
+                picture = drawn_image(context)
+            device = context.windowsystem.device
+            if not device.ray_queries:
+                pytest.skip('no ray queries')
+            passed = webgpu_pass(context)
+            if ahead:
+                assert passed._shadow_mask is not None and passed._shadow_mask.texture is not None
+                mask = device.read_texture(passed._shadow_mask.texture)
+            assert not device.messages
+        found.append(picture.astype(int))
+    return found[0], found[1], mask
+
+
+def test_the_shadow_pass_draws_what_each_surface_tracing_draws(monkeypatch):
+    ahead, inline, mask = traced_pictures(lambda: scene(sun()), monkeypatch)
+    assert (np.abs(ahead - inline).max(axis=2) > 24).mean() < 0.01
+    assert (mask[..., 0] == 0).any() and (mask[..., 0] == 255).any()
+
+
+def test_lights_past_those_the_mask_holds_are_traced_by_the_surface(monkeypatch):
+    ahead, inline, mask = traced_pictures(lambda: [*scene(sun()), *lamps(5)], monkeypatch)
+    assert (np.abs(ahead - inline).max(axis=2) > 24).mean() < 0.01
+    assert (mask[..., 3] == 0).any()
+
+
+def two_materials():
+    """The scene with a red and a blue box beside the occluder, each with a map of its own."""
+    def box(x, texel):
+        material = PhysicalMaterial(baseColor=(1.0, 1.0, 1.0), roughness=0.9, metallic=0.0,
+                                    baseTexture=PixelTexture(image=[1, 1, 3, texel]))
+        return Transform(translation=(x, 0.5, 2.0), children=[Shape(geometry=Box(size=(1.5, 1.0, 1.5)), appearance=Appearance(material=material))])
+
+    return [*scene(sun()), box(-2.0, 0xFF0000), box(2.0, 0x0000FF)]
+
+
+def test_each_surface_keeps_its_own_material_when_shadows_are_traced_ahead(monkeypatch):
+    ahead, inline, _mask = traced_pictures(two_materials, monkeypatch)
+    assert (np.abs(ahead - inline).max(axis=2) > 24).mean() < 0.01
+
+
+def coplanar():
+    """Two plates at one depth over the floor, red first and then blue: the one drawn first keeps the pixels."""
+    def plate(colour):
+        material = PhysicalMaterial(baseColor=colour, roughness=0.9, metallic=0.0)
+        return Transform(translation=(0.0, 0.5, 2.0), children=[Shape(geometry=Box(size=(3.0, 0.4, 2.0)), appearance=Appearance(material=material))])
+
+    return [*scene(sun()), plate((0.9, 0.0, 0.0)), plate((0.0, 0.0, 0.9))]
+
+
+def test_surfaces_at_one_depth_show_the_one_they_show_without_a_prepass(monkeypatch):
+    ahead, inline, _mask = traced_pictures(coplanar, monkeypatch)
+    assert (np.abs(ahead - inline).max(axis=2) > 24).mean() < 0.01
