@@ -72,7 +72,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory)
+    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory, webgpuweather)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.backends.webgpu import pipelines
@@ -1348,6 +1348,15 @@ class WebGPUPass:
         self._scene_rays: Optional[webgpurays.FrameRays] = None
         self._rays: Optional[webgpurayshadows.RayShadows] = None
         self._ray_mask = 0
+        #: Whether the context has the ``weather`` option on, which compiles the wet surface into the lit pipelines.
+        self._weathered = False
+
+    def weather_block(self, walked: Any) -> bytes:
+        """The ``weather`` words of the frame block: the scene's ``Weather`` where the context has the option on, else zeros."""
+        from OpenGLContext.events import systemtime  # noqa: PLC0415 kept with its use
+
+        found = webgpuweather.weather_of(walked.layers) if self._weathered else None
+        return webgpuweather.frame_block(found, systemtime.systemTime())
 
     def lit_program(self, device: Device, vertex: str, fragment: Optional[str] = None, tabled: bool = False) -> SourceProgram:
         """The lit surface's program with the entry points named, in the variant this pass's device takes."""
@@ -1455,6 +1464,7 @@ class WebGPUPass:
         self._layered = False
         self._begin_encoding()
         self._traced = self.traced_shadows(context, device)
+        self._weathered = webgpuweather.enabled(context)
         self._ray_mask = 0
         planned = self.prepare(context)
         self.upload(device, planned)
@@ -2358,7 +2368,8 @@ class WebGPUPass:
             document=shown.document, fog=fog, viewport=size,
             ibl=sky[0], eye_to_world=sky[1], hdr=bloom, x3d=webgpuscene.x3d_shading(shaded, shown.color_space),
             projectors=projector_block, view=(0.0, 0.0, 0.0, 0.0) if part is None else webgpuparts.area_of(part, window[1]),
-            target=target_size, fill=fill or (0.0, 0.0, 0.0, 0.0), lod_bias=0.0 if resolved_at is None else self._temporal_bias())
+            target=target_size, fill=fill or (0.0, 0.0, 0.0, 0.0), lod_bias=0.0 if resolved_at is None else self._temporal_bias(),
+            weather=self.weather_block(walked))
         opaque: list[_Draw] = []
         glass: list[_Draw] = []
         blended: list[_Draw] = []
@@ -2391,7 +2402,7 @@ class WebGPUPass:
             size if resolved_at is None else resolved_at, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=lights,
             window_height=target_size[1],
             origin=(0, 0) if part is None else (int(part.rect[0]), int(part.rect[1])), scopes=self._scopes, clips=self._clips, view=None if part is None else part.view,
-            fog_bound=binding.current_path([p for _n, p in walked.fogs]) is not None)
+            fog_bound=binding.current_path([p for _n, p in walked.fogs]) is not None, weather=self._weathered)
         layered = self.node_draws(device, node_frame) if node_frame is not None else []
         solid = sky_draws + opaque + [each for each in layered if not each.blended]
         blended.extend(each for each in layered if each.blended)
@@ -5201,7 +5212,8 @@ class WebGPUPass:
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
                self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed, self._sighting, draw.tabled,
-               self._depth_only and draw.run_key is not None and not draw.cutout, self._depth_only, self._primed and draw.prepassed, self._lit_gbuffer)
+               self._depth_only and draw.run_key is not None and not draw.cutout, self._depth_only, self._primed and draw.prepassed, self._lit_gbuffer,
+               self._weathered)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -5296,6 +5308,8 @@ class WebGPUPass:
                 entries = (entries[0], 'fragment_instanced_scatter' if draw.instanced else 'fragment_scatter')
                 blend, color, depth_format = None, webgpuscatter.COLOR_FORMAT, webgpuscatter.DEPTH_FORMAT
             constants: dict[str, float] = {'FEATURES': float(draw.features)} if lit or (draw.kind in ('line', 'point') and not draw.pick) else {}
+            if lit and self._weathered:
+                constants['WEATHER'] = 1.0
             if self._masking and draw.prepassed:
                 # At the depth the prepass left, reading the shadows traced for it.
                 depth = DepthState(write=True, compare=CompareFunction.LESS_EQUAL)

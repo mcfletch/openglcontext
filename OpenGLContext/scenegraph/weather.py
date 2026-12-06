@@ -88,6 +88,10 @@ class Weather(nodetypes.Children, node.Node):
         'puddleScale': {'label': 'Puddle spacing (m)', 'minimum': 0.5, 'maximum': 30.0, 'step': 0.5},
     }
 
+    def drawsNothing(self) -> bool:
+        """Whether the node draws no rain, which is when it is disabled or it does not rain."""
+        return not self.enabled or self.streaks == 0
+
     @property
     def wet(self) -> float:
         """:attr:`wetness` from 0 to 1."""

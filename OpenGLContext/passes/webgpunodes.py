@@ -127,6 +127,8 @@ class NodeFrame:
     clips: Optional[Any] = None
     view: Optional[Any] = None
     fog_bound: bool = False
+    #: Whether the context has the ``weather`` option on, which a ``Weather`` node draws its rain by.
+    weather: bool = False
     _planes: Optional[np.ndarray] = None
 
     def frustum_planes(self) -> np.ndarray:
@@ -335,3 +337,4 @@ register('OpenGLContext.scenegraph.x3dparticles.ParticleSystem', 'OpenGLContext.
 register('OpenGLContext.scenegraph.gaussiansplats.GaussianSplats', 'OpenGLContext.passes.webgpusplats:SplatDrawer')
 register('OpenGLContext.scenegraph.volumedata._VolumeData', 'OpenGLContext.passes.webgpuvolume:VolumeDrawer')
 register('OpenGLContext.multiview.grid.Grid', 'OpenGLContext.passes.webgpugrid:GridDrawer')
+register('OpenGLContext.scenegraph.weather.Weather', 'OpenGLContext.passes.webgpurain:RainDrawer')
