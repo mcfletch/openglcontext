@@ -3267,6 +3267,7 @@ class WebGPUPass:
         if holding and not drawn:
             settled = next((each for each in self._settled if each.holds(shapes, hidden, started, structure)), None)
         rest: list[tuple[Any, Any]] = []
+        recording = holding and not drawn
         if settled is not None:
             stored.extend(settled.stored)
             asked = self._frame_entries = (self._frames, settled.known, list(settled.worlds))
@@ -3285,12 +3286,13 @@ class WebGPUPass:
             if hidden and any(node in hidden for node in path):
                 worlds.append(path.transformMatrix())
                 continue
-            entry = known.get(shape)
-            if entry is not None:
-                stored.append(entry)
-                if not entry.static.bounded:
-                    bounded = False
-                continue
+            if holding:
+                entry = known.get(shape)
+                if entry is not None:
+                    stored.append(entry)
+                    if not entry.static.bounded:
+                        bounded = False
+                    continue
             matrix = path.transformMatrix()
             worlds.append(matrix)
             if holding:
@@ -3303,7 +3305,8 @@ class WebGPUPass:
                         if not held.bounded:
                             bounded = False
                         continue
-            rest.append((shape, path))
+            if recording:
+                rest.append((shape, path))
             try:
                 static = self.static_for(device, shape, budget)
             except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
@@ -3322,7 +3325,8 @@ class WebGPUPass:
                         static.front_face))
                     known[shape] = entry
                     self._stored.append(entry)
-                    rest.pop()
+                    if recording:
+                        rest.pop()
                     self._changes.watch(path)
                     self._changes.watch(node for node, _image in static.pictures)
                     self._changes.bump()
@@ -3357,7 +3361,7 @@ class WebGPUPass:
         draws: list[_Draw] = []
         self._made_crowds = None
         taken = self.crowd_batches(entries, heads, mirrors)
-        if self._made_crowds is not None and not drawn:
+        if self._made_crowds is not None and not drawn and not budget.deferred:
             self.record_crowds(device, shapes)
         for index, (shape, static, matrix, path) in enumerate(entries):
             if index in taken:

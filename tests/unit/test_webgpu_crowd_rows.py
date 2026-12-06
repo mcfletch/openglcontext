@@ -308,7 +308,8 @@ class TestWhatAFigureCostsAFrame:
     def spheres(self, count):
         children, _movers, _shapes = field_of_spheres(count)
         with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
-            for _ in range(4):
+            # The shapes' statics are made over the frames after they arrive, a few at a time.
+            for _ in range(40):
                 drawn_image(context)
             return calls_of_a_frame(context)
 
@@ -322,7 +323,7 @@ class TestWhatAFigureCostsAFrame:
             crowd, roots = a_crowd(count, True)
             with scene_context(roots, size=SIZE, api='webgpu', ibl='off') as context:
                 context.platform.setPosition((0, 2, 14))
-                for _ in range(5):
+                for _ in range(40):
                     crowd.update(1 / 60.0, mode=context)
                     drawn_image(context)
                 crowd.update(1 / 60.0, mode=context)
