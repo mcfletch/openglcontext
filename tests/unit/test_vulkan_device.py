@@ -512,6 +512,11 @@ def blocks(width, height, layer=0):
     return np.stack([grey, grey, grey, np.full_like(grey, 255)], axis=2)
 
 
+def test_a_new_buffer_holds_its_data_and_zeros_after_it(device):
+    made = device.create_buffer(BufferUsage.COPY_SRC, 32, data=np.arange(1, 4, dtype=np.uint32))
+    assert list(np.frombuffer(made.read(32), np.uint32)) == [1, 2, 3, 0, 0, 0, 0, 0]
+
+
 class TestMipLevelsMadeOnTheDevice:
     def made(self, device, pictures, **kind):
         height, width = pictures[0].shape[:2]
