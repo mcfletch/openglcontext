@@ -129,6 +129,10 @@ class TilesReader(SceneReader):
         self.memory = memory
         self.recenter = recenter
         self.cacheDirectory = cacheDirectory
+        #: The frame rate the screen-space error is held to, or None to leave it.
+        self.targetFps: Optional[float] = None
+        #: What does it, made when a dataset is read.
+        self.governor: Any = None
         #: Whether the caller chose the memory budget, which a dataset's own ``asset.extras.memory`` then leaves alone.
         self.memoryChosen = memory != DEFAULT_MEMORY
         self.radius = 1.0
@@ -150,6 +154,8 @@ class TilesReader(SceneReader):
         if getattr(options, 'memory', None) is not None:
             self.memory = int(options.memory) * 1024 * 1024
             self.memoryChosen = True
+        if getattr(options, 'target_fps', None):
+            self.targetFps = float(options.target_fps)
         if getattr(options, 'no_recenter', False):
             self.recenter = False
         if getattr(options, 'cache_dir', None):

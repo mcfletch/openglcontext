@@ -7,7 +7,8 @@ camera, from the viewer's idle loop (:meth:`TilesAdapter.update`).  An adapter
 is instantiated per scene because the streaming runtime lives on it.
 """
 import math
-from typing import Any
+import time
+from typing import Any, Optional
 
 import numpy as np
 
@@ -58,6 +59,9 @@ class TilesAdapter(TilesReader, SceneAdapter):
     #: precision -- and its tiles are placed in them.
     recentres = False
 
+    #: The time the last frame's update was made at, which ``--target-fps`` measures a frame by.
+    _framed: Optional[float] = None
+
     def present(self, native: Any) -> ViewerScene:
         """The dataset as a scene, opening over its content when it is big enough.
 
@@ -93,10 +97,23 @@ class TilesAdapter(TilesReader, SceneAdapter):
         self.terrain.runtime.fovy = self._fieldOfView(platform)
         # Geometry is judged by the error it shows in the picture it is drawn into, which a frame drawn at a ``renderScale`` is smaller than the window.
         scale = drawingsize.configured_scale(viewer)
+        self._hold_frame_rate()
         self.terrain.update_for_camera(
             eye, (viewer.getViewPort()[1] or 700) * scale,
             view_projection=self._viewProjection(viewer, platform, eye))
         return True
+
+    def _hold_frame_rate(self) -> None:
+        """Move the screen-space error the runtime selects tiles by toward the frame rate ``--target-fps`` asks for."""
+        if not self.targetFps:
+            return
+        now = time.perf_counter()
+        if self.governor is None:
+            from OpenGLContext.loaders.tiles3d.detail import DetailGovernor  # noqa: PLC0415 only a run with a target makes one
+            self.governor = DetailGovernor(1000.0 / self.targetFps)
+        elif self._framed is not None:
+            self.terrain.runtime.max_sse = self.sse * self.governor.observe((now - self._framed) * 1000.0)
+        self._framed = now
 
     # -- where the camera is ----------------------------------------------
     def _eye(self, platform: Any) -> tuple[float, ...]:

@@ -310,6 +310,9 @@ def build_parser(prog: str = 'oglc-view') -> argparse.ArgumentParser:
     parser.add_argument('--sse', type=float, metavar='PIXELS',
                         help='streamed datasets: max screen-space error in '
                              'pixels; lower = more detail (default 16)')
+    parser.add_argument('--target-fps', dest='target_fps', type=float, metavar='FPS',
+                        help='streamed datasets: hold this frame rate by raising the screen-space error (up to 4 times '
+                             '--sse) while frames are slower than it, and lowering it again when they are well within it')
     parser.add_argument('--memory', type=int, metavar='MiB',
                         help='streamed datasets: resident tile memory budget '
                              '(default 512)')

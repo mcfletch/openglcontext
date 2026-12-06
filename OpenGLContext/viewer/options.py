@@ -146,6 +146,9 @@ class ViewerOptions:
     sse: Optional[float] = None
     #: Resident tile memory in MiB.  None leaves the adapter's own default.
     memory: Optional[int] = None
+    #: Frames a second a streamed dataset is held to by raising the screen-space error while frames are slower, and lowering it
+    #: while they are well within it, from ``sse`` up to four times that.  None, the default, keeps the error as it is.
+    target_fps: Optional[float] = None
     #: Do not shift an Earth-centred dataset to the origin.  It is shifted by
     #: default because float precision runs out at planetary coordinates.
     no_recenter: bool = False
