@@ -6,6 +6,7 @@ import weakref
 import numpy as np
 import pytest
 
+from OpenGLContext.passes import webgpuscene
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -95,3 +96,63 @@ class TestWhatIsKeptOfAPicture:
             gc.collect()
             assert watch() is None
             assert len(context._webgpuPass._textures) == 0
+
+
+def textured(texture, x=0.0):
+    appearance = basenodes.Appearance(material=basenodes.Material(), texture=texture)
+    shape = basenodes.Shape(appearance=appearance, geometry=basenodes.Box(size=(1.5, 1.5, 1.5)))
+    return basenodes.Transform(translation=(x, 0.0, 0.0), children=[shape])
+
+
+def checks():
+    return basenodes.PixelTexture(image=[2, 2, 3, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00])
+
+
+def counting_reads(monkeypatch):
+    """The nodes whose pixels are read from here on."""
+    read = []
+    texels = webgpuscene.texture_texels
+
+    def counting(node):
+        read.append(node)
+        return texels(node)
+
+    monkeypatch.setattr(webgpuscene, 'texture_texels', counting)
+    return read
+
+
+class TestWhatIsReadOfAPicture:
+    def test_a_shape_that_arrives_later_reads_nothing_of_a_picture_already_uploaded(self, monkeypatch):
+        texture = checks()
+        with scene_context([scenes.sun(), textured(texture, -1.5)], size=(32, 32), api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            read = counting_reads(monkeypatch)
+            scene = context.getSceneGraph()
+            scene.children = [*scene.children, textured(texture, 1.5)]
+            picture = drawn_image(context)
+            assert read == []
+            assert picture[16, 22, :3].max() > 40
+
+    def test_a_picture_set_again_is_read_again(self, monkeypatch):
+        texture = checks()
+        with scene_context([scenes.sun(), textured(texture)], size=(32, 32), api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            read = counting_reads(monkeypatch)
+            texture.image = texture.image
+            scene = context.getSceneGraph()
+            scene.children = [*scene.children, textured(texture, 1.5)]
+            drawn_image(context)
+            assert read == [texture]
+
+    def test_a_sampling_that_wants_no_mips_has_a_texture_without_them(self):
+        texture = checks()
+        with scene_context([scenes.sun(), textured(texture)], size=(32, 32), api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            held = context._webgpuPass
+            assert held._textures[texture][2].mip_levels == 2
+            texture.textureProperties = basenodes.TextureProperties(
+                minificationFilter='NEAREST_PIXEL', magnificationFilter='NEAREST_PIXEL', generateMipMaps=False)
+            scene = context.getSceneGraph()
+            scene.children = [*scene.children, textured(texture, 1.5)]
+            drawn_image(context)
+            assert held._textures[texture][2].mip_levels == 1
