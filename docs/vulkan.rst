@@ -330,6 +330,11 @@ binds and draws of a pass's runs into the command buffer, and fits the cascades 
 directional light's shadow maps (``native/render_core/src/shadow.rs``, the arithmetic of
 ``passes/shadowmath.py``), which every graphics API's shadow planning calls.
 
+The native loop is the Rust crate ``native/render_core`` (``opengl_render_core``).  It is installed with
+``pip install ./native/render_core`` where a Rust toolchain (``rustup``) is present, which builds it with ``maturin``; a
+build of it found on ``PYTHONPATH`` is used the same way.  Without it the loops run in NumPy and draw the same pictures
+at a higher cost per frame.
+
 On a device with a table of textures (4096 textures on the Radeon 8060S through Mesa) the
 maps of these meshes are places of one table of 2048 textures (``passes/webgpumaptable.py``).
 A shape's six maps are a row of a storage buffer, named in the object block, so shapes that
