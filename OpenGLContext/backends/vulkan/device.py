@@ -154,6 +154,8 @@ class VulkanDevice(Device):
         self._descriptor_pools: list[Any] = []
         self._set_layouts: dict[tuple[BindingLayout, ...], Any] = {}
         self.texture_table_size = _texture_table_size(physical, limits)
+        #: The most records one multi-draw command takes.
+        self.most_draws = max(1, int(limits.maxDrawIndirectCount))
         self.family = self._queue_family(physical)
         self.handle = self._create_device(ray_tracing)
         self.queue = vk.vkGetDeviceQueue(self.handle, self.family, 0)
@@ -238,6 +240,7 @@ class VulkanDevice(Device):
     def _create_device(self, ray_tracing: bool) -> Any:
         offered = vk.vkGetPhysicalDeviceFeatures(self.physical)
         self.anisotropy = bool(offered.samplerAnisotropy)
+        self.multi_draw = bool(offered.multiDrawIndirect and offered.drawIndirectFirstInstance)
         # What the physical device offers is enabled, as the shaders translated from WGSL use it, without
         # the bounds checking of every buffer access, which costs on the GPUs that do it in the shader.
         offered.robustBufferAccess = False
@@ -1245,6 +1248,17 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         self.bind()
         draw = vk.vkCmdDrawIndexedIndirect if indexed else vk.vkCmdDrawIndirect
         draw(self.commands, buffer.handle, offset, 1, 20 if indexed else 16)
+
+    def draw_indexed_indirect_many(self, buffer: Buffer, offset: int, count: int) -> None:
+        assert isinstance(buffer, VulkanBuffer)
+        if not self.frame.device.multi_draw:
+            super().draw_indexed_indirect_many(buffer, offset, count)
+            return
+        self.frame.kept[buffer] = None
+        self.bind()
+        most = self.frame.device.most_draws
+        for at in range(0, count, most):
+            vk.vkCmdDrawIndexedIndirect(self.commands, buffer.handle, offset + 20 * at, min(most, count - at), 20)
 
 
 class _VulkanComputeEncoder(_Encoder, ComputePassEncoder):

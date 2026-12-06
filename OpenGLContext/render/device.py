@@ -1387,6 +1387,15 @@ class RenderPassEncoder(abc.ABC):
     def draw_indirect(self, buffer: Buffer, offset: int = 0, indexed: bool = False) -> None:
         """Draw with the arguments held in an ``INDIRECT`` buffer at byte ``offset``: four 32-bit words, or five where ``indexed``."""
 
+    def draw_indexed_indirect_many(self, buffer: Buffer, offset: int, count: int) -> None:
+        """Make ``count`` indexed draws from the five-word records packed end to end in ``buffer`` from byte ``offset``.
+
+        A record is the index count, instance count, first index, base vertex and first instance of a draw.  One
+        command on a device whose :attr:`~Device.multi_draw` is True, a command a record on the others.
+        """
+        for number in range(count):
+            self.draw_indirect(buffer, offset + 20 * number, indexed=True)
+
 
 class ComputePassEncoder(abc.ABC):
     """The commands of one compute pass."""
@@ -1590,6 +1599,8 @@ class Device(abc.ABC):
     texture_table_size: int = 0
     #: Whether :meth:`generate_mipmaps` makes a texture's mip levels on the device.
     generates_mipmaps: bool = False
+    #: Whether :meth:`RenderPassEncoder.draw_indexed_indirect_many` is one command, whose records may name a first instance.
+    multi_draw: bool = False
 
     @property
     def lost(self) -> Optional[str]:
