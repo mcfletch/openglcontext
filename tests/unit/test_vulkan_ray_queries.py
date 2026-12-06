@@ -4,6 +4,9 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGL import vk  # noqa: E402 after the skip
+
+from OpenGLContext.backends.vulkan.acceleration import instance_records  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.render.device import (  # noqa: E402 after the skip
@@ -105,6 +108,27 @@ def test_a_scene_is_built_again_only_when_it_changes(device):
     assert not scene.set([RayPlacement(SQUARE, moved(-0.5, 0.5))])
     assert scene.set([RayPlacement(SQUARE, moved(0.5, 0.5))])
     assert looked(device, scene)[1, 6, 0] == 255
+
+
+def test_a_scene_is_built_ahead_of_the_next_frame_and_waits_for_nothing(device):
+    device.wait_idle()
+    submitted = device.timeline.submitted
+    scene = device.create_ray_scene()
+    scene.set([RayPlacement(SQUARE, moved(-0.5, 0.5))])
+    scene.set([RayPlacement(SQUARE, moved(0.5, -0.5), data=3)])
+    assert device.timeline.submitted == submitted
+    assert tuple(looked(device, scene)[6, 6]) == (255, 3, 0, 255)
+
+
+def test_an_instance_record_is_laid_out_as_vulkan_declares_it(device):
+    transform = np.arange(16, dtype=np.float32).reshape(4, 4)
+    placed = [(1234, transform, 0x123456, 0x2a), (99, np.eye(4), 0, 0xff)]
+    expected = bytearray()
+    for address, matrix, data, mask in placed:
+        expected += bytes(memoryview(vk.VkAccelerationStructureInstanceKHR(
+            transform=vk.VkTransformMatrixKHR(matrix=np.asarray(matrix, np.float32).T[:3]), instanceCustomIndex=data, mask=mask,
+            flags=vk.VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR, accelerationStructureReference=address)))
+    assert instance_records(placed).tobytes() == bytes(expected)
 
 
 def test_an_empty_scene_has_nothing_to_find(device):
