@@ -7,6 +7,8 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, Shape, Transform, Viewpoint
+from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit.test_ambient_occlusion_frame import SIZE, room
@@ -81,3 +83,25 @@ def test_a_larger_radius_darkens_more_of_the_floor():
     small = frame(ambientOcclusion='gtao', ambientOcclusionRadius=0.2)
     large = frame(ambientOcclusion='gtao', ambientOcclusionRadius=2.0)
     assert small.mean() > large.mean()
+
+
+def crease_over_plates(*colours):
+    """Plates of ``colours`` at one depth, drawn in that order, with a wall standing on them that occludes beside it."""
+    def plate(colour):
+        material = PhysicalMaterial(baseColor=colour, roughness=0.9, metallic=0.0)
+        return Shape(geometry=Box(size=(6.0, 0.4, 6.0)), appearance=Appearance(material=material))
+
+    wall = Shape(geometry=Box(size=(0.4, 2.0, 6.0)),
+                 appearance=Appearance(material=PhysicalMaterial(baseColor=(0.5, 0.5, 0.5), roughness=0.9, metallic=0.0)))
+    return [Viewpoint(position=(1.5, 5.0, 4.0), orientation=(1.0, 0.0, 0.0, -0.85)), NavigationInfo(headlight=False),
+            Transform(translation=(0.0, 1.0, 0.0), children=[wall]), *(plate(colour) for colour in colours)]
+
+
+def test_surfaces_at_one_depth_are_corrected_as_the_one_that_shows():
+    def drawn(*colours):
+        with scene_context(crease_over_plates(*colours), size=(SIZE, SIZE), api='webgpu', ibl='analytic',
+                           ambientOcclusion='gtao', ambientOcclusionRadius=1.5) as context:
+            return drawn_image(context).astype(int)
+
+    red, blue = (0.6, 0.05, 0.05), (0.05, 0.05, 0.9)
+    assert np.abs(drawn(red, blue) - drawn(red)).max() < 4
