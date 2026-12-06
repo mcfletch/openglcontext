@@ -192,8 +192,8 @@ What is out of view or hidden occludes as what is on screen does, and nothing
 farther than ``ambientOcclusionRadius`` does. Elsewhere ``ambientOcclusion``
 decides, and the log says why once.
 
-* Four rays a pixel at half resolution, over the hemisphere above the surface.
-  An occluder counts whole as far as 40 per cent of the radius and fades to
+* One ray a pixel at half resolution each frame, over the hemisphere above the
+  surface. An occluder counts whole as far as 40 per cent of the radius and fades to
   nothing at the radius.
 * The rays are filtered over their neighbours and accumulated over frames. A
   view that stays as it is draws 24 more frames, over which the grain goes.
@@ -206,36 +206,9 @@ decides, and the log says why once.
   occlude nothing. Where those are what should darken a scene, the screen-space
   search sees whatever of them is in view.
 
-On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
-camera and a radius of 1.5 m:
-
-.. list-table::
-   :header-rows: 1
-
-   * - Scene
-     - None
-     - Screen space
-     - Traced
-   * - Four shapes and a floor
-     - 1.8
-     - 1.5
-     - 1.7
-   * - The hall of ``oglc-lighting-lab``
-     - 2.2
-     - 2.6
-     - 3.0
-   * - ``tests/gallery/gallery.glb``
-     - 2.6
-     - 2.9
-     - 3.6
-   * - ``tests/wrls/pyopenglchapel.wrl``
-     - 1.0
-     - 1.3
-     - 1.5
-   * - 2,000 distinct boxes
-     - 51
-     - 61
-     - 67
+On a Radeon 8060S at 1920 by 1080, in a street of the ``opengl_towns`` fantasy
+city, the rays take 2.2 ms of the graphics card's time a frame and their filter
+1.2 ms.
 
 .. _vulkan-ray-tracing:
 
