@@ -87,7 +87,7 @@ from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.passes import webgputext
 from OpenGLContext.passes import quality
-from OpenGLContext.passes import priming, temporalaa, webgpumeshpool, webgpuprepare
+from OpenGLContext.passes import priming, temporalaa, webgpumeshpool, webgpuprepare, webgpustore
 from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, texturemapping
 from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers
@@ -679,6 +679,10 @@ def _reflected(plan: '_Planned', states: webgpustate.StateTable) -> Iterable[tup
         material = webgpurays.HitMaterial(draw.tail, draw.mapping, draw.resources, states.zone_of(draw.tail))
         for world in _placed_worlds(draw):
             yield draw.mesh, world, material
+    for entry in plan.stored:
+        if entry.seen is None:
+            entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
+        yield entry.static.mesh, entry.world, entry.seen
     for draw in plan.crowd_draws:
         if draw.skin is not None:
             continue
@@ -793,6 +797,8 @@ class _Planned:
         #: Whether a generated texture's drawing is of the frame's own scene, so that the frame's shadow maps fall on it.
         self.of_frame = False
         self.draws_of_shapes: list[_Draw] = []
+        #: The shapes drawn from the static store, which have no draws of their own.
+        self.stored: list[webgpustore.Entry] = []
         self.reads_shadows = True
         self.stack: list[_Planned] = []
         #: The plans that draw the generated textures due this frame, on the plan navigation drives; for one of those,
@@ -1027,6 +1033,10 @@ class WebGPUPass:
         self._sight_asked: Optional[tuple[bytes, list]] = None
         #: The shared pages of the static meshes, and the frame's indirect records, on a device that makes multi-draws.
         self._pool: Optional[webgpumeshpool.DeviceMeshPool] = None
+        #: The static pooled shapes held as columns, and those the last ``shape_draws`` drew from them with their runs' draws.
+        self._store = webgpustore.StaticStore()
+        self._stored: list[webgpustore.Entry] = []
+        self._stored_runs: list[_Draw] = []
         self._indirect: Optional[Buffer] = None
         #: Whether the G-buffer pass being encoded is of a view whose reflections are traced.
         self._weighing = False
@@ -2138,7 +2148,9 @@ class WebGPUPass:
         # Glass is drawn farthest first by where its origin is, ahead of the blended draws.
         glass.sort(key=_origin_depth)
         blended.sort(key=lambda d: d.depth)
-        opaque = crowd_draws + self.collapse(device, opaque, crowd_used)
+        stored, stored_runs = self._stored, self._stored_runs
+        casters.extend(self.stored_caster(entry) for entry in stored if entry.static.casts)
+        opaque = crowd_draws + self.collapse(device, opaque, crowd_used + len(stored)) + stored_runs
         node_frame = None if not self._node_shapes else webgpunodes.NodeFrame(
             device, np.asarray(model_view, dtype=np.float64), np.asarray(projection, dtype=np.float64),
             webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(clip_projection),
@@ -2160,6 +2172,7 @@ class WebGPUPass:
         planned.model_view = model_view
         planned.projection = projection
         planned.draws_of_shapes = draws
+        planned.stored = stored
         planned.casters = casters
         planned.crowd_casters = crowd_casters
         planned.crowd_draws = crowd_draws
@@ -2180,7 +2193,7 @@ class WebGPUPass:
             self.note('scatter', 'the device cannot render to %s: materials that scatter light beneath their surface are drawn without it'
                       % (webgpuscatter.COLOR_FORMAT.value,), logging.WARNING)
             planned.scatter_draws = []
-        self.stats.shapes += len(draws) + len(crowd_shapes)
+        self.stats.shapes += len(draws) + len(crowd_shapes) + len(stored)
         self.stats.opaque += len(opaque)
         self.stats.transparent += len(blended)
         self.stats.draws += len(opaque) + len(glass) + len(blended)
@@ -3075,6 +3088,8 @@ class WebGPUPass:
         worlds = []
         hidden = self._hidden
         self._node_shapes = []
+        self._stored, self._stored_runs = [], []
+        holding = self.stores(device)
         self._crowd_draws, self._crowd_casters, self._crowd_shapes, self._crowd_used = [], [], set(), 0
         drawn = self.crowds_from_columns(device, shapes, camera)
         bounded = self._crowd_rows.bounded if drawn else True
@@ -3085,6 +3100,12 @@ class WebGPUPass:
             worlds.append(matrix)
             if hidden and any(node in hidden for node in path):
                 continue
+            if holding:
+                entry = self.held_entry(shape, matrix)
+                if entry is not None:
+                    self._stored.append(entry)
+                    bounded = bounded and entry.static.bounded
+                    continue
             try:
                 static = self.static_for(device, shape)
             except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
@@ -3095,6 +3116,11 @@ class WebGPUPass:
                     self._node_shapes.append((shape, path, shape.geometry))
                     bounded = bounded and self.has_bounds(shape)
             elif static.kind != 'none' and not self.draws_nothing(shape):
+                if holding and self.storable(static, shape):
+                    self._stored.append(self._store.hold(shape, static, matrix, (
+                        static.mesh.pooled.page, static.resources, static.mapping, static.extras, static.cull, static.front_face)))
+                    bounded = bounded and static.bounded
+                    continue
                 entries.append((shape, static, matrix, path))
                 bounded = bounded and static.bounded
                 for node in static.generated:
@@ -3104,6 +3130,8 @@ class WebGPUPass:
         # it holds weakly: keeping this frame's is what lets the next frame's ask hit.
         self._held_worlds = worlds
         self._bounded = bounded
+        self._stored_runs = [self.stored_draw(run, turned)
+                             for run, turned in self._store.runs(self._stored, camera, self._flip_winding)]
         if not entries:
             return []
         if self._sources is not None and self._sources[3]:
@@ -3144,6 +3172,49 @@ class WebGPUPass:
                 each.caster = each.may_cast and each.kind in ('mesh', 'line', 'point') and static.casts
                 draws.append(each)
         return draws
+
+    def stores(self, device: Device) -> bool:
+        """Whether the view being prepared draws its static pooled shapes from the store: on a device that makes
+        multi-draws, a view in which none of them has a state of its own, and that no pick or capture reads."""
+        sources = self._sources
+        plain = sources is None or (not sources[0] and not sources[1] and sources[2] is None and not sources[3])
+        return (device.multi_draw and plain and not self._capturing and not self._picking and self._wire is None
+                and not self._scopes and not self._environment_scope and self.instancing_enabled())
+
+    def storable(self, static: _Static, shape: Any) -> bool:
+        """Whether every view that stores draws ``shape`` alike but for where it is seen from."""
+        return (static.kind == 'mesh' and static.mesh is not None and static.mesh.pooled is not None
+                and static.group_key is not None and not (static.blended or static.glass or static.scatters
+                or static.mirror or static.fog_depths or static.transmissive)
+                and static.back is None and static.skin is None and static.wave is None and static.card is None
+                and not static.generated and not hasattr(shape, 'instancePlacements'))
+
+    def held_entry(self, shape: Any, matrix: Any) -> Optional[webgpustore.Entry]:
+        """The store's entry of ``shape`` where it is still drawn as it was held: placed by ``matrix``, with the static it has now."""
+        entry = self._store.find(shape)
+        if (entry is None or entry.matrix is not matrix or self.context.cache.getData(shape, _STATIC_KEY) is not entry.static
+                or not entry.static.current()):
+            return None
+        return entry
+
+    def stored_draw(self, run: webgpustore.Run, turned: bool) -> _Draw:
+        """The multi-draw of one run of the store."""
+        _page, resources, mapping, extras, cull, front_face = run.key
+        draw = _Draw(run.first.static.mesh, b'', resources, cull, webgpuscene.turned_front_face(front_face, turned), False, 0.0,
+                     kind='mesh', mapping=mapping, extras=extras)
+        draw.instanced, draw.instances, draw.instance_blocks, draw.parts = True, len(run.parts), run.blocks, run.parts
+        return draw
+
+    def stored_caster(self, entry: webgpustore.Entry) -> _Draw:
+        """What a stored shape casts into a shadow map, made once for its entry."""
+        if entry.caster is None:
+            static = entry.static
+            turned = bool(np.linalg.det(entry.world[:3, :3]) < 0.0)
+            made = _Draw(static.mesh, b'', static.resources, static.cull, webgpuscene.turned_front_face(static.front_face, turned),
+                         False, 0.0, kind='mesh', mapping=static.mapping, extras=static.extras)
+            made.world, made.caster = entry.world, True
+            entry.caster = made
+        return entry.caster
 
     def crowd_batches(self, entries: list, heads: list[bytes], mirrors: np.ndarray) -> set[int]:
         """Draw the crowds among ``entries`` from their tables, with no draw of a figure's own; the indices of the entries drawn so.
