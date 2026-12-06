@@ -107,7 +107,8 @@ described in :doc:`NURBS <nurbs>`, ``LightProbeGrid`` in :doc:`probegrid`, and `
 ``url``, as the sky and the environment; see :doc:`pbr`) are in it too, so an
 X3D 4.x document in any encoding can name them.
 ``Lightmap`` (baked light for a material's surfaces, the value of
-``PhysicalMaterial``'s ``lightmap`` field; see :doc:`lightmaps`) is in it as well.
+``PhysicalMaterial``'s ``lightmap`` field; see :doc:`lightmaps`) is in it as well, and so is ``Weather`` (wet surfaces,
+puddles and rain; see :doc:`weather`).
 
 .. _x3d-cloth-ragdoll:
 
