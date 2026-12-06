@@ -49,7 +49,7 @@ HIT_TEXTURES = 1024
 VERTEX_FLOATS = 14
 #: The bytes of a ``HitRecord``: three vectors of factors, three of integers and two rows of a transform for each map.
 RECORD_BYTES = 12 * 16
-#: The vertices, indices and records the buffers hold at least; a buffer is made for twice what it is given.
+#: The vertices, indices and records the buffers hold at least; a buffer is made for half as much again as it is given.
 VERTEX_ROOM, INDEX_ROOM, RECORD_ROOM = 1 << 16, 3 << 16, 1 << 8
 #: The maps a hit samples, as their places in :data:`~OpenGLContext.passes.webgpuscene.MAP_CHANNELS`.
 _MAPS = (0, 1, 4)
@@ -132,7 +132,7 @@ def hit_vertices(arrays: Any) -> np.ndarray:
 class _HitMeshes:
     """The vertices and indices of the meshes hit records name, in two buffers whose ranges a mesh gives back when it is collected.
 
-    The buffers are made again, with room for twice what they must hold, only where what arrives does not fit the ranges that are
+    The buffers are made again, with room for half as much again as they must hold, only where what arrives does not fit the ranges that are
     free, which moves every mesh; a scene whose meshes come and go within what it holds never makes them again.
     """
 
@@ -158,13 +158,13 @@ class _HitMeshes:
         found = [read(mesh) for mesh in every]
         vertex_count = sum(len(rows) for rows, _corners in found)
         index_count = sum(corners.size for _rows, corners in found)
-        vertex_room, index_room = max(VERTEX_ROOM, 2 * vertex_count), max(INDEX_ROOM, 2 * index_count)
+        vertex_room, index_room = max(VERTEX_ROOM, vertex_count + vertex_count // 2), max(INDEX_ROOM, index_count + index_count // 2)
         self.vertices = self.device.create_buffer(BufferUsage.STORAGE, vertex_room * 4 * VERTEX_FLOATS)
         self.indices = self.device.create_buffer(BufferUsage.STORAGE, index_room * 4)
         self.starts = weakref.WeakKeyDictionary()
         self._vertex_ranges, self._index_ranges = RangeAllocator(vertex_room), RangeAllocator(index_room)
         taken = self._take(every, found)
-        assert taken, 'buffers made for twice what they hold have room for it'
+        assert taken, 'buffers made for half as much again as they hold have room for it'
         return True
 
     def _take(self, meshes: Sequence[Any], found: Sequence[tuple[np.ndarray, np.ndarray]]) -> bool:
