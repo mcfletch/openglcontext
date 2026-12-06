@@ -98,8 +98,7 @@ What rays do not meet casts into shadow maps, which the surfaces read beside
 their rays, so it casts as it does without the option: skinned meshes, water and
 other shapes moved in their vertex stage, lines and points, and terrain,
 vegetation and the other layer nodes. A scene with none of these draws no maps.
-A scene with layer nodes, which read shadows from the maps alone, draws every
-caster into them.
+Layer nodes receive no shadows on this renderer.
 
 * Cut-out (alpha-masked) surfaces cast the shadow of their whole triangles.
 

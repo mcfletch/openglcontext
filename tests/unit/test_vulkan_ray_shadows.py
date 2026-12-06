@@ -179,6 +179,21 @@ def test_with_nothing_but_what_rays_meet_no_map_is_drawn():
         assert not webgpu_pass(context).prepare(context).layer_draws
 
 
+def test_a_layer_node_that_casts_nothing_puts_no_mesh_in_a_map():
+    """No layer node reads the maps, so a grid drawn with a scene leaves what rays meet to the rays."""
+    from OpenGLContext.multiview.grid import Grid
+    from OpenGLContext.passes.renderpass import webgpu_pass
+
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    with scene_context([*scene(sun()), Grid()], size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+        drawn_image(context)
+        if not context.windowsystem.device.ray_queries:
+            pytest.skip('no ray queries')
+        assert not webgpu_pass(context).prepare(context).layer_draws
+
+
 def test_what_a_layer_node_casts_falls_on_the_surfaces_that_trace():
     """Trees are drawn by a layer node, which rays do not meet: their shadows reach the floor by the maps."""
     def children():
