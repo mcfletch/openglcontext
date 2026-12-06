@@ -8,7 +8,7 @@ by the lights of its tile.  A view with fewer lights has no tile lists and a pix
 A light reaches as far as its colour, intensity and attenuation leave a contribution of at least :data:`CUTOFF`, its ``range``
 or its ``radius`` where the light sets one.  A directional light, and a point or spot light that nothing attenuates, reach every
 pixel and are in every tile's list ahead of the others.  The tile lists of a view take at most :data:`TILE_WORDS` words in all;
-past that a tile keeps its strongest lights.
+past that the weakest lights are left out of every tile.
 
 Everything here is NumPy over arrays and names no device.
 """
@@ -29,9 +29,7 @@ __all__ = ['CUTOFF', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'TILE', 'TILED_FROM', 'TILE_
 #: The side of a tile in pixels; ``TILE_SIZE`` in ``shaders/slang/_lit_frame.slang`` is the same.
 TILE = 32
 #: The words the tile lists of one view may take (a start word for each tile and a word for each light a tile lists).
-TILE_WORDS = 1 << 24
-#: The least lights a tile may list however many tiles the view has.
-_TILE_FLOOR = 32
+TILE_WORDS = 1 << 22
 #: A view with more lights than this is tiled.
 TILED_FROM = 8
 #: The radiance, in the light's own units, below which a light is taken to reach nothing: under half a level of an 8-bit
@@ -207,7 +205,8 @@ def bin_rows(rows: np.ndarray, clip: np.ndarray, area: tuple[float, float, float
 
     ``clip`` is the projection the view's pixels are drawn with, jitter included; the lights' positions are in eye space.
     A tile lists the lights that reach it, directional and unattenuated ones first and then by importance.  The lists take
-    at most ``budget`` words; where more would be listed, each tile keeps the strongest ``budget`` allows.
+    at most ``budget`` words: where more would be listed, the weakest lights are left out of every tile, ``dropped`` counting the places
+    they would have had.
     """
     grid = (max(1, math.ceil(area[2] / TILE)), max(1, math.ceil(area[3] / TILE)))
     tiles = grid[0] * grid[1]
@@ -227,6 +226,11 @@ def bin_rows(rows: np.ndarray, clip: np.ndarray, area: tuple[float, float, float
     wide = rects[ranked, 1] - rects[ranked, 0] + 1
     high = rects[ranked, 3] - rects[ranked, 2] + 1
     sizes = wide * high
+    fits = np.cumsum(sizes) <= max(budget - tiles - 1, 0)
+    dropped = int(sizes[~fits].sum())
+    ranked, wide, sizes = ranked[fits], wide[fits], sizes[fits]
+    if len(ranked) == 0:
+        return LightTiles(grid, empty.words, dropped)
     light_of = np.repeat(ranked, sizes)
     rank_of = np.repeat(np.arange(len(ranked)), sizes)
     first = np.cumsum(sizes) - sizes
@@ -237,16 +241,6 @@ def bin_rows(rows: np.ndarray, clip: np.ndarray, area: tuple[float, float, float
     by_tile = np.lexsort((rank_of, tile_of))
     tile_of, light_of = tile_of[by_tile], light_of[by_tile]
     counts = np.bincount(tile_of, minlength=tiles)
-    dropped = 0
-    if tiles + 1 + len(tile_of) > budget:
-        # the strongest lights of each tile are first in its list, so the list is cut at what the budget leaves each tile
-        allowed = max(_TILE_FLOOR, (budget - tiles - 1) // tiles)
-        starts = np.cumsum(counts) - counts
-        position = np.arange(len(tile_of)) - starts[tile_of]
-        kept = position < allowed
-        dropped = int(len(tile_of) - kept.sum())
-        tile_of, light_of = tile_of[kept], light_of[kept]
-        counts = np.bincount(tile_of, minlength=tiles)
     words = np.empty(tiles + 1 + len(light_of), dtype=np.uint32)
     words[0] = tiles + 1
     words[1:tiles + 1] = tiles + 1 + np.cumsum(counts)

@@ -62,7 +62,8 @@ shows it; the showcase scene is assembled from the samples once the steps are in
    sampled for the rest (two strongest traced, one chosen by reservoir sampling).  Tiles against the loop and the sampled
    shadow's error are measured in [docs/vulkan.rst](../docs/vulkan.rst).  Compute binning and a per-light CPU cache are not built.
 2. Emissive surfaces as direct lights, with soft traced shadows.  Done 2026-12-06 on branch `vk-features`
-   (`emissiveLights`).
+   (`emissiveLights`).  The sample for steps 1 and 2 is `oglc-forecourt`: a forecourt at dusk under neon strips, a lit sign and
+   120 coloured bulbs, 175 lights with the option on ([docs/vulkan.rst](../docs/vulkan.rst#vulkan-forecourt)).
 3. Material wetness and puddles; rain particles lit by the scene.
 4. Volumetric fog and light shafts.
 5. Water traced reflection and refraction.

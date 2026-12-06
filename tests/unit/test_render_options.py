@@ -456,6 +456,11 @@ class TestACleanRenderingEnvironment:
             # The same question of a Vulkan context: which device it renders on.
             # See OpenGLContext.backends.vulkan.device.
             'OPENGLCONTEXT_VULKAN_ADAPTER',
+            # Whether the static store makes its runs with the native loop or with
+            # NumPy.  The same matrices and records come out of both, and a
+            # subprocess that did not inherit the choice draws the same pixels.
+            # See OpenGLContext.passes.webgpustore.
+            'OPENGLCONTEXT_NATIVE',
             # Where the Slang compiler is: the same modules whichever process
             # reads it.  See OpenGLContext.render.slang.
             'OPENGLCONTEXT_SLANGC',
