@@ -151,3 +151,8 @@ over the median because of the frames in which tiles arrive; while a tile's shap
 cache made over the whole set of stored shapes (the shapes' walk, the ray block, the shadow-caster arrays, the crowd
 columns) is made again each frame.  Open: those caches in chunks of the store's columns, so a shape arriving makes only its chunk again.
 
+New shapes are held every 8th frame (`HOLD_EVERY`): 48.3 to 48.4 frames a second, p95 37.7 ms, p99 52 to 56 ms, 241 to 243 of
+2900 frames over 33 ms.  The slow frames (190, averaging 43 ms against 16 for the rest) are still those in which statics
+(+8.6 ms) and ray data (+10 ms) arrive, whatever the per-frame budgets; what an arriving tile costs the render thread
+is the open item, with the one-geometry-pass change for the GPU.
+
