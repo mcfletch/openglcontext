@@ -562,6 +562,17 @@ class _Static:
 
 
 _STATIC_KEY = 'webgpu.shape'
+#: Where a context's cache keeps what was uploaded of a texture node's picture, until its image is set.
+_PICTURE_KEY = 'webgpu.picture'
+
+
+class _Picture(NamedTuple):
+    """The texture made of a node's picture: the device it is on, the picture's ``(width, height)``, and whether it has mips."""
+
+    device: Device
+    size: tuple[int, int]
+    mips: bool
+    texture: Texture
 
 #: A draw that has no material of its own (a background) reads white factors.
 _PLAIN_FACTORS = {'base_color': (1.0, 1.0, 1.0), 'emissive': (0.0, 0.0, 0.0), 'metallic': 0.0, 'roughness': 1.0}
@@ -4050,18 +4061,17 @@ class WebGPUPass:
             node = held.get(channel)
             if getattr(node, 'directional', False):
                 node = None      # only the GL pass's shader decodes a directional lightmap
-            texels = webgpuscene.texture_texels(node) if node else None
-            if texels is None and isinstance(node, x3dnodes.RenderedTexture):
-                picture = self.generated_target(device, node, static)
-                state = webgpuscene.sampler_state(node, picture.size)
-                found[channel] = _Map(picture.texture, self.sampler_for(device, self.depth_sampler(state) if picture.depth_map else state))
-                continue
-            if texels is None:
+            picture = self.picture_of(device, node) if node else None
+            if picture is not None:
+                texture, state, width = picture
+                found[channel] = _Map(texture, self.sampler_for(device, state), width)
+                static.pictures.append((node, getattr(node, 'image', None)))
+            elif isinstance(node, x3dnodes.RenderedTexture):
+                target = self.generated_target(device, node, static)
+                state = webgpuscene.sampler_state(node, target.size)
+                found[channel] = _Map(target.texture, self.sampler_for(device, self.depth_sampler(state) if target.depth_map else state))
+            else:
                 found[channel] = None
-                continue
-            state = webgpuscene.sampler_state(node, (texels.shape[1], texels.shape[0]))
-            found[channel] = _Map(self.texture_for(device, node, texels, state.mips), self.sampler_for(device, state), texels.shape[1])
-            static.pictures.append((node, getattr(node, 'image', None)))
         return found
 
     def resources_for(self, device: Device, maps: dict[str, Optional[_Map]],
@@ -4122,18 +4132,17 @@ class WebGPUPass:
             node = layer.texture
             made = False
             if layer.kind == KIND_2D:
-                texels = webgpuscene.texture_texels(node)
-                if texels is None and isinstance(node, x3dnodes.RenderedTexture):
-                    picture = self.generated_target(device, node, static)
-                    textures[index] = picture.texture
-                    state = webgpuscene.sampler_state(node, picture.size)
-                    samplers[index] = self.sampler_for(device, self.depth_sampler(state) if picture.depth_map else state)
-                    made = True
-                elif texels is not None:
-                    state = webgpuscene.sampler_state(node, (texels.shape[1], texels.shape[0]))
-                    textures[index] = self.texture_for(device, node, texels, state.mips)
+                picture = self.picture_of(device, node)
+                if picture is not None:
+                    textures[index], state, _width = picture
                     samplers[index] = self.sampler_for(device, state)
                     static.pictures.append((node, getattr(node, 'image', None)))
+                    made = True
+                elif isinstance(node, x3dnodes.RenderedTexture):
+                    target = self.generated_target(device, node, static)
+                    textures[index] = target.texture
+                    state = webgpuscene.sampler_state(node, target.size)
+                    samplers[index] = self.sampler_for(device, self.depth_sampler(state) if target.depth_map else state)
                     made = True
             elif layer.kind == KIND_CUBE and cube is blank.cube and isinstance(node, x3dnodes.GeneratedCubeMapTexture):
                 target = self.generated_target(device, node, static)
@@ -4457,6 +4466,27 @@ class WebGPUPass:
                 1, 1, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
             self._white.write(np.full((1, 1, 4), 255, dtype=np.uint8))
         return self._white
+
+    def picture_of(self, device: Device, node: Any) -> Optional[tuple[Texture, webgpuscene.SamplerState, int]]:
+        """The device texture of ``node``'s picture, how it is sampled and the picture's width; None where the node has no pixels.
+
+        The pixels are read when the node's picture is first drawn, when its ``image`` is set, and when its
+        sampling comes to want mips or to want none.
+        """
+        cache = self.context.cache
+        held = cache.getData(node, _PICTURE_KEY)
+        if held is not None and held.device is device:
+            state = webgpuscene.sampler_state(node, held.size)
+            if state.mips == held.mips:
+                return held.texture, state, held.size[0]
+        texels = webgpuscene.texture_texels(node)
+        if texels is None:
+            return None
+        size = (texels.shape[1], texels.shape[0])
+        state = webgpuscene.sampler_state(node, size)
+        texture = self.texture_for(device, node, texels, state.mips)
+        cache.holder(node, _Picture(device, size, state.mips, texture), _PICTURE_KEY).depend(node, 'image')
+        return texture, state, size[0]
 
     def texture_for(self, device: Device, node: Any, texels: np.ndarray, mips: bool = True) -> Texture:
         """``node``'s texture on the device, made again when its texels change.
