@@ -4631,13 +4631,13 @@ class WebGPUPass:
 
     def group_for(self, device: Device, pipeline: Pipeline, index: int,
                   key: tuple, entries: Callable[[], list[Any]], used: dict[tuple, BindGroup]) -> BindGroup:
-        """The bind group of ``key``: the one made for an earlier frame where there is one.
+        """The bind group of ``key``: the one this frame or the frame before made where there is one.
 
         ``entries`` makes the bindings, and is called only where the group is made.
         What a frame does not ask for is let go: ``used`` is the next frame's
         table, so a texture that has been replaced is not held by a group.
         """
-        group = self._groups.get(key)
+        group = used.get(key) or self._groups.get(key)
         if group is None:
             group = device.create_bind_group(pipeline, index, entries())
         used[key] = group
