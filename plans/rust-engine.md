@@ -280,3 +280,8 @@ The ray scene's fixed placements are not visited again while the frame adds the 
 buffers are where they were (`FrameRays._steady`): `upload_rays` 1.25 ms to about 0.3 ms.  `depth01` and the camera's inverse in the
 shadow block are made once.  Town walk 57.2 frames a second, CPU median 12.4 ms (GPU 14.2 ms), 160 of 3460 frames over 33 ms.
 
+
+
+`oglc-view --target-fps N` (`loaders/tiles3d/detail.py`, `DetailGovernor`): the tile error the runtime selects by follows the median of
+30 frame times, from `--sse` up to four times it.  Town, 4K from 1080p, all ray options, `--target-fps 62`: 68.6 frames a second,
+p99 38 ms, 65 of 4150 frames over 33 ms; GPU and CPU medians 13.3 and 11.0 ms.

@@ -556,6 +556,9 @@ Tuning detail and memory
    * - ``--sse`` / ``max_sse``
      - Screen-space-error target in pixels (default 16). Lower gives more detail:
        more tiles, at a higher cost.
+   * - ``--target-fps``
+     - Frame rate to hold by raising the screen-space error (to at most four times ``--sse``) while frames are slower
+       than it and lowering it again while they are well within it (``loaders/tiles3d/detail.py``). Off by default.
    * - ``--memory`` / ``memory_budget``
      - Budget for loaded tiles (default 256 MiB; ``--memory`` is in MiB,
        ``memory_budget`` in bytes). A smaller budget unloads tiles sooner.

@@ -155,6 +155,10 @@ Streamed datasets take extra options:
 
 - ``--sse`` - the screen-space error target, in pixels. Lower values load more
   detail.
+- ``--target-fps`` - hold this frame rate by raising the screen-space error while the frames are slower than it
+  asks, up to four times ``--sse``, and lowering it again to ``--sse`` while they are well within it. The frame
+  time is measured between frames and the median of 30 of them moves the error by 12% a step up and 5% a step
+  down. Without it the error stays where ``--sse`` puts it.
 - ``--memory`` - the budget for resident tiles, in MiB.
 - ``--no-recenter`` and ``--cache-dir``.
 
