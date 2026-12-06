@@ -1125,6 +1125,8 @@ class VulkanSwapImage(VulkanTexture):
         self.aspect = int(vk.VK_IMAGE_ASPECT_COLOR_BIT)
         self.resting = int(vk.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR)
         self._views = {}
+        self.barriers: dict[tuple[Any, ...], Any] = {}
+        self.attachments: dict[tuple[Any, ...], Any] = {}
         self._prepared = False
 
     def prepare(self) -> None:
@@ -1138,6 +1140,7 @@ class VulkanSwapImage(VulkanTexture):
         for view in self._views.values():
             vk.vkDestroyImageView(self.device.handle, view)
         self._views.clear()
+        self.attachments.clear()
 
 
 class _VulkanSampler(Sampler):
