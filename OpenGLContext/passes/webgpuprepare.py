@@ -23,6 +23,9 @@ from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 
 __all__ = ['Picture', 'Triangles', 'digest_of', 'prepare', 'read', 'take_picture', 'take_triangles']
 
+#: Whether :func:`prepare` also makes the vertices a ray hit reads, which a pass that traces rays sets once it has made its ray scene.
+hit_rows_wanted = False
+
 #: The keys, in the cache of what depends on a node alone, of a picture made ready, one the pass has read, and triangles made ready.
 _PICTURE, _READ, _TRIANGLES = 'webgpu.ready.picture', 'webgpu.ready.read', 'webgpu.ready.triangles'
 
@@ -42,6 +45,8 @@ class Triangles(NamedTuple):
     packed: tuple[bytes, int, np.ndarray]
     extras: bytes
     corners: np.ndarray
+    #: The vertices as a ray hit reads them (:func:`~OpenGLContext.passes.webgpurays.hit_vertices`), made where the pass traces rays.
+    hit: Optional[np.ndarray] = None
 
 
 def digest_of(texels: np.ndarray) -> bytes:
@@ -56,8 +61,12 @@ def prepare(shape: Any) -> None:
             and webgpustate.fog_depths_of(geometry) is None and cache.CACHE.getData(geometry, _TRIANGLES) is None):
         arrays = geometry_arrays(geometry)
         if arrays is not None:
-            made = Triangles(arrays, webgpuscene.vertex_data(arrays), webgpuscene.vertex_extras(arrays, None, False),
-                             webgpuscene.box_corners(arrays.attributes['POSITION']))
+            from OpenGLContext.passes import webgpurays  # noqa: PLC0415 webgpurays names this module's switch
+
+            packed = webgpuscene.vertex_data(arrays)
+            made = Triangles(arrays, packed, webgpuscene.vertex_extras(arrays, None, False),
+                             webgpuscene.box_corners(arrays.attributes['POSITION']),
+                             webgpurays.hit_vertices(arrays, packed) if hit_rows_wanted else None)
             cache.CACHE.holder(geometry, made, _TRIANGLES)
     for node in _textures(getattr(shape, 'appearance', None)):
         if cache.CACHE.getData(node, _READ) or cache.CACHE.getData(node, _PICTURE) is not None:

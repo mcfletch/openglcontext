@@ -319,7 +319,9 @@ and drawn as multi-draws: one call for each page of the shared mesh pool, set of
 samplers and winding, whose matrices, instance records and indirect records are made
 over the whole column at once, in the native loop of ``native/render_core`` where it is
 installed (``OPENGLCONTEXT_NATIVE=off`` uses NumPy).  The native loop also records the
-binds and draws of a pass's runs into the command buffer.
+binds and draws of a pass's runs into the command buffer, and fits the cascades of a
+directional light's shadow maps (``native/render_core/src/shadow.rs``, the arithmetic of
+``passes/shadowmath.py``), which every graphics API's shadow planning calls.
 
 On a device with a table of textures (4096 textures on the Radeon 8060S through Mesa) the
 maps of these meshes are places of one table of 2048 textures (``passes/webgpumaptable.py``).

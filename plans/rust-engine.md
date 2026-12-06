@@ -272,3 +272,7 @@ Beside it:
 Town walk: 49.5 frames a second at the start of the day, 54 now, with 160 of 3270 frames over 33 ms (223 before); CPU median 14.0 ms,
 GPU median 14.2 ms.  The remaining distance to 60 is CPU: prepare 6.5 ms, recording about 5 ms, the HUD 0.8 ms.
 
+Cascade fit in the native module (`shadow.rs`: `frustum_corners_world`, `directional_cascade`): the town's `plan_shadows` 2.0 ms to
+about 0.7 ms a frame; hit-vertex rows made when a tile is primed; the BLAS storage and scratch buffers are not cleared; HUD lines kept
+where they were drawn.  Town walk 56.0 frames a second, CPU median 13.3 ms, 165 of 3380 frames over 33 ms.
+

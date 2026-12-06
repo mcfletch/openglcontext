@@ -48,6 +48,19 @@ class TestWithNoDevice:
         assert read.texels.shape == (8, 8, 4) and read.digest == webgpuprepare.digest_of(read.texels)
         assert webgpuprepare.take_picture(texture) is None
 
+    def test_the_vertices_a_ray_hit_reads_are_made_ready_where_the_pass_traces(self, monkeypatch):
+        from OpenGLContext.passes import webgpurays
+
+        _group, shape, _texture = tile()
+        monkeypatch.setattr(webgpuprepare, 'hit_rows_wanted', False)
+        webgpuprepare.prepare(shape)
+        assert webgpuprepare.take_triangles(shape.geometry).hit is None
+        _group, shape, _texture = tile()
+        monkeypatch.setattr(webgpuprepare, 'hit_rows_wanted', True)
+        webgpuprepare.prepare(shape)
+        found = webgpuprepare.take_triangles(shape.geometry)
+        assert np.array_equal(found.hit, webgpurays.hit_vertices(found.arrays))
+
     def test_a_mesh_that_may_change_is_left_for_the_frame(self):
         _group, shape, _texture = tile(static=False)
         webgpuprepare.prepare(shape)
