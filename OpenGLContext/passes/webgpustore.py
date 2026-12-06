@@ -15,9 +15,17 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+from OpenGLContext import renderoptions
 from OpenGLContext.passes import webgpuscene
 
-__all__ = ['Entry', 'Run', 'StaticStore']
+__all__ = ['NATIVE', 'Entry', 'Run', 'StaticStore']
+
+try:
+    import opengl_render_core as _native
+except ImportError:
+    _native = None
+#: The native loop (``native/render_core``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``.
+NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
 
 #: The floats of the material half of an object block.
 TAIL_FLOATS = (webgpuscene.OBJECT_BYTES - 2 * 64) // 4
@@ -151,11 +159,27 @@ class StaticStore:
         """The runs of ``entries`` seen through the row-vector ``view``, with whether each run's triangles are wound the
         other way from their meshes: mirrored by their places, or by the view where ``flipped``.
 
-        A run's records are in the order of ``entries``, and the runs in the order their keys were first held.
+        A run's records are in the order of ``entries``, and the runs in the order their keys were first held.  The
+        native loop makes them where it is installed (:data:`NATIVE`), and NumPy where it is not.
         """
         if not entries:
             return []
         slots = np.fromiter((entry.slot for entry in entries), np.int64, len(entries))
+        make = self.runs_native if NATIVE is not None else self.runs_numpy
+        return [(Run(self._keys[kind >> 1], entries[int(members[0])], blocks, parts), bool(kind & 1))
+                for kind, members, blocks, parts in make(slots, view, flipped)]
+
+    def runs_native(self, slots: np.ndarray, view: np.ndarray, flipped: bool) -> list[tuple[int, np.ndarray, bytes, np.ndarray]]:
+        """:meth:`runs_numpy`, made by the native loop."""
+        assert NATIVE is not None
+        found: list[tuple[int, np.ndarray, bytes, np.ndarray]] = NATIVE.view_runs(
+            self._worlds, self._tails, self._ranges, self._group, self._turned, slots,
+            np.ascontiguousarray(view, dtype=np.float64), flipped)
+        return found
+
+    def runs_numpy(self, slots: np.ndarray, view: np.ndarray, flipped: bool) -> list[tuple[int, np.ndarray, bytes, np.ndarray]]:
+        """For each run of the columns ``slots``, in the order of its key: the key's number, where its members are in ``slots``, their instance
+        records as bytes and their indirect records."""
         stack = np.matmul(self._worlds[slots], np.asarray(view, dtype=np.float64))
         blocks = np.concatenate([webgpuscene.object_head_rows(stack).astype(np.float32), self._tails[slots]], axis=1)
         kinds = 2 * self._group[slots] + (self._turned[slots] != flipped)
@@ -170,5 +194,5 @@ class StaticStore:
             parts[:, 2] = ranges[:, 1]
             parts[:, 3] = ranges[:, 2]
             parts[:, 4] = np.arange(len(members))
-            made.append((Run(self._keys[kind >> 1], entries[members[0]], blocks[members].tobytes(), parts), bool(kind & 1)))
+            made.append((kind, members.astype(np.uint32), blocks[members].tobytes(), parts))
         return made
