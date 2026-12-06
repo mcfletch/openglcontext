@@ -58,6 +58,20 @@ float4 integrated_at(float3 position) {
     return sum;
 }
 
+// The last slice of the frame's own cells at `position` (cell units, centres at whole numbers plus a half), interpolated linearly.
+float4 last_slice_at(float2 position) {
+    float2 low = floor(position - 0.5);
+    float2 f = position - 0.5 - low;
+    int last = int(apply.dims.z) - 1;
+    float4 sum = float4(0.0);
+    for (int dy = 0; dy < 2; dy++) {
+        for (int dx = 0; dx < 2; dx++) {
+            sum += (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y) * read_cell(injected, int3(int2(low) + int2(dx, dy), last));
+        }
+    }
+    return sum;
+}
+
 [shader("fragment")]
 float4 apply_fragment(Screen input) : SV_Target {
     int2 texel = int2(input.clip.xy);
@@ -80,7 +94,7 @@ float4 apply_fragment(Screen input) : SV_Target {
     float transmittance = fog.a;
     if (reach > range) {
         // Past the grid: the last slice's medium, with its light in radiance per unit of extinction, to the surface.
-        float4 last = read_cell(injected, int3(int2(floor(position.xy)), int(apply.dims.z) - 1));
+        float4 last = last_slice_at(position.xy);
         float extinction = max(last.a, 1e-7);
         float kept = exp(-extinction * (reach - range) * length(ray));
         light += transmittance * (last.rgb / extinction) * (1.0 - kept) * apply.dims.w;
