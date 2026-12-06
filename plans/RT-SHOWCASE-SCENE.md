@@ -44,7 +44,7 @@ Status is for `api='vulkan'` on the branch `rust-core`.
 | skin | subsurface scattering | `opengl_people` | open (`ScatteringSkull` is waived for it) |
 | bounce light from the red neon onto the wet ground and walls | ray-traced global illumination | none; `screenSpaceGI` and baked probes exist | traced GI open; screen-space GI works and is subtle |
 | ambient occlusion | traced, one ray a pixel at half resolution | `rayTracedOcclusion` | done |
-| fog and light shafts from the canopy and spots | volumetric fog with shadowed local lights | `Fog` | open: the engine has distance fog and volume nodes, no camera-aligned grid |
+| fog and light shafts from the canopy and spots | volumetric fog with shadowed local lights | `Fog`, `volumetricFog` | done: a camera-aligned grid lit by the sun and local lights with traced or shadow-map visibility (`oglc-fog-demo`); the medium has no ground fog layer or noise |
 | rain | falling particles lit by the scene, wet surfaces | `particles` | particles exist; how they draw on Vulkan is not checked; lighting them from the scene and the wet look are open |
 | coloured shadows through the car windows | glass tints the shadow | none | open: rays treat glass as opaque or absent |
 | temporal upscaling | 1080p rendered, 4K shown | `temporalAA='taau'`, `renderScale=0.5` | done |
@@ -60,7 +60,7 @@ shows it; the showcase scene is assembled from the samples once the steps are in
    few casting traced shadows.  The base of the next step.
 2. Emissive surfaces as direct lights, with soft traced shadows.
 3. Material wetness and puddles; rain particles lit by the scene.
-4. Volumetric fog and light shafts.
+4. Volumetric fog and light shafts (done 2026-12-06, `docs/vulkan.rst#vulkan-volumetric-fog`).
 5. Water traced reflection and refraction.
 6. Traced global illumination.
 7. Pedestrians and cars in the ray scene; coloured shadows through glass; skin.
