@@ -116,8 +116,11 @@ def device(webgpu_device_shared):
 class FakeSurface(Surface):
     """A surface that is a texture of the configured size, with a count of what was asked of it."""
 
-    def __init__(self, device, formats=(TextureFormat.RGBA8_UNORM,), modes=('fifo', 'immediate')):
+    def __init__(self, device, formats=(TextureFormat.RGBA8_UNORM,), modes=('fifo', 'immediate'), grant=None):
         self.device = device
+        #: The extent the platform gives a surface whatever size it is configured at, or None for the size asked for.
+        self.grant = grant
+        self.extent = None
         self._capabilities = SurfaceCapabilities(tuple(formats), tuple(modes))
         self.configurations = []
         self.presented = 0
@@ -132,8 +135,9 @@ class FakeSurface(Surface):
 
     def configure(self, format, size, present_mode):
         self.configurations.append((format, size, present_mode))
+        self.extent = tuple(self.grant) if self.grant else tuple(size)
         self.texture = self.device.create_texture(
-            size[0], size[1], format, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+            self.extent[0], self.extent[1], format, TextureUsage.RENDER | TextureUsage.COPY_SRC)
 
     def acquire(self):
         if self.failure is not None:
@@ -209,6 +213,35 @@ class TestPresenting:
         shown, _fake = self.presenter(device)
         with pytest.raises(ValueError, match='8x8.*16x12'):
             shown.present(frame_of(device, (8, 8), (0, 0, 0, 1)))
+
+
+class TestASurfaceThatGrantsAnotherExtent:
+    """A compositor that fixes a window's extent gives a swapchain of that, whatever size it was configured at."""
+
+    def presenter(self, device, asked=(16, 12), granted=(12, 9)):
+        fake = FakeSurface(device, grant=granted)
+        shown = present.Presenter(device, fake, TextureFormat.RGBA8_UNORM, vsync=True)
+        shown.configure(asked)
+        return shown, fake
+
+    def test_the_size_it_presents_at_is_the_extent_it_was_granted(self, device):
+        shown, _fake = self.presenter(device)
+        assert shown.size == (12, 9)
+
+    def test_a_frame_of_the_granted_extent_is_presented(self, device):
+        shown, fake = self.presenter(device)
+        assert shown.present(frame_of(device, (12, 9), (0.2, 0.4, 0.6, 1.0)))
+        assert fake.presented == 1
+
+    def test_a_frame_of_the_size_asked_for_is_refused_and_not_cropped_onto_the_surface(self, device):
+        shown, _fake = self.presenter(device)
+        with pytest.raises(ValueError, match='16x12.*12x9'):
+            shown.present(frame_of(device, (16, 12), (0, 0, 0, 1)))
+
+    def test_the_same_size_asked_for_again_does_not_configure_again(self, device):
+        shown, fake = self.presenter(device)
+        assert shown.resize((16, 12))
+        assert len(fake.configurations) == 1
 
 
 class TestKeepingTheSurfaceInStep:
