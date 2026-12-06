@@ -395,6 +395,7 @@ def _material_factors(material: Any) -> dict:
             attenuation_color=tuple(m.attenuationColor)[:3],
             attenuation_distance=_absorbing(float(m.attenuationDistance)),
             flags=((BAKED_LIGHT_BIT if m.bakedLight else 0)
+                   | (0 if m.wettable else DRY_BIT)
                    | (VOLUME_SCATTER_BIT if has_volume_scatter(m) else 0)),
             iridescence=float(m.iridescence), iridescence_ior=float(m.iridescenceIor),
             iridescence_thick_min=float(m.iridescenceThicknessMin),
@@ -480,6 +481,9 @@ SPECULAR_GLOSSINESS_BIT = 512
 #: document gives them, rather than linear light; the fragment shader reads
 #: it as ``displayedMode``.
 DISPLAYED_BIT = 1024
+#: The bit saying the scene's ``Weather`` does not wet the material (``PhysicalMaterial.wettable`` false);
+#: ``_lit_weather.slang`` reads it.
+DRY_BIT = 2048
 
 
 

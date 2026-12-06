@@ -278,6 +278,10 @@ class PhysicalMaterial(ChannelMaterial, xite.PhysicalMaterial):
     #: Whether `COLOR_0` is light baked when the world was built rather than a
     #: tint: added as emission, with the surface keeping its own colour.
     bakedLight = field.newField('bakedLight', 'SFBool', 1, False)
+    #: Whether the scene's ``Weather`` wets the material: its darkening, its
+    #: lowered roughness, its water film and its puddles.  False for a surface
+    #: that stays dry, such as a lit sign or a metal under a canopy.
+    wettable = field.newField('wettable', 'SFBool', 1, True)
     #: A `PlanarReflector`: every surface drawn with this material mirrors the
     #: scene in its own plane. Without one a smooth surface reflects the
     #: environment probe.

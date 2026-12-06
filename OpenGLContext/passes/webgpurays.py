@@ -62,6 +62,8 @@ _MAPS = (0, 1, 4)
 _ROWS_AT, _FLAGS_AT = 16, 288
 #: The flag of glTF's specular-glossiness workflow.
 _SPECULAR_GLOSSINESS = 512
+#: The flag of a material the weather does not wet (``pbrpass.DRY_BIT``).
+_DRY = 2048
 
 
 class HitMaterial(NamedTuple):
@@ -99,6 +101,13 @@ def _coordinates(mapping: Optional[bytes], channel: int) -> tuple[int, np.ndarra
     return int(code & 3 == 1), rows
 
 
+def _flags_of(mapping: Optional[bytes]) -> int:
+    """The material's flag bits of a ``Mapping`` block, 0 for a draw with none."""
+    if mapping is None:
+        return 0
+    return int(np.frombuffer(mapping, np.float32, 1, _FLAGS_AT)[0] + 0.5)
+
+
 def hit_record(material: HitMaterial, first_vertex: int, first_index: int, places: Mapping[int, int]) -> bytes:
     """The ``HitRecord`` of ``material`` on a mesh whose vertices and indices start where given.
 
@@ -108,10 +117,11 @@ def hit_record(material: HitMaterial, first_vertex: int, first_index: int, place
     base, emissive, params, flags, scope = np.frombuffer(material.tail, np.float32, 20).reshape(5, 4)
     factors = np.zeros((3, 4), np.float32)
     factors[0, :3] = base[:3]
+    factors[0, 3] = 1.0 if _flags_of(material.mapping) & _DRY else 0.0
     factors[1, :3] = emissive[:3]
     factors[1, 3] = params[0]
     factors[2] = (params[1], 1.0 if flags[0] > 0.5 else 0.0, params[3], 1.0 if scope[2] > 0.5 else 0.0)
-    if material.mapping is not None and int(np.frombuffer(material.mapping, np.float32, 1, _FLAGS_AT)[0] + 0.5) & _SPECULAR_GLOSSINESS:
+    if _flags_of(material.mapping) & _SPECULAR_GLOSSINESS:
         # No metal, and a roughness of 1 less the glossiness.
         factors[1, 3], factors[2, 0] = 0.0, 1.0 - params[1]
     words = np.zeros((3, 4), np.uint32)
