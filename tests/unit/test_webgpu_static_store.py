@@ -188,3 +188,17 @@ def test_a_shape_removed_gives_back_the_place_of_its_texture(monkeypatch):
         drawn(context, 3)
         gc.collect()
         assert table.places_used == 3 and table.rows_used == 3
+
+
+def test_a_shape_outside_the_view_is_held_and_not_drawn():
+    children = field()
+    far = basenodes.Transform(translation=(4000.0, 0.0, 0.0),
+                              children=[basenodes.Shape(geometry=triangle(0.0, 0.0), appearance=colour(5))])
+    with scene_context([*children, far], size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        drawn(context)
+        pool = webgpu_pass(context)
+        assert len(pool._stored) == 10
+        assert sum(len(run.parts) for run in pool._stored_runs) == 9
+        far.translation = (1.0, 0.0, 0.0)
+        drawn(context)
+        assert sum(len(run.parts) for run in pool._stored_runs) == 10
