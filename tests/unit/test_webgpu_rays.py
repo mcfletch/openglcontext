@@ -184,6 +184,32 @@ def test_fixed_placements_are_placed_with_what_a_frame_adds_to_them(rays):
     assert len(rays._placed) == 1
 
 
+def test_fixed_placements_that_settled_are_not_visited_again_while_the_frame_adds_the_same(rays, monkeypatch):
+    mesh, shown, calls = Mesh(), material(), []
+    other = Mesh(triangles=2)
+    extra = ([(other, place(50))], [(other, place(50), shown)])
+    rays.update(*extra, fixed_of(1, mesh, shown, range(40), calls))
+    rays.update(*extra, fixed_of(1, mesh, shown, range(40), calls))
+    serial, records = rays.serial, rays.records
+    visits = []
+    slot = webgpurays._HitRecords.slot
+    monkeypatch.setattr(webgpurays._HitRecords, 'slot', lambda self, entry: visits.append(entry) or slot(self, entry))
+    rays.update(*extra, fixed_of(1, mesh, shown, range(40), calls))
+    assert visits == [] and (rays.serial, rays.records) == (serial, records)
+
+
+def test_fixed_placements_that_settled_are_placed_again_when_what_the_frame_adds_changes(rays):
+    mesh, shown, calls = Mesh(), material(), []
+    other = Mesh(triangles=2)
+    rays.update([(other, place(50))], [(other, place(50), shown)], fixed_of(1, mesh, shown, range(4), calls))
+    rays.update([(other, place(50))], [(other, place(50), shown)], fixed_of(1, mesh, shown, range(4), calls))
+    serial = rays.serial
+    rays.update([(other, place(60))], [(other, place(60), shown)], fixed_of(1, mesh, shown, range(4), calls))
+    assert rays.serial > serial and len(rays._placed) == 5
+    rays.update([], [], fixed_of(1, mesh, shown, range(4), calls))
+    assert len(rays._placed) == 4
+
+
 def test_geometry_past_the_frames_build_time_is_placed_by_the_frames_after(rays, monkeypatch):
     monkeypatch.setattr(rays.scene, 'build_seconds', 0.0)
     meshes = [Mesh() for _ in range(4)]
