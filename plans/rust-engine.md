@@ -310,3 +310,25 @@ Measured after the shadow-only fix (Radeon 8060S, 3840 by 2160 from 1920 by 1080
 
 The proxy was the largest draw in the frame (the tile's solid triangles as one mesh of 500,000 to 650,000 indices, each tile), so the median fell
 from 17.5 ms to 13.4 ms without a change to the rest of the pass.
+
+glTF roster on Vulkan against the blessed baselines (2026-12-06).  `oglc-gltf-regression` renders on desktop GL unless it is told otherwise, and
+the repository has no gate that renders the roster on Vulkan; the roster's own settings (shadows off, a cube background) also hide much of what
+the demo shows.  A run of the tool with `OPENGLCONTEXT_API=vulkan` and `OPENGLCONTEXT_BACKEND=vulkan` over the main checkout's `gltf_baseline`
+(the `reg.py` driver in the session scratchpad wraps `renderregression.capture_environment`) flagged 7 views on Vulkan and 1 on GL.  Found and
+fixed from it and from the demo:
+
+- `Shape.shadowOnly` was not read, so a tile's `shadow_proxy` was drawn in the frame (stone walls over the town, mullion flicker).
+- `visible` false (`KHR_node_visibility`) was not read by the walk (NodeVisibilityTest).
+- `context.gltf_exposure` was not applied to the lit frame (PlaysetLightTest blown out).
+- A scene whose fields are set each frame (`KHR_animation_pointer`) spent the whole per-frame build budget on the first shapes it asked about
+  and drew the rest never (AnimationPointerUVs drew two of five columns); the budget is now shared and a deferred shape keeps its last static.
+- Morph weights were never seen after a mesh was first drawn (MorphStressTest, SimpleMorph).
+- A glTF mesh of points or lines was reported as drawing no triangles and left out; it is drawn unlit (PrimitiveModeNormalsTest).
+- The viewer's default tilt looked up by 0.10 rad, putting the model below the middle of the frame (`framing.DEFAULT_TILT`).
+
+Reported and not reproduced offscreen: models right of the middle and no model label in a window of 3840 by 2160 on Wayland at a 1.45 scale
+(a 5568 by 3132 offscreen run with the same options is centred and labelled), BlinkingBlueLight (the bulb's region changes between frames on
+GL and on Vulkan alike), diffuse transmission (present on Vulkan with each ray option), sheen (the same on GL and Vulkan under the demo's sky).
+Not a Vulkan difference: no global illumination in Sponza (neither path draws it by default); the dark halo on the back-facing checkmark of
+NegativeScaleTest and TextureSettingsTest is on desktop GL with shadows on, on develop as well.
+Left: points and lines are unlit on Vulkan where GL lights them.
