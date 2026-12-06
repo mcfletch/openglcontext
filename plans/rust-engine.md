@@ -144,3 +144,10 @@ the cost is in how much work a tile is, not in how it is divided.  The tile load
 own threads) holds the interpreter lock for part of that.  GPU: 18.1 ms; the mirror pass (14 ms on the frames that draw it)
 and the two geometry passes are the large parts.
 
+Then: mirror atlas a quarter of the frame's pixels where shadows are traced, and no shadow ray for a surface facing away
+from its light.  Town, same settings: 47.8 to 48.0 frames a second, median 17.4 to 17.6 ms, CPU median 15.2 to 15.6 ms,
+GPU 16.75 ms, p95 37 to 38 ms, p99 54 to 58 ms, 209 to 248 frames of 2900 over 33 ms.  The mean frame (20.9 ms) is 3.4 ms
+over the median because of the frames in which tiles arrive; while a tile's shapes arrive over some 15 frames every
+cache made over the whole set of stored shapes (the shapes' walk, the ray block, the shadow-caster arrays, the crowd
+columns) is made again each frame.  Open: those caches in chunks of the store's columns, so a shape arriving makes only its chunk again.
+
