@@ -137,39 +137,38 @@ buffer, 96 bytes each. The device's storage buffer range divided by 96 is how ma
 128 MB. The lit surface reads a light by its index, and the frame block holds none.
 
 A view with 8 lights or fewer shades each pixel by all of them. A view with more is divided into tiles of 32 by 32 pixels, and each tile
-lists the lights that reach it (``webgpulights.py``: NumPy, once for each view, about 1.5 ms for 300 lights at 1920 by 1080). A pixel shades
+lists the lights that reach it (``webgpulights.py``, NumPy, made once for each view). A pixel shades
 by the lights of its tile. A light reaches as far as its colour, intensity and attenuation leave 1/512 of a unit of radiance, or as far as
 its ``radius`` or range if that is nearer, so a tiled view differs from the loop over all the lights by less than half a level of an 8-bit
 channel. A directional light and a light that attenuation does not end are in every tile. A tile's list is as long as the number of lights
 that reach it. The lists of a view take at most 4 million words (16 MB), and past that the weakest lights are left out of every tile.
 
-Frame times in ms on the Radeon 8060S at 1920 by 1080 with 200 boxes and a floor, under point lights spaced one to 8.4 square metres of
-floor (about three reach a pixel, and the camera sees 14), median of 60 frames, shaded by the loop over every light and by tiles:
+Shading by the loop over every light costs the GPU in proportion to the lights of the scene, and shading by tiles in proportion to the lights
+that reach a pixel. On the Radeon 8060S at 1920 by 1080, with 200 boxes and a floor under point lights, one to each 8.4 square metres of
+floor (about three reach a pixel, and the camera sees 14 of them), median of 60 frames, the loop takes this many milliseconds longer than
+tiles do (the CPU's work is the same for both):
 
 .. list-table::
    :header-rows: 1
 
    * - Lights
-     - Loop
-     - Tiles
-   * - 20
-     - 4.6
-     - 3.8
-   * - 100
-     - 10.7
-     - 6.0
-   * - 300
-     - 27.2
-     - 9.8
-   * - 1,000
-     - 89.5
-     - 23.6
-   * - 3,000
-     - 284.7
-     - 62.1
+     - 20
+     - 100
+     - 300
+     - 1,000
+     - 3,000
+   * - Loop less tiles, ms
+     - 0.9
+     - 4.7
+     - 17.4
+     - 65.9
+     - 222.6
 
-Of the tiled times above 100 lights, most is the CPU: each light of the scene is made into a record in Python once a frame, about 26
-microseconds a light.
+The CPU makes the lights of a frame into rows of the buffer in about 4 microseconds a light, once for each view
+(:class:`~OpenGLContext.passes.webgpuscene.LampTable`; a lamp whose fields are set again is made again). The tile lists cost the number of
+(light, tile) pairs they hold. For lights of 4 m reach spread over the view, so that 75 reach a tile at 300 lights and 700 at 3,000, the
+lists of a 1920 by 1080 view take 1.1 ms for 100 lights, 3.0 ms for 300, 12.8 ms for 1,000 and 45 ms for 3,000, and of a 3840 by 2160
+view 3.1, 19.3, 42 and 118 ms. A scene whose lights each reach a few tiles has far fewer pairs.
 
 Limits:
 
