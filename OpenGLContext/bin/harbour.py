@@ -5,7 +5,7 @@ houses with lit windows behind them, a stone arch bridge across the canal at x =
 lights on the bridge and a moored boat with a varnished hull, a cabin and a lantern.  Everything is made from
 :mod:`OpenGLContext.scenegraph.surfaces`, and the hull of the boat is lofted here as a :class:`~OpenGLContext.scenegraph.surfaces.Geometry`.
 
-The water is the caller's, a sheet at ``y = 0`` between the quay walls::
+The water is a sheet at ``y = 0`` between the quay walls, which the program adds::
 
     harbour = Harbour()
     scene = harbour.scenery() + harbour.lights()
