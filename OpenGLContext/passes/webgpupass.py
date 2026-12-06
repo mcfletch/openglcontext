@@ -712,8 +712,6 @@ class _Planned:
         #: The casters and crowd casters the shadow maps are drawn from: all of them, or where rays trace the rest, those rays do not meet.
         self.map_casters: list[_Draw] = []
         self.map_crowd_casters: list[_CasterBatch] = []
-        #: Whether layer nodes are drawn, which read the shadow maps.
-        self.layer_nodes = False
         #: The instanced draw of each of those crowds.
         self.crowd_draws: list[_Draw] = []
         #: Whether the view's reflections and its ambient occlusion are traced by ray query.
@@ -2078,7 +2076,6 @@ class WebGPUPass:
         planned.draws_of_shapes = draws
         planned.casters = casters
         planned.crowd_casters = crowd_casters
-        planned.layer_nodes = bool(self._node_shapes)
         planned.crowd_draws = crowd_draws
         planned.traced_reflections = options[1] and self.traced_reflections(context, device)
         planned.traced_occlusion = options[0] and self.traced_occlusion(context, device)
@@ -2479,9 +2476,8 @@ class WebGPUPass:
             memory.unshadowed()
             return
         planned.map_casters, planned.map_crowd_casters = planned.casters, planned.crowd_casters
-        if self._traced and not planned.layer_nodes:
-            # Surfaces trace the casters rays meet, and read maps of the rest.  Layer nodes read maps alone, so with
-            # any of those drawn the maps hold every caster.
+        if self._traced:
+            # Surfaces trace the casters rays meet, and read maps of the rest; no layer node's draw samples a map.
             planned.map_casters = [draw for draw in planned.casters if not _rays_meet(draw)]
             planned.map_crowd_casters = [batch for batch in planned.crowd_casters if batch.skin is not None]
         casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
