@@ -9,7 +9,8 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.passes import webgpulights, webgpurayshadows  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
-from OpenGLContext.scenegraph.basenodes import PointLight, Transform  # noqa: E402 after the skip
+from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
+from OpenGLContext.scenegraph.basenodes import PointLight, Shape, Sphere, Transform  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_light_scenes as scenes  # noqa: E402 after the skip
@@ -143,3 +144,75 @@ class TestSampledShadows:
         first = drawn(children, rayTracedShadows=True)
         second = drawn(children, rayTracedShadows=True)
         assert np.abs(first - second).max() == 0
+
+
+class TestEmissiveLights:
+    def floor_below(self, picture):
+        """The brightness of the strip of floor under the neon, in the middle of the picture."""
+        height = picture.shape[0]
+        return picture[int(height * 0.42):int(height * 0.58), int(picture.shape[1] * 0.35):int(picture.shape[1] * 0.65)].mean()
+
+    def test_a_glowing_shape_lights_its_surroundings_with_the_option_on(self):
+        picture = drawn(scenes.neon_street(), size=(128, 96))
+        lit = drawn(scenes.neon_street(), size=(128, 96), emissiveLights=True)
+        assert self.floor_below(lit) > 3.0 * self.floor_below(picture) + 3.0
+
+    def test_the_option_off_draws_what_a_scene_with_no_emissive_light_draws(self):
+        glowing = drawn(scenes.neon_street(), size=(128, 96))
+        dark = scenes.neon_street()
+        dark[3].children[0].appearance = scenes.stone((0.05, 0.05, 0.05))
+        plain = drawn(dark, size=(128, 96))
+        below = (slice(60, 96), slice(0, 128))
+        assert np.abs(glowing[below] - plain[below]).max() == 0
+
+    def test_a_shape_below_the_threshold_lights_nothing(self):
+        dim = drawn(scenes.neon_street(), size=(128, 96), emissiveLights=True, emissiveLightThreshold=20.0)
+        off = drawn(scenes.neon_street(), size=(128, 96))
+        assert np.abs(dim - off).max() == 0
+
+    def test_the_light_is_the_colour_of_the_emissive_factor(self):
+        lit = drawn(scenes.neon_street(), size=(128, 96), emissiveLights=True)
+        below = lit[int(96 * 0.45):int(96 * 0.58), 40:90].reshape(-1, 3).mean(axis=0)
+        assert below[0] > 2.0 * below[2] and below[0] > 2.0 * below[1]
+
+    @pytest.mark.parametrize('stored', [True, False], ids=['static store', 'drawn by the pass'])
+    def test_the_light_comes_from_the_shape_whether_or_not_the_store_holds_it(self, monkeypatch, stored):
+        if not stored:
+            monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+        view = planned_lights(scenes.neon_street(), emissiveLights=True)
+        assert view.count == webgpu_emitters_parts()
+
+    def test_a_strip_gets_a_light_for_each_part_of_its_length(self):
+        view = planned_lights(scenes.neon_street(), emissiveLights=True)
+        positions = view.rows[:, webgpulights.POSITION]
+        assert len(np.unique(positions[:, 0].round(3))) == view.count
+
+    def test_a_box_between_the_neon_and_the_floor_shadows_it_where_shadows_are_traced(self):
+        shadowed = mean_of(scenes.neon_street(), 16, size=(128, 96), emissiveLights=True, rayTracedShadows=True)
+        open_ = mean_of(scenes.neon_street(), 16, size=(128, 96), emissiveLights=True)
+        behind_box = (slice(int(96 * 0.62), int(96 * 0.72)), slice(int(128 * 0.22), int(128 * 0.34)))
+        assert shadowed[behind_box].mean() < 0.8 * open_[behind_box].mean()
+
+    def test_the_light_follows_the_shape_that_moves(self):
+        children = scenes.neon_street()
+        strip = children[3]
+        with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', emissiveLights=True) as context:
+            drawn_image(context)
+            before = webgpu_pass(context).prepare(context).view_lights.rows[:, webgpulights.POSITION].copy()
+            strip.translation = (0.0, 1.6, -3.0)
+            drawn_image(context)
+            after = webgpu_pass(context).prepare(context).view_lights.rows[:, webgpulights.POSITION]
+        assert np.allclose(np.linalg.norm(after - before, axis=1), 2.0, atol=1e-4)
+
+    def test_a_glowing_sphere_is_one_light(self):
+        children = scenes.neon_street()
+        children.append(Transform(translation=(3.0, 1.0, 0.0), children=[
+            Shape(geometry=Sphere(radius=0.3), appearance=scenes.neon_appearance((0.1, 1.0, 0.2), 6.0))]))
+        with_sphere = planned_lights(children, emissiveLights=True).count
+        assert with_sphere == planned_lights(scenes.neon_street(), emissiveLights=True).count + 1
+
+
+def webgpu_emitters_parts():
+    """How many lights the neon street's 5 by 0.08 by 0.08 strip is made into."""
+    from OpenGLContext.passes import webgpuemitters
+    return webgpuemitters.emitters_of(np.eye(4)[None], np.zeros((1, 3)), np.array([[2.5, 0.04, 0.04]]), np.array([[6.0, 0.9, 0.6]])).__len__()

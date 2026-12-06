@@ -72,7 +72,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory, webgpulights, webgpulightstore)
+    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory, webgpulights, webgpulightstore, webgpuemitters)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.backends.webgpu import pipelines
@@ -327,6 +327,7 @@ class _Mesh:
         self._extras_data: Optional[bytes] = None
         self._corners: Optional[np.ndarray] = None
         self._sphere: Optional[tuple[float, float, float, float]] = None
+        self._box: Optional[tuple[float, float, float, float, float, float]] = None
         #: The positions of a mesh of lines, points or a background's quads, which has no arrays to take them from:
         #: the first three floats of each vertex of the packed data.
         self._positions = (None if arrays is not None or packed is None
@@ -349,6 +350,7 @@ class _Mesh:
                 radius = float(np.linalg.norm(high - low) / 2.0)
                 if np.isfinite(centre).all() and np.isfinite(radius):
                     found = self._sphere = (float(centre[0]), float(centre[1]), float(centre[2]), radius)
+                    self._box = _box_of(centre, (high - low) / 2.0)
         if found is None:
             positions = None if self.arrays is None else self.arrays.attributes.get('POSITION')
             found = (0.0, 0.0, 0.0, 1e30)
@@ -359,8 +361,14 @@ class _Mesh:
                 radius = float(np.linalg.norm(high - low) / 2.0)
                 if np.isfinite(centre).all() and np.isfinite(radius):
                     found = (float(centre[0]), float(centre[1]), float(centre[2]), radius)
+                    self._box = _box_of(centre, (high - low) / 2.0)
             self._sphere = found
         return found
+
+    def box(self, volume: Any = None) -> tuple[float, float, float, float, float, float]:
+        """The centre and then the half-extents of the box that holds the mesh's vertices, from the same bounds as :meth:`sphere`; zeros where there are none."""
+        self.sphere(volume)
+        return self._box or (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
     @classmethod
     def of(cls, device: Device, ready: 'webgpuprepare.Triangles') -> '_Mesh':
@@ -853,6 +861,24 @@ def _reflected(plan: '_Planned', states: webgpustate.StateTable, stored: bool = 
             yield draw.mesh, world, webgpurays.HitMaterial(draw.instance_blocks[at:at + tail], draw.mapping, draw.resources)
 
 
+def _glowing(draws: Iterable['_Draw'], threshold: float) -> Optional[webgpuemitters.Emitters]:
+    """The lights of the meshes among ``draws`` that glow: each opaque triangle mesh that is not posed or waved, whose emissive colour has a channel of at least ``threshold``."""
+    found: list[tuple[Any, np.ndarray, np.ndarray]] = []
+    for draw in draws:
+        if draw.kind != 'mesh' or draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None or draw.shadow_only:
+            continue
+        emissive = np.frombuffer(draw.tail, np.float32, 3, 16)
+        if emissive.max() < threshold:
+            continue
+        for world in _placed_worlds(draw):
+            found.append((draw.mesh, world, emissive))
+    if not found:
+        return None
+    boxes = np.array([mesh.box() for mesh, _world, _emissive in found], dtype=np.float64)
+    return webgpuemitters.emitters_of(np.stack([world for _mesh, world, _emissive in found]), boxes[:, :3], boxes[:, 3:],
+                                      np.stack([emissive for _mesh, _world, emissive in found]).astype(np.float64), threshold)
+
+
 def _world_of(draw: _Draw) -> np.ndarray:
     """The world matrix a draw was placed with this frame."""
     world = draw.world
@@ -893,6 +919,11 @@ class _CasterBatch(NamedTuple):
     skin: Any
     #: The ``skin_version`` of each figure's pose, which a shadow map drawn from the poses is kept while it is the same; None for figures that are not posed.
     poses: Optional[tuple[int, ...]] = None
+
+
+def _box_of(centre: np.ndarray, half: np.ndarray) -> tuple[float, float, float, float, float, float]:
+    """A box's centre and half-extents as the six floats :meth:`_Mesh.box` answers."""
+    return (float(centre[0]), float(centre[1]), float(centre[2]), float(half[0]), float(half[1]), float(half[2]))
 
 
 class _Planned:
@@ -2360,6 +2391,7 @@ class WebGPUPass:
         screen_space = any(options)
         bloom = self._capture_hdr or glow or resolved_at is not None or screen_space
         target_size = window if resolved_at is None else resolved_at
+        emitted = self.emissive_lights(context, draws)
         frame_clip = (webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped'
                       else webgpuscene.webgpu_clip(clip_projection))
         frame_view = (0.0, 0.0, 0.0, 0.0) if part is None else webgpuparts.area_of(part, window[1])
@@ -2371,8 +2403,11 @@ class WebGPUPass:
             document=shown.document, fog=fog, viewport=size,
             ibl=sky[0], eye_to_world=sky[1], hdr=bloom, x3d=webgpuscene.x3d_shading(shaded, shown.color_space),
             projectors=projector_block, view=frame_view,
-            target=target_size, fill=fill or (0.0, 0.0, 0.0, 0.0), lod_bias=0.0 if resolved_at is None else self._temporal_bias())
-        view_lights = webgpulights.view_lights(lights, frame_clip, webgpuscene.frame_area(frame_view, target_size))
+            target=target_size, fill=fill or (0.0, 0.0, 0.0, 0.0), lod_bias=0.0 if resolved_at is None else self._temporal_bias(),
+            more_lights=0 if emitted is None else len(emitted))
+        view_lights = webgpulights.view_lights(
+            lights, frame_clip, webgpuscene.frame_area(frame_view, target_size),
+            more=None if emitted is None else emitted.rows(model_view, sampled=self._traced))
         opaque: list[_Draw] = []
         glass: list[_Draw] = []
         blended: list[_Draw] = []
@@ -5399,6 +5434,13 @@ class WebGPUPass:
         kept.plans = {key: plan for key, plan in self._groups.plans.items() if plan.used > oldest}
         self._groups = kept
         self._asked = {key: self._asked[key] for key in self._groups}
+
+    def emissive_lights(self, context: Any, draws: list['_Draw']) -> Optional[webgpuemitters.Emitters]:
+        """The lights of the shapes that glow (``emissiveLights``): those the static store holds, from its columns, and the frame's other opaque meshes."""
+        if not renderoptions.flag(context, 'emissiveLights', renderoptions.env_flag_once('OPENGLCONTEXT_EMISSIVE_LIGHTS', False)):
+            return None
+        threshold = renderoptions.number(context, 'emissiveLightThreshold', renderoptions.env_number_once('OPENGLCONTEXT_EMISSIVE_THRESHOLD', 1.0))
+        return webgpuemitters.joined(self._store.emitters(threshold), _glowing(draws, threshold))
 
     def upload_lights(self, device: Device, stack: list['_Planned']) -> None:
         """Write the lights and tile lists of ``stack``'s views, and tell each view's frame block where they are."""

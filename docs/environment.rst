@@ -138,6 +138,16 @@ Choosing the renderer
      - ``0``
      - The default of the definition's ``rayTracedOcclusion``: an ``api='vulkan'``
        context traces ambient occlusion in its raster pass. See :ref:`vulkan-ray-occlusion`.
+   * - ``OPENGLCONTEXT_EMISSIVE_LIGHTS``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``emissiveLights``: an ``api='vulkan'`` or ``api='webgpu'`` context lights the surroundings of
+       the shapes whose material glows. See :ref:`vulkan-emissive-lights`.
+   * - ``OPENGLCONTEXT_EMISSIVE_THRESHOLD``
+     - a number
+     - ``1``
+     - The default of the definition's ``emissiveLightThreshold``: the emissive colour, in linear radiance, at which a shape lights its
+       surroundings. See :ref:`vulkan-emissive-lights`.
    * - ``OPENGLCONTEXT_NAGA``
      - a path or a command name
      - ``naga`` on ``PATH``

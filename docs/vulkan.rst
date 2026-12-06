@@ -202,6 +202,35 @@ shadow it. A device with no ray queries has no sampled shadows, and the lights p
 darken the diffuse and specular light of a surface's base layer: the sheen, clearcoat and transmission terms, and the lights of a document's
 Phong materials, are not shadowed by them.
 
+.. _vulkan-emissive-lights:
+
+Emissive lights
+---------------
+
+With ``emissiveLights`` on (``Context(api='vulkan', emissiveLights=True)``, or ``OPENGLCONTEXT_EMISSIVE_LIGHTS=1``) a shape whose material
+glows lights its surroundings. A shape whose emissive colour, the material's factor times its strength in linear radiance, has a channel of
+at least ``emissiveLightThreshold`` (default 1, ``OPENGLCONTEXT_EMISSIVE_THRESHOLD``) is given point lights over its bounding box, in the
+light buffer beside the scene's own. The shape is drawn and reflected as it is without the option, and its emissive map is not read.
+
+A shape of extents ``a``, ``b`` and ``c`` in world units is taken to emit like a convex body of radiance ``L``, its emissive colour, over its
+surface ``S = 2(ab + bc + ca)``. The light's colour is ``L`` and its intensity ``S / 4``, the area the body shows on average, so a point at
+distance ``d`` that faces the shape is lit by ``L S / (4 d^2)`` (``webgpuemitters.py``). A shape longer than it is wide is divided along
+its longest side into one light for each width of it, at most 16, which share the intensity equally. A light's source radius is half the
+larger of a part's length and the shape's greatest width; the square of it is the light's attenuation floor, so a point beside a shape is lit
+no more than a point on it.
+
+Where ``rayTracedShadows`` is on, the lights are sampled lights (:ref:`vulkan-sampled-shadows`) with soft traced shadows, each ray aimed at
+a point of its light's source. Without it the lights cast no shadow. A shape held by the static store lights from the store's columns of
+places, boxes and materials, which are made into lights again only when a shape is held, moved or changed; the other opaque meshes of the
+frame, the moving ones, are looked at once a frame. A frame with the option off does neither.
+
+Limits:
+
+* A shape is lit as a box. A ring, a long curve or a shape that is mostly hollow lights as its bounding box would.
+* A flat shape emits a quarter of its area, as a body of that surface would.
+* A skinned, waved, transparent or crowd shape lights nothing.
+* The lights count with the scene's: a frame with 8 lights and a glowing sign has more than 8, and is tiled.
+
 .. _vulkan-ray-reflections:
 
 Traced reflections

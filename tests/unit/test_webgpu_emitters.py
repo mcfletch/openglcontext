@@ -1,0 +1,132 @@
+"""Emissive shapes as lights: which shapes glow, where their lights are and how bright, with no device."""
+import numpy as np
+import pytest
+
+from OpenGLContext.passes import webgpuemitters as emitters
+from OpenGLContext.passes import webgpulights as lights
+
+IDENTITY = np.eye(4)[None]
+GLOW = np.array([[4.0, 2.0, 1.0]])
+
+
+def place(x=0.0, y=0.0, z=0.0, scale=(1.0, 1.0, 1.0)):
+    world = np.eye(4)
+    world[0, 0], world[1, 1], world[2, 2] = scale
+    world[3, :3] = (x, y, z)
+    return world
+
+
+def found(extents=(1.0, 1.0, 1.0), world=None, colour=GLOW, centre=(0.0, 0.0, 0.0), threshold=1.0):
+    worlds = IDENTITY if world is None else world[None]
+    return emitters.emitters_of(worlds, np.array([centre]), np.array([extents]) / 2.0, colour, threshold)
+
+
+class TestWhichShapesGlow:
+    def test_a_shape_below_the_threshold_lights_nothing(self):
+        assert found(colour=np.array([[0.5, 0.2, 0.1]]), threshold=1.0) is None
+
+    def test_a_shape_with_a_channel_at_the_threshold_lights(self):
+        assert len(found(colour=np.array([[1.0, 0.0, 0.0]]), threshold=1.0)) == 1
+
+    def test_the_brightest_channel_decides(self):
+        assert found(colour=np.array([[0.0, 0.0, 5.0]])) is not None
+
+    def test_only_the_glowing_shapes_among_many_are_lit(self):
+        worlds = np.stack([place(0), place(1), place(2)])
+        colours = np.array([[0.0, 0.0, 0.0], [3.0, 3.0, 3.0], [0.2, 0.2, 0.2]])
+        made = emitters.emitters_of(worlds, np.zeros((3, 3)), np.full((3, 3), 0.5), colours)
+        assert len(made) == 1
+        assert made.position[0].tolist() == pytest.approx([1.0, 0.0, 0.0])
+
+    def test_no_shapes_light_nothing(self):
+        assert emitters.emitters_of(np.zeros((0, 4, 4)), np.zeros((0, 3)), np.zeros((0, 3)), np.zeros((0, 3))) is None
+
+    def test_a_threshold_of_zero_or_less_lights_nothing(self):
+        assert found(threshold=0.0) is None
+
+    def test_a_colour_that_is_not_finite_lights_nothing(self):
+        assert found(colour=np.array([[np.inf, 1.0, 1.0]])) is None
+
+
+class TestWhereAndHowBright:
+    def test_a_cube_is_one_light_at_its_centre(self):
+        made = found(world=place(2.0, 3.0, -4.0), centre=(0.0, 0.5, 0.0))
+        assert len(made) == 1
+        assert made.position[0].tolist() == pytest.approx([2.0, 3.5, -4.0])
+
+    def test_a_cubes_light_shows_a_quarter_of_its_surface(self):
+        made = found(extents=(2.0, 2.0, 2.0))
+        assert made.intensity[0] == pytest.approx(6 * 4 / 4)
+
+    def test_the_light_has_the_shapes_emissive_colour(self):
+        assert found().colour[0].tolist() == pytest.approx(GLOW[0].tolist())
+
+    def test_the_place_scales_the_extents(self):
+        scaled = found(extents=(1.0, 1.0, 1.0), world=place(scale=(2.0, 2.0, 2.0)))
+        assert scaled.intensity[0] == pytest.approx(6 * 4 / 4)
+
+    def test_a_long_strip_is_split_along_its_length(self):
+        made = found(extents=(4.0, 0.05, 0.05))
+        assert len(made) == emitters.MAX_PARTS
+        assert made.position[:, 0].min() == pytest.approx(-2.0 + 4.0 / emitters.MAX_PARTS / 2)
+        assert made.position[:, 0].max() == pytest.approx(2.0 - 4.0 / emitters.MAX_PARTS / 2)
+        assert np.allclose(made.position[:, 1:], 0.0)
+
+    def test_the_parts_share_the_shapes_light_equally(self):
+        whole = found(extents=(4.0, 0.05, 0.05))
+        assert whole.intensity.sum() == pytest.approx(2 * (4 * 0.05 * 2 + 0.05 * 0.05) / 4)
+
+    def test_a_strip_turned_about_y_is_split_along_the_turned_length(self):
+        world = np.eye(4)
+        world[0, :3] = (0.0, 0.0, -1.0)
+        world[2, :3] = (1.0, 0.0, 0.0)
+        made = found(extents=(4.0, 0.05, 0.05), world=world)
+        assert np.allclose(made.position[:, 0], 0.0) and made.position[:, 2].max() > 1.0
+
+    def test_a_square_sign_is_one_light(self):
+        assert len(found(extents=(1.0, 1.0, 0.1))) == 1
+
+    def test_a_sign_twice_as_wide_as_it_is_high_is_two_lights_across_its_width(self):
+        made = found(extents=(2.0, 1.0, 0.1))
+        assert made.position[:, 0].tolist() == pytest.approx([-0.5, 0.5])
+
+    def test_the_source_is_half_the_larger_of_a_part_and_the_cross_section(self):
+        assert found(extents=(1.0, 3.0, 0.1)).source[0] == pytest.approx(0.5)
+        assert found(extents=(0.5, 0.5, 0.5)).source[0] == pytest.approx(0.25)
+        strip = found(extents=(4.0, 0.05, 0.05))
+        assert strip.source[0] == pytest.approx(0.5 * 4.0 / emitters.MAX_PARTS)
+
+
+class TestRows:
+    def test_the_rows_are_point_lights_in_eye_space_marked_as_sampled(self):
+        made = found(world=place(1.0, 0.0, -5.0))
+        view = np.eye(4)
+        view[3, :3] = (0.0, 0.0, -2.0)
+        rows = made.rows(view)
+        assert rows.shape == (1, lights.ROW_FLOATS)
+        assert rows[0, lights.KIND] == 2
+        assert rows[0, lights.POSITION].tolist() == pytest.approx([1.0, 0.0, -7.0])
+        assert rows[0, lights.ATTENUATION].tolist() == [0.0, 0.0, 1.0]
+        assert rows[0, 22] == 1.0
+        assert rows[0, 23] == pytest.approx(made.source[0])
+
+    def test_the_rows_of_a_frame_without_traced_shadows_are_not_sampled(self):
+        assert found().rows(np.eye(4), sampled=False)[0, 22] == 0.0
+
+    def test_a_point_beside_the_shape_is_lit_no_more_than_one_on_it(self):
+        row = found().rows(np.eye(4))
+        assert row[0, lights.FLOOR] == pytest.approx(0.25)
+
+    def test_the_rows_of_no_lights_are_empty(self):
+        made = emitters.Emitters(np.zeros((0, 3)), np.zeros((0, 3)), np.zeros(0), np.zeros(0))
+        assert made.rows(np.eye(4)).shape == (0, lights.ROW_FLOATS)
+
+    def test_a_thousand_shapes_are_made_into_rows_in_a_frames_time(self):
+        import time
+        rng = np.random.default_rng(2)
+        worlds = np.tile(np.eye(4), (1000, 1, 1))
+        worlds[:, 3, :3] = rng.uniform(-50, 50, (1000, 3))
+        started = time.perf_counter()
+        made = emitters.emitters_of(worlds, np.zeros((1000, 3)), np.full((1000, 3), 0.5), np.full((1000, 3), 3.0))
+        made.rows(np.eye(4))
+        assert time.perf_counter() - started < 0.05

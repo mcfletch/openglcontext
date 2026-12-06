@@ -33,8 +33,8 @@ Status is for `api='vulkan'` on the branch `rust-core`.
 | element of the scene | feature | built from | status |
 |---|---|---|---|
 | neon strip, price sign | emissive surfaces that glow, with bloom | `PhysicalMaterial` emissive, `bloom` | done: glows and blooms, shows in traced reflections, and bounces through screen-space GI and baked lightmaps |
-| light the neon casts on the pavement, cars and canopy | emissive surfaces as direct lights, with traced soft shadows | none | open; needs more than the 8 lights a frame carries (`MAX_LIGHTS`) |
-| car and police lights | spot lights with traced shadows, animated colour | `SpotLight`, `rayTracedShadows` | spots and traced shadows for the first four casting lights; a light's colour animated each frame is not checked |
+| light the neon casts on the pavement, cars and canopy | emissive surfaces as direct lights, with traced soft shadows | `emissiveLights`, `rayTracedShadows` | done 2026-12-06 on branch `vk-features`: lights over the shape's box in the light buffer, sampled soft traced shadows; [docs/vulkan.rst](../docs/vulkan.rst) |
+| car and police lights | spot lights with traced shadows, animated colour | `SpotLight`, `rayTracedShadows` | any number of lights; the first 8 that cast have a ray each and the rest sampled shadows; a light's colour animated each frame is not checked |
 | wet asphalt | low roughness, darker base colour, puddle reflections | `surfaces` materials, `rayTracedReflections` | traced reflections done; no wetness parameter on a material |
 | reflections in the canal and the yacht's hull | traced reflection and refraction of the water sheet | water nodes, `rayTracedReflections` | water is drawn by the planar mirror; the sheet is blended and not in the G-buffer, so traced reflection of it is open |
 | skyline beyond the bridge | streamed distant tiles, level of detail | `opengl_towns` tiles, `DetailGovernor` | done |
@@ -57,8 +57,12 @@ Each step below is a feature in the engine with its tests and its page in `docs/
 shows it; the showcase scene is assembled from the samples once the steps are in.
 
 1. More local lights than a frame block holds: a light buffer, clustered or tiled by the pass, with the first
-   few casting traced shadows.  The base of the next step.
-2. Emissive surfaces as direct lights, with soft traced shadows.
+   few casting traced shadows.  The base of the next step.  Done 2026-12-06 on branch `vk-features`: the lights are a storage
+   buffer of any length; a view over 8 lights reads its pixel's tile list; traced shadows are a ray each for 8 lights and
+   sampled for the rest (two strongest traced, one chosen by reservoir sampling).  Tiles against the loop and the sampled
+   shadow's error are measured in [docs/vulkan.rst](../docs/vulkan.rst).  Compute binning and a per-light CPU cache are not built.
+2. Emissive surfaces as direct lights, with soft traced shadows.  Done 2026-12-06 on branch `vk-features`
+   (`emissiveLights`).
 3. Material wetness and puddles; rain particles lit by the scene.
 4. Volumetric fog and light shafts.
 5. Water traced reflection and refraction.
