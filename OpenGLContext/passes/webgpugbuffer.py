@@ -7,6 +7,10 @@ the targets of :class:`GBufferTextures`, through the entries ``fragment_gbuffer`
 ``shaders/slang/pbr_lit.slang``. The pass tests depth for equality against the depth the colour passes left, held read-only,
 so a pixel no opaque lit draw owns keeps surface class 0.
 
+A frame whose shadows are traced (Vulkan, ``rayTracedShadows``) draws no such pass: its depth prepass writes depth alone, and the lit pass writes
+these attachments beside the frame's colour, through ``fragment_lit_gbuffer`` and ``fragment_instanced_lit_gbuffer`` (:data:`LIT_ENTRY`), in a
+render pass of :data:`LIT_ATTACHMENTS` colour attachments.
+
 Terrain and the vegetation meshes and clumps, which draw with shaders of their own, are drawn in the pass too, through the ``*_gbuffer`` fragment
 entries of ``shaders/slang/terrain.slang`` and ``vegetation.slang`` (``NodeDraw.gbuffer``), which write what ``_layer_gbuffer.slang`` holds:
 class 1, the normal, roughness 0.9, no metal and the ambient light times the exposure, as the GL layers' ``_layer_gbuffer_inc.glsl`` does.
@@ -32,7 +36,8 @@ from typing import Optional
 
 from OpenGLContext.render.device import CompareFunction, DepthState, Device, Texture, TextureFormat, TextureUsage
 
-__all__ = ['FORMATS', 'BYTES_PER_SAMPLE', 'ENTRY', 'INSTANCED_ENTRY', 'CONSTANTS', 'TRACED_CONSTANTS', 'DEPTH', 'GBufferTextures', 'unsupported_reason']
+__all__ = ['FORMATS', 'BYTES_PER_SAMPLE', 'ENTRY', 'INSTANCED_ENTRY', 'CONSTANTS', 'TRACED_CONSTANTS', 'DEPTH', 'LIT_ENTRY', 'LIT_INSTANCED_ENTRY',
+           'LIT_TRACED_CONSTANTS', 'CUTOUT_ENTRY', 'CUTOUT_INSTANCED_ENTRY', 'LIT_ATTACHMENTS', 'GBufferTextures', 'unsupported_reason', 'lit_unsupported_reason']
 
 #: The formats of the six attachments, in the order of the fragment entries' locations.
 FORMATS = (TextureFormat.RGBA8_UNORM, TextureFormat.RG16_FLOAT, TextureFormat.RGBA8_UNORM, TextureFormat.RGBA16_FLOAT,
@@ -51,6 +56,19 @@ CONSTANTS = {'GBUFFER_ONLY': 1.0}
 #: environment, since what a traced ray meets is there to be reflected without one.
 TRACED_CONSTANTS = {'GBUFFER_ONLY': 2.0}
 
+#: The fragment entries of the colour pass of a frame whose prepass drew depth alone: the lit surface and the six attachments above, for a
+#: draw of one and an instanced group.  The attachments are 7 where the colour is the first.
+LIT_ENTRY = 'fragment_lit_gbuffer'
+LIT_INSTANCED_ENTRY = 'fragment_instanced_lit_gbuffer'
+#: The pipeline constant of that pass in a frame whose reflections are traced, which keeps the lights and weighs a surface's reflection where
+#: no environment lights it.
+LIT_TRACED_CONSTANTS = {'TRACED_TERMS': 1.0}
+#: The entries of the depth prepass for a draw that may discard: it shades, with no lights and no colour, so as to discard where the lit draw does.
+CUTOUT_ENTRY = 'fragment_depth_cutout'
+CUTOUT_INSTANCED_ENTRY = 'fragment_instanced_depth_cutout'
+#: The colour attachments of that colour pass: the frame's colour and the six of the G-buffer.
+LIT_ATTACHMENTS = 1 + len(FORMATS)
+
 #: The depth state of every pipeline of the pass: equal to what the colour passes left, which the pass holds read-only.
 DEPTH = DepthState(write=False, compare=CompareFunction.EQUAL)
 
@@ -65,6 +83,16 @@ def unsupported_reason(device: Device) -> Optional[str]:
     for format in FORMATS:
         if not device.can_render_to(format):
             return 'the device cannot render to %s' % (format.value,)
+    return None
+
+
+def lit_unsupported_reason(device: Device) -> Optional[str]:
+    """Why ``device`` cannot draw the colour pass into the frame's colour and the G-buffer at once, or None where it can."""
+    found = unsupported_reason(device)
+    if found is not None:
+        return found
+    if getattr(device, 'max_color_attachments', LIT_ATTACHMENTS) < LIT_ATTACHMENTS:
+        return 'the device draws into fewer than %d colour attachments' % (LIT_ATTACHMENTS,)
     return None
 
 

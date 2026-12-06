@@ -15,9 +15,8 @@ from typing import Any, Optional
 import numpy as np
 
 from OpenGLContext.passes import webgpuscene
-from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpurays import FrameRays
-from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, ScreenPass
+from OpenGLContext.passes.webgpuscreenpass import DEPTH, ScreenPass
 from OpenGLContext.render.device import (
     AccelerationBinding, BindGroup, BindingKind, BindingLayout, BufferBinding, BufferUsage, Device, Frame, ShaderStages,
     Texture, TextureBinding, TextureFormat, TextureUsage,
@@ -80,11 +79,11 @@ class RayShadows:
 
 
 class ShadowMask:
-    """The shadow pass of a view: a texture of what the first four casting lights reach of each surface its prepass drew."""
+    """The shadow pass of a view: a texture of what the first four casting lights reach of each surface its prepass drew, which is read from the depth alone."""
 
     def __init__(self, device: Device) -> None:
         self._device = device
-        self._pass = ScreenPass(device, 'rt_shadow_mask', 'mask_fragment', (TextureFormat.RGBA8_UNORM,), (DEPTH, COLOUR, COLOUR),
+        self._pass = ScreenPass(device, 'rt_shadow_mask', 'mask_fragment', (TextureFormat.RGBA8_UNORM,), (DEPTH,),
                                 _VIEW_BYTES, further=_MASK_GROUP)
         self._frame = device.create_buffer(BufferUsage.UNIFORM, webgpuscene.FRAME_BYTES)
         self._texture: Optional[Texture] = None
@@ -95,13 +94,12 @@ class ShadowMask:
         """The mask the last frame traced, None before one has."""
         return self._texture
 
-    def run(self, frame: Frame, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray, frame_block: bytes,
-            shadows: RayShadows) -> Texture:
-        """Record the pass over the prepass's ``depth`` and ``gbuffer``; the mask, the size of the view's targets.
+    def run(self, frame: Frame, depth: Texture, projection: np.ndarray, frame_block: bytes, shadows: RayShadows) -> Texture:
+        """Record the pass over the prepass's ``depth``; the mask, the size of the view's targets.
 
         ``projection`` is the row-vector projection the frame is drawn with and ``frame_block`` the view's ``Frame`` block.
         """
-        size = gbuffer.size
+        size = (depth.width, depth.height)
         if self._texture is None or (self._texture.width, self._texture.height) != size:
             self._texture = self._device.create_texture(
                 *size, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC)
@@ -113,5 +111,5 @@ class ShadowMask:
                 BufferBinding(2, self._frame, size=webgpuscene.FRAME_BYTES)]))
         block = (webgpuscene.matrix_bytes(np.linalg.inv(np.asarray(projection, dtype=np.float64)))
                  + np.array([1.0 / size[0], 1.0 / size[1], 0.0, 0.0], np.float32).tobytes())
-        self._pass.run(frame, (self._texture,), block, (depth, gbuffer.normal, gbuffer.surface), further=self._group[1])
+        self._pass.run(frame, (self._texture,), block, (depth,), further=self._group[1])
         return self._texture

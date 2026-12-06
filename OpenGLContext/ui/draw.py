@@ -51,6 +51,8 @@ __all__ = ['DISC_SIZE', 'STRIDE', 'OverlayRenderer', 'disc_coverage']
 
 #: Floats per vertex: x, y, u, v, r, g, b, a, mask.
 STRIDE = 9
+#: How many lines of text keep their vertices from one frame to the next.
+LINE_CACHE = 256
 #: The batch's vertex buffer: position, texture coordinate, colour and mask, at the shader's locations.
 _LAYOUT = VertexLayout(STRIDE * 4, (
     VertexAttribute(VertexFormat.FLOAT32X2, 0, 0),
@@ -161,6 +163,10 @@ class OverlayRenderer:
         self._pictures = PictureCache(upload=self._uploadTexture,
                                       delete=self._deleteTexture)
         self._vertices: list[float] = []
+        #: Arrays gathered ahead of ``_vertices`` in the batch, in the order drawn: the lines of text, each a cached shape moved to where it is drawn.
+        self._gathered_arrays: list[np.ndarray] = []
+        #: The vertices of a line of text at the origin, by the line, its colour and the size of a cell, least recently used last.
+        self._lines: dict[tuple[Any, ...], np.ndarray] = {}
         #: Atlas coordinates by character, so the arithmetic behind them runs
         #: once for each character the application ever draws.
         self._glyphs: dict[str, tuple[float, float, float, float]] = {}
@@ -366,17 +372,27 @@ class OverlayRenderer:
         for x, y, u, v in corners:
             self._vertices.extend((x, y, u, v, red, green, blue, alpha, mask))
 
+    def gathered(self) -> Optional[np.ndarray]:
+        """The vertices of the batch as one flat array of ``STRIDE`` floats a vertex, in the order drawn, and the batch emptied; None where it was empty."""
+        if self._vertices:
+            self._gathered_arrays.append(np.array(self._vertices, dtype='f'))
+            self._vertices = []
+        if not self._gathered_arrays:
+            return None
+        found = self._gathered_arrays[0] if len(self._gathered_arrays) == 1 else np.concatenate(self._gathered_arrays)
+        self._gathered_arrays = []
+        return found
+
     def flush(self) -> None:
         """Draw whatever has accumulated."""
-        if not self._vertices:
+        data = self.gathered()
+        if data is None:
             return
-        data = np.array(self._vertices, dtype='f')
         self._vao.bind()
         self._vbo.replace(data)
         self._bind_texture(TextureKind.TEXTURE_2D, self._white if self._texture is None else self._texture, 0)
         self._pipeline.set_blend(BLEND_ADDITIVE if self._mode == self.ADD else BLEND_ALPHA)
-        draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, len(self._vertices) // STRIDE)
-        self._vertices = []
+        draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, len(data) // STRIDE)
 
     # -- primitives the widgets use ---------------------------------------
     def rect(self, rect: Rect, colour: Any) -> None:
@@ -568,23 +584,37 @@ class OverlayRenderer:
         if char_w <= 0 or char_h <= 0:
             return
         self._state(self._text.texture, self.BLEND)
-        vertices = self._vertices
+        key = (text, red, green, blue, alpha, char_w, char_h)
+        shape = self._lines.pop(key, None)
+        if shape is None:
+            shape = self._lineShape(text, (red, green, blue, alpha), char_w, char_h)
+            if len(self._lines) >= LINE_CACHE:
+                del self._lines[next(iter(self._lines))]
+        self._lines[key] = shape
+        if self._vertices:
+            self._gathered_arrays.append(np.array(self._vertices, dtype='f'))
+            self._vertices = []
+        self._gathered_arrays.append((shape.reshape(-1, STRIDE) + np.array((x, y, 0, 0, 0, 0, 0, 0, 0), dtype='f')).reshape(-1))
+
+    def _lineShape(self, text: str, colour: tuple[float, float, float, float], char_w: float, char_h: float) -> np.ndarray:
+        """The vertices of ``text`` with the lower left of its first cell at the origin; the line moved by an offset is where it is drawn."""
+        red, green, blue, alpha = colour
+        vertices: list[float] = []
         uv = self._glyphUV
-        cursor = float(x)
-        low = float(y)
-        high = low + char_h
+        cursor = 0.0
         for character in text:
             u0, v0, u1, v1 = uv(character)
             right = cursor + char_w
             vertices.extend((
-                cursor, low, u0, v0, red, green, blue, alpha, 1.0,
-                right, low, u1, v0, red, green, blue, alpha, 1.0,
-                right, high, u1, v1, red, green, blue, alpha, 1.0,
-                cursor, low, u0, v0, red, green, blue, alpha, 1.0,
-                right, high, u1, v1, red, green, blue, alpha, 1.0,
-                cursor, high, u0, v1, red, green, blue, alpha, 1.0,
+                cursor, 0.0, u0, v0, red, green, blue, alpha, 1.0,
+                right, 0.0, u1, v0, red, green, blue, alpha, 1.0,
+                right, char_h, u1, v1, red, green, blue, alpha, 1.0,
+                cursor, 0.0, u0, v0, red, green, blue, alpha, 1.0,
+                right, char_h, u1, v1, red, green, blue, alpha, 1.0,
+                cursor, char_h, u0, v1, red, green, blue, alpha, 1.0,
             ))
             cursor = right
+        return np.array(vertices, dtype='f')
 
     def textIn(self, rect: Rect, text: str, colour: Any, align: str = 'left',
                pad: int = 0) -> None:

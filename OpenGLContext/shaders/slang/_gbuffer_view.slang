@@ -1,6 +1,7 @@
 // Reading the G-buffer a frame left (passes/webgpugbuffer.py): view-space positions from the frame's depth and the
 // shading normal, as _gbuffer_inc.glsl does. A module declares `DepthTexture2D scene_depth` and
-// `Texture2D<float4> g_normal` and then includes this.
+// `Texture2D<float4> g_normal` and then includes this; a module that reads the depth alone defines
+// OGLC_NO_G_NORMAL first.
 //
 // Pixels and `uv` here are counted from the bottom left, as the arithmetic of the GL passes counts them; a texture's rows run from the
 // top, so `flip_row` turns a pixel's row over where it is loaded. A pass written this way draws the pixels the GL pass draws.
@@ -29,8 +30,10 @@ float3 view_position(float4x4 inverse_projection, float2 uv, float depth) {
     return p.xyz / p.w;
 }
 
+#ifndef OGLC_NO_G_NORMAL
 float3 view_normal_at(int2 pixel) {
     return decode_normal_octahedral(g_normal.Load(int3(flip_row(pixel), 0)).rg);
 }
+#endif
 
 #endif

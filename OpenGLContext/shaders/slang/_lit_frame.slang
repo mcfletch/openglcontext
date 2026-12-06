@@ -19,6 +19,9 @@ static const uint FEATURE_CARDS = 32u;
 // environment's terms and the surface.  2 for one of a frame whose reflections are traced, which weighs the reflection of a
 // surface lit by no environment as well.
 [[vk::constant_id(1)]] const uint GBUFFER_ONLY = 0u;
+// Set for a colour pass that writes the G-buffer as it shades (fragment_lit_gbuffer) in a frame whose reflections are traced: a surface
+// lit by no environment is also given its reflection's weight, as GBUFFER_ONLY 2 does, with the lights kept.
+[[vk::constant_id(3)]] const uint TRACED_TERMS = 0u;
 
 static const uint MAX_LIGHTS = 8u;
 static const float PI = 3.14159265358979;

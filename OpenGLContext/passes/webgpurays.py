@@ -21,7 +21,7 @@ from __future__ import annotations
 import logging
 import weakref
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, cast
 
 import numpy as np
 
@@ -54,6 +54,8 @@ VERTEX_FLOATS = 14
 RECORD_BYTES = 12 * 16
 #: The vertices, indices and records the buffers hold at least; a buffer is made for half as much again as it is given.
 VERTEX_ROOM, INDEX_ROOM, RECORD_ROOM = 1 << 16, 3 << 16, 1 << 8
+#: How many calls to :meth:`_HitMeshes.place` a mesh may go unplaced before its room in the hit buffers is given to meshes that arrive.
+STALE = 90
 #: The maps a hit samples, as their places in :data:`~OpenGLContext.passes.webgpuscene.MAP_CHANNELS`.
 _MAPS = (0, 1, 4)
 #: Where the rows of the texture transforms and the material's flag bits (``Mapping.x3d.x``) are in a ``Mapping`` block.
@@ -135,8 +137,11 @@ def hit_vertices(arrays: Any) -> np.ndarray:
 class _HitMeshes:
     """The vertices and indices of the meshes hit records name, in two buffers whose ranges a mesh gives back when it is collected.
 
-    The buffers are made again, with room for half as much again as they must hold, only where what arrives does not fit the ranges that are
-    free, which moves every mesh; a scene whose meshes come and go within what it holds never makes them again.
+    Where what arrives does not fit the ranges that are free, the room of the meshes not placed for :data:`STALE` calls is given back first.  Where
+    the free ranges together are still too small for it, the buffers are made larger, at least twice as large, and what they hold is copied into
+    them where it was: no mesh moves.  Where the free ranges together hold it and none
+    is long enough, the buffers are made again with every mesh held side by side, which moves them all.  A scene whose meshes come and go
+    within what it holds never makes them again.
     """
 
     def __init__(self, device: Device) -> None:
@@ -147,28 +152,85 @@ class _HitMeshes:
         self.starts: weakref.WeakKeyDictionary[Any, tuple[int, int]] = weakref.WeakKeyDictionary()
         self._vertex_ranges = RangeAllocator(1)
         self._index_ranges = RangeAllocator(1)
+        #: Set where :meth:`place` made the buffers larger, which the owner clears once it has bound the new ones.
+        self.grown = False
+        #: The call of :meth:`place` each mesh was last placed in, and the calls made.
+        self._last: weakref.WeakKeyDictionary[Any, int] = weakref.WeakKeyDictionary()
+        self._calls = 0
+        #: The calls that give each mesh's ranges back, which are made when the mesh is collected or its room is taken.
+        self._releases: weakref.WeakKeyDictionary[Any, list[weakref.finalize]] = weakref.WeakKeyDictionary()
+        #: The meshes whose room was taken since the owner last looked, which it forgets the records of.
+        self.evicted: list[Any] = []
 
     def place(self, meshes: Sequence[Any], read: Callable[[Any], tuple[np.ndarray, np.ndarray]]) -> bool:
-        """Hold ``meshes``, whose hit vertices and indices ``read`` gives; True where the buffers were made anew, which moves every mesh."""
+        """Hold ``meshes``, whose hit vertices and indices ``read`` gives; True where the buffers were made again with the meshes moved."""
+        self._calls += 1
+        for mesh in meshes:
+            self._last[mesh] = self._calls
         new = [mesh for mesh in meshes if mesh not in self.starts]
         if self.vertices is not None and not new:
             return False
         found = [read(mesh) for mesh in new]
         if self.vertices is not None and self._take(new, found):
             return False
+        if self.vertices is not None and self._evict(self._calls - STALE) and self._take(new, found):
+            return False
+        vertices, indices = sum(len(rows) for rows, _corners in found), sum(corners.size for _rows, corners in found)
+        if self.vertices is not None and (self._vertex_ranges.free < vertices or self._index_ranges.free < indices):
+            self._grow(vertices, indices)
+            taken = self._take(new, found)
+            assert taken, 'buffers made at least as large again as what arrives have room for it'
+            return False
         held = list(self.starts)
         every = [*held, *new]
         found = [read(mesh) for mesh in every]
-        vertex_count = sum(len(rows) for rows, _corners in found)
-        index_count = sum(corners.size for _rows, corners in found)
-        vertex_room, index_room = max(VERTEX_ROOM, vertex_count + vertex_count // 2), max(INDEX_ROOM, index_count + index_count // 2)
+        vertices, indices = sum(len(rows) for rows, _corners in found), sum(corners.size for _rows, corners in found)
+        vertex_room = max(VERTEX_ROOM, vertices + vertices // 2, self._vertex_ranges.capacity if held else 0)
+        index_room = max(INDEX_ROOM, indices + indices // 2, self._index_ranges.capacity if held else 0)
         self.vertices = self.device.create_buffer(BufferUsage.STORAGE, vertex_room * 4 * VERTEX_FLOATS)
         self.indices = self.device.create_buffer(BufferUsage.STORAGE, index_room * 4)
+        for each in held:
+            for release in self._releases.pop(each, ()):
+                release.detach()
         self.starts = weakref.WeakKeyDictionary()
         self._vertex_ranges, self._index_ranges = RangeAllocator(vertex_room), RangeAllocator(index_room)
         taken = self._take(every, found)
         assert taken, 'buffers made for half as much again as they hold have room for it'
         return True
+
+    def _evict(self, before: int) -> bool:
+        """Give back the room of the meshes last placed before call ``before``; True where there were any."""
+        stale = [mesh for mesh in self.starts if self._last.get(mesh, 0) < before]
+        for mesh in stale:
+            for release in self._releases.pop(mesh, ()):
+                release()
+            del self.starts[mesh]
+            self.evicted.append(mesh)
+        return bool(stale)
+
+    def _grow(self, vertices: int, indices: int) -> None:
+        """Make each buffer that cannot hold ``vertices`` or ``indices`` more at least twice as large, keeping what it holds where it is."""
+        assert self.vertices is not None and self.indices is not None
+        if self._vertex_ranges.free < vertices:
+            room = self._vertex_ranges.capacity
+            room += max(room, vertices)
+            self.vertices = self._enlarged(self.vertices, room * 4 * VERTEX_FLOATS)
+            self._vertex_ranges.grow(room)
+        if self._index_ranges.free < indices:
+            room = self._index_ranges.capacity
+            room += max(room, indices)
+            self.indices = self._enlarged(self.indices, room * 4)
+            self._index_ranges.grow(room)
+        self.grown = True
+
+    def _enlarged(self, old: Buffer, size: int) -> Buffer:
+        """A buffer of ``size`` bytes that begins with what ``old`` holds."""
+        enlarge = getattr(self.device, 'enlarge_buffer', None)
+        if enlarge is not None:
+            return cast('Buffer', enlarge(old, size))
+        made = self.device.create_buffer(BufferUsage.STORAGE, size)
+        made.write(np.frombuffer(old.read(old.size), np.uint8))  # type: ignore[attr-defined]  # a device that cannot enlarge one reads it back
+        return made
 
     def _take(self, meshes: Sequence[Any], found: Sequence[tuple[np.ndarray, np.ndarray]]) -> bool:
         """Give each of ``meshes`` a range of the buffers and write it there; False, with nothing taken, where they do not all fit."""
@@ -187,10 +249,12 @@ class _HitMeshes:
             taken.append((first, len(rows), second, corners.size))
         for mesh, (rows, corners), (vertex, count, index, indices) in zip(meshes, found, taken, strict=True):
             self.starts[mesh] = (vertex, index)
+            self._last.setdefault(mesh, self._calls)
+            releases = self._releases[mesh] = []
             if count:
-                weakref.finalize(mesh, self._vertex_ranges.release, vertex, count)
+                releases.append(weakref.finalize(mesh, self._vertex_ranges.release, vertex, count))
             if indices:
-                weakref.finalize(mesh, self._index_ranges.release, index, indices)
+                releases.append(weakref.finalize(mesh, self._index_ranges.release, index, indices))
             self.vertices.write(rows, vertex * 4 * VERTEX_FLOATS)
             self.indices.write(corners.ravel(), index * 4)
         return True
@@ -288,6 +352,12 @@ class _HitRecords:
             weakref.finalize(mesh, _forget, weakref.ref(self), self.generation, keys)
         keys.append(key)
         return slot, hit_record(material, *starts, places), over
+
+    def forget_mesh(self, mesh: Any) -> None:
+        """Give back the records of ``mesh``, which is no longer where they say."""
+        keys = self._keys_of.pop(mesh, None)
+        if keys:
+            self.forget(keys)
 
     def forget(self, keys: Sequence[tuple[Any, ...]]) -> None:
         """Give back the records of ``keys`` and the places of the textures nothing else reads."""
@@ -474,12 +544,17 @@ class FrameRays:
             held = self._held = _HitRecords(self._white)
         meshes = tuple(dict.fromkeys(entry[0] for entry in wanted))
         moved = self._meshes.place(meshes, self._read)
+        grown, self._meshes.grown = self._meshes.grown, False
+        for gone in self._meshes.evicted:
+            held.forget_mesh(gone)
+            self._vertices.pop(gone, None)
+        self._meshes.evicted.clear()
         new = [entry for entry in wanted if not held.holds(entry)]
         room = 0 if self.records is None else self.records.size // RECORD_BYTES
         anew = moved or self.records is None or not held.fits(new, room)
         if not anew and not new and not held.dirty:
-            return False
-        changed = moved
+            return grown
+        changed = moved or grown
         if anew:
             # Every record again, of what this frame places alone.
             held.reset()

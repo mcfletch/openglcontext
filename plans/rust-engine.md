@@ -249,3 +249,26 @@ Forest walk, same settings: 66.6 frames a second, p99 35 ms, 33 frames of 2666 o
 rest of the 14 ms interval is outside the draw: the loop's idle phase (the benchmark's own per-frame teleport of the character
 through the physics world among it) takes 3.7 ms a frame.
 
+## Depth prepass, G-buffer in the colour pass, 2026-12-06
+
+A frame whose shadows are traced draws the depth of its opaque lit surfaces first (the surfaces of the static store that cannot discard
+with the vertex stage alone, the rest with `fragment_depth_cutout`, which shades without lights and writes nothing), traces the
+shadow mask from that depth, and then shades the surfaces once into the frame's colour and the six G-buffer attachments
+(`fragment_lit_gbuffer`).  The mask reads depth alone, taking each surface's normal from the triangle the depth shows.  The lit pass
+is a render pass of its own, between the draws ahead of the last lit surface and those after it.
+
+Town, 4K from 1080p, all ray options: GPU 16.6 to 14.6 ms a frame (the G-buffer prepass 4.0 ms became a 1.75 ms depth pass and 0.4 ms
+more in the lit pass).
+
+Beside it:
+
+- the overlay keeps the vertices of each line of text it draws (`LINE_CACHE` lines) and gathers a batch as arrays: `encode_overlay`
+  1.64 to 0.76 ms a frame.
+- the hit-vertex and hit-index buffers of the ray scene give the room of meshes unplaced for `STALE` calls to the meshes that arrive, and
+  where that is not enough are enlarged on the device (`VulkanDevice.enlarge_buffer`: a copy on the device, no host copy or clear) with
+  every mesh where it was.  Growing them by rebuilding every mesh took 340 ms at the town's size; the largest frame of a walk is now under
+  200 ms.  The town's resident meshes hold 9 to 19 million vertices of hit data (56 bytes each).
+
+Town walk: 49.5 frames a second at the start of the day, 54 now, with 160 of 3270 frames over 33 ms (223 before); CPU median 14.0 ms,
+GPU median 14.2 ms.  The remaining distance to 60 is CPU: prepare 6.5 ms, recording about 5 ms, the HUD 0.8 ms.
+

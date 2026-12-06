@@ -1,5 +1,6 @@
 // The shadows of a view traced after its prepass and ahead of its colour passes (passes/webgpurayshadows.py): a ray from
 // each surface the prepass drew to each of the first four lights that cast, a channel a light in the order of their bits.
+// The prepass holds depth alone, so a surface's normal is its triangle's, from the depth about it, turned toward the eye.
 // The lit surface reads the mask where it would trace (_lit_rays.slang), so a surface traces once however often its
 // pixel is drawn over.
 //
@@ -8,9 +9,8 @@
 // spirv only
 
 [[vk::binding(0, 1)]] DepthTexture2D scene_depth;
-[[vk::binding(1, 1)]] Texture2D<float4> g_normal;
-[[vk::binding(2, 1)]] Texture2D<float4> g_surface;
 
+#define OGLC_NO_G_NORMAL
 #include "_fullscreen.slang"
 #include "_gbuffer_view.slang"
 #include "_geometric_normal.slang"
@@ -33,9 +33,9 @@ float4 mask_fragment(Screen input) : SV_Target {
     int2 pixel = int2(int(input.clip.x), depth_size().y - 1 - int(input.clip.y));
     float depth = depth_at(pixel);
     float4 lit = float4(1.0);
-    if (g_surface.Load(int3(flip_row(pixel), 0)).b * 255.0 < 0.5 || depth >= 1.0) return lit;
+    if (depth >= 1.0) return lit;
     float3 p = view_position(mask_view.inverse_projection, (float2(pixel) + 0.5) * mask_view.sizes.xy, depth);
-    float3 n = geometric_normal(mask_view.inverse_projection, mask_view.sizes.xy, pixel, p, view_normal_at(pixel));
+    float3 n = geometric_normal(mask_view.inverse_projection, mask_view.sizes.xy, pixel, p, -normalize(p));
     // The surface is found from the depth buffer, whose precision falls with distance, so the rays start further off it there.
     float lift = max(ray_shadows.reach.x, 0.001 * -p.z);
     uint channel = 0u;

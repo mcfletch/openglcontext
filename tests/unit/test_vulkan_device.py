@@ -517,6 +517,16 @@ def test_a_new_buffer_holds_its_data_and_zeros_after_it(device):
     assert list(np.frombuffer(made.read(32), np.uint32)) == [1, 2, 3, 0, 0, 0, 0, 0]
 
 
+def test_an_enlarged_buffer_begins_with_what_the_buffer_held(device):
+    held = device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_SRC, 16, data=np.arange(1, 5, dtype=np.uint32))
+    held.write(np.array([9], np.uint32), 4)
+    made = device.enlarge_buffer(held, 64)
+    assert made.size == 64
+    assert list(np.frombuffer(made.read(16), np.uint32)) == [1, 9, 3, 4]
+    with pytest.raises(ValueError):
+        device.enlarge_buffer(made, 32)
+
+
 class TestMipLevelsMadeOnTheDevice:
     def made(self, device, pictures, **kind):
         height, width = pictures[0].shape[:2]
