@@ -239,7 +239,8 @@ ray queries and a table of 1,024 textures, a frame shades each sheet of :doc:`wa
 picture under it, a ray along its reflection and the frame's lights (:ref:`water-traced`). The sheet is not blended and is no planar
 mirror, so a frame draws no mirror view for it. Elsewhere the sheet is drawn as with the option off, and the log says why once.
 
-The reflection rays share the frame's ray scene with the traced shadows, reflections and occlusion, and the frame's colour of a
+At 3840 by 2160 drawn from 1920 by 1080 on a Radeon 8060S, a canal of a sheet 120 m by 12 m adds about 1.2 to 1.8 ms to a frame of 10.9 ms
+(:ref:`water-traced`). The reflection rays share the frame's ray scene with the traced shadows, reflections and occlusion, and the frame's colour of a
 frame before is kept for them whether or not ``rayTracedReflections`` is on. A frame with water is drawn as linear HDR.
 
 .. _vulkan-ray-tracing:
