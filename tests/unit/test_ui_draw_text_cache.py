@@ -88,3 +88,21 @@ def test_the_lines_kept_are_bounded_and_the_oldest_goes_first(renderer):
     assert len(renderer._lines) == draw.LINE_CACHE
     assert ('line 0',) + (1.0, 1.0, 1.0, 1.0, *CELL) not in renderer._lines
     assert ('line %d' % (draw.LINE_CACHE + 4),) + (1.0, 1.0, 1.0, 1.0, *CELL) in renderer._lines
+
+
+def test_a_line_drawn_where_it_was_drawn_gives_the_array_it_gave(renderer):
+    colour = (1.0, 1.0, 1.0, 1.0)
+    renderer.text('same', 3, 4, colour)
+    first = renderer.gathered()
+    renderer.text('same', 3, 4, colour)
+    assert renderer.gathered() is first
+
+
+def test_lines_kept_where_they_were_drawn_are_bounded_by_their_bytes(renderer, monkeypatch):
+    colour = (1.0, 1.0, 1.0, 1.0)
+    monkeypatch.setattr(draw, 'PLACED_BYTES', 40000)
+    for column in range(50):
+        renderer.text('0123456789', column, 0, colour)
+    assert sum(each.nbytes for each in renderer._placed.values()) <= 40000
+    assert renderer._placed_bytes == sum(each.nbytes for each in renderer._placed.values())
+    assert len(renderer._placed) < 50

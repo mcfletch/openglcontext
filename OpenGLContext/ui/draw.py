@@ -53,6 +53,8 @@ __all__ = ['DISC_SIZE', 'STRIDE', 'OverlayRenderer', 'disc_coverage']
 STRIDE = 9
 #: How many lines of text keep their vertices from one frame to the next.
 LINE_CACHE = 256
+#: How many bytes of lines of text kept where they were drawn.
+PLACED_BYTES = 8 << 20
 #: The batch's vertex buffer: position, texture coordinate, colour and mask, at the shader's locations.
 _LAYOUT = VertexLayout(STRIDE * 4, (
     VertexAttribute(VertexFormat.FLOAT32X2, 0, 0),
@@ -167,6 +169,9 @@ class OverlayRenderer:
         self._gathered_arrays: list[np.ndarray] = []
         #: The vertices of a line of text at the origin, by the line, its colour and the size of a cell, least recently used last.
         self._lines: dict[tuple[Any, ...], np.ndarray] = {}
+        #: The same moved to where it was last drawn, by the line and the place, within :data:`PLACED_BYTES`, least recently used last.
+        self._placed: dict[tuple[Any, ...], np.ndarray] = {}
+        self._placed_bytes = 0
         #: Atlas coordinates by character, so the arithmetic behind them runs
         #: once for each character the application ever draws.
         self._glyphs: dict[str, tuple[float, float, float, float]] = {}
@@ -585,16 +590,24 @@ class OverlayRenderer:
             return
         self._state(self._text.texture, self.BLEND)
         key = (text, red, green, blue, alpha, char_w, char_h)
-        shape = self._lines.pop(key, None)
-        if shape is None:
-            shape = self._lineShape(text, (red, green, blue, alpha), char_w, char_h)
-            if len(self._lines) >= LINE_CACHE:
-                del self._lines[next(iter(self._lines))]
-        self._lines[key] = shape
+        placed_key = (key, x, y)
+        placed = self._placed.pop(placed_key, None)
+        if placed is None:
+            shape = self._lines.pop(key, None)
+            if shape is None:
+                shape = self._lineShape(text, (red, green, blue, alpha), char_w, char_h)
+                if len(self._lines) >= LINE_CACHE:
+                    del self._lines[next(iter(self._lines))]
+            self._lines[key] = shape
+            placed = (shape.reshape(-1, STRIDE) + np.array((x, y, 0, 0, 0, 0, 0, 0, 0), dtype='f')).reshape(-1)
+            self._placed_bytes += placed.nbytes
+            while self._placed and self._placed_bytes > PLACED_BYTES:
+                self._placed_bytes -= self._placed.pop(next(iter(self._placed))).nbytes
+        self._placed[placed_key] = placed
         if self._vertices:
             self._gathered_arrays.append(np.array(self._vertices, dtype='f'))
             self._vertices = []
-        self._gathered_arrays.append((shape.reshape(-1, STRIDE) + np.array((x, y, 0, 0, 0, 0, 0, 0, 0), dtype='f')).reshape(-1))
+        self._gathered_arrays.append(placed)
 
     def _lineShape(self, text: str, colour: tuple[float, float, float, float], char_w: float, char_h: float) -> np.ndarray:
         """The vertices of ``text`` with the lower left of its first cell at the origin; the line moved by an offset is where it is drawn."""

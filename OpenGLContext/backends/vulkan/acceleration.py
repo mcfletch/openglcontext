@@ -54,13 +54,13 @@ class Structure:
         self.inputs = tuple(inputs)
         self.storage = device.create_buffer(
             BufferUsage.STORAGE, sizes.accelerationStructureSize, device_address=True,
-            extra_usage=vk.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR)
+            extra_usage=vk.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, clear=False)
         structure = vk.vkCreateAccelerationStructureKHR(handle, vk.VkAccelerationStructureCreateInfoKHR(
             buffer=self.storage.handle, size=sizes.accelerationStructureSize, type=kind))
         device.own(self, lambda: vk.vkDestroyAccelerationStructureKHR(handle, structure))
         self.handle = structure
         scratch = device.create_buffer(
-            BufferUsage.STORAGE, sizes.buildScratchSize + alignment, device_address=True)
+            BufferUsage.STORAGE, sizes.buildScratchSize + alignment, device_address=True, clear=False)
         info.dstAccelerationStructure = structure
         info.scratchData = vk.VkDeviceOrHostAddressKHR(deviceAddress=_aligned(scratch.address, alignment))
         ranges = vk.VkAccelerationStructureBuildRangeInfoKHR(primitiveCount=count)

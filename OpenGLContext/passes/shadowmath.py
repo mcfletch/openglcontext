@@ -18,7 +18,15 @@ from typing import Any, Optional, Union
 import numpy as np
 from vrml.vrml97 import transformmatrix
 
+from OpenGLContext import renderoptions
 from OpenGLContext.passes import shapestate
+
+try:
+    import opengl_render_core as _native
+except ImportError:
+    _native = None
+#: The native fit of cascades (``native/render_core``, ``shadow.rs``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``.
+NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
 
 Vec3 = Sequence[float] | np.ndarray
 Matrix4 = np.ndarray
@@ -196,6 +204,11 @@ def frustum_corners_world(camera_view: Matrix4, camera_projection: Matrix4,
     (8, 3) array. Used to fit cascade shadow frusta tightly to what the camera
     sees.
     """
+    if NATIVE is not None:
+        found = NATIVE.frustum_corners_world(
+            np.ascontiguousarray(camera_view, dtype='d'), np.ascontiguousarray(camera_projection, dtype='d'), float(near_frac), float(far_frac))
+        if found is not None:
+            return np.asarray(found)
     inv = np.linalg.inv((camera_view.astype('d') @ camera_projection.astype('d')))
     clip = _CLIP_CORNERS.copy()
     clip[:4, 2] = near_frac * 2.0 - 1.0
@@ -297,6 +310,11 @@ def directional_cascade(light_dir: Vec3, corners_world: np.ndarray,
     """
     corners = np.asarray(corners_world, dtype='d')
     snapped = bool(texel_snap and texel_snap > 0)
+    if NATIVE is not None and corners.shape == (8, 3) and (caster_bounds is None or np.ndim(caster_bounds) == 3):
+        boxes = None if caster_bounds is None else np.ascontiguousarray(caster_bounds, dtype='d')
+        made = NATIVE.directional_cascade(np.ascontiguousarray(corners), tuple(float(v) for v in tuple(light_dir)[:3]),
+                                          float(texel_snap) if snapped else 0.0, boxes)
+        return made[0], made[1]
     if snapped:
         center, radius = enclosing_sphere(corners)
     else:

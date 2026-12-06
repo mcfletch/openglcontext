@@ -25,7 +25,7 @@ from typing import Any, NamedTuple, Optional, cast
 
 import numpy as np
 
-from OpenGLContext.passes import webgpuscene
+from OpenGLContext.passes import webgpuprepare, webgpuscene
 from OpenGLContext.render.device import Buffer, BufferUsage, Device, RayGeometry, RayPlacement, Texture
 from OpenGLContext.scenegraph.meshpool import RangeAllocator
 
@@ -123,9 +123,9 @@ def hit_record(material: HitMaterial, first_vertex: int, first_index: int, place
     return factors.tobytes() + words.tobytes() + rows.tobytes()
 
 
-def hit_vertices(arrays: Any) -> np.ndarray:
-    """``arrays`` (:class:`ComposedArrays`) as the ``(n, 14)`` floats a hit interpolates."""
-    packed, count, _indices = webgpuscene.vertex_data(arrays)
+def hit_vertices(arrays: Any, packed_data: Optional[tuple[bytes, int, np.ndarray]] = None) -> np.ndarray:
+    """``arrays`` (:class:`ComposedArrays`) as the ``(n, 14)`` floats a hit interpolates, from their packed vertices where those are at hand."""
+    packed, count, _indices = packed_data or webgpuscene.vertex_data(arrays)
     rows = np.zeros((count, VERTEX_FLOATS), np.float32)
     rows[:, :12] = np.frombuffer(packed, np.float32).reshape(count, -1)
     second = arrays.attributes.get('TEXCOORD_1')
@@ -399,6 +399,7 @@ class FrameRays:
 
     def __init__(self, device: Device, white: Optional[Texture] = None) -> None:
         self.device = device
+        webgpuprepare.hit_rows_wanted = True
         self.scene = device.create_ray_scene()
         self.scene.build_seconds = BUILD_SECONDS
         #: Counts the changes of the scene, the buffers and the table, so that a bind group naming them is made again.
@@ -531,7 +532,12 @@ class FrameRays:
         """The hit vertices of ``mesh`` and its indices."""
         rows = self._vertices.get(mesh)
         if rows is None:
-            rows = self._vertices[mesh] = hit_vertices(mesh.arrays)
+            rows = getattr(mesh, 'hit_rows', None)
+            if rows is None:
+                rows = hit_vertices(mesh.arrays)
+            else:
+                mesh.hit_rows = None
+            self._vertices[mesh] = rows
         geometry = self.geometry(mesh)
         assert geometry is not None
         return rows, np.asarray(geometry.indices, dtype=np.uint32)

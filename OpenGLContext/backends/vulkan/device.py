@@ -436,11 +436,13 @@ class VulkanDevice(Device):
     # -- resources ------------------------------------------------------------------------
 
     def create_buffer(self, usage: BufferUsage, size: int = 0, data: Any = None,
-                      device_address: bool = False, extra_usage: int = 0) -> VulkanBuffer:
+                      device_address: bool = False, extra_usage: int = 0, clear: bool = True) -> VulkanBuffer:
         """A host-visible buffer of ``size`` bytes, or of ``data``'s size holding ``data``.
 
         ``device_address`` makes :attr:`VulkanBuffer.address` readable by shaders, and
-        ``extra_usage`` adds ``VkBufferUsageFlags`` the interface has no name for.
+        ``extra_usage`` adds ``VkBufferUsageFlags`` the interface has no name for.  The bytes
+        after ``data`` are zero unless ``clear`` is false, which leaves them as the memory held,
+        for a buffer the device fills before anything reads it.
         """
         self.alive()
         payload = None if data is None else _bytes_of(data)
@@ -448,7 +450,7 @@ class VulkanDevice(Device):
             size = max(size, len(payload))
         if size <= 0:
             raise ValueError('a buffer needs a size or data')
-        return VulkanBuffer(self, size, usage, device_address, extra_usage, payload)
+        return VulkanBuffer(self, size, usage, device_address, extra_usage, payload, clear)
 
     def enlarge_buffer(self, old: VulkanBuffer, size: int) -> VulkanBuffer:
         """A buffer of ``size`` bytes that begins with what ``old`` holds, copied on the device; the bytes after are not cleared."""

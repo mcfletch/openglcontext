@@ -295,6 +295,8 @@ class _Mesh:
     pooled: Optional[webgpumeshpool.Range] = None
     #: What is added to each index of a draw, and the first index drawn: the mesh's place on its page.
     base_vertex = first_index = 0
+    #: The vertices as a ray hit reads them, made ahead of the frame, which the ray scene takes once.
+    hit_rows: Optional[np.ndarray] = None
 
     def __init__(self, device: Device, arrays: Any, packed: Optional[tuple] = None, skin: Optional[bytes] = None,
                  fog: Optional[np.ndarray] = None, estimate: bool = True, pooled: Optional[webgpumeshpool.Range] = None) -> None:
@@ -362,7 +364,7 @@ class _Mesh:
     def of(cls, device: Device, ready: 'webgpuprepare.Triangles') -> '_Mesh':
         """The mesh of a ``PBRMesh``'s triangles made ready before the frame."""
         made = cls(device, ready.arrays, ready.packed, estimate=False)
-        made._extras_data, made._corners = ready.extras, ready.corners
+        made._extras_data, made._corners, made.hit_rows = ready.extras, ready.corners, ready.hit
         return made
 
     @classmethod
@@ -378,7 +380,7 @@ class _Mesh:
         else:
             made._extras = found.page.extras
         if ready is not None:
-            made._corners = ready.corners
+            made._corners, made.hit_rows = ready.corners, ready.hit
         return made
 
     def line_buffers(self) -> tuple[Buffer, Buffer]:
