@@ -12,7 +12,8 @@ and its intensity that area, so a point at distance ``d`` facing the shape is li
 irradiance there with the cosine terms averaged.  A shape much longer than it is wide is split along its length into up to
 :data:`MAX_PARTS` lights of an equal share each, so that a strip is lit along its length.  Each light's source radius, which a
 sampled shadow ray is aimed within, is half the larger of a part's length and the shape's greatest cross-section; the attenuation
-floor is that radius squared, which keeps a point beside the shape from being lit more than a point on it.
+floor is the square of twice that radius, so a point nearer a light than its part is long is lit as if it were that far off, which keeps
+the lights of a strip from showing as spots on a surface beside it.
 
 Everything here is NumPy over columns and names no device.
 """
@@ -62,7 +63,7 @@ class Emitters:
         rows[:, KIND] = _POINT
         rows[:, INTENSITY] = self.intensity * scale * scale
         rows[:, RADIUS] = 0.0
-        rows[:, FLOOR] = (self.source * scale) ** 2
+        rows[:, FLOOR] = (2.0 * self.source * scale) ** 2
         rows[:, COLOUR] = self.colour
         rows[:, AMBIENT] = 0.0
         rows[:, POSITION] = (np.concatenate([self.position, np.ones((len(self), 1))], axis=1) @ view)[:, :3]
