@@ -357,6 +357,7 @@ Its limits:
 - Skinned meshes, water and other shapes moved in their vertex stage are not in the ray scene, so they are not reflected, and a sheet
   does not reflect another.
 - The medium is ``MEDIA['water']`` for every sheet; changing its fields changes them all.
+- Temporal anti-aliasing reprojects a pixel of the sheet with the motion of the opaque surface under it, as it does for a blended sheet.
 
 .. _media:
 
@@ -645,6 +646,16 @@ grass basin, with a jetty, a brazier and a campfire tagged as
 
 Demo: a canal at dusk
 ---------------------
+
+.. figure:: images/demos/water_demo_canal.jpg
+   :alt: A canal at dusk between cobbled quays, with a stone arch bridge strung with coloured bulbs, brick houses with lit windows, a lamp on the quay and a moored boat, all reflected in rippled water
+
+   ``oglc-water-demo``: the canal at dusk, drawn at 1280 by 720 on a software Vulkan device with the traced options on.
+
+.. figure:: images/demos/water_demo_boat.jpg
+   :alt: A moored boat with a teal hull and a lit cabin beside a bridge, a white foam line where the hull meets the water
+
+   The moored boat: foam at the waterline, the lit windows and the bridge's arch in the water.
 
 ``oglc-water-demo`` opens a stone-walled canal at dusk on ``api='vulkan'``: cobbled quays over walls of dressed stone, brick houses
 with lit windows, a stone arch bridge strung with coloured bulbs, lamps along the quays and a moored boat with a varnished hull, a cabin and
