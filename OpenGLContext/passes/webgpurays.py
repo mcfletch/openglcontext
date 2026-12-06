@@ -43,6 +43,9 @@ SEEN = 2
 #: The seconds a frame spends making the structures of new geometry: the rest are made in the frames after it, and rays miss them until then.
 BUILD_SECONDS = 0.003
 
+#: The vertices of meshes new to the hit buffers that a frame takes in, and at least one mesh: the rest come in the frames after it.
+NEW_VERTICES = 120_000
+
 #: The textures a frame's hit records read from, the first of them white: ``HIT_TEXTURES`` of rt_reflect.slang.
 HIT_TEXTURES = 1024
 #: The floats of a vertex a hit reads: position, normal, first coordinates, colour, second coordinates.
@@ -335,6 +338,10 @@ class FrameRays:
         self._vertices: weakref.WeakKeyDictionary[Any, np.ndarray] = weakref.WeakKeyDictionary()
         self._meshes = _HitMeshes(device)
         self._held: Optional[_HitRecords] = None
+        #: The vertices of the meshes a frame takes in as new, the meshes it took in, and how many it left for the frames after it.
+        self._arrived = 0
+        self._arrivals: weakref.WeakSet[Any] = weakref.WeakSet()
+        self.waiting = 0
         #: The mask and data of each placement of the scene as it was last set, by its geometry and matrix.
         self._placed: Optional[dict[tuple[RayGeometry, bytes], tuple[int, int]]] = None
         self._placements: dict[tuple[RayGeometry, bytes, int, int], RayPlacement] = {}
@@ -385,6 +392,8 @@ class FrameRays:
         """
         placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]] = {}
         wanted: dict[tuple[Any, ...], None] = {}
+        self._arrived = 0
+        self.waiting = 0
         if fixed is not None:
             held = self._fixed
             if held is None or held[0] != fixed.token or held[1] != (seen is not None):
@@ -392,6 +401,9 @@ class FrameRays:
                 held_wanted: dict = {}
                 self._gather(fixed.casters(), fixed.seen() if seen is not None else None, held_placed, held_wanted)
                 held = self._fixed = (fixed.token, seen is not None, held_placed, held_wanted)
+                if self.waiting:
+                    # What was left out is asked for again by the next frame, not kept out until the token moves.
+                    self._fixed = None
             placed.update(held[2])
             wanted.update(held[3])
         self._gather(casters, seen, placed, wanted)
@@ -423,6 +435,8 @@ class FrameRays:
             geometry = self.geometry(mesh)
             if geometry is None:
                 continue
+            if material is not None and not self._admitted(mesh, geometry):
+                continue
             entry = None
             if material is not None:
                 entry = (mesh, *material)
@@ -431,6 +445,17 @@ class FrameRays:
             mask, _found = placed.get(key, (0, None))
             if not mask & SEEN:
                 placed[key] = (mask | SEEN, entry)
+
+    def _admitted(self, mesh: Any, geometry: RayGeometry) -> bool:
+        """Whether reflections may show ``mesh`` this frame: it is in the hit buffers, or the frame has taken in few enough new vertices."""
+        if mesh in self._meshes.starts or mesh in self._arrivals:
+            return True
+        if self._arrived and self._arrived + len(geometry.positions) > NEW_VERTICES:
+            self.waiting += 1
+            return False
+        self._arrived += len(geometry.positions)
+        self._arrivals.add(mesh)
+        return True
 
     def _read(self, mesh: Any) -> tuple[np.ndarray, np.ndarray]:
         """The hit vertices of ``mesh`` and its indices."""
