@@ -63,3 +63,37 @@ def test_shapes_with_no_static_yet_are_made_while_the_others_are_rebuilt_each_fr
             drawn_image(context)
             counts.append(len(webgpu_pass(context).prepare(context).draws_of_shapes))
         assert counts[-1] == SHAPES, counts
+
+
+def test_an_offscreen_run_goes_on_while_shapes_are_still_being_prepared(monkeypatch):
+    """A capture is not taken of a scene the pass has prepared a few shapes of: the loop is asked for frames until it has them all."""
+    children, _materials = field()
+    monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
+    monkeypatch.setattr(webgpupass, 'STATIC_FREE', 4)
+    with scene_context(children, size=(64, 64), api='vulkan', software=True, ibl='off') as context:
+        drawn_image(context)
+        assert context.wantsMoreFrames()
+        frames = 1
+        while context.wantsMoreFrames() and frames < 100:
+            drawn_image(context)
+            frames += 1
+        assert not context.wantsMoreFrames()
+        assert len(webgpu_pass(context).prepare(context).draws_of_shapes) == SHAPES
+
+
+def test_an_offscreen_run_ends_while_a_field_of_each_shape_is_set_each_frame(monkeypatch):
+    """Shapes remade each frame are in the frame, so they are not shapes the run waits for."""
+    children, materials = field()
+    monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
+    monkeypatch.setattr(webgpupass, 'STATIC_FREE', 4)
+    with scene_context(children, size=(64, 64), api='vulkan', software=True, ibl='off') as context:
+        frames = 0
+        while frames < 100:
+            for material in materials:
+                material.roughness = 0.5 + 0.001 * frames
+            drawn_image(context)
+            frames += 1
+            if not context.wantsMoreFrames():
+                break
+        assert not context.wantsMoreFrames()
+        assert len(webgpu_pass(context).prepare(context).draws_of_shapes) == SHAPES

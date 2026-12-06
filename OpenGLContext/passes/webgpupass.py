@@ -643,6 +643,8 @@ class _BuildBudget:
         self.built = [0, 0]
         self.spent = [0.0, 0.0]
         self.deferred = 0
+        #: How many of the deferred shapes have no static at all, so are not in the frame.
+        self.unbuilt = 0
 
     def allows(self, remake: bool = False) -> bool:
         """Whether another static may be made now, a new shape's or a remade one's; counts the shape left for a later frame where not."""
@@ -651,6 +653,8 @@ class _BuildBudget:
         if self.built[part] < self.free * share or self.spent[part] < self.seconds * share:
             return True
         self.deferred += 1
+        if not remake:
+            self.unbuilt += 1
         return False
 
     def spend(self, seconds: float, remake: bool = False) -> None:
@@ -3399,6 +3403,7 @@ class WebGPUPass:
                 if holding and self.storable(static, shape):
                     if entry is None and holds_some and self._frames % HOLD_EVERY:
                         budget.deferred += 1
+                        budget.unbuilt += 1
                         continue
                     entry = self._store.hold(shape, static, matrix, (
                         static.mesh.pooled.page, self.run_resources(device, static), static.mapping, static.extras, static.cull,
@@ -3417,6 +3422,9 @@ class WebGPUPass:
                 for node in static.generated:
                     if self.generated_schedule().request(node, path):
                         self.request_redraw()
+        notice = getattr(self.context, 'notePreparing', None)
+        if notice is not None:
+            notice(budget.unbuilt)
         if budget.deferred:
             self.request_redraw()
         elif settled is None and holding and not drawn and self._changes.generation == started:

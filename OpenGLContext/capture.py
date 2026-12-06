@@ -123,13 +123,14 @@ class SettleCapture:
         self._quiet = 0
 
     def frames_still_wanted(self) -> int:
-        """The frames the context says its resolve over time (``temporalAA``) still wants, or 0.
+        """The frames the context says its resolve over time (``temporalAA``) still wants, and the shapes its pass has still to prepare, or 0.
 
         A history takes several frames to reach the picture a still camera converges on, so a frame
         read before then differs from the one a viewer settles on.
         """
         wanted = getattr(self.context, 'framesToConverge', None)
-        return int(wanted()) if callable(wanted) else 0
+        preparing = getattr(self.context, 'shapesPreparing', None)
+        return (int(wanted()) if callable(wanted) else 0) + (int(preparing()) if callable(preparing) else 0)
 
     def tick(self) -> bool:
         """Advance one frame; capture + return True when settled, else False."""
