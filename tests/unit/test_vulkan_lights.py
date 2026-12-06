@@ -113,6 +113,19 @@ class TestManyLights:
         assert np.abs(picture - plain).max() > 20
 
 
+class TestTracedReflections:
+    def test_a_hit_is_lit_by_the_lights_past_the_eighth(self):
+        """The mirror reflects a wall that no screen shows, which only the lights after the eighth reach."""
+        lit = mean_of(scenes.mirror_hall(4), 6, rayTracedReflections=True)
+        dark = mean_of(scenes.mirror_hall(0), 6, rayTracedReflections=True)
+        middle = (slice(SIZE[1] // 3, 2 * SIZE[1] // 3), slice(SIZE[0] // 3, 2 * SIZE[0] // 3))
+        assert lit[middle].mean() > dark[middle].mean() + 10
+
+    def test_the_lights_of_a_hit_that_has_eight_or_fewer_are_all_summed(self):
+        view = planned_lights(scenes.mirror_hall(0), rayTracedReflections=True)
+        assert view.count == 8
+
+
 class TestSampledShadows:
     def occluded(self, count=12):
         """Twelve lights of three metres' reach over boxes that shadow them."""

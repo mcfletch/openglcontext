@@ -1308,6 +1308,8 @@ class WebGPUPass:
         self._zone_buffer: Optional[Buffer] = None
         #: The lights of the frame and the tile lists of its views (:mod:`~OpenGLContext.passes.webgpulightstore`), made with the first frame.
         self._light_store: Optional[webgpulightstore.LightStore] = None
+        #: The scene's lamps as rows of the light buffer, kept from frame to frame.
+        self._lamp_table = webgpuscene.LampTable(webgpushadow.light_token)
         #: Which layer of the probe each zone's environment is in, the cube each capturing zone is drawn into, the zone being captured
         #: now, the cubes the probe's arrays are made to hold, and the nodes the zones hide from the frame's camera.
         self._zone_layers: Optional[webgpuzones.ProbeLayers] = None
@@ -2333,14 +2335,13 @@ class WebGPUPass:
         if part is not None and part.view.style.wireframe:
             self._wire = 'line'
         ambient = webgpuscene.scene_ambient(context, x3d_lit)
-        lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), model_view)) for node, path in walked.lights]
+        lamps = [(node, path, None) for node, path in walked.lights]
         headlight = webgpuscene.has_headlight(len(lamps), x3d_lit, navigation)
-        slots: dict[int, int] = {}
-        lights = webgpuscene.light_records(lamps, headlight, slots)
+        lights, slots = self._lamp_table.rows(walked.lights, headlight, model_view)
         shadowing = renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True))
         dedicated = webgpurayshadows.casting_mask(lamps, slots)
         if self._traced:
-            lights = webgpurayshadows.sampled_records(lamps, slots, lights, dedicated)
+            webgpurayshadows.mark_sampled(lamps, slots, lights, dedicated)
         if self._main_part and shadowing:
             self._ray_mask = dedicated
         # A light whose ``global`` is false lights only the descendants of its parent: each draw is told the lights it is outside.
@@ -2437,7 +2438,7 @@ class WebGPUPass:
             lit_exposure, tonemapping.operator_code(shown.operator), tonemapping.color_space_code(shown.color_space) != 0,
             shown.document,
             fog if binding.current_path([p for _n, p in walked.fogs]) is not None else instancedgl.DEFAULT_FOG,
-            size if resolved_at is None else resolved_at, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=webgpulights.strongest(lights, webgpuscene.LAYER_LIGHTS),
+            size if resolved_at is None else resolved_at, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=webgpulights.strongest_rows(lights, webgpuscene.LAYER_LIGHTS),
             window_height=target_size[1],
             origin=(0, 0) if part is None else (int(part.rect[0]), int(part.rect[1])), scopes=self._scopes, clips=self._clips, view=None if part is None else part.view,
             fog_bound=binding.current_path([p for _n, p in walked.fogs]) is not None)

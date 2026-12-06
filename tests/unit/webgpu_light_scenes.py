@@ -65,3 +65,20 @@ def neon_street():
         Transform(translation=(-1.2, 0.5, 0.2), children=[Shape(geometry=Box(size=(1.0, 1.0, 1.0)), appearance=stone((0.7, 0.5, 0.4), 0.4))]),
         Transform(translation=(1.5, 0.8, 0.5), children=[Shape(geometry=Box(size=(0.6, 1.6, 0.6)), appearance=stone((0.4, 0.5, 0.7), 0.4))]),
     ]
+
+
+def mirror_hall(near_lights):
+    """A mirror ahead of the camera that reflects a wall behind it, which only the ``near_lights`` point lights at the wall light.
+
+    Eight other lights are too far from the wall to reach it, so the wall is lit only by the lights after the eighth.
+    """
+    far = [PointLight(location=(-9.0 + index, 1.0, -30.0), intensity=3.0, attenuation=(0.0, 0.0, 1.0), radius=1.0) for index in range(8)]
+    near = [PointLight(location=(-1.5 + index, 1.0, 3.5), color=(1.0, 0.9, 0.7), intensity=4.0, attenuation=(0.0, 0.0, 1.0), radius=5.0)
+            for index in range(near_lights)]
+    mirror = Appearance(material=PhysicalMaterial(baseColor=(0.95, 0.95, 0.95), metallic=1.0, roughness=0.04))
+    return [
+        Viewpoint(position=(0.0, 1.0, 0.0), orientation=(0.0, 1.0, 0.0, 0.0)), NavigationInfo(headlight=False),
+        *far, *near,
+        Transform(translation=(0.0, 1.0, -3.0), children=[Shape(geometry=Box(size=(6.0, 3.0, 0.1)), appearance=mirror)]),
+        Transform(translation=(0.0, 1.0, 5.0), children=[Shape(geometry=Box(size=(12.0, 4.0, 0.1)), appearance=stone())]),
+    ]

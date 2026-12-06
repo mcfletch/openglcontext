@@ -17,14 +17,14 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Union
 
 import numpy as np
 
 from OpenGLContext.passes.webgpuscene import NO_TILES, LightRecord
 
 __all__ = ['CUTOFF', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows',
-           'importance', 'importances', 'reach', 'reaches', 'rows_of', 'strongest', 'view_lights']
+           'importance', 'importances', 'reach', 'reaches', 'rows_of', 'strongest', 'strongest_rows', 'view_lights']
 
 #: The side of a tile in pixels; ``TILE_SIZE`` in ``shaders/slang/_lit_frame.slang`` is the same.
 TILE = 32
@@ -97,6 +97,14 @@ def importance(record: LightRecord) -> float:
 def reach(record: LightRecord, cutoff: float = CUTOFF) -> float:
     """:func:`reaches` of one record."""
     return float(reaches(rows_of([record]), cutoff)[0])
+
+
+def strongest_rows(rows: np.ndarray, count: int) -> list[LightRecord]:
+    """The ``count`` most important of the lights ``rows`` as records, in their own order; directional lights count as the most."""
+    if len(rows) <= count:
+        return [LightRecord.from_row(row) for row in rows]
+    ranked = np.lexsort((np.arange(len(rows)), -importances(rows), rows[:, KIND] != _KIND_DIRECTIONAL))
+    return [LightRecord.from_row(rows[at]) for at in sorted(ranked[:count].tolist())]
 
 
 def strongest(records: Sequence[LightRecord], count: int) -> list[LightRecord]:
@@ -252,10 +260,10 @@ def bin_lights(records: Sequence[LightRecord], clip: np.ndarray, area: tuple[flo
     return bin_rows(rows_of(records), clip, area, budget)
 
 
-def view_lights(records: Sequence[LightRecord], clip: np.ndarray, area: tuple[float, float, float, float],
+def view_lights(lights: Union[np.ndarray, Sequence[LightRecord]], clip: np.ndarray, area: tuple[float, float, float, float],
                 tiled_from: Optional[int] = None, more: Optional[np.ndarray] = None) -> ViewLights:
-    """The buffers' contents for a view: ``records`` and the ``more`` rows (:func:`rows_of`) after them, and tile lists where there are more than ``tiled_from`` lights (:data:`TILED_FROM`)."""
-    rows = rows_of(records)
+    """The buffers' contents for a view: ``lights``, records or rows (:func:`rows_of`), and the ``more`` rows after them, and tile lists where there are more than ``tiled_from`` lights (:data:`TILED_FROM`)."""
+    rows = lights if isinstance(lights, np.ndarray) else rows_of(lights)
     if more is not None and len(more):
         rows = np.concatenate([rows, more.astype(np.float32)])
     tiles = bin_rows(rows, clip, area) if len(rows) > (TILED_FROM if tiled_from is None else tiled_from) else None
