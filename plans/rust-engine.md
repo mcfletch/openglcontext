@@ -156,3 +156,9 @@ New shapes are held every 8th frame (`HOLD_EVERY`): 48.3 to 48.4 frames a second
 (+8.6 ms) and ray data (+10 ms) arrive, whatever the per-frame budgets; what an arriving tile costs the render thread
 is the open item, with the one-geometry-pass change for the GPU.
 
+Forest frames over 25 ms were not in the draw: `OnDraw` took 11 ms in them as in the others, and the loop's `idle` and `render`
+phases stretched to 20 to 30 ms while the scatter workers held the interpreter.  `gcpacing.switch_often` (a half-millisecond
+switch interval from 5 ms, set with the collector pacing once a world has settled) took the forest's longest frame from 150 to
+210 ms to 77 to 89 ms and its frames over 50 ms from 8 to 10 to 4 to 6; the forest holds 68 to 70 frames a second (one run 76.5, median
+10.4 ms) with p99 34.8 to 35.6 ms and 52 to 57 of 4100 frames over 33 ms.  Town 49.1.
+
