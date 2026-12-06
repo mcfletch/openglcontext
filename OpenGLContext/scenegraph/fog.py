@@ -22,7 +22,7 @@ Reference:
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 from vrml import field
@@ -47,6 +47,10 @@ FOG_LINEAR = 2
 
 #: VRML97 ``EXPONENTIAL``: hangs back, then closes in, gone at the range.
 FOG_EXPONENTIAL = 3
+
+#: The optical depth ``extinction * visibilityRange`` volumetric fog takes where a Fog has no extinction of its own:
+#: a surface at the visibility range keeps ``exp(-4)``, 2 per cent, of its light.
+EXTINCTION_AT_RANGE = 4.0
 
 #: ``fogType`` as the specification spells it, to the code the shader takes.
 FOG_TYPES = {'LINEAR': FOG_LINEAR, 'EXPONENTIAL': FOG_EXPONENTIAL}
@@ -84,6 +88,17 @@ class FogCurve(object):
         return (red, green, blue)
 
 
+class VolumetricMedium(NamedTuple):
+    """What volumetric fog scatters in: extinction in 1/m, scattering colour, anisotropy, ambient radiance, falloff in 1/m above a height in m."""
+
+    extinction: float
+    color: tuple[float, float, float]
+    anisotropy: float
+    ambient: float
+    height_falloff: float
+    base_height: float
+
+
 class Fog(FogCurve, basenodes.Fog):
     """A volume of coloured haze the camera is standing in.
 
@@ -95,6 +110,25 @@ class Fog(FogCurve, basenodes.Fog):
 
     PROTO = 'Fog'
     bound = bindable.bound_field()
+    #: The metadata set an X3D document carries the fields X3D's node lacks in
+    #: (`vrml.x3d.extension`).
+    x3dExtension = 'OpenGLContext'
+
+    #: The medium of volumetric fog (``volumetricFog`` on the context's definition), in this node's own coordinates:
+    #: the extinction at ``baseHeight`` in 1/m, where 0 takes it from ``visibilityRange`` as ``4 / visibilityRange``,
+    #: so that a surface at the visibility range keeps 2 per cent of its light.
+    extinction = field.newField('extinction', 'SFFloat', 1, 0.0)
+    #: The Henyey-Greenstein anisotropy of the medium's scattering, -1 to 1: 0 scatters evenly, positive scatters
+    #: toward where the light is going, which makes the shafts of a light seen against its glare.
+    anisotropy = field.newField('anisotropy', 'SFFloat', 1, 0.4)
+    #: The radiance, in the units of a light's intensity, that the medium scatters evenly from every direction,
+    #: tinted by ``color``.
+    ambientIntensity = field.newField('ambientIntensity', 'SFFloat', 1, 0.1)
+    #: How fast the extinction falls above ``baseHeight``, in 1/m: it is multiplied by ``exp(-heightFalloff * h)``
+    #: for h metres above it. 0 is a medium of one density at every height.
+    heightFalloff = field.newField('heightFalloff', 'SFFloat', 1, 0.0)
+    #: The height the medium has its full extinction at and below, along the up axis (y).
+    baseHeight = field.newField('baseHeight', 'SFFloat', 1, 0.0)
 
     UI_HINTS = {
         'color': {'label': 'Colour'},
@@ -102,7 +136,33 @@ class Fog(FogCurve, basenodes.Fog):
                             'maximum': 1000.0, 'step': 1.0},
         'fogType': {'label': 'Fade', 'options': ('LINEAR', 'EXPONENTIAL'),
                     'optionLabels': ('Steady', 'Closing in')},
+        'extinction': {'label': 'Extinction (1/m)', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.001},
+        'anisotropy': {'label': 'Anisotropy', 'minimum': -0.99, 'maximum': 0.99, 'step': 0.05},
+        'ambientIntensity': {'label': 'Ambient light', 'minimum': 0.0, 'maximum': 10.0, 'step': 0.05},
+        'heightFalloff': {'label': 'Height falloff (1/m)', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.005},
+        'baseHeight': {'label': 'Base height (m)', 'step': 1.0},
     }
+
+    def volumetricMedium(self, matrix: Any) -> Optional[VolumetricMedium]:
+        """The medium volumetric fog scatters in, from a world matrix.
+
+        Extinction and falloff are per metre of the world and the base height is a world height, so a transform above
+        the node scales them as it scales ``visibilityRange``. None where the node has neither an extinction nor a
+        visibility range.
+        """
+        scale = _scale_of(matrix)
+        extinction = float(self.extinction)
+        if extinction <= 0.0:
+            visibility = float(self.visibilityRange) * scale
+            if visibility <= 0.0:
+                return None
+            extinction = EXTINCTION_AT_RANGE / visibility
+        else:
+            extinction = extinction / max(scale, 1e-9)
+        base = float(np.asarray(matrix, dtype='d')[3, 1]) + float(self.baseHeight) * scale
+        return VolumetricMedium(
+            extinction, self._color(), min(max(float(self.anisotropy), -0.99), 0.99), max(float(self.ambientIntensity), 0.0),
+            max(float(self.heightFalloff), 0.0) / max(scale, 1e-9), base)
 
 
 class LocalFog(FogCurve, x3d.LocalFog):
