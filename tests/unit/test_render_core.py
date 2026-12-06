@@ -21,6 +21,7 @@ class Mesh:
 
 class Static:
     volume = None
+    stored_tail = None
 
     def __init__(self, tail, mesh):
         self.tail, self.mesh = tail, mesh

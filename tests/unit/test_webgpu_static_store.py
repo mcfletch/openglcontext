@@ -270,3 +270,18 @@ def test_the_picture_that_arrives_late_is_found_within_the_frames_between_asks()
             picture = drawn(context, 1)
         assert picture[..., 0].max() > 100 and picture[..., 2].max() < 60
         assert store.find(shape) is not None
+
+
+@pytest.mark.parametrize('definition', [{}, {'rayTracedReflections': True}], ids=['plain', 'traced'])
+def test_a_tabled_shape_drawn_one_at_a_time_has_no_row_in_its_state_slot(monkeypatch, definition):
+    """The row of the table a stored draw reads its maps from is the store's: a frame that draws the shape without the store reads its state slot as 0."""
+    monkeypatch.setenv('OPENGLCONTEXT_MAP_TABLE', '1')
+    renderoptions.reset_env_cache()
+    with scene_context(textured_field(), size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
+        held = drawn(context)
+        assert len(webgpu_pass(context)._stored_runs) == 1
+        monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+        context.getSceneGraph().children = context.getSceneGraph().children[:]
+        single = drawn(context, 3)
+        assert len(webgpu_pass(context)._stored_runs) == 0
+    assert np.abs(held - single).max() <= 1
