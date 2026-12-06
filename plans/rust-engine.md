@@ -132,3 +132,15 @@ passes cost 2.4 ms each that does not scale with pixels (triangle rate; the view
 triangles) and 2.1 ms each that does.  One geometry pass in place of two, and a triangle budget by
 distance, are the changes that move it.
 
+Then, the town (all ray options, 4K from 1080p): 46.0 frames a second, median 17.8 ms, CPU median 15.5 ms, GPU 18.1 ms,
+p95 40 ms, p99 59 ms (47 and p99 55 with `OPENGLCONTEXT_MIRROR_RAYS=0`).  Two changes since the last figure:
+tile detail is judged at the height the scene is drawn at (`drawingsize.configured_scale`: a tileset refined for a
+2160-row window while 1080 rows were drawn drew about twice the geometry; 39.9 to 44.4 frames a second), and the Vulkan
+device makes its barriers and attachment descriptions once (44 to 46).
+
+What is left in the town is the 10% of frames, 33 to 150 ms, in which tiles arrive: statics, ray hit data, ray structures,
+shadow casters and the mirror view all cost more together; tightening the per-frame budgets 4x does not shorten them, so
+the cost is in how much work a tile is, not in how it is divided.  The tile loader (about 0.3 s a tile in Python, on its
+own threads) holds the interpreter lock for part of that.  GPU: 18.1 ms; the mirror pass (14 ms on the frames that draw it)
+and the two geometry passes are the large parts.
+
