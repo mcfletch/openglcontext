@@ -96,7 +96,7 @@ from OpenGLContext.scenegraph.textureprojector import projector_matrix
 from OpenGLContext.scenegraph.physicalmaterial import two_sided
 from OpenGLContext.scenegraph.lightmap import lightmap_strength
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
-from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+from OpenGLContext.scenegraph.pbrmesh import LINE_LOOP, LINE_STRIP, LINES, POINTS, PBRMesh
 from vrml.x3d import binding
 from vrml.x3d import nodes as x3dnodes
 from vrml.x3d.scene import X3DScene
@@ -4952,10 +4952,18 @@ class WebGPUPass:
         return layers, (held_array, self.sampler_for(device, state))
 
     def stream_static(self, device: Device, shape: Any) -> Optional[_Static]:
-        """The static of a shape's lines or points, or None where its geometry is neither."""
+        """The static of a shape's lines or points, or None where its geometry is neither.
+
+        A mesh of glTF's lines or points is drawn as the line set or point set it is written as.
+        """
         geometry = shape.geometry
         solid = webgpuscene.solid_colour(shape)
-        if getattr(geometry, '_expand_line_vertices', None) is not None:
+        stream = webgpuscene.mesh_stream_vertices(geometry, solid) if isinstance(geometry, PBRMesh) else None
+        made: Optional[tuple[bytes, int]]
+        if stream is not None:
+            kind, data, count = stream
+            made = (data, count)
+        elif getattr(geometry, '_expand_line_vertices', None) is not None:
             made = webgpuscene.line_vertices(geometry, solid)
             kind = 'line'
             appearance = shape.drawnAppearance
@@ -4977,7 +4985,9 @@ class WebGPUPass:
                        'metallic': 0.0, 'roughness': 1.0}
             static.tail = webgpuscene.object_tail(factors, 1.0, False, False)
         else:
-            size = webgpuscene.point_size_of(geometry, getattr(shape.drawnAppearance, 'pointProperties', None))
+            properties = getattr(shape.drawnAppearance, 'pointProperties', None)
+            size = (drawproperties.point_size(properties) if isinstance(geometry, PBRMesh)
+                    else webgpuscene.point_size_of(geometry, properties))
             static.tail = webgpuscene.point_tail(size)
         return static
 
