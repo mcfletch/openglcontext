@@ -200,6 +200,30 @@ def test_geometry_past_the_frames_build_time_is_placed_by_the_frames_after(rays,
     assert rays.serial == serial
 
 
+def test_meshes_past_the_frames_new_vertices_are_shown_by_the_frames_after(rays, monkeypatch):
+    monkeypatch.setattr(webgpurays, 'NEW_VERTICES', 3)
+    meshes = [Mesh() for _ in range(4)]
+    seen = [(mesh, place(number), material()) for number, mesh in enumerate(meshes)]
+    waiting = []
+    for _ in range(5):
+        rays.update([], list(seen))
+        waiting.append(rays.waiting)
+    assert waiting == [3, 2, 1, 0, 0]
+    assert len(rays._placed) == 4
+
+
+def test_fixed_placements_left_out_for_want_of_room_are_asked_for_again(rays, monkeypatch):
+    monkeypatch.setattr(webgpurays, 'NEW_VERTICES', 3)
+    meshes, shown, calls = [Mesh() for _ in range(3)], material(), []
+
+    def fixed():
+        return webgpurays.Fixed(1, lambda: [], lambda: calls.append(1) or [(mesh, place(number), shown) for number, mesh in enumerate(meshes)])
+
+    for _ in range(4):
+        rays.update([], [], fixed())
+    assert rays.waiting == 0 and len(calls) == 3 and len(rays._placed) == 3
+
+
 def test_what_moves_is_placed_again(rays):
     mesh, shown = Mesh(), material()
     rays.update([], [(mesh, place(0), shown)])

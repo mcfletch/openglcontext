@@ -15,11 +15,13 @@ class Mesh:
     def __init__(self, count, first, base):
         self.index_count, self.first_index, self.base_vertex = count, first, base
 
-    def sphere(self):
+    def sphere(self, volume=None):
         return (0.0, 0.5, 0.0, 1.5)
 
 
 class Static:
+    volume = None
+
     def __init__(self, tail, mesh):
         self.tail, self.mesh = tail, mesh
 

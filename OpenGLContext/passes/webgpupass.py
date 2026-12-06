@@ -328,9 +328,23 @@ class _Mesh:
         self._positions = (None if arrays is not None or packed is None
                            else np.frombuffer(packed[0], dtype=np.float32).reshape(self.vertex_count, -1)[:, :3])
 
-    def sphere(self) -> tuple[float, float, float, float]:
-        """The centre and radius of a sphere that holds the mesh's vertices; a radius too large to leave the mesh out of any view where it has none to measure."""
+    def sphere(self, volume: Any = None) -> tuple[float, float, float, float]:
+        """The centre and radius of a sphere that holds the mesh's vertices; a radius too large to leave the mesh out of any view where it has none to measure.
+
+        ``volume`` is a bounding volume of the mesh's geometry where one is kept (the loader makes it), which is read in place of the vertices.
+        """
         found = self._sphere
+        if found is None and volume is not None:
+            try:
+                corners = np.asarray(volume.getPoints(), dtype=np.float64).reshape(-1, 4)[:, :3]
+            except (AttributeError, ValueError):
+                corners = None
+            if corners is not None and len(corners):
+                low, high = corners.min(axis=0), corners.max(axis=0)
+                centre = (low + high) / 2.0
+                radius = float(np.linalg.norm(high - low) / 2.0)
+                if np.isfinite(centre).all() and np.isfinite(radius):
+                    found = self._sphere = (float(centre[0]), float(centre[1]), float(centre[2]), radius)
         if found is None:
             positions = None if self.arrays is None else self.arrays.attributes.get('POSITION')
             found = (0.0, 0.0, 0.0, 1e30)
@@ -604,8 +618,8 @@ class _Found:
 
 #: The seconds a frame spends making the statics of shapes it has not drawn before, once it has made :data:`STATIC_FREE` of them: the shapes of
 #: a tile that arrives are drawn over the frames that follow, not in one.
-STATIC_SECONDS = 0.008
-STATIC_FREE = 32
+STATIC_SECONDS = 0.004
+STATIC_FREE = 16
 
 
 class _BuildBudget:
@@ -656,6 +670,8 @@ class _Static:
         self.weighted = False
         #: The draw of the back faces with the appearance's back material, where it has one and the geometry is not solid.
         self.back: Optional[_Static] = None
+        #: The shape's bounding volume where it has one with points, and whether it has, which lets the frame's projection be trimmed.
+        self.volume: Any = None
         #: Whether the shape has a bounding volume, which lets the frame's projection be trimmed.
         self.bounded = False
         #: Whether the shape is drawn into the shadow maps (``shadowmath.casts_shadow``), which a field of it or of its material changes.
@@ -1216,6 +1232,8 @@ class WebGPUPass:
         self._no_atlas: Optional[Texture] = None
         self._reading_atlas: Optional[Texture] = None
         self._cull: Optional[np.ndarray] = None
+        #: The frame number, the store's entry of each shape found for it and the matrices asked, which the views of the frame share.
+        self._frame_entries: Optional[tuple[int, dict[Any, webgpustore.Entry], list[Any]]] = None
         #: The planes of the frustum of the view being prepared, outside which the static store's shapes are left out; None for none left out.
         self._view_planes: Optional[np.ndarray] = None
         self._sources: Optional[tuple[Any, Any, Any, bool]] = None
@@ -1313,7 +1331,7 @@ class WebGPUPass:
         elif main.traced_occlusion:
             seen = ((mesh, world, None) for mesh, world, _material in _reflected(main, self._states, stored=False))
         rays.update(itertools.chain(single, batched), seen, fixed)
-        if rays.scene.pending:
+        if rays.scene.pending or rays.waiting:
             self.request_redraw()
         if self._traced:
             if self._rays is None:
@@ -3191,18 +3209,32 @@ class WebGPUPass:
         # Each shape of the frame is asked of the store: whether it holds an entry made for this place and for the static the shape has now.
         stored, find, static_of = self._stored, self._store.find, self.context.cache.getData
         budget = _BuildBudget(STATIC_SECONDS, STATIC_FREE)
+        # The entries a frame's first view found are the entries of its other views (a mirror's): a shape is asked once a frame.
+        asked = self._frame_entries
+        if asked is None or asked[0] != self._frames or not holding:
+            asked = self._frame_entries = (self._frames, {}, [])
+        known = asked[1]
+        worlds = asked[2]
         for shape, path in shapes:
             if drawn and shape in drawn:
                 continue
+            if hidden and any(node in hidden for node in path):
+                worlds.append(path.transformMatrix())
+                continue
+            entry = known.get(shape)
+            if entry is not None:
+                stored.append(entry)
+                if not entry.static.bounded:
+                    bounded = False
+                continue
             matrix = path.transformMatrix()
             worlds.append(matrix)
-            if hidden and any(node in hidden for node in path):
-                continue
             if holding:
                 entry = find(shape)
                 if entry is not None and entry.matrix is matrix:
                     held = entry.static
                     if static_of(shape, _STATIC_KEY) is held and held.current():
+                        known[shape] = entry
                         stored.append(entry)
                         if not held.bounded:
                             bounded = False
@@ -3220,9 +3252,11 @@ class WebGPUPass:
                     bounded = bounded and self.has_bounds(shape)
             elif static.kind != 'none' and not self.draws_nothing(shape):
                 if holding and self.storable(static, shape):
-                    self._stored.append(self._store.hold(shape, static, matrix, (
+                    entry = self._store.hold(shape, static, matrix, (
                         static.mesh.pooled.page, self.run_resources(device, static), static.mapping, static.extras, static.cull,
-                        static.front_face)))
+                        static.front_face))
+                    known[shape] = entry
+                    self._stored.append(entry)
                     bounded = bounded and static.bounded
                     continue
                 entries.append((shape, static, matrix, path))
@@ -4323,13 +4357,25 @@ class WebGPUPass:
             return None
         began = time.perf_counter()
         made = self.build_static(device, shape)
-        made.bounded = self.has_bounds(shape)
+        made.volume = self.volume_of(shape)
+        made.bounded = made.volume is not None
         made.casts = shapestate.state_of(shape).casts
         holder = cache.holder(shape, made, _STATIC_KEY)
         shapestate.watch(holder, shape)
         if budget is not None:
             budget.spend(time.perf_counter() - began)
         return made
+
+    def volume_of(self, shape: Any) -> Any:
+        """``shape``'s bounding volume where it has one with points, else None."""
+        from OpenGLContext.scenegraph import boundingvolume  # noqa: PLC0415 kept with its use
+
+        try:
+            volume = shape.boundingVolume(self)
+            volume.getPoints()
+        except (AttributeError, boundingvolume.UnboundedObject):
+            return None
+        return volume
 
     def has_bounds(self, shape: Any) -> bool:
         """Whether ``shape`` has a bounding volume with points, which is what the GL pass asks of each shape before it trims its projection."""

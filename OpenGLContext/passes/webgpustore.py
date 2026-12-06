@@ -137,7 +137,7 @@ class StaticStore:
         self._worlds[slot] = entry.world
         self._tails[slot] = np.frombuffer(static.tail, np.float32)
         self._ranges[slot] = (mesh.index_count, mesh.first_index, mesh.base_vertex)
-        self._spheres[slot] = mesh.sphere()
+        self._spheres[slot] = mesh.sphere(static.volume)
         group = self._groups.get(key)
         if group is None:
             if self._spare:
