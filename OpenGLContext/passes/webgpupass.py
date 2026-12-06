@@ -87,7 +87,7 @@ from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.passes import webgputext
 from OpenGLContext.passes import quality
-from OpenGLContext.passes import priming, webgpuprepare
+from OpenGLContext.passes import priming, webgpumeshpool, webgpuprepare
 from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, texturemapping
 from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers
@@ -286,8 +286,13 @@ def texel_bounds(size: tuple[int, int]) -> tuple[float, float, float, float]:
 class _Mesh:
     """A geometry's vertices on the device, with the arrays they were made from."""
 
+    #: Where the mesh is on a shared page (:mod:`~OpenGLContext.passes.webgpumeshpool`), None for a mesh with buffers of its own.
+    pooled: Optional[webgpumeshpool.Range] = None
+    #: What is added to each index of a draw, and the first index drawn: the mesh's place on its page.
+    base_vertex = first_index = 0
+
     def __init__(self, device: Device, arrays: Any, packed: Optional[tuple] = None, skin: Optional[bytes] = None,
-                 fog: Optional[np.ndarray] = None, estimate: bool = True) -> None:
+                 fog: Optional[np.ndarray] = None, estimate: bool = True, pooled: Optional[webgpumeshpool.Range] = None) -> None:
         self.arrays = arrays
         #: Whether a mesh with no tangents is given estimated ones, as GL's procedural meshes are; a ``PBRMesh`` is not.
         self.estimate = estimate
@@ -298,10 +303,15 @@ class _Mesh:
         self._skin_buffer: Optional[Buffer] = None
         data, self.vertex_count, self.indices = packed or webgpuscene.vertex_data(arrays)
         self.index_count = 0 if self.indices is None else len(self.indices)
-        # The triangles are also read as storage by a draw of lines or points.
-        self.vertices = device.create_buffer(BufferUsage.VERTEX | BufferUsage.STORAGE, data=data)
-        self.index_buffer = (None if self.indices is None else device.create_buffer(
-            BufferUsage.INDEX | BufferUsage.STORAGE, data=self.indices))
+        self._own: Optional[tuple[Buffer, Buffer]] = None
+        if pooled is None:
+            # The triangles are also read as storage by a draw of lines or points.
+            self.vertices = device.create_buffer(BufferUsage.VERTEX | BufferUsage.STORAGE, data=data)
+            self.index_buffer = (None if self.indices is None else device.create_buffer(
+                BufferUsage.INDEX | BufferUsage.STORAGE, data=self.indices))
+        else:
+            self.pooled, self.base_vertex, self.first_index = pooled, pooled.base_vertex, pooled.first_index
+            self.vertices, self.index_buffer = pooled.page.vertices, pooled.page.indices
         self._device = device
         self._extras: Optional[Buffer] = None
         #: The second buffer's bytes where they were made ready, until the buffer is made of them.
@@ -318,6 +328,33 @@ class _Mesh:
         made = cls(device, ready.arrays, ready.packed, estimate=False)
         made._extras_data, made._corners = ready.extras, ready.corners
         return made
+
+    @classmethod
+    def in_pool(cls, device: Device, pool: webgpumeshpool.DeviceMeshPool, arrays: Any,
+                ready: 'Optional[webgpuprepare.Triangles]') -> '_Mesh':
+        """The mesh of a static ``PBRMesh``'s ``arrays`` on a page of ``pool``, or with buffers of its own where no page holds it."""
+        packed = ready.packed if ready is not None else webgpuscene.vertex_data(arrays)
+        extras = ready.extras if ready is not None else webgpuscene.vertex_extras(arrays, None, False)
+        found = None if packed[2] is None else pool.add(packed[0], extras, packed[2])
+        made = cls(device, arrays, packed, estimate=False, pooled=found)
+        if found is None:
+            made._extras_data = extras
+        else:
+            made._extras = found.page.extras
+        if ready is not None:
+            made._corners = ready.corners
+        return made
+
+    def line_buffers(self) -> tuple[Buffer, Buffer]:
+        """The vertex and index buffers a draw of the triangles' edges or corners reads as storage, from their first."""
+        if self.pooled is None:
+            assert self.index_buffer is not None
+            return self.vertices, self.index_buffer
+        if self._own is None:
+            data, _count, indices = webgpuscene.vertex_data(self.arrays)
+            self._own = (self._device.create_buffer(BufferUsage.STORAGE, data=data),
+                         self._device.create_buffer(BufferUsage.STORAGE, data=indices))
+        return self._own
 
     def corners(self) -> Optional[np.ndarray]:
         """The eight corners of the box that holds the vertices, ``(8, 3)``; None for a mesh with neither arrays nor positions."""
@@ -409,6 +446,10 @@ class _Draw:
 
     #: Whether the draw is one of the surfaces a view's prepass drew, which the shadow mask is traced for.
     prepassed = False
+    #: For a run of pooled meshes drawn in one call: its indirect records, ``(n, 5)`` words, and where they and the
+    #: same records last first are in the frame's indirect buffer.  None for a draw of one mesh.
+    parts: Optional[np.ndarray] = None
+    parts_at = parts_back_at = 0
     #: Whether the draw is glass, drawn after the opaque draws and over their picture, and whether a blended
     #: draw goes through the targets of order-independent transparency, as against blending in order.
     glass = False
@@ -968,6 +1009,9 @@ class WebGPUPass:
         self._prepassing = self._masking = False
         self._mask_read = None
         self._shadow_mask: Optional[webgpurayshadows.ShadowMask] = None
+        #: The shared pages of the static meshes, and the frame's indirect records, on a device that makes multi-draws.
+        self._pool: Optional[webgpumeshpool.DeviceMeshPool] = None
+        self._indirect: Optional[Buffer] = None
         #: Whether the G-buffer pass being encoded is of a view whose reflections are traced.
         self._weighing = False
         #: The motion of the shapes that move on their own in a frame resolved over time: each shape's place a frame ago, the texture the motion
@@ -1324,7 +1368,7 @@ class WebGPUPass:
                         with begin_pass(frame, target, depth, clear=stack[0].clear if first else None,
                                         keep_depth=prepassed or not first, rect=rect, depth_read_only=sampling) as encoder:
                             self.encode(device, encoder, _over_prepass(step.draws) if prepassed else step.draws,
-                                        plan.frame_slot, maps, cubes)
+                                        plan.frame_slot, maps, cubes, backwards=prepassed)
                     finally:
                         self._reading_depth = None
                         self._masking, self._mask_read = False, None
@@ -3905,7 +3949,46 @@ class WebGPUPass:
             self.stats.instances += count
         order = {draw: index for index, draw in enumerate(draws)}
         singles.sort(key=order.__getitem__)
-        return made + singles
+        return made + self.pooled_runs(singles, capacity - used)
+
+    def pooled_runs(self, draws: list[_Draw], room: int) -> list[_Draw]:
+        """``draws`` with the runs of pooled meshes on one page that bind the same maps made one multi-draw each, in
+        the place of the first.  ``room`` is how many more instance records the frame holds."""
+        runs: dict[tuple, list[_Draw]] = {}
+        for each in draws:
+            if (each.kind == 'mesh' and each.mesh.pooled is not None and each.group_key is not None
+                    and each.placements is None and not each.instanced and not each.blended and not each.glass
+                    and not each.scatters and not each.mirror and each.wire is None):
+                runs.setdefault((each.mesh.pooled.page, each.resources, each.mapping, each.extras, each.cull, each.front_face),
+                                []).append(each)
+        replaced: dict[_Draw, Optional[_Draw]] = {}
+        for members in runs.values():
+            if len(members) < 2 or len(members) > room:
+                continue
+            room -= len(members)
+            replaced[members[0]] = self.pooled_draw(members)
+            replaced.update(dict.fromkeys(members[1:]))
+        if not replaced:
+            return draws
+        found = [replaced.get(each, each) for each in draws]
+        return [each for each in found if each is not None]
+
+    def pooled_draw(self, members: list[_Draw]) -> _Draw:
+        """One draw of the pooled meshes of ``members``, a record each of an indirect multi-draw."""
+        head = members[0]
+        draw = _Draw(head.mesh, b'', head.resources, head.cull, head.front_face, False, head.depth,
+                     kind='mesh', mapping=head.mapping, extras=head.extras)
+        draw.instanced, draw.instances = True, len(members)
+        draw.features = functools.reduce(operator.or_, (member.features for member in members), 0)
+        draw.instance_blocks = b''.join(member.block for member in members)
+        parts = np.zeros((len(members), 5), np.uint32)
+        parts[:, 0] = [member.mesh.index_count for member in members]
+        parts[:, 1] = 1
+        parts[:, 2] = [member.mesh.first_index for member in members]
+        parts[:, 3] = [member.mesh.base_vertex for member in members]
+        parts[:, 4] = np.arange(len(members))
+        draw.parts = parts
+        return draw
 
     def instanced_draw(self, members: list[_Draw], count: int) -> _Draw:
         """One draw of ``members``, ``count`` instances counting each placement, in place of a draw each."""
@@ -3976,7 +4059,11 @@ class WebGPUPass:
             else:
                 # Figures of one build have the same triangles, joints and weights, and share one mesh.
                 content = webgpuscene.content_key(geometry, arrays)
-                if content is None and ready is not None:
+                if content is None and skin is None and device.multi_draw and not estimate and getattr(geometry, 'static', False):
+                    if self._pool is None:
+                        self._pool = webgpumeshpool.DeviceMeshPool(device)
+                    mesh = self._meshes[geometry] = _Mesh.in_pool(device, self._pool, arrays, ready)
+                elif content is None and ready is not None:
                     mesh = self._meshes[geometry] = _Mesh.of(device, ready)
                 elif content is None:
                     mesh = self._meshes[geometry] = _Mesh(device, arrays, skin=skin, estimate=estimate)
@@ -4754,6 +4841,7 @@ class WebGPUPass:
         self._instances = self.upload_instances(
             device, self._instances, [d for plan in stack for d in plan.draws], webgpuscene.OBJECT_BYTES,
             BufferUsage.STORAGE)
+        self.upload_parts(device, [d for plan in stack for d in plan.draws if d.parts is not None])
         self._caster_views = self.upload_instances(
             device, self._caster_views, [d for each in planned.layer_draws for d in each], webgpuscene.CASTER_BYTES,
             BufferUsage.STORAGE)
@@ -4832,6 +4920,26 @@ class WebGPUPass:
             self._groups.clear()
         held.write(data)
         return held
+
+    def upload_parts(self, device: Device, runs: list[_Draw]) -> None:
+        """Write the indirect records of the multi-draws ``runs``, each in order and last first, once their instances are placed."""
+        if not runs:
+            return
+        packed = []
+        at = 0
+        for draw in runs:
+            assert draw.parts is not None
+            records = draw.parts.copy()
+            records[:, 4] += draw.first_instance
+            draw.parts_at, draw.parts_back_at = at, at + records.nbytes
+            at += 2 * records.nbytes
+            packed.append(records.tobytes())
+            packed.append(records[::-1].tobytes())
+        data = b''.join(packed)
+        if self._indirect is None or self._indirect.size < len(data):
+            self._indirect = device.create_buffer(BufferUsage.INDIRECT, size=max(len(data), 2 * (
+                self._indirect.size if self._indirect else 0)))
+        self._indirect.write(data)
 
     def upload_mappings(self, device: Device, draws: list[_Draw]) -> None:
         """Write the distinct mapping blocks of the frame's lit draws, one to each ``uniform_alignment`` step.
@@ -4969,7 +5077,7 @@ class WebGPUPass:
         try:
             with begin_pass(frame, gbuffer.diffuse_colour, depth, clear=None if prepassed else (0.0, 0.0, 0.0, 0.0),
                             extra_colors=gbuffer.attachments[1:], depth_read_only=True) as encoder:
-                self.encode(device, encoder, draws, plan.frame_slot, maps, cubes)
+                self.encode(device, encoder, draws, plan.frame_slot, maps, cubes, backwards=not prepassed)
         finally:
             self._gbuffering = self._weighing = False
             self._shadow_slot = self._shadow_off_slot
@@ -5138,8 +5246,12 @@ class WebGPUPass:
         draw(composite, color, image, chain.ping[read], composite_block)
 
     def encode(self, device: Device, encoder: RenderPassEncoder, draws: list[_Draw],
-               frame_index: int, maps: Texture, cubes: Texture) -> None:
-        """Record ``draws`` into ``encoder``: frame block ``frame_index``, each draw's own object block."""
+               frame_index: int, maps: Texture, cubes: Texture, backwards: bool = False) -> None:
+        """Record ``draws`` into ``encoder``: frame block ``frame_index``, each draw's own object block.
+
+        ``backwards`` makes the parts of each multi-draw in the reverse of their order, as ``draws`` are given
+        reversed, so that the surfaces at one depth are met in reverse.
+        """
         if not draws:
             return
         system = self.context.windowsystem
@@ -5205,8 +5317,12 @@ class WebGPUPass:
                 verbs.draw_arrays(PrimitiveTopology.LINE_LIST, draw.mesh.vertex_count)
             elif draw.kind == 'point' or draw.stream == 'point':
                 verbs.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 6, instances=draw.mesh.vertex_count)
+            elif draw.parts is not None:
+                assert self._indirect is not None
+                encoder.draw_indexed_indirect_many(self._indirect, draw.parts_back_at if backwards else draw.parts_at, len(draw.parts))
             else:
                 verbs.draw_elements(PrimitiveTopology.TRIANGLE_LIST, draw.mesh.index_count, IndexFormat.UINT32,
+                                    first_index=draw.mesh.first_index, base_vertex=draw.mesh.base_vertex,
                                     instances=draw.instances, first_instance=draw.first_instance)
 
     def draw_wire(self, verbs: PassDraws, draw: _Draw) -> None:
@@ -5300,12 +5416,12 @@ class WebGPUPass:
             return
         if draw.wire is not None:
             mesh = draw.mesh
-            assert mesh.index_buffer is not None
+            vertices, corners = mesh.line_buffers()
             encoder.set_bind_group(1, self.group_for(
                 device, pipeline, 1, ('wire', kind, resources, mesh, palette),
                 lambda: self.map_bindings(resources, self.skin_bindings([
                     BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES),
-                    BufferBinding(18, mesh.vertices), BufferBinding(19, mesh.index_buffer)], palette,
+                    BufferBinding(18, vertices), BufferBinding(19, corners)], palette,
                     wire_skin=None if palette is None else mesh.skin_buffer())),
                 used), offsets=(draw.offset, draw.mapping_offset))
             return
