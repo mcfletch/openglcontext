@@ -9,13 +9,18 @@ the number of its hit record: the material factors, the places of its maps in a
 table of textures, and where its vertices and indices start in two buffers
 (``shaders/slang/rt_reflect.slang``'s ``HitRecord``).
 
+The buffers and the table are made with room to spare, so that what arrives in a
+streamed world is written after what they hold.  A record keeps its number, and a
+mesh its place, until a buffer or the table is full; it is then made again with
+what the frame places.
+
 It names no graphics API; the device builds what rays traverse.
 """
 from __future__ import annotations
 
 import logging
 import weakref
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
@@ -26,8 +31,8 @@ from OpenGLContext.render.device import Buffer, BufferUsage, Device, RayGeometry
 log = logging.getLogger(__name__)
 
 __all__ = [
-    'CASTS', 'HIT_TEXTURES', 'RECORD_BYTES', 'SEEN', 'VERTEX_FLOATS', 'FrameRays', 'HitMaterial', 'hit_record',
-    'hit_vertices', 'maps_of',
+    'CASTS', 'HIT_TEXTURES', 'INDEX_ROOM', 'RECORD_BYTES', 'RECORD_ROOM', 'SEEN', 'VERTEX_FLOATS', 'VERTEX_ROOM',
+    'FrameRays', 'HitMaterial', 'hit_record', 'hit_vertices', 'maps_of',
 ]
 
 #: The bit of a placement's mask, and of a ray's, for meshes that cast shadows.
@@ -40,6 +45,8 @@ HIT_TEXTURES = 1024
 VERTEX_FLOATS = 14
 #: The bytes of a ``HitRecord``: three vectors of factors, three of integers and two rows of a transform for each map.
 RECORD_BYTES = 12 * 16
+#: The vertices, indices and records the buffers hold at least; a buffer is made for twice what it is given.
+VERTEX_ROOM, INDEX_ROOM, RECORD_ROOM = 1 << 16, 3 << 16, 1 << 8
 #: The maps a hit samples, as their places in :data:`~OpenGLContext.passes.webgpuscene.MAP_CHANNELS`.
 _MAPS = (0, 1, 4)
 #: Where the rows of the texture transforms and the material's flag bits (``Mapping.x3d.x``) are in a ``Mapping`` block.
@@ -118,6 +125,52 @@ def hit_vertices(arrays: Any) -> np.ndarray:
     return rows
 
 
+class _HitMeshes:
+    """The vertices and indices of the meshes hit records name, end to end in two buffers."""
+
+    def __init__(self, device: Device) -> None:
+        self.device = device
+        self.vertices: Optional[Buffer] = None
+        self.indices: Optional[Buffer] = None
+        #: Where the vertices and the indices of each mesh held start.
+        self.starts: weakref.WeakKeyDictionary[Any, tuple[int, int]] = weakref.WeakKeyDictionary()
+        self._used = (0, 0)
+
+    def place(self, meshes: Sequence[Any], read: Callable[[Any], tuple[np.ndarray, np.ndarray]]) -> bool:
+        """Hold ``meshes``, whose hit vertices and indices ``read`` gives; True where the buffers were made anew, which moves every mesh."""
+        new = [mesh for mesh in meshes if mesh not in self.starts]
+        if self.vertices is not None and not new:
+            return False
+        found = [read(mesh) for mesh in new]
+        if self.vertices is not None and self.indices is not None:
+            vertex_count = self._used[0] + sum(len(rows) for rows, _corners in found)
+            index_count = self._used[1] + sum(corners.size for _rows, corners in found)
+            if vertex_count * 4 * VERTEX_FLOATS <= self.vertices.size and index_count * 4 <= self.indices.size:
+                self._write(new, found)
+                return False
+        found = [read(mesh) for mesh in meshes]
+        vertex_count = sum(len(rows) for rows, _corners in found)
+        index_count = sum(corners.size for _rows, corners in found)
+        self.vertices = self.device.create_buffer(BufferUsage.STORAGE, max(VERTEX_ROOM, 2 * vertex_count) * 4 * VERTEX_FLOATS)
+        self.indices = self.device.create_buffer(BufferUsage.STORAGE, max(INDEX_ROOM, 2 * index_count) * 4)
+        self.starts, self._used = weakref.WeakKeyDictionary(), (0, 0)
+        self._write(meshes, found)
+        return True
+
+    def _write(self, meshes: Sequence[Any], found: Sequence[tuple[np.ndarray, np.ndarray]]) -> None:
+        if not meshes:
+            return
+        assert self.vertices is not None and self.indices is not None
+        vertex_count, index_count = self._used
+        for mesh, (rows, corners) in zip(meshes, found, strict=True):
+            self.starts[mesh] = (vertex_count, index_count)
+            vertex_count += len(rows)
+            index_count += corners.size
+        self.vertices.write(np.concatenate([rows for rows, _corners in found]), self._used[0] * 4 * VERTEX_FLOATS)
+        self.indices.write(np.concatenate([corners.ravel() for _rows, corners in found]), self._used[1] * 4)
+        self._used = (vertex_count, index_count)
+
+
 class FrameRays:
     """The ray scene of one device's frames, and the records and buffers a hit is shaded from."""
 
@@ -129,20 +182,28 @@ class FrameRays:
         self._white = white
         self._geometry: weakref.WeakKeyDictionary[Any, RayGeometry] = weakref.WeakKeyDictionary()
         self._vertices: weakref.WeakKeyDictionary[Any, np.ndarray] = weakref.WeakKeyDictionary()
-        self._starts: dict[Any, tuple[int, int]] = {}
-        #: The materials the records were written for, and each record by what it was made from.
-        self._wanted: Optional[tuple[tuple[Any, ...], ...]] = None
-        self._made: dict[tuple[Any, ...], bytes] = {}
-        self._record_bytes = b''
-        #: The geometry, matrix, mask and data of each placement of the scene as it was last set.
-        self._placed: Optional[list[tuple[RayGeometry, bytes, int, int]]] = None
-        #: The hit records, the vertices and indices they read, and the textures, once a frame with materials is placed.
+        self._meshes = _HitMeshes(device)
+        #: The number of the record of each ``(mesh, *material)`` written, and the place of each texture in the table.
+        self._slots: dict[tuple[Any, ...], int] = {}
+        self._table: dict[Texture, int] = {}
+        #: The mask and data of each placement of the scene as it was last set, by its geometry and matrix.
+        self._placed: Optional[dict[tuple[RayGeometry, bytes], tuple[int, int]]] = None
+        self._placements: dict[tuple[RayGeometry, bytes, int, int], RayPlacement] = {}
+        #: The hit records and the textures they read, once a frame with materials is placed.
         self.records: Optional[Buffer] = None
-        self.vertices: Optional[Buffer] = None
-        self.indices: Optional[Buffer] = None
         self.textures: tuple[Texture, ...] = ()
-        #: Whether the last frame had more textures than the table holds.
+        #: Whether the last records written had more textures than the table holds.
         self.overflowed = False
+
+    @property
+    def vertices(self) -> Optional[Buffer]:
+        """The hit vertices the records name."""
+        return self._meshes.vertices
+
+    @property
+    def indices(self) -> Optional[Buffer]:
+        """The indices the records name."""
+        return self._meshes.indices
 
     def geometry(self, mesh: Any) -> Optional[RayGeometry]:
         """The triangles rays meet of the pass's mesh ``mesh``, the same object while the mesh is; None where it has none."""
@@ -167,97 +228,94 @@ class FrameRays:
         A ``material`` of None places a mesh that occludes and has no record, for a frame that traces no reflections.
 
         A mesh that is both at one place is placed once.  ``seen`` None places the casters alone and writes no
-        records.  A frame that places what the frame before placed builds nothing.
+        records.  A frame that places what the frame before placed, in whatever order, builds nothing.
         """
-        placed: dict[tuple[RayGeometry, bytes], list[int]] = {}
+        placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]] = {}
         for mesh, world in casters:
             geometry = self.geometry(mesh)
             if geometry is not None:
-                placed.setdefault((geometry, np.asarray(world, np.float32).tobytes()), [CASTS, 0])
-        materials: dict[tuple[Any, ...], int] = {}
+                placed.setdefault((geometry, np.asarray(world, np.float32).tobytes()), (CASTS, None))
+        wanted: dict[tuple[Any, ...], None] = {}
         for mesh, world, material in seen or ():
             geometry = self.geometry(mesh)
             if geometry is None:
                 continue
-            number = 0 if material is None else materials.setdefault((mesh, *material), len(materials))
-            entry = placed.setdefault((geometry, np.asarray(world, np.float32).tobytes()), [0, 0])
-            if not entry[0] & SEEN:
-                entry[0] |= SEEN
-                entry[1] = number
-        changed = False
-        if seen is not None:
-            wanted = tuple(materials)
-            if wanted != self._wanted:
-                changed = self._write_records(wanted)
-                self._wanted = wanted
-        placements = [(geometry, world, mask, data) for (geometry, world), (mask, data) in placed.items()]
-        if placements != self._placed:
-            changed = self.scene.set([RayPlacement(geometry, np.frombuffer(world, np.float32).reshape(4, 4), data=data, mask=mask)
-                                      for geometry, world, mask, data in placements]) or changed
-            self._placed = placements
+            entry = None
+            if material is not None:
+                entry = (mesh, *material)
+                wanted[entry] = None
+            key = (geometry, np.asarray(world, np.float32).tobytes())
+            mask, found = placed.get(key, (0, None))
+            if not mask & SEEN:
+                placed[key] = (mask | SEEN, entry)
+        changed = seen is not None and self._write_records(wanted)
+        now = {key: (mask, 0 if entry is None else self._slots[entry]) for key, (mask, entry) in placed.items()}
+        if now != self._placed:
+            made = {}
+            for (geometry, world), (mask, data) in now.items():
+                name = (geometry, world, mask, data)
+                made[name] = self._placements.get(name) or RayPlacement(
+                    geometry, np.frombuffer(world, np.float32).reshape(4, 4), data=data, mask=mask)
+            self._placements = made
+            changed = self.scene.set(list(made.values())) or changed
+            self._placed = now
         if changed:
             self.serial += 1
 
-    def _write_records(self, wanted: tuple[tuple[Any, ...], ...]) -> bool:
-        """The records, vertex and index buffers and texture table of ``wanted``, ``(mesh, *material)`` each; True where any of them was made anew."""
+    def _read(self, mesh: Any) -> tuple[np.ndarray, np.ndarray]:
+        """The hit vertices of ``mesh`` and its indices."""
+        rows = self._vertices.get(mesh)
+        if rows is None:
+            rows = self._vertices[mesh] = hit_vertices(mesh.arrays)
+        geometry = self.geometry(mesh)
+        assert geometry is not None
+        return rows, np.asarray(geometry.indices, dtype=np.uint32)
+
+    def _write_records(self, wanted: Mapping[tuple[Any, ...], None]) -> bool:
+        """Hold a record for each of ``wanted``, ``(mesh, *material)``; True where a buffer or the table of textures was made anew."""
         assert self._white is not None, 'a table of textures starts with a white one'
-        changed = self._write_meshes(tuple(dict.fromkeys(entry[0] for entry in wanted)))
-        table: dict[Texture, int] = {self._white: 0}
+        meshes = tuple(dict.fromkeys(entry[0] for entry in wanted))
+        moved = self._meshes.place(meshes, self._read)
+        new = [entry for entry in wanted if entry not in self._slots]
+        room = 0 if self.records is None else self.records.size // RECORD_BYTES
+        anew = (moved or self.records is None or len(self._slots) + len(new) > room
+                or len(self._table) + len(self._new_textures(new)) > HIT_TEXTURES)
+        if not anew and not new:
+            return False
+        changed = moved
+        if anew:
+            # Every record again, of what this frame places alone.
+            self._slots, self._table, new = {}, {self._white: 0}, list(wanted)
+            if self.records is None or len(new) > room:
+                self.records = self.device.create_buffer(BufferUsage.STORAGE, max(RECORD_ROOM, 2 * len(new)) * RECORD_BYTES)
+                changed = True
+        first = len(self._slots)
         overflowed = False
         records = []
-        made: dict[tuple[Any, ...], bytes] = {}
-        for entry in wanted:
+        for entry in new:
             mesh, material = entry[0], HitMaterial(*entry[1:])
             places = {}
             for number, texture in enumerate(maps_of(material)):
                 if texture is None:
                     continue
-                if texture not in table and len(table) >= HIT_TEXTURES:
+                if texture not in self._table and len(self._table) >= HIT_TEXTURES:
                     overflowed = True
                     continue
-                places[number] = table.setdefault(texture, len(table))
-            key = (entry, self._starts[mesh], tuple(places.items()))
-            record = self._made.get(key)
-            if record is None:
-                record = hit_record(material, *self._starts[mesh], places)
-            made[key] = record
-            records.append(record)
-        self._made = made
+                places[number] = self._table.setdefault(texture, len(self._table))
+            self._slots[entry] = len(self._slots)
+            records.append(hit_record(material, *self._meshes.starts[mesh], places))
+        if records:
+            assert self.records is not None
+            self.records.write(b''.join(records), first * RECORD_BYTES)
         if overflowed and not self.overflowed:
             log.warning('reflections read %d textures; the maps of a frame beyond them are left out', HIT_TEXTURES)
-        self.overflowed = overflowed
-        textures = tuple(table)
+        self.overflowed = overflowed or (self.overflowed and not anew)
+        textures = tuple(self._table)
         if textures != self.textures:
             self.textures, changed = textures, True
-        packed = b''.join(records) or bytes(RECORD_BYTES)
-        if packed != self._record_bytes:
-            self.records = self.device.create_buffer(BufferUsage.STORAGE, data=packed)
-            self._record_bytes, changed = packed, True
         return changed
 
-    def _write_meshes(self, meshes: tuple[Any, ...]) -> bool:
-        """The vertex and index buffers of ``meshes`` end to end; True where they were made anew."""
-        if self.vertices is not None and all(mesh in self._starts for mesh in meshes):
-            return False
-        starts: dict[Any, tuple[int, int]] = {}
-        vertices, indices = [np.zeros((0, VERTEX_FLOATS), np.float32)], [np.zeros(0, np.uint32)]
-        vertex_count = index_count = 0
-        for mesh in meshes:
-            rows = self._vertices.get(mesh)
-            if rows is None:
-                rows = self._vertices[mesh] = hit_vertices(mesh.arrays)
-            geometry = self.geometry(mesh)
-            assert geometry is not None
-            starts[mesh] = (vertex_count, index_count)
-            vertices.append(rows)
-            indices.append(geometry.indices.ravel())
-            vertex_count += len(rows)
-            index_count += geometry.indices.size
-        self._starts = starts
-        packed_vertices = np.concatenate(vertices).tobytes() or bytes(4 * VERTEX_FLOATS)
-        packed_indices = np.concatenate(indices).tobytes() or bytes(12)
-        self.vertices = self.device.create_buffer(BufferUsage.STORAGE, data=packed_vertices)
-        self.indices = self.device.create_buffer(BufferUsage.STORAGE, data=packed_indices)
-        # The records name places in these buffers.
-        self._record_bytes = b''
-        return True
+    def _new_textures(self, entries: Sequence[tuple[Any, ...]]) -> set[Texture]:
+        """The textures ``entries`` read that the table has no place for yet."""
+        return {texture for entry in entries for texture in maps_of(HitMaterial(*entry[1:]))
+                if texture is not None and texture not in self._table}
