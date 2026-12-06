@@ -136,6 +136,8 @@ OpenGLContext/
 ├── bin/              # The console commands (see [project.scripts]) -- docs/viewer.rst
 │   ├── lighting_lab.py  # oglc-lighting-lab: the hall with a polished floor and metal spheres
 │   │                 # and keys for the screen-space lighting options -- docs/lighting-pipeline.rst#lighting-lab
+│   ├── forecourt.py  # oglc-forecourt: a petrol forecourt at dusk under a neon strip, a lit
+│   │                 # sign and 120 coloured bulbs -- docs/vulkan.rst#vulkan-forecourt
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
 │   ├── x3d_geospatial_demo.py  # The valley tests/tutorials/world/x3d_geospatial.py opens,
