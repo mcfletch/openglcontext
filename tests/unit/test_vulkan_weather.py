@@ -147,3 +147,29 @@ def test_the_rain_moves_with_the_clock():
 
 def test_a_disabled_weather_draws_no_rain():
     assert np.array_equal(drawn(scene(Weather(rainIntensity=1.0, enabled=False))), drawn(scene()))
+
+
+def lit_constants(monkeypatch, children, **definition):
+    """The constants of every pipeline of the lit surface's module that drawing ``children`` made."""
+    from OpenGLContext.passes import webgpupass  # noqa: PLC0415 after the skip
+
+    seen = []
+    real = webgpupass.pipelines.description
+
+    def spy(state, *, program=None, constants=None, **named):
+        if program is not None and program.description.label == 'pbr_lit':
+            seen.append(dict(constants or {}))
+        return real(state, program=program, constants=constants, **named)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(webgpupass.pipelines, 'description', spy)
+        drawn(children, frames=1, **definition)
+    return seen
+
+
+def test_the_lit_pipelines_carry_the_weather_only_where_the_option_is_on(monkeypatch):
+    off = lit_constants(monkeypatch, scene(Weather(wetness=1.0)), weather=False)
+    on = lit_constants(monkeypatch, scene(Weather(wetness=1.0)), weather=True)
+    assert off and on
+    assert not any('WEATHER' in each for each in off)
+    assert all(each.get('WEATHER') == 1.0 for each in on if 'FEATURES' in each)

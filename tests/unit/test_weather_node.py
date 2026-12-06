@@ -66,3 +66,12 @@ def test_x3d_writes_and_reads_the_node():
     assert isinstance(back, Weather)
     assert (back.wetness, back.puddles, back.rainIntensity, back.windSpeed, back.clock) == pytest.approx((0.6, 0.4, 0.8, 7.0, 2.0))
     assert tuple(back.windDirection) == (0.0, 0.0, 1.0)
+
+
+def test_x3d_writes_and_reads_a_material_that_is_not_wettable():
+    from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+
+    material = PhysicalMaterial(wettable=False)
+    scene = X3DScene(children=[basenodes.Shape(appearance=basenodes.Appearance(material=material), geometry=basenodes.Box())])
+    back = Loader.loads(x3d.dumps(scene, encoding='xml').encode(), 'dry.x3d').children[0].appearance.material
+    assert back.wettable is False
