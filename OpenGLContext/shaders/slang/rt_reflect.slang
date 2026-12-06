@@ -76,6 +76,8 @@ float4 trace_fragment(Screen input) : SV_Target {
         float width = (-p.z + distance) * ray_view.reach.w + distance * roughness * roughness;
         radiance = shade_hit(hit, position, ray.Direction, width);
     }
+    // An infinite sample, which the clamp below would make one that is not a number, is none.
+    if (!all(isfinite(radiance))) return float4(0.0);
     // Bright samples are clamped so a firefly does not compound through the frame to frame loop.
     float luminance = dot(radiance, float3(0.2126, 0.7152, 0.0722));
     radiance = radiance * min(1.0, 32.0 / max(luminance, 1e-4));

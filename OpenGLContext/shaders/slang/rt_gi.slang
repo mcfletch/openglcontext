@@ -134,6 +134,13 @@ float3 gathered(float3 start, float3 direction, float surface_z, float2 u, float
     return direct + hit_diffuse * received;
 }
 
+// `light` where it is finite, and none where a degenerate triangle or a division left it infinite or not a number.  The clamp of a
+// bright sample turns an infinite one into a number that is not, and that would pass through the frames that accumulate and spread
+// over the picture.
+float3 finite(float3 light) {
+    return all(isfinite(light)) ? light : float3(0.0);
+}
+
 // The light the pixel at the eye-space point `p` received in the frame before, from the pyramid's texture of what that frame gathered.
 float3 received_before(float3 p) {
     if (ssr.history.x < 0.5) return float3(0.0);
@@ -141,7 +148,7 @@ float3 received_before(float3 p) {
     float2 uv = before.xy / before.w * 0.5 + 0.5;
     if (before.w <= 0.0 || any(uv < float2(0.0)) || any(uv > float2(1.0))) return float3(0.0);
     float4 found = previous_light.SampleLevel(linear_sampler, float2(uv.x, 1.0 - uv.y), 0.0);
-    return found.rgb;
+    return finite(found.rgb);
 }
 
 [shader("fragment")]
@@ -170,7 +177,7 @@ float4 trace_fragment(Screen input) : SV_Target {
         float2 u = frac(spread + (ssr.params.z + 0.5 * float(number)) * float2(GOLDEN_X, GOLDEN_Y));
         float3 direction = cosine_direction(n, u);
         if (dot(direction, flat_normal) <= 0.0) direction = reflect(direction, flat_normal);
-        float3 radiance = gathered(start, direction, p.z, frac(u.yx + float2(0.37, 0.61)), received);
+        float3 radiance = finite(gathered(start, direction, p.z, frac(u.yx + float2(0.37, 0.61)), received));
         // Bright samples are clamped so a firefly does not compound through the frame to frame loop.
         float luminance = dot(radiance, float3(0.2126, 0.7152, 0.0722));
         sum = sum + radiance * min(1.0, 32.0 / max(luminance, 1e-4));
