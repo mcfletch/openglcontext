@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import gc
 
-__all__ = ['PACED', 'Pacing', 'freeze_loaded', 'frozen', 'pace']
+__all__ = ['PACED', 'SWITCH_SECONDS', 'Pacing', 'freeze_loaded', 'frozen', 'pace', 'switch_often']
 
 #: The collector's thresholds once paced: a young collection after 2000 objects more were made than freed, an older generation after
 #: ten young ones, and a full collection after a thousand of those.
@@ -38,6 +38,23 @@ def freeze_loaded() -> int:
     return gc.get_freeze_count() - before
 
 
+#: How long a thread holds the interpreter before another that is waiting for it is given it: the 5 ms Python starts with, a tenth of that.
+SWITCH_SECONDS = 0.0005
+
+
+def switch_often(seconds: float = SWITCH_SECONDS) -> float:
+    """Have the interpreter handed between threads every ``seconds``; the interval it had.
+
+    A frame loop waiting for the interpreter while a worker thread (a scatter, a tile's parse) computes waits up to the interval
+    each time it asks, and asks after every call into the driver.
+    """
+    import sys  # noqa: PLC0415 kept with its use
+
+    before = sys.getswitchinterval()
+    sys.setswitchinterval(seconds)
+    return before
+
+
 def pace(thresholds: tuple[int, int, int] = PACED) -> tuple[int, int, int]:
     """Make full collections rare by setting the collector's ``thresholds``; the thresholds it had."""
     before = gc.get_threshold()
@@ -48,8 +65,8 @@ def pace(thresholds: tuple[int, int, int] = PACED) -> tuple[int, int, int]:
 class Pacing:
     """A program's collector kept out of its frames from a frame it names: call :meth:`frame` once a frame.
 
-    On frame ``settle`` the program's long-lived state is collected once and frozen (:func:`freeze_loaded`) and collections are paced
-    (:func:`pace`).  A program that knows when its world is loaded does the two itself.
+    On frame ``settle`` the program's long-lived state is collected once and frozen (:func:`freeze_loaded`), collections are paced
+    (:func:`pace`) and the interpreter is handed between threads more often (:func:`switch_often`).  A program that knows when its world is loaded does the two itself.
     """
 
     def __init__(self, settle: int = 120) -> None:
@@ -65,4 +82,5 @@ class Pacing:
             return False
         self.frozen = freeze_loaded()
         pace()
+        switch_often()
         return True

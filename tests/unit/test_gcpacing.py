@@ -1,6 +1,8 @@
 """Freezing what is loaded keeps it out of the collector's work."""
 import gc
 
+import pytest
+
 from OpenGLContext import gcpacing
 
 
@@ -41,13 +43,30 @@ def test_pacing_raises_the_thresholds_and_gives_back_the_ones_it_replaced():
         gc.set_threshold(*before)
 
 
+def test_the_interpreter_is_handed_between_threads_more_often_and_the_old_interval_given_back():
+    import sys
+
+    first = gcpacing.switch_often()
+    try:
+        assert sys.getswitchinterval() == pytest.approx(gcpacing.SWITCH_SECONDS)
+        assert gcpacing.switch_often(first) == pytest.approx(gcpacing.SWITCH_SECONDS)
+        assert sys.getswitchinterval() == pytest.approx(first)
+    finally:
+        sys.setswitchinterval(first)
+
+
 def test_a_program_freezes_and_paces_on_the_frame_it_names():
+    import sys
+
+    interval = sys.getswitchinterval()
     before, frozen = gc.get_threshold(), gcpacing.frozen()
     pacing = gcpacing.Pacing(settle=3)
     try:
         assert [pacing.frame() for _ in range(5)] == [False, False, True, False, False]
         assert pacing.frozen is not None and gcpacing.frozen() >= frozen
         assert gc.get_threshold() == gcpacing.PACED
+        assert sys.getswitchinterval() == pytest.approx(gcpacing.SWITCH_SECONDS)
     finally:
         gc.unfreeze()
         gc.set_threshold(*before)
+        sys.setswitchinterval(interval)

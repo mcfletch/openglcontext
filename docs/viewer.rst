@@ -628,7 +628,9 @@ A streamed dataset that has loaded every tile it asked for, for thirty frames, h
 program then holds collected once and put out of the garbage collector's reach
 (:mod:`OpenGLContext.gcpacing`; the mark ``gc-frozen``), since a full collection
 of a loaded world is a quarter of a second in a frame; the walk starts after it. The collector's thresholds are raised then too
-(``gcpacing.pace()``: 2000, 10 and 1000 in place of 700, 10 and 10), so a full collection of what streams in afterwards is rare. A program
+(``gcpacing.pace()``: 2000, 10 and 1000 in place of 700, 10 and 10), so a full collection of what streams in afterwards is rare, and
+the interpreter is handed between threads every half millisecond in place of every five (``gcpacing.switch_often()``), so the frame
+loop is not kept waiting by a worker thread that is computing. A program
 that is not the viewer calls ``gcpacing.Pacing().frame()`` once a frame, which does both on its 120th.
 On an offscreen backend (``OPENGLCONTEXT_BACKEND=egl``) the main loop draws, and
 loads and streams the world, until the walk has ended (:doc:`backends`
