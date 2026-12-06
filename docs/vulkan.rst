@@ -229,6 +229,114 @@ On a Radeon 8060S at 1920 by 1080, in a street of the ``opengl_towns`` fantasy
 city, the rays take 2.2 ms of the graphics card's time a frame and their filter
 1.2 ms.
 
+.. _vulkan-ray-gi:
+
+Traced global illumination
+--------------------------
+
+With ``rayTracedGI`` on (``Context(api='vulkan', rayTracedGI=True)``, or ``OPENGLCONTEXT_RAY_GI=1``), on a device with ray
+queries and a table of 1,024 textures, the raster pass gathers the diffuse light a surface receives from the surfaces around
+it, in place of the environment's diffuse light. A surface the sun does not reach is lit by the surfaces it does reach, and
+takes their colour: a white wall beside a lit red wall turns pink, and a wall beside a neon strip takes the strip's colour.
+Elsewhere ``screenSpaceGI`` decides, and the log says why once. Turn ``rayTracedShadows`` on with it: the lights that
+reach what a ray hits are tested with the rays of the frame's shadow casters, so without it a hit is lit as if nothing
+stood between it and the light.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 12 63
+
+   * - Field (environment variable)
+     - Default
+     - Meaning
+   * - ``rayTracedGI`` (``OPENGLCONTEXT_RAY_GI``)
+     - off
+     - Trace the bounce light.
+   * - ``rayTracedGIRange`` (``OPENGLCONTEXT_RAY_GI_RANGE``)
+     - 30
+     - How far a ray looks for a surface, in metres, from 1 to 1,000. A ray that finds none brings the environment's light
+       from its direction.
+   * - ``rayTracedGIRays`` (``OPENGLCONTEXT_RAY_GI_RAYS``)
+     - 1
+     - Rays a traced pixel sends each frame, from 1 to 4. A traced pixel stands for 2 x 2 pixels of the frame, so the
+       default is a ray for a quarter of them, and 2 is a ray for a half.
+   * - ``rayTracedGIIntensity`` (``OPENGLCONTEXT_RAY_GI_INTENSITY``)
+     - 1
+     - Multiplies the light the rays gather, from 0 to 8; 1 is the light as it arrives.
+
+How it is drawn, each frame of one view:
+
+* Rays leave each pixel of a target half the frame's size over the cosine-weighted hemisphere of its normal. A ray is
+  walked through the nearest-depth pyramid first, for at most 24 steps. Where it meets the front of a surface the screen
+  shows, within 0.5 m of it, the light is the colour the frame before gave that surface, which holds that surface's own
+  bounce light: the light of further bounces gathers over the frames.
+* A ray that leaves the screen, meets only the back of a surface or passes behind one is traced against the ray scene as far
+  as ``rayTracedGIRange``. A hit that was on the screen a frame ago takes the colour it had. Any other hit is shaded where
+  the ray meets it, as a traced reflection's hit is (:ref:`vulkan-ray-reflections`): its emission, with the maps of its
+  material, and each light that reaches it with a traced shadow. The environment's light reaches it by the share of its
+  hemisphere that is open, which one more ray along its normal answers.
+* The rays are filtered by two draws over their neighbours, the first over the 5 x 5 pixels about a pixel and the second over
+  the 5 x 5 three pixels apart, each weighing a neighbour by its distance and by its depth and normal against the pixel's.
+  The result is accumulated over frames: the first frames are averaged evenly and later ones weigh 8 per cent. A view that
+  stays as it is draws 24 more frames, over which the grain goes.
+* The light replaces the image-based diffuse light of the lit colour: the surface's diffuse colour times the light the rays
+  gathered, upsampled to the frame's size with a filter guided by depth and normal.
+
+An emissive material lights what is near it through its hits: a glowing strip, sign or window needs no light node, and a
+surface it cannot be seen from is dark. A small bright emitter is hit by few rays, so the light it casts shows grain, which
+the filter and the frames spread out; ``rayTracedGIRays`` of 2 or more lowers it at the price of the rays.
+
+``oglc-gi-demo`` is an alley lit by neon alone (:ref:`gi-demo`).
+
+Ambient occlusion
+~~~~~~~~~~~~~~~~~
+
+The rays take in what stands near a surface, as occlusion does, so the diffuse light the traced bounce light leaves for
+ambient occlusion to scale is none where a ray was traced: its darkening of the diffuse light has nothing to act on, and the
+bounce light is not darkened twice. What ambient occlusion still scales is the specular light, which traced reflections
+replace where they are on. ``rayTracedOcclusion`` traces rays of its own for that; leave it off with ``rayTracedGI``
+unless the specular occlusion of a surface without reflections is wanted.
+
+Limits:
+
+* Normal, occlusion and light maps, the light probe grid, local fog and the scene's fog, and the material extensions
+  (clearcoat, sheen, transmission and the rest) are not applied to a hit. The environment a ray brings is the scene's: the
+  zones that reach the surface are not read.
+* A hit that was not on the screen a frame ago is lit by the lights, its emission and the share of the environment that
+  reaches it, and by nothing else: the light it receives from other surfaces is not gathered for it. A scene that is lit
+  mostly by bounces between surfaces out of the screen's sight is darker than a path tracer draws it, and
+  ``rayTracedGIIntensity`` lifts it.
+* Skinned meshes, water and other shapes moved in their vertex stage, blended and transmissive surfaces, and terrain,
+  vegetation and the other layer nodes are not in the ray scene, so rays pass through them where they are not on screen.
+* Light baked into a lightmap or the probe grid is part of the surface's image-based diffuse light, and is replaced.
+* A mirror (a planar reflection) takes none of it.
+* The filter spreads the light over surfaces of one plane for up to 12 pixels of the half-size target, so a gradient of
+  the light finer than 24 pixels of the frame is smoothed.
+* A frame with no frame before it (the first, a resize) traces every ray against the ray scene.
+
+.. _gi-demo:
+
+The alley
+~~~~~~~~~
+
+``oglc-gi-demo`` is a service alley 3.4 m wide and 27 m long between white plaster walls, with a brick plinth, wet stone
+setts and puddles, wooden doors and crates, a rolled steel shutter, brushed steel pipes, a fire escape and a dumpster, each
+wearing generated colour, roughness and normal maps (``OpenGLContext.scenegraph.surfaces``). The scene has no light but a faint moon.
+What lights it glows: a magenta strip along the left wall, a cyan one along the right, an orange blade sign, a green cross,
+a shop window and a doorway at the far end. The walls and the stone take the colour of the strip nearest them, and the
+puddles and the wet setts show the strips through ``rayTracedReflections``.
+
+.. code-block:: console
+
+   $ oglc-gi-demo
+   $ oglc-gi-demo --no-gi --render-scale 0.5
+
+It opens with ``rayTracedShadows``, ``rayTracedReflections``, ``rayTracedGI``, ``bloom`` and ``temporalAA='taau'`` on, drawn at
+two thirds of the window's size. ``g`` switches the bounce light (``rayTracedGI`` and ``screenSpaceGI``, so that a device
+with no ray queries draws the screen-space one), ``r`` the reflections, ``b`` the bloom, ``[`` and ``]`` halve and double
+``rayTracedGIIntensity`` between 0.25 and 8, and ``m`` steps the render scale among 1.0, 0.667 and 0.5. The scene is
+``OpenGLContext.bin.gi_alley.Alley``, which holds no GL.
+
 .. _vulkan-ray-tracing:
 
 Ray tracing

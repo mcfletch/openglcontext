@@ -42,7 +42,7 @@ Status is for `api='vulkan'` on the branch `rust-core`.
 | palms | instanced vegetation with wind | `opengl_trees`, vegetation layer | draws on Vulkan; wind on Vulkan not checked |
 | pedestrians | skinned figures, crowds | `opengl_people`, `webgpucrowd` | draw with shadow maps; not in the ray scene, so they cast no traced shadow and are not reflected |
 | skin | subsurface scattering | `opengl_people` | open (`ScatteringSkull` is waived for it) |
-| bounce light from the red neon onto the wet ground and walls | ray-traced global illumination | none; `screenSpaceGI` and baked probes exist | traced GI open; screen-space GI works and is subtle |
+| bounce light from the red neon onto the wet ground and walls | ray-traced global illumination | `rayTracedGI`, `oglc-gi-demo` | done: walls and ground take the colour of emissive surfaces near them; a hit out of sight gets no light bounced from other surfaces |
 | ambient occlusion | traced, one ray a pixel at half resolution | `rayTracedOcclusion` | done |
 | fog and light shafts from the canopy and spots | volumetric fog with shadowed local lights | `Fog` | open: the engine has distance fog and volume nodes, no camera-aligned grid |
 | rain | falling particles lit by the scene, wet surfaces | `particles` | particles exist; how they draw on Vulkan is not checked; lighting them from the scene and the wet look are open |
