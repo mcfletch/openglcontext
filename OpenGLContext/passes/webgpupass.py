@@ -458,6 +458,8 @@ class _Draw:
     reflecting: Any = None
     #: For a run of the static store: what its draws share (its key and winding), which its :class:`RunPlan` is made for.
     run_key: Optional[tuple] = None
+    #: Whether the draw is what a shape of the static store casts, which the ray scene takes from the store's entries.
+    stored_caster = False
     #: Whether the draw reads its maps from the table of textures (:class:`~OpenGLContext.passes.webgpumaptable.MapTable`).
     tabled = False
     #: For a run of pooled meshes drawn in one call: its indirect records, ``(n, 5)`` words, and where they and the
@@ -698,18 +700,26 @@ def _rays_meet(draw: _Draw) -> bool:
     return draw.kind == 'mesh' and draw.skin is None and not draw.waved
 
 
-def _reflected(plan: '_Planned', states: webgpustate.StateTable) -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
-    """What reflections of the view ``plan`` show: each opaque triangle mesh that is not posed or waved by its vertex stage, placed, with its material."""
+def _stored_seen(plan: '_Planned') -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
+    """What reflections of the view ``plan`` show of the shapes the static store holds, each with its material."""
+    for entry in plan.stored:
+        if entry.seen is None:
+            entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
+        yield entry.static.mesh, entry.world, entry.seen
+
+
+def _reflected(plan: '_Planned', states: webgpustate.StateTable, stored: bool = True) -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
+    """What reflections of the view ``plan`` show: each opaque triangle mesh that is not posed or waved by its vertex stage, placed, with its material.
+
+    The shapes the static store holds are left out where ``stored`` is false."""
     for draw in plan.draws_of_shapes:
         if draw.kind != 'mesh' or draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None:
             continue
         material = webgpurays.HitMaterial(draw.tail, draw.mapping, draw.resources, states.zone_of(draw.tail))
         for world in _placed_worlds(draw):
             yield draw.mesh, world, material
-    for entry in plan.stored:
-        if entry.seen is None:
-            entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
-        yield entry.static.mesh, entry.world, entry.seen
+    if stored:
+        yield from _stored_seen(plan)
     for draw in plan.crowd_draws:
         if draw.skin is not None:
             continue
@@ -1241,15 +1251,21 @@ class WebGPUPass:
         """
         main = (planned.stack or [planned])[0]
         rays = self.scene_rays(device)
-        single = ((draw.mesh, world) for draw in main.casters if _rays_meet(draw) for world in _placed_worlds(draw))
+        single = ((draw.mesh, world) for draw in main.casters if _rays_meet(draw) and not draw.stored_caster
+                  for world in _placed_worlds(draw))
+        stored = main.stored
+        fixed = webgpurays.Fixed(
+            (self._store.generation, tuple(map(id, stored))),
+            lambda: ((entry.static.mesh, entry.world) for entry in stored if entry.static.casts),
+            lambda: _stored_seen(main))
         # Shapes drawn as one instanced batch are held apart, as columns of their places.
         batched = ((batch.mesh, world) for batch in main.crowd_casters if batch.skin is None for world in batch.worlds)
         seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]] = None
         if main.traced_reflections:
-            seen = _reflected(main, self._states)
+            seen = _reflected(main, self._states, stored=False)
         elif main.traced_occlusion:
-            seen = ((mesh, world, None) for mesh, world, _material in _reflected(main, self._states))
-        rays.update(itertools.chain(single, batched), seen)
+            seen = ((mesh, world, None) for mesh, world, _material in _reflected(main, self._states, stored=False))
+        rays.update(itertools.chain(single, batched), seen, fixed)
         if self._traced:
             if self._rays is None:
                 self._rays = webgpurayshadows.RayShadows(rays)
@@ -3278,7 +3294,7 @@ class WebGPUPass:
             turned = bool(np.linalg.det(entry.world[:3, :3]) < 0.0)
             made = _Draw(static.mesh, b'', static.resources, static.cull, webgpuscene.turned_front_face(static.front_face, turned),
                          False, 0.0, kind='mesh', mapping=static.mapping, extras=static.extras)
-            made.world, made.caster = entry.world, True
+            made.world, made.caster, made.stored_caster = entry.world, True, True
             entry.caster = made
         return entry.caster
 
