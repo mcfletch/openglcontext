@@ -716,7 +716,7 @@ class VulkanDevice(Device):
         commands, frame.commands = frame.commands, None
         if commands is None:
             raise ValueError('the frame has been submitted already')
-        kept, frame.kept = frame.kept, []
+        kept, frame.kept = list(frame.kept), {}
         number = self.timeline.next_number
         for each in kept:
             _mark_used(each, number)
@@ -1154,12 +1154,12 @@ class _Encoder:
             return
         self.pipeline = pipeline
         self.unbound = set(self.groups)
-        self.frame.kept.append(pipeline)
+        self.frame.kept[pipeline] = None
         vk.vkCmdBindPipeline(self.commands, pipeline.point, pipeline.handle)
 
     def set_bind_group(self, index: int, group: BindGroup, offsets: Sequence[int] = ()) -> None:
         assert isinstance(group, _VulkanBindGroup)
-        self.frame.kept.append(group)
+        self.frame.kept[group] = None
         self.groups[index] = (group, tuple(offsets))
         self.unbound.add(index)
 
@@ -1193,12 +1193,12 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
 
     def set_vertex_buffer(self, slot: int, buffer: Buffer) -> None:
         assert isinstance(buffer, VulkanBuffer)
-        self.frame.kept.append(buffer)
+        self.frame.kept[buffer] = None
         vk.vkCmdBindVertexBuffers(self.commands, slot, 1, [buffer.handle], [0])
 
     def set_index_buffer(self, buffer: Buffer, format: IndexFormat = IndexFormat.UINT32) -> None:
         assert isinstance(buffer, VulkanBuffer)
-        self.frame.kept.append(buffer)
+        self.frame.kept[buffer] = None
         vk.vkCmdBindIndexBuffer(self.commands, buffer.handle, 0, formats.INDEX[IndexFormat(format)])
 
     def draw(self, vertex_count: int, instance_count: int = 1, first_instance: int = 0, *,
@@ -1213,7 +1213,7 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
 
     def draw_indirect(self, buffer: Buffer, offset: int = 0, indexed: bool = False) -> None:
         assert isinstance(buffer, VulkanBuffer)
-        self.frame.kept.append(buffer)
+        self.frame.kept[buffer] = None
         self.bind()
         draw = vk.vkCmdDrawIndexedIndirect if indexed else vk.vkCmdDrawIndirect
         draw(self.commands, buffer.handle, offset, 1, 20 if indexed else 16)
@@ -1308,8 +1308,8 @@ class _VulkanFrame(Frame):
     def __init__(self, device: VulkanDevice) -> None:
         self.device = device
         self.commands: Any = device.begin_commands()
-        #: What the recorded commands name, held until they have run.
-        self.kept: list[object] = []
+        #: What the recorded commands name, each once, held until they have run.
+        self.kept: dict[object, None] = {}
         self.readbacks: list[_VulkanReadback] = []
         self.timers: list[_VulkanTimer] = []
 
@@ -1329,7 +1329,7 @@ class _VulkanFrame(Frame):
         commands = self.recording()
         vk.vkCmdResetQueryPool(commands, timer.queries, index, 1)
         vk.vkCmdWriteTimestamp(commands, vk.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timer.queries, index)
-        self.kept.append(timer)
+        self.kept[timer] = None
 
     def resolve(self, timer: GpuTimer, tag: Any = None) -> None:
         assert isinstance(timer, _VulkanTimer)
@@ -1356,7 +1356,7 @@ class _VulkanFrame(Frame):
                 vk.vkCmdCopyImageToBuffer(
                     commands, texture.image, vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging.handle, 1, [region])
             device.transition(commands, texture, vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, texture.resting)
-            self.kept.extend((texture, staging))
+            self.kept[texture] = self.kept[staging] = None
             parts.append((staging, len(points), kind, channels))
         device.barrier(commands)
         readback = _VulkanReadback(device, parts)
@@ -1376,7 +1376,7 @@ class _VulkanFrame(Frame):
         vk.vkCmdCopyBuffer(commands, source.handle, destination.handle, 1,
                            [vk.VkBufferCopy(source_offset, destination_offset, size)])
         self.device.barrier(commands)
-        self.kept.extend((source, destination))
+        self.kept[source] = self.kept[destination] = None
 
     def copy_texture(self, source: Texture, destination: Texture, width: int, height: int,
                      source_origin: tuple[int, int] = (0, 0), destination_origin: tuple[int, int] = (0, 0),
@@ -1403,7 +1403,7 @@ class _VulkanFrame(Frame):
                             second.imageSubresource, second.imageOffset, first.imageExtent)])
         device.transition(commands, source, vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, source.resting)
         device.transition(commands, destination, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, destination.resting)
-        self.kept.extend((source, destination))
+        self.kept[source] = self.kept[destination] = None
 
     @contextmanager
     def render_pass(
@@ -1465,7 +1465,7 @@ class _VulkanFrame(Frame):
             info.pDepthAttachment = attached
             if depth.format.has_stencil:
                 info.pStencilAttachment = attached
-            self.kept.append(depth)
+            self.kept[depth] = None
         encoder = _VulkanRenderEncoder(self)
         vk.vkCmdBeginRendering(commands, info)
         try:
@@ -1475,7 +1475,7 @@ class _VulkanFrame(Frame):
             vk.vkCmdEndRendering(commands)
             for texture, layer, level, _value in colours:
                 device.transition(commands, texture, drawn, texture.resting, level, layer)
-                self.kept.append(texture)
+                self.kept[texture] = None
             if deep is not None:
                 device.transition(commands, deep[0], deep[1], deep[0].resting, 0, depth_layer)
 
