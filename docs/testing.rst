@@ -738,6 +738,11 @@ as its report shows them, the new baselines; it draws nothing itself. A scene
 whose ``SceneSpec`` sets ``shadows`` is captured with shadow maps; every other
 scene is captured without them. Set
 ``OPENGLCONTEXT_GLTF_BASELINE`` to use a copy stored elsewhere.
+``oglc-gltf-regression --api vulkan`` draws the views on Vulkan and compares
+them with the same baselines, which desktop GL blessed; the suite does the same
+for every view in ``test_view_matches_baseline_on_vulkan``. A view that
+Vulkan shades differently from GL, with what is shown unchanged, has a tolerance
+of its own in ``VULKAN_TOLERANCES`` with the reason beside it.
 ``x3d_baseline/`` holds the same for Web3D's X3D examples, one PNG and one
 JSON record per document, which ``oglc-x3d-regression`` compares against
 (``OPENGLCONTEXT_X3D_BASELINE`` for a copy elsewhere).
