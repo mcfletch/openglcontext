@@ -152,6 +152,38 @@ def test_a_still_scene_is_placed_once_and_makes_no_record_again(rays, monkeypatc
     assert (rays.serial, rays.records, made) == (serial, records, [])
 
 
+def fixed_of(token, mesh, shown, xs, calls):
+    def casters():
+        calls.append('casters')
+        return [(mesh, place(x)) for x in xs]
+
+    def seen():
+        calls.append('seen')
+        return [(mesh, place(x), shown) for x in xs]
+
+    return webgpurays.Fixed(token, casters, seen)
+
+
+def test_placements_given_as_fixed_are_made_once_while_their_token_is_the_same(rays):
+    mesh, shown, calls = Mesh(), material(), []
+    rays.update([], [], fixed_of(1, mesh, shown, (0, 1), calls))
+    serial = rays.serial
+    rays.update([], [], fixed_of(1, mesh, shown, (0, 1), calls))
+    assert calls == ['casters', 'seen'] and rays.serial == serial
+    rays.update([], [], fixed_of(2, mesh, shown, (0, 1, 2), calls))
+    assert calls == ['casters', 'seen'] * 2 and rays.serial > serial
+
+
+def test_fixed_placements_are_placed_with_what_a_frame_adds_to_them(rays):
+    mesh, shown, calls = Mesh(), material(), []
+    other = Mesh(triangles=2)
+    rays.update([(other, place(5))], [(other, place(5), shown)], fixed_of(1, mesh, shown, (0,), calls))
+    both = rays._placed
+    assert sorted(mask for mask, _data in both.values()) == [3, 3]
+    rays.update([], [], fixed_of(1, mesh, shown, (0,), calls))
+    assert len(rays._placed) == 1
+
+
 def test_what_moves_is_placed_again(rays):
     mesh, shown = Mesh(), material()
     rays.update([], [(mesh, place(0), shown)])

@@ -77,6 +77,8 @@ class StaticStore:
         self._spare: list[int] = []
         #: Whether each column is in a run.
         self._joined: set[int] = set()
+        #: Counts the shapes held, held anew or let go, so that what was made from the set of entries is made again when it moves.
+        self.generation = 0
         self._grow(_START)
 
     def __len__(self) -> int:
@@ -105,6 +107,7 @@ class StaticStore:
         ``static`` has a pooled mesh; ``key`` names what a run shares, the mesh's page first.  A shape held already is
         held anew.
         """
+        self.generation += 1
         entry = self._entries.get(shape)
         if entry is None:
             if self._free:
@@ -141,12 +144,14 @@ class StaticStore:
 
     def drop(self, shape: Any) -> None:
         """Let go of ``shape``."""
+        self.generation += 1
         self._entries.pop(shape, None)
 
     def _leave(self, slot: int) -> None:
         """Take the column ``slot`` out of its run, forgetting the run's key where it held the last of its columns."""
         if slot not in self._joined:
             return
+        self.generation += 1
         self._joined.discard(slot)
         group = int(self._group[slot])
         self._members[group] -= 1

@@ -32,7 +32,7 @@ log = logging.getLogger(__name__)
 
 __all__ = [
     'CASTS', 'HIT_TEXTURES', 'INDEX_ROOM', 'RECORD_BYTES', 'RECORD_ROOM', 'SEEN', 'VERTEX_FLOATS', 'VERTEX_ROOM',
-    'FrameRays', 'HitMaterial', 'hit_record', 'hit_vertices', 'maps_of',
+    'Fixed', 'FrameRays', 'HitMaterial', 'hit_record', 'hit_vertices', 'maps_of',
 ]
 
 #: The bit of a placement's mask, and of a ray's, for meshes that cast shadows.
@@ -171,6 +171,22 @@ class _HitMeshes:
         self._used = (vertex_count, index_count)
 
 
+class Fixed:
+    """Placements that are the same while their ``token`` is, which a frame hands over without making them.
+
+    ``casters`` and ``seen`` make what :meth:`FrameRays.update` takes under those names; they are called only where the
+    token is not the one the scene last placed.
+    """
+
+    __slots__ = ('casters', 'seen', 'token')
+
+    def __init__(self, token: Any, casters: Callable[[], Iterable[tuple[Any, np.ndarray]]],
+                 seen: Callable[[], Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]]) -> None:
+        self.token = token
+        self.casters = casters
+        self.seen = seen
+
+
 class FrameRays:
     """The ray scene of one device's frames, and the records and buffers a hit is shaded from."""
 
@@ -189,6 +205,8 @@ class FrameRays:
         #: The mask and data of each placement of the scene as it was last set, by its geometry and matrix.
         self._placed: Optional[dict[tuple[RayGeometry, bytes], tuple[int, int]]] = None
         self._placements: dict[tuple[RayGeometry, bytes, int, int], RayPlacement] = {}
+        #: The placements of the last :class:`Fixed` given: its token, whether it was placed with materials, and what it placed and wanted.
+        self._fixed: Optional[tuple[Any, bool, dict, dict]] = None
         #: The hit records and the textures they read, once a frame with materials is placed.
         self.records: Optional[Buffer] = None
         self.textures: tuple[Texture, ...] = ()
@@ -222,32 +240,28 @@ class FrameRays:
         return found
 
     def update(self, casters: Iterable[tuple[Any, np.ndarray]],
-               seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]] = None) -> None:
+               seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]] = None,
+               fixed: Optional[Fixed] = None) -> None:
         """Place a frame's meshes: ``(mesh, world)`` ``casters``, and ``(mesh, world, material)`` that reflections show and occlude.
 
         A ``material`` of None places a mesh that occludes and has no record, for a frame that traces no reflections.
 
         A mesh that is both at one place is placed once.  ``seen`` None places the casters alone and writes no
-        records.  A frame that places what the frame before placed, in whatever order, builds nothing.
+        records.  A frame that places what the frame before placed, in whatever order, builds nothing.  ``fixed`` places
+        the same in the same way, from placements made once for as long as its token is the same.
         """
         placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]] = {}
-        for mesh, world in casters:
-            geometry = self.geometry(mesh)
-            if geometry is not None:
-                placed.setdefault((geometry, np.asarray(world, np.float32).tobytes()), (CASTS, None))
         wanted: dict[tuple[Any, ...], None] = {}
-        for mesh, world, material in seen or ():
-            geometry = self.geometry(mesh)
-            if geometry is None:
-                continue
-            entry = None
-            if material is not None:
-                entry = (mesh, *material)
-                wanted[entry] = None
-            key = (geometry, np.asarray(world, np.float32).tobytes())
-            mask, found = placed.get(key, (0, None))
-            if not mask & SEEN:
-                placed[key] = (mask | SEEN, entry)
+        if fixed is not None:
+            held = self._fixed
+            if held is None or held[0] != fixed.token or held[1] != (seen is not None):
+                held_placed: dict = {}
+                held_wanted: dict = {}
+                self._gather(fixed.casters(), fixed.seen() if seen is not None else None, held_placed, held_wanted)
+                held = self._fixed = (fixed.token, seen is not None, held_placed, held_wanted)
+            placed.update(held[2])
+            wanted.update(held[3])
+        self._gather(casters, seen, placed, wanted)
         changed = seen is not None and self._write_records(wanted)
         now = {key: (mask, 0 if entry is None else self._slots[entry]) for key, (mask, entry) in placed.items()}
         if now != self._placed:
@@ -261,6 +275,28 @@ class FrameRays:
             self._placed = now
         if changed:
             self.serial += 1
+
+    def _gather(self, casters: Iterable[tuple[Any, np.ndarray]],
+                seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]],
+                placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]],
+                wanted: dict[tuple[Any, ...], None]) -> None:
+        """Add the places of ``casters`` and ``seen`` to ``placed`` and the materials of ``seen`` to ``wanted``."""
+        for mesh, world in casters:
+            geometry = self.geometry(mesh)
+            if geometry is not None:
+                placed.setdefault((geometry, np.asarray(world, np.float32).tobytes()), (CASTS, None))
+        for mesh, world, material in seen or ():
+            geometry = self.geometry(mesh)
+            if geometry is None:
+                continue
+            entry = None
+            if material is not None:
+                entry = (mesh, *material)
+                wanted[entry] = None
+            key = (geometry, np.asarray(world, np.float32).tobytes())
+            mask, _found = placed.get(key, (0, None))
+            if not mask & SEEN:
+                placed[key] = (mask | SEEN, entry)
 
     def _read(self, mesh: Any) -> tuple[np.ndarray, np.ndarray]:
         """The hit vertices of ``mesh`` and its indices."""
