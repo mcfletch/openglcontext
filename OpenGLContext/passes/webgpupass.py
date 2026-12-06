@@ -632,24 +632,31 @@ HOLD_EVERY = 8
 
 
 class _BuildBudget:
-    """The time a frame may spend making statics: what is spent, and how many shapes were left for a later frame."""
+    """The time a frame may spend making statics: what is spent, and how many shapes were left for a later frame.
+
+    Half of it is for the shapes that have a static to remake (a field of them was set) and half for the shapes that have none, so that a
+    scene whose fields are set each frame does not spend all of it on the shapes it asks about first.
+    """
 
     def __init__(self, seconds: float, free: int) -> None:
         self.seconds, self.free = seconds, free
-        self.built = 0
-        self.spent = 0.0
+        self.built = [0, 0]
+        self.spent = [0.0, 0.0]
         self.deferred = 0
 
-    def allows(self) -> bool:
-        """Whether another static may be made now; counts the shape left for a later frame where not."""
-        if self.built < self.free or self.spent < self.seconds:
+    def allows(self, remake: bool = False) -> bool:
+        """Whether another static may be made now, a new shape's or a remade one's; counts the shape left for a later frame where not."""
+        part = 1 if remake else 0
+        share = 0.5 if remake else 1.0
+        if self.built[part] < self.free * share or self.spent[part] < self.seconds * share:
             return True
         self.deferred += 1
         return False
 
-    def spend(self, seconds: float) -> None:
-        self.built += 1
-        self.spent += seconds
+    def spend(self, seconds: float, remake: bool = False) -> None:
+        part = 1 if remake else 0
+        self.built[part] += 1
+        self.spent[part] += seconds
 
 
 class _Settled:
@@ -1075,6 +1082,8 @@ class WebGPUPass:
         self._scatter_fits = True
         self._pipelines: dict[tuple, Pipeline] = {}
         self._meshes: 'weakref.WeakKeyDictionary[Any, _Mesh]' = weakref.WeakKeyDictionary()
+        #: The static each shape was last made, which is drawn while the frame's budget defers the shape's rebuild after a field of it was set.
+        self._last_statics: 'weakref.WeakKeyDictionary[Any, _Static]' = weakref.WeakKeyDictionary()
         #: The draws, the shadow casters and the shapes of the crowds the last ``shape_draws`` drew from tables, and the instances they hold.
         self._made_crowds: Optional[tuple] = None
         self._crowd_draws: list[_Draw] = []
@@ -4494,24 +4503,29 @@ class WebGPUPass:
     def static_for(self, device: Device, shape: Any, budget: Optional['_BuildBudget'] = None) -> Optional[_Static]:
         """What ``shape`` draws with: the one made for an earlier frame while no field it was made from has been set.
 
-        With a ``budget`` that is spent, None for a shape whose static is not made yet: the frame draws without it and the next makes it.
+        With a ``budget`` that is spent, the static the shape had before a field of it was set, and None for a shape that has had none:
+        the frame draws the shape as it was, or without it, and the next makes it.
         """
         cache = self.context.cache
         held = cache.getData(shape, _STATIC_KEY)
         if held is not None and held.device is device and held.current():
             return cast(_Static, held)
-        if budget is not None and not budget.allows():
-            return None
+        last = self._last_statics.get(shape)
+        if last is not None and not (last.device is device and last.mesh is self._meshes.get(getattr(shape, 'geometry', None))):
+            last = None
+        if budget is not None and not budget.allows(last is not None):
+            return last
         began = time.perf_counter()
         made = self.build_static(device, shape)
         made.volume = self.volume_of(shape)
         made.bounded = made.volume is not None
         state = shapestate.state_of(shape)
         made.casts, made.shadow_only = state.casts, state.shadow_only
+        self._last_statics[shape] = made
         holder = webgpuwatch.StaticHolder(shape, made, _STATIC_KEY, self._changes, cache)
         shapestate.watch(holder, shape)
         if budget is not None:
-            budget.spend(time.perf_counter() - began)
+            budget.spend(time.perf_counter() - began, last is not None)
         return made
 
     def volume_of(self, shape: Any) -> Any:
