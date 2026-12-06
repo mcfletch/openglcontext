@@ -119,3 +119,16 @@ vertices, hit buffers given back as meshes go) and cut the town's p99 from about
 Open: make the work of a new tile smaller (a native pack of a tile's statics and ray data, ray
 structures built in one batch), and move it to the loading thread.
 
+Later the same day, the town walk (all ray options, 4K from 1080p): 39.9 frames a second, median 21.0 ms, p99 68 ms;
+40.8 with `OPENGLCONTEXT_MIRROR_RAYS=0` (mirror views draw without per-fragment shadow rays: the mirror pass
+costs 3.7 ms in place of 14 on the frames that draw it, the whole frame's GPU time 17.9 ms in place of 20.0).
+CPU steady-state median 18.9 ms: prepare 7.7 (shape_draws 2.0, plan_shadows 2.2, rays 1.4, mirrors 0.9), encodes
+about 6.  Changes since: the shape walk kept while nothing the store's shapes are drawn from changed
+(`webgpuwatch.Changes`, `_Settled`), the stored shapes' shadow-caster arrays made once for the set, the
+mirror setting, hit data budgeted by vertices.
+
+Both CPU and GPU are about 19 to 20 ms, so each needs 3 ms and more to reach 16.6.  GPU: the two geometry
+passes cost 2.4 ms each that does not scale with pixels (triangle rate; the views draw about 2.3 million
+triangles) and 2.1 ms each that does.  One geometry pass in place of two, and a triangle budget by
+distance, are the changes that move it.
+
