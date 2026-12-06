@@ -124,6 +124,9 @@ Installing the package puts these commands on your path:
 ``oglc-lighting-lab``
    The hall with a polished floor and metal spheres, with keys for temporal anti-aliasing, ambient occlusion
    and screen-space reflections. See :doc:`Temporal rendering <lighting-pipeline>`.
+``oglc-gi-demo``
+   A narrow alley at night lit only by neon strips, signs and windows, whose white walls take their colours through
+   traced global illumination, with keys for it, reflections and bloom. See :ref:`gi-demo`.
 ``oglc-raytrace``
    Metals and a cylinder on a floor, or a model file, ray traced on Vulkan into
    a picture. See :ref:`Vulkan ray tracing <vulkan-ray-tracing>`.
