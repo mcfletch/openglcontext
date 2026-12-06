@@ -284,6 +284,13 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_RAY_OCCLUSION
     rayTracedOcclusion = field.newField( "rayTracedOcclusion", "SFBool", 1,
                                          lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_OCCLUSION', False))
+    #: Draw water by tracing its reflection and refraction, after the opaque
+    #: surfaces are lit, on a device with ray queries over a table of textures
+    #: (api='vulkan'): the sheet is shaded from the lit picture behind it and the
+    #: ray scene in front of it, and needs no planar reflection. Elsewhere water
+    #: is the blended, planar-mirrored surface. env: OPENGLCONTEXT_RAY_WATER
+    rayTracedWater = field.newField( "rayTracedWater", "SFBool", 1,
+                                     lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_WATER', False))
     #: Shadow maps (env: OPENGLCONTEXT_SHADOWS). The single most expensive
     #: feature, and the first thing to turn off on a weak GPU.
     shadows = field.newField( "shadows", "SFBool", 1,

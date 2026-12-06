@@ -138,6 +138,11 @@ Choosing the renderer
      - ``0``
      - The default of the definition's ``rayTracedOcclusion``: an ``api='vulkan'``
        context traces ambient occlusion in its raster pass. See :ref:`vulkan-ray-occlusion`.
+   * - ``OPENGLCONTEXT_RAY_WATER``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``rayTracedWater``: an ``api='vulkan'``
+       context shades water sheets by tracing their reflection and refraction. See :ref:`water-traced`.
    * - ``OPENGLCONTEXT_NAGA``
      - a path or a command name
      - ``naga`` on ``PATH``
