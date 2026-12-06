@@ -312,6 +312,18 @@ picks from by any index it computes. The slot's ``count`` is at most
 
 Places past the textures given read the first of them.
 
+.. _vulkan-streaming:
+
+Streamed worlds
+---------------
+
+A tile that a loader thread primes has its pictures decoded and digested and its
+static meshes packed and bounded on that thread
+(``passes/webgpuprepare.py``), so the frame that first draws it makes the
+device's buffers and textures from what is ready. Vulkan fills a texture's mip
+levels on the device. A mesh a loader marks ``unique`` is not compared with
+others for one to share.
+
 .. _vulkan-speed:
 
 Speed

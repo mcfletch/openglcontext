@@ -87,6 +87,7 @@ from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.passes import webgputext
 from OpenGLContext.passes import quality
+from OpenGLContext.passes import priming, webgpuprepare
 from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, texturemapping
 from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers
@@ -303,11 +304,20 @@ class _Mesh:
             BufferUsage.INDEX | BufferUsage.STORAGE, data=self.indices))
         self._device = device
         self._extras: Optional[Buffer] = None
+        #: The second buffer's bytes where they were made ready, until the buffer is made of them.
+        self._extras_data: Optional[bytes] = None
         self._corners: Optional[np.ndarray] = None
         #: The positions of a mesh of lines, points or a background's quads, which has no arrays to take them from:
         #: the first three floats of each vertex of the packed data.
         self._positions = (None if arrays is not None or packed is None
                            else np.frombuffer(packed[0], dtype=np.float32).reshape(self.vertex_count, -1)[:, :3])
+
+    @classmethod
+    def of(cls, device: Device, ready: 'webgpuprepare.Triangles') -> '_Mesh':
+        """The mesh of a ``PBRMesh``'s triangles made ready before the frame."""
+        made = cls(device, ready.arrays, ready.packed, estimate=False)
+        made._extras_data, made._corners = ready.extras, ready.corners
+        return made
 
     def corners(self) -> Optional[np.ndarray]:
         """The eight corners of the box that holds the vertices, ``(8, 3)``; None for a mesh with neither arrays nor positions."""
@@ -321,8 +331,9 @@ class _Mesh:
     def extras(self) -> Buffer:
         """The tangents and second coordinate set, made when a draw first reads them."""
         if self._extras is None:
+            data, self._extras_data = self._extras_data, None
             self._extras = self._device.create_buffer(
-                BufferUsage.VERTEX, data=webgpuscene.vertex_extras(self.arrays, self.fog, self.estimate))
+                BufferUsage.VERTEX, data=data or webgpuscene.vertex_extras(self.arrays, self.fog, self.estimate))
         return self._extras
 
     def skin_buffer(self) -> Buffer:
@@ -834,6 +845,8 @@ class WebGPUPass:
         self._frames = 0
         #: Moves the environment mode between ``full`` and ``analytic`` by the frame rate, for ``ibl`` ``auto``.
         self._ibl_controller: Optional[Any] = None
+        # A streamed world's shapes are read on its loader thread, ahead of the frame that draws them.
+        priming.also_prepare(webgpuprepare.prepare)
         self._reset_device_state()
 
     def _reset_device_state(self) -> None:
@@ -3924,7 +3937,8 @@ class WebGPUPass:
             return _Static(device, 'text')
         if webgpunodes.drawer_class(geometry) is not None:
             return _Static(device, 'node')
-        arrays = geometry_arrays(geometry)
+        ready = webgpuprepare.take_triangles(geometry)
+        arrays = geometry_arrays(geometry) if ready is None else ready.arrays
         if arrays is None:
             built = self.stream_static(device, shape)
             if built is not None:
@@ -3943,7 +3957,9 @@ class WebGPUPass:
             else:
                 # Figures of one build have the same triangles, joints and weights, and share one mesh.
                 content = webgpuscene.content_key(geometry, arrays)
-                if content is None:
+                if content is None and ready is not None:
+                    mesh = self._meshes[geometry] = _Mesh.of(device, ready)
+                elif content is None:
                     mesh = self._meshes[geometry] = _Mesh(device, arrays, skin=skin, estimate=estimate)
                 else:
                     key = (content, estimate, None if skin is None else webgpuskin.skin_digest(skin))
@@ -4490,22 +4506,26 @@ class WebGPUPass:
             state = webgpuscene.sampler_state(node, held.size)
             if state.mips == held.mips:
                 return held.texture, state, held.size[0]
-        texels = webgpuscene.texture_texels(node)
+        ready = webgpuprepare.take_picture(node)
+        texels = webgpuscene.texture_texels(node) if ready is None else ready.texels
         if texels is None:
             return None
         size = (texels.shape[1], texels.shape[0])
         state = webgpuscene.sampler_state(node, size)
-        texture = self.texture_for(device, node, texels, state.mips)
+        texture = self.texture_for(device, node, texels, state.mips, None if ready is None else ready.digest)
         cache.holder(node, _Picture(device, size, state.mips, texture), _PICTURE_KEY).depend(node, 'image')
+        webgpuprepare.read(node)
         return texture, state, size[0]
 
-    def texture_for(self, device: Device, node: Any, texels: np.ndarray, mips: bool = True) -> Texture:
+    def texture_for(self, device: Device, node: Any, texels: np.ndarray, mips: bool = True,
+                    digest: Optional[bytes] = None) -> Texture:
         """``node``'s texture on the device, made again when its texels change.
 
         With ``mips`` the texture has every mip level (:func:`picture_texture`).  The texels are known
-        by their shape and a digest, so the pass holds no copy of the picture.
+        by their shape and a digest, so the pass holds no copy of the picture; ``digest`` is
+        :func:`~OpenGLContext.passes.webgpuprepare.digest_of` the texels where it has been worked out.
         """
-        key = (texels.shape, hashlib.blake2b(np.ascontiguousarray(texels), digest_size=16).digest())
+        key = (texels.shape, digest or webgpuprepare.digest_of(texels))
         held = self._textures.get(node)
         if held is not None and held[1] == mips and held[0] == key:
             return held[2]
