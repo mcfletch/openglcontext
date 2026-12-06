@@ -136,6 +136,8 @@ OpenGLContext/
 ├── bin/              # The console commands (see [project.scripts]) -- docs/viewer.rst
 │   ├── lighting_lab.py  # oglc-lighting-lab: the hall with a polished floor and metal spheres
 │   │                 # and keys for the screen-space lighting options -- docs/lighting-pipeline.rst#lighting-lab
+│   ├── weather_demo.py  # oglc-weather-demo: a street and forecourt at dusk that goes
+│   │                 # from dry to wet to a storm with keys 1 to 4 -- docs/weather.rst#weather-demo
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
 │   ├── x3d_geospatial_demo.py  # The valley tests/tutorials/world/x3d_geospatial.py opens,
@@ -541,6 +543,10 @@ OpenGLContext/
 │   │                 # shaders/slang/terrain.slang -- docs/renderapi.rst#webgpu-terrain
 │   ├── webgpuvegetation.py  # Tree meshes, clumps and cards on WebGPU: the compute cull
 │   │                 # and the indirect draws -- docs/renderapi.rst#webgpu-vegetation
+│   ├── webgpuweather.py  # The weather of a WebGPU or Vulkan frame, with no device: the
+│   │                 # Weather node's words in the Frame block, and the option -- docs/weather.rst
+│   ├── webgpurain.py # The rain of a Weather node: one instanced draw of streaks placed by
+│   │                 # shaders/slang/rain.slang -- docs/weather.rst#weather-rain
 │   ├── webgpuparticles.py  # Particle emitters and systems on WebGPU, with
 │   │                 # shaders/slang/particles.slang -- docs/renderapi.rst#webgpu-particles
 │   ├── webgpusplats.py  # Gaussian splats on WebGPU: the storage buffers, the sorted
@@ -812,6 +818,8 @@ OpenGLContext/
 │   │                 # -- docs/probegrid.rst
 │   ├── probegridhooks.py  # The probegrid OGLC_hook kind: a tagged glTF node as
 │   │                 # a LightProbeGrid -- docs/probegrid.rst#probegrid-gltf
+│   ├── weather.py    # Weather: wet surfaces, puddles and rain, in X3D's OpenGLContext
+│   │                 # component -- docs/weather.rst
 │   ├── zone.py       # Zone and its settings nodes; placing a frame's zones
 │   │                 # -- docs/zones.rst
 │   ├── zones.py      # Zones' arithmetic: shapes, distances, layering -- no GL

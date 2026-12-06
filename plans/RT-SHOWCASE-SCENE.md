@@ -35,7 +35,7 @@ Status is for `api='vulkan'` on the branch `rust-core`.
 | neon strip, price sign | emissive surfaces that glow, with bloom | `PhysicalMaterial` emissive, `bloom` | done: glows and blooms, shows in traced reflections, and bounces through screen-space GI and baked lightmaps |
 | light the neon casts on the pavement, cars and canopy | emissive surfaces as direct lights, with traced soft shadows | none | open; needs more than the 8 lights a frame carries (`MAX_LIGHTS`) |
 | car and police lights | spot lights with traced shadows, animated colour | `SpotLight`, `rayTracedShadows` | spots and traced shadows for the first four casting lights; a light's colour animated each frame is not checked |
-| wet asphalt | low roughness, darker base colour, puddle reflections | `surfaces` materials, `rayTracedReflections` | traced reflections done; no wetness parameter on a material |
+| wet asphalt | low roughness, darker base colour, puddle reflections | `Weather`, `weather` option, `rayTracedReflections` | done 2026-12-06: wetness, puddles and ripples in the lit pass and in the traced hits ([docs/weather.rst](../docs/weather.rst)) |
 | reflections in the canal and the yacht's hull | traced reflection and refraction of the water sheet | water nodes, `rayTracedReflections` | water is drawn by the planar mirror; the sheet is blended and not in the G-buffer, so traced reflection of it is open |
 | skyline beyond the bridge | streamed distant tiles, level of detail | `opengl_towns` tiles, `DetailGovernor` | done |
 | the forecourt, bridge, quay | static geometry in one pooled store | `opengl_towns` builders, glTF | done |
@@ -45,7 +45,7 @@ Status is for `api='vulkan'` on the branch `rust-core`.
 | bounce light from the red neon onto the wet ground and walls | ray-traced global illumination | none; `screenSpaceGI` and baked probes exist | traced GI open; screen-space GI works and is subtle |
 | ambient occlusion | traced, one ray a pixel at half resolution | `rayTracedOcclusion` | done |
 | fog and light shafts from the canopy and spots | volumetric fog with shadowed local lights | `Fog` | open: the engine has distance fog and volume nodes, no camera-aligned grid |
-| rain | falling particles lit by the scene, wet surfaces | `particles` | particles exist; how they draw on Vulkan is not checked; lighting them from the scene and the wet look are open |
+| rain | falling particles lit by the scene, wet surfaces | `Weather` | done 2026-12-06: 16,384 streaks in a camera-following box, lit by the frame's lights; no shadow or roof occlusion, no splashes |
 | coloured shadows through the car windows | glass tints the shadow | none | open: rays treat glass as opaque or absent |
 | temporal upscaling | 1080p rendered, 4K shown | `temporalAA='taau'`, `renderScale=0.5` | done |
 | frame time | 60 frames a second at 4K from 1080p, slowest 1% under 33 ms | the measure in RT-REALTIME-PARITY.md | met on the tile town and the forest; not measured on this scene |
@@ -59,7 +59,7 @@ shows it; the showcase scene is assembled from the samples once the steps are in
 1. More local lights than a frame block holds: a light buffer, clustered or tiled by the pass, with the first
    few casting traced shadows.  The base of the next step.
 2. Emissive surfaces as direct lights, with soft traced shadows.
-3. Material wetness and puddles; rain particles lit by the scene.
+3. Material wetness and puddles; rain particles lit by the scene.  Done 2026-12-06 (`Weather`, `oglc-weather-demo`).
 4. Volumetric fog and light shafts.
 5. Water traced reflection and refraction.
 6. Traced global illumination.

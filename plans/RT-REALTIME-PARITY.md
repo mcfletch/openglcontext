@@ -82,6 +82,7 @@ author's estimates unless he names a source.
 | Volumetric fog and light shafts | a 160x88x64 camera grid to 160 m, half-resolution march beyond, local lights in it | none | open |
 | Coloured shadows through glass | all consoles but Series S | rays treat glass as opaque or absent | open |
 | Skinned characters in the ray scene, refitted | in the BVH, refit as they move | shadow maps only | open |
+| Wet surfaces, puddles and rain | rain on surfaces, wet roughness and darkening, puddle reflections, falling rain lit by the scene, wind | `Weather` node and the `weather` option; wet hits in traced reflections | done 2026-12-06, cost in [docs/weather.rst](../docs/weather.rst) |
 | Clustered local lights | lights assigned to tiles or clusters | 8 lights a frame | open |
 
 The scene that uses these together, and which of its parts exist, is in [RT-SHOWCASE-SCENE.md](RT-SHOWCASE-SCENE.md).

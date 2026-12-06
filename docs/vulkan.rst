@@ -229,6 +229,17 @@ On a Radeon 8060S at 1920 by 1080, in a street of the ``opengl_towns`` fantasy
 city, the rays take 2.2 ms of the graphics card's time a frame and their filter
 1.2 ms.
 
+.. _vulkan-weather:
+
+Weather
+-------
+
+With ``weather`` on (``Context(api='vulkan', weather=True)``, or ``OPENGLCONTEXT_WEATHER=1``) the scene's ``Weather`` node wets the
+surfaces of the lit pass, stands water on the ground, and draws rain lit by the frame's lights. The traced reflections shade
+what a ray meets with the same darkening, roughness and puddles, so wet ground and wet walls show wet in each other. The
+option is off by default and a frame drawn with it off is drawn as without it. :doc:`weather` is the guide: the node's
+fields, what a wet surface is, the puddles and the rain, and what the option costs.
+
 .. _vulkan-ray-tracing:
 
 Ray tracing
