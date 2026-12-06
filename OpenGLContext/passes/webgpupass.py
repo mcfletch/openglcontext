@@ -620,6 +620,9 @@ class _Found:
 #: a tile that arrives are drawn over the frames that follow, not in one.
 STATIC_SECONDS = 0.004
 STATIC_FREE = 16
+#: A shape new to a store that holds some is held on every this-many frames, so that what is made of the whole set (the shape walk, the ray
+#: block, the shadow casters) is made again once for a tile's shapes and not for each one as its static is made.
+HOLD_EVERY = 8
 
 
 class _BuildBudget:
@@ -3260,6 +3263,7 @@ class WebGPUPass:
         # Each shape of the frame is asked of the store: whether it holds an entry made for this place and for the static the shape has now.
         stored, find, static_of = self._stored, self._store.find, self.context.cache.getData
         budget = _BuildBudget(STATIC_SECONDS, STATIC_FREE)
+        holds_some = len(self._store) > 0
         # The entries a frame's first view found are the entries of its other views (a mirror's): a shape is asked once a frame.
         structure = self._scene_walk.generation
         started = self._changes.generation
@@ -3320,6 +3324,9 @@ class WebGPUPass:
                     bounded = bounded and self.has_bounds(shape)
             elif static.kind != 'none' and not self.draws_nothing(shape):
                 if holding and self.storable(static, shape):
+                    if entry is None and holds_some and self._frames % HOLD_EVERY:
+                        budget.deferred += 1
+                        continue
                     entry = self._store.hold(shape, static, matrix, (
                         static.mesh.pooled.page, self.run_resources(device, static), static.mapping, static.extras, static.cull,
                         static.front_face))
