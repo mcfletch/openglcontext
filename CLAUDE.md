@@ -503,6 +503,9 @@ OpenGLContext/
 │   ├── webgpugenerated.py  # GeneratedCubeMapTexture and RenderedTexture on WebGPU: the
 │   │                 # targets (a cube's mips, a picture's depth as grey) and the cameras of each
 │   │                 # drawing -- docs/renderapi.rst#webgpu-generated
+│   ├── webgpuprepare.py  # What the device pass reads of a streamed shape, read when it is
+│   │                 # primed on a loader thread: pictures, digests, packed meshes -- no
+│   │                 # device -- docs/vulkan.rst#vulkan-streaming
 │   ├── webgpuskin.py  # Skinned meshes on WebGPU: each vertex's joints and weights, and
 │   │                 # the joint palette of the device -- docs/renderapi.rst#webgpu-skinning
 │   ├── webgpuzones.py  # Zones on WebGPU: what they give each draw, the camera and the lights,
