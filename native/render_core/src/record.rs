@@ -1,0 +1,121 @@
+//! Recording the draws of the static store into a Vulkan command buffer, from Python's integer handles.
+//!
+//! `record_runs` binds and draws each run it is given with `ash` over the device of `OpenGL.vk`: the pipeline and
+//! the descriptor sets shared by the runs, then for each run its own set and mapping offset, vertex and index
+//! buffers and its indirect multi-draw, leaving out the binds the run before it already made.
+
+use ash::vk::{self, Handle};
+use pyo3::exceptions::PyRuntimeError;
+use pyo3::prelude::*;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// One run as Python gives it: the pipeline and its layout, the run's own descriptor set and the mapping block's
+/// dynamic offset, the two vertex buffers (0 for none) and the index buffer, and the indirect records.
+#[derive(FromPyObject, Clone, Copy)]
+pub struct Run(
+    u64, // pipeline
+    u64, // layout
+    u64, // set
+    u32, // mapping_offset
+    u64, // vertices
+    u64, // extras
+    u64, // indices
+    u64, // indirect
+    u64, // indirect_offset
+    u32, // count
+);
+
+impl Run {
+    fn pipeline(&self) -> u64 { self.0 }
+    fn layout(&self) -> u64 { self.1 }
+    fn set(&self) -> u64 { self.2 }
+    fn mapping_offset(&self) -> u32 { self.3 }
+    fn vertices(&self) -> u64 { self.4 }
+    fn extras(&self) -> u64 { self.5 }
+    fn indices(&self) -> u64 { self.6 }
+    fn indirect(&self) -> u64 { self.7 }
+    fn indirect_offset(&self) -> u64 { self.8 }
+    fn count(&self) -> u32 { self.9 }
+}
+
+/// A descriptor set every run reads: its place in the layout, the set and its dynamic offsets.
+type Shared = (u32, u64, Vec<u32>);
+
+struct Loaded {
+    device: ash::Device,
+}
+
+fn loaded(instance: u64, device: u64) -> PyResult<Arc<Loaded>> {
+    static TABLE: OnceLock<Mutex<HashMap<(u64, u64), Arc<Loaded>>>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut held = table.lock().map_err(|_| PyRuntimeError::new_err("the loaded devices are poisoned"))?;
+    if let Some(found) = held.get(&(instance, device)) {
+        return Ok(found.clone());
+    }
+    let entry = unsafe { ash::Entry::load() }.map_err(|error| PyRuntimeError::new_err(format!("no Vulkan loader: {error}")))?;
+    let instance_loaded = unsafe { ash::Instance::load(entry.static_fn(), vk::Instance::from_raw(instance)) };
+    let made = unsafe { ash::Device::load(instance_loaded.fp_v1_0(), vk::Device::from_raw(device)) };
+    let found = Arc::new(Loaded { device: made });
+    held.insert((instance, device), found.clone());
+    Ok(found)
+}
+
+/// Record `runs` into the command buffer `commands`, which a render pass is open in.
+///
+/// `shared` are the sets every run reads, bound under the layout of the first run's pipeline each time the pipeline
+/// changes; `most` is the most records one multi-draw takes.
+#[pyfunction]
+#[pyo3(signature = (instance, device, commands, shared, runs, most))]
+pub fn record_runs(
+    py: Python<'_>,
+    instance: u64,
+    device: u64,
+    commands: u64,
+    shared: Vec<Shared>,
+    runs: Vec<Run>,
+    most: u32,
+) -> PyResult<()> {
+    let table = loaded(instance, device)?;
+    let most = most.max(1);
+    py.allow_threads(|| unsafe {
+        let device = &table.device;
+        let commands = vk::CommandBuffer::from_raw(commands);
+        let (mut pipeline, mut vertices, mut extras, mut indices) = (0u64, 0u64, 0u64, 0u64);
+        for run in &runs {
+            let layout = vk::PipelineLayout::from_raw(run.layout());
+            if run.pipeline() != pipeline {
+                pipeline = run.pipeline();
+                device.cmd_bind_pipeline(commands, vk::PipelineBindPoint::GRAPHICS, vk::Pipeline::from_raw(pipeline));
+                for (index, set, offsets) in &shared {
+                    device.cmd_bind_descriptor_sets(
+                        commands, vk::PipelineBindPoint::GRAPHICS, layout, *index, &[vk::DescriptorSet::from_raw(*set)], offsets);
+                }
+            }
+            device.cmd_bind_descriptor_sets(
+                commands, vk::PipelineBindPoint::GRAPHICS, layout, 1, &[vk::DescriptorSet::from_raw(run.set())], &[run.mapping_offset()]);
+            if run.vertices() != vertices || run.extras() != extras {
+                vertices = run.vertices();
+                extras = run.extras();
+                if extras != 0 {
+                    device.cmd_bind_vertex_buffers(
+                        commands, 0, &[vk::Buffer::from_raw(vertices), vk::Buffer::from_raw(extras)], &[0, 0]);
+                } else {
+                    device.cmd_bind_vertex_buffers(commands, 0, &[vk::Buffer::from_raw(vertices)], &[0]);
+                }
+            }
+            if run.indices() != indices {
+                indices = run.indices();
+                device.cmd_bind_index_buffer(commands, vk::Buffer::from_raw(indices), 0, vk::IndexType::UINT32);
+            }
+            let mut done = 0u32;
+            while done < run.count() {
+                let take = (run.count() - done).min(most);
+                device.cmd_draw_indexed_indirect(
+                    commands, vk::Buffer::from_raw(run.indirect()), run.indirect_offset() + 20 * u64::from(done), take, 20);
+                done += take;
+            }
+        }
+    });
+    Ok(())
+}
