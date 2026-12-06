@@ -162,3 +162,20 @@ switch interval from 5 ms, set with the collector pacing once a world has settle
 210 ms to 77 to 89 ms and its frames over 50 ms from 8 to 10 to 4 to 6; the forest holds 68 to 70 frames a second (one run 76.5, median
 10.4 ms) with p99 34.8 to 35.6 ms and 52 to 57 of 4100 frames over 33 ms.  Town 49.1.
 
+Tile error threshold (`oglc-view --sse`, pixels of the drawn picture; 16 is the default), town walk, 4K from 1080p:
+
+| `--sse` | frames a second | median ms | CPU median ms | p99 ms |
+|---|---|---|---|---|
+| 16 | 48.9 | 17.25 | 15.2 | 53 |
+| 24 | 53.2 | 16.4 | 14.3 | 49 |
+| 32 | 54.5 | 16.0 | 13.9 | 49 |
+| 48 | 56.8 | 15.8 | 13.5 | 46 |
+| 96 | 58.7 | 15.5 | 13.2 | 43 |
+
+Coarser tiles alone do not reach 60: with almost no geometry the frame is still 15.5 ms, CPU 13.2.  The default measures error
+in the pixels of the picture drawn, so with `renderScale` 0.5 a tile is refined to 16 pixels of the 1080-row image, which is 32 of
+the 4K image's; judging it at the window's rows (16 of 4K) draws about twice the geometry (the 39.9 against 44.4 figure above) and is
+the setting to use where detail is wanted over speed (`drawingsize.configured_scale` returns 1 with `temporalAA` off).  The fixed cost
+under the geometry is about 13 ms of CPU, of which about 6 ms is the encodes of some 50 passes a frame; that is what the native
+recorder of the rust-engine plan is for, applied to the whole of a frame and not only to the static store's runs.
+
