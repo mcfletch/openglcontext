@@ -72,7 +72,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory)
+    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuraygi, webgpuframehistory)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.backends.webgpu import pipelines
@@ -927,6 +927,8 @@ class _Planned:
         #: Whether the view's reflections and its ambient occlusion are traced by ray query.
         self.traced_reflections = False
         self.traced_occlusion = False
+        #: Whether its diffuse bounce light is traced by ray query too.
+        self.traced_gi = False
         self.crowd_shapes: set[Any] = set()
         #: The part's frame as the layer nodes are given it, and the renderers and paths of those that cast shadows.
         self.node_frame: Any = None
@@ -990,8 +992,8 @@ class _Planned:
 
     @property
     def traces_surfaces(self) -> bool:
-        """Whether rays meet the view's surfaces, for its reflections or its occlusion."""
-        return self.traced_reflections or self.traced_occlusion
+        """Whether rays meet the view's surfaces, for its reflections, its occlusion or its bounce light."""
+        return self.traced_reflections or self.traced_occlusion or self.traced_gi
 
 
 def _over_prepass(draws: list[_Draw]) -> list[_Draw]:
@@ -1221,6 +1223,7 @@ class WebGPUPass:
         self._reflections_reason: Optional[str] = None
         #: Bounce light (``screenSpaceGI``), and the frame before, which it and the reflections shade with.
         self._bounce: Optional[webgpugi.WebGPUGI] = None
+        self._traced_bounce: Optional[webgpuraygi.WebGPURayGI] = None
         self._frame_history: Optional[webgpuframehistory.WebGPUFrameHistory] = None
         self._screen_frames = 0
         #: Why this device writes no G-buffer, or None where it can.
@@ -1375,6 +1378,11 @@ class WebGPUPass:
         return device.ray_queries and renderoptions.flag(context, 'rayTracedOcclusion',
                                                          renderoptions.env_flag_once('OPENGLCONTEXT_RAY_OCCLUSION', False))
 
+    @staticmethod
+    def traced_gi(context: Any, device: Device) -> bool:
+        """Whether the frames of ``context`` on ``device`` trace their bounce light."""
+        return webgpurayreflections.supported(device) and renderoptions.option_flag(context, 'rayTracedGI')
+
     def scene_rays(self, device: Device) -> webgpurays.FrameRays:
         """What the rays of a frame meet, made when a frame first traces any."""
         if self._scene_rays is None:
@@ -1399,7 +1407,7 @@ class WebGPUPass:
         # Shapes drawn as one instanced batch are held apart, as columns of their places.
         batched = ((batch.mesh, world) for batch in main.crowd_casters if batch.skin is None for world in batch.worlds)
         seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]] = None
-        if main.traced_reflections:
+        if main.traced_reflections or main.traced_gi:
             seen = _reflected(main, self._states, stored=False)
         elif main.traced_occlusion:
             seen = ((mesh, world, None) for mesh, world, _material in _reflected(main, self._states, stored=False))
@@ -1661,6 +1669,8 @@ class WebGPUPass:
         wanted = self._temporal.converging() if self._temporal is not None else 0
         if self._occlusion is not None:
             wanted = max(wanted, self._occlusion.converging)
+        if self._traced_bounce is not None:
+            wanted = max(wanted, self._traced_bounce.converging)
         note = getattr(context, 'noteConvergence', None)
         if note is not None:
             note(wanted)
@@ -2410,6 +2420,7 @@ class WebGPUPass:
         planned.crowd_draws = crowd_draws
         planned.traced_reflections = options[1] and self.traced_reflections(context, device)
         planned.traced_occlusion = options[0] and self.traced_occlusion(context, device)
+        planned.traced_gi = options[2] and self.traced_gi(context, device)
         planned.crowd_shapes = crowd_shapes
         planned.node_frame = node_frame
         planned.node_casters = [(drawer, path) for shape, path, node in self._node_shapes
@@ -2531,8 +2542,9 @@ class WebGPUPass:
         assert device is not None
         wanted = (renderoptions.option_choice(context, 'ambientOcclusion') != 'off' or self.traced_occlusion(context, device),
                   renderoptions.option_flag(context, 'screenSpaceReflections') or self.traced_reflections(context, device),
-                  renderoptions.option_flag(context, 'screenSpaceGI'))
-        reasons = (self._screen_space_reason, self._screen_space_reason or self._reflections_reason, self._screen_space_reason)
+                  renderoptions.option_flag(context, 'screenSpaceGI') or self.traced_gi(context, device))
+        reasons = (self._screen_space_reason, self._screen_space_reason or self._reflections_reason,
+                   self._screen_space_reason or (self._reflections_reason if self.traced_gi(context, device) else None))
         names = (('ambient-occlusion', 'ambientOcclusion'), ('screen-space-reflections', 'screenSpaceReflections'),
                  ('screen-space-gi', 'screenSpaceGI'))
         for on, reason, (key, name) in zip(wanted, reasons, names):
@@ -2541,6 +2553,8 @@ class WebGPUPass:
         if not webgpurayreflections.supported(device) and renderoptions.flag(
                 context, 'rayTracedReflections', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_REFLECTIONS', False)):
             self.note('ray-reflections', 'rayTracedReflections is off: %s traces no rays over a table of textures' % (device.description,))
+        if renderoptions.option_flag(context, 'rayTracedGI') and not webgpurayreflections.supported(device):
+            self.note('ray-gi', 'rayTracedGI is off: %s traces no rays over a table of textures' % (device.description,))
         if not device.ray_queries and renderoptions.flag(
                 context, 'rayTracedOcclusion', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_OCCLUSION', False)):
             self.note('ray-occlusion', 'rayTracedOcclusion is off: %s traces no rays' % (device.description,))
@@ -5741,7 +5755,19 @@ class WebGPUPass:
         elif self._reflections is not None:
             self._reflections.release()
             self._reflections = None
-        if bounce:
+        if bounce and plan.traced_gi:
+            if self._traced_bounce is None:
+                self._traced_bounce = webgpuraygi.WebGPURayGI(device, self._frame_history)
+            corrected, probe_diffuse = self._traced_bounce.apply(
+                frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection, plan.model_view,
+                plan.projection, self.traced_frame(device, plan),
+                int(renderoptions.option_number(context, 'rayTracedGIRays')),
+                float(renderoptions.option_number(context, 'rayTracedGIRange')),
+                float(renderoptions.option_number(context, 'rayTracedGIIntensity')), number)
+        elif self._traced_bounce is not None:
+            self._traced_bounce.release()
+            self._traced_bounce = None
+        if bounce and not plan.traced_gi:
             if self._bounce is None:
                 self._bounce = webgpugi.WebGPUGI(device, self._frame_history)
             corrected, probe_diffuse = self._bounce.apply(
@@ -5768,7 +5794,7 @@ class WebGPUPass:
         """Give back what the screen-space options hold: the passes' targets, the frame before and, unless ``keep_gbuffer``, the G-buffer, which a frame with the options off does not use."""
         if not keep_gbuffer:
             self._gbuffer = None
-        for name in ('_occlusion', '_reflections', '_bounce', '_frame_history'):
+        for name in ('_occlusion', '_reflections', '_bounce', '_traced_bounce', '_frame_history'):
             held = getattr(self, name)
             setattr(self, name, None)
             if held is not None:

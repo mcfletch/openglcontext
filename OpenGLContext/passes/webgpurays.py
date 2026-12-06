@@ -7,7 +7,7 @@ Each placement's mask says which rays meet it: :data:`CASTS` a mesh that casts a
 shadow, :data:`SEEN` one that reflections show and that occludes ambient light.  A placement that is seen carries
 the number of its hit record: the material factors, the places of its maps in a
 table of textures, and where its vertices and indices start in two buffers
-(``shaders/slang/rt_reflect.slang``'s ``HitRecord``).
+(``shaders/slang/_rt_hit.slang``'s ``HitRecord``).
 
 The buffers and the table are made with room to spare, so that what arrives in a
 streamed world is written after what they hold.  A record keeps its number, and a
@@ -46,7 +46,7 @@ BUILD_SECONDS = 0.003
 #: The vertices of meshes new to the hit buffers that a frame takes in, and at least one mesh: the rest come in the frames after it.
 NEW_VERTICES = 120_000
 
-#: The textures a frame's hit records read from, the first of them white: ``HIT_TEXTURES`` of rt_reflect.slang.
+#: The textures a frame's hit records read from, the first of them white: ``HIT_TEXTURES`` of _rt_hit.slang.
 HIT_TEXTURES = 1024
 #: The floats of a vertex a hit reads: position, normal, first coordinates, colour, second coordinates.
 VERTEX_FLOATS = 14

@@ -131,6 +131,9 @@ bool lit_from(float3 origin, float3 toward, float distance) {
     return query.CommittedStatus() == COMMITTED_NOTHING;
 }
 
+// How much of the environment's light reaches the surface being shaded, which a caller that knows the surface to be enclosed lowers.
+static float ambient_share = 1.0;
+
 // The light the surface met at `position` sends back along `-direction`, a world ray whose footprint is `width` wide there.
 float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
     HitRecord record = hit.record;
@@ -161,8 +164,8 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
     environment_scoped_out = record.surface.w > 0.5;
     zone_slot = record.geometry.z;
     if (zone_slot > 0u) zone_shares(position, frame.ibl.x > 1.5);
-    float3 colour = emitted + env_irradiance(n) * albedo * (1.0 - metallic)
-                    + env_radiance(reflect(direction, n), roughness) * lerp(frame.ibl.z, 1.0, metallic) * (f0 * table.x + float3(table.y));
+    float3 colour = emitted + ambient_share * (env_irradiance(n) * albedo * (1.0 - metallic)
+                    + env_radiance(reflect(direction, n), roughness) * lerp(frame.ibl.z, 1.0, metallic) * (f0 * table.x + float3(table.y)));
 
     // The frame's lights are in eye space, so the surface is taken there to be lit.
     float3 eye = mul(ray_view.world_to_eye, float4(position, 1.0)).xyz;

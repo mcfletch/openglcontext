@@ -1,0 +1,146 @@
+"""Diffuse global illumination traced by ray query for the raster pass, on a device with ray queries and a table of textures.
+
+:class:`WebGPURayGI` is :class:`~OpenGLContext.passes.webgpugi.WebGPUGI` where the bounce light is traced (``rayTracedGI``).  The
+draws, on the G-buffer of :mod:`OpenGLContext.passes.webgpugbuffer` and the colour of the frame before
+(:class:`~OpenGLContext.passes.webgpuframehistory.WebGPUFrameHistory`):
+
+1. ``shaders/slang/rt_gi.slang`` traces rays over the cosine-weighted hemisphere of each pixel of a target half the frame's size.  A
+   ray is walked through the nearest-depth pyramid first and takes the colour the frame before gave what it meets on the screen;
+   a ray that leaves the screen, meets the back of a surface or passes behind one is traced against the frame's
+   :class:`~OpenGLContext.passes.webgpurays.FrameRays`, and a hit that was not on the screen is shaded where it is met.  A ray
+   that finds nothing within the range brings the environment's diffuse light.
+2. A :class:`~OpenGLContext.passes.webgpurayfilter.RayFilter` filters the rays over their neighbours and accumulates them over frames.
+3. ``shaders/slang/ssgi_apply.slang`` takes the image-based diffuse light out of the lit colour and puts the surface's diffuse colour
+   times the accumulated light in its place, upsampled to the frame's size.  What it leaves of the image-based light, for ambient
+   occlusion to scale, is that of a pixel nothing was traced for.
+
+A pixel no lit draw wrote (surface class 0) or that is a mirror (class 5) is left as it was.  It names no graphics API.
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+import numpy as np
+
+from OpenGLContext.passes import webgpuscene
+from OpenGLContext.passes.screenspacegi import DEFAULT_RADIUS
+from OpenGLContext.passes.screenspacereflections import DEFAULT_THICKNESS, NEW_FRAME
+from OpenGLContext.passes.webgpuframehistory import WebGPUFrameHistory
+from OpenGLContext.passes.webgpugbuffer import GBufferTextures
+from OpenGLContext.passes.webgpugi import BLOCK_BYTES as APPLY_BYTES
+from OpenGLContext.passes.webgpugi import block as apply_block
+from OpenGLContext.passes.webgpurayfilter import RayFilter
+from OpenGLContext.passes.webgpureflections import BLOCK_BYTES, WebGPUHiZ
+from OpenGLContext.passes.webgpureflections import block as trace_block
+from OpenGLContext.passes.webgpurayreflections import LAYOUT, VIEW_BYTES, TracedFrame, hit_bindings, view_block
+from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
+from OpenGLContext.render.device import (
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Frame, ShaderStages, Texture,
+    TextureFormat, TextureUsage,
+)
+
+__all__ = ['DEFAULT_RANGE', 'GI_BYTES', 'MAX_RAYS', 'WebGPURayGI', 'gi_block']
+
+#: How far a ray goes before it takes the environment's light, in metres, where the definition names none.
+DEFAULT_RANGE = 30.0
+#: The most rays a pixel of the half-size target traces.
+MAX_RAYS = 4
+#: The bytes of the ``GiView`` block.
+GI_BYTES = 16
+
+_GI_LAYOUT = (*LAYOUT, BindingLayout(len(LAYOUT), BindingKind.UNIFORM, ShaderStages.FRAGMENT))
+_USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
+
+
+def gi_block(rays: int, intensity: float) -> bytes:
+    """The ``GiView`` block: ``rays`` a traced pixel (1 to :data:`MAX_RAYS`) and the ``intensity`` of what they gather."""
+    return np.array([min(max(int(rays), 1), MAX_RAYS), intensity, 0.0, 0.0], np.float32).tobytes()
+
+
+class WebGPURayGI:
+    """The rays, the filter and the correction of one view's frames."""
+
+    def __init__(self, device: Device, history: WebGPUFrameHistory) -> None:
+        self._device = device
+        self.history = history
+        #: The pyramid of this frame and of the frame before: the second is what a hit is checked against.
+        self._hizs = (WebGPUHiZ(device), WebGPUHiZ(device))
+        self._hiz_index = 0
+        rgba = TextureFormat.RGBA16_FLOAT
+        self._trace = ScreenPass(device, 'rt_gi', 'trace_fragment', (rgba,), (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR),
+                                 BLOCK_BYTES, filter='linear', further=_GI_LAYOUT)
+        self._filter = RayFilter(device)
+        self._apply = ScreenPass(device, 'ssgi_apply', 'apply_fragment', (rgba, rgba),
+                                 (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), APPLY_BYTES)
+        self._camera = device.create_buffer(BufferUsage.UNIFORM, VIEW_BYTES)
+        self._frame = device.create_buffer(BufferUsage.UNIFORM, webgpuscene.FRAME_BYTES)
+        self._gi: Buffer = device.create_buffer(BufferUsage.UNIFORM, GI_BYTES)
+        self._sampler = device.create_sampler(filter='linear', wrap='repeat')
+        self._group: Optional[tuple[tuple[object, ...], BindGroup]] = None
+        self._size: Optional[tuple[int, int]] = None
+        self._textures: dict[str, Texture] = {}
+
+    @property
+    def converging(self) -> int:
+        """The frames a view that stays as it is still wants for the rays' grain to settle."""
+        return self._filter.converging
+
+    def _fit(self, size: tuple[int, int]) -> None:
+        if self._size == size:
+            return
+        width, height = size
+        half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
+        sizes = {'traced': half, 'corrected': size, 'diffuse': size}
+        self._textures = {name: self._device.create_texture(*extent, TextureFormat.RGBA16_FLOAT, _USAGE) for name, extent in sizes.items()}
+        for each in (self._trace, self._apply):
+            each.release()
+        self._group = None
+        self._size = size
+
+    def apply(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
+              model_view: np.ndarray, unjittered: np.ndarray, traced: TracedFrame, rays: int = 1, reach: float = DEFAULT_RANGE,
+              intensity: float = 1.0, number: int = 0, ambient_diffuse: Optional[Texture] = None) -> tuple[Texture, Texture]:
+        """Record the bounce light: ``scene`` with it traced, and the image-based diffuse light it leaves uncovered.
+
+        ``projection`` is what the frame was drawn with and ``model_view`` and ``unjittered`` the camera's world-to-eye and projection
+        matrices, in the row-vector convention, without jitter.  ``traced`` is what the rays are traced with, ``rays`` the number a
+        traced pixel sends, ``reach`` how far in metres a ray looks for a surface, and ``intensity`` multiplies the light they gather.
+        ``ambient_diffuse`` is the diffuse light to replace where it is not the G-buffer's.  Both textures answered are valid until the next call.
+        """
+        size = gbuffer.size
+        self._fit(size)
+        current = self._hizs[self._hiz_index]
+        pyramid = current.build(frame, depth)
+        found = self.history.eye_to_previous(model_view)
+        earlier = self._hizs[1 - self._hiz_index].texture
+        usable = found is not None and self.history.texture is not None
+        target = self._textures['traced']
+        previous_colour = self.history.texture if usable and self.history.texture is not None else scene
+        previous_depth = earlier if usable and earlier is not None else pyramid
+        packed = trace_block(projection, found if found is not None else np.identity(4), size, (target.width, target.height), 1.0,
+                             DEFAULT_THICKNESS, number, reach, usable, current.levels, NEW_FRAME, True)
+        self._camera.write(view_block(model_view, projection, target.height, traced.casting))
+        self._frame.write(traced.frame_block)
+        self._gi.write(gi_block(rays, intensity))
+        key = (traced.rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones)
+        if self._group is None or self._group[0] != key:
+            entries = hit_bindings(traced, self._camera, self._frame, self._sampler)
+            self._group = (key, self._trace.group([*entries, BufferBinding(len(LAYOUT), self._gi, size=GI_BYTES)]))
+        self._trace.run(frame, (target,), packed, (depth, gbuffer.normal, gbuffer.surface, pyramid, previous_colour, previous_depth),
+                        clear=(0.0,) * 4, further=self._group[1])
+        filtered = self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, traced.rays.serial)
+        probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
+        corrected, diffuse = self._textures['corrected'], self._textures['diffuse']
+        covered = apply_block(projection, np.identity(4), size, (target.width, target.height), DEFAULT_RADIUS, number, False)
+        self._apply.run(frame, (corrected, diffuse), covered,
+                        (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, filtered), clear=(0.0,) * 4)
+        self._hiz_index = 1 - self._hiz_index
+        return corrected, diffuse
+
+    def release(self) -> None:
+        """Give back the targets; the next call makes them again."""
+        for each in (*self._hizs, self._trace, self._filter, self._apply):
+            each.release()
+        self._textures = {}
+        self._group = None
+        self._size = None
