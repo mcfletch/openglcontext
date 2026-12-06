@@ -28,7 +28,7 @@ struct OcclusionRays {
 [[vk::binding(0, 2)]] RaytracingAccelerationStructure ray_scene;
 [[vk::binding(1, 2)]] ConstantBuffer<OcclusionRays> occlusion_rays;
 
-static const int RAYS = 4;
+static const int RAYS = 1;
 // The surfaces that occlude (webgpurays.SEEN).
 static const uint SEEN = 2u;
 static const float GOLDEN = 0.618034;

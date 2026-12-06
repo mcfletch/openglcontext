@@ -3,7 +3,7 @@
 :class:`RayOcclusion` is the search of
 :class:`~OpenGLContext.passes.webgpuambientocclusion.WebGPUAmbientOcclusion` where
 occlusion is traced (``rayTracedOcclusion``): ``shaders/slang/rtao.slang`` traces
-a few rays a pixel at half resolution against the frame's
+one ray a pixel at half resolution against the frame's
 :class:`~OpenGLContext.passes.webgpurays.FrameRays`, and
 ``shaders/slang/ao_resolve.slang`` filters them and accumulates them over frames,
 for the correction to read.  It names no graphics API.
