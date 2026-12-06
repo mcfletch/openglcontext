@@ -1401,6 +1401,7 @@ class SceneViewerMixin( CaptionMixin,
             self._gcFrozen = True
             self.mark('gc-frozen', objects=gcpacing.freeze_loaded())
             gcpacing.pace()
+            gcpacing.switch_often()
 
     def OnIdle(self, *arguments: Any) -> int:  # pragma: no cover - interactive idle loop
         self.freezeWhenSettled()
