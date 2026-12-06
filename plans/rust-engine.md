@@ -93,3 +93,29 @@ a colour pass that writes the G-buffer), triangle budgets by distance (levels fr
 the planar mirror's cost, an event-driven store with no per-frame walk of the shapes, tile statics
 made off the render thread.
 
+## Measured 2026-12-06, later
+
+3840x2160 from 1920x1080 with `temporalAA='taau'`, `renderScale=0.5` and every ray option, Radeon 8060S, 60 s walks:
+
+| world | frames a second | median frame ms | p95 ms | p99 ms | frames over 33 ms | over 50 ms |
+|---|---|---|---|---|---|---|
+| forest (quality high) | 69.0 to 69.6 | 12.4 to 13.2 | 25.7 to 26.2 | 34 to 37 | 46 to 61 of 4100 | 10 to 24 |
+| town (`tiles-fantasy-city`, 15 m/s) | 37.6 | 22.9 | 47.3 | 66.5 | 434 of 2270 | 92 |
+
+The forest holds 60 frames a second on average and its slowest 1% are 34 to 37 ms, just over the
+33 ms the plan asks.  The town holds about 37.
+
+Full collections of Python's garbage collector were 50 to 340 ms inside frames (16 in a town walk, 2.9 s
+in all).  `gcpacing.pace` (thresholds 2000, 10, 1000) and a freeze of the loaded heap take them out;
+the viewer does both when a world has settled and the forest demo after 120 frames
+(`gcpacing.Pacing`).  The forest's frames over 50 ms went from 24 to 10 and its p99 from 40 to 35 ms;
+the town's p99 from 115 to 88 ms.
+
+What remains in the town is the arrival of tiles: 17% of frames are 33 to 150 ms because a new tile costs
+about a second of render-thread work spread over the frames after it (statics 0.7 ms a shape, ray
+structures, hit data, shadow casters, a mirror view); a slow frame averages 43 ms against 19 for the rest.
+Per-frame budgets now bound each part (statics 4 ms after 16, ray structures 3 ms, 120 000 hit
+vertices, hit buffers given back as meshes go) and cut the town's p99 from about 190 to 66 ms.
+Open: make the work of a new tile smaller (a native pack of a tile's statics and ray data, ray
+structures built in one batch), and move it to the loading thread.
+
