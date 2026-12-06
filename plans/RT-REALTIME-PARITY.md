@@ -26,6 +26,46 @@ upscaled to 3840x2160.
   with no artefacts of the ray features (blotches, seams, ghosting, grain that
   does not settle).
 
+## Progress, 2026-12-06
+
+Mean frames a second, all ray options on; OpenGL `develop` for comparison.
+
+| walk, setup | OpenGL | traced at the start | traced now |
+|---|---|---|---|
+| town 1080p native | 114 | 10 | 34 |
+| town 4K from 1080p | 74 | — | 21 |
+| forest 1080p native | 120 | 79 | 82 |
+| forest 4K native | 109 | 37 | 42 |
+| forest 4K from 1080p | 104 | — | 65 (slowest 1% 40 ms) |
+
+The town at 4K from 1080p: CPU about 23 ms in a frame without a mirror view and
+48 ms with one; the graphics card about 21 ms.  What would close it, measured:
+
+- The planar mirror of the river is drawn every third frame where its water is
+  out of sight (the mirror's box spans the town): 8 ms of the card and a second
+  walk of the scene.  Traced reflections do not reach water: the water surface
+  is blended and so not in the G-buffer.  Either mirrors are skipped while
+  nothing of them is seen (the device has no occlusion queries), or water traces
+  its reflection as it is shaded.
+- Per-shape Python, about 25 us a shape a view for 300 to 400 shapes: the static
+  renderer below.
+
+## Static renderer (branch `gpu-driven`)
+
+Static pooled meshes registered once, as columns: world matrices, material
+tails, bounds, pipeline variant and pool range.  Each view's matrices, culling
+and indirect records are then NumPy over the columns, with no per-shape Python;
+one multi-draw per variant and page.  What it needs:
+
+- a lit shader variant that reads material maps and `Mapping` blocks from a
+  table indexed per instance (the instance index into a material column), maps
+  in a texture table, one sampler; materials with extension maps, texture
+  layers, states, zones, light scopes, mirrors, waves or clip planes keep the
+  per-draw path;
+- the ray scene fed from the columns, changing only when shapes do;
+- in traced mode these casters need no shadow maps; the picking frames use the
+  per-draw path.
+
 ## Features
 
 From the article, as this engine would have them.  Its numbers are the
