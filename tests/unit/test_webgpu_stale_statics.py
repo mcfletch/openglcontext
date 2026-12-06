@@ -1,0 +1,65 @@
+"""A shape whose static is cleared by a field being set, and whose rebuild the frame's budget defers, is drawn as it was."""
+import pytest
+
+pytest.importorskip('OpenGL.vk')
+
+from OpenGLContext.passes import webgpupass  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
+from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
+from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
+from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+from tests.unit.test_webgpu_mesh_pool import triangle  # noqa: E402 after the skip
+
+SHAPES = 30
+
+
+@pytest.fixture(autouse=True)
+def available(monkeypatch):
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+
+
+def field():
+    materials = []
+    children = [scenes.sun()]
+    for n in range(SHAPES):
+        material = PhysicalMaterial(baseColor=(0.1 + 0.02 * n, 0.5, 0.5), roughness=0.9, metallic=0.0)
+        materials.append(material)
+        shape = basenodes.Shape(geometry=triangle(0.0, 0.0), appearance=basenodes.Appearance(material=material))
+        children.append(basenodes.Transform(translation=(-4.0 + 0.3 * n, 0.0, 0.0), children=[shape]))
+    return children, materials
+
+
+def test_every_shape_is_drawn_while_a_field_of_each_is_set_each_frame(monkeypatch):
+    children, materials = field()
+    with scene_context(children, size=(64, 64), api='vulkan', software=True, ibl='off') as context:
+        for _ in range(8):
+            drawn_image(context)
+        assert len(webgpu_pass(context).prepare(context).draws_of_shapes) == SHAPES
+        monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
+        monkeypatch.setattr(webgpupass, 'STATIC_FREE', 2)
+        for frame in range(4):
+            for material in materials:
+                material.roughness = 0.5 + 0.01 * frame
+            drawn_image(context)
+            assert len(webgpu_pass(context).prepare(context).draws_of_shapes) == SHAPES, frame
+
+
+def test_shapes_with_no_static_yet_are_made_while_the_others_are_rebuilt_each_frame(monkeypatch):
+    """A frame's budget goes to the shapes whose fields were set and to the shapes that have no static, not to the first alone."""
+    children, materials = field()
+    monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
+    monkeypatch.setattr(webgpupass, 'STATIC_FREE', 4)
+    with scene_context(children, size=(64, 64), api='vulkan', software=True, ibl='off') as context:
+        counts = []
+        for frame in range(40):
+            for material in materials:
+                material.roughness = 0.5 + 0.001 * frame
+            drawn_image(context)
+            counts.append(len(webgpu_pass(context).prepare(context).draws_of_shapes))
+        assert counts[-1] == SHAPES, counts
