@@ -276,3 +276,7 @@ Cascade fit in the native module (`shadow.rs`: `frustum_corners_world`, `directi
 about 0.7 ms a frame; hit-vertex rows made when a tile is primed; the BLAS storage and scratch buffers are not cleared; HUD lines kept
 where they were drawn.  Town walk 56.0 frames a second, CPU median 13.3 ms, 165 of 3380 frames over 33 ms.
 
+The ray scene's fixed placements are not visited again while the frame adds the same to them and the records and meshes in the hit
+buffers are where they were (`FrameRays._steady`): `upload_rays` 1.25 ms to about 0.3 ms.  `depth01` and the camera's inverse in the
+shadow block are made once.  Town walk 57.2 frames a second, CPU median 12.4 ms (GPU 14.2 ms), 160 of 3460 frames over 33 ms.
+

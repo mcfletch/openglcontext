@@ -161,9 +161,15 @@ class _HitMeshes:
         self._releases: weakref.WeakKeyDictionary[Any, list[weakref.finalize]] = weakref.WeakKeyDictionary()
         #: The meshes whose room was taken since the owner last looked, which it forgets the records of.
         self.evicted: list[Any] = []
+        #: Counts the changes of what the buffers hold and where.
+        self.version = 0
 
-    def place(self, meshes: Sequence[Any], read: Callable[[Any], tuple[np.ndarray, np.ndarray]]) -> bool:
-        """Hold ``meshes``, whose hit vertices and indices ``read`` gives; True where the buffers were made again with the meshes moved."""
+    def place(self, meshes: Sequence[Any], read: Callable[[Any], tuple[np.ndarray, np.ndarray]],
+              also: Optional[Iterable[Any]] = None) -> bool:
+        """Hold ``meshes``, whose hit vertices and indices ``read`` gives; True where the buffers were made again with the meshes moved.
+
+        ``also`` names the meshes the frame places that ``meshes`` leaves out, which are not given up where room is taken.
+        """
         self._calls += 1
         for mesh in meshes:
             self._last[mesh] = self._calls
@@ -173,6 +179,9 @@ class _HitMeshes:
         found = [read(mesh) for mesh in new]
         if self.vertices is not None and self._take(new, found):
             return False
+        if self.vertices is not None and also is not None:
+            for mesh in also:
+                self._last[mesh] = self._calls
         if self.vertices is not None and self._evict(self._calls - STALE) and self._take(new, found):
             return False
         vertices, indices = sum(len(rows) for rows, _corners in found), sum(corners.size for _rows, corners in found)
@@ -189,6 +198,7 @@ class _HitMeshes:
         index_room = max(INDEX_ROOM, indices + indices // 2, self._index_ranges.capacity if held else 0)
         self.vertices = self.device.create_buffer(BufferUsage.STORAGE, vertex_room * 4 * VERTEX_FLOATS)
         self.indices = self.device.create_buffer(BufferUsage.STORAGE, index_room * 4)
+        self.version += 1
         for each in held:
             for release in self._releases.pop(each, ()):
                 release.detach()
@@ -201,6 +211,7 @@ class _HitMeshes:
     def _evict(self, before: int) -> bool:
         """Give back the room of the meshes last placed before call ``before``; True where there were any."""
         stale = [mesh for mesh in self.starts if self._last.get(mesh, 0) < before]
+        self.version += bool(stale)
         for mesh in stale:
             for release in self._releases.pop(mesh, ()):
                 release()
@@ -211,6 +222,7 @@ class _HitMeshes:
     def _grow(self, vertices: int, indices: int) -> None:
         """Make each buffer that cannot hold ``vertices`` or ``indices`` more at least twice as large, keeping what it holds where it is."""
         assert self.vertices is not None and self.indices is not None
+        self.version += 1
         if self._vertex_ranges.free < vertices:
             room = self._vertex_ranges.capacity
             room += max(room, vertices)
@@ -247,6 +259,7 @@ class _HitMeshes:
                     self._index_ranges.release(index, indices)
                 return False
             taken.append((first, len(rows), second, corners.size))
+        self.version += bool(meshes)
         for mesh, (rows, corners), (vertex, count, index, indices) in zip(meshes, found, taken, strict=True):
             self.starts[mesh] = (vertex, index)
             self._last.setdefault(mesh, self._calls)
@@ -277,6 +290,8 @@ class _HitRecords:
     def __init__(self, white: Texture) -> None:
         self.white = white
         self.generation = 0
+        #: Counts the changes of the records held.
+        self.version = 0
         #: Set where the textures of the table changed, which the owner clears once it has made them known.
         self.dirty = True
         self.reset()
@@ -284,6 +299,7 @@ class _HitRecords:
     def reset(self) -> None:
         """Hold nothing: every record is made again."""
         self.generation += 1
+        self.version += 1
         self._slots: dict[tuple[Any, ...], int] = {}
         self._places_of: dict[int, tuple[int, ...]] = {}
         self._table: dict[Texture, int] = {self.white: 0}
@@ -337,6 +353,7 @@ class _HitRecords:
                 self.by_place[place] = texture
                 self.dirty = True
             places[number] = place
+        self.version += 1
         slot = self._free_slots.pop() if self._free_slots else self._next
         if slot == self._next:
             self._next += 1
@@ -365,6 +382,7 @@ class _HitRecords:
             slot = self._slots.pop(key, None)
             if slot is None:
                 continue
+            self.version += 1
             self._free_slots.append(slot)
             for place in self._places_of.pop(slot, ()):
                 left = self._holders[place] - 1
@@ -418,6 +436,8 @@ class FrameRays:
         self._placements: dict[tuple[RayGeometry, bytes, int, int], RayPlacement] = {}
         #: The placements of the last :class:`Fixed` given: its token, whether it was placed with materials, and what it placed and wanted.
         self._fixed: Optional[tuple[Any, bool, dict, dict]] = None
+        #: Where the records and meshes stood when a frame last settled on its fixed placements, and what it added to them.
+        self._steady: Optional[tuple[tuple[int, int], dict]] = None
         #: The hit records and the textures they read, once a frame with materials is placed.
         self.records: Optional[Buffer] = None
         self.textures: tuple[Texture, ...] = ()
@@ -461,24 +481,43 @@ class FrameRays:
         records.  A frame that places what the frame before placed, in whatever order, builds nothing.  ``fixed`` places
         the same in the same way, from placements made once for as long as its token is the same.
         """
-        placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]] = {}
-        wanted: dict[tuple[Any, ...], None] = {}
         self._arrived = 0
         self.waiting = 0
+        fixed_placed: dict = {}
+        fixed_wanted: dict = {}
+        steady = False
         if fixed is not None:
             held = self._fixed
             if held is None or held[0] != fixed.token or held[1] != (seen is not None):
-                held_placed: dict = {}
-                held_wanted: dict = {}
-                self._gather(fixed.casters(), fixed.seen() if seen is not None else None, held_placed, held_wanted)
-                held = self._fixed = (fixed.token, seen is not None, held_placed, held_wanted)
+                self._gather(fixed.casters(), fixed.seen() if seen is not None else None, fixed_placed, fixed_wanted)
+                held = self._fixed = (fixed.token, seen is not None, fixed_placed, fixed_wanted)
+                self._steady = None
                 if self.waiting:
                     # What was left out is asked for again by the next frame, not kept out until the token moves.
                     self._fixed = None
-            placed.update(held[2])
-            wanted.update(held[3])
-        self._gather(casters, seen, placed, wanted)
-        changed = seen is not None and self._write_records(wanted)
+            else:
+                fixed_placed, fixed_wanted = held[2], held[3]
+                steady = self._steady is not None and self._steady[0] == self._state()
+        own_placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]] = {}
+        own_wanted: dict[tuple[Any, ...], None] = {}
+        self._gather(casters, seen, own_placed, own_wanted)
+        if steady:
+            # The same fixed placements with the same records where they were: only what the frame adds to them is looked at.
+            assert self._steady is not None
+            changed = seen is not None and self._write_records(own_wanted, fixed_wanted)
+            if not changed and self._steady[0] == self._state() and own_placed == self._steady[1] and not self.scene.pending and not self.waiting:
+                return
+        else:
+            changed = seen is not None and self._write_records({**fixed_wanted, **own_wanted})
+        # A mesh that is both at one place is placed once: a caster that is placed already is left, and what is seen adds its bit and its record.
+        placed = dict(fixed_placed)
+        for key, (mask, entry) in own_placed.items():
+            if mask & CASTS:
+                placed.setdefault(key, (CASTS, None))
+            if mask & SEEN:
+                held_mask = placed.get(key, (0, None))[0]
+                if not held_mask & SEEN:
+                    placed[key] = (held_mask | SEEN, entry)
         slot = None if self._held is None else self._held.slot
         now = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in placed.items()}
         if now != self._placed or self.scene.pending:
@@ -492,6 +531,11 @@ class FrameRays:
             self._placed = now
         if changed:
             self.serial += 1
+        self._steady = (self._state(), own_placed) if fixed is not None and self._fixed is not None and not changed and not self.waiting else None
+
+    def _state(self) -> tuple[int, int]:
+        """What counts the changes of the records and of the meshes in the buffers, which a frame's placements are made from."""
+        return (0 if self._held is None else self._held.version, self._meshes.version)
 
     def _gather(self, casters: Iterable[tuple[Any, np.ndarray]],
                 seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]],
@@ -542,14 +586,17 @@ class FrameRays:
         assert geometry is not None
         return rows, np.asarray(geometry.indices, dtype=np.uint32)
 
-    def _write_records(self, wanted: Mapping[tuple[Any, ...], None]) -> bool:
-        """Hold a record for each of ``wanted``, ``(mesh, *material)``; True where a buffer or the table of textures changed."""
+    def _write_records(self, wanted: Mapping[tuple[Any, ...], None], base: Optional[Mapping[tuple[Any, ...], None]] = None) -> bool:
+        """Hold a record for each of ``wanted``, ``(mesh, *material)``; True where a buffer or the table of textures changed.
+
+        ``base`` is what the frame wants besides, which an earlier call held records for; it is read only where every record is made again.
+        """
         assert self._white is not None, 'a table of textures starts with a white one'
         held = self._held
         if held is None:
             held = self._held = _HitRecords(self._white)
         meshes = tuple(dict.fromkeys(entry[0] for entry in wanted))
-        moved = self._meshes.place(meshes, self._read)
+        moved = self._meshes.place(meshes, self._read, None if not base else (entry[0] for entry in base))
         grown, self._meshes.grown = self._meshes.grown, False
         for gone in self._meshes.evicted:
             held.forget_mesh(gone)
@@ -564,7 +611,7 @@ class FrameRays:
         if anew:
             # Every record again, of what this frame places alone.
             held.reset()
-            new = list(wanted)
+            new = list(dict.fromkeys((*base, *wanted))) if base else list(wanted)
             if self.records is None or len(new) > room:
                 self.records = self.device.create_buffer(BufferUsage.STORAGE, max(RECORD_ROOM, 2 * len(new)) * RECORD_BYTES)
                 changed = True

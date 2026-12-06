@@ -524,6 +524,7 @@ def shadow_matrix_eye(
     camera_view: Matrix4,
     light_view: Matrix4,
     light_projection: Matrix4,
+    camera_inverse: Optional[Matrix4] = None,
 ) -> Matrix4:
     """Compose an eye-space -> light-clip matrix.
 
@@ -532,9 +533,10 @@ def shadow_matrix_eye(
 
         light_clip = eye_position @ shadow_matrix_eye
 
-    where ``shadow_matrix_eye = inv(camera_view) @ light_view @ light_projection``.
+    where ``shadow_matrix_eye = inv(camera_view) @ light_view @ light_projection``.  ``camera_inverse`` is
+    the inverse of ``camera_view`` where the caller has it, as it does for the layers of one camera.
     """
-    inv_cam = np.linalg.inv(camera_view.astype('d'))
+    inv_cam = np.linalg.inv(camera_view.astype('d')) if camera_inverse is None else camera_inverse
     m: Matrix4 = inv_cam @ light_view.astype('d') @ light_projection.astype('d')
     return m.astype('f')
 
@@ -607,10 +609,13 @@ def world_dir(local: Any, tmatrix: np.ndarray) -> Optional[np.ndarray]:
 
 def depth01(camera_proj: np.ndarray, distance: float) -> float:
     """Window depth (0..1) of an eye-space point ``distance`` in front."""
-    clip = np.array([0.0, 0.0, -float(distance), 1.0]) @ np.asarray(camera_proj, dtype='d')
-    if abs(clip[3]) < 1e-9:
+    # The point (0, 0, -distance, 1) placed by the row-vector projection: only its z and w columns are read.
+    depth = -float(distance)
+    z = depth * float(camera_proj[2][2]) + float(camera_proj[3][2])
+    w = depth * float(camera_proj[2][3]) + float(camera_proj[3][3])
+    if abs(w) < 1e-9:
         return 0.0
-    return float(np.clip(0.5 * (clip[2] / clip[3]) + 0.5, 0.0, 1.0))
+    return min(max(0.5 * (z / w) + 0.5, 0.0), 1.0)
 
 
 def scene_depth_range(camera_view: np.ndarray, occluder_points: np.ndarray) -> tuple[float, float]:

@@ -493,8 +493,9 @@ def pack_shadows(plan: ShadowPlan, camera_view: np.ndarray, normal_offset: float
         splits[at, :len(slot.splits)] = slot.splits
     matrices = bytearray(64 * MAX_LAYERS)
     biases = np.zeros((MAX_LAYERS, 4), dtype=np.float32)
+    camera_inverse = np.linalg.inv(camera_view) if plan.layers else None
     for at, layer in enumerate(plan.layers):
-        eye_to_clip = shadowmath.shadow_matrix_eye(camera_view, layer.view, layer.projection)
+        eye_to_clip = shadowmath.shadow_matrix_eye(camera_view, layer.view, layer.projection, camera_inverse)
         matrices[64 * at:64 * (at + 1)] = webgpuscene.matrix_bytes(eye_to_clip)
         biases[at, :3] = layer.bias
     cubes = np.zeros((2 * MAX_SHADOW_LIGHTS, 4), dtype=np.float32)
