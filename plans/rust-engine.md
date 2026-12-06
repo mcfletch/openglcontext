@@ -179,3 +179,12 @@ the setting to use where detail is wanted over speed (`drawingsize.configured_sc
 under the geometry is about 13 ms of CPU, of which about 6 ms is the encodes of some 50 passes a frame; that is what the native
 recorder of the rust-engine plan is for, applied to the whole of a frame and not only to the static store's runs.
 
+The planar mirror pass of the town (the river), longest GPU frame of each run, against the atlas share
+(`OPENGLCONTEXT_REFLECTION_ATLAS`): 480x272 12.0 ms, 960x544 15.8 ms, 1360x768 27.9 ms; with `OPENGLCONTEXT_MIRROR_RAYS=0` 3.7 ms
+at the last size.  About 10 ms of it does not fall with the pixels: the view draws the whole town's geometry with a ray query in each
+fragment.  Those frames (33 to 46 ms of GPU, a twelfth of them) are the spikes of the town's GPU time.  What removes them is the
+river reflected by the traced reflections in place of a second view of the town, which needs the water in the G-buffer (it is blended,
+and so is not); a depth-only prepass for the mirror view would remove the overdraw of the ray queries but not cutouts' handling,
+since a run does not know its alpha-masked shapes.  Distance cut-off of occlusion rays (60 m) and the viewport/recording-call
+experiments changed nothing and were not kept.
+
