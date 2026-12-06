@@ -198,6 +198,8 @@ def test_fixed_placements_are_placed_with_what_a_frame_adds_to_them(rays):
 
 
 def test_fixed_placements_that_settled_are_not_visited_again_while_the_frame_adds_the_same(rays, monkeypatch):
+    # Every placement is made by the first update: a cold device would otherwise defer some past the third.
+    monkeypatch.setattr(rays.scene, 'build_seconds', 1e9)
     mesh, shown, calls = Mesh(), material(), []
     other = Mesh(triangles=2)
     extra = ([(other, place(50))], [(other, place(50), shown)])
