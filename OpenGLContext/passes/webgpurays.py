@@ -27,6 +27,7 @@ import numpy as np
 
 from OpenGLContext.passes import webgpuscene
 from OpenGLContext.render.device import Buffer, BufferUsage, Device, RayGeometry, RayPlacement, Texture
+from OpenGLContext.scenegraph.meshpool import RangeAllocator
 
 log = logging.getLogger(__name__)
 
@@ -129,7 +130,11 @@ def hit_vertices(arrays: Any) -> np.ndarray:
 
 
 class _HitMeshes:
-    """The vertices and indices of the meshes hit records name, end to end in two buffers."""
+    """The vertices and indices of the meshes hit records name, in two buffers whose ranges a mesh gives back when it is collected.
+
+    The buffers are made again, with room for twice what they must hold, only where what arrives does not fit the ranges that are
+    free, which moves every mesh; a scene whose meshes come and go within what it holds never makes them again.
+    """
 
     def __init__(self, device: Device) -> None:
         self.device = device
@@ -137,7 +142,8 @@ class _HitMeshes:
         self.indices: Optional[Buffer] = None
         #: Where the vertices and the indices of each mesh held start.
         self.starts: weakref.WeakKeyDictionary[Any, tuple[int, int]] = weakref.WeakKeyDictionary()
-        self._used = (0, 0)
+        self._vertex_ranges = RangeAllocator(1)
+        self._index_ranges = RangeAllocator(1)
 
     def place(self, meshes: Sequence[Any], read: Callable[[Any], tuple[np.ndarray, np.ndarray]]) -> bool:
         """Hold ``meshes``, whose hit vertices and indices ``read`` gives; True where the buffers were made anew, which moves every mesh."""
@@ -145,33 +151,158 @@ class _HitMeshes:
         if self.vertices is not None and not new:
             return False
         found = [read(mesh) for mesh in new]
-        if self.vertices is not None and self.indices is not None:
-            vertex_count = self._used[0] + sum(len(rows) for rows, _corners in found)
-            index_count = self._used[1] + sum(corners.size for _rows, corners in found)
-            if vertex_count * 4 * VERTEX_FLOATS <= self.vertices.size and index_count * 4 <= self.indices.size:
-                self._write(new, found)
-                return False
-        found = [read(mesh) for mesh in meshes]
+        if self.vertices is not None and self._take(new, found):
+            return False
+        held = list(self.starts)
+        every = [*held, *new]
+        found = [read(mesh) for mesh in every]
         vertex_count = sum(len(rows) for rows, _corners in found)
         index_count = sum(corners.size for _rows, corners in found)
-        self.vertices = self.device.create_buffer(BufferUsage.STORAGE, max(VERTEX_ROOM, 2 * vertex_count) * 4 * VERTEX_FLOATS)
-        self.indices = self.device.create_buffer(BufferUsage.STORAGE, max(INDEX_ROOM, 2 * index_count) * 4)
-        self.starts, self._used = weakref.WeakKeyDictionary(), (0, 0)
-        self._write(meshes, found)
+        vertex_room, index_room = max(VERTEX_ROOM, 2 * vertex_count), max(INDEX_ROOM, 2 * index_count)
+        self.vertices = self.device.create_buffer(BufferUsage.STORAGE, vertex_room * 4 * VERTEX_FLOATS)
+        self.indices = self.device.create_buffer(BufferUsage.STORAGE, index_room * 4)
+        self.starts = weakref.WeakKeyDictionary()
+        self._vertex_ranges, self._index_ranges = RangeAllocator(vertex_room), RangeAllocator(index_room)
+        taken = self._take(every, found)
+        assert taken, 'buffers made for twice what they hold have room for it'
         return True
 
-    def _write(self, meshes: Sequence[Any], found: Sequence[tuple[np.ndarray, np.ndarray]]) -> None:
-        if not meshes:
-            return
+    def _take(self, meshes: Sequence[Any], found: Sequence[tuple[np.ndarray, np.ndarray]]) -> bool:
+        """Give each of ``meshes`` a range of the buffers and write it there; False, with nothing taken, where they do not all fit."""
         assert self.vertices is not None and self.indices is not None
-        vertex_count, index_count = self._used
-        for mesh, (rows, corners) in zip(meshes, found, strict=True):
-            self.starts[mesh] = (vertex_count, index_count)
-            vertex_count += len(rows)
-            index_count += corners.size
-        self.vertices.write(np.concatenate([rows for rows, _corners in found]), self._used[0] * 4 * VERTEX_FLOATS)
-        self.indices.write(np.concatenate([corners.ravel() for _rows, corners in found]), self._used[1] * 4)
-        self._used = (vertex_count, index_count)
+        taken: list[tuple[int, int, int, int]] = []
+        for rows, corners in found:
+            first = self._vertex_ranges.allocate(len(rows)) if len(rows) else 0
+            second = self._index_ranges.allocate(corners.size) if corners.size and first is not None else 0
+            if first is None or second is None:
+                if first is not None and len(rows):
+                    self._vertex_ranges.release(first, len(rows))
+                for vertex, count, index, indices in taken:
+                    self._vertex_ranges.release(vertex, count)
+                    self._index_ranges.release(index, indices)
+                return False
+            taken.append((first, len(rows), second, corners.size))
+        for mesh, (rows, corners), (vertex, count, index, indices) in zip(meshes, found, taken, strict=True):
+            self.starts[mesh] = (vertex, index)
+            if count:
+                weakref.finalize(mesh, self._vertex_ranges.release, vertex, count)
+            if indices:
+                weakref.finalize(mesh, self._index_ranges.release, index, indices)
+            self.vertices.write(rows, vertex * 4 * VERTEX_FLOATS)
+            self.indices.write(corners.ravel(), index * 4)
+        return True
+
+
+def _forget(owner: 'weakref.ref[_HitRecords]', generation: int, keys: list[tuple[Any, ...]]) -> None:
+    """Give back the records of a mesh that has been collected."""
+    held = owner()
+    if held is not None and held.generation == generation:
+        held.forget(keys)
+
+
+class _HitRecords:
+    """The numbers of the hit records of ``(mesh, *material)`` and the places of the textures they read, each kept while its mesh is.
+
+    A record or a place that a mesh gave back is the next one given, so the buffer and the table of textures stay as made while
+    the meshes that are drawn come and go within what they hold.
+    """
+
+    def __init__(self, white: Texture) -> None:
+        self.white = white
+        self.generation = 0
+        #: Set where the textures of the table changed, which the owner clears once it has made them known.
+        self.dirty = True
+        self.reset()
+
+    def reset(self) -> None:
+        """Hold nothing: every record is made again."""
+        self.generation += 1
+        self._slots: dict[tuple[Any, ...], int] = {}
+        self._places_of: dict[int, tuple[int, ...]] = {}
+        self._table: dict[Texture, int] = {self.white: 0}
+        self._holders: dict[int, int] = {}
+        #: The texture of each place of the table, the white one where none.
+        self.by_place: list[Texture] = [self.white]
+        self._free_places: list[int] = []
+        self._free_slots: list[int] = []
+        self._next = 0
+        self._keys_of: weakref.WeakKeyDictionary[Any, list[tuple[Any, ...]]] = weakref.WeakKeyDictionary()
+        self.dirty = True
+
+    @staticmethod
+    def _key(entry: tuple[Any, ...]) -> tuple[Any, ...]:
+        return (weakref.ref(entry[0]), *entry[1:])
+
+    def slot(self, entry: tuple[Any, ...]) -> int:
+        """The number of the record of ``entry``, ``(mesh, *material)``."""
+        return self._slots[self._key(entry)]
+
+    def holds(self, entry: tuple[Any, ...]) -> bool:
+        return self._key(entry) in self._slots
+
+    def fits(self, entries: Sequence[tuple[Any, ...]], room: int) -> bool:
+        """Whether records for ``entries`` and the textures they read fit ``room`` records and the table."""
+        if len(entries) > len(self._free_slots) + room - self._next:
+            return False
+        fresh = {texture for entry in entries for texture in maps_of(HitMaterial(*entry[1:]))
+                 if texture is not None and texture not in self._table}
+        return len(fresh) <= HIT_TEXTURES - len(self._table)
+
+    def add(self, entry: tuple[Any, ...], starts: tuple[int, int]) -> tuple[int, bytes, bool]:
+        """Hold ``entry`` and answer its record's number, its bytes and whether a map was left out for want of room in the table."""
+        mesh, material = entry[0], HitMaterial(*entry[1:])
+        places: dict[int, int] = {}
+        over = False
+        for number, texture in enumerate(maps_of(material)):
+            if texture is None:
+                continue
+            place = self._table.get(texture)
+            if place is None:
+                if self._free_places:
+                    place = self._free_places.pop()
+                elif len(self.by_place) < HIT_TEXTURES:
+                    place = len(self.by_place)
+                    self.by_place.append(texture)
+                else:
+                    over = True
+                    continue
+                self._table[texture] = place
+                self.by_place[place] = texture
+                self.dirty = True
+            places[number] = place
+        slot = self._free_slots.pop() if self._free_slots else self._next
+        if slot == self._next:
+            self._next += 1
+        key = self._key(entry)
+        self._slots[key] = slot
+        held = tuple(set(places.values()))
+        self._places_of[slot] = held
+        for place in held:
+            self._holders[place] = self._holders.get(place, 0) + 1
+        keys = self._keys_of.get(mesh)
+        if keys is None:
+            keys = self._keys_of[mesh] = []
+            weakref.finalize(mesh, _forget, weakref.ref(self), self.generation, keys)
+        keys.append(key)
+        return slot, hit_record(material, *starts, places), over
+
+    def forget(self, keys: Sequence[tuple[Any, ...]]) -> None:
+        """Give back the records of ``keys`` and the places of the textures nothing else reads."""
+        for key in keys:
+            slot = self._slots.pop(key, None)
+            if slot is None:
+                continue
+            self._free_slots.append(slot)
+            for place in self._places_of.pop(slot, ()):
+                left = self._holders[place] - 1
+                if left:
+                    self._holders[place] = left
+                    continue
+                del self._holders[place]
+                del self._table[self.by_place[place]]
+                self.by_place[place] = self.white
+                self._free_places.append(place)
+                self.dirty = True
 
 
 class Fixed:
@@ -203,9 +334,7 @@ class FrameRays:
         self._geometry: weakref.WeakKeyDictionary[Any, RayGeometry] = weakref.WeakKeyDictionary()
         self._vertices: weakref.WeakKeyDictionary[Any, np.ndarray] = weakref.WeakKeyDictionary()
         self._meshes = _HitMeshes(device)
-        #: The number of the record of each ``(mesh, *material)`` written, and the place of each texture in the table.
-        self._slots: dict[tuple[Any, ...], int] = {}
-        self._table: dict[Texture, int] = {}
+        self._held: Optional[_HitRecords] = None
         #: The mask and data of each placement of the scene as it was last set, by its geometry and matrix.
         self._placed: Optional[dict[tuple[RayGeometry, bytes], tuple[int, int]]] = None
         self._placements: dict[tuple[RayGeometry, bytes, int, int], RayPlacement] = {}
@@ -267,7 +396,8 @@ class FrameRays:
             wanted.update(held[3])
         self._gather(casters, seen, placed, wanted)
         changed = seen is not None and self._write_records(wanted)
-        now = {key: (mask, 0 if entry is None else self._slots[entry]) for key, (mask, entry) in placed.items()}
+        slot = None if self._held is None else self._held.slot
+        now = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in placed.items()}
         if now != self._placed or self.scene.pending:
             made = {}
             for (geometry, world), (mask, data) in now.items():
@@ -312,50 +442,48 @@ class FrameRays:
         return rows, np.asarray(geometry.indices, dtype=np.uint32)
 
     def _write_records(self, wanted: Mapping[tuple[Any, ...], None]) -> bool:
-        """Hold a record for each of ``wanted``, ``(mesh, *material)``; True where a buffer or the table of textures was made anew."""
+        """Hold a record for each of ``wanted``, ``(mesh, *material)``; True where a buffer or the table of textures changed."""
         assert self._white is not None, 'a table of textures starts with a white one'
+        held = self._held
+        if held is None:
+            held = self._held = _HitRecords(self._white)
         meshes = tuple(dict.fromkeys(entry[0] for entry in wanted))
         moved = self._meshes.place(meshes, self._read)
-        new = [entry for entry in wanted if entry not in self._slots]
+        new = [entry for entry in wanted if not held.holds(entry)]
         room = 0 if self.records is None else self.records.size // RECORD_BYTES
-        anew = (moved or self.records is None or len(self._slots) + len(new) > room
-                or len(self._table) + len(self._new_textures(new)) > HIT_TEXTURES)
-        if not anew and not new:
+        anew = moved or self.records is None or not held.fits(new, room)
+        if not anew and not new and not held.dirty:
             return False
         changed = moved
         if anew:
             # Every record again, of what this frame places alone.
-            self._slots, self._table, new = {}, {self._white: 0}, list(wanted)
+            held.reset()
+            new = list(wanted)
             if self.records is None or len(new) > room:
                 self.records = self.device.create_buffer(BufferUsage.STORAGE, max(RECORD_ROOM, 2 * len(new)) * RECORD_BYTES)
                 changed = True
-        first = len(self._slots)
         overflowed = False
-        records = []
+        made: list[tuple[int, bytes]] = []
         for entry in new:
-            mesh, material = entry[0], HitMaterial(*entry[1:])
-            places = {}
-            for number, texture in enumerate(maps_of(material)):
-                if texture is None:
-                    continue
-                if texture not in self._table and len(self._table) >= HIT_TEXTURES:
-                    overflowed = True
-                    continue
-                places[number] = self._table.setdefault(texture, len(self._table))
-            self._slots[entry] = len(self._slots)
-            records.append(hit_record(material, *self._meshes.starts[mesh], places))
-        if records:
+            slot, record, over = held.add(entry, self._meshes.starts[entry[0]])
+            overflowed = overflowed or over
+            made.append((slot, record))
+        if made:
             assert self.records is not None
-            self.records.write(b''.join(records), first * RECORD_BYTES)
+            made.sort()
+            start, block = made[0][0], bytearray(made[0][1])
+            for slot, record in made[1:]:
+                if slot * RECORD_BYTES == start * RECORD_BYTES + len(block):
+                    block += record
+                    continue
+                self.records.write(bytes(block), start * RECORD_BYTES)
+                start, block = slot, bytearray(record)
+            self.records.write(bytes(block), start * RECORD_BYTES)
         if overflowed and not self.overflowed:
             log.warning('reflections read %d textures; the maps of a frame beyond them are left out', HIT_TEXTURES)
         self.overflowed = overflowed or (self.overflowed and not anew)
-        textures = tuple(self._table)
-        if textures != self.textures:
-            self.textures, changed = textures, True
+        if held.dirty:
+            held.dirty = False
+            self.textures = tuple(held.by_place)
+            changed = True
         return changed
-
-    def _new_textures(self, entries: Sequence[tuple[Any, ...]]) -> set[Texture]:
-        """The textures ``entries`` read that the table has no place for yet."""
-        return {texture for entry in entries for texture in maps_of(HitMaterial(*entry[1:]))
-                if texture is not None and texture not in self._table}

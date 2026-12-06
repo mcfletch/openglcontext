@@ -54,6 +54,7 @@ What it does not draw: the pieces of ``docs/renderapi.rst#webgpu-gaps`` and the 
 from __future__ import annotations
 
 import contextlib
+import time
 from types import SimpleNamespace
 import functools
 import itertools
@@ -599,6 +600,33 @@ class _Found:
     def __init__(self, scene: Any, paths: dict) -> None:
         self.scene = scene
         self.paths = paths
+
+
+#: The seconds a frame spends making the statics of shapes it has not drawn before, once it has made :data:`STATIC_FREE` of them: the shapes of
+#: a tile that arrives are drawn over the frames that follow, not in one.
+STATIC_SECONDS = 0.008
+STATIC_FREE = 32
+
+
+class _BuildBudget:
+    """The time a frame may spend making statics: what is spent, and how many shapes were left for a later frame."""
+
+    def __init__(self, seconds: float, free: int) -> None:
+        self.seconds, self.free = seconds, free
+        self.built = 0
+        self.spent = 0.0
+        self.deferred = 0
+
+    def allows(self) -> bool:
+        """Whether another static may be made now; counts the shape left for a later frame where not."""
+        if self.built < self.free or self.spent < self.seconds:
+            return True
+        self.deferred += 1
+        return False
+
+    def spend(self, seconds: float) -> None:
+        self.built += 1
+        self.spent += seconds
 
 
 class _Static:
@@ -3162,6 +3190,7 @@ class WebGPUPass:
         bounded = self._crowd_rows.bounded if drawn else True
         # Each shape of the frame is asked of the store: whether it holds an entry made for this place and for the static the shape has now.
         stored, find, static_of = self._stored, self._store.find, self.context.cache.getData
+        budget = _BuildBudget(STATIC_SECONDS, STATIC_FREE)
         for shape, path in shapes:
             if drawn and shape in drawn:
                 continue
@@ -3179,9 +3208,11 @@ class WebGPUPass:
                             bounded = False
                         continue
             try:
-                static = self.static_for(device, shape)
+                static = self.static_for(device, shape, budget)
             except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
                 log.exception('the shape %r could not be prepared for WebGPU', shape)
+                continue
+            if static is None:
                 continue
             if static.kind == 'node':
                 if not self.draws_nothing(shape):
@@ -3199,6 +3230,8 @@ class WebGPUPass:
                 for node in static.generated:
                     if self.generated_schedule().request(node, path):
                         self.request_redraw()
+        if budget.deferred:
+            self.request_redraw()
         # The scenegraph answers a path's transform from the matrix object it gave last, which
         # it holds weakly: keeping this frame's is what lets the next frame's ask hit.
         self._held_worlds = worlds
@@ -4277,17 +4310,25 @@ class WebGPUPass:
                 None if all(member.placements is None for member in members) else [member.placements for member in members])
         return draw
 
-    def static_for(self, device: Device, shape: Any) -> _Static:
-        """What ``shape`` draws with: the one made for an earlier frame while no field it was made from has been set."""
+    def static_for(self, device: Device, shape: Any, budget: Optional['_BuildBudget'] = None) -> Optional[_Static]:
+        """What ``shape`` draws with: the one made for an earlier frame while no field it was made from has been set.
+
+        With a ``budget`` that is spent, None for a shape whose static is not made yet: the frame draws without it and the next makes it.
+        """
         cache = self.context.cache
         held = cache.getData(shape, _STATIC_KEY)
         if held is not None and held.device is device and held.current():
             return cast(_Static, held)
+        if budget is not None and not budget.allows():
+            return None
+        began = time.perf_counter()
         made = self.build_static(device, shape)
         made.bounded = self.has_bounds(shape)
         made.casts = shapestate.state_of(shape).casts
         holder = cache.holder(shape, made, _STATIC_KEY)
         shapestate.watch(holder, shape)
+        if budget is not None:
+            budget.spend(time.perf_counter() - began)
         return made
 
     def has_bounds(self, shape: Any) -> bool:

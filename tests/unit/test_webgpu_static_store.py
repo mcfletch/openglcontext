@@ -202,3 +202,17 @@ def test_a_shape_outside_the_view_is_held_and_not_drawn():
         far.translation = (1.0, 0.0, 0.0)
         drawn(context)
         assert sum(len(run.parts) for run in pool._stored_runs) == 10
+
+
+def test_the_shapes_of_an_arriving_tile_are_made_over_the_frames_that_follow(monkeypatch):
+    from OpenGLContext.passes import webgpupass
+
+    monkeypatch.setattr(webgpupass, 'STATIC_FREE', 10)
+    monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
+    shapes = [basenodes.Shape(geometry=triangle(0.05 * n, 0.0, 0.04), appearance=colour(n % 9)) for n in range(40)]
+    with scene_context([scenes.sun(), *shapes], size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        counts = []
+        for _ in range(5):
+            drawn(context, 1)
+            counts.append(len(webgpu_pass(context)._stored))
+        assert counts == [10, 20, 30, 40, 40]
