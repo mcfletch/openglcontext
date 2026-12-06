@@ -1,0 +1,189 @@
+"""The arithmetic of volumetric fog, with no device: the froxel grid, the lights it is lit by and the blocks its shaders read.
+
+Volumetric fog (``volumetricFog`` on the context's definition) is a camera-aligned grid of cells over the frustum.  A cell is a
+column of the view (``columns`` by ``rows`` of them) and a slice of its depth, the slices spaced exponentially from
+:data:`NEAR` to the grid's ``range``.  ``shaders/slang/fog_inject.slang`` gives each cell the light the medium scatters toward the
+eye and the medium's extinction, ``fog_integrate.slang`` accumulates both along each column, and ``fog_apply.slang`` takes the
+accumulated light and transmittance at each pixel's depth and composites them over the lit image.  The passes are
+:mod:`OpenGLContext.passes.webgpufog`'s; this module holds what they are made from.
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any, NamedTuple, Optional
+
+import numpy as np
+
+from OpenGLContext import renderoptions
+from OpenGLContext.passes import webgpuscene
+from OpenGLContext.scenegraph.fog import VolumetricMedium
+
+__all__ = [
+    'APPLY_BYTES', 'DEFAULT_COLUMNS', 'DEFAULT_RANGE', 'DEFAULT_ROWS', 'DEFAULT_SLICES', 'HISTORY_WEIGHT', 'MAX_FOG_LIGHTS', 'NEAR', 'PARAMS_BYTES',
+    'SKY_REACH', 'TRACED_LIGHTS', 'FogGrid', 'FogPlan', 'apply_block', 'fog_lights', 'grid_of', 'jitter', 'params_block', 'traced_mask',
+]
+
+#: The grid's default size in cells across, up and in depth: 160 by 88 by 64, a 16:9 view with a cell every 12 pixels at 1080p.
+DEFAULT_COLUMNS, DEFAULT_ROWS, DEFAULT_SLICES = 160, 88, 64
+#: How far, in metres, the default grid reaches from the eye.
+DEFAULT_RANGE = 160.0
+#: Where the first slice starts, in metres of depth along the view axis.  Fog nearer than this is not drawn.
+NEAR = 0.5
+#: What the medium beyond the grid reaches, as a multiple of the grid's range, for a pixel that shows the sky.
+SKY_REACH = 8.0
+#: The share a frame's cells weigh against the history they are blended into.
+HISTORY_WEIGHT = 0.1
+#: The lights a cell is lit by, at most.
+MAX_FOG_LIGHTS = 16
+#: The lights whose visibility a cell traces, at most: the first that cast.
+TRACED_LIGHTS = 4
+#: The bytes of ``FogParams`` in ``shaders/slang/_fog_grid.slang``: three matrices, seven vectors, a vector of integers and the lights.
+PARAMS_BYTES = 3 * 64 + 7 * 16 + 16 + MAX_FOG_LIGHTS * 96
+#: The bytes of the apply pass's block: two matrices and three vectors.
+APPLY_BYTES = 2 * 64 + 3 * 16
+_LIGHT_BYTES = 96
+
+
+@dataclass(frozen=True)
+class FogGrid:
+    """The shape of the froxel grid: ``columns`` by ``rows`` cells across the view and ``slices`` in depth, out to ``range`` metres."""
+
+    columns: int = DEFAULT_COLUMNS
+    rows: int = DEFAULT_ROWS
+    slices: int = DEFAULT_SLICES
+    range: float = DEFAULT_RANGE
+
+    def __post_init__(self) -> None:
+        if min(self.columns, self.rows, self.slices) < 1:
+            raise ValueError('a fog grid has at least one cell each way, not %dx%dx%d' % (self.columns, self.rows, self.slices))
+        if self.range <= NEAR:
+            raise ValueError('a fog grid reaches past %.1f m, not %s' % (NEAR, self.range))
+
+    @property
+    def cells(self) -> int:
+        """How many cells the grid has."""
+        return self.columns * self.rows * self.slices
+
+    @property
+    def log_ratio(self) -> float:
+        """The natural log of the grid's range over its near depth, which spaces the slices."""
+        return math.log(self.range / NEAR)
+
+    def depth_of(self, slice_position: float) -> float:
+        """The depth along the view axis, in metres, at ``slice_position`` slices from the eye: 0 is :data:`NEAR` and ``slices`` is the range."""
+        return NEAR * math.exp(self.log_ratio * slice_position / self.slices)
+
+    def slice_of(self, depth: float) -> float:
+        """The inverse of :meth:`depth_of`, 0 for a depth nearer than :data:`NEAR`."""
+        return max(0.0, self.slices * math.log(max(depth, NEAR) / NEAR) / self.log_ratio)
+
+
+def grid_of(source: Any) -> FogGrid:
+    """The grid ``source``'s definition asks for: ``volumetricFogGrid`` (columns, rows, slices) and ``volumetricFogRange``."""
+    sizes = renderoptions.sequence(source, 'volumetricFogGrid', (DEFAULT_COLUMNS, DEFAULT_ROWS, DEFAULT_SLICES))
+    columns, rows, slices = (max(1, int(each)) for each in (tuple(sizes) + (DEFAULT_COLUMNS, DEFAULT_ROWS, DEFAULT_SLICES)[len(sizes):])[:3])
+    return FogGrid(columns, rows, slices, max(NEAR * 2.0, renderoptions.number(source, 'volumetricFogRange', DEFAULT_RANGE)))
+
+
+def fog_lights(records: Sequence[webgpuscene.LightRecord], headlight: bool) -> list[webgpuscene.LightRecord]:
+    """The lights a medium is lit by: the frame's, except a headlight, which lights what is seen and not the air between.
+
+    The frame's light records in the order the lit surfaces read them, ``headlight`` saying whether the last is the headlight.
+    At most :data:`MAX_FOG_LIGHTS`.
+    """
+    held = list(records)
+    if headlight and held:
+        held.pop()
+    return held[:MAX_FOG_LIGHTS]
+
+
+def traced_mask(casting: int, limit: int = TRACED_LIGHTS) -> int:
+    """``casting`` (a bit for each light that casts) with all but the first ``limit`` of its bits cleared."""
+    kept = 0
+    for index in range(casting.bit_length()):
+        if casting >> index & 1:
+            if limit <= 0:
+                break
+            kept |= 1 << index
+            limit -= 1
+    return kept
+
+
+def jitter(frame: int) -> tuple[float, float, float]:
+    """Where in its cell a frame samples: the Halton sequence of bases 2, 3 and 5, repeating every 16 frames."""
+    def halton(index: int, base: int) -> float:
+        result, fraction = 0.0, 1.0
+        while index > 0:
+            fraction /= base
+            result += fraction * (index % base)
+            index //= base
+        return result
+
+    number = frame % 16 + 1
+    return (halton(number, 2), halton(number, 3), halton(number, 5))
+
+
+class FogPlan(NamedTuple):
+    """What a frame's fog is made from: the medium, its grid, the lights and the camera."""
+
+    medium: VolumetricMedium
+    grid: FogGrid
+    #: The scale of the medium's extinction, ``volumetricFogDensity``.
+    density: float
+    #: The lights of :func:`fog_lights`, the bit of those that trace their visibility, and the frame's exposure.
+    lights: tuple[webgpuscene.LightRecord, ...]
+    traced: int
+    exposure: float
+    #: The camera's row-vector model-view, the unjittered projection the grid is laid over, and the projection the frame was drawn with.
+    model_view: np.ndarray
+    projection: np.ndarray
+    drawn: np.ndarray
+
+
+def params_block(plan: FogPlan, previous: Optional[np.ndarray], frame: int, reach: tuple[float, float], history: float) -> bytes:
+    """The ``FogParams`` block of ``plan``.
+
+    ``previous`` is the row-vector model-view and projection of the frame before, multiplied (None where the history of the grid
+    is not to be read), ``frame`` counts the frames and picks the jitter, and ``reach`` is how far a ray starts off a point and
+    how far a ray toward a directional light goes, in metres.  ``history`` is the weight of the frame against the history.
+    """
+    grid, medium = plan.grid, plan.medium
+    model_view = np.asarray(plan.model_view, dtype=np.float64)
+    eye_to_world = np.linalg.inv(model_view)
+    inverse_projection = np.linalg.inv(np.asarray(plan.projection, dtype=np.float64))
+    head = (webgpuscene.matrix_bytes(eye_to_world) + webgpuscene.matrix_bytes(inverse_projection)
+            + webgpuscene.matrix_bytes(np.identity(4) if previous is None else previous))
+    jx, jy, jz = jitter(frame)
+    rows = np.array([
+        (grid.columns, grid.rows, grid.slices, 0.0 if previous is None else 1.0),
+        (NEAR, grid.log_ratio, grid.range, plan.exposure),
+        (medium.extinction * plan.density, medium.anisotropy, medium.height_falloff, medium.base_height),
+        (*medium.color, history),
+        (medium.ambient, medium.ambient, medium.ambient, 0.0),
+        (jx, jy, jz, float(frame)),
+        (reach[0], reach[1], 0.0, 0.0),
+    ], dtype=np.float32).tobytes()
+    counts = np.array([len(plan.lights), plan.traced, 0, 0], dtype=np.uint32).tobytes()
+    lights = b''.join(light.pack() for light in plan.lights) + bytes(_LIGHT_BYTES * (MAX_FOG_LIGHTS - len(plan.lights)))
+    block = head + rows + counts + lights
+    assert len(block) == PARAMS_BYTES, (len(block), PARAMS_BYTES)
+    return block
+
+
+def apply_block(plan: FogPlan, size: tuple[int, int]) -> bytes:
+    """The block of the pass that composites the fog over a frame of ``size`` pixels.
+
+    The matrices are the projection the frame was drawn with, inverted, and the projection the grid is laid over.
+    """
+    grid = plan.grid
+    block = (webgpuscene.matrix_bytes(np.linalg.inv(np.asarray(plan.drawn, dtype=np.float64)))
+             + webgpuscene.matrix_bytes(plan.projection)
+             + np.array([
+                 (grid.columns, grid.rows, grid.slices, plan.exposure),
+                 (NEAR, grid.log_ratio, grid.range, SKY_REACH),
+                 (1.0 / size[0], 1.0 / size[1], 0.0, 0.0),
+             ], dtype=np.float32).tobytes())
+    assert len(block) == APPLY_BYTES
+    return block
