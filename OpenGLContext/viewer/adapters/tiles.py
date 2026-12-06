@@ -14,6 +14,7 @@ import numpy as np
 from OpenGLContext.loaders.tiles3d.reader import (
     TilesReader, leaf_tile, opening_aim, opening_eye,
 )
+from OpenGLContext.passes import drawingsize
 from OpenGLContext.viewer import framing
 from OpenGLContext.viewer.adapters.base import SceneAdapter, ViewerScene
 
@@ -90,8 +91,10 @@ class TilesAdapter(TilesReader, SceneAdapter):
         platform = getattr(viewer, 'platform', None)
         eye = self._eye(platform)
         self.terrain.runtime.fovy = self._fieldOfView(platform)
+        # Geometry is judged by the error it shows in the picture it is drawn into, which a frame drawn at a ``renderScale`` is smaller than the window.
+        scale = drawingsize.configured_scale(viewer)
         self.terrain.update_for_camera(
-            eye, viewer.getViewPort()[1] or 700,
+            eye, (viewer.getViewPort()[1] or 700) * scale,
             view_projection=self._viewProjection(viewer, platform, eye))
         return True
 

@@ -123,7 +123,8 @@ and cached on disk, so each tile downloads once. The cache is
 ``$XDG_CACHE_HOME`` (``~/.cache`` by default), or ``%LOCALAPPDATA%`` on
 Windows. ``--cache-dir`` sets another. The viewer frames the whole tileset
 at startup. Fly with the mouse and ``W A S D`` or the arrow keys. Tiles load
-and unload by screen-space error as you move.
+and unload by screen-space error as you move. The error is measured in the pixels of the picture the scene is drawn into: where
+``temporalAA`` is ``taau`` that is ``renderScale`` of the window's height, so a window of 2160 rows drawn at 0.5 refines as one of 1080 does.
 
 A tileset on the globe is in metres, and the viewer gives a walking avatar a person's size in it. A local tileset has no way to
 say so in the specification's own fields, so one in metres says it in ``asset.extras``:
