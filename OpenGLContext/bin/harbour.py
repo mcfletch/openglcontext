@@ -92,6 +92,14 @@ def hull(length: float, beam: float, depth: float, stations: int = 28, around: i
         tangent.reshape(-1, 4).astype('f'), triangles.reshape(-1).astype(np.uint32))
 
 
+def _fixed(placed: Any) -> Any:
+    """The ``Transform`` ``surfaces.shape`` made with its mesh marked static and unique, which the Vulkan pass keeps in pooled storage and draws in a few calls."""
+    for child in placed.children:
+        child.geometry.static = True
+        child.geometry.unique = True
+    return placed
+
+
 class Piece(NamedTuple):
     """A mesh in the harbour's space and what it wears."""
 
@@ -138,7 +146,7 @@ class Harbour:
         """Every shape of the harbour."""
         found: list[Any] = []
         for piece in (*self._banks(), *self._bridge(), *self._lamp_posts(), *self._mooring()):
-            found.append(surfaces.shape(piece.geometry, piece.material))
+            found.append(_fixed(surfaces.shape(piece.geometry, piece.material)))
         found.extend(self._houses())
         found.append(self._boat())
         return found
@@ -250,8 +258,8 @@ class Harbour:
                 storeys = int(rng.integers(3, 5))
                 height = 3.1 * storeys + 0.5
                 front = side * (HALF_WIDTH + 9.5)
-                found.append(surfaces.shape(surfaces.block((width - 0.04, height, 7.0), 1.2),
-                                            self.houses[index % len(self.houses)], (x + 0.5 * width, QUAY + 0.5 * height, front + side * 3.5)))
+                found.append(_fixed(surfaces.shape(surfaces.block((width - 0.04, height, 7.0), 1.2),
+                                                  self.houses[index % len(self.houses)], (x + 0.5 * width, QUAY + 0.5 * height, front + side * 3.5))))
                 found.extend(self._roof(x + 0.5 * width, QUAY + height, front + side * 3.5, width, side))
                 for storey in range(storeys):
                     for window in range(2 if width < 6.4 else 3):
@@ -264,10 +272,10 @@ class Harbour:
                 x += width
                 index += 1
             if lit_windows:
-                found.append(surfaces.shape(surfaces.merge(lit_windows), self.warm))
+                found.append(_fixed(surfaces.shape(surfaces.merge(lit_windows), self.warm)))
             if dark_windows:
-                found.append(surfaces.shape(surfaces.merge(dark_windows), self.glass))
-            found.append(surfaces.shape(surfaces.merge(frames), self.plaster))
+                found.append(_fixed(surfaces.shape(surfaces.merge(dark_windows), self.glass)))
+            found.append(_fixed(surfaces.shape(surfaces.merge(frames), self.plaster)))
         return found
 
     def _roof(self, x: float, y: float, z: float, width: float, side: float) -> list[Any]:
@@ -275,9 +283,9 @@ class Harbour:
         pitch = 0.62
         slope = 4.2 / math.cos(pitch) * 0.5
         for face in (-1.0, 1.0):
-            found.append(surfaces.shape(surfaces.block((width + 0.4, 0.2, slope * 2 * 0.5 + 0.9), 0.8), self.slate,
-                                        (x, y + 1.05, z + face * 1.82), (1.0, 0.0, 0.0, -face * pitch)))
-        found.append(surfaces.shape(surfaces.block((0.7, 2.0, 0.7), 0.8), self.houses[0], (x + 0.3 * width, y + 1.6, z + 0.8)))
+            found.append(_fixed(surfaces.shape(surfaces.block((width + 0.4, 0.2, slope * 2 * 0.5 + 0.9), 0.8), self.slate,
+                                               (x, y + 1.05, z + face * 1.82), (1.0, 0.0, 0.0, -face * pitch))))
+        found.append(_fixed(surfaces.shape(surfaces.block((0.7, 2.0, 0.7), 0.8), self.houses[0], (x + 0.3 * width, y + 1.6, z + 0.8))))
         return found
 
     # -- the boat -----------------------------------------------------------------
