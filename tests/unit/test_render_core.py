@@ -78,6 +78,7 @@ def test_a_view_of_no_shapes_has_no_runs():
     assert store.runs_native(np.zeros(0, np.int64), view(), False, NO_PLANES) == []
 
 
+@pytest.mark.serial
 def test_the_loop_runs_without_the_interpreter_lock():
     import threading
     import time
@@ -138,3 +139,16 @@ def test_the_planes_of_a_view_hold_what_it_shows():
     ahead, behind, aside = np.array([0, 0, -5, 1.0]), np.array([0, 0, 5, 1.0]), np.array([20, 0, -5, 1.0])
     assert np.all(planes @ ahead >= 0) and np.any(planes @ behind < 0) and np.any(planes @ aside < 0)
     assert np.allclose(np.linalg.norm(planes[:, :3], axis=1), 1.0)
+
+
+@pytest.mark.parametrize('native', [False, True])
+def test_a_runs_records_are_nearest_first(native):
+    from OpenGLContext.passes.webgpustore import TAIL_FLOATS
+
+    store, entries = held(40)
+    slots = np.array([entry.slot for _shape, entry in entries], np.int64)
+    found = (store.runs_native if native else store.runs_numpy)(slots, view(), False, NO_PLANES)
+    assert any(len(members) > 1 for _kind, members, _blocks, _parts in found)
+    for _kind, members, blocks, _parts in found:
+        records = np.frombuffer(blocks, np.float32).reshape(len(members), 32 + TAIL_FLOATS)
+        assert np.all(np.diff(-records[:, 14]) >= -1e-5), -records[:, 14]

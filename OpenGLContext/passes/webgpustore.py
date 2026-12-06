@@ -175,13 +175,14 @@ class StaticStore:
     def runs(self, entries: Sequence[Entry], view: np.ndarray, flipped: bool,
              planes: Optional[np.ndarray] = None) -> list[tuple[Run, bool]]:
         """The runs of ``entries`` seen through the row-vector ``view``, with whether each run's triangles are wound the
-        other way from their meshes: mirrored by their places, or by the view where ``flipped``.
+        other way from their meshes: mirrored by their places, or by the view where ``flipped``.  A run's records are
+        in order of their distance from the eye, the nearest first.
 
         ``planes`` are the ``(n, 4)`` world-space planes of the view's frustum, ``a, b, c, d`` with ``a x + b y + c z + d`` positive
         inside; a shape whose bounding sphere is wholly outside one is left out.
 
-        A run's records are in the order of ``entries``, and the runs in the order their keys were first held.  The
-        native loop makes them where it is installed (:data:`NATIVE`), and NumPy where it is not.
+        The runs are in the order their keys were first held.  The native loop makes them where it is installed
+        (:data:`NATIVE`), and NumPy where it is not.
         """
         if not entries:
             return []
@@ -205,15 +206,19 @@ class StaticStore:
         """For each run of the columns ``slots``, in the order of its key: the key's number, where its members are in ``slots``, their instance
         records as bytes and their indirect records."""
         positions = np.arange(len(slots), dtype=np.uint32)
+        worlds = self._worlds[slots]
+        spheres = self._spheres[slots]
+        centres = np.einsum('ni,nij->nj', np.concatenate([spheres[:, :3], np.ones((len(slots), 1))], axis=1), worlds)[:, :3]
         if len(planes):
-            worlds = self._worlds[slots]
-            spheres = self._spheres[slots]
-            centres = np.einsum('ni,nij->nj', np.concatenate([spheres[:, :3], np.ones((len(slots), 1))], axis=1), worlds)[:, :3]
             reach = spheres[:, 3] * np.linalg.norm(worlds[:, :3, :3], axis=2).max(axis=1)
             seen = np.all(centres @ planes[:, :3].T + planes[:, 3] >= -reach[:, None], axis=1)
-            slots, positions = slots[seen], positions[seen]
+            slots, positions, centres = slots[seen], positions[seen], centres[seen]
             if not len(slots):
                 return []
+        eye = np.asarray(view, dtype=np.float64)
+        distance = -(centres @ eye[:3, 2] + eye[3, 2])
+        nearest = np.argsort(distance, kind='stable')
+        slots, positions = slots[nearest], positions[nearest]
         stack = np.matmul(self._worlds[slots], np.asarray(view, dtype=np.float64))
         blocks = np.concatenate([webgpuscene.object_head_rows(stack).astype(np.float32), self._tails[slots]], axis=1)
         kinds = 2 * self._group[slots] + (self._turned[slots] != flipped)

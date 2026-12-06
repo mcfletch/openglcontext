@@ -82,9 +82,20 @@ fn outside(world: &[f64], sphere: &[f64], planes: &[f64]) -> bool {
     planes.chunks_exact(4).any(|plane| plane[0] * centre[0] + plane[1] * centre[1] + plane[2] * centre[2] + plane[3] < -reach)
 }
 
+/// How far in front of the eye the sphere of the shape placed by `world` is along `view`'s z axis: the nearer, the smaller.
+fn depth(world: &[f64], sphere: &[f64], view: &[f64]) -> f64 {
+    let (x, y, z) = (sphere[0], sphere[1], sphere[2]);
+    let centre = [
+        x * world[0] + y * world[4] + z * world[8] + world[12],
+        x * world[1] + y * world[5] + z * world[9] + world[13],
+        x * world[2] + y * world[6] + z * world[10] + world[14],
+    ];
+    -(centre[0] * view[2] + centre[1] * view[6] + centre[2] * view[10] + view[14])
+}
+
 /// The runs of the shapes in `slots` seen through `view`: for each, its kind (twice the run of its shapes, one
 /// more where it is wound the other way), the positions in `slots` of its members, their instance records
-/// (`HEAD` floats of matrices then `tail` floats of material) and their indirect records.  A shape whose sphere
+/// (`HEAD` floats of matrices then `tail` floats of material) and their indirect records, the nearest shape's first.  A shape whose sphere
 /// (`spheres`, four floats a column) is outside any of the world-space `planes` is left out.
 #[pyfunction]
 #[pyo3(signature = (worlds, tails, ranges, group, turned, slots, view, flipped, spheres, planes))]
@@ -114,11 +125,18 @@ fn view_runs<'py>(
     let planes = planes.as_slice()?;
     let made: BTreeMap<i64, Run> = py.allow_threads(|| {
         let mut runs: BTreeMap<i64, Run> = BTreeMap::new();
+        let mut order: Vec<(f64, usize, usize)> = Vec::with_capacity(slots.len());
         for (position, &slot) in slots.iter().enumerate() {
             let slot = slot as usize;
-            if !planes.is_empty() && outside(&worlds[slot * 16..slot * 16 + 16], &spheres[slot * 4..slot * 4 + 4], planes) {
+            let world = &worlds[slot * 16..slot * 16 + 16];
+            let sphere = &spheres[slot * 4..slot * 4 + 4];
+            if !planes.is_empty() && outside(world, sphere, planes) {
                 continue;
             }
+            order.push((depth(world, sphere, view), position, slot));
+        }
+        order.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
+        for &(_, position, slot) in &order {
             let kind = 2 * group[slot] + i64::from(turned[slot] != flipped);
             let run = runs.entry(kind).or_default();
             let moved = model_view(&worlds[slot * 16..slot * 16 + 16], view);
