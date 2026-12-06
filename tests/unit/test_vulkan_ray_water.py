@@ -1,0 +1,163 @@
+"""Water shaded by ray query in the raster pass of an ``api='vulkan'`` context (``rayTracedWater``).
+
+A flat sheet of water seen from above and in front, over a bed, with a red panel high behind it that is above the top of the view: what
+the sheet shows of the panel, no screen-space trace has to find it with.
+"""
+import math
+
+import numpy as np
+import pytest
+
+pytest.importorskip('OpenGL.vk')
+
+from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
+from OpenGLContext.passes import webgpuwater  # noqa: E402 after the skip
+from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
+    Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, UnlitMaterial, Viewpoint,
+)
+from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
+from OpenGLContext.scenegraph.water import CHOPPY, STILL, water_surface  # noqa: E402 after the skip
+from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+
+SIZE = (64, 64)
+FLAT = STILL.varied(name='flat', steepness=0.0)
+BED = (0.04, 0.04, 0.04)
+
+
+@pytest.fixture(autouse=True)
+def validating(monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
+
+
+def lit(colour, roughness=0.8):
+    return Appearance(material=PhysicalMaterial(baseColor=colour, metallic=0.0, roughness=roughness))
+
+
+def red():
+    return Appearance(material=UnlitMaterial(emissiveColor=(1.0, 0.0, 0.0)))
+
+
+def placed(shape, at):
+    return Transform(translation=at, children=[shape])
+
+
+def sheet(style=FLAT, **given):
+    mesh = water_surface(-10, 10, -10, 10, level=0.0, resolution=17, style=style, on_gpu=True, **given)
+    return Shape(geometry=mesh, appearance=mesh.appearance)
+
+
+def scene(*things, depth=1.0, style=FLAT, bed=BED):
+    """A bed ``depth`` metres under a sheet of water, seen from above and in front, and a red panel above the view."""
+    return [
+        Viewpoint(position=(0.0, 3.0, 6.0), orientation=(1.0, 0.0, 0.0, -math.radians(35.0))),
+        NavigationInfo(headlight=False),
+        DirectionalLight(direction=(0.0, -1.0, -0.2), intensity=2.0),
+        placed(Shape(geometry=Box(size=(24.0, 0.2, 24.0)), appearance=lit(bed)), (0.0, -depth - 0.1, 0.0)),
+        placed(Shape(geometry=Box(size=(4.0, 1.5, 0.2)), appearance=red()), (0.0, 6.0, -4.0)),
+        sheet(style),
+        *things,
+    ]
+
+
+def opened(children, **definition):
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    definition.setdefault('rayTracedWater', True)
+    definition.setdefault('ibl', 'off')
+    definition.setdefault('shadows', False)
+    return scene_context(children, size=SIZE, api='vulkan', software=True, **definition)
+
+
+def settled(context, frames=3):
+    for _ in range(frames):
+        picture = drawn_image(context)
+    assert not list(getattr(context.windowsystem.device, 'messages', []))
+    return picture.astype(float)
+
+
+def drawn(children, frames=3, **definition):
+    with opened(children, **definition) as context:
+        device = context.windowsystem.device
+        if not (device.ray_queries and device.texture_table_size):
+            pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
+        return settled(context, frames)
+
+
+def plan_of(children, **definition):
+    with opened(children, **definition) as context:
+        settled(context, 1)
+        return webgpu_pass(context).prepare(context)
+
+
+def test_the_sheet_reflects_a_panel_that_is_out_of_view():
+    picture = drawn(scene(depth=3.0))
+    reflecting, beside = picture[39:44, 20:44, 0].mean(), picture[30:35, 20:44, 0].mean()
+    assert reflecting > beside + 20, (reflecting, beside)
+
+
+def test_the_bed_shows_through_shallow_water_and_deep_water_is_the_medium():
+    shallow = drawn(scene(depth=0.3, bed=(0.9, 0.8, 0.3)))[50:60, 20:44].mean()
+    deep = drawn(scene(depth=60.0, bed=(0.9, 0.8, 0.3)))[50:60, 20:44].mean()
+    assert shallow > 60 and deep < 0.5 * shallow, (shallow, deep)
+
+
+def test_water_takes_the_red_of_the_bed_out_before_the_blue():
+    pixel = drawn(scene(depth=6.0, bed=(0.9, 0.8, 0.3)))[50:60, 20:44].mean(axis=(0, 1))
+    assert pixel[2] > pixel[0], pixel
+
+
+def test_an_opaque_surface_in_front_of_the_sheet_is_not_covered_by_it():
+    wall = placed(Shape(geometry=Box(size=(12.0, 3.0, 0.2)), appearance=lit((0.0, 0.9, 0.0), roughness=1.0)), (0.0, 1.5, 3.0))
+    found = drawn(scene(wall))
+    assert found[..., 1].max() > 100
+    greens = found[..., 1] > 100
+    assert found[greens][:, 0].max() < 60 and found[greens][:, 2].max() < 60
+
+
+def test_a_sheet_that_the_option_turns_off_is_the_blended_planar_surface():
+    on = plan_of(scene())
+    off = plan_of(scene(), rayTracedWater=False)
+    assert len(on.water_draws) == 1 and not off.water_draws
+    assert not on.generated_plans and off.generated_plans
+
+
+def test_a_sheet_that_traces_leaves_the_blended_steps():
+    on = plan_of(scene())
+    assert all(not each.waved for each in on.draws)
+
+
+def test_a_light_makes_a_highlight_on_the_sheet():
+    lamp = PointLight(location=(0.0, 1.0, -1.0), intensity=4.0, color=(1.0, 1.0, 1.0), radius=40.0)
+    without = drawn(scene(depth=6.0))
+    with_lamp = drawn(scene(lamp, depth=6.0))
+    assert with_lamp[24:44, 16:48].max() > without[24:44, 16:48].max() + 30
+
+
+def test_moving_water_validates_over_frames():
+    children = scene(style=CHOPPY)
+    mesh = children[5].geometry
+    with opened(children) as context:
+        pictures = []
+        for tick in range(5):
+            mesh.wave_time = 0.4 * tick
+            pictures.append(drawn_image(context).astype(int))
+        assert not list(getattr(context.windowsystem.device, 'messages', []))
+        assert np.abs(pictures[-1] - pictures[-2]).max() > 4
+
+
+def test_a_sheet_is_a_water_draw_only_where_a_wave_moves_a_mesh():
+    plan = plan_of(scene())
+    (draw,) = plan.water_draws
+    assert webgpuwater.eligible(draw)
+    sheet = webgpuwater.sheet_of(draw)
+    assert len(sheet.block) == webgpuwater.SHEET_BYTES
+
+
+def test_the_option_is_off_by_default():
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True) as context:
+        assert context.contextDefinition.rayTracedWater is False

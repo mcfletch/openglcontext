@@ -1,5 +1,5 @@
 {
- "digest": "d914b018ab5d0ce440c67486ac46ff4842144a5763a41f1c4f2ab62d99016435",
+ "digest": "35554b47eaaa20014766ac415dfd151c19883f4cb5a931576104e4df16c28949",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -476,6 +476,12 @@
    "constants": []
   },
   "vegetation_cull": {
+   "constants": []
+  },
+  "water": {
+   "constants": []
+  },
+  "water_depth": {
    "constants": []
   }
  }
