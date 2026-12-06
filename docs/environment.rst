@@ -345,7 +345,7 @@ Lighting and shadows
    * - ``OPENGLCONTEXT_REFLECTION_ATLAS``
      - share
      - 0.5
-     - The reflection atlas's size as a share of the window's pixels.
+     - The reflection atlas's size as a share of the window's pixels; 0.25 where an ``api='vulkan'`` context traces shadows.
    * - ``OPENGLCONTEXT_REFLECTION_MS``
      - milliseconds
      - 0 (none)

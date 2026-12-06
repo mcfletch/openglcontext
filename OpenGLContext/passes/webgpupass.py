@@ -3855,8 +3855,9 @@ class WebGPUPass:
 
         views = int(renderoptions.number(self.context, 'reflectionViews', renderoptions.env_number_once(
             'OPENGLCONTEXT_REFLECTION_VIEWS', 0, integer=True)))
+        # A frame that traces draws each mirror view with rays per fragment, which costs by the pixel: a quarter of the frame's, unless set.
         share = max(0.05, float(renderoptions.number(self.context, 'reflectionAtlas', renderoptions.env_number_once(
-            'OPENGLCONTEXT_REFLECTION_ATLAS', 0.5))))
+            'OPENGLCONTEXT_REFLECTION_ATLAS', 0.25 if self._traced else 0.5))))
         drawn = self.rendered_size(window)
         width, height = atlas_size(int(drawn[0]), int(drawn[1]), share)
         separate = int(renderoptions.number(self.context, 'reflectionSeparateViews', renderoptions.env_number_once(
