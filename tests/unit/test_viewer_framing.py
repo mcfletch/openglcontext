@@ -211,3 +211,39 @@ class TestLookFromAimsWhereItSays:
         wanted = wanted / np.linalg.norm(wanted)
         pose = framing.look_from(eye, target, 1000.0)
         assert self.rendered_direction(pose) == pytest.approx(wanted, abs=1e-6)
+
+
+class TestTheFitCentresTheModel:
+    """The fit is checked through the view platform that renders it: the model's centre is where the camera looks."""
+
+    @staticmethod
+    def centre_on_screen(pose, aspect=16 / 9):
+        """Where the origin projects to, as (x, y) in [-1, 1] of the view; y is up."""
+        platform = ViewPlatform()
+        platform.setPosition(pose.position)
+        platform.setOrientation(pose.orientation)
+        platform.setFrustum(pose.fov, aspect, pose.near, pose.far)
+        rotation = np.asarray(platform.modelMatrix())[:3, :3]
+        eye = (np.array([0.0, 0.0, 0.0]) - np.asarray(pose.position)[:3]) @ rotation
+        scale = 1.0 / np.tan(pose.fov / 2.0)
+        return float(eye[0] / -eye[2] * scale / aspect), float(eye[1] / -eye[2] * scale)
+
+    @pytest.mark.parametrize('radius', [0.01, 1.0, 2.78, 400.0])
+    def test_the_default_fit_looks_down_at_the_centre(self, radius):
+        pose = fit_sphere(radius)
+        platform = ViewPlatform()
+        platform.setPosition(pose.position)
+        platform.setOrientation(pose.orientation)
+        rotation = np.asarray(platform.modelMatrix())[:3, :3]
+        facing = np.array([0.0, 0.0, -1.0]) @ np.linalg.inv(rotation)
+        assert facing[1] < 0.0, 'a camera above the model looks down'
+        x, y = self.centre_on_screen(pose)
+        assert abs(x) < 1e-9 and abs(y) < 0.05, (x, y)
+
+    def test_a_negative_tilt_is_an_aim_below_the_horizon(self):
+        pose = fit_sphere(1.0, elevation=0.0, tilt=-0.3)
+        platform = ViewPlatform()
+        platform.setPosition(pose.position)
+        platform.setOrientation(pose.orientation)
+        facing = np.array([0.0, 0.0, -1.0]) @ np.linalg.inv(np.asarray(platform.modelMatrix())[:3, :3])
+        assert np.degrees(np.arcsin(facing[1])) == pytest.approx(-np.degrees(0.3), abs=1e-6)

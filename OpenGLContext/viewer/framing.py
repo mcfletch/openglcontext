@@ -31,8 +31,9 @@ DEFAULT_FOV = pi / 3.2
 DEFAULT_MARGIN = 1.15
 #: Camera height as a fraction of the model radius.
 DEFAULT_ELEVATION = 0.22
-#: Downward camera tilt, in radians.
-DEFAULT_TILT = 0.10
+#: The camera's rotation about X, in radians.  A negative angle looks down, as a VRML viewpoint's orientation does; the default
+#: aims at the centre of the model from the default elevation.
+DEFAULT_TILT = -0.10
 
 
 class CameraPose(NamedTuple):
@@ -56,8 +57,8 @@ def fit_sphere(radius: float, margin: Optional[float] = None,
 
     The distance is what it takes for a sphere of that radius to fill ``fov``,
     scaled by ``margin``; the camera is lifted by ``elevation`` of the radius
-    and tilted ``tilt`` down, so the model is seen slightly from above rather
-    than dead level.  The three-quarter angle comes from turning the *model*,
+    and turned about X by ``tilt`` (negative looks down), so the model is seen
+    slightly from above rather than dead level.  The three-quarter angle comes from turning the *model*,
     not the camera, so the framing stays the same whatever the model's facing.
 
     The near and far planes are set from the radius as well.  A fixed near

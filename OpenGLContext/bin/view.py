@@ -348,7 +348,7 @@ def build_parser(prog: str = 'oglc-view') -> argparse.ArgumentParser:
                         help='auto-frame camera height as a fraction of the model '
                              'radius (default 0.22)')
     parser.add_argument('--tilt', type=float, metavar='RADIANS',
-                        help='auto-frame downward camera tilt in radians (default 0.10)')
+                        help='auto-frame camera rotation about X in radians; negative looks down (default -0.10)')
     parser.add_argument('--eye', type=_parse_vec3, metavar='X,Y,Z',
                         help='explicit camera position (world space); with --look-at '
                              'this bypasses auto-framing (e.g. an interior shot)')

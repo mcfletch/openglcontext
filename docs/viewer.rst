@@ -184,7 +184,7 @@ Framing a model
 The viewer centres and frames a model that has no camera of its own. The
 camera moves back until the model's bounding sphere fills the field of view,
 and sits a little above the model, tilted down. ``--margin``, ``--elevation``
-and ``--tilt`` (radians, default 0.10) adjust the fit. ``--eye X,Y,Z`` with
+and ``--tilt`` (radians about the X axis, negative looking down, default -0.10) adjust the fit. ``--eye X,Y,Z`` with
 ``--look-at X,Y,Z`` places the camera explicitly instead.
 
 The bounding sphere is fitted to the model, which is not always everything in
