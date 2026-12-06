@@ -9,7 +9,7 @@ draws, on the G-buffer of :mod:`OpenGLContext.passes.webgpugbuffer` and the colo
    a ray that leaves the screen, meets the back of a surface or passes behind one is traced against the frame's
    :class:`~OpenGLContext.passes.webgpurays.FrameRays`, and a hit that was not on the screen is shaded where it is met.  A ray
    that finds nothing within the range brings the environment's diffuse light.
-2. A :class:`~OpenGLContext.passes.webgpurayfilter.RayFilter` filters the rays over their neighbours and accumulates them over frames.
+2. A :class:`~OpenGLContext.passes.webgpurayfilter.RayFilter` (``shaders/slang/rt_gi_resolve.slang``) filters the rays over their neighbours and accumulates them over frames.
 3. ``shaders/slang/ssgi_apply.slang`` takes the image-based diffuse light out of the lit colour and puts the surface's diffuse colour
    times the accumulated light in its place, upsampled to the frame's size.  What it leaves of the image-based light, for ambient
    occlusion to scale, is that of a pixel nothing was traced for.
@@ -39,12 +39,14 @@ from OpenGLContext.render.device import (
     TextureFormat, TextureUsage,
 )
 
-__all__ = ['DEFAULT_RANGE', 'GI_BYTES', 'MAX_RAYS', 'WebGPURayGI', 'gi_block']
+__all__ = ['DEFAULT_RANGE', 'GI_BYTES', 'MAX_RAYS', 'STRIDES', 'WebGPURayGI', 'gi_block']
 
 #: How far a ray goes before it takes the environment's light, in metres, where the definition names none.
 DEFAULT_RANGE = 30.0
 #: The most rays a pixel of the half-size target traces.
 MAX_RAYS = 4
+#: The pixels between the neighbours each draw of the filter takes: the second reaches 12 pixels of the half-size target.
+STRIDES = (1, 3)
 #: The bytes of the ``GiView`` block.
 GI_BYTES = 16
 
@@ -69,7 +71,7 @@ class WebGPURayGI:
         rgba = TextureFormat.RGBA16_FLOAT
         self._trace = ScreenPass(device, 'rt_gi', 'trace_fragment', (rgba,), (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR),
                                  BLOCK_BYTES, filter='linear', further=_GI_LAYOUT)
-        self._filter = RayFilter(device)
+        self._filter = RayFilter(device, 'rt_gi_resolve', STRIDES)
         self._apply = ScreenPass(device, 'ssgi_apply', 'apply_fragment', (rgba, rgba),
                                  (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), APPLY_BYTES)
         self._camera = device.create_buffer(BufferUsage.UNIFORM, VIEW_BYTES)

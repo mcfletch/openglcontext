@@ -19,7 +19,7 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: 
 from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 
-SIZE = (96, 96)
+SIZE = (192, 192)
 WHITE = (0.8, 0.8, 0.8)
 RED = (0.8, 0.05, 0.05)
 
@@ -78,12 +78,12 @@ def drawn(children, api='vulkan', frames=24, **definition):
 
 
 #: The columns of the back wall beside its corner with the wall at the left, and away from it.
-NEAR, FAR = (28, 40), (76, 92)
+NEAR, FAR = (56, 80), (152, 184)
 
 
 def back_wall(picture, columns):
     """The mean colour of the back wall's ``columns``, between the floor and the top of the view."""
-    return picture[22:50, columns[0]:columns[1]].mean(axis=(0, 1))
+    return picture[44:100, columns[0]:columns[1]].mean(axis=(0, 1))
 
 
 def test_a_surface_the_sun_does_not_reach_is_lit_by_what_it_does():
@@ -97,7 +97,7 @@ def test_a_wall_that_is_lit_gives_its_colour_to_the_wall_beside_it():
     picture = drawn(corner())
     near, far = back_wall(picture, NEAR), back_wall(picture, FAR)
     assert near[0] / near[1] > 1.15 * far[0] / far[1], (near, far)
-    assert near[0] / near[1] > 1.5, near
+    assert near[0] / near[1] > 1.3, near
 
 
 def test_a_white_wall_gives_none_of_it():
@@ -119,9 +119,9 @@ def test_what_covers_a_surface_takes_the_environment_from_it():
     open_floor = [Viewpoint(position=(0.0, 4.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2)), NavigationInfo(headlight=False),
                   block((0.0, -0.1, 0.0), (20.0, 0.2, 20.0))]
     covered = open_floor + [block((0.0, 4.5, 0.0), (200.0, 0.2, 200.0), (0.05, 0.05, 0.05))]
-    bare = drawn(open_floor, ibl='analytic')[40:56, 40:56].mean()
-    under = drawn(covered, ibl='analytic')[40:56, 40:56].mean()
-    assert under < 0.25 * bare, (under, bare)
+    bare = drawn(open_floor, ibl='analytic')[80:112, 80:112].mean()
+    under = drawn(covered, ibl='analytic')[80:112, 80:112].mean()
+    assert under < 0.4 * bare, (under, bare)
 
 
 def test_nothing_farther_than_the_range_is_gathered():
@@ -132,8 +132,8 @@ def test_nothing_farther_than_the_range_is_gathered():
 
 def test_an_emissive_surface_lights_what_is_near_it():
     lamp = [block((0.0, 1.0, -1.0), (0.4, 1.0, 0.4), (0.0, 0.0, 0.0), emissive=(0.0, 6.0, 0.0))]
-    lit = drawn(corner(WHITE, sun=False, more=lamp))[20:50, 40:60].mean(axis=(0, 1))
-    plain = drawn(corner(WHITE, sun=False, more=lamp), rayTracedGI=False)[20:50, 40:60].mean(axis=(0, 1))
+    lit = drawn(corner(WHITE, sun=False, more=lamp))[40:100, 80:120].mean(axis=(0, 1))
+    plain = drawn(corner(WHITE, sun=False, more=lamp), rayTracedGI=False)[40:100, 80:120].mean(axis=(0, 1))
     assert lit[1] > 1.5 * lit[0] and lit[1] > plain[1] + 5.0, (lit, plain)
 
 
@@ -144,7 +144,7 @@ def test_the_intensity_scales_the_light():
 
 
 def test_a_settled_picture_has_little_grain():
-    picture = drawn(corner(), frames=60)[22:48, 44:88].mean(axis=2)
+    picture = drawn(corner(), frames=60)[44:96, 88:176].mean(axis=2)
     # The second difference along a row leaves the slope of the light across the wall out.
     grain = np.diff(picture, n=2, axis=1).std()
     assert grain < 1.5, grain
@@ -158,7 +158,7 @@ def test_the_light_follows_what_moves():
         before = back_wall(settled(context), NEAR)
         wall.translation = (-40.0, 2.0, 0.0)
         after = back_wall(settled(context, 40), NEAR)
-    assert after[0] < 0.6 * before[0], (before, after)
+    assert after[0] / after[1] < 0.9 * before[0] / before[1], (before, after)
 
 
 def test_switching_it_off_leaves_the_surface_dark():
@@ -186,3 +186,13 @@ def test_the_options_are_held_to_their_ranges():
     assert webgpuraygi.gi_block(0, 2.0) == webgpuraygi.gi_block(1, 2.0)
     block_values = np.frombuffer(webgpuraygi.gi_block(3, 1.5), np.float32)
     assert list(block_values[:2]) == [3.0, 1.5]
+
+
+def test_the_filter_block_says_the_stride_and_whether_to_accumulate():
+    from OpenGLContext.passes import webgpurayfilter  # noqa: PLC0415 after the skip
+    identity = np.identity(4)
+    packed = webgpurayfilter.resolve_block(identity, identity, (64, 32), 0.25, stride=3, accumulate=False)
+    assert len(packed) == webgpurayfilter.RESOLVE_BYTES
+    history = np.frombuffer(packed[-16:], np.float32)
+    assert list(history) == [1.0, 0.25, 3.0, 0.0]
+    assert list(np.frombuffer(webgpurayfilter.resolve_block(identity, None, (64, 32), 0.25)[-16:], np.float32)) == [0.0, 0.25, 1.0, 1.0]

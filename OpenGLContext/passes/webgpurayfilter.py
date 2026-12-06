@@ -1,6 +1,6 @@
 """The filter and accumulation of traced samples, for the passes that trace a few rays a pixel at half resolution.
 
-:class:`RayFilter` runs ``shaders/slang/ao_resolve.slang`` over a texture of samples (one pixel for each 2 x 2 of the frame): each
+:class:`RayFilter` runs ``shaders/slang/ao_resolve.slang`` (or another module with its bindings, given as ``module``) over a texture of samples (one pixel for each 2 x 2 of the frame): each
 pixel takes its neighbours weighted by their distance, depth and normal, and the result is blended with the frame before, found
 where the surface was, within the range of the samples around it.  The first frames of a view are averaged evenly, later ones
 weigh :data:`NEW_FRAME`.  Traced occlusion (:mod:`~OpenGLContext.passes.webgpurayocclusion`) and traced global illumination
@@ -28,26 +28,31 @@ SETTLE = 24
 _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
 
 
-def resolve_block(drawn: np.ndarray, eye_to_previous: Optional[np.ndarray], size: tuple[int, int], weight: float) -> bytes:
+def resolve_block(drawn: np.ndarray, eye_to_previous: Optional[np.ndarray], size: tuple[int, int], weight: float,
+                  stride: int = 1, accumulate: bool = True) -> bytes:
     """The filter's uniform block for a frame ``size`` pixels, drawn with the row-vector projection ``drawn``.
 
     ``eye_to_previous`` takes the eye of this frame to the clip of the frame before, None where there is none, and
-    ``weight`` is what this frame weighs against it.
+    ``weight`` is what this frame weighs against it.  ``stride`` is the pixels between the neighbours a draw takes and
+    ``accumulate`` whether it blends its result with the frame before, for the modules that take them.
     """
     previous = np.identity(4) if eye_to_previous is None else eye_to_previous
     return (webgpuscene.matrix_bytes(np.linalg.inv(np.asarray(drawn, dtype=np.float64))) + webgpuscene.matrix_bytes(previous)
             + np.array([(1.0 / size[0], 1.0 / size[1], 0.0, 0.0),
-                        (0.0 if eye_to_previous is None else 1.0, weight, 0.0, 0.0)], dtype=np.float32).tobytes())
+                        (0.0 if eye_to_previous is None else 1.0, weight, float(stride), 1.0 if accumulate else 0.0)], dtype=np.float32).tobytes())
 
 
 class RayFilter:
     """One view's samples filtered, and what has accumulated of them."""
 
-    def __init__(self, device: Device) -> None:
+    def __init__(self, device: Device, module: str = 'ao_resolve', strides: tuple[int, ...] = (1,)) -> None:
         self._device = device
-        self._resolve = ScreenPass(device, 'ao_resolve', 'resolve_fragment', (TextureFormat.RGBA16_FLOAT,),
+        self._strides = strides
+        self._resolve = ScreenPass(device, module, 'resolve_fragment', (TextureFormat.RGBA16_FLOAT,),
                                    (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED), RESOLVE_BYTES, filter='linear')
         self._textures: Optional[tuple[Texture, Texture]] = None
+        #: Where the draws before the last leave their result, which the next takes in place of the samples.
+        self._between: Optional[Texture] = None
         self._write = 0
         #: The model-view and projection of the frame before, and how many frames have accumulated.
         self._camera: Optional[np.ndarray] = None
@@ -66,6 +71,7 @@ class RayFilter:
         if self._textures is None or (self._textures[0].width, self._textures[0].height) != size:
             self._textures = (self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE),
                               self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE))
+            self._between = (self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE) if len(self._strides) > 1 else None)
             self._resolve.release()
             self._camera, self._age, self._write = None, 0, 0
 
@@ -88,8 +94,16 @@ class RayFilter:
         eye_to_previous = None if self._camera is None else eye_to_world @ self._camera
         # The first frames are averaged evenly, and later ones weigh enough to follow what changes.
         weight = max(NEW_FRAME, 1.0 / (self._age + 1))
-        self._resolve.run(frame, (written,), resolve_block(drawn, eye_to_previous, (depth.width, depth.height), weight),
-                          (depth, gbuffer.normal, gbuffer.surface, samples, previous))
+        size = (depth.width, depth.height)
+        source = samples
+        for number, stride in enumerate(self._strides):
+            last = number == len(self._strides) - 1
+            target = written if last else self._between
+            assert target is not None
+            # A draw before the last leaves the pixels' own light to the frame before, which only the last reads.
+            self._resolve.run(frame, (target,), resolve_block(drawn, eye_to_previous, size, weight, stride, last),
+                              (depth, gbuffer.normal, gbuffer.surface, source, previous))
+            source = target
         self._camera, self._serial = camera, serial
         self._age += 1
         self._write = 1 - self._write
@@ -98,5 +112,5 @@ class RayFilter:
     def release(self) -> None:
         """Give back the targets; the next call makes them again, with no frame before."""
         self._resolve.release()
-        self._textures = self._camera = None
+        self._textures = self._between = self._camera = None
         self._age = self._still = self._write = 0
