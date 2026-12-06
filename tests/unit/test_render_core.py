@@ -86,7 +86,7 @@ def test_the_loop_runs_without_the_interpreter_lock():
     import time
 
     store, entries = held(200)
-    slots = np.array([entry.slot for _shape, entry in entries] * 200, np.int64)
+    slots = np.array([entry.slot for _shape, entry in entries] * 1000, np.int64)
     ticks = []
     done = threading.Event()
 

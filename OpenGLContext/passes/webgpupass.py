@@ -492,6 +492,8 @@ class _Draw:
     run_key: Optional[tuple] = None
     #: Whether the draw is what a shape of the static store casts, which the ray scene takes from the store's entries.
     stored_caster = False
+    #: For a run of the static store: whether its shapes are alpha-masked, which keeps them out of a depth pass.
+    cutout = False
     #: Whether the draw reads its maps from the table of textures (:class:`~OpenGLContext.passes.webgpumaptable.MapTable`).
     tabled = False
     #: For a run of pooled meshes drawn in one call: its indirect records, ``(n, 5)`` words, and where they and the
@@ -700,6 +702,8 @@ class _Static:
         self.weighted = False
         #: The draw of the back faces with the appearance's back material, where it has one and the geometry is not solid.
         self.back: Optional[_Static] = None
+        #: Whether the material is alpha-masked: its fragments are discarded below a cut-off, so that its depth is not its triangles'.
+        self.cutout = False
         #: The shape's bounding volume where it has one with points, and whether it has, which lets the frame's projection be trimmed.
         self.volume: Any = None
         #: Whether the shape has a bounding volume, which lets the frame's projection be trimmed.
@@ -1151,6 +1155,9 @@ class WebGPUPass:
         self._gbuffer: Optional[webgpugbuffer.GBufferTextures] = None
         self._gbuffering = False
         self._prepassing = self._masking = self._sighting = False
+        #: Whether the pass being encoded writes only the depth of the draws that a later pass of the view shows over it (a mirror view's), and
+        #: whether it is that later pass, which tests ``LESS_EQUAL`` against what the first wrote.
+        self._depth_only = self._primed = False
         self._counting = None
         self._mask_read = None
         self._shadow_mask: Optional[webgpurayshadows.ShadowMask] = None
@@ -1403,6 +1410,7 @@ class WebGPUPass:
         """Put the flags that say what the pass being encoded is where a frame starts, whatever the frame before did."""
         self._hdr = self._scattering = self._gbuffering = self._weighing = self._moving = False
         self._prepassing = self._masking = False
+        self._depth_only = self._primed = False
         #: The shadow mask the colour passes being encoded read, None while none are.
         self._mask_read: Optional[Texture] = None
         self._reading_depth = self._reading_backdrop = self._reading_scatter = self._reading_atlas = None
@@ -1660,9 +1668,28 @@ class WebGPUPass:
         traced, self._traced = self._traced, self._traced and renderoptions.env_flag_once('OPENGLCONTEXT_MIRROR_RAYS', True)
         try:
             for step in plan.steps:
-                with frame.render_pass(atlas.color, atlas.depth, clear=None, keep_depth=True) as encoder:
-                    encoder.set_area(*plan.tile)
-                    self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
+                draws = step.draws
+                # Where each fragment traces rays, the surfaces of the static store that are not masked have their depth written first, so
+                # that each pixel is shaded once, by the draw that shows.
+                primed = [each for each in draws if each.run_key is not None and not each.cutout] if self._traced else []
+                if primed:
+                    self._depth_only = True
+                    try:
+                        with frame.render_pass(None, atlas.depth, clear=None, keep_depth=True) as encoder:
+                            encoder.set_area(*plan.tile)
+                            self.encode(device, encoder, primed, plan.frame_slot, maps, cubes)
+                    finally:
+                        self._depth_only = False
+                    for each in primed:
+                        each.prepassed = True
+                    draws = _over_prepass(draws)
+                    self._primed = True
+                try:
+                    with frame.render_pass(atlas.color, atlas.depth, clear=None, keep_depth=True) as encoder:
+                        encoder.set_area(*plan.tile)
+                        self.encode(device, encoder, draws, plan.frame_slot, maps, cubes)
+                finally:
+                    self._primed = False
         finally:
             self._traced = traced
         self._hdr = False
@@ -3329,7 +3356,7 @@ class WebGPUPass:
                         continue
                     entry = self._store.hold(shape, static, matrix, (
                         static.mesh.pooled.page, self.run_resources(device, static), static.mapping, static.extras, static.cull,
-                        static.front_face))
+                        static.front_face, static.cutout))
                     known[shape] = entry
                     self._stored.append(entry)
                     if recording:
@@ -3415,12 +3442,13 @@ class WebGPUPass:
 
     def stored_draw(self, run: webgpustore.Run, turned: bool) -> _Draw:
         """The multi-draw of one run of the store."""
-        _page, resources, mapping, extras, cull, front_face = run.key
+        _page, resources, mapping, extras, cull, front_face, cutout = run.key
         draw = _Draw(run.first.static.mesh, b'', resources, cull, webgpuscene.turned_front_face(front_face, turned), False, 0.0,
                      kind='mesh', mapping=mapping, extras=extras)
         draw.instanced, draw.instances, draw.instance_blocks, draw.parts = True, len(run.parts), run.blocks, run.parts
         draw.run_key = (*run.key, turned)
         draw.tabled = resources.tabled
+        draw.cutout = cutout
         return draw
 
     def tabling(self, device: Device) -> bool:
@@ -4580,6 +4608,7 @@ class WebGPUPass:
         static.tail = webgpuscene.object_tail(
             factors, opacity, mask, 'COLOR_0' in arrays.attributes, lightmap,
             alpha_cutoff=cutoff if alpha_mode == 'MASK' else 0.0)
+        static.cutout = alpha_mode == 'MASK'
         static.blended = routed.blended
         static.glass = routed.glass
         static.scatters = bool(int(factors['flags']) & pbrpass.VOLUME_SCATTER_BIT)
@@ -5098,7 +5127,8 @@ class WebGPUPass:
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
-               self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed, self._sighting, draw.tabled)
+               self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed, self._sighting, draw.tabled,
+               self._depth_only, self._primed and draw.prepassed)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -5234,6 +5264,16 @@ class WebGPUPass:
                 state = PipelineState(
                     topology=topology, cull=state.cull, front_face=state.front_face,
                     depth=DepthState(write=False, compare=CompareFunction.LESS_EQUAL))
+            if self._depth_only and lit:
+                # The depth of what a later pass shows over it: the vertex stage alone, the nearest kept.
+                entries, color, extra, constants = (entries[0], None), None, (), {}
+                state = PipelineState(
+                    topology=topology, cull=state.cull, front_face=state.front_face,
+                    depth=DepthState(write=True, compare=CompareFunction.LESS))
+            elif self._primed and draw.prepassed and lit:
+                state = PipelineState(
+                    topology=topology, cull=state.cull, front_face=state.front_face, depth=DepthState(write=True, compare=CompareFunction.LESS_EQUAL),
+                    blend=state.blend)
             self._pipelines[key] = device.create_pipeline(pipelines.description(
                 state, program=self.lit_program(device, entries[0], entries[1], draw.tabled),
                 vertex_layouts=layouts, bind_groups=tuple(lit_groups(group, self._layers_bound) for group in groups), color_format=color, depth_format=depth_format,
@@ -5790,12 +5830,12 @@ class WebGPUPass:
         return (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
                 draw.pick, draw.wire, self._scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow', self._gbuffering,
                 self._prepassing, self._masking and draw.prepassed, self._sighting,
-                self._moving, draw.tabled)
+                self._moving, draw.tabled, self._depth_only, self._primed and draw.prepassed)
 
     def run_flags(self) -> tuple:
         """What a pipeline of the static store's runs depends on that the pass changes from one of its passes to the next."""
         return (self._hdr, self._scattering, self._gbuffering, self._moving, self._traced, self._weighing,
-                self._prepassing, self._masking, self._sighting)
+                self._prepassing, self._masking, self._sighting, self._depth_only, self._primed)
 
     def run_plan(self, device: Device, system: Any, draw: _Draw) -> RunPlan:
         """The plan of the run ``draw``, made for the pass being encoded and kept with the bind groups."""
