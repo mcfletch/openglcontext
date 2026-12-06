@@ -26,6 +26,8 @@ static float3 g_weight = float3(0.0);
 // The lit colour of a fragment of `surface`: a draw's own block, or one instance's record.  In the scatter pass it is the light
 // the surface's diffuse transmission takes in with the distance in front of the eye, for the scatter buffer.
 float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) {
+    // The vertex normal on the side the surface is seen from, which its shadows are received on.
+    float3 seen_normal = front ? normalize(input.normal) : -normalize(input.normal);
     float exposure = frame.display.x;
     uint maps = uint(surface.params.z + 0.5);
     uint flags = uint(mapping.x3d.x + 0.5);
@@ -230,7 +232,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
             Light light = frame.lights[i];
             if (int(light.kind.x + 0.5) == 0 || (lights_off & (1u << i)) != 0u) continue;
             float shadow = 1.0;
-            if (shadows_wanted()) shadow = shadow_factor(i, input.eye, normalize(input.normal));
+            if (shadows_wanted()) shadow = shadow_factor(i, input.eye, seen_normal);
             lit = lit + phong_light(light, n, v, input.eye, diffuse, ambient_material, specular_material, shininess, shadow);
         }
         float3 color = surface.emissive.rgb * glow + occlusion * lit;
@@ -353,7 +355,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         if (attenuation <= 0.0) continue;
         float shadow = 1.0;
         if (shadows_wanted() && (n_dot_l > 0.0 || translucency > 0.0)) {
-            shadow = shadow_factor(i, input.eye, normalize(input.normal));
+            shadow = shadow_factor(i, input.eye, seen_normal);
         }
         float3 radiance_base = light.color.rgb * light.kind.y * attenuation * shadow;
         // KHR_materials_diffuse_transmission: light on the far side scatters through, driven by the back-facing cosine.
