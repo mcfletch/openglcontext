@@ -13,6 +13,10 @@ def stone(colour=(0.8, 0.8, 0.8), roughness=0.7):
     return Appearance(material=PhysicalMaterial(baseColor=colour, metallic=0.0, roughness=roughness))
 
 
+def neon_appearance(colour=(1.0, 0.15, 0.1), strength=6.0):
+    return Appearance(material=PhysicalMaterial(baseColor=(0.05, 0.05, 0.05), emissiveColor=colour, emissiveStrength=strength))
+
+
 def lamps(count, side=10.0, height=1.2, radius=3.0, intensity=3.0, seed=7):
     """``count`` coloured point lights over a square of ``side``; the lights reach the ``radius`` from them, which 100 leaves to their attenuation."""
     rng = np.random.default_rng(seed)
@@ -46,3 +50,18 @@ def overhead():
 def lit_floor(lights, boxes_count=12):
     """The floor and boxes seen from above, under ``lights``."""
     return [*overhead(), *lights, floor(), *boxes(boxes_count)]
+
+
+def neon_strip(strength=6.0, colour=(1.0, 0.15, 0.1), length=5.0):
+    return Transform(translation=(0.0, 1.6, -1.0), children=[
+        Shape(geometry=Box(size=(length, 0.08, 0.08)), appearance=neon_appearance(colour, strength))])
+
+
+def neon_street():
+    """A strip of neon over a floor, with a box and a post that shadow part of it, seen from above and in front."""
+    return [
+        Viewpoint(position=(0.0, 7.0, 4.0), orientation=(1.0, 0.0, 0.0, -1.0)), NavigationInfo(headlight=False),
+        floor(), neon_strip(),
+        Transform(translation=(-1.2, 0.5, 0.2), children=[Shape(geometry=Box(size=(1.0, 1.0, 1.0)), appearance=stone((0.7, 0.5, 0.4), 0.4))]),
+        Transform(translation=(1.5, 0.8, 0.5), children=[Shape(geometry=Box(size=(0.6, 1.6, 0.6)), appearance=stone((0.4, 0.5, 0.7), 0.4))]),
+    ]

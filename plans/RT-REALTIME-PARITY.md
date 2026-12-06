@@ -82,7 +82,7 @@ author's estimates unless he names a source.
 | Volumetric fog and light shafts | a 160x88x64 camera grid to 160 m, half-resolution march beyond, local lights in it | none | open |
 | Coloured shadows through glass | all consoles but Series S | rays treat glass as opaque or absent | open |
 | Skinned characters in the ray scene, refitted | in the BVH, refit as they move | shadow maps only | open |
-| Clustered local lights | lights assigned to tiles or clusters | 8 lights a frame | open |
+| Clustered local lights | lights assigned to tiles or clusters | a light buffer of any length, 32 by 32 pixel tile lists above 8 lights, sampled traced shadows | done 2026-12-06 on branch `vk-features` |
 
 The scene that uses these together, and which of its parts exist, is in [RT-SHOWCASE-SCENE.md](RT-SHOWCASE-SCENE.md).
 

@@ -284,6 +284,20 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_RAY_OCCLUSION
     rayTracedOcclusion = field.newField( "rayTracedOcclusion", "SFBool", 1,
                                          lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_OCCLUSION', False))
+    #: Light the surroundings of the shapes whose material glows, on api='vulkan'
+    #: and api='webgpu': a shape with an emissive colour (the factor times its
+    #: strength, in linear radiance) of at least emissiveLightThreshold in a
+    #: channel is given lights over its bounding box, which cast soft traced
+    #: shadows where rayTracedShadows is on and none otherwise. The shape is
+    #: drawn as it is without the option.
+    #: env: OPENGLCONTEXT_EMISSIVE_LIGHTS
+    emissiveLights = field.newField( "emissiveLights", "SFBool", 1,
+                                     lambda: renderoptions.env_flag('OPENGLCONTEXT_EMISSIVE_LIGHTS', False))
+    #: The emissive colour, in linear radiance, at which a shape lights its
+    #: surroundings (emissiveLights).
+    #: env: OPENGLCONTEXT_EMISSIVE_THRESHOLD
+    emissiveLightThreshold = field.newField( "emissiveLightThreshold", "SFFloat", 1,
+                                             lambda: float(renderoptions.env_number('OPENGLCONTEXT_EMISSIVE_THRESHOLD', 1.0)))
     #: Shadow maps (env: OPENGLCONTEXT_SHADOWS). The single most expensive
     #: feature, and the first thing to turn off on a weak GPU.
     shadows = field.newField( "shadows", "SFBool", 1,
