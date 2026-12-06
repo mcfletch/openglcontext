@@ -172,12 +172,47 @@ def test_only_the_record_that_is_new_is_made(rays, monkeypatch):
     assert [given[0] for given in made] == [second]
 
 
-def test_a_mesh_that_arrives_joins_the_buffers(rays):
+def held(rays, record):
+    """The vertices and indices the hit record in slot ``record`` names, as the buffers hold them, and where they start."""
+    words = np.frombuffer(rays.records.read(webgpurays.RECORD_BYTES, record * webgpurays.RECORD_BYTES), np.uint32, 4, 64)
+    return int(words[0]), int(words[1])
+
+
+def vertex_at(rays, first):
+    size = webgpurays.VERTEX_FLOATS * 4
+    return np.frombuffer(rays.vertices.read(size, first * size), np.float32)
+
+
+def test_a_mesh_that_arrives_is_added_to_the_buffers_as_they_are(rays):
     first, second = Mesh(), Mesh(triangles=2)
     rays.update([], [(first, place(0), material())])
+    vertices, indices, records = rays.vertices, rays.indices, rays.records
     rays.update([], [(first, place(0), material()), (second, place(1), material())])
-    assert rays.vertices.size == (3 + 6) * webgpurays.VERTEX_FLOATS * 4
-    assert rays.indices.size == (3 + 6) * 4
+    assert (rays.vertices, rays.indices, rays.records) == (vertices, indices, records)
+    assert held(rays, 0) == (0, 0) and held(rays, 1) == (3, 3)
+    assert np.array_equal(vertex_at(rays, 3 + 1), webgpurays.hit_vertices(second.arrays)[1])
+
+
+def test_buffers_too_small_for_what_arrives_are_made_larger_with_what_is_placed(rays, monkeypatch):
+    monkeypatch.setattr(webgpurays, 'VERTEX_ROOM', 4)
+    monkeypatch.setattr(webgpurays, 'RECORD_ROOM', 1)
+    first, second = Mesh(), Mesh(triangles=2)
+    rays.update([], [(first, place(0), material())])
+    vertices, serial = rays.vertices, rays.serial
+    rays.update([], [(second, place(1), material()), (first, place(0), material())])
+    assert rays.vertices is not vertices and rays.serial > serial
+    for record, mesh in ((0, second), (1, first)):
+        start, _first_index = held(rays, record)
+        assert np.array_equal(vertex_at(rays, start + 1), webgpurays.hit_vertices(mesh.arrays)[1])
+
+
+def test_the_same_placements_in_another_order_build_nothing(rays):
+    one, other = Mesh(), Mesh(triangles=2)
+    seen = [(one, place(0), material()), (other, place(1), material())]
+    rays.update([(one, seen[0][1])], seen)
+    serial = rays.serial
+    rays.update([(one, seen[0][1])], seen[::-1])
+    assert rays.serial == serial
 
 
 def test_casters_alone_make_no_records(rays):
@@ -199,3 +234,15 @@ def test_maps_beyond_what_the_table_holds_are_left_out(device, rays, monkeypatch
     rays.update([], [(mesh, place(0), one), (mesh, place(1), two)])
     assert len(rays.textures) == 2 and rays.overflowed
     assert 'beyond' in caplog.text
+
+
+def test_records_past_their_room_are_written_again_in_a_larger_buffer(rays, monkeypatch):
+    monkeypatch.setattr(webgpurays, 'RECORD_ROOM', 1)
+    mesh = Mesh()
+    rays.update([], [(mesh, place(0), material())])
+    records = rays.records
+    rays.update([], [(mesh, place(x), material(metallic=0.1 * x)) for x in range(4)])
+    assert rays.records is not records and rays.records.size == 8 * webgpurays.RECORD_BYTES
+    for record in range(4):
+        factors = np.frombuffer(rays.records.read(16, record * webgpurays.RECORD_BYTES + 16), np.float32)
+        assert factors[3] == pytest.approx(0.1 * record)
