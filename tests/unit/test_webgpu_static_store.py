@@ -1,0 +1,118 @@
+"""Static pooled shapes held as columns, a view's draws of them made over the whole column at once (``passes/webgpustore.py``)."""
+import gc
+
+import numpy as np
+import pytest
+
+pytest.importorskip('OpenGL.vk')
+
+from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
+from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
+from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
+from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+from tests.unit.test_webgpu_mesh_pool import triangle  # noqa: E402 after the skip
+
+SIZE = (64, 64)
+
+
+@pytest.fixture(autouse=True)
+def available(monkeypatch):
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
+
+
+def colour(n):
+    return basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.1 * n, 0.6, 1.0 - 0.1 * n), roughness=0.9, metallic=0.0))
+
+
+def field():
+    """Nine static triangles in two materials, each under a transform of its own, one of them mirrored."""
+    shared = [colour(2), colour(8)]
+    found = []
+    for n in range(9):
+        shape = basenodes.Shape(geometry=triangle(0.0, 0.0), appearance=shared[n % 2])
+        place = basenodes.Transform(translation=(-3.0 + 2.0 * (n % 3), -3.0 + 2.0 * (n // 3), 0.0), children=[shape])
+        if n == 4:
+            place.scale = (-1.0, 1.0, 1.0)
+            shape.geometry.solid = False
+        found.append(place)
+    return [scenes.sun(), *found]
+
+
+def drawn(context, frames=2):
+    for _ in range(frames):
+        picture = drawn_image(context)
+    assert not context.windowsystem.device.messages
+    return picture.astype(int)
+
+
+def stored(context):
+    planned = webgpu_pass(context).prepare(context)
+    return len(planned.stored)
+
+
+def compare(monkeypatch, change=None, **definition):
+    """The picture with the store and without it, after ``change`` of the scene's children where one is given."""
+    pictures = []
+    for held in (True, False):
+        if not held:
+            monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+        children = field()
+        with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
+            drawn(context)
+            if change is not None:
+                change(context, children)
+            pictures.append(drawn(context))
+            if held:
+                assert stored(context) == 9
+    return pictures
+
+
+def test_the_store_draws_what_the_shapes_draw_one_at_a_time(monkeypatch):
+    with_store, without = compare(monkeypatch)
+    assert np.abs(with_store - without).max() <= 1
+    assert with_store.max() > 60
+
+
+def test_a_shape_moved_is_drawn_where_it_went(monkeypatch):
+    def move(context, children):
+        children[1].translation = (-1.0, 2.5, 0.0)
+
+    with_store, without = compare(monkeypatch, move)
+    assert np.abs(with_store - without).max() <= 1
+
+
+def test_a_material_changed_is_drawn_changed(monkeypatch):
+    def recolour(context, children):
+        children[1].children[0].appearance.material.baseColor = (1.0, 0.0, 0.0)
+
+    with_store, without = compare(monkeypatch, recolour)
+    assert np.abs(with_store - without).max() <= 1
+
+
+def test_the_store_draws_the_shadows_of_what_it_holds(monkeypatch):
+    with_store, without = compare(monkeypatch, shadows=True)
+    assert np.abs(with_store - without).max() <= 1
+
+
+def test_a_shape_removed_gives_its_place_back():
+    children = field()
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        drawn(context)
+        store = webgpu_pass(context)._store
+        assert len(store) == 9
+        context.getSceneGraph().children = children[:5]
+        del children[5:]
+        drawn(context, 3)
+        gc.collect()
+        assert len(store) == 4 and stored(context) == 4
+
+
+def test_traced_shadows_and_reflections_of_stored_shapes_match(monkeypatch):
+    with_store, without = compare(monkeypatch, rayTracedShadows=True, rayTracedReflections=True, rayTracedOcclusion=True)
+    assert np.abs(with_store - without).mean() < 1.0

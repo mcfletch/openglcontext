@@ -1,0 +1,174 @@
+"""Static shapes of the device pass held as columns, a view's draws of them made over the whole column at once.
+
+A shape whose triangles are on a shared page (:mod:`~OpenGLContext.passes.webgpumeshpool`) and whose draw is the same
+in every view but for where it is seen from -- opaque, unposed, with no state of its own -- is held by a
+:class:`StaticStore`: its place in the world, the material half of its object block and its range on the page.
+:meth:`StaticStore.runs` then makes the matrices, the instance records and the indirect records of every such shape of
+a view with NumPy, one run for each page, set of maps and winding, so nothing is made for each shape in Python.  It
+names no graphics API.
+"""
+from __future__ import annotations
+
+import weakref
+from collections.abc import Hashable, Sequence
+from typing import Any, NamedTuple
+
+import numpy as np
+
+from OpenGLContext.passes import webgpuscene
+
+__all__ = ['Entry', 'Run', 'StaticStore']
+
+#: The floats of the material half of an object block.
+TAIL_FLOATS = (webgpuscene.OBJECT_BYTES - 2 * 64) // 4
+_START = 256
+
+
+class Entry:
+    """A shape held: its column, the static and the place it was made from, and what it casts and is seen by rays as."""
+
+    def __init__(self, slot: int, static: Any, matrix: Any, world: np.ndarray) -> None:
+        self.slot = slot
+        self.static = static
+        #: The path's matrix object the column was made from; a new object is a new place.
+        self.matrix = matrix
+        self.world = world
+        #: What the pass keeps for the shape's shadow caster and for rays, made when first asked for.
+        self.caster: Any = None
+        self.seen: Any = None
+
+
+class Run(NamedTuple):
+    """One run of a view: its shapes' common key, the first of its entries, and their instance records and indirect records ``(n, 5)``."""
+
+    key: tuple
+    first: Entry
+    blocks: bytes
+    parts: np.ndarray
+
+
+def _release(store: 'weakref.ref[StaticStore]', slot: int) -> None:
+    """Give back the column ``slot`` of a collected entry."""
+    held = store()
+    if held is not None:
+        held._leave(slot)
+        held._free.append(slot)
+
+
+class StaticStore:
+    """The static shapes of one device, each in a column of its own for as long as its entry lives."""
+
+    def __init__(self) -> None:
+        self._entries: weakref.WeakKeyDictionary[Any, Entry] = weakref.WeakKeyDictionary()
+        self._free: list[int] = []
+        self._used = 0
+        #: The run of each key in use, the keys of the runs, how many columns each has, and the runs not in use.
+        self._groups: dict[tuple[Hashable, ...], int] = {}
+        self._keys: list[Any] = []
+        self._members: list[int] = []
+        self._spare: list[int] = []
+        #: Whether each column is in a run.
+        self._joined: set[int] = set()
+        self._grow(_START)
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    def _grow(self, capacity: int) -> None:
+        def larger(held: Any, shape: tuple, kind: Any) -> np.ndarray:
+            made = np.zeros((capacity, *shape), kind)
+            if held is not None:
+                made[:len(held)] = held
+            return made
+
+        self._worlds = larger(getattr(self, '_worlds', None), (4, 4), np.float64)
+        self._tails = larger(getattr(self, '_tails', None), (TAIL_FLOATS,), np.float32)
+        self._ranges = larger(getattr(self, '_ranges', None), (3,), np.uint32)
+        self._group = larger(getattr(self, '_group', None), (), np.int64)
+        self._turned = larger(getattr(self, '_turned', None), (), np.bool_)
+
+    def find(self, shape: Any) -> Any:
+        """The entry of ``shape``, or None where it is not held."""
+        return self._entries.get(shape)
+
+    def hold(self, shape: Any, static: Any, matrix: Any, key: tuple) -> Entry:
+        """``shape`` drawn by ``static`` placed by the path matrix ``matrix``, in the run of ``key``.
+
+        ``static`` has a pooled mesh; ``key`` names what a run shares, the mesh's page first.  A shape held already is
+        held anew.
+        """
+        entry = self._entries.get(shape)
+        if entry is None:
+            if self._free:
+                slot = self._free.pop()
+            else:
+                slot, self._used = self._used, self._used + 1
+                if slot >= len(self._worlds):
+                    self._grow(2 * len(self._worlds))
+            entry = self._entries[shape] = Entry(slot, static, matrix, np.asarray(matrix, dtype=np.float64))
+            weakref.finalize(entry, _release, weakref.ref(self), slot)
+        else:
+            entry.static, entry.matrix, entry.world = static, matrix, np.asarray(matrix, dtype=np.float64)
+            entry.caster = entry.seen = None
+            self._leave(entry.slot)
+        slot, mesh = entry.slot, static.mesh
+        self._worlds[slot] = entry.world
+        self._tails[slot] = np.frombuffer(static.tail, np.float32)
+        self._ranges[slot] = (mesh.index_count, mesh.first_index, mesh.base_vertex)
+        group = self._groups.get(key)
+        if group is None:
+            if self._spare:
+                group = self._spare.pop()
+                self._keys[group] = key
+            else:
+                group = len(self._keys)
+                self._keys.append(key)
+                self._members.append(0)
+            self._groups[key] = group
+        self._members[group] += 1
+        self._joined.add(slot)
+        self._group[slot] = group
+        self._turned[slot] = np.linalg.det(entry.world[:3, :3]) < 0.0
+        return entry
+
+    def drop(self, shape: Any) -> None:
+        """Let go of ``shape``."""
+        self._entries.pop(shape, None)
+
+    def _leave(self, slot: int) -> None:
+        """Take the column ``slot`` out of its run, forgetting the run's key where it held the last of its columns."""
+        if slot not in self._joined:
+            return
+        self._joined.discard(slot)
+        group = int(self._group[slot])
+        self._members[group] -= 1
+        if not self._members[group]:
+            del self._groups[self._keys[group]]
+            self._keys[group] = None
+            self._spare.append(group)
+
+    def runs(self, entries: Sequence[Entry], view: np.ndarray, flipped: bool) -> list[tuple[Run, bool]]:
+        """The runs of ``entries`` seen through the row-vector ``view``, with whether each run's triangles are wound the
+        other way from their meshes: mirrored by their places, or by the view where ``flipped``.
+
+        A run's records are in the order of ``entries``, and the runs in the order their keys were first held.
+        """
+        if not entries:
+            return []
+        slots = np.fromiter((entry.slot for entry in entries), np.int64, len(entries))
+        stack = np.matmul(self._worlds[slots], np.asarray(view, dtype=np.float64))
+        blocks = np.concatenate([webgpuscene.object_head_rows(stack).astype(np.float32), self._tails[slots]], axis=1)
+        kinds = 2 * self._group[slots] + (self._turned[slots] != flipped)
+        order = np.argsort(kinds, kind='stable')
+        found, starts = np.unique(kinds[order], return_index=True)
+        made = []
+        for kind, members in zip(found.tolist(), np.split(order, starts[1:]), strict=True):
+            ranges = self._ranges[slots[members]]
+            parts = np.empty((len(members), 5), np.uint32)
+            parts[:, 0] = ranges[:, 0]
+            parts[:, 1] = 1
+            parts[:, 2] = ranges[:, 1]
+            parts[:, 3] = ranges[:, 2]
+            parts[:, 4] = np.arange(len(members))
+            made.append((Run(self._keys[kind >> 1], entries[members[0]], blocks[members].tobytes(), parts), bool(kind & 1)))
+        return made
