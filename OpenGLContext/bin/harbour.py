@@ -145,7 +145,7 @@ class Harbour:
 
     def lights(self) -> list[Any]:
         """The moon, four of the lamps, two coloured lights on the bridge and the boat's lantern."""
-        lit = [basenodes.DirectionalLight(direction=(-0.35, -0.75, -0.55), intensity=0.55, color=(0.45, 0.55, 0.95))]
+        lit: list[Any] = [basenodes.DirectionalLight(direction=(-0.35, -0.75, -0.55), intensity=0.55, color=(0.45, 0.55, 0.95))]
         for x, z in LAMPS[:4]:
             lit.append(basenodes.PointLight(location=(x, 3.55, z), intensity=40.0, color=(1.0, 0.72, 0.42), attenuation=(1.0, 0.1, 0.12),
                                             radius=40.0))
