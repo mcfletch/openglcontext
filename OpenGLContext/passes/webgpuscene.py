@@ -246,11 +246,12 @@ def panorama_tail(exposure: float) -> bytes:
     return rows.tobytes()
 
 
-def content_key(geometry: Any, arrays: Any) -> tuple:
-    """A value two geometries share when their triangles are the same, so their shapes draw from one mesh.
+def content_key(geometry: Any, arrays: Any) -> Optional[tuple]:
+    """A value two geometries share when their triangles are the same, so their shapes draw from one mesh; None where no other has them.
 
     A geometry that answers ``instanceContentKey()`` (a box of a size, a sphere of a
-    radius) is named by that answer and its vertex count.  Any other is named by a digest of
+    radius) is named by that answer and its vertex count.  One whose ``unique`` is true
+    has no key and its arrays are not read.  Any other is named by a digest of
     its arrays, which the render pass makes when a shape is prepared and not again until
     one of its fields is set.
     """
@@ -260,6 +261,8 @@ def content_key(geometry: Any, arrays: Any) -> tuple:
         key = explicit()
         if key is not None:
             return ('key', key, count)
+    if getattr(geometry, 'unique', False):
+        return None
     import hashlib  # noqa: PLC0415 kept with its use
 
     digest = hashlib.blake2b(digest_size=16)

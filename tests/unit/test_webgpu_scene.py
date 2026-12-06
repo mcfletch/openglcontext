@@ -9,6 +9,7 @@ import pytest
 
 from OpenGLContext.passes import shadowmath, webgpuscene as scene
 from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 
 
@@ -565,6 +566,14 @@ class TestInstanceRecords:
     def test_a_different_radius_is_a_different_key(self):
         first, second = basenodes.Sphere(radius=1.0), basenodes.Sphere(radius=2.0)
         assert scene.content_key(first, self.arrays_of(first)) != scene.content_key(second, self.arrays_of(second))
+
+    def test_a_mesh_that_says_it_is_unique_has_no_key_and_its_arrays_are_not_digested(self, monkeypatch):
+        import hashlib
+
+        mesh = PBRMesh(positions=np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0)], np.float32), unique=True)
+        arrays = geometry_arrays(mesh)
+        monkeypatch.setattr(hashlib, 'blake2b', lambda *args, **named: pytest.fail('a unique mesh was digested'))
+        assert scene.content_key(mesh, arrays) is None
 
     def test_a_geometry_with_no_key_of_its_own_is_named_by_its_arrays(self):
         class Bare:
