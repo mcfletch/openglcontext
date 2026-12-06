@@ -1,5 +1,5 @@
 {
- "digest": "f1f52e32b11af23e86d56e29d33bd3c66de84469d1635b6a150a27a65eb198cd",
+ "digest": "609108b9be5d2b5589bd04d57e0eeae919e802f44439afa572db1d20ca44baa8",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -48,6 +48,11 @@
      "GBUFFER_ONLY",
      1,
      "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
     ]
    ]
   },
@@ -61,6 +66,11 @@
     [
      "GBUFFER_ONLY",
      1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
      "uint"
     ]
    ]
@@ -76,6 +86,11 @@
      "GBUFFER_ONLY",
      1,
      "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
     ]
    ]
   },
@@ -89,6 +104,11 @@
     [
      "GBUFFER_ONLY",
      1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
      "uint"
     ]
    ]
@@ -104,6 +124,11 @@
      "GBUFFER_ONLY",
      1,
      "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
     ]
    ]
   },
@@ -117,6 +142,11 @@
     [
      "GBUFFER_ONLY",
      1,
+     "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
      "uint"
     ]
    ]
@@ -132,6 +162,11 @@
      "GBUFFER_ONLY",
      1,
      "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
     ]
    ]
   },
@@ -146,6 +181,11 @@
      "GBUFFER_ONLY",
      1,
      "uint"
+    ],
+    [
+     "SHADOW_MASK",
+     2,
+     "uint"
     ]
    ]
   },
@@ -156,6 +196,9 @@
    "constants": []
   },
   "rt_reflect": {
+   "constants": []
+  },
+  "rt_shadow_mask": {
    "constants": []
   },
   "rtao": {

@@ -94,6 +94,13 @@ pass traces a ray from each surface to each light that casts. Those shadows are
 hard-edged and have no resolution or distance limit. Everything else is drawn as
 without it.
 
+A frame of one view draws its opaque surfaces' depth and G-buffer first and
+traces the shadows of the first four casting lights once for each pixel, ahead
+of the colour passes (``shaders/slang/rt_shadow_mask.slang``), so a pixel drawn
+over many times traces once. Blended and transmissive surfaces, further lights,
+mirror views, generated textures and frames of several views trace as each
+surface is shaded.
+
 What rays do not meet casts into shadow maps, which the surfaces read beside
 their rays, so it casts as it does without the option: skinned meshes, water and
 other shapes moved in their vertex stage, lines and points, and terrain,
