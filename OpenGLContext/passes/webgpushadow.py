@@ -352,6 +352,16 @@ def caster_arrays(casters: Sequence[tuple], bounded: Sequence[np.ndarray] = ()) 
     return np.concatenate(points, axis=0), np.concatenate(corners, axis=0)
 
 
+def join_arrays(*parts: Optional[tuple[np.ndarray, np.ndarray]]) -> Optional[tuple[np.ndarray, np.ndarray]]:
+    """The :func:`caster_arrays` of several sets of casters as one: their points and boxes end to end; None where none has a volume."""
+    held = [each for each in parts if each is not None]
+    if not held:
+        return None
+    if len(held) == 1:
+        return held[0]
+    return np.concatenate([each[0] for each in held], axis=0), np.concatenate([each[1] for each in held], axis=0)
+
+
 def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple],
                  camera_view: np.ndarray, camera_projection: np.ndarray,
                  resolution: int = DEFAULT_RESOLUTION, cascades: int = 1, soft: bool = False,
