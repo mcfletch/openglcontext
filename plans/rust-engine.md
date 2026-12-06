@@ -292,3 +292,10 @@ or `encode_screen_space` 15 to 20 ms.  Fewer tile workers (1 in place of 4: 62 f
 by under 10%, so the interpreter lock is not what makes them.  cProfile on Python 3.12 profiles every thread, which put the loader's
 glTF build into the render thread's profiles.
 
+
+Wrong textures in the town (2026-12-06): a tile's `shadow_proxy` node (`OGLC_shadowOnly`: one mesh of the tile's solid triangles, stone
+material) was drawn into the frame because the device pass did not read `Shape.shadowOnly`.  It covered the plaster, timber and roof
+shapes drawn from the store, and z-fought the window mullions under the temporal jitter.  A shadow-only draw is now a caster and no other
+list's member (`tests/unit/test_webgpu_shadow_only.py`).  The cause was found by drawing the store's runs and the unpooled meshes
+separately in the town capture; a scene of hundreds of distinct multi-map materials through the store, with and without the texture
+table, with shapes replaced every frame, draws as the shapes drawn one at a time do.
