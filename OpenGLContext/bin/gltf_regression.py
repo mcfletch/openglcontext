@@ -206,7 +206,7 @@ def resolve_model(spec: gltf_demos.SceneSpec, parthenon: str | None = None) -> s
 # --------------------------------------------------------------------------- #
 def render_view(spec: gltf_demos.SceneSpec, camera: int | None, model: str, out: str,
                 size: tuple[int, int], frames: int, delay: float,
-                backend: str = 'glfw') -> tuple[bool, dict[str, Any]]:
+                backend: str = 'glfw', api: str | None = None) -> tuple[bool, dict[str, Any]]:
     """Render one scene/camera to ``out``. Returns ``(ok, stats)`` where ``stats``
     holds the viewer-reported ``load_seconds``/``fps``, its ``returncode``, and
     an ``error`` where it failed (:func:`renderregression.render_failure`)."""
@@ -244,6 +244,11 @@ def render_view(spec: gltf_demos.SceneSpec, camera: int | None, model: str, out:
     # `renderoptions.clean_environment`.
     env = renderregression.capture_environment(
         backend, OPENGLCONTEXT_BLOOM='1' if getattr(spec, 'bloom', False) else '0')
+    if api is not None:
+        # The graphics API the view is drawn with; Vulkan has a window system of its own, which draws with no window.
+        env['OPENGLCONTEXT_API'] = api
+        if api == 'vulkan':
+            env['OPENGLCONTEXT_BACKEND'] = 'vulkan'
     try:
         proc = subprocess.run(
             [sys.executable, '-m', 'OpenGLContext.bin.view'] + args,
@@ -392,7 +397,7 @@ def _render_one(spec: gltf_demos.SceneSpec, camera: int | None, url: str | None,
             'scene': spec.name, 'error': 'model unavailable'})
         return '  ERROR %s (model unavailable)' % slug
     ok, stats = render_view(spec, camera, url, new_path, args.size,
-                            args.frames, args.delay, getattr(args, 'backend', 'glfw'))
+                            args.frames, args.delay, getattr(args, 'backend', 'glfw'), getattr(args, 'api', None))
     metadata = _view_metadata(spec, camera, url, args, provenance, stats)
     if not ok:
         metadata['error'] = stats.get('error', 'no render')
@@ -469,6 +474,8 @@ def build_parser(prog: str = 'oglc-gltf-regression') -> argparse.ArgumentParser:
         frames_help='frames drawn before the capture')
     p.add_argument('--parthenon', metavar='GLB',
                    help='path to a local Parthenon .glb (default: auto-detect sibling)')
+    p.add_argument('--api', choices=('gl', 'vulkan'), default=None,
+                   help='the graphics API the views are drawn with (default: the viewer\'s own, desktop GL)')
     p.add_argument('--delay', type=float, default=DEFAULT_DELAY,
                    help='settle seconds before capture (default %.2f)' % DEFAULT_DELAY)
     return p

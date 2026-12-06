@@ -82,8 +82,21 @@ TOLERANCES = {
 }
 
 
-def _tolerance_for(spec):
-    """How much of this scene's frame may differ from its baseline."""
+#: What a view drawn on Vulkan may differ by from its baseline beyond what ``TOLERANCES`` allows every API: what is shown is the
+#: baseline's, and how it is shaded is not.
+VULKAN_TOLERANCES = {
+    'PrimitiveModeNormalsTest': (
+        8.0,
+        'the points and lines of a mesh are drawn on Vulkan where desktop GL draws them, in their vertex colours and not lit by their '
+        'normals; the discs and strokes are where the baseline has them and their shading differs.'
+    ),
+}
+
+
+def _tolerance_for(spec, api=None):
+    """How much of this scene's frame may differ from its baseline, drawn with ``api`` (None for the viewer's own, desktop GL)."""
+    if api == 'vulkan' and spec.name in VULKAN_TOLERANCES:
+        return VULKAN_TOLERANCES[spec.name][0]
     entry = TOLERANCES.get(spec.name)
     return entry[0] if entry else RR.DEFAULT_TOLERANCE
 
@@ -252,3 +265,37 @@ def test_view_matches_baseline(spec, camera, tmp_path):
     result, stats = RR.compare(baseline, out, diff, RR.DIFF_THRESHOLD)
     assert not RR.is_regression(result, _tolerance_for(spec)), (
         "%s regressed vs baseline: %s" % (slug, result))
+
+
+@pytest.mark.slow
+@pytest.mark.visual
+@pytest.mark.parametrize("spec,camera", _VIEWS, ids=_IDS)
+def test_view_matches_baseline_on_vulkan(spec, camera, tmp_path):
+    """Render each view on Vulkan and fail if what it shows diverges from the baseline desktop GL blessed.
+
+    The baselines are checked against Khronos' own pictures, so this is what keeps the Vulkan renderer showing the model
+    those pictures show.
+    """
+    from OpenGLContext.testing.glcontext import vulkan_unavailable
+
+    reason = vulkan_unavailable()
+    if reason:
+        pytest.skip(reason)
+    if spec.name in WAIVERS:
+        pytest.xfail("waived (feature unsupported): %s" % WAIVERS[spec.name])
+    slug = spec.slug(camera)
+    baseline = _baseline_path(spec, camera)
+    if not os.path.exists(baseline):
+        pytest.fail("no baseline for %s -- bless it first (oglc-gltf-regression --bless --only %s)" % (slug, spec.name))
+    url, _is_url = R.resolve_model_url(spec, gltf_demos.find_parthenon())
+    if url is None:
+        pytest.skip("model unavailable (offline / download failed)")
+
+    out = str(tmp_path / (slug + '.png'))
+    diff = str(tmp_path / (slug + '_diff.png'))
+    rendered, stats = R.render_view(spec, camera, url, out, R.DEFAULT_SIZE, R.DEFAULT_FRAMES, R.DEFAULT_DELAY, 'vulkan', 'vulkan')
+    assert rendered, "%s drew no frame on Vulkan: %s" % (slug, stats.get('error'))
+
+    result, stats = RR.compare(baseline, out, diff, RR.DIFF_THRESHOLD)
+    assert not RR.is_regression(result, _tolerance_for(spec, 'vulkan')), (
+        "%s on Vulkan regressed vs baseline: %s" % (slug, result))

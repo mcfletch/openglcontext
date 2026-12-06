@@ -182,8 +182,9 @@ class TestRenderView:
 
     def _patch(self, monkeypatch, recorder, stdout='CAPTURE_STATS load_seconds=1.0 fps=42\n',
                returncode=0, stderr=''):
-        def fake_run(cmd, **_kw):
+        def fake_run(cmd, **kw):
             recorder['cmd'] = cmd
+            recorder['env'] = kw.get('env')
             return types.SimpleNamespace(stdout=stdout, returncode=returncode, stderr=stderr)
         monkeypatch.setattr(R.subprocess, 'run', fake_run)
         monkeypatch.setattr(R.os.path, 'exists', lambda _p: True)
@@ -197,6 +198,18 @@ class TestRenderView:
         cmd = rec['cmd']
         assert '--no-cameras' in cmd and '--capture' in cmd and 'o.png' in cmd
         assert '--size' in cmd and '800x600' in cmd
+
+    def test_a_view_is_drawn_with_the_api_it_is_asked_for(self, monkeypatch):
+        rec = {}
+        self._patch(monkeypatch, rec)
+        R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, 'offscreen')
+        assert 'OPENGLCONTEXT_API' not in rec['env']
+        R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, 'offscreen', 'vulkan')
+        assert rec['env']['OPENGLCONTEXT_API'] == 'vulkan' and rec['env']['OPENGLCONTEXT_BACKEND'] == 'vulkan'
+
+    def test_the_command_takes_an_api(self):
+        assert R.build_parser().parse_args(['--api', 'vulkan']).api == 'vulkan'
+        assert R.build_parser().parse_args([]).api is None
 
     def test_explicit_eye_and_look_at_are_passed_for_an_interior_shot(self, monkeypatch):
         rec = {}
@@ -353,7 +366,7 @@ class TestRenderScenes:
         monkeypatch.setattr(R, 'resolve_model_url',
                             lambda _spec, _parth: ('https://x/Duck.glb', True))
 
-        def fake_render(_spec, _camera, _model, out, _size, _frames, _delay, _env):
+        def fake_render(_spec, _camera, _model, out, _size, _frames, _delay, _env, _api=None):
             _png(out, (10, 20, 30))          # leave a render on disk
             return True, {'load_seconds': 1.0}
         monkeypatch.setattr(R, 'render_view', fake_render)
