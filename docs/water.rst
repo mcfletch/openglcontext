@@ -337,9 +337,8 @@ of it in front of the opaque depth takes its colour from:
 - Foam where the water is shallower than 0.3 m, which is where the sheet meets the quay, a hull or a post: a pattern 0.4 m across that
   drifts with the surface and thins with depth, lit by the environment and the lights.
 
-The result replaces the picture under the sheet, so the sheet is opaque to what is behind it and no blended draw is involved.
-The effect of a sheet is its own, whatever its ``waveStyle``; the water material's colour, transparency and planar reflector do
-not take part, and its roughness and index of refraction do.
+The result replaces the picture under the sheet, so the sheet is opaque to what is behind it and no blended draw is involved. The
+water material's colour, transparency and planar reflector do not take part; its roughness and index of refraction do.
 
 With the option on:
 

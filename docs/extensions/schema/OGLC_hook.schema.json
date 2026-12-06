@@ -49,6 +49,7 @@
         "speed": {"type": "number", "description": "Metres a second the crests travel."},
         "steepness": {"type": "number", "minimum": 0},
         "ripple": {"type": "number", "minimum": 0.01, "description": "Metres the surface tilt repeats over."},
+        "caustics": {"type": "number", "minimum": 0, "maximum": 1, "description": "How much of the sun's light the waves gather on what is under traced water."},
         "flow": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "Metres a second the surface drifts, as (x, z)."}
       }
     },
