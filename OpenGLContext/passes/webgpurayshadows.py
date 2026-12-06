@@ -10,13 +10,11 @@ graphics API.
 """
 from __future__ import annotations
 
-import dataclasses
 from typing import Any, Optional
 
 import numpy as np
 
 from OpenGLContext.passes import webgpuscene
-from OpenGLContext.passes.webgpuscene import LightRecord
 from OpenGLContext.scenegraph.light import DirectionalLight
 from OpenGLContext.passes.webgpurays import FrameRays
 from OpenGLContext.passes.webgpuscreenpass import DEPTH, ScreenPass
@@ -25,7 +23,7 @@ from OpenGLContext.render.device import (
     Texture, TextureBinding, TextureFormat, TextureUsage,
 )
 
-__all__ = ['BIAS', 'GROUP', 'OWN_RAYS', 'REACH', 'RayShadows', 'ShadowMask', 'casting_mask', 'sampled_records']
+__all__ = ['BIAS', 'GROUP', 'OWN_RAYS', 'REACH', 'RayShadows', 'ShadowMask', 'casting_mask', 'mark_sampled']
 
 #: The bind group of the lit pipelines that trace, group 4: the ray scene, the block and the mask the shadow pass traced.
 GROUP = (
@@ -47,6 +45,7 @@ BIAS = 0.005
 #: The lights that are given a ray of their own, in the order of the lamps: the shadow mask's four channels and the rays of the lit surface.
 OWN_RAYS = 8
 _DIRECTIONAL = 1
+_KIND, _SAMPLED = 0, 22
 #: How far a ray toward a directional light goes.
 REACH = 10000.0
 _BLOCK_BYTES = 32
@@ -71,14 +70,15 @@ def casting_mask(lamps: list, slots: dict[int, int]) -> int:
     return mask
 
 
-def sampled_records(lamps: list, slots: dict[int, int], records: list[LightRecord], own: int) -> list[LightRecord]:
-    """``records``, each point or spot light that casts and has no ray of its own (``own`` is :func:`casting_mask`'s answer) marked as sampled."""
-    marked = list(records)
+def mark_sampled(lamps: list, slots: dict[int, int], rows: np.ndarray, own: int) -> None:
+    """Mark in ``rows`` (the light buffer's rows of a view) each point or spot light that casts and has no ray of its own as sampled.
+
+    ``own`` is :func:`casting_mask`'s answer and ``slots`` maps a lamp's index in ``lamps`` to its row.
+    """
     for lamp, slot in slots.items():
         has_ray = slot < 32 and bool(own >> slot & 1)
-        if not has_ray and _casts(lamps[lamp][0]) and records[slot].kind != _DIRECTIONAL:
-            marked[slot] = dataclasses.replace(records[slot], sampled=True)
-    return marked
+        if not has_ray and _casts(lamps[lamp][0]) and rows[slot, _KIND] != _DIRECTIONAL:
+            rows[slot, _SAMPLED] = 1.0
 
 
 class RayShadows:

@@ -11,7 +11,8 @@ the shader is ``v @ M`` here.
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Sequence
+import weakref
+from collections.abc import Callable, Iterable, Iterator, Sequence, Sized
 from dataclasses import dataclass, field, fields
 from typing import Any, NamedTuple, Optional
 
@@ -29,7 +30,7 @@ from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3dnodes
 
 __all__ = [
-    'BACKGROUND_LAYOUT', 'FRAME_BYTES', 'LAYER_LIGHTS', 'LIGHT_BYTES', 'LIGHT_INFO_OFFSET', 'LightRecord', 'NO_TILES', 'OBJECT_BYTES', 'VERTEX_FLOATS',
+    'BACKGROUND_LAYOUT', 'FRAME_BYTES', 'LAYER_LIGHTS', 'LIGHT_BYTES', 'LIGHT_INFO_OFFSET', 'LampTable', 'LightRecord', 'NO_TILES', 'OBJECT_BYTES', 'VERTEX_FLOATS',
     'VERTEX_LAYOUT', 'Walked', 'has_headlight', 'light_records', 'matrix_bytes',
     'normal_matrix_bytes', 'pack_frame', 'pack_object', 'scene_ambient', 'texture_texels',
     'vertex_data', 'walk', 'webgpu_clip', 'background_mesh', 'fog_parameters',
@@ -97,6 +98,7 @@ MAPPING_BYTES = 16 + 8 * 16 + 2 * 16 + webgpumaterial.EXTENSION_BYTES + webgpula
 OBJECT_BYTES = 2 * 64 + 5 * 16
 #: One light as the shader's ``Light`` holds it.
 LIGHT_BYTES = 6 * 16
+_ROW = LIGHT_BYTES // 4
 #: The projection, the fill and display vectors, where the view's lights are in the light buffer (``light_info``), the projectors and
 #: the view's rectangle: ``Frame``.
 FRAME_BYTES = 64 + 5 * 16 + 64 + 16 + 16 + webgpulayers.PROJECTOR_BYTES + 3 * 16
@@ -631,6 +633,17 @@ class LightRecord:
     #: The radius of the sphere the light is emitted from, in eye-space units; a sampled shadow ray goes to a point of it.
     source_radius: float = 0.0
 
+    @classmethod
+    def from_row(cls, row: Any) -> 'LightRecord':
+        """The record of a row of the light buffer (the floats :meth:`pack` writes)."""
+        values = np.asarray(row, dtype=np.float64).reshape(6, 4)
+        return cls(kind=int(values[0, 0]), intensity=float(values[0, 1]), radius=float(values[0, 2]), attenuation_floor=float(values[0, 3]),
+                   color=(float(values[1, 0]), float(values[1, 1]), float(values[1, 2])), ambient=float(values[1, 3]),
+                   position=(float(values[2, 0]), float(values[2, 1]), float(values[2, 2])),
+                   direction=(float(values[3, 0]), float(values[3, 1]), float(values[3, 2])),
+                   attenuation=(float(values[4, 0]), float(values[4, 1]), float(values[4, 2])), light_range=float(values[4, 3]),
+                   beam_width=float(values[5, 0]), cutoff_angle=float(values[5, 1]), sampled=values[5, 2] > 0.5, source_radius=float(values[5, 3]))
+
     def pack(self) -> bytes:
         rows = [
             (float(self.kind), self.intensity, self.radius, self.attenuation_floor),
@@ -670,6 +683,68 @@ class _LightRecorder:
             radius=float(light_radius), attenuation_floor=float(attenuation_floor),
             light_range=float(light_range), beam_width=float(beam_width),
             cutoff_angle=float(cutoff_angle), ambient=float(ambient_intensity)))
+
+
+class LampTable:
+    """The lights of a scene's lamps as rows of the light buffer, kept from frame to frame in the lamps' own coordinates.
+
+    A lamp's row is made from its node when it is first seen and again after one of its fields is set (``token`` answers an object that
+    changes then, :func:`~OpenGLContext.passes.webgpushadow.light_token`).  A frame carries all the rows into the eye space of its
+    view with NumPy, so the work in Python a frame is a lookup for each lamp.  The rows are those :func:`light_records` makes from each
+    lamp's model-view.
+    """
+
+    def __init__(self, token: Callable[[Any], object]) -> None:
+        self._token = token
+        self._kept: weakref.WeakKeyDictionary[Any, tuple[object, Optional[np.ndarray]]] = weakref.WeakKeyDictionary()
+
+    def _template(self, node: Any) -> Optional[np.ndarray]:
+        """The row of ``node`` with its position, direction and radius in its own coordinates, None for a light that is off."""
+        from OpenGLContext.passes.shaderpass import configure_light_from_node
+
+        token = self._token(node)
+        held = self._kept.get(node)
+        if held is None or held[0] is not token:
+            recorder = _LightRecorder()
+            configure_light_from_node(recorder, 0, node, None)  # type: ignore[arg-type]  # the recorder stands in for the program
+            row = np.frombuffer(recorder.records[0].pack(), dtype=np.float32) if recorder.records else None
+            held = self._kept[node] = (token, row)
+        return held[1]
+
+    def rows(self, lamps: Sequence[tuple[Any, Any]], headlight: bool, model_view: Any) -> tuple[np.ndarray, dict[int, int]]:
+        """The rows of ``lamps``, ``(node, path)`` pairs, in the eye space of the row-vector ``model_view``, the headlight after them.
+
+        The second answer maps a lamp's index to its row; a lamp that is off has none.
+        """
+        found: list[np.ndarray] = []
+        worlds: list[Any] = []
+        slots: dict[int, int] = {}
+        for index, (node, path) in enumerate(lamps):
+            template = self._template(node)
+            if template is not None:
+                slots[index] = len(found)
+                found.append(template)
+                worlds.append(path.transformMatrix())
+        rows = np.array(found, dtype=np.float32).reshape(-1, _ROW)
+        if len(rows):
+            view = np.asarray(model_view, dtype=np.float64)
+            carried = np.matmul(np.asarray(worlds, dtype=np.float64).reshape(-1, 4, 4), view)
+            kind = rows[:, 0]
+            wide = rows.astype(np.float64)
+            placed = (kind == 2.0) | (kind == 3.0)
+            if placed.any():
+                homogeneous = np.concatenate([wide[placed, 8:11], np.ones((int(placed.sum()), 1))], axis=1)
+                rows[placed, 8:11] = np.einsum('ni,nij->nj', homogeneous, carried[placed])[:, :3]
+            aimed = (kind == 1.0) | (kind == 3.0)
+            if aimed.any():
+                turned = np.einsum('ni,nij->nj', wide[aimed, 12:15], carried[aimed, :3, :3])
+                length = np.sqrt((turned * turned).sum(axis=1, keepdims=True))
+                rows[aimed, 12:15] = np.where(length > 0.0, turned / np.where(length > 0.0, length, 1.0), turned)
+            scale = np.linalg.norm(carried[:, :3, :3], axis=2).max(axis=1)
+            rows[:, 2] = np.where(wide[:, 2] > 0.0, wide[:, 2] * scale, 0.0)
+        if headlight:
+            rows = np.concatenate([rows, np.frombuffer(LightRecord(kind=1, color=(1.0, 1.0, 1.0), direction=(0.0, 0.0, -1.0)).pack(), dtype=np.float32)[None]])
+        return rows, slots
 
 
 def scene_ambient(context: Any, document: bool) -> tuple[float, float, float]:
@@ -724,7 +799,7 @@ def light_records(lamps: Iterable[tuple[Any, Any, Any]], headlight: bool,
     return records
 
 
-def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float],
+def pack_frame(clip: Any, lights: Sized, ambient: Sequence[float],
                exposure: float, tone_curve: int, linear: bool, document: bool = False,
                fog: Optional[tuple[int, float, Sequence[float]]] = None,
                viewport: Sequence[float] = (1.0, 1.0),
@@ -733,7 +808,7 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
                projectors: bytes = webgpulayers.NO_PROJECTORS, view: Sequence[float] = (0.0, 0.0, 0.0, 0.0),
                target: Sequence[float] = (0.0, 0.0), fill: Sequence[float] = (0.0, 0.0, 0.0, 0.0),
                lod_bias: float = 0.0, more_lights: int = 0) -> bytes:
-    """The frame's ``Frame`` block: projection, fill light, display settings, fog and lights.
+    """The frame's ``Frame`` block: projection, fill light, display settings, fog and the count of ``lights``, records or rows of the light buffer.
 
     ``document`` says the scene is drawn by X3D's rules, which tone-maps what a
     document gives as displayed colours (a background's).  ``fog`` is
@@ -750,11 +825,10 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
     are read by; a ``view`` of zeros is the whole target.  ``fill`` is the colour the view is cleared to.  ``lod_bias`` is added to the
     mip level the material's maps are read at.  ``more_lights`` is how many lights the light buffer holds after ``lights``.
     """
-    held = list(lights)
     mode, density, colour = fog if fog is not None else (0, 0.0, (0.0, 0.0, 0.0))
     head = np.array([
         (float(ambient[0]), float(ambient[1]), float(ambient[2]), 1.0 if document else 0.0),
-        (float(exposure), float(tone_curve), 1.0 if linear else 0.0, float(len(held) + more_lights)),
+        (float(exposure), float(tone_curve), 1.0 if linear else 0.0, float(len(lights) + more_lights)),
         (float(colour[0]), float(colour[1]), float(colour[2]), float(density)),
         (float(mode), float(viewport[0]), float(viewport[1]), 1.0 if hdr else 0.0),
         (float(ibl[0]), float(ibl[1]), float(ibl[2]), float(ibl[3])),
