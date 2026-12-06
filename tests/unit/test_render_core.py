@@ -15,6 +15,9 @@ class Mesh:
     def __init__(self, count, first, base):
         self.index_count, self.first_index, self.base_vertex = count, first, base
 
+    def sphere(self):
+        return (0.0, 0.5, 0.0, 1.5)
+
 
 class Static:
     def __init__(self, tail, mesh):
@@ -46,6 +49,9 @@ def held(count=40):
     return store, entries
 
 
+NO_PLANES = np.empty((0, 4))
+
+
 def view():
     matrix = np.eye(4)
     matrix[3, :3] = (0.5, -1.0, -6.0)
@@ -57,8 +63,8 @@ def view():
 def test_the_native_loop_makes_the_runs_the_numpy_loop_makes(flipped):
     store, entries = held()
     slots = np.array([entry.slot for _shape, entry in entries][::-1], np.int64)
-    wanted = store.runs_numpy(slots, view(), flipped)
-    found = store.runs_native(slots, view(), flipped)
+    wanted = store.runs_numpy(slots, view(), flipped, NO_PLANES)
+    found = store.runs_native(slots, view(), flipped, NO_PLANES)
     assert [kind for kind, *_rest in found] == [kind for kind, *_rest in wanted]
     for (_k, members, blocks, parts), (_w, want_members, want_blocks, want_parts) in zip(found, wanted, strict=True):
         assert np.array_equal(members, want_members)
@@ -69,7 +75,7 @@ def test_the_native_loop_makes_the_runs_the_numpy_loop_makes(flipped):
 
 def test_a_view_of_no_shapes_has_no_runs():
     store, _entries = held(3)
-    assert store.runs_native(np.zeros(0, np.int64), view(), False) == []
+    assert store.runs_native(np.zeros(0, np.int64), view(), False, NO_PLANES) == []
 
 
 def test_the_loop_runs_without_the_interpreter_lock():
@@ -89,8 +95,46 @@ def test_the_loop_runs_without_the_interpreter_lock():
     thread = threading.Thread(target=count)
     thread.start()
     began = time.perf_counter()
-    store.runs_native(slots, view(), False)
+    store.runs_native(slots, view(), False, NO_PLANES)
     took = time.perf_counter() - began
     done.set()
     thread.join()
     assert took > 0.005 and sum(1 for each in ticks if began <= each <= began + took) > took / 0.003
+
+
+def sees(x):
+    """The planes of a view looking down -z that holds what is between x of -5 and 5 and in front of the eye, beyond what ``held`` places."""
+    return np.array([(1, 0, 0, 5 - x), (-1, 0, 0, 5 + x), (0, 0, -1, 0.0)], np.float64)
+
+
+@pytest.mark.parametrize('native', [False, True])
+def test_shapes_wholly_outside_a_plane_are_left_out(native):
+    store, entries = held(40)
+    slots = np.array([entry.slot for _shape, entry in entries], np.int64)
+    planes = sees(0.0)
+    make = store.runs_native if native else store.runs_numpy
+    found = make(slots, np.eye(4), False, planes)
+    kept = sorted(int(each) for _kind, members, _blocks, _parts in found for each in members)
+    worlds = np.array([store._worlds[slot] for slot in slots])
+    centres = worlds[:, 3, :3] + np.einsum('j,nji->ni', np.array([0.0, 0.5, 0.0]), worlds[:, :3, :3])
+    reach = 1.5 * np.linalg.norm(worlds[:, :3, :3], axis=2).max(axis=1)
+    inside = np.all(centres @ planes[:, :3].T + planes[:, 3] >= -reach[:, None], axis=1)
+    assert kept == list(np.nonzero(inside)[0]) and 0 < len(kept) < len(slots)
+
+
+def test_the_native_loop_culls_the_shapes_the_numpy_loop_does():
+    store, entries = held(40)
+    slots = np.array([entry.slot for _shape, entry in entries], np.int64)
+    wanted = store.runs_numpy(slots, np.eye(4), False, sees(0.0))
+    found = store.runs_native(slots, np.eye(4), False, sees(0.0))
+    assert [(k, list(m), p.tolist()) for k, m, _b, p in found] == [(k, list(m), p.tolist()) for k, m, _b, p in wanted]
+
+
+def test_the_planes_of_a_view_hold_what_it_shows():
+    from OpenGLContext.passes.webgpustore import frustum_planes
+
+    projection = np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, -1.02, -1], [0, 0, -0.2, 0]], np.float64)
+    planes = frustum_planes(np.eye(4), projection, pad=0.0)
+    ahead, behind, aside = np.array([0, 0, -5, 1.0]), np.array([0, 0, 5, 1.0]), np.array([20, 0, -5, 1.0])
+    assert np.all(planes @ ahead >= 0) and np.any(planes @ behind < 0) and np.any(planes @ aside < 0)
+    assert np.allclose(np.linalg.norm(planes[:, :3], axis=1), 1.0)

@@ -321,10 +321,27 @@ class _Mesh:
         #: The second buffer's bytes where they were made ready, until the buffer is made of them.
         self._extras_data: Optional[bytes] = None
         self._corners: Optional[np.ndarray] = None
+        self._sphere: Optional[tuple[float, float, float, float]] = None
         #: The positions of a mesh of lines, points or a background's quads, which has no arrays to take them from:
         #: the first three floats of each vertex of the packed data.
         self._positions = (None if arrays is not None or packed is None
                            else np.frombuffer(packed[0], dtype=np.float32).reshape(self.vertex_count, -1)[:, :3])
+
+    def sphere(self) -> tuple[float, float, float, float]:
+        """The centre and radius of a sphere that holds the mesh's vertices; a radius too large to leave the mesh out of any view where it has none to measure."""
+        found = self._sphere
+        if found is None:
+            positions = None if self.arrays is None else self.arrays.attributes.get('POSITION')
+            found = (0.0, 0.0, 0.0, 1e30)
+            if positions is not None and len(positions):
+                points = np.asarray(positions, dtype=np.float64).reshape(-1, 3)
+                low, high = points.min(axis=0), points.max(axis=0)
+                centre = (low + high) / 2.0
+                radius = float(np.linalg.norm(high - low) / 2.0)
+                if np.isfinite(centre).all() and np.isfinite(radius):
+                    found = (float(centre[0]), float(centre[1]), float(centre[2]), radius)
+            self._sphere = found
+        return found
 
     @classmethod
     def of(cls, device: Device, ready: 'webgpuprepare.Triangles') -> '_Mesh':
@@ -1171,6 +1188,8 @@ class WebGPUPass:
         self._no_atlas: Optional[Texture] = None
         self._reading_atlas: Optional[Texture] = None
         self._cull: Optional[np.ndarray] = None
+        #: The planes of the frustum of the view being prepared, outside which the static store's shapes are left out; None for none left out.
+        self._view_planes: Optional[np.ndarray] = None
         self._sources: Optional[tuple[Any, Any, Any, bool]] = None
         #: What turns the Billboards of each layer, and of the scene's own, holding what each was last turned for.
         self._facings: 'weakref.WeakKeyDictionary[Any, billboard.Facing]' = weakref.WeakKeyDictionary()
@@ -2144,6 +2163,7 @@ class WebGPUPass:
         self._zones.view(model_view, slot_lights)
         if not self._capturing:
             self._hidden = self._zones.hidden_at(self._zones.camera_point()) if self._zones else frozenset()
+        self._view_planes = webgpustore.frustum_planes(model_view, projection)
         draws = self.shape_draws(device, walked.shapes, model_view)
         crowd_draws, crowd_casters, crowd_shapes, crowd_used = self._crowd_draws, self._crowd_casters, self._crowd_shapes, self._crowd_used
         for layer, path in walked.layers:
@@ -3177,7 +3197,7 @@ class WebGPUPass:
         self._held_worlds = worlds
         self._bounded = bounded
         self._stored_runs = [self.stored_draw(run, turned)
-                             for run, turned in self._store.runs(self._stored, camera, self._flip_winding)]
+                             for run, turned in self._store.runs(self._stored, camera, self._flip_winding, self._view_planes)]
         if not entries:
             return []
         if self._sources is not None and self._sources[3]:

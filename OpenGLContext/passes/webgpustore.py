@@ -11,14 +11,14 @@ from __future__ import annotations
 
 import weakref
 from collections.abc import Hashable, Sequence
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import webgpuscene
 
-__all__ = ['NATIVE', 'Entry', 'Run', 'StaticStore']
+__all__ = ['NATIVE', 'Entry', 'Run', 'StaticStore', 'frustum_planes']
 
 try:
     import opengl_render_core as _native
@@ -53,6 +53,16 @@ class Run(NamedTuple):
     first: Entry
     blocks: bytes
     parts: np.ndarray
+
+
+def frustum_planes(model_view: np.ndarray, projection: np.ndarray, pad: float = 0.25) -> np.ndarray:
+    """The six world-space planes of the volume that ``model_view`` and ``projection`` (row-vector, GL clip space) show, as ``(6, 4)``
+    ``a, b, c, d`` with ``a x + b y + c z + d`` positive inside, each moved out by ``pad`` so that a pixel's jitter does not drop a shape."""
+    clip = np.asarray(model_view, dtype=np.float64) @ np.asarray(projection, dtype=np.float64)
+    planes = np.stack([clip[:, 3] + clip[:, 0], clip[:, 3] - clip[:, 0], clip[:, 3] + clip[:, 1], clip[:, 3] - clip[:, 1],
+                       clip[:, 3] + clip[:, 2], clip[:, 3] - clip[:, 2]])
+    length = np.linalg.norm(planes[:, :3], axis=1, keepdims=True)
+    return np.ascontiguousarray(planes / np.where(length > 0.0, length, 1.0) + np.array([0.0, 0.0, 0.0, pad]))
 
 
 def _release(store: 'weakref.ref[StaticStore]', slot: int) -> None:
@@ -94,6 +104,7 @@ class StaticStore:
         self._worlds = larger(getattr(self, '_worlds', None), (4, 4), np.float64)
         self._tails = larger(getattr(self, '_tails', None), (TAIL_FLOATS,), np.float32)
         self._ranges = larger(getattr(self, '_ranges', None), (3,), np.uint32)
+        self._spheres = larger(getattr(self, '_spheres', None), (4,), np.float64)
         self._group = larger(getattr(self, '_group', None), (), np.int64)
         self._turned = larger(getattr(self, '_turned', None), (), np.bool_)
 
@@ -126,6 +137,7 @@ class StaticStore:
         self._worlds[slot] = entry.world
         self._tails[slot] = np.frombuffer(static.tail, np.float32)
         self._ranges[slot] = (mesh.index_count, mesh.first_index, mesh.base_vertex)
+        self._spheres[slot] = mesh.sphere()
         group = self._groups.get(key)
         if group is None:
             if self._spare:
@@ -160,9 +172,13 @@ class StaticStore:
             self._keys[group] = None
             self._spare.append(group)
 
-    def runs(self, entries: Sequence[Entry], view: np.ndarray, flipped: bool) -> list[tuple[Run, bool]]:
+    def runs(self, entries: Sequence[Entry], view: np.ndarray, flipped: bool,
+             planes: Optional[np.ndarray] = None) -> list[tuple[Run, bool]]:
         """The runs of ``entries`` seen through the row-vector ``view``, with whether each run's triangles are wound the
         other way from their meshes: mirrored by their places, or by the view where ``flipped``.
+
+        ``planes`` are the ``(n, 4)`` world-space planes of the view's frustum, ``a, b, c, d`` with ``a x + b y + c z + d`` positive
+        inside; a shape whose bounding sphere is wholly outside one is left out.
 
         A run's records are in the order of ``entries``, and the runs in the order their keys were first held.  The
         native loop makes them where it is installed (:data:`NATIVE`), and NumPy where it is not.
@@ -172,19 +188,32 @@ class StaticStore:
         slots = np.fromiter((entry.slot for entry in entries), np.int64, len(entries))
         make = self.runs_native if NATIVE is not None else self.runs_numpy
         return [(Run(self._keys[kind >> 1], entries[int(members[0])], blocks, parts), bool(kind & 1))
-                for kind, members, blocks, parts in make(slots, view, flipped)]
+                for kind, members, blocks, parts in make(
+                    slots, view, flipped, np.empty((0, 4)) if planes is None else np.ascontiguousarray(planes, dtype=np.float64))]
 
-    def runs_native(self, slots: np.ndarray, view: np.ndarray, flipped: bool) -> list[tuple[int, np.ndarray, bytes, np.ndarray]]:
+    def runs_native(self, slots: np.ndarray, view: np.ndarray, flipped: bool,
+                    planes: np.ndarray) -> list[tuple[int, np.ndarray, bytes, np.ndarray]]:
         """:meth:`runs_numpy`, made by the native loop."""
         assert NATIVE is not None
         found: list[tuple[int, np.ndarray, bytes, np.ndarray]] = NATIVE.view_runs(
             self._worlds, self._tails, self._ranges, self._group, self._turned, slots,
-            np.ascontiguousarray(view, dtype=np.float64), flipped)
+            np.ascontiguousarray(view, dtype=np.float64), flipped, self._spheres, planes)
         return found
 
-    def runs_numpy(self, slots: np.ndarray, view: np.ndarray, flipped: bool) -> list[tuple[int, np.ndarray, bytes, np.ndarray]]:
+    def runs_numpy(self, slots: np.ndarray, view: np.ndarray, flipped: bool,
+                   planes: np.ndarray) -> list[tuple[int, np.ndarray, bytes, np.ndarray]]:
         """For each run of the columns ``slots``, in the order of its key: the key's number, where its members are in ``slots``, their instance
         records as bytes and their indirect records."""
+        positions = np.arange(len(slots), dtype=np.uint32)
+        if len(planes):
+            worlds = self._worlds[slots]
+            spheres = self._spheres[slots]
+            centres = np.einsum('ni,nij->nj', np.concatenate([spheres[:, :3], np.ones((len(slots), 1))], axis=1), worlds)[:, :3]
+            reach = spheres[:, 3] * np.linalg.norm(worlds[:, :3, :3], axis=2).max(axis=1)
+            seen = np.all(centres @ planes[:, :3].T + planes[:, 3] >= -reach[:, None], axis=1)
+            slots, positions = slots[seen], positions[seen]
+            if not len(slots):
+                return []
         stack = np.matmul(self._worlds[slots], np.asarray(view, dtype=np.float64))
         blocks = np.concatenate([webgpuscene.object_head_rows(stack).astype(np.float32), self._tails[slots]], axis=1)
         kinds = 2 * self._group[slots] + (self._turned[slots] != flipped)
@@ -199,5 +228,5 @@ class StaticStore:
             parts[:, 2] = ranges[:, 1]
             parts[:, 3] = ranges[:, 2]
             parts[:, 4] = np.arange(len(members))
-            made.append((kind, members.astype(np.uint32), blocks[members].tobytes(), parts))
+            made.append((kind, positions[members], blocks[members].tobytes(), parts))
         return made

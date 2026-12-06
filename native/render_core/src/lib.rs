@@ -68,11 +68,26 @@ fn normal_matrix(modelview: &[f32; 16]) -> [f32; 16] {
     padded
 }
 
+/// Whether the sphere `sphere` (centre and radius in the shape's own space) of the shape placed by `world` is outside any of
+/// the `planes` (`a, b, c, d` of a world-space plane, positive inside), after the shape's greatest scale.
+fn outside(world: &[f64], sphere: &[f64], planes: &[f64]) -> bool {
+    let (x, y, z) = (sphere[0], sphere[1], sphere[2]);
+    let centre = [
+        x * world[0] + y * world[4] + z * world[8] + world[12],
+        x * world[1] + y * world[5] + z * world[9] + world[13],
+        x * world[2] + y * world[6] + z * world[10] + world[14],
+    ];
+    let length = |at: usize| (world[at] * world[at] + world[at + 1] * world[at + 1] + world[at + 2] * world[at + 2]).sqrt();
+    let reach = sphere[3] * length(0).max(length(4)).max(length(8));
+    planes.chunks_exact(4).any(|plane| plane[0] * centre[0] + plane[1] * centre[1] + plane[2] * centre[2] + plane[3] < -reach)
+}
+
 /// The runs of the shapes in `slots` seen through `view`: for each, its kind (twice the run of its shapes, one
 /// more where it is wound the other way), the positions in `slots` of its members, their instance records
-/// (`HEAD` floats of matrices then `tail` floats of material) and their indirect records.
+/// (`HEAD` floats of matrices then `tail` floats of material) and their indirect records.  A shape whose sphere
+/// (`spheres`, four floats a column) is outside any of the world-space `planes` is left out.
 #[pyfunction]
-#[pyo3(signature = (worlds, tails, ranges, group, turned, slots, view, flipped))]
+#[pyo3(signature = (worlds, tails, ranges, group, turned, slots, view, flipped, spheres, planes))]
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn view_runs<'py>(
     py: Python<'py>,
@@ -84,6 +99,8 @@ fn view_runs<'py>(
     slots: PyReadonlyArray1<'py, i64>,
     view: PyReadonlyArray2<'py, f64>,
     flipped: bool,
+    spheres: PyReadonlyArray2<'py, f64>,
+    planes: PyReadonlyArray2<'py, f64>,
 ) -> PyResult<Vec<(i64, Bound<'py, PyArray1<u32>>, Bound<'py, PyBytes>, Bound<'py, PyArray2<u32>>)>> {
     let worlds = worlds.as_slice()?;
     let tails_all = tails.as_slice()?;
@@ -93,10 +110,15 @@ fn view_runs<'py>(
     let turned = turned.as_slice()?;
     let slots = slots.as_slice()?;
     let view = view.as_slice()?;
+    let spheres = spheres.as_slice()?;
+    let planes = planes.as_slice()?;
     let made: BTreeMap<i64, Run> = py.allow_threads(|| {
         let mut runs: BTreeMap<i64, Run> = BTreeMap::new();
         for (position, &slot) in slots.iter().enumerate() {
             let slot = slot as usize;
+            if !planes.is_empty() && outside(&worlds[slot * 16..slot * 16 + 16], &spheres[slot * 4..slot * 4 + 4], planes) {
+                continue;
+            }
             let kind = 2 * group[slot] + i64::from(turned[slot] != flipped);
             let run = runs.entry(kind).or_default();
             let moved = model_view(&worlds[slot * 16..slot * 16 + 16], view);
