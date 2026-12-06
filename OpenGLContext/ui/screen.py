@@ -35,6 +35,13 @@ log = logging.getLogger(__name__)
 __all__ = ['ScreenMixin']
 
 
+
+def _blank(layer: Any) -> bool:
+    """Whether ``layer`` says it has nothing to paint; a layer that cannot say has something."""
+    asked = getattr(layer, 'blank', None)
+    return bool(asked()) if callable(asked) else False
+
+
 class ScreenMixin(object):
     """Gives a context its HUD layers, its debug overlay and their drawing."""
 
@@ -161,7 +168,7 @@ class ScreenMixin(object):
         viewport = self.getViewPort()
         trees = []
         for layer in list(self.hudLayers):
-            if not layer.visible:
+            if not layer.visible or _blank(layer):
                 continue
             layer.tick(now)
             layer.layout(viewport, metrics)
@@ -183,7 +190,7 @@ class ScreenMixin(object):
 
     def overlayShown(self) -> bool:
         """Whether any HUD layer is visible: what there is to lay out and draw"""
-        return any(layer.visible for layer in self.hudLayers)
+        return any(layer.visible and not _blank(layer) for layer in self.hudLayers)
 
     #: Whether the overlay's font was measured once, which builds its atlas.
     _overlayMeasured = False
