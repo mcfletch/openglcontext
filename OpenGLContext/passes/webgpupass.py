@@ -1285,6 +1285,8 @@ class WebGPUPass:
         elif main.traced_occlusion:
             seen = ((mesh, world, None) for mesh, world, _material in _reflected(main, self._states, stored=False))
         rays.update(itertools.chain(single, batched), seen, fixed)
+        if rays.scene.pending:
+            self.request_redraw()
         if self._traced:
             if self._rays is None:
                 self._rays = webgpurayshadows.RayShadows(rays)

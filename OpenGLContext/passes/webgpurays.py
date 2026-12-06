@@ -39,6 +39,9 @@ __all__ = [
 CASTS = 1
 #: The bit for meshes that reflections show and traced occlusion meets.
 SEEN = 2
+#: The seconds a frame spends making the structures of new geometry: the rest are made in the frames after it, and rays miss them until then.
+BUILD_SECONDS = 0.003
+
 #: The textures a frame's hit records read from, the first of them white: ``HIT_TEXTURES`` of rt_reflect.slang.
 HIT_TEXTURES = 1024
 #: The floats of a vertex a hit reads: position, normal, first coordinates, colour, second coordinates.
@@ -193,6 +196,7 @@ class FrameRays:
     def __init__(self, device: Device, white: Optional[Texture] = None) -> None:
         self.device = device
         self.scene = device.create_ray_scene()
+        self.scene.build_seconds = BUILD_SECONDS
         #: Counts the changes of the scene, the buffers and the table, so that a bind group naming them is made again.
         self.serial = 0
         self._white = white
@@ -264,7 +268,7 @@ class FrameRays:
         self._gather(casters, seen, placed, wanted)
         changed = seen is not None and self._write_records(wanted)
         now = {key: (mask, 0 if entry is None else self._slots[entry]) for key, (mask, entry) in placed.items()}
-        if now != self._placed:
+        if now != self._placed or self.scene.pending:
             made = {}
             for (geometry, world), (mask, data) in now.items():
                 name = (geometry, world, mask, data)
