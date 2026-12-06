@@ -284,6 +284,13 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_RAY_OCCLUSION
     rayTracedOcclusion = field.newField( "rayTracedOcclusion", "SFBool", 1,
                                          lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_OCCLUSION', False))
+    #: Draw the scene's ``Weather`` node (api='vulkan' and api='webgpu'): wet
+    #: surfaces and puddles, which the traced reflections share, and falling
+    #: rain lit by the scene's lights.  A scene with no Weather draws as
+    #: without the option.
+    #: env: OPENGLCONTEXT_WEATHER
+    weather = field.newField( "weather", "SFBool", 1,
+                              lambda: renderoptions.env_flag('OPENGLCONTEXT_WEATHER', False))
     #: Shadow maps (env: OPENGLCONTEXT_SHADOWS). The single most expensive
     #: feature, and the first thing to turn off on a weak GPU.
     shadows = field.newField( "shadows", "SFBool", 1,
