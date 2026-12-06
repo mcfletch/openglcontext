@@ -35,7 +35,9 @@ struct Frame {
     // x: 1 where every face is lit with its own normal, y: 1 where colours X3D gives as displayed are lit in linear
     // light, z: 1 where a document's Material is lit without its textures and the result multiplied by its main texture
     float4 x3d;
-    Light lights[8];
+    // x: the index in the light buffer of this view's first light, y: the index in the tile buffer of its tile lists (0xFFFFFFFF where
+    // a pixel is lit by all its lights), z: tiles across a row of them
+    uint4 light_info;
     // The texture projectors: world space to each one's clip space; the colour with its intensity in w; the place with
     // 1 in w for a perspective; the direction with the bounds in w (bit 0 near, bit 1 far); x of the count: how many cast
     float4x4 projector_matrices[4];

@@ -38,7 +38,7 @@ from OpenGLContext.scenegraph.particlesim import INSTANCE_FLOATS
 __all__ = ['ParticleDrawer']
 
 #: The bytes of ``Particles`` in ``particles.slang``: three matrices, twelve vectors, the clip planes (a count and eight), the frames and the lights.
-PARTICLE_BYTES = 3 * 64 + 12 * 16 + (1 + clipscope.MAX_PLANES) * 16 + MAX_FRAMES * 4 * 16 + webgpuscene.MAX_LIGHTS * 96
+PARTICLE_BYTES = 3 * 64 + 12 * 16 + (1 + clipscope.MAX_PLANES) * 16 + MAX_FRAMES * 4 * 16 + webgpuscene.LAYER_LIGHTS * 96
 _GROUP = (
     BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
     BindingLayout(1, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
@@ -163,9 +163,9 @@ class ParticleDrawer(NodeDrawer):
         lit = np.zeros((3, 4), np.float32)
         lit[0, :3] = look.material[:3]
         lit[1, :3] = look.material[3:6]
-        records = list(frame.lights)[:webgpuscene.MAX_LIGHTS]
+        records = list(frame.lights)[:webgpuscene.LAYER_LIGHTS]
         lit[2] = (look.material[6], look.material[7], 1.0 if look.lit else 0.0, len(records))
-        lights = b''.join(record.pack() for record in records).ljust(webgpuscene.MAX_LIGHTS * 96, b'\0')
+        lights = b''.join(record.pack() for record in records).ljust(webgpuscene.LAYER_LIGHTS * 96, b'\0')
         return (webgpuscene.matrix_bytes(view) + webgpuscene.matrix_bytes(frame.clip) + rows.tobytes()
                 + webgpuscene.matrix_bytes(normal) + lit.tobytes() + self.clip_rows(frame, path).tobytes() + held.tobytes() + lights)
 
