@@ -504,6 +504,51 @@ class TestWhatTheRasterPassesNeed:
         assert 0.0 <= timer.milliseconds < 1000.0
 
 
+def blocks(width, height, layer=0):
+    """A picture of two-texel squares, each of one level of grey."""
+    row = np.arange(width // 2).repeat(2)[:width]
+    column = np.arange(height // 2).repeat(2)[:height]
+    grey = (40 * layer + 10 * row[None, :] + 30 * column[:, None]).astype(np.uint8)
+    return np.stack([grey, grey, grey, np.full_like(grey, 255)], axis=2)
+
+
+class TestMipLevelsMadeOnTheDevice:
+    def made(self, device, pictures, **kind):
+        height, width = pictures[0].shape[:2]
+        texture = device.create_texture(
+            width, height, TextureFormat.RGBA8_UNORM,
+            TextureUsage.SAMPLED | TextureUsage.COPY_DST | TextureUsage.COPY_SRC,
+            mip_levels=max(width, height).bit_length(), **kind)
+        for layer, picture in enumerate(pictures):
+            texture.write(picture, layer=layer)
+        device.generate_mipmaps(texture)
+        return texture
+
+    def test_each_level_averages_the_one_above(self, device):
+        assert device.generates_mipmaps
+        picture = blocks(8, 4)
+        texture = self.made(device, [picture])
+        assert np.array_equal(device.read_texture(texture, level=1), picture[::2, ::2])
+        last = device.read_texture(texture, level=3)
+        assert last.shape == (1, 1, 4)
+        assert abs(int(last[0, 0, 0]) - picture[..., 0].mean()) <= 1
+
+    def test_every_layer_of_an_array_has_its_own_levels(self, device):
+        pictures = [blocks(4, 4, layer) for layer in range(3)]
+        texture = self.made(device, pictures, layers=3)
+        for layer, picture in enumerate(pictures):
+            assert np.array_equal(device.read_texture(texture, level=1, layer=layer), picture[::2, ::2])
+
+    def test_a_picture_of_odd_sides_is_filtered_down_to_one_texel(self, device):
+        texture = self.made(device, [np.full((3, 5, 4), 90, np.uint8)])
+        assert list(device.read_texture(texture, level=2)[0, 0]) == [90, 90, 90, 90]
+
+    def test_a_3d_texture_is_refused(self, device):
+        volume = device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST, depth=4)
+        with pytest.raises(ValueError, match='3D'):
+            device.generate_mipmaps(volume)
+
+
 class TestTheContractTheWebGPUDeviceKeeps:
     """What the raster pass and its tests rely on of any device."""
 

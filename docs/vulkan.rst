@@ -393,6 +393,20 @@ of your own into a storage texture:
    picture = device.read_texture(target)
    device.close()
 
+A device that makes mip levels (``generates_mipmaps``, which the Vulkan device
+does) fills a texture's chain from what has been written to its first level:
+
+.. code-block:: python
+
+   picture = device.create_texture(
+       512, 512, TextureFormat.RGBA8_UNORM,
+       TextureUsage.SAMPLED | TextureUsage.COPY_DST, mip_levels=10)
+   picture.write(texels)
+   device.generate_mipmaps(picture)
+
+Each level is the one above through a linear filter, in every array layer. A 3D
+or depth texture is refused with ``ValueError``.
+
 A mesh's acceleration structure is built once and kept while the ``RayMesh``
 object is; the top level structure is rebuilt when an instance, its place or
 its material changes.
