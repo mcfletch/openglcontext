@@ -3,6 +3,7 @@
 A flat sheet of water seen from above and in front, over a bed, with a red panel high behind it that is above the top of the view: what
 the sheet shows of the panel, no screen-space trace has to find it with.
 """
+import logging
 import math
 
 import numpy as np
@@ -17,7 +18,7 @@ from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
 )
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.water import CHOPPY, STILL, water_surface  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
+from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 
 SIZE = (64, 64)
@@ -60,14 +61,14 @@ def scene(*things, depth=1.0, style=FLAT, bed=BED):
     ]
 
 
-def opened(children, **definition):
-    reason = vulkan_unavailable(prefer='software')
+def opened(children, api='vulkan', **definition):
+    reason = vulkan_unavailable(prefer='software') if api == 'vulkan' else webgpu_unavailable('software')
     if reason:
         pytest.skip(reason)
     definition.setdefault('rayTracedWater', True)
     definition.setdefault('ibl', 'off')
     definition.setdefault('shadows', False)
-    return scene_context(children, size=SIZE, api='vulkan', software=True, **definition)
+    return scene_context(children, size=SIZE, api=api, software=True, **definition)
 
 
 def settled(context, frames=3):
@@ -161,3 +162,24 @@ def test_the_option_is_off_by_default():
         pytest.skip(reason)
     with scene_context(scene(), size=SIZE, api='vulkan', software=True) as context:
         assert context.contextDefinition.rayTracedWater is False
+
+
+def test_a_device_with_no_ray_queries_draws_the_blended_sheet_and_says_so_once(caplog):
+    caplog.set_level(logging.INFO)
+    with opened(scene(), api='webgpu') as context:
+        picture = settled(context)
+        assert not webgpu_pass(context).prepare(context).water_draws
+    assert picture[50:60, 20:44].mean() > 0
+    assert caplog.text.count('rayTracedWater is off') == 1
+
+
+def test_switching_the_option_off_draws_the_sheet_blended_again():
+    with opened(scene(depth=3.0)) as context:
+        device = context.windowsystem.device
+        if not (device.ray_queries and device.texture_table_size):
+            pytest.skip('no ray queries')
+        settled(context)
+        assert webgpu_pass(context).prepare(context).water_draws
+        context.contextDefinition.rayTracedWater = False
+        settled(context)
+        assert not webgpu_pass(context).prepare(context).water_draws

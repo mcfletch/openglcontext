@@ -1995,6 +1995,9 @@ class WebGPUPass:
         window = context.windowsystem.drawableSize()
         parts = webgpuparts.frame_parts(context, walked, self._part_state, window)
         self._water_traced = parts is None and self.traced_water(context, device)
+        if not webgpuwater.supported(device) and renderoptions.flag(
+                context, 'rayTracedWater', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_WATER', False)):
+            self.note('ray-water', 'rayTracedWater is off: %s traces no rays over a table of textures' % (device.description,))
         bound = None
         if parts is None:
             # A frame of one part draws the generated textures before its camera is bound, from the one the last frame left.
