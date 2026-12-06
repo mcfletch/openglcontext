@@ -17,7 +17,7 @@ from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, UnlitMaterial, Viewpoint,
 )
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
-from OpenGLContext.scenegraph.water import CHOPPY, STILL, water_surface  # noqa: E402 after the skip
+from OpenGLContext.scenegraph.water import BREEZE, CHOPPY, STILL, water_surface  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 
@@ -183,3 +183,48 @@ def test_switching_the_option_off_draws_the_sheet_blended_again():
         context.contextDefinition.rayTracedWater = False
         settled(context)
         assert not webgpu_pass(context).prepare(context).water_draws
+
+
+def overhead(style, depth=0.6):
+    """A bed under a sheet of ``style`` seen from straight above, lit by a sun that is high in the sky."""
+    children = scene(depth=depth, style=style, bed=(0.8, 0.7, 0.5))
+    children[0] = Viewpoint(position=(0.0, 2.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2.0))
+    children[2] = DirectionalLight(direction=(-0.1, -1.0, -0.05), intensity=3.0)
+    return children
+
+
+def bed_pattern(caustics, style=BREEZE, depth=0.6):
+    picture = drawn(overhead(style.varied(name='lit', caustics=caustics), depth))
+    return picture[16:48, 16:48].mean(axis=2)
+
+
+def test_the_ripple_gathers_the_sun_into_bright_patterns_on_the_bed():
+    plain, gathered = bed_pattern(0.0), bed_pattern(1.0)
+    assert gathered.std() > 1.5 * plain.std() + 1.0, (gathered.std(), plain.std())
+
+
+def test_a_flat_sheet_gathers_no_light():
+    plain, gathered = bed_pattern(0.0, FLAT), bed_pattern(1.0, FLAT)
+    assert np.abs(plain - gathered).max() < 3, np.abs(plain - gathered).max()
+
+
+def test_the_patterns_move_with_the_wave():
+    children = overhead(BREEZE.varied(name='moving', caustics=1.0, speed=1.2))
+    mesh = children[5].geometry
+    with opened(children) as context:
+        device = context.windowsystem.device
+        if not (device.ray_queries and device.texture_table_size):
+            pytest.skip('no ray queries')
+        mesh.wave_time = 0.0
+        before = settled(context)[16:48, 16:48]
+        mesh.wave_time = 0.7
+        after = settled(context)[16:48, 16:48]
+    assert np.abs(before - after).mean() > 1.0
+
+
+def test_the_caustics_fade_with_the_depth_of_the_water():
+    def effect(depth):
+        return np.abs(bed_pattern(1.0, depth=depth) - bed_pattern(0.0, depth=depth)).mean()
+
+    near, far = effect(0.3), effect(12.0)
+    assert near > 1.0 and far < 0.4 * near, (near, far)

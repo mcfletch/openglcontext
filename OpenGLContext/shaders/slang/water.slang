@@ -46,8 +46,11 @@ struct WaterDraw {
     // x: the index of refraction, y: the roughness, z: how far the water's depth takes foam to nothing, in metres, w: the lights that do
     // not light the sheet, a bit each
     float4 surface;
-    // x: the size of the foam's pattern in metres, y: the foam's strength, z: the medium's scattered light as a multiple of what arrives
+    // x: the size of the foam's pattern in metres, y: the foam's strength, z: the medium's scattered light as a multiple of what arrives,
+    // w: the strength of the caustics on what is under the water, 0 for none
     float4 foam;
+    // the world to the sheet's own space, which the wave field is a function of
+    float4x4 world_to_model;
 };
 
 [[vk::binding(1, 0)]] ConstantBuffer<WaterDraw> water;
@@ -96,6 +99,10 @@ float3 scene_fogged(float3 colour, float distance) {
     return lerp(colour, frame.fog.rgb, clamp(amount, 0.0, 1.0));
 }
 
+// The step the caustics measure the slope's change over, in metres, and the most they brighten the light.
+static const float CAUSTIC_STEP = 0.03;
+static const float CAUSTIC_PEAK = 5.0;
+
 float hash21(float2 p) {
     float3 q = frac(float3(p.x, p.y, p.x) * 0.1031);
     q = q + dot(q, q.yzx + 33.33);
@@ -121,6 +128,48 @@ float foam_share(float2 surface, float depth) {
     float edge = 1.0 - smoothstep(0.0, reach, depth);
     // The foam thins toward the open water: the pattern must stand above a threshold that rises with the depth.
     return clamp((pattern - (1.0 - edge) * 0.8) * 2.5, 0.0, 1.0) * edge * water.foam.y;
+}
+
+// The slope of the sheet at a point of its own plane: the swell's and the ripple's.
+float2 sheet_slope(float2 at) {
+    Waved swell = waved(float3(at.x, 0.0, at.y), float3(0.0, 1.0, 0.0), water.wave0, water.wave1);
+    float2 slope = float2(-swell.normal.x, -swell.normal.z) / max(swell.normal.y, 1e-3);
+    return slope + wave_ripple(at, 0.0, water.wave0, water.wave1);
+}
+
+// How much more or less light than a flat sheet's reaches a point `depth` metres under the sheet's point `at`: the light the sheet's
+// swell and ripple gather or spread as they bend it.  The ray through a crest is bent toward the vertical and the one through a trough
+// away from it, so the patch of the bed a patch of the surface lights is the surface's patch moved by `depth` times the bend
+// of the slope, and the light it carries is divided by the area that patch has become.
+float caustic_gain(float2 at, float depth, float ior) {
+    float reach = depth * (1.0 - 1.0 / ior);
+    float2 centre = sheet_slope(at);
+    float2 along_x = (sheet_slope(at + float2(CAUSTIC_STEP, 0.0)) - centre) / CAUSTIC_STEP;
+    float2 along_z = (sheet_slope(at + float2(0.0, CAUSTIC_STEP)) - centre) / CAUSTIC_STEP;
+    float determinant = (1.0 + reach * along_x.x) * (1.0 + reach * along_z.y) - reach * reach * along_x.y * along_z.x;
+    return min(1.0 / max(abs(determinant), 0.1), CAUSTIC_PEAK);
+}
+
+// What the light of the first directional light, which the caustics are made of, does to the opaque surface `depth_of_water` behind the sheet
+// along the view ray through `p`, as a multiple of the lit colour: 1 where the surface is out of its light or too deep to show them.
+float caustic_share(float3 p, float3 v, float depth_of_water, float ior) {
+    uint count = min(uint(frame.display.w + 0.5), 8u);
+    for (uint i = 0u; i < count; i++) {
+        Light light = frame.lights[i];
+        if (int(light.kind.x + 0.5) != 1) continue;
+        float3 toward = normalize(mul(ray_view.eye_to_world, float4(-normalize(light.direction.xyz), 0.0)).xyz);
+        if (toward.y < 0.1) return 1.0;
+        float3 surface = mul(ray_view.eye_to_world, float4(p, 1.0)).xyz;
+        float3 bed = surface - mul(ray_view.eye_to_world, float4(v, 0.0)).xyz * depth_of_water;
+        float depth = max(surface.y - bed.y, 0.0);
+        float fade = water.foam.w * exp(-depth * 3.912 / max(2.0 * water.medium.w, 0.1));
+        if (fade < 0.02) return 1.0;
+        float3 crossing = bed + toward * (depth / toward.y);
+        float gain = caustic_gain(mul(water.world_to_model, float4(crossing, 1.0)).xz, depth, ior);
+        if ((ray_view.casting.x & (1u << i)) != 0u && !lit_from(bed + toward * 0.05, toward, ray_view.reach.y)) return 1.0;
+        return 1.0 + fade * (gain - 1.0);
+    }
+    return 1.0;
 }
 
 [shader("fragment")]
@@ -174,6 +223,7 @@ float4 water_fragment(WaterVertex input) : SV_Target {
         }
     }
     float3 bed = lit_colour.SampleLevel(linear_sampler, seen_at, 0.0).rgb;
+    if (scene < 1.0 && water.foam.w > 0.0) bed = bed * caustic_share(p, v, depth_of_water, ior);
 
     // Beer-Lambert absorption in the medium: the visibility is the distance over which green is taken to a fiftieth, and red goes
     // sooner.  What is not transmitted is the medium's own light.

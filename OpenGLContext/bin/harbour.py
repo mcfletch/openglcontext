@@ -119,7 +119,7 @@ class Harbour:
         self.slate = surfaces.pbr_material(surfaces.tiles(128, count=8, colour=(0.16, 0.17, 0.2), grout=(0.06, 0.06, 0.07), glaze=0.4,
                                                           spread=0.1, seed=17))
         self.plaster = surfaces.pbr_material(surfaces.plaster(256, colour=(0.80, 0.74, 0.64)), relief=0.4)
-        self.hull = surfaces.pbr_material(surfaces.wood(256, colour=(0.10, 0.27, 0.27), rings=14, seed=41), metallic=0.0, roughness=0.55)
+        self.hull = surfaces.pbr_material(surfaces.wood(256, colour=(0.16, 0.40, 0.40), rings=14, seed=41), metallic=0.0, roughness=0.35)
         self.deck = surfaces.pbr_material(surfaces.wood(256, colour=(0.62, 0.42, 0.22), rings=7, seed=42), metallic=0.0)
         self.steel = surfaces.pbr_material(surfaces.brushed_metal(128, surfaces.STEEL, 0.3))
         self.brass = surfaces.pbr_material(surfaces.brushed_metal(128, (0.91, 0.78, 0.42), 0.28, seed=24))
