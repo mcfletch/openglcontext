@@ -124,6 +124,9 @@ Installing the package puts these commands on your path:
 ``oglc-lighting-lab``
    The hall with a polished floor and metal spheres, with keys for temporal anti-aliasing, ambient occlusion
    and screen-space reflections. See :doc:`Temporal rendering <lighting-pipeline>`.
+``oglc-water-demo``
+   A canal at dusk on ``api='vulkan'``: a bridge, lamps, lit windows and a moored boat reflected in water that is shaded by
+   ray query, with keys for the water, the traced reflections and shadows. See :ref:`water-demo-traced`.
 ``oglc-raytrace``
    Metals and a cylinder on a floor, or a model file, ray traced on Vulkan into
    a picture. See :ref:`Vulkan ray tracing <vulkan-ray-tracing>`.

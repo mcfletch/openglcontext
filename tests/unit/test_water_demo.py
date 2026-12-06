@@ -151,3 +151,12 @@ def test_the_canal_draws_on_vulkan_with_its_water_traced():
         assert len(webgpu_pass(context).prepare(context).water_draws) == 1
         assert not list(getattr(device, 'messages', []))
     assert picture.std() > 10
+
+
+def test_the_command_is_registered():
+    import pathlib
+    import tomllib
+
+    path = pathlib.Path(__file__).resolve().parents[2] / 'pyproject.toml'
+    project = tomllib.loads(path.read_text(encoding='utf-8'))
+    assert project['project']['scripts']['oglc-water-demo'] == 'OpenGLContext.bin.water_demo:main'
