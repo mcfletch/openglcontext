@@ -23,6 +23,9 @@ static const uint FEATURE_CARDS = 32u;
 // lit by no environment is also given its reflection's weight, as GBUFFER_ONLY 2 does, with the lights kept.
 [[vk::constant_id(3)]] const uint TRACED_TERMS = 0u;
 
+// Set for the pipelines of a frame whose context has the weather option on: the surface is wet where the frame's weather says.
+[[vk::constant_id(40)]] const uint WEATHER = 0u;
+
 static const uint MAX_LIGHTS = 8u;
 static const float PI = 3.14159265358979;
 static const float INV_PI = 0.31830988618379;
@@ -279,6 +282,11 @@ float mean_scale(float4x4 m) {
 
 float3 to_world(float3 direction) {
     return normalize(mul(frame.eye_to_world, float4(direction, 0.0)).xyz);
+}
+
+// A world direction in eye space: the transpose of the rotation that carries eye space to the world.
+float3 world_to_eye(float3 direction) {
+    return normalize(mul(direction, (float3x3)frame.eye_to_world));
 }
 
 #endif
