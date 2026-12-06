@@ -15,6 +15,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.device import VulkanDevice, choose_adapter  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
@@ -240,6 +241,19 @@ class TestComputeAndCopies:
         frame.copy_buffer(values, copied, 16)
         device.submit(frame)
         assert list(np.frombuffer(copied.read(16), np.uint32)) == [0, 2, 4, 6]
+
+    def test_what_a_frame_names_many_times_is_held_once(self, device, monkeypatch):
+        values = device.create_buffer(BufferUsage.STORAGE, data=np.arange(4, dtype=np.uint32))
+        copied = device.create_buffer(BufferUsage.COPY_DST, 16)
+        marked = []
+        mark = vulkan_device._mark_used
+        monkeypatch.setattr(vulkan_device, '_mark_used', lambda each, number: marked.append(each) or mark(each, number))
+        frame = device.begin_frame()
+        for _ in range(20):
+            frame.copy_buffer(values, copied, 16)
+        device.submit(frame)
+        assert sorted(map(id, marked)) == sorted(map(id, (values, copied)))
+        assert list(np.frombuffer(copied.read(16), np.uint32)) == [0, 1, 2, 3]
 
     def test_texels_are_read_back_with_a_frame(self, device):
         color = device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
