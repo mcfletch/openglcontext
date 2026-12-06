@@ -275,3 +275,13 @@ class TestTheMillisecondBudget:
         pass_ = self.run(reflectionMilliseconds=10000.0)
         assert pass_._mirror_timer.reading >= 1
         assert pass_._mirror_planner.schedule.time_scale == 1.0
+
+
+def test_the_mirrors_of_an_upscaled_frame_are_drawn_at_the_size_it_is_rendered_at():
+    from OpenGLContext.passes.reflectionatlas import atlas_size
+
+    with scene_context(scenes.a_mirror_on_the_wall(), size=(256, 256), api='webgpu', temporalAA='taau', renderScale=0.5) as context:
+        for _ in range(3):
+            drawn_image(context)
+        atlas = context._webgpuPass._atlas
+        assert atlas is not None and atlas.size == atlas_size(128, 128, 0.5)

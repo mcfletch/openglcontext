@@ -439,7 +439,9 @@ The budget is for a whole frame, across every view.
    * - ``reflectionAtlas``
      - ``OPENGLCONTEXT_REFLECTION_ATLAS``
      - 0.5
-     - The atlas's size as a share of the window's pixels. A frame's drawn
+     - The atlas's size as a share of the window's pixels (on WebGPU and
+       Vulkan, of the pixels the frame is drawn at where ``temporalAA`` is
+       ``taau``). A frame's drawn
        tiles are budgeted to half the atlas, and its shelves pack that half.
    * - ``reflectionMilliseconds``
      - ``OPENGLCONTEXT_REFLECTION_MS``

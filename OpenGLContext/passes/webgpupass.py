@@ -87,7 +87,7 @@ from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.passes import webgputext
 from OpenGLContext.passes import quality
-from OpenGLContext.passes import priming, webgpumeshpool, webgpuprepare
+from OpenGLContext.passes import priming, temporalaa, webgpumeshpool, webgpuprepare
 from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, texturemapping
 from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers
@@ -3442,8 +3442,16 @@ class WebGPUPass:
         if timer.milliseconds is not None:
             planner.schedule.measured(timer.milliseconds, target, scale=timer.tag, reading=(timer, timer.reading))
 
+    def rendered_size(self, window: tuple[int, int]) -> tuple[int, int]:
+        """The size a frame of a window ``window`` pixels is drawn at: ``renderScale`` of it where ``temporalAA`` upscales."""
+        if renderoptions.option_choice(self.context, 'temporalAA') != 'taau':
+            return window
+        scale = (float(renderoptions.option_number(self.context, 'renderScale')) if self._temporal is None
+                 else self._temporal.driver.plan.effective_scale)
+        return temporalaa.scaled_size(window, min(1.0, max(temporalaa.MIN_SCALE, scale)))
+
     def mirror_budget(self, window: tuple[int, int]) -> Any:
-        """The most this frame's reflections may cost, from the definition: ``reflectionViews`` mirror views (2 where unset, since each is a draw of the scene) in an atlas of ``reflectionAtlas`` of the window."""
+        """The most this frame's reflections may cost, from the definition: ``reflectionViews`` mirror views (2 where unset, since each is a draw of the scene) in an atlas of ``reflectionAtlas`` of the size the frame is drawn at."""
         from OpenGLContext.passes.reflectionatlas import FILL, atlas_size  # noqa: PLC0415 the GL pass's module
         from OpenGLContext.passes.reflectiontiles import Budget  # noqa: PLC0415 kept with its use
 
@@ -3451,7 +3459,8 @@ class WebGPUPass:
             'OPENGLCONTEXT_REFLECTION_VIEWS', 0, integer=True)))
         share = max(0.05, float(renderoptions.number(self.context, 'reflectionAtlas', renderoptions.env_number_once(
             'OPENGLCONTEXT_REFLECTION_ATLAS', 0.5))))
-        width, height = atlas_size(int(window[0]), int(window[1]), share)
+        drawn = self.rendered_size(window)
+        width, height = atlas_size(int(drawn[0]), int(drawn[1]), share)
         separate = int(renderoptions.number(self.context, 'reflectionSeparateViews', renderoptions.env_number_once(
             'OPENGLCONTEXT_REFLECTION_SEPARATE_VIEWS', 4, integer=True)))
         return (width, height), Budget(views=views if views > 0 else 2, separate_views=separate, texels=int(width * height * FILL))
