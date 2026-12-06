@@ -32,6 +32,8 @@ float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal
         distance = length(away);
         toward = away / max(distance, 1e-4);
     }
+    // A surface facing away from the light is in the shadow of itself: the ray would meet the surface it starts on.
+    if (dot(normal, toward) < -0.05) return 0.0;
     RayDesc ray;
     ray.Origin = mul(eye_to_world, float4(eye + normal * lift, 1.0)).xyz;
     ray.Direction = normalize(mul(eye_to_world, float4(toward, 0.0)).xyz);
