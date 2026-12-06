@@ -84,6 +84,8 @@ author's estimates unless he names a source.
 | Skinned characters in the ray scene, refitted | in the BVH, refit as they move | shadow maps only | open |
 | Clustered local lights | lights assigned to tiles or clusters | 8 lights a frame | open |
 
+The scene that uses these together, and which of its parts exist, is in [RT-SHOWCASE-SCENE.md](RT-SHOWCASE-SCENE.md).
+
 ## Performance
 
 Measured before this plan (`VULKAN-BACKEND.md`, "Large worlds"): the traced
