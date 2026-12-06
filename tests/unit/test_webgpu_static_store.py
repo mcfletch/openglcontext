@@ -208,6 +208,7 @@ def test_the_shapes_of_an_arriving_tile_are_made_over_the_frames_that_follow(mon
     from OpenGLContext.passes import webgpupass
 
     monkeypatch.setattr(webgpupass, 'STATIC_FREE', 10)
+    monkeypatch.setattr(webgpupass, 'HOLD_EVERY', 1)
     monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
     shapes = [basenodes.Shape(geometry=triangle(0.05 * n, 0.0, 0.04), appearance=colour(n % 9)) for n in range(40)]
     with scene_context([scenes.sun(), *shapes], size=SIZE, api='vulkan', software=True, ibl='off') as context:
