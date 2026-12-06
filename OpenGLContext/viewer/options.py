@@ -92,7 +92,7 @@ class ViewerOptions:
     margin: Optional[float] = None
     #: Camera height as a fraction of the model radius.
     elevation: Optional[float] = None
-    #: Downward camera tilt in radians.
+    #: The camera's rotation about X in radians; negative looks down.
     tilt: Optional[float] = None
     #: Explicit camera position in world space.  With :attr:`look_at` this
     #: replaces auto-framing entirely, which is how an interior shot is set up.

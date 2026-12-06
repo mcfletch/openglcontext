@@ -37,7 +37,7 @@ class SceneSpec:
     # looked above the model and cropped its bottom edge across most scenes; a hero
     # scene that wants a 3/4 look sets its own elevation/tilt.
     elevation: float = 0.0          # camera height as a fraction of the model radius
-    tilt: float = 0.0               # downward camera tilt (radians)
+    tilt: float = 0.0               # camera rotation about X (radians); negative looks down
     margin: float = 1.05            # fit factor; SMALLER => the model fills MORE of the frame
     # 'sky' (lit gradient) | 'cube' (env skybox) | 'none' (black); '' is no opinion,
     # leaving each tool its own default -- the sky for a capture, black for the
