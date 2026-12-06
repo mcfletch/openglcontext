@@ -33,3 +33,22 @@ second against a target of 60 (`RT-REALTIME-PARITY.md`).
 2. A Rust crate with PyO3, built as the workspace's other native packages are,
    with the same inputs and outputs as the NumPy loop, compared by test.
 3. The pass hands the static shapes to it; the rest keep the Python path.
+
+## Landed on `rust-core`
+
+- `passes/webgpustore.py`: the array store and its NumPy loop (step 1), with the
+  pass drawing static pooled shapes from it; `tests/unit/test_webgpu_static_store.py`
+  compares its pictures with the per-shape path's, shadows and traced options
+  included.
+- `native/render_core`: a Rust crate (PyO3, `abi3`) holding `view_runs`, the
+  store's view loop (step 2).  It equals the NumPy loop in
+  `tests/unit/test_render_core.py`, singular and mirrored matrices included, and
+  runs with the interpreter lock released.  For 400 shapes in 8 runs: 57 us
+  native, 157 us NumPy.  Built with `cargo build --release` and imported as
+  `opengl_render_core`; `OPENGLCONTEXT_NATIVE=off` uses NumPy.
+
+Measured at the town's still view, 1080p, all ray options: preparing a frame
+4.7 ms and recording it 5 ms, with 308 runs for 323 shapes, so that the cost is
+now per run in Python.  Next is recording: a run's pipeline and bind groups
+cached by key, and one native call that binds and draws every run into the
+frame's command buffer through `ash` over the device handles of `OpenGL.vk`.

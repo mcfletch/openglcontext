@@ -1,0 +1,14 @@
+[package]
+name = "opengl_render_core"
+version = "0.0.1"
+edition = "2021"
+description = "The native loop of OpenGLContext's device pass: views over the static shapes' columns."
+license = "BSD-3-Clause"
+
+[lib]
+name = "opengl_render_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.25", features = ["extension-module", "abi3-py310"] }
+numpy = "0.25"
