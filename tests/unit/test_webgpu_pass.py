@@ -227,10 +227,10 @@ def test_a_shape_that_fails_is_logged_and_the_rest_of_the_frame_is_drawn(monkeyp
     real = webgpupass.WebGPUPass.static_for
     broken = basenodes.Box(size=(9, 9, 9))
 
-    def sometimes(self, device, shape):
+    def sometimes(self, device, shape, budget=None):
         if shape.geometry is broken:
             raise RuntimeError('this shape cannot be prepared')
-        return real(self, device, shape)
+        return real(self, device, shape, budget)
 
     monkeypatch.setattr(webgpupass.WebGPUPass, 'static_for', sometimes)
     with caplog.at_level(logging.ERROR, logger='OpenGLContext'):

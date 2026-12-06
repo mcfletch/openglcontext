@@ -241,6 +241,23 @@ def test_a_mesh_that_arrives_is_added_to_the_buffers_as_they_are(rays):
     assert np.array_equal(vertex_at(rays, 3 + 1), webgpurays.hit_vertices(second.arrays)[1])
 
 
+def test_meshes_that_are_gone_give_their_room_to_those_that_arrive(rays, monkeypatch):
+    import gc
+
+    monkeypatch.setattr(webgpurays, 'VERTEX_ROOM', 9)
+    monkeypatch.setattr(webgpurays, 'INDEX_ROOM', 9)
+    kept = Mesh()
+    rays.update([], [(kept, place(0), material())])
+    vertices = rays.vertices
+    for number in range(8):
+        passing = Mesh()
+        rays.update([], [(kept, place(0), material()), (passing, place(number + 1), material())])
+        del passing
+        gc.collect()
+    assert rays.vertices is vertices
+    assert held(rays, 0) == (0, 0)
+
+
 def test_buffers_too_small_for_what_arrives_are_made_larger_with_what_is_placed(rays, monkeypatch):
     monkeypatch.setattr(webgpurays, 'VERTEX_ROOM', 4)
     monkeypatch.setattr(webgpurays, 'RECORD_ROOM', 1)
