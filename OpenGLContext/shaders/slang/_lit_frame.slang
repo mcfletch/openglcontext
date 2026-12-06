@@ -178,6 +178,24 @@ struct CasterView {
 [[vk::binding(32, 1)]] StructuredBuffer<ZoneState> zone_states;
 // The mirror a draw reads (webgpumirrors.py), which `DrawState.grid_ambient.w` indexes; index 0 is none.
 [[vk::binding(33, 1)]] StructuredBuffer<MirrorState> mirror_states;
+#if TABLE
+// With TABLE 1 (Vulkan: passes/webgpumaptable.py) the maps of a lit draw are textures of one table, and each draw
+// reads the places of its six maps from the row of `table_materials` that `Object.scope.y` names.  Draws that differ only
+// in their maps are then one multi-draw.  The table is the last bind group of the pipeline: after the rays' where they are traced.
+#define MAP_TABLE_SIZE 2048
+#if RAY_SHADOWS
+#define MAP_TABLE_SET 5
+#else
+#define MAP_TABLE_SET 4
+#endif
+// The table's place of each map, in the order of Object.params.z's bits: x, y, z, w of places0 then x, y of places1.
+struct TableMaterial {
+    uint4 places0;
+    uint4 places1;
+};
+[[vk::binding(0, MAP_TABLE_SET)]] Texture2D<float4> map_table[MAP_TABLE_SIZE];
+[[vk::binding(1, MAP_TABLE_SET)]] StructuredBuffer<TableMaterial> table_materials;
+#endif
 #if LAYERS
 // The textures of the chain: each 2D layer reads the texture of its own place with the sampler of that place, the first cube
 // map layer reads layer_cube and the first 3D layer layer_volume, each with the sampler of its own place.

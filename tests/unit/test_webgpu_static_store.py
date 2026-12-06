@@ -6,6 +6,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext import renderoptions  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
@@ -130,3 +131,60 @@ def test_the_native_recorder_draws_what_the_python_recorder_draws(monkeypatch):
             pictures.append(drawn(context))
     assert pictures[0].max() > 60
     assert np.array_equal(*pictures)
+
+
+TEXTURES = (0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF)
+
+
+def textured_field():
+    """Six static triangles, each with a texture of its own and one material otherwise."""
+    found = []
+    for n, colour in enumerate(TEXTURES):
+        appearance = basenodes.Appearance(
+            material=PhysicalMaterial(baseColor=(1.0, 1.0, 1.0), roughness=0.9, metallic=0.0),
+            texture=basenodes.PixelTexture(image=[1, 1, 3, colour]))
+        shape = basenodes.Shape(geometry=triangle(0.0, 0.0), appearance=appearance)
+        found.append(basenodes.Transform(translation=(-3.0 + 2.0 * (n % 3), -2.0 + 2.5 * (n // 3), 0.0), children=[shape]))
+    return [scenes.sun(), *found]
+
+
+def textured(monkeypatch, table, **definition):
+    """The picture of the textured field with the table of textures on or off, and the runs of the last frame's store draws."""
+    monkeypatch.setenv('OPENGLCONTEXT_MAP_TABLE', '1' if table else '0')
+    renderoptions.reset_env_cache()
+    with scene_context(textured_field(), size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
+        drawn(context)
+        picture = drawn(context)
+        pool = webgpu_pass(context)
+        held = None if pool._map_table is None else (pool._map_table.places_used, pool._map_table.rows_used)
+        return picture, len(pool._stored_runs), held
+
+
+def test_textured_shapes_are_one_run_through_the_table_and_draw_alike(monkeypatch):
+    with_table, runs, table = textured(monkeypatch, True)
+    without, separate, absent = textured(monkeypatch, False)
+    assert runs == 1 and separate == len(TEXTURES) and absent is None
+    assert table == (len(TEXTURES), len(TEXTURES))
+    assert np.abs(with_table - without).max() <= 1
+    assert with_table[..., 0].max() > 100 and with_table[..., 2].max() > 100
+
+
+def test_textured_shapes_in_a_traced_frame_draw_alike_through_the_table(monkeypatch):
+    with_table, _runs, _table = textured(monkeypatch, True, rayTracedShadows=True, rayTracedReflections=True)
+    without, _separate, _absent = textured(monkeypatch, False, rayTracedShadows=True, rayTracedReflections=True)
+    assert np.abs(with_table - without).mean() < 1.0
+
+
+def test_a_shape_removed_gives_back_the_place_of_its_texture(monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_MAP_TABLE', '1')
+    renderoptions.reset_env_cache()
+    children = textured_field()
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        drawn(context)
+        table = webgpu_pass(context)._map_table
+        assert table.places_used == len(TEXTURES)
+        context.getSceneGraph().children = children[:4]
+        del children[4:]
+        drawn(context, 3)
+        gc.collect()
+        assert table.places_used == 3 and table.rows_used == 3

@@ -304,6 +304,26 @@ device's buffers and textures from what is ready. Vulkan fills a texture's mip
 levels on the device. A mesh a loader marks ``unique`` is not compared with
 others for one to share.
 
+.. _vulkan-static-store:
+
+Static meshes in few draws
+--------------------------
+
+Opaque meshes a loader marks ``static`` are kept as columns (``passes/webgpustore.py``)
+and drawn as multi-draws: one call for each page of the shared mesh pool, set of
+samplers and winding, whose matrices, instance records and indirect records are made
+over the whole column at once, in the native loop of ``native/render_core`` where it is
+installed (``OPENGLCONTEXT_NATIVE=off`` uses NumPy).  The native loop also records the
+binds and draws of a pass's runs into the command buffer.
+
+On a device with a table of textures (4096 textures on the Radeon 8060S through Mesa) the
+maps of these meshes are places of one table of 2048 textures (``passes/webgpumaptable.py``).
+A shape's six maps are a row of a storage buffer, named in the object block, so shapes that
+differ only in their textures are one run.  A material with extension maps or texture layers,
+or one the table has no room for, binds its own textures and is its own run.  The table is
+updated before a frame records its commands, in place or, where a frame in flight still
+reads it, in a copy.  ``OPENGLCONTEXT_MAP_TABLE=0`` binds each material's textures instead.
+
 .. _vulkan-speed:
 
 Speed

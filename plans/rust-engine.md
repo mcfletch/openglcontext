@@ -61,3 +61,12 @@ frame's command buffer through `ash` over the device handles of `OpenGL.vk`.
   with the frame.  `tests/unit/test_webgpu_static_store.py` draws the same scene
   through the native and the Python recorder and requires identical pictures,
   with the validation layers silent.
+
+- `passes/webgpumaptable.py`, the `TABLE` variant of `pbr_lit.slang`, and
+  `Device.update_texture_table`: the maps of stored shapes are places of one table
+  of 2048 textures, each shape's six places a row of a storage buffer named in
+  `Object.scope.y`; runs are keyed by their samplers alone.  The town's 4K-from-1080p
+  walk 28.5 to 32.9 frames a second, CPU median 25.1 to 21.0 ms.  Texture arrays by
+  size class are the equivalent for the GL, GLES and WebGPU backends, which have
+  no table that is indexed freely.
+

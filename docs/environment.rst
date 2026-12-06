@@ -112,6 +112,12 @@ Choosing the renderer
      - ``0``
      - The default of the definition's ``rayTracing``: an ``api='vulkan'``
        context draws by ray tracing. See :ref:`vulkan-ray-tracing`.
+   * - ``OPENGLCONTEXT_MAP_TABLE``
+     - ``1`` or ``0``
+     - ``1``
+     - Whether an ``api='vulkan'`` context reads the maps of its static meshes from one
+       table of textures, which makes draws that differ only in their textures one run.
+       See :ref:`vulkan-static-store`.
    * - ``OPENGLCONTEXT_RAY_SHADOWS``
      - ``1`` or ``0``
      - ``0``
