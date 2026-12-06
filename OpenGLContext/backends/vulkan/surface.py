@@ -86,6 +86,8 @@ class VulkanSurface(Surface):
             vk.vkDestroySurfaceKHR(device.instance, self.handle)
             raise DeviceUnavailable('%s cannot present to this surface' % (device.description,))
         self._chain: Any = 0
+        #: The extent of the swapchain once configured: the platform's where it fixes the window's, else the size asked for.
+        self.extent: Optional[tuple[int, int]] = None
         self._images: list[VulkanSwapImage] = []
         self._present_semaphores: list[Any] = []
         self._free: list[Any] = []
@@ -134,6 +136,7 @@ class VulkanSurface(Surface):
                         for image in vk.vkGetSwapchainImagesKHR(device.handle, self._chain)]
         self._present_semaphores = [self._semaphore() for _ in self._images]
         self._acquired, self._stale = None, False
+        self.extent = (width, height)
 
     def _semaphore(self) -> Any:
         return vk.vkCreateSemaphore(self.device.handle, vk.VkSemaphoreCreateInfo())

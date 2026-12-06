@@ -1646,6 +1646,10 @@ class Surface(abc.ABC):
     def capabilities(self) -> SurfaceCapabilities:
         """The formats and present modes this surface supports."""
 
+    #: The extent the textures were given by :meth:`configure`, where the platform fixes a window's and it is not the size asked for; None
+    #: where they are the size asked for.  A frame is drawn at this extent: a frame of another size is copied texel for texel and cut off.
+    extent: Optional[tuple[int, int]] = None
+
     @abc.abstractmethod
     def configure(self, format: TextureFormat, size: tuple[int, int], present_mode: str) -> None:
         """Make the textures the surface hands out ``format``, ``size`` pixels, presented in ``present_mode``."""

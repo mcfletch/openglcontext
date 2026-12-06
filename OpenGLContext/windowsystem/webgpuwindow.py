@@ -103,6 +103,17 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
         surface = self.surfaceFactory(self.device, webgpupresent.present_info(glfw, self.window), self.canvas)
         self.presenter = webgpupresent.Presenter(self.device, surface, COLOR_FORMAT, wantsVSync(self.definition))
         self.presenter.configure(self.size)
+        self.followSurface()
+
+    def followSurface(self) -> None:
+        """Draw at the extent the surface was granted where that is not the size asked for.
+
+        A platform that fixes a window's extent gives a swapchain of it, and a frame of another size would be copied into
+        it texel for texel, which shows its top left corner.
+        """
+        presenter = self.presenter
+        if presenter is not None and min(presenter.size) > 0 and presenter.size != self.size:
+            self.makeTargets(*presenter.size)
 
     def replaceDevice(self) -> Optional[WebGPUDevice]:
         """A new device on an adapter that can present to the window's canvas, with a surface made again for it."""
@@ -166,6 +177,7 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
             self.makeTargets(int(width), int(height))
         if presenter is not None:
             presenter.resize(self.size)
+            self.followSurface()
         return self.size
 
     def onFramebufferSize(self, window: Any, width: int, height: int) -> None:
@@ -176,8 +188,12 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
         super().onFramebufferSize(window, width, height)
 
     def drawableSize(self) -> tuple[int, int]:
-        """The window's framebuffer in pixels, as GLFW counts it; the targets' size where the window is gone."""
+        """The extent the window is drawn at: the surface's, which is the window's framebuffer in pixels as GLFW counts it unless
+        the platform fixed another; the targets' size where the window is gone."""
         if not self.window:
             return self.size
+        presenter = self.presenter
+        if presenter is not None and min(presenter.size) > 0:
+            return presenter.size
         return super().drawableSize()
 

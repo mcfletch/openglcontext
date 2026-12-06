@@ -87,8 +87,8 @@ def present_info(glfw: Any, window: Any, platform: Optional[str] = None) -> dict
 class Presenter:
     """Copies the frames of a colour target into a surface and presents them.
 
-    ``size`` is what the surface is configured at, ``mode`` the present mode in use and ``format`` the
-    surface's format.  A size with a side of 0 (a minimised window) configures nothing and presents
+    ``size`` is what the surface was configured at, which is the extent it was granted where the platform fixes one (a
+    surface's ``extent``), ``mode`` the present mode in use and ``format`` the surface's format.  A size with a side of 0 (a minimised window) configures nothing and presents
     nothing.  :attr:`configured` counts the configurations made and :attr:`presented` the frames
     put on the surface.
     """
@@ -108,6 +108,8 @@ class Presenter:
         self.vsync = bool(vsync)
         self.mode = choose_present_mode(self.vsync, self.present_modes)
         self.size = (0, 0)
+        #: The size the surface was last configured for, which a granted extent does not change.
+        self._asked = (0, 0)
         self.configured = 0
         self.presented = 0
         self._pipeline: Optional[Pipeline] = None
@@ -122,18 +124,21 @@ class Presenter:
     def configure(self, size: tuple[int, int]) -> bool:
         """Configure the surface at ``size``; False, and nothing done, where a side is 0."""
         width, height = int(size[0]), int(size[1])
-        self.size = (width, height)
+        self._asked = self.size = (width, height)
         if width < 1 or height < 1:
             return False
         self.surface.configure(self.format, (width, height), self.mode)
         self.configured += 1
+        granted = getattr(self.surface, 'extent', None)
+        if granted:
+            self.size = (int(granted[0]), int(granted[1]))
         return True
 
     def resize(self, size: tuple[int, int]) -> bool:
         """Configure again where ``size`` is not the one in use; True where the surface is usable at it."""
         size = (int(size[0]), int(size[1]))
-        if size == self.size and self.configured:
-            return min(size) > 0
+        if size == self._asked and self.configured:
+            return min(self.size) > 0
         return self.configure(size)
 
     def set_vsync(self, vsync: bool) -> bool:
@@ -143,8 +148,8 @@ class Presenter:
         if mode == self.mode:
             return False
         self.mode = mode
-        if min(self.size) > 0:
-            self.configure(self.size)
+        if min(self._asked) > 0:
+            self.configure(self._asked)
         return True
 
     def present(self, frame: Texture) -> bool:
@@ -169,7 +174,7 @@ class Presenter:
                 raise RuntimeError('the surface gave no texture for %d frames in a row: %s' % (self._failures, err)) from err
             (log.warning if self._failures == 1 else log.debug)(
                 'the surface gave no texture (%s); configuring it again', err)
-            self.configure(self.size)
+            self.configure(self._asked)
             return False
         self._failures = 0
         pipeline = self.pipeline()

@@ -276,6 +276,36 @@ def test_a_display_that_scales_gives_a_framebuffer_larger_than_the_window(monkey
         system.release()
 
 
+def test_a_surface_that_grants_less_than_the_framebuffer_is_drawn_at_what_it_was_granted(monkeypatch):
+    """A frame larger than the swapchain would be copied texel for texel and cut off at its top left corner."""
+    reason = webgpu_unavailable()
+    if reason:
+        pytest.skip(reason)
+    from OpenGLContext.contextdefinition import ContextDefinition
+    from OpenGLContext.windowsystem import glfw as glfwsystem
+    from OpenGLContext.windowsystem import webgpuwindow
+
+    fake = FakeGLFW()
+    fake.framebuffer = (32, 24)
+    monkeypatch.setattr(webgpuwindow, 'glfw', fake)
+    monkeypatch.setattr(glfwsystem, 'glfw', fake)
+    monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'canvasFactory', staticmethod(lambda info: None))
+    monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'surfaceFactory',
+                        staticmethod(lambda device, info, canvas: FakeSurface(device, grant=(24, 18))))
+    context = StubContext()
+    system = context.system = webgpuwindow.WebGPUGLFWWindowSystem(context)
+    system.open(ContextDefinition(api='webgpu', size=(32, 24), vsync=True))
+    try:
+        assert system.drawableSize() == (24, 18)
+        assert (system.color.width, system.color.height) == (24, 18)
+        system.onFramebufferSize('the-window', 48, 36)
+        assert system.drawableSize() == (24, 18)
+        assert (system.color.width, system.color.height) == (24, 18)
+        system.swap()
+    finally:
+        system.release()
+
+
 def test_the_surface_is_configured_at_the_framebuffer_when_the_window_opens(opened):
     _system, _fake, surface, _context = opened
     assert surface.configurations == [(TextureFormat.BGRA8_UNORM, (32, 24), 'fifo')]
