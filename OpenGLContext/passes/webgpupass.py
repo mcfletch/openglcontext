@@ -4959,7 +4959,9 @@ class WebGPUPass:
         Where the frame was ``prepassed`` its meshes are there already, and the layer nodes' surfaces are added to them.
         """
         gbuffer = self.gbuffer_for(device, (depth.width, depth.height))
-        draws = [each for each in plan.gbuffer_draws if each.kind == 'node'] if prepassed else plan.gbuffer_draws
+        # Testing EQUAL, every surface at the depth the colour passes left writes: in reverse order the last is the one
+        # they drew first, which is the one they show.
+        draws = [each for each in plan.gbuffer_draws if each.kind == 'node'] if prepassed else plan.gbuffer_draws[::-1]
         if prepassed and not draws:
             return gbuffer
         self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
