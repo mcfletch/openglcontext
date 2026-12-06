@@ -1137,6 +1137,12 @@ class SceneWalk:
         self._structure: Optional[_Structure] = None
         self._nodes: tuple = ()
         self._generation = -1
+        self._rebuilds = 0
+
+    @property
+    def generation(self) -> tuple[int, int]:
+        """What counts the walk's structure: the changes to the scene's structure, and how many times the walk was made again."""
+        return self._watch.generation, self._rebuilds
 
     def walked(self, nodes: Iterable[Any]) -> Walked:
         """The :class:`Walked` of ``nodes``, a set of lists of its own for the caller to change."""
@@ -1146,6 +1152,7 @@ class SceneWalk:
                 or any(a is not b for a, b in zip(held, self._nodes, strict=True)) or not structure.current()):
             # The generation is read first: a message the walk itself provokes is a change to walk again for.
             self._generation = self._watch.generation
+            self._rebuilds += 1
             structure = self._structure = _structure(held, self._paths)
             self._nodes = held
         return _resolve(structure)

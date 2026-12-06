@@ -88,7 +88,7 @@ from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.passes import webgputext
 from OpenGLContext.passes import quality
-from OpenGLContext.passes import priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpustore
+from OpenGLContext.passes import priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpustore, webgpuwatch
 from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, texturemapping
 from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers
@@ -641,6 +641,33 @@ class _BuildBudget:
     def spend(self, seconds: float) -> None:
         self.built += 1
         self.spent += seconds
+
+
+class _Settled:
+    """What a walk of a view's shapes found while nothing the store's shapes are drawn from changed.
+
+    A later frame over the same shapes, with the same shapes hidden, in the same structure and with the count of changes where this left it, has the
+    same entries: ``stored`` are the store's, ``known`` by shape, and ``rest`` the shapes the walk must still ask each frame.
+    """
+
+    def __init__(self, shapes: list, hidden: Any, changed: int, structure: int, stored: list, known: dict, rest: list,
+                 worlds: list, bounded: bool) -> None:
+        self.shapes, self.hidden, self.changed, self.structure = shapes, hidden, changed, structure
+        self.stored, self.known, self.rest, self.worlds, self.bounded = stored, known, rest, worlds, bounded
+        #: How many frames this answered; a picture that arrives sets no field, so every ``REASK`` frames the shapes are asked again.
+        self.age = 0
+
+    REASK = 30
+
+    def holds(self, shapes: list, hidden: Any, changed: int, structure: int) -> bool:
+        """Whether the walk of ``shapes`` now is what this one walked."""
+        if (changed != self.changed or structure != self.structure or len(shapes) != len(self.shapes) or hidden != self.hidden
+                or self.age >= self.REASK):
+            return False
+        if all(a[0] is b[0] and a[1] is b[1] for a, b in zip(shapes, self.shapes, strict=True)):
+            self.age += 1
+            return True
+        return False
 
 
 class _Static:
@@ -1234,6 +1261,9 @@ class WebGPUPass:
         self._no_atlas: Optional[Texture] = None
         self._reading_atlas: Optional[Texture] = None
         self._cull: Optional[np.ndarray] = None
+        #: The count of changes to what the static store's shapes are drawn from, and the answers of the last frames' walks of the shapes that it has not moved from.
+        self._changes = webgpuwatch.Changes()
+        self._settled: list[_Settled] = []
         #: What the static store's shapes cast, as arrays: the token of the set of entries it was made for, and the arrays.
         self._stored_arrays: Optional[tuple[Any, Optional[tuple[np.ndarray, np.ndarray]]]] = None
         #: The frame number, the store's entry of each shape found for it and the matrices asked, which the views of the frame share.
@@ -3231,12 +3261,25 @@ class WebGPUPass:
         stored, find, static_of = self._stored, self._store.find, self.context.cache.getData
         budget = _BuildBudget(STATIC_SECONDS, STATIC_FREE)
         # The entries a frame's first view found are the entries of its other views (a mirror's): a shape is asked once a frame.
-        asked = self._frame_entries
-        if asked is None or asked[0] != self._frames or not holding:
-            asked = self._frame_entries = (self._frames, {}, [])
+        structure = self._scene_walk.generation
+        started = self._changes.generation
+        settled = None
+        if holding and not drawn:
+            settled = next((each for each in self._settled if each.holds(shapes, hidden, started, structure)), None)
+        rest: list[tuple[Any, Any]] = []
+        if settled is not None:
+            stored.extend(settled.stored)
+            asked = self._frame_entries = (self._frames, settled.known, list(settled.worlds))
+            bounded = bounded and settled.bounded
+            walk: Any = settled.rest
+        else:
+            asked = self._frame_entries
+            if asked is None or asked[0] != self._frames or not holding:
+                asked = self._frame_entries = (self._frames, {}, [])
+            walk = shapes
         known = asked[1]
         worlds = asked[2]
-        for shape, path in shapes:
+        for shape, path in walk:
             if drawn and shape in drawn:
                 continue
             if hidden and any(node in hidden for node in path):
@@ -3260,6 +3303,7 @@ class WebGPUPass:
                         if not held.bounded:
                             bounded = False
                         continue
+            rest.append((shape, path))
             try:
                 static = self.static_for(device, shape, budget)
             except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
@@ -3278,6 +3322,10 @@ class WebGPUPass:
                         static.front_face))
                     known[shape] = entry
                     self._stored.append(entry)
+                    rest.pop()
+                    self._changes.watch(path)
+                    self._changes.watch(node for node, _image in static.pictures)
+                    self._changes.bump()
                     bounded = bounded and static.bounded
                     continue
                 entries.append((shape, static, matrix, path))
@@ -3287,6 +3335,10 @@ class WebGPUPass:
                         self.request_redraw()
         if budget.deferred:
             self.request_redraw()
+        elif settled is None and holding and not drawn and self._changes.generation == started:
+            latest = _Settled(list(shapes), frozenset(hidden), started, structure, list(self._stored), known, rest, worlds, bounded)
+            # A view with the same shapes hidden has its answer replaced, so that shapes it no longer walks are let go.
+            self._settled = [latest, *[each for each in self._settled if each.hidden != latest.hidden][:1]]
         # The scenegraph answers a path's transform from the matrix object it gave last, which
         # it holds weakly: keeping this frame's is what lets the next frame's ask hit.
         self._held_worlds = worlds
@@ -4381,7 +4433,7 @@ class WebGPUPass:
         made.volume = self.volume_of(shape)
         made.bounded = made.volume is not None
         made.casts = shapestate.state_of(shape).casts
-        holder = cache.holder(shape, made, _STATIC_KEY)
+        holder = webgpuwatch.StaticHolder(shape, made, _STATIC_KEY, self._changes, cache)
         shapestate.watch(holder, shape)
         if budget is not None:
             budget.spend(time.perf_counter() - began)

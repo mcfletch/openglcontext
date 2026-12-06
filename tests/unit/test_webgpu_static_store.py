@@ -216,3 +216,56 @@ def test_the_shapes_of_an_arriving_tile_are_made_over_the_frames_that_follow(mon
             drawn(context, 1)
             counts.append(len(webgpu_pass(context)._stored))
         assert counts == [10, 20, 30, 40, 40]
+
+
+def asks(context, store, frames=1):
+    """How many times the store was asked for a shape's entry over ``frames`` frames."""
+    asked = []
+    find = store.find
+    store.find = lambda shape: asked.append(shape) or find(shape)
+    try:
+        for _ in range(frames):
+            drawn(context, 1)
+    finally:
+        del store.find
+    return len(asked)
+
+
+def test_a_frame_in_which_nothing_changed_asks_the_store_nothing():
+    children = field()
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        drawn(context, 3)
+        store = webgpu_pass(context)._store
+        assert asks(context, store, 5) == 0
+        assert len(webgpu_pass(context)._stored) == 9
+
+
+def test_a_shape_moved_or_changed_is_asked_for_again_and_drawn_as_it_is_now():
+    children = field()
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        drawn(context, 3)
+        store = webgpu_pass(context)._store
+        children[2].translation = (5.0, 1.0, 0.0)
+        assert asks(context, store) >= 9
+        # The frame that held the shape anew is not recorded; the one after it is, and the frames after that ask nothing.
+        assert asks(context, store) >= 9
+        assert asks(context, store, 3) == 0
+        children[3].children[0].appearance.material.baseColor = (1.0, 0.0, 0.0)
+        assert asks(context, store) >= 9
+        assert asks(context, store, 4) <= 9
+
+
+def test_the_picture_that_arrives_late_is_found_within_the_frames_between_asks():
+    from OpenGLContext.passes.webgpupass import _Settled
+
+    texture = basenodes.PixelTexture()
+    appearance = basenodes.Appearance(material=PhysicalMaterial(baseColor=(1.0, 1.0, 1.0), roughness=0.9, metallic=0.0), texture=texture)
+    shape = basenodes.Shape(geometry=triangle(0.0, 0.0), appearance=appearance)
+    with scene_context([scenes.sun(), shape], size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        drawn(context, 3)
+        store = webgpu_pass(context)._store
+        texture.image = [1, 1, 3, 0xFF0000]
+        for _ in range(_Settled.REASK + 2):
+            picture = drawn(context, 1)
+        assert picture[..., 0].max() > 100 and picture[..., 2].max() < 60
+        assert store.find(shape) is not None
