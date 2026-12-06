@@ -494,6 +494,8 @@ class _Draw:
     run_key: Optional[tuple] = None
     #: Whether the draw is what a shape of the static store casts, which the ray scene takes from the store's entries.
     stored_caster = False
+    #: Whether the draw is of a shape that is in the shadow maps and out of the frame: it is a caster and nothing else.
+    shadow_only = False
     #: For a run of the static store: whether its shapes are alpha-masked, which keeps them out of a depth pass.
     cutout = False
     #: Whether the draw reads its maps from the table of textures (:class:`~OpenGLContext.passes.webgpumaptable.MapTable`).
@@ -712,6 +714,8 @@ class _Static:
         self.bounded = False
         #: Whether the shape is drawn into the shadow maps (``shadowmath.casts_shadow``), which a field of it or of its material changes.
         self.casts = True
+        #: Whether the shape is in the shadow maps and out of the frame (``Shape.shadowOnly``): it is no colour, G-buffer, pick or ray-hit draw.
+        self.shadow_only = False
         #: The geometry, where it is water: its ``waveStyle`` and ``wave_time`` move it in the vertex stage.
         self.wave: Any = None
         #: The vector that draws the shape as an octahedral impostor's card (``webgpustate.card_row``), None for a shape that is not one.
@@ -2336,6 +2340,10 @@ class WebGPUPass:
         blended: list[_Draw] = []
         casters: list[_Draw] = []
         for each in draws:
+            if each.shadow_only:
+                if each.caster:
+                    casters.append(each)
+                continue
             if each.glass:
                 glass.append(each)
             elif each.blended:
@@ -2370,7 +2378,7 @@ class WebGPUPass:
         planned.fill = fill is not None
         planned.model_view = model_view
         planned.projection = projection
-        planned.draws_of_shapes = draws
+        planned.draws_of_shapes = [each for each in draws if not each.shadow_only]
         planned.stored = stored
         planned.stored_by_shape = self._frame_entries[1] if self._frame_entries is not None else {}
         planned.casters = casters
@@ -3456,7 +3464,7 @@ class WebGPUPass:
                 and static.group_key is not None and not (static.blended or static.glass or static.scatters
                 or static.mirror or static.fog_depths or static.transmissive)
                 and static.back is None and static.skin is None and static.wave is None and static.card is None
-                and not static.generated and not hasattr(shape, 'instancePlacements'))
+                and not static.shadow_only and not static.generated and not hasattr(shape, 'instancePlacements'))
 
     def stored_draw(self, run: webgpustore.Run, turned: bool) -> _Draw:
         """The multi-draw of one run of the store."""
@@ -3714,6 +3722,7 @@ class WebGPUPass:
                      mapping=static.mapping, extras=static.extras)
         made.tail = tail
         made.model_view = model_view
+        made.shadow_only = static.shadow_only
         made.skin = static.skin
         made.clipped = planes is not None and len(planes) > 0
         made.mirror = mirror > 0
@@ -4490,7 +4499,8 @@ class WebGPUPass:
         made = self.build_static(device, shape)
         made.volume = self.volume_of(shape)
         made.bounded = made.volume is not None
-        made.casts = shapestate.state_of(shape).casts
+        state = shapestate.state_of(shape)
+        made.casts, made.shadow_only = state.casts, state.shadow_only
         holder = webgpuwatch.StaticHolder(shape, made, _STATIC_KEY, self._changes, cache)
         shapestate.watch(holder, shape)
         if budget is not None:
@@ -4562,7 +4572,7 @@ class WebGPUPass:
         static = self.mesh_static(device, shape, mesh, arrays, back=False)
         static.mirror = self.is_mirror(shape)
         if (static.group_key is not None and not (static.blended or static.glass or static.scatters or static.mirror or static.fog_depths)
-                and static.card is None and not hasattr(shape, 'instancePlacements')):
+                and static.card is None and not hasattr(shape, 'instancePlacements') and not getattr(shape, 'shadowOnly', False)):
             static.crowd_key = static.group_key
         if static.transmissive:
             static.captured = self.mesh_static(device, shape, mesh, arrays, back=False, transmission='off')
