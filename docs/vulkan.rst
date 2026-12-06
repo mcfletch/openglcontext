@@ -229,6 +229,19 @@ On a Radeon 8060S at 1920 by 1080, in a street of the ``opengl_towns`` fantasy
 city, the rays take 2.2 ms of the graphics card's time a frame and their filter
 1.2 ms.
 
+.. _vulkan-ray-water:
+
+Traced water
+------------
+
+With ``rayTracedWater`` on (``Context(api='vulkan', rayTracedWater=True)``, or ``OPENGLCONTEXT_RAY_WATER=1``), on a device with
+ray queries and a table of 1,024 textures, a frame shades each sheet of :doc:`water <water>` once the opaque surfaces are lit, from the lit
+picture under it, a ray along its reflection and the frame's lights (:ref:`water-traced`). The sheet is not blended and is no planar
+mirror, so a frame draws no mirror view for it. Elsewhere the sheet is drawn as with the option off, and the log says why once.
+
+The reflection rays share the frame's ray scene with the traced shadows, reflections and occlusion, and the frame's colour of a
+frame before is kept for them whether or not ``rayTracedReflections`` is on. A frame with water is drawn as linear HDR.
+
 .. _vulkan-ray-tracing:
 
 Ray tracing
