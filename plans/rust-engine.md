@@ -195,3 +195,16 @@ are runs of their own.  The mirror colour pass of the town went from 15.5 to 9.8
 GPU frame from 33.8 to 29.1 ms, the mean GPU frame 16.98 to 16.65 ms.  What is left in the 9.8 ms is the masked shapes and the
 draws that are not the store's, each with a ray in its fragment, and the vertex work of the view.
 
+Town, 4K from 1080p, all ray options, with the two settings that trade the picture for time together
+(`oglc-view --sse N`, `OPENGLCONTEXT_MIRROR_RAYS=0`):
+
+| `--sse` | mirror rays | frames a second | median ms | CPU median ms | p99 ms | frames over 33 ms |
+|---|---|---|---|---|---|---|
+| 16 (default) | on | 49.3 | 17.3 | 15.3 | 53 | 195 to 213 of 2980 |
+| 32 | off | 56.0 | 15.8 | 14.1 | 44 | 108 of 3385 |
+| 48 | off | 58.3 | 15.4 | 13.4 | 42 | 99 of 3525 |
+| 96 | off | 60.3 | 15.2 | 13.1 | 43 | 75 of 3643 |
+
+The town reaches 60 frames a second only with tiles refined at six times the default error and the river reflected without shadows;
+at the default quality it holds 49.  The 33 ms bound on the slowest 1% is not met in any of these (p99 42 to 53 ms).
+
