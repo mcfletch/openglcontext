@@ -118,8 +118,8 @@ cost:
 - weather: rain on surfaces (wet roughness and darkening, puddle reflections), falling rain and
   snow particles lit by the scene, wind on vegetation and cloth, lightning as a light source,
   fog and volumetric light shafts;
-- water: traced reflection and refraction of the sheet itself (it is blended, so it is not in the
-  G-buffer), underwater and shoreline, caustics, foam, wet surfaces beside it;
+- water: traced reflection and refraction of the sheet itself (`rayTracedWater`, done 2026-12-06: the sheet is shaded in a pass of
+  its own over the lit picture), shoreline foam (done), underwater, caustics, wet surfaces beside it;
 - skin and characters: subsurface scattering of skin (the opengl_people figures), hair, eyes,
   cloth sheen, skinned meshes in the ray scene so a character casts traced shadows and shows in
   reflections;

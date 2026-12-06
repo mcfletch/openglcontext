@@ -77,6 +77,13 @@ predefined:
      - 11.0
      - 11.0
      - 11.0
+   * - ``caustics``
+     - how much of the sun's light the waves gather on what is under the water, 0 to 1; read by :ref:`traced water <water-traced>`
+     - 0.5
+     - 0.5
+     - 0.5
+     - 0.5
+     - 0.5
    * - ``flow``
      - metres per second the surface drifts, ``(x, z)``
      - (0, 0)
@@ -298,6 +305,59 @@ A frame with water draws the mirror view into the reflection atlas first and sen
 viewer's view (:doc:`reflections`). On a Radeon 8060S at 1280 by 720, a 200 m lake seen to the horizon with three shapes on its
 far shore takes 1.98 ms a frame on GL, 1.61 ms of it CPU, and a 3 m wide river 1.56 ms. The same lake takes 1.49 ms
 on WebGPU and the river 1.51 ms.
+
+.. _water-traced:
+
+Traced water
+~~~~~~~~~~~~
+
+On an ``api='vulkan'`` context whose device has ray queries over a table of textures, ``rayTracedWater`` (env
+``OPENGLCONTEXT_RAY_WATER=1``, off by default) draws each sheet in a pass of its own once the opaque surfaces are lit
+(``shaders/slang/water.slang``, ``passes/webgpuwater.py``). The sheet's vertices are moved by the wave field as before, and each pixel
+of it in front of the opaque depth takes its colour from:
+
+- What is under it. The lit opaque picture is read where the view ray bends at the surface (``refract``, at the ``ior`` of
+  the water's material, 1.33), unless that point is in front of the water or off the screen. The picture is then mixed with the
+  medium's own colour by Beer-Lambert absorption over the distance along the view ray from the sheet to the surface behind it: the
+  ``Medium``'s ``visibility`` (``MEDIA['water']``) is the distance in which green falls to a fiftieth, red goes sooner, and ``color`` is
+  what deep water becomes, as a multiple of the light that arrives at it. Water over open sky is the medium's colour.
+- What it reflects. A ray along the reflection of the rippled normal is traced against the frame's ray scene. A point of
+  the scene that was on the screen a frame ago takes the colour it had there, and any other is shaded where the ray meets it with
+  its material, the environment light and the frame's lights, as :ref:`traced reflections <vulkan-ray-reflections>` do. A ray that leaves
+  the scene reads the environment. The reflection is one ray a pixel at the rendered size, along the normal the ripple gives, so
+  the ripple breaks it up as it does a real one.
+- Fresnel's equation weighs the two: about 2 per cent of the light is reflected looking straight down and most of it across the
+  surface at a glance.
+- The highlights of the frame's lights on the rippled surface, each with a ray toward it where the light casts a traced shadow, and
+  the light they give the medium.
+- Caustics on what is under the water: the sun (the first directional light) is bent by the swell and ripple of the sheet, and
+  the light a point of the bed receives is that of a flat sheet divided by the area its patch of the surface has become, so crests
+  gather it into bright patterns that move with the waves. They are weighted by the style's ``caustics`` and fade with the water's
+  depth, and a point the sun does not reach, by a traced shadow, has none.
+- Foam where the water is shallower than 0.3 m, which is where the sheet meets the quay, a hull or a post: a pattern 0.4 m across that
+  drifts with the surface and thins with depth, lit by the environment and the lights.
+
+The result replaces the picture under the sheet, so the sheet is opaque to what is behind it and no blended draw is involved.
+The effect of a sheet is its own, whatever its ``waveStyle``; the water material's colour, transparency and planar reflector do
+not take part, and its roughness and index of refraction do.
+
+With the option on:
+
+- The sheet is no planar mirror, so a frame draws no mirror view for it: the second walk of the scene that
+  :doc:`reflections <reflections>` make for a sheet in view, and the copy of its result into the atlas, are not made. Mirrors that are
+  not water are drawn as before. Water that a mirror view or a zone probe sees is drawn blended and reflects the environment.
+- The sheet casts no shadow. The light that reaches what is under it is what the opaque surfaces were lit with.
+- The frame is drawn as linear HDR (``bloom``'s target), since the pass reads and writes that picture.
+
+Its limits:
+
+- A frame of several views or an X3D layer stack draws its water blended, as with the option off.
+- A camera under the surface sees no sheet. Fog from :func:`~OpenGLContext.scenegraph.water.submersion.submerge` still applies.
+- The picture under the water is read from the screen. Where the bent ray lands off the frame, or on something in front of the
+  sheet, the picture at the pixel's own place is read instead.
+- Skinned meshes, water and other shapes moved in their vertex stage are not in the ray scene, so they are not reflected, and a sheet
+  does not reflect another.
+- The medium is ``MEDIA['water']`` for every sheet; changing its fields changes them all.
 
 .. _media:
 
@@ -582,6 +642,26 @@ grass basin, with a jetty, a brazier and a campfire tagged as
 :ref:`particle effects <authored-particles>`.
 ``oglc-view tools/blender/demos/lakeside.glb`` opens it through its own camera.
 
+.. _water-demo-traced:
+
+Demo: a canal at dusk
+---------------------
+
+``oglc-water-demo`` opens a stone-walled canal at dusk on ``api='vulkan'``: cobbled quays over walls of dressed stone, brick houses
+with lit windows, a stone arch bridge strung with coloured bulbs, lamps along the quays and a moored boat with a varnished hull, a cabin and
+a lantern. The scenery is :mod:`OpenGLContext.bin.harbour`, built from :mod:`~OpenGLContext.scenegraph.surfaces` with the boat's hull
+lofted as a ``Geometry``; the sheet is a ``water_surface`` of a ``BREEZE`` style that the boat floats on, bobbing and rolling with the
+wave field (``wave_height`` and ``wave_normal``). The lights are the moon, four lamps, two coloured lights on the bridge and the
+boat's lantern: the eight a frame carries.
+
+.. code-block:: console
+
+   $ oglc-water-demo
+   $ oglc-water-demo --size 1280x720 --no-ray-water
+
+Walk with the arrow keys. The keys switch what draws the scene: ``w`` the water between traced and blended and planar-mirrored,
+``r`` the traced reflections, ``s`` the traced shadows, ``t`` temporal anti-aliasing and ``c`` a calm canal and a choppy one.
+
 Limits
 ------
 
@@ -592,9 +672,9 @@ Limits
 - No physics body. Buoyancy and drag code can read ``wave_height``; the object
   being moved decides what to do with it.
 
-- Water does not refract what is behind it. It is a blended :doc:`PBR <pbr>`
+- Blended water does not refract what is behind it. It is a :doc:`PBR <pbr>`
   material with an index of refraction of 1.33, which sets its reflectance;
-  the bed shows through its transparency undisplaced.
+  the bed shows through its transparency undisplaced. :ref:`Traced water <water-traced>` refracts it.
 
 - A volume is a box. To give a sloping river a medium, cut it into several
   boxes.
