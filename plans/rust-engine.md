@@ -208,3 +208,44 @@ Town, 4K from 1080p, all ray options, with the two settings that trade the pictu
 The town reaches 60 frames a second only with tiles refined at six times the default error and the river reflected without shadows;
 at the default quality it holds 49.  The 33 ms bound on the slowest 1% is not met in any of these (p99 42 to 53 ms).
 
+## Where the 4K frame goes, 2026-12-06
+
+Town walk at 3840x2160 shown from 1920x1080 (`OPENGLCONTEXT_TAA=taau`, `OPENGLCONTEXT_RENDER_SCALE=0.5`), all ray options, default tile
+error: 49.5 frames a second, median 17.2 ms, p99 53 ms, 223 of 2995 frames over 33 ms.  CPU median 15.0 ms; GPU median 16.3 ms.  The
+GPU time is the floor: with the CPU at zero the walk would still run at 61 frames a second with nothing slow.
+
+GPU, ms a frame at 1080p internal (1440p output, 720p internal, in brackets):
+
+| pass | 1080p | 720p | fixed part | per-pixel part |
+|---|---|---|---|---|
+| G-buffer prepass | 3.98 | 2.69 | 1.66 | 2.32 |
+| lit colour pass | 3.89 | 2.46 | 1.32 | 2.57 |
+| shadow mask | 1.51 | 0.72 | 0.09 | 1.42 |
+| reflection trace | 1.58 | 0.83 | 0 | 1.58 |
+| resolves (two 540p, one 4K) | 2.15 | 0.87 | 0 | 2.15 |
+
+Tried, with the result on GPU time:
+
+- image-based lighting off: G-buffer 3.98 to 3.68, colour pass 3.89 to 3.68.
+- texture LOD bias 3: 3.98 to 3.42 and 3.89 to 3.51; the passes are not bound by texture fetch.
+- `OPENGLCONTEXT_MAP_TABLE=0`: no change in any pass, so the texture table costs the GPU nothing.
+- tile error 32 in place of 16: frame 16.3 to 15.4 ms, 55.1 frames a second at the same quality of ray features.
+- a depth-only pass ahead of the G-buffer prepass (as the mirror views have): G-buffer 3.98 to 3.30 and a 0.95 ms depth pass,
+  so the frame is unchanged; overdraw is not what the prepass pays for.
+
+The G-buffer prepass and the lit colour pass each run the whole material (maps, image-based terms) on every visible pixel; the lit
+shader holds 144 vector registers.  The next GPU steps, by what they are expected to return:
+
+1. Light the surfaces from the G-buffer in one full-screen pass (the surface classes that need the forward shader stay forward):
+   removes the second material evaluation and the second geometry pass, 2 to 3 ms.
+2. The shadow mask at half resolution with a depth-aware upsample, about 1 ms.
+3. The reflection trace and its resolves at a lower rate under TAAU.
+
+CPU, the same walk, median ms a frame: prepare 6.7 (shape_draws 1.5, plan_shadows 2.0, upload_rays 1.1, plan_mirrors 0.9), prepass
+0.8, encode 1.4, screen space 1.35, overlay about 1, submit 0.35.  A frame over 33 ms is a tile arriving: `upload_rays` reaches 340 ms
+once, `shape_draws` and `plan_mirrors` 40 to 60 ms.
+
+Forest walk, same settings: 66.6 frames a second, p99 35 ms, 33 frames of 2666 over 33 ms.  GPU 9.2 ms, `draw_frame` 8.8 ms, so the
+rest of the 14 ms interval is outside the draw: the loop's idle phase (the benchmark's own per-frame teleport of the character
+through the physics world among it) takes 3.7 ms a frame.
+
