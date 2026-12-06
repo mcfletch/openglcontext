@@ -17,19 +17,20 @@ import numpy as np
 from OpenGLContext.passes import webgpuscene
 from OpenGLContext.scenegraph.light import DirectionalLight
 from OpenGLContext.passes.webgpurays import FrameRays
-from OpenGLContext.passes.webgpuscreenpass import DEPTH, ScreenPass
+from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, ScreenPass
 from OpenGLContext.render.device import (
     AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Frame, ShaderStages,
     Texture, TextureBinding, TextureFormat, TextureUsage,
 )
 
-__all__ = ['BIAS', 'GROUP', 'OWN_RAYS', 'REACH', 'RayShadows', 'ShadowMask', 'casting_mask', 'mark_sampled']
+__all__ = ['BIAS', 'FILTER_STEPS', 'GROUP', 'OWN_RAYS', 'REACH', 'RayShadows', 'SampledShadows', 'ShadowMask', 'casting_mask', 'mark_sampled']
 
 #: The bind group of the lit pipelines that trace, group 4: the ray scene, the block and the mask the shadow pass traced.
 GROUP = (
     BindingLayout(0, BindingKind.ACCELERATION_STRUCTURE, ShaderStages.FRAGMENT),
     BindingLayout(1, BindingKind.UNIFORM, ShaderStages.FRAGMENT),
     BindingLayout(2, BindingKind.TEXTURE_UNFILTERABLE, ShaderStages.FRAGMENT),
+    BindingLayout(3, BindingKind.TEXTURE_UNFILTERABLE, ShaderStages.FRAGMENT),
 )
 #: The shadow pass's own group: the ray scene, the block and the view's ``Frame`` block.
 _MASK_GROUP = (
@@ -100,9 +101,10 @@ class RayShadows:
         block[4:6] = (BIAS, REACH)
         self.block.write(block)
 
-    def bindings(self, mask: Texture) -> list[Any]:
-        """The bindings of :data:`GROUP`, ``mask`` the shadow mask the surfaces that read one read."""
-        return [AccelerationBinding(0, self.rays.scene), BufferBinding(1, self.block, size=_BLOCK_BYTES), TextureBinding(2, mask)]
+    def bindings(self, mask: Texture, sampled: Texture) -> list[Any]:
+        """The bindings of :data:`GROUP`: ``mask`` the shadow mask and ``sampled`` the filtered sampled shadows, which the surfaces that read them read."""
+        return [AccelerationBinding(0, self.rays.scene), BufferBinding(1, self.block, size=_BLOCK_BYTES), TextureBinding(2, mask),
+                TextureBinding(3, sampled)]
 
 
 class ShadowMask:
@@ -142,3 +144,76 @@ class ShadowMask:
                  + np.array([1.0 / size[0], 1.0 / size[1], 0.0, 0.0], np.float32).tobytes())
         self._pass.run(frame, (self._texture,), block, (depth,), further=self._group[1])
         return self._texture
+
+
+#: The bytes of the sampled shadow pass's ``SampleView`` block: a matrix and a vector.
+_SAMPLE_BYTES = 64 + 16
+#: The bytes of the filter's ``FilterView`` block: a matrix and two vectors.
+_FILTER_BYTES = 64 + 32
+#: The pixels between the taps of each step of the filter: four steps reach 15 pixels about a pixel.
+FILTER_STEPS = (1, 2, 4, 8)
+_SAMPLE_GROUP = (
+    BindingLayout(0, BindingKind.ACCELERATION_STRUCTURE, ShaderStages.FRAGMENT),
+    BindingLayout(1, BindingKind.UNIFORM, ShaderStages.FRAGMENT),
+    BindingLayout(2, BindingKind.UNIFORM, ShaderStages.FRAGMENT),
+    BindingLayout(3, BindingKind.STORAGE, ShaderStages.FRAGMENT),
+    BindingLayout(4, BindingKind.STORAGE, ShaderStages.FRAGMENT),
+)
+_TARGET = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
+
+
+class SampledShadows:
+    """The shadows of the lights that have no ray of their own, traced once for each 2 by 2 pixels and filtered, for a view's lit surfaces to read.
+
+    :meth:`run` records ``shaders/slang/rt_shadow_sampled.slang`` over the prepass's depth, then :data:`FILTER_STEPS` steps of
+    ``rt_shadow_filter.slang``; the answer is a texture, half the size of ``depth``, of the share of the light of the sampled lights that reaches
+    each pixel, in each colour channel, and the eye distance of the surface in its alpha.
+    """
+
+    def __init__(self, device: Device) -> None:
+        self._device = device
+        formats = (TextureFormat.RGBA16_FLOAT, TextureFormat.RGBA16_FLOAT)
+        self._sample = ScreenPass(device, 'rt_shadow_sampled', 'sample_fragment', formats, (DEPTH,), _SAMPLE_BYTES, further=_SAMPLE_GROUP)
+        # a pass writes its block once a frame, so each step of the filter is a pass of its own
+        self._filters = [ScreenPass(device, 'rt_shadow_filter', 'filter_fragment', (TextureFormat.RGBA16_FLOAT,), (DEPTH, COLOUR, COLOUR),
+                                    _FILTER_BYTES) for _ in FILTER_STEPS]
+        self._frame = device.create_buffer(BufferUsage.UNIFORM, webgpuscene.FRAME_BYTES)
+        self._textures: Optional[tuple[Texture, Texture, Texture]] = None
+        self._group: Optional[tuple[tuple[object, ...], BindGroup]] = None
+
+    def run(self, frame: Frame, depth: Texture, projection: np.ndarray, frame_block: bytes, shadows: RayShadows,
+            lights: Buffer, tiles: Buffer) -> Texture:
+        """Record the passes; the texture of the filtered shares, half the size of ``depth``.
+
+        ``projection`` is the row-vector projection the frame is drawn with, ``frame_block`` the view's ``Frame`` block, and ``lights`` and
+        ``tiles`` the frame's light buffer and tile buffer.
+        """
+        size = (depth.width, depth.height)
+        half = (max(1, (size[0] + 1) // 2), max(1, (size[1] + 1) // 2))
+        if self._textures is None or (self._textures[0].width, self._textures[0].height) != half:
+            self._textures = tuple(self._device.create_texture(*half, TextureFormat.RGBA16_FLOAT, _TARGET) for _ in range(3))  # type: ignore[assignment]  # three textures
+            self.release()
+        assert self._textures is not None
+        first, second, normals = self._textures
+        self._frame.write(frame_block)
+        key = (shadows.serial, lights, tiles)
+        if self._group is None or self._group[0] != key:
+            self._group = (key, self._sample.group([
+                AccelerationBinding(0, shadows.rays.scene), BufferBinding(1, shadows.block, size=_BLOCK_BYTES),
+                BufferBinding(2, self._frame, size=webgpuscene.FRAME_BYTES), BufferBinding(3, lights), BufferBinding(4, tiles)]))
+        inverse = webgpuscene.matrix_bytes(np.linalg.inv(np.asarray(projection, dtype=np.float64)))
+        texel = np.array([1.0 / size[0], 1.0 / size[1], 0.0, 0.0], np.float32).tobytes()
+        self._sample.run(frame, (first, normals), inverse + texel, (depth,), further=self._group[1])
+        source, target = first, second
+        for each, step in zip(self._filters, FILTER_STEPS, strict=True):
+            block = inverse + texel + np.array([step, 0.0, 0.0, 0.0], np.float32).tobytes()
+            each.run(frame, (target,), block, (depth, source, normals))
+            source, target = target, source
+        return source
+
+    def release(self) -> None:
+        """Forget the bind groups, which hold the textures they were made for."""
+        self._sample.release()
+        for each in self._filters:
+            each.release()
+        self._group = None

@@ -12,6 +12,32 @@
 #include "_ray_shadow.slang"
 [[vk::binding(1, 4)]] ConstantBuffer<RayShadows> ray_shadows;
 [[vk::binding(2, 4)]] Texture2D<float4> shadow_mask;
+// The filtered shares of the light of the sampled lights that reach each pixel (rt_shadow_sampled.slang), where SHADOW_MASK is 1.
+[[vk::binding(3, 4)]] Texture2D<float4> sampled_shadow;
+
+// The share of the light of the sampled lights that reaches the pixel at `pixel` (target pixels, rows from the top) of eye distance `z`.  The
+// shares are at half the size of the frame, each standing for the corner of a 2 x 2 block (the last row of it), so the pixel takes the four
+// nearest, weighted by how near they are and how near in distance from the eye.
+float3 filtered_sampled_shadow(float2 pixel, float z) {
+    uint width, height;
+    sampled_shadow.GetDimensions(width, height);
+    int2 limit = int2(int(width), int(height)) - int2(1);
+    float2 at = float2(floor(pixel.x) * 0.5, (floor(pixel.y) - 1.0) * 0.5);
+    int2 base = int2(floor(at));
+    float2 f = at - float2(base);
+    float3 sum = float3(0.0);
+    float total = 0.0;
+    for (int dy = 0; dy < 2; dy++) {
+        for (int dx = 0; dx < 2; dx++) {
+            float4 found = sampled_shadow.Load(int3(clamp(base + int2(dx, dy), int2(0), limit), 0));
+            if (found.a <= 0.0) continue;
+            float w = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y) * exp(-abs(found.a - z) / (0.03 * z + 0.02)) + 1e-5;
+            sum += w * found.rgb;
+            total += w;
+        }
+    }
+    return total > 1e-4 ? sum / total : float3(1.0);
+}
 
 // How much of light `index` reaches the surface at `eye` (eye space): 0 where something is between them.
 float traced_shadow(uint index, float3 eye, float3 normal) {
@@ -30,87 +56,6 @@ float traced_shadow(uint index, float3 eye, float3 normal) {
     return ray_to_light(view_light(index), frame.eye_to_world, eye, normal, ray_shadows.reach.x, ray_shadows.reach.y);
 }
 
-// How much of a sampled light reaches the surface at `eye`: one ray toward a point of its source, placed by the pixel and the frame.
-float sampled_visibility(Light light, float3 eye, float3 normal, float2 pixel, uint salt) {
-    float2 noise = sample_noise(uint2(pixel), ray_shadows.casting.y, salt);
-    return ray_to_source(light, frame.eye_to_world, eye, normal, ray_shadows.reach.x, ray_shadows.reach.y, noise);
-}
-
-// The sampled lights that reach a pixel are shadowed as they are met.  The TOP_LIGHTS strongest each have a ray of their own, so that
-// the lights that decide the pixel's colour are not noise; the rest are one choice, made as they are met (weighted reservoir
-// sampling), whose ray stands for all of them.  A light is kept in the choice in place of the one held with the chance of its weight
-// in the sum so far, and a light that a stronger one displaces from the strongest is offered to the choice then.  `diffuse` and
-// `specular` are what a light gives the pixel before its shadow.
-static const uint TOP_LIGHTS = 2u;
-
-struct SampledChoice {
-    float total;
-    float weight;
-    uint index;
-    float3 diffuse;
-    float3 specular;
-    float top_weight[TOP_LIGHTS];
-    uint top_index[TOP_LIGHTS];
-    float3 top_diffuse[TOP_LIGHTS];
-    float3 top_specular[TOP_LIGHTS];
-};
-
-SampledChoice no_choice() {
-    SampledChoice none = {};
-    return none;
-}
-
-void offer_to_choice(inout SampledChoice choice, uint index, float weight, float3 diffuse, float3 specular, float2 pixel) {
-    choice.total += weight;
-    if (sample_noise(uint2(pixel), ray_shadows.casting.y, index + 0x9e3779b9u).x * choice.total < weight) {
-        choice.weight = weight;
-        choice.index = index;
-        choice.diffuse = diffuse;
-        choice.specular = specular;
-    }
-}
-
-void offer_light(inout SampledChoice choice, uint index, float weight, float3 diffuse, float3 specular, float2 pixel) {
-    if (weight <= 0.0) return;
-    uint weakest = 0u;
-    for (uint t = 1u; t < TOP_LIGHTS; t++) {
-        if (choice.top_weight[t] < choice.top_weight[weakest]) weakest = t;
-    }
-    if (weight > choice.top_weight[weakest]) {
-        if (choice.top_weight[weakest] > 0.0) {
-            offer_to_choice(choice, choice.top_index[weakest], choice.top_weight[weakest], choice.top_diffuse[weakest],
-                            choice.top_specular[weakest], pixel);
-        }
-        choice.top_weight[weakest] = weight;
-        choice.top_index[weakest] = index;
-        choice.top_diffuse[weakest] = diffuse;
-        choice.top_specular[weakest] = specular;
-    } else {
-        offer_to_choice(choice, index, weight, diffuse, specular, pixel);
-    }
-}
-
-// What the shadows of the sampled lights take from the sums of the unshadowed lights: each of the strongest lights' share where its
-// ray meets something, and the chosen light's share scaled up to stand for the rest where its does.
-struct Blocked {
-    float3 diffuse;
-    float3 specular;
-};
-
-Blocked choice_blocked(SampledChoice choice, float3 eye, float3 normal, float2 pixel) {
-    Blocked blocked = {};
-    for (uint t = 0u; t < TOP_LIGHTS; t++) {
-        if (choice.top_weight[t] <= 0.0) continue;
-        float shut = 1.0 - sampled_visibility(view_light(choice.top_index[t]), eye, normal, pixel, choice.top_index[t]);
-        blocked.diffuse += choice.top_diffuse[t] * shut;
-        blocked.specular += choice.top_specular[t] * shut;
-    }
-    if (choice.total > 0.0) {
-        float shut = (1.0 - sampled_visibility(view_light(choice.index), eye, normal, pixel, choice.index)) * choice.total / choice.weight;
-        blocked.diffuse += choice.diffuse * shut;
-        blocked.specular += choice.specular * shut;
-    }
-    return blocked;
-}
+#include "_sampled_choice.slang"
 
 #endif

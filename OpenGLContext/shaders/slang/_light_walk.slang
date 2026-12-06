@@ -1,0 +1,49 @@
+// Which lights a fragment is shaded by: all of its view's, or those of its tile (webgpulights.py).  A module declares `frame` (_frame.slang),
+// `light_list` and `tile_lists` and then includes this.
+#ifndef OGLC_LIGHT_WALK
+#define OGLC_LIGHT_WALK
+
+// The side of a tile in pixels (webgpulights.TILE).  A view's tile lists start with a word for the first light of each tile and one past
+// the last, counted from the view's first word, `light_info.y`, and the lights of each tile follow in turn.
+static const uint TILE_SIZE = 32u;
+static const uint NO_TILES = 0xFFFFFFFFu;
+
+// The lights a fragment is shaded by: all of its view's in order, or the list of the tile it is in.
+struct LightWalk {
+    uint count;
+    uint list;
+};
+
+LightWalk walk_lights(float2 pixel) {
+    LightWalk walk;
+    walk.list = NO_TILES;
+    walk.count = uint(frame.display.w + 0.5);
+    if (frame.light_info.y != NO_TILES) {
+        uint2 tile = uint2(max(pixel - frame.area.xy, float2(0.0)) / float(TILE_SIZE));
+        uint2 last = uint2(max(ceil(frame.area.zw / float(TILE_SIZE)), float2(1.0))) - uint2(1u);
+        tile = min(tile, last);
+        uint at = frame.light_info.y + tile.y * frame.light_info.z + tile.x;
+        uint start = tile_lists[at];
+        walk.list = frame.light_info.y + start;
+        walk.count = tile_lists[at + 1u] - start;
+    }
+    return walk;
+}
+
+// The index among the view's lights of the `k`th light of the walk.
+uint walk_index(LightWalk walk, uint k) {
+    if (walk.list == NO_TILES) return k;
+    return tile_lists[walk.list + k];
+}
+
+Light view_light(uint index) {
+    return light_list[frame.light_info.x + index];
+}
+
+// Whether the draw's light scope leaves light `index` off it: the scope is a bit for each of the first 16 lights (webgpulights.SCOPED_LIGHTS),
+// the bits above them being the texture projectors'.
+bool scoped_out(uint lights_off, uint index) {
+    return index < 16u && (lights_off & (1u << index)) != 0u;
+}
+
+#endif

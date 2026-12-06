@@ -1243,7 +1243,10 @@ class WebGPUPass:
         self._lit_gbuffer = False
         self._counting = None
         self._mask_read = None
+        self._sampled_read = None
         self._shadow_mask: Optional[webgpurayshadows.ShadowMask] = None
+        self._sampled_prepass: Optional[Texture] = None
+        self._sampled_shadows: Optional[webgpurayshadows.SampledShadows] = None
         #: The occlusion queries of the mirror surfaces, how many of their answers have been read, and what they found:
         #: whether anything of each shape showed.  The shapes the frame being encoded counts, None while none are, and
         #: the camera and places of the last frame that asked for one more to hear of a hidden mirror.
@@ -1501,6 +1504,8 @@ class WebGPUPass:
         self._depth_only = self._primed = self._lit_gbuffer = False
         #: The shadow mask the colour passes being encoded read, None while none are.
         self._mask_read: Optional[Texture] = None
+        #: The filtered sampled shadows the surfaces of the prepass read, None where the frame has none.
+        self._sampled_read: Optional[Texture] = None
         self._reading_depth = self._reading_backdrop = self._reading_scatter = self._reading_atlas = None
         self._shadow_slot = self._shadow_off_slot
 
@@ -1634,7 +1639,7 @@ class WebGPUPass:
                 else:
                     sampling = step.kind == 'sampled'
                     self._reading_depth = depth if sampling else None
-                    self._masking, self._mask_read = prepassed, mask
+                    self._masking, self._mask_read, self._sampled_read = prepassed, mask, self._sampled_prepass if prepassed else None
                     try:
                         draws = _over_prepass(step.draws) if prepassed else step.draws
                         lit = [each for each in draws if each.prepassed and each.kind == 'mesh'] if prepassed and first else []
@@ -1656,7 +1661,7 @@ class WebGPUPass:
                                     self.encode(device, encoder, after, plan.frame_slot, maps, cubes, backwards=prepassed)
                     finally:
                         self._reading_depth = None
-                        self._masking, self._mask_read = False, None
+                        self._masking, self._mask_read, self._sampled_read = False, None, None
                 first = False
         self._reading_backdrop = None
         self._reading_scatter = None
@@ -5724,7 +5729,14 @@ class WebGPUPass:
         if self._shadow_mask is None:
             self._shadow_mask = webgpurayshadows.ShadowMask(device)
         assert self._rays is not None
-        return self._shadow_mask.run(frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights)
+        mask = self._shadow_mask.run(frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights)
+        self._sampled_prepass = None
+        if bool(plan.view_lights.rows[:, 22].any()):
+            if self._sampled_shadows is None:
+                self._sampled_shadows = webgpurayshadows.SampledShadows(device)
+            self._sampled_prepass = self._sampled_shadows.run(
+                frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights, self._light_store.tiles)
+        return mask
 
     def encode_lit_gbuffer(self, device: Device, frame: Frame, plan: _Planned, target: Texture, depth: Texture, draws: list[_Draw],
                            maps: Texture, cubes: Texture, rect: Optional[tuple[int, int, int, int]], backwards: bool) -> None:
@@ -6067,8 +6079,9 @@ class WebGPUPass:
             if self._traced:
                 assert self._rays is not None
                 mask = self._mask_read or self.white(device)
+                sampled = self._sampled_read or self.white(device)
                 found.append((4, self.group_for(
-                    device, pipeline, 4, ('rays', kind, self._rays.serial, mask), functools.partial(self._rays.bindings, mask)), ()))
+                    device, pipeline, 4, ('rays', kind, self._rays.serial, mask, sampled), functools.partial(self._rays.bindings, mask, sampled)), ()))
             if draw.tabled:
                 assert self._map_table is not None
                 found.append((5 if self._traced else 4, self._map_table.group(pipeline, 5 if self._traced else 4), ()))

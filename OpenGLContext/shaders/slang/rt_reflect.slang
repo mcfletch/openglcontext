@@ -174,7 +174,7 @@ struct LitPoint {
 
 // A hit with at most this many lights is lit by all of them; one with more by a few chosen among them by their strength at the hit.
 static const uint EXACT_LIGHTS = 8u;
-static const uint LIGHT_SAMPLES = 4u;
+static const uint LIGHT_SAMPLES = 8u;
 
 // What light `index` gives the point, its own ray tested where it has one or is sampled.
 float3 light_term(Light light, uint index, LitPoint p) {
@@ -209,33 +209,32 @@ float light_weight(Light light, uint index, LitPoint p) {
     return max(max(light.color.r, light.color.g), light.color.b) * light.kind.y * attenuation * n_dot_l;
 }
 
-// The point lit by LIGHT_SAMPLES of the `count` lights, each chosen with the chance of its weight in the sum of them all and counted
-// for the lights it stands for: the sum is the lights' with the noise of the choice, which the frames of the reflection's own
-// accumulation average out.
+// The pixel whose ray this is, which the lights of a hit are chosen for.
+static uint2 hit_pixel = uint2(0u, 0u);
+
+// The point lit by LIGHT_SAMPLES of the `count` lights, chosen by systematic sampling of their weights: one number from 0 to 1, spread
+// evenly among the neighbouring pixels, places LIGHT_SAMPLES targets at equal steps along the sum of the weights, and the light each falls
+// in is counted for the share of the sum it stands for.  A light that carries several targets is lit once.  Where the lights that matter
+// are few the sum is the lights' own; where they are many it is a sample of them whose error the filter and the frames average out.
 float3 sampled_light_terms(uint count, LitPoint p) {
-    uint chosen[LIGHT_SAMPLES];
-    float weights[LIGHT_SAMPLES];
     float total = 0.0;
-    for (uint r = 0u; r < LIGHT_SAMPLES; r++) {
-        chosen[r] = 0u;
-        weights[r] = 0.0;
-    }
-    uint2 cell = uint2(asuint(p.position.x * 64.0), asuint(p.position.z * 64.0));
-    for (uint i = 0u; i < count; i++) {
+    for (uint i = 0u; i < count; i++) total += light_weight(light_list[frame.light_info.x + i], i, p);
+    if (total <= 0.0) return float3(0.0);
+    float start = sample_noise(hit_pixel, ray_view.casting.y, 0u).x;
+    float step = total / float(LIGHT_SAMPLES);
+    float run = 0.0;
+    uint placed = 0u;
+    float3 sum = float3(0.0);
+    for (uint i = 0u; i < count && placed < LIGHT_SAMPLES; i++) {
         float weight = light_weight(light_list[frame.light_info.x + i], i, p);
         if (weight <= 0.0) continue;
-        total += weight;
-        for (uint r = 0u; r < LIGHT_SAMPLES; r++) {
-            if (sample_noise(cell, ray_view.casting.y, i * LIGHT_SAMPLES + r).x * total < weight) {
-                chosen[r] = i;
-                weights[r] = weight;
-            }
+        run += weight;
+        uint hits = 0u;
+        while (placed < LIGHT_SAMPLES && (float(placed) + start) * step <= run) {
+            hits++;
+            placed++;
         }
-    }
-    float3 sum = float3(0.0);
-    for (uint r = 0u; r < LIGHT_SAMPLES; r++) {
-        if (weights[r] <= 0.0) continue;
-        sum += light_term(light_list[frame.light_info.x + chosen[r]], chosen[r], p) * (total / (weights[r] * float(LIGHT_SAMPLES)));
+        if (hits > 0u) sum += light_term(light_list[frame.light_info.x + i], i, p) * (float(hits) * step / weight);
     }
     return sum;
 }
@@ -321,6 +320,7 @@ float4 trace_fragment(Screen input) : SV_Target {
     float3 p = view_position(ssr.inverse_projection, (float2(pixel) + 0.5) * ssr.sizes.xy, depth);
     float3 incident = normalize(p);
     float2 frag_pos = float2(input.clip.x, float(half_height) - input.clip.y);
+    hit_pixel = uint2(input.clip.xy);
     float3 r = sample_reflection(incident, n, roughness, frag_pos, ssr.params.z);
     if (dot(r, n) <= 0.0) return float4(0.0);
 
@@ -373,6 +373,6 @@ float4 trace_fragment(Screen input) : SV_Target {
     }
     // Bright samples are clamped so a firefly does not compound through the frame to frame loop.
     float luminance = dot(radiance, float3(0.2126, 0.7152, 0.0722));
-    radiance = radiance * min(1.0, 32.0 / max(luminance, 1e-4));
+    radiance = radiance * min(1.0, 12.0 / max(luminance, 1e-4));
     return float4(radiance, 1.0);
 }

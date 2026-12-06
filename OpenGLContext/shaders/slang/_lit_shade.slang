@@ -349,6 +349,9 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     uint count = GBUFFER_ONLY != 0u ? 0u : walk.count;
 #if RAY_SHADOWS
     SampledChoice sampled = no_choice();
+    // What the sampled lights give the surface before their shadow, where the pixel's sampled shadows are the filtered ones.
+    float3 sampled_diffuse = float3(0.0);
+    float3 sampled_specular = float3(0.0);
 #endif
     for (uint k = 0u; k < count; k++) {
         uint i = walk_index(walk, k);
@@ -436,14 +439,27 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
 #if RAY_SHADOWS
         // A light with no ray of its own is lit whole above and offered to the choice, which takes its share of the sums away
         // where the ray toward the light the choice holds meets something.
-        if (light.spot.z > 0.5) offer_light(sampled, i, dot(diffuse * radiance + spec * radiance, float3(0.3, 0.59, 0.11)),
-                                            diffuse * radiance, spec * radiance, input.clip.xy);
+        if (light.spot.z > 0.5) {
+            if (SHADOW_MASK != 0u) {
+                sampled_diffuse += diffuse * radiance;
+                sampled_specular += spec * radiance;
+            } else {
+                offer_light(sampled, i, dot(diffuse * radiance + spec * radiance, float3(0.3, 0.59, 0.11)),
+                            diffuse * radiance, spec * radiance, input.clip.xy);
+            }
+        }
 #endif
     }
 #if RAY_SHADOWS
-    Blocked blocked = choice_blocked(sampled, input.eye, seen_normal, input.clip.xy);
-    diffuse_sum = max(diffuse_sum - blocked.diffuse, float3(0.0));
-    specular_sum = max(specular_sum - blocked.specular, float3(0.0));
+    if (SHADOW_MASK != 0u) {
+        float3 reaching = filtered_sampled_shadow(input.clip.xy, -input.eye.z);
+        diffuse_sum = max(diffuse_sum - sampled_diffuse * (float3(1.0) - reaching), float3(0.0));
+        specular_sum = max(specular_sum - sampled_specular * (float3(1.0) - reaching), float3(0.0));
+    } else {
+        Blocked blocked = choice_blocked(sampled, input.eye, seen_normal, input.clip.xy);
+        diffuse_sum = max(diffuse_sum - blocked.diffuse, float3(0.0));
+        specular_sum = max(specular_sum - blocked.specular, float3(0.0));
+    }
 #endif
 
     // The environment: the reflection of the sky bends toward the anisotropy bitangent.

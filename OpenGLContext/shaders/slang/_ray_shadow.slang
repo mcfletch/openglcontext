@@ -3,6 +3,7 @@
 // after declaring `RaytracingAccelerationStructure ray_scene`.
 #ifndef OGLC_RAY_SHADOW
 #define OGLC_RAY_SHADOW
+#include "_gradient_noise.slang"
 
 struct RayShadows {
     // x: the lights that cast a traced shadow of their own, a bit each of the first 32, y: the frame's number, which the choice
@@ -48,17 +49,27 @@ float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal
     return query.CommittedStatus() == COMMITTED_NOTHING ? 1.0 : 0.0;
 }
 
-// The light a sampled shadow is traced toward is chosen with the pixel, the frame and the light: a PCG hash, two numbers from 0 to 1.
+// An independent number from 0 to 1 for a pixel, frame and `salt`: a PCG hash, for the choices made one light after another as a pixel's
+// lights are met.
 uint pcg_hash(uint v) {
     uint state = v * 747796405u + 2891336453u;
     uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
     return (word >> 22u) ^ word;
 }
 
+float independent_noise(uint2 pixel, uint seed, uint salt) {
+    return float(pcg_hash(pixel.x + pcg_hash(pixel.y + pcg_hash(seed + pcg_hash(salt)))) >> 8) * (1.0 / 16777216.0);
+}
+
+// The point of a light's source a ray is aimed at, and the light a pixel's sampled shadow is traced toward, are chosen from numbers that
+// are uniform over the pixels and spread evenly among neighbouring ones: interleaved gradient noise, which `seed` moves from frame to
+// frame, turned by a different fraction of a turn for each `salt` (the golden ratio's, and the plastic number's for the second number).
 float2 sample_noise(uint2 pixel, uint seed, uint salt) {
-    uint h = pcg_hash(pixel.x + pcg_hash(pixel.y + pcg_hash(seed + pcg_hash(salt))));
-    uint g = pcg_hash(h);
-    return float2(float(h >> 8) * (1.0 / 16777216.0), float(g >> 8) * (1.0 / 16777216.0));
+    float2 moved = float2(pixel) + 5.588238 * float(seed & 63u);
+    float turn = float(salt & 4095u);
+    float x = frac(gradient_noise(moved) + 0.6180339887 * turn);
+    float y = frac(gradient_noise(moved + float2(37.0, 17.0)) + 0.7548776662 * turn);
+    return float2(x, y);
 }
 
 // As ray_to_light, toward a point of the light's source: a point of the disc of the light's source radius (Light.spot.w) that

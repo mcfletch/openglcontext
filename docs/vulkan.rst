@@ -187,15 +187,29 @@ With ``rayTracedShadows`` on, the first 8 lights that cast, directional lights f
 their own, the first four from the shadow mask. Every other point or spot light that casts has a sampled shadow, which costs a
 fixed number of rays a pixel however many lights reach it.
 
-A pixel weighs the lights of its tile as it shades them, by the brightness of each light's unshadowed contribution there
-(``shaders/slang/_lit_rays.slang``). The two brightest (``TOP_LIGHTS``) trace a ray each. The others are one choice, made as they are
-met by weighted reservoir sampling, and one ray goes to the light chosen. Where that ray meets something, the chosen light's contribution,
-scaled up to stand for all the others, is taken from the sum. The expected value is the sum with a ray for each light. A pixel that none of
-the traced rays is blocked at has no noise, and where one is, the choice changes each frame, so ``temporalAA`` averages it out. Without
-``temporalAA`` a still frame shows the noise.
+A view that draws a prepass (one view, with shadows traced) traces the sampled shadows once a pixel after it, in a pass of their own
+(``shaders/slang/rt_shadow_sampled.slang``), and filters them. The pass weighs the lights of the pixel's tile by the brightness each gives
+the pixel without its material, from the normal of the triangle (found from the depth about the pixel, as the shadow mask finds it). The
+two brightest (``TOP_LIGHTS``) trace a ray each. The others are one choice, made by the inverse of their summed weights at a number that
+is spread evenly among neighbouring pixels (interleaved gradient noise, moved by the frame's number), and one ray goes to the light chosen,
+its share scaled up to stand for all the others. The pass writes, in each colour channel, the share of the light of the sampled lights that
+is not blocked, and the pixel's normal.
 
-For 12 lights of 3 m reach over boxes, each sampled, the mean difference from a ray for each light is 1.0 levels of 255 for one frame and
-0.17 for the mean of 32 frames.
+The shares are filtered by four steps of an a-trous filter (``rt_shadow_filter.slang``, taps 1, 2, 4 and 8 pixels apart, 3 by 3 each),
+which weigh a neighbour by its distance from the pixel's plane, by how alike its normal is, and by how far its share is from the pixel's against
+how far the two can be by chance, so that it averages pixels of one surface and none across an edge, and keeps an edge that the traced rays
+found with no chance in it. How far a share can be by chance is half the share of the light that is in the lights traced by one ray for all of them
+and in those with an area, which the pass writes with the normal. The lit surface then takes from the light its sampled lights give it the share the filtered pixel says is blocked, in each
+colour channel. A share is a ratio, so the filter does not blur the surface's texture. The expected value is the sum with a ray for each
+light; one frame of the filtered shares differs from the mean of many frames by 0.3 levels of 255, where one frame of the unfiltered ones differs
+by 13 (40 bulbs and a neon strip over a column and a rough floor, ``tests/unit/test_vulkan_light_noise.py``), and the mean of the frames
+is within 2 levels of a ray for each of 28 lights. The mean of the frames is within 3.5 levels of 255 of a ray for each of 12 lights over a 192 by 144 picture, which the filter
+softens at the edges of shadows where several lights, each a share of the light, are blocked in turn. The shadows of the first 8 lights,
+which have rays of their own, are not filtered.
+
+Surfaces that have no prepass (the views of mirrors and generated textures, blended and transmissive surfaces) trace their sampled shadows as
+they are shaded, as one choice made light by light for each pixel, with the noise of one ray a pixel and no filter; the temporal resolve averages it.
+The filtered shadows ignore a draw's light scope.
 
 A light with a source radius (``LightRecord.source_radius``, which :ref:`emissive lights <vulkan-emissive-lights>` set) has its ray aimed
 at a random point of a disc of that radius facing the surface, so its shadow is soft, and what lies within the radius of the light does not
@@ -292,7 +306,12 @@ Limits of a hit that is shaded where the ray meets it:
   screen.
 * The textures of the surfaces of one frame beyond 1,023 are left out, which the
   log reports.
-* A rough surface that reflects a small bright light shows grain.
+* A rough surface that reflects a small bright light shows grain where one ray in a few finds it. The filter holds a ray far brighter than
+  the rays about it (twice their mean brightness and a little) to a share of its weight that falls with the square of the excess, over a
+  radius that grows with roughness (3, 5 and 7 rays across at half the size of the frame); a small bright light seen in a rough lobe is
+  smoothed and a little dimmer for it.
+* The lights of a hit with more than 8 lights are 8 chosen by systematic sampling of their weights, one number a pixel spread
+  evenly among neighbouring pixels, so that where the lights that matter are 8 or fewer the sum is theirs.
 
 On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
 camera, with no reflections, screen-space and traced:

@@ -132,12 +132,12 @@ class TestSampledShadows:
         return scenes.lit_floor(scenes.lamps(count, side=10.0, radius=3.0, intensity=1.2))
 
     def test_the_lights_past_the_rays_of_their_own_are_sampled_and_the_picture_converges_to_theirs(self, monkeypatch):
-        """With a ray for each light and with one for none, the mean of the frames agrees."""
-        size = (96, 72)
-        own = mean_of(self.occluded(), 24, size=size, rayTracedShadows=True)
+        """With a ray for each light and with one for none, filtered, the mean of the frames agrees but for the softness of the filter."""
+        size = (192, 144)
+        own = mean_of(self.occluded(), 12, size=size, rayTracedShadows=True)
         monkeypatch.setattr(webgpurayshadows, 'OWN_RAYS', 0)
-        sampled = mean_of(self.occluded(), 24, size=size, rayTracedShadows=True)
-        assert np.abs(own - sampled).mean() < 1.0, np.abs(own - sampled).mean()
+        sampled = mean_of(self.occluded(), 12, size=size, rayTracedShadows=True)
+        assert np.abs(own - sampled).mean() < 3.5, np.abs(own - sampled).mean()
 
     def test_a_frame_of_sampled_shadows_differs_from_the_next_by_the_choice_made_again(self, monkeypatch):
         monkeypatch.setattr(webgpurayshadows, 'OWN_RAYS', 0)
