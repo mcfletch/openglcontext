@@ -1588,6 +1588,8 @@ class Device(abc.ABC):
     ray_queries: bool = False
     #: The most textures a ``TEXTURE_TABLE`` slot holds, indexed by any value a shader computes; 0 where the device binds no table.
     texture_table_size: int = 0
+    #: Whether :meth:`generate_mipmaps` makes a texture's mip levels on the device.
+    generates_mipmaps: bool = False
 
     @property
     def lost(self) -> Optional[str]:
@@ -1665,6 +1667,15 @@ class Device(abc.ABC):
         ``region`` is ``(x, y, width, height)`` of the level to read, the whole level where it is None.
         8-bit formats read as ``uint8``, float formats as ``float32`` and 32-bit integer formats as ``uint32``.
         """
+
+    def generate_mipmaps(self, texture: Texture) -> None:
+        """Fill every mip level of ``texture`` below the first, in every layer, each from the level above through a linear filter.
+
+        The levels are made ahead of the next frame submitted, from what has been written to level 0 by then.
+        :class:`DeviceUnavailable` where :attr:`generates_mipmaps` is False; ``ValueError`` for a 3D or a depth
+        texture, or one of a format the device cannot filter into.
+        """
+        raise DeviceUnavailable('this device makes no mip levels')
 
     def create_ray_scene(self) -> RayScene:
         """A scene for shaders to trace rays against; :class:`DeviceUnavailable` where :attr:`ray_queries` is False."""

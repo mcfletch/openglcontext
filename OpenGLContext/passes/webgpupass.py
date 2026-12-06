@@ -252,6 +252,26 @@ class _Bloom:
                      device.create_texture(*self.half, HDR_FORMAT, usage))
 
 
+def picture_texture(device: Device, pictures: Sequence[np.ndarray], mips: bool, layers: int = 0, cube: bool = False) -> Texture:
+    """A device texture holding ``pictures``, one a layer and all of one size, with every mip level where ``mips``.
+
+    The levels are made by the device where it makes them, and by :func:`~OpenGLContext.passes.webgpuscene.mip_chain` where it does not.
+    """
+    height, width = pictures[0].shape[:2]
+    levels = max(width, height).bit_length() if mips else 1
+    made = device.create_texture(width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+                                 layers=layers, cube=cube, mip_levels=levels)
+    for layer, picture in enumerate(pictures):
+        if levels > 1 and not device.generates_mipmaps:
+            for level, data in enumerate(webgpuscene.mip_chain(picture)):
+                made.write(data, level=level, layer=layer)
+        else:
+            made.write(picture, layer=layer)
+    if levels > 1 and device.generates_mipmaps:
+        device.generate_mipmaps(made)
+    return made
+
+
 def color_format_of(texture: Texture) -> TextureFormat:
     """The format of a colour target."""
     return texture.format
@@ -4228,13 +4248,7 @@ class WebGPUPass:
         held = self._layer_textures.get(node)
         if held is not None and held[0] == key:
             return held[1]
-        chains = [webgpuscene.mip_chain(face) if mips else [face] for face in rgba]
-        side = rgba[0].shape[0]
-        made = device.create_texture(side, side, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
-                                     layers=6, mip_levels=len(chains[0]), cube=True)
-        for layer, chain in enumerate(chains):
-            for level, data in enumerate(chain):
-                made.write(data, level=level, layer=layer)
+        made = picture_texture(device, rgba, mips, layers=6, cube=True)
         self._layer_textures[node] = (key, made)
         return made
 
@@ -4293,14 +4307,7 @@ class WebGPUPass:
                     for channel, (_, texels) in found.items())
         held_array = self._extension_arrays.get(key)
         if held_array is None:
-            chains = [webgpuscene.mip_chain(picture) for picture in pictures]
-            height, width = pictures[0].shape[:2]
-            made = device.create_texture(
-                width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
-                layers=len(pictures), mip_levels=len(chains[0]))
-            for layer, chain in enumerate(chains):
-                for level, data in enumerate(chain):
-                    made.write(data, level=level, layer=layer)
+            made = picture_texture(device, pictures, True, layers=len(pictures))
             held_array = self._extension_arrays[key] = made
         state = webgpuscene.sampler_state(first, tuple(pictures[0].shape[1::-1]))
         return layers, (held_array, self.sampler_for(device, state))
@@ -4495,7 +4502,7 @@ class WebGPUPass:
     def texture_for(self, device: Device, node: Any, texels: np.ndarray, mips: bool = True) -> Texture:
         """``node``'s texture on the device, made again when its texels change.
 
-        With ``mips`` the texture has every mip level, made by :func:`~OpenGLContext.passes.webgpuscene.mip_chain`.  The texels are known
+        With ``mips`` the texture has every mip level (:func:`picture_texture`).  The texels are known
         by their shape and a digest, so the pass holds no copy of the picture.
         """
         key = (texels.shape, hashlib.blake2b(np.ascontiguousarray(texels), digest_size=16).digest())
@@ -4509,14 +4516,7 @@ class WebGPUPass:
     @staticmethod
     def upload_texture(device: Device, texels: np.ndarray, mips: bool) -> Texture:
         """A device texture of ``texels``, with its mip levels where ``mips``."""
-        height, width = texels.shape[:2]
-        levels = webgpuscene.mip_chain(texels) if mips else [texels]
-        made = device.create_texture(
-            width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
-            mip_levels=len(levels))
-        for level, data in enumerate(levels):
-            made.write(data, level=level)
-        return made
+        return picture_texture(device, [texels], mips)
 
     def sampler_for(self, device: Device, state: Optional[webgpuscene.SamplerState]) -> Sampler:
         """The sampler of ``state`` (see :func:`~OpenGLContext.passes.webgpuscene.sampler_state`); repeating and linear for None."""

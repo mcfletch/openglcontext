@@ -496,6 +496,34 @@ class VulkanDevice(Device):
         self.own(owner, _destroyer(vk.vkDestroyShaderModule, self.handle, module))
         return module
 
+    generates_mipmaps = True
+
+    def generate_mipmaps(self, texture: Texture) -> None:
+        self.alive()
+        assert isinstance(texture, VulkanTexture)
+        if texture.depth or texture.format.is_depth:
+            raise ValueError('a %s texture has no levels to make' % ('3D' if texture.depth else 'depth',))
+        needed = (vk.VK_FORMAT_FEATURE_BLIT_SRC_BIT | vk.VK_FORMAT_FEATURE_BLIT_DST_BIT
+                  | vk.VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
+        found = vk.vkGetPhysicalDeviceFormatProperties(self.physical, texture.vk_format)
+        if found.optimalTilingFeatures & needed != needed:
+            raise ValueError('the device does not filter a %s texture into another' % (texture.format.value,))
+        uploads = self.timeline.uploads()
+        reading, writing = vk.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+        for level in range(1, texture.mip_levels):
+            self.transition(uploads, texture, texture.resting, reading, level=level - 1)
+            self.transition(uploads, texture, texture.resting, writing, level=level)
+            sides = [vk.VkOffset3D(*texture.level_size(each), 1) for each in (level - 1, level)]
+            regions = [vk.VkImageSubresourceLayers(
+                aspectMask=texture.aspect, mipLevel=each, baseArrayLayer=0, layerCount=texture.layers or 1)
+                for each in (level - 1, level)]
+            blit = vk.VkImageBlit(srcSubresource=regions[0], srcOffsets=[vk.VkOffset3D(0, 0, 0), sides[0]],
+                                  dstSubresource=regions[1], dstOffsets=[vk.VkOffset3D(0, 0, 0), sides[1]])
+            vk.vkCmdBlitImage(uploads, texture.image, reading, texture.image, writing, 1, [blit], vk.VK_FILTER_LINEAR)
+            self.transition(uploads, texture, reading, texture.resting, level=level - 1)
+            self.transition(uploads, texture, writing, texture.resting, level=level)
+        self.timeline.keep(texture)
+
     # -- pipelines and bind groups ---------------------------------------------------------
 
     def set_layout(self, group: Sequence[BindingLayout]) -> Any:
