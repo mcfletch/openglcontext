@@ -45,3 +45,48 @@ def test_a_group_a_frame_had_not_kept_is_made_once_for_all_that_read_it(monkeypa
         context._webgpuPass._groups.clear()
         drawn_image(context)
         assert made[ENVIRONMENT] == 1, dict(made)
+
+
+def mapped(x, colour):
+    texture = basenodes.PixelTexture(image=[1, 1, 3, colour])
+    appearance = basenodes.Appearance(material=basenodes.Material(), texture=texture)
+    return basenodes.Transform(translation=(x, 0.0, 0.0), children=[basenodes.Shape(geometry=basenodes.Box(), appearance=appearance)])
+
+
+def test_a_group_asked_for_every_few_frames_is_kept_between_them(monkeypatch):
+    first, second = mapped(-1.5, 0xFF0000), mapped(1.5, 0x0000FF)
+    with scene_context([scenes.sun(), first, second], size=(32, 32), api='webgpu', ibl='off', shadows=False) as context:
+        scene = context.getSceneGraph()
+        both = list(scene.children)
+        for _ in range(3):
+            drawn_image(context)
+        scene.children = both[:-1]
+        for _ in range(3):
+            drawn_image(context)
+        device = context.windowsystem.device
+        made = collections.Counter()
+        create = device.create_bind_group
+
+        def counting(pipeline, index, entries):
+            made[index] += 1
+            return create(pipeline, index, entries)
+
+        monkeypatch.setattr(device, 'create_bind_group', counting)
+        scene.children = both
+        drawn_image(context)
+        assert not made, dict(made)
+
+
+def test_a_group_nothing_asks_for_is_let_go_after_a_while():
+    from OpenGLContext.passes import webgpupass
+
+    first, second = mapped(-1.5, 0xFF0000), mapped(1.5, 0x0000FF)
+    with scene_context([scenes.sun(), first, second], size=(32, 32), api='webgpu', ibl='off', shadows=False) as context:
+        for _ in range(3):
+            drawn_image(context)
+        held = len(context._webgpuPass._groups)
+        scene = context.getSceneGraph()
+        scene.children = list(scene.children)[:-1]
+        for _ in range(3 * webgpupass.GROUP_FRAMES):
+            drawn_image(context)
+        assert len(context._webgpuPass._groups) < held

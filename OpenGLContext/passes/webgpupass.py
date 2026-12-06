@@ -636,6 +636,8 @@ class _Static:
 
 
 _STATIC_KEY = 'webgpu.shape'
+#: The frames a bind group nothing asks for is kept: a view drawn every few frames asks for its groups every few frames.
+GROUP_FRAMES = 16
 #: Where a context's cache keeps what was uploaded of a texture node's picture, until its image is set.
 _PICTURE_KEY = 'webgpu.picture'
 
@@ -964,8 +966,8 @@ class WebGPUPass:
         #: Every draw's object block, one per ``stride`` bytes, in one buffer.
         self._objects: Optional[Buffer] = None
         self._groups: dict[tuple, BindGroup] = {}
-        #: The groups this frame has asked for, which are the next frame's table.
-        self._used_groups: dict[tuple, BindGroup] = {}
+        #: The frame each group was last asked for in (:meth:`let_go_groups`).
+        self._asked: dict[tuple, int] = {}
         self._frame_stride = 0
         #: The atlas of drawn lines, and the quads of texts already laid out.
         self._pages: Optional[webgputext.TextPages] = None
@@ -1248,7 +1250,6 @@ class WebGPUPass:
         self.upload(device, planned)
         if self._traced or (planned.stack or [planned])[0].traces_surfaces:
             self.upload_rays(device, planned)
-        self._used_groups = {}
         frame = device.begin_frame()
         maps = self.shadow_maps(device, planned.shadows)
         cubes = self.shadow_cubes(device, planned.shadows)
@@ -1414,7 +1415,8 @@ class WebGPUPass:
             self.remember_frame(frame, planned, image)
             self.encode_bloom(device, frame, chain, system.color, planned, image)
         self.encode_overlay(context, frame, system.color)
-        self._groups = self._used_groups
+        if self._frames % GROUP_FRAMES == 0:
+            self.let_go_groups()
         device.submit(frame)
         self.remember_shadows(planned)
         if reading is not None and picks is not None:
@@ -1514,7 +1516,7 @@ class WebGPUPass:
         encoder.set_pipeline(pipeline)
         encoder.set_bind_group(0, self.group_for(
             device, pipeline, 0, ('fill-frame', color),
-            lambda: [BufferBinding(0, frames, size=webgpuscene.FRAME_BYTES)], self._used_groups),
+            lambda: [BufferBinding(0, frames, size=webgpuscene.FRAME_BYTES)]),
             offsets=(frame_slot * self._frame_stride,))
         encoder.draw(3)
 
@@ -4794,18 +4796,22 @@ class WebGPUPass:
         return self._pipelines[key]
 
     def group_for(self, device: Device, pipeline: Pipeline, index: int,
-                  key: tuple, entries: Callable[[], list[Any]], used: dict[tuple, BindGroup]) -> BindGroup:
-        """The bind group of ``key``: the one this frame or the frame before made where there is one.
+                  key: tuple, entries: Callable[[], list[Any]]) -> BindGroup:
+        """The bind group of ``key``: the one made for an earlier draw of this frame or a recent one where there is one.
 
         ``entries`` makes the bindings, and is called only where the group is made.
-        What a frame does not ask for is let go: ``used`` is the next frame's
-        table, so a texture that has been replaced is not held by a group.
         """
-        group = used.get(key) or self._groups.get(key)
+        group = self._groups.get(key)
         if group is None:
-            group = device.create_bind_group(pipeline, index, entries())
-        used[key] = group
+            group = self._groups[key] = device.create_bind_group(pipeline, index, entries())
+        self._asked[key] = self._frames
         return group
+
+    def let_go_groups(self) -> None:
+        """Forget the bind groups nothing has asked for in :data:`GROUP_FRAMES` frames, so a texture that has been replaced is not held by one."""
+        oldest = self._frames - GROUP_FRAMES
+        self._groups = {key: group for key, group in self._groups.items() if self._asked.get(key, oldest) > oldest}
+        self._asked = {key: self._asked[key] for key in self._groups}
 
     def upload(self, device: Device, planned: _Planned) -> None:
         """Write the frame's blocks: every draw's object block, the frame blocks and the shadow block.
@@ -5218,7 +5224,6 @@ class WebGPUPass:
         if 'post' not in self._samplers:
             self._samplers['post'] = device.create_sampler(filter='linear', wrap='clamp')
         sampler = self._samplers['post']
-        used = self._used_groups
 
         def draw(pipeline: Pipeline, target: Texture, image: Texture, glow: Texture,
                  block: int) -> None:
@@ -5226,12 +5231,12 @@ class WebGPUPass:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(
                     device, pipeline, 0, ('post-settings', pipeline),
-                    lambda: [BufferBinding(0, post, size=POST_BYTES)], used),
+                    lambda: [BufferBinding(0, post, size=POST_BYTES)]),
                     offsets=(block * stride,))
                 encoder.set_bind_group(1, self.group_for(
                     device, pipeline, 1, ('post-images', pipeline, image, glow),
                     lambda: [TextureBinding(0, image), SamplerBinding(1, sampler),
-                             TextureBinding(2, glow)], used))
+                             TextureBinding(2, glow)]))
                 encoder.draw(3)
 
         composite = self.post_pipeline(device, 'composite', 'composite_fragment', color_format_of(color))
@@ -5259,7 +5264,6 @@ class WebGPUPass:
         assert frames is not None and shadows is not None
         if 'shadow' not in self._samplers:
             self._samplers['shadow'] = device.create_sampler(filter='linear', wrap='clamp', compare='less-equal')
-        used = self._used_groups
         current: Optional[Pipeline] = None
         bound: Optional[_Mesh] = None    # the mesh the pass's vertex and index buffers hold
         verbs = PassDraws(encoder)
@@ -5277,12 +5281,12 @@ class WebGPUPass:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(
                     device, pipeline, 0, ('frame', kind, self._motion_buffers.bound() if self._moving and self._motion_buffers else None),
-                    functools.partial(self.frame_bindings, frames), used),
+                    functools.partial(self.frame_bindings, frames)),
                     offsets=(frame_index * self._frame_stride,))
                 if draw.kind == 'mesh':
                     encoder.set_bind_group(2, self.group_for(
                         device, pipeline, 2, ('shadows', kind, maps, cubes),
-                        functools.partial(self.shadow_bindings, shadows, maps, cubes), used),
+                        functools.partial(self.shadow_bindings, shadows, maps, cubes)),
                         offsets=(self._shadow_slot * self._shadow_stride,))
                     probe = self._lit_by
                     scatter = self.scatter_texture(device, draw)
@@ -5291,12 +5295,12 @@ class WebGPUPass:
                                               None if probe is None else probe.prefilter,
                                               self.backdrop_texture(device), self.projector_texture(device),
                                               scatter, self.atlas_texture(device)),
-                        functools.partial(self.environment_bindings, device, scatter), used))
+                        functools.partial(self.environment_bindings, device, scatter)))
                     if self._traced:
                         assert self._rays is not None
                         mask = self._mask_read or self.white(device)
                         encoder.set_bind_group(4, self.group_for(
-                            device, pipeline, 4, ('rays', kind, self._rays.serial, mask), functools.partial(self._rays.bindings, mask), used))
+                            device, pipeline, 4, ('rays', kind, self._rays.serial, mask), functools.partial(self._rays.bindings, mask)))
                 current = pipeline
                 bound = None
             self.bind_object(device, encoder, pipeline, draw, kind)
@@ -5385,7 +5389,6 @@ class WebGPUPass:
     def bind_object(self, device: Device, encoder: RenderPassEncoder, pipeline: Pipeline,
                     draw: _Draw, kind: tuple) -> None:
         """Bind group 1 for ``draw``: its object block, its maps and mapping, or the table of its instances."""
-        used = self._used_groups
         resources = draw.resources
         if draw.instanced:
             held = self._caster_views if draw.kind == 'shadow' else self._instances
@@ -5395,12 +5398,12 @@ class WebGPUPass:
                 palette = None if draw.skin is None else self.skin_palette().buffer
                 encoder.set_bind_group(1, self.group_for(
                     device, pipeline, 1, ('instances', kind, palette),
-                    lambda: self.skin_bindings([BufferBinding(15, table)], palette), used))
+                    lambda: self.skin_bindings([BufferBinding(15, table)], palette)))
                 return
             joints = None if draw.skin is None else self.skin_palette().buffer
             encoder.set_bind_group(1, self.group_for(
                 device, pipeline, 1, ('instances', kind, resources, joints),
-                lambda: self.map_bindings(resources, self.skin_bindings([BufferBinding(14, table)], joints)), used),
+                lambda: self.map_bindings(resources, self.skin_bindings([BufferBinding(14, table)], joints))),
                 offsets=(draw.mapping_offset,))
             return
         objects = self._objects
@@ -5411,7 +5414,7 @@ class WebGPUPass:
                       or draw.kind in ('line', 'point') and not draw.pick else None)
             encoder.set_bind_group(1, self.group_for(
                 device, pipeline, 1, ('object', kind, palette, states),
-                lambda: self.skin_bindings([BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette, states), used),
+                lambda: self.skin_bindings([BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette, states)),
                 offsets=(draw.offset,))
             return
         if draw.wire is not None:
@@ -5422,14 +5425,14 @@ class WebGPUPass:
                 lambda: self.map_bindings(resources, self.skin_bindings([
                     BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES),
                     BufferBinding(18, vertices), BufferBinding(19, corners)], palette,
-                    wire_skin=None if palette is None else mesh.skin_buffer())),
-                used), offsets=(draw.offset, draw.mapping_offset))
+                    wire_skin=None if palette is None else mesh.skin_buffer()))),
+                offsets=(draw.offset, draw.mapping_offset))
             return
         encoder.set_bind_group(1, self.group_for(
             device, pipeline, 1, ('object', kind, resources, palette),
             lambda: self.map_bindings(resources, self.skin_bindings(
-                [BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette)),
-            used), offsets=(draw.offset, draw.mapping_offset))
+                [BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette))),
+            offsets=(draw.offset, draw.mapping_offset))
 
     @staticmethod
     def skin_bindings(bindings: list[Any], palette: Optional[Buffer], states: Optional[Buffer] = None,
