@@ -1,5 +1,5 @@
 {
- "digest": "d914b018ab5d0ce440c67486ac46ff4842144a5763a41f1c4f2ab62d99016435",
+ "digest": "05712602804fd2a93748ad768326a38306119d9e8c1ab6027e2fd41ea78e3fd7",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -58,6 +58,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -81,6 +86,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
      "uint"
     ]
    ]
@@ -106,6 +116,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -129,6 +144,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
      "uint"
     ]
    ]
@@ -154,6 +174,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -177,6 +202,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
      "uint"
     ]
    ]
@@ -202,6 +232,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -225,6 +260,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
      "uint"
     ]
    ]
@@ -250,6 +290,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -273,6 +318,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
      "uint"
     ]
    ]
@@ -298,6 +348,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -321,6 +376,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
      "uint"
     ]
    ]
@@ -346,6 +406,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -369,6 +434,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
      "uint"
     ]
    ]
@@ -394,6 +464,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -418,6 +493,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -425,6 +505,9 @@
    "constants": []
   },
   "present": {
+   "constants": []
+  },
+  "rain": {
    "constants": []
   },
   "rt_reflect": {
