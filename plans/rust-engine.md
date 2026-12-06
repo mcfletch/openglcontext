@@ -188,3 +188,10 @@ and so is not); a depth-only prepass for the mirror view would remove the overdr
 since a run does not know its alpha-masked shapes.  Distance cut-off of occlusion rays (60 m) and the viewport/recording-call
 experiments changed nothing and were not kept.
 
+A mirror view whose fragments trace shadow rays now writes the depth of the static store's surfaces that are not alpha-masked in a
+pass of its own (vertex stage only, `_depth_only`) and shades over it at `LESS_EQUAL` (`_primed`, the draws in the reverse order as
+the main view's prepass has them), so that each pixel is shaded once.  The run key of the store carries `cutout` so that masked shapes
+are runs of their own.  The mirror colour pass of the town went from 15.5 to 9.8 ms and the depth pass costs 0.7 ms; the longest
+GPU frame from 33.8 to 29.1 ms, the mean GPU frame 16.98 to 16.65 ms.  What is left in the 9.8 ms is the masked shapes and the
+draws that are not the store's, each with a ray in its fragment, and the vertex work of the view.
+
