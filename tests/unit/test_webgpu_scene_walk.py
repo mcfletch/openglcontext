@@ -154,3 +154,40 @@ class TestTheWalkFollowsTheScene:
         first, second = _box(), _box()
         assert _shapes(walk.walked([first])) == [first]
         assert _shapes(walk.walked([second])) == [second]
+
+
+class TestAHiddenNodeIsNotWalked:
+    """A node whose ``visible`` is false (``KHR_node_visibility``, X3D's ``visible``) and everything under it is out of the frame."""
+
+    @staticmethod
+    def hidden_group():
+        shown, hidden = _box(), _box()
+        group = basenodes.Transform(children=[hidden])
+        group.visible = False
+        return shown, hidden, group
+
+    def test_the_shapes_under_it_are_left_out(self):
+        shown, hidden, group = self.hidden_group()
+        walked = webgpuscene.walk([shown, group])
+        assert [node for node, _path in walked.shapes] == [shown]
+
+    def test_a_hidden_shape_is_left_out(self):
+        shown, hidden, _group = self.hidden_group()
+        hidden.visible = False
+        assert [node for node, _path in webgpuscene.walk([shown, hidden]).shapes] == [shown]
+
+    def test_the_lights_under_it_are_left_out(self):
+        light = basenodes.PointLight(location=(0, 3, 0))
+        group = basenodes.Transform(children=[light])
+        group.visible = False
+        assert webgpuscene.walk([group]).lights == []
+
+    def test_a_kept_walk_follows_the_node_being_shown_and_hidden(self):
+        shown, hidden, group = self.hidden_group()
+        walk = webgpuscene.SceneWalk()
+        nodes = [shown, group]
+        assert [node for node, _path in walk.walked(nodes).shapes] == [shown]
+        group.visible = True
+        assert [node for node, _path in walk.walked(nodes).shapes] == [shown, hidden]
+        group.visible = False
+        assert [node for node, _path in walk.walked(nodes).shapes] == [shown]

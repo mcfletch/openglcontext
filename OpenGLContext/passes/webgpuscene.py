@@ -952,6 +952,8 @@ class Walked:
 
 def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict, dynamic: list) -> Iterator[tuple[Any, Any]]:
     for node in nodes:
+        if isinstance(node, x3dnodes.X3DBoundedObject) and not node.visible:
+            continue    # X3D's `visible` (KHR_node_visibility): the node and what is under it are out of the frame
         key = (id(parent), id(node))
         found = kept.get(key)
         # The entry holds its parent and node, so a key that is now another object's address is not taken for this one's
@@ -968,6 +970,9 @@ def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict, dynami
                 dynamic.append((node, tuple(children)))
             yield from _children(children, path, kept, fresh, dynamic)
 
+
+#: Sent when any node's X3D ``visible`` is set, which puts the node and what is under it in the walk or out of it.
+VISIBLE_SIGNAL = ('set', x3dnodes.X3DBoundedObject.visible)
 
 #: What a class of node is to a walk: the name of the list of :class:`Walked` it goes in, or None; made once for each class that is walked.
 _KINDS: dict[type, Optional[str]] = {}
@@ -1100,7 +1105,7 @@ def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
 
 
 class StructureWatch:
-    """A count of the changes to the scene's structure: children added or removed, a Switch or LOD choosing, children replaced.
+    """A count of the changes to the scene's structure: children added or removed, a Switch or LOD choosing, children replaced, a node shown or hidden.
 
     These are the messages the GL pass's observer of the scenegraph acts on.  Receivers are held weakly, so the
     watch disconnects as it is collected.
@@ -1113,7 +1118,8 @@ class StructureWatch:
         from OpenGLContext.scenegraph import switch  # noqa: PLC0415 kept with its use
 
         self.generation = 0
-        for signal in (olist.OList.NEW_CHILD_EVT, olist.OList.DEL_CHILD_EVT, switch.SWITCH_CHANGE_SIGNAL, switch.CHILDREN_CHANGE_SIGNAL):
+        for signal in (olist.OList.NEW_CHILD_EVT, olist.OList.DEL_CHILD_EVT, switch.SWITCH_CHANGE_SIGNAL, switch.CHILDREN_CHANGE_SIGNAL,
+                       VISIBLE_SIGNAL):
             dispatcher.connect(self.changed, signal=signal)
 
     def changed(self, **_named: Any) -> None:
