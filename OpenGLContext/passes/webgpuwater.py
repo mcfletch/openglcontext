@@ -50,8 +50,8 @@ FOAM_SCALE = 0.4
 FOAM_STRENGTH = 0.8
 #: The medium's own light as a multiple of the light that arrives at the surface.
 SCATTER = 3.0
-#: The bytes of one sheet's block, the shader's ``WaterDraw``: two matrices and five vectors.
-SHEET_BYTES = 2 * 64 + 5 * 16
+#: The bytes of one sheet's block, the shader's ``WaterDraw``: two matrices, five vectors and the world to the sheet's own space.
+SHEET_BYTES = 2 * 64 + 5 * 16 + 64
 
 _OBJECT_ROUGHNESS = 2 * 64 + 2 * 16 + 4
 _OBJECT_SCOPE = 2 * 64 + 4 * 16
@@ -93,8 +93,10 @@ def sheet_of(draw: Any, medium: Optional[Any] = None) -> Sheet:
     rows[0:2] = wave
     rows[2] = (*(float(each) for each in held.color), float(held.visibility))
     rows[3] = (WATER_IOR, rough, FOAM_DEPTH, scope)
-    rows[4] = (FOAM_SCALE, FOAM_STRENGTH, SCATTER, 0.0)
-    return Sheet(draw.mesh, draw.cull, draw.front_face, draw.block[:2 * 64] + rows.tobytes())
+    rows[4] = (FOAM_SCALE, FOAM_STRENGTH, SCATTER, float(getattr(draw.wave.waveStyle, 'caustics', 0.0)))
+    world = np.asarray(draw.world if draw.world is not None else _IDENTITY, dtype=np.float64)
+    return Sheet(draw.mesh, draw.cull, draw.front_face,
+                 draw.block[:2 * 64] + rows.tobytes() + webgpuscene.matrix_bytes(np.linalg.inv(world)))
 
 
 _VERTEX_FRAGMENT = ShaderStages.GRAPHICS
