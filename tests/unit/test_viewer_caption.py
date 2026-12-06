@@ -169,3 +169,33 @@ class TestTheCaption:
         assert not host.captionLayer.visible
         host.showCaption(True)
         assert host.captionLayer.visible
+
+
+class TestACaptionThatSaysNothing:
+    """A frame draws no overlay for it."""
+
+    def test_an_empty_caption_is_blank_and_one_with_a_line_is_not(self):
+        layer = CaptionLayer()
+        assert layer.blank()
+        layer.block.lines = ['a line']
+        assert not layer.blank()
+
+    def test_the_overlay_leaves_a_blank_layer_out_and_is_not_shown_for_it(self, metrics):
+        from OpenGLContext.ui.screen import ScreenMixin
+
+        class Context(ScreenMixin):
+            def __init__(self, layers):
+                self._layers = layers
+
+            @property
+            def hudLayers(self):
+                return self._layers
+
+            def getViewPort(self):
+                return (100, 100)
+
+        blank, written = CaptionLayer(), CaptionLayer()
+        written.block.lines = ['hello']
+        assert not Context([blank]).overlayShown()
+        assert Context([blank, written]).overlayShown()
+        assert Context([blank, written]).screenTrees(metrics, 0.0) == [written]
