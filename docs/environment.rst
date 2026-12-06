@@ -118,6 +118,11 @@ Choosing the renderer
      - Whether an ``api='vulkan'`` context reads the maps of its static meshes from one
        table of textures, which makes draws that differ only in their textures one run.
        See :ref:`vulkan-static-store`.
+   * - ``OPENGLCONTEXT_MIRROR_RAYS``
+     - ``1`` or ``0``
+     - ``1``
+     - Whether the planar mirror views of an ``api='vulkan'`` context that traces shadows trace them as well.  ``0`` draws the
+       reflection with no shadows, which costs about a quarter as much on a scene with a large mirror.  See :ref:`vulkan-ray-shadows`.
    * - ``OPENGLCONTEXT_RAY_SHADOWS``
      - ``1`` or ``0``
      - ``0``
