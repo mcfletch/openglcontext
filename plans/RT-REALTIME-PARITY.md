@@ -101,3 +101,29 @@ Work, by what the profiles show:
    native in the forest).
 5. New tiles: buffers made on the render thread (the traced town's slowest 1%
    of frames, 237 ms).
+
+## Quality phase, after interactive 4K
+
+Set by the maintainer 2026-12-06.  Once the traced renderer runs interactively at 3840x2160 (the
+measures above), the work turns to what the picture shows, so that whether `api='vulkan'` with ray
+tracing becomes the default backend is decided on the quality it gives for its cost.  The features
+to work through, each judged against the OpenGL renderer's picture of the same view and by its frame
+cost:
+
+- neon and emissive lighting from the article: emissive surfaces and signs lighting their
+  surroundings (local lights from emissive meshes, traced soft shadows, bounce from the traced GI),
+  with the bloom and fog they sit in;
+- weather: rain on surfaces (wet roughness and darkening, puddle reflections), falling rain and
+  snow particles lit by the scene, wind on vegetation and cloth, lightning as a light source,
+  fog and volumetric light shafts;
+- water: traced reflection and refraction of the sheet itself (it is blended, so it is not in the
+  G-buffer), underwater and shoreline, caustics, foam, wet surfaces beside it;
+- skin and characters: subsurface scattering of skin (the opengl_people figures), hair, eyes,
+  cloth sheen, skinned meshes in the ray scene so a character casts traced shadows and shows in
+  reflections;
+- the features of the table above that are open: soft denoised shadows, traced global illumination,
+  coloured shadows through glass, clustered local lights, rough-reflection denoiser.
+
+The measure is a still and a walk of each of the worlds with each feature on and off, the picture
+beside the OpenGL renderer's, and the milliseconds the feature adds at 4K from 1080p.
+
