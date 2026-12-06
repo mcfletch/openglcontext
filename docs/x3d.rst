@@ -703,6 +703,10 @@ by the PBR renderer; the depths reach the vertex shader in a buffer texture
 read by vertex index, and such a shape is drawn by itself rather than in an
 instanced group. Lines, points and the VRML97 renderer fog by distance.
 
+A ``Fog`` also describes a medium for volumetric fog on a Vulkan context (:ref:`vulkan-volumetric-fog`): ``extinction``, ``anisotropy``,
+``ambientIntensity``, ``heightFalloff`` and ``baseHeight`` are fields of the engine's node, written to an X3D document in the
+``OpenGLContext`` metadata set and read back from it.
+
 An enabled ``LocalFog`` fogs the siblings in its parent group and their
 descendants in place of the bound ``Fog`` (``OpenGLContext.passes.localfog``);
 where LocalFogs nest, the deepest group's fogs what is in it. An instanced

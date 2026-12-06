@@ -79,7 +79,7 @@ author's estimates unless he names a source.
 | Ray-traced global illumination | about a ray for a quarter to half the pixels; screen first, then the ray scene; simple hit shading; a world cache for further bounces; denoised, accumulated, upsampled | `rayTracedGI` | open |
 | Reflections | screen-space first, rays for the rest, low resolution, simpler scene, own denoiser | `rayTracedReflections` has the hybrid and the filter | denoiser for rough surfaces open |
 | Ambient occlusion | part of the GI | one ray a pixel at half resolution, accumulated | done; folds into GI |
-| Volumetric fog and light shafts | a 160x88x64 camera grid to 160 m, half-resolution march beyond, local lights in it | none | open |
+| Volumetric fog and light shafts | a 160x88x64 camera grid to 160 m, half-resolution march beyond, local lights in it | `volumetricFog`: that grid, up to 16 lights with traced or shadow-map visibility, temporal reprojection with jitter; the medium past 160 m is the last slice continued, with no march | done 2026-12-06; 0.5 ms of the card at 4K from 1080p |
 | Coloured shadows through glass | all consoles but Series S | rays treat glass as opaque or absent | open |
 | Skinned characters in the ray scene, refitted | in the BVH, refit as they move | shadow maps only | open |
 | Clustered local lights | lights assigned to tiles or clusters | 8 lights a frame | open |
