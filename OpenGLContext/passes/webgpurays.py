@@ -621,6 +621,7 @@ class FrameRays:
         for gone in self._meshes.evicted:
             held.forget_mesh(gone)
             self._vertices.pop(gone, None)
+            self._arrivals.discard(gone)
         self._meshes.evicted.clear()
         new = [entry for entry in wanted if not held.holds(entry)]
         room = 0 if self.records is None else self.records.size // RECORD_BYTES

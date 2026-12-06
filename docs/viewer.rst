@@ -695,7 +695,7 @@ so each flag and its field share one default. The fields, by group:
 - animation: ``animate``, ``animation``, ``anim_time``, ``turntable``,
   ``no_rotate``;
 - ``physics``;
-- streamed datasets: ``sse``, ``memory``, ``no_recenter``, ``cache_dir``;
+- streamed datasets: ``sse``, ``target_fps``, ``memory``, ``no_recenter``, ``cache_dir``;
 - the window and capture: ``api``, ``size``, ``fullscreen``, ``capture``,
   ``capture_delay``, ``frames``;
 - recording: ``capture_video``, ``video_seconds``, ``video_fps``,

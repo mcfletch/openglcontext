@@ -373,6 +373,19 @@ def test_meshes_not_placed_for_a_while_give_their_room_before_the_buffers_grow(r
     assert all(each not in rays._vertices for each in first)
 
 
+def test_a_mesh_whose_room_was_taken_counts_as_arriving_when_it_is_placed_again(rays, monkeypatch):
+    monkeypatch.setattr(webgpurays, 'VERTEX_ROOM', 9)
+    monkeypatch.setattr(webgpurays, 'INDEX_ROOM', 9)
+    monkeypatch.setattr(webgpurays, 'STALE', 0)
+    first = [Mesh() for _ in range(3)]
+    rays.update([], [(each, place(number), material()) for number, each in enumerate(first)])
+    assert all(each in rays._arrivals for each in first)
+    arriving = [Mesh() for _ in range(2)]
+    rays.update([], [(each, place(number), material()) for number, each in enumerate(arriving)])
+    assert not any(each in rays._meshes.starts for each in first)
+    assert not any(each in rays._arrivals for each in first)
+
+
 def test_meshes_placed_in_the_frame_are_not_given_up_for_those_that_arrive(rays, monkeypatch):
     monkeypatch.setattr(webgpurays, 'VERTEX_ROOM', 9)
     monkeypatch.setattr(webgpurays, 'INDEX_ROOM', 9)
