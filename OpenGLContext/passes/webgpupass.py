@@ -715,6 +715,8 @@ class _Static:
         self.back: Optional[_Static] = None
         #: Whether the material is alpha-masked: its fragments are discarded below a cut-off, so that its depth is not its triangles'.
         self.cutout = False
+        #: A mesh with morph targets and the :attr:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh.deform_version` this was made at; None for any other shape.
+        self.deformed: Optional[tuple[PBRMesh, int]] = None
         #: The shape's bounding volume where it has one with points, and whether it has, which lets the frame's projection be trimmed.
         self.volume: Any = None
         #: Whether the shape has a bounding volume, which lets the frame's projection be trimmed.
@@ -756,7 +758,9 @@ class _Static:
         self.crowd_key: Any = None
 
     def current(self) -> bool:
-        """Whether every texture is the picture it was made with."""
+        """Whether every texture is the picture it was made with, and a morphing mesh is as deformed as it was."""
+        if self.deformed is not None and self.deformed[0].deform_version != self.deformed[1]:
+            return False
         for node, image in self.pictures:
             if image is not getattr(node, 'image', None):
                 return False
@@ -4617,6 +4621,8 @@ class WebGPUPass:
         geometry = shape.geometry
         static = _Static(device, 'mesh')
         static.mesh = mesh
+        if isinstance(geometry, PBRMesh) and geometry.morph_targets:
+            static.deformed = (geometry, geometry.deform_version)
         appearance = shape.appearance or None
         material = pbrpass.drawn_material(appearance, geometry, back)
         factors = pbrpass._material_factors(material)
