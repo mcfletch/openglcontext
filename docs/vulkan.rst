@@ -95,7 +95,8 @@ Traced shadows
 
 With ``rayTracedShadows`` on (``Context(api='vulkan', rayTracedShadows=True)``,
 or ``OPENGLCONTEXT_RAY_SHADOWS=1``), on a device with ray queries, the raster
-pass traces a ray from each surface to each light that casts. Those shadows are
+pass traces a ray from each surface to each of the first 8 lights that cast; the lights after them have
+:ref:`sampled shadows <vulkan-sampled-shadows>`. Those shadows are
 hard-edged and have no resolution or distance limit. Everything else is drawn as
 without it.
 
@@ -140,7 +141,7 @@ lists the lights that reach it (``webgpulights.py``: NumPy, once for each view, 
 by the lights of its tile. A light reaches as far as its colour, intensity and attenuation leave 1/512 of a unit of radiance, or as far as
 its ``radius`` or range if that is nearer, so a tiled view differs from the loop over all the lights by less than half a level of an 8-bit
 channel. A directional light and a light that attenuation does not end are in every tile. A tile's list is as long as the number of lights
-that reach it. The lists of a view take at most 16 million words, and past that each tile keeps its strongest lights.
+that reach it. The lists of a view take at most 4 million words (16 MB), and past that the weakest lights are left out of every tile.
 
 Frame times in ms on the Radeon 8060S at 1920 by 1080 with 200 boxes and a floor, under point lights spaced one to 8.4 square metres of
 floor (about three reach a pixel, and the camera sees 14), median of 60 frames, shaded by the loop over every light and by tiles:
@@ -176,6 +177,7 @@ Limits:
 * Layer nodes (particles, terrain, vegetation, volumes) read a block of 8 lights of their own: the 8 strongest of the frame, directional
   lights first.
 * Shadow maps are made for the first 4 lights that cast, directional lights first.
+* The definition's ``maximumLights`` limits the OpenGL passes; this pass does not read it.
 
 .. _vulkan-sampled-shadows:
 

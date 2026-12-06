@@ -131,13 +131,18 @@ class TestTiles:
         assert middle[0] == 299 and middle[-1] == 0
         assert not tiles.dropped
 
-    def test_a_tile_keeps_the_strongest_lights_where_the_budget_is_spent(self):
+    def test_the_weakest_lights_are_left_out_of_every_tile_where_the_budget_is_spent(self):
         records = [lamp(0.0, 0.0, -5.0, intensity=1.0 + at, light_range=50.0) for at in range(100)]
         tiles = lights.bin_lights(records, perspective(), AREA, budget=300 + 1 + 300 * 40)
         middle = tiles.lights_of(tiles.grid[0] // 2, tiles.grid[1] // 2)
-        assert len(middle) == 40
-        assert set(middle) == set(range(60, 100))
-        assert tiles.dropped >= 60
+        assert middle == list(range(99, 59, -1))
+        assert tiles.dropped == 60 * 300
+
+    def test_thousands_of_lights_that_reach_every_tile_of_a_4k_view_take_the_budget_and_no_more(self):
+        records = [lamp(0.0, 0.0, -5.0, intensity=1.0 + at % 7, attenuation=(1.0, 0.0, 0.0)) for at in range(3000)]
+        tiles = lights.bin_lights(records, perspective(), (0.0, 0.0, 3840.0, 2160.0))
+        assert tiles.words.size <= lights.TILE_WORDS
+        assert tiles.dropped > 0
 
     def test_every_tile_a_light_covers_lists_it_for_a_light_that_covers_the_view(self):
         tiles = lights.bin_lights([lamp(0.0, 0.0, -1.0, intensity=900.0)], perspective(), AREA)
