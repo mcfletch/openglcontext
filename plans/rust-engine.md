@@ -70,3 +70,26 @@ frame's command buffer through `ash` over the device handles of `OpenGL.vk`.
   size class are the equivalent for the GL, GLES and WebGPU backends, which have
   no table that is indexed freely.
 
+Measured on the 8060S, town walk at 3840x2160 from 1920x1080, all ray options, 2026-12-06:
+
+| step | frames a second | CPU median ms |
+|---|---|---|
+| Python recording | 28.3 | 26.7 |
+| native view loop and recorder | 28.5 | 25.1 |
+| table of textures | 32.9 | 21.0 |
+| fixed ray block, store in mirror views, frustum culling, nearest first | 36 | 19.7 |
+
+Where a frame goes now (medians, ms): CPU draw_frame 21, of which prepare 10.5 (shape_draws 3.4,
+plan_shadows 3.2, mirror planning 0.9, rays 0.9), prepass encode 1.1, colour encode 1.5, screen
+space 2.0; GPU 19.8 (G-buffer prepass 4.7, colour 4.5, a planar mirror pass of 14 ms every fifth
+frame, shadow mask 1.7, reflection trace 2.2, resolves 3.1).  The views draw about 2.3 million
+triangles, one pixel each at 1080p, so both geometry passes are triangle-rate bound; culling spheres
+outside the view, nearest-first order and dropping shapes under 4 pixels changed the GPU time by
+under 0.4 ms.  The slowest 1% of frames are 160 to 190 ms: new tiles' statics (shape_draws p99 50),
+ray structures and the mirror view.
+
+Open, in order of what the numbers say: one geometry pass instead of two (a depth-only prepass and
+a colour pass that writes the G-buffer), triangle budgets by distance (levels from opengl_decimate),
+the planar mirror's cost, an event-driven store with no per-frame walk of the shapes, tile statics
+made off the render thread.
+
