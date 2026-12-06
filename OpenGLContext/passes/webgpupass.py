@@ -714,6 +714,10 @@ class _Static:
         self.bounded = False
         #: Whether the shape is drawn into the shadow maps (``shadowmath.casts_shadow``), which a field of it or of its material changes.
         self.casts = True
+        #: The tail the static store holds for the shape where its draws read their maps from the table of textures: ``tail`` with the
+        #: shape's row of the table (:func:`~OpenGLContext.passes.webgpumaptable.with_row`) in its state slot.  A draw of one shape reads
+        #: ``tail``, whose state slot is the table of states'.
+        self.stored_tail: Optional[bytes] = None
         #: Whether the shape is in the shadow maps and out of the frame (``Shape.shadowOnly``): it is no colour, G-buffer, pick or ray-hit draw.
         self.shadow_only = False
         #: The geometry, where it is water: its ``waveStyle`` and ``wave_time`` move it in the vertex stage.
@@ -3508,7 +3512,7 @@ class WebGPUPass:
             shell = self._resources[key] = _Resources((), resources.samplers, resources.extension, resources.layers)
             shell.tabled = True
         static.shell = shell
-        static.tail = webgpumaptable.with_row(static.tail, row)
+        static.stored_tail = webgpumaptable.with_row(static.tail, row)
         return shell
 
     def stored_caster(self, entry: webgpustore.Entry) -> _Draw:

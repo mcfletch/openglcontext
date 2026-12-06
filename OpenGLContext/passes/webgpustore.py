@@ -135,7 +135,7 @@ class StaticStore:
             self._leave(entry.slot)
         slot, mesh = entry.slot, static.mesh
         self._worlds[slot] = entry.world
-        self._tails[slot] = np.frombuffer(static.tail, np.float32)
+        self._tails[slot] = np.frombuffer(static.tail if static.stored_tail is None else static.stored_tail, np.float32)
         self._ranges[slot] = (mesh.index_count, mesh.first_index, mesh.base_vertex)
         self._spheres[slot] = mesh.sphere(static.volume)
         group = self._groups.get(key)
