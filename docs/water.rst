@@ -348,6 +348,12 @@ With the option on:
 - The sheet casts no shadow. The light that reaches what is under it is what the opaque surfaces were lit with.
 - The frame is drawn as linear HDR (``bloom``'s target), since the pass reads and writes that picture.
 
+Its cost, on a Radeon 8060S through Mesa at 3840 by 2160 drawn from 1920 by 1080 (``temporalAA='taau'``, ``renderScale=0.5``) with
+traced shadows, reflections and occlusion on: the canal of ``oglc-water-demo`` takes a median 10.9 ms a frame with no water, 12.1 to
+12.7 ms with its water traced and 17.9 to 19.1 ms with it blended and planar-mirrored (two runs of 300 frames each). The caustics add less
+than the runs differ by, a few tenths of a millisecond. In the walk of the ``opengl_towns`` fantasy city at dusk along its river at
+15 m/s, the mean is 77.7 frames a second with the option off and 82.7 with it on, which no longer draws the river's mirror view.
+
 Its limits:
 
 - A frame of several views or an X3D layer stack draws its water blended, as with the option off.
