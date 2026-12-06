@@ -3922,11 +3922,15 @@ class WebGPUPass:
                 mesh = self._meshes[geometry] = _Mesh(device, arrays, skin=skin, fog=fog, estimate=estimate)
             else:
                 # Figures of one build have the same triangles, joints and weights, and share one mesh.
-                key = (webgpuscene.content_key(geometry, arrays), estimate, None if skin is None else webgpuskin.skin_digest(skin))
-                shared = self._contents.get(key)
-                if shared is None:
-                    shared = self._contents[key] = _Mesh(device, arrays, skin=skin, estimate=estimate)
-                mesh = self._meshes[geometry] = shared
+                content = webgpuscene.content_key(geometry, arrays)
+                if content is None:
+                    mesh = self._meshes[geometry] = _Mesh(device, arrays, skin=skin, estimate=estimate)
+                else:
+                    key = (content, estimate, None if skin is None else webgpuskin.skin_digest(skin))
+                    shared = self._contents.get(key)
+                    if shared is None:
+                        shared = self._contents[key] = _Mesh(device, arrays, skin=skin, estimate=estimate)
+                    mesh = self._meshes[geometry] = shared
         appearance = shape.appearance or None
         static = self.mesh_static(device, shape, mesh, arrays, back=False)
         static.mirror = self.is_mirror(shape)
