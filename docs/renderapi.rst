@@ -2528,6 +2528,9 @@ Bounce light
 * An option the device cannot apply says why once and is drawn as off. Where reflections cannot run and occlusion can, occlusion runs.
 * The G-buffer pass walks the opaque lit draws a second time. Occlusion then records 2 full-screen draws, bounce light 3, and
   reflections one draw a level of the pyramid and 3 more (trace, resolve, correction); the frame before is one texture copy.
+  Where the shadows are traced (:ref:`vulkan-ray-shadows`) the lit pass writes the G-buffer as it shades, in its own render pass
+  with the frame's colour and the six attachments (``fragment_lit_gbuffer``), and the draws are walked once for it and once, for their depth,
+  ahead of it.
 
 Tests: ``tests/unit/test_webgpu_gbuffer.py`` (the sphere of ``test_gbuffer.py``, instanced and skinned draws, a planar reflector, document materials),
 ``tests/unit/test_webgpu_layer_gbuffer.py`` (the meadow's terrain and plants in the G-buffer, and the darkening occlusion makes of it against the GL pass's),

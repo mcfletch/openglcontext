@@ -450,6 +450,15 @@ class VulkanDevice(Device):
             raise ValueError('a buffer needs a size or data')
         return VulkanBuffer(self, size, usage, device_address, extra_usage, payload)
 
+    def enlarge_buffer(self, old: VulkanBuffer, size: int) -> VulkanBuffer:
+        """A buffer of ``size`` bytes that begins with what ``old`` holds, copied on the device; the bytes after are not cleared."""
+        self.alive()
+        if size < old.size:
+            raise ValueError('a buffer of %d bytes cannot be enlarged to %d' % (old.size, size))
+        made = VulkanBuffer(self, size, old.usage, old.device_address, old.extra_usage, None, clear=False)
+        made.copy_from(old)
+        return made
+
     def create_texture(self, width: int, height: int, format: TextureFormat, usage: TextureUsage,
                        layers: int = 0, mip_levels: int = 1, cube: bool = False, depth: int = 0,
                        samples: int = 1) -> VulkanTexture:
@@ -889,10 +898,11 @@ class VulkanBuffer(Buffer):
     """A host-visible, coherent buffer, mapped for as long as it lives."""
 
     def __init__(self, device: VulkanDevice, size: int, usage: BufferUsage, device_address: bool,
-                 extra_usage: int, data: Optional[memoryview] = None) -> None:
+                 extra_usage: int, data: Optional[memoryview] = None, clear: bool = True) -> None:
         self.device = device
         self.size = size
         self.usage = usage
+        self.device_address, self.extra_usage = device_address, extra_usage
         #: The number of the last submission, or upload, that uses the buffer.
         self.used = 0
         flags = int(vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT | vk.VK_BUFFER_USAGE_TRANSFER_DST_BIT) | extra_usage
@@ -918,7 +928,8 @@ class VulkanBuffer(Buffer):
         given = 0 if data is None else len(data)
         if data is not None:
             self._view[:given] = data
-        np.frombuffer(self._view, np.uint8)[given:] = 0
+        if clear:
+            np.frombuffer(self._view, np.uint8)[given:] = 0
         self.address = int(vk.vkGetBufferDeviceAddress(
             handle, vk.VkBufferDeviceAddressInfo(buffer=self.handle))) if device_address else 0
         buffer, pool = self.handle, device.memory
@@ -948,6 +959,20 @@ class VulkanBuffer(Buffer):
         device.barrier(uploads)
         timeline.keep(self)
         self.used = timeline.next_number
+
+    def copy_from(self, source: VulkanBuffer) -> None:
+        """Copy all of ``source`` to the start of this buffer, on the device, behind what has been submitted that uses either."""
+        if source.size > self.size:
+            raise ValueError('%d bytes do not fit a buffer of %d' % (source.size, self.size))
+        device = self.device
+        device.alive()
+        timeline = device.timeline
+        uploads = timeline.uploads()
+        vk.vkCmdCopyBuffer(uploads, source.handle, self.handle, 1, [vk.VkBufferCopy(0, 0, source.size)])
+        device.barrier(uploads)
+        timeline.keep(self)
+        timeline.keep(source)
+        self.used = source.used = timeline.next_number
 
     def fill(self, view: memoryview, offset: int) -> None:
         """Put ``view`` in the buffer now; nothing the GPU has yet to run reads it."""

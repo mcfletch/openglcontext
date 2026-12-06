@@ -284,6 +284,23 @@ def test_surfaces_at_one_depth_show_the_one_they_show_without_a_prepass(monkeypa
     assert (np.abs(ahead - inline).max(axis=2) > 24).mean() < 0.01
 
 
+def cut_out():
+    """A plate over the floor that is clear on one half: a surface that discards where its map is."""
+    material = PhysicalMaterial(baseColor=(1.0, 1.0, 1.0), roughness=0.9, metallic=0.0,
+                                baseTexture=PixelTexture(image=[2, 1, 4, 0xFF0000FF, 0xFF000000]))
+    plate = Shape(geometry=Box(size=(5.0, 0.2, 5.0)), appearance=Appearance(material=material, alphaMode='MASK'))
+    return [*scene(sun()), Transform(translation=(0.0, 1.0, 0.0), children=[plate])]
+
+
+def test_a_surface_that_discards_shows_what_is_behind_it_when_shadows_are_traced_ahead(monkeypatch):
+    ahead, inline, _mask = traced_pictures(cut_out, monkeypatch)
+    # The edge of the shadow falls on a pixel either side of where it does when the surface traces: the two rays start from a normal of
+    # the depth and of the shading, so one column of the picture may differ.
+    assert (np.abs(ahead - inline).max(axis=2) > 24).mean() < 0.02
+    floor = (ahead == 187).all(axis=2)
+    assert floor.mean() > 0.3
+
+
 @pytest.mark.parametrize('ahead', [True, False], ids=['shadow pass', 'traced by the surface'])
 def test_a_surface_seen_from_behind_traces_from_the_side_it_is_seen_from(ahead, monkeypatch):
     from OpenGLContext.passes.webgpupass import WebGPUPass

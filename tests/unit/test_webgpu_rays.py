@@ -282,17 +282,67 @@ def test_meshes_that_are_gone_give_their_room_to_those_that_arrive(rays, monkeyp
     assert held(rays, 0) == (0, 0)
 
 
-def test_buffers_too_small_for_what_arrives_are_made_larger_with_what_is_placed(rays, monkeypatch):
+def test_buffers_too_small_for_what_arrives_are_made_larger_and_keep_what_they_hold_where_it_is(rays, monkeypatch):
     monkeypatch.setattr(webgpurays, 'VERTEX_ROOM', 4)
     monkeypatch.setattr(webgpurays, 'RECORD_ROOM', 1)
     first, second = Mesh(), Mesh(triangles=2)
     rays.update([], [(first, place(0), material())])
     vertices, serial = rays.vertices, rays.serial
+    start, index = held(rays, 0)
     rays.update([], [(second, place(1), material()), (first, place(0), material())])
     assert rays.vertices is not vertices and rays.serial > serial
-    for record, mesh in ((0, second), (1, first)):
-        start, _first_index = held(rays, record)
-        assert np.array_equal(vertex_at(rays, start + 1), webgpurays.hit_vertices(mesh.arrays)[1])
+    assert held(rays, 0) == (start, index)
+    for record, mesh in ((0, first), (1, second)):
+        at, _first_index = held(rays, record)
+        assert np.array_equal(vertex_at(rays, at + 1), webgpurays.hit_vertices(mesh.arrays)[1])
+
+
+def test_buffers_with_room_in_pieces_too_short_for_what_arrives_are_made_again_compact(rays, monkeypatch):
+    import gc
+
+    monkeypatch.setattr(webgpurays, 'VERTEX_ROOM', 9)
+    monkeypatch.setattr(webgpurays, 'INDEX_ROOM', 9)
+    a, b, c = Mesh(), Mesh(), Mesh()
+    rays.update([], [(each, place(number), material()) for number, each in enumerate((a, b, c))])
+    vertices, room = rays.vertices, rays._meshes._vertex_ranges.capacity
+    del a, c
+    gc.collect()
+    big = Mesh(triangles=3)
+    rays.update([], [(b, place(1), material()), (big, place(3), material())])
+    assert rays.vertices is not vertices
+    assert room <= rays._meshes._vertex_ranges.capacity < 2 * room
+    for mesh in (b, big):
+        start = rays._meshes.starts[mesh][0]
+        assert np.array_equal(vertex_at(rays, start + 2), webgpurays.hit_vertices(mesh.arrays)[2])
+
+
+def test_meshes_not_placed_for_a_while_give_their_room_before_the_buffers_grow(rays, monkeypatch):
+    monkeypatch.setattr(webgpurays, 'VERTEX_ROOM', 9)
+    monkeypatch.setattr(webgpurays, 'INDEX_ROOM', 9)
+    monkeypatch.setattr(webgpurays, 'STALE', 0)
+    first = [Mesh() for _ in range(3)]
+    rays.update([], [(each, place(number), material()) for number, each in enumerate(first)])
+    vertices = rays.vertices
+    arriving = [Mesh() for _ in range(2)]
+    rays.update([], [(each, place(number), material()) for number, each in enumerate(arriving)])
+    assert rays.vertices is vertices
+    assert not any(each in rays._meshes.starts for each in first)
+    assert not any(rays._held.holds((each, *material())) for each in first)
+    for number, each in enumerate(arriving):
+        start, _index = rays._meshes.starts[each]
+        assert np.array_equal(vertex_at(rays, start + 1), webgpurays.hit_vertices(each.arrays)[1])
+    assert all(each not in rays._vertices for each in first)
+
+
+def test_meshes_placed_in_the_frame_are_not_given_up_for_those_that_arrive(rays, monkeypatch):
+    monkeypatch.setattr(webgpurays, 'VERTEX_ROOM', 9)
+    monkeypatch.setattr(webgpurays, 'INDEX_ROOM', 9)
+    monkeypatch.setattr(webgpurays, 'STALE', 0)
+    kept = [Mesh() for _ in range(3)]
+    rays.update([], [(each, place(number), material()) for number, each in enumerate(kept)])
+    arriving = [Mesh() for _ in range(3)]
+    rays.update([], [(each, place(number), material()) for number, each in enumerate([*kept, *arriving])])
+    assert all(each in rays._meshes.starts for each in [*kept, *arriving])
 
 
 def test_the_same_placements_in_another_order_build_nothing(rays):

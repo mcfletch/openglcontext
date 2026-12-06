@@ -71,6 +71,52 @@ struct GBufferOutput {
     float4 weight : SV_Target5;
 };
 
+// The colour pass of a frame whose prepass drew depth alone (webgpupass.py): the colour of the surface, and the attachments of
+// the G-buffer that GBufferOutput holds, which this pass writes as it shades.
+struct LitGBufferOutput {
+    float4 colour : SV_Target0;
+    float4 g_colour : SV_Target1;
+    float4 normal : SV_Target2;
+    float4 surface : SV_Target3;
+    float4 diffuse : SV_Target4;
+    float4 specular : SV_Target5;
+    float4 weight : SV_Target6;
+};
+
+LitGBufferOutput lit_gbuffer_output(float4 shaded) {
+    LitGBufferOutput result;
+    result.colour = shaded;
+    result.g_colour = float4(g_colour, 1.0);
+    result.normal = float4(g_normal, 0.0, 1.0);
+    result.surface = g_surface;
+    result.diffuse = float4(g_diffuse, 1.0);
+    result.specular = float4(g_specular, 1.0);
+    result.weight = float4(g_weight, 1.0);
+    return result;
+}
+
+[shader("fragment")]
+LitGBufferOutput fragment_lit_gbuffer(VertexOutput input, bool front : SV_IsFrontFace) {
+    return lit_gbuffer_output(shade(input, front, object, false));
+}
+
+[shader("fragment")]
+LitGBufferOutput fragment_instanced_lit_gbuffer(VertexOutput input, bool front : SV_IsFrontFace) {
+    return lit_gbuffer_output(shade(input, front, instances[input.instance], false));
+}
+
+// The depth prepass's fragment for a draw that discards (a cut-out surface): it shades as a lit draw does, so that it discards where
+// a lit one does, and writes no colour.
+[shader("fragment")]
+void fragment_depth_cutout(VertexOutput input, bool front : SV_IsFrontFace) {
+    shade(input, front, object, false);
+}
+
+[shader("fragment")]
+void fragment_instanced_depth_cutout(VertexOutput input, bool front : SV_IsFrontFace) {
+    shade(input, front, instances[input.instance], false);
+}
+
 GBufferOutput gbuffer_output() {
     GBufferOutput result;
     result.colour = float4(g_colour, 1.0);

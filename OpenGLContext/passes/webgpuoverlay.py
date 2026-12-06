@@ -158,14 +158,13 @@ class WebGPUOverlayRenderer(OverlayRenderer):
     # -- the batches --------------------------------------------------------------------------
     def flush(self) -> None:
         """Keep the quads gathered so far as a batch in the state they were gathered in."""
-        if not self._vertices:
+        data = self.gathered()
+        if data is None:
             return
-        data = np.array(self._vertices, dtype='f')
-        count = len(self._vertices) // STRIDE
+        count = len(data) // STRIDE
         self._batches.append((self._offset, count, self._white if self._texture is None else self._texture, self._mode, self._scissor))
         self._chunks.append(data)
         self._offset += count
-        self._vertices = []
 
     def pushScissor(self, rect: Rect) -> Optional[Rect]:
         self.flush()

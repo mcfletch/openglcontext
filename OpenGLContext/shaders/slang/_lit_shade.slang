@@ -464,7 +464,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
             reflection = lerp(reflection, back * (f0 * ab_table.x + f90 * ab_table.y) * occlusion, retro);
         }
     }
-    if (GBUFFER_ONLY == 2u && ibl_mode() <= 0.5) {
+    if ((GBUFFER_ONLY == 2u || TRACED_TERMS != 0u) && ibl_mode() <= 0.5) {
         float2 traced_ab = env_brdf_approx(n_dot_v, roughness);
         ibl_weight = f0 * traced_ab.x + f90 * traced_ab.y;
     }

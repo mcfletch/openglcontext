@@ -1,5 +1,5 @@
 {
- "digest": "34cf09133d11d996505f95ca83ef41d4b0d96ff529f243e612c3879de24be928",
+ "digest": "d914b018ab5d0ce440c67486ac46ff4842144a5763a41f1c4f2ab62d99016435",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -53,6 +53,11 @@
      "SHADOW_MASK",
      2,
      "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
     ]
    ]
   },
@@ -71,6 +76,11 @@
     [
      "SHADOW_MASK",
      2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
      "uint"
     ]
    ]
@@ -91,6 +101,11 @@
      "SHADOW_MASK",
      2,
      "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
     ]
    ]
   },
@@ -109,6 +124,11 @@
     [
      "SHADOW_MASK",
      2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
      "uint"
     ]
    ]
@@ -129,6 +149,11 @@
      "SHADOW_MASK",
      2,
      "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
     ]
    ]
   },
@@ -147,6 +172,11 @@
     [
      "SHADOW_MASK",
      2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
      "uint"
     ]
    ]
@@ -167,6 +197,11 @@
      "SHADOW_MASK",
      2,
      "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
     ]
    ]
   },
@@ -185,6 +220,11 @@
     [
      "SHADOW_MASK",
      2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
      "uint"
     ]
    ]
@@ -205,6 +245,11 @@
      "SHADOW_MASK",
      2,
      "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
     ]
    ]
   },
@@ -223,6 +268,11 @@
     [
      "SHADOW_MASK",
      2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
      "uint"
     ]
    ]
@@ -243,6 +293,11 @@
      "SHADOW_MASK",
      2,
      "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
     ]
    ]
   },
@@ -261,6 +316,11 @@
     [
      "SHADOW_MASK",
      2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
      "uint"
     ]
    ]
@@ -281,6 +341,11 @@
      "SHADOW_MASK",
      2,
      "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
     ]
    ]
   },
@@ -299,6 +364,11 @@
     [
      "SHADOW_MASK",
      2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
      "uint"
     ]
    ]
@@ -319,6 +389,11 @@
      "SHADOW_MASK",
      2,
      "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
+     "uint"
     ]
    ]
   },
@@ -337,6 +412,11 @@
     [
      "SHADOW_MASK",
      2,
+     "uint"
+    ],
+    [
+     "TRACED_TERMS",
+     3,
      "uint"
     ]
    ]
