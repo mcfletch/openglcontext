@@ -399,12 +399,14 @@ class VulkanDevice(Device):
     @staticmethod
     def barrier(commands: Any) -> None:
         """Make every earlier write visible to every later command."""
+        global _MEMORY_BARRIER
+        if _MEMORY_BARRIER is None:
+            _MEMORY_BARRIER = [vk.VkMemoryBarrier(
+                srcAccessMask=vk.VK_ACCESS_MEMORY_WRITE_BIT,
+                dstAccessMask=vk.VK_ACCESS_MEMORY_READ_BIT | vk.VK_ACCESS_MEMORY_WRITE_BIT)]
         vk.vkCmdPipelineBarrier(
             commands, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
-            1, [vk.VkMemoryBarrier(
-                srcAccessMask=vk.VK_ACCESS_MEMORY_WRITE_BIT,
-                dstAccessMask=vk.VK_ACCESS_MEMORY_READ_BIT | vk.VK_ACCESS_MEMORY_WRITE_BIT)],
-            0, None, 0, None)
+            1, _MEMORY_BARRIER, 0, None, 0, None)
 
     @staticmethod
     def transition(commands: Any, texture: VulkanTexture, old: int, new: int,
@@ -414,9 +416,10 @@ class VulkanDevice(Device):
         All of it, or mip ``level`` of array layer ``layer`` alone, which leaves the rest readable
         while that subresource is drawn into.
         """
-        vk.vkCmdPipelineBarrier(
-            commands, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
-            0, None, 0, None, 1, [vk.VkImageMemoryBarrier(
+        key = (old, new, level, layer)
+        barrier = texture.barriers.get(key)
+        if barrier is None:
+            barrier = texture.barriers[key] = [vk.VkImageMemoryBarrier(
                 srcAccessMask=vk.VK_ACCESS_MEMORY_WRITE_BIT,
                 dstAccessMask=vk.VK_ACCESS_MEMORY_READ_BIT | vk.VK_ACCESS_MEMORY_WRITE_BIT,
                 oldLayout=old, newLayout=new,
@@ -425,7 +428,10 @@ class VulkanDevice(Device):
                     aspectMask=texture.aspect,
                     baseMipLevel=level or 0, levelCount=vk.VK_REMAINING_MIP_LEVELS if level is None else 1,
                     baseArrayLayer=layer or 0,
-                    layerCount=vk.VK_REMAINING_ARRAY_LAYERS if layer is None else 1))])
+                    layerCount=vk.VK_REMAINING_ARRAY_LAYERS if layer is None else 1))]
+        vk.vkCmdPipelineBarrier(
+            commands, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+            0, None, 0, None, 1, barrier)
 
     # -- resources ------------------------------------------------------------------------
 
@@ -960,6 +966,9 @@ class VulkanTexture(Texture):
     def __init__(self, device: VulkanDevice, width: int, height: int, format: TextureFormat, usage: TextureUsage,
                  layers: int, mip_levels: int, cube: bool, depth: int, samples: int) -> None:
         self.device = device
+        #: The ``VkImageMemoryBarrier`` and the ``VkRenderingAttachmentInfo`` of this image already made, by what they say.
+        self.barriers: dict[tuple[Any, ...], Any] = {}
+        self.attachments: dict[tuple[Any, ...], Any] = {}
         self.width, self.height, self.format, self.usage = width, height, format, usage
         self.layers, self.mip_levels, self.cube, self.depth = layers, mip_levels, cube, depth
         self.samples = samples
@@ -1646,10 +1655,14 @@ class _VulkanFrame(Frame):
         for texture, layer, level, value in colours:
             texture.check_layer(level, layer)
             device.transition(commands, texture, texture.resting, drawn, level, layer)
-            attachments.append(vk.VkRenderingAttachmentInfo(
-                imageView=texture.view(vk.VK_IMAGE_VIEW_TYPE_2D, level, 1, layer, 1), imageLayout=drawn,
-                loadOp=vk.VK_ATTACHMENT_LOAD_OP_LOAD if value is None else vk.VK_ATTACHMENT_LOAD_OP_CLEAR,
-                storeOp=vk.VK_ATTACHMENT_STORE_OP_STORE, clearValue=_clear_colour(texture.format, value)))
+            key = (level, layer, None if value is None else tuple(value))
+            attached = texture.attachments.get(key)
+            if attached is None:
+                attached = texture.attachments[key] = vk.VkRenderingAttachmentInfo(
+                    imageView=texture.view(vk.VK_IMAGE_VIEW_TYPE_2D, level, 1, layer, 1), imageLayout=drawn,
+                    loadOp=vk.VK_ATTACHMENT_LOAD_OP_LOAD if value is None else vk.VK_ATTACHMENT_LOAD_OP_CLEAR,
+                    storeOp=vk.VK_ATTACHMENT_STORE_OP_STORE, clearValue=_clear_colour(texture.format, value))
+            attachments.append(attached)
         info = vk.VkRenderingInfo(
             renderArea=vk.VkRect2D(extent=vk.VkExtent2D(width, height)), layerCount=1,
             pColorAttachments=attachments or None)
@@ -1687,6 +1700,10 @@ class _VulkanFrame(Frame):
                 self.kept[texture] = None
             if deep is not None:
                 device.transition(commands, deep[0], deep[1], deep[0].resting, 0, depth_layer)
+
+
+#: The global memory barrier of :meth:`VulkanDevice.barrier`, made when first needed.
+_MEMORY_BARRIER: Optional[list[Any]] = None
 
 
 def _clear_colour(format: TextureFormat, value: Optional[Sequence[float]]) -> Any:
