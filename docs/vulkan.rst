@@ -113,6 +113,8 @@ vegetation and the other layer nodes. A scene with none of these draws no maps.
 Layer nodes receive no shadows on this renderer.
 
 * Cut-out (alpha-masked) surfaces cast the shadow of their whole triangles.
+* A shape with ``shadowOnly`` (:ref:`OGLC_shadowOnly <shadowonly>`) casts into the shadow maps and the shadow rays. It is not drawn in
+  the frame, the G-buffer or a pick, and reflection and occlusion rays do not hit it.
 
 On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
 camera, with maps and traced: four shapes and a floor 1.7 and 0.6, 2,000

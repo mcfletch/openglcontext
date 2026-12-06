@@ -417,12 +417,13 @@ class ShapeState:
     coordinates. ``transmissive`` says whether the appearance's material
     transmits light, which the transmission pass draws, and ``scatters``
     whether it scatters light beneath its surface, and ``casts`` whether the
-    shape is drawn into the shadow maps. ``look`` is what its appearance
+    shape is drawn into the shadow maps, ``shadow_only`` whether it is in them
+    and out of the frame (``Shape.shadowOnly``). ``look`` is what its appearance
     answers for every shape that holds it (:class:`Look`).
     """
 
     __slots__ = ('batch', 'by_view', 'casts', 'drawing', 'environment', 'look', 'origin', 'probes', 'scatters',
-                 'sort_fixed', 'transmissive')
+                 'shadow_only', 'sort_fixed', 'transmissive')
 
     def __init__(self, shape: Any) -> None:
         self.environment = _environment
@@ -445,6 +446,7 @@ class ShapeState:
         self.transmissive = look.transmissive
         self.scatters = look.scatters
         self.casts = _casts(shape)
+        self.shadow_only = bool(getattr(shape, 'shadowOnly', False))
 
     def batched(self, kind: Hashable, shape: Any, compute: Callable[[Any], tuple[Any, bool]]) -> tuple[Any, bool]:
         """The ``(key, instanceable)`` ``compute`` answers for ``shape``, kept under ``kind``
