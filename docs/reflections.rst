@@ -509,6 +509,11 @@ The mirror views are sent to the GPU (``flush``) as soon as they are drawn, befo
 GPU draws the atlas while the CPU records the frame that reads it. On a Radeon 8060S at 1280 by 720 a lake frame
 with one mirror view takes 1.0 ms less for it, all of it GPU wait.
 
+On Vulkan a mirror nothing of which shows on the screen is not drawn again: after
+each frame's colour passes its surfaces are drawn once more against the finished
+depth with an occlusion query, and while none of a mirror's samples pass, its
+view is left as it was. It is drawn afresh once it shows, a frame or two after.
+
 .. _reflections-demo:
 
 Demos

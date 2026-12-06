@@ -79,7 +79,7 @@ from OpenGLContext.backends.common.passdraws import PassDraws
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, BlendState, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode,
-    DepthState, Device, DeviceUnavailable, Frame, FrontFace, GpuTimer, IndexFormat, Pipeline, PrimitiveTopology,
+    DepthState, Device, DeviceUnavailable, Frame, FrontFace, GpuTimer, IndexFormat, OcclusionQueries, Pipeline, PrimitiveTopology,
     RenderPassEncoder, Sampler, SamplerBinding, ShaderStages, SourceProgram, Texture, TextureBinding, TextureFormat, TextureUsage,
     VertexLayout,
 )
@@ -446,6 +446,8 @@ class _Draw:
 
     #: Whether the draw is one of the surfaces a view's prepass drew, which the shadow mask is traced for.
     prepassed = False
+    #: The shape of a mirror's surface, whose visibility the colour pass counts; None for any other draw.
+    reflecting: Any = None
     #: For a run of pooled meshes drawn in one call: its indirect records, ``(n, 5)`` words, and where they and the
     #: same records last first are in the frame's indirect buffer.  None for a draw of one mesh.
     parts: Optional[np.ndarray] = None
@@ -636,6 +638,8 @@ class _Static:
 
 
 _STATIC_KEY = 'webgpu.shape'
+#: The mirror surfaces a frame counts the visibility of at most.
+SIGHT_QUERIES = 16
 #: The frames a bind group nothing asks for is kept: a view drawn every few frames asks for its groups every few frames.
 GROUP_FRAMES = 16
 #: Where a context's cache keeps what was uploaded of a texture node's picture, until its image is set.
@@ -1008,9 +1012,19 @@ class WebGPUPass:
         #: The G-buffer the last frame wrote for the screen-space passes, None where it wrote none, and whether the pass being encoded writes it.
         self._gbuffer: Optional[webgpugbuffer.GBufferTextures] = None
         self._gbuffering = False
-        self._prepassing = self._masking = False
+        self._prepassing = self._masking = self._sighting = False
+        self._counting = None
         self._mask_read = None
         self._shadow_mask: Optional[webgpurayshadows.ShadowMask] = None
+        #: The occlusion queries of the mirror surfaces, how many of their answers have been read, and what they found:
+        #: whether anything of each shape showed.  The shapes the frame being encoded counts, None while none are, and
+        #: the camera and places of the last frame that asked for one more to hear of a hidden mirror.
+        self._sight: Optional[OcclusionQueries] = None
+        self._sight_read = 0
+        self._sighted: 'weakref.WeakKeyDictionary[Any, bool]' = weakref.WeakKeyDictionary()
+        self._counting: Optional[list[Any]] = None
+        self._sighting = False
+        self._sight_asked: Optional[tuple[bytes, list]] = None
         #: The shared pages of the static meshes, and the frame's indirect records, on a device that makes multi-draws.
         self._pool: Optional[webgpumeshpool.DeviceMeshPool] = None
         self._indirect: Optional[Buffer] = None
@@ -1251,6 +1265,7 @@ class WebGPUPass:
         if self._traced or (planned.stack or [planned])[0].traces_surfaces:
             self.upload_rays(device, planned)
         frame = device.begin_frame()
+        self.begin_sight(device, frame, planned.stack or [planned])
         maps = self.shadow_maps(device, planned.shadows)
         cubes = self.shadow_cubes(device, planned.shadows)
         self.layer_draw_counts = [len(layer_draws) for layer_draws in planned.layer_draws]
@@ -1376,6 +1391,7 @@ class WebGPUPass:
                 first = False
         self._reading_backdrop = None
         self._reading_scatter = None
+        self.encode_sight(device, frame, stack, target, depth, maps, cubes)
         self._shadow_slot = self._shadow_off_slot
         corrected = None
         if planned.screen_space:
@@ -1415,6 +1431,7 @@ class WebGPUPass:
             self.remember_frame(frame, planned, image)
             self.encode_bloom(device, frame, chain, system.color, planned, image)
         self.encode_overlay(context, frame, system.color)
+        self.end_sight(frame, (planned.stack or [planned])[0])
         if self._frames % GROUP_FRAMES == 0:
             self.let_go_groups()
         device.submit(frame)
@@ -3331,10 +3348,12 @@ class WebGPUPass:
         made.skin = static.skin
         made.clipped = planes is not None and len(planes) > 0
         made.mirror = mirror > 0
+        if static.mirror:
+            made.reflecting = shape
         made.features = features
         made.waved = static.wave is not None
         made.reach = webgpustate.wave_reach(static.wave)
-        made.group_key = static.group_key
+        made.group_key = None if static.mirror else static.group_key
         made.scatters = static.scatters
         if static.glass:
             made.glass = True
@@ -3419,6 +3438,69 @@ class WebGPUPass:
         self._mirror_lookups, self._previous_lookups, self._reading_lookups = {}, {}, {}
         self._incomplete = set()
 
+    def read_sight(self) -> None:
+        """Take in what an earlier frame found of the mirror surfaces' visibility, where its answer has arrived."""
+        queries = self._sight
+        if queries is None:
+            return
+        queries.poll()
+        if queries.reading == self._sight_read or queries.seen is None:
+            return
+        self._sight_read = queries.reading
+        found: dict[Any, bool] = {}
+        for shape, shown in zip(queries.tag, queries.seen, strict=True):
+            found[shape] = found.get(shape, False) or shown
+        self._sighted.update(found)
+
+    def mirror_hidden(self, record: Any) -> bool:
+        """Whether nothing of the mirror surface of ``record`` showed when it was last counted."""
+        return self._sighted.get(record[5]) is False
+
+    def begin_sight(self, device: Device, frame: Frame, plans: list['_Planned']) -> None:
+        """Ready the frame to count what shows of the mirror surfaces the views of ``plans`` draw, where the device can."""
+        self._counting = None
+        if not any(each.reflecting is not None for plan in plans for each in plan.draws):
+            return
+        if self._sight is None:
+            self._sight = device.create_occlusion_queries(SIGHT_QUERIES)
+        if self._sight is not None and self._sight.idle:
+            frame.reset_occlusion(self._sight)
+            self._counting = []
+
+    def encode_sight(self, device: Device, frame: Frame, stack: list['_Planned'], target: Texture, depth: Texture,
+                     maps: Texture, cubes: Texture) -> None:
+        """Count what shows of the mirror surfaces of the views ``stack``: each drawn again against the finished depth, writing nothing."""
+        if self._counting is None:
+            return
+        for plan in stack:
+            surfaces = [each for each in plan.draws if each.reflecting is not None and each.wire is None]
+            surfaces = surfaces[:SIGHT_QUERIES - len(self._counting)]
+            if not surfaces:
+                continue
+            self._shadow_slot = self._shadow_off_slot
+            self._sighting = True
+            try:
+                with begin_pass(frame, None, depth, depth_read_only=True, rect=self.part_rect(plan, target)) as encoder:
+                    self.encode(device, encoder, surfaces, plan.frame_slot, maps, cubes)
+            finally:
+                self._sighting = False
+
+    def end_sight(self, frame: Frame, planned: '_Planned') -> None:
+        """Make an answer of what the frame counted, and ask for one more frame where a hidden mirror was counted and
+        the view or the shapes have changed since the last such, so that a mirror come into sight is drawn."""
+        counted, self._counting = self._counting, None
+        if counted is None or self._sight is None:
+            return
+        frame.resolve_occlusion(self._sight, len(counted), tag=tuple(counted))
+        if not any(self._sighted.get(shape) is False for shape in counted):
+            return
+        view = np.asarray(planned.model_view, dtype=np.float64).tobytes()
+        asked = self._sight_asked
+        if (asked is None or asked[0] != view or len(asked[1]) != len(self._held_worlds)
+                or any(was is not now for was, now in zip(asked[1], self._held_worlds, strict=True))):
+            self._sight_asked = (view, list(self._held_worlds))
+            self.request_redraw()
+
     def measure_mirror_views(self, planner: Any) -> None:
         """Move the planner's time scale by what the mirror views of an earlier frame cost, where the definition sets a ``reflectionMilliseconds``.
 
@@ -3501,6 +3583,8 @@ class WebGPUPass:
             planner.reset()
             return []
         self.measure_mirror_views(planner)
+        self.read_sight()
+        planner.hidden = self.mirror_hidden
         size, budget = self.mirror_budget(window)
         records = [webgpumirrors.mirror_record(shape, path, path.transformMatrix(), self.bounds_of(shape), np.identity(4)) for shape, path in mirrors]
         if self._base_view is None:
@@ -4670,7 +4754,7 @@ class WebGPUPass:
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
-               self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed)
+               self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed, self._sighting)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -4798,6 +4882,12 @@ class WebGPUPass:
             state = PipelineState(
                 topology=topology, cull=CullMode.NONE if draw.wire else CullMode(draw.cull), front_face=FrontFace(draw.front_face),
                 depth=depth, blend=blend)
+            if self._sighting:
+                # Depth tested against what the frame drew, and nothing written: what passes is what shows.
+                entries, color, extra, constants = (entries[0], None), None, (), {}
+                state = PipelineState(
+                    topology=topology, cull=state.cull, front_face=state.front_face,
+                    depth=DepthState(write=False, compare=CompareFunction.LESS_EQUAL))
             self._pipelines[key] = device.create_pipeline(pipelines.description(
                 state, program=self.lit_program(device, entries[0], entries[1]),
                 vertex_layouts=layouts, bind_groups=tuple(lit_groups(group, self._layers_bound) for group in groups), color_format=color, depth_format=depth_format,
@@ -5284,7 +5374,7 @@ class WebGPUPass:
             pipeline = self.pipeline(device, system, draw)
             kind = (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
                     draw.pick, draw.wire, self._scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow', self._gbuffering,
-                    self._prepassing, self._masking and draw.prepassed,
+                    self._prepassing, self._masking and draw.prepassed, self._sighting,
                     self._moving)
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
@@ -5313,6 +5403,12 @@ class WebGPUPass:
                 current = pipeline
                 bound = None
             self.bind_object(device, encoder, pipeline, draw, kind)
+            counted = None
+            if self._sighting:
+                assert self._sight is not None and self._counting is not None
+                counted = len(self._counting)
+                self._counting.append(draw.reflecting)
+                encoder.begin_occlusion(self._sight, counted)
             if draw.wire is not None:
                 self.draw_wire(verbs, draw)
                 continue
@@ -5337,6 +5433,9 @@ class WebGPUPass:
                 verbs.draw_elements(PrimitiveTopology.TRIANGLE_LIST, draw.mesh.index_count, IndexFormat.UINT32,
                                     first_index=draw.mesh.first_index, base_vertex=draw.mesh.base_vertex,
                                     instances=draw.instances, first_instance=draw.first_instance)
+            if counted is not None:
+                assert self._sight is not None
+                encoder.end_occlusion(self._sight, counted)
 
     def draw_wire(self, verbs: PassDraws, draw: _Draw) -> None:
         """Record a draw of the triangles' edges (``line``) or corners (``point``) of the mesh.

@@ -308,6 +308,10 @@ class ReflectionPlanner:
         #: Whether a mirror with a loaded probe reads that and is drawn no view; the pass
         #: sets it from whether its program can read one.
         self.probes = False
+        #: Whether a mirror surface of a record was found to show nothing on the screen: ``hidden(record)``, or None where
+        #: the pass does not find out.  A reflection every surface of which is hidden in the views is not drawn again, and
+        #: is drawn as soon as one is seen.
+        self.hidden: Optional[Callable[[Any], bool]] = None
         self._views: dict[Hashable, ReflectedView] = {}
         #: Each mirror path's plane and corners in the world, from the placement and the fit they were made from:
         #: those this frame's plan found, and the frame before's.
@@ -555,6 +559,11 @@ class ReflectionPlanner:
             self.packer.resize(*atlas)
             self._held.clear()
         seen = {entry.key: entry for entry in self._seen(frames, shown)}
+        unseen = self._unseen(seen)
+        for key in unseen:
+            held = seen[key].held
+            if held is not None:
+                held.redo = True
         if not seen:
             self._views = {}
             self._held.clear()
@@ -564,7 +573,7 @@ class ReflectionPlanner:
             budget = budget()
         assert isinstance(budget, Budget)
         if inside is not None:
-            level = list(seen.values())
+            level = [entry for key, entry in seen.items() if key not in unseen]
             enough = CANDIDATES_PER_VIEW * max(1, int(budget.views))
             for _depth in range(1, int(bounces)):
                 if not level or len(seen) >= enough:
@@ -573,7 +582,7 @@ class ReflectionPlanner:
                 seen.update((entry.key, entry) for entry in level)
         self._views = {key: view for key, view in self._views.items() if key in seen}
         candidates = [self._candidate(entry, bool(separate(entry.mirror)))
-                      for entry in seen.values()]
+                      for key, entry in seen.items() if key not in unseen]
         chosen = self.schedule.choose(candidates, budget)
         decisions = {decision.key: decision.scale for decision in chosen.decisions}
         weights = {c.key: c.area * max(c.priority, 0.0) for c in candidates}
@@ -621,6 +630,13 @@ class ReflectionPlanner:
             and (not candidate.valid or candidate.drift > DRIFT_TEXELS)
             for candidate in candidates)
         return plan
+
+    def _unseen(self, seen: dict[Hashable, _Seen]) -> set[Hashable]:
+        """The keys of the mirrors of ``seen``, the views' own, every surface of which :attr:`hidden` says shows nothing."""
+        if self.hidden is None:
+            return set()
+        hidden = self.hidden
+        return {key for key, entry in seen.items() if all(hidden(member.record) for member in entry.members)}
 
     def _redraw_moved(self, packed: Packed, seen: dict[Hashable, _Seen],
                       decisions: dict[Hashable, float], candidates: Sequence[Candidate],
