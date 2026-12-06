@@ -1624,10 +1624,14 @@ class WebGPUPass:
         self._hdr = True
         self._reading_atlas = atlas.kept
         self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
-        for step in plan.steps:
-            with frame.render_pass(atlas.color, atlas.depth, clear=None, keep_depth=True) as encoder:
-                encoder.set_area(*plan.tile)
-                self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
+        traced, self._traced = self._traced, self._traced and renderoptions.env_flag_once('OPENGLCONTEXT_MIRROR_RAYS', True)
+        try:
+            for step in plan.steps:
+                with frame.render_pass(atlas.color, atlas.depth, clear=None, keep_depth=True) as encoder:
+                    encoder.set_area(*plan.tile)
+                    self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
+        finally:
+            self._traced = traced
         self._hdr = False
         self._reading_atlas = None
         self._shadow_slot = self._shadow_off_slot

@@ -52,3 +52,28 @@ def test_a_mirror_in_view_keeps_its_view():
         for _ in range(12):
             drawn_image(context)
         assert any(mirror_views(context) for _ in range(8))
+
+
+@pytest.mark.parametrize('rays', ['1', '0'])
+def test_a_mirror_view_traces_shadows_unless_the_setting_says_not(monkeypatch, rays):
+    from OpenGLContext import renderoptions
+    from OpenGLContext.passes.webgpupass import WebGPUPass
+
+    monkeypatch.setenv('OPENGLCONTEXT_MIRROR_RAYS', rays)
+    renderoptions.reset_env_cache()
+    seen = []
+    original = WebGPUPass.encode
+
+    def encode(self, device, encoder, draws, *given, **named):
+        if self._hdr and self._reading_atlas is not None:
+            seen.append(self._traced)
+        return original(self, device, encoder, draws, *given, **named)
+
+    monkeypatch.setattr(WebGPUPass, 'encode', encode)
+    with scene_context(scenes.a_mirror_on_the_wall(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+        for _ in range(8):
+            drawn_image(context)
+        if not context.windowsystem.device.ray_queries:
+            pytest.skip('no ray queries')
+        assert seen and set(seen) == {rays == '1'}
+        assert webgpu_pass(context)._traced
