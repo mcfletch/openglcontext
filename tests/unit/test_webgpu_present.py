@@ -243,6 +243,21 @@ class TestASurfaceThatGrantsAnotherExtent:
         assert shown.resize((16, 12))
         assert len(fake.configurations) == 1
 
+    def test_the_difference_is_logged_once_with_both_sizes(self, device, caplog):
+        with caplog.at_level('WARNING', logger='OpenGLContext.windowsystem.webgpupresent'):
+            shown, _fake = self.presenter(device)
+            shown.resize((16, 12))
+            shown.configure((16, 12))
+        messages = [record.getMessage() for record in caplog.records if record.levelname == 'WARNING']
+        assert len(messages) == 1 and '16x12' in messages[0] and '12x9' in messages[0]
+
+    def test_a_surface_that_gives_the_size_asked_for_logs_nothing(self, device, caplog):
+        fake = FakeSurface(device)
+        shown = present.Presenter(device, fake, TextureFormat.RGBA8_UNORM, vsync=True)
+        with caplog.at_level('WARNING', logger='OpenGLContext.windowsystem.webgpupresent'):
+            shown.configure((16, 12))
+        assert not caplog.records
+
 
 class TestKeepingTheSurfaceInStep:
     def presenter(self, device, size=(16, 12)):

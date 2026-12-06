@@ -110,6 +110,8 @@ class Presenter:
         self.size = (0, 0)
         #: The size the surface was last configured for, which a granted extent does not change.
         self._asked = (0, 0)
+        #: The pair of sizes (asked, granted) last logged as differing, so a window resized to the same ones logs it once.
+        self._reported: Optional[tuple[tuple[int, int], tuple[int, int]]] = None
         self.configured = 0
         self.presented = 0
         self._pipeline: Optional[Pipeline] = None
@@ -132,6 +134,10 @@ class Presenter:
         granted = getattr(self.surface, 'extent', None)
         if granted:
             self.size = (int(granted[0]), int(granted[1]))
+            if self.size != self._asked and self._reported != (self._asked, self.size):
+                self._reported = (self._asked, self.size)
+                log.warning('the surface was configured for %dx%d and the platform gave it %dx%d; frames are drawn at %dx%d',
+                            *self._asked, *self.size, *self.size)
         return True
 
     def resize(self, size: tuple[int, int]) -> bool:
