@@ -231,6 +231,28 @@ Limits:
 * A skinned, waved, transparent or crowd shape lights nothing.
 * The lights count with the scene's: a frame with 8 lights and a glowing sign has more than 8, and is tiled.
 
+.. _vulkan-forecourt:
+
+Demo: a forecourt at dusk
+-------------------------
+
+``oglc-forecourt`` is a petrol forecourt after dusk: a canopy over four pumps with a red neon strip along its front edge and a blue one
+along its back, a brick shop with lit windows, a pole sign with a price board, two cars with their headlights on, and three strings of 40
+coloured festoon bulbs. The ground is wet asphalt. It runs on ``api='vulkan'`` (``--api`` names another) with ``emissiveLights``,
+``rayTracedShadows``, ``rayTracedReflections``, ``rayTracedOcclusion`` and ``bloom`` on:
+
+.. code-block:: console
+
+   $ oglc-forecourt
+   $ oglc-forecourt --no-rays --render-scale 0.5 --taa taau
+
+The neon strips, the sign and the windows are emissive shapes (:ref:`vulkan-emissive-lights`, ``emissiveLightThreshold`` 3) and light the
+ground, the pumps and the canopy. The 120 bulbs are point lights with an emissive sphere each (strength 2, under the threshold, so a bulb is lit by
+its point light alone), and the cars' headlights are spot lights. The frame has 120 point lights, 4 spot lights and a directional light, and with ``emissiveLights``
+50 lights more, from the 2 strips (16 each), the windows, the sign and the headlamps: 175 lights. ``e`` switches the emissive lights, ``s`` the traced shadows, ``b`` the bulbs and ``t``
+steps ``temporalAA`` through ``taa``, ``taau`` and ``off``. ``temporalAA`` averages the noise of the sampled shadows: with it off a still
+frame shows that noise.
+
 .. _vulkan-ray-reflections:
 
 Traced reflections
