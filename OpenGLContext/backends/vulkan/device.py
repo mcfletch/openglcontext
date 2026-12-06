@@ -48,7 +48,7 @@ from OpenGLContext.backends.vulkan.submission import Timeline
 from OpenGLContext.render.device import (
     AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction,
     ComputePassEncoder, ComputePipelineDescription, Device, DeviceClosed, DeviceUnavailable, FilterMode, Frame,
-    GpuTimer, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, RayScene, Readback,
+    GpuTimer, OcclusionQueries, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, RayScene, Readback,
     RenderPassEncoder, Sampler, SamplerBinding, ShaderStage, Texture, TextureBinding, TextureFormat,
     TextureTableBinding, TextureUsage, WrapMode,
 )
@@ -738,6 +738,10 @@ class VulkanDevice(Device):
         self.alive()
         return _VulkanTimer(self) if self.timestamps else None
 
+    def create_occlusion_queries(self, count: int) -> Optional[OcclusionQueries]:
+        self.alive()
+        return _VulkanOcclusion(self, count)
+
     def submit(self, frame: Frame) -> None:
         self.alive()
         assert isinstance(frame, _VulkanFrame)
@@ -1249,6 +1253,14 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         draw = vk.vkCmdDrawIndexedIndirect if indexed else vk.vkCmdDrawIndirect
         draw(self.commands, buffer.handle, offset, 1, 20 if indexed else 16)
 
+    def begin_occlusion(self, queries: OcclusionQueries, index: int) -> None:
+        assert isinstance(queries, _VulkanOcclusion)
+        vk.vkCmdBeginQuery(self.commands, queries.queries, index, 0)
+
+    def end_occlusion(self, queries: OcclusionQueries, index: int) -> None:
+        assert isinstance(queries, _VulkanOcclusion)
+        vk.vkCmdEndQuery(self.commands, queries.queries, index)
+
     def draw_indexed_indirect_many(self, buffer: Buffer, offset: int, count: int) -> None:
         assert isinstance(buffer, VulkanBuffer)
         if not self.frame.device.multi_draw:
@@ -1346,6 +1358,59 @@ class _VulkanTimer(GpuTimer):
             self.tag = self._tag
 
 
+class _VulkanOcclusion(OcclusionQueries):
+    """Occlusion queries in a query pool."""
+
+    def __init__(self, device: VulkanDevice, count: int) -> None:
+        self.device = device
+        self.count = count
+        self.queries = vk.vkCreateQueryPool(device.handle, vk.VkQueryPoolCreateInfo(
+            queryType=vk.VK_QUERY_TYPE_OCCLUSION, queryCount=count))
+        device.own(self, _destroyer(vk.vkDestroyQueryPool, device.handle, self.queries))
+        self._outstanding = False
+        self._number: Optional[int] = None
+        self._used = 0
+        self._tag: Any = None
+
+    @property
+    def idle(self) -> bool:
+        return not self._outstanding
+
+    def record(self, used: int, tag: Any) -> None:
+        """The frame being recorded measures the first ``used`` queries, with ``tag``."""
+        if not 0 <= used <= self.count:
+            raise ValueError('%d queries of %d were measured' % (used, self.count))
+        self._outstanding, self._number, self._used, self._tag = True, None, used, tag
+
+    def cancel(self) -> None:
+        self._outstanding = False
+
+    def submitted(self, number: int) -> None:
+        self._number = number
+
+    def poll(self) -> None:
+        if self._number is not None and self.device.timeline.finished(self._number):
+            self._collect()
+
+    def wait(self) -> None:
+        if self._number is not None:
+            self.device.timeline.wait_for(self._number)
+            self._collect()
+
+    def _collect(self) -> None:
+        counts = np.zeros(max(self._used, 1), np.uint64)
+        if self._used:
+            found = vk.vkGetQueryPoolResults(
+                self.device.handle, self.queries, 0, self._used, counts.nbytes, counts, 8,
+                vk.VK_QUERY_RESULT_64_BIT | vk.VK_QUERY_RESULT_WAIT_BIT)
+            if found != vk.VK_SUCCESS:
+                return
+        self._outstanding, self._number = False, None
+        self.seen = tuple(bool(count) for count in counts[:self._used])
+        self.reading += 1
+        self.tag = self._tag
+
+
 class _VulkanFrame(Frame):
     def __init__(self, device: VulkanDevice) -> None:
         self.device = device
@@ -1353,7 +1418,7 @@ class _VulkanFrame(Frame):
         #: What the recorded commands name, each once, held until they have run.
         self.kept: dict[object, None] = {}
         self.readbacks: list[_VulkanReadback] = []
-        self.timers: list[_VulkanTimer] = []
+        self.timers: list[Any] = []
 
     def recording(self) -> Any:
         if self.commands is None:
@@ -1377,6 +1442,16 @@ class _VulkanFrame(Frame):
         assert isinstance(timer, _VulkanTimer)
         timer.record(tag)
         self.timers.append(timer)
+
+    def reset_occlusion(self, queries: OcclusionQueries) -> None:
+        assert isinstance(queries, _VulkanOcclusion)
+        vk.vkCmdResetQueryPool(self.recording(), queries.queries, 0, queries.count)
+        self.kept[queries] = None
+
+    def resolve_occlusion(self, queries: OcclusionQueries, used: int, tag: Any = None) -> None:
+        assert isinstance(queries, _VulkanOcclusion)
+        queries.record(used, tag)
+        self.timers.append(queries)
 
     def read_texels(self, reads: Sequence[tuple[Texture, Sequence[tuple[int, int]]]]) -> Readback:
         commands = self.recording()

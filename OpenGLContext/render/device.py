@@ -1387,6 +1387,14 @@ class RenderPassEncoder(abc.ABC):
     def draw_indirect(self, buffer: Buffer, offset: int = 0, indexed: bool = False) -> None:
         """Draw with the arguments held in an ``INDIRECT`` buffer at byte ``offset``: four 32-bit words, or five where ``indexed``."""
 
+    def begin_occlusion(self, queries: 'OcclusionQueries', index: int) -> None:
+        """Count into query ``index`` of ``queries`` the samples the draws from here pass the depth test with."""
+        raise DeviceUnavailable('this device has no occlusion queries')
+
+    def end_occlusion(self, queries: 'OcclusionQueries', index: int) -> None:
+        """Stop counting into query ``index`` of ``queries``."""
+        raise DeviceUnavailable('this device has no occlusion queries')
+
     def draw_indexed_indirect_many(self, buffer: Buffer, offset: int, count: int) -> None:
         """Make ``count`` indexed draws from the five-word records packed end to end in ``buffer`` from byte ``offset``.
 
@@ -1467,8 +1475,48 @@ class GpuTimer(abc.ABC):
         """Collect the outstanding measurement, waiting for the GPU, and return at once where there is none."""
 
 
+class OcclusionQueries(abc.ABC):
+    """Whether any sample passed the depth test in each of a run of draws, read a frame or more late.
+
+    Made by :meth:`Device.create_occlusion_queries`.  A frame measures it while it is :attr:`idle`:
+    :meth:`Frame.reset_occlusion` before its passes, :meth:`RenderPassEncoder.begin_occlusion` and
+    :meth:`~RenderPassEncoder.end_occlusion` about each query's draws, and :meth:`Frame.resolve_occlusion` after.
+    :meth:`poll` collects the answer with no wait, once the GPU has finished the frame.
+    """
+
+    #: How many queries there are.
+    count: int
+    #: For each query of the newest answer, whether anything passed; None before the first.
+    seen: Optional[tuple[bool, ...]] = None
+    #: How many answers have been read; 0 before the first.
+    reading = 0
+    #: The ``tag`` the newest answer's frame was resolved with.
+    tag: Any = None
+
+    @property
+    @abc.abstractmethod
+    def idle(self) -> bool:
+        """Whether no answer is outstanding, so that the next frame may measure."""
+
+    @abc.abstractmethod
+    def poll(self) -> None:
+        """Collect the outstanding answer if the GPU has finished it, without waiting."""
+
+    @abc.abstractmethod
+    def wait(self) -> None:
+        """Collect the outstanding answer, waiting for the GPU, and return at once where there is none."""
+
+
 class Frame(abc.ABC):
     """The commands recorded for one submission."""
+
+    def reset_occlusion(self, queries: OcclusionQueries) -> None:
+        """Ready ``queries`` to be measured by the passes recorded after this."""
+        raise DeviceUnavailable('this device has no occlusion queries')
+
+    def resolve_occlusion(self, queries: OcclusionQueries, used: int, tag: Any = None) -> None:
+        """Make the first ``used`` queries of ``queries`` an answer, read once the frame is submitted; ``tag`` is kept with it."""
+        raise DeviceUnavailable('this device has no occlusion queries')
 
     def compute_pass(self) -> AbstractContextManager[ComputePassEncoder]:
         """A compute pass of this frame, as a ``with`` block that yields its :class:`ComputePassEncoder`.
@@ -1691,6 +1739,10 @@ class Device(abc.ABC):
     def create_ray_scene(self) -> RayScene:
         """A scene for shaders to trace rays against; :class:`DeviceUnavailable` where :attr:`ray_queries` is False."""
         raise DeviceUnavailable('this device traces no rays')
+
+    def create_occlusion_queries(self, count: int) -> Optional[OcclusionQueries]:
+        """``count`` occlusion queries, or None where the device has none."""
+        return None
 
     def create_timer(self) -> Optional[GpuTimer]:
         """A timer for the GPU time of a stretch of a frame, or None where the adapter has no timestamp queries."""
