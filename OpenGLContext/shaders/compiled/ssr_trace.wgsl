@@ -110,6 +110,11 @@ fn gradient_noise_0( p_2 : vec2<f32>) -> f32
     return fract(52.98291778564453125f * fract(dot(p_2, vec2<f32>(0.06711056083440781f, 0.00583714991807938f))));
 }
 
+fn low_discrepancy_sample_0( at_0 : vec2<f32>,  frame_0 : f32) -> vec2<f32>
+{
+    return fract(vec2<f32>(gradient_noise_0(at_0), gradient_noise_0(at_0.yx * vec2<f32>(1.70000004768371582f) + vec2<f32>(3.0f))) + vec2<f32>(0.75487768650054932f, 0.56984031200408936f) * vec2<f32>(frame_0));
+}
+
 fn sample_visible_normal_0( view_0 : vec3<f32>,  alpha_0 : f32,  u_0 : vec2<f32>) -> vec3<f32>
 {
     var h_0 : vec3<f32> = normalize(vec3<f32>(alpha_0 * view_0.x, alpha_0 * view_0.y, view_0.z));
@@ -136,7 +141,7 @@ fn sample_visible_normal_0( view_0 : vec3<f32>,  alpha_0 : f32,  u_0 : vec2<f32>
     return normalize(vec3<f32>(alpha_0 * n_2.x, alpha_0 * n_2.y, max(0.0f, n_2.z)));
 }
 
-fn sample_reflection_0( incident_0 : vec3<f32>,  n_3 : vec3<f32>,  roughness_0 : f32,  at_0 : vec2<f32>,  noise_0 : f32) -> vec3<f32>
+fn sample_reflection_0( incident_0 : vec3<f32>,  n_3 : vec3<f32>,  roughness_0 : f32,  at_1 : vec2<f32>,  noise_0 : f32) -> vec3<f32>
 {
     const _S11 : vec3<f32> = vec3<f32>(1.0f, 0.0f, 0.0f);
     var up_0 : vec3<f32>;
@@ -151,7 +156,7 @@ fn sample_reflection_0( incident_0 : vec3<f32>,  n_3 : vec3<f32>,  roughness_0 :
     var tangent_0 : vec3<f32> = normalize(cross(up_0, n_3));
     var bitangent_0 : vec3<f32> = cross(n_3, tangent_0);
     var _S12 : vec3<f32> = (vec3<f32>(0) - (incident_0));
-    var h_1 : vec3<f32> = sample_visible_normal_0(vec3<f32>(dot(_S12, tangent_0), dot(_S12, bitangent_0), dot(_S12, n_3)), max(roughness_0 * roughness_0, 0.00100000004749745f), vec2<f32>(gradient_noise_0(at_0 + vec2<f32>((5.58823776245117188f * noise_0))), gradient_noise_0(at_0.yx * vec2<f32>(1.70000004768371582f) + vec2<f32>((11.19999980926513672f * noise_0)) + vec2<f32>(3.0f))));
+    var h_1 : vec3<f32> = sample_visible_normal_0(vec3<f32>(dot(_S12, tangent_0), dot(_S12, bitangent_0), dot(_S12, n_3)), max(roughness_0 * roughness_0, 0.00100000004749745f), low_discrepancy_sample_0(at_1, noise_0));
     return reflect(incident_0, normalize(vec3<f32>(h_1.x) * tangent_0 + vec3<f32>(h_1.y) * bitangent_0 + vec3<f32>(h_1.z) * n_3));
 }
 

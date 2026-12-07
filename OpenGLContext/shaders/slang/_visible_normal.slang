@@ -20,6 +20,14 @@ float3 sample_visible_normal(float3 view, float alpha, float2 u) {
     return normalize(float3(alpha * n.x, alpha * n.y, max(0.0, n.z)));
 }
 
+// A point of the unit square for the pixel at `at` in frame `frame`: a per-pixel offset (interleaved gradient noise, which spreads
+// evenly among neighbouring pixels) advanced each frame by the steps of the R2 sequence (Roberts), so the points one pixel takes over
+// successive frames cover the square evenly where independent random ones clump.
+float2 low_discrepancy_sample(float2 at, float frame) {
+    float2 offset = float2(gradient_noise(at), gradient_noise(at.yx * 1.7 + 3.0));
+    return frac(offset + float2(0.7548776662, 0.5698402910) * frame);
+}
+
 // The reflection of `incident`, a unit eye-space direction toward the surface of normal `n`, about a normal visible to
 // it for `roughness`.  `at` and `noise` pick the sample: the pixel's place and the frame's number.
 float3 sample_reflection(float3 incident, float3 n, float roughness, float2 at, float noise) {
@@ -28,7 +36,7 @@ float3 sample_reflection(float3 incident, float3 n, float roughness, float2 at, 
     float3 tangent = normalize(cross(up, n));
     float3 bitangent = cross(n, tangent);
     float3 view = float3(dot(-incident, tangent), dot(-incident, bitangent), dot(-incident, n));
-    float2 u = float2(gradient_noise(at + 5.588238 * noise), gradient_noise(at.yx * 1.7 + 11.2 * noise + 3.0));
+    float2 u = low_discrepancy_sample(at, noise);
     float alpha = max(roughness * roughness, 1e-3);
     float3 h = sample_visible_normal(view, alpha, u);
     return reflect(incident, normalize(h.x * tangent + h.y * bitangent + h.z * n));

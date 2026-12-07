@@ -315,6 +315,13 @@ Limits of a hit that is shaded where the ray meets it:
   the rays about it (twice their mean brightness and a little) to a share of its weight that falls with the square of the excess, over a
   radius that grows with roughness (3, 5 and 7 rays across at half the size of the frame); a small bright light seen in a rough lobe is
   smoothed and a little dimmer for it.
+* A ray's direction is the mirror of the view about a visible normal of the lobe (Heitz 2018), taken from a point of the unit square
+  made of a per-pixel offset (interleaved gradient noise) advanced each frame by the R2 sequence. The G-buffer's normal of a
+  clear-coated surface is that of its lobe (the base's and the coat's by the share each reflects), so the normal map of the paint
+  under a smooth coat does not ripple the mirror reflection.
+* ``webgpureflections.FILTER`` switches the filter off, for measuring: a rough ground rippled by a normal map under 20 small bright
+  bulbs differs from the mean of 32 frames of the same view by 0.75 levels of 255 with the filter and 28 without
+  (``tests/unit/test_vulkan_reflection_noise.py``).
 * The lights of a hit with more than 8 lights are 8 chosen by systematic sampling of their weights, one number a pixel spread
   evenly among neighbouring pixels, so that where the lights that matter are 8 or fewer the sum is theirs.
 
