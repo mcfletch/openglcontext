@@ -246,12 +246,12 @@ def _apply_features(features: Features, base: np.ndarray, roughness: np.ndarray,
 
 def asphalt_road(length: float = 32.0, width: float = 9.0, px_per_m: float = 64.0, seed: int = 11, *, x0: float = 0.0,
                  dash: tuple[float, float] = (3.0, 6.0), crosswalks: Sequence[float] = (), manholes: Sequence[tuple[float, float]] = (),
-                 lanes: int = 2, arrows: Sequence[tuple[float, float]] = ()) -> Maps:
+                 lanes: int = 2, arrows: Sequence[tuple[float, float]] = (), chips: float = 0.2, tone: float = 1.0) -> Maps:
     """A road patch ``length`` metres along (columns) and ``width`` across (rows), whose first column is at world ``x0``.
 
     The centre line is dashed by ``dash`` (paint, gap) in world x so patches laid end to end continue it; ``crosswalks`` are the
     world x of zebra crossings, ``manholes`` the (x, across) of covers, ``arrows`` the (x, across) of turn arrows.  Wheel tracks
-    are polished, with patches, tar sealant and cracks, and the paint is worn.
+    are polished, with patches, tar sealant and cracks, and the paint is worn.  ``chips`` is the brightness of the pale stones in the surface and ``tone`` a multiple of the surface's grey, for asphalt the sun has bleached.
     """
     w, h = int(length * px_per_m), int(width * px_per_m)
     shape = (h, w)
@@ -260,7 +260,7 @@ def asphalt_road(length: float = 32.0, width: float = 9.0, px_per_m: float = 64.
     chip = _grain(shape, 40, seed, octaves=3)
     wear = _grain(shape, 7, seed + 2, octaves=3)
     stones = rng.random(shape).astype('f4')
-    shade = 0.062 + 0.04 * chip + 0.03 * wear + 0.2 * (stones > 0.972) + 0.06 * (stones > 0.99)
+    shade = tone * (0.062 + 0.04 * chip + 0.03 * wear) + chips * (stones > 0.972) + 0.3 * chips * (stones > 0.99)
     base = np.clip(shade[..., None] * np.array([1.0, 1.0, 1.05], 'f4'), 0.0, 1.0)
     roughness = np.clip(0.88 + 0.1 * chip - 0.14 * (stones > 0.972), 0.0, 1.0)
     relief = np.clip(0.4 + 0.35 * chip + 0.25 * (stones > 0.972), 0.0, 1.0)
