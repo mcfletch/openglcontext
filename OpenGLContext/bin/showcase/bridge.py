@@ -14,10 +14,11 @@ from typing import Any, ClassVar
 
 import numpy as np
 
-from OpenGLContext.bin.showcase import bridgemap, bridgeplan, build, daytown, flatten, textures, viaduct
+from OpenGLContext.bin.showcase import bridgedecals, bridgedress, bridgeflora, bridgemap, bridgeplan, bridgeplanting, build, daytown, flatten, textures, viaduct
 from OpenGLContext.bin.showcase.materials import LIGHT_THRESHOLD, Materials, paint
 from OpenGLContext.scenegraph import basenodes, dusksky, surfaces
 from OpenGLContext.scenegraph.fog import Fog
+from OpenGLContext.scenegraph.water import BREEZE, water_surface
 from OpenGLContext.scenegraph.weather import Weather
 
 __all__ = ['Bridge', 'SKY_WIDTH', 'SUN_AZIMUTH', 'TIMES']
@@ -42,6 +43,12 @@ SUN_COLOUR = (1.0, 0.93, 0.80)
 _UP = (0.0, 1.0, 0.0)
 
 
+#: The canal's water: a hand's-breadth ripple on a few centimetres of swell that breaks up what it reflects, a body of green-brown silt that takes the blue out of
+#: what is under it within a metre or two, and slicks, floating litter and lines of foam that drift with a slow current along the canal.
+CANAL = BREEZE.varied(name='canal', amplitude=0.035, wavelength=1.3, speed=0.8, steepness=BREEZE.steepness * 1.5, ripple=0.3, flow=(0.12, 0.0), caustics=0.6,
+                      bodyVisibility=1.2, bodyColor=(0.017, 0.018, 0.007), bodyAbsorption=(0.75, 0.5, 1.15), oil=0.2, litter=0.8, scum=0.8)
+
+
 def _yaw(angle: float) -> tuple[float, float, float, float]:
     return (0.0, 1.0, 0.0, angle)
 
@@ -50,7 +57,7 @@ class Bridge:
     """The scene's nodes and what each key does to them; builds the whole scene on construction.
 
     ``detail`` scales the resolution of the generated maps (1.0 is the shipped one), ``seed`` varies what is scattered, ``traffic`` leaves out the cars and bicycles that move,
-    ``omit`` leaves out parts for measuring them (``'people'``, ``'skyline'``, ``'palms'``, ``'highway'``) and ``time`` is the index into :data:`TIMES` to start at.
+    ``omit`` leaves out parts for measuring them (``'people'``, ``'skyline'``, ``'palms'``, ``'highway'``, ``'flora'``, ``'dress'``, ``'facades'``, ``'films'``) and ``time`` is the index into :data:`TIMES` to start at.
     """
 
     KEYS: ClassVar[dict[str, str]] = {
@@ -82,6 +89,8 @@ class Bridge:
         self.weather = Weather(wetness=0.12, puddles=0.0, rainIntensity=0.0, windDirection=(1.0, 0.0, 0.3), windSpeed=2.0, clock=-1.0)
         self.fog = Fog(color=(0.72, 0.80, 0.92), extinction=0.0014, anisotropy=0.55, ambientIntensity=0.12, heightFalloff=0.012,
                        aerialPerspective=1.0, aerialDistanceScale=1.0, hazeSource='sky')
+        #: Where the camera paths put the eye, which plants and the tufts of the lawn keep clear of or come near.
+        self.eyes = bridgeplanting.eye_samples(bridgeplan.PATH_NAMES)
         self.routes: list[tuple[Any, str, Any, str]] = []
         self.placed: list[Any] = []
         self.moving: list[Any] = []
@@ -101,6 +110,7 @@ class Bridge:
         self._quay()
         self._buildings(towers)
         self._populate()
+        self._planting()
         self.children += flatten.flatten(self.placed)
 
     # -- the sun and the sky ----------------------------------------------------------
@@ -163,11 +173,26 @@ class Bridge:
         add('ashlar', concrete(bridgemap.ashlar((5.4, 5.4), px(48.0), 61)))
         add('ashlar_wet', concrete(bridgemap.ashlar((5.4, 5.4), px(40.0), 62, colour=(0.34, 0.38, 0.29))))
         add('bed', concrete(bridgemap.canal_bed((8.0, 8.0), px(20.0), 71)))
+        add('wall_waterline', concrete(bridgemap.canal_wall((5.4, 1.0), px(64.0), 81, waterline=0.6)))
+        add('wall_deep', concrete(bridgemap.ashlar((5.4, 5.4), px(24.0), 82, colour=(0.12, 0.15, 0.08))))
         add('roof_tar', paint((0.09, 0.09, 0.095), 0.9))
         add('barrier', surfaces.pbr_material(textures.concrete_plain(512, 7, (0.56, 0.55, 0.52)), roughness=1.0, metallic=0.0))
         add('bearing', paint((0.02, 0.02, 0.022), 0.9))
         add('pipe', paint((0.32, 0.34, 0.33), 0.5, 0.4))
         add('joint_steel', surfaces.pbr_material(surfaces.brushed_metal(256, (0.32, 0.24, 0.18), 0.5), roughness=1.0, metallic=1.0))
+        add('girder', concrete(bridgemap.weathered_concrete((4.8, 4.8), px(40.0), 8, streaks='v', dirt=0.5, efflorescence=0.5)))
+        add('cable', paint((0.012, 0.012, 0.014), 0.6))
+        add('lamp_lens', paint((0.62, 0.63, 0.6), 0.25))
+        add('boat_blue', paint((0.04, 0.12, 0.26), 0.4, 0.0, clearcoat=0.3))
+        add('boat_red', paint((0.28, 0.04, 0.03), 0.4, 0.0, clearcoat=0.3))
+        add('wood_boat', surfaces.pbr_material(surfaces.wood(256, colour=(0.42, 0.27, 0.13)), roughness=1.0, metallic=0.0))
+        add('barge_hull', surfaces.pbr_material(textures.grimy_wall((0.035, 0.09, 0.07), 512, 41), roughness=1.0, metallic=0.0))
+        add('barge_cabin', surfaces.pbr_material(textures.grimy_wall((0.56, 0.52, 0.42), 512, 42), roughness=1.0, metallic=0.0))
+        add('barge_roof', paint((0.05, 0.12, 0.09), 0.5, 0.2))
+        add('barge_glass', paint((0.012, 0.016, 0.02), 0.05))
+        add('barge_trim', paint((0.55, 0.55, 0.5), 0.5))
+        add('planter', surfaces.pbr_material(textures.grimy_wall((0.3, 0.12, 0.07), 256, 43), roughness=1.0, metallic=0.0))
+        add('foam', bridgedress.decal_material(bridgedecals.wake(4), 0.9))
         add('rail_steel', surfaces.pbr_material(surfaces.brushed_metal(256, (0.62, 0.64, 0.66), 0.4), roughness=1.0, metallic=1.0))
         add('lamp_post', paint((0.05, 0.06, 0.06), 0.4, 0.6))
         m['galvanised']  # noqa: B018 made now so the first use is not a pause
@@ -208,7 +233,7 @@ class Bridge:
             kerbs.add(self.m['kerb'], surfaces.moved(surfaces.block((2.0 * REACH, plan.KERB, 0.3), repeat=2.0), (0.0, plan.KERB / 2.0, z - face * 0.15 + 0.0)))
         nodes += kerbs.shapes()
         # the grass bank and the canal bed
-        nodes.append(self._strip(self.m['lawn'], [(plan.BANK_TOP[0], plan.KERB), (-6.0, 0.0), (-3.5, -0.5), (-1.0, -1.7), (plan.BANK_TOP[1], plan.WATER_LEVEL)], (8.0, 8.0)))
+        nodes += self._lawn()
         nodes.append(self._strip(self.m['bed'], [(plan.BANK_TOP[1], plan.WATER_LEVEL), (3.0, plan.BED), (plan.QUAY_EDGE, plan.BED)], (8.0, 8.0)))
         # a stone edge between the promenade and the grass
         edge = build.Kit()
@@ -216,11 +241,27 @@ class Bridge:
         nodes += edge.shapes()
         self.children += nodes
 
-    def _canal(self) -> None:
-        from OpenGLContext.scenegraph.water import BREEZE, water_surface
+    #: The grass bank's profile, (z, y): from the promenade's edge down to the water.
+    BANK: ClassVar[tuple[tuple[float, float], ...]] = ((bridgeplan.BANK_TOP[0], bridgeplan.KERB), (-6.0, 0.0), (-3.5, -0.5), (-1.0, -1.7),
+                                                      (bridgeplan.BANK_TOP[1], bridgeplan.WATER_LEVEL))
+    #: The lawn's one map runs from -LAWN_REACH to LAWN_REACH along x; the bank beyond it wears the repeating map.
+    LAWN_REACH = 72.0
 
+    def _lawn(self) -> list[Any]:
+        """The grass bank: one lawn map that does not repeat from -LAWN_REACH to LAWN_REACH (mown in stripes, patchy, with clover, bare ground under the worn
+        places and desire paths down to the water), and the old repeating one beyond."""
+        bank = list(self.BANK)
+        length = float(sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(bank, bank[1:])))
+        nodes = [self._strip(self.m['lawn'], bank, (8.0, 8.0), x0=-REACH, x1=-self.LAWN_REACH), self._strip(self.m['lawn'], bank, (8.0, 8.0), x0=self.LAWN_REACH, x1=REACH)]
+        maps = bridgeflora.lawn_maps((2.0 * self.LAWN_REACH, length), self._px(56.0), 51, edge=0.5, paths=((0.34, 0.8), (0.58, 0.7), (0.81, 0.9)), worn=0.4)
+        material = surfaces.pbr_material(maps, relief=5.0, roughness=1.0, metallic=0.0)
+        nodes.append(self._strip(material, bank, (2.0 * self.LAWN_REACH, length), x0=-self.LAWN_REACH, x1=self.LAWN_REACH))
+        return nodes
+
+    def _canal(self) -> None:
         plan = bridgeplan
-        sheet = water_surface(-REACH, REACH, plan.BANK_TOP[1] - 0.3, plan.QUAY_EDGE + 0.05, level=plan.WATER_LEVEL, resolution=257, style=BREEZE, on_gpu=True)
+        style = CANAL.varied(oil=0.0, litter=0.0, scum=0.0) if 'films' in self.omit else CANAL
+        sheet = water_surface(-REACH, REACH, plan.BANK_TOP[1] - 0.3, plan.QUAY_EDGE + 0.05, level=plan.WATER_LEVEL, resolution=257, style=style, on_gpu=True)
         self.water = basenodes.Shape(geometry=sheet, appearance=sheet.appearance)
         self.sheet = sheet
         self.children.append(self.water)
@@ -268,27 +309,60 @@ class Bridge:
                     pipes.add(self.m['steel_dark'], build.bar((xc, bridgeplan.ground_height(z) + h, z + 1.3), (xc, bridgeplan.ground_height(z) + h, z + 0.9), 0.04, 0.04))
         for kit in (decks, surface, barriers, steel, joints, pipes, piers, caps, bearings, footings):
             self.children += kit.shapes()
+        if 'dress' not in self.omit:
+            self.children += bridgedress.underside_shapes(self.m, plan, z0, z1)
+            self.children += bridgedress.pier_decals(plan, self.seed, self.detail)
 
     # -- the quay and the promenade ----------------------------------------------------
     def _quay(self) -> None:
+        """The quay: a wall of limestone with a wet course, its coping, and the steps, rings, bollards and boats of :mod:`~OpenGLContext.bin.showcase.bridgedress`."""
         plan = bridgeplan
         kit = build.Kit()
-        height = plan.KERB - plan.BED + 0.2
-        wet = plan.WATER_LEVEL - plan.BED + 0.5
-        kit.add(self.m['ashlar_wet'], surfaces.moved(surfaces.block((2.0 * REACH, wet + 0.1, 1.0), repeat=5.4), (0.0, plan.BED - 0.1 + (wet + 0.1) / 2.0, plan.QUAY_EDGE + 0.5)))
-        kit.add(self.m['ashlar'], surfaces.moved(surfaces.block((2.0 * REACH, height - wet, 1.0), repeat=5.4), (0.0, plan.BED - 0.1 + wet + (height - wet) / 2.0, plan.QUAY_EDGE + 0.5)))
+        wall = [(plan.BED, plan.WATER_LEVEL - 0.4, self.m['wall_deep'], 5.4), (plan.WATER_LEVEL - 0.4, plan.WATER_LEVEL + 0.6, self.m['wall_waterline'], 1.0),
+                (plan.WATER_LEVEL + 0.6, plan.KERB + 0.2, self.m['ashlar'], 5.4)]
+        for low, high, material, tile in wall:
+            geometry = build.profile_strip([(0.0, low), (0.0, high)], -REACH, REACH, plan.QUAY_EDGE, repeat=(5.4, tile))
+            self.children.append(build.static_shape(geometry, material))
         kit.add(self.m['galvanised'], *[surfaces.moved(surfaces.block((0.5, 0.04, 0.5)), (float(x), plan.KERB + 0.02, plan.QUAY_EDGE + 0.4)) for x in np.arange(-140.0, 141.0, 14.0)])
-        # the coping, a railing set back from the edge, and bollards
-        coping = surfaces.moved(surfaces.block((2.0 * REACH, 0.12, 0.7), repeat=2.0), (0.0, plan.KERB + 0.06, plan.QUAY_EDGE + 0.35))
-        kit.add(self.m['kerb'], coping)
-        rail = build.Kit()
-        for x in np.arange(-EXTENT, EXTENT + 0.1, 2.5):
-            if abs(x) < 0.0:
-                continue
-            rail.add(self.m['pipe'], build.tube((float(x), plan.KERB, plan.QUAY_EDGE + 0.6), (float(x), plan.KERB + 1.05, plan.QUAY_EDGE + 0.6), 0.03, 6))
-        rail.add(self.m['pipe'], build.tube((-EXTENT, plan.KERB + 1.05, plan.QUAY_EDGE + 0.6), (EXTENT, plan.KERB + 1.05, plan.QUAY_EDGE + 0.6), 0.035, 6),
-                 build.tube((-EXTENT, plan.KERB + 0.55, plan.QUAY_EDGE + 0.6), (EXTENT, plan.KERB + 0.55, plan.QUAY_EDGE + 0.6), 0.02, 6))
-        self.children += kit.shapes() + rail.shapes()
+        kit.add(self.m['kerb'], surfaces.moved(surfaces.block((2.0 * REACH, 0.12, 0.7), repeat=2.0), (0.0, plan.KERB + 0.06, plan.QUAY_EDGE + 0.35)))
+        self.children += kit.shapes()
+        if 'dress' in self.omit:
+            return
+        rng = np.random.default_rng(self.seed + 7)
+        self.children += bridgedress.quay_shapes(self.m, rng)
+        level = plan.WATER_LEVEL
+        runs = []
+        x = -150.0
+        while x < 150.0:
+            length = float(rng.uniform(3.0, 9.0))
+            runs.append((x, x + length, plan.QUAY_EDGE - 0.05, -float(rng.uniform(0.5, 1.1))))
+            x += length + float(rng.uniform(1.5, 12.0))
+        x = -150.0
+        while x < 150.0:
+            length = float(rng.uniform(3.0, 8.0))
+            runs.append((x, x + length, plan.BANK_TOP[1] + 0.05, float(rng.uniform(0.4, 0.9))))
+            x += length + float(rng.uniform(2.0, 14.0))
+        self.children += bridgedress.rafts(level + 0.025, runs, self.seed, self.detail)
+        for at, yaw, paint_name, length in (((-24.0, level - 0.24, 12.9), 0.03, 'boat_blue', 4.6), ((16.0, level - 0.24, 13.2), -0.05, 'boat_red', 4.2),
+                                            ((-4.0, level - 0.24, 13.0), 3.1, 'boat_blue', 4.4)):
+            self.children += bridgedress.skiff(self.m, at, yaw, length, paint_name)
+        self.children += bridgedress.barge(self.m, (-60.0, level, 13.0))
+        if self.traffic:
+            self._launch()
+
+    def _launch(self) -> None:
+        """A launch that crosses the canal from east to west with a wake of foam behind it."""
+        level = bridgeplan.WATER_LEVEL
+        shapes = bridgedress.skiff(self.m, (0.0, level - 0.2, 0.0), math.pi, 5.2, 'boat_red')
+        foam = build.static_shape(build.turned(bridgedress.wake_strip(18.0, 4.2, level + 0.025), math.pi), self.m['foam'], cast_shadow=False, alpha='MASK', cutoff=0.35, solid=False)
+        launch = basenodes.Transform(children=[*shapes, foam])
+        launch.translation = (90.0, 0.0, 6.5)
+        clock = basenodes.TimeSensor(cycleInterval=30.0, loop=True)
+        mover = basenodes.PositionInterpolator(key=[0.0, 1.0], keyValue=[(90.0, 0.0, 6.5), (-90.0, 0.0, 6.5)])
+        self._pool(launch, moving=True)
+        self.routes += [(clock, 'fraction_changed', mover, 'set_fraction'), (mover, 'value_changed', launch, 'set_translation')]
+        self.children += [launch, clock, mover]
+        self.moving.append(launch)
 
     # -- buildings ---------------------------------------------------------------------
     def _buildings(self, towers: int) -> None:
@@ -296,10 +370,11 @@ class Bridge:
             return
         plan = bridgeplan
         gap = 0.5 * self.plan.width + 3.0
-        blocks = daytown.plan_row(11, plan.NORTH_FRONT, -1, -EXTENT, EXTENT, gap=gap, floors=(4, 9))
-        blocks += daytown.plan_row(12, plan.SOUTH_FRONT, 1, -EXTENT, EXTENT, gap=gap, floors=(5, 14), depth=24.0)
+        old = () if 'facades' in self.omit else ('brick', 'brick_ochre', 'render_cream', 'render_terracotta', 'render_blue', 'stone')
+        blocks = daytown.plan_row(11, plan.NORTH_FRONT, -1, -EXTENT, EXTENT, gap=gap, floors=(4, 8), styles=old)
+        blocks += daytown.plan_row(12, plan.SOUTH_FRONT, 1, -EXTENT, EXTENT, gap=gap, floors=(4, 9), depth=24.0, styles=old)
         for row, far in ((13, -75.0), (14, 75.0)):
-            blocks += daytown.plan_row(row, far, -1 if far < 0 else 1, -260.0, 260.0, gap=gap + 6.0, floors=(8, 22), depth=26.0, widths=(20.0, 40.0))
+            blocks += daytown.plan_row(row, far, -1 if far < 0 else 1, -260.0, 260.0, gap=gap + 6.0, floors=(8, 18), depth=26.0, widths=(20.0, 40.0), styles=old + ('concrete',) if old else ())
         blocks += [t for t in daytown.plan_towers(15, towers, 260.0, 900.0, forward=0.0, spread=math.radians(150)) if abs(t.z) > 80.0 + t.depth / 2.0]
         self.town = daytown.DayTown(self.m, blocks, self.detail)
         self.children += self.town.nodes
@@ -375,19 +450,21 @@ class Bridge:
         # palms, trees and shrubs on the bank, the promenade and the quay
         if 'palms' not in self.omit:
             for k, x in enumerate((-70.0, -52.0, -34.0, -22.0, 20.0, 34.0, 52.0, 66.0, 84.0, -88.0)):
-                self._place(vegetation.palm(k + 1, 8.5 + 2.5 * float(rng.random())), x, -3.5 - float(rng.random()) * 1.2, float(rng.random()) * 6.0)
+                z = -3.5 - float(rng.random()) * 1.2
+                height, turn = 8.5 + 2.5 * float(rng.random()), float(rng.random()) * 6.0
+                if float(np.min(np.hypot(self.eyes[:, 0] - x, self.eyes[:, 2] - z))) > 2.5:
+                    self._place(vegetation.palm(k + 1, height), x, z, turn)
             for k, x in enumerate((-60.0, -40.0, -25.0, 25.0, 41.0, 58.0, 75.0)):
                 self._place(vegetation.palm(20 + k, 9.0 + 2.0 * float(rng.random())), x, plan.QUAY[0] + 3.4, float(rng.random()) * 6.0)
             for k, x in enumerate((-45.0, 64.0, 84.0)):
                 self._place(vegetation.tree(k + 1, 7.0), x, plan.PROMENADE[1] - 1.0, float(rng.random()) * 6.0)
-            for k in range(26):
-                x = float(rng.uniform(-120.0, 120.0))
-                if abs(x) < 8.0:
-                    continue
-                z = float(rng.uniform(-5.4, -1.6))
-                self._place(vegetation.shrub(k, 0.6 + 0.4 * float(rng.random())), x, z, float(rng.random()) * 6.0)
-            self._place(vegetation.hedge(40.0), -62.0, plan.QUAY[0] + 6.5)
-            self._place(vegetation.hedge(40.0), 70.0, plan.QUAY[0] + 6.5)
+        # the quay and the pier on the promenade: bicycles locked to rails and a pier, people at the water
+        for x, colour, yaw in ((-31.0, '#2a6a8a', 1.4), (-30.2, '#a82020', 1.7), (-17.5, '#d0a020', 1.5), (-5.0, '#2a7a4a', 1.6), (4.5, '#303338', 1.3)):
+            self._place(props.bicycle(colour), x, plan.QUAY[0] + 1.2, yaw)
+        self._place(props.bicycle('#8a3b20'), -7.4, -8.0, 0.4)
+        if 'people' not in self.omit:
+            for seed, pose, x, z, yaw in ((6, 'stand', -26.0, 16.7, 4.7), (7, 'walk', -12.0, 17.0, 1.55), (8, 'sit', -20.5, 16.6, 3.1), (9, 'walk', 0.0, 19.8, -1.6)):
+                self._place(people.pedestrian(seed, pose), x, z, yaw)
         # benches, bollards, bins, hydrants, shelters
         for x in (-30.0, -8.0, 14.0, 36.0, 60.0):
             self._place(props.bench(), x, plan.PROMENADE[1] - 0.6, 0.0)
@@ -400,6 +477,15 @@ class Bridge:
             self._place(props.bollard(), -135.0 + k * 3.0, plan.PROMENADE[0] + 0.8, 0.0)
         self._place(props.traffic_light(2), -44.0, plan.STREET[1] + 0.5, 0.0)
         self._place(props.road_sign('stop'), 40.0, plan.STREET[1] + 0.8, 0.0)
+
+    def _planting(self) -> None:
+        """Shrubs, hedges and the tufts of the lawn, near where the camera paths go."""
+        if 'flora' in self.omit:
+            return
+        flora = bridgeflora.Flora(self.seed, detail=self.detail)
+        bridgeplanting.plant(flora, self.eyes, self.seed)
+        self.flora = flora
+        self.children += flora.shapes()
 
     def _drive(self, car: Any, x_from: float, x_to: float, seconds: float, lane_z: float, y: float = 0.03) -> None:
         """``car`` along the street from ``x_from`` to ``x_to`` over ``seconds`` in the lane at ``lane_z``, on routes, nose along its way."""

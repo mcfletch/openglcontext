@@ -11,9 +11,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
-__all__ = ['BANK_TOP', 'BED', 'NORTH_FRONT', 'PROMENADE', 'QUAY', 'QUAY_EDGE', 'SOUTH_FRONT', 'STREET', 'VIADUCT', 'WATER_LEVEL', 'Viaduct', 'bed_height',
+__all__ = ['PATH_NAMES', 'BANK_TOP', 'BED', 'NORTH_FRONT', 'PROMENADE', 'QUAY', 'QUAY_EDGE', 'SOUTH_FRONT', 'STREET', 'VIADUCT', 'WATER_LEVEL', 'Viaduct', 'bed_height',
            'ground_height', 'sun_toward']
 
+#: The camera paths of the scene, in the order of the keys that play them.
+PATH_NAMES = ('underpass', 'quay', 'rise', 'canal', 'lawn')
 #: The z of the street's two kerb faces.
 STREET = (-24.0, -13.0)
 #: The promenade between the street and the grass: z from, z to.

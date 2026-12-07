@@ -15,7 +15,7 @@ from PIL import ImageDraw
 from OpenGLContext.bin.showcase.textures import _grain, _mask, _smooth, _walk
 from OpenGLContext.scenegraph.surfaces import Maps
 
-__all__ = ['ashlar', 'bay_tile', 'canal_bed', 'grass_lawn', 'highway_asphalt', 'paving', 'weathered_concrete']
+__all__ = ['ashlar', 'bay_tile', 'canal_bed', 'canal_wall', 'grass_lawn', 'highway_asphalt', 'paving', 'weathered_concrete']
 
 
 def _wrapped_distance(coords: np.ndarray, period: float, offset: float = 0.0) -> np.ndarray:
@@ -226,6 +226,35 @@ def canal_bed(extent: tuple[float, float] = (8.0, 8.0), px_per_m: float = 24.0, 
     base = np.array([0.07, 0.065, 0.05], 'f4') * (0.6 + 0.8 * broad + 0.5 * fine)[..., None]
     base = base * (1.0 - algae[..., None] * 0.5) + np.array([0.04, 0.09, 0.03], 'f4') * algae[..., None] * 0.6
     return Maps(np.clip(base, 0.0, 1.0), np.full(shape, 0.7, 'f4'), np.zeros(shape), np.clip(0.4 + 0.4 * fine, 0.0, 1.0))
+
+
+def canal_wall(extent: tuple[float, float] = (5.4, 1.0), px_per_m: float = 64.0, seed: int = 81, *, waterline: float = 0.6,
+               colour: Sequence[float] = (0.46, 0.43, 0.36)) -> Maps:
+    """The course of a canal's quay wall at the water: dressed stone of ``extent`` metres (along, high) with the waterline ``waterline`` metres from the top, the
+    picture's first row being the foot of the strip it is laid on. Above it the
+    stone is damp and darkened, with a pale crust of lime at the tide mark; below, a skirt of green algae in strands that stream down it and a film of silt, darker toward the foot."""
+    width, height = int(round(extent[0] * px_per_m)), int(round(extent[1] * px_per_m))
+    shape = (height, width)
+    base = ashlar(extent, px_per_m, seed, colour=colour, block=(0.9, 0.5))
+    rng = np.random.default_rng(seed)
+    ys = (np.arange(height) + 0.5) / px_per_m
+    rows = ys[:, None]
+    grain, strand = _grain(shape, 40, seed + 1, octaves=3), _grain((height, width), 120, seed + 2, octaves=1)
+    columns = np.interp(np.arange(width) / 3.0, np.arange(width // 3 + 2), rng.random(width // 3 + 2))[None, :]
+    below = _smooth(waterline - 0.04, waterline + 0.04, rows)
+    damp = _smooth(waterline - 0.45, waterline, rows) * (1.0 - below)
+    crust = np.exp(-(((rows - (waterline - 0.1)) / 0.045) ** 2)) * (0.5 + 0.5 * grain)
+    reach = waterline + 0.12 + 0.5 * columns * (0.5 + 0.5 * grain)
+    ramp = np.clip((rows - (reach + 0.3)) / -0.4, 0.0, 1.0)
+    algae = below * (ramp * ramp * (3.0 - 2.0 * ramp)) * (0.5 + 0.5 * _smooth(0.3, 0.7, strand))
+    silt = _smooth(waterline + 0.2, extent[1], rows)
+    colour_map = base.base * (1.0 - 0.42 * damp[..., None])
+    colour_map = colour_map * (1.0 - crust[..., None] * 0.2) + np.array([0.5, 0.48, 0.4], 'f4') * crust[..., None] * 0.55
+    colour_map = colour_map * (1.0 - 0.5 * below[..., None]) * (1.0 - 0.35 * silt[..., None])
+    colour_map = colour_map * (1.0 - algae[..., None]) + np.array([0.035, 0.1, 0.02], 'f4') * (0.5 + grain[..., None]) * algae[..., None]
+    roughness = np.clip(base.roughness - 0.35 * damp - 0.25 * below + 0.2 * algae, 0.3, 1.0)
+    flipped = lambda a: np.ascontiguousarray(a[::-1])  # noqa: E731 a strip's texture starts at its foot
+    return Maps(np.clip(flipped(colour_map), 0.0, 1.0), flipped(roughness), np.zeros(shape), np.clip(flipped(base.height * (1.0 - 0.3 * algae)), 0.0, 1.0))
 
 
 #: The look of a daytime building's bay: the tile is one floor by one bay.
