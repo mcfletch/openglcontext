@@ -79,3 +79,31 @@ def test_a_frame_presented_to_a_surface_holds_the_frames_display_values(api, for
         shown = shown[..., [2, 1, 0, 3]]
     assert np.abs(shown - texels.astype(int)).max() <= 1
     assert not messages
+
+
+def test_a_pass_run_twice_in_a_frame_reads_the_block_of_each_run():
+    """The runs write their blocks to buffers of their own, so the second does not replace what the first reads."""
+    from OpenGLContext.passes import webgpureflections
+    from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
+
+    device = device_of('vulkan')
+    try:
+        rgba = TextureFormat.RGBA16_FLOAT
+        usage = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
+        size = webgpureflections.BLOCK_BYTES
+        screen = ScreenPass(device, 'ssr_resolve', 'resolve_fragment', (rgba,), (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED), size, filter='linear')
+        depth = device.create_texture(8, 8, TextureFormat.DEPTH24, usage & ~TextureUsage.COPY_SRC | TextureUsage.RENDER)
+        colours = [device.create_texture(8, 8, rgba, usage) for _ in range(4)]
+        outputs = [device.create_texture(8, 8, rgba, usage) for _ in range(2)]
+        blocks = [bytes([number]) * size for number in (7, 9)]
+        frame = device.begin_frame()
+        for output, block in zip(outputs, blocks, strict=True):
+            screen.run(frame, (output,), block, (depth, *colours))
+        device.submit(frame)
+        device.timeline.wait_all()
+        held = [buffer.read(size) for buffer, _group in screen._blocks[:2]]
+    finally:
+        messages = list(getattr(device, 'messages', []))
+        device.close()
+    assert held == blocks
+    assert not messages
