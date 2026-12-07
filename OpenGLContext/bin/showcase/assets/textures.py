@@ -25,7 +25,7 @@ __all__ = [
 
 def clamp01(value: np.ndarray) -> np.ndarray:
     """``value`` limited to 0 through 1."""
-    return np.clip(value, 0.0, 1.0)
+    return np.asarray(np.clip(value, 0.0, 1.0))
 
 
 def _smooth(t: np.ndarray) -> np.ndarray:
@@ -214,7 +214,7 @@ def asphalt_maps(size: int, seed: int = 0, wet: float = 0.0) -> Maps:
     return Maps(clamp01(image), clamp01(rough), np.zeros((size, size)), 0.5 * (chips < 0.45) * which + 0.3 * grit)
 
 
-def bark_rings_maps(size: int, seed: int = 0, colour: Sequence[float] = (0.33, 0.27, 0.2), rings: int = 18) -> Maps:
+def bark_rings_maps(size: int, seed: int = 0, colour: Sequence[float] = (0.26, 0.2, 0.15), rings: int = 18) -> Maps:
     """A palm trunk's bark: raised ring scars round the trunk (v runs along it) with vertical fibres between them."""
     y = np.arange(size)[:, None] / size
     ring = 0.5 + 0.5 * np.cos(2 * math.pi * (y * rings + 0.5 * fbm2(size, 3, 6, seed, 2)))
@@ -285,7 +285,7 @@ def text_image(lines: Sequence[str], size: tuple[int, int], colour: Sequence[int
 
 def _bezier(p0: np.ndarray, p1: np.ndarray, p2: np.ndarray, steps: int) -> np.ndarray:
     t = np.linspace(0.0, 1.0, steps)[:, None]
-    return (1 - t) ** 2 * p0 + 2 * (1 - t) * t * p1 + t ** 2 * p2
+    return np.asarray((1 - t) ** 2 * p0 + 2 * (1 - t) * t * p1 + t ** 2 * p2)
 
 
 def _fill_matte(image: Image.Image, colour: tuple[int, int, int]) -> Image.Image:
@@ -347,7 +347,7 @@ def frond_image(width: int = 384, height: int = 1024, seed: int = 0, leaflets: i
             polygon = [tuple(p) for p in left] + [tuple(p) for p in right[::-1]]
             draw.polygon(polygon, fill=green(t, shade))
             draw.line([tuple(p) for p in curve[:11]], fill=green(t, shade + 0.6), width=2)
-    small = image.resize((width, height), Image.LANCZOS)
+    small = image.resize((width, height), Image.Resampling.LANCZOS)
     return _fill_matte(small, (30, 78, 26) if not dry else (110, 84, 48))
 
 
@@ -377,7 +377,7 @@ def leaf_cluster_image(size: int = 512, seed: int = 0, leaves: int = 70, tone: t
         colour = (int(tone[0] * shade), int(tone[1] * shade), int(tone[2] * shade), 255)
         draw.polygon(left + right, fill=colour)
         draw.line([tuple(base), tuple(tip)], fill=(int(tone[0] * shade * 1.4), int(tone[1] * shade * 1.35), int(tone[2] * shade * 1.2), 255), width=3)
-    small = image.resize((size, size), Image.LANCZOS)
+    small = image.resize((size, size), Image.Resampling.LANCZOS)
     return _fill_matte(small, tone)
 
 
@@ -401,6 +401,6 @@ def grass_image(size: int = 256, seed: int = 0, blades: int = 26) -> Image.Image
         left = [tuple(p + [-w, 0]) for p, w in zip(curve, widths)]
         right = [tuple(p + [w, 0]) for p, w in zip(curve[::-1], widths[::-1])]
         shade = 0.6 + 0.7 * rng.random()
-        draw.polygon(left + right, fill=(int(60 * shade), int(100 * shade), int(30 * shade), 255))
-    small = image.resize((size, size), Image.LANCZOS)
-    return _fill_matte(small, (52, 84, 28))
+        draw.polygon(left + right, fill=(int(95 * shade), int(150 * shade), int(45 * shade), 255))
+    small = image.resize((size, size), Image.Resampling.LANCZOS)
+    return _fill_matte(small, (80, 120, 36))
