@@ -132,8 +132,8 @@ class NodeFrame:
     #: The radiance of the environment averaged over the sphere, which the rain in the open is lit by; black where the frame has no panorama.
     sky_light: tuple[float, float, float] = (0.0, 0.0, 0.0)
     #: Answers ``(frame block, lights, tile lists)`` of the view as the lit surfaces read them, once the frame's lights are written (a drawer
-    #: calls it as it records); None where the frame has no light buffers.
-    lighting: Optional[Callable[[], tuple[bytes, Buffer, Buffer]]] = None
+    #: calls it as it records), or None where the frame has no light buffers.
+    lighting: Optional[Callable[[], Optional[tuple[bytes, Buffer, Buffer]]]] = None
     _planes: Optional[np.ndarray] = None
 
     def frustum_planes(self) -> np.ndarray:

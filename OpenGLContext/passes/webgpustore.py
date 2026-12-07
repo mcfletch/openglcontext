@@ -284,7 +284,8 @@ class StaticStore:
 
     def before(self, slots: np.ndarray) -> np.ndarray:
         """The places the columns ``slots`` had a frame ago, ``(n, 4, 4)``."""
-        return self._before[slots]
+        places: np.ndarray = self._before[slots]
+        return places
 
     def dynamic_entries(self) -> list[Entry]:
         """The entries that moved lately, in the order of their columns."""

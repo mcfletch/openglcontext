@@ -110,7 +110,11 @@ def pyramid(width: float, depth: float, height: float, at: Vec = (0.0, 0.0, 0.0)
     hw, hd = width / 2.0, depth / 2.0
     corners = [(-hw, 0.0, -hd), (hw, 0.0, -hd), (hw, 0.0, hd), (-hw, 0.0, hd)]
     apex = (0.0, height, 0.0)
-    positions, normals, uvs, tangents, indices = [], [], [], [], []
+    positions: list[Any] = []
+    normals: list[Any] = []
+    uvs: list[Any] = []
+    tangents: list[Any] = []
+    indices: list[int] = []
     for i in range(4):
         a, b = np.array(corners[i]), np.array(corners[(i + 1) % 4])
         n = np.cross(np.array(apex) - a, b - a)
