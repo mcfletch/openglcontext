@@ -117,6 +117,59 @@ class TestTheClouds:
         assert (luminance(cloudy)[overhead] < 0.6 * luminance(clear)[overhead]).any()
 
 
+@pytest.fixture(scope='module')
+def skies():
+    return {cover: dusksky.dusk_panorama(512, overcast=cover, stars=False) for cover in (0.0, 0.5, 1.0)}
+
+
+class TestTheOvercast:
+
+    def test_no_overcast_is_the_sky_without_the_parameter(self, skies):
+        assert np.array_equal(skies[0.0], dusksky.dusk_panorama(512, stars=False))
+
+    def test_the_overcast_sky_has_no_clear_gaps_and_no_wisps(self, skies):
+        sky = luminance(skies[1.0])
+        wisps = luminance(skies[0.0])
+        band = slice(40, 100)
+        assert np.abs(np.diff(sky[band], axis=1)).mean() < 0.5 * np.abs(np.diff(wisps[band], axis=1)).mean()
+        high = sky[10:60]
+        assert high.max() < 3.0 * high.min(), 'a deck is one grey that lightens and darkens, with no gap to the blue behind it'
+
+    def test_the_deck_is_the_greyer_and_less_blue_the_higher_the_cover(self, skies):
+        overhead = (slice(10, 40), slice(None))
+        blue_share = [float(skies[c][overhead][..., 2].mean() / skies[c][overhead].mean()) for c in (0.0, 1.0)]
+        assert blue_share[1] < blue_share[0]
+
+    def test_the_cover_closes_in_steps(self, skies):
+        overhead = (slice(10, 40), slice(None))
+        change = [float(np.abs(skies[b][overhead] - skies[a][overhead]).mean()) for a, b in ((0.0, 0.5), (0.5, 1.0))]
+        assert min(change) > 0.0, 'each step changes the sky'
+
+    def test_the_deck_is_lit_by_the_horizons_glow_and_darker_overhead(self, skies):
+        sky = luminance(skies[1.0])
+        near_horizon = sky[118:124].mean()
+        overhead = sky[20:40].mean()
+        assert near_horizon > 2.0 * overhead
+
+    def test_the_deck_has_broad_patches_of_thicker_and_thinner_cloud(self, skies):
+        cells = luminance(skies[1.0])[16:56, :].reshape(4, 10, 8, 64).mean(axis=(1, 3))
+        assert cells.max() > 1.08 * cells.min()
+
+    def test_the_deck_hides_the_stars(self):
+        night = dusksky.panorama_for('night', 512, overcast=1.0, stars=True)
+        bare = dusksky.panorama_for('night', 512, overcast=1.0, stars=False)
+        assert np.allclose(night[:40], bare[:40], rtol=0.05, atol=0.01)
+
+    def test_a_daylight_deck_is_grey(self):
+        sky = dusksky.panorama_for('day', 256, overcast=1.0)
+        overhead = sky[8:30].mean(axis=(0, 1))
+        assert abs(overhead[0] - overhead[2]) < 0.2 * overhead.mean()
+
+    def test_the_cover_is_held_to_zero_and_one(self):
+        assert np.array_equal(dusksky.dusk_panorama(64, overcast=3.0), dusksky.dusk_panorama(64, overcast=1.0))
+        assert np.array_equal(dusksky.dusk_panorama(64, overcast=-1.0), dusksky.dusk_panorama(64, overcast=0.0))
+
+
 class TestTheStars:
 
     def test_stars_are_faint_points_at_the_zenith_at_night_and_not_at_dusk(self):

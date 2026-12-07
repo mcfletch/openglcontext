@@ -103,14 +103,20 @@ def bottom_level(device: Any, positions: np.ndarray, indices: np.ndarray) -> tup
     return made, vertices, corners
 
 
-def instance_records(placed: Sequence[tuple[int, np.ndarray, int, int]]) -> np.ndarray:
-    """``(bottom level address, row-vector 4x4 transform, 24-bit data, 8-bit mask)`` placements as :data:`INSTANCE` records."""
+def instance_records(placed: Sequence[tuple[int, np.ndarray, int, int] | tuple[int, np.ndarray, int, int, bool]]) -> np.ndarray:
+    """``(bottom level address, row-vector 4x4 transform, 24-bit data, 8-bit mask[, masked])`` placements as :data:`INSTANCE` records.
+
+    A ``masked`` placement is flagged not opaque, so that a ray query offers its triangles as candidates.
+    """
     records = np.zeros(len(placed), INSTANCE)
     if placed:
-        addresses, transforms, data, masks = zip(*placed, strict=True)
+        addresses, transforms, data, masks, *masked = zip(*placed, strict=False)
         records['transform'] = np.asarray(transforms, np.float32).reshape(-1, 4, 4).transpose(0, 2, 1)[:, :3]
         records['index_mask'] = np.asarray(data, np.uint32) | (np.asarray(masks, np.uint32) << 24)
-        records['binding_flags'] = int(vk.VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR) << 24
+        flags = np.full(len(placed), int(vk.VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR), np.uint32)
+        if masked:
+            flags |= np.where(np.asarray(masked[0], bool), int(vk.VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR), 0).astype(np.uint32)
+        records['binding_flags'] = flags << 24
         records['below'] = np.asarray(addresses, np.uint64)
     return records
 
@@ -191,7 +197,7 @@ class VulkanRayScene(RayScene):
                 self._built += 1
             below.append(made)
             placed.append(each)
-        records = instance_records([(made.address, each.transform, each.data, each.mask)
+        records = instance_records([(made.address, each.transform, each.data, each.mask, each.masked)
                                     for made, each in zip(below, placed, strict=True)])
         return below, records, left
 

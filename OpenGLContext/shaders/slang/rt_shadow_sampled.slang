@@ -18,6 +18,9 @@
 #include "_frame.slang"
 
 [[vk::binding(0, 2)]] RaytracingAccelerationStructure ray_scene;
+// The hit records, vertices, indices and textures and the sampler that reads them, bindings 6 to 10 (_ray_alpha.slang).
+#define RAY_ALPHA_GROUP 2
+#define RAY_ALPHA_BASE 6
 #include "_ray_shadow.slang"
 
 struct SampleView {

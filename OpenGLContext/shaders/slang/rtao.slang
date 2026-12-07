@@ -27,6 +27,10 @@ struct OcclusionRays {
 
 [[vk::binding(0, 2)]] RaytracingAccelerationStructure ray_scene;
 [[vk::binding(1, 2)]] ConstantBuffer<OcclusionRays> occlusion_rays;
+// The hit records, vertices, indices and textures and the sampler that reads them, bindings 2 to 6 (_ray_alpha.slang).
+#define RAY_ALPHA_GROUP 2
+#define RAY_ALPHA_BASE 2
+#include "_ray_alpha.slang"
 
 static const int RAYS = 1;
 // The surfaces that occlude (webgpurays.SEEN).
@@ -72,9 +76,9 @@ float4 trace_fragment(Screen input) : SV_Target {
             ray.Direction = normalize(mul(occlusion_rays.eye_to_world, float4(direction, 0.0)).xyz);
             ray.TMin = 0.0;
             ray.TMax = radius;
-            RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+            RayQuery<ALPHA_RAY_FLAGS> query;
             query.TraceRayInline(ray_scene, RAY_FLAG_NONE, SEEN, ray);
-            query.Proceed();
+            proceed_masked(query, ALPHA_BUDGET_SECONDARY);
             if (query.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
                 taken = clamp((radius - query.CommittedRayT()) / max(radius - falloff_from, 1e-4), 0.0, 1.0);
             }

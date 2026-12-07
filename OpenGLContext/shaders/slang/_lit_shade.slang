@@ -393,7 +393,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         // Water over the surface is a smooth dielectric layer of its own, as the clearcoat is.
         coat = wet.film;
         n_coat = wet_film_normal;
-        coat_roughness = lerp(0.12, 0.03, wet.puddle);
+        coat_roughness = wet.film_roughness;
         nc_dot_v = max(dot(n_coat, v), 1e-4);
     }
     float retro = omitted(OMIT_COAT) ? 0.0 : mapping.coat.w * retroreflection_texel.r;
@@ -486,7 +486,13 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         if (attenuation <= 0.0) continue;
         float shadow = 1.0;
         if (shadows_wanted() && (n_dot_l > 0.0 || translucency > 0.0)) {
+#if RAY_SHADOWS
+            // The light that reaches the far side of a surface that lets light through is shadowed from that side.
+            bool far_side = translucency > 0.0 && dot(seen_normal, l) < 0.0;
+            shadow = shadow_factor(i, input.eye, far_side ? -seen_normal : seen_normal, far_side);
+#else
             shadow = shadow_factor(i, input.eye, seen_normal);
+#endif
         }
         float3 radiance_base = light.color.rgb * light.kind.y * attenuation * shadow * share;
         // KHR_materials_diffuse_transmission: light on the far side scatters through, driven by the back-facing cosine.

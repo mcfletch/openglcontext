@@ -13,6 +13,15 @@ static const float RIPPLE_REACH = 0.3;
 static const float RIPPLE_WAVELENGTH = 0.045;
 static const float RIPPLE_SLOPE = 0.55;
 
+// The roughness of the water film on a damp surface of roughness r is DAMP_FILM_FLOOR + DAMP_FILM_SHARE * r, not under the minimum; in the hollows of the
+// grain it is POOL_ROUGHNESS, and in a puddle PUDDLE_ROUGHNESS.
+static const float DAMP_FILM_FLOOR = 0.05;
+static const float DAMP_FILM_SHARE = 0.3;
+static const float DAMP_FILM_ROUGHNESS = 0.32;
+static const float DAMP_FILM_ROUGHNESS_MIN = 0.12;
+static const float POOL_ROUGHNESS = 0.09;
+static const float PUDDLE_ROUGHNESS = 0.03;
+
 uint weather_hash(uint value) {
     value ^= value >> 16u;
     value *= 0x7feb352du;
@@ -61,6 +70,15 @@ void puddle_masks(float4 weather0, float4 weather1, float3 world, float up_facin
     rim = flat_ground * smoothstep(threshold - 0.12, threshold, height);
 }
 
+// Where the water of a damp surface that is not in a puddle is deep enough to lie smooth: the hollows of the surface's own grain, as a
+// share of the surface at `world`, 0 to 1.  Dry grain shows its roughness; a film that fills a hollow is as smooth as a small puddle, so
+// the damp ground reflects in glints that follow its grain and not in a continuous clean sheet.
+float pool_mask(float4 weather1, float3 world, float wet) {
+    float grain = weather_noise(world.xz * weather1.x * 11.0, 5u) * 0.6 + weather_noise(world.xz * weather1.x * 29.0 + 3.0, 6u) * 0.4;
+    float level = lerp(0.85, 0.45, wet * wet);
+    return smoothstep(level, level + 0.1, grain);
+}
+
 // The slope of the water's surface at `ground` (metres, in the world) from the rings the rain makes: x and z.
 float2 ripple_slope(float2 ground, float clock, float rain) {
     float2 slope = float2(0.0);
@@ -94,6 +112,8 @@ struct WetSurface {
     // how much water film lies over the surface, 0 to 1, and the normal the film has
     float film;
     float3 film_normal;
+    // the roughness of the water's own surface: that of the damp surface's grain, falling to a small puddle's in the hollows and to a mirror's in a puddle
+    float film_roughness;
     float puddle;
 };
 
@@ -107,6 +127,7 @@ WetSurface wet_surface(float4 weather0, float4 weather1, float3 world, float3 ge
     result.normal = normal;
     result.film = 0.0;
     result.film_normal = geometric_normal;
+    result.film_roughness = DAMP_FILM_ROUGHNESS;
     result.puddle = 0.0;
     if (dry || weather1.w < 0.5) return result;
     float puddle;
@@ -121,14 +142,20 @@ WetSurface wet_surface(float4 weather0, float4 weather1, float3 world, float3 ge
     float wet_roughness = 0.04 + 0.14 * roughness;
     result.roughness = lerp(roughness, min(roughness, wet_roughness), wet);
     result.roughness = lerp(result.roughness, 0.03, puddle);
-    result.film = min(wet * 0.5 + puddle * 0.45, 0.95);
+    // Water stays on what faces up: a wall holds a thin film, and the underside of a canopy is out of the rain.
+    result.film = min(wet * 0.5 + puddle * 0.45, 0.95) * smoothstep(-0.2, 0.6, geometric_normal.y);
+    // A thin film takes the grain's roughness and its normal; water in the hollows is smoother, and in a puddle it is flat and still.
+    float pool = pool_mask(weather1, world, weather0.x) * smoothstep(0.8, 0.97, geometric_normal.y) * weather0.x;
+    float damp_roughness = clamp(DAMP_FILM_FLOOR + DAMP_FILM_SHARE * roughness, DAMP_FILM_ROUGHNESS_MIN, 1.0);
+    result.film_roughness = lerp(lerp(damp_roughness, POOL_ROUGHNESS, pool), PUDDLE_ROUGHNESS, puddle);
+    float smooth_water = max(pool * 0.75, puddle);
     float3 water = float3(0.0, 1.0, 0.0);
     if (puddle > 0.0 && weather0.z > 0.0) {
         float2 slope = ripple_slope(world.xz, weather0.w, weather0.z) * puddle;
         water = normalize(float3(-slope.x, 1.0, -slope.y));
     }
     result.normal = normalize(lerp(normal, water, puddle));
-    result.film_normal = normalize(lerp(geometric_normal, water, puddle));
+    result.film_normal = normalize(lerp(normal, lerp(geometric_normal, water, puddle), smooth_water));
     result.puddle = puddle;
     return result;
 }

@@ -89,6 +89,29 @@ def test_a_wet_floor_shows_the_lamp_as_a_sharper_highlight():
     assert wet.max() > 1.3 * dry.max(), (wet.max(), dry.max())
 
 
+def edge(picture):
+    """The steepest step down a column in the red of the picture beyond its green and blue: a mirror shows the panel with a crisp edge, a rough film spreads it."""
+    red = picture[..., 0] - 0.5 * (picture[..., 1] + picture[..., 2])
+    return float(np.abs(np.diff(red, axis=0)).max())
+
+
+def reflecting(weather, floor):
+    return drawn(scene(red_glow(), weather, lit=False, floor=floor), rayTracedReflections=True)
+
+
+def test_the_film_on_a_rough_floor_is_rough_and_the_water_of_a_puddle_is_a_mirror():
+    damp = reflecting(Weather(wetness=0.5, puddles=0.0), asphalt())
+    puddled = reflecting(Weather(wetness=0.5, puddles=1.0, clock=1.0), asphalt())
+    assert edge(damp) > 20.0, 'the damp floor still reflects the panel'
+    assert edge(puddled) > 1.6 * edge(damp), (edge(puddled), edge(damp))
+
+
+def test_the_film_follows_the_floors_own_roughness():
+    smooth = Appearance(material=PhysicalMaterial(baseColor=(0.3, 0.3, 0.32), metallic=0.0, roughness=0.1))
+    rough = reflecting(Weather(wetness=0.5, puddles=0.0), asphalt())
+    assert edge(reflecting(Weather(wetness=0.5, puddles=0.0), smooth)) > 1.4 * edge(rough)
+
+
 def test_a_material_that_is_not_wettable_stays_dry():
     dry = drawn(scene(Weather(wetness=0.0), floor=asphalt(wettable=False)))
     wet = drawn(scene(Weather(wetness=1.0, puddles=1.0), floor=asphalt(wettable=False)))

@@ -12,6 +12,9 @@
 [[vk::constant_id(5)]] const uint SELECTION = 0u;
 
 [[vk::binding(0, 4)]] RaytracingAccelerationStructure ray_scene;
+// The hit records, vertices, indices and textures and the sampler that reads them, bindings 5 to 9 (_ray_alpha.slang).
+#define RAY_ALPHA_GROUP 4
+#define RAY_ALPHA_BASE 5
 #include "_ray_shadow.slang"
 [[vk::binding(1, 4)]] ConstantBuffer<RayShadows> ray_shadows;
 [[vk::binding(2, 4)]] Texture2D<float4> shadow_mask;
@@ -49,7 +52,8 @@ static uint traced_bits = 0xFFFFFFFFu;
 // Traces the rays of the lights that cast and have no channel of the shadow mask, from `eye` (eye space) with `normal` the vertex normal on the
 // side the surface is seen from.  A surface that reads the mask calls this ahead of the arithmetic of its material, so that a ray query's
 // registers are not held beside the material's.  A light that does not reach the surface is not traced, and its bit stays set: the lights'
-// loop does not ask for its shadow.
+// loop does not ask for its shadow.  Where the frame has translucent surfaces (RayShadows.casting.z) the ray of a surface a light reaches from the
+// side the eye does not see starts on that side.
 void trace_own_rays(float3 eye, float3 normal) {
     if (SHADOW_MASK == 0u) return;
     uint pending = ray_shadows.casting.x;
@@ -60,12 +64,14 @@ void trace_own_rays(float3 eye, float3 normal) {
         Light light = view_light(index);
         float3 toward;
         if (light_attenuation(light, eye, toward) <= 0.0) continue;
-        if (ray_to_light(light, frame.eye_to_world, eye, normal, ray_shadows.reach.x, ray_shadows.reach.y) <= 0.0) traced_bits &= ~(1u << index);
+        if (ray_to_light(light, frame.eye_to_world, eye, normal, ray_shadows.reach.x, ray_shadows.reach.y, ray_shadows.casting.z != 0u) <= 0.0) traced_bits &= ~(1u << index);
     }
 }
 
-// How much of light `index` reaches the surface at `eye` (eye space): 0 where something is between them.
-float traced_shadow(uint index, float3 eye, float3 normal) {
+// How much of light `index` reaches the surface at `eye` (eye space): 0 where something is between them.  The shadow mask holds the side of the
+// surface the light arrives from where the frame has translucent surfaces (RayShadows.casting.z), and `far_side` says a surface is lit from the side
+// the eye does not see, which a frame with none has no use for.
+float traced_shadow(uint index, float3 eye, float3 normal, bool far_side = false) {
     if (index >= 32u || (ray_shadows.casting.x & (1u << index)) == 0u) return 1.0;
     if (SHADOW_MASK != 0u) {
         uint channel = mask_channel(ray_shadows.casting.x, index);

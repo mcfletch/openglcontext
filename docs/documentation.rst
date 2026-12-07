@@ -132,6 +132,9 @@ Installing the package puts these commands on your path:
 ``oglc-bridge``
    A street and a canal in full sun under a highway on piers, drawn with traced global illumination: the underside of the
    deck and the ground beneath it are lit by what the sun lights beside them. See :ref:`the bridge scene <showcase-bridge>`.
+``oglc-garden``
+   A park in the afternoon with palms, broad-leaved trees, flowering borders and a pond, drawn with traced shadows through the leaves, traced bounce light
+   and trees that sway in the wind: leaves are alpha tested by every ray and glow with the sun behind them. See :ref:`the garden scene <showcase-garden>`.
 ``oglc-forecourt``
    A petrol forecourt at dusk lit by a neon strip, a sign and 120 coloured bulbs, with emissive lights
    and traced shadows on ``api='vulkan'``. See :ref:`the forecourt <vulkan-forecourt>`.
@@ -357,6 +360,9 @@ Rendering
   and brushed metals as maps made with NumPy; the geometry that wears them at
   their real size; making a surface of your own and writing it to files.
 
+- :doc:`Facades and Rooms <facades>` -- the faces of buildings as geometry: walls round window openings with reveals, sills and frames, a
+  lit room behind every lit window from an atlas of rooms, balconies, fire escapes and roofs with plant, built less finely the further they are.
+
 - :doc:`PBR Uber-Shader <ubershader>` -- a line-by-line walkthrough of the PBR
   fragment shader: its textures, uniforms and lobes.
 
@@ -504,8 +510,8 @@ Worlds and content
   capture size of a zone's probe.
 
 - :doc:`Weather <weather>` -- the ``Weather`` node: wet surfaces with a darker, saturated colour, a lower roughness and a film of
-  water, puddles in a world-space mask that mirror and ring in the rain, rain streaks lit by the scene's lights, the option, the
-  traced reflections of wet surfaces, the limits and the cost.
+  water that takes the surface's own roughness, puddles in a world-space mask that mirror and ring in the rain, rain streaks lit by the
+  scene's lights, an overcast sky that follows the node, the option, the traced reflections of wet surfaces, the limits and the cost.
 
 - :doc:`Water <water>` -- lakes, rivers and choppy weather from one wave field
   computed from world position and time and applied in the vertex shader,

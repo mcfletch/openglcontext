@@ -26,21 +26,22 @@ def _glows(material: Any, threshold: float) -> bool:
     return float(max(colour)) * float(getattr(material, 'emissiveStrength', 0.0)) >= threshold
 
 
-def _mergeable(shape: Any, threshold: float) -> bool:
+def _mergeable(shape: Any, threshold: float, masked: bool = False) -> bool:
     mesh = shape.geometry
     look = shape.appearance
+    mode = getattr(look, 'alphaMode', 'OPAQUE')
     return (getattr(mesh, 'positions', None) is not None and getattr(mesh, 'static', False) and mesh.colors is None
             and mesh.texcoords1 is None and mesh.indices is not None and not mesh.vertex_attributes and mesh.skin_joints is None
-            and getattr(look, 'alphaMode', 'OPAQUE') == 'OPAQUE' and getattr(look, 'material', None) is not None
-            and not getattr(look.material, 'transparency', 0.0) and not _glows(look.material, threshold) and bool(mesh.solid))
+            and (mode == 'OPAQUE' and bool(mesh.solid) or masked and mode == 'MASK') and getattr(look, 'material', None) is not None
+            and not getattr(look.material, 'transparency', 0.0) and not _glows(look.material, threshold))
 
 
 def _matrix(node: Any) -> np.ndarray:
     return kit.trs(tuple(node.translation), tuple(node.rotation), tuple(node.scale))
 
 
-def flatten(assets: list[Any], *, cell: float = 64.0, threshold: float = 3.0) -> list[Any]:
-    """Merge the opaque static meshes of ``assets`` and remove them from the assets; the merged shapes, in world space.
+def flatten(assets: list[Any], *, cell: float = 64.0, threshold: float = 3.0, masked: bool = False) -> list[Any]:
+    """Merge the opaque static meshes of ``assets`` and remove them from the assets; the merged shapes, in world space.  ``masked`` merges the alpha-masked ones (leaf cards) too.
 
     ``cell`` is the side in metres of the squares of the ground a material's meshes are merged within, so that what is far from the
     camera is still left out of the frame; ``threshold`` is the emissive radiance from which a part is a light and so stays a shape
@@ -52,7 +53,7 @@ def flatten(assets: list[Any], *, cell: float = 64.0, threshold: float = 3.0) ->
     def visit(node: Any, matrix: np.ndarray) -> None:
         keep = []
         for child in list(node.children or ()):
-            if isinstance(child, basenodes.Shape) and _mergeable(child, threshold):
+            if isinstance(child, basenodes.Shape) and _mergeable(child, threshold, masked):
                 geometry = Geometry(child.geometry.positions, child.geometry.normals, child.geometry.texcoords, child.geometry.tangents,
                                     child.geometry.indices)
                 placed = kit.transformed(geometry, matrix)
@@ -75,5 +76,6 @@ def flatten(assets: list[Any], *, cell: float = 64.0, threshold: float = 3.0) ->
         look, parts = groups[key]
         shape = build.static_shape(merge(parts), look.material)
         shape.appearance = look
+        shape.geometry.solid = bool(look.alphaMode == 'OPAQUE')
         shapes.append(shape)
     return shapes

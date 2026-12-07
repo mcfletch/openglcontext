@@ -150,7 +150,9 @@ OpenGLContext/
 │   │                 # oglc-bridge: a street and canal in full sun under a highway on piers
 │   │                 # (bridge, bridge_main, bridgeplan, viaduct, bridgemap, daytown, bridgefacade,
 │   │                 # bridgeflora, bridgeplanting, bridgedress, bridgedecals);
-│   │                 # assets/ is the content library both are dressed from -- docs/showcase.rst
+│   │                 # oglc-garden: a park in the afternoon with a swaying canopy
+│   │                 # (garden, garden_main, gardenmap, camera paths garden_*.json);
+│   │                 # assets/ is the content library all three are dressed from -- docs/showcase.rst
 │   ├── gi_demo.py    # oglc-gi-demo: a neon-lit alley at night and keys for traced
 │   │                 # global illumination, reflections and bloom -- docs/vulkan.rst#gi-demo
 │   ├── gi_alley.py   # The alley oglc-gi-demo lights with its glowing surfaces; scenery,
@@ -568,7 +570,8 @@ OpenGLContext/
 │   ├── webgputerrain.py  # SplatTerrain and GroundPatch on WebGPU, with
 │   │                 # shaders/slang/terrain.slang -- docs/renderapi.rst#webgpu-terrain
 │   ├── webgpuvegetation.py  # Tree meshes, clumps and cards on WebGPU: the compute cull
-│   │                 # and the indirect draws -- docs/renderapi.rst#webgpu-vegetation
+│   │                 # and the indirect draws, and the near trees' proxy meshes in the ray scene
+│   │                 # -- docs/renderapi.rst#webgpu-vegetation, docs/vegetation.rst#vegetation-rays
 │   ├── webgpuweather.py  # The weather of a WebGPU or Vulkan frame, with no device: the
 │   │                 # Weather node's words in the Frame block, and the option -- docs/weather.rst
 │   ├── webgpurain.py # The rain of a Weather node: one instanced draw of streaks placed by
@@ -843,6 +846,16 @@ OpenGLContext/
 │   │                 # TrueType face's glyph outlines -- no GL -- docs/text.rst#text-channel-letters
 │   ├── dusksky.py    # A dusk or night sky as an equirectangular HDR panorama for an
 │   │                 # HDRBackground -- no GL -- docs/pbr.rst
+│   ├── facade.py     # Building faces as geometry with depth: walls round window
+│   │                 # openings, reveals, sills, frames, a lit room behind each lit
+│   │                 # window, slabs, balconies, fire escapes and roofs, by role,
+│   │                 # with less detail further off -- NumPy only -- docs/facades.rst
+│   ├── interiors.py  # An atlas of lit rooms (back wall, side wall, ceiling, floor)
+│   │                 # for the rooms behind a facade's windows -- NumPy only
+│   │                 # -- docs/facades.rst#facades-rooms
+│   ├── weathersky.py # WeatherSky: an HDRBackground whose panorama follows a
+│   │                 # Weather's overcast, a painted sky for each level -- no GL
+│   │                 # -- docs/weather.rst#weather-sky
 │   ├── surfaces.py   # Procedural PBR maps (marble, tiles, brick, metals) and
 │   │                 # geometry that wears them by the metre; NumPy only,
 │   │                 # so Blender loads it too -- docs/surfaces.rst
@@ -888,6 +901,8 @@ OpenGLContext/
 │   ├── water/        # Wave field, surface, medium -- docs/water.rst
 │   ├── terrain/      # Height fields and splat materials -- docs/terrain.rst
 │   ├── vegetation/   # Instanced cover and fields -- docs/vegetation.rst
+│   │   └── wind.py   # The sway of plants in the weather's wind: rotations of the
+│   │                 # groups a plant is built from, WindSway -- no GL -- docs/vegetation.rst#vegetation-wind
 │   └── text/         # Text rendering and font providers -- docs/text.rst
 │       └── fontlibrary.py  # X3D's FontLibrary: a document's own font files,
 │                     # by family -- docs/text.rst#text-font-library
