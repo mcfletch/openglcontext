@@ -20,7 +20,7 @@ import numpy as np
 
 from OpenGLContext.scenegraph.surfaces import Geometry, merge
 
-__all__ = ['Lettering', 'channel_letters', 'find_font', 'glyph_contours', 'text_width']
+__all__ = ['Lettering', 'channel_letters', 'extrude_outline', 'find_font', 'glyph_contours', 'text_width']
 
 #: Where a bold sans-serif face is looked for when none is named, in order.
 CANDIDATES: tuple[str, ...] = (
@@ -294,3 +294,23 @@ def _walls(rings: Iterable[np.ndarray], depth: float, smooth: float, repeat: flo
         base += 4 * count
     return Geometry(np.vstack(positions).astype('f'), np.vstack(normals).astype('f'), np.vstack(texcoords).astype('f'),
                     np.vstack(tangents).astype('f'), np.concatenate(indices).astype(np.uint32))
+
+
+def extrude_outline(outline: Iterable[Iterable[float]] | np.ndarray, depth: float, *, holes: Iterable[np.ndarray] = (),
+                    smooth: float = math.radians(40.0), repeat: float = 1.0) -> Lettering:
+    """A flat shape of any outline, extruded like a letter: ``outline`` is (x, y) points round the shape, ``holes`` the rings of its
+    openings, in the units the caller works in.  The result is a :class:`Lettering` whose ``width`` and ``height`` are the outline's
+    extent and whose ``glyphs`` is 1; the face is at ``z = depth / 2``.
+    """
+    from opengl_extrusions.tessellate import tessellate
+
+    outer = np.asarray(list(map(list, outline)) if not isinstance(outline, np.ndarray) else outline, 'f8')
+    rings = [outer if _area(outer) > 0.0 else outer[::-1]]
+    for hole in holes:
+        ring = np.asarray(hole, 'f8')
+        rings.append(ring if _area(ring) < 0.0 else ring[::-1])
+    face = _cap(rings, depth / 2.0, +1.0, repeat, tessellate)
+    back = _cap(rings, -depth / 2.0, -1.0, repeat, tessellate)
+    walls = _walls(rings, depth, smooth, repeat) if depth > 0.0 else _shifted([], 0.0)
+    low, high = outer.min(axis=0), outer.max(axis=0)
+    return Lettering(face, walls, back, float(high[0] - low[0]), float(high[1] - low[1]), 1)

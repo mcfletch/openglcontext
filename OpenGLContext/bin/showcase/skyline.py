@@ -1,0 +1,128 @@
+"""The skyline: towers 300 to 800 metres out with their own lit window grids, neon crowns and aircraft lamps, and lower blocks nearer.
+
+Each tower is a box whose four faces read one emissive picture of its windows: floors lit in runs, a few windows brighter, the
+tint varying from tower to tower (:func:`~OpenGLContext.bin.showcase.textures.tower_windows`).  The window picture's brightness is
+under the emissive-light threshold, so the towers are seen and light nothing.  The same ``seed`` makes the same skyline.  No GL.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from OpenGLContext.bin.showcase import build, textures
+from OpenGLContext.bin.showcase.materials import DRY, emissive
+from OpenGLContext.scenegraph import surfaces
+from OpenGLContext.scenegraph.surfaces import Geometry
+
+__all__ = ['Tower', 'plan_towers', 'tower_geometry', 'Skyline']
+
+#: Neon colours a tower's crown or edges may take, linear.
+CROWNS = ((0.1, 0.9, 0.5), (0.1, 0.75, 1.0), (1.0, 0.1, 0.55), (1.0, 0.45, 0.1), (0.7, 0.3, 1.0))
+
+
+@dataclass(frozen=True)
+class Tower:
+    """One tower: where it stands (x, z), its footprint, height, the number of window columns and floors, and its crown colour, if any."""
+
+    x: float
+    z: float
+    width: float
+    depth: float
+    height: float
+    columns: int
+    floors: int
+    seed: int
+    crown: tuple[float, float, float] | None
+    tint: int
+
+
+def plan_towers(seed: int = 2, count: int = 14, near: float = 300.0, far: float = 800.0, *, forward: float = 0.0, spread: float = math.radians(150)) -> list[Tower]:
+    """``count`` towers on arcs between ``near`` and ``far`` metres from the origin: most within ``spread`` radians either side of ``forward``
+    (the direction of -z turned by ``forward``), the rest anywhere round.  Heights run 120 to 330 m and are never a tower's width under 2."""
+    rng = np.random.default_rng(seed)
+    towers: list[Tower] = []
+    for i in range(count):
+        bearing = forward + (rng.random() - 0.5) * 2.0 * (spread if i < int(count * 0.75) else math.pi)
+        distance = near + (far - near) * rng.random() ** 1.3
+        width = 30.0 + 40.0 * rng.random()
+        depth = 28.0 + 36.0 * rng.random()
+        height = 120.0 + 210.0 * rng.random() ** 1.4
+        columns = max(4, int(width / 3.6))
+        floors = int(height / 4.0)
+        towers.append(Tower(math.sin(bearing) * distance, -math.cos(bearing) * distance, width, depth, height, columns, floors,
+                            int(rng.integers(1, 10 ** 6)), CROWNS[int(rng.integers(len(CROWNS)))] if rng.random() < 0.55 else None,
+                            int(rng.integers(0, 3))))
+    return towers
+
+
+def tower_geometry(tower: Tower) -> tuple[Geometry, Geometry]:
+    """``(sides, roof)`` of ``tower``: the four faces whose texture coordinates run 0 to 1 across each (row 0 at the top), and the roof."""
+    hw, hd, h = tower.width / 2.0, tower.depth / 2.0, tower.height
+    corners = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)]
+    normals = [(0, 0, -1), (1, 0, 0), (0, 0, 1), (-1, 0, 0)]
+    positions, norms, uvs, tangents, indices = [], [], [], [], []
+    for i in range(4):
+        (ax, az), (bx, bz) = corners[i], corners[(i + 1) % 4]
+        base = len(positions)
+        positions += [[ax, 0, az], [bx, 0, bz], [bx, h, bz], [ax, h, az]]
+        norms += [normals[i]] * 4
+        uvs += [[0, 1], [1, 1], [1, 0], [0, 0]]
+        d = np.array([bx - ax, 0.0, bz - az])
+        d /= np.linalg.norm(d)
+        tangents += [[d[0], 0, d[2], 1]] * 4
+        indices += [base, base + 2, base + 1, base, base + 3, base + 2]
+    sides = Geometry(np.asarray(positions, 'f'), np.asarray(norms, 'f'), np.asarray(uvs, 'f'), np.asarray(tangents, 'f'), np.asarray(indices, np.uint32))
+    roof = surfaces.moved(surfaces.block((tower.width, 1.5, tower.depth)), (0, h + 0.75, 0))
+    return sides, roof
+
+
+class Skyline:
+    """The nodes of the towers, the lower blocks and their lamps."""
+
+    def __init__(self, materials: Any, detail: float = 1.0, seed: int = 2, count: int = 14) -> None:
+        self.m = materials
+        self.towers = plan_towers(seed, count)
+        self.nodes: list[Any] = []
+        self._build(seed, detail)
+
+    def _window_material(self, tower: Tower, detail: float) -> Any:
+        from PIL import Image
+
+        from OpenGLContext.scenegraph.imagedata import ImageDataTexture
+        from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+
+        palettes = (((1.0, 0.78, 0.45), (1.0, 0.88, 0.7), (0.75, 0.85, 1.0)), ((1.0, 0.7, 0.4), (0.95, 0.95, 0.85), (1.0, 0.55, 0.3)),
+                    ((0.8, 0.9, 1.0), (0.9, 0.95, 1.0), (1.0, 0.85, 0.6)))
+        scale = max(2, int(round(6 * math.sqrt(detail))))
+        picture = textures.tower_windows(tower.columns, tower.floors, tower.seed, size=(tower.columns * scale, tower.floors * scale),
+                                         lit=0.4 + 0.2 * (tower.tint / 2.0), palette=palettes[tower.tint])
+        return PhysicalMaterial(baseColor=(0.012, 0.014, 0.02), metallic=0.0, roughness=0.12, emissiveColor=(1.0, 1.0, 1.0), emissiveStrength=2.4,
+                                emissiveTexture=ImageDataTexture(image=Image.fromarray(picture, 'RGB')), **DRY)
+
+    def _build(self, seed: int, detail: float) -> None:
+        rooftop = self.m['steel_dark']
+        crown_kit = build.Kit()
+        lamp = self.m.add('aircraft', emissive((1.0, 0.03, 0.02), 2.8))
+        for tower in self.towers:
+            sides, roof = tower_geometry(tower)
+            at = (tower.x, 0.0, tower.z)
+            self.nodes.append(build.static_shape(surfaces.moved(sides, at), self._window_material(tower, detail)))
+            crown_kit.add(rooftop, surfaces.moved(roof, at))
+            # plant on the roof, an antenna and aircraft lamps on its corners
+            crown_kit.add(rooftop, surfaces.moved(surfaces.block((tower.width * 0.4, 6.0, tower.depth * 0.4)), (tower.x, tower.height + 4.5, tower.z)))
+            crown_kit.add(rooftop, build.tube((tower.x, tower.height + 7.5, tower.z), (tower.x, tower.height + 46.0, tower.z), 0.5, 6))
+            for sx in (-1, 1):
+                for sz in (-1, 1):
+                    crown_kit.add(lamp, surfaces.moved(surfaces.sphere(1.3, 8), (tower.x + sx * tower.width / 2.0, tower.height + 2.0, tower.z + sz * tower.depth / 2.0)))
+            crown_kit.add(lamp, surfaces.moved(surfaces.sphere(1.6, 8), (tower.x, tower.height + 46.0, tower.z)))
+            if tower.crown is not None:
+                neon = self.m.add('crown%d' % tower.seed, emissive(tower.crown, 2.8))
+                for sx in (-1, 1):
+                    for sz in (-1, 1):
+                        crown_kit.add(neon, surfaces.moved(surfaces.block((0.9, tower.height * 0.9, 0.9)),
+                                                           (tower.x + sx * (tower.width / 2.0 + 0.3), tower.height * 0.45, tower.z + sz * (tower.depth / 2.0 + 0.3))))
+                crown_kit.add(neon, surfaces.moved(surfaces.block((tower.width + 1.2, 2.0, tower.depth + 1.2)), (tower.x, tower.height - 1.0, tower.z)))
+        self.nodes += crown_kit.shapes()

@@ -78,3 +78,23 @@ def test_no_depth_gives_no_walls(font):
     assert len(lettering.channel_letters('A', depth=0.0, font=font).walls.positions) == 0
 
 
+
+
+def test_an_outline_is_extruded_like_a_letter():
+    arrow = [(-2.0, 0.0), (-1.0, 1.0), (-1.0, 0.4), (2.0, 0.4), (2.0, -0.4), (-1.0, -0.4), (-1.0, -1.0)]
+    solid = lettering.extrude_outline(arrow, 0.3)
+    assert solid.width == pytest.approx(4.0) and solid.height == pytest.approx(2.0)
+    assert np.allclose(solid.face.positions[:, 2], 0.15)
+    assert solid.walls.positions[:, 2].max() == pytest.approx(0.15)
+    p, i = solid.face.positions, solid.face.indices.reshape(-1, 3)
+    area = 0.5 * np.abs(np.cross(p[i[:, 1]] - p[i[:, 0]], p[i[:, 2]] - p[i[:, 0]])[:, 2]).sum()
+    assert area == pytest.approx(1.0 + 3.0 * 0.8, rel=0.02)
+
+
+def test_an_outline_with_a_hole_leaves_the_hole_open():
+    square = [(0, 0), (4, 0), (4, 4), (0, 4)]
+    hole = np.array([(1, 1), (3, 1), (3, 3), (1, 3)], float)
+    solid = lettering.extrude_outline(square, 0.1, holes=[hole])
+    p, i = solid.face.positions, solid.face.indices.reshape(-1, 3)
+    area = 0.5 * np.abs(np.cross(p[i[:, 1]] - p[i[:, 0]], p[i[:, 2]] - p[i[:, 0]])[:, 2]).sum()
+    assert area == pytest.approx(16.0 - 4.0, rel=0.01)
