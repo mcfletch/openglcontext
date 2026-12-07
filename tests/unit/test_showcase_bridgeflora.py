@@ -18,13 +18,6 @@ class TestPictures:
         flowering = np.asarray(flora.sprig_image(2, (60, 108, 44), (240, 60, 60), 128))[..., :3].astype(int)
         assert (flowering[..., 0] - flowering[..., 1] > 80).sum() > 3 * (plain[..., 0] - plain[..., 1] > 80).sum() + 20
 
-    def test_a_tuft_is_dark_at_its_foot_and_lighter_at_its_tips(self):
-        pixels = np.asarray(flora.tuft_image(1, 128, 0.0)).astype(float)
-        opaque = pixels[..., 3] > 127
-        rows = np.arange(128)[:, None] * np.ones((1, 128))
-        low, high = pixels[..., 1][opaque & (rows > 100)].mean(), pixels[..., 1][opaque & (rows < 50)].mean()
-        assert high > low + 15
-
     def test_a_lawn_has_variety_trodden_earth_and_no_seams_of_its_own(self):
         maps = flora.lawn_maps((12.0, 4.0), 24.0, 5, edge=0.4, paths=((0.5, 1.0),), worn=0.3)
         assert maps.base.shape == (96, 288, 3)
@@ -101,14 +94,6 @@ class TestFlora:
             return sum(len(s.geometry.positions) for s in garden.shapes())
         assert count(4) == count(4)
 
-    def test_tufts_are_cut_out_and_cast_no_shadow(self):
-        garden = flora.Flora(seed=1, detail=0.5)
-        points = np.stack([np.linspace(0, 3, 30), np.zeros(30), np.zeros(30)], axis=1)
-        garden.plant_tufts(points, np.random.default_rng(1))
-        shapes = garden.shapes()
-        assert shapes and all(s.appearance.alphaMode == 'MASK' and s.castShadow is False for s in shapes)
-        assert sum(len(s.geometry.indices) for s in shapes) == 30 * 3 * 6
-
     def test_a_hedge_is_a_solid_block_with_cards_standing_out_of_it(self):
         garden = flora.Flora(seed=1, detail=0.5)
         garden.plant_hedge((0.0, 0.0, 0.0), (6.0, 0.0, 0.0), height=1.0, width=0.6, seed=1)
@@ -118,21 +103,14 @@ class TestFlora:
         top = max(s.geometry.positions[:, 1].max() for s in opaque)
         assert 0.9 < top < 1.3
 
-    def test_shapes_are_merged_by_material_and_square_of_ground(self):
-        garden = flora.Flora(seed=1, cell=10.0, detail=0.5)
-        points = np.array([[1.0, 0.0, 1.0], [2.0, 0.0, 1.0], [41.0, 0.0, 1.0]])
-        garden.plant_tufts(points, np.random.default_rng(1))
-        xs = sorted({round(float(s.geometry.positions[:, 0].mean()) / 20) for s in garden.shapes()})
-        assert len(xs) == 2
-
-
 class TestPlanting:
 
     def test_tufts_thin_with_distance_from_the_nearest_eye_and_stop_at_far(self):
         rng = np.random.default_rng(1)
         eyes = np.array([[0.0, 1.0, 0.0]])
-        points = planting.tuft_points(rng, eyes, (-30.0, 30.0), (-30.0, 30.0), spacing=0.5, near=3.0, far=12.0)
+        points, reach = planting.tuft_points(rng, eyes, (-30.0, 30.0), (-30.0, 30.0), spacing=0.5, near=3.0, far=12.0)
         d = np.hypot(points[:, 0], points[:, 2])
+        assert np.allclose(reach, np.sqrt(d ** 2 + 1.0), atol=1e-6)
         assert d.max() <= 12.5
         near = (d < 3.0).sum() / (np.pi * 9.0)
         mid = ((d > 6.0) & (d < 8.0)).sum() / (np.pi * (64.0 - 36.0))
@@ -141,9 +119,78 @@ class TestPlanting:
     def test_tufts_keep_clear_of_the_discs_given(self):
         rng = np.random.default_rng(2)
         eyes = np.array([[0.0, 1.0, 0.0]])
-        points = planting.tuft_points(rng, eyes, (-5.0, 5.0), (-5.0, 5.0), spacing=0.2, avoid=[(0.0, 0.0, 2.0)])
+        points, _ = planting.tuft_points(rng, eyes, (-5.0, 5.0), (-5.0, 5.0), spacing=0.2, avoid=[(0.0, 0.0, 2.0)])
         assert (np.hypot(points[:, 0], points[:, 2]) > 2.0).all()
 
     def test_the_eyes_of_the_camera_paths_are_sampled(self):
         eyes = planting.eye_samples(['underpass', 'lawn'], 5)
         assert eyes.shape == (10, 3)
+
+
+class TestBlades:
+
+    def tufts(self, **options):
+        rng = np.random.default_rng(3)
+        points = np.stack([np.linspace(0.0, 3.0, 6), np.zeros(6), np.zeros(6)], axis=1)
+        return points, flora.blades(points, rng, np.tile([0.085, 0.16, 0.04], (6, 1)), **options)
+
+    def test_a_tuft_is_blades_of_two_quads_and_a_tip_each_with_a_colour_for_every_vertex(self):
+        _, (geometry, colours) = self.tufts(count=9, segments=2)
+        assert len(geometry.positions) == 6 * 9 * 5 and len(colours) == len(geometry.positions)
+        assert len(geometry.indices) == 6 * 9 * 3 * 3 and geometry.indices.max() < len(geometry.positions)
+        assert np.allclose(np.linalg.norm(geometry.normals, axis=1), 1.0, atol=1e-4)
+
+    def test_blades_stand_on_their_tuft_within_the_spread_and_rise_by_their_height(self):
+        points, (geometry, _) = self.tufts(count=8, height=(0.2, 0.2), spread=0.1, lean=(0.0, 0.0), segments=1)
+        per_tuft = geometry.positions.reshape(6, -1, 3)
+        assert np.abs(per_tuft[:, :, 0] - points[:, None, 0]).max() < 0.1 + 0.01
+        assert per_tuft[:, :, 1].max() == pytest.approx(0.2 * 0.82, abs=0.01) or per_tuft[:, :, 1].max() <= 0.2
+        assert per_tuft[:, :, 1].min() == pytest.approx(0.0, abs=1e-6)
+
+    def test_a_blade_is_darker_at_its_foot_than_at_its_tip(self):
+        _, (geometry, colours) = self.tufts(count=10, segments=2)
+        height = geometry.positions[:, 1]
+        luminance = colours[:, :3].sum(axis=1)
+        assert luminance[height > 0.1].mean() > 1.3 * luminance[height < 0.02].mean()
+
+    def test_the_fade_takes_the_tips_toward_the_ground_colour(self):
+        ground = np.tile([0.085, 0.16, 0.04], (6, 1))
+        rng = lambda: np.random.default_rng(5)  # noqa: E731 a fresh generator for each, so only the fade differs
+        points = np.zeros((6, 3))
+        _, plain = flora.blades(points, rng(), ground, count=10, fade=0.0)
+        _, faded = flora.blades(points, rng(), ground, count=10, fade=1.0)
+        assert np.abs(faded[:, :3] - ground[0]).mean() < np.abs(plain[:, :3] - ground[0]).mean()
+
+    def test_the_scale_shortens_a_tuft(self):
+        points = np.zeros((2, 3))
+        ground = np.tile([0.1, 0.2, 0.05], (2, 1))
+        geometry, _ = flora.blades(points, np.random.default_rng(1), ground, count=6, scale=np.array([1.0, 0.5]))
+        tall = geometry.positions.reshape(2, -1, 3)[:, :, 1].max(axis=1)
+        assert tall[1] == pytest.approx(0.5 * tall[0], rel=0.2)
+
+    def test_blades_are_gathered_in_patches_as_two_sided_shapes_with_vertex_colours(self):
+        garden = flora.Flora(seed=1, detail=0.5)
+        rng = np.random.default_rng(2)
+        points = np.stack([np.array([1.0, 2.0, 30.0, 31.0]), np.zeros(4), np.zeros(4)], axis=1)
+        garden.plant_blades(points, rng, np.tile([0.1, 0.2, 0.05], (4, 1)), count=4)
+        shapes = garden.shapes()
+        assert len(shapes) == 2 and all(not s.geometry.solid and s.geometry.colors is not None for s in shapes)
+        assert shapes[0].appearance.material.diffuseTransmission > 0.0
+
+
+class TestLawnField:
+
+    def test_it_reads_the_picture_bilinearly_by_x_and_run_and_holds_its_edges(self):
+        picture = np.zeros((3, 5, 3), 'f4')
+        picture[:, :, 0] = np.linspace(0.0, 1.0, 5)[None, :]
+        field = flora.LawnField(flora.Maps(picture, picture[..., 0], picture[..., 0], picture[..., 0]), 0.0, 4.0, 2.0)
+        found = field.at(np.array([0.0, 2.0, 1.0, 9.0, -3.0]), np.array([0.0, 1.0, 2.0, 0.0, 5.0]))
+        assert np.allclose(found[:, 0], [0.0, 0.5, 0.25, 1.0, 0.0])
+
+    def test_the_detail_tile_is_grey_with_blades_in_its_height_and_repeats_at_its_edges(self):
+        tile = flora.lawn_detail_maps(256, 1.6, 3)
+        assert tile.base.shape == (256, 256, 3) and tile.height.std() > 0.05
+        grey = tile.base.mean(axis=2)
+        assert 0.1 < grey.mean() < 0.4 and grey.std() > 0.05
+        seam = np.abs(grey[:, 0] - grey[:, -1]).mean()
+        assert seam < 2.0 * np.abs(grey[:, 100] - grey[:, 101]).mean() + 0.05

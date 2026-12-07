@@ -33,6 +33,10 @@ SKY_WIDTH = 2048
 EXTENT = 150.0
 #: The ground, the canal and the quay run to this x each way, beyond the street's textured length.
 REACH = 900.0
+#: The benches that have someone sitting on them: the index in :func:`~OpenGLContext.bin.showcase.bridgeplan.benches` and the roster figure.
+SITTERS = ((5, 8), (7, 14))
+#: The brightest a figure's cloth may be: a texture of a mean above this wears a factor that brings it down, since the full sun on a pale coat is white.
+CLOTH_ALBEDO = 0.22
 #: The sun's radiance as a directional light, linear, and its colour.
 #: The width of a carriageway's surface, between the parapets' feet.
 HIGHWAY_WIDTH = 9.9
@@ -95,6 +99,11 @@ class Bridge:
         self.placed: list[Any] = []
         self.moving: list[Any] = []
         self._dull: dict[Any, Any] = {}
+        self._toned: dict[int, Any] = {}
+        #: The assets that are people, placed.
+        self.figures: list[Any] = []
+        #: The seated figures, each with the bench it sits on.
+        self.seated: list[tuple[Any, bridgeplan.Bench]] = []
         self._skies: dict[int, Any] = {}
         self.sky = HDRBackground(image=self._panorama(self.time), exposure=1.0)
         self.sun = basenodes.DirectionalLight(direction=tuple(float(v) for v in -self.sun_toward()), color=SUN_COLOUR, intensity=SUN_INTENSITY, shadows=True)
@@ -248,14 +257,28 @@ class Bridge:
     LAWN_REACH = 72.0
 
     def _lawn(self) -> list[Any]:
-        """The grass bank: one lawn map that does not repeat from -LAWN_REACH to LAWN_REACH (mown in stripes, patchy, with clover, bare ground under the worn
-        places and desire paths down to the water), and the old repeating one beyond."""
+        """The grass bank: a mesh cut in squares of a metre whose vertices carry the lawn's colour (patches of lush, yellowed and straw grass, trodden earth where three desire
+        paths cross it to the water), wearing a tile of turf that repeats every 1.6 m, so the near ground has the detail of blades and the far ground does not repeat."""
         bank = list(self.BANK)
-        length = float(sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(bank, bank[1:])))
-        nodes = [self._strip(self.m['lawn'], bank, (8.0, 8.0), x0=-REACH, x1=-self.LAWN_REACH), self._strip(self.m['lawn'], bank, (8.0, 8.0), x0=self.LAWN_REACH, x1=REACH)]
-        maps = bridgeflora.lawn_maps((2.0 * self.LAWN_REACH, length), self._px(56.0), 51, edge=0.5, paths=((0.34, 0.8), (0.58, 0.7), (0.81, 0.9)), worn=0.4)
-        material = surfaces.pbr_material(maps, relief=5.0, roughness=1.0, metallic=0.0)
-        nodes.append(self._strip(material, bank, (2.0 * self.LAWN_REACH, length), x0=-self.LAWN_REACH, x1=self.LAWN_REACH))
+        knots = [z for z, _ in bank]
+        runs = np.concatenate([[0.0], np.cumsum([math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(bank, bank[1:])])])
+        length = float(runs[-1])
+        reach = self.LAWN_REACH
+        picture = bridgeflora.lawn_maps((2.0 * reach, length), 6.0, 51, edge=0.5, paths=((0.34, 0.8), (0.58, 0.7), (0.81, 0.9)), worn=0.4, specks=False)
+        field = bridgeflora.LawnField(picture, -reach, reach, length)
+        tile = bridgeflora.lawn_detail_maps(int(1024 * max(0.5, self.detail)), 1.6)
+        mean = field.picture.reshape(-1, 3).mean(axis=0)
+        material = surfaces.pbr_material(tile, relief=6.0, roughness=1.0, metallic=0.0, baseColor=tuple(float(v) for v in mean / float(tile.base.mean())))
+
+        def colour(x: np.ndarray, z: np.ndarray) -> np.ndarray:
+            return field.at(x, np.interp(z, knots, runs))
+
+        self.lawn_colour = colour
+        nodes = []
+        for x0, x1, step in ((-REACH, -reach, 30.0), (-reach, reach, 1.0), (reach, REACH, 30.0)):
+            geometry = build.profile_grid([(z - knots[0], y) for z, y in bank], x0, x1, knots[0], repeat=1.6, step=step, origin=0.0)
+            vertex = colour(geometry.positions[:, 0], geometry.positions[:, 2]) / mean
+            nodes.append(build.static_shape(geometry, material, colors=np.concatenate([vertex, np.ones((len(vertex), 1))], axis=1).astype('f')))
         return nodes
 
     def _canal(self) -> None:
@@ -402,8 +425,32 @@ class Bridge:
             elif isinstance(child, basenodes.Transform):
                 self._daylight(child)
 
+    def _tone(self, node: Any) -> None:
+        """Bring down the cloth of a figure whose texture's mean linear colour is above :data:`CLOTH_ALBEDO`, with a copy of the material that wears a factor."""
+        for child in node.children:
+            if isinstance(child, basenodes.Shape):
+                material = getattr(child.appearance, 'material', None)
+                image = getattr(getattr(material, 'baseTexture', None), 'image', None)
+                if material is not None and image is not None and float(getattr(material, 'roughness', 0.0)) > 0.3:
+                    mean = float(np.mean((np.asarray(image.convert('RGB'), 'f4') / 255.0) ** 2.2))
+                    if mean > CLOTH_ALBEDO:
+                        key = id(child.appearance)
+                        if key not in self._toned:
+                            look = child.appearance.copy()
+                            look.material = material.copy()
+                            look.material.baseColor = tuple(float(v) * CLOTH_ALBEDO / mean for v in material.baseColor)
+                            self._toned[key] = look
+                        child.appearance = self._toned[key]
+                        if getattr(child.geometry, 'appearance', None) is not None:
+                            child.geometry.appearance = child.appearance
+            elif isinstance(child, basenodes.Transform):
+                self._tone(child)
+
     def _place(self, asset: Any, x: float, z: float, yaw: float = 0.0, y: float | None = None) -> Any:
         self._daylight(asset)
+        if getattr(asset, 'model', None) is not None:
+            self._tone(asset)
+            self.figures.append(asset)
         asset.translation = (x, bridgeplan.ground_height(z) if y is None else y, z)
         asset.rotation = _yaw(yaw)
         self._pool(asset)
@@ -443,7 +490,6 @@ class Bridge:
             for seed, pose, x, z, yaw in spots:
                 self._place(people.pedestrian(seed, pose), x, z, yaw)
             self._place(people.dog(1), -8.5, -8.6, 1.0)
-            self._place(people.pedestrian(14, 'sit'), 12.0, 17.6, math.pi)
             if self.traffic:
                 for k, seconds in enumerate((44.0, 52.0)):
                     self._drive(people.cyclist(4 + k), EXTENT, -EXTENT, seconds, plan.STREET[1] - 1.0 - 0.4 * k, y=0.02)
@@ -463,12 +509,21 @@ class Bridge:
             self._place(props.bicycle(colour), x, plan.QUAY[0] + 1.2, yaw)
         self._place(props.bicycle('#8a3b20'), -7.4, -8.0, 0.4)
         if 'people' not in self.omit:
-            for seed, pose, x, z, yaw in ((6, 'stand', -26.0, 16.7, 4.7), (7, 'walk', -12.0, 17.0, 1.55), (8, 'sit', -20.5, 16.6, 3.1), (9, 'walk', 0.0, 19.8, -1.6)):
+            for seed, pose, x, z, yaw in ((6, 'stand', -26.0, 16.7, 4.7), (7, 'walk', -12.0, 17.0, 1.55), (9, 'walk', 0.0, 19.8, -1.6)):
                 self._place(people.pedestrian(seed, pose), x, z, yaw)
         # benches, bollards, bins, hydrants, shelters
-        for x in (-30.0, -8.0, 14.0, 36.0, 60.0):
-            self._place(props.bench(), x, plan.PROMENADE[1] - 0.6, 0.0)
-            self._place(props.bench(), x + 9.0, plan.QUAY[0] + 1.0, math.pi)
+        benches = bridgeplan.benches()
+        for bench in benches:
+            self._place(props.bench(), bench.x, bench.z, bench.yaw)
+        if 'people' not in self.omit:
+            for index, seed in SITTERS:
+                figure = people.pedestrian(seed, 'sit')
+                hips = bridgeplan.SIT_HIP
+                if figure.model is not None:
+                    hx, hy, hz = (float(v) for v in figure.model.humanoid.position('hips'))
+                    hips = (-hx, hy, -hz)
+                x, y, z = bridgeplan.seated_origin(benches[index], hips)
+                self.seated.append((self._place(figure, x, z, benches[index].yaw, y=y), benches[index]))
         for x in (-20.0, 18.0, 46.0):
             self._place(props.trash_can(), x, plan.PROMENADE[1] - 0.5, 0.0)
         self._place(props.fire_hydrant(), -38.0, plan.STREET[0] - 0.8, 0.0)
@@ -483,7 +538,7 @@ class Bridge:
         if 'flora' in self.omit:
             return
         flora = bridgeflora.Flora(self.seed, detail=self.detail)
-        bridgeplanting.plant(flora, self.eyes, self.seed)
+        bridgeplanting.plant(flora, self.eyes, self.seed, self.lawn_colour)
         self.flora = flora
         self.children += flora.shapes()
 

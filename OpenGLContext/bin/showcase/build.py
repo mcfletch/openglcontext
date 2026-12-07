@@ -15,7 +15,7 @@ import numpy as np
 from OpenGLContext.scenegraph import basenodes, surfaces
 from OpenGLContext.scenegraph.surfaces import Geometry
 
-__all__ = ['Kit', 'bar', 'dome', 'pyramid', 'screen', 'disc', 'grid_surface', 'profile_strip', 'ring', 'static_shape', 'torus_tread', 'tube', 'turned', 'placed_at']
+__all__ = ['Kit', 'bar', 'profile_grid', 'dome', 'pyramid', 'screen', 'disc', 'grid_surface', 'profile_strip', 'ring', 'static_shape', 'torus_tread', 'tube', 'turned', 'placed_at']
 
 Vec = Sequence[float] | np.ndarray
 #: The emissive colour, in linear radiance, from which a shape is a light.
@@ -28,12 +28,12 @@ def _t(point: Vec) -> tuple[float, float, float]:
 
 
 def static_shape(geometry: Geometry, material: Any, *, cast_shadow: bool = True, name: str | None = None, alpha: str = 'OPAQUE', cutoff: float = 0.5,
-                 solid: bool = True) -> Any:
+                 solid: bool = True, colors: np.ndarray | None = None) -> Any:
     """A ``Shape`` of ``geometry`` in ``material`` that the pass pools: a static, unique mesh (nothing else repeats it, so the pass keys it by
     node and does not hash its arrays), at the origin of its parent.
 
     ``alpha`` is the appearance's alpha mode; ``'MASK'`` cuts the shape out where the material's base colour is under ``cutoff`` in alpha.
-    A ``solid`` false mesh is drawn from both sides, as a card is."""
+    A ``solid`` false mesh is drawn from both sides, as a card is.  ``colors`` are a colour for each vertex (RGB or RGBA, linear), which multiplies the material's base colour."""
     from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 
     look = basenodes.Appearance(material=material)
@@ -42,7 +42,7 @@ def static_shape(geometry: Geometry, material: Any, *, cast_shadow: bool = True,
         if alpha == 'MASK':
             look.alphaCutoff = cutoff
     mesh = PBRMesh(positions=geometry.positions, normals=geometry.normals, texcoords=geometry.texcoords, tangents=geometry.tangents,
-                   indices=geometry.indices, appearance=look, unique=True, solid=solid)
+                   indices=geometry.indices, appearance=look, unique=True, solid=solid, colors=colors)
     mesh.static = True
     shape = basenodes.Shape(geometry=mesh, appearance=look)
     if not cast_shadow:
@@ -235,6 +235,43 @@ def profile_strip(profile: Sequence[tuple[float, float]], x0: float, x1: float, 
     flip = np.sum(facing * want, axis=1) < 0.0
     idx[flip] = idx[flip][:, ::-1]
     return Geometry(pos, np.asarray(normals, 'f'), np.asarray(texcoords, 'f'), np.asarray(tangents, 'f'), idx.ravel())
+
+
+def profile_grid(profile: Sequence[tuple[float, float]], x0: float, x1: float, z: float = 0.0, *, repeat: float = 1.0, step: float = 1.0, across: float = 0.6,
+                 origin: float | None = None) -> Geometry:
+    """A cross-section swept along x like :func:`profile_strip`, cut into squares of about ``step`` metres along x and ``across`` metres along the profile, for a surface
+    whose vertices carry colours.  Texture coordinates are the metre along x from ``origin`` (``x0`` where none) and along the profile from its first point, divided by ``repeat``."""
+    pts = np.asarray(profile, 'f8')
+    knots = [pts[0]]
+    for a, b in zip(pts[:-1], pts[1:]):
+        count = max(1, int(round(float(np.linalg.norm(b - a)) / across)))
+        knots += [a + (b - a) * (k / count) for k in range(1, count + 1)]
+    line = np.asarray(knots)
+    run = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
+    xs = np.linspace(x0, x1, max(2, int(round((x1 - x0) / step)) + 1))
+    gx, gr = np.meshgrid(xs, np.arange(len(line)), indexing='ij')
+    gz = z + line[gr, 0]
+    gy = line[gr, 1]
+    slope = np.gradient(line, axis=0)
+    normal = np.stack([np.zeros(len(line)), slope[:, 0], -slope[:, 1]], axis=1)
+    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-9)
+    normal[normal[:, 1] < 0.0] *= -1.0
+    normals = np.broadcast_to(normal[None, :, :], gx.shape + (3,))
+    positions = np.stack([gx, gy, gz], axis=-1).reshape(-1, 3)
+    texcoords = np.stack([(gx - (x0 if origin is None else origin)) / repeat, run[gr] / repeat], axis=-1).reshape(-1, 2)
+    columns = len(line)
+    indices = []
+    for i in range(len(xs) - 1):
+        for j in range(columns - 1):
+            a = i * columns + j
+            b = (i + 1) * columns + j
+            indices += [a, a + 1, b, b, a + 1, b + 1]
+    tri = np.asarray(indices, np.uint32).reshape(-1, 3)
+    p = positions.astype('f')
+    wound = np.cross(p[tri[:, 1]] - p[tri[:, 0]], p[tri[:, 2]] - p[tri[:, 0]])
+    flip = wound[:, 1] < 0.0
+    tri[flip] = tri[flip][:, ::-1]
+    return Geometry(p, normals.reshape(-1, 3).astype('f'), texcoords.astype('f'), np.tile(np.array([1.0, 0.0, 0.0, 1.0], 'f'), (len(p), 1)), tri.reshape(-1))
 
 
 def grid_surface(x0: float, x1: float, z0: float, z1: float, height: Callable[[float, float], float], *, step: float = 0.5, repeat: tuple[float, float] = (1.0, 1.0),

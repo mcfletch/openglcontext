@@ -1,11 +1,11 @@
-"""Plants of the bridge scene: lawn, tufts of grass, leafy shrubs, flowering shrubs and clipped hedges.  NumPy and Pillow, no GL.
+"""Plants of the bridge scene: lawn, blades of grass, leafy shrubs, flowering shrubs and clipped hedges.  NumPy and Pillow, no GL.
 
-A plant is made of cards cut out by the alpha of a picture of leaves (a sprig with a twig and a few leaves with veins, or a tuft of blades),
-set round a skeleton of branches.  Every card's vertex normals bend away from the plant's centre, so a shrub shades as a rounded mass
-whatever way its cards face, and the cards are two-sided and let light through (``diffuseTransmission``).  The leaves are a picture in a few tints
-and each card wears one of them, so no two neighbours are the same green.  :class:`Flora` gathers what the scene plants into static meshes by
-material and by square of ground, which the pass pools, and cards are shapes of their own so that a shadow ray (see ``castShadow``) can pass
-a tuft that is too small to shade anything.  The same ``seed`` plants the same garden.
+A shrub is cards cut out by the alpha of a picture of leaves (a sprig with a twig and a few leaves with veins) set round a skeleton of branches.  Every card's vertex
+normals bend away from the shrub's centre, so it shades as a rounded mass whatever way its cards face, and the cards are two-sided and let light through
+(``diffuseTransmission``).  The leaves are a picture in a few tints and each card wears one of them, so no two neighbours are the same green.  Grass is blades, each a tapered
+strip of one to three triangles with a colour at every vertex (:func:`blades`), over a lawn mesh whose own vertices carry the lawn's colour and which wears a tile of turf
+(:func:`lawn_detail_maps`), so the ground between the blades has the same hue as the blades and nothing is a picture of grass.  :class:`Flora` gathers what the scene plants
+into static meshes by material and by square of ground, which the pass pools.  The same ``seed`` plants the same garden.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.surfaces import Geometry, Maps
 
-__all__ = ['Flora', 'LEAF_TINTS', 'Species', 'SPECIES', 'cards', 'hedge_maps', 'leaf_material', 'lawn_maps', 'sprig_image', 'tuft_image']
+__all__ = ['Flora', 'LEAF_TINTS', 'LawnField', 'Species', 'SPECIES', 'blades', 'cards', 'hedge_maps', 'lawn_detail_maps', 'leaf_material', 'lawn_maps', 'sprig_image']
 
 #: The tints a leaf card is given: each multiplies the picture's colour.  Fresh, mid, dark, sun-yellowed and new growth.
 LEAF_TINTS: tuple[tuple[float, float, float], ...] = ((1.0, 1.0, 1.0), (0.82, 0.9, 0.7), (0.62, 0.78, 0.66), (1.2, 1.1, 0.7), (1.15, 0.95, 0.75))
@@ -121,34 +121,6 @@ def sprig_image(seed: int = 0, colour: tuple[int, int, int] = (60, 108, 44), flo
     return image.resize((size, size), Image.Resampling.LANCZOS)
 
 
-def tuft_image(seed: int = 0, size: int = 256, dry: float = 0.18) -> Image.Image:
-    """A tuft of grass, ``size`` pixels square, on a transparent ground: about 36 blades from the bottom middle, curved and tapered, dark at the foot and
-    lighter and yellower toward the tip, a share of them ``dry`` (straw coloured)."""
-    rng = np.random.default_rng(seed)
-    big = size * _SUPER
-    image = Image.new('RGBA', (big, big), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
-    for _ in range(36):
-        x0 = big * (0.5 + rng.normal(0, 0.1))
-        height = big * rng.uniform(0.35, 0.95)
-        lean = rng.normal(0, 0.18) * height
-        curl = rng.normal(0, 0.12) * height
-        width = big * rng.uniform(0.008, 0.02)
-        straw = rng.random() < dry
-        foot = np.array((34, 54, 22) if not straw else (96, 80, 40), 'f4') * rng.uniform(0.8, 1.15)
-        tip = np.array((88, 114, 46) if not straw else (160, 140, 80), 'f4') * rng.uniform(0.8, 1.15)
-        steps = 12
-        ts = np.linspace(0.0, 1.0, steps)
-        centre = [(x0 + lean * t + curl * t * t, big * 0.98 - height * t) for t in ts]
-        for k in range(steps - 1):
-            t = ts[k]
-            w0, w1 = width * (1.0 - t ** 1.5), width * (1.0 - ts[k + 1] ** 1.5)
-            a, b = centre[k], centre[k + 1]
-            colour = tuple(int(v) for v in foot + (tip - foot) * t ** 0.8)
-            draw.polygon([(a[0] - w0, a[1]), (a[0] + w0, a[1]), (b[0] + w1, b[1]), (b[0] - w1, b[1])], fill=(*colour, 255))
-    return image.resize((size, size), Image.Resampling.LANCZOS)
-
-
 def leaf_material(picture: Image.Image, tint: Sequence[float] = (1.0, 1.0, 1.0), transmission: tuple[float, tuple[float, float, float]] = (0.3, (0.4, 0.62, 0.15)),
                   roughness: float = 0.55) -> PhysicalMaterial:
     """A material wearing ``picture``'s colour and alpha, two-sided leaf stuff: ``tint`` multiplies the picture, and ``transmission`` (a share and a
@@ -185,12 +157,13 @@ def _smooth(a: float, b: float, x: np.ndarray) -> np.ndarray:
 
 
 def lawn_maps(extent: tuple[float, float] = (12.0, 8.0), px_per_m: float = 80.0, seed: int = 51, *, edge: float = 0.0,
-              paths: Sequence[tuple[float, float]] = (), worn: float = 0.0) -> Maps:
+              paths: Sequence[tuple[float, float]] = (), worn: float = 0.0, specks: bool = True) -> Maps:
     """A lawn of ``extent`` metres (along x, across the bank) that does not repeat: mown in stripes along x, broad patches of lush, yellowed and straw grass,
     clover with white flowers, dandelions, leaf litter, bare earth under the worn places and a desire path.
 
     ``edge`` is the metres of long, dark growth at the top of the map along a kerb; ``paths`` are ``(along, width)``, the fraction of the map's length and the metres
-    of a trodden path running across the bank; ``worn`` from 0 to 1 is how much of the lawn is trodden bare in patches."""
+    of a trodden path running across the bank; ``worn`` from 0 to 1 is how much of the lawn is trodden bare in patches.  Without ``specks`` the flowers, dandelions and leaf litter, which are a pixel or two, are left out, as a map read
+    for its colour at a metre's scale wants."""
     width, height = int(round(extent[0] * px_per_m)), int(round(extent[1] * px_per_m))
     shape = (height, width)
     rng = np.random.default_rng(seed)
@@ -211,10 +184,10 @@ def lawn_maps(extent: tuple[float, float] = (12.0, 8.0), px_per_m: float = 80.0,
     # clover patches: paler blue-green, with a scatter of white flowers
     clover = _smooth(0.62, 0.78, _fbm(rng, shape, 1.4 * metre, 2)) * (1.0 - dry)
     base = base * (1.0 - 0.6 * clover[..., None]) + np.array([0.1, 0.27, 0.07], 'f4') * clover[..., None] * (0.7 + 0.5 * fine[..., None])
-    flowers = (rng.random(shape) > 0.9985).astype('f4') * clover
+    flowers = (rng.random(shape) > 0.9985).astype('f4') * clover * float(specks)
     flowers = np.asarray(Image.fromarray((flowers * 255).astype('u1')).filter(ImageFilter.MaxFilter(3)), 'f4') / 255.0
     base = base * (1.0 - flowers[..., None]) + np.array([0.7, 0.68, 0.6], 'f4') * flowers[..., None]
-    dandelions = (rng.random(shape) > 0.99985).astype('f4')
+    dandelions = (rng.random(shape) > 0.99985).astype('f4') * float(specks)
     dandelions = np.asarray(Image.fromarray((dandelions * 255).astype('u1')).filter(ImageFilter.MaxFilter(3)), 'f4') / 255.0
     base = base * (1.0 - dandelions[..., None]) + np.array([0.7, 0.5, 0.03], 'f4') * dandelions[..., None]
     # trodden ground: a path, and bare patches that follow the noise
@@ -228,7 +201,7 @@ def lawn_maps(extent: tuple[float, float] = (12.0, 8.0), px_per_m: float = 80.0,
         bare = np.maximum(bare, _smooth(1.0 - 0.35 * worn, 1.0, _fbm(rng, shape, 5.0 * metre, 3)) * (0.5 + 0.5 * fine))
     base = base * (1.0 - bare[..., None]) + earth * bare[..., None] * (0.6 + 0.9 * fine[..., None])
     # leaf litter: small brown and yellow flecks, thicker under where the ground is dark
-    litter = (rng.random(shape) > 0.9992).astype('f4')
+    litter = (rng.random(shape) > 0.9992).astype('f4') * float(specks)
     litter = np.asarray(Image.fromarray((litter * 255).astype('u1')).filter(ImageFilter.GaussianBlur(0.8)), 'f4')
     litter = np.clip(litter / max(float(litter.max()), 1e-6) * 2.0, 0.0, 1.0)
     tone = rng.random(shape).astype('f4')[..., None]
@@ -274,6 +247,146 @@ def hedge_maps(size: int = 512, seed: int = 3, colour: tuple[int, int, int] = (4
     heights = np.asarray(height_layer.resize((size, size), Image.Resampling.LANCZOS), 'f4') / 255.0
     base = picture ** 2.2
     return Maps(np.clip(base, 0, 1), np.full((size, size), 0.7, 'f4'), np.zeros((size, size), 'f4'), heights)
+
+
+def lawn_detail_maps(size: int = 1024, metres: float = 1.6, seed: int = 7) -> Maps:
+    """A tile of turf ``metres`` across that repeats, in neutral grey that a colour per vertex tints: a dark mat of thatch under thousands of blades seen from above
+    (each a tapered stroke, lighter toward its tip), clover leaflets, and soil in the gaps; The height map carries the blades."""
+    rng = np.random.default_rng(seed)
+    big = size * 2
+    layer = Image.new('L', (big, big), 38)
+    height = Image.new('L', (big, big), 40)
+    draw, hdraw = ImageDraw.Draw(layer), ImageDraw.Draw(height)
+    per_metre = big / metres
+    blades_count = int(metres * metres * 11000)
+    order = rng.random(blades_count)
+    for k in np.argsort(order):
+        x, y = rng.random() * big, rng.random() * big
+        length = per_metre * rng.uniform(0.016, 0.05)
+        angle = rng.uniform(0.0, 2.0 * math.pi)
+        bend = rng.normal(0.0, 0.5)
+        width = per_metre * rng.uniform(0.0011, 0.0022)
+        tone = rng.uniform(0.4, 0.85) * (0.55 + 0.45 * order[k])
+        points = []
+        for t in np.linspace(0.0, 1.0, 5):
+            a = angle + bend * t
+            points.append((x + math.cos(a) * length * t, y + math.sin(a) * length * t))
+        left = [(px - math.sin(angle) * width * (1.0 - t) , py + math.cos(angle) * width * (1.0 - t)) for (px, py), t in zip(points, np.linspace(0, 1, 5))]
+        right = [(px + math.sin(angle) * width * (1.0 - t), py - math.cos(angle) * width * (1.0 - t)) for (px, py), t in zip(points, np.linspace(0, 1, 5))]
+        outline = left + right[::-1]
+        for dx in (-big, 0, big):
+            for dy in (-big, 0, big):
+                if -length < x + dx < big + length and -length < y + dy < big + length:
+                    shifted = [(px + dx, py + dy) for px, py in outline]
+                    draw.polygon(shifted, fill=int(255 * tone ** 1.2))
+                    hdraw.polygon(shifted, fill=int(60 + 190 * order[k]))
+    for _ in range(int(metres * metres * 9)):
+        x, y = rng.random() * big, rng.random() * big
+        r = per_metre * rng.uniform(0.006, 0.011)
+        for dx in (-big, 0, big):
+            for dy in (-big, 0, big):
+                if -r < x + dx < big + r and -r < y + dy < big + r:
+                    for ox, oy in ((0.0, -0.7), (0.65, 0.4), (-0.65, 0.4)):
+                        draw.ellipse((x + dx + ox * r - r * 0.6, y + dy + oy * r - r * 0.6, x + dx + ox * r + r * 0.6, y + dy + oy * r + r * 0.6), fill=int(150 + 40 * rng.random()))
+                        hdraw.ellipse((x + dx + ox * r - r * 0.6, y + dy + oy * r - r * 0.6, x + dx + ox * r + r * 0.6, y + dy + oy * r + r * 0.6), fill=230)
+    grey = np.asarray(layer.resize((size, size), Image.Resampling.LANCZOS), 'f4') / 255.0
+    heights = np.asarray(height.resize((size, size), Image.Resampling.LANCZOS), 'f4') / 255.0
+    linear = np.clip(grey ** 1.6 * 1.1, 0.02, 1.0)
+    base = np.stack([linear * 1.03, linear, linear * 0.95], axis=-1)
+    return Maps(base, np.clip(0.88 - 0.12 * heights, 0.0, 1.0).astype('f4'), np.zeros((size, size), 'f4'), heights)
+
+
+class LawnField:
+    """The colour of the lawn over the bank: a low-resolution picture of :func:`lawn_maps` read at a point by its x and its distance along the bank's profile, bilinear, linear RGB."""
+
+    def __init__(self, maps: Maps, x0: float, x1: float, length: float) -> None:
+        self.picture = np.asarray(maps.base, 'f4')
+        self.x0, self.x1, self.length = x0, x1, length
+
+    def at(self, x: np.ndarray, run: np.ndarray) -> np.ndarray:
+        """The colours, ``(N, 3)``, at ``x`` metres along and ``run`` metres down the profile; points beyond the picture take its edge."""
+        rows, columns = self.picture.shape[:2]
+        u = np.clip((np.asarray(x, 'f8') - self.x0) / (self.x1 - self.x0), 0.0, 1.0) * (columns - 1)
+        v = np.clip(np.asarray(run, 'f8') / self.length, 0.0, 1.0) * (rows - 1)
+        c0, r0 = np.floor(u).astype(int), np.floor(v).astype(int)
+        c1, r1 = np.minimum(c0 + 1, columns - 1), np.minimum(r0 + 1, rows - 1)
+        fu, fv = (u - c0)[:, None], (v - r0)[:, None]
+        top = self.picture[r0, c0] * (1 - fu) + self.picture[r0, c1] * fu
+        bottom = self.picture[r1, c0] * (1 - fu) + self.picture[r1, c1] * fu
+        return np.asarray(top * (1 - fv) + bottom * fv)
+
+
+def blades(points: np.ndarray, rng: np.random.Generator, ground: np.ndarray, *, count: int = 10, height: tuple[float, float] = (0.12, 0.28), spread: float = 0.1,
+           width: tuple[float, float] = (0.006, 0.012), lean: tuple[float, float] = (0.05, 0.4), scale: np.ndarray | float = 1.0, fade: np.ndarray | float = 0.0,
+           segments: int = 2) -> tuple[Geometry, np.ndarray]:
+    """A tuft of ``count`` blades standing at each of ``points`` (T, 3), as one mesh and a colour for each vertex.
+
+    A blade is a tapered strip of ``segments`` quads and a tip, ``height`` metres tall times ``scale`` (a number or one for each tuft), leaning a fraction ``lean`` of its height
+    in a random direction and standing within ``spread`` metres of the point.  Its colour runs from the dark of its foot, a fraction of the lawn's ``ground`` colour there, to the
+    lighter and yellower tip, with a share of straw-coloured blades; ``fade`` (0 to 1, one for each tuft) takes the colour toward the ground's.  Normals tilt toward the sky, so
+    a field of them shades as a surface and not as a pile of triangles, and the mesh is for a two-sided material."""
+    tufts = len(points)
+    shape = (tufts, count)
+    centre = np.asarray(points, 'f8')[:, None, :]
+    radius = spread * np.sqrt(rng.random(shape))
+    turn = rng.uniform(0.0, 2.0 * math.pi, shape)
+    base = centre + np.stack([np.cos(turn) * radius, np.zeros(shape), np.sin(turn) * radius], axis=-1)
+    tall = rng.uniform(*height, shape) * np.broadcast_to(np.asarray(scale, 'f8').reshape(-1, 1) if np.ndim(scale) else scale, shape)
+    heading = rng.uniform(0.0, 2.0 * math.pi, shape)
+    away = np.stack([np.cos(heading), np.zeros(shape), np.sin(heading)], axis=-1)
+    side = np.stack([-np.sin(heading), np.zeros(shape), np.cos(heading)], axis=-1)
+    reach = rng.uniform(*lean, shape) * tall
+    broad = rng.uniform(*width, shape)
+    levels = np.linspace(0.0, 1.0, segments + 1)
+    rows = []
+    for t in levels:
+        # a blade curves: it rises faster than it leans at first
+        offset = away * (reach * t ** 1.7)[..., None]
+        rise = np.stack([np.zeros(shape), tall * (1.0 - 0.18 * t * t) * t, np.zeros(shape)], axis=-1)
+        half = (broad * (1.0 - t) * 0.5)[..., None] * side
+        rows.append((base + offset + rise - half, base + offset + rise + half))
+    tip = base + away * reach[..., None] + np.stack([np.zeros(shape), tall * 0.82, np.zeros(shape)], axis=-1)
+    vertices = [v for pair in rows[:-1] for v in pair] + [tip]
+    # vertex order per blade: (left0, right0, left1, right1, ..., tip)
+    positions = np.stack(vertices, axis=2).reshape(-1, 3)
+    per_blade = len(vertices)
+    # colours: foot, tip
+    ground_c = np.asarray(ground, 'f8')[:, None, :]
+    jitter = rng.uniform(0.75, 1.3, shape)[..., None]
+    straw = (rng.random(shape) < 0.14)[..., None]
+    yellow = rng.random(shape)[..., None]
+    foot = ground_c * (0.5 + 0.2 * yellow) * jitter
+    top = ground_c * np.array([1.5, 1.45, 1.1]) * (0.9 + 0.5 * yellow) * jitter
+    top = np.where(straw, np.array([0.3, 0.24, 0.1]) * jitter, top)
+    foot = np.where(straw, ground_c * np.array([1.1, 0.9, 0.7]) * 0.7, foot)
+    amount = np.broadcast_to(np.asarray(fade, 'f8').reshape(-1, 1, 1) if np.ndim(fade) else fade, (tufts, 1, 1))
+    top = top * (1.0 - 0.75 * amount) + ground_c * 0.75 * amount
+    colours = []
+    for k in range(per_blade - 1):
+        t = levels[k // 2]
+        colours.append(foot + (top - foot) * t ** 0.8)
+    colours.append(top)
+    colour = np.stack(colours, axis=2).reshape(-1, 3)
+    # triangles: each pair of rows is a quad (two triangles), the last pair meets the tip
+    base_index = (np.arange(tufts * count) * per_blade)[:, None]
+    triangles = []
+    for k in range(segments - 1):
+        a, b, c, d = 2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 3
+        triangles += [[a, b, c], [b, d, c]]
+    last = 2 * (segments - 1)
+    triangles.append([last, last + 1, 2 * segments])
+    tri = np.asarray(triangles)
+    indices = (base_index[:, None, :] + tri[None, :, :].reshape(1, -1, 3)).reshape(-1)
+    # normals: the strip's own, tilted toward the sky
+    face = np.cross(side, np.array([0.0, 1.0, 0.0]) + away * 0.3)
+    face /= np.maximum(np.linalg.norm(face, axis=-1, keepdims=True), 1e-9)
+    shaded = face * 0.45 + np.array([0.0, 1.0, 0.0]) * 0.55
+    shaded /= np.linalg.norm(shaded, axis=-1, keepdims=True)
+    normals = np.repeat(shaded.reshape(-1, 1, 3), per_blade, axis=1).reshape(-1, 3)
+    rgba = np.concatenate([np.clip(colour, 0.0, 4.0), np.ones((len(colour), 1))], axis=1)
+    geometry = Geometry(positions.astype('f'), normals.astype('f'), np.zeros((len(positions), 2), 'f'), np.tile(np.array([1.0, 0.0, 0.0, 1.0], 'f'), (len(positions), 1)),
+                        indices.astype(np.uint32))
+    return geometry, rgba.astype('f')
 
 
 # --- cards -------------------------------------------------------------------------------------------------------------
@@ -354,7 +467,7 @@ class Flora:
     cell: float = 48.0
     detail: float = 1.0
     _leaf: dict[Any, PhysicalMaterial] = field(default_factory=dict)
-    _opaque: dict[Any, tuple[Any, list[Geometry]]] = field(default_factory=dict)
+    _opaque: dict[Any, tuple[Any, list[Geometry], list[np.ndarray], bool]] = field(default_factory=dict)
     _masked: dict[Any, tuple[Any, list[Geometry], bool, bool, float]] = field(default_factory=dict)
     _pictures: dict[Any, Image.Image] = field(default_factory=dict)
 
@@ -373,14 +486,6 @@ class Flora:
             self._leaf[key] = leaf_material(picture, LEAF_TINTS[tint])
         return self._leaf[key]
 
-    def tuft(self, variant: int, dry: float = 0.18) -> PhysicalMaterial:
-        """The material of tuft ``variant``."""
-        key = ('tuft', variant, dry)
-        if key not in self._leaf:
-            picture = self._picture(key, lambda: tuft_image(variant, int(256 * max(0.5, self.detail)), dry))
-            self._leaf[key] = leaf_material(picture, (1.0, 1.0, 1.0), (0.35, (0.35, 0.55, 0.1)), 0.7)
-        return self._leaf[key]
-
     def hedge_material(self, colour: tuple[int, int, int] = (48, 96, 36), variant: int = 0) -> Any:
         """The opaque material of a clipped hedge's surface."""
         key = ('hedge', colour, variant)
@@ -393,10 +498,13 @@ class Flora:
         centre = geometry.positions.mean(axis=0)
         return (int(math.floor(centre[0] / self.cell)), int(math.floor(centre[2] / self.cell)))
 
-    def add_opaque(self, material: Any, geometry: Geometry) -> None:
-        """Gather ``geometry`` in ``material``, drawn solid."""
-        key = (id(material), self._cell(geometry))
-        self._opaque.setdefault(key, (material, []))[1].append(geometry)
+    def add_opaque(self, material: Any, geometry: Geometry, colors: np.ndarray | None = None, *, solid: bool = True) -> None:
+        """Gather ``geometry`` in ``material``, not cut out by alpha; ``colors`` are a colour for each vertex, and a geometry of ``solid`` false is drawn from both sides."""
+        key = (id(material), self._cell(geometry), colors is not None, solid)
+        group = self._opaque.setdefault(key, (material, [], [], solid))
+        group[1].append(geometry)
+        if colors is not None:
+            group[2].append(colors)
 
     def add_masked(self, material: Any, geometry: Geometry, *, casts: bool = True, solid: bool = False, cutoff: float = 0.5) -> None:
         """Gather ``geometry`` in ``material``, cut out where its alpha is under ``cutoff``; ``casts`` false leaves it out of the shadow rays."""
@@ -405,7 +513,8 @@ class Flora:
 
     def shapes(self) -> list[Any]:
         """The static shapes of everything gathered."""
-        out = [build.static_shape(surfaces.merge(parts), material) for material, parts in self._opaque.values()]
+        out = [build.static_shape(surfaces.merge(parts), material, solid=solid, colors=np.concatenate(colours) if colours else None)
+               for material, parts, colours, solid in self._opaque.values()]
         for material, parts, casts, solid, cutoff in self._masked.values():
             out.append(build.static_shape(surfaces.merge(parts), material, cast_shadow=casts, alpha='MASK', cutoff=cutoff, solid=solid))
         return out
@@ -505,39 +614,23 @@ class Flora:
                 part = cards(spots[chosen], 0.17 * rng.uniform(0.8, 1.3, int(chosen.sum())), rng, away_from=centre + np.array([0.0, 0.2, 0.0]), shell=0.4, tilt=0.4)
                 self.add_masked(self.leaf('laurel', variant, int(rng.integers(0, 3))), part)
 
-    def plant_tufts(self, points: np.ndarray, rng: np.random.Generator, height: tuple[float, float] = (0.09, 0.22), dry: float = 0.18, crossed: int = 3) -> None:
-        """Tufts of grass standing at ``points`` (N, 3), each of ``crossed`` (three by default) crossed cards 0.09 to 0.22 m high by default, of three pictures."""
-        points = np.asarray(points, 'f8').reshape(-1, 3)
+    def blade_material(self) -> PhysicalMaterial:
+        """The material of blades of grass: white, so that each vertex's colour is the blade's, two-sided and translucent."""
+        if 'blade' not in self._leaf:
+            material = PhysicalMaterial(baseColor=(1.0, 1.0, 1.0), metallic=0.0, roughness=0.7)
+            material.diffuseTransmission = 0.4
+            material.diffuseTransmissionColor = (0.45, 0.7, 0.18)
+            self._leaf['blade'] = material
+        return self._leaf['blade']
+
+    def plant_blades(self, points: np.ndarray, rng: np.random.Generator, ground: np.ndarray, *, patch: float = 16.0, **options: Any) -> None:
+        """Tufts of blades (:func:`blades`) at ``points`` over ground of the colours ``ground`` (one for each point), one mesh for each ``patch`` metres along x.  ``options``
+        are :func:`blades`' keywords; an array among them with a value for each point is cut to a patch's points with them."""
         if not len(points):
             return
-        picked = rng.integers(0, 3, len(points))
-        for variant in range(3):
-            chosen = points[picked == variant]
-            if not len(chosen):
-                continue
-            tall = rng.uniform(*height, len(chosen))
-            parts = []
-            for turn in range(crossed):
-                parts.append(_crossed(chosen, tall, rng, turn * math.pi / crossed))
-            self.add_masked(self.tuft(variant, dry), surfaces.merge(parts), casts=False, cutoff=0.3)
-
-
-def _crossed(points: np.ndarray, tall: np.ndarray, rng: np.random.Generator, turn: float) -> Geometry:
-    """One upright card of height ``tall`` at each of ``points``, all turned ``turn`` radians about the vertical from a random start, leaning a little."""
-    count = len(points)
-    yaw = rng.uniform(0.0, math.pi, count) + turn
-    lean = rng.normal(0.0, 0.12, (count, 2))
-    u = np.stack([np.cos(yaw), np.zeros(count), np.sin(yaw)], axis=1)
-    v = np.stack([lean[:, 0], np.ones(count), lean[:, 1]], axis=1)
-    v /= np.linalg.norm(v, axis=1, keepdims=True)
-    half = (tall * 0.5)[:, None]
-    corners = np.stack([points - u * half, points + u * half, points + u * half + v * tall[:, None], points - u * half + v * tall[:, None]], axis=1)
-    face = np.cross(u, v)
-    shaped = np.repeat(np.array([0.0, 1.0, 0.0])[None, None, :], 4, axis=1) * 0.6 + face[:, None, :] * 0.4
-    shaped /= np.linalg.norm(shaped, axis=2, keepdims=True)
-    uv = np.tile(np.array([[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]], 'f4'), (count, 1, 1))
-    tangents = np.concatenate([np.repeat(u[:, None, :], 4, axis=1), np.ones((count, 4, 1))], axis=2)
-    base = (np.arange(count) * 4)[:, None]
-    indices = (base + np.array([[0, 1, 2, 0, 2, 3]])).reshape(-1)
-    return Geometry(corners.reshape(-1, 3).astype('f'), shaped.reshape(-1, 3).astype('f'), uv.reshape(-1, 2), tangents.reshape(-1, 4).astype('f'),
-                    indices.astype(np.uint32))
+        columns = np.floor(points[:, 0] / patch).astype(int)
+        for column in np.unique(columns):
+            chosen = columns == column
+            sized = {key: (value[chosen] if isinstance(value, np.ndarray) and len(value) == len(points) else value) for key, value in options.items()}
+            geometry, colours = blades(points[chosen], rng, ground[chosen], **sized)
+            self.add_opaque(self.blade_material(), geometry, colours, solid=False)
