@@ -397,13 +397,14 @@ What is in it
   litter and lines of foam that drift with a slow current (:ref:`water-films`), and a wake of foam behind a launch that crosses it in thirty seconds.
   The quay wall has a waterline of stained stone with a lime crust at the tide mark and a skirt of algae (``bridgemap.canal_wall``), stone steps down
   to the water, iron mooring rings, bollards with a chain, a ladder, fender piles, two rowing boats, a barge with a cabin and planters, and rafts of leaves, foam, plastic and bottles lying on the water along the wall and the bank (``bridgedress``).
-* The grass bank wears one lawn map 144 m long that does not repeat (``bridgeflora.lawn_maps``): mown in stripes, patches of lush, yellowed and straw grass,
-  clover with white flowers, dandelions, leaf litter, trodden earth where three desire paths cross it to the water, and a fringe of long growth along the cut
-  edge of the promenade. Where a camera path comes within 11 m of the lawn, tufts of grass stand on it, 28 to the square metre within 4 m of the path and none beyond 11 m,
-  with a filler of short growth, 70 to the square metre, within 2.5 m: two crossed cards cut out by the alpha of a picture of blades that are dark at the foot and yellow at the tip, which let light through
-  (``diffuseTransmission``) and cast no shadow of their own. Beside them are clipped hedges with a leaf-clump surface and cards of leaves standing out of it,
-  and drifts of shrubs (laurel, olive, white and pink hydrangea, lavender): stems that fork, under cards of sprigs of leaves with veins, in five tints, whose vertex
-  normals bend away from the shrub's centre so that it shades as a rounded mass (``bridgeflora``, ``bridgeplanting``).
+* The grass bank is a mesh cut in squares of a metre whose vertices carry the lawn's colour (``bridgeflora.lawn_maps``, read by ``LawnField``): mown in stripes, patches of lush, yellowed and straw
+  grass, clover, trodden earth where three desire paths cross it to the water. It wears one tile of turf 1.6 m across that repeats (``bridgeflora.lawn_detail_maps``: thousands of blades seen from above in grey,
+  clover leaflets and a dark mat under them, with a height map for relief), the vertex colour tinting it, so the ground has the detail of blades at 1.5 mm to a pixel and does not repeat to the eye. Where a
+  camera path comes within 11 m of the lawn, blades stand on it (``bridgeflora.blades``): tufts of 11 blades, each a tapered strip of two quads and a tip, 10 to 25 cm tall, leaning and curving, with a colour
+  at every vertex that runs from a dark foot to a yellower tip with some straw-coloured blades, all taken from the lawn's colour under them; farther from the path the tufts are shorter, their tips take the lawn's colour and
+  their blades are one triangle each. A filler of short blades covers the ground within 2.5 m. Blades are opaque and two-sided with ``diffuseTransmission``, so rays meet real triangles, they cast their own shadow and
+  they let the sun through. Beside them are clipped hedges with a leaf-clump surface, and drifts of shrubs (laurel, olive, white and pink hydrangea, lavender): stems that fork, under cards of sprigs of leaves with veins, in five
+  tints, whose vertex normals bend away from the shrub's centre so that it shades as a rounded mass (``bridgeflora``, ``bridgeplanting``).
 * The buildings that front the street and the canal are built, not textured (``daytown.py``, ``bridgefacade.py``): each wall is the wall itself in strips around
   every opening, with the reveal of the opening, a pane wearing a picture of a room (curtains, a blind, a lamp, shelves), frames, sills and lintels, shutters,
   balconies with railings, awnings of striped canvas, air conditioners, down pipes, a cornice, and on the ground floor a shopfront with a fascia that
@@ -413,6 +414,8 @@ What is in it
   show the sky in it. Nothing glows.
 * Cars, people, cyclists, a dog, palms, trees, lamps, benches and bins are the assets above, with their lights and glow taken out. Two
   cars and two bicycles drive the street on routes.
+* A seated figure is placed by the plan, not by eye: ``bridgeplan.benches()`` lists the benches and ``bridgeplan.seated_origin`` answers the origin that puts the figure's hip joint over the middle of a
+  bench's seat with its pelvis on the slats, from the figure's own hip joint. The cloth of a figure is held to a mean linear albedo of 0.22 (``Bridge.CLOTH_ALBEDO``), since a pale coat in this sun is white.
 * The sun is a ``DirectionalLight`` 54 degrees up at azimuth 250 (from -z toward +x), of intensity 8.5, with a traced shadow. The sky is
   :func:`~OpenGLContext.scenegraph.dusksky.dusk_panorama` as a day sky with the same sun, which is the environment light; ``Fog`` hazes
   the air (extinction 0.0014 per metre) and takes its colour from the sky with ``aerialPerspective``. The surfaces are slightly damp
@@ -643,7 +646,7 @@ Limits
 * Water is not in the ray scene, so the bounce light does not gather the canal's glints or its caustics, and the underside of the deck takes no
   sparkle from it. The traced water shades the canal itself, with its caustics on the bed.
 * The people and the other skinned meshes are not in the ray scene. Vegetation cards are, and rays alpha test them (:ref:`vulkan-foliage-rays`).
-* The tufts stand only within 11 m of a camera path; a camera elsewhere sees the lawn's map alone beyond it.
+* The blades stand only within 11 m of a camera path; a camera elsewhere sees the lawn's mesh and its tile alone beyond it.
 * The water's films fade where a pixel is wider than their pattern (the litter at 3 cm a pixel, the foam lines at 12 cm), so the canal is clean-looking at a distance of a hundred metres; what collects at a
   wall and the bank is rafts of cards at the water's level.
 * The irradiance cache covers 16 m about the camera horizontally and 8 m vertically, so the underside is lit from the rays of the

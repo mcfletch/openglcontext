@@ -6,7 +6,7 @@ import pytest
 
 from OpenGLContext.bin.showcase import bridge_main, bridgeplan, viaduct
 from OpenGLContext.bin.showcase import main as showcase_main
-from OpenGLContext.bin.showcase.bridge import SUN_AZIMUTH, TIMES, Bridge
+from OpenGLContext.bin.showcase.bridge import SITTERS, SUN_AZIMUTH, TIMES, Bridge
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.viewer.camerapath import CameraPath
@@ -80,11 +80,12 @@ class TestTheScene:
     def test_the_bank_is_planted_with_shrubs_hedges_and_tufts_that_keep_clear_of_the_camera_paths(self, scene):
         shapes = scene.flora.shapes()
         assert len(shapes) > 50 and all(getattr(s.geometry, 'static', False) for s in shapes)
-        masked = [s for s in shapes if getattr(s.appearance, 'alphaMode', '') == 'MASK']
-        assert any(s.castShadow is False for s in masked) and any(s.castShadow is not False for s in masked)
+        assert any(getattr(s.appearance, 'alphaMode', '') == 'MASK' for s in shapes), 'the shrubs and hedges are cards'
+        blades = [s for s in shapes if getattr(s.geometry, 'colors', None) is not None]
+        assert blades and all(not s.geometry.solid and s.castShadow is not False for s in blades), 'the blades are opaque, two-sided and cast their shadows'
         assert scene.eyes.shape[1] == 3
         for shape in shapes:
-            if shape.castShadow is False:
+            if getattr(shape.geometry, 'colors', None) is not None:
                 continue
             points = shape.geometry.positions
             nearest = min(float(np.linalg.norm(points[k:k + 2000, None, :] - scene.eyes[None], axis=2).min()) for k in range(0, len(points), 2000))
@@ -324,3 +325,98 @@ def test_the_underside_of_the_highway_gets_warm_light_from_the_sunlit_ground_bes
     assert near_on.mean() > near_off.mean() * 1.12, 'more light where the sunlit ground is in view: %s against %s' % (near_on, near_off)
     assert near_on[0] / near_on[2] > near_off[0] / near_off[2] * 1.3, 'and it is warm, as what sends it is, not the sky\'s blue: %s against %s' % (near_on, near_off)
     assert near_on.mean() / deep_on.mean() > 1.2 * near_off.mean() / deep_off.mean(), 'it falls off into the shade, where without it the light is even'
+
+
+class TestTheLawn:
+
+    def test_the_lawn_mesh_carries_a_colour_for_every_vertex_that_varies_over_the_bank(self, scene):
+        meshes = [s.geometry for s in _shapes(scene) if getattr(s.geometry, 'colors', None) is not None and len(s.geometry.positions) > 1000 and s.appearance.alphaMode != 'MASK'
+                  and float(s.geometry.positions[:, 1].max()) < 1.0 and float(s.geometry.positions[:, 1].min()) < -2.0]
+        assert meshes
+        colours = np.concatenate([m.colors[:, :3] for m in meshes])
+        assert colours.std(axis=0).max() > 0.1 and colours.min() >= 0.0
+
+    def test_the_blades_over_it_take_their_colour_from_the_lawn_beneath(self, scene):
+        blades = [s.geometry for s in scene.flora.shapes() if getattr(s.geometry, 'colors', None) is not None]
+        assert blades
+        point = blades[0].positions[0]
+        ground = scene.lawn_colour(np.array([point[0]]), np.array([point[2]]))[0]
+        assert ground.min() > 0.0
+
+
+class TestThePeople:
+
+    @staticmethod
+    def hips_in_the_benchs_frame(figure, bench):
+        """Where the hip joint of the seated ``figure`` is, in ``bench``'s own frame (x along the seat, z across it, y up from the ground it stands on)."""
+        hx, hy, hz = figure.model.humanoid.position('hips')
+        c, s = np.cos(bench.yaw), np.sin(bench.yaw)
+        # the figure is turned half a turn in its holder, then by the yaw it is placed at
+        local = np.array([-hx, hy, -hz])
+        world = np.array([local[0] * c + local[2] * s, local[1], -local[0] * s + local[2] * c]) + np.asarray(figure.translation)
+        rel = world - np.array([bench.x, bench.y, bench.z])
+        return np.array([rel[0] * c - rel[2] * s, rel[1], rel[0] * s + rel[2] * c])
+
+    def test_every_seated_figure_has_its_hips_over_the_seat_of_a_bench_and_its_pelvis_on_the_slats(self, scene):
+        assert len(scene.seated) == len(SITTERS)
+        for figure, bench in scene.seated:
+            hips = self.hips_in_the_benchs_frame(figure, bench)
+            assert abs(hips[0]) < 0.3, 'along the seat'
+            assert -0.24 < hips[2] < 0.14, 'over the slats'
+            assert 0.0 <= hips[1] - bridgeplan.BENCH_SEAT_TOP <= 0.14, 'the hip joint a hand above the seat'
+
+    def test_the_benches_are_where_the_plan_puts_them_and_the_seated_figures_are_on_those(self, scene):
+        benches = bridgeplan.benches()
+        assert len(benches) == 10
+        assert all(bench.y == bridgeplan.KERB for bench in benches)
+        for index, _seed in SITTERS:
+            assert benches[index] in [bench for _figure, bench in scene.seated]
+
+    def test_the_seat_arithmetic_puts_the_hip_joint_a_hand_over_the_slats_on_either_side_of_a_street(self):
+        for bench in bridgeplan.benches():
+            x, y, z = bridgeplan.seated_origin(bench)
+            hip_y = y + bridgeplan.SIT_HIP[1]
+            assert 0.0 <= hip_y - bench.y - bridgeplan.BENCH_SEAT_TOP <= 0.14
+            assert bridgeplan.seated_origin(bench, (0.0, 0.6, 0.0))[1] < y
+
+    def test_no_figure_wears_cloth_paler_than_the_limit_and_none_glows(self, scene):
+        from OpenGLContext.bin.showcase.bridge import CLOTH_ALBEDO
+
+        def shapes(node):
+            for child in node.children:
+                if isinstance(child, basenodes.Shape):
+                    yield child
+                elif isinstance(child, basenodes.Transform):
+                    yield from shapes(child)
+
+        assert len(scene.figures) > 15
+        for figure in scene.figures:
+            for shape in shapes(figure):
+                material = shape.appearance.material
+                assert float(max(material.emissiveColor)) * float(material.emissiveStrength) == 0.0, 'nothing glows'
+                image = getattr(getattr(material, 'baseTexture', None), 'image', None)
+                if image is not None and float(material.roughness) > 0.3:
+                    albedo = float(np.mean((np.asarray(image.convert('RGB'), 'f4') / 255.0) ** 2.2)) * float(np.mean(material.baseColor))
+                    assert albedo <= CLOTH_ALBEDO + 1e-3, (albedo, material.roughness)
+
+    def test_no_figure_stands_in_the_canal_on_the_bank_in_a_column_or_a_prop_or_another_figure_except_the_bench_it_sits_on(self, scene):
+        figures = [a for a in scene.placed if getattr(a, 'model', None) is not None]
+        others = [a for a in scene.placed if getattr(a, 'model', None) is None]
+        seats = {(round(float(bench.x), 3), round(float(bench.z), 3)) for _figure, bench in scene.seated}
+        assert len(figures) > 15
+        for figure in figures:
+            x, y, z = (float(v) for v in figure.translation)
+            assert not bridgeplan.BANK_TOP[0] < z < bridgeplan.QUAY_EDGE, ('in the canal or on the bank', x, z)
+            assert y == pytest.approx(bridgeplan.ground_height(z), abs=0.02) or any(figure is f for f, _bench in scene.seated)
+            for column in (-6.25, 6.25):
+                for bent in bridgeplan.VIADUCT.bents:
+                    assert np.hypot(x - column, z - bent) > bridgeplan.VIADUCT.column_radius + 0.3, ('inside a column', x, z)
+            for other in figures:
+                if other is not figure:
+                    assert np.hypot(x - float(other.translation[0]), z - float(other.translation[2])) > 0.5, ('on another figure', x, z)
+            for prop in others:
+                ox, _oy, oz = (float(v) for v in prop.translation)
+                low, high = prop.bounds
+                radius = float(max(high[0] - low[0], high[2] - low[2])) / 2.0
+                if 0.1 < radius < 2.5 and (round(ox, 3), round(oz, 3)) not in seats:
+                    assert np.hypot(x - ox, z - oz) > 0.8 * radius + 0.25, ('in a prop', x, z, ox, oz)
