@@ -145,6 +145,9 @@ OpenGLContext/
 │   ├── harbour.py    # The canal oglc-water-demo is set in: quays, houses,
 │   │                 # a bridge, lamps and a boat with a lofted hull; scenery,
 │   │                 # not a command -- docs/water.rst#water-demo-traced
+│   ├── showcase/     # oglc-showcase: the Vulkan renderer's showcase, a petrol station at dusk
+│   │                 # (scene, ground, station, signs, skyline, mast, textures, camera paths);
+│   │                 # assets/ is the content library it is dressed from -- docs/showcase.rst
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
 │   ├── x3d_geospatial_demo.py  # The valley tests/tutorials/world/x3d_geospatial.py opens,
@@ -820,6 +823,10 @@ OpenGLContext/
 │   │                 # channel reads, from mapping labels -- no GL -- docs/pbr.rst
 │   ├── reflector.py  # PlanarReflector: a material's surfaces are mirrors
 │   ├── mirrorhooks.py    # The mirror OGLC_hook kind -- docs/reflections.rst
+│   ├── lettering.py  # Channel letters and extruded outlines as Geometry, from a
+│   │                 # TrueType face's glyph outlines -- no GL -- docs/text.rst#text-channel-letters
+│   ├── dusksky.py    # A dusk or night sky as an equirectangular HDR panorama for an
+│   │                 # HDRBackground -- no GL -- docs/pbr.rst
 │   ├── surfaces.py   # Procedural PBR maps (marble, tiles, brick, metals) and
 │   │                 # geometry that wears them by the metre; NumPy only,
 │   │                 # so Blender loads it too -- docs/surfaces.rst
@@ -911,6 +918,8 @@ OpenGLContext/
 ├── viewer/           # The embeddable viewer behind oglc-view -- docs/viewer.rst
 │   ├── walkroute.py  # A route file's eye positions walked by the camera, and
 │   │                 # where it faces -- no GL -- docs/viewer.rst#viewer-walk-route
+│   ├── camerapath.py # A timed camera path with look points, read from JSON -- no GL
+│   │                 # -- docs/viewer.rst#viewer-camera-path
 │   └── adapters/     # One per format: read it, and present it to a viewer
 ├── windowsystem/     # The window a Context draws in, one module per toolkit,
 │   │                 # and choose(): which one a definition opens -- docs/backends.rst
