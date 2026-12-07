@@ -195,7 +195,9 @@ struct Varying { float4 position : SV_Position; };
     if (row == 0u) return float4(moved.position, moved.fold);
     if (row == 1u) return float4(moved.normal, 0.0);
     if (row == 2u) return float4(wave_ripple(at, 0.0, probe.wave0, probe.wave1, probe.wave2), 0.0, 0.0);
-    return float4(wave_ripple(at, probe.extra.x, probe.wave0, probe.wave1, probe.wave2), 0.0, 0.0);
+    if (row == 3u) return float4(wave_ripple(at, probe.extra.x, probe.wave0, probe.wave1, probe.wave2), 0.0, 0.0);
+    if (row == 4u) return float4(swell_terms(at, probe.wave0, probe.wave1, probe.wave2, probe.wave3).curvature, 0.0);
+    return float4(ripple_terms(at, 0.0, probe.wave0, probe.wave1, probe.wave2).curvature, 0.0);
 }
 ''' % SAMPLES
 
@@ -251,7 +253,7 @@ def run_slang(device, directory, style, points, spacing=0.0, footprint=0.4):
     samples[:, :2] = points
     block = np.concatenate([rows.ravel(), samples.ravel(), np.array([footprint, 0, 0, 0], np.float32)]).astype(np.float32)
     group = device.create_bind_group(pipeline, 0, [BufferBinding(0, device.create_buffer(BufferUsage.UNIFORM, data=block.tobytes()))])
-    target = device.create_texture(SAMPLES, 4, TextureFormat.RGBA32_FLOAT, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+    target = device.create_texture(SAMPLES, 6, TextureFormat.RGBA32_FLOAT, TextureUsage.RENDER | TextureUsage.COPY_SRC)
     frame = device.begin_frame()
     with frame.render_pass(target) as pass_:
         pass_.set_pipeline(pipeline)
@@ -276,3 +278,25 @@ def test_the_slang_draws_the_surface_numpy_describes(device, probe_directory, st
     points = sample_points(style)
     image = run_slang(device, probe_directory, style, points, spacing)
     check(style, image[0], image[1], image[2], image[3], points, spacing)
+
+
+def curvature_by_differences(style, points, spacing, step=1e-3):
+    """The second derivatives of the swell's height, and of the ripple's, along the sheet, by central differences of NumPy's slopes."""
+    x, z = points[:, 0].astype(np.float64), points[:, 1].astype(np.float64)
+    out = []
+    for slope in (lambda px, pz: np.stack([spectrum._terms(style, px, pz, WHEN, spacing).slope_x, spectrum._terms(style, px, pz, WHEN, spacing).slope_z]),
+                  lambda px, pz: np.stack(spectrum.detail_slope(style, px, pz, WHEN, None, 0.0))):
+        along_x = (slope(x + step, z) - slope(x - step, z)) / (2 * step)
+        along_z = (slope(x, z + step) - slope(x, z - step)) / (2 * step)
+        out.append(np.stack([along_x[0], 0.5 * (along_x[1] + along_z[0]), along_z[1]], axis=-1))
+    return out
+
+
+@pytest.mark.parametrize('style', [LAKE, CHOPPY], ids=lambda style: style.name)
+def test_the_slang_curvature_is_the_derivative_of_its_slope(device, probe_directory, style):
+    """The caustics read the bend of the slope as these closed forms: the swell's exactly, and the ripple's but for how its gusts vary its strength."""
+    points = sample_points(style)
+    image = run_slang(device, probe_directory, style, points)
+    swell, ripple = curvature_by_differences(style, points, 0.0)
+    assert np.abs(image[4][:, :3] - swell).max() < 0.01 * np.abs(swell).max()
+    assert np.abs(image[5][:, :3] - ripple).max() < 0.2 * np.abs(ripple).max()
