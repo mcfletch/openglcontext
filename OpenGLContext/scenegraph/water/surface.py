@@ -25,10 +25,11 @@ what breaks the specular highlight into the moving glitter a still picture
 reads as water -- and which keeps the shoreline exactly where the waterline is.
 Choppy water displaces for real, so a shore moves and a boat pitches.
 
-The field is a sum of directional waves taken from **where a point stands in
-the world and what time it is**, so two sheets that meet agree along their
-seam, a world rendered twice is the same world, and a caller can ask how high
-the water is at a point -- which is what floating on it needs.
+The field is a spectrum of many directional waves
+(:mod:`OpenGLContext.scenegraph.water.spectrum`) taken from **where a point
+stands in the world and what time it is**, so two sheets that meet agree along
+their seam, a world rendered twice is the same world, and a caller can ask how
+high the water is at a point -- which is what floating on it needs.
 
 This is the runtime half, and it decides nothing. *Where* there is water -- which
 is a question about the terrain -- is authoring, and lives with whatever builds
@@ -37,7 +38,6 @@ the world. What being *inside* it is like is
 """
 from __future__ import annotations
 
-from collections.abc import Iterator
 from typing import Any, Optional
 
 import numpy as np
@@ -48,12 +48,13 @@ from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.reflector import WATER
 from OpenGLContext.scenegraph.varied import Varied
 from OpenGLContext.scenegraph.appearance import Appearance
+from OpenGLContext.scenegraph.water import spectrum
 
 __all__ = ['WATER_ALBEDO', 'WATER_ROUGHNESS', 'WATER_TRANSPARENCY', 'WATER_IOR',
-           'LAKE', 'BREEZE', 'MESH_FLOOR', 'MESH_LIMIT', 'MESH_PER_WAVE', 'mesh_across',
+           'LAKE', 'BREEZE', 'SWELL_SHORTEST', 'MESH_FLOOR', 'MESH_LIMIT', 'MESH_PER_WAVE', 'mesh_across',
            'RIPPLE', 'RIPPLE_SCALE', 'water_material', 'water_surface',
            'WaterStyle', 'STILL', 'FLOWING', 'CHOPPY', 'wave_height',
-           'wave_normal', 'water_ribbon', 'water_glints', 'bounds']
+           'wave_normal', 'wave_point', 'wave_fold', 'water_ribbon', 'water_glints', 'bounds']
 
 #: Deep water's own colour, which is very little of what is seen: a lake is
 #: mostly the sky in it. Dark, and green-blue rather than the postcard blue --
@@ -84,13 +85,26 @@ RIPPLE_SCALE = 11.0
 class WaterStyle(Varied, node.Node):
     """How a body of water moves.
 
-    ``amplitude`` is metres from trough to crest, ``wavelength`` metres between
-    crests, ``speed`` how fast the crests travel over the surface and
-    ``steepness`` how far the normals tilt on top of whatever the displacement
-    already tilts them -- which is what gives still water its glitter without
-    moving it -- and ``ripple`` the metres that tilt repeats over. ``flow`` is
-    metres a second the surface drifts, as ``(x, z)``, and it is also the
-    direction the crests travel where it is not zero.
+    The swell is a spectrum of waves (:mod:`~OpenGLContext.scenegraph.water.spectrum`)
+    whose peak is ``wavelength`` metres between crests, over a range of headings
+    about the wind: ``spread`` radians either side, wider for the shorter waves.
+    ``amplitude`` is the metres the surface stands above and below its level
+    that nearly all of it stays within: the heights have a standard deviation of
+    half of it, so about one point in twenty is further than ``amplitude`` from
+    the level and the highest are about half as far again. ``speed`` is how fast
+    a crest of the peak wavelength travels, in metres a second; shorter waves
+    are slower, as water's are. ``crest`` is from 0 to 1 how much of the way to
+    breaking the crests are drawn: 0 is rounded sine crests, and toward 1 each
+    wave pulls the surface toward its crest and the crests narrow while the
+    troughs widen. ``seed`` chooses which of the many ways the waves can line up
+    this water has; the same style is the same water every run.
+
+    ``steepness`` is how far the normals tilt on top of whatever the
+    displacement already tilts them -- which is what gives still water its
+    glitter without moving it -- and ``ripple`` the metres its longest waves are
+    apart. ``flow`` is metres a second the surface drifts, as ``(x, z)``, and it
+    is also the direction the wind blows where it is not zero; ``wind`` is that
+    direction, in radians from +x toward +z, for water that goes nowhere.
 
     ``caustics`` is how much of the sun's light the swell and ripple gather into
     bright patterns on what is under the water, from 0 for none to 1; it applies
@@ -117,6 +131,10 @@ class WaterStyle(Varied, node.Node):
     flow = field.newField('flow', 'SFVec2f', 1, (0.0, 0.0))
     ripple = field.newField('ripple', 'SFFloat', 1, RIPPLE_SCALE)
     caustics = field.newField('caustics', 'SFFloat', 1, 0.5)
+    spread = field.newField('spread', 'SFFloat', 1, 0.7)
+    crest = field.newField('crest', 'SFFloat', 1, 0.0)
+    seed = field.newField('seed', 'SFInt32', 1, 0)
+    wind = field.newField('wind', 'SFFloat', 1, 0.0)
 
     def moving(self) -> bool:
         """Whether anything about it changes with time."""
@@ -127,32 +145,37 @@ class WaterStyle(Varied, node.Node):
 #: A pond. Nothing moves; the ripple is in the light on it.
 STILL = WaterStyle(name='still')
 
-#: A river. Small crests travelling downstream, and the surface drifting with
-#: them, so what is floating on it is visibly going somewhere.
-FLOWING = WaterStyle(name='flowing', amplitude=0.09, wavelength=4.5,
-                     speed=1.6, steepness=RIPPLE * 1.4, flow=(1.0, 0.0))
+#: A river. Short crests running downstream within a narrow range of headings,
+#: and the surface drifting with them, so what is floating on it is visibly
+#: going somewhere.
+FLOWING = WaterStyle(name='flowing', amplitude=0.16, wavelength=4.5,
+                     speed=1.6, steepness=RIPPLE * 1.4, flow=(1.0, 0.0),
+                     spread=0.45, crest=0.35, seed=3, ripple=3.0)
 
-#: Weather. Crossing trains with real height in them, so a shoreline moves.
-CHOPPY = WaterStyle(name='choppy', amplitude=0.42, wavelength=7.0, speed=2.4,
-                    steepness=RIPPLE * 2.2)
+#: Weather. A sea of wind-driven waves with real height in them, so a shoreline
+#: moves, narrow crests and wide troughs, and a wide range of headings.
+CHOPPY = WaterStyle(name='choppy', amplitude=0.65, wavelength=7.0, speed=2.4,
+                    steepness=RIPPLE * 2.2, spread=0.9, crest=0.85, seed=7,
+                    ripple=3.5)
 
-#: Open water with nowhere to go: a lake or a reservoir. A slow swell, long
-#: and low, with enough height in it to read as a surface from the distance
-#: open water is usually seen from. :data:`STILL` has no displacement at all --
-#: its ripple is in the normals and its surface is exactly its waterline --
-#: which is a pond seen from its own bank, and leaves a sheet a few hundred
-#: metres across with no crest to catch the light and nothing to give it
-#: scale.
-LAKE = WaterStyle(name='lake', amplitude=0.16, wavelength=9.0, speed=0.8,
-                  steepness=RIPPLE * 1.3)
+#: Open water with nowhere to go: a lake or a reservoir. Little swell and many
+#: short waves scattered over a wide range of headings, with enough height in
+#: them to read as a surface from the distance open water is usually seen from.
+#: :data:`STILL` has no displacement at all -- its ripple is in the normals and
+#: its surface is exactly its waterline -- which is a pond seen from its own
+#: bank, and leaves a sheet a few hundred metres across with no crest to catch
+#: the light and nothing to give it scale.
+LAKE = WaterStyle(name='lake', amplitude=0.16, wavelength=5.0, speed=0.9,
+                  steepness=RIPPLE * 1.3, spread=1.25, crest=0.3, seed=11,
+                  ripple=2.0)
 
 #: Wind on sheltered water: a pond or a small lake seen from its bank. Waves a
 #: metre apart and about a centimetre high, and a ripple a hand's breadth
-#: across, which is the scale a breeze ruffles water at. Its wave wants a
+#: across, which is the scale a breeze ruffles water at. Its swell wants a
 #: vertex every 25 cm or so to be carried; on a coarser sheet the ripple
 #: carries it.
-BREEZE = WaterStyle(name='breeze', amplitude=0.012, wavelength=1.1, speed=1.2,
-                    steepness=RIPPLE * 1.8, ripple=0.32)
+BREEZE = WaterStyle(name='breeze', amplitude=0.02, wavelength=1.1, speed=1.2,
+                    steepness=RIPPLE * 1.8, ripple=0.32, spread=1.1, seed=5)
 
 #: The most vertices across a sheet is meshed at. A sheet is one draw and this
 #: is what it costs -- in a baked world, in the file as well as in the frame --
@@ -164,28 +187,31 @@ MESH_LIMIT = 33
 #: a pond fewer vertices than its own wave needs.
 MESH_FLOOR = 9
 
-#: How many samples a wavelength gets. The mesh only has to hold the *swell* --
-#: the fine ripple that makes water read as water lives in the fragment shader
-#: (``waveRipple``), where it is the same at any mesh density.
+#: How many samples the shortest wave of the swell gets. The mesh only has to
+#: hold the *swell* -- the fine ripple that makes water read as water lives in
+#: the fragment shader (``waveRipple``), where it is the same at any mesh
+#: density.
 #:
 #: Four, and not the two the Nyquist limit allows: two is enough to represent a
 #: sine in principle, and in practice whether the vertices land on the crests or
-#: on the zero crossings is down to where the sheet happens to start. Measured
-#: against the field sampled finely, two samples per wave carry 73% of the wave
-#: over a 12 m sheet and 84% over 40 m, where four carry 89% and 96%. Four costs
-#: nothing on the sheets this matters most for, which are already held at
-#: :data:`MESH_LIMIT`.
+#: on the zero crossings is down to where the sheet happens to start. A Gerstner
+#: crest is narrower than the sine it is made from, so it wants the four as
+#: well.
 MESH_PER_WAVE = 4.0
+
+#: The swell's shortest wave as a share of the style's ``wavelength``
+#: (:data:`~OpenGLContext.scenegraph.water.spectrum.SWELL`).
+SWELL_SHORTEST = float(spectrum.SWELL[:, 0].min())
 
 
 def mesh_across(side: float, style: "Optional[WaterStyle]" = None,
                 limit: int = MESH_LIMIT) -> int:
     """How many vertices across a sheet of this size has to be meshed at.
 
-    From the *wavelength*, not from a count picked once: one count cannot suit
-    both a pond and a lake the size of a valley. A sheet meshed too coarsely
-    for its own wave samples it under the Nyquist limit, where the wave
-    aliases to a longer one that is not in the water.
+    From the shortest wave of the *swell*, not from a count picked once: one
+    count cannot suit both a pond and a lake the size of a valley. A sheet
+    meshed too coarsely for its own waves samples them under the Nyquist
+    limit, where a wave aliases to a longer one that is not in the water.
 
     Bounded at both ends. Never above ``limit``, because a sheet is one draw
     and that is what it costs, in the file of a baked world as much as in the
@@ -195,193 +221,95 @@ def mesh_across(side: float, style: "Optional[WaterStyle]" = None,
     ask for as little as it likes.
     """
     style = style if style is not None else STILL
-    wave = max(float(style.wavelength), 1e-3)
+    wave = max(float(style.wavelength) * SWELL_SHORTEST, 1e-3)
     wanted = float(side) / wave * MESH_PER_WAVE + 1.0
     floor = MESH_FLOOR if float(style.amplitude) else 2.0
-    return int(min(max(wanted, floor), float(limit)))
-
-#: The directions the wave trains run, as turns from the style's own heading,
-#: and each one's share of the amplitude and of the wavelength. Three, crossing:
-#: one train is corrugated iron, two beat against each other, and three read as
-#: water without costing what a spectrum costs.
-_TRAINS = (
-    (0.0, 1.00, 1.00),
-    (0.62, 0.55, 0.61),
-    (-1.13, 0.34, 1.47),
-)
-
-
-#: The trains the fine ripple is made of, as turns from the style's heading,
-#: each one's share of the steepness, and each one's wavelength as a share of
-#: the style's ``ripple``. Six, of lengths no two of which divide evenly, over
-#: headings spread round the compass: two crossing trains tile the surface like
-#: hammered metal, and at a hand's breadth the tiling is what is seen.
-_RIPPLE_TRAINS = (
-    (0.00, 1.00, 1.00),
-    (0.90, 0.80, 0.73),
-    (-0.70, 0.60, 0.53),
-    (2.10, 0.50, 1.37),
-    (-1.90, 0.45, 0.41),
-    (0.35, 0.35, 1.83),
-)
-
-#: The gusts the ripple's strength varies with: two long trains, as a turn from
-#: the style's heading and a length in multiples of its ``ripple``. Wind comes
-#: over water in gusts, so a breeze ruffles it in patches that drift, and a
-#: ripple of one strength everywhere reads as a texture laid over the surface.
-_GUST_TRAINS = (
-    (0.40, 23.0),
-    (-1.30, 37.0),
-)
-
-#: The ripple's strength in the calmest patch and in the gustiest, as shares
-#: of the style's ``steepness``.
-GUST_CALM = 0.1
-GUST_PEAK = 1.6
-
-#: How fast the gusts drift, as a share of the style's ``speed``.
-GUST_DRIFT = 0.6
-
-#: A ripple train fades out as its wavelength falls from this many pixels
-#: across to half as many. Finer than that it cannot be drawn, only aliased
-#: into a grid: far water is a smooth mirror because its ripple is below what
-#: the eye resolves.
-PIXELS_PER_WAVE = 4.0
-
-#: Metres a second squared. Each ripple train travels at the speed water's own
-#: waves of its length do, sqrt(g / k), so the long ones outrun the short ones
-#: and the pattern changes as it moves rather than sliding as one sheet.
-GRAVITY = 9.81
-
+    return int(min(max(np.ceil(wanted), floor), float(limit)))
 
 def _heading(style: 'WaterStyle') -> float:
-    """Which way the crests run, in radians, from the style's flow."""
-    if style.flow[0] or style.flow[1]:
-        return float(np.arctan2(style.flow[1], style.flow[0]))
-    return 0.0
+    """Which way the wind blows, in radians: the way the style flows where it does, its ``wind`` otherwise."""
+    return spectrum.heading(style)
 
 
-def _phases(
-    style: 'WaterStyle', x: Any, z: Any, when: float
-) -> Iterator[tuple[Any, float, float, float]]:
-    """Each train's phase at every point, and its own amplitude."""
-    heading = _heading(style)
+def wave_point(style: 'WaterStyle', x: Any, z: Any, when: float = 0.0) -> np.ndarray:
+    """Where the point of the undisturbed sheet at ``(x, z)`` is at ``when``, as ``(..., 3)`` offsets from its level.
+
+    This is the surface as the vertex shader draws it: a mesh vertex of a flat sheet at ``(x, z)`` is drawn here. With no ``crest``
+    the point only rises and falls and the answer is ``(x, wave_height(x, z), z)``; with one it also moves toward the crest nearest
+    it, which is what narrows a crest. Meshing a sheet with the wave in it is a call of this on the sheet's grid.
+    """
+    return spectrum.point(style, x, z, when) if style.amplitude else _flat_point(x, z)
+
+
+def _flat_point(x: Any, z: Any) -> np.ndarray:
     x = np.asarray(x, dtype='d')
     z = np.asarray(z, dtype='d')
-    for turn, share, stretch in _TRAINS:
-        angle = heading + turn
-        wavelength = max(float(style.wavelength) * stretch, 1e-6)
-        number = 2.0 * np.pi / wavelength
-        along = x * np.cos(angle) + z * np.sin(angle)
-        yield (number * along - number * float(style.speed) * float(when),
-               float(style.amplitude) * share, angle, number)
+    x, z = np.broadcast_arrays(x, z)
+    return np.stack([x, np.zeros(x.shape, dtype='d'), z], axis=-1)
 
 
 def wave_height(style: 'WaterStyle', x: Any, z: Any,
                 when: float = 0.0) -> np.ndarray:
-    """How far the surface stands above its level at each point, in metres.
+    """How far the surface stands above its level at each point of the world, in metres.
 
     Zero everywhere for a style with no amplitude, which is what still water
     is: its ripple is in the normals and its surface is exactly its waterline.
+    Where the style has a ``crest`` the surface moves sideways as well as up,
+    and the answer is the height of the surface over ``(x, z)``, found from the
+    sheet's point that is there.
     """
     x = np.asarray(x, dtype='d')
     z = np.asarray(z, dtype='d')
-    height = np.zeros(np.broadcast(x, z).shape, dtype='d')
     if not style.amplitude:
-        return height
-    for phase, amplitude, _angle, _number in _phases(style, x, z, when):
-        height = height + amplitude * np.sin(phase)
-    return height
+        return np.zeros(np.broadcast(x, z).shape, dtype='d')
+    return spectrum.height(style, x, z, when)
 
 
 def wave_normal(style: 'WaterStyle', x: Any, z: Any,
                 when: float = 0.0) -> np.ndarray:
-    """The surface normal at each point, as ``(..., 3)`` unit vectors.
+    """The surface normal at each point of the world, as ``(..., 3)`` unit vectors.
 
-    Two things tilt it: the slope of whatever displacement there is, and the
+    Two things tilt it: the slope of the swell, which is displacement, and the
     style's own ``steepness``, which is a ripple finer than the mesh carries.
     Still water has only the second, which is the whole of why it glitters.
     """
     x = np.asarray(x, dtype='d')
     z = np.asarray(z, dtype='d')
+    if not style.amplitude:
+        return _tilted(style, x, z, when)
+    return spectrum.normal(style, x, z, when)
+
+
+def _on_sheet(style: 'WaterStyle', x: Any, z: Any, when: float) -> tuple[np.ndarray, np.ndarray]:
+    """Where the points of a flat sheet at ``(x, z)`` are drawn at ``when`` (:func:`wave_point`), and their normals."""
+    if not style.amplitude:
+        return _flat_point(x, z), _tilted(style, np.asarray(x, dtype='d'), np.asarray(z, dtype='d'), when)
+    return spectrum.point(style, x, z, when), spectrum.sheet_normal(style, x, z, when)
+
+
+def _tilted(style: 'WaterStyle', x: np.ndarray, z: np.ndarray, when: float) -> np.ndarray:
+    """The normal of a sheet with no swell: only the ripple tilts it."""
     shape = np.broadcast(x, z).shape
-    slope_x = np.zeros(shape, dtype='d')
-    slope_z = np.zeros(shape, dtype='d')
-    for phase, amplitude, angle, number in _phases(style, x, z, when):
-        rate = amplitude * number * np.cos(phase)
-        slope_x = slope_x + rate * np.cos(angle)
-        slope_z = slope_z + rate * np.sin(angle)
-    fine_x, fine_z = _fine_ripple(x, z, float(style.steepness),
-                                  _heading(style), when, style)
-    normals = np.stack([-(slope_x + fine_x), np.ones(shape),
-                        -(slope_z + fine_z)], axis=-1)
+    fine_x, fine_z = _fine_ripple(x, z, float(style.steepness), _heading(style), when, style)
+    normals = np.stack([-fine_x, np.ones(shape), -fine_z], axis=-1)
     normals /= np.linalg.norm(normals, axis=-1, keepdims=True)
     return normals
 
 
-def _gust(x: np.ndarray, z: np.ndarray, heading: float, when: float,
-          style: 'WaterStyle') -> np.ndarray:
-    """How strongly the wind is ruffling the water at each point, as a
-    multiple of the style's ``steepness``, from :data:`GUST_CALM` to
-    :data:`GUST_PEAK`."""
-    scale = max(float(style.ripple), 1e-6)
-    drift = float(style.speed) * GUST_DRIFT * when
-    total = np.zeros(np.broadcast(x, z).shape, dtype='d')
-    for turn, stretch in _GUST_TRAINS:
-        angle = heading + turn
-        along = x * np.cos(angle) + z * np.sin(angle) - drift
-        total = total + np.sin(2.0 * np.pi * along / (scale * stretch))
-    return GUST_CALM + (GUST_PEAK - GUST_CALM) * (0.5 + 0.25 * total)
-
-
-def _resolved(wavelength: float, footprint: float) -> float:
-    """How much of a ripple train a pixel of ``footprint`` metres can show."""
-    if footprint <= 0.0:
-        return 1.0
-    across = wavelength / footprint
-    return float(np.clip((across - PIXELS_PER_WAVE / 2.0) / (PIXELS_PER_WAVE / 2.0),
-                         0.0, 1.0))
+def wave_fold(style: 'WaterStyle', x: Any, z: Any, when: float = 0.0) -> np.ndarray:
+    """How pinched the surface is where the sheet's point ``(x, z)`` is drawn, from 0 where it is level or stretched to 1 where a
+    crest is about to break. Zero for a style with no ``crest``; a renderer paints foam where it is high."""
+    if not style.amplitude:
+        return np.zeros(np.broadcast(np.asarray(x), np.asarray(z)).shape, dtype='d')
+    return spectrum.fold(style, x, z, when)
 
 
 def _fine_ripple(x: np.ndarray, z: np.ndarray, steepness: float,
-                 heading: float, when: float,
+                 heading: float, when: float,  # noqa: ARG001 the wind is the style's, and callers pass it as they always have
                  style: 'WaterStyle',
                  footprint: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
-    """The ripple that lives in the normals rather than in the surface.
-
-    :data:`_RIPPLE_TRAINS` over the style's ``ripple`` metres, which is finer
-    than any mesh a caller will pay for, so it is a normal and not a
-    displacement: it exists to break the highlight into glitter, and a mesh
-    fine enough to carry it would cost more than the glitter is worth. Its
-    strength varies in drifting gusts (:func:`_gust`). Water that moves moves
-    its ripple too, carried downstream with the flow and each train at its own
-    speed; still water's ripple holds still.
-
-    ``footprint`` is the metres of surface one pixel covers; a train too fine
-    for it to show is faded out (:data:`PIXELS_PER_WAVE`). Zero draws them all.
-    """
-    if steepness <= 0.0:
-        zero = np.zeros(np.broadcast(x, z).shape, dtype='d')
-        return (zero, zero)
-    when = float(when) if style.moving() else 0.0
-    drift_x = x - float(style.flow[0]) * when
-    drift_z = z - float(style.flow[1]) * when
-    scale = max(float(style.ripple), 1e-6)
-    strength = steepness * _gust(drift_x, drift_z, heading, when, style)
-    slope_x = np.zeros(np.broadcast(x, z).shape, dtype='d')
-    slope_z = np.zeros_like(slope_x)
-    for turn, share, stretch in _RIPPLE_TRAINS:
-        shown = _resolved(scale * stretch, float(footprint))
-        if not shown:
-            continue
-        angle = heading + turn
-        number = 2.0 * np.pi / (scale * stretch)
-        along = drift_x * np.cos(angle) + drift_z * np.sin(angle)
-        tilt = strength * share * shown * np.cos(
-            number * along - np.sqrt(GRAVITY * number) * when)
-        slope_x = slope_x + tilt * np.cos(angle)
-        slope_z = slope_z + tilt * np.sin(angle)
-    return (slope_x, slope_z)
+    """The ripple that lives in the normals rather than in the surface (:func:`~OpenGLContext.scenegraph.water.spectrum.detail_slope`)."""
+    return spectrum.detail_slope(style, x, z, when, steepness, footprint)
 
 
 def water_material() -> PhysicalMaterial:
@@ -432,13 +360,13 @@ def water_surface(x0: float, x1: float, z0: float, z1: float,
     if on_gpu:
         # Flat, because the card is going to move it: a mesh built with the
         # wave already in it and then moved again is the wave applied twice.
-        heights = np.full(gx.shape, float(level))
+        positions = np.stack([gx, np.full(gx.shape, float(level)), gz], axis=-1)
         normals = np.zeros(gx.shape + (3,), dtype='d')
         normals[..., 1] = 1.0
     else:
-        heights = float(level) + wave_height(style, gx, gz, when)
-        normals = wave_normal(style, gx, gz, when)
-    positions = np.stack([gx, heights, gz], axis=-1).reshape(-1, 3)
+        positions, normals = _on_sheet(style, gx, gz, when)
+        positions[..., 1] += float(level)
+    positions = positions.reshape(-1, 3)
     mesh = PBRMesh(positions=positions.astype('f'),
                    normals=normals.reshape(-1, 3).astype('f'),
                    indices=_grid(len(xs), len(zs)),
@@ -526,8 +454,10 @@ def water_ribbon(course: Any, width: Any, style: Optional[WaterStyle] = None,
         normals = np.zeros((len(edges), 3), dtype='d')
         normals[:, 1] = 1.0
     else:
-        edges[:, 1] += wave_height(style, edges[:, 0], edges[:, 2], when)
-        normals = wave_normal(style, edges[:, 0], edges[:, 2], when)
+        moved, normals = _on_sheet(style, edges[:, 0], edges[:, 2], when)
+        edges[:, 0] = moved[:, 0]
+        edges[:, 1] += moved[:, 1]
+        edges[:, 2] = moved[:, 2]
     mesh = PBRMesh(positions=edges.astype('f'), normals=normals.astype('f'),
                    indices=_ladder(len(line)),
                    solid=False,
@@ -643,8 +573,10 @@ def water_glints(course: Any, width: Any, spacing: float,
         normals = np.zeros((len(points), 3), dtype='d')
         normals[:, 1] = 1.0
     else:
-        points[:, 1] += wave_height(style, points[:, 0], points[:, 2], when)
-        normals = wave_normal(style, points[:, 0], points[:, 2], when)
+        moved, normals = _on_sheet(style, points[:, 0], points[:, 2], when)
+        points[:, 0] = moved[:, 0]
+        points[:, 1] += moved[:, 1]
+        points[:, 2] = moved[:, 2]
     first = np.arange(len(at)) * 4
     # Counter-clockwise seen from above, as in _grid: `across` and `ahead`
     # put the corners round the patch the other way.
