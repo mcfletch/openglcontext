@@ -12,7 +12,7 @@ from typing import Any, ClassVar
 
 import numpy as np
 
-from OpenGLContext.bin.showcase import ground, layout, signs, skyline, station
+from OpenGLContext.bin.showcase import flatten, ground, layout, signs, skyline, station
 from OpenGLContext.bin.showcase.materials import LIGHT_THRESHOLD, Materials
 from OpenGLContext.scenegraph import basenodes, dusksky
 from OpenGLContext.scenegraph.fog import Fog
@@ -68,6 +68,7 @@ class Showcase:
         self.weather = Weather(wetness=0.5, puddles=0.18, rainIntensity=0.0, windDirection=(1.0, 0.0, 0.3), windSpeed=2.0, clock=-1.0)
         self.fog = Fog(color=(0.5, 0.35, 0.6), extinction=0.0007, anisotropy=0.5, ambientIntensity=0.01, heightFalloff=0.012)
         self.routes: list[tuple[Any, str, Any, str]] = []
+        self.placed: list[Any] = []
         self.lamps: list[Any] = []
         self.lamp_intensity: list[float] = []
         self.time = 0
@@ -86,6 +87,7 @@ class Showcase:
             self.children += part.nodes
         self.children += self.station.lights + self.signs.lights
         self._populate()
+        self.children += flatten.flatten(self.placed)
         for node in self.children:
             for light in getattr(node, 'lights', ()):
                 if tuple(light.attenuation) == (1.0, 0.0, 0.0):
@@ -116,6 +118,7 @@ class Showcase:
         asset.rotation = _yaw(yaw)
         self._pool(asset)
         self.children.append(asset)
+        self.placed.append(asset)
         return asset
 
     def _populate(self) -> None:

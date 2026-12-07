@@ -124,6 +124,10 @@ Installing the package puts these commands on your path:
 ``oglc-lighting-lab``
    The hall with a polished floor and metal spheres, with keys for temporal anti-aliasing, ambient occlusion
    and screen-space reflections. See :doc:`Temporal rendering <lighting-pipeline>`.
+``oglc-showcase``
+   The Vulkan renderer's showcase: a petrol station at dusk with a sloped neon canopy, a lattice mast carrying a giant tyre and a
+   neon arrow, a tyre shop, street lamps, cars, people, palms and a skyline in haze, with every feature on. See :ref:`the
+   scene <showcase-scene>`.
 ``oglc-forecourt``
    A petrol forecourt at dusk lit by a neon strip, a sign and 120 coloured bulbs, with emissive lights
    and traced shadows on ``api='vulkan'``. See :ref:`the forecourt <vulkan-forecourt>`.
