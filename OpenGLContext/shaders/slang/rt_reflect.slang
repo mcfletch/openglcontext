@@ -64,9 +64,9 @@ float4 trace_fragment(Screen input) : SV_Target {
     ray.Direction = normalize(mul(ray_view.eye_to_world, float4(r, 0.0)).xyz);
     ray.TMin = 0.0;
     ray.TMax = ray_view.reach.z;
-    RayQuery<RAY_FLAG_NONE> query;
+    RayQuery<ALPHA_RAY_FLAGS> query;
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, SEEN, ray);
-    proceed_masked(query);
+    proceed_masked(query, ALPHA_BUDGET_SECONDARY);
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return float4(0.0);
 
     float distance = query.CommittedRayT();

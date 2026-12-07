@@ -45,7 +45,7 @@ float4 mask_fragment(Screen input) : SV_Target {
     uint channel = 0u;
     for (uint index = 0u; index < 32u && channel < MASKED_LIGHTS; index++) {
         if ((ray_shadows.casting.x & (1u << index)) == 0u) continue;
-        lit[channel] = ray_to_light(light_list[frame.light_info.x + index], frame.eye_to_world, p, n, lift, ray_shadows.reach.y);
+        lit[channel] = ray_to_light(light_list[frame.light_info.x + index], frame.eye_to_world, p, n, lift, ray_shadows.reach.y, ray_shadows.casting.z != 0u);
         channel += 1u;
     }
     return lit;

@@ -83,7 +83,7 @@ bool lit_from(float3 origin, float3 toward, float distance) {
     ray.Direction = toward;
     ray.TMin = 0.0;
     ray.TMax = max(distance, 0.0);
-    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | ALPHA_RAY_FLAGS> query;
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, CASTS, ray);
     proceed_masked(query);
     return query.CommittedStatus() == COMMITTED_NOTHING;
@@ -313,9 +313,9 @@ bool trace_hit(RayDesc ray, uint mask, out Hit hit, out float3 position, out flo
     hit = (Hit)0;
     position = float3(0.0);
     distance = 0.0;
-    RayQuery<RAY_FLAG_NONE> query;
+    RayQuery<ALPHA_RAY_FLAGS> query;
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, mask, ray);
-    proceed_masked(query);
+    proceed_masked(query, ALPHA_BUDGET_SECONDARY);
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return false;
     distance = query.CommittedRayT();
     position = ray.Origin + ray.Direction * distance;
