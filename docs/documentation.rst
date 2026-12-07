@@ -124,6 +124,9 @@ Installing the package puts these commands on your path:
 ``oglc-lighting-lab``
    The hall with a polished floor and metal spheres, with keys for temporal anti-aliasing, ambient occlusion
    and screen-space reflections. See :doc:`Temporal rendering <lighting-pipeline>`.
+``oglc-forecourt``
+   A petrol forecourt at dusk lit by a neon strip, a sign and 120 coloured bulbs, with emissive lights
+   and traced shadows on ``api='vulkan'``. See :ref:`the forecourt <vulkan-forecourt>`.
 ``oglc-raytrace``
    Metals and a cylinder on a floor, or a model file, ray traced on Vulkan into
    a picture. See :ref:`Vulkan ray tracing <vulkan-ray-tracing>`.

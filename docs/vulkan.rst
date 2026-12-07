@@ -95,7 +95,8 @@ Traced shadows
 
 With ``rayTracedShadows`` on (``Context(api='vulkan', rayTracedShadows=True)``,
 or ``OPENGLCONTEXT_RAY_SHADOWS=1``), on a device with ray queries, the raster
-pass traces a ray from each surface to each light that casts. Those shadows are
+pass traces a ray from each surface to each of the first 8 lights that cast; the lights after them have
+:ref:`sampled shadows <vulkan-sampled-shadows>`. Those shadows are
 hard-edged and have no resolution or distance limit. Everything else is drawn as
 without it.
 
@@ -125,6 +126,147 @@ On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
 camera, with maps and traced: four shapes and a floor 1.7 and 0.6, 2,000
 distinct boxes 51 and 24, ``tests/gallery/gallery.glb`` 2.6 and 1.8,
 ``tests/wrls/pyopenglchapel.wrl`` 1.0 and 1.0.
+
+.. _vulkan-lights:
+
+Lights
+------
+
+A frame of an ``api='vulkan'`` or ``api='webgpu'`` context has as many lights as the scene has. The lights are records of a storage
+buffer, 96 bytes each. The device's storage buffer range divided by 96 is how many a frame holds: about 1.3 million where the range is
+128 MB. The lit surface reads a light by its index, and the frame block holds none.
+
+A view with 8 lights or fewer shades each pixel by all of them. A view with more is divided into tiles of 32 by 32 pixels, and each tile
+lists the lights that reach it (``webgpulights.py``, NumPy, made once for each view). A pixel shades
+by the lights of its tile. A light reaches as far as its colour, intensity and attenuation leave 1/512 of a unit of radiance, or as far as
+its ``radius`` or range if that is nearer, so a tiled view differs from the loop over all the lights by less than half a level of an 8-bit
+channel. A directional light and a light that attenuation does not end are in every tile. A tile's list is as long as the number of lights
+that reach it. The lists of a view take at most 4 million words (16 MB), and past that the weakest lights are left out of every tile.
+
+Shading by the loop over every light costs the GPU in proportion to the lights of the scene, and shading by tiles in proportion to the lights
+that reach a pixel. On the Radeon 8060S at 1920 by 1080, with 200 boxes and a floor under point lights, one to each 8.4 square metres of
+floor (about three reach a pixel, and the camera sees 14 of them), median of 60 frames, the loop takes this many milliseconds longer than
+tiles do:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Lights
+     - 20
+     - 100
+     - 300
+     - 1,000
+     - 3,000
+   * - Loop less tiles, ms
+     - 0.9
+     - 4.7
+     - 17.4
+     - 65.9
+     - 222.6
+
+The CPU makes the lights of a frame into rows of the buffer in about 4 microseconds a light, once for each view
+(:class:`~OpenGLContext.passes.webgpuscene.LampTable`; a lamp whose fields are set again is made again). The tile lists cost the number of
+(light, tile) pairs they hold. For lights of 4 m reach spread over the view, so that 75 reach a tile at 300 lights and 700 at 3,000, the
+lists of a 1920 by 1080 view take 1.1 ms for 100 lights, 3.0 ms for 300, 12.8 ms for 1,000 and 45 ms for 3,000, and of a 3840 by 2160
+view 3.1, 19.3, 42 and 118 ms. A scene whose lights each reach a few tiles has far fewer pairs.
+
+Limits:
+
+* A light's scope (X3D's ``global`` field) applies to the first 16 lights. The lights after them light everything.
+* Layer nodes (particles, terrain, vegetation, volumes) read a block of 8 lights of their own: the 8 strongest of the frame, directional
+  lights first.
+* Shadow maps are made for the first 4 lights that cast, directional lights first.
+* The definition's ``maximumLights`` limits the OpenGL passes; this pass does not read it.
+
+.. _vulkan-sampled-shadows:
+
+Shadows of many lights
+~~~~~~~~~~~~~~~~~~~~~~
+
+With ``rayTracedShadows`` on, the first 8 lights that cast, directional lights first and then in the scene's order, each trace a ray of
+their own, the first four from the shadow mask. Every other point or spot light that casts has a sampled shadow, which costs a
+fixed number of rays a pixel however many lights reach it.
+
+A view that draws a prepass (one view, with shadows traced) traces the sampled shadows once a pixel after it, in a pass of their own
+(``shaders/slang/rt_shadow_sampled.slang``), and filters them. The pass weighs the lights of the pixel's tile by the brightness each gives
+the pixel without its material, from the normal of the triangle (found from the depth about the pixel, as the shadow mask finds it). The
+two brightest (``TOP_LIGHTS``) trace a ray each. The others are one choice, made by the inverse of their summed weights at a number that
+is spread evenly among neighbouring pixels (interleaved gradient noise, moved by the frame's number), and one ray goes to the light chosen,
+its share scaled up to stand for all the others. The pass writes, in each colour channel, the share of the light of the sampled lights that
+is not blocked, and the pixel's normal.
+
+The shares are filtered by four steps of an a-trous filter (``rt_shadow_filter.slang``, taps 1, 2, 4 and 8 pixels apart, 3 by 3 each),
+which weigh a neighbour by its distance from the pixel's plane, by how alike its normal is, and by how far its share is from the pixel's against
+how far the two can be by chance, so that it averages pixels of one surface and none across an edge, and keeps an edge that the traced rays
+found with no chance in it. How far a share can be by chance is half the share of the light that is in the lights traced by one ray for all of them
+and in those with an area, which the pass writes with the normal. The lit surface then takes from the light its sampled lights give it the share the filtered pixel says is blocked, in each
+colour channel. A share is a ratio, so the filter does not blur the surface's texture. The expected value is the sum with a ray for each
+light; one frame of the filtered shares differs from the mean of many frames by 0.3 levels of 255, where one frame of the unfiltered ones differs
+by 13 (40 bulbs and a neon strip over a column and a rough floor, ``tests/unit/test_vulkan_light_noise.py``), and the mean of the frames
+is within 2 levels of a ray for each of 28 lights. The mean of the frames is within 3.5 levels of 255 of a ray for each of 12 lights over a 192 by 144 picture, which the filter
+softens at the edges of shadows where several lights, each a share of the light, are blocked in turn. The shadows of the first 8 lights,
+which have rays of their own, are not filtered.
+
+Surfaces that have no prepass (the views of mirrors and generated textures, blended and transmissive surfaces) trace their sampled shadows as
+they are shaded, as one choice made light by light for each pixel, with the noise of one ray a pixel and no filter; the temporal resolve averages it.
+The filtered shadows ignore a draw's light scope.
+
+A light with a source radius (``LightRecord.source_radius``, which :ref:`emissive lights <vulkan-emissive-lights>` set) has its ray aimed
+at a random point of a disc of that radius facing the surface, so its shadow is soft, and what lies within the radius of the light does not
+shadow it. A device with no ray queries has no sampled shadows, and the lights past the first 4 that cast are unshadowed. Sampled shadows
+darken the diffuse and specular light of a surface's base layer: the sheen, clearcoat and transmission terms, and the lights of a document's
+Phong materials, are not shadowed by them.
+
+.. _vulkan-emissive-lights:
+
+Emissive lights
+---------------
+
+With ``emissiveLights`` on (``Context(api='vulkan', emissiveLights=True)``, or ``OPENGLCONTEXT_EMISSIVE_LIGHTS=1``) a shape whose material
+glows lights its surroundings. A shape whose emissive colour, the material's factor times its strength in linear radiance, has a channel of
+at least ``emissiveLightThreshold`` (default 1, ``OPENGLCONTEXT_EMISSIVE_THRESHOLD``) is given point lights over its bounding box, in the
+light buffer beside the scene's own. The shape is drawn and reflected as it is without the option, and its emissive map is not read.
+
+A shape of extents ``a``, ``b`` and ``c`` in world units is taken to emit like a convex body of radiance ``L``, its emissive colour, over its
+surface ``S = 2(ab + bc + ca)``. The light's colour is ``L`` and its intensity ``S / 4``, the area the body shows on average, so a point at
+distance ``d`` that faces the shape is lit by ``L S / (4 d^2)`` (``webgpuemitters.py``). A shape longer than it is wide is divided along
+its longest side into one light for each width of it, at most 16, which share the intensity equally. A light's source radius is half the
+larger of a part's length and the shape's greatest width. The light's attenuation floor is the square of twice the radius: a point nearer
+the light than that is lit as if it were that far off, so the lights of a strip do not show as spots on a surface beside it.
+
+Where ``rayTracedShadows`` is on, the lights are sampled lights (:ref:`vulkan-sampled-shadows`) with soft traced shadows, each ray aimed at
+a point of its light's source. Without it the lights cast no shadow. A shape held by the static store lights from the store's columns of
+places, boxes and materials, which are made into lights again only when a shape is held, moved or changed; the other opaque meshes of the
+frame, the moving ones, are looked at once a frame. A frame with the option off does neither.
+
+Limits:
+
+* A shape is lit as a box. A ring, a long curve or a shape that is mostly hollow lights as its bounding box would.
+* A flat shape emits a quarter of its area, as a body of that surface would.
+* A skinned, waved, transparent or crowd shape lights nothing.
+* The lights count with the scene's: a frame with 8 lights and a glowing sign has more than 8, and is tiled.
+
+.. _vulkan-forecourt:
+
+Demo: a forecourt at dusk
+-------------------------
+
+``oglc-forecourt`` is a petrol forecourt after dusk: a canopy over four pumps with a red neon strip along its front edge and a blue one
+along its back, a brick shop with lit windows, a pole sign with a price board, two cars with their headlights on, and three strings of 40
+coloured festoon bulbs. The ground is wet asphalt. It runs on ``api='vulkan'`` (``--api`` names another) with ``emissiveLights``,
+``rayTracedShadows``, ``rayTracedReflections``, ``rayTracedOcclusion`` and ``bloom`` on:
+
+.. code-block:: console
+
+   $ oglc-forecourt
+   $ oglc-forecourt --no-rays --render-scale 0.5 --taa taau
+
+The neon strips, the sign and the windows are emissive shapes (:ref:`vulkan-emissive-lights`, ``emissiveLightThreshold`` 3) and light the
+ground, the pumps and the canopy. The 120 bulbs are point lights with an emissive sphere each (strength 2, under the threshold, so a bulb is lit by
+its point light alone), and the cars' headlights are spot lights. The frame has 120 point lights, 4 spot lights and a directional light, and with ``emissiveLights``
+50 lights more, from the 2 strips (16 each), the windows, the sign and the headlamps: 175 lights. ``e`` switches the emissive lights, ``s`` the traced shadows, ``b`` the bulbs and ``t``
+steps ``temporalAA`` through ``taa``, ``taau`` and ``off``. ``temporalAA`` averages the noise of the sampled shadows: with it off a still
+frame shows that noise.
 
 .. _vulkan-ray-reflections:
 
@@ -164,7 +306,12 @@ Limits of a hit that is shaded where the ray meets it:
   screen.
 * The textures of the surfaces of one frame beyond 1,023 are left out, which the
   log reports.
-* A rough surface that reflects a small bright light shows grain.
+* A rough surface that reflects a small bright light shows grain where one ray in a few finds it. The filter holds a ray far brighter than
+  the rays about it (twice their mean brightness and a little) to a share of its weight that falls with the square of the excess, over a
+  radius that grows with roughness (3, 5 and 7 rays across at half the size of the frame); a small bright light seen in a rough lobe is
+  smoothed and a little dimmer for it.
+* The lights of a hit with more than 8 lights are 8 chosen by systematic sampling of their weights, one number a pixel spread
+  evenly among neighbouring pixels, so that where the lights that matter are 8 or fewer the sum is theirs.
 
 On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
 camera, with no reflections, screen-space and traced:

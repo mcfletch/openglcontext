@@ -16,7 +16,7 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import webgpuscene
+from OpenGLContext.passes import webgpuemitters, webgpuscene
 
 __all__ = ['NATIVE', 'Entry', 'Run', 'StaticStore', 'frustum_planes']
 
@@ -89,6 +89,8 @@ class StaticStore:
         self._joined: set[int] = set()
         #: Counts the shapes held, held anew or let go, so that what was made from the set of entries is made again when it moves.
         self.generation = 0
+        #: The lights of the glowing shapes, with the generation and threshold they were made for.
+        self._emitters: Optional[tuple[tuple[int, float], Optional[webgpuemitters.Emitters]]] = None
         self._grow(_START)
 
     def __len__(self) -> int:
@@ -105,6 +107,8 @@ class StaticStore:
         self._tails = larger(getattr(self, '_tails', None), (TAIL_FLOATS,), np.float32)
         self._ranges = larger(getattr(self, '_ranges', None), (3,), np.uint32)
         self._spheres = larger(getattr(self, '_spheres', None), (4,), np.float64)
+        #: Each shape's box in its own space: the centre, then the half-extents.
+        self._boxes = larger(getattr(self, '_boxes', None), (6,), np.float64)
         self._group = larger(getattr(self, '_group', None), (), np.int64)
         self._turned = larger(getattr(self, '_turned', None), (), np.bool_)
 
@@ -138,6 +142,7 @@ class StaticStore:
         self._tails[slot] = np.frombuffer(static.tail if static.stored_tail is None else static.stored_tail, np.float32)
         self._ranges[slot] = (mesh.index_count, mesh.first_index, mesh.base_vertex)
         self._spheres[slot] = mesh.sphere(static.volume)
+        self._boxes[slot] = mesh.box(static.volume)
         group = self._groups.get(key)
         if group is None:
             if self._spare:
@@ -153,6 +158,19 @@ class StaticStore:
         self._group[slot] = group
         self._turned[slot] = np.linalg.det(entry.world[:3, :3]) < 0.0
         return entry
+
+    def emitters(self, threshold: float) -> Optional[webgpuemitters.Emitters]:
+        """The lights of the held shapes whose emissive colour has a channel of at least ``threshold`` (:func:`~OpenGLContext.passes.webgpuemitters.emitters_of`).
+
+        They are made from the columns, again only when the set of shapes or a shape's place or material changes.
+        """
+        key = (self.generation, float(threshold))
+        if self._emitters is None or self._emitters[0] != key:
+            slots = np.fromiter((entry.slot for entry in self._entries.values()), np.int64, len(self._entries))
+            boxes = self._boxes[slots]
+            self._emitters = (key, webgpuemitters.emitters_of(
+                self._worlds[slots], boxes[:, :3], boxes[:, 3:], self._tails[slots, 4:7], threshold))
+        return self._emitters[1]
 
     def drop(self, shape: Any) -> None:
         """Let go of ``shape``."""

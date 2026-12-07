@@ -136,6 +136,8 @@ OpenGLContext/
 ├── bin/              # The console commands (see [project.scripts]) -- docs/viewer.rst
 │   ├── lighting_lab.py  # oglc-lighting-lab: the hall with a polished floor and metal spheres
 │   │                 # and keys for the screen-space lighting options -- docs/lighting-pipeline.rst#lighting-lab
+│   ├── forecourt.py  # oglc-forecourt: a petrol forecourt at dusk under a neon strip, a lit
+│   │                 # sign and 120 coloured bulbs -- docs/vulkan.rst#vulkan-forecourt
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
 │   ├── x3d_geospatial_demo.py  # The valley tests/tutorials/world/x3d_geospatial.py opens,
@@ -532,6 +534,13 @@ OpenGLContext/
 │   ├── webgpurayreflections.py  # rayTracedReflections: the trace of
 │   │                 # shaders/slang/rt_reflect.slang in place of the screen-space one
 │   │                 # -- docs/vulkan.rst#vulkan-ray-reflections
+│   ├── webgpulights.py  # The lights of a frame as rows of the light buffer, and the tile
+│   │                 # lists of a view with many: how far each reaches, which tiles it
+│   │                 # touches -- no device -- docs/vulkan.rst#vulkan-lights
+│   ├── webgpuemitters.py  # emissiveLights: the lights a glowing shape is made into, from its
+│   │                 # place, box and emissive colour -- no device -- docs/vulkan.rst#vulkan-emissive-lights
+│   ├── webgpulightstore.py  # The light buffer and the tile buffer of a device, rewritten
+│   │                 # each frame -- docs/vulkan.rst#vulkan-lights
 │   ├── webgpushadow.py  # The shadow maps of a WebGPU frame, with no device: which
 │   │                 # lights make them, their matrices and the Shadows block
 │   ├── webgpunodes.py  # Layer nodes on WebGPU: the registry of their renderers, the

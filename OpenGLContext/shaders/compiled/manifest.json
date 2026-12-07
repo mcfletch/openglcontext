@@ -1,5 +1,5 @@
 {
- "digest": "d914b018ab5d0ce440c67486ac46ff4842144a5763a41f1c4f2ab62d99016435",
+ "digest": "a59e89572579b3a6c0266f4ded3b1b554fc7659ba73e21e8be0a66001efa5aad",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -430,7 +430,13 @@
   "rt_reflect": {
    "constants": []
   },
+  "rt_shadow_filter": {
+   "constants": []
+  },
   "rt_shadow_mask": {
+   "constants": []
+  },
+  "rt_shadow_sampled": {
    "constants": []
   },
   "rtao": {

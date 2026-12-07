@@ -226,11 +226,12 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         float3 specular_texel_colour = specular_color_texel.rgb;
         if (draw_linear) specular_texel_colour = srgb_to_linear(specular_texel_colour);
         float3 specular_material = mapping.specular.rgb * specular_texel_colour;
-        uint count = min(uint(frame.display.w + 0.5), MAX_LIGHTS);
+        LightWalk walk = walk_lights(input.clip.xy);
         float3 lit = float3(0.0);
-        for (uint i = 0u; i < count; i++) {
-            Light light = frame.lights[i];
-            if (int(light.kind.x + 0.5) == 0 || (lights_off & (1u << i)) != 0u) continue;
+        for (uint k = 0u; k < walk.count; k++) {
+            uint i = walk_index(walk, k);
+            Light light = view_light(i);
+            if (int(light.kind.x + 0.5) == 0 || scoped_out(lights_off, i)) continue;
             float shadow = 1.0;
             if (shadows_wanted()) shadow = shadow_factor(i, input.eye, seen_normal);
             lit = lit + phong_light(light, n, v, input.eye, diffuse, ambient_material, specular_material, shininess, shadow);
@@ -344,11 +345,19 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     float3 diffuse_sum = float3(0.0);
     float3 specular_sum = float3(0.0);
     float3 sheen_sum = float3(0.0);
-    uint count = GBUFFER_ONLY != 0u ? 0u : min(uint(frame.display.w + 0.5), MAX_LIGHTS);
-    for (uint i = 0u; i < count; i++) {
-        Light light = frame.lights[i];
+    LightWalk walk = walk_lights(input.clip.xy);
+    uint count = GBUFFER_ONLY != 0u ? 0u : walk.count;
+#if RAY_SHADOWS
+    SampledChoice sampled = no_choice();
+    // What the sampled lights give the surface before their shadow, where the pixel's sampled shadows are the filtered ones.
+    float3 sampled_diffuse = float3(0.0);
+    float3 sampled_specular = float3(0.0);
+#endif
+    for (uint k = 0u; k < count; k++) {
+        uint i = walk_index(walk, k);
+        Light light = view_light(i);
         int kind = int(light.kind.x + 0.5);
-        if (kind == 0 || (lights_off & (1u << i)) != 0u) continue;
+        if (kind == 0 || scoped_out(lights_off, i)) continue;
         float3 l;
         float attenuation = light_attenuation(light, input.eye, l);
         float n_dot_l = max(dot(n, l), 0.0);
@@ -427,7 +436,31 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         float3 radiance = radiance_base * n_dot_l;
         diffuse_sum = diffuse_sum + diffuse * radiance;
         specular_sum = specular_sum + spec * radiance;
+#if RAY_SHADOWS
+        // A light with no ray of its own is lit whole above and offered to the choice, which takes its share of the sums away
+        // where the ray toward the light the choice holds meets something.
+        if (light.spot.z > 0.5) {
+            if (SHADOW_MASK != 0u) {
+                sampled_diffuse += diffuse * radiance;
+                sampled_specular += spec * radiance;
+            } else {
+                offer_light(sampled, i, dot(diffuse * radiance + spec * radiance, float3(0.3, 0.59, 0.11)),
+                            diffuse * radiance, spec * radiance, input.clip.xy);
+            }
+        }
+#endif
     }
+#if RAY_SHADOWS
+    if (SHADOW_MASK != 0u) {
+        float3 reaching = filtered_sampled_shadow(input.clip.xy, -input.eye.z);
+        diffuse_sum = max(diffuse_sum - sampled_diffuse * (float3(1.0) - reaching), float3(0.0));
+        specular_sum = max(specular_sum - sampled_specular * (float3(1.0) - reaching), float3(0.0));
+    } else {
+        Blocked blocked = choice_blocked(sampled, input.eye, seen_normal, input.clip.xy);
+        diffuse_sum = max(diffuse_sum - blocked.diffuse, float3(0.0));
+        specular_sum = max(specular_sum - blocked.specular, float3(0.0));
+    }
+#endif
 
     // The environment: the reflection of the sky bends toward the anisotropy bitangent.
     float3 reflect_n = n;
