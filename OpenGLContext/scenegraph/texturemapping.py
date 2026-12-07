@@ -26,7 +26,7 @@ from vrml import cache, node, protofunctions
 from vrml.x3d import nodes as x3d
 
 from OpenGLContext.scenegraph.physicalmaterial import ChannelMaterial, pbr_material
-from OpenGLContext.scenegraph.watching import first_watch
+from OpenGLContext.scenegraph.watching import depend as depend_field, first_watch
 
 log = logging.getLogger(__name__)
 
@@ -262,7 +262,7 @@ def _depend(holder: Any, appearance: Any) -> None:
     if first_watch(holder, appearance):
         for name in ('material', 'backMaterial', 'texture', 'textureTransform'):
             if hasattr(appearance, name):
-                holder.depend(appearance, name)
+                depend_field(holder, appearance, name)
     transform = getattr(appearance, 'textureTransform', None)
     sources = [getattr(appearance, 'material', None),
                getattr(appearance, 'backMaterial', None), transform]
@@ -272,7 +272,7 @@ def _depend(holder: Any, appearance: Any) -> None:
         if source and first_watch(holder, source):
             for declared in protofunctions.getFields(source):
                 if not declared.name.startswith(' '):
-                    holder.depend(source, declared)
+                    depend_field(holder, source, declared)
             for inner in getattr(source, 'nested', lambda: ())():
                 inner.watch(holder)
 
@@ -283,16 +283,16 @@ def _depend_geometry(holder: Any, geometry: Any) -> None:
     if not isinstance(geometry, node.Node) or not hasattr(geometry, 'texCoord'):
         return
     if first_watch(holder, geometry, 'texCoord'):
-        holder.depend(geometry, 'texCoord')
+        depend_field(holder, geometry, 'texCoord')
     coordinates = geometry.texCoord
     entries = [coordinates]
     if isinstance(coordinates, x3d.MultiTextureCoordinate):
         if first_watch(holder, coordinates, 'texCoord'):
-            holder.depend(coordinates, 'texCoord')
+            depend_field(holder, coordinates, 'texCoord')
         entries = list(coordinates.texCoord)
     for entry in entries:
         if entry and hasattr(entry, 'mapping') and first_watch(holder, entry, 'mapping'):
-            holder.depend(entry, 'mapping')
+            depend_field(holder, entry, 'mapping')
 
 
 def _compute(appearance: Any, geometry: Any, back: bool = False) -> TextureMapping:
