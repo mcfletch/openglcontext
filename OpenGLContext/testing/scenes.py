@@ -12,6 +12,7 @@ one::
     with scene_context([shape], size=(96, 96)) as context:
         context.OnDraw(force=1)                 # a frame
         image = drawn_image(context)            # the next one, as pixels
+        image = settled_image(context)          # frames until the pass has the whole scene
 
 The context is the interactive context of the backend the run settled on
 (:func:`OpenGLContext.testingcontext.getInteractive`), or ``base`` where a
@@ -31,7 +32,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-__all__ = ['SCENE_ENVIRONMENT', 'drawn_image', 'scene_context']
+__all__ = ['SCENE_ENVIRONMENT', 'drawn_image', 'scene_context', 'settled_image']
 
 #: What a scene drawn for a test is configured with unless the test says
 #: otherwise: a hidden window, no wait for the refresh, no frame-rate counter
@@ -164,3 +165,20 @@ def drawn_image(context: Any) -> np.ndarray:
     if not frames:
         raise AssertionError('the context drew no frame')
     return frames[-1]
+
+
+def settled_image(context: Any, limit: int = 600) -> np.ndarray:
+    """Draw frames until the context wants no more, and return the last as a top-down ``(H, W, 3)`` uint8 array.
+
+    A pass that makes the objects of a large scene over several frames draws the shapes it has made so far: the WebGPU pass
+    makes a few statics a frame (:meth:`~OpenGLContext.context.Context.notePreparing`), and ``temporalAA`` blends frames into
+    a history.  The picture returned has every shape of the scene and its resolve over time converged.  Raises
+    :class:`AssertionError` where ``limit`` frames were drawn and the context still wants more.
+    """
+    for _frame in range(max(1, limit)):
+        image = drawn_image(context)
+        wanted = getattr(context, 'framesToConverge', None)
+        preparing = getattr(context, 'shapesPreparing', None)
+        if not ((int(wanted()) if callable(wanted) else 0) + (int(preparing()) if callable(preparing) else 0)):
+            return image
+    raise AssertionError('the context still wanted frames after %d' % limit)

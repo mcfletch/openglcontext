@@ -960,7 +960,11 @@ image-based lighting to ``analytic``; ``environment`` sets further
 ``OPENGLCONTEXT_*`` values for the block and puts the old ones back, and any
 other keyword is a ``ContextDefinition`` field. ``context.OnDraw(force=1)``
 draws a frame, and ``drawn_image(context)`` draws one and returns it as a
-top-down ``(H, W, 3)`` array. The ``scene_context`` fixture skips the test
+top-down ``(H, W, 3)`` array. ``settled_image(context)`` draws frames until
+the context wants no more (``shapesPreparing()`` and ``framesToConverge()``
+are 0) and returns the last, for a scene the pass makes over several frames
+(:ref:`vulkan-build-pace`) or a ``temporalAA`` history; it raises
+``AssertionError`` after ``limit`` frames, 600 by default. The ``scene_context`` fixture skips the test
 where no core-profile context can be made.
 
 .. _testing-software-rasteriser:

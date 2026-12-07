@@ -262,8 +262,13 @@ starts hidden; :kbd:`Alt`+:kbd:`f` shows it.
    oglc-view model.glb --no-fullscreen     # a 1920x1080 window
    oglc-view model.glb --size 1280x720     # a 1280x720 window
 
-``--size WxH`` opens a window of that size, and ``--fullscreen`` fills the
-screen whatever the size. Without ``--size`` the window is 1920x1080, which is
+``--size WxH`` opens a window whose framebuffer is that many pixels, and
+``--fullscreen`` fills the screen whatever the size. On a display scaled by 2,
+``--size 3840x2160`` is a window 1920x1080 in the desktop's units, which is the
+size of the screen it is on, and it is drawn at 3840x2160 pixels; the
+:attr:`~OpenGLContext.contextdefinition.ContextDefinition.sizeInPixels` field
+asks for the same from code, and without it ``size`` is in the toolkit's units.
+Without ``--size`` the window is 1920x1080 units, which is
 also the size the Settings screen returns to when full screen is switched
 off. ``OPENGLCONTEXT_FULLSCREEN=0`` makes a window the default; the flags
 override it.

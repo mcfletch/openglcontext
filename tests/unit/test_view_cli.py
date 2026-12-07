@@ -132,7 +132,7 @@ class TestStartingTheViewer:
         monkeypatch.delenv('OPENGLCONTEXT_FULLSCREEN', raising=False)
         V.main([VRML_WORLD])
         assert V.TestContext.options.source == VRML_WORLD
-        assert seen == {'size': (1920, 1080), 'fullscreen': True}
+        assert seen == {'size': (1920, 1080), 'sizeInPixels': False, 'fullscreen': True}
 
     def test_a_window_size_reaches_the_loop(self, monkeypatch):
         seen = {}
@@ -141,7 +141,7 @@ class TestStartingTheViewer:
                             classmethod(lambda _cls, **window: seen.update(window)))
         monkeypatch.delenv('OPENGLCONTEXT_FULLSCREEN', raising=False)
         V.main([VRML_WORLD, '--size', '640x480'])
-        assert seen == {'size': (640, 480), 'fullscreen': False}
+        assert seen == {'size': (640, 480), 'sizeInPixels': True, 'fullscreen': False}
 
     def test_nothing_to_view_still_opens_the_viewer(self, monkeypatch):
         """It opens its shelf.  A usage message is not what a viewer is for."""
