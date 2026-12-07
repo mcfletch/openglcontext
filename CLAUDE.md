@@ -138,6 +138,8 @@ OpenGLContext/
 │   │                 # and keys for the screen-space lighting options -- docs/lighting-pipeline.rst#lighting-lab
 │   ├── forecourt.py  # oglc-forecourt: a petrol forecourt at dusk under a neon strip, a lit
 │   │                 # sign and 120 coloured bulbs -- docs/vulkan.rst#vulkan-forecourt
+│   ├── fog_demo.py   # oglc-fog-demo: the hall at dusk in a haze with window shafts and spots
+│   │                 # -- docs/vulkan.rst#vulkan-volumetric-fog
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
 │   ├── x3d_geospatial_demo.py  # The valley tests/tutorials/world/x3d_geospatial.py opens,
@@ -577,6 +579,10 @@ OpenGLContext/
 │   ├── webgpureflections.py  # screenSpaceReflections on WebGPU: the nearest-depth pyramid,
 │   │                 # the trace, the filter and the correction, with shaders/slang/hiz.slang and
 │   │                 # ssr_*.slang -- docs/renderapi.rst#webgpu-screen-space
+│   ├── fogvolume.py  # Volumetric fog's arithmetic: the froxel grid, the lights a medium is lit by, the
+│   │                 # jitter and the blocks of its shaders -- no GL -- docs/vulkan.rst#vulkan-volumetric-fog
+│   ├── webgpufog.py  # volumetricFog on a device with compute: the grid's buffers and the inject, integrate and
+│   │                 # apply passes, with shaders/slang/fog_*.slang -- docs/vulkan.rst#vulkan-volumetric-fog
 │   └── webgpuoverlay.py  # The HUD and the overlay panels on WebGPU: the batches of
 │                     # ui/draw.py recorded into the frame, with shaders/slang/overlay.slang
 │                     # -- docs/renderapi.rst#webgpu-overlay

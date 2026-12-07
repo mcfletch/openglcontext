@@ -376,6 +376,168 @@ On a Radeon 8060S at 1920 by 1080, in a street of the ``opengl_towns`` fantasy
 city, the rays take 2.2 ms of the graphics card's time a frame and their filter
 1.2 ms.
 
+.. _vulkan-volumetric-fog:
+
+Volumetric fog and light shafts
+-------------------------------
+
+With ``volumetricFog`` on (``Context(api='vulkan', volumetricFog=True)``, or ``OPENGLCONTEXT_VOLUMETRIC_FOG=1``), the scene's
+bound ``Fog`` is a medium that the frame's lights scatter in, in place of a fade of the colour by distance. A light that
+casts a shadow lights only the air it reaches, so light that comes through a window or between shapes shows as shafts.
+``oglc-fog-demo`` (:ref:`below <vulkan-fog-demo>`) is a hall with this.
+
+.. code-block:: python
+
+   from OpenGLContext.scenegraph.fog import Fog
+
+   haze = Fog(color=(1.0, 0.86, 0.70), extinction=0.04, anisotropy=0.5, ambientIntensity=0.02)
+   context = Context(api='vulkan', windowsystem='vulkan', volumetricFog=True, rayTracedShadows=True)
+
+The medium
+~~~~~~~~~~
+
+The Fog node's fields describe the medium. The new fields are carried through X3D documents as the engine's metadata set
+(``OpenGLContext``), and are read in the node's own coordinates, so a transform above the node scales them as it scales
+``visibilityRange``.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Field
+     - Default
+     - Meaning
+   * - ``visibilityRange``
+     - 0
+     - In metres. With no ``extinction``, the extinction is ``4 / visibilityRange``, which leaves a surface at that distance
+       2 per cent of its light.
+   * - ``extinction``
+     - 0
+     - The fraction of light the medium takes out of a ray per metre, at ``baseHeight``. 0 takes it from ``visibilityRange``.
+   * - ``color``
+     - 0.6 0.7 0.85
+     - The colour the medium scatters.
+   * - ``anisotropy``
+     - 0.4
+     - The Henyey-Greenstein anisotropy, -1 to 1. 0 scatters evenly and a positive value scatters toward where the light is going,
+       which makes the shaft of a light that is looked at brighter than the same shaft seen from the side.
+   * - ``ambientIntensity``
+     - 0.1
+     - The radiance the medium scatters evenly from every direction, in the units of a light's intensity, tinted by ``color``.
+   * - ``heightFalloff``
+     - 0
+     - The extinction is multiplied by ``exp(-heightFalloff * h)`` for h metres above ``baseHeight``, in 1/m. 0 is one density at every
+       height.
+   * - ``baseHeight``
+     - 0
+     - The height in metres, along the up axis, at and below which the medium has its full extinction.
+
+A Fog with neither ``extinction`` nor ``visibilityRange`` has no medium and the frame is drawn with no fog. A ``LocalFog`` keeps
+its fade by distance on the draws it covers, and a layer node (terrain, vegetation, particles) takes no fog from the scene.
+
+The grid
+~~~~~~~~
+
+The medium is held in a grid of cells over the camera's view: ``volumetricFogGrid`` cells across the view, up it and in depth,
+out to ``volumetricFogRange`` metres. The slices are spaced exponentially from 0.5 m, so a slice is 9 per cent thick at 10 m and the
+cells near the eye are small.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Option
+     - Default
+     - Meaning
+   * - ``volumetricFog``
+     - off
+     - The option itself (env: ``OPENGLCONTEXT_VOLUMETRIC_FOG``).
+   * - ``volumetricFogGrid``
+     - 160, 88, 64
+     - Cells across, up and in depth, at most 320, 180 and 128. The default is 901,120 cells of four 32-bit floats: 14.4 MB for
+       the grid, 43 MB with the history and the integrated copy.
+   * - ``volumetricFogRange``
+     - 160
+     - Metres from the eye to the last slice.
+   * - ``volumetricFogDensity``
+     - 1
+     - A scale on the Fog's extinction, 0 and up.
+
+Each frame is three passes between the lit colour and the temporal resolve
+(``shaders/slang/fog_inject.slang``, ``fog_integrate.slang``, ``fog_apply.slang``):
+
+* Each cell takes the light the medium scatters toward the eye. A light contributes its intensity and attenuation, the
+  medium's phase function and the visibility of the light from the cell, for the 16 strongest of the frame's lights
+  (rows of the light buffer of :ref:`vulkan-lights`, the lights of emissive shapes among them, except the headlight). The
+  visibility is a ray from the cell to the light where the frame traces its shadows (``rayTracedShadows``), for the first
+  four lights that cast or are sampled lights, and a read of the shadow maps of the lamps where it does not. A cell whose point lies behind the nearest surface of its column is sampled just in front of that surface, so
+  the light of what is outside a wall or a ceiling is not scattered into the room.
+* Each cell is blended with the cell the frame before had at the same place in the world, 0.1 of the new frame to
+  0.9 of the history, at a point of the cell that moves over a 16-frame sequence. A moving camera reprojects the
+  history. A frame whose ray scene is still being built leaves the history as it was.
+* Each column of cells is integrated from the eye, which gives the light scattered toward the eye and the share of
+  light that reaches it from behind, at the end of every slice.
+* The lit colour is multiplied by the share at each pixel's depth and the light is added to it. The frame is then drawn as
+  linear light, as it is with ``bloom``, and tone-mapped after the fog.
+
+Beyond ``volumetricFogRange`` the last slice's medium continues to the surface, and to eight times the range for a pixel that
+shows the sky.
+
+Limits:
+
+* Blended surfaces are fogged as if they were at the depth of the opaque surface behind them.
+* A hit shaded by traced reflections takes no fog.
+* The visibility of a light in the grid is that of the rays (the casters of :ref:`vulkan-ray-shadows`) or of the shadow maps,
+  so a shape that neither holds casts no shaft.
+* At most 16 lights scatter and the first four that cast have their visibility read; the others scatter with none. A frame with
+  more lights scatters those of the greatest brightness times intensity.
+* Devices that run WGSL (``api='webgpu'``) draw the frame with no volumetric fog.
+
+.. _vulkan-fog-cost:
+
+Cost
+~~~~
+
+The hall of ``oglc-fog-demo`` on a Radeon 8060S, drawn at 1920 by 1080 and upscaled to 3840 by 2160 (``temporalAA='taau'``,
+``renderScale=0.5``) with bloom, in ms for a frame, the mean of 200 to 300 frames. The three passes are timed on the card with
+timestamp queries.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Visibility of the lights
+     - Without fog
+     - With fog
+     - The three passes
+   * - Shadow maps
+     - 4.1
+     - 4.6
+     - 0.52
+   * - Traced shadows, reflections and occlusion
+     - 7.8
+     - 8.5
+     - 0.54
+
+The inject pass runs one thread for each cell (901,120 at the default grid) and the apply pass one thread for each pixel of
+the rendered frame, so the grid's cells and the frame's size are what the cost follows.
+
+.. _vulkan-fog-demo:
+
+Demo
+~~~~
+
+.. figure:: images/demos/fog_demo.jpg
+   :alt: A dark hall of red brick and pale half columns with a checkered marble floor, in a warm haze, where a shaft of orange sunlight from a window ends in a bright patch on the floor
+
+   ``oglc-fog-demo``: the low sun comes through a window of the hall into a haze, and the glazing bars lay their shadow in the shaft.
+
+``oglc-fog-demo`` is the hall of ``oglc-mirrors`` at dusk: a low orange sun comes in through its two windows into a haze (a
+``Fog`` with an extinction of 0.04 per metre), two spots hang over the dais and the lamps on the columns are lit warm.
+``f`` switches the fog, ``[`` and ``]`` halve and double its density, ``a`` steps its anisotropy, ``s`` switches the sun and
+``l`` the lamps. ``--api vulkan`` is its default; ``--ray-shadows`` traces the shadows, which shadows the shafts by rays, and
+``--taa taau --render-scale 0.5`` draws at half size and upscales.
+
 .. _vulkan-ray-tracing:
 
 Ray tracing
