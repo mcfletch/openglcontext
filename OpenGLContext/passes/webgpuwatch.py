@@ -23,8 +23,11 @@ __all__ = ['Changes', 'StaticHolder']
 
 
 def _sets_a_value(signal: Any) -> bool:
-    """Whether ``signal`` is a field that holds no nodes being set, which is how a transform is moved."""
-    return isinstance(signal, tuple) and len(signal) == 2 and signal[0] == 'set' and not getattr(signal[1], 'nodes', 0)
+    """Whether ``signal`` is a field that holds no nodes being set, deleted or routed to, which is how a transform is moved."""
+    return isinstance(signal, tuple) and len(signal) == 2 and signal[0] in _VALUE_SIGNALS and not getattr(signal[1], 'nodes', 0)
+
+
+_VALUE_SIGNALS = frozenset({'set', 'del', 'route'})
 
 
 class Changes:
