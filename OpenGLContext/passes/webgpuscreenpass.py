@@ -8,6 +8,7 @@ a depth texture; an input that is sampled binds as a filterable one beside the p
 """
 from __future__ import annotations
 
+import weakref
 from collections.abc import Sequence
 from typing import Any, Optional
 
@@ -29,8 +30,13 @@ SAMPLED = BindingKind.TEXTURE
 
 #: The bind groups a pass keeps for the textures it was last given.
 _KEPT_GROUPS = 8
-#: The uniform blocks a pass takes turns writing: enough for each of the frames a device keeps in flight to run it twice, and one frame more.
-_BLOCKS = 6
+#: The uniform blocks a pass takes turns writing, a frame at a time: one more than the frames a device keeps in flight.
+_BLOCKS = 3
+
+
+def _NO_FRAME() -> None:
+    """The frame of a pass that has not run."""
+    return None
 
 
 class ScreenPass:
@@ -62,6 +68,8 @@ class ScreenPass:
             buffer = device.create_buffer(BufferUsage.UNIFORM, size=block_bytes)
             self._blocks.append((buffer, device.create_bind_group(self._pipeline, 0, [BufferBinding(0, buffer, size=block_bytes)])))
         self._turn = 0
+        #: The frame the last run was recorded in: the runs of one frame write one block.
+        self._frame: Any = _NO_FRAME
         self._groups: dict[tuple[Texture, ...], BindGroup] = {}
 
     def group(self, entries: Sequence[Any]) -> BindGroup:
@@ -70,10 +78,14 @@ class ScreenPass:
 
     def run(self, frame: Frame, outputs: Sequence[Texture], block: bytes, inputs: Sequence[Texture],
             clear: Sequence[float] = (0.0, 0.0, 0.0, 1.0), further: Optional[BindGroup] = None) -> None:
-        """Record the draw into ``frame``: ``block`` is the uniform block, ``outputs`` are cleared to ``clear`` and then drawn over."""
+        """Record the draw into ``frame``: ``block`` is the uniform block, ``outputs`` are cleared to ``clear`` and then drawn over.
+
+        A pass run again in one frame writes the block it wrote, so the draws of the frame read the last.
+        """
         assert len(block) == self._block_bytes, 'the block is %d bytes' % self._block_bytes
+        if self._frame() is not frame:
+            self._frame, self._turn = weakref.ref(frame), (self._turn + 1) % _BLOCKS
         buffer, block_group = self._blocks[self._turn]
-        self._turn = (self._turn + 1) % _BLOCKS
         buffer.write(block)
         key = tuple(inputs)
         images = self._groups.get(key)
