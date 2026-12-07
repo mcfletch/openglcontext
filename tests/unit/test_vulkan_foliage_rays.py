@@ -150,3 +150,36 @@ def test_a_reflection_of_a_mask_card_shows_the_pixels_its_alpha_keeps():
 def test_a_reflection_of_an_opaque_card_shows_all_of_it():
     row = reflected_card('OPAQUE')
     assert row[27:31, 0].mean() > 100 and row[34:38, 0].mean() > 100, row
+
+
+def traced_rays(context):
+    """The ray scene's :class:`~OpenGLContext.passes.webgpurays.FrameRays` of the context's frames."""
+    import gc
+
+    from OpenGLContext.passes import webgpurays
+
+    found = [each for each in gc.get_objects() if isinstance(each, webgpurays.FrameRays) and each.device is context.windowsystem.device]
+    assert len(found) == 1
+    return found[0]
+
+
+def test_instanced_tree_meshes_stand_in_the_ray_scene():
+    """The 30 trees of the near set are two parts each, at the places the layer draws them."""
+    from tests.unit import webgpu_layer_scenes as layers
+
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    with scene_context(layers.trees_casting_shadows(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+        for _ in range(3):
+            traced = drawn_image(context).astype(int)
+        device = context.windowsystem.device
+        if not device.ray_queries:
+            pytest.skip('no ray queries')
+        placed = len(traced_rays(context)._placed)
+    assert placed >= 60, placed
+    with scene_context(layers.trees_casting_shadows(), size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        for _ in range(3):
+            mapped = drawn_image(context).astype(int)
+    difference = np.abs(traced - mapped).max(axis=2)
+    assert (difference > 30).mean() < 0.08, (difference > 30).mean()
