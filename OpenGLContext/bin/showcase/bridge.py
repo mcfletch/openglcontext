@@ -33,6 +33,8 @@ EXTENT = 150.0
 #: The ground, the canal and the quay run to this x each way, beyond the street's textured length.
 REACH = 900.0
 #: The sun's radiance as a directional light, linear, and its colour.
+#: The width of a carriageway's surface, between the parapets' feet.
+HIGHWAY_WIDTH = 9.9
 #: The viewpoints' field of view in radians.
 FIELD_OF_VIEW = 1.0
 SUN_INTENSITY = 8.5
@@ -154,7 +156,7 @@ class Bridge:
         add('deck_side', concrete(bridgemap.weathered_concrete((7.2, 7.2), px(32.0), 3, streaks='v', dirt=0.7, foot=0.0)))
         add('pier', concrete(bridgemap.weathered_concrete((4.8, 4.8), px(40.0), 4, streaks='v', dirt=0.4, foot=0.3, moss=0.12)))
         add('cap', concrete(bridgemap.weathered_concrete((4.8, 4.8), px(40.0), 5, streaks='v', dirt=0.6, efflorescence=0.8)))
-        add('highway', surfaces.pbr_material(bridgemap.highway_asphalt(12.0, 24.0, px(30.0)), relief=1.5, roughness=1.0, metallic=0.0))
+        add('highway', surfaces.pbr_material(bridgemap.highway_asphalt(HIGHWAY_WIDTH, 24.0, px(30.0)), relief=1.5, roughness=1.0, metallic=0.0))
         add('paving', concrete(bridgemap.paving((4.0, 4.0), px(56.0), 41, colour=(0.47, 0.44, 0.39))))
         add('paving_b', concrete(bridgemap.paving((4.0, 4.0), px(56.0), 42, colour=(0.45, 0.43, 0.39))))
         add('lawn', concrete(bridgemap.grass_lawn((8.0, 8.0), px(40.0), 51)))
@@ -232,7 +234,7 @@ class Bridge:
         for number, (x0, x1) in enumerate(plan.carriageways):
             outline = viaduct.deck_outline(x0, x1, plan.soffit, plan.top, plan.wing, plan.tip)
             decks.add(self.m['soffit' if number == 0 else 'soffit_b'], viaduct.prism_along_z(outline, z0, z1, uv=7.2))
-            surface.add(self.m['highway'], build.grid_surface(x0 + 0.3, x1 - 0.3, z0, z1, lambda x, z: plan.top + 0.02, step=140.0, repeat=(12.0, 24.0)))
+            surface.add(self.m['highway'], build.grid_surface(x0 + 0.3, x1 - 0.3, z0, z1, lambda x, z: plan.top + 0.02, step=140.0, repeat=(HIGHWAY_WIDTH, 24.0)))
             for edge, side in ((x0, 1.0), (x1, -1.0)):
                 # a concrete parapet along each edge, and a steel rail on top of the outer one
                 lip = [(0.0, 0.0), (0.42 * side, 0.0), (0.34 * side, 0.32), (0.2 * side, 0.85), (0.0, 0.85)]
@@ -377,7 +379,7 @@ class Bridge:
             for k, x in enumerate((-60.0, -40.0, -25.0, 25.0, 41.0, 58.0, 75.0)):
                 self._place(vegetation.palm(20 + k, 9.0 + 2.0 * float(rng.random())), x, plan.QUAY[0] + 3.4, float(rng.random()) * 6.0)
             for k, x in enumerate((-45.0, 28.0, 46.0)):
-                self._place(vegetation.tree(k + 1, 7.0), x, plan.PROMENADE[0] + 1.2, float(rng.random()) * 6.0)
+                self._place(vegetation.tree(k + 1, 7.0), x, plan.PROMENADE[1] - 1.0, float(rng.random()) * 6.0)
             for k in range(26):
                 x = float(rng.uniform(-120.0, 120.0))
                 if abs(x) < 8.0:
