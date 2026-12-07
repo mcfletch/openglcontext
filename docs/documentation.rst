@@ -132,6 +132,9 @@ Installing the package puts these commands on your path:
 ``oglc-bridge``
    A street and a canal in full sun under a highway on piers, drawn with traced global illumination: the underside of the
    deck and the ground beneath it are lit by what the sun lights beside them. See :ref:`the bridge scene <showcase-bridge>`.
+``oglc-garden``
+   A park in the afternoon with palms, broad-leaved trees, flowering borders and a pond, drawn with traced shadows through the leaves, traced bounce light
+   and trees that sway in the wind: leaves are alpha tested by every ray and glow with the sun behind them. See :ref:`the garden scene <showcase-garden>`.
 ``oglc-forecourt``
    A petrol forecourt at dusk lit by a neon strip, a sign and 120 coloured bulbs, with emissive lights
    and traced shadows on ``api='vulkan'``. See :ref:`the forecourt <vulkan-forecourt>`.
