@@ -12,9 +12,9 @@ from typing import Any, ClassVar
 
 import numpy as np
 
-from OpenGLContext.bin.showcase import flatten, ground, layout, signs, skyline, station
+from OpenGLContext.bin.showcase import build, flatten, ground, layout, signs, skyline, station
 from OpenGLContext.bin.showcase.materials import LIGHT_THRESHOLD, Materials
-from OpenGLContext.scenegraph import basenodes, dusksky
+from OpenGLContext.scenegraph import basenodes, dusksky, surfaces
 from OpenGLContext.scenegraph.fog import Fog
 from OpenGLContext.scenegraph.weather import Weather
 
@@ -75,7 +75,7 @@ class Showcase:
         self.time = 0
         self._skies: dict[int, Any] = {}
         self.sky = HDRBackground(image=self._panorama(0), exposure=SKY_EXPOSURE)
-        self.moon = basenodes.DirectionalLight(direction=(0.35, -0.5, -0.8), color=(0.45, 0.5, 0.95), intensity=0.55, shadows=False)
+        self.moon = basenodes.DirectionalLight(direction=(0.35, -0.5, -0.8), color=(0.30, 0.42, 1.0), intensity=0.8, shadows=False)
         self.children: list[Any] = [
             basenodes.NavigationInfo(headlight=False, type=['WALK', 'ANY'], speed=3.0, avatarSize=[0.4, 1.7, 0.5]),
             self.viewpoint('hero', 0.0),
@@ -89,11 +89,6 @@ class Showcase:
         self.children += self.station.lights + self.signs.lights
         self._populate()
         self.children += flatten.flatten(self.placed)
-        for node in self.children:
-            for light in getattr(node, 'lights', ()):
-                if tuple(light.attenuation) == (1.0, 0.0, 0.0):
-                    light.attenuation = (0.0, 0.0, 1.0)
-                    light.intensity = float(light.intensity) * 1.0
 
     @staticmethod
     def viewpoint(name: str, seconds: float = 0.0) -> Any:
@@ -117,6 +112,9 @@ class Showcase:
     def _place(self, asset: Any, x: float, z: float, yaw: float = 0.0, y: float | None = None) -> Any:
         asset.translation = (x, layout.ground_height(x, z) if y is None else y, z)
         asset.rotation = _yaw(yaw)
+        for name, light in asset.named.items():
+            if name.startswith('headlamp') and hasattr(light, 'color'):
+                light.color = (0.86, 0.93, 1.0)
         self._pool(asset)
         self.children.append(asset)
         self.placed.append(asset)
@@ -156,9 +154,13 @@ class Showcase:
                                       (4, 'phone', 4.0, 7.0, 2.6), (5, 'stand', -13.5, layout.KERB_NEAR - 0.6, math.pi), (6, 'walk', 29.0, 9.0, -1.2),
                                       (7, 'stand', 22.0, -11.5, 0.0), (8, 'walk', -16.0, layout.KERB_FAR + 2.5, 1.6)):
             self._place(people.pedestrian(seed, pose), x, z, yaw)
-        for seed, pose, x, z, yaw in ((9, 'walk', -20.5, 9.0, -1.2), (10, 'phone', -15.0, 7.4, 2.4), (11, 'stand', -3.5, 5.2, 0.3), (12, 'walk', 6.0, 7.2, 1.7),
+        for seed, pose, x, z, yaw in ((9, 'walk', -19.0, 10.6, -1.2), (10, 'phone', -14.0, 9.4, 2.4), (11, 'stand', -3.5, 5.2, 0.3), (12, 'walk', 6.0, 7.2, 1.7),
                                       (2, 'wait', 12.5, 6.0, -0.5), (4, 'walk', -8.0, -10.0, 0.0)):
             self._place(people.pedestrian(seed, pose), x, z, yaw)
+        for seed, pose, x, z, yaw in ((5, 'wait', -14.6, -10.9, 0.15), (3, 'phone', -13.3, -11.2, -0.1), (6, 'stand', -12.1, -10.8, 0.2), (7, 'stand', -10.5, 0.7, math.pi),
+                                      (8, 'wait', 30.4, layout.KERB_FAR + 1.5, 0.2), (1, 'wait', 31.6, layout.KERB_FAR + 1.7, -0.2), (11, 'sit', 32.4, layout.KERB_FAR + 2.2, 0.0)):
+            self._place(people.pedestrian(seed, pose), x, z, yaw)
+        self._place(people.cyclist(), -15.5, 19.5, -math.pi / 2, y=layout.ROAD_FLOOR + 0.04)
         self._place(people.dog(1), -24.0, 4.8, 1.2)
         self._place(people.cyclist(), -2.0, 15.5, -math.pi / 2, y=layout.ROAD_FLOOR + 0.04)
         self._place(people.rider(), 10.5, 8.5, 0.9)
@@ -169,8 +171,14 @@ class Showcase:
         self._place(vegetation.tree(1), -36.0, -26.0)
         self._place(vegetation.tree(2), 34.0, -27.0)
         self._place(vegetation.hedge(60.0), -10.0, 29.5)
-        for k in range(6):
-            self._place(vegetation.shrub(k, 0.45 + 0.25 * float(self.rng.random())), 15.0 + 2.2 * k, 9.2, float(self.rng.random()) * 6.0)
+        planters = build.Kit()
+        for k in range(5):
+            px = 15.0 + 2.4 * k
+            planters.add(self.m['wood'], surfaces.moved(surfaces.block((1.9, 0.55, 0.7), repeat=0.6), (px, layout.ground_height(px, 9.2) + 0.28, 9.2)))
+            planters.add(self.m['void'], surfaces.moved(surfaces.block((1.7, 0.02, 0.5)), (px, layout.ground_height(px, 9.2) + 0.56, 9.2)))
+            self._place(vegetation.shrub(k, 0.3 + 0.1 * float(self.rng.random())), px, 9.2, float(self.rng.random()) * 6.0, y=layout.ground_height(px, 9.2) + 0.56)
+        self.children += planters.shapes()
+        self._litter()
 
         # street furniture: poles with wires, traffic lights at the crossing, a shelter, bins, cones, tyres and a vending machine
         poles = [(float(x), layout.KERB_FAR + 5.0) for x in np.arange(-72.0, 80.0, 36.0)]
@@ -178,8 +186,16 @@ class Showcase:
             self._place(props.pole_with_wires(), x, z, 0.0)
         for (x0, z0), (x1, z1) in zip(poles, poles[1:]):
             for dy, dz in ((8.4, -0.3), (7.7, 0.25)):
-                span = props.cable_span((x0, dy, z0 + dz), (x1, dy, z1 + dz), 1.4, radius=0.008)
+                span = props.cable_span((x0, dy, z0 + dz), (x1, dy, z1 + dz), 1.4, radius=0.004)
                 self.children.append(span)
+        fittings = build.Kit()
+        for number, (x, z) in enumerate(poles):
+            for dz in (-0.3, 0.25):
+                fittings.add(self.m['steel_grey'], surfaces.moved(surfaces.cylinder(0.035, 0.14, 8), (x, 8.3, z + dz)))
+            if number == 1:
+                fittings.add(self.m['steel_grey'], surfaces.moved(surfaces.cylinder(0.3, 0.8, 14), (x, 7.0, z - 0.5)))
+                fittings.add(self.m['galvanised'], surfaces.moved(surfaces.cylinder(0.31, 0.06, 14), (x, 7.43, z - 0.5)))
+        self.children += fittings.shapes()
         self._place(props.traffic_light(2), -14.6, layout.KERB_NEAR - 0.5, math.pi)
         self._place(props.traffic_light(2), -14.6, layout.KERB_FAR + 0.5, 0.0)
         self._place(props.bus_shelter(), 31.0, layout.KERB_FAR + 1.8, 0.0)
@@ -247,6 +263,20 @@ class Showcase:
             emitted = 0 if found is None else len(found.position)
         return {'nodes': len(nodes), 'emissive shapes': len(centres), 'emissive lights': emitted, 'total': len(nodes) + emitted}
 
+    def _litter(self) -> None:
+        """Paper, leaves and cigarette ends strewn over the forecourt, each a flat piece lying on the ground, merged by kind."""
+        kinds = (('paint_white', (0.07, 0.09), 80), ('leaf_brown', (0.06, 0.1), 140), ('leaf_green', (0.05, 0.08), 80), ('butt', (0.02, 0.06), 40))
+        kit = build.Kit()
+        for name, (low, high), count in kinds:
+            pieces = []
+            for _ in range(count):
+                x, z = float(self.rng.uniform(-34.0, 34.0)), float(self.rng.uniform(-18.0, 10.0))
+                size = float(self.rng.uniform(low, high))
+                piece = surfaces.block((size, 0.004, size * float(self.rng.uniform(0.5, 1.2))))
+                pieces.append(build.turned(piece, yaw=float(self.rng.uniform(0, 6.28)), at=(x, layout.ground_height(x, z) + 0.004, z)))
+            kit.add(self.m[name], *pieces)
+        self.children += kit.shapes(cast_shadow=False)
+
     def _sway(self, palm: Any, number: int) -> None:
         """Rock the crown groups of ``palm`` a few degrees about a horizontal axis on one ``TimeSensor`` and an ``OrientationInterpolator`` each.
 
@@ -305,7 +335,7 @@ class Showcase:
             self.time = (self.time + 1) % len(TIMES)
             self.sky.setImage(self._panorama(self.time))
             night = TIMES[self.time][1]
-            self.moon.intensity = 0.55 * (1.0 - 0.5 * night)
+            self.moon.intensity = 0.8 * (1.0 - 0.5 * night)
             return 'time: %s' % TIMES[self.time][0]
         if key == 'e':
             definition.emissiveLights = not bool(definition.emissiveLights)

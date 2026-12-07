@@ -120,7 +120,9 @@ class Signs:
         # alloy wheel in the hole: a rim ring, five spokes and a lit hub cap, a little behind the tyre's face
         inner = major - minor * 0.92
         rim_z = cz - 0.18
-        self.kit.add(m['chrome'], Geometry(*_along_z(surfaces.cylinder(inner, 0.5, 40, repeat=1.0), (cx, cy, rim_z))))
+        self.kit.add(m['steel_grey'], Geometry(*_along_z(surfaces.cylinder(inner, 0.5, 40, repeat=1.0), (cx, cy, rim_z))))
+        # a thin neon ring behind the tyre: the tyre stands in front of a glowing halo
+        self.kit.add(m['neon_magenta'], surfaces.moved(build.ring(major + minor + 0.12, major + minor + 0.2, 72), (cx, cy, cz - 0.55)))
         spokes = []
         for k in range(5):
             a = 2.0 * math.pi * k / 5.0 + 0.3
@@ -163,7 +165,7 @@ class Signs:
         self.kit.add(m['neon_cyan'], *outer)
         self.kit.add(m['neon_amber'], *inner)
         # channel letters: lit faces, chrome returns
-        name = lettering.channel_letters('ORRIN', height=0.62, depth=0.22, tracking=0.1)
+        name = lettering.channel_letters('ORRIN', height=0.62, depth=0.34, tracking=0.1)
         word_at = (ax - 0.05, ay - 0.05, az + 0.34)
         self.kit.add(m['neon_red'], surfaces.moved(name.face, word_at))
         self.kit.add(m['chrome'], surfaces.moved(name.walls, word_at))
