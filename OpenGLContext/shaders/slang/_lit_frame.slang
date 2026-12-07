@@ -15,6 +15,22 @@ static const uint FEATURE_MIRRORS = 8u;
 static const uint FEATURE_WAVES = 16u;
 static const uint FEATURE_CARDS = 32u;
 
+// Bits of FEATURES that take the code of a material's parts out of the fragment stage of draws whose material has none of them
+// (webgpumaterial.omissions reads them from the draw's Mapping block).  A clear bit keeps the code, so a pipeline that sets none of them
+// shades every material.
+static const uint OMIT_COAT = 64u;
+static const uint OMIT_SHEEN = 128u;
+static const uint OMIT_ANISOTROPY = 256u;
+static const uint OMIT_IRIDESCENCE = 512u;
+static const uint OMIT_TRANSLUCENCY = 1024u;
+static const uint OMIT_TRANSMISSION = 2048u;
+static const uint OMIT_EXTENSION_MAPS = 4096u;
+static const uint OMIT_DOCUMENT = 8192u;
+
+bool omitted(uint bit) {
+    return (FEATURES & bit) != 0u;
+}
+
 // Set for the pipelines of the G-buffer pass (passes/webgpugbuffer.py): the fragment skips the lights, since the pass keeps only the
 // environment's terms and the surface.  2 for one of a frame whose reflections are traced, which weighs the reflection of a
 // surface lit by no environment as well.

@@ -66,10 +66,13 @@ LightSlot light_slot(
 float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) {
     // The vertex normal on the side the surface is seen from, which its shadows are received on.
     float3 seen_normal = front ? normalize(input.normal) : -normalize(input.normal);
+#if RAY_SHADOWS
+    trace_own_rays(input.eye, seen_normal);
+#endif
     float exposure = frame.display.x;
     uint maps = uint(surface.params.z + 0.5);
     uint flags = uint(mapping.x3d.x + 0.5);
-    bool phong = (flags & 128u) != 0u;
+    bool phong = !omitted(OMIT_DOCUMENT) && (flags & 128u) != 0u;
     bool baked_light = (flags & 64u) != 0u;
     bool document = frame.ambient.w > 0.5;
     bool unlit = surface.flags.x > 0.5;
@@ -162,7 +165,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     }
     // X3D's MultiTexture, a cube map or a 3D texture, in place of the base map: the chain starts from the colour as Phong
     // reads it, or as the metallic-roughness model does in linear light.
-    bool layered = mapping.layer_count.x > 0u;
+    bool layered = !omitted(OMIT_DOCUMENT) && mapping.layer_count.x > 0u;
     float untextured_alpha = alpha;
     float3 facing = front ? normalize(input.normal) : -normalize(input.normal);
     float3 eye_facing = facing;
@@ -184,9 +187,9 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     if (!phong) albedo = albedo * (draw_linear ? srgb_to_linear(projected) : projected);
 
     // FillProperties: a pixel on a hatch line is the hatch colour, and an unfilled polygon is drawn only there.
-    uint hatch_style = uint(mapping.hatch.w + 0.5);
+    uint hatch_style = omitted(OMIT_DOCUMENT) ? 0u : uint(mapping.hatch.w + 0.5);
     if (hatch_style > 0u && on_hatch(hatch_style, input.clip.xy)) return float4(mapping.hatch.rgb, 1.0);
-    if (mapping.layers.z != 0u) discard;
+    if (!omitted(OMIT_DOCUMENT) && mapping.layers.z != 0u) discard;
 
     if (alpha < surface.flags.w) discard;
 
@@ -324,7 +327,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     float3 ani_t = float3(0.0);
     float3 ani_b = float3(0.0);
     bool use_aniso = false;
-    if (anisotropy != 0.0 && has_tangent) {
+    if (!omitted(OMIT_ANISOTROPY) && anisotropy != 0.0 && has_tangent) {
         float2 direction = mapping.anisotropy.xy;
         if (ext_layer(EXT_ANISOTROPY) >= 0) {
             float2 texel_direction = anisotropy_texel.rg * 2.0 - float2(1.0);
@@ -353,14 +356,14 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     }
     float specular_weight = mapping.specular.w * specular_texel.a;
     float3 specular_colour = mapping.specular.rgb * specular_to_linear;
-    float3 sheen_colour = mapping.sheen.rgb * sheen_to_linear;
+    float3 sheen_colour = omitted(OMIT_SHEEN) ? float3(0.0) : mapping.sheen.rgb * sheen_to_linear;
     float sheen_roughness = mapping.sheen.w * sheen_roughness_texel.a;
     float ior = mapping.glass.y;
     float ior_root = (ior - 1.0) / (ior + 1.0);
     float3 diel_f0 = min(specular_glossiness ? specular_colour : ior_root * ior_root * specular_colour, float3(1.0));
     float3 f0 = lerp(diel_f0, albedo, metallic);
     float f90 = lerp(specular_weight, 1.0, metallic);
-    float iridescence = mapping.iridescence.x * iridescence_texel.r;
+    float iridescence = omitted(OMIT_IRIDESCENCE) ? 0.0 : mapping.iridescence.x * iridescence_texel.r;
     if (iridescence > 0.0) {
         float film = mapping.iridescence.w;
         if (ext_layer(EXT_IRIDESCENCE_THICKNESS) >= 0) {
@@ -370,7 +373,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         float3 film_f0 = clamp(schlick_to_f0(fresnel, n_dot_v), float3(0.0), float3(1.0));
         f0 = lerp(f0, film_f0, iridescence);
     }
-    float coat = mapping.coat.x * clearcoat_texel.r;
+    float coat = omitted(OMIT_COAT) ? 0.0 : mapping.coat.x * clearcoat_texel.r;
     float coat_roughness = mapping.coat.y * clearcoat_roughness_texel.g;
     if (wet.film > coat) {
         // Water over the surface is a smooth dielectric layer of its own, as the clearcoat is.
@@ -379,14 +382,14 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         coat_roughness = lerp(0.12, 0.03, wet.puddle);
         nc_dot_v = max(dot(n_coat, v), 1e-4);
     }
-    float retro = mapping.coat.w * retroreflection_texel.r;
-    float translucency = mapping.translucency.w * translucency_texel.a;
+    float retro = omitted(OMIT_COAT) ? 0.0 : mapping.coat.w * retroreflection_texel.r;
+    float translucency = omitted(OMIT_TRANSLUCENCY) ? 0.0 : mapping.translucency.w * translucency_texel.a;
     float3 translucency_tint = mapping.translucency.rgb * translucency_to_linear;
     float3 transmit = translucency_tint;
     if (mapping.attenuation.w > 0.0) transmit = transmit * mapping.attenuation.rgb;
 
     // KHR_materials_volume_scatter: the light scattered once leaves the back lobes, and the scatter buffer takes what scatters many times.
-    bool volume_scatter = (flags & 256u) != 0u;
+    bool volume_scatter = !omitted(OMIT_TRANSLUCENCY) && (flags & 256u) != 0u;
     float3 multiscatter = mapping.scatter.rgb;
     if (ext_layer(EXT_MULTISCATTER_COLOR) >= 0) {
         multiscatter = multiscatter * (draw_linear ? srgb_to_linear(multiscatter_texel.rgb) : multiscatter_texel.rgb);
@@ -432,6 +435,23 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
 #else
     bool selecting = false;
     uint rounds = count;
+#endif
+#if RAY_SHADOWS
+    // The share of the lights the block's record leaves out of the loop, which no light of the loop changes.
+    if (selecting) {
+        float3 rest_diffuse = (float3(1.0) - f0) * (1.0 - metallic) * albedo * INV_PI;
+        diffuse_sum += rest_diffuse * (1.0 - translucency) * block.rest;
+        sampled_diffuse += rest_diffuse * (1.0 - translucency) * block.rest_sampled;
+        if (translucency > 0.0) {
+            float3 rest_back_diffuse = transmit * translucency * INV_PI * back_share;
+            diffuse_sum += rest_back_diffuse * block.rest_back;
+            sampled_diffuse += rest_back_diffuse * block.rest_back_sampled;
+            if (scatter_pass) {
+                scatter_light += translucency_tint * translucency * INV_PI * single_scatter * (float3(1.0) - f_schlick(n_dot_v, diel_f0, f90))
+                                 * (block.rest + block.rest_back * volume_attenuation * (float3(1.0) - single_scatter));
+            }
+        }
+    }
 #endif
     for (uint k = 0u; k < rounds; k++) {
 #if RAY_SHADOWS
@@ -538,22 +558,6 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         }
 #endif
     }
-#if RAY_SHADOWS
-    if (selecting) {
-        float3 rest_diffuse = (float3(1.0) - f0) * (1.0 - metallic) * albedo * INV_PI;
-        diffuse_sum += rest_diffuse * (1.0 - translucency) * block.rest;
-        sampled_diffuse += rest_diffuse * (1.0 - translucency) * block.rest_sampled;
-        if (translucency > 0.0) {
-            float3 rest_back_diffuse = transmit * translucency * INV_PI * back_share;
-            diffuse_sum += rest_back_diffuse * block.rest_back;
-            sampled_diffuse += rest_back_diffuse * block.rest_back_sampled;
-            if (scatter_pass) {
-                scatter_light += translucency_tint * translucency * INV_PI * single_scatter * (float3(1.0) - f_schlick(n_dot_v, diel_f0, f90))
-                                 * (block.rest + block.rest_back * volume_attenuation * (float3(1.0) - single_scatter));
-            }
-        }
-    }
-#endif
 #if RAY_SHADOWS
     if (SHADOW_MASK != 0u) {
         float3 reaching = filtered_sampled_shadow(input.clip.xy, -input.eye.z);
@@ -686,7 +690,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         specular_term = specular_term * sheen_scaling;
         specular_term = specular_term + sheen_sum + sheen_colour * sheen_radiance * sheen_albedo * occlusion;
     }
-    float transmission = mapping.glass.x * transmission_texel.r;
+    float transmission = omitted(OMIT_TRANSMISSION) ? 0.0 : mapping.glass.x * transmission_texel.r;
     if (transmission > 0.0) {
         diffuse_term = lerp(diffuse_term, transmitted_light(
             n, v, input.eye, albedo, roughness, f0, f90, n_dot_v, thickness_texel.g, surface), transmission);

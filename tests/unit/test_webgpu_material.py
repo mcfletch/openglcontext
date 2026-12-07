@@ -135,3 +135,75 @@ class TestDocumentLighting:
 
         block = material.pack_extension(factors_of(), None, FillStyle(False, 6, (1.0, 1.0, 1.0)))
         assert np.frombuffer(block[:16], np.uint32)[2] == 1
+
+
+class TestOmissions:
+    """The parts of the lit surface a draw's mapping block leaves out of its pipeline."""
+
+    @staticmethod
+    def mapping_of(extension=None, glass=None, layers=None):
+        from OpenGLContext.passes import webgpulayers, webgpuscene
+        from OpenGLContext.scenegraph import texturemapping
+
+        return webgpuscene.mapping_bytes(
+            texturemapping.IDENTITY, webgpuscene.NO_GLASS if glass is None else glass,
+            material.NO_EXTENSION if extension is None else extension, webgpulayers.NO_LAYERS if layers is None else layers)
+
+    @staticmethod
+    def kept(found):
+        return {name for name, bit in material.OMISSIONS.items() if not found & bit}
+
+    def test_a_material_with_no_extension_omits_every_part(self):
+        found = material.omissions(self.mapping_of())
+        assert found == sum(material.OMISSIONS.values())
+
+    @pytest.mark.parametrize('fields, name', [
+        ({'clearcoat': 0.5}, 'coat'), ({'retroreflection': 0.5}, 'coat'), ({'sheenColor': (0.1, 0.0, 0.0)}, 'sheen'),
+        ({'anisotropyStrength': 0.4}, 'anisotropy'), ({'iridescence': 0.3}, 'iridescence'),
+        ({'diffuseTransmission': 0.2}, 'translucency')])
+    def test_a_factor_keeps_its_own_part(self, fields, name):
+        found = material.omissions(self.mapping_of(material.pack_extension(factors_of(**fields))))
+        assert self.kept(found) == {name}
+
+    def test_volume_scatter_keeps_the_translucent_part(self):
+        flagged = dict(factors_of(), flags=pbrpass.VOLUME_SCATTER_BIT)
+        found = material.omissions(self.mapping_of(material.pack_extension(flagged)))
+        assert self.kept(found) == {'translucency'}
+
+    def test_glass_keeps_the_transmission_part(self):
+        from OpenGLContext.passes import webgpuscene
+
+        found = material.omissions(self.mapping_of(glass=webgpuscene.pack_glass(transmission=0.8)))
+        assert self.kept(found) == {'transmission'}
+
+    def test_an_extension_map_keeps_the_extension_maps(self):
+        layers = material.extension_layers(['thickness'])
+        found = material.omissions(self.mapping_of(material.pack_extension(factors_of(), layers)))
+        assert self.kept(found) == {'extension maps'}
+
+    def test_a_documents_lighting_keeps_the_document_part(self):
+        from OpenGLContext.scenegraph.basenodes import Material
+        from OpenGLContext.scenegraph.drawproperties import FillStyle
+
+        phong = material.pack_extension(pbrpass.phong_factors(Material()))
+        assert self.kept(material.omissions(self.mapping_of(phong))) == {'document'}
+        hatched = material.pack_extension(factors_of(), None, FillStyle(True, 5, (0.1, 0.2, 0.3)))
+        assert self.kept(material.omissions(self.mapping_of(hatched))) == {'document'}
+        unfilled = material.pack_extension(factors_of(), None, FillStyle(False, 6, (1.0, 1.0, 1.0)))
+        assert self.kept(material.omissions(self.mapping_of(unfilled))) == {'document'}
+
+    def test_a_texture_chain_keeps_the_document_part(self):
+        layers = bytearray(self.mapping_of()[material.LAYERS_OFFSET:])
+        layers[:4] = np.array([2], np.uint32).tobytes()
+        found = material.omissions(self.mapping_of(layers=bytes(layers)))
+        assert self.kept(found) == {'document'}
+
+    def test_the_bits_are_the_shaders(self):
+        from pathlib import Path
+
+        import OpenGLContext
+
+        source = (Path(OpenGLContext.__file__).parent / 'shaders' / 'slang' / '_lit_frame.slang').read_text()
+        for name, bit in material.OMISSIONS.items():
+            constant = 'OMIT_' + name.upper().replace(' ', '_')
+            assert 'static const uint %s = %du;' % (constant, bit) in source

@@ -17,7 +17,7 @@ import numpy as np
 
 __all__ = [
     'EXTENSION_BYTES', 'EXTENSION_CHANNELS', 'FIRST_EXTENSION_CHANNEL', 'NO_EXTENSION', 'extension_images',
-    'extension_layers', 'pack_extension', 'wants_tangents', 'wire_winding',
+    'extension_layers', 'omissions', 'pack_extension', 'wants_tangents', 'wire_winding', 'OMISSIONS', 'LAYERS_OFFSET',
 ]
 
 #: The extension maps in the order the shader numbers them, which is their order in
@@ -96,6 +96,55 @@ NO_EXTENSION = pack_extension(dict(
     anisotropy_rotation=0.0, anisotropy_strength=0.0, diffuse_transmission_color=(1.0, 1.0, 1.0),
     diffuse_transmission=0.0, flags=0, phong_ambient=0.0, phong_shininess=0.0,
     multiscatter_color=(0.0, 0.0, 0.0), scatter_distance=0.0))
+
+
+#: The bits of a pipeline's ``FEATURES`` that leave a part of the lit surface out of its fragment stage (``_lit_frame.slang``'s ``OMIT_*``).
+OMISSIONS = {
+    'coat': 64, 'sheen': 128, 'anisotropy': 256, 'iridescence': 512, 'translucency': 1024, 'transmission': 2048,
+    'extension maps': 4096, 'document': 8192,
+}
+#: Where the extension block, and the texture layers after it, start in a ``Mapping`` block: after the codes, the transforms' rows and the glass.
+EXTENSION_OFFSET = 16 + 8 * 16 + 2 * 16
+LAYERS_OFFSET = EXTENSION_OFFSET + EXTENSION_BYTES
+#: The words of a ``Mapping`` block that :func:`omissions` reads, counted in 32-bit words: the glass's transmission, the extension's layer words,
+#: its rows, and the number of texture layers.
+_GLASS = 144 // 4
+_LAYER_WORDS = EXTENSION_OFFSET // 4
+_COAT, _SHEEN, _IRIDESCENCE, _ANISOTROPY, _TRANSLUCENCY, _X3D, _HATCH = (
+    _LAYER_WORDS + 4 + 4 * row for row in (0, 1, 3, 4, 5, 6, 7))
+_LAYER_COUNT = LAYERS_OFFSET // 4
+#: ``Mapping.x3d.x``'s bits that say a draw is lit by X3D's equation and that its material scatters light beneath its surface.
+_PHONG_BIT, _SCATTER_BIT = 128, 256
+
+
+def omissions(mapping: bytes) -> int:
+    """The ``OMISSIONS`` bits of the parts of the lit surface that a draw with the ``Mapping`` block ``mapping`` makes nothing of.
+
+    A part is left out where the block's factors for it are zero, which is where the shader's own arithmetic gives it nothing: a coat
+    (and retroreflection), sheen, anisotropy, iridescence, diffuse transmission with the scattering volume, the transmission of glass, the
+    extension maps, and what a document's draw has (X3D's lighting, its texture chain, hatches and unfilled polygons).
+    """
+    reals = np.frombuffer(mapping, np.float32)
+    words = np.frombuffer(mapping, np.uint32)
+    flags = int(reals[_X3D])
+    found = 0
+    if reals[_COAT] == 0.0 and reals[_COAT + 3] == 0.0:
+        found |= OMISSIONS['coat']
+    if not reals[_SHEEN:_SHEEN + 3].any():
+        found |= OMISSIONS['sheen']
+    if reals[_ANISOTROPY + 2] == 0.0:
+        found |= OMISSIONS['anisotropy']
+    if reals[_IRIDESCENCE] == 0.0:
+        found |= OMISSIONS['iridescence']
+    if reals[_TRANSLUCENCY + 3] == 0.0 and not flags & _SCATTER_BIT:
+        found |= OMISSIONS['translucency']
+    if reals[_GLASS] == 0.0:
+        found |= OMISSIONS['transmission']
+    if not (words[_LAYER_WORDS] or words[_LAYER_WORDS + 1] or words[_LAYER_WORDS + 3]):
+        found |= OMISSIONS['extension maps']
+    if not (flags & _PHONG_BIT or words[_LAYER_COUNT] or words[_LAYER_WORDS + 2] or reals[_HATCH + 3] != 0.0):
+        found |= OMISSIONS['document']
+    return found
 
 
 def wire_winding(cull: str, front_face: str) -> float:
