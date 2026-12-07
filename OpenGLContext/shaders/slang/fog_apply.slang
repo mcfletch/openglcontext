@@ -1,7 +1,10 @@
 // The fog grid over a lit frame (passes/webgpufog.py): the light scattered toward the eye and the transmittance along each pixel's
 // view ray, read from the integrated grid at the pixel's depth, and the frame's colour as the medium leaves it:
-// colour * transmittance + light.  A pixel past the grid's range continues the medium of the last slice to the surface, and a
-// pixel that shows the sky to `sky_reach` times the range.
+// colour * transmittance + light.  A pixel past the grid's range, and a pixel that shows the sky (to `sky_reach` times the range),
+// has the medium integrated to the surface in closed form (aerial_perspective, passes/atmosphere.py): the haze's radiance, read from the
+// sky's environment in the direction of the ray or taken from the medium's own colour, is scattered toward the eye, and the sun's
+// glow with it, from the last half of the grid's range on.  Where the Fog's `aerialPerspective` is 0 the medium of the last slice
+// continues to the surface instead.
 //
 // Pixels are counted from the bottom as _gbuffer_view.slang says.
 //
@@ -25,12 +28,32 @@ struct FogApply {
     float4 depths;
     // one texel of the scene
     float4 sizes;
+    // eye space to world space, for the ray's direction
+    float4x4 eye_to_world;
+    // x: the extinction beyond the grid in 1/m, y: how fast it falls above the base height in 1/m, z: the base height, w: the strength
+    float4 medium;
+    // rgb: the colour of the medium, w: 1 where the sky is read for the haze
+    float4 tint;
+    // rgb: the radiance the medium scatters evenly, w: the scale of the sky's radiance
+    float4 ambient;
+    // xyz: the direction toward the sun in eye space, w: the anisotropy of its glow
+    float4 sun;
+    // rgb: the sun's radiance times its glow, w: the level of the environment the sky is read at
+    float4 sun_light;
+    // xyz: the eye in the world
+    float4 eye_position;
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<FogApply> apply;
 // The integrated grid, and the cells of the frame's own injection, whose last slice the medium past the range continues.
 [[vk::binding(0, 2)]] StructuredBuffer<float4> integrated;
 [[vk::binding(1, 2)]] StructuredBuffer<float4> injected;
+// The frame's prefiltered environment, whose blurred levels are the haze's colour.
+[[vk::binding(2, 2)]] TextureCubeArray<float4> haze_map;
+[[vk::binding(3, 2)]] SamplerState haze_sampler;
+
+static const float BLEND_START = 0.5;
+static const float HORIZON = 0.03;
 
 float4 read_cell(StructuredBuffer<float4> buffer, int3 cell) {
     int3 size = int3(int(apply.dims.x + 0.5), int(apply.dims.y + 0.5), int(apply.dims.z + 0.5));
@@ -72,6 +95,70 @@ float4 last_slice_at(float2 position) {
     return sum;
 }
 
+// The integral of the medium's extinction along a ray from `near` to `far` metres: `extinction` at and below `base`, falling as
+// exp(-falloff (h - base)) above it, for a ray that starts at height `height` and climbs `slope` metres a metre.
+float optical_depth(float extinction, float falloff, float base, float height, float slope, float near, float far) {
+    far = max(far, near);
+    if (falloff <= 0.0) return extinction * (far - near);
+    bool flat_ray = abs(slope) < 1e-6;
+    float crossing = flat_ray ? 1e30 : (base - height) / slope;
+    bool rising = slope > 0.0;
+    float low = flat_ray ? (height > base ? near : far) : (rising ? max(near, crossing) : near);
+    float high = flat_ray ? far : (rising ? far : min(far, crossing));
+    high = max(high, low);
+    float above = high - low;
+    float below = (far - near) - above;
+    float start = max(height + slope * low - base, 0.0);
+    float x = falloff * slope * above;
+    // (1 - exp(-x)) / x, as a series where x is too small to divide by
+    float ratio = abs(x) < 1e-2 ? 1.0 - 0.5 * x + x * x / 6.0 - x * x * x / 24.0 : (1.0 - exp(-x)) / x;
+    return extinction * (below + exp(-falloff * start) * above * ratio);
+}
+
+float henyey_greenstein(float cosine, float g) {
+    float g2 = g * g;
+    return (1.0 - g2) / (4.0 * FOG_PI * pow(max(1.0 + g2 - 2.0 * g * cosine, 1e-4), 1.5));
+}
+
+// The grid's position, in cell units, of the point of the ray `ray` (one metre of depth long) at `depth` metres of depth.
+float3 grid_position(float3 ray, float depth) {
+    float4 clip = mul(apply.grid_projection, float4(ray * depth, 1.0));
+    float2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    return float3(uv * apply.dims.xy, apply.dims.z * log(max(depth, apply.depths.x) / apply.depths.x) / apply.depths.y);
+}
+
+// The light aerial perspective adds to the grid's at a pixel whose surface is `reach` metres of depth away, and the share of the
+// light behind it that the medium past the grid takes: `transmittance` goes in as the grid's at the end of its range or the
+// surface, `position`, and comes out times the transmittance past the grid.  atmosphere.composite is this in NumPy.
+float3 aerial_light(float3 ray, float stretch, float reach, float range, float start, inout float transmittance) {
+    float3 direction = normalize(ray);
+    float3 world = normalize(mul(apply.eye_to_world, float4(direction, 0.0)).xyz);
+    float exposure = apply.dims.w;
+    float3 amb = apply.ambient.rgb;
+    float3 sky = amb;
+    if (apply.tint.w > 0.5) {
+        float3 toward = world;
+        toward.y = max(toward.y, HORIZON);
+        sky = haze_map.SampleLevel(haze_sampler, float4(normalize(toward), 0.0), apply.sun_light.w).rgb * apply.ambient.w;
+    }
+    float3 source = amb + apply.medium.w * (sky - amb);
+    float distance = reach * stretch;
+    float range_distance = range * stretch;
+    float start_distance = start * stretch;
+    float t = (distance - start_distance) / max(range_distance - start_distance, 1e-6);
+    t = saturate(t);
+    float weight = t * t * (3.0 - 2.0 * t);
+    float at_start = integrated_at(grid_position(ray, start)).a;
+    float3 light = exposure * weight * (source - amb) * max(at_start - transmittance, 0.0);
+    if (reach > range) {
+        float kept = exp(-optical_depth(apply.medium.x, apply.medium.y, apply.medium.z, apply.eye_position.y, world.y, range_distance, distance));
+        float3 glow = apply.sun_light.rgb * apply.tint.rgb * henyey_greenstein(dot(apply.sun.xyz, direction), apply.sun.w);
+        light += exposure * transmittance * (source + glow) * (1.0 - kept);
+        transmittance *= kept;
+    }
+    return light;
+}
+
 [shader("fragment")]
 float4 apply_fragment(Screen input) : SV_Target {
     int2 texel = int2(input.clip.xy);
@@ -92,11 +179,15 @@ float4 apply_fragment(Screen input) : SV_Target {
     float4 fog = integrated_at(position);
     float3 light = fog.rgb;
     float transmittance = fog.a;
-    if (reach > range) {
+    float stretch = length(ray);
+    float start = BLEND_START * range;
+    if (apply.medium.w > 0.0 && reach > start) {
+        light += aerial_light(ray, stretch, reach, range, start, transmittance);
+    } else if (reach > range) {
         // Past the grid: the last slice's medium, with its light in radiance per unit of extinction, to the surface.
         float4 last = last_slice_at(position.xy);
         float extinction = max(last.a, 1e-7);
-        float kept = exp(-extinction * (reach - range) * length(ray));
+        float kept = exp(-extinction * (reach - range) * stretch);
         light += transmittance * (last.rgb / extinction) * (1.0 - kept) * apply.dims.w;
         transmittance *= kept;
     }

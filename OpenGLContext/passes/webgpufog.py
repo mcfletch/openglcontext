@@ -18,7 +18,7 @@ import numpy as np
 from vrml.x3d import binding
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import fogvolume
+from OpenGLContext.passes import atmosphere, fogvolume
 from OpenGLContext.passes.fogvolume import FogGrid, FogPlan
 from OpenGLContext.passes.webgpurays import FrameRays
 from OpenGLContext.passes.webgpurayshadows import BIAS, REACH
@@ -33,7 +33,7 @@ from OpenGLContext.scenegraph import fog as fognode
 
 log = logging.getLogger(__name__)
 
-__all__ = ['NO_FOG', 'FogSource', 'WebGPUFog', 'plan_for', 'supported', 'unsupported_reason']
+__all__ = ['NO_FOG', 'FogSource', 'WebGPUFog', 'plan_for', 'sky_for', 'supported', 'unsupported_reason']
 
 #: The fog the draws of a frame with volumetric fog are given: none.
 NO_FOG = (fognode.FOG_NONE, 0.0, (0.0, 0.0, 0.0))
@@ -48,8 +48,9 @@ _MAP_GROUP = (BindingLayout(0, BindingKind.UNIFORM, _COMPUTE), BindingLayout(1, 
               BindingLayout(2, BindingKind.COMPARISON_SAMPLER, _COMPUTE), BindingLayout(3, BindingKind.DEPTH_CUBE_ARRAY, _COMPUTE))
 #: The frame's depth, which the inject pass limits its cells by.
 _DEPTH_GROUP = (BindingLayout(0, BindingKind.DEPTH_TEXTURE, _COMPUTE),)
-#: The apply pass's group 2: the integrated cells and the cells of the frame.
-_APPLY_GROUP = (BindingLayout(0, BindingKind.STORAGE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.STORAGE, ShaderStages.FRAGMENT))
+#: The apply pass's group 2: the integrated cells and the cells of the frame, then the environment the haze is read from and its sampler.
+_APPLY_GROUP = (BindingLayout(0, BindingKind.STORAGE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.STORAGE, ShaderStages.FRAGMENT),
+                BindingLayout(2, BindingKind.TEXTURE_CUBE_ARRAY, ShaderStages.FRAGMENT), BindingLayout(3, BindingKind.SAMPLER, ShaderStages.FRAGMENT))
 #: The bytes of a cell: four floats.
 _CELL_BYTES = 16
 _GROUP = 8
@@ -61,12 +62,14 @@ class FogSource(NamedTuple):
     """What the visibility of a light in the grid is read from: the frame's ray scene, or its shadow maps (the ``Shadows`` block, the depth array and the cubes).
 
     ``settling`` says the ray scene is still being built, so that what its rays meet is incomplete and the cells it lights
-    are not kept for the frames after it.
+    are not kept for the frames after it.  ``environment`` is what :class:`~OpenGLContext.passes.atmosphere.SkyLight` describes.
     """
 
     rays: Optional[FrameRays] = None
     shadows: Optional[tuple[bytes, Texture, Texture]] = None
     settling: bool = False
+    #: The frame's prefiltered environment cubes and their sampler, which the haze beyond the grid is read from.
+    environment: Optional[tuple[Texture, Sampler]] = None
 
 
 def unsupported_reason(device: Device) -> Optional[str]:
@@ -81,13 +84,28 @@ def supported(device: Device) -> bool:
     return unsupported_reason(device) is None
 
 
+def sky_for(probe: Optional[Any], walked: Any, context: Any) -> atmosphere.SkyLight:
+    """The sky the haze is read from in a frame lit by ``probe``: its environment where it is not the studio, drawn at the bound HDRBackground's exposure.
+
+    A frame with no probe, or the built-in studio, has no sky of its own and the haze takes the medium's own colour.
+    """
+    if probe is None or probe.studio:
+        return atmosphere.NO_SKY
+    path = binding.current_path([p for _n, p in walked.backgrounds])
+    drawn = getattr(path[-1], 'exposure', 1.0) if path is not None and hasattr(path[-1], 'setImage') else 1.0
+    scale = float(drawn) * float(getattr(context, 'gltf_exposure', 1.0))
+    return atmosphere.sky_of(True, scale, min(atmosphere.HAZE_LOD, probe.max_lod))
+
+
 def plan_for(context: Any, device: Device, walked: Any, rows: np.ndarray, headlight: bool, casting: int,
-             exposure: float, model_view: np.ndarray, projection: np.ndarray, drawn: np.ndarray, more: Optional[np.ndarray] = None) -> Optional[FogPlan]:
+             exposure: float, model_view: np.ndarray, projection: np.ndarray, drawn: np.ndarray, more: Optional[np.ndarray] = None,
+             sky: atmosphere.SkyLight = atmosphere.NO_SKY) -> Optional[FogPlan]:
     """The fog of the frame being planned, or None where it has none: the option is off, the device cannot run it or no Fog is bound.
 
     ``walked`` is the walk of the scene, ``rows`` the frame's lamps in the light buffer (``headlight`` whether the last is the headlight),
     ``more`` the rows that follow them there (the emissive shapes') and ``casting`` a bit for each lamp that has a ray of its own.
     ``model_view`` and ``projection`` are the camera's, with no jitter, and ``drawn`` the projection the frame is drawn with.
+    ``sky`` is the environment the haze beyond the grid is read from (:func:`sky_for`).
     """
     if not renderoptions.flag(context, 'volumetricFog', renderoptions.env_flag_once('OPENGLCONTEXT_VOLUMETRIC_FOG', False)):
         return None
@@ -102,7 +120,7 @@ def plan_for(context: Any, device: Device, walked: Any, rows: np.ndarray, headli
         return None
     return FogPlan(medium, fogvolume.grid_of(context), density, fogvolume.fog_lights(rows, headlight, casting, more),
                    exposure, np.asarray(model_view, dtype=np.float64),
-                   np.asarray(projection, dtype=np.float64), np.asarray(drawn, dtype=np.float64))
+                   np.asarray(projection, dtype=np.float64), np.asarray(drawn, dtype=np.float64), sky)
 
 
 class WebGPUFog:
@@ -121,6 +139,7 @@ class WebGPUFog:
         self._compose = ScreenPass(device, 'fog_apply', 'apply_fragment', (_FORMAT,), (COLOUR, DEPTH), fogvolume.APPLY_BYTES, further=_APPLY_GROUP)
         self._groups: dict[tuple[Any, ...], BindGroup] = {}
         self._corrected: Optional[Texture] = None
+        self._blank: Optional[tuple[Texture, Sampler]] = None
         #: The camera of the frame before, row-vector model-view times projection, where its cells are still the grid's.
         self._previous: Optional[np.ndarray] = None
         #: Whether the cells of the frame before were lit with a complete ray scene, so that the frame after may blend into them.
@@ -188,6 +207,14 @@ class WebGPUFog:
             self._pipeline(False), 1, [BufferBinding(0, self._shadows, size=SHADOWS_BYTES), TextureBinding(1, maps),
                                        SamplerBinding(2, sampler), TextureBinding(3, cubes)]))
 
+    def _stand_in(self) -> tuple[Texture, Sampler]:
+        """A one-texel cube and a sampler, for a frame with no environment: the shader reads them only where the plan has a sky."""
+        if self._blank is None:
+            from OpenGLContext.passes import webgpuibl  # noqa: PLC0415 kept with its use
+
+            self._blank = (webgpuibl.dummy_probe_textures(self._device)[0], self._device.create_sampler(filter='linear', wrap='clamp'))
+        return self._blank
+
     def _group(self, key: tuple[Any, ...], make: Any) -> BindGroup:
         found = self._groups.get(key)
         if found is None:
@@ -237,7 +264,9 @@ class WebGPUFog:
             encoder.set_pipeline(self._integrator())
             encoder.set_bind_group(0, integrate_cells)
             encoder.dispatch(groups[0], groups[1], 1)
-        composed = self._group(('compose', self._ping), lambda: self._compose.group([BufferBinding(0, integrated), BufferBinding(1, written)]))
+        environment = source.environment or self._stand_in()
+        composed = self._group(('compose', self._ping, environment[0], environment[1]), lambda: self._compose.group([
+            BufferBinding(0, integrated), BufferBinding(1, written), TextureBinding(2, environment[0]), SamplerBinding(3, environment[1])]))
         self._compose.run(frame, (corrected,), fogvolume.apply_block(plan, (scene.width, scene.height)), (scene, depth), further=composed)
         if timer is not None and stamped:
             frame.stamp(timer, 1)

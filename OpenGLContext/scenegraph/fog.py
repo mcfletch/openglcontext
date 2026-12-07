@@ -88,6 +88,26 @@ class FogCurve(object):
         return (red, green, blue)
 
 
+class Aerial(NamedTuple):
+    """How the medium looks beyond the froxel grid (:mod:`OpenGLContext.passes.atmosphere`): the fields of a Fog that set aerial perspective."""
+
+    #: The share of the haze's radiance, from the sky or from the medium's own colour, that the medium beyond the grid scatters
+    #: toward the eye; 0 continues the last slice of the grid instead.
+    strength: float = 1.0
+    #: A multiple of the extinction beyond the grid.
+    distance_scale: float = 1.0
+    #: Whether the haze takes its colour from the sky's radiance in the direction of the ray, and not from the medium.
+    from_sky: bool = True
+    #: A multiple of the light of the brightest directional light scattered toward the eye beyond the grid.
+    sun_glow: float = 1.0
+    #: The Henyey-Greenstein anisotropy of the sun's glow, 0 to 0.99.
+    sun_anisotropy: float = 0.8
+
+
+#: The values ``hazeSource`` takes: the sky's radiance, or the medium's own colour and ambient radiance.
+HAZE_SOURCES = ('sky', 'color')
+
+
 class VolumetricMedium(NamedTuple):
     """What volumetric fog scatters in: extinction in 1/m, scattering colour, anisotropy, ambient radiance, falloff in 1/m above a height in m."""
 
@@ -97,6 +117,8 @@ class VolumetricMedium(NamedTuple):
     ambient: float
     height_falloff: float
     base_height: float
+    #: The medium beyond the grid.
+    aerial: Aerial = Aerial()
 
 
 class Fog(FogCurve, basenodes.Fog):
@@ -129,6 +151,19 @@ class Fog(FogCurve, basenodes.Fog):
     heightFalloff = field.newField('heightFalloff', 'SFFloat', 1, 0.0)
     #: The height the medium has its full extinction at and below, along the up axis (y).
     baseHeight = field.newField('baseHeight', 'SFFloat', 1, 0.0)
+    #: Aerial perspective, 0 and up: how much of the haze's radiance the medium scatters toward the eye beyond the volumetric
+    #: grid, and in the last half of its range, where the grid hands over to it. Distant surfaces take on the haze's colour as the
+    #: medium's optical depth to them grows. 0 continues the grid's last slice to the surface.
+    aerialPerspective = field.newField('aerialPerspective', 'SFFloat', 1, 1.0)
+    #: A multiple of the medium's extinction beyond the grid, 0 and up: above 1 hazes the distance faster than the near air.
+    aerialDistanceScale = field.newField('aerialDistanceScale', 'SFFloat', 1, 1.0)
+    #: Where the haze's radiance comes from: ``sky`` takes the radiance of the environment in the direction of the ray, blurred and
+    #: held at or above the horizon, and ``color`` takes ``color`` times ``ambientIntensity``, as the grid's cells are lit.
+    hazeSource = field.newField('hazeSource', 'SFString', 1, 'sky')
+    #: A multiple of the light the brightest directional light scatters toward the eye through the medium beyond the grid, 0 and up.
+    sunGlow = field.newField('sunGlow', 'SFFloat', 1, 1.0)
+    #: The Henyey-Greenstein anisotropy of the sun's glow, 0 to 0.99: the nearer 1, the tighter the glow about the sun.
+    sunGlowAnisotropy = field.newField('sunGlowAnisotropy', 'SFFloat', 1, 0.8)
 
     UI_HINTS = {
         'color': {'label': 'Colour'},
@@ -141,6 +176,11 @@ class Fog(FogCurve, basenodes.Fog):
         'ambientIntensity': {'label': 'Ambient light', 'minimum': 0.0, 'maximum': 10.0, 'step': 0.05},
         'heightFalloff': {'label': 'Height falloff (1/m)', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.005},
         'baseHeight': {'label': 'Base height (m)', 'step': 1.0},
+        'aerialPerspective': {'label': 'Aerial perspective', 'minimum': 0.0, 'maximum': 2.0, 'step': 0.05},
+        'aerialDistanceScale': {'label': 'Distance haze scale', 'minimum': 0.0, 'maximum': 8.0, 'step': 0.1},
+        'hazeSource': {'label': 'Haze colour from', 'options': HAZE_SOURCES, 'optionLabels': ('The sky', 'The fog colour')},
+        'sunGlow': {'label': 'Sun glow', 'minimum': 0.0, 'maximum': 4.0, 'step': 0.05},
+        'sunGlowAnisotropy': {'label': 'Sun glow tightness', 'minimum': 0.0, 'maximum': 0.99, 'step': 0.05},
     }
 
     def volumetricMedium(self, matrix: Any) -> Optional[VolumetricMedium]:
@@ -162,7 +202,17 @@ class Fog(FogCurve, basenodes.Fog):
         base = float(np.asarray(matrix, dtype='d')[3, 1]) + float(self.baseHeight) * scale
         return VolumetricMedium(
             extinction, self._color(), min(max(float(self.anisotropy), -0.99), 0.99), max(float(self.ambientIntensity), 0.0),
-            max(float(self.heightFalloff), 0.0) / max(scale, 1e-9), base)
+            max(float(self.heightFalloff), 0.0) / max(scale, 1e-9), base, self.aerial())
+
+    def aerial(self) -> Aerial:
+        """The fields of the medium beyond the grid, each held to the range it is defined over; a non-finite value is the field's default."""
+        defaults = Aerial()
+        return Aerial(
+            _finite(self.aerialPerspective, defaults.strength, 0.0, 8.0),
+            _finite(self.aerialDistanceScale, defaults.distance_scale, 0.0, 64.0),
+            str(self.hazeSource).lower() != 'color',
+            _finite(self.sunGlow, defaults.sun_glow, 0.0, 16.0),
+            _finite(self.sunGlowAnisotropy, defaults.sun_anisotropy, 0.0, 0.99))
 
 
 class LocalFog(FogCurve, x3d.LocalFog):
@@ -174,6 +224,12 @@ class LocalFog(FogCurve, x3d.LocalFog):
     """
 
     PROTO = 'LocalFog'
+
+
+def _finite(value: Any, fallback: float, low: float, high: float) -> float:
+    """``value`` held between ``low`` and ``high``, or ``fallback`` where it is not a finite number."""
+    number = float(value)
+    return min(max(number, low), high) if np.isfinite(number) else fallback
 
 
 def _scale_of(matrix: Any) -> float:

@@ -17,12 +17,13 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import webgpulights, webgpuscene
+from OpenGLContext.passes import atmosphere, webgpulights, webgpuscene
+from OpenGLContext.passes.atmosphere import NO_SKY, SkyLight
 from OpenGLContext.scenegraph.fog import VolumetricMedium
 
 __all__ = [
     'APPLY_BYTES', 'DEFAULT_COLUMNS', 'DEFAULT_RANGE', 'DEFAULT_ROWS', 'DEFAULT_SLICES', 'HISTORY_WEIGHT', 'MAX_FOG_LIGHTS', 'MOST_CELLS', 'NEAR', 'PARAMS_BYTES',
-    'NO_ORIGIN', 'SKY_REACH', 'TRACED_LIGHTS', 'FogGrid', 'FogLights', 'FogPlan', 'apply_block', 'fog_lights', 'grid_of', 'jitter', 'params_block',
+    'NO_ORIGIN', 'SKY_REACH', 'TRACED_LIGHTS', 'FogGrid', 'FogLights', 'FogPlan', 'apply_block', 'atmosphere_of', 'fog_lights', 'grid_of', 'jitter', 'params_block',
     'traced_mask',
 ]
 
@@ -47,8 +48,8 @@ TRACED_LIGHTS = 4
 PARAMS_BYTES = 3 * 64 + 7 * 16 + 16 + MAX_FOG_LIGHTS * 4 + MAX_FOG_LIGHTS * 96
 #: The origin of a light that is not a row of the frame's lamps, such as an emissive shape's: it has no shadow map.
 NO_ORIGIN = 0xFFFFFFFF
-#: The bytes of the apply pass's block: two matrices and three vectors.
-APPLY_BYTES = 2 * 64 + 3 * 16
+#: The bytes of the apply pass's block: two matrices and three vectors, then the aerial perspective's (:data:`~OpenGLContext.passes.atmosphere.BLOCK_BYTES`).
+APPLY_BYTES = 2 * 64 + 3 * 16 + atmosphere.BLOCK_BYTES
 _LIGHT_BYTES = 96
 #: The column of a light's row that is 1 for a light whose shadow is sampled.
 _SAMPLED = 22
@@ -166,6 +167,8 @@ class FogPlan(NamedTuple):
     model_view: np.ndarray
     projection: np.ndarray
     drawn: np.ndarray
+    #: The sky the haze beyond the grid is read from.
+    sky: SkyLight = NO_SKY
 
 
 def params_block(plan: FogPlan, previous: Optional[np.ndarray], frame: int, reach: tuple[float, float], history: float) -> bytes:
@@ -203,10 +206,20 @@ def params_block(plan: FogPlan, previous: Optional[np.ndarray], frame: int, reac
     return block
 
 
+def atmosphere_of(plan: FogPlan) -> atmosphere.Atmosphere:
+    """The medium of ``plan`` as aerial perspective reads it: its extinction scaled by the frame's density."""
+    medium = plan.medium
+    red, green, blue = (float(c) for c in medium.color)
+    shine = medium.ambient
+    return atmosphere.Atmosphere(medium.extinction * plan.density, medium.height_falloff, medium.base_height,
+                                 (red * shine, green * shine, blue * shine), (red, green, blue), medium.aerial)
+
+
 def apply_block(plan: FogPlan, size: tuple[int, int]) -> bytes:
     """The block of the pass that composites the fog over a frame of ``size`` pixels.
 
-    The matrices are the projection the frame was drawn with, inverted, and the projection the grid is laid over.
+    The matrices are the projection the frame was drawn with, inverted, and the projection the grid is laid over.  The aerial
+    perspective's words follow (:func:`~OpenGLContext.passes.atmosphere.apply_block`).
     """
     grid = plan.grid
     block = (webgpuscene.matrix_bytes(np.linalg.inv(np.asarray(plan.drawn, dtype=np.float64)))
@@ -215,6 +228,7 @@ def apply_block(plan: FogPlan, size: tuple[int, int]) -> bytes:
                  (grid.columns, grid.rows, grid.slices, plan.exposure),
                  (NEAR, grid.log_ratio, grid.range, SKY_REACH),
                  (1.0 / size[0], 1.0 / size[1], 0.0, 0.0),
-             ], dtype=np.float32).tobytes())
+             ], dtype=np.float32).tobytes()
+             + atmosphere.apply_block(atmosphere_of(plan), plan.sky, atmosphere.sun_of(plan.lights.rows), np.linalg.inv(np.asarray(plan.model_view, dtype=np.float64))))
     assert len(block) == APPLY_BYTES
     return block
