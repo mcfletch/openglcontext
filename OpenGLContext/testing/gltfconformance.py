@@ -23,9 +23,9 @@ __all__ = ['WAIVERS', 'TOLERANCES', 'VULKAN_TOLERANCES', 'waiver', 'tolerance_fo
 #: and never fails. Keyed by scene name, valued by the reason.
 WAIVERS: dict[str, str] = {
     'ScatteringSkull':
-        'full volumetric subsurface scattering (KHR_materials_volume scatter) is '
-        'not implemented; the skull renders as translucent bone via '
-        'KHR_materials_diffuse_transmission, not true SSS.',
+        'the baseline is desktop GL\'s translucent bone: KHR_materials_diffuse_transmission and the '
+        'volume\'s absorption, with none of the subsurface scatter KHR_materials_volume_scatter asks for. '
+        'A view drawn with the scatter differs from it by that light.',
     'USDShaderBallForGltf':
         'nested-shell (multi-layer) transmission is not implemented; the outer '
         'shell does not refract through the inner layers as the reference does.',

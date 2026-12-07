@@ -7022,7 +7022,7 @@ fn shade_0( _S434 : VertexOutput_0,  _S435 : bool,  _S436 : bool) -> vec4<f32>
     var color_46 : vec3<f32> = sheen_sum_0 + spec_1 + emitted_1;
     if(volume_scatter_0)
     {
-        color_44 = color_46 + subsurface_light_0(multiscatter_3, translucency_tint_0, _S434.eye_0, mapping_0.scatter_0.w) * _S512 * vec3<f32>((1.0f - coat_1 * (0.03999999910593033f + 0.95999997854232788f * pow(clamp(1.0f - nc_dot_v_0, 0.0f, 1.0f), 5.0f)))) * vec3<f32>((1.0f - iridescence_1)) * vec3<f32>((1.0f - mapping_0.glass_0.x * _S530));
+        color_44 = color_46 + subsurface_light_0(multiscatter_3, translucency_tint_0 * multiscatter_3 / max(single_scatter_0, vec3<f32>(0.00100000004749745f)), _S434.eye_0, mapping_0.scatter_0.w) * _S512 * vec3<f32>((1.0f - coat_1 * (0.03999999910593033f + 0.95999997854232788f * pow(clamp(1.0f - nc_dot_v_0, 0.0f, 1.0f), 5.0f)))) * vec3<f32>((1.0f - iridescence_1)) * vec3<f32>((1.0f - mapping_0.glass_0.x * _S530));
     }
     else
     {
@@ -8644,7 +8644,7 @@ fn shade_1( _S585 : VertexOutput_0,  _S586 : bool,  _S587 : u32,  _S588 : bool) 
     var color_50 : vec3<f32> = sheen_sum_2 + spec_4 + emitted_3;
     if(volume_scatter_1)
     {
-        color_48 = color_50 + subsurface_light_0(multiscatter_5, translucency_tint_1, _S585.eye_0, mapping_0.scatter_0.w) * _S664 * vec3<f32>((1.0f - coat_3 * (0.03999999910593033f + 0.95999997854232788f * pow(clamp(1.0f - nc_dot_v_1, 0.0f, 1.0f), 5.0f)))) * vec3<f32>((1.0f - iridescence_2)) * vec3<f32>((1.0f - mapping_0.glass_0.x * _S682));
+        color_48 = color_50 + subsurface_light_0(multiscatter_5, translucency_tint_1 * multiscatter_5 / max(single_scatter_2, vec3<f32>(0.00100000004749745f)), _S585.eye_0, mapping_0.scatter_0.w) * _S664 * vec3<f32>((1.0f - coat_3 * (0.03999999910593033f + 0.95999997854232788f * pow(clamp(1.0f - nc_dot_v_1, 0.0f, 1.0f), 5.0f)))) * vec3<f32>((1.0f - iridescence_2)) * vec3<f32>((1.0f - mapping_0.glass_0.x * _S682));
     }
     else
     {
