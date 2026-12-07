@@ -1868,8 +1868,8 @@ volume, and from the environment, in the colour channels, and the distance in fr
 light scattered many times leaves the back lobes (``back_share``).  The colour passes read the buffer texel by texel
 (``textureLoad``, as GL's buffer is read with nearest filtering) at the 55 golden-angle offsets of
 ``scatter.scatter_samples`` (the uniform of ``webgpuscatter.samples_block``), weighting each by the Burley profile over the
-distance between the two points (``subsurface_light``) and adding the result, tinted by the diffuse transmission colour, to
-the lit colour.  The blended draws, the pick draws and the scatter pass itself read an empty buffer, so a scattering material
+distance between the two points (``subsurface_light``) and adding the result, tinted by the diffuse transmission colour and by
+the multiscatter colour over the single-scatter albedo the buffer was written with, to the lit colour.  The blended draws, the pick draws and the scatter pass itself read an empty buffer, so a scattering material
 that blends gets no subsurface light, as on GL.  The buffer is bound at binding 6 of group 3 and the samples at binding 7; the
 retroreflection and multiscatter maps are layers 14 and 16 of the extension array, five bits a layer in the block's three
 layer words.

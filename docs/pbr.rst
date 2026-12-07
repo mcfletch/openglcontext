@@ -607,7 +607,9 @@ from behind, and each fragment's distance from the eye
 (:mod:`~OpenGLContext.passes.scatter`). Each of their fragments then reads 55
 samples of that buffer around it and adds them, weighted by the Burley
 diffusion profile over the distance between the two points, times
-``diffuseTransmissionColor``. The profile reaches ``attenuationDistance``
+``diffuseTransmissionColor`` and ``multiscatterColor`` over the single-scatter
+albedo the buffer was written with, so that light leaving a thick medium has
+its ``multiscatterColor``. The profile reaches ``attenuationDistance``
 times ``multiscatterColor`` in each channel, so a scattering material wants a
 ``VolumeMaterialExtension`` with a distance set. The light scattered many
 times leaves the back lobes. Samples are taken from any scattering shape the

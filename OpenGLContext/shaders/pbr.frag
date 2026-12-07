@@ -1647,7 +1647,7 @@ void shadeFragment() {
 #if PBR_EXT_TEXTURES
         if (hasTransmissionMap) scatterTransmission *= texture(transmissionMap, uvFor(CH_TRANSMISSION)).r;
 #endif
-        color += subsurfaceLight(multiscatter, diffuseTransColor) * (1.0 - metallic)
+        color += subsurfaceLight(multiscatter, diffuseTransColor * multiscatter / max(singleScatter, vec3(1e-3))) * (1.0 - metallic)
                * (1.0 - ccFactorEff * F_Schlick(NcdotV, 0.04)) * (1.0 - iridescenceEff)
                * (1.0 - scatterTransmission);
     }
