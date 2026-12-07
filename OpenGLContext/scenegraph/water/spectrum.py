@@ -1,9 +1,8 @@
 """The wave field of open water: a spectrum of many waves, in NumPy.
 
-Water is not three sine waves.  A few waves crossing make a lattice that comes
-back to itself within a few hundred metres; a sea is the sum of waves of every
-length running in a range of directions, and no two of them have a length that
-divides another.  The field here is two such sums.
+A sea is the sum of waves of every length running in a range of directions,
+and no two of them have a length that divides another, so its surface does not
+repeat.  The field here is two such sums.
 
 **The swell** is :data:`SWELL_COUNT` waves a vertex shader can carry.  Their
 wavelengths run from 2.5 times the style's ``wavelength`` down to 0.7 of it,
@@ -25,8 +24,7 @@ read per pixel.  They run from 2 to 0.3 times the style's ``ripple``, over the
 whole compass, at a strength that drifts with the gusts.
 
 Both sums are read from tables of constants (:data:`SWELL` and :data:`DETAIL`)
-that the shaders carry as literals, so a table entry is a number in four
-languages and ``python -m OpenGLContext.scenegraph.water`` writes
+that the shaders carry as literals, so a table entry is one number in NumPy, GLSL and Slang, and ``python -m OpenGLContext.scenegraph.water`` writes
 them.  Everything else -- amplitudes, wavelengths, headings, phases -- follows
 from the style's fields, so the shaders and this module give the same field.
 Phases come from the table and the style's ``seed``, and a style is the same
@@ -43,7 +41,7 @@ from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
-__all__ = ['FULL_SAMPLES', 'LEAST_SAMPLES', 'carried', 'DETAIL', 'DETAIL_COUNT', 'DETAIL_PHASE', 'Swell', 'SWELL', 'SWELL_COUNT', 'SWELL_GAIN', 'SWELL_SLOPES', 'CREST_LIMIT',
+__all__ = ['FULL_SAMPLES', 'LEAST_SAMPLES', 'carried', 'DETAIL', 'DETAIL_COUNT', 'Swell', 'SWELL', 'SWELL_COUNT', 'SWELL_GAIN', 'SWELL_SLOPES', 'CREST_LIMIT',
            'components', 'detail_slope', 'fold', 'glsl_tables', 'heading', 'height', 'normal', 'point', 'sheet_normal', 'slang_tables', 'write_tables']
 
 TWO_PI = 2.0 * np.pi
@@ -125,9 +123,6 @@ DETAIL = _detail_table()
 #: The sum of ``share / ratio`` of the swell, which the amplitude and the wavelength make the steepest slope of the surface:
 #: ``SWELL_GAIN * amplitude * 2 pi / wavelength * SWELL_SLOPES``.  The crest's bound is made from it.
 SWELL_SLOPES = float(np.sum(SWELL[:, 2] / SWELL[:, 0]))
-
-#: The detail's phases, as a column of its own for the shaders' benefit.
-DETAIL_PHASE = DETAIL[:, 3]
 
 #: The phase the style's ``seed`` adds to wave ``i``: a turn of ``fract(seed * _SEED_MIX * (i + 1))``.
 _SEED_MIX = 0.3247179572447460
