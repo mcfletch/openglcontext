@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from collections.abc import Iterator
 from typing import Any, Optional
 
+from OpenGLContext import renderoptions
 from OpenGLContext.loaders import resolver
 
 
@@ -493,10 +494,16 @@ def find_parthenon(start: Optional[str] = None) -> Optional[str]:
     """Absolute path to a local Parthenon ``.glb``, or None if not present.
 
     Looked up relative to the OpenGLContext repo root so the demo/regression
-    tools find the sibling ``parthenon`` project without configuration.
+    tools find the sibling ``parthenon`` project without configuration. A
+    checkout that is not beside that project, a git worktree for one, names
+    the file in ``OPENGLCONTEXT_PARTHENON``; a search from `start` reads only
+    the directories beside it.
     """
     import os
     if start is None:
+        named = renderoptions.env_text('OPENGLCONTEXT_PARTHENON')
+        if named and os.path.exists(named):
+            return os.path.abspath(named)
         # .../OpenGLContext/loaders/gltf_demos.py -> repo root is three up.
         start = os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(__file__))))
