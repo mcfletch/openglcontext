@@ -414,8 +414,8 @@ open end is lit warm by the paving, and green by the lawn where the lawn is in i
 environment's diffuse light: the lower half of the panorama, a flat blue-grey, scaled by occlusion.
 
 Drawn at 1920 by 1080 in the three views of the figure, the picture with the bounce light on differs from the reference by a mean of 6, 5
-and 6 levels of 255, and the picture without it by 36, 27 and 22. The frames' means fall from 86, 86 and 85 without the bounce light to 53, 56 and 65 with
-it and 51, 60 and 70 in the reference: where the sky is hidden by the deck the light is less than the environment's, and where the sunlit paving
+and 6 levels of 255, and the picture without it by 36, 27 and 22. The frames' means fall from 86, 86 and 88 without the bounce light to 53, 56 and 68 with
+it and 52, 60 and 73 in the reference: where the sky is hidden by the deck the light is less than the environment's, and where the sunlit paving
 or the lawn is in view of the underside it is more and takes their colour. In the view the test holds, from the sunlit edge of the shade looking up and east
 at the underside, the upper rows are at least 12 per cent brighter than without, with a red over blue ratio at least 1.3 times as
 high, and fall off into the shade faster than the even light without it (``tests/unit/test_showcase_bridge.py``, on a device with ray tracing).
@@ -485,18 +485,18 @@ path for a still, ``--loop`` repeats a path.
      - The exposure the frame is tone mapped at.
    * - ``--no-rays``, ``--no-fog``, ``--no-traffic``, ``--omit``
      -
-     - As ``oglc-showcase`` (``--omit`` takes ``people``, ``skyline``, ``palms``, ``highway``).
+     - As ``oglc-showcase`` (``--omit`` takes ``people``, ``skyline``, ``palms``, ``highway``, ``flora``, ``dress``, ``facades`` and ``films``).
 
-``Bridge`` (``OpenGLContext/bin/showcase/bridge.py``) holds no GL and builds in about 35 seconds at ``--detail 1``; ``--detail 0.5`` halves
+``Bridge`` (``OpenGLContext/bin/showcase/bridge.py``) holds no GL and builds in about 30 seconds at ``--detail 1``; ``--detail 0.5`` halves
 the resolution of the maps and builds in 20.
 
 Cost
 ----
 
 At 3840 by 2160 drawn from 1920 by 1080 (``temporalAA='taau'``, ``renderScale=0.5``) on a Radeon 8060S through Mesa, with the defaults of
-the command (traced shadows, reflections, occlusion, water and bounce light, volumetric fog, bloom), each camera path played for 450 frames with
+the command (traced shadows, reflections, occlusion, water and bounce light, volumetric fog, bloom), each of the five camera paths played for 450 frames with
 the camera moving at the path's pace along it, in one process that held the card (``flock``). The frame is the time between two
-frames; the second table is the card's time by pass, measured with timestamps around each pass over 90 frames spread along the path, which
+frames; the last column is the card's time by pass, measured with timestamps around each pass over 30 frames spread along the path, which
 serialise the passes, in milliseconds, medians.
 
 .. list-table::
@@ -511,102 +511,116 @@ serialise the passes, in milliseconds, medians.
      - Passes' sum (ms)
    * - ``underpass``
      - all
-     - 24.9
-     - 40.2
-     - 35.7
-     - 19.7
+     - 24.8
+     - 40.3
+     - 41.4
+     - 24.3
    * - ``underpass``
      - no bounce light
-     - 19.3
-     - 51.7
-     - 24.0
-     - 12.9
+     - 17.4
+     - 57.3
+     - 27.5
+     - 16.5
    * - ``quay``
      - all
-     - 27.4
-     - 36.5
-     - 39.1
-     - 27.1
+     - 32.8
+     - 30.5
+     - 45.1
+     - 29.0
    * - ``quay``
      - no bounce light
-     - 19.9
-     - 50.3
-     - 30.3
-     - 15.1
+     - 26.6
+     - 37.6
+     - 39.4
+     - 22.0
    * - ``rise``
      - all
      - 25.8
      - 38.8
-     - 57.8
-     - 27.5
+     - 41.5
+     - 24.8
    * - ``rise``
      - no bounce light
-     - 17.3
-     - 57.9
+     - 20.1
+     - 49.8
+     - 29.0
+     - 16.2
+   * - ``canal``
+     - all
+     - 33.2
+     - 30.1
+     - 46.3
+     - 29.8
+   * - ``canal``
+     - no bounce light
+     - 26.5
+     - 37.7
+     - 39.3
+     - 22.1
+   * - ``lawn``
+     - all
+     - 30.2
+     - 33.1
+     - 43.5
+     - 25.2
+   * - ``lawn``
+     - no bounce light
      - 24.1
-     - 14.4
-   * - ``underpass``, ``quay``, ``rise``
-     - no rays (shadow maps, no traced reflections, occlusion, water or bounce light)
-     - 24.1, 28.6, 37.5
-     - 41.4, 35.0, 26.7
-     - 31.8, 34.8, 45.6
-     - 9.3, 11.5, 10.3
+     - 41.5
+     - 33.7
+     - 17.3
+
+The same paths drawn by the first version of ``oglc-bridge`` (a scene of boxes with flat textures, with the same lights and options), measured in the same interval:
 
 .. list-table::
    :widths: auto
    :header-rows: 1
 
-   * - Pass (ms)
+   * - Mean frame (ms)
      - ``underpass``
      - ``quay``
      - ``rise``
-   * - bounce light (rays, links, guide, resolve)
-     - 5.0
-     - 5.2
-     - 6.0
-   * - lit surfaces
-     - 3.5
-     - 4.5
-     - 4.9
-   * - traced water
-     - 1.0
-     - 4.7
-     - 2.6
-   * - traced shadows
-     - 1.5
-     - 3.2
-     - 2.0
-   * - traced reflections and screen-space reflections
-     - 1.8
-     - 2.1
-     - 2.1
-   * - ambient occlusion
-     - 2.2
-     - 2.2
-     - 2.5
-   * - bloom
-     - 2.4
-     - 2.4
-     - 2.5
-   * - fog
-     - 1.3
-     - 1.3
-     - 1.3
-   * - temporal resolve
-     - 1.1
-     - 1.1
-     - 1.2
-   * - all of the card's passes
-     - 19.7
-     - 27.1
-     - 27.5
+     - ``canal``
+     - ``lawn``
+   * - the scene of the first version of ``oglc-bridge``, all features
+     - 22.4
+     - 27.2
+     - 24.1
+     - 28.8
+     - 25.7
+   * - this scene, all features
+     - 24.8
+     - 32.8
+     - 25.8
+     - 33.2
+     - 30.2
+   * - the first version, no bounce light
+     - 16.2
+     - 22.4
+     - 17.3
+     - 22.8
+     - 19.3
+   * - this scene, no bounce light
+     - 17.4
+     - 26.6
+     - 20.1
+     - 26.5
+     - 24.1
 
-The scene does not reach 60 frames a second at this size, nor a 99th percentile of 33 ms on every path. The bounce light adds 5 to 6 ms of the card's
-time and 5.6 to 8.5 ms to the frame. With it off the frame (17 to 20 ms) is 3 to 6 ms longer than the sum of the card's passes, so the card waits for the processor;
-with shadow maps in place of traced shadows the card has 9 to 12 ms to do and the frame is 24 to 38 ms, so the processor's recording of the shadow cascades is the
-cost there. The water costs 4.7 ms where the canal fills the lower third of the frame, since its pass shades every pixel of the sheet at the frame's full
-size. The means of a second run of the default features were within 1.3 ms of the first on every path. The 99th percentile of ``rise`` is the spike of a few frames in one run (33.9 ms in
-another), and each run has one frame of 320 to 440 ms, after the first ten, that the means and percentiles include; its cause was not found.
+The scene is 2 to 6 ms (14 per cent on average) slower than the first version's with every feature on and 1 to 4 ms with the bounce light off,
+and none of the paths reaches 60 frames a second at this size or a 99th percentile of 33 ms. The bounce light costs 6 to 7 ms of the frame in both scenes. The card's
+passes that grow with the scene's content are the bounce light's rays (1.4 to 2.1 ms), the traced reflections (0.5 to 1.4 ms), the lit surfaces (0.5 to 1.1 ms) and, where the canal
+fills the lower third of the frame (``quay``, ``canal``), the traced water (1.7 to 2.0 ms), whose reflections meet a richer scene and whose surface carries the films.
+
+The shapes that were added, each left out with ``--omit``, change the card's time by about this much, as the median of the passes' sum on the paths where the runs stayed steady
+(``underpass``, ``rise``, ``lawn``): ``flora`` (shrubs, hedges and tufts; 175,000 triangles in 280 shapes) 0 to 4 ms, following the number of tufts in view; ``dress`` (girders, trays, decals,
+steps, boats, a barge and rafts) 2 to 3 ms; ``facades`` (the built walls of the front rows, about 440,000 triangles in 470 shapes) 2 to 3 ms; and ``films`` (the water's oil, litter and foam)
+0.3 to 0.5 ms of the water pass where the canal is small in the frame and 2.8 ms where it fills a third of it. Other processes shared the card and the processor in these runs
+(a load average of 11 to 17), which moves the frame time of a run by 10 to 25 ms and the card's by 1 to 3 ms, so the frame means above are from a run in a quiet interval (a load average under 2)
+and the per-shape figures are the card's, to within 2 ms.
+
+The levers that cost the least in how the scene looks are the number of tufts (within 11 m of a camera path, two crossed cards each), the share of facades built with frames, sills, shutters
+and balconies (``DayTown.near``) and the cell the shapes are merged within (``Flora.cell``). On the shortest paths the frame is 3 to 6 ms longer than the card's passes, so the processor binds it.
 
 Limits
 ------
@@ -615,6 +629,10 @@ Limits
   sparkle from it. The traced water shades the canal itself, with its caustics on the bed.
 * Vegetation cards (palms, trees, hedges) are not in the ray scene either, and are lit by the bounce light as surfaces: their shade is
   darker than a path trace's. The people and the other skinned meshes are not in it.
+* The tufts, shrubs and hedges are alpha-cut cards, whose alpha the rays do not test: the tufts are left out of the shadow rays, and the bounce light that reaches the lawn in the
+  deck's shade is little, so the tufts there are fewer, shorter and nearly black. The tufts stand only within 11 m of a camera path; a camera elsewhere sees the lawn's map alone beyond it.
+* The water's films fade where a pixel is wider than their pattern (the litter at 3 cm a pixel, the foam lines at 12 cm), so the canal is clean-looking at a distance of a hundred metres; what collects at a
+  wall and the bank is rafts of cards at the water's level.
 * The irradiance cache covers 16 m about the camera horizontally and 8 m vertically, so the underside is lit from the rays of the
   pixels within ``--gi-far`` and from the cache beyond, to the cache's resolution of 1 m.
 * The bounce light is one bounce a frame gathered over frames; a view that is moved quickly shows the light of the places it has left for some tens of frames.

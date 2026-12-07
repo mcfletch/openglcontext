@@ -136,5 +136,5 @@ What changed, by the complaint:
 - Grass and shrubs: `bridgeflora.py` and `bridgeplanting.py`: a lawn map 144 m long that does not repeat, tufts near the camera paths, shrubs of cards of leaves with bent normals, clipped hedges.
 - Dressing: girders, cross beams, cable trays and lamp cages under the deck, tags and posters on the piers, a waterline of stained stone, steps, rings, boats and a barge (`viaduct.underside`, `bridgedress.py`).
 
-Hooks the foliage wants from the engine (the branch vk-garden supplies the alpha test in rays): the tufts cast no shadow because a ray meets a card as a solid rectangle; with alpha-tested rays they can cast and be seen by
+Hooks the foliage wants from the engine (the branch vk-garden supplies the alpha test in rays): the tufts cast no shadow because a ray does not test a card's alpha; with alpha-tested rays they can cast and be seen by
 the bounce light as blades. Vertex colours on lit triangle meshes would let the lawn's large-scale variation come from the mesh and its fine detail from a small tiled map.
