@@ -113,6 +113,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             self.paths = {name: CameraPath.read(path_file(name)) for name in PATHS.values()}
             self.playing = None if still else options.path
             self.started: Optional[float] = None
+            self.waited = 0
             self.held = still
             for key in list(Showcase.KEYS) + list(PATHS) + ['0']:
                 self.addEventHandler('keypress', name=key, function=self.OnKey)
@@ -139,8 +140,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 self.triggerRedraw(True)
                 return 1
             if self.playing is not None:
-                if self.started is None and (self.shapesPreparing() or self.framesToConverge()):
-                    # a path starts once the pass has built what the scene holds, so that nothing arrives while the camera moves
+                if self.started is None and self.shapesPreparing() and self.waited < 600:
+                    # a path starts once the pass has built what the scene holds (or after 600 frames), so that nothing arrives while the camera moves
+                    self.waited += 1
                     self._pose(self.paths[self.playing], 0.0)
                     self.triggerRedraw(True)
                     return 1
