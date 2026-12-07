@@ -327,3 +327,124 @@ from run to run; the CPU medians by 5 ms):
 The litter costs nothing measurable; the sway, the cars that drive and the pedestrians each cost 10 ms or more of the frame, and
 together the additions are about 15 ms of CPU. The sway then moves the outer fronds of four palms, the planters are three, the
 mid-rise row shares 12 window pictures in place of 36, and the extra pedestrians number nine.
+
+.. _showcase-bridge:
+
+The bridge scene
+================
+
+.. rst-class:: introduction
+
+``oglc-bridge`` is a street and a canal in full sun under a highway on piers, drawn on ``api='vulkan'`` with traced global
+illumination. The underside of the deck and the ground beneath it are not reached by the sun; what lights them is what the sun
+lights beside them, which ``rayTracedGI`` gathers (:ref:`vulkan-ray-gi`).
+
+.. figure:: images/demos/bridge-compare.jpg
+   :alt: Three views under a highway deck, each drawn without the bounce light, with it and as a path trace of it: without, the underside and the piers are an even blue-grey; with it they are warm where the sunlit paving is in view and green where the lawn is, and they darken into the shade
+
+   The same views of ``oglc-bridge`` drawn three ways, from the left: ``rayTracedGI`` off, on, and the reference path trace
+   (``rayTracedGIReference``).
+
+.. code-block:: console
+
+   $ oglc-bridge
+   $ oglc-bridge --size 3840x2160 --render-scale 0.5 --path underpass --loop
+   $ oglc-bridge --at quay:9 --no-gi
+   $ oglc-bridge --at quay:9 --reference 6
+
+What is in it
+-------------
+
+* The highway is two carriageways of 10.5 m with a slot of 2 m between them, 22.5 m across in all, 140 m long. The deck is a box
+  section with wings that thin to 0.7 m at the edge; its underside is 5.6 m over the street and its surface 7.6 m. It carries
+  three lanes a side with solid edge lines and dashed lane lines, concrete parapets, a steel guard rail, lamp standards in the slot and
+  a queue of cars. Four rows of round piers with cap beams, bearing pads and footings carry it (``viaduct.py``); a collector pipe hangs under each
+  carriageway and drops beside the piers; expansion joints cross the underside at each row. The concrete is cast in boards with panel
+  joints and tie holes, with drips running the way water runs on each face, lime where they have dried, soot, cracks, and moss and
+  dirt at the foot of a pier (``bridgemap.weathered_concrete``).
+* The street is two lanes of sun-bleached asphalt with crossings, manholes and parked cars, with a pavement of pale concrete slabs
+  on either side. South of it a promenade of slabs, a grass bank with palms and shrubs, a canal about 14 m across with a water sheet
+  (``rayTracedWater``), and a quay wall of limestone blocks with a railing, bollards and a promenade of palms and benches.
+* Buildings of brick, plaster, concrete and glass line the street and the quay in rows that leave the highway's corridor clear, with
+  mid-rise blocks behind them and towers 260 to 900 m out (``daytown.py``). A wall wears one bay of its facade repeated by the
+  metre; the glass is smooth and not metallic, so traced reflections show the sky in it. Nothing glows.
+* Cars, people, cyclists, a dog, palms, trees, hedges, lamps, benches and bins are the assets above, with their lights and glow taken out. Two
+  cars and two bicycles drive the street on routes.
+* The sun is a ``DirectionalLight`` 54 degrees up at azimuth 250 (from -z toward +x), of intensity 8.5, with a traced shadow. The sky is
+  :func:`~OpenGLContext.scenegraph.dusksky.dusk_panorama` as a day sky with the same sun, which is the environment light; ``Fog`` hazes
+  the air (extinction 0.0014 per metre) and takes its colour from the sky with ``aerialPerspective``. The surfaces are slightly damp
+  (``Weather`` wetness 0.12).
+
+Where the light comes from
+--------------------------
+
+The sun is in the south-west, so the shade of the deck lies from 6.5 m east of the deck's west edge to 17 m past its east edge along the
+street (at noon), with a strip of sun 1 m wide that comes through the slot. The ground in the sun beside the shade is pale paving
+(albedo about 0.45), grass, sun-bleached asphalt and walls of brick and glass; a ray from the underside that meets them finds them lit
+by the sun with its traced shadow, because a directional light is lit exactly at every hit (:ref:`vulkan-ray-gi`). The underside near the
+open end is lit warm by the paving, and green by the lawn where the lawn is in its view. Without the option the underside has the
+environment's diffuse light: the lower half of the panorama, a flat blue-grey, scaled by occlusion.
+
+With the bounce light on, the underside near the sunlit ground is 30 per cent brighter than without and its red over blue ratio is
+1.2 to 1.5 times as high; deeper in the shade it is darker than without, since the sky is not in its view and the
+environment's light does not know that. ``tests/unit/test_showcase_bridge.py`` holds both on a device with ray tracing. The reference
+path trace (``rayTracedGIReference``) draws the same views to within the noise that remains, as the figure shows.
+
+Keys and options
+----------------
+
+``i`` the bounce light, ``p`` the reference path trace, ``n`` noon, afternoon and late afternoon, ``s`` ``g`` and ``o`` the traced shadows,
+reflections and occlusion, ``f`` the fog, ``[`` and ``]`` its density, ``w`` dry, damp or wet surfaces, ``t`` the temporal mode and ``e`` the exposure.
+``1``, ``2`` and ``3`` play the camera paths ``underpass`` (a walk on the promenade from the sun into the shade and out), ``quay`` (a slow dolly
+along the quay looking at the underside across the canal) and ``rise`` (from the shade at a pier up and back over the street to the open sky) of 20
+seconds each (``OpenGLContext/bin/showcase/paths/*.json``), and ``0`` stops one. ``--at quay:9`` holds the camera at second 9 of a
+path for a still, ``--loop`` repeats a path.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 12 63
+
+   * - Option
+     - Default
+     - Meaning
+   * - ``--no-gi``
+     - off
+     - Draw without ``rayTracedGI``.
+   * - ``--gi-far``
+     - 40
+     - ``rayTracedGIFar``, in metres: beyond it a pixel takes the irradiance cache's light and sends no ray. The cache is 16 m about the camera
+       each way across and 8 m up and down.
+   * - ``--gi-rays``
+     - 1
+     - ``rayTracedGIRays``.
+   * - ``--reference``
+     - 0
+     - Draw the bounce light as a path trace of that many surface hits (16 rays a pixel, range 1,000 m).
+   * - ``--time``
+     - 0
+     - The sun's height: 0 noon (54 degrees), 1 afternoon (40), 2 late afternoon (24).
+   * - ``--exposure``
+     - 0.7
+     - The exposure the frame is tone mapped at.
+   * - ``--no-rays``, ``--no-fog``, ``--no-traffic``, ``--omit``
+     -
+     - As ``oglc-showcase`` (``--omit`` takes ``people``, ``skyline``, ``palms``, ``highway``).
+
+``Bridge`` (``OpenGLContext/bin/showcase/bridge.py``) holds no GL and builds in about 35 seconds at ``--detail 1``; ``--detail 0.5`` halves
+the resolution of the maps and builds in 20.
+
+Cost
+----
+
+COSTPLACEHOLDER
+
+Limits
+------
+
+* Water is not in the ray scene, so the bounce light does not gather the canal's glints or its caustics, and the underside of the deck takes no
+  sparkle from it. The traced water shades the canal itself, with its caustics on the bed.
+* Vegetation cards (palms, trees, hedges) are not in the ray scene either, and are lit by the bounce light as surfaces: their shade is
+  darker than a path trace's. The people and the other skinned meshes are not in it.
+* The irradiance cache covers 16 m about the camera horizontally and 8 m vertically, so the underside is lit from the rays of the
+  pixels within ``--gi-far`` and from the cache beyond, to the cache's resolution of 1 m.
+* The bounce light is one bounce a frame gathered over frames; a view that is moved quickly shows the light of the places it has left for some tens of frames.

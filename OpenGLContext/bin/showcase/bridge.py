@@ -360,14 +360,14 @@ class Bridge:
             self._drive(cars.car('suv', paint='#b81e2d', seed=32, lights_on=False), EXTENT, -EXTENT, 38.0, plan.STREET[1] - 4.7)
         # people: on the promenade and the quay, under the highway, with umbrellas of shade nowhere
         if 'people' not in self.omit:
-            spots = ((1, 'stand', -33.0, -10.0, 0.5), (2, 'wait', -27.0, -9.2, 2.5), (3, 'phone', -12.0, -11.0, 1.2), (4, 'walk', -4.0, -10.5, -1.6), (5, 'walk', 6.0, -11.2, 1.6),
-                     (6, 'stand', 16.0, -11.0, 3.0), (7, 'phone', 25.0, -10.5, 0.2), (8, 'wait', 33.0, -9.5, 3.8), (9, 'walk', -18.0, -10.2, 1.6), (10, 'walk', 47.0, -10.0, -1.6),
+            spots = ((1, 'stand', -33.0, -8.0, 0.5), (2, 'wait', -27.0, -8.7, 2.5), (3, 'phone', -12.0, -8.0, 1.2), (4, 'walk', -1.5, -8.7, -1.6), (5, 'walk', 2.5, -8.0, 1.6),
+                     (6, 'stand', 16.0, -8.7, 3.0), (7, 'phone', 25.0, -8.0, 0.2), (8, 'wait', 33.0, -8.7, 3.8), (9, 'walk', -18.0, -8.0, 1.6), (10, 'walk', 47.0, -10.0, -1.6),
                      (11, 'stand', -3.0, 18.5, 3.1), (12, 'walk', -14.0, 18.6, -1.6), (13, 'stand', 8.0, 19.2, 0.4), (3, 'walk', 20.0, 18.4, 1.5), (4, 'phone', 38.0, 19.0, 3.0),
                      (5, 'walk', -48.0, 18.4, 1.6), (6, 'stand', 55.0, 17.8, 2.8), (7, 'wait', -2.0, -26.0, 0.3), (8, 'walk', -22.0, -26.5, 1.6), (9, 'walk', 12.0, -26.4, -1.6),
                      (10, 'stand', 70.0, -26.0, 0.0))
             for seed, pose, x, z, yaw in spots:
                 self._place(people.pedestrian(seed, pose), x, z, yaw)
-            self._place(people.dog(1), -8.5, -10.9, 1.0)
+            self._place(people.dog(1), -8.5, -8.6, 1.0)
             self._place(people.pedestrian(14, 'sit'), 12.0, 17.6, math.pi)
             if self.traffic:
                 for k, seconds in enumerate((44.0, 52.0)):
@@ -378,7 +378,7 @@ class Bridge:
                 self._place(vegetation.palm(k + 1, 8.5 + 2.5 * float(rng.random())), x, -3.5 - float(rng.random()) * 1.2, float(rng.random()) * 6.0)
             for k, x in enumerate((-60.0, -40.0, -25.0, 25.0, 41.0, 58.0, 75.0)):
                 self._place(vegetation.palm(20 + k, 9.0 + 2.0 * float(rng.random())), x, plan.QUAY[0] + 3.4, float(rng.random()) * 6.0)
-            for k, x in enumerate((-45.0, 28.0, 46.0)):
+            for k, x in enumerate((-45.0, 64.0, 84.0)):
                 self._place(vegetation.tree(k + 1, 7.0), x, plan.PROMENADE[1] - 1.0, float(rng.random()) * 6.0)
             for k in range(26):
                 x = float(rng.uniform(-120.0, 120.0))
