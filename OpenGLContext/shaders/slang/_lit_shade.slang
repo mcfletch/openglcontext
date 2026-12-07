@@ -433,27 +433,17 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     bool selecting = false;
     uint rounds = count;
 #endif
-    // The next round's light is loaded while this round's is shaded, so that the loads are in flight through the arithmetic.
-#if RAY_SHADOWS
-    LightSlot following = light_slot(selecting, block, walk, 0u, rounds);
-#else
-    LightSlot following = light_slot(walk, 0u, rounds);
-#endif
-    Light light_following = {};
-    if (following.valid) light_following = view_light(following.index);
     for (uint k = 0u; k < rounds; k++) {
-        LightSlot slot = following;
-        Light light = light_following;
 #if RAY_SHADOWS
-        following = light_slot(selecting, block, walk, k + 1u, rounds);
+        LightSlot slot = light_slot(selecting, block, walk, k, rounds);
 #else
-        following = light_slot(walk, k + 1u, rounds);
+        LightSlot slot = light_slot(walk, k, rounds);
 #endif
-        if (following.valid) light_following = view_light(following.index);
         if (!slot.valid) continue;
         uint i = slot.index;
         float share = slot.share;
         float diffuse_share = slot.diffuse_share;
+        Light light = view_light(i);
         int kind = int(light.kind.x + 0.5);
         if (kind == 0 || scoped_out(lights_off, i)) continue;
         float3 l;
