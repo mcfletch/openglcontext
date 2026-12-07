@@ -176,6 +176,11 @@ LOD nodes, choosing costs 0.40 ms a frame with a still camera and 1.20 ms
 without the shortcut. With the camera moving every frame, so the shortcut
 never applies, it costs 0.93 ms.
 
+A level that changes costs the device pass the walk of the top-level node that holds the LOD node, and a patch of the last walk of the scene's
+shapes: the entries of the shapes the frame keeps are kept, those of the shapes that left the walk are dropped, and the shapes that arrived are asked.
+Neither visits the rest of the scene, so a scene of 1,600 shapes in which one cell changes level asks the store about the cell's shapes and
+no others. A frame in which a few shapes differ from the last walk's (up to a quarter of them) is patched; a frame with more is walked in full.
+
 .. _nodes:
 
 The nodes
