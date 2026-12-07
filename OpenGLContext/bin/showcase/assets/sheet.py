@@ -24,7 +24,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-__all__ = ['Shot', 'camera_orientation', 'dusk_panorama', 'family_expression', 'layout', 'main', 'render_sheet', 'shots_for']
+__all__ = ['Shot', 'parse_view', 'camera_orientation', 'dusk_panorama', 'family_expression', 'layout', 'main', 'render_sheet', 'shots_for']
 
 SHOT_SIZE = (1280, 720)
 
@@ -108,7 +108,7 @@ def family_expression(name: str) -> str:
     return families[name]
 
 
-def layout(assets: Sequence[Any], gap: float = 1.2) -> tuple[list[tuple[float, float]], np.ndarray, np.ndarray]:
+def layout(assets: Sequence[Any], gap: float = 2.5) -> tuple[list[tuple[float, float]], np.ndarray, np.ndarray]:
     """Where to put assets side by side along x so their boxes do not meet: the x of each, and the box round all of them."""
     positions: list[tuple[float, float]] = []
     cursor = 0.0
@@ -130,9 +130,10 @@ def _wanted_assets(expression: str) -> list[Any]:
     return list(result) if isinstance(result, (list, tuple)) else [result]
 
 
-def render_sheet(assets: Sequence[Any], output: str, *, shot_size: tuple[int, int] = SHOT_SIZE, sky: float = 0.8,
-                 software: bool = True, settle: int = 8, ground: str = 'concrete.dark', repeat: float = 2.0,
-                 sun: float = 1.6, only: Optional[str] = None, view: Optional[Shot] = None) -> list[str]:
+def render_sheet(assets: Sequence[Any], output: str, *, shot_size: tuple[int, int] = SHOT_SIZE, sky: float = 0.3,
+                 software: bool = True, settle: int = 8, ground: str = 'ground.neutral', repeat: float = 2.0,
+                 sun: float = 1.0, only: Optional[str] = None, views: Sequence[Shot] = (),
+                 focus: Optional[int] = None) -> list[str]:
     """Render ``assets`` side by side from the three cameras into the PNG ``output``; the names of the shots, in order."""
     from PIL import Image
 
@@ -146,12 +147,14 @@ def render_sheet(assets: Sequence[Any], output: str, *, shot_size: tuple[int, in
     for asset, (x, z) in zip(assets, offsets):
         asset.translation = (x + float(asset.translation[0]), float(asset.translation[1]), z + float(asset.translation[2]))
         placed.append(asset)
-    shots = [view] if view else shots_for(low, high)
+    if focus is not None:
+        low, high = assets[focus].bounds[0] + np.asarray(assets[focus].translation, 'd'), assets[focus].bounds[1] + np.asarray(assets[focus].translation, 'd')
+    shots = list(views) if views else shots_for(low, high)
     if only:
         shots = [s for s in shots if s.name == only]
     # the ground is a big flat quad on the asphalt material
     from OpenGLContext.scenegraph.pbrmesh import PBRMesh
-    half = 60.0
+    half = 300.0
     ground_mesh = PBRMesh(
         positions=np.array([[-half, 0, -half], [half, 0, -half], [half, 0, half], [-half, 0, half]], 'f'),
         normals=np.tile(np.array([0, 1, 0], 'f'), (4, 1)),
@@ -184,23 +187,34 @@ def render_sheet(assets: Sequence[Any], output: str, *, shot_size: tuple[int, in
     return [shot.name for shot in shots]
 
 
+def parse_view(text: str, number: int = 0) -> Shot:
+    """A :class:`Shot` from ``'ex,ey,ez:tx,ty,tz'`` with an optional ``':fov'`` in radians."""
+    parts = text.split(':')
+    eye = tuple(float(v) for v in parts[0].split(','))
+    target = tuple(float(v) for v in parts[1].split(','))
+    return Shot('view%d' % number, eye, target, float(parts[2]) if len(parts) > 2 else 0.8)  # type: ignore[arg-type]  # three floats
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog='showcase-sheet', description=__doc__.split('\n\n')[0] if __doc__ else None)
     parser.add_argument('expression', nargs='?', help='a Python expression giving an asset or a list of them')
     parser.add_argument('--family', choices=('cars', 'vegetation', 'people', 'props', 'street', 'urban', 'signs'))
     parser.add_argument('-o', '--output', default='sheet.png')
-    parser.add_argument('--sky', type=float, default=0.8, help='the sky panorama\'s strength')
-    parser.add_argument('--sun', type=float, default=1.6, help='the directional light\'s intensity')
+    parser.add_argument('--sky', type=float, default=0.3, help='the sky panorama\'s strength')
+    parser.add_argument('--sun', type=float, default=1.0, help='the directional light\'s intensity')
     parser.add_argument('--only', choices=('close', 'front', 'far'), help='render one camera')
     parser.add_argument('--size', default='1280x720')
+    parser.add_argument('--view', action='append', default=[], metavar='EX,EY,EZ:TX,TY,TZ[:FOV]',
+                        help='a camera of your own, in place of the three; give it again for more')
+    parser.add_argument('--focus', type=int, help='aim the cameras at this asset of a list, the others stay in the scene')
     parser.add_argument('--settle', type=int, default=8, help='frames drawn before each shot is kept')
     args = parser.parse_args(argv)
     expression = family_expression(args.family) if args.family else args.expression
     if not expression:
         parser.error('give an expression or --family')
     width, height = (int(v) for v in args.size.split('x'))
-    render_sheet(_wanted_assets(expression), args.output, shot_size=(width, height), sky=args.sky, sun=args.sun, only=args.only,
-                 settle=args.settle)
+    render_sheet(_wanted_assets(expression), args.output, shot_size=(width, height), sky=args.sky, sun=args.sun, only=args.only, views=[parse_view(text, n) for n, text in enumerate(args.view)],
+                 settle=args.settle, focus=args.focus)
     return 0
 
 
