@@ -50,8 +50,8 @@ def build_parser() -> Any:
     parser.add_argument('--no-traffic', action='store_true', help='leave out the cars that drive the road')
     parser.add_argument('--gi', action='store_true', help='start with traced global illumination, which costs about 27 ms a frame at 4K from 1080p')
     parser.add_argument('--no-fog', action='store_true', help='start with no volumetric fog')
-    parser.add_argument('--fog-density', type=float, default=1.2, help='a scale on the haze\'s extinction')
-    parser.add_argument('--exposure', type=float, default=0.8, help='the exposure the frame is tone mapped at')
+    parser.add_argument('--fog-density', type=float, default=1.0, help='a scale on the haze\'s extinction')
+    parser.add_argument('--exposure', type=float, default=0.95, help='the exposure the frame is tone mapped at')
     parser.add_argument('--rain', action='store_true', help='start with rain')
     parser.add_argument('--time', choices=('dusk', 'late', 'night'), default='dusk', help='the time of day to start at')
     apioption.add_api_argument(parser)
@@ -69,7 +69,7 @@ def definition_fields(options: Any) -> dict[str, Any]:
 
     api = options.api or 'vulkan'
     fields: dict[str, Any] = dict(
-        temporalAA=options.taa, renderScale=options.render_scale, bloom=True, ibl='full', iblIntensity=0.25, exposure=options.exposure, shadowCascades=2,
+        temporalAA=options.taa, renderScale=options.render_scale, bloom=True, ibl='full', iblIntensity=0.18, exposure=options.exposure, shadowCascades=2,
         emissiveLights=not options.no_emissive, emissiveLightThreshold=options.emissive_threshold, weather=not options.no_weather, ambientOcclusion='gtao', volumetricFog=not options.no_fog,
         volumetricFogRange=220.0, volumetricFogDensity=options.fog_density)
     if not options.no_rays:

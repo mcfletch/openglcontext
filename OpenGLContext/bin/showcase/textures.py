@@ -104,7 +104,7 @@ def concrete_apron(extent: tuple[float, float] = (8.0, 8.0), px_per_m: float = 1
     tone = 0.7 + 0.36 * mottle + 0.2 * medium + 0.12 * fine + 0.1 * (grit > 0.965) - 0.09 * (grit < 0.025)
     warm = _grain(shape, 3, seed + 9)
     base = np.clip(np.asarray(colour, 'f4') * tone[..., None] * (0.96 + 0.08 * warm[..., None] * np.array([1.05, 1.0, 0.92])), 0.0, 1.0)
-    roughness = np.clip(0.84 + 0.1 * fine - 0.05 * medium, 0.0, 1.0)
+    roughness = np.clip(0.84 + 0.1 * fine - 0.05 * medium - 0.3 * _smooth(0.5, 0.8, _grain(shape, 3, seed + 11, octaves=2)) + 0.1 * _smooth(0.55, 0.9, _grain(shape, 5, seed + 12, octaves=2)), 0.0, 1.0)
     relief = 0.42 + 0.36 * fine + 0.1 * medium + 0.1 * (grit > 0.965)
 
     # expansion joints between slabs: a dark gap a couple of centimetres wide with a lip each side
@@ -199,8 +199,8 @@ def _apply_features(features: Features, base: np.ndarray, roughness: np.ndarray,
         warp = 0.4 + 1.2 * medium[low_y:high_y, low_x:high_x]
         falloff = np.exp(-(((xx - cx) ** 2 + (yy - cy) ** 2) / (r * r * warp)))
         oil[low_y:high_y, low_x:high_x] = np.maximum(oil[low_y:high_y, low_x:high_x], _smooth(0.1, 0.6, falloff * (0.6 + fine[low_y:high_y, low_x:high_x])))
-    base = base * (1.0 - 0.62 * oil[..., None])
-    roughness = roughness * (1.0 - 0.5 * oil)
+    base = base * (1.0 - 0.8 * oil[..., None])
+    roughness = roughness * (1.0 - 0.6 * oil)
 
     def arcs(draw: ImageDraw.ImageDraw) -> None:
         for x, y, radius, start, span in features.arcs:
@@ -208,8 +208,8 @@ def _apply_features(features: Features, base: np.ndarray, roughness: np.ndarray,
             for offset in (-0.8 * metre / 2.0, 0.8 * metre / 2.0):
                 draw.arc((cx - r + offset, cy - r + offset, cx + r + offset, cy + r + offset), start, start + span, fill=int(170 + rng.random() * 70), width=max(2, int(0.16 * metre)))
     marks = _mask((width, height), arcs, blur=2.4) * _smooth(0.25, 0.6, _grain(shape, 70, 5, octaves=3))
-    base = base * (1.0 - 0.6 * marks[..., None])
-    roughness = roughness - 0.2 * marks
+    base = base * (1.0 - 0.8 * marks[..., None])
+    roughness = roughness - 0.25 * marks
 
     def rings(draw: ImageDraw.ImageDraw) -> None:
         for x, y, radius in features.rings:
