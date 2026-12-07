@@ -335,6 +335,13 @@ Limits of a hit that is shaded where the ray meets it:
 * The lights of a hit with more than 8 lights are 8 chosen by systematic sampling of their weights, one number a pixel spread
   evenly among neighbouring pixels, so that where the lights that matter are 8 or fewer the sum is theirs.
 
+The lobe of a clear-coated surface, the lobe filter and the low-discrepancy sequence add no rays and no passes: the lit pass writes
+a weight, a roughness and a normal it wrote before, and ``ssr_apply`` reads one more texel of the G-buffer's surface for each of the
+four rays it takes. On a Radeon 8060S at 3840 by 2160 drawn from 1920 by 1080, walks of the ``opengl_towns`` fantasy
+city (``rayTracedShadows``, ``rayTracedReflections`` and ``rayTracedOcclusion`` on, ``taau``) run at 72.2 and 72.2 frames a second
+before and 71.0 and 72.7 after (99th percentile 42 and 45 ms before, 33 and 35 ms after), and the showcase's crane path at 14.5 and 15.1
+before and 15.6 and 14.3 after, the showcase being limited by the CPU.
+
 On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
 camera, with no reflections, screen-space and traced:
 
@@ -582,7 +589,8 @@ picture under it, a ray along its reflection and the frame's lights (:ref:`water
 mirror, so a frame draws no mirror view for it. Elsewhere the sheet is drawn as with the option off, and the log says why once.
 
 At 3840 by 2160 drawn from 1920 by 1080 on a Radeon 8060S, a canal of a sheet 120 m by 12 m adds about 1.2 to 1.8 ms to a frame of 10.9 ms
-(:ref:`water-traced`). The reflection rays share the frame's ray scene with the traced shadows, reflections and occlusion, and the frame's colour of a
+(:ref:`water-traced`). The sheet walks the lights of its tile, as the lit surfaces do, so a scene of hundreds of lights costs a sheet the
+lights that reach each of its tiles; this changes no draw's cost where the frame has 8 lights or fewer. The reflection rays share the frame's ray scene with the traced shadows, reflections and occlusion, and the frame's colour of a
 frame before is kept for them whether or not ``rayTracedReflections`` is on. A frame with water is drawn as linear HDR.
 .. _vulkan-ray-gi:
 
