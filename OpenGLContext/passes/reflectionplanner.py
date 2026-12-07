@@ -561,9 +561,9 @@ class ReflectionPlanner:
         seen = {entry.key: entry for entry in self._seen(frames, shown)}
         unseen = self._unseen(seen)
         for key in unseen:
-            held = seen[key].held
-            if held is not None:
-                held.redo = True
+            kept = seen[key].held
+            if kept is not None:
+                kept.redo = True
         if not seen:
             self._views = {}
             self._held.clear()
