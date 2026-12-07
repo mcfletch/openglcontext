@@ -142,6 +142,9 @@ OpenGLContext/
 │   │                 # -- docs/vulkan.rst#vulkan-volumetric-fog
 │   ├── weather_demo.py  # oglc-weather-demo: a street and forecourt at dusk that goes
 │   │                 # from dry to wet to a storm with keys 1 to 4 -- docs/weather.rst#weather-demo
+│   ├── harbour.py    # The canal oglc-water-demo is set in: quays, houses,
+│   │                 # a bridge, lamps and a boat with a lofted hull; scenery,
+│   │                 # not a command -- docs/water.rst#water-demo-traced
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
 │   ├── x3d_geospatial_demo.py  # The valley tests/tutorials/world/x3d_geospatial.py opens,
@@ -149,6 +152,8 @@ OpenGLContext/
 │   ├── x3d_sound_stress.py  # oglc-x3d-sound-stress: a document of many
 │   │                 # sounds, and the frame and block time playing it costs
 │   │                 # -- docs/audio.rst#audio-stress
+│   ├── water_demo.py # oglc-water-demo: a canal at dusk with traced water
+│   │                 # -- docs/water.rst#water-demo-traced
 │   ├── cloth_demo.py # oglc-cloth: a banner, a drape and a sheet -- docs/physics.rst#physics-softbodies
 │   ├── ragdoll_demo.py  # oglc-ragdoll: a figure knocked down and stood up
 │   └── gait.py       # oglc-gait: the ground speed and foot landings of a
@@ -580,6 +585,8 @@ OpenGLContext/
 │   │                 # ao_resolve.slang in place of the search -- docs/vulkan.rst#vulkan-ray-occlusion
 │   ├── webgpuframehistory.py  # The finished colour of the frame before on WebGPU, which the
 │   │                 # reflections and the bounce light shade with
+│   ├── webgpuwater.py  # rayTracedWater: sheets of water shaded by ray query over the
+│   │                 # lit picture, with shaders/slang/water.slang -- docs/water.rst#water-traced
 │   ├── webgpugi.py   # screenSpaceGI on WebGPU, with shaders/slang/ssgi_*.slang
 │   │                 # -- docs/renderapi.rst#webgpu-screen-space
 │   ├── webgpureflections.py  # screenSpaceReflections on WebGPU: the nearest-depth pyramid,

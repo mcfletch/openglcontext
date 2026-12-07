@@ -89,7 +89,7 @@ from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.passes import webgputext
 from OpenGLContext.passes import quality
-from OpenGLContext.passes import priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpustore, webgpuwatch
+from OpenGLContext.passes import priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpustore, webgpuwatch, webgpuwater
 from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, texturemapping
 from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers
@@ -540,6 +540,8 @@ class _Draw:
     mirror = False
     #: Whether the draw is water, which its vertex stage moves by the wave of its state, a shadow map's draw of it as well.
     waved = False
+    #: The geometry of a draw of water: its ``waveStyle`` and ``wave_time``, which the traced water of :mod:`~OpenGLContext.passes.webgpuwater` reads.
+    wave: Any = None
     #: How far the wave moves a draw of water above and below its sheet (``webgpustate.wave_reach``), which a shadow map's culling box allows for.
     reach = 0.0
     #: What its fragment stage reads of the state it carries (``webgpustate.shader_features``), which its pipeline is compiled for.
@@ -982,6 +984,8 @@ class _Planned:
         #: Whether the view's reflections and its ambient occlusion are traced by ray query.
         self.traced_reflections = False
         self.traced_occlusion = False
+        #: The draws of water the view shades by ray query after its opaque surfaces are lit (``rayTracedWater``), which none of its steps draws.
+        self.water_draws: list[_Draw] = []
         self.crowd_shapes: set[Any] = set()
         #: The part's frame as the layer nodes are given it, and the renderers and paths of those that cast shadows.
         self.node_frame: Any = None
@@ -1048,7 +1052,7 @@ class _Planned:
     @property
     def traces_surfaces(self) -> bool:
         """Whether rays meet the view's surfaces, for its reflections or its occlusion."""
-        return self.traced_reflections or self.traced_occlusion
+        return self.traced_reflections or self.traced_occlusion or bool(self.water_draws)
 
 
 def _over_prepass(draws: list[_Draw]) -> list[_Draw]:
@@ -1285,6 +1289,9 @@ class WebGPUPass:
         #: Volumetric fog (``volumetricFog``), made when a frame first has it.
         self._fog: Optional[webgpufog.WebGPUFog] = None
         self._screen_frames = 0
+        #: Water shaded by ray query (``rayTracedWater``), made when a frame first has some, and whether the frame being planned shades its water so.
+        self._water: Optional[webgpuwater.TracedWater] = None
+        self._water_traced = False
         #: Why this device writes no G-buffer, or None where it can.
         self._screen_space_reason: Optional[str] = None
         self._post_buffer: Optional[Buffer] = None
@@ -1450,6 +1457,12 @@ class WebGPUPass:
         return device.ray_queries and renderoptions.flag(context, 'rayTracedOcclusion',
                                                          renderoptions.env_flag_once('OPENGLCONTEXT_RAY_OCCLUSION', False))
 
+    @staticmethod
+    def traced_water(context: Any, device: Device) -> bool:
+        """Whether the frames of ``context`` on ``device`` shade their water by ray query."""
+        return webgpuwater.supported(device) and renderoptions.flag(
+            context, 'rayTracedWater', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_WATER', False))
+
     def scene_rays(self, device: Device) -> webgpurays.FrameRays:
         """What the rays of a frame meet, made when a frame first traces any."""
         if self._scene_rays is None:
@@ -1474,7 +1487,7 @@ class WebGPUPass:
         # Shapes drawn as one instanced batch are held apart, as columns of their places.
         batched = ((batch.mesh, world) for batch in main.crowd_casters if batch.skin is None for world in batch.worlds)
         seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]] = None
-        if main.traced_reflections:
+        if main.traced_reflections or main.water_draws:
             seen = _reflected(main, self._states, stored=False)
         elif main.traced_occlusion:
             seen = ((mesh, world, None) for mesh, world, _material in _reflected(main, self._states, stored=False))
@@ -1682,6 +1695,7 @@ class WebGPUPass:
         self._reading_scatter = None
         self.encode_sight(device, frame, stack, target, depth, maps, cubes)
         self._shadow_slot = self._shadow_off_slot
+        self.encode_water(device, frame, planned, target, depth)
         corrected = None
         if planned.screen_space:
             gbuffer = self.encode_gbuffer(device, frame, planned, depth, maps, cubes, prepassed=prepassed)
@@ -2064,6 +2078,10 @@ class WebGPUPass:
         self._picking = bool(context.getPickEvents())
         window = context.windowsystem.drawableSize()
         parts = webgpuparts.frame_parts(context, walked, self._part_state, window)
+        self._water_traced = parts is None and self.traced_water(context, device)
+        if not webgpuwater.supported(device) and renderoptions.flag(
+                context, 'rayTracedWater', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_WATER', False)):
+            self.note('ray-water', 'rayTracedWater is off: %s traces no rays over a table of textures' % (device.description,))
         bound = None
         if parts is None:
             # A frame of one part draws the generated textures before its camera is bound, from the one the last frame left.
@@ -2441,7 +2459,8 @@ class WebGPUPass:
             fogged = webgpufog.plan_for(context, device, walked, lights, headlight, self._ray_mask, lit_exposure, model_view, projection, clip_projection, more=emitted_rows)
         if fogged is not None:
             fog = webgpufog.NO_FOG
-        bloom = self._capture_hdr or glow or resolved_at is not None or screen_space or fogged is not None
+        shades_water = main and not self._capturing and self._water_traced and any(webgpuwater.eligible(each) for each in draws)
+        bloom = self._capture_hdr or glow or resolved_at is not None or screen_space or fogged is not None or shades_water
         target_size = window if resolved_at is None else resolved_at
         frame_clip = (webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped'
                       else webgpuscene.webgpu_clip(clip_projection))
@@ -2463,10 +2482,15 @@ class WebGPUPass:
         glass: list[_Draw] = []
         blended: list[_Draw] = []
         casters: list[_Draw] = []
+        water: list[_Draw] = []
         for each in draws:
             if each.shadow_only:
                 if each.caster:
                     casters.append(each)
+                continue
+            if shades_water and webgpuwater.eligible(each):
+                # Water that is shaded by ray query lets the light through to what is under it, and casts no shadow.
+                water.append(each)
                 continue
             if each.glass:
                 glass.append(each)
@@ -2510,6 +2534,7 @@ class WebGPUPass:
         planned.crowd_casters = crowd_casters
         planned.crowd_draws = crowd_draws
         planned.traced_reflections = options[1] and self.traced_reflections(context, device)
+        planned.water_draws = sorted(water, key=lambda d: -d.depth)
         planned.traced_occlusion = options[0] and self.traced_occlusion(context, device)
         planned.crowd_shapes = crowd_shapes
         planned.node_frame = node_frame
@@ -3860,6 +3885,7 @@ class WebGPUPass:
             made.reflecting = shape
         made.features = features
         made.waved = static.wave is not None
+        made.wave = static.wave
         made.reach = webgpustate.wave_reach(static.wave)
         made.group_key = None if static.mirror else static.group_key
         made.scatters = static.scatters
@@ -3923,7 +3949,11 @@ class WebGPUPass:
         held = self._mirror_cache
         if held is None or held[0] != generation or held[1] != shapes:
             held = self._mirror_cache = (generation, list(shapes), [reflection.shape_reflector(shape) is not None for shape, _path in shapes])
-        return [pair for pair, flag in zip(shapes, held[2], strict=True) if flag]
+        mirrors = [pair for pair, flag in zip(shapes, held[2], strict=True) if flag]
+        if self._water_traced:
+            # Water shaded by ray query reflects the ray scene: it is no mirror view.
+            mirrors = [pair for pair in mirrors if not getattr(getattr(pair[0], 'geometry', None), 'waveStyle', None)]
+        return mirrors
 
     def plan_mirror_views(self, context: Any, scene: Any, walked: Any, parts: Optional[list[webgpuparts.Part]],
                           window: tuple[int, int]) -> list['_Planned']:
@@ -5911,6 +5941,17 @@ class WebGPUPass:
                   else webgpufog.FogSource(shadows=(plan.shadow_block, maps, cubes)))
         return self._fog.apply(frame, lit, depth, plan.fog, source)
 
+    def encode_water(self, device: Device, frame: Frame, plan: _Planned, target: Texture, depth: Texture) -> None:
+        """Record the water of ``plan`` over ``target``, the lit opaque colour of the frame, when it has some."""
+        if not plan.water_draws:
+            if self._water is not None:
+                self._water.reset()
+            return
+        if self._water is None:
+            self._water = webgpuwater.TracedWater(device)
+        self._water.run(frame, target, depth, [webgpuwater.sheet_of(each) for each in plan.water_draws], self.traced_frame(device, plan),
+                        plan.model_view, plan.clip_projection)
+
     def release_screen_space(self, keep_gbuffer: bool = False) -> None:
         """Give back what the screen-space options hold: the passes' targets, the frame before and, unless ``keep_gbuffer``, the G-buffer, which a frame with the options off does not use."""
         if not keep_gbuffer:
@@ -5923,6 +5964,8 @@ class WebGPUPass:
 
     def remember_frame(self, frame: Frame, plan: _Planned, shown: Optional[Texture]) -> None:
         """Keep the finished colour of the frame, ``shown`` being the HDR image before the bloom composite, for the passes of the next that read it."""
+        if self._water is not None and plan.water_draws and shown is not None:
+            self._water.remember(frame, shown, np.asarray(plan.model_view, dtype=np.float64) @ np.asarray(plan.projection, dtype=np.float64))
         if self._frame_history is not None and (plan.screen_space_options[1] or plan.screen_space_options[2]) and shown is not None:
             self._frame_history.remember(frame, shown, np.asarray(plan.model_view, dtype=np.float64) @ np.asarray(plan.projection, dtype=np.float64))
 

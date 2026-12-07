@@ -23,7 +23,7 @@ from OpenGLContext.render.device import (
     SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureTableBinding,
 )
 
-__all__ = ['VIEW_BYTES', 'RayReflections', 'TracedFrame', 'supported', 'view_block']
+__all__ = ['LAYOUT', 'VIEW_BYTES', 'RayReflections', 'TracedFrame', 'supported', 'view_block']
 
 #: The bytes of the ``RayView`` block: two matrices and two vectors.
 VIEW_BYTES = 2 * 64 + 2 * 16
@@ -80,6 +80,9 @@ _LAYOUT = (
     BindingLayout(11, BindingKind.STORAGE, _FRAGMENT),
     BindingLayout(12, BindingKind.STORAGE, _FRAGMENT),
 )
+
+#: The layout of group 2 for the passes that trace against a frame's ray scene as this one does.
+LAYOUT = _LAYOUT
 
 
 class RayReflections:
