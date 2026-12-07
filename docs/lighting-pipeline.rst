@@ -382,14 +382,17 @@ On ``api='vulkan'`` with ray queries, ``rayTracedGI`` (environment ``OPENGLCONTE
 interior is lit by the light that reaches it and not by an even ambient term. It reads the G-buffer and the colour of the frame
 before, as the screen-space bounce light does, and the frame's ray scene as traced reflections do.
 
-- A ray is walked through the depth pyramid first, and traced against the ray scene where it leaves the screen. A quarter of
-  the frame's pixels send a ray each frame (``rayTracedGIRays`` raises that to a half), and the rays are filtered and
-  accumulated over frames.
-- Where a ray reaches nothing within ``rayTracedGIRange`` (metres, default 30) it brings the environment's diffuse light, so
-  a surface with open sky above it is lit as the environment alone lights it.
+- Rays are traced against the ray scene from half the pixels of a half-size target each frame. A hit the screen showed a frame ago takes the colour it had; any other hit is lit where it is met, and
+  the light it receives from the surfaces about it is read from an irradiance cache of probes about the camera. The rays are
+  filtered and accumulated over frames.
+- A ray that reaches nothing within ``rayTracedGIRange`` (metres, default 30) brings the environment. A surface that nothing
+  covers is lit exactly as the lit colour's environment term lights it without the option, so that the exposure of what is open to
+  the sky does not change; a surface that something covers has less of the environment and more of what stands around it.
 - It replaces the image-based diffuse light of the lit colour. The diffuse light left for ambient occlusion to scale is none
   where a ray was traced, so the occlusion of the diffuse light is part of the bounce light and is not applied twice.
 - ``rayTracedGIIntensity`` multiplies the light gathered (default 1).
+- A scene lit by glowing surfaces wants ``emissiveLights`` on: a small bright emitter is met by few rays, and the surfaces about it
+  show that as grain unless it is a lamp.
 
 Its fields, what it costs and what it leaves out are in :ref:`vulkan-ray-gi`.
 
@@ -480,7 +483,7 @@ The environment variables and their defaults are in :doc:`environment`.
    * - ``rayTracedGI``
      - off
      - Diffuse bounce light traced by ray query (``api='vulkan'``), with ``rayTracedGIRange`` (30 m),
-       ``rayTracedGIRays`` (1 to 4 a traced pixel) and ``rayTracedGIIntensity`` (1). See :ref:`vulkan-ray-gi`.
+       ``rayTracedGIRays`` (1 to 16 a traced pixel), ``rayTracedGIIntensity`` (1) and ``rayTracedGIReference`` (0). See :ref:`vulkan-ray-gi`.
    * - ``screenSpaceReflections``
      - off
      - Reflections traced in the depth buffer.
