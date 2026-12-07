@@ -280,7 +280,6 @@ def radiosity_of_a_lit_box(side, albedo, sun, hole, cells=16):
     return centres, radiance
 
 
-@pytest.mark.xfail(strict=True, reason='a sunlit patch seen through a hole lights the rest of the box about 10 times too much: the converged light is not the radiosity')
 def test_a_box_lit_through_a_hole_settles_to_its_radiosity():
     side, thick, hole, albedo, sun = 4.0, 0.2, 0.5, 0.5, 3.0
 
