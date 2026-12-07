@@ -267,7 +267,7 @@ class ShapeHistory:
         camera, before, held, held_stamps = self._camera, self._tokens, self._worlds, self._poses
         self._tokens, self._worlds, self._poses = list(tokens), current, stamps
         self._camera = (np.asarray(model_view, dtype=np.float64), np.asarray(projection, dtype=np.float64))
-        none = Moved([], np.zeros((0, 4, 4)), np.identity(4))
+        none = Moved([], np.zeros((0, 4, 4)), np.identity(4) if camera is None else camera[1], camera=None if camera is None else camera[0])
         if camera is None or not count or not before:
             return none
         if len(before) == count and before == tokens:

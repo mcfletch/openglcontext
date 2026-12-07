@@ -204,7 +204,7 @@ class Showcase:
         car.translation = (x_from, y, lane_z)
         clock = basenodes.TimeSensor(cycleInterval=seconds, loop=True)
         mover = basenodes.PositionInterpolator(key=[0.0, 1.0], keyValue=[(x_from, y, lane_z), (x_to, y, lane_z)])
-        self._pool(car, moving=True)
+        self._pool(car)
         self.routes += [(clock, 'fraction_changed', mover, 'set_fraction'), (mover, 'value_changed', car, 'set_translation')]
         self.children += [car, clock, mover]
         self.moving = getattr(self, 'moving', []) + [car]
@@ -245,19 +245,14 @@ class Showcase:
         return {'nodes': len(nodes), 'emissive shapes': len(centres), 'emissive lights': emitted, 'total': len(nodes) + emitted}
 
     @staticmethod
-    def _pool(node: Any, *, moving: bool = False) -> None:
-        """Mark the static meshes under ``node`` as unique, which the Vulkan pass keeps in its pooled store and draws in a few calls; a
-        mesh of a ``moving`` asset is not static, so the pass draws it on its own and the settled walk of the static shapes is not undone
-        by it each frame.  The meshes of a kind and colour are shared by every asset of them, so a moving asset has a kind and colour of
-        its own."""
+    def _pool(node: Any) -> None:
+        """Mark the static meshes under ``node`` as unique, which the Vulkan pass keeps in its pooled store and draws in a few calls.
+        The shapes of an asset that moves stay in the store: a move writes the shape's place and nothing else."""
         for child in getattr(node, 'children', ()) or ():
             mesh = getattr(child, 'geometry', None)
-            if mesh is not None and hasattr(mesh, 'static'):
-                if moving:
-                    mesh.static = False
-                elif mesh.static:
-                    mesh.unique = True
-            Showcase._pool(child, moving=moving)
+            if mesh is not None and hasattr(mesh, 'static') and mesh.static:
+                mesh.unique = True
+            Showcase._pool(child)
 
     # -- the keys -------------------------------------------------------------------
     WETNESS: ClassVar[tuple[tuple[str, float, float], ...]] = (('dry', 0.0, 0.0), ('damp', 0.5, 0.18), ('wet', 0.95, 0.6))
