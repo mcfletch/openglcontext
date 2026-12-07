@@ -201,6 +201,10 @@ The option adds no measurable time while the scene is dry. Wet surfaces and pudd
 the runs, which is up to 0.3 ms from one run to the next; the first run of the first row was made with other work on the card. The rain draw's cost
 does not depend on the scene.
 
+The rain draw with its two boxes, at 3840 by 2160 from 1080p, on the card's timestamps for the colour passes of a scene of eight lamps and
+seven pillars, with rain 0, 0.3 and 1 drawn in turn in 696 frames: rain 0.3 (19,660 streaks) is 0.08 and 0.24 ms over rain 0 in two runs, and
+rain 1 (65,536 streaks) is 0.06 and 0.05 ms over it. The runs differ from one another by about that much.
+
 .. _weather-demo:
 
 Demo

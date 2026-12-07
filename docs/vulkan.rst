@@ -599,6 +599,12 @@ timestamp queries.
 The inject pass runs one thread for each cell (901,120 at the default grid) and the apply pass one thread for each pixel of
 the rendered frame, so the grid's cells and the frame's size are what the cost follows.
 
+In the street of ``oglc-showcase`` at 3840 by 2160 from 1080p, the fog's passes take 0.70 ms with neither aerial perspective nor halo lights.
+Aerial perspective adds 0.03 ms: one more read of the integrated grid and a closed-form integral for each pixel past half the range. Eight
+halo lights add 0.35 ms: each pixel takes 8 samples for each of them. With both the passes take 1.07 ms. The four configurations were drawn
+in turn in one run of 520 frames, 30 frames each, so that the card's clock is the same for all four; each figure is the median of its
+timestamps.
+
 .. _vulkan-fog-demo:
 
 Demo
