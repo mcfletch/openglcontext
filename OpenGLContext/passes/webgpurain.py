@@ -7,12 +7,13 @@ off or the node's rain is none.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
 
 from OpenGLContext.backends.webgpu import pipelines
-from OpenGLContext.passes import webgpunodes, webgpuscene, webgpuweather
+from OpenGLContext.passes import webgpulights, webgpunodes, webgpuscene, webgpuweather
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
@@ -21,7 +22,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.state import BLEND_ADDITIVE, PipelineState
 
-__all__ = ['FAR_RATIO', 'FAR_SHARE', 'LEAST_LENGTH_PIXELS', 'LEAST_SHARE', 'LIGHTS', 'RAIN_BYTES', 'RainDrawer', 'rain_block', 'shown_streaks', 'streak_extent', 'streaks_drawn']
+__all__ = ['FAR_RATIO', 'FAR_SHARE', 'LEAST_LENGTH_PIXELS', 'LEAST_SHARE', 'LIGHTS', 'LIGHT_SCALE', 'RAIN_BYTES', 'RainDrawer', 'rain_block', 'lit_by', 'shown_streaks', 'streak_extent', 'streaks_drawn']
 
 #: The lights a streak is lit by: ``RAIN_LIGHTS`` of ``rain.slang``.
 LIGHTS = 8
@@ -38,6 +39,8 @@ STREAK_WIDTH = 0.012
 LEAST_PIXELS = 1.1
 #: The share of a light that a streak scatters toward the eye.
 SCATTER = 0.5
+#: The distance in metres at which a light weighs half as much for the rain as it does beside the eye (:func:`lit_by`).
+LIGHT_SCALE = 30.0
 #: The sky's light on a streak, which makes it show where no lamp does: a fraction of the colour of the rain.
 SKY_LIGHT = (0.02, 0.022, 0.03)
 
@@ -47,6 +50,22 @@ _GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=T
 def shown_streaks(weather: Any) -> int:
     """How many streaks ``weather`` draws: ``rainIntensity`` of the most there are."""
     return int(weather.streaks) if weather.enabled else 0
+
+
+def lit_by(lights: Sequence[webgpuscene.LightRecord], count: int = LIGHTS) -> list[webgpuscene.LightRecord]:
+    """The ``count`` of the frame's ``lights`` (eye space) that light the rain: those that matter most to the part of the world about the eye, in their own order.
+
+    A light is ranked by its importance (its brightest channel times its intensity) over ``1 + (d / LIGHT_SCALE) ** 2`` for its distance ``d``
+    from the eye, and a directional light counts as the most.
+    """
+    lights = list(lights)
+    if len(lights) <= count:
+        return lights
+    rows = webgpulights.rows_of(lights)
+    distance = np.linalg.norm(rows[:, webgpulights.POSITION].astype(np.float64), axis=1)
+    weight = webgpulights.importances(rows) / (1.0 + (distance / LIGHT_SCALE) ** 2)
+    ranked = np.lexsort((np.arange(len(rows)), -weight, rows[:, webgpulights.KIND] != 1))
+    return [lights[at] for at in sorted(ranked[:count].tolist())]
 
 
 def streaks_drawn(weather: Any) -> int:
@@ -89,7 +108,7 @@ def rain_block(frame: NodeFrame, weather: Any, clock: float) -> bytes:
     rows[4] = (2.0 / (max(float(np.asarray(frame.projection)[1, 1]), 1e-6) * max(frame.size[1], 1)), *SKY_LIGHT)
     near = float(max(float(weather.rainRadius), 1.0))
     far = np.array([(near * FAR_RATIO, shown_streaks(weather) * FAR_SHARE, LEAST_LENGTH_PIXELS, LEAST_SHARE)], np.float32)
-    lights = list(frame.lights)[:LIGHTS]
+    lights = lit_by(frame.lights)
     packed = b''.join(light.pack() for light in lights).ljust(LIGHTS * 96, b'\0')
     return (webgpuscene.matrix_bytes(view) + webgpuscene.matrix_bytes(frame.clip) + rows.tobytes() + _display(frame) + far.tobytes() + packed)[:RAIN_BYTES]
 
