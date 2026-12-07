@@ -19,7 +19,7 @@ from typing import Any, Optional
 from vrml import node, protofunctions
 from vrml.x3d import codecs, xite
 
-from OpenGLContext.scenegraph.watching import depend as depend_field, first_watch
+from OpenGLContext.scenegraph.watching import depend as depend_field, depend_all, first_watch
 
 
 class AnisotropyMaterialExtension(xite.AnisotropyMaterialExtension):
@@ -159,9 +159,7 @@ def depend(holder: Any, material: Any) -> None:
     depend_field(holder, material, 'extensions')
     for found in getattr(material, 'extensions', ()):
         if isinstance(found, node.Node):
-            for declared in protofunctions.getFields(found):
-                if not declared.name.startswith(' '):
-                    depend_field(holder, found, declared)
+            depend_all(holder, found)
 
 
 class ExtensionValue:

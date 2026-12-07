@@ -12,7 +12,7 @@ from __future__ import annotations
 import weakref
 from typing import Any
 
-__all__ = ['depend', 'first_watch']
+__all__ = ['depend', 'depend_all', 'first_watch']
 
 #: The nodes each holder has been connected to, by the part of the node watched,
 #: held weakly on both sides.
@@ -48,3 +48,14 @@ def depend(holder: Any, node: Any, field: Any) -> None:
     from OpenGLContext.passes import shapestate  # noqa: PLC0415 the passes import the scenegraph, so this is read when first asked
 
     shapestate.depend_on_field(holder, node, field)
+
+
+def depend_all(holder: Any, node: Any) -> None:
+    """Make ``holder`` clear when any field of ``node``, or of a node its fields hold, is set
+
+    One subscription to the node's watch (:func:`OpenGLContext.passes.shapestate.watch`) in place of one for each of its fields,
+    for a holder whose value is made from the whole of the node.
+    """
+    from OpenGLContext.passes import shapestate  # noqa: PLC0415 the passes import the scenegraph, so this is read when first asked
+
+    shapestate.watch(holder, node)

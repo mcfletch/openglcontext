@@ -26,7 +26,7 @@ from vrml import cache, node, protofunctions
 from vrml.x3d import nodes as x3d
 
 from OpenGLContext.scenegraph.physicalmaterial import ChannelMaterial, pbr_material
-from OpenGLContext.scenegraph.watching import depend as depend_field, first_watch
+from OpenGLContext.scenegraph.watching import depend as depend_field, depend_all, first_watch
 
 log = logging.getLogger(__name__)
 
@@ -270,9 +270,7 @@ def _depend(holder: Any, appearance: Any) -> None:
         sources.extend(transform.textureTransform)
     for source in sources:
         if source and first_watch(holder, source):
-            for declared in protofunctions.getFields(source):
-                if not declared.name.startswith(' '):
-                    depend_field(holder, source, declared)
+            depend_all(holder, source)
             for inner in getattr(source, 'nested', lambda: ())():
                 inner.watch(holder)
 
