@@ -17,13 +17,14 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import webgpulights, webgpuscene
+from OpenGLContext.passes import atmosphere, webgpulights, webgpuscene
+from OpenGLContext.passes.atmosphere import NO_SKY, SkyLight
 from OpenGLContext.scenegraph.fog import VolumetricMedium
 
 __all__ = [
     'APPLY_BYTES', 'DEFAULT_COLUMNS', 'DEFAULT_RANGE', 'DEFAULT_ROWS', 'DEFAULT_SLICES', 'HISTORY_WEIGHT', 'MAX_FOG_LIGHTS', 'MOST_CELLS', 'NEAR', 'PARAMS_BYTES',
-    'NO_ORIGIN', 'SKY_REACH', 'TRACED_LIGHTS', 'FogGrid', 'FogLights', 'FogPlan', 'apply_block', 'fog_lights', 'grid_of', 'jitter', 'params_block',
-    'traced_mask',
+    'NO_ORIGIN', 'SKY_REACH', 'TRACED_LIGHTS', 'FogGrid', 'FogLights', 'FogPlan', 'HALO_LIGHTS', 'apply_block', 'atmosphere_of', 'fog_lights', 'grid_of', 'halo_split',
+    'jitter', 'params_block', 'traced_mask',
 ]
 
 #: The grid's default size in cells across, up and in depth: 160 by 88 by 64, a 16:9 view with a cell every 12 pixels at 1080p.
@@ -47,8 +48,11 @@ TRACED_LIGHTS = 4
 PARAMS_BYTES = 3 * 64 + 7 * 16 + 16 + MAX_FOG_LIGHTS * 4 + MAX_FOG_LIGHTS * 96
 #: The origin of a light that is not a row of the frame's lamps, such as an emissive shape's: it has no shadow map.
 NO_ORIGIN = 0xFFFFFFFF
-#: The bytes of the apply pass's block: two matrices and three vectors.
-APPLY_BYTES = 2 * 64 + 3 * 16
+#: The point and spot lights whose scattering the apply pass integrates along each view ray, at most.
+HALO_LIGHTS = 8
+#: The bytes of the apply pass's block: two matrices and three vectors, the aerial perspective's (:data:`~OpenGLContext.passes.atmosphere.BLOCK_BYTES`),
+#: and the halo lights: a vector and a row of the light buffer each.
+APPLY_BYTES = 2 * 64 + 3 * 16 + atmosphere.BLOCK_BYTES + 16 + HALO_LIGHTS * 96
 _LIGHT_BYTES = 96
 #: The column of a light's row that is 1 for a light whose shadow is sampled.
 _SAMPLED = 22
@@ -105,6 +109,8 @@ class FogLights(NamedTuple):
     origins: tuple[int, ...]
     #: A bit for each of the rows whose visibility is a traced ray, at most :data:`TRACED_LIGHTS` of them.
     traced: int
+    #: The rows of the lights the apply pass integrates along the view rays instead (:func:`halo_split`), at most :data:`HALO_LIGHTS`.
+    halos: np.ndarray = np.zeros((0, webgpulights.ROW_FLOATS), dtype=np.float32)
 
 
 def fog_lights(rows: np.ndarray, headlight: bool, casting: int = 0, more: Optional[np.ndarray] = None) -> FogLights:
@@ -124,6 +130,35 @@ def fog_lights(rows: np.ndarray, headlight: bool, casting: int = 0, more: Option
         if sampled or (origin < 32 and casting >> origin & 1):
             casts |= 1 << place
     return FogLights(np.ascontiguousarray(pool[chosen], dtype=np.float32), origins, traced_mask(casts))
+
+
+def halo_split(lights: FogLights, casting: int, rays: bool) -> FogLights:
+    """``lights`` with the point and spot lights that nothing shadows moved from the grid to the halos, at most :data:`HALO_LIGHTS` of them.
+
+    The apply pass integrates a halo light's scattering along each view ray, so that the glow about a lamp and the cone of a spot light are
+    as sharp as the pixels and have no noise, which a grid cell is too coarse for.  A light whose visibility is read, a traced ray where the
+    frame traces its shadows (``rays``) or the shadow map of a lamp that casts (``casting``, a bit for each lamp) where it does not, stays in
+    the grid, as does a directional light.  The halos are unshadowed.
+    """
+    keep: list[int] = []
+    halos: list[int] = []
+    for place, row in enumerate(lights.rows):
+        origin = lights.origins[place]
+        if rays:
+            shadowed = bool(lights.traced >> place & 1)
+        else:
+            shadowed = bool(row[_SAMPLED] > 0.5) or (origin < 32 and bool(casting >> origin & 1))
+        if int(row[webgpulights.KIND] + 0.5) in (2, 3) and not shadowed and len(halos) < HALO_LIGHTS:
+            halos.append(place)
+        else:
+            keep.append(place)
+    if not halos:
+        return lights
+    traced = 0
+    for new, place in enumerate(keep):
+        traced |= (lights.traced >> place & 1) << new
+    return FogLights(np.ascontiguousarray(lights.rows[keep]), tuple(lights.origins[place] for place in keep), traced,
+                     np.ascontiguousarray(lights.rows[halos]))
 
 
 def traced_mask(casting: int, limit: int = TRACED_LIGHTS) -> int:
@@ -166,6 +201,8 @@ class FogPlan(NamedTuple):
     model_view: np.ndarray
     projection: np.ndarray
     drawn: np.ndarray
+    #: The sky the haze beyond the grid is read from.
+    sky: SkyLight = NO_SKY
 
 
 def params_block(plan: FogPlan, previous: Optional[np.ndarray], frame: int, reach: tuple[float, float], history: float) -> bytes:
@@ -203,18 +240,33 @@ def params_block(plan: FogPlan, previous: Optional[np.ndarray], frame: int, reac
     return block
 
 
+def atmosphere_of(plan: FogPlan) -> atmosphere.Atmosphere:
+    """The medium of ``plan`` as aerial perspective reads it: its extinction scaled by the frame's density."""
+    medium = plan.medium
+    red, green, blue = (float(c) for c in medium.color)
+    shine = medium.ambient
+    return atmosphere.Atmosphere(medium.extinction * plan.density, medium.height_falloff, medium.base_height,
+                                 (red * shine, green * shine, blue * shine), (red, green, blue), medium.aerial)
+
+
 def apply_block(plan: FogPlan, size: tuple[int, int]) -> bytes:
     """The block of the pass that composites the fog over a frame of ``size`` pixels.
 
-    The matrices are the projection the frame was drawn with, inverted, and the projection the grid is laid over.
+    The matrices are the projection the frame was drawn with, inverted, and the projection the grid is laid over.  The aerial
+    perspective's words follow (:func:`~OpenGLContext.passes.atmosphere.apply_block`), then the halo lights: how many, the extinction and anisotropy of
+    the medium, and their rows.
     """
     grid = plan.grid
+    halos = plan.lights.halos
     block = (webgpuscene.matrix_bytes(np.linalg.inv(np.asarray(plan.drawn, dtype=np.float64)))
              + webgpuscene.matrix_bytes(plan.projection)
              + np.array([
                  (grid.columns, grid.rows, grid.slices, plan.exposure),
                  (NEAR, grid.log_ratio, grid.range, SKY_REACH),
                  (1.0 / size[0], 1.0 / size[1], 0.0, 0.0),
-             ], dtype=np.float32).tobytes())
+             ], dtype=np.float32).tobytes()
+             + atmosphere.apply_block(atmosphere_of(plan), plan.sky, atmosphere.sun_of(plan.lights.rows), np.linalg.inv(np.asarray(plan.model_view, dtype=np.float64)))
+             + np.array([(len(halos), plan.medium.extinction * plan.density, plan.medium.anisotropy, 0.0)], dtype=np.float32).tobytes()
+             + np.ascontiguousarray(halos, dtype=np.float32).tobytes() + bytes(_LIGHT_BYTES * (HALO_LIGHTS - len(halos))))
     assert len(block) == APPLY_BYTES
     return block

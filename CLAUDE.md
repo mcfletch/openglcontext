@@ -605,6 +605,9 @@ OpenGLContext/
 │   │                 # ssr_*.slang -- docs/renderapi.rst#webgpu-screen-space
 │   ├── fogvolume.py  # Volumetric fog's arithmetic: the froxel grid, the lights a medium is lit by, the
 │   │                 # jitter and the blocks of its shaders -- no GL -- docs/vulkan.rst#vulkan-volumetric-fog
+│   ├── atmosphere.py # Aerial perspective: the medium past the froxel grid in closed form, the haze
+│   │                 # from the sky, and a point or spot light's scattering along a view ray, as
+│   │                 # the NumPy reference of fog_apply.slang -- no GL -- docs/vulkan.rst#vulkan-aerial-perspective
 │   ├── webgpufog.py  # volumetricFog on a device with compute: the grid's buffers and the inject, integrate and
 │   │                 # apply passes, with shaders/slang/fog_*.slang -- docs/vulkan.rst#vulkan-volumetric-fog
 │   └── webgpuoverlay.py  # The HUD and the overlay panels on WebGPU: the batches of
@@ -816,6 +819,8 @@ OpenGLContext/
 │   │                 # LevelledMesh, which IndexedFaceSet, Box and the
 │   │                 # quadrics draw through; double-precision points drawn
 │   │                 # from their own origin -- docs/x3d.rst
+│   ├── dusksky.py    # A sky from noon to night as an HDR panorama for an HDRBackground:
+│   │                 # day, dusk, late and night, NumPy only -- docs/pbr.rst#pbr-dusk-sky
 │   ├── physicalmaterial.py, pbrmesh.py   # The metallic/roughness material
 │   │                 # (X3D's PhysicalMaterial) and mesh
 │   ├── unlitmaterial.py  # UnlitMaterial (X3D's): a colour drawn without

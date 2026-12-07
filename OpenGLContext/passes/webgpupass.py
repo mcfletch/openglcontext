@@ -2466,7 +2466,8 @@ class WebGPUPass:
         emitted_rows = None if emitted is None else emitted.rows(model_view, sampled=self._traced)
         fogged = None
         if main and not self._capturing and webgpufog.supported(device):
-            fogged = webgpufog.plan_for(context, device, walked, lights, headlight, self._ray_mask, lit_exposure, model_view, projection, clip_projection, more=emitted_rows)
+            fogged = webgpufog.plan_for(context, device, walked, lights, headlight, self._ray_mask, lit_exposure, model_view, projection, clip_projection,
+                                        more=emitted_rows, sky=webgpufog.sky_for(self._lit_by, walked), rays=self._traced)
         if fogged is not None:
             fog = webgpufog.NO_FOG
         shades_water = main and not self._capturing and self._water_traced and any(webgpuwater.eligible(each) for each in draws)
@@ -2525,7 +2526,8 @@ class WebGPUPass:
             size if resolved_at is None else resolved_at, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=webgpulights.strongest_rows(lights, webgpuscene.LAYER_LIGHTS),
             window_height=target_size[1],
             origin=(0, 0) if part is None else (int(part.rect[0]), int(part.rect[1])), scopes=self._scopes, clips=self._clips, view=None if part is None else part.view,
-            fog_bound=binding.current_path([p for _n, p in walked.fogs]) is not None, weather=self._weathered)
+            fog_bound=binding.current_path([p for _n, p in walked.fogs]) is not None, weather=self._weathered, lamps=lights,
+            sky_light=webgpuibl.mean_radiance(None if self._lit_by is None else self._lit_by.source))
         layered = self.node_draws(device, node_frame) if node_frame is not None else []
         solid = sky_draws + opaque + [each for each in layered if not each.blended]
         blended.extend(each for each in layered if each.blended)
@@ -5973,8 +5975,9 @@ class WebGPUPass:
         if self._fog is None:
             self._fog = webgpufog.WebGPUFog(device)
         rays = self.scene_rays(device) if self._traced else None
-        source = (webgpufog.FogSource(rays=rays, settling=bool(rays.scene.pending or rays.waiting)) if rays is not None
-                  else webgpufog.FogSource(shadows=(plan.shadow_block, maps, cubes)))
+        _irradiance, prefilter, _table, sampler = self.environment_probe(device)
+        source = (webgpufog.FogSource(rays=rays, settling=bool(rays.scene.pending or rays.waiting), environment=(prefilter, sampler)) if rays is not None
+                  else webgpufog.FogSource(shadows=(plan.shadow_block, maps, cubes), environment=(prefilter, sampler)))
         return self._fog.apply(frame, lit, depth, plan.fog, source)
 
     def encode_water(self, device: Device, frame: Frame, plan: _Planned, target: Texture, depth: Texture) -> None:
