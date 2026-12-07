@@ -135,3 +135,24 @@ def rippled_ground(count=20, roughness=0.3, seed=5):
         found.append(Transform(translation=(x, 1.2, z), children=[Shape(geometry=Sphere(radius=0.12), appearance=bulb)]))
         found.append(PointLight(location=(x, 1.2, z), color=(1.0, 0.8, 0.5), intensity=2.0, attenuation=(0.0, 0.0, 1.0), radius=3.0))
     return found
+
+
+def bright_dusk_sky(strength=3.0):
+    """A linear panorama of a dusk sky whose horizon is ``strength`` times a radiance of about 1, over a dark ground."""
+    rows = np.linspace(0, 1, 32)[:, None, None]
+    zenith, horizon, ground = np.array([0.03, 0.025, 0.12]), np.array([1.1, 0.42, 0.5]), np.array([0.03, 0.025, 0.035])
+    sky = zenith + (horizon - zenith) * np.clip(rows / 0.5, 0, 1) ** 3
+    return np.repeat(np.where(rows < 0.5, sky, ground) * strength, 64, axis=1).astype(np.float32)
+
+
+def coated_hood(with_hood=True, strength=3.0):
+    """A flattened sphere of blue paint under a mirror clear coat on dark asphalt, under a bright dusk sky: a curved panel."""
+    from OpenGLContext.scenegraph.hdrbackground import HDRBackground
+    paint = Appearance(material=PhysicalMaterial(baseColor=(0.05, 0.1, 0.4), metallic=0.0, roughness=0.5, clearcoat=1.0, clearcoatRoughness=0.03))
+    asphalt = Appearance(material=PhysicalMaterial(baseColor=(0.08, 0.08, 0.09), metallic=0.0, roughness=0.8))
+    found = [HDRBackground(image=bright_dusk_sky(strength)), Viewpoint(position=(0.0, 1.6, 4.0), orientation=(1.0, 0.0, 0.0, -math.radians(14.0))),
+             NavigationInfo(headlight=False),
+             Transform(translation=(0.0, -0.1, 0.0), children=[Shape(geometry=Box(size=(60.0, 0.2, 60.0)), appearance=asphalt)])]
+    if with_hood:
+        found.append(Transform(translation=(0.0, 0.55, 0.0), scale=(1.1, 0.3, 1.6), children=[Shape(geometry=Sphere(radius=1.0), appearance=paint)]))
+    return found

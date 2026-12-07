@@ -16,6 +16,9 @@
 #include "_gbuffer_view.slang"
 #include "_ssr.slang"
 
+// How many standard deviations of the 3 x 3 rays about a pixel the frame before may stray from their mean.
+static const float HISTORY_SIGMAS = 1.5;
+
 [shader("fragment")]
 float4 resolve_fragment(Screen input) : SV_Target {
     // This is drawn at the rays' size, counted from the bottom: the pixel stands for the corner of its 2 x 2 block of the scene.
@@ -55,8 +58,9 @@ float4 resolve_fragment(Screen input) : SV_Target {
 
     float4 sum = float4(0.0);
     float total = 0.0;
-    float4 low = float4(1e9);
-    float4 high = float4(-1e9);
+    float4 mean = float4(0.0);
+    float4 moment = float4(0.0);
+    float near = 0.0;
     for (int dy = -reach; dy <= reach; dy++) {
         for (int dx = -reach; dx <= reach; dx++) {
             int2 at = clamp(pixel + int2(dx, dy), int2(0), limit);
@@ -76,13 +80,15 @@ float4 resolve_fragment(Screen input) : SV_Target {
             sum = sum + w * ray;
             total = total + w;
             if (abs(dx) <= 1 && abs(dy) <= 1) {
-                low = min(low, ray);
-                high = max(high, ray);
+                mean += ray;
+                moment += ray * ray;
+                near += 1.0;
             }
         }
     }
     float4 filtered = float4(0.0);
     if (total > 1e-5) filtered = sum / total;
+    mean = mean / max(near, 1.0);
 
     // The frame before, found where this surface was.
     float3 p = view_position(ssr.inverse_projection, (float2(source) + 0.5) * ssr.sizes.xy, depth);
@@ -90,8 +96,9 @@ float4 resolve_fragment(Screen input) : SV_Target {
     float2 previous_uv = before.xy / before.w * 0.5 + 0.5;
     if (ssr.history.x > 0.5 && before.w > 0.0 && all(previous_uv >= float2(0.0)) && all(previous_uv <= float2(1.0))) {
         float4 earlier = previous.SampleLevel(linear_sampler, float2(previous_uv.x, 1.0 - previous_uv.y), 0.0);
-        float4 slack = 0.5 * (high - low) + 0.02;
-        earlier = clamp(earlier, low - slack, high + slack);
+        // The frame before is held to the mean and spread of the 3 x 3 rays about the pixel: what the surface has changed to is what they say.
+        float4 spread = HISTORY_SIGMAS * sqrt(max(moment / max(near, 1.0) - mean * mean, float4(0.0))) + 0.02;
+        earlier = clamp(earlier, mean - spread, mean + spread);
         filtered = lerp(earlier, filtered, ssr.history.w);
     }
     return filtered;

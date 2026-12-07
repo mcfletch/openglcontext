@@ -240,6 +240,8 @@ that faces it than its centre is. A block 0.4 by 1 by 0.4 m, a metre from a whit
 traced bounce light of the block gives it (``rayTracedGI`` with ``emissiveLights`` off), and the rule that the wall is lit once, not
 twice, holds to 15 per cent; a thin tube is shifted by a few centimetres at most. The soft shadow rays of the lamps take about 8 per
 cent of that light from the wall beside the block, so the same lamps with ``rayTracedShadows`` off give 0.96 of it.
+A light's reach for the tile lists is its ``range``: where that is set from the inverse-square distance at which the light falls to a
+cutoff, it needs ``NEAR`` of the smallest extent (``webgpuemitters.Emitters.near``) added, since the attenuation is ``1 / (d - r)^2``.
 
 Where ``rayTracedShadows`` is on, the lights are sampled lights (:ref:`vulkan-sampled-shadows`) with soft traced shadows, each ray aimed at
 a point of its light's source. Without it the lights cast no shadow. A shape held by the static store lights from the store's columns of
@@ -329,6 +331,12 @@ Limits of a hit that is shaded where the ray meets it:
 * The filtered rays are half the size of the frame and are taken to the frame's pixels by the four nearest, weighted by how near they
   are, how far their surface is from the pixel's plane (so a floor seen at a slant is one surface), how alike their normal and
   their roughness are.
+* The upsample of the half-size reflections and occlusion (``_upsample.slang``) weighs a ray by its distance from the pixel's plane and by
+  the angle between the two triangles' normals, both found from the depth, so the tilt of a normal map does not make one surface of
+  two. The frame before is held to the mean plus or minus 1.5 standard deviations of the 3 x 3 rays about the pixel, in the filters of
+  the reflections and the occlusion. A curved coated panel under a sky 3 times as bright as the sheet's differs from the picture with a
+  ray for each pixel by under 30 levels (99th percentile 21) over its interior (``tests/unit/test_vulkan_traced_edges.py``). The rays
+  carry no hit distance, and the frame before is not rejected where its depth or normal differ.
 * ``webgpureflections.FILTER`` switches the filter off, for measuring: a rough ground rippled by a normal map under 20 small bright
   bulbs differs from the mean of 32 frames of the same view by 0.75 levels of 255 with the filter and 28 without
   (``tests/unit/test_vulkan_reflection_noise.py``).
