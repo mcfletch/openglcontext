@@ -698,7 +698,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     if (volume_scatter) {
         // The light scattered many times around the fragment, which the buffer holds (nothing where the draw reads none).
         float coat_reflectance = 0.04 + 0.96 * pow(clamp(1.0 - nc_dot_v, 0.0, 1.0), 5.0);
-        color = color + subsurface_light(multiscatter, translucency_tint, input.eye, mapping.scatter.w) * (1.0 - metallic)
+        color = color + subsurface_light(multiscatter, translucency_tint * multiscatter / max(single_scatter, float3(1e-3)), input.eye, mapping.scatter.w) * (1.0 - metallic)
                 * (1.0 - coat * coat_reflectance) * (1.0 - iridescence) * (1.0 - mapping.glass.x * transmission_texel.r);
     }
     color = color * exposure;
