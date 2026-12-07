@@ -326,10 +326,10 @@ def _grass() -> PhysicalMaterial:
                             metallic=0.0, roughness=0.7)
 
 
-def _hedge() -> PhysicalMaterial:
+def _hedge(gain: float = 1.0) -> PhysicalMaterial:
     value = textures.fbm2(256, 12, 12, 7, 5)
     leaf, _ = textures.voronoi(256, 40, 3)
-    green = np.stack([0.05 + 0.06 * value, 0.14 + 0.16 * value, 0.04 + 0.04 * value], axis=-1) * (0.6 + 0.8 * leaf[..., None])
+    green = np.stack([0.04 + 0.05 * value, 0.1 + 0.12 * value, 0.03 + 0.03 * value], axis=-1) * (0.5 + 0.9 * leaf[..., None]) * gain
     maps = surfaces.Maps(np.clip(green, 0, 1), np.full((256, 256), 0.75), np.zeros((256, 256)), leaf)
     return _textured(maps, relief=3.0)
 
@@ -392,6 +392,7 @@ register('foliage.frond.dry', _frond(0.85, 9), 'MASK', 0.45, solid=False)
 register('foliage.leaf', _leaf_broad, 'MASK', 0.45, solid=False)
 register('foliage.grass', _grass, 'MASK', 0.5, solid=False)
 register('foliage.hedge', _hedge)
+register('foliage.dark', lambda: _hedge(0.3))
 register('soil', _soil)
 register('rust', _rust)
 register('trim.black', _black_trim)

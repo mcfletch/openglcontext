@@ -31,6 +31,11 @@ __all__ = [
 ]
 
 
+#: A point and a run of points: a sequence of numbers or an array.
+Point = Sequence[float] | np.ndarray
+Points = Sequence[Sequence[float]] | np.ndarray
+
+
 # --- matrices ------------------------------------------------------------------------------------------------
 
 def identity() -> np.ndarray:
@@ -38,7 +43,7 @@ def identity() -> np.ndarray:
     return np.eye(4)
 
 
-def rotation_matrix(axis: Sequence[float], angle: float) -> np.ndarray:
+def rotation_matrix(axis: Point, angle: float) -> np.ndarray:
     """The 3 by 3 rotation of ``angle`` radians about ``axis``."""
     vector = np.asarray(axis, 'd')
     length = float(np.linalg.norm(vector))
@@ -50,7 +55,7 @@ def rotation_matrix(axis: Sequence[float], angle: float) -> np.ndarray:
     return np.asarray(cos * np.eye(3) + (1.0 - cos) * np.outer((x, y, z), (x, y, z)) + sin * cross)
 
 
-def trs(translation: Sequence[float] = (0.0, 0.0, 0.0), rotation: Sequence[float] = (0.0, 1.0, 0.0, 0.0),
+def trs(translation: Point = (0.0, 0.0, 0.0), rotation: Point = (0.0, 1.0, 0.0, 0.0),
         scale: Sequence[float] | float = 1.0) -> np.ndarray:
     """The 4 by 4 matrix of a translation, a rotation (axis and angle, as VRML97 has it) and a scale, applied in that order's reverse (scale first)."""
     matrix = np.eye(4)
@@ -80,8 +85,8 @@ def transformed(geometry: Geometry, matrix: np.ndarray) -> Geometry:
                     np.concatenate([xyz, tangents[:, 3:]], axis=1).astype('f'), np.ascontiguousarray(indices, np.uint32))
 
 
-def turned(geometry: Geometry, translation: Sequence[float] = (0.0, 0.0, 0.0),
-           rotation: Sequence[float] = (0.0, 1.0, 0.0, 0.0), scale: Sequence[float] | float = 1.0) -> Geometry:
+def turned(geometry: Geometry, translation: Point = (0.0, 0.0, 0.0),
+           rotation: Point = (0.0, 1.0, 0.0, 0.0), scale: Sequence[float] | float = 1.0) -> Geometry:
     """``geometry`` scaled, rotated and moved, in that order."""
     return transformed(geometry, trs(translation, rotation, scale))
 
@@ -194,7 +199,7 @@ def _faceted_normals(points: np.ndarray, triangles: np.ndarray) -> np.ndarray:
     for corner in range(3):
         normals[triangles.reshape(-1, 3)[:, corner]] = faces
     length = np.linalg.norm(normals, axis=1, keepdims=True)
-    return normals / np.maximum(length, 1e-12)
+    return np.asarray(normals / np.maximum(length, 1e-12))
 
 
 # --- shapes ----------------------------------------------------------------------------------------------------
@@ -492,7 +497,7 @@ def _grid_normals(section: np.ndarray, wrap: bool) -> np.ndarray:
     normals = normals / np.maximum(length, 1e-12)
     if bad.any():
         normals[bad] = np.array([0.0, 1.0, 0.0])
-    return normals.reshape(-1, 3)
+    return np.asarray(normals.reshape(-1, 3))
 
 
 def _cap(ring: np.ndarray, repeat: float, toward: float, along: np.ndarray) -> Geometry:
@@ -548,7 +553,7 @@ def cylinder(radius: float, height: float, sides: int = 16, top_radius: Optional
     return revolve(profile, sides, repeat, sharp=sharp)
 
 
-def bar(start: Sequence[float], end: Sequence[float], radius: float, sides: int = 8, repeat: float = 1.0,
+def bar(start: Point, end: Point, radius: float, sides: int = 8, repeat: float = 1.0,
         end_radius: Optional[float] = None, caps: bool = True) -> Geometry:
     """A round bar from ``start`` to ``end``, tapering to ``end_radius`` where one is given."""
     a, b = np.asarray(start, 'd'), np.asarray(end, 'd')
@@ -566,7 +571,7 @@ def _align_y(direction: np.ndarray) -> np.ndarray:
     dot = float(np.dot(y, direction))
     if np.linalg.norm(cross) < 1e-9:
         return np.eye(3) if dot > 0 else np.diag([1.0, -1.0, 1.0])
-    return rotation_matrix(cross, math.acos(max(-1.0, min(1.0, dot))))
+    return rotation_matrix(tuple(float(v) for v in cross), math.acos(max(-1.0, min(1.0, dot))))
 
 
 def _rigid(rotation: np.ndarray, translation: np.ndarray) -> np.ndarray:
@@ -576,8 +581,8 @@ def _rigid(rotation: np.ndarray, translation: np.ndarray) -> np.ndarray:
     return matrix
 
 
-def beam(start: Sequence[float], end: Sequence[float], width: float, depth: float, radius: float = 0.0,
-         repeat: float = 1.0, up: Sequence[float] = (0.0, 1.0, 0.0)) -> Geometry:
+def beam(start: Point, end: Point, width: float, depth: float, radius: float = 0.0,
+         repeat: float = 1.0, up: Point = (0.0, 1.0, 0.0)) -> Geometry:
     """A rectangular bar from ``start`` to ``end``, ``width`` across and ``depth`` through, whose width runs across ``up``."""
     a, b = np.asarray(start, 'd'), np.asarray(end, 'd')
     length = float(np.linalg.norm(b - a))
@@ -592,7 +597,7 @@ def beam(start: Sequence[float], end: Sequence[float], width: float, depth: floa
     return transformed(geometry, _rigid(rotation, (a + b) / 2.0))
 
 
-def bezier(points: Sequence[Sequence[float]], count: int = 16) -> np.ndarray:
+def bezier(points: Points, count: int = 16) -> np.ndarray:
     """``count`` points along the Bezier curve of any order through the control ``points``."""
     control = np.asarray(points, 'd')
     t = np.linspace(0.0, 1.0, count)[:, None]
@@ -602,7 +607,7 @@ def bezier(points: Sequence[Sequence[float]], count: int = 16) -> np.ndarray:
     return np.asarray(layers[0])
 
 
-def catenary(start: Sequence[float], end: Sequence[float], sag: float, count: int = 20) -> np.ndarray:
+def catenary(start: Point, end: Point, sag: float, count: int = 20) -> np.ndarray:
     """``count`` points of a hanging wire from ``start`` to ``end`` that droops ``sag`` metres below the chord at its middle (a parabola, the same to a fraction of a percent for the sags a span has)."""
     a, b = np.asarray(start, 'd'), np.asarray(end, 'd')
     t = np.linspace(0.0, 1.0, count)[:, None]
@@ -624,7 +629,7 @@ def from_mesh(mesh: Any, repeat: float = 1.0) -> Geometry:
                     tangents_from_uv(positions, normals, uv, indices), indices)
 
 
-def tube(path: Sequence[Sequence[float]], radius: Sequence[float] | float, sides: int = 8, repeat: float = 1.0,
+def tube(path: Points, radius: Sequence[float] | float | np.ndarray, sides: int = 8, repeat: float = 1.0,
          caps: bool = True, join: str = 'angle') -> Geometry:
     """A tube along a path of 3D points, swept with :func:`opengl_extrusions.extrude`.
 
@@ -719,7 +724,7 @@ class Asset(basenodes.Transform):
     ``lights`` are the light nodes it carries, ``named`` every named sub-assembly (``car.wheels`` are the
     four wheel transforms of a car), ``bounds`` the corners of its box in its own space, ``triangles`` its
     triangle count and ``material_names`` the registry names of the materials it is drawn with, for marking
-    some of them wettable or not.
+    some of them wettable or not.  ``model`` is the ``CharacterModel`` of an asset that is a skinned figure, else None.
     """
 
     lights: list[Any]
@@ -728,12 +733,14 @@ class Asset(basenodes.Transform):
     triangles: int
     material_names: frozenset[str]
     wheels: list[Any]
+    model: Any
 
     def __init__(self, **fields: Any) -> None:
         super().__init__(**fields)
         self.lights = []
         self.named = {}
         self.wheels = []
+        self.model = None
         self.bounds = (np.zeros(3), np.zeros(3))
         self.triangles = 0
         self.material_names = frozenset()
@@ -741,7 +748,7 @@ class Asset(basenodes.Transform):
     @property
     def size(self) -> np.ndarray:
         """The extent of the asset's box along x, y and z."""
-        return self.bounds[1] - self.bounds[0]
+        return np.asarray(self.bounds[1] - self.bounds[0])
 
 
 @dataclass
@@ -765,8 +772,8 @@ class Template:
         self.materials = materials
         self.wheel_names = tuple(wheel_names)
 
-    def instance(self, translation: Sequence[float] = (0.0, 0.0, 0.0),
-                 rotation: Sequence[float] = (0.0, 1.0, 0.0, 0.0), light_scale: float = 1.0,
+    def instance(self, translation: Point = (0.0, 0.0, 0.0),
+                 rotation: Point = (0.0, 1.0, 0.0, 0.0), light_scale: float = 1.0,
                  **light_changes: Any) -> Asset:
         """A new asset sharing this template's meshes.  Lights are new nodes; ``light_scale`` multiplies each one's intensity."""
         from OpenGLContext.bin.showcase.assets import materials  # noqa: PLC0415 materials import this module
@@ -799,8 +806,8 @@ class Template:
 class Builder:
     """Collects geometry by material into a part, and sub-parts that can be moved; :meth:`template` finishes it."""
 
-    def __init__(self, name: str = 'asset', translation: Sequence[float] = (0.0, 0.0, 0.0),
-                 rotation: Sequence[float] = (0.0, 1.0, 0.0, 0.0), parent: Optional['Builder'] = None) -> None:
+    def __init__(self, name: str = 'asset', translation: Point = (0.0, 0.0, 0.0),
+                 rotation: Point = (0.0, 1.0, 0.0, 0.0), parent: Optional['Builder'] = None) -> None:
         self.name = name
         self.translation = tuple(float(v) for v in translation)
         self.rotation = tuple(float(v) for v in rotation)
@@ -821,8 +828,8 @@ class Builder:
         self._geometry.setdefault(material, []).append(merged)
         return self
 
-    def child(self, name: str, translation: Sequence[float] = (0.0, 0.0, 0.0),
-              rotation: Sequence[float] = (0.0, 1.0, 0.0, 0.0)) -> Builder:
+    def child(self, name: str, translation: Point = (0.0, 0.0, 0.0),
+              rotation: Point = (0.0, 1.0, 0.0, 0.0)) -> Builder:
         """A part with its own transform, whose geometry is in its own space; the way to a wheel that turns."""
         part = Builder(name, translation, rotation, parent=self)
         self._children.append(part)
@@ -852,7 +859,8 @@ class Builder:
                 lows.append(corners.min(axis=0))
                 highs.append(corners.max(axis=0))
             children = [finish(c, matrix @ trs(c.translation, c.rotation)) for c in builder._children]
-            return _Part(builder.name, builder.translation, builder.rotation, meshes, children, list(builder._lights))
+            return _Part(builder.name, (builder.translation[0], builder.translation[1], builder.translation[2]),
+                         (builder.rotation[0], builder.rotation[1], builder.rotation[2], builder.rotation[3]), meshes, children, list(builder._lights))
 
         root = finish(self, np.eye(4))
         low = np.min(lows, axis=0) if lows else np.zeros(3)
@@ -863,8 +871,9 @@ class Builder:
 def _mesh(geometry: Geometry, material: str) -> PBRMesh:
     from OpenGLContext.bin.showcase.assets import materials  # noqa: PLC0415 materials import this module
     mesh = PBRMesh(positions=geometry.positions, normals=geometry.normals, texcoords=geometry.texcoords,
-                   tangents=geometry.tangents, indices=geometry.indices, solid=materials.is_solid(material))
-    # An opaque mesh is kept in the Vulkan pass's static store (docs/vulkan.rst#vulkan-static-store).
+                   tangents=geometry.tangents, indices=geometry.indices, solid=materials.is_solid(material), unique=True)
+    # An opaque mesh is kept in the Vulkan pass's static store (docs/vulkan.rst#vulkan-static-store); instances share the one node, so it is
+    # `unique` and the pass does not hash its arrays to find the copies.
     mesh.static = not materials.is_blended(material)
     return mesh
 

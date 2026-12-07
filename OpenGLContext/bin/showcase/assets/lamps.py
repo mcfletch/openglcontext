@@ -77,7 +77,7 @@ def _cobra_head(length: float = 0.86, width: float = 0.34, rise: float = 0.15) -
     return kit.loft(np.asarray(rings), closed=True, repeat=0.5, outward=True, caps='fb')
 
 
-def _cobra(builder: kit.Builder, height: float, direction: float, tint: tuple[float, float, float], intensity: float,
+def _cobra(builder: kit.Builder, height: float, direction: float, tint: Sequence[float], intensity: float,
            name: str, led: bool) -> None:
     """One arm and its luminaire, reaching toward ``direction`` (+1 for -z, -1 for +z), added to ``builder``."""
     sign = -direction
@@ -163,7 +163,7 @@ def street_lamp(style: str = 'cobra', height: float = 8.5, lit: bool = True, tin
     return asset
 
 
-def _post_lantern(builder: kit.Builder, height: float, colour: tuple[float, float, float], intensity: float) -> None:
+def _post_lantern(builder: kit.Builder, height: float, colour: Sequence[float], intensity: float) -> None:
     """A decorative lantern on top of the pole: a cap, a glass lamp and a finial; the pole's fluted collar."""
     profile = [(0.0, height - 0.04), (0.1, height - 0.04), (0.085, height + 0.03), (0.04, height + 0.05)]
     builder.add('steel.galvanized', kit.revolve(profile, 16, 0.5, sharp=[1]))
@@ -217,9 +217,9 @@ def _signal_head(builder: kit.Builder, at: Sequence[float], lit: str) -> None:
         shell = kit.revolve([(0.2, 0.0), (0.2, 0.21), (0.17, 0.21), (0.17, 0.0)], 16, 0.5, arc=math.pi, sharp=[1, 2])
         builder.add('plastic:#101112', shell, matrix=kit.trs((x, yy, z - 0.12), (1, 0, 0, -math.pi / 2)))
     if lit:
-        colour = {'red': (1.0, 0.1, 0.05), 'amber': (1.0, 0.65, 0.0), 'green': (0.1, 1.0, 0.3)}[lit]
+        glow = {'red': (1.0, 0.1, 0.05), 'amber': (1.0, 0.65, 0.0), 'green': (0.1, 1.0, 0.3)}[lit]
         yy = y + 0.34 - 0.34 * ('red', 'amber', 'green').index(lit)
-        builder.light('PointLight', 'signal.' + lit, location=(x, yy, z - 0.4), color=colour, intensity=3.0, radius=9.0,
+        builder.light('PointLight', 'signal.' + lit, location=(x, yy, z - 0.4), color=glow, intensity=3.0, radius=9.0,
                       attenuation=(0.0, 0.0, 1.0))
 
 
