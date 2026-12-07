@@ -16,7 +16,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-__all__ = ['CARDS', 'CLIPS', 'MAX_PLANES', 'MIRRORS', 'READS_STATE', 'STATE_BYTES', 'StateTable', 'WAVES', 'ZONES', 'card_row', 'carries_lightmap', 'fog_depths_of',
+__all__ = ['CARDS', 'CLIPS', 'MAX_PLANES', 'MIRRORS', 'READS_STATE', 'STATE_BYTES', 'STATE_FEATURES', 'StateTable', 'WAVES', 'ZONES', 'card_row', 'carries_lightmap', 'fog_depths_of',
            'grid_light', 'pack_state', 'raised', 'shader_features', 'state_scope', 'wave_reach', 'wave_rows']
 
 #: Planes that clip one draw, the GL pass's own limit (``clipscope.MAX_PLANES``).
@@ -37,6 +37,8 @@ ZONES = 4
 MIRRORS = 8
 WAVES = 16
 CARDS = 32
+#: The bits of ``FEATURES`` that are state reads, as against the ``OMIT_*`` bits of ``webgpumaterial.OMISSIONS``, which leave out parts of a material.
+STATE_FEATURES = READS_STATE | CLIPS | ZONES | MIRRORS | WAVES | CARDS
 
 
 def shader_features(index: int, clipped: bool, zoned: bool, mirrored: bool, waved: bool = False, carded: bool = False) -> int:

@@ -146,7 +146,7 @@ class TestWhatThePipelinesAreMadeFor:
         return made
 
     def test_water_is_drawn_by_a_pipeline_with_the_wave_and_the_ground_beside_it_by_one_without(self):
-        found = {d.constants['FEATURES'] for d in self.pipelines(choppy()[1]) if entry_of(d, ShaderStage.FRAGMENT) in ('fragment_main', 'fragment_weighted')}
+        found = {int(d.constants['FEATURES']) & webgpustate.STATE_FEATURES for d in self.pipelines(choppy()[1]) if entry_of(d, ShaderStage.FRAGMENT) in ('fragment_main', 'fragment_weighted')}
         assert found == {0, webgpustate.READS_STATE | webgpustate.MIRRORS | webgpustate.WAVES}, 'water mirrors the scene as well'
 
     def test_water_casts_through_the_vertex_stage_that_moves_it(self):

@@ -338,11 +338,8 @@ class TestShaderFeatures:
 class TestPipelinesAreMadeForWhatTheirDrawsRead:
     """A lit pipeline compiles out the state reads, the planes, the zones and the mirror that none of its draws has."""
 
-    #: The bits of ``FEATURES`` that name what a draw's state is read for, as against the parts of a material its pipeline leaves out.
-    STATE_BITS = (webgpustate.READS_STATE | webgpustate.CLIPS | webgpustate.ZONES | webgpustate.MIRRORS | webgpustate.WAVES | webgpustate.CARDS)
-
     def lit_features(self, children, **definition):
-        return {each & self.STATE_BITS for each in self.lit_constants(children, **definition)}
+        return {each & webgpustate.STATE_FEATURES for each in self.lit_constants(children, **definition)}
 
     def lit_omissions(self, children, **definition):
         """The parts of the lit surface each lit pipeline of the scene keeps, as sets of the names in ``webgpumaterial.OMISSIONS``."""
