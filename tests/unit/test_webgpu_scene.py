@@ -1090,6 +1090,22 @@ class TestLampTable:
         fewer, slots = table.rows(lamps[:3], False, view)
         assert fewer.shape[0] == 3 and slots == {0: 0, 1: 1, 2: 2}
 
+    def test_the_lamps_under_a_transform_that_moves_are_the_only_ones_asked_for_their_places(self, monkeypatch):
+        from OpenGLContext.passes import webgpushadow, webgpuwatch
+
+        lamps, view = self.lamps(), self.view()
+        table = scene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
+        table.rows(lamps, False, view)
+        asked = []
+        original = type(lamps[0][1]).transformMatrix
+        monkeypatch.setattr(type(lamps[0][1]), 'transformMatrix', lambda path, *given, **named: asked.append(path) or original(path, *given, **named))
+        lamps[0][1][0].translation = (5.0, 0.0, 0.0)
+        moved, _slots = table.rows(lamps, False, view)
+        assert len(asked) == 3 and all(each[0] is lamps[0][1][0] for each in asked)
+        asked.clear()
+        monkeypatch.undo()
+        assert np.allclose(moved, self.reference(lamps, view, False)[0], rtol=1e-6, atol=1e-6)
+
     def test_no_lamps_make_no_rows(self):
         rows, slots = scene.LampTable(lambda node: node).rows([], True, np.eye(4))
         assert rows.shape == (1, 24) and not slots

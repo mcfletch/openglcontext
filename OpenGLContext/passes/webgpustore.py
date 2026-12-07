@@ -118,7 +118,8 @@ class StaticStore:
         #: The entries under each transforming node of their paths.
         self._under: weakref.WeakKeyDictionary[Any, weakref.WeakSet[Entry]] = weakref.WeakKeyDictionary()
         #: The lights of the glowing shapes, with the generation and threshold they were made for.
-        self._emitters: Optional[tuple[tuple[int, int, float], Optional[webgpuemitters.Emitters]]] = None
+        self._emitters: Optional[tuple[tuple[int, float], Optional[webgpuemitters.Emitters]]] = None
+        self._moving_emitters: Optional[tuple[tuple[int, tuple[int, float]], Optional[webgpuemitters.Emitters]]] = None
         self._grow(_START)
 
     def __len__(self) -> int:
@@ -286,15 +287,23 @@ class StaticStore:
     def emitters(self, threshold: float) -> Optional[webgpuemitters.Emitters]:
         """The lights of the held shapes whose emissive colour has a channel of at least ``threshold`` (:func:`~OpenGLContext.passes.webgpuemitters.emitters_of`).
 
-        They are made from the columns, again only when the set of shapes or a shape's place or material changes.
+        The lights of the shapes that stand still are made again only when the set of shapes or one's material changes, those of the
+        shapes that moved lately when any of them is placed again.
         """
-        key = (self.generation, self.placed, float(threshold))
+        key = (self.generation, float(threshold))
         if self._emitters is None or self._emitters[0] != key:
-            slots = np.fromiter((entry.slot for entry in self._entries.values()), np.int64, len(self._entries))
-            boxes = self._boxes[slots]
-            self._emitters = (key, webgpuemitters.emitters_of(
-                self._worlds[slots], boxes[:, :3], boxes[:, 3:], self._tails[slots, 4:7], threshold))
-        return self._emitters[1]
+            self._emitters = (key, self._emitters_of([entry for entry in self._entries.values() if not entry.dynamic], threshold))
+            self._moving_emitters = None
+        if self._moving_emitters is None or self._moving_emitters[0] != (self.placed, key):
+            self._moving_emitters = ((self.placed, key), self._emitters_of(self.dynamic_entries(), threshold))
+        return webgpuemitters.joined(self._emitters[1], self._moving_emitters[1])
+
+    def _emitters_of(self, entries: Sequence[Entry], threshold: float) -> Optional[webgpuemitters.Emitters]:
+        if not entries:
+            return None
+        slots = np.fromiter((entry.slot for entry in entries), np.int64, len(entries))
+        boxes = self._boxes[slots]
+        return webgpuemitters.emitters_of(self._worlds[slots], boxes[:, :3], boxes[:, 3:], self._tails[slots, 4:7], threshold)
 
     def drop(self, shape: Any) -> None:
         """Let go of ``shape``."""
