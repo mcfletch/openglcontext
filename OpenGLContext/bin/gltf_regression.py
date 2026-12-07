@@ -429,7 +429,7 @@ def allowance_for(api: str | None) -> Callable[[dict[str, Any], str], renderregr
     def allowance(meta: dict[str, Any], slug: str) -> renderregression.Allowance:
         scene = meta.get('scene', slug.split('__')[0])
         return renderregression.Allowance(
-            gltfconformance.tolerance_for(scene, api), gltfconformance.waiver(scene))
+            gltfconformance.tolerance_for(scene, api, slug), gltfconformance.waiver(scene))
     return allowance
 
 

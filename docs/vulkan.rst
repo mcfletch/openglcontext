@@ -1278,8 +1278,13 @@ fails the same views. Both hold a view to the standing it has in
 differently from GL has a tolerance of its own in ``VULKAN_TOLERANCES`` with the
 reason beside it (:ref:`reference-images`). The baselines come from the
 ``tests/reference_images`` submodule or from ``OPENGLCONTEXT_GLTF_BASELINE``.
-The Parthenon views need the Parthenon model beside the checkout and are
-reported as failed to draw without it.
+The Parthenon views need the Parthenon model, found beside the checkout or
+named by ``OPENGLCONTEXT_PARTHENON``; the command reports them as failed to
+draw without it and the suite skips them. The Parthenon's interior views differ
+from the baseline by up to 92% of the frame: desktop GL leaves the rooms dark
+but for what their doors let in, where the environment light reaches them on
+Vulkan. Their tolerances say so, and the geometry, materials and framing are the
+baseline's.
 
 Limits
 ------

@@ -47,9 +47,9 @@ from OpenGLContext.testing.display import display_available
 WAIVERS = standing.WAIVERS
 
 
-def _tolerance_for(spec, api=None):
-    """How much of this scene's frame may differ from its baseline, drawn with ``api`` (None for the viewer's own, desktop GL)."""
-    return standing.tolerance_for(spec.name, api)
+def _tolerance_for(spec, camera, api=None):
+    """How much of this view's frame may differ from its baseline, drawn with ``api`` (None for the viewer's own, desktop GL)."""
+    return standing.tolerance_for(spec.name, api, spec.slug(camera))
 
 
 _BASELINE_ROOT = R.default_baseline_root()
@@ -215,7 +215,7 @@ def test_view_matches_baseline(spec, camera, tmp_path):
     assert rendered, "%s drew no frame: %s" % (slug, stats.get('error'))
 
     result, stats = RR.compare(baseline, out, diff, RR.DIFF_THRESHOLD)
-    assert not RR.is_regression(result, _tolerance_for(spec)), (
+    assert not RR.is_regression(result, _tolerance_for(spec, camera)), (
         "%s regressed vs baseline: %s" % (slug, result))
 
 
@@ -249,5 +249,5 @@ def test_view_matches_baseline_on_vulkan(spec, camera, tmp_path):
     assert rendered, "%s drew no frame on Vulkan: %s" % (slug, stats.get('error'))
 
     result, stats = RR.compare(baseline, out, diff, RR.DIFF_THRESHOLD)
-    assert not RR.is_regression(result, _tolerance_for(spec, 'vulkan')), (
+    assert not RR.is_regression(result, _tolerance_for(spec, camera, 'vulkan')), (
         "%s on Vulkan regressed vs baseline: %s" % (slug, result))
