@@ -156,7 +156,8 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     float eye_distance = length(input.eye);
     if (unlit) return float4(finish(document ? albedo * exposure : albedo, document, eye_distance, draw_linear), alpha);
 
-    float3 n = normalize(input.normal);
+    // A vertex normal of no length, which a degenerate triangle has, is the face's; normalising it would make every term of the surface not a number.
+    float3 n = dot(input.normal, input.normal) > 1e-12 ? normalize(input.normal) : face_normal;
     if (!front) n = -n;
     if (frame.x3d.x > 0.5) n = face_normal;
     if ((FEATURES & FEATURE_WAVES) != 0u) {
@@ -172,11 +173,14 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     float handedness = input.tangent.w;
     if (handedness == 0.0) handedness = 1.0;
     bool has_tangent = length(input.tangent.xyz) > 0.0;
-    if ((maps & 4u) != 0u && has_tangent) {
-        float3 t = normalize(input.tangent.xyz - n * dot(n, input.tangent.xyz));
+    // A tangent along the normal, or a texel that is no direction, leaves the normal as the vertices give it.
+    float3 tangent_across = input.tangent.xyz - n * dot(n, input.tangent.xyz);
+    if ((maps & 4u) != 0u && has_tangent && dot(tangent_across, tangent_across) > 1e-12) {
+        float3 t = normalize(tangent_across);
         float3 b = cross(n, t) * handedness;
         float3 tangent_normal = normal_texel * 2.0 - float3(1.0);
-        n = normalize(mul(float3(tangent_normal.xy * surface.flags.z, tangent_normal.z), float3x3(t, b, n)));
+        float3 mapped = mul(float3(tangent_normal.xy * surface.flags.z, tangent_normal.z), float3x3(t, b, n));
+        if (dot(mapped, mapped) > 1e-12) n = normalize(mapped);
     }
     // The clearcoat is a smooth layer of its own: it follows the geometry and its own normal map, not the base's.
     float3 n_coat = n_geom;

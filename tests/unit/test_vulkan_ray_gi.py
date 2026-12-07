@@ -1,0 +1,313 @@
+"""Diffuse global illumination traced by ray query in the raster pass of an ``api='vulkan'`` context (``rayTracedGI``).
+
+The scenes are lit by a sun and have no environment light, so that what lights a surface the sun does not reach is
+what the rays gather from the surfaces it does: its colour, and what the surface that sends it is made of.
+"""
+import logging
+import math
+
+import numpy as np
+import pytest
+
+pytest.importorskip('OpenGL.vk')
+
+from OpenGLContext.passes import webgpuraygi  # noqa: E402 after the skip
+from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
+    Appearance, Box, DirectionalLight, NavigationInfo, Shape, Transform, Viewpoint,
+)
+from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
+from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+
+SIZE = (192, 192)
+WHITE = (0.8, 0.8, 0.8)
+RED = (0.8, 0.05, 0.05)
+
+
+def material(colour, emissive=(0.0, 0.0, 0.0)):
+    return Appearance(material=PhysicalMaterial(baseColor=colour, metallic=0.0, roughness=0.9, emissiveColor=emissive))
+
+
+def block(at, size, colour=WHITE, **kwargs):
+    return Transform(translation=at, children=[Shape(geometry=Box(size=size), appearance=material(colour, **kwargs))])
+
+
+def corner(wall=RED, sun=True, more=()):
+    """A white floor, a wall at its left that the sun lights, and a white wall at its back that the sun only grazes.
+
+    The camera looks at the back wall from the floor's open side.
+    """
+    return [
+        Viewpoint(position=(0.0, 1.5, 3.0), orientation=(0.0, 1.0, 0.0, 0.0), fieldOfView=1.4),
+        NavigationInfo(headlight=False),
+        *([DirectionalLight(direction=(-1.0, -0.45, 0.0), intensity=3.0)] if sun else []),
+        block((0.0, -0.1, 0.0), (12.0, 0.2, 12.0)),
+        block((-2.1, 2.0, 0.0), (0.2, 4.0, 12.0), wall),
+        block((0.0, 2.0, -2.1), (12.0, 4.0, 0.2)),
+        *more,
+    ]
+
+
+@pytest.fixture(autouse=True)
+def validating(monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
+
+
+def opened(children, api='vulkan', **definition):
+    reason = vulkan_unavailable(prefer='software') if api == 'vulkan' else webgpu_unavailable('software')
+    if reason:
+        pytest.skip(reason)
+    definition.setdefault('rayTracedGI', True)
+    definition.setdefault('rayTracedShadows', True)
+    definition.setdefault('ibl', 'off')
+    return scene_context(children, size=SIZE, api=api, software=True, toneMapping='none', **definition)
+
+
+def settled(context, frames=24):
+    if context.windowsystem.device.api == 'vulkan' and not context.windowsystem.device.ray_queries:
+        pytest.skip('no ray queries')
+    for _ in range(frames):
+        picture = drawn_image(context)
+    assert not list(getattr(context.windowsystem.device, 'messages', []))
+    return picture.astype(float)
+
+
+def drawn(children, api='vulkan', frames=24, **definition):
+    with opened(children, api, **definition) as context:
+        return settled(context, frames)
+
+
+#: The columns of the back wall beside its corner with the wall at the left, and away from it.
+NEAR, FAR = (56, 80), (152, 184)
+
+
+def back_wall(picture, columns):
+    """The mean colour of the back wall's ``columns``, between the floor and the top of the view."""
+    return picture[44:100, columns[0]:columns[1]].mean(axis=(0, 1))
+
+
+def test_a_surface_the_sun_does_not_reach_is_lit_by_what_it_does():
+    plain = drawn(corner(), rayTracedGI=False)
+    traced = drawn(corner())
+    assert back_wall(plain, FAR).max() < 3.0, back_wall(plain, FAR)
+    assert back_wall(traced, FAR).min() > 8.0, back_wall(traced, FAR)
+
+
+def test_a_wall_that_is_lit_gives_its_colour_to_the_wall_beside_it():
+    picture = drawn(corner())
+    near, far = back_wall(picture, NEAR), back_wall(picture, FAR)
+    assert near[0] / near[1] > 1.15 * far[0] / far[1], (near, far)
+    assert near[0] / near[1] > 1.3, near
+
+
+def test_a_white_wall_gives_none_of_it():
+    picture = drawn(corner(WHITE))
+    near = back_wall(picture, NEAR)
+    assert near[0] / near[1] < 1.1, near
+
+
+def test_a_surface_nothing_stands_near_is_lit_as_the_environment_lights_it():
+    open_floor = [Viewpoint(position=(0.0, 4.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2)), NavigationInfo(headlight=False),
+                  block((0.0, -0.1, 0.0), (20.0, 0.2, 20.0))]
+    plain = drawn(open_floor, rayTracedGI=False, ibl='analytic')
+    traced = drawn(open_floor, ibl='analytic')
+    # The analytic sky is lit by its colour in the direction of the normal; the rays average it over the hemisphere.
+    assert np.abs(traced - plain).max() < 12.0, np.abs(traced - plain).max()
+
+
+def test_what_covers_a_surface_takes_the_environment_from_it():
+    open_floor = [Viewpoint(position=(0.0, 4.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2)), NavigationInfo(headlight=False),
+                  block((0.0, -0.1, 0.0), (20.0, 0.2, 20.0))]
+    covered = open_floor + [block((0.0, 4.5, 0.0), (200.0, 0.2, 200.0), (0.05, 0.05, 0.05))]
+    bare = drawn(open_floor, ibl='analytic')[80:112, 80:112].mean()
+    under = drawn(covered, ibl='analytic')[80:112, 80:112].mean()
+    assert under < 0.4 * bare, (under, bare)
+
+
+def test_nothing_farther_than_the_range_is_gathered():
+    full = back_wall(drawn(corner()), FAR).mean()
+    short = back_wall(drawn(corner(), rayTracedGIRange=0.5), FAR).mean()
+    assert short < 0.1 * full, (short, full)
+
+
+def test_an_emissive_surface_lights_what_is_near_it():
+    lamp = [block((0.0, 1.0, -1.0), (0.4, 1.0, 0.4), (0.0, 0.0, 0.0), emissive=(0.0, 6.0, 0.0))]
+    lit = drawn(corner(WHITE, sun=False, more=lamp))[40:100, 80:120].mean(axis=(0, 1))
+    plain = drawn(corner(WHITE, sun=False, more=lamp), rayTracedGI=False)[40:100, 80:120].mean(axis=(0, 1))
+    assert lit[1] > 1.5 * lit[0] and lit[1] > plain[1] + 5.0, (lit, plain)
+
+
+def test_the_intensity_scales_the_light():
+    one = back_wall(drawn(corner()), FAR).mean()
+    two = back_wall(drawn(corner(), rayTracedGIIntensity=2.0), FAR).mean()
+    assert 1.4 < two / one < 3.0, (one, two)
+
+
+def test_a_settled_picture_has_little_grain():
+    picture = drawn(corner(), frames=60)[44:96, 88:176].mean(axis=2)
+    # The second difference along a row leaves the slope of the light across the wall out.
+    grain = np.diff(picture, n=2, axis=1).std()
+    assert grain < 1.5, grain
+
+
+def test_the_light_follows_what_moves():
+    wall = block((-2.1, 2.0, 0.0), (0.2, 4.0, 12.0), RED)
+    children = corner()
+    children[4] = wall
+    with opened(children) as context:
+        before = back_wall(settled(context), NEAR)
+        wall.translation = (-40.0, 2.0, 0.0)
+        after = back_wall(settled(context, 40), NEAR)
+    assert after[0] / after[1] < 0.9 * before[0] / before[1], (before, after)
+
+
+def test_switching_it_off_leaves_the_surface_dark():
+    with opened(corner()) as context:
+        lit = back_wall(settled(context), FAR).mean()
+        context.contextDefinition.rayTracedGI = False
+        unlit = back_wall(settled(context), FAR).mean()
+    assert lit > 4.0 * unlit + 3.0, (lit, unlit)
+
+
+def test_with_traced_reflections_and_occlusion_it_is_drawn_too():
+    picture = drawn(corner(), rayTracedReflections=True, rayTracedOcclusion=True)
+    assert back_wall(picture, FAR).min() > 8.0, back_wall(picture, FAR)
+
+
+def test_a_device_with_no_ray_queries_draws_without_it_and_says_so_once(caplog):
+    caplog.set_level(logging.INFO)
+    picture = drawn(corner(), api='webgpu')
+    assert back_wall(picture, FAR).max() < 3.0
+    assert caplog.text.count('rayTracedGI is off') == 1
+
+
+def test_the_options_are_held_to_their_ranges():
+    assert webgpuraygi.gi_block(9, 2.0) == webgpuraygi.gi_block(webgpuraygi.MAX_RAYS, 2.0)
+    assert webgpuraygi.gi_block(0, 2.0) == webgpuraygi.gi_block(1, 2.0)
+    block_values = np.frombuffer(webgpuraygi.gi_block(3, 1.5), np.float32)
+    assert list(block_values[:2]) == [3.0, 1.5]
+
+
+def test_the_filter_block_says_the_stride_and_whether_to_accumulate():
+    from OpenGLContext.passes import webgpurayfilter  # noqa: PLC0415 after the skip
+    identity = np.identity(4)
+    packed = webgpurayfilter.resolve_block(identity, identity, (64, 32), 0.25, stride=3, accumulate=False)
+    assert len(packed) == webgpurayfilter.RESOLVE_BYTES
+    history = np.frombuffer(packed[-16:], np.float32)
+    assert list(history) == [1.0, 0.25, 3.0, 0.0]
+    assert list(np.frombuffer(webgpurayfilter.resolve_block(identity, None, (64, 32), 0.25)[-16:], np.float32)) == [0.0, 0.25, 1.0, 1.0]
+
+
+def degenerate_panel():
+    """A panel facing the camera whose vertex normals have no length, as a degenerate triangle's have."""
+    from OpenGLContext.scenegraph import surfaces  # noqa: PLC0415 after the skip
+    geometry = surfaces.panel(1.5, 1.5)
+    flat = geometry._replace(normals=np.zeros_like(geometry.normals))
+    return surfaces.shape(flat, PhysicalMaterial(baseColor=WHITE, metallic=0.0, roughness=0.9), (0.0, 1.0, 0.0))
+
+
+@pytest.mark.parametrize('traced', [False, True])
+def test_a_surface_whose_vertex_normals_have_no_length_is_lit_by_its_face(traced):
+    """Normalising a normal of no length makes every term of the surface not a number, which reads as black and, in the G-buffer, spreads."""
+    children = [Viewpoint(position=(0.0, 1.0, 3.0), orientation=(0.0, 1.0, 0.0, 0.0)), NavigationInfo(headlight=False),
+                DirectionalLight(direction=(0.0, -0.3, -1.0), intensity=3.0), degenerate_panel()]
+    picture = drawn(children, rayTracedGI=traced, ibl='analytic', frames=6)
+    centre = picture[80:112, 80:112].mean()
+    assert centre > 40.0, centre
+
+
+def linear(levels):
+    """sRGB levels as linear light."""
+    scaled = np.asarray(levels, dtype=float) / 255.0
+    return np.where(scaled <= 0.04045, scaled / 12.92, ((scaled + 0.055) / 1.055) ** 2.4)
+
+
+def furnace(albedo, glow):
+    """A closed box whose walls all glow with ``glow`` and have ``albedo``, seen from its middle: every point of it sees the radiance of every other."""
+    side, thick = 2.0, 0.2
+
+    def wall(at, size):
+        return block(at, size, (albedo,) * 3, emissive=(glow,) * 3)
+    return [
+        Viewpoint(position=(0.0, 0.0, 0.0), fieldOfView=1.6), NavigationInfo(headlight=False),
+        wall((0, -side - thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        wall((0, side + thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        wall((-side - thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
+        wall((side + thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
+        wall((0, 0, -side - thick / 2), (2 * side, 2 * side, thick)), wall((0, 0, side + thick / 2), (2 * side, 2 * side, thick)),
+    ]
+
+
+@pytest.mark.parametrize('albedo', [0.4, 0.6])
+def test_a_closed_box_of_glowing_walls_settles_to_the_light_every_bounce_adds_up_to(albedo):
+    """Each wall is its own glow and albedo times what it receives, which is the radiance of the walls: radiance = glow / (1 - albedo)."""
+    glow = 0.2
+    plain = linear(drawn(furnace(albedo, glow), rayTracedGI=False, frames=4)[40:150, 40:150].mean())
+    traced = linear(drawn(furnace(albedo, glow), frames=80)[40:150, 40:150].mean())
+    expected = glow / (1.0 - albedo)
+    assert abs(plain - glow) < 0.1 * glow, plain
+    assert 0.85 * expected < traced < 1.1 * expected, (traced, expected)
+
+
+def radiosity_of_a_lit_box(side, albedo, sun, hole, cells=16):
+    """The radiance of each patch of the inside of the cube [-side, side]^3 whose ceiling has a square hole of half-width ``hole``
+    that a vertical sun of irradiance ``sun`` comes through, solved for diffuse surfaces of one albedo: the centres, and the radiances."""
+    step = 2 * side / cells
+    centres, normals, albedos, lit = [], [], [], []
+    along = (np.arange(cells) + 0.5) * step - side
+    for axis in range(3):
+        for sign in (1.0, -1.0):
+            for first in along:
+                for second in along:
+                    centre, normal = np.zeros(3), np.zeros(3)
+                    centre[axis], normal[axis] = sign * side, -sign
+                    centre[[k for k in range(3) if k != axis]] = (first, second)
+                    under = abs(centre[0]) < hole and abs(centre[2]) < hole
+                    centres.append(centre)
+                    normals.append(normal)
+                    albedos.append(0.0 if (axis == 1 and sign > 0 and under) else albedo)
+                    lit.append(sun if (axis == 1 and sign < 0 and under) else 0.0)
+    centres, normals, albedos, lit = (np.array(each) for each in (centres, normals, albedos, lit))
+    between = centres[None, :, :] - centres[:, None, :]
+    squared = (between ** 2).sum(-1)
+    np.fill_diagonal(squared, 1.0)
+    length = np.sqrt(squared)
+    from_here = np.clip(np.einsum('ijk,ik->ij', between, normals) / length, 0, None)
+    to_there = np.clip(-np.einsum('ijk,jk->ij', between, normals) / length, 0, None)
+    form = from_here * to_there / (np.pi * squared) * step * step
+    np.fill_diagonal(form, 0.0)
+    radiance = np.linalg.solve(np.eye(len(centres)) - albedos[:, None] * form, albedos * lit / np.pi)
+    return centres, radiance
+
+
+def test_a_box_lit_through_a_hole_settles_to_its_radiosity():
+    side, thick, hole, albedo, sun = 4.0, 0.2, 0.5, 0.5, 3.0
+
+    def wall(at, size):
+        return block(at, size, (albedo,) * 3)
+    reach = (side + thick + hole) / 2
+    children = [
+        Viewpoint(position=(0.0, 3.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2), fieldOfView=1.2), NavigationInfo(headlight=False),
+        DirectionalLight(direction=(0.0, -1.0, 1e-4), intensity=sun),
+        wall((0, -side - thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        wall((-side - thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)), wall((side + thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
+        wall((0, 0, -side - thick / 2), (2 * side, 2 * side, thick)), wall((0, 0, side + thick / 2), (2 * side, 2 * side, thick)),
+        wall((-reach, side + thick / 2, 0), (side + thick - hole, thick, 2 * side + 2 * thick)),
+        wall((reach, side + thick / 2, 0), (side + thick - hole, thick, 2 * side + 2 * thick)),
+        wall((0, side + thick / 2, -reach), (2 * hole, thick, side + thick - hole)),
+        wall((0, side + thick / 2, reach), (2 * hole, thick, side + thick - hole)),
+    ]
+    picture = linear(drawn(children, frames=150)).mean(axis=2)
+    centres, radiance = radiosity_of_a_lit_box(side, albedo, sun, hole)
+    size, reach_of_view = picture.shape[0], math.tan(0.6)
+    ratios = []
+    for row in range(0, size, 3):
+        for column in range(0, size, 3):
+            direction = np.array([((column + 0.5) / size * 2 - 1) * reach_of_view, -1.0, -(1 - (row + 0.5) / size * 2) * reach_of_view])
+            origin = np.array([0.0, 3.0, 0.0])
+            hits = [(side * sign - origin[axis]) / direction[axis] for axis in range(3) for sign in (-1, 1) if abs(direction[axis]) > 1e-9]
+            point = origin + min(each for each in hits if each > 0) * direction
+            expected = radiance[np.argmin(((centres - point) ** 2).sum(1))]
+            if expected < 0.05:
+                ratios.append(picture[row, column] / max(expected, 1e-6))
+    assert 0.5 < np.median(ratios) < 2.0, np.median(ratios)

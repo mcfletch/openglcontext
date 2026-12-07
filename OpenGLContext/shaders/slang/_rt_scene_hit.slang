@@ -192,6 +192,22 @@ float light_weight(Light light, uint index, LitPoint p) {
 // The pixel whose ray this is, which the lights of a hit are chosen for.
 static uint2 hit_pixel = uint2(0u, 0u);
 
+// A traced sample made fit to accumulate: one that is not a number is none, and one past what a half float of the frame's colour holds
+// is as much as that.  Clamping the brightness of an infinite sample alone would scale it by nothing and make it not a number.  A sample
+// brighter than `limit` is then scaled to it, so that a firefly does not compound through the frame to frame loop.
+float3 limited_sample(float3 radiance, float limit) {
+    radiance = select(isnan(radiance), float3(0.0), radiance);
+    radiance = clamp(radiance, float3(0.0), float3(65000.0));
+    float luminance = dot(radiance, float3(0.2126, 0.7152, 0.0722));
+    return radiance * min(1.0, limit / max(luminance, 1e-4));
+}
+
+// How much of the environment's light reaches the surface being shaded, which a caller that knows the surface to be enclosed lowers.
+static float ambient_share = 1.0;
+
+// What `shade_hit` leaves of the surface it shaded: its diffuse colour, which the light the surface receives from others multiplies.
+static float3 hit_diffuse = float3(0.0);
+
 // The point lit by LIGHT_SAMPLES of the `count` lights, chosen by systematic sampling of their weights: one number from 0 to 1, spread
 // evenly among the neighbouring pixels, places LIGHT_SAMPLES targets at equal steps along the sum of the weights, and the light each falls
 // in is counted for the share of the sum it stands for.  A light that carries several targets is lit once.  Where the lights that matter
@@ -250,14 +266,15 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
     }
     float3 v = -direction;
     float n_dot_v = max(dot(n, v), 1e-4);
+    hit_diffuse = albedo * (1.0 - metallic);
     float3 f0 = lerp(float3(0.04), albedo, metallic);
     float2 table = env_brdf_approx(n_dot_v, roughness);
     // The environment as the surface's own draw reads it: its zones, and whether the environment light reaches it.
     environment_scoped_out = record.surface.w > 0.5;
     zone_slot = record.geometry.z;
     if (zone_slot > 0u) zone_shares(position, frame.ibl.x > 1.5);
-    float3 colour = emitted + env_irradiance(n) * albedo * (1.0 - metallic)
-                    + env_radiance(reflect(direction, n), roughness) * lerp(frame.ibl.z, 1.0, metallic) * (f0 * table.x + float3(table.y));
+    float3 colour = emitted + ambient_share * (env_irradiance(n) * albedo * (1.0 - metallic)
+                    + env_radiance(reflect(direction, n), roughness) * lerp(frame.ibl.z, 1.0, metallic) * (f0 * table.x + float3(table.y)));
 
     // The frame's lights are in eye space, so the surface is taken there to be lit.
     float3 eye = mul(ray_view.world_to_eye, float4(position, 1.0)).xyz;
@@ -294,6 +311,34 @@ bool drawn_before(float3 position, out float3 colour) {
 }
 
 
+// What the ray query met, in the world: the placement `instance` (its custom index), triangle `primitive` and barycentric
+// coordinates `weights`, with the matrices of the placement, for a ray along `direction`.  The normals face the ray.
+Hit build_hit(uint instance, uint primitive, float2 weights, float3x4 placed, float3x4 unplaced, float3 direction) {
+    Hit hit;
+    hit.record = records[instance];
+    uint first = hit.record.geometry.y + 3u * primitive;
+    Vertex a = vertex_at(hit.record.geometry.x + hit_indices[first]);
+    Vertex b = vertex_at(hit.record.geometry.x + hit_indices[first + 1u]);
+    Vertex c = vertex_at(hit.record.geometry.x + hit_indices[first + 2u]);
+    float3 share = float3(1.0 - weights.x - weights.y, weights.x, weights.y);
+    float3 local_normal = a.normal * share.x + b.normal * share.y + c.normal * share.z;
+    // A normal is carried to the world by the transpose of the matrix that carries points from it.
+    float3 world_normal = local_normal.x * unplaced[0].xyz + local_normal.y * unplaced[1].xyz + local_normal.z * unplaced[2].xyz;
+    hit.normal = normalize(world_normal);
+    if (dot(hit.normal, direction) > 0.0) hit.normal = -hit.normal;
+    hit.uv0 = a.uv0 * share.x + b.uv0 * share.y + c.uv0 * share.z;
+    hit.uv1 = a.uv1 * share.x + b.uv1 * share.y + c.uv1 * share.z;
+    hit.colour = a.colour * share.x + b.colour * share.y + c.colour * share.z;
+    float3 edge1 = mul(placed, float4(b.position - a.position, 0.0));
+    float3 edge2 = mul(placed, float4(c.position - a.position, 0.0));
+    hit.flat_normal = normalize(cross(edge1, edge2));
+    if (dot(hit.flat_normal, direction) > 0.0) hit.flat_normal = -hit.flat_normal;
+    float2 span1 = b.uv0 - a.uv0;
+    float2 span2 = c.uv0 - a.uv0;
+    hit.density = 0.5 * log2(max(abs(span1.x * span2.y - span1.y * span2.x), 1e-12) / max(length(cross(edge1, edge2)), 1e-12));
+    return hit;
+}
+
 // The nearest surface of the placements `mask` selects that `ray` meets, with what the shading of it reads.  `position` is where
 // the ray meets it in the world and `distance` how far along the ray.
 bool trace_hit(RayDesc ray, uint mask, out Hit hit, out float3 position, out float distance) {
@@ -304,34 +349,10 @@ bool trace_hit(RayDesc ray, uint mask, out Hit hit, out float3 position, out flo
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, mask, ray);
     query.Proceed();
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return false;
-
     distance = query.CommittedRayT();
     position = ray.Origin + ray.Direction * distance;
-    hit.record = records[query.CommittedInstanceID()];
-    uint first = hit.record.geometry.y + 3u * query.CommittedPrimitiveIndex();
-    Vertex a = vertex_at(hit.record.geometry.x + hit_indices[first]);
-    Vertex b = vertex_at(hit.record.geometry.x + hit_indices[first + 1u]);
-    Vertex c = vertex_at(hit.record.geometry.x + hit_indices[first + 2u]);
-    float2 weights = query.CommittedTriangleBarycentrics();
-    float3 share = float3(1.0 - weights.x - weights.y, weights.x, weights.y);
-    float3x4 placed = query.CommittedObjectToWorld3x4();
-    float3x4 unplaced = query.CommittedWorldToObject3x4();
-    float3 local_normal = a.normal * share.x + b.normal * share.y + c.normal * share.z;
-    // A normal is carried to the world by the transpose of the matrix that carries points from it.
-    float3 world_normal = local_normal.x * unplaced[0].xyz + local_normal.y * unplaced[1].xyz + local_normal.z * unplaced[2].xyz;
-    hit.normal = normalize(world_normal);
-    if (dot(hit.normal, ray.Direction) > 0.0) hit.normal = -hit.normal;
-    hit.uv0 = a.uv0 * share.x + b.uv0 * share.y + c.uv0 * share.z;
-    hit.uv1 = a.uv1 * share.x + b.uv1 * share.y + c.uv1 * share.z;
-    hit.colour = a.colour * share.x + b.colour * share.y + c.colour * share.z;
-    float3 edge1 = mul(placed, float4(b.position - a.position, 0.0));
-    float3 edge2 = mul(placed, float4(c.position - a.position, 0.0));
-    hit.flat_normal = normalize(cross(edge1, edge2));
-    if (dot(hit.flat_normal, ray.Direction) > 0.0) hit.flat_normal = -hit.flat_normal;
-    float2 span1 = b.uv0 - a.uv0;
-    float2 span2 = c.uv0 - a.uv0;
-    hit.density = 0.5 * log2(max(abs(span1.x * span2.y - span1.y * span2.x), 1e-12) / max(length(cross(edge1, edge2)), 1e-12));
-
+    hit = build_hit(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
+                    query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), ray.Direction);
     return true;
 }
 
