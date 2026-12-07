@@ -90,7 +90,7 @@ class TestTiles:
     def test_the_grid_has_a_tile_for_each_tile_pixels(self):
         tiles = lights.bin_lights([lamp()], perspective(), AREA)
         assert tiles.grid == (20, 15)
-        assert tiles.words[0] == 301
+        assert tiles.words[1] == 2 * 300 + 1 and tiles.words[2] == len(tiles.lights_of(0, 0))
 
     @pytest.mark.parametrize('side', ['left', 'right', 'top', 'bottom'])
     def test_a_light_to_one_side_lists_in_tiles_on_that_side_only(self, side):
@@ -133,7 +133,7 @@ class TestTiles:
 
     def test_the_weakest_lights_are_left_out_of_every_tile_where_the_budget_is_spent(self):
         records = [lamp(0.0, 0.0, -5.0, intensity=1.0 + at, light_range=50.0) for at in range(100)]
-        tiles = lights.bin_lights(records, perspective(), AREA, budget=300 + 1 + 300 * 40)
+        tiles = lights.bin_lights(records, perspective(), AREA, budget=2 * 300 + 1 + 300 * 40)
         middle = tiles.lights_of(tiles.grid[0] // 2, tiles.grid[1] // 2)
         assert middle == list(range(99, 59, -1))
         assert tiles.dropped == 60 * 300

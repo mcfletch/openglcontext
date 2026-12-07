@@ -4239,10 +4239,9 @@ fn walk_lights_0( pixel_1 : vec2<f32>) -> LightWalk_0
     {
         var _S291 : vec2<f32> = vec2<f32>(32.0f);
         var tile_1 : vec2<u32> = min(vec2<u32>(max(pixel_1 - frame_0.area_0.xy, vec2<f32>(0.0f)) / _S291), vec2<u32>(max(ceil(frame_0.area_0.zw / _S291), vec2<f32>(1.0f))) - vec2<u32>(u32(1)));
-        var at_14 : u32 = frame_0.light_info_0.y + tile_1.y * frame_0.light_info_0.z + tile_1.x;
-        var start_0 : u32 = tile_lists_0[at_14];
-        walk_0.list_0 = frame_0.light_info_0.y + start_0;
-        walk_0.count_1 = tile_lists_0[at_14 + u32(1)] - start_0;
+        var at_14 : u32 = frame_0.light_info_0.y + u32(1) + u32(2) * (tile_1.y * frame_0.light_info_0.z + tile_1.x);
+        walk_0.list_0 = frame_0.light_info_0.y + tile_lists_0[at_14];
+        walk_0.count_1 = tile_lists_0[at_14 + u32(1)];
     }
     return walk_0;
 }
@@ -5228,7 +5227,7 @@ fn layer_sample_0( _S383 : u32,  _S384 : vec4<u32>,  _S385 : VertexOutput_0,  _S
 
 fn texture_layered_0( _S387 : vec3<f32>,  _S388 : f32,  _S389 : vec3<f32>,  _S390 : bool,  _S391 : vec3<f32>,  _S392 : VertexOutput_0) -> vec4<f32>
 {
-    var start_1 : vec4<f32> = vec4<f32>(_S387, _S388);
+    var start_0 : vec4<f32> = vec4<f32>(_S387, _S388);
     var factor_1 : vec4<f32> = mapping_0.layer_factor_0;
     var factor_2 : vec4<f32>;
     if(_S390)
@@ -5240,7 +5239,7 @@ fn texture_layered_0( _S387 : vec3<f32>,  _S388 : f32,  _S389 : vec3<f32>,  _S39
         factor_2 = factor_1;
     }
     var _S393 : u32 = min(mapping_0.layer_count_0.x, u32(4));
-    var current_0 : vec4<f32> = start_1;
+    var current_0 : vec4<f32> = start_0;
     var i_13 : u32 = u32(0);
     for(;;)
     {
@@ -5257,7 +5256,7 @@ fn texture_layered_0( _S387 : vec3<f32>,  _S388 : f32,  _S389 : vec3<f32>,  _S39
         var arg1_1 : vec4<f32>;
         if(source_0 == u32(1))
         {
-            arg1_1 = start_1;
+            arg1_1 = start_0;
         }
         else
         {
@@ -5299,7 +5298,7 @@ fn texture_layered_0( _S387 : vec3<f32>,  _S388 : f32,  _S389 : vec3<f32>,  _S39
             }
         }
         var _S395 : u32 = info_1.y;
-        current_0 = clamp(vec4<f32>(layer_operation_0((_S395 & (u32(31))), arg1_1, current_0, start_1, factor_2).xyz, layer_operation_0((((_S395 >> (u32(5)))) & (u32(31))), arg1_1, current_0, start_1, factor_2).w), vec4<f32>(0.0f), vec4<f32>(1.0f));
+        current_0 = clamp(vec4<f32>(layer_operation_0((_S395 & (u32(31))), arg1_1, current_0, start_0, factor_2).xyz, layer_operation_0((((_S395 >> (u32(5)))) & (u32(31))), arg1_1, current_0, start_0, factor_2).w), vec4<f32>(0.0f), vec4<f32>(1.0f));
         i_13 = i_13 + u32(1);
     }
     return current_0;
@@ -6843,7 +6842,7 @@ fn layer_sample_1( _S533 : u32,  _S534 : vec4<u32>,  _S535 : VertexOutput_0,  _S
 
 fn texture_layered_1( _S538 : vec3<f32>,  _S539 : f32,  _S540 : vec3<f32>,  _S541 : bool,  _S542 : vec3<f32>,  _S543 : VertexOutput_0,  _S544 : u32) -> vec4<f32>
 {
-    var start_2 : vec4<f32> = vec4<f32>(_S538, _S539);
+    var start_1 : vec4<f32> = vec4<f32>(_S538, _S539);
     var factor_3 : vec4<f32> = mapping_0.layer_factor_0;
     var factor_4 : vec4<f32>;
     if(_S541)
@@ -6855,7 +6854,7 @@ fn texture_layered_1( _S538 : vec3<f32>,  _S539 : f32,  _S540 : vec3<f32>,  _S54
         factor_4 = factor_3;
     }
     var _S545 : u32 = min(mapping_0.layer_count_0.x, u32(4));
-    var current_1 : vec4<f32> = start_2;
+    var current_1 : vec4<f32> = start_1;
     var i_15 : u32 = u32(0);
     for(;;)
     {
@@ -6872,7 +6871,7 @@ fn texture_layered_1( _S538 : vec3<f32>,  _S539 : f32,  _S540 : vec3<f32>,  _S54
         var arg1_2 : vec4<f32>;
         if(source_1 == u32(1))
         {
-            arg1_2 = start_2;
+            arg1_2 = start_1;
         }
         else
         {
@@ -6914,7 +6913,7 @@ fn texture_layered_1( _S538 : vec3<f32>,  _S539 : f32,  _S540 : vec3<f32>,  _S54
             }
         }
         var _S547 : u32 = info_2.y;
-        current_1 = clamp(vec4<f32>(layer_operation_0((_S547 & (u32(31))), arg1_2, current_1, start_2, factor_4).xyz, layer_operation_0((((_S547 >> (u32(5)))) & (u32(31))), arg1_2, current_1, start_2, factor_4).w), vec4<f32>(0.0f), vec4<f32>(1.0f));
+        current_1 = clamp(vec4<f32>(layer_operation_0((_S547 & (u32(31))), arg1_2, current_1, start_1, factor_4).xyz, layer_operation_0((((_S547 >> (u32(5)))) & (u32(31))), arg1_2, current_1, start_1, factor_4).w), vec4<f32>(0.0f), vec4<f32>(1.0f));
         i_15 = i_15 + u32(1);
     }
     return current_1;

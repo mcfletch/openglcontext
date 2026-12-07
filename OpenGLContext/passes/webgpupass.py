@@ -72,7 +72,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightstore, webgpuemitters, webgpuweather)
+    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightbin, webgpulightstore, webgpuemitters, webgpuweather)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes import webgpufog
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
@@ -1256,6 +1256,8 @@ class WebGPUPass:
         self._shadow_mask: Optional[webgpurayshadows.ShadowMask] = None
         self._sampled_prepass: Optional[Texture] = None
         self._sampled_shadows: Optional[webgpurayshadows.SampledShadows] = None
+        #: The compute passes that bin the lights of a frame's views into tiles.
+        self._light_bin: Optional[webgpulightbin.LightBin] = None
         #: The occlusion queries of the mirror surfaces, how many of their answers have been read, and what they found:
         #: whether anything of each shape showed.  The shapes the frame being encoded counts, None while none are, and
         #: the camera and places of the last frame that asked for one more to hear of a hidden mirror.
@@ -1561,6 +1563,7 @@ class WebGPUPass:
         if self._traced or (planned.stack or [planned])[0].traces_surfaces:
             self.upload_rays(device, planned)
         frame = device.begin_frame()
+        self.bin_lights(device, frame, planned)
         self.begin_sight(device, frame, planned.stack or [planned])
         maps = self.shadow_maps(device, planned.shadows)
         cubes = self.shadow_cubes(device, planned.shadows)
@@ -2487,7 +2490,8 @@ class WebGPUPass:
             more_lights=0 if emitted is None else len(emitted), weather=self.weather_block(walked))
         view_lights = webgpulights.view_lights(
             lights, frame_clip, webgpuscene.frame_area(frame_view, target_size),
-            more=emitted_rows, select_from=int(renderoptions.number(context, 'sampleLightsFrom', webgpulights.SELECT_FROM)))
+            more=emitted_rows, select_from=int(renderoptions.number(context, 'sampleLightsFrom', webgpulights.SELECT_FROM)),
+            on_device=webgpulightbin.supported(device))
         opaque: list[_Draw] = []
         glass: list[_Draw] = []
         blended: list[_Draw] = []
@@ -5553,6 +5557,22 @@ class WebGPUPass:
             self._groups.clear()
         for plan, place in zip(stack, places, strict=True):
             plan.frame_block = webgpuscene.with_light_info(plan.frame_block, *place, seed=self._frames, select_from=plan.view_lights.select_from)
+
+    def bin_lights(self, device: Device, frame: Frame, planned: '_Planned') -> None:
+        """Record the passes that make the tile lists of the views whose lights are binned on the device (:mod:`~OpenGLContext.passes.webgpulightbin`)."""
+        views = []
+        for plan in planned.generated_plans + (planned.stack or [planned]):
+            tiles = plan.view_lights.on_device
+            if tiles is None:
+                continue
+            first, base = (int(word) for word in np.frombuffer(plan.frame_block, dtype=np.uint32, count=2, offset=webgpuscene.LIGHT_INFO_OFFSET))
+            if base != webgpuscene.NO_TILES:
+                views.append((tiles, first, plan.view_lights.count, base))
+        if views:
+            assert self._light_store is not None
+            if self._light_bin is None:
+                self._light_bin = webgpulightbin.LightBin(device)
+            self._light_bin.run(frame, views, self._light_store.lights, self._light_store.tiles)
 
     def upload(self, device: Device, planned: _Planned) -> None:
         """Write the frame's blocks: every draw's object block, the frame blocks and the shadow block.

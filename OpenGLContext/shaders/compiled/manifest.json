@@ -1,5 +1,5 @@
 {
- "digest": "15a86cc498493d0f8d61fb43ba8bdd0cbdef14b91ac2f929742c9d57f86db95e",
+ "digest": "28c66ce6723743b460ca702bd574f0f541bf0efc0bfb51a7b1d7976baaf2158a",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -35,6 +35,9 @@
    "constants": []
   },
   "ibl": {
+   "constants": []
+  },
+  "light_bin": {
    "constants": []
   },
   "light_select": {

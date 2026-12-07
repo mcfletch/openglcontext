@@ -11,7 +11,7 @@ import pytest
 
 from OpenGLContext import renderoptions
 from OpenGLContext.contextdefinition import ContextDefinition
-from OpenGLContext.passes import webgpulightselect, webgpulights, webgpuscene
+from OpenGLContext.passes import webgpulightbin, webgpulightselect, webgpulights, webgpuscene
 
 SLANG = Path(webgpulightselect.__file__).parents[1] / 'shaders' / 'slang'
 
@@ -169,3 +169,67 @@ class TestEquivalence:
     def test_the_choice_is_made_again_each_frame(self):
         first, second = frames(crowd(), 2, sampleLightsFrom=24)
         assert 0.0 < np.abs(first - second).mean()
+
+
+class TestTilesMadeOnTheDevice:
+    """The lists of the tiles a view's lights reach, made by ``light_bin.slang`` and by ``bin_rows``, give the picture the same lights."""
+
+    def lit(self, monkeypatch, children, on_device, **definition):
+        monkeypatch.setattr(webgpulightbin, 'supported', lambda _device: on_device)
+        return frames(children, 1, sampleLightsFrom=0, rayTracedShadows=False, **definition)[0]
+
+    def overhead_ortho(self, lamps):
+        from OpenGLContext.scenegraph.viewpoint import OrthoViewpoint  # noqa: PLC0415 only this case needs it
+        children = scenes.lit_floor(lamps)
+        children[0] = OrthoViewpoint(position=(0.0, 9.0, 0.0), orientation=(1.0, 0.0, 0.0, -np.pi / 2), fieldOfView=[-7.0, -7.0, 7.0, 7.0])
+        return children
+
+    @pytest.mark.usefixtures('available')
+    def test_a_perspective_view_lists_the_lights_the_host_lists(self, monkeypatch):
+        device = self.lit(monkeypatch, scenes.lit_floor(scenes.lamps(60, side=14.0, radius=2.0, intensity=2.0)), True, size=(160, 120))
+        host = self.lit(monkeypatch, scenes.lit_floor(scenes.lamps(60, side=14.0, radius=2.0, intensity=2.0)), False, size=(160, 120))
+        assert np.abs(device - host).max() <= 1.0, np.abs(device - host).max()
+
+    @pytest.mark.usefixtures('available')
+    def test_an_orthographic_view_lists_the_lights_the_host_lists(self, monkeypatch):
+        device = self.lit(monkeypatch, self.overhead_ortho(scenes.lamps(60, side=14.0, radius=2.0, intensity=2.0)), True, size=(160, 120))
+        host = self.lit(monkeypatch, self.overhead_ortho(scenes.lamps(60, side=14.0, radius=2.0, intensity=2.0)), False, size=(160, 120))
+        assert np.abs(device - host).max() <= 1.0, np.abs(device - host).max()
+
+    @pytest.mark.usefixtures('available')
+    def test_lights_that_reach_every_tile_are_listed_in_every_tile(self, monkeypatch):
+        lamps = scenes.lamps(30, side=2.0, radius=40.0, intensity=0.5)
+        device = self.lit(monkeypatch, scenes.lit_floor(lamps), True)
+        host = self.lit(monkeypatch, scenes.lit_floor(scenes.lamps(30, side=2.0, radius=40.0, intensity=0.5)), False)
+        assert np.abs(device - host).max() <= 1.0 and device.mean() > 10.0
+
+    def test_a_view_binned_on_the_device_has_no_host_lists_and_each_lights_reach(self):
+        rows = np.zeros((12, webgpulights.ROW_FLOATS), dtype=np.float32)
+        rows[:, webgpulights.KIND] = 2.0
+        rows[:, webgpulights.INTENSITY] = 4.0
+        rows[:, webgpulights.COLOUR] = 1.0
+        rows[:, webgpulights.ATTENUATION] = (0.0, 0.0, 1.0)
+        rows[:, webgpulights.FLOOR] = 1.0
+        rows[0, webgpulights.KIND] = 1.0
+        clip = np.array([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, -1.0, -1.0], [0.0, 0.0, -1.0, 0.0]])
+        view = webgpulights.view_lights(rows, clip, (0.0, 0.0, 128.0, 128.0), on_device=True)
+        assert view.tiles is None and view.on_device is not None and view.tiled
+        assert view.on_device.grid == (4, 4) and view.on_device.clip[6] == 1
+        reaches = view.rows[:, webgpulights.REACH]
+        assert reaches[0] >= 1e20
+        assert np.allclose(reaches[1:], webgpulights.reaches(rows)[1:], rtol=1e-5)
+        assert rows[:, webgpulights.REACH].max() == 0.0
+
+    def test_the_words_a_device_view_takes_are_its_counter_its_tiles_pairs_and_the_lists(self):
+        general = np.diag([1.0, 1.0, 1.0, 2.0])
+        shape = webgpulights.device_tiles(100, general, (0.0, 0.0, 640.0, 480.0))
+        assert shape.tiles == 300 and shape.words == 1 + 600 + shape.capacity
+        assert shape.capacity == 100 * 300 and shape.clip[6] == 0
+
+    def test_the_lists_of_a_device_view_take_the_budget_and_no_more(self):
+        shape = webgpulights.device_tiles(3000, np.diag([1.0, 1.0, 1.0, 2.0]), (0.0, 0.0, 3840.0, 2160.0))
+        assert shape.words == webgpulights.TILE_WORDS
+
+    def test_an_orthographic_projection_is_the_kind_the_shader_bins_by(self):
+        clip = np.array([[0.1, 0.0, 0.0, 0.0], [0.0, 0.1, 0.0, 0.0], [0.0, 0.0, -0.02, 0.0], [0.0, 0.0, -1.0, 1.0]])
+        assert webgpulights.device_tiles(5, clip, (0.0, 0.0, 64.0, 64.0)).clip[6] == 2
