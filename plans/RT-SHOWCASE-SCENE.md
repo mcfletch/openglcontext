@@ -52,7 +52,7 @@ Status is for `api='vulkan'` on the branch `vk-scene`, which holds the merged fe
 | cars, people, palms, lamps, wires, props | static pooled meshes, folded by material | `showcase.assets`, `flatten.py` | done; the people are not in the ray scene |
 | lettering | channel letters from glyph outlines | `scenegraph.lettering` | done |
 | camera paths | timed paths with look points | `viewer.camerapath` | done |
-| bounce light from the neon onto walls and the ground | ray-traced global illumination | `rayTracedGI`, key `i` | off by default: it costs about 27 ms and its effect on this picture is slight (`--gi`, key `i`) |
+| bounce light from the neon onto walls and the ground | ray-traced global illumination | `rayTracedGI`, key `i` | off by default: it cost about 27 ms when the frame was 65 ms; its effect on this picture is slight (`--gi`, key `i`) |
 | coloured shadows through glass; skin scattering | | | open |
 | frame time | 60 frames a second at 4K from 1080p, slowest 1% under 33 ms | the measure in RT-REALTIME-PARITY.md | not met: see below |
 

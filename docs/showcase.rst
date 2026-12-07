@@ -274,15 +274,11 @@ figures are a ceiling.
      - Frames a second
      - CPU a frame (ms)
    * - all but global illumination (the default)
-     - 65.0
-     - 15.4
-     - 35.1
-   * - all, with ``--gi``
-     - 92.2
-     - 10.9
-     - 35.9
+     - 73.9
+     - 13.5
+     - 49.9
 
-Traced global illumination costs about 27 ms and brightens the underside of the canopy a little (about 5 levels of 255 under it, 1 in the
+Traced global illumination cost about 27 ms when the frame was 65 ms and brightens the underside of the canopy a little (about 5 levels of 255 under it, 1 in the
 crane shot) and adds a fine dither there, so it is off by default and ``i`` or ``--gi`` turns it on. Earlier measurements of the scene
 without the palms' sway and the extra pedestrians put the emissive lights (the scene's 186 and those of the assets' lamps, lenses and
 displays) at about 43 ms of a frame, and the frame with every feature off at 29 ms, CPU-bound. The scene does not reach 60 frames a
