@@ -42,7 +42,7 @@ Status is for `api='vulkan'` on the branch `vk-scene`, which holds the merged fe
 
 | element of the scene | feature | built from | status |
 |---|---|---|---|
-| neon tubes, panels, windows, letters, lamps | emissive shapes as direct lights, with traced soft shadows | `PhysicalMaterial` emissive over `emissiveLightThreshold`; every glowing piece its own shape | done: more than 200 lights; cost about 19 ms of a frame at 4K from 1080p |
+| neon tubes, panels, windows, letters, lamps | emissive shapes as direct lights, with traced soft shadows | `PhysicalMaterial` emissive over `emissiveLightThreshold`; every glowing piece its own shape | done: more than 200 lights; cost about 43 ms of a frame at 4K from 1080p |
 | street lamps, headlamps, spots over signs | spot lights with traced shadows | asset lights, `SpotLight` | done; the first 8 casting lights are traced, the others sampled |
 | damp concrete, puddles, rain | wetness, puddles, rain streaks | `Weather` | done; a puddle follows a noise mask and not the dishes of the ground model |
 | reflections of the neon, lamps and towers in the ground | traced reflections | `rayTracedReflections` | done |
@@ -52,16 +52,16 @@ Status is for `api='vulkan'` on the branch `vk-scene`, which holds the merged fe
 | cars, people, palms, lamps, wires, props | static pooled meshes, folded by material | `showcase.assets`, `flatten.py` | done; the people are not in the ray scene |
 | lettering | channel letters from glyph outlines | `scenegraph.lettering` | done |
 | camera paths | timed paths with look points | `viewer.camerapath` | done |
-| bounce light from the neon onto walls and the ground | ray-traced global illumination | `rayTracedGI` of `vk-gi` | not in this scene: the branch is not part of the merge |
+| bounce light from the neon onto walls and the ground | ray-traced global illumination | `rayTracedGI`, key `i` | on in the scene; its effect on this picture is slight |
 | coloured shadows through glass; skin scattering | | | open |
 | frame time | 60 frames a second at 4K from 1080p, slowest 1% under 33 ms | the measure in RT-REALTIME-PARITY.md | not met: see below |
 
 ### Frame time
 
 On the Radeon 8060S at 3840 by 2160 from 1920 by 1080 the scene with all features on runs at the figures in
-`docs/showcase.rst#showcase-scene`; with the emissive lights, fog, rays and weather off it is CPU-bound at about 19 ms. The pass records
-about 200 draws in 80 render passes a frame whatever the scene holds, and the 200 emissive lights add about 19 ms of GPU time
-(`--emissive-threshold` trades lights for time: 12 leaves only the neon and the lamps, 8 ms). Two cars that drive cost 6 ms of CPU
+`docs/showcase.rst#showcase-scene`; with the emissive lights, fog, rays, weather and global illumination off it is CPU-bound at about 29 ms (21 ms of CPU). The pass records
+about 200 draws in 80 render passes a frame whatever the scene holds, and the emissive lights (the scene's 186 and the assets') add about 43 ms
+of GPU time (`--emissive-threshold` trades lights for time, though the assets' own glowing parts reach 14). Two cars that drive cost 6 ms of CPU
 because a moved shape is held again each frame. Levers that were found and used: shapes made `unique` so that the pass pools them (890
 shapes asked each frame at 35 microseconds each otherwise), assets folded by material, and a reach for each emissive light
 (`webgpuemitters.CUTOFF`). Levers that were not taken: a partial settled walk that tolerates a few moving shapes, fewer render passes

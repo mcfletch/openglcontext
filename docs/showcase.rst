@@ -274,18 +274,18 @@ figures are a ceiling.
      - Frames a second
      - CPU a frame (ms)
    * - all
-     - SHOWCASE_ALL_MS
-     - SHOWCASE_ALL_FPS
-     - SHOWCASE_ALL_CPU
+     - 82.5
+     - 12.1
+     - 28.3
    * - no emissive lights
-     - 22.4
-     - 44.6
-     - 20.7
-   * - no emissive lights, fog, rays or weather
-     - 19.7
-     - 50.9
-     - 18.8
+     - 39.2
+     - 25.5
+     - 24.3
+   * - no emissive lights, fog, rays, weather or global illumination
+     - 28.9
+     - 34.6
+     - 21.3
 
-The emissive lights cost about 19 ms of a frame at 223 lights, and 8 ms where ``--emissive-threshold 12`` leaves only the neon and the
-lamps as lights; the traced shadows, reflections and occlusion add under 1 ms at this size. The remaining CPU time is the pass
-recording about 200 draws in 80 render passes.
+The emissive lights, the scene's 186 and those of the assets' lamps, lenses and displays, cost about 43 ms of a frame; raising
+``--emissive-threshold`` to 9 leaves 76 ms. The scene does not reach 60 frames a second at this size. With the emissive lights, fog, rays,
+weather and global illumination off the frame is CPU-bound: the pass records about 200 draws in 80 render passes a frame.
