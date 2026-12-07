@@ -113,3 +113,21 @@ def test_the_longest_range_is_found_again_after_it_is_taken():
     first = ranges.take(60, 1)
     assert first == 0 and ranges.take(41, 1) is None
     assert ranges.take(40, 1) == 60 and ranges.take(1, 1) is None
+
+
+@pytest.mark.serial
+def test_the_time_to_take_a_range_does_not_grow_with_the_gaps_that_alignment_left():
+    """Buffers of 300 bytes at 256 apart leave a gap that none of them fits in; a few thousand gaps are as quick to find room among as a thousand."""
+    from OpenGLContext.testing.scaling import check_scaling
+
+    def prepare(count):
+        ranges = Ranges(1 << 40)
+        for _ in range(count):
+            ranges.take(300, 256)
+
+        def take():
+            for number in range(200):
+                ranges.take(1000 + number, 256)
+        return take
+
+    check_scaling(prepare, n=1000, most=3.0)

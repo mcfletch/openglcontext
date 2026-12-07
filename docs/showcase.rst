@@ -255,8 +255,8 @@ Every shape the scene makes is a static ``PBRMesh`` marked ``unique``, which the
 (:ref:`vulkan-static-store`); a mesh that is not unique is looked up among the others for one to share, and is not pooled.
 ``build.Kit`` gathers the pieces of a building by material into one shape each, except for glowing materials, whose pieces each
 stay a shape so that each is a light. ``flatten.flatten`` merges the opaque meshes of the placed assets by material into cells of
-64 metres and takes them out of the assets. The cars that drive are not static: a moved static shape is held again each frame, which
-makes the pass walk every shape each frame.
+64 metres and takes them out of the assets. The cars that drive keep their shapes in the store: a route sets the car's ``translation``,
+which writes the columns of the car's shapes and asks nothing of the others.
 
 Cost
 ~~~~

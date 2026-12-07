@@ -30,7 +30,7 @@ from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpugi import BLOCK_BYTES as APPLY_BYTES
 from OpenGLContext.passes.webgpugi import block as apply_block
 from OpenGLContext.passes.webgpurayfilter import RayFilter
-from OpenGLContext.passes.webgpureflections import BLOCK_BYTES, WebGPUHiZ
+from OpenGLContext.passes.webgpureflections import BLOCK_BYTES, hiz_of
 from OpenGLContext.passes.webgpureflections import block as trace_block
 from OpenGLContext.passes.webgpurayreflections import LAYOUT, VIEW_BYTES, TracedFrame, hit_bindings, view_block
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
@@ -90,8 +90,7 @@ class WebGPURayGI:
         self._device = device
         self.history = history
         #: The pyramid of this frame and of the frame before: the second is what a hit is checked against.
-        self._hizs = (WebGPUHiZ(device), WebGPUHiZ(device))
-        self._hiz_index = 0
+        self._hiz = hiz_of(device)
         rgba = TextureFormat.RGBA16_FLOAT
         inputs = (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR, COLOUR)
         self._trace = ScreenPass(device, 'rt_gi', 'trace_fragment', (rgba,), inputs, BLOCK_BYTES, filter='linear', further=_GI_LAYOUT)
@@ -160,16 +159,14 @@ class WebGPURayGI:
         size = gbuffer.size
         self._fit(size)
         self._atlases()
-        current = self._hizs[self._hiz_index]
-        pyramid = current.build(frame, depth)
+        pyramid, earlier, levels = self._hiz.step(frame, depth)
         found = self.history.eye_to_previous(model_view)
-        earlier = self._hizs[1 - self._hiz_index].texture
         usable = found is not None and self.history.texture is not None
         target = self._textures['traced']
         previous_colour = self.history.texture if usable and self.history.texture is not None else scene
         previous_depth = earlier if usable and earlier is not None else pyramid
         packed = trace_block(projection, found if found is not None else np.identity(4), size, (target.width, target.height), 1.0,
-                             DEFAULT_THICKNESS, number, reach, usable, current.levels, NEW_FRAME, True)
+                             DEFAULT_THICKNESS, number, reach, usable, levels, NEW_FRAME, True)
         self._camera.write(view_block(model_view, projection, target.height, traced.casting, traced.seed))
         self._frame.write(traced.frame_block)
         window = cache_window(model_view, cell)
@@ -187,18 +184,17 @@ class WebGPURayGI:
         self._trace.run(frame, (target,), packed, (*common, written), clear=(0.0,) * 4, further=self._group[1])
         self._window, self._cell = window, cell
         self._atlas_write = 1 - self._atlas_write
-        filtered = self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, traced.rays.serial)
+        filtered = self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, traced.rays.version)
         probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
         corrected, diffuse = self._textures['corrected'], self._textures['diffuse']
         covered = apply_block(projection, np.identity(4), size, (target.width, target.height), DEFAULT_RADIUS, number, False)
         self._apply.run(frame, (corrected, diffuse), covered,
                         (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, filtered), clear=(0.0,) * 4)
-        self._hiz_index = 1 - self._hiz_index
         return corrected, diffuse
 
     def release(self) -> None:
         """Give back the targets; the next call makes them again."""
-        for each in (*self._hizs, self._trace, self._cache_pass, self._filter, self._apply):
+        for each in (self._trace, self._cache_pass, self._filter, self._apply):
             each.release()
         self._textures = {}
         self._atlas = []

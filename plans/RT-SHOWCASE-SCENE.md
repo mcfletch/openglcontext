@@ -61,8 +61,7 @@ Status is for `api='vulkan'` on the branch `vk-scene`, which holds the merged fe
 On the Radeon 8060S at 3840 by 2160 from 1920 by 1080 the scene with all features on runs at the figures in
 `docs/showcase.rst#showcase-scene`; with the emissive lights, fog, rays, weather and global illumination off it is CPU-bound at about 29 ms (21 ms of CPU). The pass records
 about 200 draws in 80 render passes a frame whatever the scene holds, and the emissive lights (the scene's 186 and the assets') add about 43 ms
-of GPU time (`--emissive-threshold` trades lights for time, though the assets' own glowing parts reach 14). Two cars that drive cost 6 ms of CPU
-because a moved shape is held again each frame. Levers that were found and used: shapes made `unique` so that the pass pools them (890
+of GPU time (`--emissive-threshold` trades lights for time, though the assets' own glowing parts reach 14). The cars that drive are moved by writing the columns of their shapes in the static store (`plans/rust-engine.md`, 2026-12-07). Levers that were found and used: shapes made `unique` so that the pass pools them (890
 shapes asked each frame at 35 microseconds each otherwise), assets folded by material, and a reach for each emissive light
 (`webgpuemitters.CUTOFF`). Levers that were not taken: a partial settled walk that tolerates a few moving shapes, fewer render passes
 a frame, and clustering of lights that share a source.

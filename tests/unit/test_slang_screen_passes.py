@@ -79,3 +79,61 @@ def test_a_frame_presented_to_a_surface_holds_the_frames_display_values(api, for
         shown = shown[..., [2, 1, 0, 3]]
     assert np.abs(shown - texels.astype(int)).max() <= 1
     assert not messages
+
+
+def test_a_pass_writes_its_blocks_to_buffers_in_turn_a_frame_at_a_time():
+    """The runs of one frame write one buffer, and the next frame the next, which a frame still running does not read."""
+    from OpenGLContext.passes import webgpureflections
+    from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
+
+    device = device_of('vulkan')
+    try:
+        rgba = TextureFormat.RGBA16_FLOAT
+        usage = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
+        size = webgpureflections.BLOCK_BYTES
+        screen = ScreenPass(device, 'ssr_resolve', 'resolve_fragment', (rgba,), (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED), size, filter='linear')
+        depth = device.create_texture(8, 8, TextureFormat.DEPTH24, TextureUsage.RENDER | TextureUsage.SAMPLED)
+        colours = [device.create_texture(8, 8, rgba, usage) for _ in range(4)]
+        output = device.create_texture(8, 8, rgba, usage)
+        blocks = [bytes([number]) * size for number in (7, 9, 11)]
+        for each in blocks[:2]:
+            frame = device.begin_frame()
+            screen.run(frame, (output,), each, (depth, *colours))
+            device.submit(frame)
+        frame = device.begin_frame()
+        screen.run(frame, (output,), bytes(size), (depth, *colours))
+        screen.run(frame, (output,), blocks[2], (depth, *colours))
+        device.submit(frame)
+        device.timeline.wait_all()
+        held = [buffer.read(size) for buffer, _group in screen._blocks]
+    finally:
+        messages = list(getattr(device, 'messages', []))
+        device.close()
+    assert sorted(held) == sorted(blocks)
+    assert not messages
+
+
+def test_the_screen_space_passes_of_a_device_share_one_pyramid_of_each_frames_depth():
+    from OpenGLContext.passes import webgpureflections
+
+    device = device_of('vulkan')
+    try:
+        depth = device.create_texture(32, 32, TextureFormat.DEPTH24, TextureUsage.RENDER | TextureUsage.SAMPLED)
+        pair = webgpureflections.hiz_of(device)
+        assert webgpureflections.hiz_of(device) is pair
+        built = []
+        for each in pair._hizs:
+            original = each.build
+            each.build = lambda frame, drawn, _original=original: built.append(1) or _original(frame, drawn)
+        first = device.begin_frame()
+        pyramid, earlier, levels = pair.step(first, depth)
+        assert pair.step(first, depth)[0] is pyramid and earlier is None and levels == pyramid.mip_levels and built == [1]
+        device.submit(first)
+        second = device.begin_frame()
+        again, before, _levels = pair.step(second, depth)
+        assert again is not pyramid and before is pyramid and built == [1, 1]
+        device.submit(second)
+    finally:
+        messages = list(getattr(device, 'messages', []))
+        device.close()
+    assert not messages

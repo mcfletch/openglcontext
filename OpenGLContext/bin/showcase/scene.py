@@ -230,7 +230,7 @@ class Showcase:
         car.translation = (x_from, y, lane_z)
         clock = basenodes.TimeSensor(cycleInterval=seconds, loop=True)
         mover = basenodes.PositionInterpolator(key=[0.0, 1.0], keyValue=[(x_from, y, lane_z), (x_to, y, lane_z)])
-        self._pool(car, moving=True)
+        self._pool(car)
         self.routes += [(clock, 'fraction_changed', mover, 'set_fraction'), (mover, 'value_changed', car, 'set_translation')]
         self.children += [car, clock, mover]
         self.moving = getattr(self, 'moving', []) + [car]
@@ -287,7 +287,7 @@ class Showcase:
     def _sway(self, palm: Any, number: int) -> None:
         """Rock the outer fronds of ``palm`` a few degrees about a horizontal axis on one ``TimeSensor`` and an ``OrientationInterpolator`` each.
 
-        The crowns are not static meshes then, which the pass draws on its own."""
+        The crowns stay in the pass's store, and a rock writes their place and nothing else."""
         if not hasattr(self, 'wind'):
             self.wind = basenodes.TimeSensor(cycleInterval=7.0, loop=True)
             self.children.append(self.wind)
@@ -295,7 +295,7 @@ class Showcase:
             crown = palm.named.get(name)
             if crown is None:
                 continue
-            self._pool(crown, moving=True)
+            self._pool(crown)
             tilt = 0.035 - 0.008 * index
             axis = (math.cos(number), 0.0, math.sin(number))
             rock = basenodes.OrientationInterpolator(key=[0.0, 0.5, 1.0], keyValue=[(*axis, -tilt), (*axis, tilt), (*axis, -tilt)])
@@ -303,19 +303,14 @@ class Showcase:
             self.children.append(rock)
 
     @staticmethod
-    def _pool(node: Any, *, moving: bool = False) -> None:
-        """Mark the static meshes under ``node`` as unique, which the Vulkan pass keeps in its pooled store and draws in a few calls; a
-        mesh of a ``moving`` asset is not static, so the pass draws it on its own and the settled walk of the static shapes is not undone
-        by it each frame.  The meshes of a kind and colour are shared by every asset of them, so a moving asset has a kind and colour of
-        its own."""
+    def _pool(node: Any) -> None:
+        """Mark the static meshes under ``node`` as unique, which the Vulkan pass keeps in its pooled store and draws in a few calls.
+        The shapes of an asset that moves stay in the store: a move writes the shape's place and nothing else."""
         for child in getattr(node, 'children', ()) or ():
             mesh = getattr(child, 'geometry', None)
-            if mesh is not None and hasattr(mesh, 'static'):
-                if moving:
-                    mesh.static = False
-                elif mesh.static:
-                    mesh.unique = True
-            Showcase._pool(child, moving=moving)
+            if mesh is not None and hasattr(mesh, 'static') and mesh.static:
+                mesh.unique = True
+            Showcase._pool(child)
 
     # -- the keys -------------------------------------------------------------------
     WETNESS: ClassVar[tuple[tuple[str, float, float], ...]] = (('dry', 0.0, 0.0), ('damp', 0.5, 0.18), ('wet', 0.95, 0.6))

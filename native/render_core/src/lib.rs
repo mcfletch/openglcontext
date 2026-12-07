@@ -5,6 +5,7 @@
 //! run of the shape and the winding it has once placed.  The arithmetic is that of
 //! `OpenGLContext/passes/webgpustore.py`, which tests compare it with.
 
+mod lights;
 mod record;
 mod shadow;
 
@@ -175,6 +176,7 @@ fn opengl_render_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(version, m)?)?;
     m.add_function(wrap_pyfunction!(view_runs, m)?)?;
     m.add_function(wrap_pyfunction!(record::record_runs, m)?)?;
+    lights::register(m)?;
     shadow::register(m)?;
     Ok(())
 }

@@ -846,9 +846,16 @@ Where :py:attr:`Device.ray_queries` is true, a shader traces rays against a
 
 The slot is a ``BindingKind.ACCELERATION_STRUCTURE``. A geometry is built into
 what rays traverse once, and kept while the ``RayGeometry`` is; the scene is
-built again when ``set`` is given other placements, after which the bind groups
-naming it are made again. A build runs ahead of the next frame submitted, so
-``set`` does not wait for the graphics card. ``data`` is what a shader reads as the instance's
+built again when ``set`` is given other placements. A scene built over as many
+placements as it has room for (room is made for half as many again as the
+first ``set`` gives, and for 64 at least) is built in place, which leaves the
+bind groups naming it as they were: ``set`` answers ``False`` for it and
+``scene.version`` counts the change. ``set`` answers ``True`` where the scene is
+another structure, after which the bind groups naming it are made again. A
+``RayBlock`` of placements given as ``fixed`` beside the placements that move
+is made into instance records once and kept while the same block is given
+again, so a frame in which a few of many placements move works on those few.
+A build runs ahead of the next frame submitted, so ``set`` does not wait for the graphics card. ``data`` is what a shader reads as the instance's
 custom index, and ``mask`` (8 bits) says which rays meet the placement: those
 whose own mask shares a bit with it.
 
@@ -898,6 +905,10 @@ that draws a fixed number of frames and reads the last has the shapes made by th
 count is 0 and returns that frame; ``tests/unit/test_webgpu_many_meshes.py`` draws a hundred
 different meshes each way.
 
+Until the pass has drawn a frame with every shape its scene had, no frame shows what is already on screen, and the frames are slices of a
+quarter of a second (``webgpupass.LOADING_SECONDS``) that hold what they make each time: a glTF scene of ten thousand shapes, each with a
+mesh and a material of its own, is drawn in under half a minute.
+
 .. _vulkan-static-store:
 
 Static meshes in few draws
@@ -908,9 +919,12 @@ and drawn as multi-draws: one call for each page of the shared mesh pool, set of
 samplers and winding, whose matrices, instance records and indirect records are made
 over the whole column at once, in the native loop of ``native/render_core`` where it is
 installed (``OPENGLCONTEXT_NATIVE=off`` uses NumPy).  The native loop also records the
-binds and draws of a pass's runs into the command buffer, and fits the cascades of a
+binds and draws of a pass's runs into the command buffer, fits the cascades of a
 directional light's shadow maps (``native/render_core/src/shadow.rs``, the arithmetic of
-``passes/shadowmath.py``), which every graphics API's shadow planning calls.
+``passes/shadowmath.py``), which every graphics API's shadow planning calls, and lists the lights
+that cover each tile of a view with many lights (``native/render_core/src/lights.rs``, the
+arithmetic of ``bin_rows`` in ``passes/webgpulights.py``: 395 lights over 8160 tiles take
+0.3 ms where NumPy takes 6.4).
 
 The native loop is the Rust crate ``native/render_core`` (``opengl_render_core``).  It is installed with
 ``pip install ./native/render_core`` where a Rust toolchain (``rustup``) is present, which builds it with ``maturin``; a
@@ -924,6 +938,22 @@ differ only in their textures are one run.  A material with extension maps or te
 or one the table has no room for, binds its own textures and is its own run.  The table is
 updated before a frame records its commands, in place or, where a frame in flight still
 reads it, in a copy.  ``OPENGLCONTEXT_MAP_TABLE=0`` binds each material's textures instead.
+
+A held shape that moves is placed by writing its columns: setting a field of a transform above it (a route
+into ``translation``, a ``rotation`` set in code) names the transform, the frame asks the shapes under that
+transform for their paths' matrices and writes them with one NumPy assignment, and nothing else of the held
+shapes is visited.  The shapes' vertices, materials and signals stay as they were, the ray scene places the
+moved shapes' instances again, and the motion pass draws them with the model-view they had a frame ago, so
+temporal anti-aliasing follows them.  A shape that moved is drawn in runs of its own, apart from the runs of the
+shapes that stand still, so that what is made once for those (the ray scene's fixed placements, the shadow
+casters' arrays) is not made again for each move; it returns to the runs of the shapes that stand still after
+``webgpustore.REST_FRAMES`` (120) frames without moving.  A frame in which fifty shapes move costs the paths'
+matrices of those fifty shapes and the writes of their columns.  A set that is not a transform's field
+(a ``children`` change, a material, a geometry) is a change, and the next frame asks every shape.
+
+The nodes a route runs through are polled and bound as the GL pass does it: a ``TimeSensor`` or a ``KeySensor`` in the
+scene is bound to the context when the walk of the scene finds it, so a ``TimeSensor`` routed through a
+``PositionInterpolator`` into a transform's ``set_translation`` drives the shapes under that transform.
 
 .. _vulkan-speed:
 

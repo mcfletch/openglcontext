@@ -55,6 +55,8 @@ class Timeline:
         self._staging: list[Any] = []
         self._offset = 0
         self._free: list[Any] = []
+        #: The buffers the uploads being recorded copy into since their last barrier.
+        self._written: set[object] = set()
 
     @property
     def frames_pending(self) -> int:
@@ -67,7 +69,30 @@ class Timeline:
         return self.submitted + 1
 
     def uploads(self) -> Any:
-        """The command buffer that runs ahead of the next submission."""
+        """The command buffer that runs ahead of the next submission, with every copy made so far visible to what is recorded next."""
+        commands = self._commands()
+        if self._written:
+            self.device.barrier(commands)
+            self._written.clear()
+        return commands
+
+    def uploads_for(self, buffer: object) -> Any:
+        """The command buffer a copy into ``buffer`` is recorded in.
+
+        Copies into different buffers need no barrier between them, which :meth:`written` leaves to the next
+        copy into one of them, or to whatever else is recorded (:meth:`uploads`).
+        """
+        commands = self._commands()
+        if buffer in self._written:
+            self.device.barrier(commands)
+            self._written.clear()
+        return commands
+
+    def written(self, buffer: object) -> None:
+        """Say that the copy just recorded wrote ``buffer``."""
+        self._written.add(buffer)
+
+    def _commands(self) -> Any:
         if self._uploads is None:
             self._uploads = self.device.begin_commands()
             # After everything submitted before: an upload overwrites what those frames read.
@@ -110,6 +135,7 @@ class Timeline:
         batch = list(commands)
         if self._uploads is not None:
             device.barrier(self._uploads)
+            self._written.clear()
             vk.vkEndCommandBuffer(self._uploads)
             batch.insert(0, self._uploads)
         for each in commands:

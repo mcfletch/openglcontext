@@ -332,3 +332,40 @@ GL and on Vulkan alike), diffuse transmission (present on Vulkan with each ray o
 Not a Vulkan difference: no global illumination in Sponza (neither path draws it by default); the dark halo on the back-facing checkmark of
 NegativeScaleTest and TextureSettingsTest is on desktop GL with shadows on, on develop as well.
 Left: points and lines are unlit on Vulkan where GL lights them.
+
+## CPU of the showcase frame, 2026-12-07
+
+`oglc-showcase`, hero path, 3840x2160 from 1920x1080, Radeon 8060S; the CPU is the draw call's thread time. The cars of the scene
+were not driving in the figures that came before (the pass did not bind the scene's `TimeSensor`s), so the later figures hold more
+work: two cars of 80 shapes move each frame.
+
+| | CPU median ms, before | CPU median ms, after | frame ms, before | frame ms, after |
+|---|---|---|---|---|
+| every feature on | 27.1 to 31.7 | 24.1 | 80.9 to 89.8 | 86 (GPU bound) |
+| emissive lights, fog, rays, weather and GI off | 22.7 | 20.3 | 27.6 | 29.1 (GPU bound) |
+
+Landed (each with its test in `tests/unit`): moved static shapes are written to the store's columns (`webgpustore.move`, `Changes.take_moved`;
+50 moved shapes among 600 cost 0.46 ms of `prepare` where 1.3 ms was; with the sun's shadow maps on, a frame in which any caster
+moves plans every caster's draw again, 3.2 ms for 50); the ray scene takes the fixed placements as one `RayBlock` and builds its
+top level structure in place (`RayScene.version` counts the changes, `serial` the structures); the lights of a view are listed by
+`tile_lists` in the native loop (6.4 ms to 0.3); the lamp rows, the emissive lights and the stored casters are kept while nothing
+changed; the settled walk looks at the statics that wait for a picture instead of asking every shape every thirty frames; one
+pyramid of the depth is shared by the reflections and the bounce light (10 passes a frame); the Vulkan device binds each vertex
+and index buffer once a pass, makes the barriers of a pass in two calls, and one barrier a frame for its uploads; the collector
+is off while the showcase builds its scene and the scene is frozen (a full collection took 127 ms, twelve of them in the build);
+the texture mapping and layers of a material depend on its node with one subscription (92,000 dispatcher connections for 610
+shapes became 10,000); the pass binds the nodes of its scene that are bound to a context, which makes a `TimeSensor` route work.
+
+Where the frame goes now (thread ms, every feature on): `shape_draws` 3.7 (the 69 skinned and blended figures are single draws),
+`plan_shadows` 2.2 (the cars' headlamps move four cube maps each frame), `upload_rays` 2.0, `encode_prepass` 2.3, `encode_lit_gbuffer` 1.4,
+`encode_screen_space` 2.0 (17 passes), `upload` 0.8, `encode_bloom` 0.6; 64 render passes a frame.
+
+Open, in order of what the numbers say: shadow maps for casters that move (a cache of the static casters' depth, copied into the
+map each frame, with the movers drawn over it, in place of every caster's draw again); the single draws of skinned figures through
+the native recorder, or their static poses as runs; the screen-space passes as fewer render passes; the first-build cost of a
+shape (0.8 ms, of which the material's `_material_factors`, `texture_layers` and `texture_mapping` are half).
+
+NodePerformanceTest (10,000 nodes, meshes, materials and textures), `oglc-gltf-regression --api vulkan`: 114.8 s before, 28.6 s now. The
+device's memory pool searched its free ranges in Python (46 of 62 s of building at the first measure); a scene's first frames build
+in slices of 250 ms.
+
