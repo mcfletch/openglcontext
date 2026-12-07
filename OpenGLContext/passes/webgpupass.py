@@ -1044,6 +1044,8 @@ class _Planned:
         #: The part's frame as the layer nodes are given it, and the renderers and paths of those that cast shadows.
         self.node_frame: Any = None
         self.node_casters: list[tuple[webgpunodes.NodeDrawer, Any]] = []
+        #: The layer nodes among the casters whose proxy meshes are in the ray scene.
+        self.proxy_casters: list[tuple[webgpunodes.NodeDrawer, Any]] = []
         self.layer_casters: list[tuple[Any, Any]] = []
         #: The colour the target starts as: transparent black under a Background that is not opaque.
         self.clear = (0.0, 0.0, 0.0, 1.0)
@@ -1553,10 +1555,13 @@ class WebGPUPass:
             (draw.mesh, world, _caster_material(draw)) for draw in main.loose_casters if _rays_meet(draw) for world in _placed_worlds(draw))
         stored = main.stored
         # The shapes that moved lately are placed by the frame, the others by the token's frames: a move changes no token.
+        # Layer nodes that cast (instanced tree meshes) stand in the ray scene as proxy meshes, placed once for as long as their near set is the same.
+        proxies = [found for drawer, path in main.proxy_casters if (found := drawer.ray_proxies(path)) is not None]
         fixed = webgpurays.Fixed(
-            (self._store.generation, tuple(map(id, stored))),
-            lambda: (_stored_caster(entry) for entry in stored if entry.static.casts and not entry.dynamic),
-            lambda: _stored_seen(main, dynamic=False))
+            (self._store.generation, tuple(map(id, stored)), *proxies),
+            lambda: itertools.chain((_stored_caster(entry) for entry in stored if entry.static.casts and not entry.dynamic),
+                                    (item for found in proxies for item in found.items())),
+            lambda: itertools.chain(_stored_seen(main, dynamic=False), (item for found in proxies for item in found.items())))
         moving = [entry for entry in stored if entry.dynamic]
         single = itertools.chain(single, (_stored_caster(entry) for entry in moving if entry.static.casts))
         # Shapes drawn as one instanced batch are held apart, as columns of their places.
@@ -2643,6 +2648,10 @@ class WebGPUPass:
         planned.node_frame = node_frame
         planned.node_casters = [(drawer, path) for shape, path, node in self._node_shapes
                                 if (drawer := self.drawer_of(device, node)) is not None and drawer.casts and shadowmath.casts_shadow(shape)]
+        if self._traced:
+            # What a layer node stands for in the ray scene is met by the rays of the surfaces, and is not drawn into the maps.
+            planned.proxy_casters = [each for each in planned.node_casters if each[0].ray_proxies(each[1]) is not None]
+            planned.node_casters = [each for each in planned.node_casters if each not in planned.proxy_casters]
         #: The layer nodes among them that are not the geometry of a shape: the shapes' casters are in the walk's own list.
         planned.layer_casters = [(node, path) for shape, path, node in self._node_shapes
                                  if shape is node and any(drawer.node is node for drawer, _path in planned.node_casters)]
