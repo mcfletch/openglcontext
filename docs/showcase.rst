@@ -274,18 +274,14 @@ figures are a ceiling.
      - Frames a second
      - CPU a frame (ms)
    * - all
-     - 82.5
-     - 12.1
-     - 28.3
-   * - no emissive lights
-     - 39.2
-     - 25.5
-     - 24.3
+     - 86.1
+     - 11.6
+     - 24.1
    * - no emissive lights, fog, rays, weather or global illumination
-     - 28.9
-     - 34.6
-     - 21.3
+     - 29.1
+     - 34.3
+     - 20.3
 
 The emissive lights, the scene's 186 and those of the assets' lamps, lenses and displays, cost about 43 ms of a frame; raising
 ``--emissive-threshold`` to 9 leaves 76 ms. The scene does not reach 60 frames a second at this size. With the emissive lights, fog, rays,
-weather and global illumination off the frame is CPU-bound: the pass records about 200 draws in 80 render passes a frame.
+weather and global illumination off the frame is CPU-bound: the pass records about 200 draws in 64 render passes a frame; the CPU time of a frame is 24 ms with every feature on and 20 ms with them off.
