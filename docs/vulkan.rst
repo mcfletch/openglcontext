@@ -77,8 +77,13 @@ X3D's Phong materials, shadows, image-based light, transparency, bloom, ambient
 occlusion, screen-space reflections, temporal anti-aliasing, volumes, terrain,
 vegetation, particles, text, picking and the overlay UI.
 
-A glTF mesh of points or lines is drawn as one-pixel lines and points in its vertex colours, or the material's base colour where it has none;
-they are not lit. A node whose ``visible`` is false (``KHR_node_visibility``) and everything under it is left out, and a shape with
+A glTF mesh of points or lines with normals is lit: each vertex carries its normal in a second vertex buffer, the colour is the material's
+base colour times the vertex colour, and the light is that of the lights of the pixel's tile (a directional light, a point or a spot, by the
+material's metallic and roughness factors) and of the analytic sky, which needs no texture; the environment probe is not read. A point is
+a square of the size ``pointProperties`` gives. A mesh with no normals is drawn in its vertex colours, or the material's base colour where it
+has none, unlit, as is a ``PointSet`` or an ``IndexedLineSet``. A lit stream takes no maps and no material extension. On desktop GL the
+points and lines of ``PrimitiveModeNormalsTest`` are lit by the probe; the Vulkan picture differs from that baseline in 6.3 per cent of its
+pixels, and the roster's tolerance for it is 6.5. A node whose ``visible`` is false (``KHR_node_visibility``) and everything under it is left out, and a shape with
 ``shadowOnly`` is a shadow caster and is not drawn in the frame. The exposure a glTF scene's light meter sets scales the lit surfaces as it
 does on desktop GL.
 

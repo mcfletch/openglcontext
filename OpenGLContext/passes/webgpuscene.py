@@ -35,7 +35,7 @@ __all__ = [
     'normal_matrix_bytes', 'pack_frame', 'pack_object', 'scene_ambient', 'texture_texels',
     'vertex_data', 'walk', 'webgpu_clip', 'background_mesh', 'fog_parameters',
     'strip_triangles', 'without_translation', 'line_vertices', 'point_vertices',
-    'point_size_of', 'point_block', 'solid_colour', 'pack_point_object', 'POINT_LAYOUT',
+    'point_size_of', 'point_block', 'STREAM_NORMAL_LAYOUT', 'POINT_NORMAL_LAYOUT', 'mesh_stream_normals', 'stream_tail', 'solid_colour', 'pack_point_object', 'POINT_LAYOUT',
     'pack_depth_object', 'pack_layer_frame', 'object_tail', 'scoped_tail', 'with_pick_id', 'object_heads', 'point_tail',
     'EXTRAS_LAYOUT', 'MAPPING_BYTES', 'MAP_BITS', 'MAP_CHANNELS', 'SamplerState', 'map_bits',
     'mapping_bytes', 'mip_chain', 'sampler_state', 'vertex_extras', 'wants_extras',
@@ -74,6 +74,10 @@ POINT_LAYOUT = VertexLayout(
     attributes=(VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X3, 12, 1)),
     step=VertexStep.INSTANCE,
 )
+
+#: The normals of a lit line's or point's vertices, the second buffer of such a draw.
+STREAM_NORMAL_LAYOUT = VertexLayout(stride=12, attributes=(VertexAttribute(VertexFormat.FLOAT32X3, 0, 2),))
+POINT_NORMAL_LAYOUT = VertexLayout(stride=12, attributes=(VertexAttribute(VertexFormat.FLOAT32X3, 0, 2),), step=VertexStep.INSTANCE)
 
 #: A mesh's second vertex buffer: the tangent (xyz, then the handedness), the second texture coordinate set,
 #: a 3D texture's coordinates (s, t, r, q) and the depth of a FogCoordinate, bound for a draw whose material has a normal
@@ -913,12 +917,8 @@ def point_vertices(node: Any, solid: Sequence[float]) -> Optional[tuple[bytes, i
     return np.concatenate([positions, colours], axis=1).astype(np.float32).tobytes(), len(positions)
 
 
-def mesh_stream_vertices(mesh: Any, solid: Sequence[float]) -> Optional[tuple[str, bytes, int]]:
-    """The lines or points of a ``PBRMesh`` (glTF's primitive modes) as ``('line' or 'point', vertices, count)``, position then colour as
-    :func:`line_vertices` and :func:`point_vertices` give them; None for a mesh of triangles or one with none.
-
-    The colours are the mesh's, or ``solid`` where it has none.  A strip is a segment from each vertex to the next, and a loop closes it.
-    """
+def _stream_corners(mesh: Any) -> Optional[tuple[str, np.ndarray]]:
+    """The vertex numbers of the points or line segments of a ``PBRMesh``, as ``('line' or 'point', numbers)``; None for any other mesh."""
     from OpenGLContext.scenegraph import pbrmesh
 
     positions = getattr(mesh, 'positions', None)
@@ -938,12 +938,47 @@ def mesh_stream_vertices(mesh: Any, solid: Sequence[float]) -> Optional[tuple[st
         kind, chosen = 'line', pairs.ravel()
     else:
         return None
-    if not len(chosen):
+    return (kind, chosen) if len(chosen) else None
+
+
+def mesh_stream_vertices(mesh: Any, solid: Sequence[float]) -> Optional[tuple[str, bytes, int]]:
+    """The lines or points of a ``PBRMesh`` (glTF's primitive modes) as ``('line' or 'point', vertices, count)``, position then colour as
+    :func:`line_vertices` and :func:`point_vertices` give them; None for a mesh of triangles or one with none.
+
+    The colours are the mesh's, or ``solid`` where it has none.  A strip is a segment from each vertex to the next, and a loop closes it.
+    """
+    found = _stream_corners(mesh)
+    if found is None:
         return None
+    kind, chosen = found
+    positions = mesh.positions
     colours = (np.asarray(mesh.colors, dtype=np.float32)[:, :3] if getattr(mesh, 'colors', None) is not None
                else np.tile(np.asarray(solid, dtype=np.float32), (len(positions), 1)))
     rows = np.concatenate([np.asarray(positions, dtype=np.float32)[chosen], colours[chosen]], axis=1).astype(np.float32)
     return kind, rows.tobytes(), len(rows)
+
+
+def mesh_stream_normals(mesh: Any) -> Optional[bytes]:
+    """The normal of each vertex :func:`mesh_stream_vertices` makes, three floats each; None where the mesh has none."""
+    found = _stream_corners(mesh)
+    normals = getattr(mesh, 'normals', None)
+    if found is None or normals is None or len(normals) != len(mesh.positions):
+        return None
+    return np.asarray(normals, dtype=np.float32).reshape(-1, 3)[found[1]].tobytes()
+
+
+def stream_tail(size: Any, base: Sequence[float], metallic: float, roughness: float) -> bytes:
+    """The material half of a lit line or point draw's ``Object`` block: the base colour, the point's size rows where there are any
+    (``size`` None for a line) and, in ``flags``, the metallic factor, the roughness and 1."""
+    rows = np.zeros((5, 4), np.float32)
+    rows[0, :3] = base[:3]
+    rows[0, 3] = 1.0
+    if size is not None:
+        a, b, c = size.attenuation
+        rows[1] = (size.scale, size.minimum, size.maximum, 0.0)
+        rows[2] = (a, b, c, 0.0)
+    rows[3] = (metallic, roughness, 1.0, 0.0)
+    return rows.tobytes()
 
 
 def point_size_of(node: Any, properties: Any) -> Any:

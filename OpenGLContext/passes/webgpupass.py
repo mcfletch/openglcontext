@@ -300,6 +300,8 @@ class _Mesh:
     base_vertex = first_index = 0
     #: The vertices as a ray hit reads them, made ahead of the frame, which the ray scene takes once.
     hit_rows: Optional[np.ndarray] = None
+    #: The normals of a lit line or point stream's vertices, a second vertex buffer; None for any other mesh.
+    stream_normals: Optional[Buffer] = None
 
     def __init__(self, device: Device, arrays: Any, packed: Optional[tuple] = None, skin: Optional[bytes] = None,
                  fog: Optional[np.ndarray] = None, estimate: bool = True, pooled: Optional[webgpumeshpool.Range] = None) -> None:
@@ -5142,6 +5144,18 @@ class WebGPUPass:
         data, count = made
         static = _Static(device, kind)
         static.mesh = _Mesh(device, None, (data, count, None))
+        normals = webgpuscene.mesh_stream_normals(geometry) if isinstance(geometry, PBRMesh) else None
+        if normals is not None:
+            # A mesh with normals is lit as its triangles are: its colours and the material's factors multiply, and the normals are a second buffer.
+            if getattr(geometry, 'colors', None) is None:
+                data = webgpuscene.mesh_stream_vertices(geometry, (1.0, 1.0, 1.0))[1]  # type: ignore[index]  # the mesh streams, as above
+                static.mesh = _Mesh(device, None, (data, count, None))
+            static.mesh.stream_normals = device.create_buffer(BufferUsage.VERTEX, data=normals)
+            from OpenGLContext.passes import pbrpass  # noqa: PLC0415 kept with its use
+            factors = pbrpass._material_factors(pbrpass.drawn_material(shape.drawnAppearance, geometry))
+            size = (drawproperties.point_size(getattr(shape.drawnAppearance, 'pointProperties', None)) if kind == 'point' else None)
+            static.tail = webgpuscene.stream_tail(size, factors['base_color'], float(factors['metallic']), float(factors['roughness']))
+            return static
         if kind == 'line':
             factors = {'base_color': (1.0, 1.0, 1.0), 'emissive': (0.0, 0.0, 0.0),
                        'metallic': 0.0, 'roughness': 1.0}
@@ -5347,6 +5361,7 @@ class WebGPUPass:
     def pipeline(self, device: Device, system: Any, draw: _Draw) -> Pipeline:
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
+               getattr(draw.mesh, 'stream_normals', None) is not None,
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
                self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed, self._sighting, draw.tabled,
                self._depth_only and draw.run_key is not None and not draw.cutout, self._depth_only, self._primed and draw.prepassed, self._lit_gbuffer,
@@ -5378,11 +5393,15 @@ class WebGPUPass:
                 entries = ('line_vertex', 'line_fragment')
                 layouts = (webgpuscene.BACKGROUND_LAYOUT,)
                 topology = PrimitiveTopology.LINE_LIST
+                if getattr(draw.mesh, 'stream_normals', None) is not None:
+                    entries, layouts = ('lit_line_vertex', 'lit_stream_fragment'), (webgpuscene.BACKGROUND_LAYOUT, webgpuscene.STREAM_NORMAL_LAYOUT)
                 # The fragment stage reads the table of states, which every pipeline that has it declares whether or not its draws carry a state.
                 groups = (FRAME_GROUP, CLIPPED_PLAIN_GROUP)
             elif draw.kind == 'point':
                 entries = ('point_vertex', 'line_fragment')
                 layouts = (webgpuscene.POINT_LAYOUT,)
+                if getattr(draw.mesh, 'stream_normals', None) is not None:
+                    entries, layouts = ('lit_point_vertex', 'lit_stream_fragment'), (webgpuscene.POINT_LAYOUT, webgpuscene.POINT_NORMAL_LAYOUT)
                 groups = (FRAME_GROUP, CLIPPED_PLAIN_GROUP)
             elif draw.kind == 'shadow':
                 entries = ('shadow_instanced_vertex' if draw.instanced else 'shadow_vertex', None)
@@ -6136,6 +6155,8 @@ class WebGPUPass:
                 encoder.set_vertex_buffer(0, draw.mesh.vertices)
                 if draw.extras:
                     encoder.set_vertex_buffer(1, draw.mesh.extras())
+                elif draw.mesh.stream_normals is not None and not (draw.pick or self._moving or self._sighting or self._depth_only):
+                    encoder.set_vertex_buffer(1, draw.mesh.stream_normals)
                 if draw.skin is not None:
                     encoder.set_vertex_buffer(2 if draw.extras else 1, draw.mesh.skin_buffer())
                 if draw.kind in ('mesh', 'shadow', 'background', 'face', 'panorama') and draw.stream is None:
