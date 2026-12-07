@@ -29,8 +29,8 @@ SAMPLED = BindingKind.TEXTURE
 
 #: The bind groups a pass keeps for the textures it was last given.
 _KEPT_GROUPS = 8
-#: The uniform blocks a pass takes turns writing: one more than the frames a device keeps in flight.
-_BLOCKS = 3
+#: The uniform blocks a pass takes turns writing: enough for each of the frames a device keeps in flight to run it twice, and one frame more.
+_BLOCKS = 6
 
 
 class ScreenPass:

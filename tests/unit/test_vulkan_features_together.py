@@ -42,7 +42,7 @@ FEATURES = {
 REGIONS = {
     'rayTracedShadows': (slice(0, 120), slice(0, 160), 0.4),
     'rayTracedReflections': (slice(60, 120), slice(0, 160), 1.0),
-    'rayTracedOcclusion': (slice(30, 70), slice(0, 160), 0.03),
+    'rayTracedOcclusion': (slice(30, 70), slice(0, 160), 0.02),
     'rayTracedWater': (slice(40, 62), slice(0, 160), 5.0),
     'rayTracedGI': (slice(0, 120), slice(0, 160), 0.3),
     'volumetricFog': (slice(0, 120), slice(0, 160), 10.0),
