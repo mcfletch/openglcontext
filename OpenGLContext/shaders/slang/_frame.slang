@@ -40,7 +40,7 @@ struct Frame {
     // light, z: 1 where a document's Material is lit without its textures and the result multiplied by its main texture
     float4 x3d;
     // x: the index in the light buffer of this view's first light, y: the index in the tile buffer of its tile lists (0xFFFFFFFF where
-    // a pixel is lit by all its lights), z: tiles across a row of them
+    // a pixel is lit by all its lights), z: tiles across a row of them, w: the frame's number, which varies the choice among a pixel's lights
     uint4 light_info;
     // The texture projectors: world space to each one's clip space; the colour with its intensity in w; the place with
     // 1 in w for a perspective; the direction with the bounds in w (bit 0 near, bit 1 far); x of the count: how many cast
@@ -96,7 +96,11 @@ float light_attenuation(Light light, float3 at, out float3 l) {
     l = to_light / max(dist, 1e-4);
     float3 a = light.attenuation.xyz;
     float attenuation = 1.0 / max(a.x + a.y * dist + a.z * dist * dist, max(light.kind.w, 1e-4));
-    if (light.attenuation.w > 0.0) attenuation = attenuation * clamp(1.0 - pow(dist / light.attenuation.w, 4.0), 0.0, 1.0);
+    if (light.attenuation.w > 0.0) {
+        float reach = dist / light.attenuation.w;
+        reach = reach * reach;
+        attenuation = attenuation * clamp(1.0 - reach * reach, 0.0, 1.0);
+    }
     if (light.kind.z > 0.0 && dist > light.kind.z) attenuation = 0.0;
     if (kind == 3) attenuation = attenuation * spot_attenuation(light, l);
     return attenuation;

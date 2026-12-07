@@ -16,6 +16,7 @@ import numpy as np
 
 from OpenGLContext.passes import webgpuscene
 from OpenGLContext.scenegraph.light import DirectionalLight
+from OpenGLContext.passes.webgpulightselect import LightSelect
 from OpenGLContext.passes.webgpurays import FrameRays
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, ScreenPass
 from OpenGLContext.render.device import (
@@ -31,6 +32,7 @@ GROUP = (
     BindingLayout(1, BindingKind.UNIFORM, ShaderStages.FRAGMENT),
     BindingLayout(2, BindingKind.TEXTURE_UNFILTERABLE, ShaderStages.FRAGMENT),
     BindingLayout(3, BindingKind.TEXTURE_UNFILTERABLE, ShaderStages.FRAGMENT),
+    BindingLayout(4, BindingKind.STORAGE, ShaderStages.FRAGMENT),
 )
 #: The shadow pass's own group: the ray scene, the block and the view's ``Frame`` block.
 _MASK_GROUP = (
@@ -83,16 +85,34 @@ def mark_sampled(lamps: list, slots: dict[int, int], rows: np.ndarray, own: int)
 
 
 class RayShadows:
-    """The block that says which lights of a frame trace, over the frame's :class:`~OpenGLContext.passes.webgpurays.FrameRays`."""
+    """The block that says which lights of a frame trace, over the frame's :class:`~OpenGLContext.passes.webgpurays.FrameRays`.
+
+    It also holds the buffer of the records that say which lights shade each 2 by 2 pixels of the view
+    (:class:`~OpenGLContext.passes.webgpulightselect.LightSelect`), which the lit surfaces read beside the mask.
+    """
 
     def __init__(self, rays: FrameRays) -> None:
         self.rays = rays
         self.block = rays.device.create_buffer(BufferUsage.UNIFORM, _BLOCK_BYTES)
+        self._none = rays.device.create_buffer(BufferUsage.STORAGE, 256)
+        self._selection: Optional[Buffer] = None
+        self._selected = 0
 
     @property
-    def serial(self) -> int:
-        """Counts the changes of the ray scene, so that a bind group naming it is made again with the next."""
-        return self.rays.serial
+    def serial(self) -> tuple[int, int]:
+        """Counts the changes of the ray scene and of the records' buffer, so that a bind group naming them is made again with the next."""
+        return (self.rays.serial, self._selected)
+
+    @property
+    def selection(self) -> Buffer:
+        """The buffer of the view's records, or a buffer of none where no pass has made them."""
+        return self._none if self._selection is None else self._selection
+
+    @selection.setter
+    def selection(self, records: Buffer) -> None:
+        if records is not self._selection:
+            self._selection = records
+            self._selected += 1
 
     def update(self, mask: int, seed: int = 0) -> None:
         """The ``mask`` of the lights that trace toward the casters, and the frame's number ``seed`` the sampled shadows' choices are made with."""
@@ -104,7 +124,7 @@ class RayShadows:
     def bindings(self, mask: Texture, sampled: Texture) -> list[Any]:
         """The bindings of :data:`GROUP`: ``mask`` the shadow mask and ``sampled`` the filtered sampled shadows, which the surfaces that read them read."""
         return [AccelerationBinding(0, self.rays.scene), BufferBinding(1, self.block, size=_BLOCK_BYTES), TextureBinding(2, mask),
-                TextureBinding(3, sampled)]
+                TextureBinding(3, sampled), BufferBinding(4, self.selection)]
 
 
 class ShadowMask:
@@ -116,7 +136,7 @@ class ShadowMask:
                                 _VIEW_BYTES, further=_MASK_GROUP)
         self._frame = device.create_buffer(BufferUsage.UNIFORM, webgpuscene.FRAME_BYTES)
         self._texture: Optional[Texture] = None
-        self._group: Optional[tuple[tuple[int, Buffer], BindGroup]] = None
+        self._group: Optional[tuple[tuple[tuple[int, int], Buffer], BindGroup]] = None
 
     @property
     def texture(self) -> Optional[Texture]:
@@ -158,6 +178,7 @@ _SAMPLE_GROUP = (
     BindingLayout(2, BindingKind.UNIFORM, ShaderStages.FRAGMENT),
     BindingLayout(3, BindingKind.STORAGE, ShaderStages.FRAGMENT),
     BindingLayout(4, BindingKind.STORAGE, ShaderStages.FRAGMENT),
+    BindingLayout(5, BindingKind.STORAGE, ShaderStages.FRAGMENT),
 )
 _TARGET = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
 
@@ -178,16 +199,23 @@ class SampledShadows:
         self._filters = [ScreenPass(device, 'rt_shadow_filter', 'filter_fragment', (TextureFormat.RGBA16_FLOAT,), (DEPTH, COLOUR, COLOUR),
                                     _FILTER_BYTES) for _ in FILTER_STEPS]
         self._frame = device.create_buffer(BufferUsage.UNIFORM, webgpuscene.FRAME_BYTES)
+        self._select = LightSelect(device)
         self._textures: Optional[tuple[Texture, Texture, Texture]] = None
         self._group: Optional[tuple[tuple[object, ...], BindGroup]] = None
 
     def run(self, frame: Frame, depth: Texture, projection: np.ndarray, frame_block: bytes, shadows: RayShadows,
-            lights: Buffer, tiles: Buffer) -> Texture:
-        """Record the passes; the texture of the filtered shares, half the size of ``depth``.
+            lights: Buffer, tiles: Buffer, sampled: bool = True) -> Optional[Texture]:
+        """Record the passes; the texture of the filtered shares, half the size of ``depth``, or None where ``sampled`` is false.
 
         ``projection`` is the row-vector projection the frame is drawn with, ``frame_block`` the view's ``Frame`` block, and ``lights`` and
-        ``tiles`` the frame's light buffer and tile buffer.
+        ``tiles`` the frame's light buffer and tile buffer.  The pass that chooses the lights of each 2 by 2 pixels
+        (:class:`~OpenGLContext.passes.webgpulightselect.LightSelect`) runs first, and its records are what the sampled lights' rays are
+        traced from; they are left in ``shadows.selection`` for the lit surfaces.
         """
+        records = self._select.run(frame, depth, projection, frame_block, shadows.block, self._frame, lights, tiles)
+        shadows.selection = records
+        if not sampled:
+            return None
         size = (depth.width, depth.height)
         half = (max(1, (size[0] + 1) // 2), max(1, (size[1] + 1) // 2))
         if self._textures is None or (self._textures[0].width, self._textures[0].height) != half:
@@ -195,14 +223,14 @@ class SampledShadows:
             self.release()
         assert self._textures is not None
         first, second, normals = self._textures
-        self._frame.write(frame_block)
-        key = (shadows.serial, lights, tiles)
+        key = (shadows.serial, lights, tiles, records)
         if self._group is None or self._group[0] != key:
             self._group = (key, self._sample.group([
                 AccelerationBinding(0, shadows.rays.scene), BufferBinding(1, shadows.block, size=_BLOCK_BYTES),
-                BufferBinding(2, self._frame, size=webgpuscene.FRAME_BYTES), BufferBinding(3, lights), BufferBinding(4, tiles)]))
+                BufferBinding(2, self._frame, size=webgpuscene.FRAME_BYTES), BufferBinding(3, lights), BufferBinding(4, tiles),
+                BufferBinding(5, records)]))
         inverse = webgpuscene.matrix_bytes(np.linalg.inv(np.asarray(projection, dtype=np.float64)))
-        texel = np.array([1.0 / size[0], 1.0 / size[1], 0.0, 0.0], np.float32).tobytes()
+        texel = np.array([1.0 / size[0], 1.0 / size[1], half[0], half[1]], np.float32).tobytes()
         self._sample.run(frame, (first, normals), inverse + texel, (depth,), further=self._group[1])
         source, target = first, second
         for each, step in zip(self._filters, FILTER_STEPS, strict=True):
@@ -216,4 +244,5 @@ class SampledShadows:
         self._sample.release()
         for each in self._filters:
             each.release()
+        self._select.release()
         self._group = None

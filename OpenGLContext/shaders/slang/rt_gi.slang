@@ -39,6 +39,9 @@ static const float INV_PI = 0.31830988618379;
 
 #include "_brdf_terms.slang"
 #include "_ssr_march.slang"
+// The bounce light is averaged over the frames and the pixels about it, so a hit shades fewer lights than a reflection does.
+#define SELECT_TOP 2
+#define SELECT_PICKS 2
 #include "_rt_scene_hit.slang"
 
 // The most steps a ray takes through the pyramid before it is traced against the ray scene.

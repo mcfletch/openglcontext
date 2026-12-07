@@ -137,11 +137,13 @@ buffer, 96 bytes each. The device's storage buffer range divided by 96 is how ma
 128 MB. The lit surface reads a light by its index, and the frame block holds none.
 
 A view with 8 lights or fewer shades each pixel by all of them. A view with more is divided into tiles of 32 by 32 pixels, and each tile
-lists the lights that reach it (``webgpulights.py``, NumPy, made once for each view). A pixel shades
-by the lights of its tile. A light reaches as far as its colour, intensity and attenuation leave 1/512 of a unit of radiance, or as far as
-its ``radius`` or range if that is nearer, so a tiled view differs from the loop over all the lights by less than half a level of an 8-bit
-channel. A directional light and a light that attenuation does not end are in every tile. A tile's list is as long as the number of lights
-that reach it. The lists of a view take at most 4 million words (16 MB), and past that the weakest lights are left out of every tile.
+lists the lights that reach it. A compute pass (``shaders/slang/light_bin.slang``, ``passes/webgpulightbin.py``) makes the lists once for each
+view on a device that has compute shaders, from each light's reach, which the host works out in NumPy (``webgpulights.py``, which also makes
+the lists itself on a device with none). A pixel shades by the lights of its tile. A light reaches as far as its colour, intensity and
+attenuation leave 1/512 of a unit of radiance, or as far as its ``radius`` or range if that is nearer, so a tiled view differs from the loop
+over all the lights by less than half a level of an 8-bit channel. A directional light and a light that attenuation does not end are in every
+tile. A tile's list is as long as the number of lights that reach it, in the order of the light buffer. The lists of a view take at most 4 million
+words (16 MB); where more would be listed, a tile lists fewer lights than reach it.
 
 Shading by the loop over every light costs the GPU in proportion to the lights of the scene, and shading by tiles in proportion to the lights
 that reach a pixel. On the Radeon 8060S at 1920 by 1080, with 200 boxes and a floor under point lights, one to each 8.4 square metres of
@@ -165,10 +167,51 @@ tiles do:
      - 222.6
 
 The CPU makes the lights of a frame into rows of the buffer in about 4 microseconds a light, once for each view
-(:class:`~OpenGLContext.passes.webgpuscene.LampTable`; a lamp whose fields are set again is made again). The tile lists cost the number of
-(light, tile) pairs they hold. For lights of 4 m reach spread over the view, so that 75 reach a tile at 300 lights and 700 at 3,000, the
-lists of a 1920 by 1080 view take 1.1 ms for 100 lights, 3.0 ms for 300, 12.8 ms for 1,000 and 45 ms for 3,000, and of a 3840 by 2160
-view 3.1, 19.3, 42 and 118 ms. A scene whose lights each reach a few tiles has far fewer pairs.
+(:class:`~OpenGLContext.passes.webgpuscene.LampTable`; a lamp whose fields are set again is made again), and works out each light's reach, which
+takes 0.03 ms for 400 lights and 0.2 ms for 3,000. The binning pass takes 0.2 ms of the GPU for 395 lights over a 1920 by 1080 view. On a device
+that bins on the host, the lists cost the number of (light, tile) pairs they hold: for lights of 4 m reach spread over the view, so that 75 reach
+a tile at 300 lights and 700 at 3,000, 3.0 ms at 300 lights and 45 ms at 3,000 for a 1920 by 1080 view.
+
+With traced shadows on, a frame at 1920 by 1080 of the same floor and boxes takes this many milliseconds of the graphics card's time and of the
+CPU (median of 60 frames, Radeon 8060S). In the first scene the lights are spread, one to each 8.4 square metres of floor with a reach of 4 m, as above;
+in the second 40 by 40 metres of floor lie under all the lights, each reaching 8 m, so that about an eighth of them reach a pixel:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Lights
+     - 20
+     - 100
+     - 300
+     - 1,000
+     - 3,000
+   * - Spread, graphics card
+     - 6.0
+     - 5.4
+     - 5.6
+     - 6.1
+     - 8.5
+   * - Spread, CPU
+     - 3.1
+     - 4.9
+     - 4.1
+     - 6.6
+     - 12.0
+   * - Dense, graphics card
+     - 4.6
+     - 6.3
+     - 7.8
+     - 9.5
+     - 15.6
+   * - Dense, CPU
+     - 3.2
+     - 3.7
+     - 4.6
+     - 6.3
+     - 13.1
+
+The graphics card's time beside the frame's own is the tile lists and the selection of the lights each 2 by 2 pixels are shaded by; the CPU's is the
+rows of the light buffer.
 
 Limits:
 
@@ -177,6 +220,48 @@ Limits:
   lights first.
 * Shadow maps are made for the first 4 lights that cast, directional lights first.
 * The definition's ``maximumLights`` limits the OpenGL passes; this pass does not read it.
+
+.. _vulkan-light-selection:
+
+Selecting among the lights of a pixel
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A tile whose list holds more lights than the definition's ``sampleLightsFrom`` (default 24, ``OPENGLCONTEXT_SAMPLE_LIGHTS_FROM``; 0 shades every
+light that reaches a pixel) has its pixels shaded by a selection of its lights instead of by each of them. Shading a light costs the pixel a full
+evaluation of the material, so a pixel that a hundred lights reach spends its time on the hundred, most of which add less than a level of
+255 each.
+
+In a view that draws a prepass (one view, with shadows traced), a compute pass
+(``shaders/slang/light_select.slang``, ``passes/webgpulightselect.py``) runs after it and makes a record for each 2 by 2 pixels from the lights of the
+block's tile. Each light is weighed by the brightness it gives a rough surface at the block's corner pixel, with the normal of the triangle there (from
+the depth about the pixel) and no material. The record holds:
+
+* the 8 strongest of the lights that have no ray of their own (``SELECT_TOP``), and 4 chosen among the others (``SELECT_PICKS``), each chosen with the
+  chance of its weight in the sum of the others, and the share of the others it stands for: the choice is hashed from the block, the frame's number and the
+  light, so that it differs from block to block and from frame to frame;
+* the irradiance of the lights it leaves out, in front of the surface and behind it, and the part of each that comes from sampled lights.
+
+The lit surface shades the lights with a ray of their own, which a mask or its own rays shadow, the strongest 8 and the chosen 4, each with its own
+normal, material and, for the sampled lights, the filtered sampled shadow (:ref:`vulkan-sampled-shadows`). A chosen light gives only the specular
+light the others give; the diffuse light of the others is their irradiance at the block's corner times the surface's diffuse colour, less what the filtered
+sampled shadow takes from the sampled ones as it does for the lights shaded one by one, and for a surface that lets light through the irradiance behind it
+times the transmission. A frame of a scene of 200 lights, each of which reaches a quarter of the floor (``tests/unit/test_webgpu_lightselect.py``), differs
+from the frame that shades every light by 0.5 levels of 255 on average over the mean of 16 frames, with the same mean brightness; one frame differs from
+the mean of many by 2.4 levels, against 2.5 where every light is shaded and the shadows alone are noise. In the crane shot of ``oglc-showcase``
+(395 lights) the difference from the frame that shades every light is 1.2 levels of 255 on average, where two frames that shade every light differ by
+0.6, and the frame is 0.7 per cent darker. Where a frame has no temporal anti-aliasing, the choice among the lights is noise in the picture; the
+temporal resolve averages it.
+
+Limits:
+
+* The pass runs where traced shadows draw a prepass. The views that draw no prepass (mirrors, generated textures, blended and transmissive surfaces),
+  and a context with no ray queries, shade every light that reaches a pixel.
+* A light's scope (X3D's ``global`` field) leaves a light out of the shading of the draws it names, as it does for every light, but the draw's
+  selection is made without it: a light the scope leaves out is one of the chosen lights a draw is given and shades nothing.
+* The lights that are not selected from are the ones with a ray of their own (:ref:`vulkan-sampled-shadows`), at most 8 of them, and directional lights
+  that have none are selected from as the others are.
+* A document's Phong materials shade by every light that reaches them.
+* The pass also chooses the lights the sampled shadows trace, so it runs for a view with sampled lights whose tiles list no more lights than ``sampleLightsFrom``, and then makes only that part of the record.
 
 .. _vulkan-sampled-shadows:
 
@@ -187,13 +272,12 @@ With ``rayTracedShadows`` on, the first 8 lights that cast, directional lights f
 their own, the first four from the shadow mask. Every other point or spot light that casts has a sampled shadow, which costs a
 fixed number of rays a pixel however many lights reach it.
 
-A view that draws a prepass (one view, with shadows traced) traces the sampled shadows once a pixel after it, in a pass of their own
-(``shaders/slang/rt_shadow_sampled.slang``), and filters them. The pass weighs the lights of the pixel's tile by the brightness each gives
-the pixel without its material, from the normal of the triangle (found from the depth about the pixel, as the shadow mask finds it). The
-two brightest (``TOP_LIGHTS``) trace a ray each. The others are one choice, made by the inverse of their summed weights at a number that
-is spread evenly among neighbouring pixels (interleaved gradient noise, moved by the frame's number), and one ray goes to the light chosen,
-its share scaled up to stand for all the others. The pass writes, in each colour channel, the share of the light of the sampled lights that
-is not blocked, and the pixel's normal.
+A view that draws a prepass (one view, with shadows traced) traces the sampled shadows once for each 2 by 2 pixels after it, in a pass of their own
+(``shaders/slang/rt_shadow_sampled.slang``), and filters them. The lights it traces are chosen by the compute pass of :ref:`vulkan-light-selection`,
+which weighs the sampled lights of the pixel's tile by the brightness each gives the pixel without its material, from the normal of the triangle
+(found from the depth about the pixel, as the shadow mask finds it). The two brightest trace a ray each. The others are one choice, made by their weights
+with a number hashed from the block, the frame's number and the light, and one ray goes to the light chosen, its share scaled up to stand for all the
+others. The pass writes, in each colour channel, the share of the light of the sampled lights that is not blocked, and the pixel's normal.
 
 The shares are filtered by four steps of an a-trous filter (``rt_shadow_filter.slang``, taps 1, 2, 4 and 8 pixels apart, 3 by 3 each),
 which weigh a neighbour by its distance from the pixel's plane, by how alike its normal is, and by how far its share is from the pixel's against
@@ -289,7 +373,9 @@ is what a ray finds.
 * Any other hit is shaded where the ray meets it: the material's base colour,
   metalness, roughness and emission with their maps and texture transforms,
   vertex colours, the environment light with the zones that reach the surface,
-  and each light that reaches it, with a traced shadow where shadows are on.
+  and the lights that reach it, with a traced shadow where shadows are on. A frame with 8 lights or fewer lights a hit by all of them; a frame with more
+  lights it by the 3 that give it the most light and 2 chosen among the others by the light each gives it, each chosen light standing for its share of the
+  others and lit with the chance that the others are of the whole light (2 and 2 for the bounce light of :ref:`vulkan-ray-gi`).
 * A ray that leaves the scene keeps the environment the reflecting surface was
   lit with, which ambient occlusion then leaves as it is.
 * A surface reflects with or without an environment light.
@@ -699,7 +785,7 @@ How it is drawn, each frame of one view:
 * A ray that leaves the screen, meets only the back of a surface or passes behind one is traced against the ray scene as far
   as ``rayTracedGIRange``. A hit that was on the screen a frame ago takes the colour it had. Any other hit is shaded where
   the ray meets it, as a traced reflection's hit is (:ref:`vulkan-ray-reflections`): its emission, with the maps of its
-  material, and each light that reaches it with a traced shadow. The environment's light reaches it by the share of its
+  material, and the lights that reach it with a traced shadow. The environment's light reaches it by the share of its
   hemisphere that is open, which one more ray along its normal answers. The light such a hit receives from the surfaces
   about it is read from an irradiance cache and multiplied by the hit's diffuse colour, so that the light of further bounces gathers.
 * The rays are filtered by two draws over their neighbours, the first over the 5 x 5 pixels about a pixel and the second over

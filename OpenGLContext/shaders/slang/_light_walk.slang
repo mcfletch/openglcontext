@@ -3,8 +3,9 @@
 #ifndef OGLC_LIGHT_WALK
 #define OGLC_LIGHT_WALK
 
-// The side of a tile in pixels (webgpulights.TILE).  A view's tile lists start with a word for the first light of each tile and one past
-// the last, counted from the view's first word, `light_info.y`, and the lights of each tile follow in turn.
+// The side of a tile in pixels (webgpulights.TILE).  A view's tile lists start at its first word, `light_info.y`, with a counter that
+// light_bin.slang uses, then the first word of each tile's list, counted from that first word, and the length of the list, and the lights of each tile
+// follow in turn.
 static const uint TILE_SIZE = 32u;
 static const uint NO_TILES = 0xFFFFFFFFu;
 
@@ -22,10 +23,9 @@ LightWalk walk_lights(float2 pixel) {
         uint2 tile = uint2(max(pixel - frame.area.xy, float2(0.0)) / float(TILE_SIZE));
         uint2 last = uint2(max(ceil(frame.area.zw / float(TILE_SIZE)), float2(1.0))) - uint2(1u);
         tile = min(tile, last);
-        uint at = frame.light_info.y + tile.y * frame.light_info.z + tile.x;
-        uint start = tile_lists[at];
-        walk.list = frame.light_info.y + start;
-        walk.count = tile_lists[at + 1u] - start;
+        uint at = frame.light_info.y + 1u + 2u * (tile.y * frame.light_info.z + tile.x);
+        walk.list = frame.light_info.y + tile_lists[at];
+        walk.count = tile_lists[at + 1u];
     }
     return walk;
 }

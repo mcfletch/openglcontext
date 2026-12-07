@@ -73,7 +73,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightstore, webgpuemitters, webgpuweather)
+    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightbin, webgpulightstore, webgpuemitters, webgpuweather)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes import webgpufog
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
@@ -1282,7 +1282,7 @@ class WebGPUPass:
         #: The G-buffer the last frame wrote for the screen-space passes, None where it wrote none, and whether the pass being encoded writes it.
         self._gbuffer: Optional[webgpugbuffer.GBufferTextures] = None
         self._gbuffering = False
-        self._prepassing = self._masking = self._sighting = False
+        self._prepassing = self._masking = self._sighting = self._selecting = False
         #: Whether the pass being encoded writes only the depth of the draws that a later pass of the view shows over it (a mirror view's), and
         #: whether it is that later pass, which tests ``LESS_EQUAL`` against what the first wrote.
         self._depth_only = self._primed = False
@@ -1294,6 +1294,8 @@ class WebGPUPass:
         self._shadow_mask: Optional[webgpurayshadows.ShadowMask] = None
         self._sampled_prepass: Optional[Texture] = None
         self._sampled_shadows: Optional[webgpurayshadows.SampledShadows] = None
+        #: The compute passes that bin the lights of a frame's views into tiles.
+        self._light_bin: Optional[webgpulightbin.LightBin] = None
         #: The occlusion queries of the mirror surfaces, how many of their answers have been read, and what they found:
         #: whether anything of each shape showed.  The shapes the frame being encoded counts, None while none are, and
         #: the camera and places of the last frame that asked for one more to hear of a hidden mirror.
@@ -1584,7 +1586,7 @@ class WebGPUPass:
     def _begin_encoding(self) -> None:
         """Put the flags that say what the pass being encoded is where a frame starts, whatever the frame before did."""
         self._hdr = self._scattering = self._gbuffering = self._weighing = self._moving = False
-        self._prepassing = self._masking = False
+        self._prepassing = self._masking = self._selecting = False
         self._depth_only = self._primed = self._lit_gbuffer = False
         #: The shadow mask the colour passes being encoded read, None while none are.
         self._mask_read: Optional[Texture] = None
@@ -1610,6 +1612,7 @@ class WebGPUPass:
         if self._traced or (planned.stack or [planned])[0].traces_surfaces:
             self.upload_rays(device, planned)
         frame = device.begin_frame()
+        self.bin_lights(device, frame, planned)
         self.begin_sight(device, frame, planned.stack or [planned])
         maps = self.shadow_maps(device, planned.shadows)
         cubes = self.shadow_cubes(device, planned.shadows)
@@ -1725,6 +1728,7 @@ class WebGPUPass:
                     sampling = step.kind == 'sampled'
                     self._reading_depth = depth if sampling else None
                     self._masking, self._mask_read, self._sampled_read = prepassed, mask, self._sampled_prepass if prepassed else None
+                    self._selecting = prepassed and plan.view_lights.selects
                     try:
                         draws = _over_prepass(step.draws) if prepassed else step.draws
                         lit = [each for each in draws if each.prepassed and each.kind == 'mesh'] if prepassed and first else []
@@ -1747,6 +1751,7 @@ class WebGPUPass:
                     finally:
                         self._reading_depth = None
                         self._masking, self._mask_read, self._sampled_read = False, None, None
+                        self._selecting = False
                 first = False
         self._reading_backdrop = None
         self._reading_scatter = None
@@ -2549,7 +2554,8 @@ class WebGPUPass:
             more_lights=0 if emitted is None else len(emitted), weather=self.weather_block(walked))
         view_lights = webgpulights.view_lights(
             lights, frame_clip, webgpuscene.frame_area(frame_view, target_size),
-            more=emitted_rows)
+            more=emitted_rows, select_from=int(renderoptions.number(context, 'sampleLightsFrom', webgpulights.SELECT_FROM)),
+            on_device=webgpulightbin.supported(device))
         opaque: list[_Draw] = []
         glass: list[_Draw] = []
         blended: list[_Draw] = []
@@ -5484,7 +5490,7 @@ class WebGPUPass:
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
                self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed, self._sighting, draw.tabled,
                self._depth_only and draw.run_key is not None and not draw.cutout, self._depth_only, self._primed and draw.prepassed, self._lit_gbuffer,
-               self._weathered)
+               self._weathered, self._selecting and draw.prepassed)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -5585,6 +5591,8 @@ class WebGPUPass:
                 # At the depth the prepass left, reading the shadows traced for it.
                 depth = DepthState(write=True, compare=CompareFunction.LESS_EQUAL)
                 constants['SHADOW_MASK'] = 1.0
+                if self._selecting:
+                    constants['SELECTION'] = 1.0
             if self._gbuffering:
                 # The surface into the G-buffer's targets: at the depth the colour passes left it, or ahead of them in a prepass.
                 entries = (entries[0], webgpugbuffer.INSTANCED_ENTRY if draw.instanced else webgpugbuffer.ENTRY)
@@ -5695,7 +5703,23 @@ class WebGPUPass:
         if store.serial != serial:
             self._groups.clear()
         for plan, place in zip(stack, places, strict=True):
-            plan.frame_block = webgpuscene.with_light_info(plan.frame_block, *place)
+            plan.frame_block = webgpuscene.with_light_info(plan.frame_block, *place, seed=self._frames, select_from=plan.view_lights.select_from)
+
+    def bin_lights(self, device: Device, frame: Frame, planned: '_Planned') -> None:
+        """Record the passes that make the tile lists of the views whose lights are binned on the device (:mod:`~OpenGLContext.passes.webgpulightbin`)."""
+        views = []
+        for plan in planned.generated_plans + (planned.stack or [planned]):
+            tiles = plan.view_lights.on_device
+            if tiles is None:
+                continue
+            first, base = (int(word) for word in np.frombuffer(plan.frame_block, dtype=np.uint32, count=2, offset=webgpuscene.LIGHT_INFO_OFFSET))
+            if base != webgpuscene.NO_TILES:
+                views.append((tiles, first, plan.view_lights.count, base))
+        if views:
+            assert self._light_store is not None
+            if self._light_bin is None:
+                self._light_bin = webgpulightbin.LightBin(device)
+            self._light_bin.run(frame, views, self._light_store.lights, self._light_store.tiles)
 
     def upload(self, device: Device, planned: _Planned) -> None:
         """Write the frame's blocks: every draw's object block, the frame blocks and the shadow block.
@@ -5948,11 +5972,12 @@ class WebGPUPass:
         assert self._rays is not None
         mask = self._shadow_mask.run(frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights)
         self._sampled_prepass = None
-        if bool(plan.view_lights.rows[:, 22].any()):
+        sampled = bool(plan.view_lights.rows[:, 22].any())
+        if sampled or plan.view_lights.selects:
             if self._sampled_shadows is None:
                 self._sampled_shadows = webgpurayshadows.SampledShadows(device)
             self._sampled_prepass = self._sampled_shadows.run(
-                frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights, self._light_store.tiles)
+                frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights, self._light_store.tiles, sampled)
         return mask
 
     def encode_lit_gbuffer(self, device: Device, frame: Frame, plan: _Planned, target: Texture, depth: Texture, draws: list[_Draw],
@@ -6312,7 +6337,7 @@ class WebGPUPass:
     def run_flags(self) -> tuple:
         """What a pipeline of the static store's runs depends on that the pass changes from one of its passes to the next."""
         return (self._hdr, self._scattering, self._gbuffering, self._moving, self._traced, self._weighing,
-                self._prepassing, self._masking, self._sighting, self._depth_only, self._primed, self._lit_gbuffer)
+                self._prepassing, self._masking, self._selecting, self._sighting, self._depth_only, self._primed, self._lit_gbuffer)
 
     def run_plan(self, device: Device, system: Any, draw: _Draw) -> RunPlan:
         """The plan of the run ``draw``, made for the pass being encoded and kept with the bind groups."""
