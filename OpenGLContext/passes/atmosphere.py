@@ -21,8 +21,9 @@ from OpenGLContext.passes import webgpuscene
 from OpenGLContext.scenegraph.fog import Aerial
 
 __all__ = [
-    'BLEND_START', 'HAZE_LOD', 'HORIZON', 'NO_SKY', 'Atmosphere', 'Haze', 'SkyLight', 'blend_weight', 'composite', 'haze_direction',
-    'henyey_greenstein', 'optical_depth', 'sky_of', 'sun_of', 'transmittance',
+    'BLEND_START', 'HALO_MIN_DISTANCE', 'HALO_SAMPLES', 'HAZE_LOD', 'HORIZON', 'NO_SKY', 'Atmosphere', 'Haze', 'SkyLight', 'blend_weight',
+    'composite', 'cone_interval', 'haze_direction', 'henyey_greenstein', 'light_attenuation', 'light_scatter', 'optical_depth', 'sky_of',
+    'sun_of', 'transmittance',
 ]
 
 #: Where the grid hands over to aerial perspective, as a share of the grid's range: the haze's in-scatter is blended in from here
@@ -34,6 +35,12 @@ HORIZON = 0.03
 #: The level of the prefiltered environment the haze is read from (``PREFILTER_LEVELS`` of :mod:`OpenGLContext.passes.webgpuibl` has
 #: 5, from the sharp environment to a roughness of 1): a blur of about a quarter of the sky.
 HAZE_LOD = 2.5
+
+
+#: The samples of the integral of a light's scattering along a view ray.
+HALO_SAMPLES = 8
+#: The closest a sample may come to a point light, in metres: the light has a source of this size.
+HALO_MIN_DISTANCE = 0.3
 
 
 class SkyLight(NamedTuple):
@@ -208,3 +215,109 @@ def apply_block(atmosphere: Atmosphere, sky: SkyLight, sun: tuple[np.ndarray, np
     block = webgpuscene.matrix_bytes(eye) + rows.tobytes()
     assert len(block) == BLOCK_BYTES
     return block
+
+
+def light_attenuation(row: np.ndarray, point: np.ndarray) -> tuple[float, np.ndarray]:
+    """The share of the light in ``row`` (a light buffer row, in eye space) that arrives at ``point`` for its distance and cone, and the unit vector toward it.
+
+    This is ``light_attenuation`` of ``_frame.slang`` for a point or spot light.
+    """
+    position = np.asarray(row[8:11], dtype=np.float64)
+    to_light = position - point
+    distance = float(np.linalg.norm(to_light))
+    toward = to_light / max(distance, 1e-4)
+    constant, linear, quadratic = (float(v) for v in row[16:19])
+    attenuation = 1.0 / max(constant + linear * distance + quadratic * distance * distance, max(float(row[3]), 1e-4))
+    if row[19] > 0.0:
+        attenuation *= min(max(1.0 - (distance / float(row[19])) ** 4, 0.0), 1.0)
+    if row[2] > 0.0 and distance > row[2]:
+        attenuation = 0.0
+    if int(row[0] + 0.5) == 3:
+        axis = np.asarray(row[12:15], dtype=np.float64)
+        axis = axis / np.linalg.norm(axis)
+        cosine = float(np.dot(-toward, axis))
+        cutoff, beam = math.cos(float(row[21])), math.cos(float(row[20]))
+        t = min(max((cosine - cutoff) / max(beam - cutoff, 1e-4), 0.0), 1.0)
+        attenuation *= t * t
+    return attenuation, toward
+
+
+def cone_interval(row: np.ndarray, direction: np.ndarray, end: float) -> tuple[float, float]:
+    """The part of the ray from the eye along ``direction`` (eye space, unit) to the distance ``end`` that can lie in the cone of the spot light ``row``, as ``(near, far)``.
+
+    The hull of the pieces of the ray inside the cone of the light's cut-off angle; ``near`` is ``far`` where the ray misses it.  A point light has the whole ray.
+    """
+    if int(row[0] + 0.5) != 3:
+        return 0.0, end
+    apex = np.asarray(row[8:11], dtype=np.float64)
+    axis = np.asarray(row[12:15], dtype=np.float64)
+    axis = axis / np.linalg.norm(axis)
+    c2 = math.cos(float(row[21])) ** 2
+    q, r = float(np.dot(direction, axis)), float(np.dot(apex, axis))
+    along = float(np.dot(direction, apex))
+    a = q * q - c2
+    b = -2.0 * q * r + 2.0 * c2 * along
+    c = r * r - c2 * float(np.dot(apex, apex))
+    inside = []
+    if abs(a) < 1e-9:
+        if abs(b) > 1e-12:
+            root = -c / b
+            inside = [(root, math.inf)] if b > 0.0 else [(-math.inf, root)]
+        elif c >= 0.0:
+            inside = [(-math.inf, math.inf)]
+    else:
+        discriminant = b * b - 4.0 * a * c
+        if discriminant < 0.0:
+            inside = [(-math.inf, math.inf)] if a > 0.0 else []
+        else:
+            root = math.sqrt(discriminant)
+            low, high = sorted(((-b - root) / (2.0 * a), (-b + root) / (2.0 * a)))
+            inside = [(-math.inf, low), (high, math.inf)] if a > 0.0 else [(low, high)]
+    # in front of the light: t q - r >= 0
+    if abs(q) < 1e-9:
+        front = (-math.inf, math.inf) if -r >= 0.0 else None
+    else:
+        front = (r / q, math.inf) if q > 0.0 else (-math.inf, r / q)
+    near, far = math.inf, -math.inf
+    if front is not None:
+        for low, high in inside:
+            low, high = max(low, front[0], 0.0), min(high, front[1], end)
+            if low < high:
+                near, far = min(near, low), max(far, high)
+    return (near, far) if near < far else (0.0, 0.0)
+
+
+def light_scatter(row: np.ndarray, *, direction: np.ndarray, end: float, atmosphere: Atmosphere, anisotropy: float, eye_to_world: np.ndarray,
+                  samples: int = HALO_SAMPLES) -> np.ndarray:
+    """The radiance the point or spot light ``row`` scatters toward the eye along a view ray, as RGB before the exposure: what ``fog_apply.slang`` adds for each halo light.
+
+    ``direction`` is the ray's unit vector in eye space and ``end`` how far it goes in metres.  The integral of the medium's extinction,
+    the light's radiance at the point, the phase function and the transmittance back to the eye is taken at ``samples`` points spread by
+    equal steps of the angle the light sees along the ray, which is where the integrand is smoothest.  ``atmosphere.extinction`` is
+    used as it is, with no distance scale.
+    """
+    near, far = cone_interval(row, direction, end)
+    if far <= near:
+        return np.zeros(3)
+    position = np.asarray(row[8:11], dtype=np.float64)
+    along = float(np.dot(position, direction))
+    closest = max(math.sqrt(max(float(np.dot(position, position)) - along * along, 0.0)), HALO_MIN_DISTANCE)
+    angle_near, angle_far = math.atan((near - along) / closest), math.atan((far - along) / closest)
+    world = np.asarray(eye_to_world, dtype=np.float64)
+    height = float(world[3, 1])
+    slope = float(direction @ world[:3, :3][:, 1])
+    total = np.zeros(3)
+    for k in range(samples):
+        angle = angle_near + (k + 0.5) / samples * (angle_far - angle_near)
+        t = along + closest * math.tan(angle)
+        weight = (closest * closest + (t - along) ** 2) / closest * (angle_far - angle_near) / samples
+        point = direction * t
+        attenuation, toward = light_attenuation(row, point)
+        if attenuation <= 0.0:
+            continue
+        sample_height = height + slope * t
+        extinction = atmosphere.extinction * math.exp(-atmosphere.falloff * max(sample_height - atmosphere.base, 0.0))
+        kept = float(transmittance(atmosphere.extinction, atmosphere.falloff, atmosphere.base, height, slope, 0.0, t))
+        radiance = np.asarray(row[4:7], dtype=np.float64) * float(row[1]) * attenuation
+        total += weight * extinction * kept * radiance * float(henyey_greenstein(float(np.dot(toward, direction)), anisotropy))
+    return total * np.asarray(atmosphere.colour, dtype=np.float64)
