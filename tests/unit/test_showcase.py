@@ -78,7 +78,7 @@ class TestTheKeys:
         assert local.press('n', ContextDefinition()) == 'time: %s' % TIMES[0][0]
 
     @pytest.mark.parametrize('key, field', [('f', 'volumetricFog'), ('e', 'emissiveLights'), ('s', 'rayTracedShadows'),
-                                            ('g', 'rayTracedReflections'), ('o', 'rayTracedOcclusion')])
+                                            ('g', 'rayTracedReflections'), ('o', 'rayTracedOcclusion'), ('i', 'rayTracedGI')])
     def test_a_feature_key_toggles_its_option(self, scene, key, field):
         definition = ContextDefinition()
         before = bool(getattr(definition, field))
@@ -124,7 +124,7 @@ class TestTheCommand:
 
     def test_the_defaults_turn_every_feature_on(self):
         fields = showcase_main.definition_fields(showcase_main.arguments([]))
-        for name in ('emissiveLights', 'volumetricFog', 'weather', 'bloom', 'rayTracedShadows', 'rayTracedReflections', 'rayTracedOcclusion'):
+        for name in ('emissiveLights', 'volumetricFog', 'weather', 'bloom', 'rayTracedShadows', 'rayTracedReflections', 'rayTracedOcclusion', 'rayTracedGI'):
             assert fields[name], name
         assert fields['api'] == 'vulkan' and fields['temporalAA'] == 'taau'
 
@@ -213,6 +213,7 @@ def test_one_frame_is_drawn_lit_by_its_neon_on_a_vulkan_device():
     if reason:
         pytest.skip(reason)
     local = Showcase(detail=0.25, towers=6)
+    local.children[1] = Showcase.viewpoint('walk', 5.0)    # under the canopy, where the neon fills the view
     fields = showcase_main.definition_fields(showcase_main.arguments([]))
     fields.pop('api'), fields.pop('windowsystem', None)
     fields['temporalAA'] = 'off'
@@ -224,5 +225,5 @@ def test_one_frame_is_drawn_lit_by_its_neon_on_a_vulkan_device():
     assert np.isfinite(picture).all()
     assert picture.max() > 150, 'something glows'
     assert picture.mean() > 12, 'the frame is not black'
-    red = (picture[..., 0] > 160) & (picture[..., 1] < 110) & (picture[..., 2] < 110)
-    assert red.sum() > 8, 'the red neon of the canopy shows'
+    red = (picture[..., 0] > 140) & (picture[..., 0] > 1.5 * picture[..., 1]) & (picture[..., 0] > 1.5 * picture[..., 2])
+    assert red.sum() > 20, 'the red neon of the canopy shows'

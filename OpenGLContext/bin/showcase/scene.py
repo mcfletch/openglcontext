@@ -52,6 +52,7 @@ class Showcase:
         's': 'traced shadows on and off',
         'g': 'traced reflections on and off',
         'o': 'traced occlusion on and off',
+        'i': 'traced global illumination on and off',
         'l': 'the street lamps on and off',
         't': 'temporal anti-aliasing: taa, taau, off',
         'p': 'change the prices on the totem',
@@ -139,16 +140,16 @@ class Showcase:
                 self.lamps.append(lamp)
                 self.lamp_intensity += [float(light.intensity) for light in lamp.lights]
 
-        # parked and standing cars
+        # parked and standing cars: three kinds at most, which the renderer draws whole
         self._place(cars.car('lowrider', paint='#1d6b3c', seed=1, underglow='#20ff60'), -10.5, -1.4, math.pi / 2)
         self._place(cars.car('suv', paint='#5a5d66', seed=2), 6.5, -7.0, -math.pi / 2)
-        self._place(cars.car('pickup', paint='#8a3b20', seed=3), 17.0, -8.6, 0.35)
+        self._place(cars.car('suv', paint='#8a3b20', seed=3), 17.0, -8.6, 0.35)
         self._place(cars.car('police', paint='#e8e8ec', seed=4), -32.0, layout.KERB_FAR - 0.9, -math.pi / 2, y=layout.ROAD_FLOOR)
-        self._place(cars.car('sedan', paint='#2a3f7a', seed=5), 24.0, layout.KERB_FAR - 0.9, math.pi / 2, y=layout.ROAD_FLOOR)
+        self._place(cars.car('suv', paint='#2a3f7a', seed=5), 24.0, layout.KERB_FAR - 0.9, math.pi / 2, y=layout.ROAD_FLOOR)
         self._place(cars.car('suv', paint='#d8d8d0', seed=6, lights_on=False), -54.0, layout.KERB_FAR - 0.9, -math.pi / 2, y=layout.ROAD_FLOOR)
         if self.traffic:
             self._drive(cars.car('suv', paint='#b81e2d', seed=7), 13.6, 90.0, -90.0, 46.0)
-            self._drive(cars.car('sedan', paint='#d9b020', seed=8), 18.3, -90.0, 90.0, 52.0)
+            self._drive(cars.car('suv', paint='#d9b020', seed=8), 18.3, -90.0, 90.0, 52.0)
 
         # people and a dog
         for seed, pose, x, z, yaw in ((1, 'stand', -5.6, -2.6, math.pi), (2, 'wait', -20.5, 4.2, 0.4), (3, 'sit', -25.0, layout.KERB_NEAR - 0.3, math.pi),
@@ -297,6 +298,10 @@ class Showcase:
         if key == 'o':
             definition.rayTracedOcclusion = not bool(definition.rayTracedOcclusion)
             return 'traced occlusion %s' % ('on' if definition.rayTracedOcclusion else 'off')
+        if key == 'i':
+            on = not bool(definition.rayTracedGI)
+            definition.rayTracedGI = definition.screenSpaceGI = on
+            return 'traced global illumination %s' % ('on' if on else 'off')
         if key == 'l':
             on = not any(light.on for lamp in self.lamps for light in lamp.lights)
             for lamp in self.lamps:
