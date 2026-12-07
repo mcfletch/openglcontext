@@ -8,6 +8,9 @@ but the neon strips, signs and windows that glow. What they light is lit by the 
     Traced global illumination on and off (``rayTracedGI``, and ``screenSpaceGI`` where the device traces no rays).
 ``r``
     Traced reflections on and off (``rayTracedReflections``): the puddles and the wet stone show the strips.
+``e``
+    The glowing surfaces as lamps on and off (``emissiveLights``): the neon lights what is near it with a traced shadow of its own, and
+    the bounce light takes what the lamps give to the surfaces about them. Off, the rays alone bring the neon's light, which shows as grain.
 ``b``
     Bloom on and off (``bloom``): the glow round the neon.
 ``[`` and ``]``
@@ -50,6 +53,7 @@ class GIDemo:
     KEYS: ClassVar[dict[str, str]] = {
         'g': 'traced global illumination on and off',
         'r': 'traced reflections on and off',
+        'e': 'the glowing surfaces as lamps on and off',
         'b': 'bloom on and off',
         '[': 'half the bounce light',
         ']': 'twice the bounce light',
@@ -68,6 +72,9 @@ class GIDemo:
         if key == 'r':
             definition.rayTracedReflections = not bool(definition.rayTracedReflections)
             return 'traced reflections %s' % ('on' if definition.rayTracedReflections else 'off')
+        if key == 'e':
+            definition.emissiveLights = not bool(definition.emissiveLights)
+            return 'emissive lamps %s' % ('on' if definition.emissiveLights else 'off')
         if key == 'b':
             definition.bloom = not bool(definition.bloom)
             return 'bloom %s' % ('on' if definition.bloom else 'off')
@@ -92,7 +99,7 @@ class GIDemo:
         """The :class:`~OpenGLContext.contextdefinition.ContextDefinition` fields the demo opens with, from its parsed command line."""
         return {
             'rayTracedShadows': True, 'rayTracedReflections': not options.no_reflections,
-            'rayTracedGI': not options.no_gi, 'screenSpaceGI': not options.no_gi,
+            'rayTracedGI': not options.no_gi, 'screenSpaceGI': not options.no_gi, 'emissiveLights': True,
             'bloom': True, 'temporalAA': options.taa, 'renderScale': options.render_scale,
         }
 
