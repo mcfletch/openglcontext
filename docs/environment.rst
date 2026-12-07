@@ -138,6 +138,12 @@ Choosing the renderer
      - ``0``
      - The default of the definition's ``rayTracedOcclusion``: an ``api='vulkan'``
        context traces ambient occlusion in its raster pass. See :ref:`vulkan-ray-occlusion`.
+   * - ``OPENGLCONTEXT_RAY_ALPHA``
+     - ``1`` or ``0``
+     - ``1``
+     - Whether rays alpha test the surfaces whose material is alpha masked: a leaf card then casts the shadow of the pixels its texture keeps, and
+       reflections, bounce light, occlusion and fog shadows meet only those. With ``0`` such a surface stops a ray as a whole triangle does.
+       See :ref:`vulkan-foliage-rays`.
    * - ``OPENGLCONTEXT_EMISSIVE_LIGHTS``
      - ``1`` or ``0``
      - ``0``

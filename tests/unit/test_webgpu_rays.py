@@ -523,3 +523,12 @@ def test_an_instance_of_a_layer_is_placed_as_its_shader_places_it():
     corner = np.array([1.0, 0.0, 0.0, 1.0])
     assert corner @ worlds[0] == pytest.approx((11.0, 0.0, 0.0, 1.0), abs=1e-5)
     assert np.array([0.0, 2.0, 0.0, 1.0]) @ worlds[1] == pytest.approx((10.0, 6.0, 0.0, 1.0), abs=1e-5)
+
+
+def test_a_masked_caster_is_placed_as_opaque_where_the_alpha_test_is_off(device):
+    rays = webgpurays.FrameRays(device, white=texture(device), alpha_tests=False)
+    mesh = Mesh()
+    shown = masked(0.5, textures=(texture(device),) + (None,) * 5)
+    rays.update([(mesh, place(0), shown)], [(mesh, place(1), shown)])
+    assert sorted(mask for mask, _data in rays._placed.values()) == [webgpurays.CASTS, webgpurays.SEEN]
+    assert not any(each.masked for each in rays._placements.values())
