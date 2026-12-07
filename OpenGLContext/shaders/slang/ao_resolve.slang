@@ -26,6 +26,8 @@ struct Resolve {
 [[vk::binding(0, 0)]] ConstantBuffer<Resolve> resolve;
 
 static const int REACH = 3;
+// How many standard deviations of its 3 x 3 neighbours the frame before may stray from their mean.
+static const float HISTORY_SIGMAS = 1.5;
 
 float eye_distance(float depth) {
     return -view_position(resolve.inverse_projection, float2(0.5), depth).z;
@@ -47,8 +49,9 @@ float4 resolve_fragment(Screen input) : SV_Target {
 
     float4 sum = float4(0.0);
     float total = 0.0;
-    float4 low = float4(1.0);
-    float4 high = float4(0.0);
+    float4 mean = float4(0.0);
+    float4 moment = float4(0.0);
+    float near = 0.0;
     for (int dy = -REACH; dy <= REACH; dy++) {
         for (int dx = -REACH; dx <= REACH; dx++) {
             int2 at = clamp(pixel + int2(dx, dy), int2(0), limit);
@@ -64,19 +67,22 @@ float4 resolve_fragment(Screen input) : SV_Target {
             sum += weight * found;
             total += weight;
             if (abs(dx) <= 1 && abs(dy) <= 1) {
-                low = min(low, found);
-                high = max(high, found);
+                mean += found;
+                moment += found * found;
+                near += 1.0;
             }
         }
     }
     float4 filtered = sum / max(total, 1e-6);
+    mean = mean / max(near, 1.0);
 
     float4 before = mul(resolve.eye_to_previous, float4(p, 1.0));
     float2 previous_uv = before.xy / before.w * 0.5 + 0.5;
     if (resolve.history.x > 0.5 && before.w > 0.0 && all(previous_uv >= float2(0.0)) && all(previous_uv <= float2(1.0))) {
         float4 earlier = previous.SampleLevel(linear_sampler, float2(previous_uv.x, 1.0 - previous_uv.y), 0.0);
-        float4 slack = 0.25 * (high - low) + 0.02;
-        earlier = clamp(earlier, low - slack, high + slack);
+        // The frame before is held to the mean and spread of the 3 x 3 rays about the pixel: what the surface has changed to is what they say.
+        float4 spread = HISTORY_SIGMAS * sqrt(max(moment / max(near, 1.0) - mean * mean, float4(0.0))) + 0.02;
+        earlier = clamp(earlier, mean - spread, mean + spread);
         filtered = lerp(earlier, filtered, resolve.history.y);
     }
     return filtered;

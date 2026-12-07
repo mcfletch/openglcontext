@@ -105,3 +105,54 @@ def lit_column(bulbs=40):
         Transform(translation=(0.0, 1.5, -2.0), children=[Shape(geometry=Box(size=(0.5, 3.0, 0.5)), appearance=stone((0.8, 0.8, 0.82), 0.6))]),
         Transform(translation=(1.2, 2.2, -2.0), children=[Shape(geometry=Box(size=(0.1, 3.0, 0.1)), appearance=neon_appearance((1.0, 0.1, 0.05), 9.0))]),
     ]
+
+
+def ripple(size=128, tilt=0.15, seed=3):
+    """A tangent-space normal map of smooth random ripples, as a texture: ``tilt`` is how far the normals lean at most."""
+    from PIL import Image, ImageFilter
+
+    from OpenGLContext.scenegraph.imagedata import ImageDataTexture
+    rng = np.random.default_rng(seed)
+    height = np.asarray(Image.fromarray((rng.random((size, size)) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.5)), np.float32) / 255.0 - 0.5
+    height /= np.abs(height).max() + 1e-6
+    slope_x = np.roll(height, -1, 1) - np.roll(height, 1, 1)
+    slope_y = np.roll(height, -1, 0) - np.roll(height, 1, 0)
+    normal = np.stack([-slope_x * tilt * 4, -slope_y * tilt * 4, np.ones_like(height)], -1)
+    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+    return ImageDataTexture(image=Image.fromarray(((normal * 0.5 + 0.5) * 255).astype(np.uint8)))
+
+
+def rippled_ground(count=20, roughness=0.3, seed=5):
+    """A rough reflective ground with a rippled normal map under ``count`` small, very bright bulbs (an emissive sphere and a light each),
+    seen from a low camera so that the ground reflects them."""
+    rng = np.random.default_rng(seed)
+    ground = Appearance(material=PhysicalMaterial(baseColor=(0.12, 0.12, 0.13), metallic=0.0, roughness=roughness, normalTexture=ripple()))
+    bulb = Appearance(material=PhysicalMaterial(baseColor=(0.05, 0.05, 0.05), emissiveColor=(1.0, 0.8, 0.5), emissiveStrength=60.0))
+    found = [Viewpoint(position=(0.0, 0.8, 6.0), orientation=(1.0, 0.0, 0.0, -math.radians(6.0))), NavigationInfo(headlight=False),
+             Transform(translation=(0.0, -0.1, 0.0), children=[Shape(geometry=Box(size=(40.0, 0.2, 40.0)), appearance=ground)])]
+    for _ in range(count):
+        x, z = float(rng.random() * 12 - 6), float(rng.random() * 10 - 6)
+        found.append(Transform(translation=(x, 1.2, z), children=[Shape(geometry=Sphere(radius=0.12), appearance=bulb)]))
+        found.append(PointLight(location=(x, 1.2, z), color=(1.0, 0.8, 0.5), intensity=2.0, attenuation=(0.0, 0.0, 1.0), radius=3.0))
+    return found
+
+
+def bright_dusk_sky(strength=3.0):
+    """A linear panorama of a dusk sky whose horizon is ``strength`` times a radiance of about 1, over a dark ground."""
+    rows = np.linspace(0, 1, 32)[:, None, None]
+    zenith, horizon, ground = np.array([0.03, 0.025, 0.12]), np.array([1.1, 0.42, 0.5]), np.array([0.03, 0.025, 0.035])
+    sky = zenith + (horizon - zenith) * np.clip(rows / 0.5, 0, 1) ** 3
+    return np.repeat(np.where(rows < 0.5, sky, ground) * strength, 64, axis=1).astype(np.float32)
+
+
+def coated_hood(with_hood=True, strength=3.0):
+    """A flattened sphere of blue paint under a mirror clear coat on dark asphalt, under a bright dusk sky: a curved panel."""
+    from OpenGLContext.scenegraph.hdrbackground import HDRBackground
+    paint = Appearance(material=PhysicalMaterial(baseColor=(0.05, 0.1, 0.4), metallic=0.0, roughness=0.5, clearcoat=1.0, clearcoatRoughness=0.03))
+    asphalt = Appearance(material=PhysicalMaterial(baseColor=(0.08, 0.08, 0.09), metallic=0.0, roughness=0.8))
+    found = [HDRBackground(image=bright_dusk_sky(strength)), Viewpoint(position=(0.0, 1.6, 4.0), orientation=(1.0, 0.0, 0.0, -math.radians(14.0))),
+             NavigationInfo(headlight=False),
+             Transform(translation=(0.0, -0.1, 0.0), children=[Shape(geometry=Box(size=(60.0, 0.2, 60.0)), appearance=asphalt)])]
+    if with_hood:
+        found.append(Transform(translation=(0.0, 0.55, 0.0), scale=(1.1, 0.3, 1.6), children=[Shape(geometry=Sphere(radius=1.0), appearance=paint)]))
+    return found

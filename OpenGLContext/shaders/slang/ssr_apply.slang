@@ -16,6 +16,8 @@
 #include "_fullscreen.slang"
 #include "_gbuffer_view.slang"
 #include "_ssr.slang"
+#include "_geometric_normal.slang"
+#include "_upsample.slang"
 
 struct Applied {
     float4 colour : SV_Target0;
@@ -42,6 +44,7 @@ Applied apply_fragment(Screen input) {
     float depth = depth_at(pixel);
     float3 n = view_normal_at(pixel);
     float z = eye_distance(depth);
+    UpsampleCentre centre = upsample_centre(ssr.inverse_projection, ssr.sizes.xy, pixel, n);
     uint width, height;
     reflection.GetDimensions(width, height);
     int2 limit = int2(int(width), int(height)) - int2(1);
@@ -55,8 +58,10 @@ Applied apply_fragment(Screen input) {
             int2 at = clamp(base + int2(dx, dy), int2(0), limit);
             int2 other = at * 2;
             float bilinear = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y);
-            float dz = abs(eye_distance(depth_at(other)) - z);
-            float w = bilinear * exp(-dz / (0.03 * z + 0.02)) * pow(max(dot(n, view_normal_at(other)), 0.0), 16.0) + 1e-5;
+            // How alike the texel's surface is (the plane and the triangle's normal), and its roughness, which a rougher lobe's
+            // reflection does not borrow a sharper one's by.
+            float rough_weight = exp(-abs(g_surface.Load(int3(flip_row(other), 0)).r - surface.r) * 8.0);
+            float w = bilinear * upsample_weight(centre, ssr.inverse_projection, ssr.sizes.xy, other) * rough_weight + 1e-5;
             found = found + w * reflection.Load(int3(at.x, limit.y - at.y, 0));
             total = total + w;
         }

@@ -133,9 +133,10 @@ keeps at least 0.3 of the light of a pixel (``streak_extent``), because a drop t
 and reads where its geometric coverage of the pixel would not. Sizes are in pixels of the frame being drawn, so a frame drawn at 1080p and
 upscaled has the streaks of 1080p.
 
-A streak is lit where it is by the eight strongest of the frame's lamps (the lights of emissive shapes are not among them), by each light's colour, intensity, distance and cone, and
+A streak is lit where it is by the lights of the tile of the frame it is in (:ref:`vulkan-lights`): the scene's lamps and, with ``emissiveLights``, the lights of the glowing shapes, at most 16 of a tile's list (directional lights and the strongest first), by each light's colour, intensity, distance and cone, and
 scatters forward in a lobe that is eight times a lamp's side scatter when the lamp is in front of the streak: it is brightest with the light behind it. The sky's light on it is faint. So a streak shows in a lamp's light and
-is lost against a dark sky. Streaks are added to the frame and tested against the scene's depth. They fade in between 0.4 and 2.5 metres from the eye. The
+is lost against a dark sky. Streaks are added to the frame and tested against the scene's depth, and are never less than a pixel across
+(a thinner streak gives up the light of the width it lacks). They fade in between 0.4 and 2.5 metres from the eye. The
 volumetric fog (:ref:`vulkan-volumetric-fog`) is applied to the frame after the rain, by the depth of the surface behind each pixel, so
 a streak in front of a surface is hazed as the surface is.
 
@@ -199,7 +200,8 @@ frame in milliseconds, in three runs each:
 
 The option adds no measurable time while the scene is dry. Wet surfaces and puddles add about 0.7 ms. The rain on top of them is within the spread of
 the runs, which is up to 0.3 ms from one run to the next; the first run of the first row was made with other work on the card. The rain draw's cost
-does not depend on the scene.
+does not depend on the scene's size; each streak's four vertices walk at most 16 lights of their tile's list, and the figures above were measured
+before streaks read the tile lists.
 
 The rain draw with its two boxes, at 3840 by 2160 from 1080p, on the card's timestamps for the colour passes of a scene of eight lamps and
 seven pillars, with rain 0, 0.3 and 1 drawn in turn in 696 frames: rain 0.3 (19,660 streaks) is 0.08 and 0.24 ms over rain 0 in two runs, and

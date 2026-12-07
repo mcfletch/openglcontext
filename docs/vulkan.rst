@@ -77,8 +77,13 @@ X3D's Phong materials, shadows, image-based light, transparency, bloom, ambient
 occlusion, screen-space reflections, temporal anti-aliasing, volumes, terrain,
 vegetation, particles, text, picking and the overlay UI.
 
-A glTF mesh of points or lines is drawn as one-pixel lines and points in its vertex colours, or the material's base colour where it has none;
-they are not lit. A node whose ``visible`` is false (``KHR_node_visibility``) and everything under it is left out, and a shape with
+A glTF mesh of points or lines with normals is lit: each vertex carries its normal in a second vertex buffer, the colour is the material's
+base colour times the vertex colour, and the light is that of the lights of the pixel's tile (a directional light, a point or a spot, by the
+material's metallic and roughness factors) and of the analytic sky, which needs no texture; the environment probe is not read. A point is
+a square of the size ``pointProperties`` gives. A mesh with no normals is drawn in its vertex colours, or the material's base colour where it
+has none, unlit, as is a ``PointSet`` or an ``IndexedLineSet``. A lit stream takes no maps and no material extension. On desktop GL the
+points and lines of ``PrimitiveModeNormalsTest`` are lit by the probe; the Vulkan picture differs from that baseline in 6.3 per cent of its
+pixels, and the roster's tolerance for it is 6.5. A node whose ``visible`` is false (``KHR_node_visibility``) and everything under it is left out, and a shape with
 ``shadowOnly`` is a shadow caster and is not drawn in the frame. The exposure a glTF scene's light meter sets scales the lit surfaces as it
 does on desktop GL.
 
@@ -217,7 +222,9 @@ Limits:
 
 * A light's scope (X3D's ``global`` field) applies to the first 16 lights. The lights after them light everything.
 * Layer nodes (particles, terrain, vegetation, volumes) read a block of 8 lights of their own: the 8 strongest of the frame, directional
-  lights first.
+  lights first. Rain is the exception: a streak is lit by the first 16 lights of the list of the tile it is in, which holds the lights of
+  the lit surfaces, the glowing shapes' among them. Traced water walks its tile's list too, so a sheet under hundreds of lights costs
+  what its tile's lights cost.
 * Shadow maps are made for the first 4 lights that cast, directional lights first.
 * The definition's ``maximumLights`` limits the OpenGL passes; this pass does not read it.
 
@@ -316,7 +323,14 @@ surface ``S = 2(ab + bc + ca)``. The light's colour is ``L`` and its intensity `
 distance ``d`` that faces the shape is lit by ``L S / (4 d^2)`` (``webgpuemitters.py``). A shape longer than it is wide is divided along
 its longest side into one light for each width of it, at most 16, which share the intensity equally. A light's source radius is half the
 larger of a part's length and the shape's greatest width. The light's attenuation floor is the square of twice the radius: a point nearer
-the light than that is lit as if it were that far off, so the lights of a strip do not show as spots on a surface beside it.
+the light than that is lit as if it were that far off, so the lights of a strip do not show as spots on a surface beside it. A point is
+lit from the distance ``d`` less three quarters of the shape's smallest extent, ``L S / (4 (d - r)^2)``, since a body is nearer a point
+that faces it than its centre is. A block 0.4 by 1 by 0.4 m, a metre from a white wall, lights the wall with its lamps to 0.89 of what the
+traced bounce light of the block gives it (``rayTracedGI`` with ``emissiveLights`` off), and the rule that the wall is lit once, not
+twice, holds to 15 per cent; a thin tube is shifted by a few centimetres at most. The soft shadow rays of the lamps take about 8 per
+cent of that light from the wall beside the block, so the same lamps with ``rayTracedShadows`` off give 0.96 of it.
+A light's reach for the tile lists is its ``range``: where that is set from the inverse-square distance at which the light falls to a
+cutoff, it needs ``NEAR`` of the smallest extent (``webgpuemitters.Emitters.near``) added, since the attenuation is ``1 / (d - r)^2``.
 
 Where ``rayTracedShadows`` is on, the lights are sampled lights (:ref:`vulkan-sampled-shadows`) with soft traced shadows, each ray aimed at
 a point of its light's source. Without it the lights cast no shadow. A shape held by the static store lights from the store's columns of
@@ -379,6 +393,11 @@ is what a ray finds.
 * A ray that leaves the scene keeps the environment the reflecting surface was
   lit with, which ambient occlusion then leaves as it is.
 * A surface reflects with or without an environment light.
+* A clear-coated surface (or one under a film of rain) is traced as one lobe of its two layers: the weight a ray's radiance is
+  multiplied by is the base layer's, attenuated by the coat, plus the coat's Fresnel reflectance, and the roughness the ray is
+  sampled with is the base's and the coat's by the share each reflects. A mirror coat over a rough base is traced as the mirror it is,
+  so a ray that meets a surface and a ray that leaves the scene give the surface the same reflectance, and ``ssrMaxRoughness`` limits
+  the lobe and not the base alone.
 
 Limits of a hit that is shaded where the ray meets it:
 
@@ -396,8 +415,31 @@ Limits of a hit that is shaded where the ray meets it:
   the rays about it (twice their mean brightness and a little) to a share of its weight that falls with the square of the excess, over a
   radius that grows with roughness (3, 5 and 7 rays across at half the size of the frame); a small bright light seen in a rough lobe is
   smoothed and a little dimmer for it.
+* A ray's direction is the mirror of the view about a visible normal of the lobe (Heitz 2018), taken from a point of the unit square
+  made of a per-pixel offset (interleaved gradient noise) advanced each frame by the R2 sequence. The G-buffer's normal of a
+  clear-coated surface is that of its lobe (the base's and the coat's by the share each reflects), so the normal map of the paint
+  under a smooth coat does not ripple the mirror reflection.
+* The filtered rays are half the size of the frame and are taken to the frame's pixels by the four nearest, weighted by how near they
+  are, how far their surface is from the pixel's plane (so a floor seen at a slant is one surface), how alike their normal and
+  their roughness are.
+* The upsample of the half-size reflections and occlusion (``_upsample.slang``) weighs a ray by its distance from the pixel's plane and by
+  the angle between the two triangles' normals, both found from the depth, so the tilt of a normal map does not make one surface of
+  two. The frame before is held to the mean plus or minus 1.5 standard deviations of the 3 x 3 rays about the pixel, in the filters of
+  the reflections and the occlusion. A curved coated panel under a sky 3 times as bright as the sheet's differs from the picture with a
+  ray for each pixel by under 30 levels (99th percentile 21) over its interior (``tests/unit/test_vulkan_traced_edges.py``). The rays
+  carry no hit distance, and the frame before is not rejected where its depth or normal differ.
+* ``webgpureflections.FILTER`` switches the filter off, for measuring: a rough ground rippled by a normal map under 20 small bright
+  bulbs differs from the mean of 32 frames of the same view by 0.75 levels of 255 with the filter and 28 without
+  (``tests/unit/test_vulkan_reflection_noise.py``).
 * The lights of a hit with more than 8 lights are 8 chosen by systematic sampling of their weights, one number a pixel spread
   evenly among neighbouring pixels, so that where the lights that matter are 8 or fewer the sum is theirs.
+
+The lobe of a clear-coated surface, the lobe filter and the low-discrepancy sequence add no rays and no passes: the lit pass writes
+a weight, a roughness and a normal it wrote before, and ``ssr_apply`` reads one more texel of the G-buffer's surface for each of the
+four rays it takes. On a Radeon 8060S at 3840 by 2160 drawn from 1920 by 1080, walks of the ``opengl_towns`` fantasy
+city (``rayTracedShadows``, ``rayTracedReflections`` and ``rayTracedOcclusion`` on, ``taau``) run at 72.2 and 72.2 frames a second
+before and 72.8 and 71.8 after (99th percentile 42 and 45 ms before, 33 and 34 ms after), and the showcase's crane path at 14.5 and 15.1
+before and 15.4 and 15.5 after, the showcase being limited by the CPU.
 
 On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
 camera, with no reflections, screen-space and traced:
@@ -734,7 +776,8 @@ picture under it, a ray along its reflection and the frame's lights (:ref:`water
 mirror, so a frame draws no mirror view for it. Elsewhere the sheet is drawn as with the option off, and the log says why once.
 
 At 3840 by 2160 drawn from 1920 by 1080 on a Radeon 8060S, a canal of a sheet 120 m by 12 m adds about 1.2 to 1.8 ms to a frame of 10.9 ms
-(:ref:`water-traced`). The reflection rays share the frame's ray scene with the traced shadows, reflections and occlusion, and the frame's colour of a
+(:ref:`water-traced`). The sheet walks the lights of its tile, as the lit surfaces do, so a scene of hundreds of lights costs a sheet the
+lights that reach each of its tiles; this changes no draw's cost where the frame has 8 lights or fewer. The reflection rays share the frame's ray scene with the traced shadows, reflections and occlusion, and the frame's colour of a
 frame before is kept for them whether or not ``rayTracedReflections`` is on. A frame with water is drawn as linear HDR.
 .. _vulkan-ray-gi:
 

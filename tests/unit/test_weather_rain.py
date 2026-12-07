@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpulights, webgpurain, webgpuscene
+from OpenGLContext.passes import webgpurain, webgpuscene
 from OpenGLContext.passes.webgpunodes import NodeFrame
 from OpenGLContext.scenegraph.weather import Weather
 
@@ -48,11 +48,10 @@ def test_the_display_has_no_fog_so_that_a_streak_is_not_mixed_with_its_colour():
     assert display.tolist() == [1.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]
 
 
-def test_the_lights_are_those_of_the_frame_up_to_the_eight_a_streak_is_lit_by():
+def test_the_block_holds_no_lights_which_a_streak_reads_from_the_frames_tile_lists():
     lights = [webgpuscene.LightRecord(kind=2, color=(1.0, 0.5, 0.2), position=(0.0, 3.0, -2.0)) for _ in range(10)]
     block = webgpurain.rain_block(frame(lights=lights), Weather(rainIntensity=1.0), 0.0)
-    assert block[-96:] == lights[0].pack()
-    assert len(block) == webgpurain.RAIN_BYTES
+    assert len(block) == webgpurain.RAIN_BYTES == 2 * 64 + 5 * 16 + webgpurain.webgpunodes.DISPLAY_BYTES + 16, 'the far box and no lights'
 
 
 def test_a_disabled_node_shows_no_streaks_and_a_dry_one_shows_none():
@@ -93,26 +92,6 @@ def test_the_far_box_is_wider_than_the_near_one_and_has_streaks_of_its_own():
 def test_a_dry_or_disabled_node_draws_no_streaks_in_either_box():
     assert webgpurain.streaks_drawn(Weather(rainIntensity=0.0)) == 0
     assert webgpurain.streaks_drawn(Weather(rainIntensity=1.0, enabled=False)) == 0
-
-
-def test_the_lights_that_light_the_rain_are_those_near_the_eye_and_not_the_first_to_be_listed():
-    far = [webgpuscene.LightRecord(kind=2, intensity=70.0, position=(0.0, 3.0, -200.0 - index)) for index in range(8)]
-    near = [webgpuscene.LightRecord(kind=2, intensity=70.0, position=(0.0, 3.0, -10.0 - index)) for index in range(3)]
-    rows = webgpulights.rows_of(far + near)
-    chosen = [each.pack() for each in webgpurain.lit_by(rows)]
-    assert len(chosen) == webgpurain.LIGHTS and all(each.pack() in chosen for each in near)
-    held = frame(lights=far[:webgpurain.LIGHTS])
-    held.lamps = rows
-    block = webgpurain.rain_block(held, Weather(rainIntensity=1.0), 0.0)
-    packed = [block[-96 * (webgpurain.LIGHTS - at):][:96] for at in range(webgpurain.LIGHTS)]
-    assert all(each.pack() in packed for each in near)
-
-
-def test_a_directional_light_always_lights_the_rain_and_fewer_lights_than_the_most_are_all_kept():
-    lamps = [webgpuscene.LightRecord(kind=2, intensity=70.0, position=(0.0, 3.0, -5.0)) for _ in range(12)]
-    sun = webgpuscene.LightRecord(kind=1, intensity=0.01)
-    assert sun.pack() in [each.pack() for each in webgpurain.lit_by(webgpulights.rows_of(lamps + [sun]))]
-    assert [each.pack() for each in webgpurain.lit_by(webgpulights.rows_of(lamps[:3]))] == [each.pack() for each in lamps[:3]]
 
 
 def test_the_sky_that_lights_the_rain_is_the_mean_radiance_of_the_environment_the_frame_has():
