@@ -18,6 +18,7 @@ from OpenGLContext.bin.showcase.materials import LIGHT_THRESHOLD, Materials
 from OpenGLContext.scenegraph import basenodes, dusksky, surfaces
 from OpenGLContext.scenegraph.fog import Fog
 from OpenGLContext.scenegraph.weather import Weather
+from OpenGLContext.scenegraph.weathersky import WeatherSky
 
 __all__ = ['DUSK_SKY', 'Showcase', 'TIMES']
 
@@ -49,6 +50,7 @@ class Showcase:
         '[': 'a thinner haze',
         ']': 'a thicker haze',
         'n': 'time of day: dusk, late dusk, night',
+        'c': 'cloud: clear, broken, overcast',
         'e': 'emissive shapes as lights on and off',
         's': 'traced shadows on and off',
         'g': 'traced reflections on and off',
@@ -69,7 +71,7 @@ class Showcase:
         self.omit = frozenset(omit)
         self.m = Materials()
         self.rng = np.random.default_rng(seed)
-        self.weather = Weather(wetness=0.5, puddles=0.18, rainIntensity=0.08, windDirection=(1.0, 0.0, 0.3), windSpeed=2.0, clock=-1.0)
+        self.weather = Weather(wetness=0.5, puddles=0.18, rainIntensity=0.08, overcast=1.0, windDirection=(1.0, 0.0, 0.3), windSpeed=2.0, clock=-1.0)
         self.fog = Fog(color=(0.95, 0.55, 0.32), extinction=0.011, anisotropy=0.6, ambientIntensity=0.09, heightFalloff=0.04,
                         aerialPerspective=1.0, aerialDistanceScale=1.0, hazeSource='color')
         self.routes: list[tuple[Any, str, Any, str]] = []
@@ -77,8 +79,10 @@ class Showcase:
         self.lamps: list[Any] = []
         self.lamp_intensity: list[float] = []
         self.time = 0
-        self._skies: dict[int, Any] = {}
-        self.sky = HDRBackground(image=self._panorama(0), exposure=SKY_EXPOSURE)
+        self._skies: dict[tuple[int, float], Any] = {}
+        self.sky = HDRBackground(exposure=SKY_EXPOSURE)
+        #: Repaints the panorama where the weather's overcast changes (key ``c``) or the time of day does (key ``n``).
+        self.weather_sky = WeatherSky(self.sky, self.weather, self._panorama, levels=2)
         self.moon = basenodes.DirectionalLight(direction=(0.35, -0.5, -0.8), color=(0.18, 0.30, 1.0), intensity=0.9, shadows=False)
         self.children: list[Any] = [
             basenodes.NavigationInfo(headlight=False, type=['WALK', 'ANY'], speed=3.0, avatarSize=[0.4, 1.7, 0.5]),
@@ -107,10 +111,13 @@ class Showcase:
         return basenodes.Viewpoint(position=tuple(float(v) for v in eye), orientation=(float(x), float(y), float(z), float(angle)), description=name)
 
     # -- the sky -----------------------------------------------------------------
-    def _panorama(self, step: int) -> Any:
-        if step not in self._skies:
-            self._skies[step] = dusksky.dusk_panorama(DUSK_SKY if self.detail >= 1.0 else DUSK_SKY // 2, night=TIMES[step][1], sun_azimuth=math.radians(40.0), sun_elevation=1.5, brightness=1.2, haze=0.7)
-        return self._skies[step]
+    def _panorama(self, overcast: float) -> Any:
+        """The panorama of the time of day and ``overcast``, painted once."""
+        key = (self.time, overcast)
+        if key not in self._skies:
+            self._skies[key] = dusksky.dusk_panorama(DUSK_SKY if self.detail >= 1.0 else DUSK_SKY // 2, night=TIMES[self.time][1], sun_azimuth=math.radians(40.0),
+                                                     sun_elevation=1.5, brightness=1.2, haze=0.7, overcast=overcast)
+        return self._skies[key]
 
     # -- placement ---------------------------------------------------------------
     def _place(self, asset: Any, x: float, z: float, yaw: float = 0.0, y: float | None = None) -> Any:
@@ -353,10 +360,16 @@ class Showcase:
             return 'haze density %.2g times' % definition.volumetricFogDensity
         if key == 'n':
             self.time = (self.time + 1) % len(TIMES)
-            self.sky.setImage(self._panorama(self.time))
+            self.weather_sky.repaint()
             night = TIMES[self.time][1]
             self.moon.intensity = 0.8 * (1.0 - 0.5 * night)
             return 'time: %s' % TIMES[self.time][0]
+        if key == 'c':
+            steps = (0.0, 0.5, 1.0)
+            now = min(range(len(steps)), key=lambda i: abs(steps[i] - self.weather.overcast))
+            self.weather.overcast = steps[(now + 1) % len(steps)]
+            self.weather_sky.sync()
+            return 'cloud: %s' % ('clear', 'broken', 'overcast')[(now + 1) % len(steps)]
         if key == 'e':
             definition.emissiveLights = not bool(definition.emissiveLights)
             return 'emissive lights %s' % ('on' if definition.emissiveLights else 'off')

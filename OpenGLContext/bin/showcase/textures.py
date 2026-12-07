@@ -76,6 +76,18 @@ def _walk(rng: np.random.Generator, start: tuple[float, float], steps: int, step
     return points
 
 
+def _sweeps(shape: tuple[int, int], seed: int, metre: float) -> np.ndarray:
+    """Broom marks as a height field from -1 to 1: ridges about a centimetre apart that run along the columns, each row a height of its own
+    that comes and goes along the row, so the lines are not ruled."""
+    rows, columns = shape
+    rng = np.random.default_rng(seed)
+    pitch = max(1.0, 0.012 * metre)
+    ridge = rng.random(int(rows / pitch) + 2).astype('f4')
+    lines = np.interp(np.arange(rows) / pitch, np.arange(len(ridge)), ridge)[:, None] - 0.5
+    along = _grain((rows, columns), 8, seed + 1, octaves=2)
+    return np.asarray(lines * 2.0 * _smooth(0.35, 0.65, along), 'f4')
+
+
 def concrete_plain(size: int = 512, seed: int = 3, colour: Sequence[float] = (0.34, 0.335, 0.32)) -> Maps:
     """Pale mottled concrete with aggregate, for kerbs, bases and walls; tileable."""
     mottle = surfaces.fbm(size, 5, seed)
@@ -85,7 +97,7 @@ def concrete_plain(size: int = 512, seed: int = 3, colour: Sequence[float] = (0.
     specks = rng.random((size, size)).astype('f4')
     tone = 0.72 + 0.34 * mottle + 0.18 * medium + 0.1 * fine + 0.12 * (specks > 0.97) - 0.1 * (specks < 0.02)
     base = np.clip(np.asarray(colour, 'f4') * tone[..., None], 0.0, 1.0)
-    return Maps(base, np.clip(0.8 + 0.12 * fine, 0.0, 1.0), np.zeros((size, size)), np.clip(0.45 + 0.4 * fine + 0.15 * (specks > 0.97), 0.0, 1.0))
+    return Maps(base, np.clip(0.88 + 0.1 * fine - 0.08 * (specks > 0.97), 0.0, 1.0), np.zeros((size, size)), np.clip(0.45 + 0.4 * fine + 0.15 * (specks > 0.97), 0.0, 1.0))
 
 
 def concrete_apron(extent: tuple[float, float] = (8.0, 8.0), px_per_m: float = 192.0, seed: int = 1, *, slab: float = 4.0,
@@ -104,8 +116,13 @@ def concrete_apron(extent: tuple[float, float] = (8.0, 8.0), px_per_m: float = 1
     tone = 0.7 + 0.36 * mottle + 0.2 * medium + 0.12 * fine + 0.1 * (grit > 0.965) - 0.09 * (grit < 0.025)
     warm = _grain(shape, 3, seed + 9)
     base = np.clip(np.asarray(colour, 'f4') * tone[..., None] * (0.96 + 0.08 * warm[..., None] * np.array([1.05, 1.0, 0.92])), 0.0, 1.0)
-    roughness = np.clip(0.84 + 0.1 * fine - 0.05 * medium - 0.3 * _smooth(0.5, 0.8, _grain(shape, 3, seed + 11, octaves=2)) + 0.1 * _smooth(0.55, 0.9, _grain(shape, 5, seed + 12, octaves=2)), 0.0, 1.0)
-    relief = 0.42 + 0.36 * fine + 0.1 * medium + 0.1 * (grit > 0.965)
+    # Concrete is rough at the scale of its aggregate whatever the light on it, so the roughness stays high and varies by the grain; the
+    # little polish that traffic gives is a patch, not a sheet.
+    roughness = np.clip(0.9 + 0.1 * fine - 0.05 * medium - 0.12 * _smooth(0.5, 0.8, _grain(shape, 3, seed + 11, octaves=2)) + 0.06 * _smooth(0.55, 0.9, _grain(shape, 5, seed + 12, octaves=2))
+                        - 0.1 * (grit > 0.965), 0.0, 1.0)
+    # the finishing broom drew fine ridges across the slab, each row of them its own height and fading in and out along its length
+    sweeps = _sweeps(shape, seed + 21, metre)
+    relief = 0.42 + 0.36 * fine + 0.1 * medium + 0.1 * (grit > 0.965) + 0.16 * sweeps
 
     # expansion joints between slabs: a dark gap a couple of centimetres wide with a lip each side
     xs = (np.arange(width) + 0.5) / metre
@@ -180,7 +197,7 @@ def concrete_apron(extent: tuple[float, float] = (8.0, 8.0), px_per_m: float = 1
     # the surface worn smooth and a little paler along where people walk: low-frequency polish
     polish = _smooth(0.55, 0.85, _grain(shape, 4, seed + 7, octaves=2)) * 0.5 * amount
     roughness = roughness - 0.1 * polish
-    return Maps(np.clip(base, 0.0, 1.0), np.clip(roughness, 0.25, 1.0), np.zeros(shape), np.clip(relief, 0.0, 1.0))
+    return Maps(np.clip(base, 0.0, 1.0), np.clip(roughness, 0.4, 1.0), np.zeros(shape), np.clip(relief, 0.0, 1.0))
 
 
 def _apply_features(features: Features, base: np.ndarray, roughness: np.ndarray, relief: np.ndarray, size: tuple[int, int], metre: float,
@@ -262,7 +279,7 @@ def asphalt_road(length: float = 32.0, width: float = 9.0, px_per_m: float = 64.
     stones = rng.random(shape).astype('f4')
     shade = tone * (0.062 + 0.04 * chip + 0.03 * wear) + chips * (stones > 0.972) + 0.3 * chips * (stones > 0.99)
     base = np.clip(shade[..., None] * np.array([1.0, 1.0, 1.05], 'f4'), 0.0, 1.0)
-    roughness = np.clip(0.88 + 0.1 * chip - 0.14 * (stones > 0.972), 0.0, 1.0)
+    roughness = np.clip(0.52 + 0.08 * chip - 0.1 * (stones > 0.972), 0.0, 1.0)
     relief = np.clip(0.4 + 0.35 * chip + 0.25 * (stones > 0.972), 0.0, 1.0)
 
     ys = (np.arange(h) + 0.5) / metre
@@ -276,7 +293,7 @@ def asphalt_road(length: float = 32.0, width: float = 9.0, px_per_m: float = 64.
             track = np.maximum(track, np.exp(-(((ys - centre - side) / 0.32) ** 2))[:, None])
     track = track * (0.55 + 0.45 * _smooth(0.3, 0.7, _grain(shape, 9, seed + 6)))
     base = base * (1.0 + 0.1 * track[..., None])
-    roughness = roughness - 0.2 * track
+    roughness = roughness - 0.12 * track
 
     # tar snakes and patches
     def repairs(draw: ImageDraw.ImageDraw) -> None:
@@ -285,7 +302,7 @@ def asphalt_road(length: float = 32.0, width: float = 9.0, px_per_m: float = 64.
             draw.line(_walk(rng, start, int(50 + rng.random() * 100), 0.06 * metre, 0.35), fill=255, width=max(2, int(0.035 * metre)))
     tar = _mask((w, h), repairs, blur=1.0)
     base = base * (1.0 - 0.5 * tar[..., None])
-    roughness = roughness - 0.45 * tar
+    roughness = roughness - 0.25 * tar
     for _ in range(3):
         pw, ph = (1.2 + rng.random() * 2.0) * metre, (0.8 + rng.random()) * metre
         px, py = rng.random() * (w - pw), rng.random() * (h - ph)
@@ -361,8 +378,9 @@ def tower_windows(width_cells: int, floors: int, seed: int, *, size: tuple[int, 
                   palette: Sequence[Sequence[float]] = ((1.0, 0.78, 0.45), (1.0, 0.88, 0.7), (0.75, 0.85, 1.0))) -> np.ndarray:
     """The emissive picture of a tower's face: a grid of ``width_cells`` by ``floors`` windows, some lit, as ``(h, w, 3)`` uint8.
 
-    Floors are lit in runs (an office floor is on or off), a few windows are brighter, and the whole face fades slightly toward
-    the base so the haze is not needed to place it.  The same seed makes the same picture.
+    Floors are lit in runs (an office floor is on or off) and a few windows are brighter.  A lit window is a room seen through its glass: the
+    ceiling end brighter than the floor end, a sill and a frame in shadow at its edges, and in some a blind half down, curtains drawn
+    to either side or a piece of furniture in front of the light.  No two windows are alike in brightness.  The same seed makes the same picture.
     """
     rng = np.random.default_rng(seed)
     width, height = size
@@ -374,10 +392,29 @@ def tower_windows(width_cells: int, floors: int, seed: int, *, size: tuple[int, 
             chance = 0.85 if floor_on[floor] else 0.12
             if rng.random() > chance:
                 continue
-            tint = np.asarray(palette[int(rng.integers(len(palette)))], 'f4') * (0.45 + 0.55 * rng.random())
+            tint = np.asarray(palette[int(rng.integers(len(palette)))], 'f4') * (0.3 + 0.7 * rng.random() ** 1.4)
             x0, x1 = int(column * cell_w + cell_w * 0.14), int((column + 1) * cell_w - cell_w * 0.14)
             y0, y1 = int(floor * cell_h + cell_h * 0.2), int((floor + 1) * cell_h - cell_h * 0.2)
-            picture[y0:y1, x0:x1] = tint
+            rows, cols = y1 - y0, x1 - x0
+            if rows < 1 or cols < 1:
+                continue
+            ramp = np.linspace(1.15, 0.55, rows, dtype='f4')[:, None, None]
+            window = np.broadcast_to(tint, (rows, cols, 3)) * ramp
+            if rows >= 4 and cols >= 4:
+                kind = rng.random()
+                if kind < 0.18:
+                    lowered = max(1, int(rows * (0.3 + 0.5 * rng.random())))
+                    window[:lowered] *= (0.35 + 0.5 * (np.arange(lowered) % 2))[:, None, None]
+                elif kind < 0.35:
+                    edge = max(1, cols // 4)
+                    window[:, :edge] *= 0.25
+                    window[:, cols - edge:] *= 0.25
+                elif kind < 0.5:
+                    window[int(rows * 0.6):, int(cols * 0.15):int(cols * 0.7)] *= 0.12
+                window[-1:, :] *= 0.4
+                window[:, :1] *= 0.6
+                window[:, -1:] *= 0.6
+            picture[y0:y1, x0:x1] = window
     return np.asarray(np.clip(picture * 255.0, 0, 255).astype(np.uint8))
 
 

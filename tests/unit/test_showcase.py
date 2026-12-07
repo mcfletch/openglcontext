@@ -53,6 +53,10 @@ class TestTheScene:
         assert 0.1 <= scene.weather.puddles <= 0.3
         assert 0.0 < scene.weather.rainIntensity <= 0.5
 
+    def test_the_sky_is_overcast_and_follows_the_weather(self, scene):
+        assert scene.weather.overcast == 1.0
+        assert scene.weather_sky.level == scene.weather_sky.levels
+
     def test_the_first_viewpoint_is_the_crane_shot_start(self, scene):
         from OpenGLContext.scenegraph import basenodes
 
@@ -82,6 +86,14 @@ class TestTheKeys:
         seen = [local.press('w', ContextDefinition()) for _ in range(3)]
         assert [round(local.weather.wetness, 2)] == [0.5]
         assert 'wet' in seen[1] and 'dry' in seen[2] or 'wet' in seen[1] + seen[2]
+
+    def test_the_cloud_key_steps_clear_broken_overcast_and_repaints_the_sky(self):
+        local = Showcase(detail=0.25, towers=3)
+        overcast = np.array(local.sky._equirect, copy=True)
+        assert local.press('c', ContextDefinition()) == 'cloud: clear' and local.weather.overcast == 0.0
+        assert not np.array_equal(local.sky._equirect, overcast)
+        assert local.press('c', ContextDefinition()) == 'cloud: broken' and local.weather.overcast == 0.5
+        assert local.press('c', ContextDefinition()) == 'cloud: overcast' and np.array_equal(local.sky._equirect, overcast)
 
     def test_time_of_day_changes_the_sky_and_wraps(self):
         local = Showcase(detail=0.25, towers=3)
@@ -191,6 +203,26 @@ class TestTheSkyline:
         assert [tier.crown for tier in tiers] == [None, None, (1.0, 0.0, 0.5)]
         assert len(skyline.Skyline.tiers(skyline.Tower(0, 0, 40, 30, 150, 11, 37, 1, None, 0))) == 2
 
+    def test_blocks_are_built_as_geometry_with_rooms_behind_their_lit_windows(self, scene):
+        kits = scene.skyline.facades
+        assert {'brick', 'concrete'} <= set(kits)
+        quads = {role: sum(kit.quads(role) for kit in kits.values()) for role in ('wall', 'reveal', 'frame', 'glass', 'room', 'roof', 'plant', 'metal')}
+        assert quads['reveal'] > 1000 and quads['room'] > 1000 and quads['glass'] > 100 and quads['frame'] > 1000 and quads['roof'] > 100
+        assert all(look.wall in skyline.WALL_MATERIALS for look in skyline.BLOCK_LOOKS.values())
+
+    def test_a_block_is_built_in_less_detail_the_further_it_is(self, scene):
+        sky = scene.skyline
+        assert [sky._detail_at(0.0, -distance) for distance in (100.0, 200.0, 320.0)] == [2, 1, 0]
+
+    def test_the_same_seed_makes_the_same_blocks(self, scene):
+        again = Showcase(detail=0.25, towers=8).skyline
+        assert {wall: [len(b) for b in kit.batches.values()] for wall, kit in again.facades.items()} == {wall: [len(b) for b in kit.batches.values()] for wall, kit in scene.skyline.facades.items()}
+
+    def test_the_shops_of_the_mid_rise_row_are_lit_rooms_four_metres_up(self, scene):
+        rooms = scene.skyline.facades['brick'].geometries()['room']
+        front = rooms.positions[np.abs(rooms.positions[:, 2] - (-84.0 - 0.3)) < 0.5]
+        assert len(front) > 0 and front[:, 1].min() < 1.0
+
     def test_a_facade_has_metal_mullions_between_columns_and_glass_between_them(self):
         maps = textures.facade(4, 6, 8)
         assert maps.base.shape == (48, 32, 3) and maps.metallic[:, 0].min() == 1.0
@@ -198,6 +230,19 @@ class TestTheSkyline:
 
 
 class TestTheGroundMaps:
+
+    def test_concrete_stays_rough_and_is_swept_by_the_broom(self):
+        maps = textures.concrete_apron((2.0, 2.0), 96.0, 3)
+        roughness = np.asarray(maps.roughness)
+        assert roughness.min() >= 0.4 and roughness.mean() > 0.8
+        relief = np.asarray(maps.height)
+        sweep = textures._sweeps((192, 192), 4, 96.0)
+        assert np.abs(np.diff(sweep, axis=0)).mean() > 2.0 * np.abs(np.diff(sweep, axis=1)).mean(), 'ridges run along a row and change from row to row'
+        assert relief.std() > 0.05
+
+    def test_asphalt_is_rougher_than_the_polish_of_its_wheel_tracks(self):
+        maps = textures.asphalt_road(8.0, 6.0, 24.0, 3)
+        assert 0.35 < np.asarray(maps.roughness).mean() < np.asarray(textures.concrete_apron((2.0, 2.0), 24.0, 3).roughness).mean()
 
     def test_a_patch_of_apron_is_the_size_asked_and_the_same_for_a_seed(self):
         one = textures.concrete_apron((2.0, 2.0), 48.0, seed=3)

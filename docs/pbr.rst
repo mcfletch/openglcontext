@@ -875,6 +875,10 @@ round the horizon from -z toward +x, so the picture is a function of direction a
    * - ``cloud``
      - 0.55
      - The share of the sky that cloud covers, 0 to 1.
+   * - ``overcast``
+     - 0
+     - 0 to 1: how far a low cloud deck covers the sky. The wisps of ``cloud`` thin out as it rises, and at 1 the whole sky above the horizon
+       is the deck.
    * - ``haze``
      - 0.3
      - The thickness of the air near the horizon, 0 to 1. More widens the bright band and softens it.
@@ -891,7 +895,9 @@ round the horizon from -z toward +x, so the picture is a function of direction a
 With the sun 10 degrees or more above the horizon the sky is a day sky with the sun's disc in it. From the horizon down it is the
 twilight: a thin band of orange on the horizon, pink above it and purple above that, brightest toward the sun's azimuth, with a pink belt over a dark
 band opposite the sun. The cloud is a fractal layer lit from below on the sun's side: its thin edges glow, and its thick middles
-stay dark. The sun is below the horizon at dusk and has no disc. ``panorama_for`` takes one of ``day``, ``dusk``, ``late`` and ``night``
+stay dark. An ``overcast`` sky is a deck instead: broad soft patches of thicker and thinner grey-violet cloud, with no edges and
+no clear sky between, lit from below by the horizon's glow so that it is brightest at the horizon and darker overhead, and grey in
+daylight. The deck is the sky of rain; :ref:`weather-sky` keeps a background's panorama in step with a ``Weather``'s ``overcast``. The sun is below the horizon at dusk and has no disc. ``panorama_for`` takes one of ``day``, ``dusk``, ``late`` and ``night``
 (``dusksky.TIMES``) and changes to the arguments above. ``irradiance(panorama, normal)`` is the light a surface facing ``normal`` receives
 from the panorama, and ``view_of(panorama, azimuth)`` a picture of it as a camera sees it, tone-mapped.
 
