@@ -173,3 +173,20 @@ def test_the_lit_pipelines_carry_the_weather_only_where_the_option_is_on(monkeyp
     assert off and on
     assert not any('WEATHER' in each for each in off)
     assert all(each.get('WEATHER') == 1.0 for each in on if 'FEATURES' in each)
+
+
+def lamp_far_off(weather):
+    """A black wall 60 metres off and a lamp 28 metres off that reaches 6 metres: of the rain, only what falls near the lamp is lit."""
+    dark = Appearance(material=PhysicalMaterial(baseColor=(0.0, 0.0, 0.0), metallic=0.0, roughness=1.0))
+    return [Viewpoint(position=(0.0, 0.0, 0.0)), NavigationInfo(headlight=False),
+            PointLight(location=(0.0, 0.0, -24.0), color=(1.0, 0.9, 0.8), intensity=300.0, attenuation=(0.0, 0.0, 1.0), radius=8.0, shadows=False),
+            Transform(translation=(0.0, 0.0, -60.0), children=[Shape(geometry=Box(size=(200.0, 200.0, 0.5)), appearance=dark)]), weather]
+
+
+def test_rain_is_seen_thirty_metres_off_at_a_drizzle_and_not_when_it_does_not_rain():
+    """The near box of ``rainRadius`` 10 metres reaches 17 at its corners; what the lamp lights, 22 to 34 metres off, is the far box's."""
+    dry = drawn(lamp_far_off(Weather(rainIntensity=0.0, rainRadius=10.0, clock=2.0)), frames=2)
+    drizzle = drawn(lamp_far_off(Weather(rainIntensity=0.3, rainRadius=10.0, clock=2.0)), frames=2)
+    assert changed(drizzle, dry, by=6.0) >= 40
+    nothing = drawn(lamp_far_off(Weather(rainIntensity=0.0, rainRadius=10.0, clock=3.0)), frames=2)
+    assert np.array_equal(nothing, dry)
