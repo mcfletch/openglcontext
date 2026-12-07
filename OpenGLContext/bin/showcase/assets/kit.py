@@ -25,8 +25,8 @@ from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.surfaces import Geometry, merge
 
 __all__ = [
-    'Asset', 'Builder', 'Geometry', 'LightSpec', 'Template', 'box', 'card_strip', 'cached', 'combine', 'extruded',
-    'from_mesh', 'identity', 'loft', 'merge', 'mirror_x', 'planar', 'revolve', 'rotation_matrix', 'sheet', 'sphere',
+    'Asset', 'Builder', 'Geometry', 'Grid', 'bar', 'beam', 'bezier', 'catenary', 'cylinder', 'LightSpec', 'Template', 'box', 'card_strip', 'cached', 'combine', 'extruded',
+    'from_mesh', 'identity', 'loft', 'merge', 'mirror_x', 'planar', 'quad', 'revolve', 'rotation_matrix', 'sheet', 'sphere',
     'tangents_from_uv', 'transformed', 'trs', 'tube', 'turned', 'bounds_of', 'ring_xy', 'ring_xz',
 ]
 
@@ -206,17 +206,19 @@ def _axis_samples(half: float, radius: float, segments: int) -> np.ndarray:
     return np.concatenate([low, -low[::-1]])
 
 
-def box(size: Sequence[float], radius: float = 0.0, repeat: float = 1.0, segments: int = 3,
+def box(size: Sequence[float], radius: float = 0.0, repeat: float = 1.0, segments: Optional[int] = None,
         faces: str = 'xXyYzZ') -> Geometry:
     """A box of ``size`` (x, y, z) centred on its origin whose edges are rounded to ``radius`` metres.
 
-    ``segments`` are the facets of each rounded edge.  ``faces`` names those wanted: lower case is the face
+    ``segments`` are the facets of each rounded edge: 2 by default, 1 where ``radius`` is under 2 cm.  ``faces`` names those wanted: lower case is the face
     toward -x, -y or -z and upper case the face toward +x, +y or +z, so ``'xXyYzZ'`` is the whole box and a
     bench top without an underside leaves out ``'y'``.  Texture coordinates are planar over each face, in metres
     over ``repeat``.
     """
     half = np.asarray(size, 'd') / 2.0
     radius = float(min(radius, half.min() * 0.999))
+    if segments is None:
+        segments = 2 if radius > 0.02 else 1
     inner = half - radius
     parts: list[Geometry] = []
     for letter in faces:
@@ -260,6 +262,21 @@ def _face_uv(flat: np.ndarray, axis: int, sign: float) -> np.ndarray:
     if axis == 1:
         return np.stack([flat[:, 0], flat[:, 2] * sign], axis=1)
     return np.stack([flat[:, 0] * sign, -flat[:, 1]], axis=1)
+
+
+def quad(width: float, height: float, uv_rect: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0)) -> Geometry:
+    """A rectangle centred on the origin in the xy plane, facing -z, wearing a picture over its whole face with its top edge up.
+
+    ``uv_rect`` is the part of the picture shown, (u0, v0, u1, v1) with v down as in an image.  The picture reads left to right for
+    a viewer at -z looking toward +z.
+    """
+    hw, hh = width / 2.0, height / 2.0
+    positions = np.array([[hw, -hh, 0.0], [-hw, -hh, 0.0], [-hw, hh, 0.0], [hw, hh, 0.0]])
+    u0, v0, u1, v1 = uv_rect
+    uv = np.array([[u0, v1], [u1, v1], [u1, v0], [u0, v0]])
+    normals = np.tile(np.array([0.0, 0.0, -1.0]), (4, 1))
+    indices = np.array([0, 2, 1, 0, 3, 2], np.uint32)
+    return sheet(positions, indices, normals=normals, texcoords=uv)
 
 
 def sphere(radius: Sequence[float] | float, sides: int = 16, repeat: float = 1.0,
@@ -372,6 +389,77 @@ def loft(rings: np.ndarray, closed: bool = True, repeat: float = 1.0, outward: b
     return merge(pieces)
 
 
+class Grid:
+    """A skin over rings that can be cut into pieces by the quad: the vertices and normals of the whole surface, and :meth:`select` the faces of any part of it.
+
+    ``rings`` is ``(stations, points, 3)``; the points of a ring join the next ring's, and where ``closed`` the last joins the first.
+    Normals are smooth over the whole grid, so pieces cut from it (a window, a door panel) meet the rest without a crease.  Texture
+    coordinates are planar over each vertex's dominant axis, in metres over ``repeat``.
+    """
+
+    def __init__(self, rings: np.ndarray, closed: bool = False, repeat: float = 1.0, outward: bool = True) -> None:
+        self.rings = np.asarray(rings, 'd')
+        self.closed = closed
+        stations, count, _ = self.rings.shape
+        self.stations, self.count = stations, count
+        flat = self.rings.reshape(-1, 3)
+        normals = _grid_normals(self.rings, closed)
+        centre = flat.mean(axis=0)
+        if (np.sum(normals * (flat - centre), axis=1).mean() < 0) == outward:
+            normals = -normals
+        self.normals = normals
+        self.positions = flat
+        self.texcoords = planar(flat, normals, repeat)
+        self.columns = count if closed else count - 1
+
+    def selected(self, mask: np.ndarray) -> np.ndarray:
+        """Indices of the triangles of the quads where ``mask`` ``(stations - 1, columns)`` is true."""
+        index = np.arange(self.stations * self.count).reshape(self.stations, self.count)
+        right = np.roll(index, -1, axis=1) if self.closed else index[:, 1:]
+        a, b = index[:-1, :self.columns], index[1:, :self.columns]
+        c = right[1:, :] if self.closed else right[1:]
+        d = right[:-1, :] if self.closed else right[:-1]
+        quads = np.stack([a, b, c, d], axis=-1)[mask[:, :self.columns]]
+        return np.concatenate([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]]).reshape(-1).astype(np.uint32)
+
+    def select(self, mask: np.ndarray, offset: float = 0.0) -> Geometry:
+        """The part of the surface under ``mask``, moved ``offset`` metres along its normals (negative sinks it)."""
+        triangles = self.selected(mask)
+        if len(triangles) == 0:
+            return merge([])
+        used, inverse = np.unique(triangles, return_inverse=True)
+        positions = self.positions[used] + self.normals[used] * offset
+        normals = self.normals[used]
+        uv = self.texcoords[used]
+        indices = _oriented(positions, normals, inverse.astype(np.uint32))
+        return Geometry(positions.astype('f'), normals.astype('f'), uv.astype('f'), tangents_from_uv(positions, normals, uv, indices), indices)
+
+    def edge_between(self, mask: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
+        """The edges of the grid where the quads under ``mask`` meet quads that are not: ``(start, end)`` point pairs."""
+        padded = np.zeros((self.stations + 1, self.columns + 2), bool)
+        padded[1:-1, 1:-1] = mask[:, :self.columns]
+        if self.closed:
+            padded[1:-1, 0], padded[1:-1, -1] = mask[:, self.columns - 1], mask[:, 0]
+        found = []
+        for s in range(self.stations - 1):
+            for j in range(self.columns):
+                inside = padded[s + 1, j + 1]
+                for ds, dj in ((-1, 0), (0, -1), (1, 0), (0, 1)):
+                    other = padded[s + 1 + ds, j + 1 + dj]
+                    if inside and not other:
+                        s0, s1, j0, j1 = s, s + 1, j, (j + 1) % self.count
+                        if ds == -1:
+                            a, b = (s0, j0), (s0, j1)
+                        elif ds == 1:
+                            a, b = (s1, j0), (s1, j1)
+                        elif dj == -1:
+                            a, b = (s0, j0), (s1, j0)
+                        else:
+                            a, b = (s0, j1), (s1, j1)
+                        found.append((self.rings[a], self.rings[b]))
+        return found
+
+
 def _skin(section: np.ndarray, repeat: float, outward: bool, wrap: bool) -> Geometry:
     stations, columns, _ = section.shape
     flat = section.reshape(-1, 3)
@@ -418,6 +506,16 @@ def _cap(ring: np.ndarray, repeat: float, toward: float, along: np.ndarray) -> G
     return sheet(positions, triangles, repeat, normals=normals)
 
 
+def fan(ring: np.ndarray, direction: Sequence[float], repeat: float = 1.0) -> Geometry:
+    """A flat fan of triangles closing a ring of points, its normals along ``direction``."""
+    points = np.asarray(ring, 'd')
+    count = len(points)
+    positions = np.vstack([points.mean(axis=0), points])
+    triangles = np.array([[0, 1 + i, 1 + (i + 1) % count] for i in range(count)], np.uint32).reshape(-1)
+    normals = np.tile(np.asarray(direction, 'd'), (len(positions), 1))
+    return sheet(positions, triangles, repeat, normals=normals)
+
+
 def ring_xy(points: Sequence[tuple[float, float]], z: float = 0.0) -> np.ndarray:
     """A ring in the plane z = ``z`` from (x, y) points, ``(N, 3)``."""
     xy = np.asarray(points, 'd')
@@ -428,6 +526,87 @@ def ring_xz(points: Sequence[tuple[float, float]], y: float = 0.0) -> np.ndarray
     """A ring in the plane y = ``y`` from (x, z) points, ``(N, 3)``."""
     xz = np.asarray(points, 'd')
     return np.column_stack([xz[:, 0], np.full(len(xz), y), xz[:, 1]])
+
+
+def cylinder(radius: float, height: float, sides: int = 16, top_radius: Optional[float] = None, repeat: float = 1.0,
+             caps: bool = True, y0: float = 0.0, bevel: float = 0.0) -> Geometry:
+    """A cylinder, or a cone frustum where ``top_radius`` differs, standing on y = ``y0``, capped unless ``caps`` is false.
+
+    ``bevel`` rounds both rims with a chamfer of that size.
+    """
+    top = radius if top_radius is None else top_radius
+    profile: list[tuple[float, float]] = []
+    if caps:
+        profile.append((0.0, y0))
+    if bevel > 0.0 and caps:
+        profile += [(radius - bevel, y0), (radius, y0 + bevel), (top, y0 + height - bevel), (max(top - bevel, 0.0), y0 + height)]
+    else:
+        profile += [(radius, y0), (top, y0 + height)]
+    if caps:
+        profile.append((0.0, y0 + height))
+    sharp = list(range(1, len(profile) - 1)) if caps else []
+    return revolve(profile, sides, repeat, sharp=sharp)
+
+
+def bar(start: Sequence[float], end: Sequence[float], radius: float, sides: int = 8, repeat: float = 1.0,
+        end_radius: Optional[float] = None, caps: bool = True) -> Geometry:
+    """A round bar from ``start`` to ``end``, tapering to ``end_radius`` where one is given."""
+    a, b = np.asarray(start, 'd'), np.asarray(end, 'd')
+    length = float(np.linalg.norm(b - a))
+    along = (b - a) / max(length, 1e-12)
+    rotation = _align_y(along)
+    geometry = cylinder(radius, length, sides, end_radius, repeat, caps)
+    return transformed(geometry, _rigid(rotation, a))
+
+
+def _align_y(direction: np.ndarray) -> np.ndarray:
+    """The rotation matrix taking +y to ``direction``."""
+    y = np.array([0.0, 1.0, 0.0])
+    cross = np.cross(y, direction)
+    dot = float(np.dot(y, direction))
+    if np.linalg.norm(cross) < 1e-9:
+        return np.eye(3) if dot > 0 else np.diag([1.0, -1.0, 1.0])
+    return rotation_matrix(cross, math.acos(max(-1.0, min(1.0, dot))))
+
+
+def _rigid(rotation: np.ndarray, translation: np.ndarray) -> np.ndarray:
+    matrix = np.eye(4)
+    matrix[:3, :3] = rotation
+    matrix[:3, 3] = translation
+    return matrix
+
+
+def beam(start: Sequence[float], end: Sequence[float], width: float, depth: float, radius: float = 0.0,
+         repeat: float = 1.0, up: Sequence[float] = (0.0, 1.0, 0.0)) -> Geometry:
+    """A rectangular bar from ``start`` to ``end``, ``width`` across and ``depth`` through, whose width runs across ``up``."""
+    a, b = np.asarray(start, 'd'), np.asarray(end, 'd')
+    length = float(np.linalg.norm(b - a))
+    along = (b - a) / max(length, 1e-12)
+    side = np.cross(np.asarray(up, 'd'), along)
+    if np.linalg.norm(side) < 1e-9:
+        side = np.cross((1.0, 0.0, 0.0), along)
+    side /= np.linalg.norm(side)
+    third = np.cross(along, side)
+    rotation = np.stack([side, third, along], axis=1)
+    geometry = box((width, depth, length), radius, repeat)
+    return transformed(geometry, _rigid(rotation, (a + b) / 2.0))
+
+
+def bezier(points: Sequence[Sequence[float]], count: int = 16) -> np.ndarray:
+    """``count`` points along the Bezier curve of any order through the control ``points``."""
+    control = np.asarray(points, 'd')
+    t = np.linspace(0.0, 1.0, count)[:, None]
+    layers = [control[i][None, :] * np.ones((count, 1)) for i in range(len(control))]
+    while len(layers) > 1:
+        layers = [layers[i] * (1 - t) + layers[i + 1] * t for i in range(len(layers) - 1)]
+    return np.asarray(layers[0])
+
+
+def catenary(start: Sequence[float], end: Sequence[float], sag: float, count: int = 20) -> np.ndarray:
+    """``count`` points of a hanging wire from ``start`` to ``end`` that droops ``sag`` metres below the chord at its middle (a parabola, the same to a fraction of a percent for the sags a span has)."""
+    a, b = np.asarray(start, 'd'), np.asarray(end, 'd')
+    t = np.linspace(0.0, 1.0, count)[:, None]
+    return np.asarray(a + (b - a) * t - np.array([0.0, 1.0, 0.0]) * 4.0 * sag * t * (1.0 - t))
 
 
 def from_mesh(mesh: Any, repeat: float = 1.0) -> Geometry:

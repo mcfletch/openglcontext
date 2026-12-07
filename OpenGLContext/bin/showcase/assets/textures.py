@@ -122,10 +122,10 @@ def orange_peel_maps(size: int, colour: Sequence[float], flake: float = 0.0, see
     base = _linear(colour)
     mottle = fbm2(size, 3, 3, seed, 3)
     peel = fbm2(size, 48, 48, seed + 3, 2)
-    sparkle = (np.random.default_rng(seed + 9).random((size, size)) ** 14) * flake
-    image = base[None, None, :] * (0.97 + 0.06 * mottle)[..., None] + sparkle[..., None] * 0.35
+    sparkle = (np.random.default_rng(seed + 9).random((size, size)) ** 40) * flake
+    image = base[None, None, :] * (0.97 + 0.06 * mottle)[..., None] + sparkle[..., None] * 0.12
     rough = 0.32 + 0.05 * mottle - 0.1 * sparkle
-    return Maps(clamp01(image), clamp01(rough), np.zeros((size, size)), 0.35 * peel + 0.65 * sparkle)
+    return Maps(clamp01(image), clamp01(rough), np.zeros((size, size)), 0.5 * peel + 0.1 * sparkle)
 
 
 def painted_metal_maps(size: int, colour: Sequence[float], wear: float = 0.5, grime: float = 0.5, seed: int = 0,
