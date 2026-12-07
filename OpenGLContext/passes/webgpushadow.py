@@ -14,6 +14,8 @@ are layers of a texture of cubes, indexed by the order of the cube lights.
 """
 from __future__ import annotations
 
+import math
+
 import operator
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -440,9 +442,10 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
 def _cube(plan: ShadowPlan, node: Any, index: int, position: np.ndarray, intensity: float,
           occluders: np.ndarray) -> None:
     """Give ``node``, at ``position``, a cube: the planes fitted to the casters' distances, as the GL pass fits them."""
-    distances = np.linalg.norm(occluders - position, axis=1)
-    near = max(0.05, float(distances.min()) * 0.5)
-    far = max(near + 0.1, float(distances.max()) * 1.1)
+    between = occluders - position
+    squared = np.einsum('ij,ij->i', between, between)
+    near = max(0.05, math.sqrt(float(squared.min())) * 0.5)
+    far = max(near + 0.1, math.sqrt(float(squared.max())) * 1.1)
     projection = shadowmath.cube_projection(near, far)
     bias = shadowmath.depth_bias_terms(projection, shadowmath.light_depth_bias(node), plan.cube_resolution)
     slot = ShadowSlot(KIND_POINT, index, intensity, plan.cubes,
