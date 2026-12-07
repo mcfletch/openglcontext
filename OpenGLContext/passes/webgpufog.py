@@ -84,7 +84,7 @@ def supported(device: Device) -> bool:
     return unsupported_reason(device) is None
 
 
-def sky_for(probe: Optional[Any], walked: Any, context: Any) -> atmosphere.SkyLight:
+def sky_for(probe: Optional[Any], walked: Any) -> atmosphere.SkyLight:
     """The sky the haze is read from in a frame lit by ``probe``: its environment where it is not the studio, drawn at the bound HDRBackground's exposure.
 
     A frame with no probe, or the built-in studio, has no sky of its own and the haze takes the medium's own colour.
@@ -93,8 +93,7 @@ def sky_for(probe: Optional[Any], walked: Any, context: Any) -> atmosphere.SkyLi
         return atmosphere.NO_SKY
     path = binding.current_path([p for _n, p in walked.backgrounds])
     drawn = getattr(path[-1], 'exposure', 1.0) if path is not None and hasattr(path[-1], 'setImage') else 1.0
-    scale = float(drawn) * float(getattr(context, 'gltf_exposure', 1.0))
-    return atmosphere.sky_of(True, scale, min(atmosphere.HAZE_LOD, probe.max_lod))
+    return atmosphere.sky_of(True, float(drawn), min(atmosphere.HAZE_LOD, probe.max_lod))
 
 
 def plan_for(context: Any, device: Device, walked: Any, rows: np.ndarray, headlight: bool, casting: int,

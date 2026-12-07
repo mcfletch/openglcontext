@@ -286,3 +286,34 @@ class TestTheScatterOfALight:
     def test_a_light_that_is_off_has_the_ray_to_itself(self):
         assert not atmosphere.light_scatter(point_row((0.0, 0.0, -5.0), intensity=0.0), direction=looking(0.0, 0.0, -1.0), end=20.0, atmosphere=THIN,
                                             anisotropy=0.0, eye_to_world=np.identity(4)).any()
+
+
+class TestTheSkyAFrameHas:
+
+    @staticmethod
+    def walked(*backgrounds):
+        from types import SimpleNamespace  # noqa: PLC0415 kept with its use
+
+        from vrml.vrml97 import nodepath  # noqa: PLC0415 kept with its use
+
+        return SimpleNamespace(backgrounds=[(each, nodepath.NodePath([each])) for each in backgrounds])
+
+    @staticmethod
+    def probe(studio=False):
+        from types import SimpleNamespace  # noqa: PLC0415 kept with its use
+
+        return SimpleNamespace(studio=studio, max_lod=4.0)
+
+    def test_a_frame_with_no_probe_or_the_studio_has_no_sky_of_its_own(self):
+        from OpenGLContext.passes import webgpufog  # noqa: PLC0415 kept with its use
+
+        assert webgpufog.sky_for(None, self.walked()) == atmosphere.NO_SKY
+        assert webgpufog.sky_for(self.probe(studio=True), self.walked()) == atmosphere.NO_SKY
+
+    def test_the_sky_is_drawn_at_the_exposure_of_the_bound_panorama(self):
+        from OpenGLContext.passes import webgpufog  # noqa: PLC0415 kept with its use
+        from OpenGLContext.scenegraph.hdrbackground import HDRBackground  # noqa: PLC0415 kept with its use
+
+        sky = webgpufog.sky_for(self.probe(), self.walked(HDRBackground(exposure=2.5)))
+        assert sky.available and sky.scale == 2.5 and sky.lod == atmosphere.HAZE_LOD
+        assert webgpufog.sky_for(self.probe(), self.walked()).scale == 1.0

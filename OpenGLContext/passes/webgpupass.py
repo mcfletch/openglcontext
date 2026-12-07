@@ -2467,7 +2467,7 @@ class WebGPUPass:
         fogged = None
         if main and not self._capturing and webgpufog.supported(device):
             fogged = webgpufog.plan_for(context, device, walked, lights, headlight, self._ray_mask, lit_exposure, model_view, projection, clip_projection,
-                                        more=emitted_rows, sky=webgpufog.sky_for(self._lit_by, walked, context), rays=self._traced)
+                                        more=emitted_rows, sky=webgpufog.sky_for(self._lit_by, walked), rays=self._traced)
         if fogged is not None:
             fog = webgpufog.NO_FOG
         shades_water = main and not self._capturing and self._water_traced and any(webgpuwater.eligible(each) for each in draws)
