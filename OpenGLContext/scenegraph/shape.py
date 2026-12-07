@@ -69,6 +69,13 @@ class Shape(basenodes.Shape):
     # extension, not X3D's.
     shadowOnly = field.newField('shadowOnly', 'SFBool', 1, False)
 
+    # Whether the shape is in the ray scene of a pass with ray queries (traced
+    # shadows, reflections, occlusion and bounce light). Clear it for a shape
+    # drawn at a level of detail chosen from the camera, whose ray-scene stand-in
+    # is a ``RayProxy``: the scene then does not change with the level. A pass
+    # without ray queries ignores it. OGLC extension, not X3D's.
+    visibleToRays = field.newField('visibleToRays', 'SFBool', 1, True)
+
     # Whether the shape is solid to physics. A shape that is drawn and walked
     # through -- the cards of grass and weeds, a banner -- leaves a scene's
     # collision mesh without it. OGLC extension, not X3D's.

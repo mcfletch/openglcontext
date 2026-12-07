@@ -1170,6 +1170,8 @@ class Walked:
     zones: list[Any] = field(default_factory=list)
     #: The paths of the scene's LOD nodes, whose levels a frame chooses before it gathers what to draw.
     levelled: list[Any] = field(default_factory=list)
+    #: The paths of the scene's ``RayProxy`` nodes, whose shapes the ray scene holds and the frame does not draw.
+    ray_proxies: list[Any] = field(default_factory=list)
     #: The layer nodes that are not geometry of a shape (a particle emitter) and have a WebGPU renderer, with their paths.
     layers: list[tuple[Any, Any]] = field(default_factory=list)
 
@@ -1224,12 +1226,12 @@ def _chooses_children(cls: type) -> bool:
 
 def _kind_of(cls: type) -> Optional[str]:
     """The list of :class:`Walked` a node of ``cls`` goes in, from the first of these it is a kind of."""
-    from OpenGLContext.scenegraph import billboard, lightgrid, lod
+    from OpenGLContext.scenegraph import billboard, lightgrid, lod, rayproxy
     from OpenGLContext.scenegraph import zone as zonenodes
     from OpenGLContext.scenegraph import fog as fognode
 
     for name, kind in (
-            ('levelled', lod.Levelled), ('local_fogs', x3dnodes.LocalFog), ('clip_planes', x3dnodes.ClipPlane), ('light_grids', lightgrid.LightGrid),
+            ('levelled', lod.Levelled), ('ray_proxies', rayproxy.RayProxy), ('local_fogs', x3dnodes.LocalFog), ('clip_planes', x3dnodes.ClipPlane), ('light_grids', lightgrid.LightGrid),
             ('billboards', billboard.Billboard), ('zones', zonenodes.Zone), ('layer_sets', x3dnodes.LayerSet),
             ('viewports', x3dnodes.X3DViewportNode), ('backgrounds', nodetypes.Background), ('fogs', fognode.Fog),
             ('viewpoints', nodetypes.Viewpoint), ('navigations', nodetypes.NavigationInfo), ('image_lights', ImageBasedLight),
