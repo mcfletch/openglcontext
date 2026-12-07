@@ -722,16 +722,27 @@ class LampTable:
         return held[1]
 
     def _same(self, lamps: Sequence[tuple[Any, Any]]) -> bool:
-        """Whether nothing the rows and places of the last frame were made from has changed: the lamps, their nodes and their paths."""
+        """Whether nothing the rows of the last frame were made from has changed but where some lamps are: the lamps, their nodes and their paths.
+
+        The places of the lamps under a transform that moved are made again, and no others.
+        """
         held = self._placed
         changes = self._changes
         if held is None or changes is None:
             return False
         moved = changes.take_moved()
-        if moved or changes.generation != held[4] or self._age >= self.REASK or len(held[0]) != len(lamps):
+        if changes.generation != held[4] or self._age >= self.REASK or len(held[0]) != len(lamps):
             return False
         if not all(a[0] is b[0] and a[1] is b[1] for a, b in zip(held[0], lamps, strict=True)):
             return False
+        if moved:
+            under = set(moved)
+            worlds = held[2].copy()
+            for index, row in held[3].items():
+                path = lamps[index][1]
+                if any(node in under for node in path):
+                    worlds[row] = path.transformMatrix()
+            self._placed = (held[0], held[1], worlds, held[3], held[4])
         self._age += 1
         return True
 
@@ -753,8 +764,8 @@ class LampTable:
 
         The second answer maps a lamp's index to its row; a lamp that is off has none.
         """
-        held = self._placed
         if self._same(lamps):
+            held = self._placed
             assert held is not None
             base, worlds, slots = held[1], held[2], held[3]
         else:

@@ -168,3 +168,34 @@ def test_a_move_writes_the_columns_of_the_entries_it_names_and_no_others():
     store.move(entries[:8], matrices)
     assert np.array_equal(store._worlds[[entry.slot for entry in entries[:8]]], np.array(matrices))
     assert np.array_equal(store._worlds[[entry.slot for entry in entries[8:]]], others)
+
+
+def glowing(count=6, glowers=(1, 4)):
+    store = webgpustore.StaticStore()
+    found = []
+    for number in range(count):
+        tail = np.zeros(webgpustore.TAIL_FLOATS, np.float32)
+        if number in glowers:
+            tail[4:7] = (5.0, 4.0, 3.0)
+        shape = Shape()
+        found.append((shape, store.hold(shape, Static(tail.tobytes(), Mesh(3, 0, 0)), place(float(number)), ('page', 0))))
+    return store, found
+
+
+def test_the_lights_of_a_moved_shape_are_where_it_went_and_those_of_the_others_are_made_once(monkeypatch):
+    store, found = glowing()
+    entries = [entry for _shape, entry in found]
+    assert len(store.emitters(1.0)) == 2
+    made = []
+    original = webgpustore.StaticStore._emitters_of
+    monkeypatch.setattr(webgpustore.StaticStore, '_emitters_of', lambda self, chosen, threshold: made.append(len(chosen)) or original(self, chosen, threshold))
+    store.move([entries[1]], [place(20.0)])
+    lights = store.emitters(1.0)
+    assert len(lights) == 2 and sorted(float(each) for each in lights.position[:, 0]) == pytest.approx([4.0, 20.0])
+    assert made == [5, 1]
+    store.move([entries[1]], [place(30.0)])
+    lights = store.emitters(1.0)
+    assert sorted(float(each) for each in lights.position[:, 0]) == pytest.approx([4.0, 30.0])
+    assert made == [5, 1, 1]
+    store.emitters(1.0)
+    assert made == [5, 1, 1]
