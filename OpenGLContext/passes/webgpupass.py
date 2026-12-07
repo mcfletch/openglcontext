@@ -887,14 +887,24 @@ def _reflected(plan: '_Planned', states: webgpustate.StateTable, stored: bool = 
 
 
 def _glowing(draws: Iterable['_Draw'], threshold: float) -> Optional[webgpuemitters.Emitters]:
-    """The lights of the meshes among ``draws`` that glow: each opaque triangle mesh that is not posed or waved, whose emissive colour has a channel of at least ``threshold``."""
+    """The lights of the meshes among ``draws`` that glow: each opaque triangle mesh that is not posed or waved, whose emissive colour has a channel of at least ``threshold``.
+
+    The emissive colours of the draws are read from their tails together, so that a frame of ten thousand draws makes a light only for the few that glow.
+    """
+    eligible = [draw for draw in draws
+                if draw.kind == 'mesh' and not (draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None or draw.shadow_only)]
+    if not eligible:
+        return None
+    tails = [draw.tail for draw in eligible]
+    if len({len(tail) for tail in tails}) == 1 and len(tails[0]) >= 28:
+        rows = np.frombuffer(b''.join(tails), np.float32).reshape(len(tails), -1)
+        glowing = np.flatnonzero(rows[:, 4:7].max(axis=1) >= threshold)
+    else:
+        glowing = np.flatnonzero([np.frombuffer(tail, np.float32, 3, 16).max() >= threshold for tail in tails])
     found: list[tuple[Any, np.ndarray, np.ndarray]] = []
-    for draw in draws:
-        if draw.kind != 'mesh' or draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None or draw.shadow_only:
-            continue
+    for number in glowing:
+        draw = eligible[int(number)]
         emissive = np.frombuffer(draw.tail, np.float32, 3, 16)
-        if emissive.max() < threshold:
-            continue
         for world in _placed_worlds(draw):
             found.append((draw.mesh, world, emissive))
     if not found:
