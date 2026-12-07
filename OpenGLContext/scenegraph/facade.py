@@ -499,7 +499,7 @@ class FacadeKit:
 
         ``parapet`` scales the wall's height (0 for none) and ``plant`` the amount of plant: boxes of air handling, a stair or lift penthouse, a
         water tank on a stand, vents and an antenna mast.  Heights are metres above the roof surface ``y``.  At ``detail`` -1 the parapet is the
-        outward faces of its four walls and the plant is its boxes alone; the draws taken from ``rng`` are the same at every detail.
+        outward faces of its four walls and the plant leaves out its vents and the thin parts of its boxes, tanks and masts; the draws taken from ``rng`` are the same at every detail.
         """
         cx, cz = centre
         w, d = size
@@ -533,15 +533,15 @@ class FacadeKit:
                     for lx in (-0.7, 0.7):
                         for lz in (-0.7, 0.7):
                             self._world_box(x + lx, y, z + lz, 0.1, 1.8, 0.1, 'metal')
-                    self._prism(x, y + 1.8, z, radius, height, 10, 'plant')
+                self._prism(x, y + 1.8, z, radius, height, 10 if not flat else 6, 'plant')
             elif kind < 0.92:
                 vent = 0.18 + 0.1 * rng.random(), 0.8 + 0.8 * rng.random()
                 if not flat:
                     self._prism(x, y, z, vent[0], vent[1], 8, 'metal')
             else:
                 height = 5.0 + 6.0 * rng.random()
+                self._world_box(x, y, z, 0.1, height, 0.1, 'metal')
                 if not flat:
-                    self._world_box(x, y, z, 0.1, height, 0.1, 'metal')
                     self._world_box(x, y + height * 0.8, z, 0.9, 0.05, 0.05, 'metal')
 
     def _world_box(self, x: float, y: float, z: float, sx: float, sy: float, sz: float, role: str) -> None:
