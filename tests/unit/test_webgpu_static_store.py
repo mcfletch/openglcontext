@@ -256,19 +256,21 @@ def test_a_shape_moved_is_placed_from_its_transform_and_one_changed_is_asked_for
         assert asks(context, store, 4) <= 9
 
 
-def test_the_picture_that_arrives_late_is_found_within_the_frames_between_asks():
-    from OpenGLContext.passes.webgpupass import _Settled
+def test_a_picture_that_arrives_in_a_texture_is_drawn_by_the_next_frame():
+    from PIL import Image
 
-    texture = basenodes.PixelTexture()
+    texture = basenodes.ImageTexture()
     appearance = basenodes.Appearance(material=PhysicalMaterial(baseColor=(1.0, 1.0, 1.0), roughness=0.9, metallic=0.0), texture=texture)
     shape = basenodes.Shape(geometry=triangle(0.0, 0.0), appearance=appearance)
     with scene_context([scenes.sun(), shape], size=SIZE, api='vulkan', software=True, ibl='off') as context:
         drawn(context, 3)
         store = webgpu_pass(context)._store
-        texture.image = [1, 1, 3, 0xFF0000]
-        for _ in range(_Settled.REASK + 2):
-            picture = drawn(context, 1)
-        assert picture[..., 0].max() > 100 and picture[..., 2].max() < 60
+        picture = Image.new('RGB', (2, 2), (255, 0, 0))
+        picture.info['url'] = 'memory:arriving-picture'
+        # a loader thread leaves the picture in the node and sends no signal
+        texture.__dict__[' image'] = picture
+        shown = drawn(context, 1)
+        assert shown[..., 0].max() > 100 and shown[..., 2].max() < 60
         assert store.find(shape) is not None
 
 
