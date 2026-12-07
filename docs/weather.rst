@@ -46,7 +46,8 @@ The node
      - The share of the ground that faces up that stands in puddles, 0 to 1. About a fifth of it at 0.25, a half at 0.5, most of it at 1.
    * - ``rainIntensity``
      - SFFloat, 0
-     - How hard it rains, 0 to 1. 1 draws 16,384 streaks; the rings on the puddles are as many as the rain, and none without it.
+     - How hard it rains, 0 to 1. 1 draws 16,384 streaks in the near box and as many in the far box; the rings on the puddles are as many
+       as the rain, and none without it.
    * - ``windDirection``, ``windSpeed``
      - SFVec3f ``1 0 0``, SFFloat 0
      - The wind's direction (its vertical part is dropped) and speed in metres a second. Rain drifts at nine tenths of the wind's speed.
@@ -58,7 +59,8 @@ The node
      - How fast a drop falls in still air, in metres a second, and the length of a streak in metres.
    * - ``rainRadius``
      - SFFloat, 14
-     - Half the side, in metres, of the box of rain that follows the camera. Streaks fade out over the outer third of it.
+     - Half the side, in metres, of the near box of rain that follows the camera. Streaks fade out over the outer third of it. The far box is
+       3.2 times as wide.
    * - ``puddleScale``
      - SFFloat, 3.5
      - About how far apart puddles are, in metres.
@@ -119,15 +121,23 @@ field of ``PhysicalMaterial``; X3D Phong materials and unlit materials are not w
 Rain
 ----
 
-The streaks are one instanced draw of ``rainIntensity`` times 16,384 quads (``shaders/slang/rain.slang``,
+The streaks are one instanced draw of twice ``rainIntensity`` times 16,384 quads (``shaders/slang/rain.slang``,
 ``passes/webgpurain.py``). Each drop's place in the world is a function of its number and the clock, so the draw has no vertex
-buffer and the cost does not depend on the scene. The drops fall through a box of ``2 * rainRadius`` metres a side about the
-camera and wrap from one face to the opposite, so they stand still in the world as the camera moves through them.
+buffer and the cost does not depend on the scene. The drops fall through two boxes about the camera: the near box of ``2 * rainRadius``
+metres a side, and a far box 3.2 times as wide with as many drops, whose drops fade in over the outer third of the near box as
+the near box's fade out. Each box wraps a drop from one face to the opposite, so the drops stand still in the world as the camera moves
+through them. At the default ``rainRadius`` of 14 metres rain falls to 45 metres from the eye.
+
+On the screen a streak is never less than 1.1 pixels wide or 6 pixels long: a streak at a distance is thickened and lengthened to those, and
+keeps at least 0.3 of the light of a pixel (``streak_extent``), because a drop thinner than a pixel is blurred by its fall and by the exposure
+and reads where its geometric coverage of the pixel would not. Sizes are in pixels of the frame being drawn, so a frame drawn at 1080p and
+upscaled has the streaks of 1080p.
 
 A streak is lit where it is by the eight strongest of the frame's lamps (the lights of emissive shapes are not among them), by each light's colour, intensity, distance and cone, and
-scatters forward: it is brightest with the light behind it. The sky's light on it is faint. So a streak shows in a lamp's light and
-is lost against a dark sky. Streaks are added to the frame, tested against the scene's depth, and are never less than a pixel across
-(a thinner streak gives up the light of the width it lacks). They fade in between 0.4 and 2.5 metres from the eye.
+scatters forward in a lobe that is eight times a lamp's side scatter when the lamp is in front of the streak: it is brightest with the light behind it. The sky's light on it is faint. So a streak shows in a lamp's light and
+is lost against a dark sky. Streaks are added to the frame and tested against the scene's depth. They fade in between 0.4 and 2.5 metres from the eye. The
+volumetric fog (:ref:`vulkan-volumetric-fog`) is applied to the frame after the rain, by the depth of the surface behind each pixel, so
+a streak in front of a surface is hazed as the surface is.
 
 Rain is not shadowed and does not stop at a roof: it falls under a canopy. Wetness and puddles are not either: a surface under
 a canopy is as wet as one beside it, unless its material is not ``wettable``.
