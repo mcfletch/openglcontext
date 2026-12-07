@@ -783,9 +783,12 @@ and drawn as multi-draws: one call for each page of the shared mesh pool, set of
 samplers and winding, whose matrices, instance records and indirect records are made
 over the whole column at once, in the native loop of ``native/render_core`` where it is
 installed (``OPENGLCONTEXT_NATIVE=off`` uses NumPy).  The native loop also records the
-binds and draws of a pass's runs into the command buffer, and fits the cascades of a
+binds and draws of a pass's runs into the command buffer, fits the cascades of a
 directional light's shadow maps (``native/render_core/src/shadow.rs``, the arithmetic of
-``passes/shadowmath.py``), which every graphics API's shadow planning calls.
+``passes/shadowmath.py``), which every graphics API's shadow planning calls, and lists the lights
+that cover each tile of a view with many lights (``native/render_core/src/lights.rs``, the
+arithmetic of ``bin_rows`` in ``passes/webgpulights.py``: 395 lights over 8160 tiles take
+0.3 ms where NumPy takes 6.4).
 
 The native loop is the Rust crate ``native/render_core`` (``opengl_render_core``).  It is installed with
 ``pip install ./native/render_core`` where a Rust toolchain (``rustup``) is present, which builds it with ``maturin``; a
