@@ -57,11 +57,12 @@ class Showcase:
         'p': 'change the prices on the totem',
     }
 
-    def __init__(self, detail: float = 1.0, seed: int = 1, *, towers: int = 14) -> None:
+    def __init__(self, detail: float = 1.0, seed: int = 1, *, towers: int = 14, traffic: bool = True) -> None:
         from OpenGLContext.scenegraph.hdrbackground import HDRBackground
 
         self.detail = detail
         self.seed = seed
+        self.traffic = traffic
         self.m = Materials()
         self.rng = np.random.default_rng(seed)
         self.weather = Weather(wetness=0.5, puddles=0.18, rainIntensity=0.0, windDirection=(1.0, 0.0, 0.3), windSpeed=2.0, clock=-1.0)
@@ -113,6 +114,7 @@ class Showcase:
     def _place(self, asset: Any, x: float, z: float, yaw: float = 0.0, y: float | None = None) -> Any:
         asset.translation = (x, layout.ground_height(x, z) if y is None else y, z)
         asset.rotation = _yaw(yaw)
+        self._pool(asset)
         self.children.append(asset)
         return asset
 
@@ -141,8 +143,9 @@ class Showcase:
         self._place(cars.car('police', paint='#e8e8ec', seed=4), -32.0, layout.KERB_FAR - 0.9, -math.pi / 2, y=layout.ROAD_FLOOR)
         self._place(cars.car('sedan', paint='#2a3f7a', seed=5), 24.0, layout.KERB_FAR - 0.9, math.pi / 2, y=layout.ROAD_FLOOR)
         self._place(cars.car('suv', paint='#d8d8d0', seed=6, lights_on=False), -54.0, layout.KERB_FAR - 0.9, -math.pi / 2, y=layout.ROAD_FLOOR)
-        self._drive(cars.car('suv', paint='#b81e2d', seed=7), 13.6, 90.0, -90.0, 46.0)
-        self._drive(cars.car('sedan', paint='#d9b020', seed=8), 18.3, -90.0, 90.0, 52.0)
+        if self.traffic:
+            self._drive(cars.car('suv', paint='#b81e2d', seed=7), 13.6, 90.0, -90.0, 46.0)
+            self._drive(cars.car('sedan', paint='#d9b020', seed=8), 18.3, -90.0, 90.0, 52.0)
 
         # people and a dog
         for seed, pose, x, z, yaw in ((1, 'stand', -5.6, -2.6, math.pi), (2, 'wait', -20.5, 4.2, 0.4), (3, 'sit', -25.0, layout.KERB_NEAR - 0.3, math.pi),
@@ -197,6 +200,7 @@ class Showcase:
         car.translation = (x_from, y, lane_z)
         clock = basenodes.TimeSensor(cycleInterval=seconds, loop=True)
         mover = basenodes.PositionInterpolator(key=[0.0, 1.0], keyValue=[(x_from, y, lane_z), (x_to, y, lane_z)])
+        self._pool(car, moving=True)
         self.routes += [(clock, 'fraction_changed', mover, 'set_fraction'), (mover, 'value_changed', car, 'set_translation')]
         self.children += [car, clock, mover]
         self.moving = getattr(self, 'moving', []) + [car]
@@ -235,6 +239,21 @@ class Showcase:
                                                np.asarray(colours), threshold)
             emitted = 0 if found is None else len(found.position)
         return {'nodes': len(nodes), 'emissive shapes': len(centres), 'emissive lights': emitted, 'total': len(nodes) + emitted}
+
+    @staticmethod
+    def _pool(node: Any, *, moving: bool = False) -> None:
+        """Mark the static meshes under ``node`` as unique, which the Vulkan pass keeps in its pooled store and draws in a few calls; a
+        mesh of a ``moving`` asset is not static, so the pass draws it on its own and the settled walk of the static shapes is not undone
+        by it each frame.  The meshes of a kind and colour are shared by every asset of them, so a moving asset has a kind and colour of
+        its own."""
+        for child in getattr(node, 'children', ()) or ():
+            mesh = getattr(child, 'geometry', None)
+            if mesh is not None and hasattr(mesh, 'static'):
+                if moving:
+                    mesh.static = False
+                elif mesh.static:
+                    mesh.unique = True
+            Showcase._pool(child, moving=moving)
 
     # -- the keys -------------------------------------------------------------------
     WETNESS: ClassVar[tuple[tuple[str, float, float], ...]] = (('dry', 0.0, 0.0), ('damp', 0.5, 0.18), ('wet', 0.95, 0.6))

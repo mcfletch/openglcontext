@@ -467,7 +467,7 @@ Each frame is three passes between the lit colour and the temporal resolve
 (``shaders/slang/fog_inject.slang``, ``fog_integrate.slang``, ``fog_apply.slang``):
 
 * Each cell takes the light the medium scatters toward the eye. A light contributes its intensity and attenuation, the
-  medium's phase function and the visibility of the light from the cell, for the 16 strongest of the frame's lights
+  medium's phase function and the visibility of the light from the cell, for the 16 lights of the frame that matter most to the eye
   (rows of the light buffer of :ref:`vulkan-lights`, the lights of emissive shapes among them, except the headlight). The
   visibility is a ray from the cell to the light where the frame traces its shadows (``rayTracedShadows``), for the first
   four lights that cast or are sampled lights, and a read of the shadow maps of the lamps where it does not. A cell whose point lies behind the nearest surface of its column is sampled just in front of that surface, so
@@ -490,7 +490,8 @@ Limits:
 * The visibility of a light in the grid is that of the rays (the casters of :ref:`vulkan-ray-shadows`) or of the shadow maps,
   so a shape that neither holds casts no shaft.
 * At most 16 lights scatter and the first four that cast have their visibility read; the others scatter with none. A frame with
-  more lights scatters those of the greatest brightness times intensity.
+  more lights scatters those that matter most to the eye: each is ranked by its brightness times intensity over
+  ``1 + (d / 30)^2`` for its distance ``d`` in metres from the camera, and a directional light ranks above all.
 * Devices that run WGSL (``api='webgpu'``) draw the frame with no volumetric fog.
 
 .. _vulkan-fog-cost:

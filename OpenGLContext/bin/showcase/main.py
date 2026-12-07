@@ -39,9 +39,13 @@ def build_parser() -> Any:
     parser.add_argument('--render-scale', type=float, default=1.0, metavar='SCALE', help='the fraction of the window a taau frame is drawn at, 0.5 to 1.0')
     parser.add_argument('--taa', choices=('taa', 'taau', 'off'), default='taau', help='temporal anti-aliasing to start with')
     parser.add_argument('--path', choices=sorted(PATHS.values()), help='play a camera path from the start')
+    parser.add_argument('--loop', action='store_true', help='play the camera path again when it ends')
     parser.add_argument('--at', metavar='PATH:SECONDS', help='hold the camera at a time of a path, for a still, e.g. hero:6')
     parser.add_argument('--detail', type=float, default=1.0, help='the scale of the generated maps; under 1 builds faster')
     parser.add_argument('--no-rays', action='store_true', help='start with no traced shadows, reflections or occlusion')
+    parser.add_argument('--no-emissive', action='store_true', help='start with emissive shapes giving no light')
+    parser.add_argument('--no-weather', action='store_true', help='start without the weather option')
+    parser.add_argument('--no-traffic', action='store_true', help='leave out the cars that drive the road')
     parser.add_argument('--no-fog', action='store_true', help='start with no volumetric fog')
     parser.add_argument('--fog-density', type=float, default=1.0, help='a scale on the haze\'s extinction')
     parser.add_argument('--exposure', type=float, default=0.8, help='the exposure the frame is tone mapped at')
@@ -58,16 +62,19 @@ def arguments(argv: Optional[list[str]] = None) -> Any:
 
 def definition_fields(options: Any) -> dict[str, Any]:
     """The context definition fields the command line asks for; the ray, fog and weather options need ``api='vulkan'``."""
-    from OpenGLContext import apioption  # noqa: PLC0415 kept with the command line
+    from OpenGLContext import apioption, renderoptions  # noqa: PLC0415 kept with the command line
 
     api = options.api or 'vulkan'
     fields: dict[str, Any] = dict(
         temporalAA=options.taa, renderScale=options.render_scale, bloom=True, ibl='full', iblIntensity=0.25, exposure=options.exposure, shadowCascades=2,
-        emissiveLights=True, emissiveLightThreshold=3.0, weather=True, ambientOcclusion='gtao', volumetricFog=not options.no_fog,
+        emissiveLights=not options.no_emissive, emissiveLightThreshold=3.0, weather=not options.no_weather, ambientOcclusion='gtao', volumetricFog=not options.no_fog,
         volumetricFogRange=220.0, volumetricFogDensity=options.fog_density)
     if not options.no_rays:
         fields.update(rayTracedShadows=True, rayTracedReflections=True, rayTracedOcclusion=True)
     fields.update(apioption.definition_fields(api))
+    if renderoptions.env_text('OPENGLCONTEXT_BACKEND').strip():
+        # a run that names its window system (the offscreen 'vulkan' one, say) is not given a GLFW window over it
+        fields.pop('windowsystem', None)
     return fields
 
 
@@ -92,7 +99,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         renderer = 'pbr'
 
         def OnInit(self) -> None:
-            self.showcase = Showcase(options.detail)
+            self.showcase = Showcase(options.detail, traffic=not options.no_traffic)
             self.sg = basenodes.sceneGraph(children=self.showcase.children)
             for route in self.showcase.routes:
                 self.sg.addRoute(*route)
@@ -136,7 +143,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                 path = self.paths[self.playing]
                 self._pose(path, now - self.started)
                 if now - self.started > path.duration:
-                    self.playing = None
+                    if options.loop:
+                        self.started = now
+                    else:
+                        self.playing = None
                 self.triggerRedraw(True)
                 return 1
             return 0

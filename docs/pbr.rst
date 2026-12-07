@@ -803,6 +803,12 @@ and the spotlight's shadow stays visible. A scene with no lights is lit by the
 studio and the default headlight alone, and the studio keeps its full strength.
 An environment the scene supplies -- an ``HDRBackground``, an
 ``ImageBasedLight`` or a glTF image-based light -- lights at its own strength.
+:func:`OpenGLContext.scenegraph.dusksky.dusk_panorama` paints a sky for an ``HDRBackground`` in code: an equirectangular
+float image in linear radiance, with a graded dusk (indigo overhead, purple through the middle, a pink and orange glow about the
+point where the sun went down, with values above 1 there), cloud lit from below and, as ``night`` goes from 0 to 1, a darker sky with
+stars. ``HDRBackground(image=dusk_panorama(2048, night=0.0))`` draws it and lights the scene with it; ``setImage`` with another
+panorama changes the time of day. ``brightness`` scales the sky, and the same ``seed`` makes the same sky.
+
 Three environment variables adjust the built-in one:
 
 - ``OPENGLCONTEXT_IBL_INTENSITY`` - scales the environment and ambient

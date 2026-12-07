@@ -28,12 +28,13 @@ def _t(point: Vec) -> tuple[float, float, float]:
 
 
 def static_shape(geometry: Geometry, material: Any, *, cast_shadow: bool = True, name: str | None = None) -> Any:
-    """A ``Shape`` of ``geometry`` in ``material`` that the pass pools: a static mesh, at the origin of its parent."""
+    """A ``Shape`` of ``geometry`` in ``material`` that the pass pools: a static, unique mesh (nothing else repeats it, so the pass keys it by
+    node and does not hash its arrays), at the origin of its parent."""
     from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 
     look = basenodes.Appearance(material=material)
     mesh = PBRMesh(positions=geometry.positions, normals=geometry.normals, texcoords=geometry.texcoords, tangents=geometry.tangents,
-                   indices=geometry.indices, appearance=look)
+                   indices=geometry.indices, appearance=look, unique=True)
     mesh.static = True
     shape = basenodes.Shape(geometry=mesh, appearance=look)
     if not cast_shadow:

@@ -307,6 +307,33 @@ provider. A ``FontStyle3D`` whose ``format`` is left at its default,
 ``"solid"``, then resolves to it; a ``FontStyle`` asks for it with
 ``format = "solid"``.
 
+.. _text-channel-letters:
+
+Channel letters
+---------------
+
+:func:`OpenGLContext.scenegraph.lettering.channel_letters` builds a line of text as geometry for a sign, from a TrueType
+face's outlines, and returns the front face, the walls and the back as separate
+:class:`~OpenGLContext.scenegraph.surfaces.Geometry`, so a sign gives the face an emissive acrylic material and the walls a
+painted or chromed metal one, as a channel letter has. It is independent of ``Text`` and its providers: the arrays are NumPy
+and nothing is drawn until a shape wears them.
+
+.. code-block:: python
+
+   from OpenGLContext.scenegraph import lettering, surfaces
+   from OpenGLContext.bin.showcase import build
+
+   word = lettering.channel_letters('ORRIN', height=0.6, depth=0.2)      # capitals 0.6 m tall, letters 0.2 m deep
+   face = build.static_shape(word.face, lit_acrylic)
+   returns = build.static_shape(word.walls, chrome)
+
+The letters face +z, with the baseline at ``y = 0`` and the line centred on ``x = 0`` (``justify='BEGIN'`` and ``'END'`` set
+the left and right edges there instead). The front face is at ``z = depth / 2``. ``tracking`` is the space between letters in
+units of the height, ``steps`` the segments each curve of an outline is cut into, and ``smooth`` the angle under which the wall of
+a curve is shaded as one surface so that a bend has no facets and a corner stays sharp. Letters with openings (O, A, B) are
+tessellated with their counters open. ``lettering.extrude_outline(outline, depth, holes=...)`` extrudes any outline the same way,
+for the board an arrow or a shield is cut from. ``find_font()`` names a bold sans-serif face, or the one given.
+
 Colour and anti-aliasing
 ------------------------
 
