@@ -293,6 +293,11 @@ is what a ray finds.
 * A ray that leaves the scene keeps the environment the reflecting surface was
   lit with, which ambient occlusion then leaves as it is.
 * A surface reflects with or without an environment light.
+* A clear-coated surface (or one under a film of rain) is traced as one lobe of its two layers: the weight a ray's radiance is
+  multiplied by is the base layer's, attenuated by the coat, plus the coat's Fresnel reflectance, and the roughness the ray is
+  sampled with is the base's and the coat's by the share each reflects. A mirror coat over a rough base is traced as the mirror it is,
+  so a ray that meets a surface and a ray that leaves the scene give the surface the same reflectance, and ``ssrMaxRoughness`` limits
+  the lobe and not the base alone.
 
 Limits of a hit that is shaded where the ray meets it:
 
