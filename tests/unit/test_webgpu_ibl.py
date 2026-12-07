@@ -376,3 +376,28 @@ class TestAdaptingToTheFrameRate:
         context._webgpuPass._ibl_controller = None
         rates['fps'] = 5.0
         assert [self.mode_of(context) for _ in range(40)] == [2] * 40
+
+
+class TestTheMeanRadiance:
+
+    def test_an_even_panorama_has_its_own_radiance(self):
+        even = np.full((16, 32, 3), (0.4, 0.2, 0.1), np.float32)
+        source = probes.EnvironmentSource('equirect', ('equirect', 91), even)
+        assert probes.mean_radiance(source) == pytest.approx((0.4, 0.2, 0.1))
+
+    def test_the_rows_are_weighted_by_the_solid_angle_they_cover(self):
+        picture = np.zeros((16, 8, 3), np.float32)
+        picture[0] = 10.0
+        source = probes.EnvironmentSource('equirect', ('equirect', 92), picture)
+        assert 0.0 < probes.mean_radiance(source)[0] < 10.0 / 16.0
+
+    def test_the_mean_is_kept_while_the_panorama_is_the_same_and_made_again_for_another(self):
+        first = np.full((8, 8, 3), 1.0, np.float32)
+        source = probes.EnvironmentSource('equirect', ('equirect', 93), first)
+        assert probes.mean_radiance(source) == pytest.approx((1.0, 1.0, 1.0))
+        second = probes.EnvironmentSource('equirect', ('equirect', 93), first * 3.0)
+        assert probes.mean_radiance(second) == pytest.approx((3.0, 3.0, 3.0))
+
+    def test_no_panorama_has_no_mean(self):
+        assert probes.mean_radiance(None) == (0.0, 0.0, 0.0)
+        assert probes.mean_radiance(probes.EnvironmentSource('studio', ('studio',))) == (0.0, 0.0, 0.0)

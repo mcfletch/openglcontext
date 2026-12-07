@@ -46,7 +46,7 @@ The node
      - The share of the ground that faces up that stands in puddles, 0 to 1. About a fifth of it at 0.25, a half at 0.5, most of it at 1.
    * - ``rainIntensity``
      - SFFloat, 0
-     - How hard it rains, 0 to 1. 1 draws 16,384 streaks in the near box and as many in the far box; the rings on the puddles are as many
+     - How hard it rains, 0 to 1. 1 draws 16,384 streaks in the near box and 49,152 in the far box; the rings on the puddles are as many
        as the rain, and none without it.
    * - ``windDirection``, ``windSpeed``
      - SFVec3f ``1 0 0``, SFFloat 0
@@ -124,7 +124,7 @@ Rain
 The streaks are one instanced draw of twice ``rainIntensity`` times 16,384 quads (``shaders/slang/rain.slang``,
 ``passes/webgpurain.py``). Each drop's place in the world is a function of its number and the clock, so the draw has no vertex
 buffer and the cost does not depend on the scene. The drops fall through two boxes about the camera: the near box of ``2 * rainRadius``
-metres a side, and a far box 3.2 times as wide with as many drops, whose drops fade in over the outer third of the near box as
+metres a side, and a far box 3.2 times as wide with three times as many drops, whose drops fade in over the outer third of the near box as
 the near box's fade out. Each box wraps a drop from one face to the opposite, so the drops stand still in the world as the camera moves
 through them. At the default ``rainRadius`` of 14 metres rain falls to 45 metres from the eye.
 
