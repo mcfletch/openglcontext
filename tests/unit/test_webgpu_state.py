@@ -395,6 +395,25 @@ class TestPipelinesAreMadeForWhatTheirDrawsRead:
     def test_a_material_lit_by_x3ds_rules_keeps_the_documents_part(self):
         assert self.lit_omissions([seen_from_six(), emissive_ball()], lighting='x3d') == {frozenset({'document'})}
 
+    def test_leaving_the_unused_parts_out_changes_no_pixel(self, monkeypatch):
+        def ball(x, **fields):
+            return basenodes.Transform(translation=(x, 0, 0), children=[basenodes.Shape(
+                appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.6, 0.3, 0.2), roughness=0.4, **fields)),
+                geometry=basenodes.Sphere(radius=0.8))])
+
+        def scene():
+            return [basenodes.Viewpoint(position=(0, 0, 6), fieldOfView=0.8), basenodes.DirectionalLight(direction=(-1, -1, -1), intensity=1.5),
+                    basenodes.PointLight(location=(1, 2, 3), intensity=2.0, color=(0.4, 0.5, 1.0)),
+                    ball(-1.8), ball(0.0, clearcoat=0.8), ball(1.8, sheenColor=(0.5, 0.2, 0.2), sheenRoughness=0.5)]
+
+        with scene_context(scene(), size=(96, 96), api='webgpu', ibl='off') as context:
+            lean = drawn_image(context).astype(int)
+        monkeypatch.setattr(webgpumaterial, 'omissions', lambda mapping: 0)
+        with scene_context(scene(), size=(96, 96), api='webgpu', ibl='off') as context:
+            full = drawn_image(context).astype(int)
+        assert lean.std() > 10, 'the balls are in the picture'
+        assert np.abs(lean - full).max() <= 1
+
     def test_an_instanced_draw_reads_what_any_of_its_shapes_does(self):
         clipped = basenodes.Group(children=[x3dnodes.ClipPlane(plane=(1, 0, 0, 5)), emissive_ball(0.2)])
         balls = [emissive_ball(0.2) for _ in range(5)]
