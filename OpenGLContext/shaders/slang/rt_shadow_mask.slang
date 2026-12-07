@@ -27,6 +27,7 @@ struct MaskView {
 [[vk::binding(0, 0)]] ConstantBuffer<MaskView> mask_view;
 [[vk::binding(1, 2)]] ConstantBuffer<RayShadows> ray_shadows;
 [[vk::binding(2, 2)]] ConstantBuffer<Frame> frame;
+[[vk::binding(3, 2)]] StructuredBuffer<Light> light_list;
 
 [shader("fragment")]
 float4 mask_fragment(Screen input) : SV_Target {
@@ -39,9 +40,9 @@ float4 mask_fragment(Screen input) : SV_Target {
     // The surface is found from the depth buffer, whose precision falls with distance, so the rays start further off it there.
     float lift = max(ray_shadows.reach.x, 0.001 * -p.z);
     uint channel = 0u;
-    for (uint index = 0u; index < 8u && channel < MASKED_LIGHTS; index++) {
+    for (uint index = 0u; index < 32u && channel < MASKED_LIGHTS; index++) {
         if ((ray_shadows.casting.x & (1u << index)) == 0u) continue;
-        lit[channel] = ray_to_light(frame.lights[index], frame.eye_to_world, p, n, lift, ray_shadows.reach.y);
+        lit[channel] = ray_to_light(light_list[frame.light_info.x + index], frame.eye_to_world, p, n, lift, ray_shadows.reach.y);
         channel += 1u;
     }
     return lit;

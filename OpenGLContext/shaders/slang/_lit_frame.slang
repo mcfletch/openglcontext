@@ -23,7 +23,6 @@ static const uint FEATURE_CARDS = 32u;
 // lit by no environment is also given its reflection's weight, as GBUFFER_ONLY 2 does, with the lights kept.
 [[vk::constant_id(3)]] const uint TRACED_TERMS = 0u;
 
-static const uint MAX_LIGHTS = 8u;
 static const float PI = 3.14159265358979;
 static const float INV_PI = 0.31830988618379;
 
@@ -139,6 +138,11 @@ struct Mapping {
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> frame;
+// The frame's lights, every view's after the last's (webgpulights.py), and the tile lists of the views that have them.
+[[vk::binding(4, 0)]] StructuredBuffer<Light> light_list;
+[[vk::binding(5, 0)]] StructuredBuffer<uint> tile_lists;
+
+#include "_light_walk.slang"
 [[vk::binding(0, 1)]] ConstantBuffer<Object> object;
 [[vk::binding(1, 1)]] ConstantBuffer<Mapping> mapping;
 [[vk::binding(2, 1)]] Texture2D<float4> base_texture;

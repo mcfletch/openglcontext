@@ -149,11 +149,28 @@ class TestBlocks:
         assert tuple(head[0][:3]) == pytest.approx((0.2, 0.2, 0.2))
         assert tuple(head[1]) == (1.5, 1.0, 1.0, 1.0)
 
-    def test_more_lights_than_the_shader_holds_are_left_out(self):
-        lights = [scene.LightRecord(kind=1)] * (scene.MAX_LIGHTS + 3)
+    def test_every_light_of_the_frame_is_counted(self):
+        lights = [scene.LightRecord(kind=1)] * 300
         block = scene.pack_frame(np.eye(4), lights, (0, 0, 0), 1.0, 0, True)
         head = np.frombuffer(block[64:96], np.float32).reshape(2, 4)
-        assert head[1][3] == scene.MAX_LIGHTS
+        assert head[1][3] == 300
+
+    def test_a_frame_block_names_no_tiles_until_it_is_told_where_its_lights_are(self):
+        block = scene.pack_frame(np.eye(4), [], (0, 0, 0), 1.0, 0, True)
+        info = np.frombuffer(block, np.uint32, 4, scene.LIGHT_INFO_OFFSET)
+        assert info.tolist() == [0, scene.NO_TILES, 0, 0]
+
+    def test_a_frame_block_is_told_where_its_lights_and_their_tiles_are(self):
+        block = scene.pack_frame(np.eye(4), [], (0, 0, 0), 1.0, 0, True)
+        told = scene.with_light_info(block, 40, 330, 20)
+        assert len(told) == scene.FRAME_BYTES
+        assert np.frombuffer(told, np.uint32, 4, scene.LIGHT_INFO_OFFSET).tolist() == [40, 330, 20, 0]
+        assert told[:scene.LIGHT_INFO_OFFSET] == block[:scene.LIGHT_INFO_OFFSET]
+        assert told[scene.LIGHT_INFO_OFFSET + 16:] == block[scene.LIGHT_INFO_OFFSET + 16:]
+
+    def test_a_light_that_is_sampled_says_so_and_its_source_radius(self):
+        row = np.frombuffer(scene.LightRecord(kind=2, sampled=True, source_radius=0.3).pack(), np.float32).reshape(6, 4)[5]
+        assert row.tolist() == pytest.approx([1.57, 0.785, 1.0, 0.3])
 
 
 class TestLights:
@@ -974,3 +991,84 @@ class TestDocumentLighting:
         assert slots == {1: 0, 2: 1}
         assert len(records) == 3
         assert records[0].ambient == pytest.approx(0.7)
+
+
+class TestLampTable:
+    """The table's rows are those ``light_records`` makes of each lamp's model-view."""
+
+    @staticmethod
+    def lamps():
+        from OpenGLContext.scenegraph import nodepath
+
+        spot = basenodes.SpotLight(location=(0.0, 4.0, 0.0), direction=(0.2, -1.0, 0.1), radius=30.0, cutOffAngle=0.7, beamWidth=0.4)
+        point = basenodes.PointLight(location=(2.0, 1.0, 1.0), color=(0.3, 0.6, 1.0), intensity=4.0, radius=6.0, attenuation=(0.1, 0.0, 1.0))
+        sun = basenodes.DirectionalLight(direction=(-0.3, -1.0, -0.2), intensity=0.4, ambientIntensity=0.2)
+        off = basenodes.PointLight(on=False)
+        free = basenodes.PointLight(location=(-3.0, 2.0, -1.0), radius=float('inf'))
+        turned = basenodes.Transform(rotation=(0, 1, 0, 0.6), scale=(1.5, 1.5, 1.5), translation=(0.5, 0, 0), children=[spot, point, sun])
+        return [(node, nodepath.NodePath([turned, node])) for node in (spot, point, sun)] + [
+            (off, nodepath.NodePath([off])), (free, nodepath.NodePath([free]))]
+
+    @staticmethod
+    def view():
+        turn = np.array([[np.cos(0.4), 0, -np.sin(0.4), 0], [0, 1, 0, 0], [np.sin(0.4), 0, np.cos(0.4), 0], [0, 0, 0, 1]])
+        return turn @ np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [1.0, -2.0, -5.0, 1]])
+
+    def reference(self, lamps, view, headlight):
+        slots = {}
+        records = scene.light_records([(node, path, np.dot(np.asarray(path.transformMatrix()), view)) for node, path in lamps], headlight, slots)
+        return np.frombuffer(b''.join(each.pack() for each in records), np.float32).reshape(-1, 24), slots
+
+    @pytest.mark.parametrize('headlight', [False, True])
+    def test_the_rows_are_the_records_of_each_lamps_model_view(self, headlight):
+        lamps, view = self.lamps(), self.view()
+        rows, slots = scene.LampTable(lambda node: node).rows(lamps, headlight, view)
+        expected, expected_slots = self.reference(lamps, view, headlight)
+        assert slots == expected_slots == {0: 0, 1: 1, 2: 2, 4: 3}
+        assert rows.shape == expected.shape == (5 if headlight else 4, 24)
+        assert np.allclose(rows, expected, rtol=1e-6, atol=1e-6)
+
+    def test_a_lamp_that_moved_is_carried_to_where_it_is_with_no_new_template(self):
+        lamps = self.lamps()
+        made = []
+        table = scene.LampTable(lambda node: made.append(node) or node)
+        view = self.view()
+        before, _slots = table.rows(lamps, False, view)
+        lamps[0][1][0].translation = (5.0, 0.0, 0.0)
+        after, _slots = table.rows(lamps, False, view)
+        expected, _slots = self.reference(lamps, view, False)
+        assert np.allclose(after, expected, rtol=1e-6, atol=1e-6)
+        assert not np.allclose(after[0, 8:11], before[0, 8:11])
+
+    def test_a_field_set_makes_the_lamps_row_again(self):
+        from OpenGLContext.passes import webgpushadow
+
+        lamps, view = self.lamps(), self.view()
+        table = scene.LampTable(webgpushadow.light_token)
+        table.rows(lamps, False, view)
+        lamps[1][0].intensity = 9.0
+        rows, _slots = table.rows(lamps, False, view)
+        assert rows[1, 1] == pytest.approx(9.0)
+
+    def test_a_field_set_on_one_lamp_leaves_the_others_templates(self):
+        from OpenGLContext.passes import webgpushadow
+
+        lamps, view = self.lamps(), self.view()
+        tokens = []
+        table = scene.LampTable(lambda node: tokens.append(node) or webgpushadow.light_token(node))
+        table.rows(lamps, False, view)
+        first = webgpushadow.light_token(lamps[0][0]), webgpushadow.light_token(lamps[2][0])
+        lamps[1][0].intensity = 9.0
+        assert (webgpushadow.light_token(lamps[0][0]), webgpushadow.light_token(lamps[2][0])) == first
+
+    def test_no_lamps_make_no_rows(self):
+        rows, slots = scene.LampTable(lambda node: node).rows([], True, np.eye(4))
+        assert rows.shape == (1, 24) and not slots
+
+    def test_a_record_is_made_from_its_row(self):
+        record = scene.LightRecord(kind=3, intensity=2.0, color=(0.1, 0.2, 0.3), position=(1.0, 2.0, 3.0), direction=(0.0, -1.0, 0.0),
+                                   attenuation=(1.0, 0.5, 0.25), radius=7.0, attenuation_floor=0.5, light_range=9.0, beam_width=0.4,
+                                   cutoff_angle=0.7, ambient=0.2, sampled=True, source_radius=0.3)
+        again = scene.LightRecord.from_row(np.frombuffer(record.pack(), np.float32))
+        assert np.allclose(np.frombuffer(again.pack(), np.float32), np.frombuffer(record.pack(), np.float32))
+        assert again.sampled and again.kind == 3
