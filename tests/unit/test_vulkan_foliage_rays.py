@@ -183,3 +183,45 @@ def test_instanced_tree_meshes_stand_in_the_ray_scene():
             mapped = drawn_image(context).astype(int)
     difference = np.abs(traced - mapped).max(axis=2)
     assert (difference > 30).mean() < 0.08, (difference > 30).mean()
+
+
+def reflected_underside(transmission):
+    """The floor of a mirror seen from above and in front, with a card two units over it and the sun overhead: the mean of the floor's rows that mirror the card's underside."""
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    card = leaf_card('OPAQUE', transmission=transmission)
+    mirror = basenodes.Appearance(material=basenodes.PhysicalMaterial(baseColor=(0.9, 0.9, 0.9), metallic=1.0, roughness=0.04))
+    children = [Viewpoint(position=(0.0, 3.0, 6.0), orientation=(1.0, 0.0, 0.0, -math.radians(35.0))), NavigationInfo(headlight=False),
+                DirectionalLight(direction=(0.0, -1.0, 0.0), intensity=3.0),
+                basenodes.Transform(translation=(0.0, -0.1, 0.0), children=[basenodes.Shape(geometry=basenodes.Box(size=(20.0, 0.2, 20.0)), appearance=mirror)]), card]
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedReflections=True, rayTracedShadows=True) as context:
+        device = context.windowsystem.device
+        if not (device.ray_queries and device.texture_table_size):
+            pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
+        for _ in range(3):
+            picture = drawn_image(context)
+    return picture[40:60, 20:44].astype(float)
+
+
+def test_the_underside_of_a_leaf_that_a_reflection_shows_is_lit_by_the_sun_behind_it():
+    dull, glowing = reflected_underside(0.0), reflected_underside(0.8)
+    assert glowing[..., 1].mean() > dull[..., 1].mean() + 15, (dull.mean(axis=(0, 1)), glowing.mean(axis=(0, 1)))
+
+
+def test_the_diffuse_transmission_of_a_material_is_a_word_of_its_hit_record():
+    from OpenGLContext.passes import webgpurays
+
+    block = bytearray(webgpuscene_mapping())
+    assert webgpurays.transmission_word(bytes(block)) == 0
+    assert webgpurays.transmission_word(None) == 0
+    block[272:288] = np.array([0.5, 1.0, 0.0, 0.25], np.float32).tobytes()
+    word = webgpurays.transmission_word(bytes(block))
+    assert (word >> 24, (word >> 16) & 255, (word >> 8) & 255, word & 255) == (64, 128, 255, 0)
+
+
+def webgpuscene_mapping():
+    from OpenGLContext.passes import webgpuscene
+    from OpenGLContext.scenegraph.texturemapping import texture_mapping
+
+    return webgpuscene.mapping_bytes(texture_mapping(None, None))
