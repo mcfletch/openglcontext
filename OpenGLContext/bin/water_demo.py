@@ -39,7 +39,7 @@ MODES: tuple[str, ...] = ('off', 'taa', 'taau')
 
 #: The canal's water in a light breeze, and in wind.
 STYLES = {
-    'calm': BREEZE.varied(name='canal', amplitude=0.02, steepness=0.05, ripple=0.55, speed=0.6),
+    'calm': BREEZE.varied(name='canal', amplitude=0.03, wavelength=4.5, steepness=0.05, ripple=0.55, speed=0.6),
     'choppy': CHOPPY.varied(name='canal-chop', amplitude=0.14, wavelength=5.0, steepness=0.07, ripple=0.7, speed=1.2),
 }
 
@@ -67,7 +67,7 @@ class WaterDemo:
     def __init__(self) -> None:
         self.harbour = Harbour()
         self.style = 'calm'
-        self.sheet = water_surface(-LENGTH / 2, LENGTH / 2, -HALF_WIDTH, HALF_WIDTH, level=0.0, resolution=65, style=STYLES['calm'], on_gpu=True)
+        self.sheet = water_surface(-LENGTH / 2, LENGTH / 2, -HALF_WIDTH, HALF_WIDTH, level=0.0, resolution=161, style=STYLES['calm'], on_gpu=True)
         water = basenodes.Shape(geometry=self.sheet, appearance=self.sheet.appearance)
         self.children: list[Any] = self._build(water)
 
