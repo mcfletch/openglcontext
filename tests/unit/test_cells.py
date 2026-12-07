@@ -138,3 +138,10 @@ def test_a_proxy_holds_one_shape_of_each_key_of_the_coarsest_level_across_all_ce
 def test_a_level_that_is_not_in_the_chain_has_no_proxy():
     with pytest.raises(ValueError):
         gathered().ray_proxy(shape_of, level=3)
+
+
+def test_a_level_can_hand_over_by_the_distance_to_the_middle_of_the_cell():
+    node = gathered().nodes(shape_of, (60.0, 120.0), cull=300.0, from_centre=True)[0]
+    for distance, inside, outside in ((60.0, 0, 1), (120.0, 1, 2), (300.0, 2, lod.CULLED)):
+        assert node.levelAt(distance - 0.5, 1.0, TANGENT) == inside
+        assert node.levelAt(distance + 0.5, 1.0, TANGENT) == outside

@@ -6,9 +6,9 @@ of a cell one shape for each key (a material, a role) at each level, and the lev
 of cells outside the view and draws each cell at the level its distance asks for (:doc:`docs/lod.rst <lod>`).
 
 A level is chosen by how much of the window the cell covers, so it follows the lens: a camera that zooms keeps a finer level on screen, as the
-cell takes more pixels.  The distances the caller states are the distances at which a cell's nearest point hands over to the next level for a lens of
-``field_of_view``, which is how window pitch and sill depth are reasoned about; :meth:`CellLevels.nodes` turns each into the coverage the
-chain's node is given.
+cell takes more pixels.  The distances the caller states are the distances at which a cell hands over to the next level for a lens of
+``field_of_view``, which is how window pitch and sill depth are reasoned about, measured to the cell's nearest point or to its middle;
+:meth:`CellLevels.nodes` turns each into the coverage the chain's node is given.
 """
 from __future__ import annotations
 
@@ -63,11 +63,11 @@ class CellLevels:
         return counts
 
     def nodes(self, make_shape: Callable[[Hashable, Geometry], Any], handover: Sequence[float], *, cull: float | None = None,
-              field_of_view: float | None = None, in_rays: bool = True) -> list[Any]:
+              field_of_view: float | None = None, in_rays: bool = True, from_centre: bool = False) -> list[Any]:
         """One :class:`~OpenGLContext.scenegraph.lod.ScreenCoverageLOD` for each cell that holds geometry, in the order each cell was first added to.
 
         ``make_shape(key, geometry)`` makes the shape of a level's merged ``geometry`` of ``key``.  ``handover`` are the distances in metres, one fewer
-        than there are levels and rising, at which the nearest point of a cell stops being drawn at one level and is drawn at the next; ``cull`` is
+        than there are levels and rising, at which the nearest point of a cell (its middle where ``from_centre``) stops being drawn at one level and is drawn at the next; ``cull`` is
         the distance beyond which the last level is not drawn, None to draw it however far.  ``field_of_view`` is the vertical angle in degrees the
         distances are for (the engine's default where None).  ``in_rays`` False sets ``visibleToRays`` false on every shape, for a ray scene that holds
         :meth:`ray_proxy` in place of the chains.
@@ -81,7 +81,7 @@ class CellLevels:
         made = []
         for held in self._held.values():
             centre, radius = self._sphere(held)
-            coverage = [lod.screen_fraction(radius, d + radius, tangent) for d in distances]
+            coverage = [lod.screen_fraction(radius, d if from_centre else d + radius, tangent) for d in distances]
             coverage += [0.0] * (self.levels - len(coverage))
             groups = [basenodes.Group(children=[self._shape(make_shape, key, geometries, in_rays) for key, geometries in parts.items()]) for parts in held]
             made.append(lod.ScreenCoverageLOD(level=groups, screenCoverage=coverage, center=tuple(float(v) for v in centre), radius=float(radius)))

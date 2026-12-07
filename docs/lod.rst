@@ -374,6 +374,73 @@ In the gallery, the largest single cost is shadows, at **1.8 ms of the 4.96**,
 most of it spent gathering the shadow casters. ``--no-shadows`` raises the
 same scene from 202 to 316 frames a second.
 
+.. _lod-cells:
+
+Cells of a built-up area
+------------------------
+
+A city built as one mesh for each material is drawn whole whatever the camera sees of it: a pass cannot leave out the half that is
+behind the camera, and cannot draw the far blocks coarser than the near. ``OpenGLContext.scenegraph.cells.CellLevels`` gathers the
+geometry by square of the ground and by level of detail instead, and ``nodes()`` makes one ``ScreenCoverageLOD`` of each cell:
+
+.. code-block:: python
+
+   from OpenGLContext.scenegraph.cells import CellLevels
+
+   cells = CellLevels(size=40.0, levels=3)             # 40 m squares, three levels, finest first
+   for level, geometry in enumerate(block_at_each_level):
+       cells.add(cells.cell_of(x, z), level, 'wall', geometry)
+   chains = cells.nodes(lambda key, geometry: make_shape(key, geometry), handover=(140.0, 230.0))
+
+Each cell has one shape for each key (a material, a role) at each level, so the pass culls the cell's shapes with the view as it culls
+any static shape (a bounding sphere against the frustum) and draws the level of the chain that suits the cell's distance. The scene
+holds as many shapes as there are cells, levels and keys, and the pass draws the shapes of one level of each cell; shapes of one
+material in different cells share a draw call.
+
+``handover`` gives the distances in metres, one fewer than there are levels, at which the nearest point of a cell stops being drawn at
+one level and is drawn at the next (the middle of the cell where ``from_centre`` is true). ``cull`` is the distance beyond which the last level is not drawn, and the last level is drawn
+however far when it is left out. The distances are stated for a lens of ``field_of_view`` degrees (the engine's default of 45 where
+none is given), and a camera with a narrower lens keeps a level further out, since the cell covers more of the window. Each distance
+becomes the coverage ``radius / (distance * tan(fov / 2))`` of a sphere of the cell's radius at the distance from its middle (the distance plus the
+radius for the nearest point), which is what the node is given in ``screenCoverage``.
+
+Levels that a facade kit builds from the same draws light the same windows at each level
+(:ref:`facades-levels`). The showcase's skyline is built so: 107 cells of 150 blocks, three levels.
+
+.. _lod-warm:
+
+Every level made before it is used
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A pass makes what a level draws (its meshes on the device) in the frame that first draws it, and spreads the shapes it makes over the
+frames that follow. A level that a moving camera reaches for the first time then leaves its node empty for the frames until it is
+made. The Vulkan and WebGPU pass shows every level of every LOD node once, in turn, as it finishes making what the level before drew
+(``LevelChoice(warm=True)``), before the node chooses by distance. A scene with LOD nodes draws each of their levels in its first
+frames, and ``context.shapesPreparing()`` counts the levels still to be shown. A node that is added to the scene later is shown level
+by level when it arrives. A level that waits more than ``levelchoice.WARM_PATIENCE`` (300) frames for its meshes is left, so a shape that
+cannot be made does not keep a node from choosing. The warm-up makes every level resident, so the device holds the meshes of all the
+levels and not those of the levels in use. A held shape of a level that is not drawn is not in the frame, the ray scene or the lights of
+``emissiveLights``.
+
+.. _lod-rays:
+
+In the ray scene
+~~~~~~~~~~~~~~~~
+
+A frame that traces shadows, reflections, occlusion or bounce light places the shapes it draws in its ray scene, so a node that draws
+different levels from different cameras changes the ray scene as it does, and a level that enters it is placed after its acceleration
+structure is built. Two things hold a ray scene still while the levels change:
+
+- ``Shape.visibleToRays`` false leaves a shape out of the ray scene (an OGLC extension, true by default). A pass without ray queries
+  ignores it. A shape that casts shadows (``castShadow``) and is not visible to rays is drawn into the shadow maps, as a skinned mesh is.
+- ``OpenGLContext.scenegraph.rayproxy.RayProxy`` is a group whose shapes are in the ray scene and not in the frame, the shadow maps or the
+  bounds of the scene. A pass without ray queries draws nothing of it. Its shapes keep their materials, so a ray that hits one
+  shades it and a shape that casts casts for traced shadows.
+
+``CellLevels.nodes(..., in_rays=False)`` marks the chains' shapes not visible to rays, and ``CellLevels.ray_proxy(make_shape)`` makes the
+``RayProxy`` of one level (the coarsest by default) of every cell, merged by key. The showcase's skyline is 259,900 triangles in 76
+placements in the ray scene without them and 45,400 in 13 with them.
+
 .. _lod-authoring:
 
 Authoring a chain

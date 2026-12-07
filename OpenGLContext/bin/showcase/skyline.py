@@ -4,8 +4,10 @@ Each tower is a stack of set-back tiers whose four faces read one emissive pictu
 different brightness and fittings, the tint varying from tower to tower (:func:`~OpenGLContext.bin.showcase.textures.tower_windows`), with
 floor slabs across the faces and a parapet and plant on every roof.  The blocks between the site and the towers are built as geometry
 (:mod:`~OpenGLContext.scenegraph.facade`): walls of brick, concrete, render or curtain glazing with reveals, sills and frames round their windows,
-a lit room behind each lit window, balconies, fire escapes, set-backs and roof plant, in as much detail as the block's distance
-from the site allows.  The windows' brightness is under the emissive-light threshold, so the buildings are seen and light nothing.
+a lit room behind each lit window, balconies, fire escapes, set-backs and roof plant.  A block is built at three levels of detail
+(:data:`LEVEL_DETAILS`) and the blocks are gathered into cells of the ground (:class:`~OpenGLContext.scenegraph.cells.CellLevels`), each cell
+a :class:`~OpenGLContext.scenegraph.lod.ScreenCoverageLOD` that the render pass culls with the view and draws at the level its distance from
+the camera asks for.  The windows' brightness is under the emissive-light threshold, so the buildings are seen and light nothing.
 The same ``seed`` makes the same skyline.  No GL.
 """
 from __future__ import annotations
@@ -19,10 +21,11 @@ import numpy as np
 from OpenGLContext.bin.showcase import build, textures
 from OpenGLContext.bin.showcase.materials import DRY, emissive
 from OpenGLContext.scenegraph import interiors, surfaces
-from OpenGLContext.scenegraph.facade import FacadeKit, Face, WindowStyle
+from OpenGLContext.scenegraph.cells import CellLevels
+from OpenGLContext.scenegraph.facade import FacadeKit, Face, WindowStyle, replay
 from OpenGLContext.scenegraph.surfaces import Geometry
 
-__all__ = ['BLOCK_LOOKS', 'WALL_MATERIALS', 'BlockLook', 'Tower', 'plan_towers', 'tower_geometry', 'Skyline']
+__all__ = ['BLOCK_LOOKS', 'LEVEL_DETAILS', 'WALL_MATERIALS', 'BlockLook', 'Tower', 'plan_towers', 'tower_geometry', 'Skyline']
 
 #: Neon colours a tower's crown or edges may take, linear.
 CROWNS = ((0.1, 0.9, 0.5), (0.1, 0.75, 1.0), (1.0, 0.1, 0.55), (1.0, 0.45, 0.1), (0.7, 0.3, 1.0))
@@ -49,6 +52,9 @@ BLOCK_LOOKS: dict[str, BlockLook] = {
     'flats': BlockLook('render', 4.0, WindowStyle(pitch=3.3, width=1.5, height=1.9, sill=0.7, narrow=0.25, lit_floors=0.7, dim=0.2), 0.35, False, 1.5),
     'glazed': BlockLook('curtain', 4.0, WindowStyle(pitch=2.4, width=2.22, height=2.35, sill=0.85, reveal=0.1, narrow=0.0, frame=0.05, lit_floors=0.75, dim=0.2), 0.0, False, 1.0),
 }
+#: The facade detail (:meth:`~OpenGLContext.scenegraph.facade.FacadeKit.add_face`) of each level of a block's chain, finest first: rooms behind the windows
+#: with frames and reveals, a back wall behind each lit window, and one wall with a quad for each window in front of it.
+LEVEL_DETAILS: tuple[int, ...] = (2, 1, -1)
 #: The material of each wall look in :class:`~OpenGLContext.bin.showcase.materials.Materials`.
 WALL_MATERIALS: dict[str, str] = {'brick': 'brick', 'brick_dark': 'brick_dark', 'concrete': 'concrete_wall', 'render': 'render_warm', 'curtain': 'spandrel_glass'}
 #: Storey heights, by the look.
@@ -119,19 +125,28 @@ class Skyline:
     """The nodes of the towers, the blocks and their lamps.
 
     ``detail`` scales the resolution of the generated maps.  ``midrise`` False leaves out the row of mid-rise buildings behind the station.
-    :attr:`facades` is the :class:`~OpenGLContext.scenegraph.facade.FacadeKit` of each wall look, by the wall's material name.
+    :attr:`cells` holds the blocks' geometry by cell, level and role, and :attr:`chains` is the :class:`~OpenGLContext.scenegraph.lod.ScreenCoverageLOD`
+    of each cell, which are also in :attr:`nodes`.  The ray scene holds the blocks at their flat level, in a :class:`~OpenGLContext.scenegraph.rayproxy.RayProxy`
+    in :attr:`nodes`, and not the chains.
     """
 
-    #: A face of a block is built with rooms behind its windows within ``NEAR`` metres of the site, with a back wall behind each lit window up to ``FAR``, and with flat pictures
-    #: beyond or where it looks away from the site.
-    NEAR = 140.0
-    FAR = 230.0
+    #: The distances in metres from the camera to the middle of a cell at which the cell is drawn a level coarser than the one before:
+    #: the levels of :data:`LEVEL_DETAILS` hand over at these.
+    HANDOVER = (140.0, 230.0)
+    #: The side in metres of the squares of the ground the blocks are gathered into.
+    CELL = 40.0
+    #: A block within this many metres of the site takes the draws of its balconies and fire escapes from the seed's stream, and one beyond it has plain
+    #: walls on the faces that look away from the camera paths.  The seed makes the same blocks and windows.
+    SITE_RANGE = 230.0
 
     def __init__(self, materials: Any, detail: float = 1.0, seed: int = 2, count: int = 14, midrise: bool = True) -> None:
         self.m = materials
         self.towers = plan_towers(seed, count)
         self.nodes: list[Any] = []
-        self.facades: dict[str, FacadeKit] = {}
+        self.cells = CellLevels(self.CELL, len(LEVEL_DETAILS))
+        self.chains: list[Any] = []
+        self._kits: dict[tuple[str, tuple[int, int], int], FacadeKit] = {}
+        self._trim: list[dict[str, Geometry]] = []
         picture, self.atlas = interiors.room_atlas(8, 6, 48 if detail >= 1.0 else 24, seed)
         self._rooms_picture = picture
         self._build(seed, detail)
@@ -165,21 +180,23 @@ class Skyline:
                                tower.crown if number == len(shape) - 1 else None, tower.tint))
         return found
 
-    def _kit(self, wall: str) -> FacadeKit:
-        if wall not in self.facades:
-            self.facades[wall] = FacadeKit(self.atlas)
-        return self.facades[wall]
+    def _kit(self, wall: str, cell: tuple[int, int], level: int) -> FacadeKit:
+        """The kit of the blocks of one wall look in one cell at one level."""
+        key = (wall, cell, level)
+        if key not in self._kits:
+            self._kits[key] = FacadeKit(self.atlas)
+        return self._kits[key]
 
     def _build(self, seed: int, detail: float) -> None:
         rooftop = self.m['steel_dark']
         crown_kit = build.Kit()
         lamp = self.m.add('aircraft', emissive((1.0, 0.03, 0.02), 2.8))
         rng = np.random.default_rng(seed + 7)
-        trim = self._kit('concrete')
         slab_style = WindowStyle(tile=4.0, slab=0.3, slab_out=0.1)
         for tower in self.towers:
             base = 0.0
             tiers = self.tiers(tower)
+            trim = FacadeKit(self.atlas)
             for number, tier in enumerate(tiers):
                 sides, _roof = tower_geometry(tier)
                 self.nodes.append(build.static_shape(surfaces.moved(sides, (tier.x, base, tier.z)), self._window_material(tier, detail)))
@@ -191,6 +208,7 @@ class Skyline:
                     # a ledge where the next tier sets back
                     crown_kit.add(self.m['alu'], surfaces.moved(surfaces.block((tier.width + 1.0, 0.5, tier.depth + 1.0)), (tier.x, base + tier.height + 1.6, tier.z)))
                 base += tier.height
+            self._trim.append(trim.geometries())
             top = tiers[-1]
             height = base
             # plant on the roof, an antenna and aircraft lamps on its corners
@@ -246,45 +264,60 @@ class Skyline:
         name = names[int(rng.choice(len(names), p=weights / weights.sum()))]
         return name, BLOCK_LOOKS[name]
 
-    def _detail_at(self, x: float, z: float) -> int:
-        distance = math.hypot(x, z)
-        return 2 if distance < self.NEAR else 1 if distance < self.FAR else 0
+    def _near_site(self, x: float, z: float) -> bool:
+        """Whether ``x, z`` is within :attr:`SITE_RANGE` metres of the site."""
+        return math.hypot(x, z) < self.SITE_RANGE
 
     def add_block(self, rng: np.random.Generator, x: float, z: float, width: float, depth: float, floors: int, *, yaw: float = 0.0,
                   look: tuple[str, BlockLook] | None = None, shops: bool = False, toward: tuple[float, float] = (0.0, 0.0)) -> None:
-        """A block at ``x, z``: its faces, the set-back of a tall one, balconies and fire escapes by its look, and the plant on its roof.
+        """A block at ``x, z`` at every level of :data:`LEVEL_DETAILS`, in the cell of the ground it stands in: its faces, the set-back of a tall one,
+        balconies and fire escapes by its look, and the plant on its roof.
 
         ``shops`` makes the lowest storey of the face toward ``+z`` glazed shopfronts.  ``toward`` is where the camera paths are: a face that
-        looks away from it is built flat, and a plain wall in a block that is built flat.
+        looks away from it is built flat, and a plain wall in a block beyond :attr:`SITE_RANGE`.  The levels take the same draws, so a window
+        lit at one level is lit at the others, and ``rng`` ends where it would after a build at one level.
         """
         name, kind = look if look is not None else self._choose_look(rng)
-        kit = self._kit(kind.wall)
-        detail = self._detail_at(x, z)
+        near = self._near_site(x, z)
+        cell = self.cells.cell_of(x, z)
+        # Balconies and fire escapes of a block the stream builds none for are drawn from a stream of their own, so that they are there at the finest levels.
+        extra = int(rng.bit_generator.state['state']['state'] % (1 << 62))
+        for level, each in enumerate(replay(rng, len(LEVEL_DETAILS))):
+            self._build_block(each, np.random.default_rng(extra), self._kit(kind.wall, cell, level), LEVEL_DETAILS[level], near, name, kind,
+                              (x, z, width, depth, floors, yaw), shops, toward)
+
+    def _build_block(self, rng: np.random.Generator, extra: np.random.Generator, kit: FacadeKit, detail: int, near: bool, name: str, kind: BlockLook,
+                     plan: tuple[float, float, float, float, int, float], shops: bool, toward: tuple[float, float]) -> None:
+        """One block at one level: ``detail`` is how much of it is built, and ``near`` whether its balconies and fire escapes take their draws from ``rng`` or from ``extra``."""
+        x, z, width, depth, floors, yaw = plan
         style = kind.windows
         fh = _FLOOR_HEIGHT.get(name, 3.4)
         tiers = [(width, depth, floors)]
         if floors >= 7:
             tiers = [(width, depth, int(floors * 0.6)), (width * 0.72, depth * 0.78, floors - int(floors * 0.6))]
+        drawn = rng if near else extra
+        # what is built only near goes to a kit that is thrown away at a level too far for it, its draws taken all the same
+        decor = kit if detail >= 1 else FacadeKit(self.atlas)
         base = 0.0
         for number, (w, d, n) in enumerate(tiers):
             faces = self._faces(x, z, w, d, yaw, n, fh, base)
             for index, face in enumerate(faces):
                 away = float(np.dot(face.outward, (toward[0] - x, 0.0, toward[1] - z))) < -0.3 * max(math.hypot(toward[0] - x, toward[1] - z), 1.0)
-                if away and detail == 0:
+                if away and not near:
                     kit.add_wall(face, style)
                     continue
                 if shops and number == 0 and index == 0:
                     self._shopfront(rng, kit, face, style, detail)
                 else:
-                    kit.add_face(rng=rng, face=face, style=style, detail=0 if away else detail)
-                    kit.add_slabs(face, style)
-                    if kind.balconies and detail >= 1 and number == 0 and index % 2 == 0:
-                        kit.add_balconies(face, style, rng, kind.balconies)
-            if kind.escape and number == 0 and detail >= 1 and rng.random() < 0.5 and n >= 2:
-                side = faces[int(rng.choice([1, 3]))]
-                kit.add_fire_escape(side, side.width * (0.3 + 0.4 * rng.random()), style)
+                    kit.add_face(face, style, rng, min(detail, 0) if away else detail)
+                    kit.add_slabs(face, style, front_only=detail < 0)
+                    if kind.balconies and number == 0 and index % 2 == 0:
+                        decor.add_balconies(face, style, drawn, kind.balconies)
+            if kind.escape and number == 0 and drawn.random() < 0.5 and n >= 2:
+                side = faces[int(drawn.choice([1, 3]))]
+                decor.add_fire_escape(side, side.width * (0.3 + 0.4 * drawn.random()), style)
             top = base + n * fh
-            kit.add_roof((x, z), (w, d), top, rng, parapet=1.0, plant=1.0 if number == len(tiers) - 1 else 0.0)
+            kit.add_roof((x, z), (w, d), top, rng, parapet=1.0, plant=1.0 if number == len(tiers) - 1 else 0.0, detail=detail)
             base = top
 
     def _shopfront(self, rng: np.random.Generator, kit: FacadeKit, face: Face, style: WindowStyle, detail: int) -> None:
@@ -294,8 +327,8 @@ class Skyline:
         kit.add_face(ground, shops, rng, detail)
         upper = Face(face.a, face.b, max(face.floors - 1, 1), face.floor_height, face.base + 4.2)
         kit.add_face(upper, style, rng, detail)
-        kit.add_slabs(upper, style)
-        kit.add_slabs(ground, shops)
+        kit.add_slabs(upper, style, front_only=detail < 0)
+        kit.add_slabs(ground, shops, front_only=detail < 0)
 
     def _district(self, seed: int, detail: float, count: int = 150, midrise: bool = True) -> None:
         """Blocks between the site and the towers, 70 to 330 m out, from two storeys to ten, each of a kind with its own walls and windows; a row of
@@ -340,16 +373,28 @@ class Skyline:
                 'plant': m['steel_grey'], 'metal': m['steel_dark']}
 
     def _emit_facades(self) -> None:
-        """One shape for the walls of each look and one for every other role across the looks, in their materials."""
+        """The cells' chains, and the shapes of each tower's trim.
+
+        A shape is made for each look's wall and one for every other role across the looks, in each cell at each level.
+        """
         roles = self._materials()
-        merged: dict[str, list[Geometry]] = {role: [] for role in roles}
-        for wall, kit in self.facades.items():
-            made = kit.geometries()
-            if 'wall' in made:
-                self.nodes.append(build.static_shape(made['wall'], self.m[WALL_MATERIALS[wall]]))
-            for role in roles:
-                if role in made:
-                    merged[role].append(made[role])
-        for role, parts in merged.items():
-            if parts:
-                self.nodes.append(build.static_shape(surfaces.merge(parts), roles[role], cast_shadow=role in ('roof', 'plant', 'metal')))
+        for (wall, cell, level), kit in self._kits.items():
+            for role, geometry in kit.geometries().items():
+                self.cells.add(cell, level, 'wall:' + wall if role == 'wall' else role, geometry)
+
+        def shape_of(key: Any, geometry: Geometry, casts: bool = True) -> Any:
+            role = str(key)
+            if role.startswith('wall:'):
+                return build.static_shape(geometry, self.m[WALL_MATERIALS[role[5:]]])
+            return build.static_shape(geometry, roles[role], cast_shadow=casts and role in ('roof', 'plant', 'metal'))
+
+        # the chains draw and cast nothing into the ray scene: the proxy casts what the roofs and plant cast, as the shapes of the levels did
+        self.chains = self.cells.nodes(lambda key, geometry: shape_of(key, geometry, casts=False), self.HANDOVER, in_rays=False, from_centre=True)
+        self.nodes += self.chains
+        self.nodes.append(self.cells.ray_proxy(shape_of))
+        for parts in self._trim:
+            for role, geometry in parts.items():
+                if role == 'wall':
+                    self.nodes.append(build.static_shape(geometry, self.m[WALL_MATERIALS['concrete']]))
+                else:
+                    self.nodes.append(build.static_shape(geometry, roles[role], cast_shadow=role in ('roof', 'plant', 'metal')))
