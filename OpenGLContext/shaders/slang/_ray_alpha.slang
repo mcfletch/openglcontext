@@ -10,6 +10,11 @@
 
 #define HIT_TEXTURES 1024
 
+// The flags of a query that meets masked placements: none, which leaves the triangles of a placement flagged not opaque to be offered as candidates.
+#ifndef ALPHA_RAY_FLAGS
+#define ALPHA_RAY_FLAGS RAY_FLAG_NONE
+#endif
+
 // The material and vertices of what a ray met, by the data of its placement (passes/webgpurays.py).
 struct HitRecord {
     // rgb: the base colour factor, linear, w: 1 for a material the weather does not wet
@@ -63,46 +68,52 @@ HitVertex hit_vertex_at(uint number) {
     return found;
 }
 
-// The masked candidates a ray tests; a ray that meets more is stopped by the next, as a thicket of leaves stops it.
-static const uint ALPHA_BUDGET = 8u;
-// The angle a ray's footprint covers, in radians: the texture's level is chosen for the width it has at the candidate.
-static const float ALPHA_FOOTPRINT = 0.004;
-
-// Whether the candidate triangle `primitive` of placement `instance`, hit `ray_t` along its ray at barycentric coordinates `weights`, is
-// kept by its material's alpha test.  `placed` is the placement's object to world matrix.  `tested` counts the candidates tested.
-bool alpha_keeps(uint instance, uint primitive, float2 weights, float3x4 placed, float ray_t, inout uint tested) {
-    HitRecord record = records[instance];
-    uint map = record.maps.x;
-    if (record.sets.w == 0u || map == 0u) return true;
-    tested += 1u;
-    if (tested > ALPHA_BUDGET) return true;
-    uint first = record.geometry.y + 3u * primitive;
-    HitVertex a = hit_vertex_at(record.geometry.x + hit_indices[first]);
-    HitVertex b = hit_vertex_at(record.geometry.x + hit_indices[first + 1u]);
-    HitVertex c = hit_vertex_at(record.geometry.x + hit_indices[first + 2u]);
-    float3 share = float3(1.0 - weights.x - weights.y, weights.x, weights.y);
-    float2 at = record.sets.x == 1u ? a.uv1 * share.x + b.uv1 * share.y + c.uv1 * share.z : a.uv0 * share.x + b.uv0 * share.y + c.uv0 * share.z;
-    float2 st = float2(dot(record.rows[0].xyz, float3(at, 1.0)), dot(record.rows[1].xyz, float3(at, 1.0)));
-    float3 edge1 = mul(placed, float4(b.position - a.position, 0.0));
-    float3 edge2 = mul(placed, float4(c.position - a.position, 0.0));
-    float2 span1 = b.uv0 - a.uv0;
-    float2 span2 = c.uv0 - a.uv0;
-    float density = 0.5 * log2(max(abs(span1.x * span2.y - span1.y * span2.x), 1e-12) / max(length(cross(edge1, edge2)), 1e-12));
-    uint slot = NonUniformResourceIndex(map - 1u);
-    uint w, h, levels;
-    hit_textures[slot].GetDimensions(0, w, h, levels);
-    float level = density + 0.5 * log2(float(w) * float(h)) + log2(max(ray_t * ALPHA_FOOTPRINT, 1e-6));
-    float alpha = hit_textures[slot].SampleLevel(hit_sampler, st, clamp(level, 0.0, float(levels - 1u))).a;
-    return alpha >= float(record.sets.w - 1u) * (1.0 / 254.0);
+// The texture coordinates of vertex `number`, from the first set or the second.
+float2 hit_uv(uint number, uint set) {
+    uint at = number * HIT_VERTEX_FLOATS + (set == 1u ? 12u : 6u);
+    return float2(hit_vertices[at], hit_vertices[at + 1u]);
 }
 
-// Run `query` to its end, committing the masked triangles whose alpha test keeps them.
-void proceed_masked<let flags : RAY_FLAG>(inout RayQuery<flags> query) {
+// The masked candidates a shadow ray tests, and a secondary ray (reflection, bounce, occlusion): a ray that meets more is stopped by the next, as a
+// thicket of leaves stops it.  Secondary rays are noisy samples that the filters average, and stop earlier.
+static const uint ALPHA_BUDGET = 6u;
+static const uint ALPHA_BUDGET_SECONDARY = 3u;
+// The angle a ray's footprint covers, in radians, and the texels to the metre a masked material's picture is taken to have: the level the alpha is
+// read at is the one whose texel is as wide as the footprint at the candidate.
+static const float ALPHA_FOOTPRINT = 0.004;
+static const float ALPHA_TEXELS = 256.0;
+
+// Whether the candidate triangle `primitive` of placement `instance`, hit `ray_t` along its ray at barycentric coordinates `weights`, is
+// kept by its material's alpha test.  `tested` counts the candidates tested, and `budget` is how many a ray tests.
+bool alpha_keeps(uint instance, uint primitive, float2 weights, float ray_t, inout uint tested, uint budget) {
+    uint cutoff = records[instance].sets.w;
+    uint map = records[instance].maps.x;
+    if (cutoff == 0u || map == 0u) return true;
+    tested += 1u;
+    if (tested > budget) return true;
+    uint2 where = records[instance].geometry.xy;
+    uint set = records[instance].sets.x;
+    uint first = where.y + 3u * primitive;
+    float2 a = hit_uv(where.x + hit_indices[first], set);
+    float2 b = hit_uv(where.x + hit_indices[first + 1u], set);
+    float2 c = hit_uv(where.x + hit_indices[first + 2u], set);
+    float3 share = float3(1.0 - weights.x - weights.y, weights.x, weights.y);
+    float2 at = a * share.x + b * share.y + c * share.z;
+    float3 st = float3(at, 1.0);
+    st.xy = float2(dot(records[instance].rows[0].xyz, st), dot(records[instance].rows[1].xyz, st));
+    // SampleLevel keeps a level past the last one to the last one
+    float level = log2(1.0 + ALPHA_TEXELS * ALPHA_FOOTPRINT * ray_t);
+    float alpha = hit_textures[NonUniformResourceIndex(map - 1u)].SampleLevel(hit_sampler, st.xy, level).a;
+    return alpha >= float(cutoff - 1u) * (1.0 / 254.0);
+}
+
+// Run `query` to its end, committing the masked triangles whose alpha test keeps them, `budget` of them tested at most.
+void proceed_masked<let flags : RAY_FLAG>(inout RayQuery<flags> query, uint budget = ALPHA_BUDGET) {
     uint tested = 0u;
     while (query.Proceed()) {
         if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE
             && alpha_keeps(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics(),
-                           query.CandidateObjectToWorld3x4(), query.CandidateTriangleRayT(), tested)) {
+                           query.CandidateTriangleRayT(), tested, budget)) {
             query.CommitNonOpaqueTriangleHit();
         }
     }

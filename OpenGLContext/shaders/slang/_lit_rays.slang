@@ -45,10 +45,12 @@ float3 filtered_sampled_shadow(float2 pixel, float z) {
     return total > 1e-4 ? sum / total : float3(1.0);
 }
 
-// How much of light `index` reaches the surface at `eye` (eye space): 0 where something is between them.
+// How much of light `index` reaches the surface at `eye` (eye space): 0 where something is between them.  The shadow mask holds the side of the
+// surface the light arrives from where the frame has translucent surfaces (RayShadows.casting.z), and `far_side` says a surface is lit from the side
+// the eye does not see, which a frame with none has no use for.
 float traced_shadow(uint index, float3 eye, float3 normal, bool far_side = false) {
     if (index >= 32u || (ray_shadows.casting.x & (1u << index)) == 0u) return 1.0;
-    if (SHADOW_MASK != 0u && !far_side) {
+    if (SHADOW_MASK != 0u) {
         uint channel = mask_channel(ray_shadows.casting.x, index);
         if (channel < MASKED_LIGHTS) {
             // The mask's texel this surface covers, its rows from the top as the target's are.

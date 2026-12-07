@@ -35,7 +35,7 @@ float light_visibility(uint index, Light light, float3 eye, float3 toward, float
     ray.Direction = normalize(mul(fog.eye_to_world, float4(toward, 0.0)).xyz);
     ray.TMin = 0.0;
     ray.TMax = max(away - fog.reach.x, 0.0);
-    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | ALPHA_RAY_FLAGS> query;
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, 1u, ray);
     proceed_masked(query);
     return query.CommittedStatus() == COMMITTED_NOTHING ? 1.0 : 0.0;
