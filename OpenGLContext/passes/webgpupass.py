@@ -5534,11 +5534,18 @@ class WebGPUPass:
         self._groups = kept
         self._asked = {key: self._asked[key] for key in self._groups}
 
+    @staticmethod
+    def lamp_threshold(context: Any) -> float:
+        """The emissive channel from which a shape gives lamps (``emissiveLights``), 0 where the option is off."""
+        if not renderoptions.flag(context, 'emissiveLights', renderoptions.env_flag_once('OPENGLCONTEXT_EMISSIVE_LIGHTS', False)):
+            return 0.0
+        return float(renderoptions.number(context, 'emissiveLightThreshold', renderoptions.env_number_once('OPENGLCONTEXT_EMISSIVE_THRESHOLD', 1.0)))
+
     def emissive_lights(self, context: Any, draws: list['_Draw'], crowd_draws: list['_Draw']) -> Optional[webgpuemitters.Emitters]:
         """The lights of the shapes that glow (``emissiveLights``): those the static store holds, from its columns, and the frame's other opaque meshes, among them the shapes drawn as instances."""
-        if not renderoptions.flag(context, 'emissiveLights', renderoptions.env_flag_once('OPENGLCONTEXT_EMISSIVE_LIGHTS', False)):
+        threshold = self.lamp_threshold(context)
+        if threshold <= 0.0:
             return None
-        threshold = renderoptions.number(context, 'emissiveLightThreshold', renderoptions.env_number_once('OPENGLCONTEXT_EMISSIVE_THRESHOLD', 1.0))
         return webgpuemitters.joined(self._store.emitters(threshold), _glowing(draws, threshold), _glowing_instances(crowd_draws, threshold))
 
     def upload_lights(self, device: Device, stack: list['_Planned']) -> None:
@@ -5928,7 +5935,9 @@ class WebGPUPass:
                 plan.projection, self.traced_frame(device, plan), not (rays.scene.pending or rays.waiting),
                 int(renderoptions.option_number(context, 'rayTracedGIRays')),
                 float(renderoptions.option_number(context, 'rayTracedGIRange')),
-                float(renderoptions.option_number(context, 'rayTracedGIIntensity')), number)
+                float(renderoptions.option_number(context, 'rayTracedGIIntensity')), number,
+                cell=float(renderoptions.option_number(context, 'rayTracedGICell')),
+                lamps=self.lamp_threshold(context))
         elif self._traced_bounce is not None:
             self._traced_bounce.release()
             self._traced_bounce = None

@@ -167,7 +167,7 @@ float3 light_term(Light light, uint index, LitPoint p) {
     if (attenuation <= 0.0 || n_dot_l <= 0.0) return float3(0.0);
     bool own_ray = index < 32u && (ray_view.casting.x & (1u << index)) != 0u;
     if (own_ray || light.spot.z > 0.5) {
-        float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - light.spot.w - 2.0 * ray_view.reach.x;
+        float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - SOURCE_CLEARANCE * light.spot.w - 2.0 * ray_view.reach.x;
         if (!lit_from(p.position + p.n * ray_view.reach.x, l, distance)) return float3(0.0);
     }
     float3 h = normalize(l + p.v);
@@ -204,6 +204,9 @@ float3 limited_sample(float3 radiance, float limit) {
 
 // How much of the environment's light reaches the surface being shaded, which a caller that knows the surface to be enclosed lowers.
 static float ambient_share = 1.0;
+
+// The share of a surface's emission that `shade_hit` counts as the light it gives: 0 where lamps give it, since they light what is near it directly.
+static float emitted_share = 1.0;
 
 // What `shade_hit` leaves of the surface it shaded: its diffuse colour, which the light the surface receives from others multiplies.
 static float3 hit_diffuse = float3(0.0);
@@ -273,7 +276,7 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
     environment_scoped_out = record.surface.w > 0.5;
     zone_slot = record.geometry.z;
     if (zone_slot > 0u) zone_shares(position, frame.ibl.x > 1.5);
-    float3 colour = emitted + ambient_share * (env_irradiance(n) * albedo * (1.0 - metallic)
+    float3 colour = emitted * emitted_share + ambient_share * (env_irradiance(n) * albedo * (1.0 - metallic)
                     + env_radiance(reflect(direction, n), roughness) * lerp(frame.ibl.z, 1.0, metallic) * (f0 * table.x + float3(table.y)));
 
     // The frame's lights are in eye space, so the surface is taken there to be lit.

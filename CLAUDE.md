@@ -942,6 +942,8 @@ OpenGLContext/
 │   │                 # -- docs/vulkan.rst
 │   ├── webgpu.py     # No window, no GL: a wgpu device and offscreen targets for
 │   │                 # api='webgpu', the frame read back -- docs/backends.rst#webgpu-window-system
+│   ├── pixelsize.py  # A window asked for in pixels: the toolkit size whose framebuffer
+│   │                 # has them on a scaled display -- ContextDefinition.sizeInPixels
 │   ├── webgpuwindow.py  # api='webgpu' in a GLFW window: those targets presented to a
 │   │                 # surface -- docs/renderapi.rst#webgpu-window
 │   └── webgpupresent.py # The surface format and present mode, the copy into a surface and

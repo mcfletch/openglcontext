@@ -180,6 +180,10 @@ Choosing the renderer
      - 0 to 8
      - ``1``
      - The default of the definition's ``rayTracedGIIntensity``: a multiplier on the light the rays gather.
+   * - ``OPENGLCONTEXT_RAY_GI_CELL``
+     - metres, 0.25 to 16
+     - ``1``
+     - The default of the definition's ``rayTracedGICell``: the side of a cell of the traced bounce light's irradiance cache.
    * - ``OPENGLCONTEXT_NAGA``
      - a path or a command name
      - ``naga`` on ``PATH``
