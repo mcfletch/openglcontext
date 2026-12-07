@@ -337,6 +337,7 @@ Documentation
    profiles
    rendering-apis
    vulkan
+   showcase
    renderapi
    adding-a-graphics-api
 
