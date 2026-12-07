@@ -1,13 +1,15 @@
 // Diffuse global illumination traced by ray query, at half resolution (passes/webgpuraygi.py): a ray from each pixel over
-// the cosine-weighted hemisphere of its normal, and the light that arrives along it.  A ray is first walked through the
-// nearest-depth pyramid of the frame's depth; where it meets the front of a surface the screen shows, the colour the frame
-// before gave that surface is the light.  A ray that leaves the screen, finds only the back of what the screen shows or
-// passes behind it is traced against the frame's ray scene.  A hit there that was on the screen a frame ago takes the colour it
-// had.  Any other hit is shaded where the ray meets it (_rt_scene_hit.slang): its emission, the frame's lights with a ray toward each
-// that casts, the share of the environment that reaches it, and the light the pixel the ray left received a frame ago, times the
-// hit's diffuse colour, for what the hit receives from the surfaces about it.  A ray that leaves the scene, or goes farther than
-// the range, brings the environment's diffuse light from its direction, so that a surface nothing stands near is lit as the
-// environment alone lights it.
+// the cosine-weighted hemisphere of its normal, and the light that arrives along it.  The ray is traced against the frame's ray
+// scene.  A hit that was on the screen a frame ago takes the colour it had.  Any other hit is shaded where the ray meets it: its
+// emission, the frame's lights with a ray toward each that casts, and the light the irradiance cache holds for what the hit receives
+// from the surfaces about it, times the hit's diffuse colour.  A ray that leaves the scene, or goes farther than the range, brings
+// the environment: the pixel's light is the environment's irradiance on its surface times the share of the environment's radiance,
+// weighted by direction, that the rays which left carry, so that a surface nothing covers is lit as the lit colour's environment
+// term lights it.  A pixel far from the eye takes the cache's light where it is, with no ray.
+//
+// The cache is a grid of probes about the camera whose texels this module's other entry updates, a texel of it a draw.
+// rt_gi_links.slang says which probes see their neighbours, for the lookups.  A reference trace follows each ray through
+// several surface hits with no cache, for the tests the bounce light is measured against.
 //
 // The output is the mean radiance of the rays, times the intensity, in rgb, and 1 in alpha where a pixel was traced.
 // rt_gi_resolve.slang filters and accumulates it, and ssgi_apply.slang takes the image-based diffuse light out of the lit colour

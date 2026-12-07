@@ -184,6 +184,10 @@ Choosing the renderer
      - metres, 0.25 to 16
      - ``1``
      - The default of the definition's ``rayTracedGICell``: the side of a cell of the traced bounce light's irradiance cache.
+   * - ``OPENGLCONTEXT_RAY_GI_FAR``
+     - metres, 0 to 1000
+     - ``6``
+     - The default of the definition's ``rayTracedGIFar``: the distance from the eye beyond which a pixel takes the traced bounce light's irradiance cache where it is and sends no ray; 0 for rays at every distance.
    * - ``OPENGLCONTEXT_RAY_GI_REFERENCE``
      - 0 to 16
      - ``0``
