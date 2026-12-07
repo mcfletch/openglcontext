@@ -12,7 +12,8 @@ import os
 import pytest
 
 from OpenGLContext.passes import shadersource
-from OpenGLContext.scenegraph.water.surface import _GUST_TRAINS, _RIPPLE_TRAINS, _TRAINS, CHOPPY
+from OpenGLContext.scenegraph.water import spectrum
+from OpenGLContext.scenegraph.water.surface import CHOPPY
 from OpenGLContext.passes.pbrpass import PBRShaderProgram
 from OpenGLContext.scenegraph.water import surface
 
@@ -50,51 +51,33 @@ class TestTheShaderHasIt:
 class TestTheTwoFieldsAgree:
     """The numbers in the shader are the numbers in the module."""
 
-    def _trains(self):
+    def test_the_glsl_tables_are_the_modules(self) -> None:
+        _before, found, _after = spectrum.between_markers(_include('_wave_inc.glsl'))
+        assert found == spectrum.glsl_tables()
+
+    def test_the_slang_tables_are_the_modules(self) -> None:
+        with open(os.path.join(shadersource.SHADER_DIR, 'slang', '_lit_waves.slang')) as handle:
+            _before, found, _after = spectrum.between_markers(handle.read())
+        assert found == spectrum.slang_tables()
+
+    @pytest.mark.parametrize('name, value', [
+        ('GUST_CALM', spectrum.GUST_CALM), ('GUST_PEAK', spectrum.GUST_PEAK), ('GUST_DRIFT', spectrum.GUST_DRIFT),
+        ('PIXELS_PER_WAVE', spectrum.PIXELS_PER_WAVE), ('WAVE_GRAVITY', spectrum.GRAVITY),
+        ('WAVE_CREST_LIMIT', spectrum.CREST_LIMIT), ('WAVE_GAIN', spectrum.SWELL_GAIN), ('WAVE_SEED_MIX', spectrum._SEED_MIX),
+    ])
+    def test_the_constants_match(self, name, value) -> None:
         text = _include('_wave_inc.glsl')
-        block = text[text.index('WAVE_TRAINS'):text.index('RIPPLE_TRAINS')]
-        return [tuple(float(n) for n in row)
-                for row in re.findall(
-                    r'vec3\(\s*(-?[\d.]+),\s*(-?[\d.]+),\s*(-?[\d.]+)\s*\)',
-                    block)]
-
-    def test_there_are_as_many_trains(self) -> None:
-        assert len(self._trains()) == len(_TRAINS)
-
-    def test_every_train_matches(self) -> None:
-        for shader, module in zip(self._trains(), _TRAINS, strict=True):
-            assert shader == pytest.approx(module, abs=1e-6)
-
-    def _ripple_trains(self):
-        text = _include('_wave_inc.glsl')
-        block = text[text.index('RIPPLE_TRAINS'):text.index('vec2 waveRipple')]
-        return [tuple(float(n) for n in row)
-                for row in re.findall(
-                    r'vec3\(\s*(-?[\d.]+),\s*(-?[\d.]+),\s*(-?[\d.]+)\s*\)',
-                    block)]
-
-    def test_every_ripple_train_matches(self) -> None:
-        shader = self._ripple_trains()
-        assert len(shader) == len(_RIPPLE_TRAINS)
-        for found, module in zip(shader, _RIPPLE_TRAINS, strict=True):
-            assert found == pytest.approx(module, abs=1e-6)
+        found = re.search(r'const float %s\s*=\s*([\d.]+);' % name, text)
+        assert found and float(found.group(1)) == pytest.approx(value), name
 
     def test_every_gust_train_matches(self) -> None:
         text = _include('_wave_inc.glsl')
         block = text[text.index('GUST_TRAINS'):text.index('float waveGust')]
         found = [tuple(float(n) for n in row) for row in re.findall(
             r'vec2\(\s*(-?[\d.]+),\s*(-?[\d.]+)\s*\)', block)]
-        assert len(found) == len(_GUST_TRAINS)
-        for shader, module in zip(found, _GUST_TRAINS, strict=True):
+        assert len(found) == len(spectrum.GUST_TRAINS)
+        for shader, module in zip(found, spectrum.GUST_TRAINS, strict=True):
             assert shader == pytest.approx(module, abs=1e-6)
-
-    def test_the_gust_constants_match(self) -> None:
-        text = _include('_wave_inc.glsl')
-        for name, value in (('GUST_CALM', surface.GUST_CALM),
-                            ('GUST_PEAK', surface.GUST_PEAK),
-                            ('GUST_DRIFT', surface.GUST_DRIFT)):
-            found = re.search(r'const float %s\s*=\s*([\d.]+);' % name, text)
-            assert found and float(found.group(1)) == pytest.approx(value), name
 
     def test_the_fragment_shader_filters_the_ripple_by_its_pixel(self) -> None:
         """The footprint is a derivative, which only a fragment shader has."""
@@ -142,6 +125,10 @@ class TestTurningItOn:
         assert program.set['waveSpeed'] == pytest.approx(CHOPPY.speed)
         assert program.set['waveTime'] == pytest.approx(2.5)
         assert program.set['waveRippleScale'] == pytest.approx(CHOPPY.ripple)
+        assert program.set['waveSpread'] == pytest.approx(CHOPPY.spread)
+        assert program.set['waveCrest'] == pytest.approx(CHOPPY.crest)
+        assert program.set['waveSeed'] == pytest.approx(CHOPPY.seed)
+        assert program.set['waveWind'] == pytest.approx(CHOPPY.wind)
 
     def test_nothing_switches_it_off(self) -> None:
         """Or the hillside after a lake ripples too."""

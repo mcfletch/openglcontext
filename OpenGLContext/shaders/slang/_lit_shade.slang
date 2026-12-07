@@ -162,7 +162,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     if (frame.x3d.x > 0.5) n = face_normal;
     if ((FEATURES & FEATURE_WAVES) != 0u) {
         // Water's fine ripple tilts the normal along the sheet's own axes (the normal matrix's x and z columns), per fragment.
-        float2 ripple = wave_ripple(input.surface, footprint, state.wave0, state.wave1);
+        float2 ripple = wave_ripple(input.surface, footprint, state.wave0, state.wave1, state.wave2);
         if (ripple.x != 0.0 || ripple.y != 0.0) {
             float3 surface_x = mul(surface.normal_matrix, float4(1.0, 0.0, 0.0, 0.0)).xyz;
             float3 surface_z = mul(surface.normal_matrix, float4(0.0, 0.0, 1.0, 0.0)).xyz;
