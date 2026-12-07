@@ -15,7 +15,7 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
-    BindGroup, BindingKind, BindingLayout, BufferBinding, BufferUsage, Device, Frame, Pipeline, Sampler, SamplerBinding,
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Frame, Pipeline, Sampler, SamplerBinding,
     ShaderStages, Texture, TextureBinding, TextureFormat,
 )
 from OpenGLContext.render.state import PipelineState
@@ -29,6 +29,8 @@ SAMPLED = BindingKind.TEXTURE
 
 #: The bind groups a pass keeps for the textures it was last given.
 _KEPT_GROUPS = 8
+#: The uniform blocks a pass takes turns writing: one more than the frames a device keeps in flight.
+_BLOCKS = 3
 
 
 class ScreenPass:
@@ -54,8 +56,12 @@ class ScreenPass:
                          *((tuple(further),) if further else ())),
             color_format=formats[0], extra_color_formats=tuple(formats[1:])))
         self._block_bytes = block_bytes
-        self._buffer = device.create_buffer(BufferUsage.UNIFORM, size=block_bytes)
-        self._block_group: BindGroup = device.create_bind_group(self._pipeline, 0, [BufferBinding(0, self._buffer, size=block_bytes)])
+        # A block is written into a buffer of a frame that has run, which takes no copy through a staging buffer: the runs take turns.
+        self._blocks: list[tuple[Buffer, BindGroup]] = []
+        for _ in range(_BLOCKS):
+            buffer = device.create_buffer(BufferUsage.UNIFORM, size=block_bytes)
+            self._blocks.append((buffer, device.create_bind_group(self._pipeline, 0, [BufferBinding(0, buffer, size=block_bytes)])))
+        self._turn = 0
         self._groups: dict[tuple[Texture, ...], BindGroup] = {}
 
     def group(self, entries: Sequence[Any]) -> BindGroup:
@@ -66,7 +72,9 @@ class ScreenPass:
             clear: Sequence[float] = (0.0, 0.0, 0.0, 1.0), further: Optional[BindGroup] = None) -> None:
         """Record the draw into ``frame``: ``block`` is the uniform block, ``outputs`` are cleared to ``clear`` and then drawn over."""
         assert len(block) == self._block_bytes, 'the block is %d bytes' % self._block_bytes
-        self._buffer.write(block)
+        buffer, block_group = self._blocks[self._turn]
+        self._turn = (self._turn + 1) % _BLOCKS
+        buffer.write(block)
         key = tuple(inputs)
         images = self._groups.get(key)
         if images is None:
@@ -79,7 +87,7 @@ class ScreenPass:
             images = self._groups[key] = self._device.create_bind_group(self._pipeline, 1, entries)
         with begin_pass(frame, outputs[0], None, clear=clear, extra_colors=tuple(outputs[1:])) as encoder:
             encoder.set_pipeline(self._pipeline)
-            encoder.set_bind_group(0, self._block_group)
+            encoder.set_bind_group(0, block_group)
             encoder.set_bind_group(1, images)
             if further is not None:
                 encoder.set_bind_group(2, further)
