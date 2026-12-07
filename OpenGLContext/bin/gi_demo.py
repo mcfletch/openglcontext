@@ -99,7 +99,7 @@ class GIDemo:
         """The :class:`~OpenGLContext.contextdefinition.ContextDefinition` fields the demo opens with, from its parsed command line."""
         return {
             'rayTracedShadows': True, 'rayTracedReflections': not options.no_reflections,
-            'rayTracedGI': not options.no_gi, 'screenSpaceGI': not options.no_gi, 'emissiveLights': True,
+            'rayTracedGI': not options.no_gi, 'screenSpaceGI': not options.no_gi, 'emissiveLights': not options.no_lamps,
             'bloom': True, 'temporalAA': options.taa, 'renderScale': options.render_scale,
         }
 
@@ -117,6 +117,7 @@ def build_parser() -> Any:
     parser.add_argument('--taa', choices=MODES, default='taau', help='temporal anti-aliasing to start with')
     parser.add_argument('--no-gi', action='store_true', help='start with global illumination off')
     parser.add_argument('--no-reflections', action='store_true', help='start with traced reflections off')
+    parser.add_argument('--no-lamps', action='store_true', help='start with the glowing surfaces giving light by the rays alone, not as lamps')
     parser.add_argument('--render-scale', type=float, default=0.667, metavar='SCALE',
                         help='the fraction of the window a taau frame is drawn at, 0.5 to 1.0')
     apioption.add_api_argument(parser)
