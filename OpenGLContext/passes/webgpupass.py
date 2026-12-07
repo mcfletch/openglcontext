@@ -686,41 +686,25 @@ class _Settled:
     A later frame over the same shapes, with the same shapes hidden, in the same structure and with the count of changes where this left it, has the
     same entries: ``stored`` are the store's, ``known`` by shape, and ``rest`` the shapes the walk must still ask each frame.  What is not a field being
     set (a picture that arrives in a texture node, a morph target's weights, a source a cube map is read from) is looked at each frame in the
-    ``watched`` of the entries' statics, and every :attr:`REASK` frames the shapes are asked again whatever the frames showed.
+    statics of the entries ``watching`` names, and every :attr:`REASK` frames the shapes are asked again whatever the frames showed.
     """
 
     def __init__(self, shapes: list, hidden: Any, changed: int, structure: int, stored: list, known: dict, rest: list,
-                 worlds: list, bounded: bool) -> None:
+                 worlds: list, bounded: bool, watching: Callable[[], Iterable[Any]]) -> None:
         self.shapes, self.hidden, self.changed, self.structure = shapes, hidden, changed, structure
         self.stored, self.known, self.rest, self.worlds, self.bounded = stored, known, rest, worlds, bounded
+        self.watching = watching
         #: How many frames this answered.
         self.age = 0
         #: What the entries of ``stored`` cast, made when first asked for.
         self.casters: Optional[list[Any]] = None
-        pictures: dict[Any, Any] = {}
-        sources: list[tuple[Callable[[], Any], Any]] = []
-        deformed: dict[Any, int] = {}
-        for entry in stored:
-            static = entry.static
-            pictures.update(static.pictures)
-            if static.deformed is not None:
-                deformed[static.deformed[0]] = static.deformed[1]
-            sources.extend(static.sources)
-        self.watched = (list(pictures.items()), list(deformed.items()), sources)
 
     REASK = 600
-
-    def current(self) -> bool:
-        """Whether every picture, deformed mesh and source of the entries' statics is as their statics were made with."""
-        pictures, deformed, sources = self.watched
-        return (all(image is getattr(node, 'image', None) for node, image in pictures)
-                and all(mesh.deform_version == version for mesh, version in deformed)
-                and all(read() is held for read, held in sources))
 
     def holds(self, shapes: list, hidden: Any, changed: int, structure: int) -> bool:
         """Whether the walk of ``shapes`` now is what this one walked."""
         if (changed != self.changed or structure != self.structure or len(shapes) != len(self.shapes) or hidden != self.hidden
-                or self.age >= self.REASK or not self.current()):
+                or self.age >= self.REASK or not all(entry.static.current() for entry in self.watching())):
             return False
         if all(a[0] is b[0] and a[1] is b[1] for a, b in zip(shapes, self.shapes, strict=True)):
             self.age += 1
@@ -798,6 +782,10 @@ class _Static:
         #: What shapes share when a crowd of them is drawn from a table with no draw of its own for each (:meth:`WebGPUPass.crowd_batch`);
         #: None for a shape that needs a draw of its own.
         self.crowd_key: Any = None
+
+    def waits(self) -> bool:
+        """Whether the static is made of something that can arrive or change with no field being set: a picture a texture node has not yet, a mesh that morphs, a source read each frame."""
+        return self.deformed is not None or bool(self.sources) or any(image is None for _node, image in self.pictures)
 
     def current(self) -> bool:
         """Whether every texture is the picture it was made with, and a morphing mesh is as deformed as it was."""
@@ -3645,6 +3633,7 @@ class WebGPUPass:
                         static.front_face, static.cutout), path)
                     known[shape] = entry
                     self._stored.append(entry)
+                    self._store.watch(entry, static.waits())
                     if recording:
                         rest.pop()
                     self._changes.watch_path(path)
@@ -3664,7 +3653,7 @@ class WebGPUPass:
         if budget.deferred:
             self.request_redraw()
         elif settled is None and holding and not drawn and self._changes.generation == started:
-            latest = _Settled(list(shapes), frozenset(hidden), started, structure, list(self._stored), known, rest, worlds, bounded)
+            latest = _Settled(list(shapes), frozenset(hidden), started, structure, list(self._stored), known, rest, worlds, bounded, self._store.watching)
             # A view with the same shapes hidden has its answer replaced, so that shapes it no longer walks are let go.
             self._settled = [latest, *[each for each in self._settled if each.hidden != latest.hidden][:1]]
         # The scenegraph answers a path's transform from the matrix object it gave last, which
