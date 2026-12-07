@@ -58,6 +58,7 @@ def opened(children, api='vulkan', **definition):
     if reason:
         pytest.skip(reason)
     definition.setdefault('rayTracedGI', True)
+    definition.setdefault('rayTracedGIFar', 0.0)
     definition.setdefault('rayTracedShadows', True)
     definition.setdefault('ibl', 'off')
     return scene_context(children, size=SIZE, api=api, software=True, toneMapping='none', **definition)
@@ -132,6 +133,15 @@ def test_a_surface_under_an_open_sky_is_as_bright_with_the_bounce_light_as_witho
     plain = linear(under_the_sky(open_floor, False, sky)[80:112, 80:112]).mean()
     traced = linear(under_the_sky(open_floor, True, sky)[80:112, 80:112]).mean()
     assert 0.95 < traced / plain < 1.05, (traced, plain)
+
+
+def test_a_surface_the_cache_lights_is_as_bright_under_an_open_sky_as_without_the_bounce_light():
+    """A pixel farther from the eye than ``rayTracedGIFar`` takes the light of the cache, which has the environment's light where nothing covers it."""
+    open_floor = [Viewpoint(position=(0.0, 4.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2)), NavigationInfo(headlight=False),
+                  block((0.0, -0.1, 0.0), (20.0, 0.2, 20.0))]
+    plain = linear(drawn(open_floor, rayTracedGI=False, ibl='analytic')[80:112, 80:112]).mean()
+    cached = linear(drawn(open_floor, ibl='analytic', rayTracedGIFar=1.0)[80:112, 80:112]).mean()
+    assert 0.95 < cached / plain < 1.05, (cached, plain)
 
 
 def test_a_wall_that_stands_in_the_sky_is_as_bright_on_the_side_that_is_open_as_without_the_bounce_light():
@@ -493,3 +503,32 @@ def test_a_wall_beside_a_neon_strip_has_no_grain_where_the_strip_is_a_lamp():
     assert level > 30.0, level
     assert smooth < 1.5, smooth
     assert grainy > 2.0 * smooth, (grainy, smooth)
+
+
+def test_a_box_lit_through_a_hole_has_its_radiosity_where_the_cache_lights_every_pixel():
+    """The cache has the resolution of its cells, so the light it gives a pixel is within 25 per cent of the radiosity where the rays' is within 12."""
+    side, thick, hole, albedo, sun = 4.0, 0.2, 0.5, 0.5, 12.0
+
+    def wall(at, size):
+        return block(at, size, (albedo,) * 3)
+    reach = (side + thick + hole) / 2
+    children = [
+        Viewpoint(position=(0.0, 3.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2), fieldOfView=1.2), NavigationInfo(headlight=False),
+        DirectionalLight(direction=(0.0, -1.0, 1e-4), intensity=sun),
+        wall((0, -side - thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        wall((-side - thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)), wall((side + thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
+        wall((0, 0, -side - thick / 2), (2 * side, 2 * side, thick)), wall((0, 0, side + thick / 2), (2 * side, 2 * side, thick)),
+        wall((-reach, side + thick / 2, 0), (side + thick - hole, thick, 2 * side + 2 * thick)),
+        wall((reach, side + thick / 2, 0), (side + thick - hole, thick, 2 * side + 2 * thick)),
+        wall((0, side + thick / 2, -reach), (2 * hole, thick, side + thick - hole)),
+        wall((0, side + thick / 2, reach), (2 * hole, thick, side + thick - hole)),
+    ]
+    picture = linear(drawn(children, frames=150, rayTracedGIFar=1.0)).mean(axis=2)
+    centres, radiance = radiosity_of_a_lit_box(side, albedo, sun, hole)
+    seen, expected = 0.0, 0.0
+    for row, column, point in view_of_cube(picture, side, 3.0, 1.2):
+        there = radiance[np.argmin(((centres - point) ** 2).sum(1))]
+        if there < 0.05 * sun / 3.0:
+            seen += picture[row, column]
+            expected += there
+    assert 0.75 < seen / expected < 1.25, seen / expected

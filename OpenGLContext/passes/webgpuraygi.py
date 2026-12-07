@@ -7,10 +7,9 @@ draws, on the G-buffer of :mod:`OpenGLContext.passes.webgpugbuffer` and the colo
 1. ``shaders/slang/rt_gi_links.slang`` marks which probes of the irradiance cache (below) can see their neighbours along each axis, for the
    lookups of the cache that follow.
 2. ``shaders/slang/rt_gi.slang`` updates the cache, a texel of it a draw, and traces rays over the cosine-weighted hemisphere of each pixel
-   of a target half the frame's size.  A ray is walked through the nearest-depth pyramid first and takes the colour the frame before gave
-   what it meets on the screen; a ray that leaves the screen, meets the back of a surface or passes behind one is traced against the frame's
+   of a target half the frame's size, half of its pixels each frame.  A ray is traced against the frame's
    :class:`~OpenGLContext.passes.webgpurays.FrameRays`, and a hit that was not on the screen is shaded where it is met, its further bounces
-   read from the cache.  A ray that finds nothing within the range brings the environment: a pixel is lit by the environment's irradiance
+   read from the cache.  A pixel more than ``far`` metres from the eye takes the cache's light where it is and sends no ray.  A ray that finds nothing within the range brings the environment: a pixel is lit by the environment's irradiance
    on its surface times the share of the environment's radiance, weighted by direction, that the rays that left carry, so that a surface
    nothing covers has the light the lit colour's own environment term gives it, and one that is covered has less.
 3. A :class:`~OpenGLContext.passes.webgpurayfilter.RayFilter` (``shaders/slang/rt_gi_resolve.slang``) filters the rays over their neighbours and accumulates them over frames.
@@ -43,7 +42,7 @@ from OpenGLContext.render.device import (
     TextureFormat, TextureUsage,
 )
 
-__all__ = ['cache_window', 'CACHE_BLEND', 'CACHE_CELLS', 'DEFAULT_CELL', 'DEFAULT_RANGE', 'FAR_CELLS', 'GI_BYTES', 'LINKS_BLOCK_BYTES', 'MAX_RAYS', 'STRIDES', 'WebGPURayGI', 'gi_block']
+__all__ = ['cache_window', 'CACHE_BLEND', 'CACHE_CELLS', 'DEFAULT_CELL', 'DEFAULT_FAR', 'DEFAULT_RANGE', 'GI_BYTES', 'LINKS_BLOCK_BYTES', 'MAX_RAYS', 'STRIDES', 'WebGPURayGI', 'gi_block']
 
 #: How far a ray goes before it takes the environment's light, in metres, where the definition names none.
 DEFAULT_RANGE = 30.0
@@ -55,8 +54,8 @@ STRIDES = (1, 3)
 #: are averaged evenly, so that the light of the bounces that build up over frames is there within a few of them.
 CACHE_CELLS = (32, 16, 32)
 CACHE_BLEND = 0.1
-#: The cells from the eye beyond which a pixel takes the light of the cache in place of rays.
-FAR_CELLS = 12.0
+#: The distance in metres from the eye beyond which a pixel takes the light of the cache in place of rays, where the definition names none.
+DEFAULT_FAR = 6.0
 #: The side of a cell of the cache in metres, where the definition names none.
 DEFAULT_CELL = 1.0
 #: The bytes of the ``GiView`` block: five vectors.
@@ -163,7 +162,7 @@ class WebGPURayGI:
     def apply(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
               model_view: np.ndarray, unjittered: np.ndarray, traced: TracedFrame, complete: bool = True, rays: int = 1, reach: float = DEFAULT_RANGE,
               intensity: float = 1.0, number: int = 0, ambient_diffuse: Optional[Texture] = None,
-              cell: float = DEFAULT_CELL, lamps: float = 0.0, reference: int = 0) -> tuple[Texture, Texture]:
+              cell: float = DEFAULT_CELL, lamps: float = 0.0, reference: int = 0, far: float = DEFAULT_FAR) -> tuple[Texture, Texture]:
         """Record the bounce light: ``scene`` with it traced, and the image-based diffuse light it leaves uncovered.
 
         ``projection`` is what the frame was drawn with and ``model_view`` and ``unjittered`` the camera's world-to-eye and projection
@@ -171,7 +170,8 @@ class WebGPURayGI:
         scene holds everything the frame places: while it does not, what a hit is lit by is wrong (a light's shadow rays pass through what is
         yet to be built), and the frame is left as it was with nothing accumulated.  ``rays`` is the number a
         traced pixel sends, ``reach`` how far in metres a ray looks for a surface, ``intensity`` multiplies the light they gather, ``cell`` is the side in metres of a cell of the cache of the light that reaches
-        the surfaces they hit, and ``lamps`` the emissive channel from which a shape's emission is no light for a hit (:func:`gi_block`).
+        the surfaces they hit, ``lamps`` the emissive channel from which a shape's emission is no light for a hit (:func:`gi_block`), ``reference`` the path
+        length of the reference trace in place of the cache, and ``far`` the distance in metres beyond which a pixel takes the cache's light and sends no ray.
         ``ambient_diffuse`` is the diffuse light to replace where it is not the G-buffer's.  Both textures answered are valid until the next call.
         """
         if not complete:
@@ -197,7 +197,7 @@ class WebGPURayGI:
         readable = self._window is not None and self._cell == cell
         self._cache_age = self._cache_age + 1 if readable else 0
         blend = max(CACHE_BLEND, 1.0 / (self._cache_age + 1))
-        self._gi.write(gi_block(rays, intensity, cell, window, self._window if readable else None, lamps=lamps, reference=reference, blend=blend, far=FAR_CELLS * cell))
+        self._gi.write(gi_block(rays, intensity, cell, window, self._window if readable else None, lamps=lamps, reference=reference, blend=blend, far=far))
         key = (traced.rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones, traced.lights)
         if self._group is None or self._group[0] != key:
             entries = [*hit_bindings(traced, self._camera, self._frame, self._sampler), BufferBinding(len(LAYOUT), self._gi, size=GI_BYTES)]
