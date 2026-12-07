@@ -378,17 +378,34 @@ What is in it
 Where the light comes from
 --------------------------
 
-The sun is in the south-west, so the shade of the deck lies from 6.5 m east of the deck's west edge to 17 m past its east edge along the
-street (at noon), with a strip of sun 1 m wide that comes through the slot. The ground in the sun beside the shade is pale paving
+The sun is in the south-west, so at noon the shade of the deck lies on the street from 5 m inside the deck's west edge to 6 m beyond its east edge,
+with a strip of sun about 1 m wide that comes through the slot. The ground in the sun beside the shade is pale paving
 (albedo about 0.45), grass, sun-bleached asphalt and walls of brick and glass; a ray from the underside that meets them finds them lit
 by the sun with its traced shadow, because a directional light is lit exactly at every hit (:ref:`vulkan-ray-gi`). The underside near the
 open end is lit warm by the paving, and green by the lawn where the lawn is in its view. Without the option the underside has the
 environment's diffuse light: the lower half of the panorama, a flat blue-grey, scaled by occlusion.
 
-With the bounce light on, the underside near the sunlit ground is 30 per cent brighter than without and its red over blue ratio is
-1.2 to 1.5 times as high; deeper in the shade it is darker than without, since the sky is not in its view and the
-environment's light does not know that. ``tests/unit/test_showcase_bridge.py`` holds both on a device with ray tracing. The reference
-path trace (``rayTracedGIReference``) draws the same views to within the noise that remains, as the figure shows.
+Drawn at 1920 by 1080 in the three views of the figure, the picture with the bounce light on differs from the reference by a mean of 7, 7
+and 5 levels of 255, and the picture without it by 25, 30 and 18. The frames' means fall from 98, 96 and 83 without the bounce light to 76, 63 and 63 with
+it and 76, 68 and 67 in the reference: where the sky is hidden by the deck the light is less than the environment's, and where the sunlit paving
+or the lawn is in view of the underside it is more and takes their colour. In the view the test holds, from the sunlit edge of the shade looking up and east
+at the underside, the upper rows are at least 12 per cent brighter than without, with a red over blue ratio at least 1.3 times as
+high, and fall off into the shade faster than the even light without it (``tests/unit/test_showcase_bridge.py``, on a device with ray tracing).
+
+.. figure:: images/demos/bridge-quay.jpg
+   :alt: Looking across a canal from its quay at the underside of a highway on piers, with a grass bank in sun and in shade and the canal below
+
+   The ``quay`` path at 9 s: the underside takes a green cast from the lawn in the sun beside it, and the strip of sun through the slot lies across the grass.
+
+.. figure:: images/demos/bridge-underpass.jpg
+   :alt: A promenade under a highway deck, with a pier on the right and sunlit buildings and palms ahead
+
+   The ``underpass`` path at 6 s, in the shade of the deck at the first pier.
+
+.. figure:: images/demos/bridge-rise.jpg
+   :alt: Over a street and a canal from high up, with a highway on piers crossing them and cars on its deck
+
+   The ``rise`` path at 12 s.
 
 Keys and options
 ----------------
@@ -436,7 +453,120 @@ the resolution of the maps and builds in 20.
 Cost
 ----
 
-COSTPLACEHOLDER
+At 3840 by 2160 drawn from 1920 by 1080 (``temporalAA='taau'``, ``renderScale=0.5``) on a Radeon 8060S through Mesa, with the defaults of
+the command (traced shadows, reflections, occlusion, water and bounce light, volumetric fog, bloom), each camera path played for 450 frames with
+the camera moving at the path's pace along it, in one process that held the card (``flock``). The frame is the time between two
+frames; the second table is the card's time by pass, measured with timestamps around each pass over 90 frames spread along the path, which
+serialise the passes, in milliseconds, medians.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Path
+     - Features
+     - Mean frame (ms)
+     - Frames a second
+     - 99th percentile (ms)
+     - Passes' sum (ms)
+   * - ``underpass``
+     - all
+     - 24.9
+     - 40.2
+     - 35.7
+     - 19.7
+   * - ``underpass``
+     - no bounce light
+     - 19.3
+     - 51.7
+     - 24.0
+     - 12.9
+   * - ``quay``
+     - all
+     - 27.4
+     - 36.5
+     - 39.1
+     - 27.1
+   * - ``quay``
+     - no bounce light
+     - 19.9
+     - 50.3
+     - 30.3
+     - 15.1
+   * - ``rise``
+     - all
+     - 25.8
+     - 38.8
+     - 57.8
+     - 27.5
+   * - ``rise``
+     - no bounce light
+     - 17.3
+     - 57.9
+     - 24.1
+     - 14.4
+   * - ``underpass``, ``quay``, ``rise``
+     - no rays (shadow maps, no traced reflections, occlusion, water or bounce light)
+     - 24.1, 28.6, 37.5
+     - 41.4, 35.0, 26.7
+     - 31.8, 34.8, 45.6
+     - 9.3, 11.5, 10.3
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Pass (ms)
+     - ``underpass``
+     - ``quay``
+     - ``rise``
+   * - bounce light (rays, links, guide, resolve)
+     - 5.0
+     - 5.2
+     - 6.0
+   * - lit surfaces
+     - 3.5
+     - 4.5
+     - 4.9
+   * - traced water
+     - 1.0
+     - 4.7
+     - 2.6
+   * - traced shadows
+     - 1.5
+     - 3.2
+     - 2.0
+   * - traced reflections and screen-space reflections
+     - 1.8
+     - 2.1
+     - 2.1
+   * - ambient occlusion
+     - 2.2
+     - 2.2
+     - 2.5
+   * - bloom
+     - 2.4
+     - 2.4
+     - 2.5
+   * - fog
+     - 1.3
+     - 1.3
+     - 1.3
+   * - temporal resolve
+     - 1.1
+     - 1.1
+     - 1.2
+   * - all of the card's passes
+     - 19.7
+     - 27.1
+     - 27.5
+
+The scene does not reach 60 frames a second at this size, nor a 99th percentile of 33 ms on every path. The bounce light adds 5 to 6 ms of the card's
+time and 5.6 to 8.5 ms to the frame. With it off the frame (17 to 20 ms) is 3 to 6 ms longer than the sum of the card's passes, so the card waits for the processor;
+with shadow maps in place of traced shadows the card has 9 to 12 ms to do and the frame is 24 to 38 ms, so the processor's recording of the shadow cascades is the
+cost there. The water costs 4.7 ms where the canal fills the lower third of the frame, since its pass shades every pixel of the sheet at the frame's full
+size. The means of a second run of the default features were within 1.3 ms of the first on every path. The 99th percentile of ``rise`` is the spike of a few frames in one run (33.9 ms in
+another), and each run has one frame of 320 to 440 ms, after the first ten, that the means and percentiles include; its cause was not found.
 
 Limits
 ------

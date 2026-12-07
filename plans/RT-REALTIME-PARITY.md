@@ -144,6 +144,19 @@ The traced bounce light of 2026-12-07, measured against a reference path trace (
   20 per cent of the rays' in a box of 8 m; a scene lit by glowing surfaces that are not lamps shows grain; Sponza's picture with the bounce light is a third
   of its flat ambient in the shade, as the reference is.
 
+### `vk-bridge`
+
+A daytime scene for the bounce light, `oglc-bridge` (`docs/showcase.rst#showcase-bridge`, `plans/RT-SHOWCASE-SCENE.md`).
+
+- A hit that a ray from the shaded underside of the highway meets on sunlit ground is lit by the sun with its traced shadow: a directional light is lit exactly
+  at every hit (`gi_light_terms` of `rt_gi.slang`), and the picture agrees with the reference path trace in three views to a mean of 5 to 7 levels of 255 (the
+  environment's light alone is 18 to 30 off). The shaders are as `vk-gi2` has them.
+- Where the sky is hidden by the deck, the traced light is less than the environment's diffuse light (the frame means in the three views fall from 98, 96 and 83 to
+  76, 63 and 63, the reference having 76, 68 and 67); where the sunlit paving or lawn is in view it is more, and takes their colour.
+- Cost at 4K from 1080p with every feature on: 36 to 40 frames a second and a 99th percentile of 36 to 58 ms; the bounce light is 5.0 to 6.0 ms of the card's time and 5.6
+  to 8.5 ms of the frame. The traced water is 4.7 ms where the canal fills a third of the frame.
+- Open: water, vegetation cards and skinned meshes are not in the ray scene, so the underside takes no sparkle from the canal and foliage is darker than the reference's.
+
 ## Performance
 
 Measured before this plan (`VULKAN-BACKEND.md`, "Large worlds"): the traced
