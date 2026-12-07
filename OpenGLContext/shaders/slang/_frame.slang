@@ -51,6 +51,9 @@ struct Frame {
     float4 target_size;
     // the colour a view is cleared to (ViewStyle.background), which `fill_fragment` draws over the view's area
     float4 fill;
+    // The weather (passes/webgpuweather.py; _weather.slang): x the wetness, y the puddles, z the rain, w the clock in seconds; then
+    // x the puddles' frequency a metre, yz the wind, w 1 where the frame has weather.
+    float4 weather[2];
 };
 
 // The environment layers of the zones that reach a draw (_zone_inc.glsl's uniforms), bottom first.

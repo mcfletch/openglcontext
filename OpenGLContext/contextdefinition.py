@@ -312,6 +312,13 @@ class ContextDefinition( node.Node ):
     volumetricFogGrid = field.newField( "volumetricFogGrid", "MFInt32", 1, lambda: [160, 88, 64])
     #: A scale on the extinction of the Fog node's medium, 1 for the node as authored.
     volumetricFogDensity = field.newField( "volumetricFogDensity", "SFFloat", 1, 1.0)
+    #: Draw the scene's ``Weather`` node (api='vulkan' and api='webgpu'): wet
+    #: surfaces and puddles, which the traced reflections share, and falling
+    #: rain lit by the scene's lights.  A scene with no Weather draws as
+    #: without the option.
+    #: env: OPENGLCONTEXT_WEATHER
+    weather = field.newField( "weather", "SFBool", 1,
+                              lambda: renderoptions.env_flag('OPENGLCONTEXT_WEATHER', False))
     #: Shadow maps (env: OPENGLCONTEXT_SHADOWS). The single most expensive
     #: feature, and the first thing to turn off on a weak GPU.
     shadows = field.newField( "shadows", "SFBool", 1,

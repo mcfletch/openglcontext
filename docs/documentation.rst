@@ -130,6 +130,9 @@ Installing the package puts these commands on your path:
 ``oglc-fog-demo``
    A hall at dusk with sunlight shafts through its windows, spots over the dais and a haze of its own, drawn with volumetric
    fog on Vulkan. See :ref:`Volumetric fog <vulkan-volumetric-fog>`.
+``oglc-weather-demo``
+   A street and a petrol forecourt at dusk with neon, lamps and lit windows, that goes from dry to wet to a storm with
+   keys ``1`` to ``4``. See :doc:`Weather <weather>`.
 ``oglc-raytrace``
    Metals and a cylinder on a floor, or a model file, ray traced on Vulkan into
    a picture. See :ref:`Vulkan ray tracing <vulkan-ray-tracing>`.
@@ -482,6 +485,10 @@ Worlds and content
   and glTF, how a surface blends the probes around it, baking a grid from the
   scene, keeping probes fresh as frames are drawn, the data files and the
   capture size of a zone's probe.
+
+- :doc:`Weather <weather>` -- the ``Weather`` node: wet surfaces with a darker, saturated colour, a lower roughness and a film of
+  water, puddles in a world-space mask that mirror and ring in the rain, rain streaks lit by the scene's lights, the option, the
+  traced reflections of wet surfaces, the limits and the cost.
 
 - :doc:`Water <water>` -- lakes, rivers and choppy weather from one wave field
   computed from world position and time and applied in the vertex shader,
