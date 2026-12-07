@@ -107,7 +107,8 @@ described in :doc:`NURBS <nurbs>`, ``LightProbeGrid`` in :doc:`probegrid`, and `
 ``url``, as the sky and the environment; see :doc:`pbr`) are in it too, so an
 X3D 4.x document in any encoding can name them.
 ``Lightmap`` (baked light for a material's surfaces, the value of
-``PhysicalMaterial``'s ``lightmap`` field; see :doc:`lightmaps`) is in it as well.
+``PhysicalMaterial``'s ``lightmap`` field; see :doc:`lightmaps`) is in it as well, and so is ``Weather`` (wet surfaces,
+puddles and rain; see :doc:`weather`).
 
 .. _x3d-cloth-ragdoll:
 
@@ -702,6 +703,10 @@ the triangle and quad sets, ``IndexedFaceSet`` and ``ElevationGrid`` drawn
 by the PBR renderer; the depths reach the vertex shader in a buffer texture
 read by vertex index, and such a shape is drawn by itself rather than in an
 instanced group. Lines, points and the VRML97 renderer fog by distance.
+
+A ``Fog`` also describes a medium for volumetric fog on a Vulkan context (:ref:`vulkan-volumetric-fog`): ``extinction``, ``anisotropy``,
+``ambientIntensity``, ``heightFalloff`` and ``baseHeight`` are fields of the engine's node, written to an X3D document in the
+``OpenGLContext`` metadata set and read back from it.
 
 An enabled ``LocalFog`` fogs the siblings in its parent group and their
 descendants in place of the bound ``Fog`` (``OpenGLContext.passes.localfog``);

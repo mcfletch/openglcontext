@@ -95,7 +95,8 @@ Traced shadows
 
 With ``rayTracedShadows`` on (``Context(api='vulkan', rayTracedShadows=True)``,
 or ``OPENGLCONTEXT_RAY_SHADOWS=1``), on a device with ray queries, the raster
-pass traces a ray from each surface to each light that casts. Those shadows are
+pass traces a ray from each surface to each of the first 8 lights that cast; the lights after them have
+:ref:`sampled shadows <vulkan-sampled-shadows>`. Those shadows are
 hard-edged and have no resolution or distance limit. Everything else is drawn as
 without it.
 
@@ -125,6 +126,147 @@ On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
 camera, with maps and traced: four shapes and a floor 1.7 and 0.6, 2,000
 distinct boxes 51 and 24, ``tests/gallery/gallery.glb`` 2.6 and 1.8,
 ``tests/wrls/pyopenglchapel.wrl`` 1.0 and 1.0.
+
+.. _vulkan-lights:
+
+Lights
+------
+
+A frame of an ``api='vulkan'`` or ``api='webgpu'`` context has as many lights as the scene has. The lights are records of a storage
+buffer, 96 bytes each. The device's storage buffer range divided by 96 is how many a frame holds: about 1.3 million where the range is
+128 MB. The lit surface reads a light by its index, and the frame block holds none.
+
+A view with 8 lights or fewer shades each pixel by all of them. A view with more is divided into tiles of 32 by 32 pixels, and each tile
+lists the lights that reach it (``webgpulights.py``, NumPy, made once for each view). A pixel shades
+by the lights of its tile. A light reaches as far as its colour, intensity and attenuation leave 1/512 of a unit of radiance, or as far as
+its ``radius`` or range if that is nearer, so a tiled view differs from the loop over all the lights by less than half a level of an 8-bit
+channel. A directional light and a light that attenuation does not end are in every tile. A tile's list is as long as the number of lights
+that reach it. The lists of a view take at most 4 million words (16 MB), and past that the weakest lights are left out of every tile.
+
+Shading by the loop over every light costs the GPU in proportion to the lights of the scene, and shading by tiles in proportion to the lights
+that reach a pixel. On the Radeon 8060S at 1920 by 1080, with 200 boxes and a floor under point lights, one to each 8.4 square metres of
+floor (about three reach a pixel, and the camera sees 14 of them), median of 60 frames, the loop takes this many milliseconds longer than
+tiles do:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Lights
+     - 20
+     - 100
+     - 300
+     - 1,000
+     - 3,000
+   * - Loop less tiles, ms
+     - 0.9
+     - 4.7
+     - 17.4
+     - 65.9
+     - 222.6
+
+The CPU makes the lights of a frame into rows of the buffer in about 4 microseconds a light, once for each view
+(:class:`~OpenGLContext.passes.webgpuscene.LampTable`; a lamp whose fields are set again is made again). The tile lists cost the number of
+(light, tile) pairs they hold. For lights of 4 m reach spread over the view, so that 75 reach a tile at 300 lights and 700 at 3,000, the
+lists of a 1920 by 1080 view take 1.1 ms for 100 lights, 3.0 ms for 300, 12.8 ms for 1,000 and 45 ms for 3,000, and of a 3840 by 2160
+view 3.1, 19.3, 42 and 118 ms. A scene whose lights each reach a few tiles has far fewer pairs.
+
+Limits:
+
+* A light's scope (X3D's ``global`` field) applies to the first 16 lights. The lights after them light everything.
+* Layer nodes (particles, terrain, vegetation, volumes) read a block of 8 lights of their own: the 8 strongest of the frame, directional
+  lights first.
+* Shadow maps are made for the first 4 lights that cast, directional lights first.
+* The definition's ``maximumLights`` limits the OpenGL passes; this pass does not read it.
+
+.. _vulkan-sampled-shadows:
+
+Shadows of many lights
+~~~~~~~~~~~~~~~~~~~~~~
+
+With ``rayTracedShadows`` on, the first 8 lights that cast, directional lights first and then in the scene's order, each trace a ray of
+their own, the first four from the shadow mask. Every other point or spot light that casts has a sampled shadow, which costs a
+fixed number of rays a pixel however many lights reach it.
+
+A view that draws a prepass (one view, with shadows traced) traces the sampled shadows once a pixel after it, in a pass of their own
+(``shaders/slang/rt_shadow_sampled.slang``), and filters them. The pass weighs the lights of the pixel's tile by the brightness each gives
+the pixel without its material, from the normal of the triangle (found from the depth about the pixel, as the shadow mask finds it). The
+two brightest (``TOP_LIGHTS``) trace a ray each. The others are one choice, made by the inverse of their summed weights at a number that
+is spread evenly among neighbouring pixels (interleaved gradient noise, moved by the frame's number), and one ray goes to the light chosen,
+its share scaled up to stand for all the others. The pass writes, in each colour channel, the share of the light of the sampled lights that
+is not blocked, and the pixel's normal.
+
+The shares are filtered by four steps of an a-trous filter (``rt_shadow_filter.slang``, taps 1, 2, 4 and 8 pixels apart, 3 by 3 each),
+which weigh a neighbour by its distance from the pixel's plane, by how alike its normal is, and by how far its share is from the pixel's against
+how far the two can be by chance, so that it averages pixels of one surface and none across an edge, and keeps an edge that the traced rays
+found with no chance in it. How far a share can be by chance is half the share of the light that is in the lights traced by one ray for all of them
+and in those with an area, which the pass writes with the normal. The lit surface then takes from the light its sampled lights give it the share the filtered pixel says is blocked, in each
+colour channel. A share is a ratio, so the filter does not blur the surface's texture. The expected value is the sum with a ray for each
+light; one frame of the filtered shares differs from the mean of many frames by 0.3 levels of 255, where one frame of the unfiltered ones differs
+by 13 (40 bulbs and a neon strip over a column and a rough floor, ``tests/unit/test_vulkan_light_noise.py``), and the mean of the frames
+is within 2 levels of a ray for each of 28 lights. The mean of the frames is within 3.5 levels of 255 of a ray for each of 12 lights over a 192 by 144 picture, which the filter
+softens at the edges of shadows where several lights, each a share of the light, are blocked in turn. The shadows of the first 8 lights,
+which have rays of their own, are not filtered.
+
+Surfaces that have no prepass (the views of mirrors and generated textures, blended and transmissive surfaces) trace their sampled shadows as
+they are shaded, as one choice made light by light for each pixel, with the noise of one ray a pixel and no filter; the temporal resolve averages it.
+The filtered shadows ignore a draw's light scope.
+
+A light with a source radius (``LightRecord.source_radius``, which :ref:`emissive lights <vulkan-emissive-lights>` set) has its ray aimed
+at a random point of a disc of that radius facing the surface, so its shadow is soft, and what lies within the radius of the light does not
+shadow it. A device with no ray queries has no sampled shadows, and the lights past the first 4 that cast are unshadowed. Sampled shadows
+darken the diffuse and specular light of a surface's base layer: the sheen, clearcoat and transmission terms, and the lights of a document's
+Phong materials, are not shadowed by them.
+
+.. _vulkan-emissive-lights:
+
+Emissive lights
+---------------
+
+With ``emissiveLights`` on (``Context(api='vulkan', emissiveLights=True)``, or ``OPENGLCONTEXT_EMISSIVE_LIGHTS=1``) a shape whose material
+glows lights its surroundings. A shape whose emissive colour, the material's factor times its strength in linear radiance, has a channel of
+at least ``emissiveLightThreshold`` (default 1, ``OPENGLCONTEXT_EMISSIVE_THRESHOLD``) is given point lights over its bounding box, in the
+light buffer beside the scene's own. The shape is drawn and reflected as it is without the option, and its emissive map is not read.
+
+A shape of extents ``a``, ``b`` and ``c`` in world units is taken to emit like a convex body of radiance ``L``, its emissive colour, over its
+surface ``S = 2(ab + bc + ca)``. The light's colour is ``L`` and its intensity ``S / 4``, the area the body shows on average, so a point at
+distance ``d`` that faces the shape is lit by ``L S / (4 d^2)`` (``webgpuemitters.py``). A shape longer than it is wide is divided along
+its longest side into one light for each width of it, at most 16, which share the intensity equally. A light's source radius is half the
+larger of a part's length and the shape's greatest width. The light's attenuation floor is the square of twice the radius: a point nearer
+the light than that is lit as if it were that far off, so the lights of a strip do not show as spots on a surface beside it.
+
+Where ``rayTracedShadows`` is on, the lights are sampled lights (:ref:`vulkan-sampled-shadows`) with soft traced shadows, each ray aimed at
+a point of its light's source. Without it the lights cast no shadow. A shape held by the static store lights from the store's columns of
+places, boxes and materials, which are made into lights again only when a shape is held, moved or changed; the other opaque meshes of the
+frame, the moving ones, are looked at once a frame. A frame with the option off does neither.
+
+Limits:
+
+* A shape is lit as a box. A ring, a long curve or a shape that is mostly hollow lights as its bounding box would.
+* A flat shape emits a quarter of its area, as a body of that surface would.
+* A skinned, waved, transparent or crowd shape lights nothing.
+* The lights count with the scene's: a frame with 8 lights and a glowing sign has more than 8, and is tiled.
+
+.. _vulkan-forecourt:
+
+Demo: a forecourt at dusk
+-------------------------
+
+``oglc-forecourt`` is a petrol forecourt after dusk: a canopy over four pumps with a red neon strip along its front edge and a blue one
+along its back, a brick shop with lit windows, a pole sign with a price board, two cars with their headlights on, and three strings of 40
+coloured festoon bulbs. The ground is wet asphalt. It runs on ``api='vulkan'`` (``--api`` names another) with ``emissiveLights``,
+``rayTracedShadows``, ``rayTracedReflections``, ``rayTracedOcclusion`` and ``bloom`` on:
+
+.. code-block:: console
+
+   $ oglc-forecourt
+   $ oglc-forecourt --no-rays --render-scale 0.5 --taa taau
+
+The neon strips, the sign and the windows are emissive shapes (:ref:`vulkan-emissive-lights`, ``emissiveLightThreshold`` 3) and light the
+ground, the pumps and the canopy. The 120 bulbs are point lights with an emissive sphere each (strength 2, under the threshold, so a bulb is lit by
+its point light alone), and the cars' headlights are spot lights. The frame has 120 point lights, 4 spot lights and a directional light, and with ``emissiveLights``
+50 lights more, from the 2 strips (16 each), the windows, the sign and the headlamps: 175 lights. ``e`` switches the emissive lights, ``s`` the traced shadows, ``b`` the bulbs and ``t``
+steps ``temporalAA`` through ``taa``, ``taau`` and ``off``. ``temporalAA`` averages the noise of the sampled shadows: with it off a still
+frame shows that noise.
 
 .. _vulkan-ray-reflections:
 
@@ -164,7 +306,12 @@ Limits of a hit that is shaded where the ray meets it:
   screen.
 * The textures of the surfaces of one frame beyond 1,023 are left out, which the
   log reports.
-* A rough surface that reflects a small bright light shows grain.
+* A rough surface that reflects a small bright light shows grain where one ray in a few finds it. The filter holds a ray far brighter than
+  the rays about it (twice their mean brightness and a little) to a share of its weight that falls with the square of the excess, over a
+  radius that grows with roughness (3, 5 and 7 rays across at half the size of the frame); a small bright light seen in a rough lobe is
+  smoothed and a little dimmer for it.
+* The lights of a hit with more than 8 lights are 8 chosen by systematic sampling of their weights, one number a pixel spread
+  evenly among neighbouring pixels, so that where the lights that matter are 8 or fewer the sum is theirs.
 
 On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
 camera, with no reflections, screen-space and traced:
@@ -228,6 +375,179 @@ decides, and the log says why once.
 On a Radeon 8060S at 1920 by 1080, in a street of the ``opengl_towns`` fantasy
 city, the rays take 2.2 ms of the graphics card's time a frame and their filter
 1.2 ms.
+
+.. _vulkan-volumetric-fog:
+
+Volumetric fog and light shafts
+-------------------------------
+
+With ``volumetricFog`` on (``Context(api='vulkan', volumetricFog=True)``, or ``OPENGLCONTEXT_VOLUMETRIC_FOG=1``), the scene's
+bound ``Fog`` is a medium that the frame's lights scatter in, in place of a fade of the colour by distance. A light that
+casts a shadow lights only the air it reaches, so light that comes through a window or between shapes shows as shafts.
+``oglc-fog-demo`` (:ref:`below <vulkan-fog-demo>`) is a hall with this.
+
+.. code-block:: python
+
+   from OpenGLContext.scenegraph.fog import Fog
+
+   haze = Fog(color=(1.0, 0.86, 0.70), extinction=0.04, anisotropy=0.5, ambientIntensity=0.02)
+   context = Context(api='vulkan', windowsystem='vulkan', volumetricFog=True, rayTracedShadows=True)
+
+The medium
+~~~~~~~~~~
+
+The Fog node's fields describe the medium. The new fields are carried through X3D documents as the engine's metadata set
+(``OpenGLContext``), and are read in the node's own coordinates, so a transform above the node scales them as it scales
+``visibilityRange``.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Field
+     - Default
+     - Meaning
+   * - ``visibilityRange``
+     - 0
+     - In metres. With no ``extinction``, the extinction is ``4 / visibilityRange``, which leaves a surface at that distance
+       2 per cent of its light.
+   * - ``extinction``
+     - 0
+     - The fraction of light the medium takes out of a ray per metre, at ``baseHeight``. 0 takes it from ``visibilityRange``.
+   * - ``color``
+     - 0.6 0.7 0.85
+     - The colour the medium scatters.
+   * - ``anisotropy``
+     - 0.4
+     - The Henyey-Greenstein anisotropy, -1 to 1. 0 scatters evenly and a positive value scatters toward where the light is going,
+       which makes the shaft of a light that is looked at brighter than the same shaft seen from the side.
+   * - ``ambientIntensity``
+     - 0.1
+     - The radiance the medium scatters evenly from every direction, in the units of a light's intensity, tinted by ``color``.
+   * - ``heightFalloff``
+     - 0
+     - The extinction is multiplied by ``exp(-heightFalloff * h)`` for h metres above ``baseHeight``, in 1/m. 0 is one density at every
+       height.
+   * - ``baseHeight``
+     - 0
+     - The height in metres, along the up axis, at and below which the medium has its full extinction.
+
+A Fog with neither ``extinction`` nor ``visibilityRange`` has no medium and the frame is drawn with no fog. A ``LocalFog`` keeps
+its fade by distance on the draws it covers, and a layer node (terrain, vegetation, particles) takes no fog from the scene.
+
+The grid
+~~~~~~~~
+
+The medium is held in a grid of cells over the camera's view: ``volumetricFogGrid`` cells across the view, up it and in depth,
+out to ``volumetricFogRange`` metres. The slices are spaced exponentially from 0.5 m, so a slice is 9 per cent thick at 10 m and the
+cells near the eye are small.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Option
+     - Default
+     - Meaning
+   * - ``volumetricFog``
+     - off
+     - The option itself (env: ``OPENGLCONTEXT_VOLUMETRIC_FOG``).
+   * - ``volumetricFogGrid``
+     - 160, 88, 64
+     - Cells across, up and in depth, at most 320, 180 and 128. The default is 901,120 cells of four 32-bit floats: 14.4 MB for
+       the grid, 43 MB with the history and the integrated copy.
+   * - ``volumetricFogRange``
+     - 160
+     - Metres from the eye to the last slice.
+   * - ``volumetricFogDensity``
+     - 1
+     - A scale on the Fog's extinction, 0 and up.
+
+Each frame is three passes between the lit colour and the temporal resolve
+(``shaders/slang/fog_inject.slang``, ``fog_integrate.slang``, ``fog_apply.slang``):
+
+* Each cell takes the light the medium scatters toward the eye. A light contributes its intensity and attenuation, the
+  medium's phase function and the visibility of the light from the cell, for the 16 strongest of the frame's lights
+  (rows of the light buffer of :ref:`vulkan-lights`, the lights of emissive shapes among them, except the headlight). The
+  visibility is a ray from the cell to the light where the frame traces its shadows (``rayTracedShadows``), for the first
+  four lights that cast or are sampled lights, and a read of the shadow maps of the lamps where it does not. A cell whose point lies behind the nearest surface of its column is sampled just in front of that surface, so
+  the light of what is outside a wall or a ceiling is not scattered into the room.
+* Each cell is blended with the cell the frame before had at the same place in the world, 0.1 of the new frame to
+  0.9 of the history, at a point of the cell that moves over a 16-frame sequence. A moving camera reprojects the
+  history. A frame whose ray scene is still being built leaves the history as it was.
+* Each column of cells is integrated from the eye, which gives the light scattered toward the eye and the share of
+  light that reaches it from behind, at the end of every slice.
+* The lit colour is multiplied by the share at each pixel's depth and the light is added to it. The frame is then drawn as
+  linear light, as it is with ``bloom``, and tone-mapped after the fog.
+
+Beyond ``volumetricFogRange`` the last slice's medium continues to the surface, and to eight times the range for a pixel that
+shows the sky.
+
+Limits:
+
+* Blended surfaces are fogged as if they were at the depth of the opaque surface behind them.
+* A hit shaded by traced reflections takes no fog.
+* The visibility of a light in the grid is that of the rays (the casters of :ref:`vulkan-ray-shadows`) or of the shadow maps,
+  so a shape that neither holds casts no shaft.
+* At most 16 lights scatter and the first four that cast have their visibility read; the others scatter with none. A frame with
+  more lights scatters those of the greatest brightness times intensity.
+* Devices that run WGSL (``api='webgpu'``) draw the frame with no volumetric fog.
+
+.. _vulkan-fog-cost:
+
+Cost
+~~~~
+
+The hall of ``oglc-fog-demo`` on a Radeon 8060S, drawn at 1920 by 1080 and upscaled to 3840 by 2160 (``temporalAA='taau'``,
+``renderScale=0.5``) with bloom, in ms for a frame, the mean of 200 to 300 frames. The three passes are timed on the card with
+timestamp queries.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Visibility of the lights
+     - Without fog
+     - With fog
+     - The three passes
+   * - Shadow maps
+     - 4.1
+     - 4.6
+     - 0.52
+   * - Traced shadows, reflections and occlusion
+     - 7.8
+     - 8.5
+     - 0.54
+
+The inject pass runs one thread for each cell (901,120 at the default grid) and the apply pass one thread for each pixel of
+the rendered frame, so the grid's cells and the frame's size are what the cost follows.
+
+.. _vulkan-fog-demo:
+
+Demo
+~~~~
+
+.. figure:: images/demos/fog_demo.jpg
+   :alt: A dark hall of red brick and pale half columns with a checkered marble floor, in a warm haze, where a shaft of orange sunlight from a window ends in a bright patch on the floor
+
+   ``oglc-fog-demo``: the low sun comes through a window of the hall into a haze, and the glazing bars lay their shadow in the shaft.
+
+``oglc-fog-demo`` is the hall of ``oglc-mirrors`` at dusk: a low orange sun comes in through its two windows into a haze (a
+``Fog`` with an extinction of 0.04 per metre), two spots hang over the dais and the lamps on the columns are lit warm.
+``f`` switches the fog, ``[`` and ``]`` halve and double its density, ``a`` steps its anisotropy, ``s`` switches the sun and
+``l`` the lamps. ``--api vulkan`` is its default; ``--ray-shadows`` traces the shadows, which shadows the shafts by rays, and
+``--taa taau --render-scale 0.5`` draws at half size and upscales.
+
+.. _vulkan-weather:
+
+Weather
+-------
+
+With ``weather`` on (``Context(api='vulkan', weather=True)``, or ``OPENGLCONTEXT_WEATHER=1``) the scene's ``Weather`` node wets the
+surfaces of the lit pass, stands water on the ground, and draws rain lit by the frame's lights. The traced reflections shade
+what a ray meets with the same darkening, roughness and puddles, so wet ground and wet walls show wet in each other. The
+option is off by default and a frame drawn with it off is drawn as without it. :doc:`weather` is the guide: the node's
+fields, what a wet surface is, the puddles and the rain, and what the option costs.
 
 .. _vulkan-ray-tracing:
 

@@ -136,6 +136,12 @@ OpenGLContext/
 ├── bin/              # The console commands (see [project.scripts]) -- docs/viewer.rst
 │   ├── lighting_lab.py  # oglc-lighting-lab: the hall with a polished floor and metal spheres
 │   │                 # and keys for the screen-space lighting options -- docs/lighting-pipeline.rst#lighting-lab
+│   ├── forecourt.py  # oglc-forecourt: a petrol forecourt at dusk under a neon strip, a lit
+│   │                 # sign and 120 coloured bulbs -- docs/vulkan.rst#vulkan-forecourt
+│   ├── fog_demo.py   # oglc-fog-demo: the hall at dusk in a haze with window shafts and spots
+│   │                 # -- docs/vulkan.rst#vulkan-volumetric-fog
+│   ├── weather_demo.py  # oglc-weather-demo: a street and forecourt at dusk that goes
+│   │                 # from dry to wet to a storm with keys 1 to 4 -- docs/weather.rst#weather-demo
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
 │   ├── x3d_geospatial_demo.py  # The valley tests/tutorials/world/x3d_geospatial.py opens,
@@ -532,6 +538,13 @@ OpenGLContext/
 │   ├── webgpurayreflections.py  # rayTracedReflections: the trace of
 │   │                 # shaders/slang/rt_reflect.slang in place of the screen-space one
 │   │                 # -- docs/vulkan.rst#vulkan-ray-reflections
+│   ├── webgpulights.py  # The lights of a frame as rows of the light buffer, and the tile
+│   │                 # lists of a view with many: how far each reaches, which tiles it
+│   │                 # touches -- no device -- docs/vulkan.rst#vulkan-lights
+│   ├── webgpuemitters.py  # emissiveLights: the lights a glowing shape is made into, from its
+│   │                 # place, box and emissive colour -- no device -- docs/vulkan.rst#vulkan-emissive-lights
+│   ├── webgpulightstore.py  # The light buffer and the tile buffer of a device, rewritten
+│   │                 # each frame -- docs/vulkan.rst#vulkan-lights
 │   ├── webgpushadow.py  # The shadow maps of a WebGPU frame, with no device: which
 │   │                 # lights make them, their matrices and the Shadows block
 │   ├── webgpunodes.py  # Layer nodes on WebGPU: the registry of their renderers, the
@@ -541,6 +554,10 @@ OpenGLContext/
 │   │                 # shaders/slang/terrain.slang -- docs/renderapi.rst#webgpu-terrain
 │   ├── webgpuvegetation.py  # Tree meshes, clumps and cards on WebGPU: the compute cull
 │   │                 # and the indirect draws -- docs/renderapi.rst#webgpu-vegetation
+│   ├── webgpuweather.py  # The weather of a WebGPU or Vulkan frame, with no device: the
+│   │                 # Weather node's words in the Frame block, and the option -- docs/weather.rst
+│   ├── webgpurain.py # The rain of a Weather node: one instanced draw of streaks placed by
+│   │                 # shaders/slang/rain.slang -- docs/weather.rst#weather-rain
 │   ├── webgpuparticles.py  # Particle emitters and systems on WebGPU, with
 │   │                 # shaders/slang/particles.slang -- docs/renderapi.rst#webgpu-particles
 │   ├── webgpusplats.py  # Gaussian splats on WebGPU: the storage buffers, the sorted
@@ -568,6 +585,10 @@ OpenGLContext/
 │   ├── webgpureflections.py  # screenSpaceReflections on WebGPU: the nearest-depth pyramid,
 │   │                 # the trace, the filter and the correction, with shaders/slang/hiz.slang and
 │   │                 # ssr_*.slang -- docs/renderapi.rst#webgpu-screen-space
+│   ├── fogvolume.py  # Volumetric fog's arithmetic: the froxel grid, the lights a medium is lit by, the
+│   │                 # jitter and the blocks of its shaders -- no GL -- docs/vulkan.rst#vulkan-volumetric-fog
+│   ├── webgpufog.py  # volumetricFog on a device with compute: the grid's buffers and the inject, integrate and
+│   │                 # apply passes, with shaders/slang/fog_*.slang -- docs/vulkan.rst#vulkan-volumetric-fog
 │   └── webgpuoverlay.py  # The HUD and the overlay panels on WebGPU: the batches of
 │                     # ui/draw.py recorded into the frame, with shaders/slang/overlay.slang
 │                     # -- docs/renderapi.rst#webgpu-overlay
@@ -812,6 +833,8 @@ OpenGLContext/
 │   │                 # -- docs/probegrid.rst
 │   ├── probegridhooks.py  # The probegrid OGLC_hook kind: a tagged glTF node as
 │   │                 # a LightProbeGrid -- docs/probegrid.rst#probegrid-gltf
+│   ├── weather.py    # Weather: wet surfaces, puddles and rain, in X3D's OpenGLContext
+│   │                 # component -- docs/weather.rst
 │   ├── zone.py       # Zone and its settings nodes; placing a frame's zones
 │   │                 # -- docs/zones.rst
 │   ├── zones.py      # Zones' arithmetic: shapes, distances, layering -- no GL

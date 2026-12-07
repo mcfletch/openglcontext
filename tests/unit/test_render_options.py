@@ -456,6 +456,11 @@ class TestACleanRenderingEnvironment:
             # The same question of a Vulkan context: which device it renders on.
             # See OpenGLContext.backends.vulkan.device.
             'OPENGLCONTEXT_VULKAN_ADAPTER',
+            # Whether the static store makes its runs with the native loop or with
+            # NumPy.  The same matrices and records come out of both, and a
+            # subprocess that did not inherit the choice draws the same pixels.
+            # See OpenGLContext.passes.webgpustore.
+            'OPENGLCONTEXT_NATIVE',
             # Where the Slang compiler is: the same modules whichever process
             # reads it.  See OpenGLContext.render.slang.
             'OPENGLCONTEXT_SLANGC',
@@ -466,6 +471,10 @@ class TestACleanRenderingEnvironment:
             # frame is the same with it, and a child of a validated run should
             # be validated too.
             'OPENGLCONTEXT_VULKAN_VALIDATION',
+            # Whether the render loops run in the native crate or in NumPy: the
+            # same pictures at a different cost, and a child should be measured
+            # the way its parent was.  See OpenGLContext.backends.vulkan.device.
+            'OPENGLCONTEXT_NATIVE',
         }
         assert not (seen - set(renderoptions.ENVIRONMENT) - allowed)
 

@@ -49,15 +49,18 @@ class TracedFrame(NamedTuple):
     prefilter: Texture
     environment_sampler: Sampler
     zones: Buffer
+    #: The frame's light buffer, and the number the choice of the lights a hit is lit by is made with.
+    lights: Buffer
+    seed: int = 0
 
 
-def view_block(model_view: np.ndarray, projection: np.ndarray, traced_height: int, casting: int) -> bytes:
+def view_block(model_view: np.ndarray, projection: np.ndarray, traced_height: int, casting: int, seed: int = 0) -> bytes:
     """The ``RayView`` block of a view drawn with the row-vector ``model_view`` and ``projection``, its rays ``traced_height`` pixels high."""
     matrix = np.asarray(model_view, dtype=np.float64)
     pixel = 2.0 / (abs(float(np.asarray(projection)[1][1])) * max(traced_height, 1))
     reach = np.array([BIAS, REACH, REACH, pixel], np.float32)
     return (webgpuscene.matrix_bytes(matrix) + webgpuscene.matrix_bytes(np.linalg.inv(matrix))
-            + np.array([casting, 0, 0, 0], np.uint32).tobytes() + reach.tobytes())
+            + np.array([casting, seed & 0xFFFFFFFF, 0, 0], np.uint32).tobytes() + reach.tobytes())
 
 
 _FRAGMENT = ShaderStages.FRAGMENT
@@ -75,6 +78,7 @@ _LAYOUT = (
     BindingLayout(9, BindingKind.TEXTURE_CUBE_ARRAY, _FRAGMENT),
     BindingLayout(10, BindingKind.SAMPLER, _FRAGMENT),
     BindingLayout(11, BindingKind.STORAGE, _FRAGMENT),
+    BindingLayout(12, BindingKind.STORAGE, _FRAGMENT),
 )
 
 
@@ -97,9 +101,9 @@ class RayReflections:
         ``block`` is the reflection passes' uniform block and ``inputs`` the frame's depth, normals and surface
         and the colour and depth of the frame before.
         """
-        self._view.write(view_block(model_view, projection, output.height, traced.casting))
+        self._view.write(view_block(model_view, projection, output.height, traced.casting, traced.seed))
         self._frame.write(traced.frame_block)
-        key = (traced.rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones)
+        key = (traced.rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones, traced.lights)
         if self._group is None or self._group[0] != key:
             rays = traced.rays
             assert rays.records is not None and rays.vertices is not None and rays.indices is not None
@@ -116,6 +120,7 @@ class RayReflections:
                 TextureBinding(9, traced.prefilter),
                 SamplerBinding(10, traced.environment_sampler),
                 BufferBinding(11, traced.zones),
+                BufferBinding(12, traced.lights),
             ]))
         self._pass.run(frame, (output,), block, inputs, clear=(0.0,) * 4, further=self._group[1])
 

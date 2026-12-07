@@ -1,5 +1,5 @@
 {
- "digest": "d914b018ab5d0ce440c67486ac46ff4842144a5763a41f1c4f2ab62d99016435",
+ "digest": "3df135949e30fa2bcf8c246bbc591936302833e8e1570ae4437a1c05dc8e9b11",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -8,6 +8,18 @@
    "constants": []
   },
   "bloom": {
+   "constants": []
+  },
+  "fog_apply": {
+   "constants": []
+  },
+  "fog_inject+RAYS=0": {
+   "constants": []
+  },
+  "fog_inject+RAYS=1": {
+   "constants": []
+  },
+  "fog_integrate": {
    "constants": []
   },
   "generated": {
@@ -58,6 +70,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -81,6 +98,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
      "uint"
     ]
    ]
@@ -106,6 +128,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -129,6 +156,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
      "uint"
     ]
    ]
@@ -154,6 +186,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -177,6 +214,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
      "uint"
     ]
    ]
@@ -202,6 +244,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -225,6 +272,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
      "uint"
     ]
    ]
@@ -250,6 +302,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -273,6 +330,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
      "uint"
     ]
    ]
@@ -298,6 +360,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -321,6 +388,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
      "uint"
     ]
    ]
@@ -346,6 +418,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -369,6 +446,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "WEATHER",
+     40,
      "uint"
     ]
    ]
@@ -394,6 +476,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -418,6 +505,11 @@
      "TRACED_TERMS",
      3,
      "uint"
+    ],
+    [
+     "WEATHER",
+     40,
+     "uint"
     ]
    ]
   },
@@ -427,10 +519,19 @@
   "present": {
    "constants": []
   },
+  "rain": {
+   "constants": []
+  },
   "rt_reflect": {
    "constants": []
   },
+  "rt_shadow_filter": {
+   "constants": []
+  },
   "rt_shadow_mask": {
+   "constants": []
+  },
+  "rt_shadow_sampled": {
    "constants": []
   },
   "rtao": {

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<X3D profile="Immersive" version="4.0">
+  <head>
+    <component name="OpenGLContext" level="1"/>
+    <meta name="title" content="Weather"/>
+    <meta name="description" content="Wet ground with puddles and rain under a sodium lamp, on a renderer with the weather option on: the road is dark and glossy, water stands where it faces up, and a lit sign that is not wettable stays dry."/>
+  </head>
+  <Scene>
+    <NavigationInfo headlight="false"/>
+    <Viewpoint position="0 1.7 7" orientation="-1 0 0 0.3"/>
+    <!-- Wet ground and rain. wetness and puddles run from 0 to 1, rainIntensity from 0 to 1 (16384 streaks), and the wind is in
+         metres a second along windDirection. A clock of zero or more holds the rain and the rings where they are, for a picture. -->
+    <Weather wetness="0.9" puddles="0.6" rainIntensity="0.5" windDirection="1 0 0.3" windSpeed="4" clock="3"/>
+    <PointLight location="0 5 0" color="1 0.6 0.25" intensity="12" radius="30" attenuation="1 0 0.06"/>
+    <!-- Asphalt. -->
+    <Transform translation="0 -0.1 0">
+      <Shape>
+        <Appearance><PhysicalMaterial baseColor="0.18 0.18 0.2" metallic="0" roughness="0.9"/></Appearance>
+        <Box size="30 0.2 30"/>
+      </Shape>
+    </Transform>
+    <!-- A lit sign. wettable="false" keeps the weather off it. -->
+    <Transform translation="0 1.6 -4">
+      <Shape>
+        <Appearance><PhysicalMaterial baseColor="0 0 0" emissiveColor="1 0.1 0.5" wettable="false"/></Appearance>
+        <Box size="3 1 0.1"/>
+      </Shape>
+    </Transform>
+    <!-- Brick. -->
+    <Transform translation="-4 1 -3">
+      <Shape>
+        <Appearance><PhysicalMaterial baseColor="0.55 0.2 0.14" metallic="0" roughness="0.9"/></Appearance>
+        <Box size="2 2 2"/>
+      </Shape>
+    </Transform>
+  </Scene>
+</X3D>

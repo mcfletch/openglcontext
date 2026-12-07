@@ -31,9 +31,26 @@ float4 resolve_fragment(Screen input) : SV_Target {
     float3 n = view_normal_at(source);
     float z = eye_distance(depth);
     float roughness = surface.r;
-    float sigma = lerp(0.6, 1.6, clamp(roughness / max(ssr.params.x, 1e-3), 0.0, 1.0));
+    float rough_share = clamp(roughness / max(ssr.params.x, 1e-3), 0.0, 1.0);
+    float sigma = lerp(0.6, 2.2, rough_share);
     int reach = 2;
-    if (roughness < 0.25 * ssr.params.x) reach = 1;
+    if (rough_share < 0.25) reach = 1;
+    if (rough_share > 0.35) reach = 3;
+
+    // The mean brightness of the rays about the pixel, which a ray far brighter than it is held to: a small bright thing in a rough lobe is
+    // found by a ray in a few, and a pixel that found it stands out from its neighbours by far more than the light it stands for.
+    float mean_luminance = 0.0;
+    float valid = 0.0;
+    for (int dy = -reach; dy <= reach; dy++) {
+        for (int dx = -reach; dx <= reach; dx++) {
+            int2 at = clamp(pixel + int2(dx, dy), int2(0), limit);
+            if (g_surface.Load(int3(flip_row(at * 2), 0)).b < 0.002) continue;
+            float4 ray = traced.Load(int3(at.x, limit.y - at.y, 0));
+            mean_luminance += dot(ray.rgb, float3(0.2126, 0.7152, 0.0722));
+            valid += 1.0;
+        }
+    }
+    mean_luminance = mean_luminance / max(valid, 1.0);
 
     float4 sum = float4(0.0);
     float total = 0.0;
@@ -52,6 +69,9 @@ float4 resolve_fragment(Screen input) : SV_Target {
             float rough_weight = exp(-abs(other_surface.r - roughness) * 8.0);
             float w = spatial * depth_weight * normal_weight * rough_weight + 1e-6;
             float4 ray = traced.Load(int3(at.x, limit.y - at.y, 0));
+            float brightness = dot(ray.rgb, float3(0.2126, 0.7152, 0.0722));
+            float held = 2.0 * mean_luminance + 0.03;
+            w = w / (1.0 + (brightness * brightness) / (held * held));
             sum = sum + w * ray;
             total = total + w;
             if (abs(dx) <= 1 && abs(dy) <= 1) {

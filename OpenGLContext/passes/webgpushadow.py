@@ -28,7 +28,7 @@ from OpenGLContext.scenegraph import light as light_module
 __all__ = [
     'DEFAULT_CASCADES', 'DEFAULT_RESOLUTION', 'KIND_DIRECTIONAL', 'KIND_POINT', 'KIND_SPOT', 'MAX_CASCADES',
     'MAX_SHADOW_LIGHTS', 'NORMAL_OFFSET', 'SHADOWS_BYTES', 'CasterSet', 'KeptShadows', 'MapInputs', 'ShadowLayer', 'ShadowMemory', 'ShadowPlan', 'ShadowSlot',
-    'caster_records', 'inside_frustum', 'light_reaches_view', 'lights_generation', 'pack_shadows', 'plan_shadows', 'unshadowed', 'watch_light',
+    'caster_records', 'inside_frustum', 'light_reaches_view', 'light_token', 'lights_generation', 'pack_shadows', 'plan_shadows', 'unshadowed', 'watch_light',
 ]
 
 #: Lights that cast shadows in one frame, and the cascades of a directional one.
@@ -145,8 +145,16 @@ def watch_light(node: Any) -> None:
     A light's view and projection, its bias and its intensity are made from fields of the node; a frame that
     finds the count as it was has the light it had.  The watch is made once and made again after a field is set.
     """
-    if cache.CACHE.getData(node, _LIGHT_WATCH) is None:
-        shapestate.watch(_LightWatch(node, _LIGHT_WATCH, _LIGHT_WATCH, cache.CACHE), node)
+    light_token(node)
+
+
+def light_token(node: Any) -> object:
+    """An object that stays the same until a field of the light ``node`` is set, and is another after; the node is watched (:func:`watch_light`)."""
+    token = cache.CACHE.getData(node, _LIGHT_WATCH)
+    if token is None:
+        token = object()
+        shapestate.watch(_LightWatch(node, token, _LIGHT_WATCH, cache.CACHE), node)
+    return token
 
 
 _UNSET: Any = object()

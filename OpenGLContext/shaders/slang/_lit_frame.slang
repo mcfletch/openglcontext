@@ -23,7 +23,9 @@ static const uint FEATURE_CARDS = 32u;
 // lit by no environment is also given its reflection's weight, as GBUFFER_ONLY 2 does, with the lights kept.
 [[vk::constant_id(3)]] const uint TRACED_TERMS = 0u;
 
-static const uint MAX_LIGHTS = 8u;
+// Set for the pipelines of a frame whose context has the weather option on: the surface is wet where the frame's weather says.
+[[vk::constant_id(40)]] const uint WEATHER = 0u;
+
 static const float PI = 3.14159265358979;
 static const float INV_PI = 0.31830988618379;
 
@@ -139,6 +141,11 @@ struct Mapping {
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> frame;
+// The frame's lights, every view's after the last's (webgpulights.py), and the tile lists of the views that have them.
+[[vk::binding(4, 0)]] StructuredBuffer<Light> light_list;
+[[vk::binding(5, 0)]] StructuredBuffer<uint> tile_lists;
+
+#include "_light_walk.slang"
 [[vk::binding(0, 1)]] ConstantBuffer<Object> object;
 [[vk::binding(1, 1)]] ConstantBuffer<Mapping> mapping;
 [[vk::binding(2, 1)]] Texture2D<float4> base_texture;
@@ -214,27 +221,8 @@ struct TableMaterial {
 [[vk::binding(29, 1)]] Texture3D<float4> layer_volume;
 #endif
 
-// The shadow maps (webgpushadow.pack_shadows): a layer of the depth array for each
-// spot light and each cascade of a directional one, and what reads them.
-struct Shadows {
-    // x: the lights with a map, y: the normal offset in world units, z: one texel in uv, w: 1 for soft shadows
-    float4 params;
-    // each slot: x: the light's index, y: 0 spot, 1 directional or 2 point, z: intensity, w: cascades
-    float4 info[4];
-    // x, y: the eye depths between which a directional shadow fades to none (y 0 for no fade), z: the slot's first
-    // layer, or its cube for a point light
-    float4 fades[4];
-    // the eye depth each cascade ends at
-    float4 splits[4];
-    // each layer: eye space to the light's clip space
-    float4x4 matrices[16];
-    // each layer: the bias terms of shadowmath.depth_bias_terms
-    float4 biases[16];
-    // each cube: the light's world position and its near plane
-    float4 cube_centres[4];
-    // each cube: the far plane, then the bias terms of its faces
-    float4 cube_ranges[4];
-};
+// The shadow maps (webgpushadow.pack_shadows) and what reads them.
+#include "_shadows_block.slang"
 
 [[vk::binding(0, 2)]] ConstantBuffer<Shadows> shadows;
 [[vk::binding(1, 2)]] DepthTexture2DArray shadow_maps;
@@ -279,6 +267,11 @@ float mean_scale(float4x4 m) {
 
 float3 to_world(float3 direction) {
     return normalize(mul(frame.eye_to_world, float4(direction, 0.0)).xyz);
+}
+
+// A world direction in eye space: the transpose of the rotation that carries eye space to the world.
+float3 world_to_eye(float3 direction) {
+    return normalize(mul(direction, (float3x3)frame.eye_to_world));
 }
 
 #endif

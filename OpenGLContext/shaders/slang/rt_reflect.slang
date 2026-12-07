@@ -27,6 +27,7 @@
 #include "_gradient_noise.slang"
 #include "_frame.slang"
 #include "_geometric_normal.slang"
+#include "_weather.slang"
 
 static const float PI = 3.14159265358979;
 static const float INV_PI = 0.31830988618379;
@@ -38,7 +39,7 @@ static const float INV_PI = 0.31830988618379;
 struct RayView {
     float4x4 world_to_eye;
     float4x4 eye_to_world;
-    // x: the lights that cast a traced shadow, a bit each
+    // x: the lights that cast a traced shadow of their own, a bit each, y: the frame's number
     uint4 casting;
     // x: how far a ray starts off a surface, y: how far a ray toward a directional light goes, z: how far a reflected
     // ray goes, all in world units, w: the angle a traced pixel covers, in radians
@@ -47,7 +48,7 @@ struct RayView {
 
 // The material and vertices of what a ray met, by the data of its placement (passes/webgpurays.py).
 struct HitRecord {
-    // rgb: the base colour factor, linear
+    // rgb: the base colour factor, linear, w: 1 for a material the weather does not wet
     float4 base;
     // rgb: the emissive colour at its strength, w: metallic
     float4 emissive;
@@ -79,8 +80,11 @@ static const uint VERTEX_FLOATS = 14u;
 [[vk::binding(9, 2)]] TextureCubeArray<float4> prefilter_map;
 [[vk::binding(10, 2)]] SamplerState environment_sampler;
 [[vk::binding(11, 2)]] StructuredBuffer<ZoneState> zone_states;
+// The frame's lights, this view's from `frame.light_info.x`.
+[[vk::binding(12, 2)]] StructuredBuffer<Light> light_list;
 
 #include "_environment.slang"
+#include "_ray_shadow.slang"
 
 // The rays' masks (webgpurays.CASTS, SEEN).
 static const uint CASTS = 1u;
@@ -89,6 +93,8 @@ static const uint SEEN = 2u;
 struct Vertex {
     float3 position;
     float3 normal;
+    // the triangle's own normal, toward the ray's origin
+    float3 flat_normal;
     float2 uv0;
     float4 colour;
     float2 uv1;
@@ -113,6 +119,8 @@ Vertex vertex_at(uint number) {
 struct Hit {
     HitRecord record;
     float3 normal;
+    // the triangle's own normal, toward the ray's origin
+    float3 flat_normal;
     float2 uv0;
     float2 uv1;
     float4 colour;
@@ -155,6 +163,87 @@ bool lit_from(float3 origin, float3 toward, float distance) {
     return query.CommittedStatus() == COMMITTED_NOTHING;
 }
 
+// A surface point a hit's lights are summed over.
+struct LitPoint {
+    float3 position;
+    float3 eye;
+    float3 n;
+    float3 v;
+    float3 albedo;
+    float3 f0;
+    float metallic;
+    float roughness;
+    float n_dot_v;
+    uint scope;
+};
+
+// A hit with at most this many lights is lit by all of them; one with more by a few chosen among them by their strength at the hit.
+static const uint EXACT_LIGHTS = 8u;
+static const uint LIGHT_SAMPLES = 8u;
+
+// What light `index` gives the point, its own ray tested where it has one or is sampled.
+float3 light_term(Light light, uint index, LitPoint p) {
+    int kind = int(light.kind.x + 0.5);
+    if (kind == 0 || (index < 16u && (p.scope & (1u << index)) != 0u)) return float3(0.0);
+    float3 toward_eye;
+    float attenuation = light_attenuation(light, p.eye, toward_eye);
+    float3 l = normalize(mul(ray_view.eye_to_world, float4(toward_eye, 0.0)).xyz);
+    float n_dot_l = dot(p.n, l);
+    if (attenuation <= 0.0 || n_dot_l <= 0.0) return float3(0.0);
+    bool own_ray = index < 32u && (ray_view.casting.x & (1u << index)) != 0u;
+    if (own_ray || light.spot.z > 0.5) {
+        float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - light.spot.w - 2.0 * ray_view.reach.x;
+        if (!lit_from(p.position + p.n * ray_view.reach.x, l, distance)) return float3(0.0);
+    }
+    float3 h = normalize(l + p.v);
+    float alpha = p.roughness * p.roughness;
+    float3 f = f_schlick(max(dot(p.v, h), 0.0), p.f0, 1.0);
+    float3 specular = d_ggx(max(dot(p.n, h), 0.0), alpha) * v_smith_ggx_correlated(p.n_dot_v, n_dot_l, alpha) * f;
+    float3 diffuse = (float3(1.0) - f) * (1.0 - p.metallic) * p.albedo * INV_PI;
+    return (diffuse + specular) * light.color.rgb * light.kind.y * attenuation * n_dot_l;
+}
+
+// How strongly light `index` lights the point, ignoring its shadow and the surface's response: what the choice among the lights weighs them by.
+float light_weight(Light light, uint index, LitPoint p) {
+    int kind = int(light.kind.x + 0.5);
+    if (kind == 0 || (index < 16u && (p.scope & (1u << index)) != 0u)) return 0.0;
+    float3 toward_eye;
+    float attenuation = light_attenuation(light, p.eye, toward_eye);
+    float n_dot_l = dot(p.n, normalize(mul(ray_view.eye_to_world, float4(toward_eye, 0.0)).xyz));
+    if (attenuation <= 0.0 || n_dot_l <= 0.0) return 0.0;
+    return max(max(light.color.r, light.color.g), light.color.b) * light.kind.y * attenuation * n_dot_l;
+}
+
+// The pixel whose ray this is, which the lights of a hit are chosen for.
+static uint2 hit_pixel = uint2(0u, 0u);
+
+// The point lit by LIGHT_SAMPLES of the `count` lights, chosen by systematic sampling of their weights: one number from 0 to 1, spread
+// evenly among the neighbouring pixels, places LIGHT_SAMPLES targets at equal steps along the sum of the weights, and the light each falls
+// in is counted for the share of the sum it stands for.  A light that carries several targets is lit once.  Where the lights that matter
+// are few the sum is the lights' own; where they are many it is a sample of them whose error the filter and the frames average out.
+float3 sampled_light_terms(uint count, LitPoint p) {
+    float total = 0.0;
+    for (uint i = 0u; i < count; i++) total += light_weight(light_list[frame.light_info.x + i], i, p);
+    if (total <= 0.0) return float3(0.0);
+    float start = sample_noise(hit_pixel, ray_view.casting.y, 0u).x;
+    float step = total / float(LIGHT_SAMPLES);
+    float run = 0.0;
+    uint placed = 0u;
+    float3 sum = float3(0.0);
+    for (uint i = 0u; i < count && placed < LIGHT_SAMPLES; i++) {
+        float weight = light_weight(light_list[frame.light_info.x + i], i, p);
+        if (weight <= 0.0) continue;
+        run += weight;
+        uint hits = 0u;
+        while (placed < LIGHT_SAMPLES && (float(placed) + start) * step <= run) {
+            hits++;
+            placed++;
+        }
+        if (hits > 0u) sum += light_term(light_list[frame.light_info.x + i], i, p) * (float(hits) * step / weight);
+    }
+    return sum;
+}
+
 // The light the surface met at `position` sends back along `-direction`, a world ray whose footprint is `width` wide there.
 float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
     HitRecord record = hit.record;
@@ -177,6 +266,13 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
     if (record.maps.z != 0u) emitted = emitted * linear_texel(map_texel(hit, 2u, width).rgb);
 
     float3 n = hit.normal;
+    // The weather wets what the ray meets as it wets the surfaces on screen: the colour, the roughness and, in a puddle, the normal.
+    if (frame.weather[1].w > 0.5) {
+        WetSurface wet = wet_surface(frame.weather[0], frame.weather[1], position, hit.flat_normal, n, albedo, roughness, metallic, record.base.w > 0.5);
+        albedo = wet.albedo;
+        roughness = max(wet.roughness, 0.04);
+        n = wet.normal;
+    }
     float3 v = -direction;
     float n_dot_v = max(dot(n, v), 1e-4);
     float3 f0 = lerp(float3(0.04), albedo, metallic);
@@ -190,26 +286,12 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
 
     // The frame's lights are in eye space, so the surface is taken there to be lit.
     float3 eye = mul(ray_view.world_to_eye, float4(position, 1.0)).xyz;
-    uint count = min(uint(frame.display.w + 0.5), 8u);
-    for (uint i = 0u; i < count; i++) {
-        Light light = frame.lights[i];
-        int kind = int(light.kind.x + 0.5);
-        if (kind == 0 || (record.geometry.w & (1u << i)) != 0u) continue;
-        float3 toward_eye;
-        float attenuation = light_attenuation(light, eye, toward_eye);
-        float3 l = normalize(mul(ray_view.eye_to_world, float4(toward_eye, 0.0)).xyz);
-        float n_dot_l = dot(n, l);
-        if (attenuation <= 0.0 || n_dot_l <= 0.0) continue;
-        if ((ray_view.casting.x & (1u << i)) != 0u) {
-            float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - eye) - 2.0 * ray_view.reach.x;
-            if (!lit_from(position + n * ray_view.reach.x, l, distance)) continue;
-        }
-        float3 h = normalize(l + v);
-        float alpha = roughness * roughness;
-        float3 f = f_schlick(max(dot(v, h), 0.0), f0, 1.0);
-        float3 specular = d_ggx(max(dot(n, h), 0.0), alpha) * v_smith_ggx_correlated(n_dot_v, n_dot_l, alpha) * f;
-        float3 diffuse = (float3(1.0) - f) * (1.0 - metallic) * albedo * INV_PI;
-        colour = colour + (diffuse + specular) * light.color.rgb * light.kind.y * attenuation * n_dot_l;
+    LitPoint lit = { position, eye, n, v, albedo, f0, metallic, roughness, n_dot_v, record.geometry.w };
+    uint count = uint(frame.display.w + 0.5);
+    if (count <= EXACT_LIGHTS) {
+        for (uint i = 0u; i < count; i++) colour = colour + light_term(light_list[frame.light_info.x + i], i, lit);
+    } else {
+        colour = colour + sampled_light_terms(count, lit);
     }
     return colour * exposure;
 }
@@ -250,6 +332,7 @@ float4 trace_fragment(Screen input) : SV_Target {
     float3 p = view_position(ssr.inverse_projection, (float2(pixel) + 0.5) * ssr.sizes.xy, depth);
     float3 incident = normalize(p);
     float2 frag_pos = float2(input.clip.x, float(half_height) - input.clip.y);
+    hit_pixel = uint2(input.clip.xy);
     float3 r = sample_reflection(incident, n, roughness, frag_pos, ssr.params.z);
     if (dot(r, n) <= 0.0) return float4(0.0);
 
@@ -290,6 +373,8 @@ float4 trace_fragment(Screen input) : SV_Target {
     hit.colour = a.colour * share.x + b.colour * share.y + c.colour * share.z;
     float3 edge1 = mul(placed, float4(b.position - a.position, 0.0));
     float3 edge2 = mul(placed, float4(c.position - a.position, 0.0));
+    hit.flat_normal = normalize(cross(edge1, edge2));
+    if (dot(hit.flat_normal, ray.Direction) > 0.0) hit.flat_normal = -hit.flat_normal;
     float2 span1 = b.uv0 - a.uv0;
     float2 span2 = c.uv0 - a.uv0;
     hit.density = 0.5 * log2(max(abs(span1.x * span2.y - span1.y * span2.x), 1e-12) / max(length(cross(edge1, edge2)), 1e-12));
@@ -302,6 +387,6 @@ float4 trace_fragment(Screen input) : SV_Target {
     }
     // Bright samples are clamped so a firefly does not compound through the frame to frame loop.
     float luminance = dot(radiance, float3(0.2126, 0.7152, 0.0722));
-    radiance = radiance * min(1.0, 32.0 / max(luminance, 1e-4));
+    radiance = radiance * min(1.0, 12.0 / max(luminance, 1e-4));
     return float4(radiance, 1.0);
 }

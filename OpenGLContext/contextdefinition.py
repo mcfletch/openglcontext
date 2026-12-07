@@ -284,6 +284,41 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_RAY_OCCLUSION
     rayTracedOcclusion = field.newField( "rayTracedOcclusion", "SFBool", 1,
                                          lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_OCCLUSION', False))
+    #: Light the surroundings of the shapes whose material glows, on api='vulkan'
+    #: and api='webgpu': a shape with an emissive colour (the factor times its
+    #: strength, in linear radiance) of at least emissiveLightThreshold in a
+    #: channel is given lights over its bounding box, which cast soft traced
+    #: shadows where rayTracedShadows is on and none otherwise. The shape is
+    #: drawn as it is without the option.
+    #: env: OPENGLCONTEXT_EMISSIVE_LIGHTS
+    emissiveLights = field.newField( "emissiveLights", "SFBool", 1,
+                                     lambda: renderoptions.env_flag('OPENGLCONTEXT_EMISSIVE_LIGHTS', False))
+    #: The emissive colour, in linear radiance, at which a shape lights its
+    #: surroundings (emissiveLights).
+    #: env: OPENGLCONTEXT_EMISSIVE_THRESHOLD
+    emissiveLightThreshold = field.newField( "emissiveLightThreshold", "SFFloat", 1,
+                                             lambda: float(renderoptions.env_number('OPENGLCONTEXT_EMISSIVE_THRESHOLD', 1.0)))
+    #: Volumetric fog and light shafts, on a device with compute (api='vulkan'): the scene's bound Fog is a medium
+    #: in a camera-aligned grid that the sun and the local lights are scattered in, with the visibility the shadow
+    #: maps or the traced shadows give. It replaces the Fog's fade by distance. See docs/vulkan.rst
+    #: (env: OPENGLCONTEXT_VOLUMETRIC_FOG).
+    volumetricFog = field.newField( "volumetricFog", "SFBool", 1,
+                                    lambda: renderoptions.env_flag('OPENGLCONTEXT_VOLUMETRIC_FOG', False))
+    #: How far from the eye, in metres, the volumetric fog's grid reaches; the medium beyond it is the grid's last
+    #: slice, continued to the surface or to eight times the range for the sky.
+    volumetricFogRange = field.newField( "volumetricFogRange", "SFFloat", 1, 160.0)
+    #: The volumetric fog's grid in cells across the view, up it and in depth. Each cell is a light and an
+    #: extinction kept between frames, so the cost is that of the cells (901,120 by default).
+    volumetricFogGrid = field.newField( "volumetricFogGrid", "MFInt32", 1, lambda: [160, 88, 64])
+    #: A scale on the extinction of the Fog node's medium, 1 for the node as authored.
+    volumetricFogDensity = field.newField( "volumetricFogDensity", "SFFloat", 1, 1.0)
+    #: Draw the scene's ``Weather`` node (api='vulkan' and api='webgpu'): wet
+    #: surfaces and puddles, which the traced reflections share, and falling
+    #: rain lit by the scene's lights.  A scene with no Weather draws as
+    #: without the option.
+    #: env: OPENGLCONTEXT_WEATHER
+    weather = field.newField( "weather", "SFBool", 1,
+                              lambda: renderoptions.env_flag('OPENGLCONTEXT_WEATHER', False))
     #: Shadow maps (env: OPENGLCONTEXT_SHADOWS). The single most expensive
     #: feature, and the first thing to turn off on a weak GPU.
     shadows = field.newField( "shadows", "SFBool", 1,
@@ -697,6 +732,9 @@ class ContextDefinition( node.Node ):
         'screenSpaceReflections': {'label': 'Screen-space reflections'},
         'ssrMaxRoughness': {'label': 'Reflection roughness limit', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.05},
         'probeGrid': {'label': 'Light-probe grid'},
+        'volumetricFog': {'label': 'Volumetric fog'},
+        'volumetricFogRange': {'label': 'Fog grid range (m)', 'minimum': 10.0, 'maximum': 1000.0, 'step': 10.0},
+        'volumetricFogDensity': {'label': 'Fog density scale', 'minimum': 0.0, 'maximum': 10.0, 'step': 0.1},
         'debugView': {'label': 'Debug view',
                       'options': renderoptions.CHOICES['debugView'],
                       'optionLabels': renderoptions.LABELS['debugView']},
@@ -733,7 +771,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'debugView', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'debugView', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself
