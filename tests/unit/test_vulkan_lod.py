@@ -34,3 +34,26 @@ def test_a_level_the_camera_reaches_is_drawn_in_the_first_frame_that_chooses_it(
             drawn_image(context)
         context.getViewPlatform().position = (0, 0.5, 14.0)
         assert is_green(centre(drawn_image(context))), 'the level was made before the frame that draws it'
+
+
+def test_a_glowing_level_that_is_not_drawn_lights_nothing():
+    """Every level is made once, so the neon of the second is held by the store while the first is the one drawn."""
+    from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: PLC0415 only this test reads the lights
+    from tests.unit import webgpu_light_scenes as lights  # noqa: PLC0415 as above
+
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    from OpenGLContext.bin.showcase import build  # noqa: PLC0415 a pooled shape is what the store holds
+    from OpenGLContext.scenegraph import surfaces  # noqa: PLC0415 as above
+
+    children = lights.neon_street()
+    neon = build.static_shape(surfaces.block((5.0, 0.08, 0.08)), lights.neon_appearance((1.0, 0.15, 0.1), 6.0).material)
+    chain = basenodes.LOD(level=[basenodes.Group(), basenodes.Transform(translation=(0.0, 1.6, -1.0), children=[neon])], range=[1000.0])
+    children[3] = chain
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', emissiveLights=True) as context:
+        settled_image(context)
+        assert chain.whichLevel == 0 and webgpu_pass(context).prepare(context).view_lights.count == 0
+        chain.range = [0.001]
+        settled_image(context)
+        assert chain.whichLevel == 1 and webgpu_pass(context).prepare(context).view_lights.count > 0

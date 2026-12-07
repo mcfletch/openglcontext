@@ -5755,7 +5755,7 @@ class WebGPUPass:
         threshold = self.lamp_threshold(context)
         if threshold <= 0.0:
             return None
-        return webgpuemitters.joined(self._store.emitters(threshold), _glowing(draws, threshold), _glowing_instances(crowd_draws, threshold))
+        return webgpuemitters.joined(self._store.emitters(threshold, self._stored), _glowing(draws, threshold), _glowing_instances(crowd_draws, threshold))
 
     def upload_lights(self, device: Device, stack: list['_Planned']) -> None:
         """Write the lights and tile lists of ``stack``'s views, and tell each view's frame block where they are."""

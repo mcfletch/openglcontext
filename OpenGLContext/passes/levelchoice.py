@@ -20,9 +20,12 @@ import numpy as np
 
 from OpenGLContext.scenegraph import lod
 
-__all__ = ['LevelChoice']
+__all__ = ['WARM_PATIENCE', 'LevelChoice']
 
 log = logging.getLogger(__name__)
+
+#: The calls of :meth:`LevelChoice.choose` a warming level is shown for with the pass saying its meshes are not made, before the next level is shown.
+WARM_PATIENCE = 300
 
 
 class LevelChoice:
@@ -35,6 +38,7 @@ class LevelChoice:
         #: The level each node is showing in its warm-up, by node, and how many further calls the longest warm-up takes.
         self._warming: 'weakref.WeakKeyDictionary[Any, int]' = weakref.WeakKeyDictionary()
         self._rounds = 0
+        self._waited = 0
         #: The generation the nodes were last looked at for ones new to the warm-up.
         self._seen_generation: Optional[int] = None
 
@@ -96,11 +100,14 @@ class LevelChoice:
     def _warm(self, nodes: Sequence[Any], ready: bool) -> list[Any]:
         """The nodes that show a level of their warm-up this call, each at the level in :attr:`_warming`.
 
-        A node new to the choice shows its first level; one whose last level was made (``ready``) shows the next; a node past its last level
-        chooses by distance.
+        A node new to the choice shows its first level; one whose last level was made (``ready``, or :data:`WARM_PATIENCE` calls waited) shows the next;
+        a node past its last level chooses by distance.
         """
         showing = []
         rounds = 0
+        self._waited = 0 if ready else self._waited + 1
+        if self._waited > WARM_PATIENCE:
+            ready, self._waited = True, 0
         for node in nodes:
             levels = len(node.levelNodes())
             step = self._warming.get(node)
