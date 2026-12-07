@@ -26,7 +26,7 @@ whole compass, at a strength that drifts with the gusts.
 
 Both sums are read from tables of constants (:data:`SWELL` and :data:`DETAIL`)
 that the shaders carry as literals, so a table entry is a number in four
-languages and ``python -m OpenGLContext.scenegraph.water.spectrum`` writes
+languages and ``python -m OpenGLContext.scenegraph.water`` writes
 them.  Everything else -- amplitudes, wavelengths, headings, phases -- follows
 from the style's fields, so the shaders and this module give the same field.
 Phases come from the table and the style's ``seed``, and a style is the same
@@ -43,7 +43,7 @@ from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
-__all__ = ['DETAIL', 'DETAIL_COUNT', 'DETAIL_PHASE', 'Swell', 'SWELL', 'SWELL_COUNT', 'SWELL_GAIN', 'SWELL_SLOPES', 'CREST_LIMIT',
+__all__ = ['FULL_SAMPLES', 'LEAST_SAMPLES', 'carried', 'DETAIL', 'DETAIL_COUNT', 'DETAIL_PHASE', 'Swell', 'SWELL', 'SWELL_COUNT', 'SWELL_GAIN', 'SWELL_SLOPES', 'CREST_LIMIT',
            'components', 'detail_slope', 'fold', 'glsl_tables', 'heading', 'height', 'normal', 'point', 'sheet_normal', 'slang_tables', 'write_tables']
 
 TWO_PI = 2.0 * np.pi
@@ -54,6 +54,11 @@ DETAIL_COUNT = 16
 
 #: Metres a second squared.  Each wave travels at the speed deep water gives a wave of its length.
 GRAVITY = 9.81
+
+#: How many mesh vertices a wave of the swell is spread over to be drawn whole, and over how few it is drawn not at all.  Between the two it fades
+#: out, so that a mesh too coarse for a wave does not alias it into a longer one that is not in the water.
+FULL_SAMPLES = 4.0
+LEAST_SAMPLES = 2.0
 
 #: The most of the surface's own fold the crest may use: at 1 a crest's slope would be vertical.  A style's ``crest`` is
 #: held to this, which keeps the surface from folding through itself and the map from a point of the sheet to a point of the world
@@ -164,8 +169,22 @@ class Swell(NamedTuple):
     this times its own amplitude."""
 
 
-def components(style: Any) -> Swell:
-    """The swell of ``style``: wavenumbers, headings, amplitudes, speeds and phases of its :data:`SWELL_COUNT` waves."""
+def carried(wavelength: Any, spacing: float) -> Any:
+    """How much of a wave of ``wavelength`` metres a mesh with ``spacing`` metres between vertices draws, from 0 to 1.
+
+    All of it from :data:`FULL_SAMPLES` vertices a wavelength, none from :data:`LEAST_SAMPLES`; 1 for a spacing of 0, which is a surface that
+    is not meshed.
+    """
+    if spacing <= 0.0:
+        return np.ones_like(np.asarray(wavelength, dtype='d'))
+    return np.clip((np.asarray(wavelength, dtype='d') / spacing - LEAST_SAMPLES) / (FULL_SAMPLES - LEAST_SAMPLES), 0.0, 1.0)
+
+
+def components(style: Any, spacing: float = 0.0) -> Swell:
+    """The swell of ``style``: wavenumbers, headings, amplitudes, speeds and phases of its :data:`SWELL_COUNT` waves.
+
+    A mesh whose vertices are ``spacing`` metres apart draws each wave as much as :func:`carried` says; 0 draws every wave whole.
+    """
     amplitude = _style_number(style, 'amplitude')
     wavelength = max(_style_number(style, 'wavelength', 1.0), 1e-6)
     spread = _style_number(style, 'spread')
@@ -175,6 +194,7 @@ def components(style: Any) -> Swell:
     height = amplitude * SWELL_GAIN * share
     omega = number * _style_number(style, 'speed') * np.sqrt(ratio)
     steepest = float(np.sum(height * number))
+    height = height * carried(wavelength * ratio, spacing)
     crest = float(np.clip(_style_number(style, 'crest'), 0.0, CREST_LIMIT))
     return Swell(number, np.cos(angle), np.sin(angle), height, omega, phase + seed_phase(style, SWELL_COUNT),
                  crest / steepest if steepest > 0.0 else 0.0)
@@ -193,7 +213,7 @@ class _Terms(NamedTuple):
     bunch_zz: np.ndarray
 
 
-def _terms(style: Any, x0: Any, z0: Any, when: float) -> _Terms:
+def _terms(style: Any, x0: Any, z0: Any, when: float, spacing: float = 0.0) -> _Terms:
     x0 = np.asarray(x0, dtype='d')
     z0 = np.asarray(z0, dtype='d')
     shape = np.broadcast(x0, z0).shape
@@ -206,8 +226,10 @@ def _terms(style: Any, x0: Any, z0: Any, when: float) -> _Terms:
     bunch_xx = zero.copy()
     bunch_xz = zero.copy()
     bunch_zz = zero.copy()
-    swell = components(style)
+    swell = components(style, spacing)
     for i in range(SWELL_COUNT):
+        if not swell.amplitude[i]:
+            continue
         along = x0 * swell.cos[i] + z0 * swell.sin[i]
         phase = swell.number[i] * along - swell.omega[i] * float(when) + swell.phase[i]
         rising = np.sin(phase)
@@ -228,32 +250,32 @@ def _terms(style: Any, x0: Any, z0: Any, when: float) -> _Terms:
     return _Terms(height, move_x, move_z, slope_x, slope_z, bunch_xx, bunch_xz, bunch_zz)
 
 
-def point(style: Any, x0: Any, z0: Any, when: float = 0.0) -> np.ndarray:
+def point(style: Any, x0: Any, z0: Any, when: float = 0.0, spacing: float = 0.0) -> np.ndarray:
     """Where the point of the sheet at ``(x0, z0)`` is at ``when``, as ``(..., 3)`` world ``(x, height, z)``, level 0.
 
     With no ``crest`` the point only rises and falls.  With one it also moves toward the crest nearest it.
     """
-    terms = _terms(style, x0, z0, when)
+    terms = _terms(style, x0, z0, when, spacing)
     return np.stack([np.asarray(x0, dtype='d') + terms.move_x, terms.height, np.asarray(z0, dtype='d') + terms.move_z], axis=-1)
 
 
-def fold(style: Any, x0: Any, z0: Any, when: float = 0.0) -> np.ndarray:
+def fold(style: Any, x0: Any, z0: Any, when: float = 0.0, spacing: float = 0.0) -> np.ndarray:
     """How much the surface is pinched at ``(x0, z0)``, from 0 where the sheet is stretched or level to 1 at a crest about to break.
 
     One minus the determinant of the map from the sheet to the surface's plan.
     """
-    terms = _terms(style, x0, z0, when)
+    terms = _terms(style, x0, z0, when, spacing)
     return 1.0 - ((1.0 - terms.bunch_xx) * (1.0 - terms.bunch_zz) - terms.bunch_xz ** 2)
 
 
-def _sheet_of(style: Any, x: Any, z: Any, when: float) -> tuple[np.ndarray, np.ndarray, _Terms]:
+def _sheet_of(style: Any, x: Any, z: Any, when: float, spacing: float = 0.0) -> tuple[np.ndarray, np.ndarray, _Terms]:
     """The point of the sheet that is at the world's ``(x, z)``, found by Newton's method, and the swell's terms there."""
     x = np.asarray(x, dtype='d')
     z = np.asarray(z, dtype='d')
     x0, z0 = np.broadcast_arrays(x, z)
     x0 = x0.copy()
     z0 = z0.copy()
-    terms = _terms(style, x0, z0, when)
+    terms = _terms(style, x0, z0, when, spacing)
     if not components(style).bunching:
         return x0, z0, terms
     for _ in range(8):
@@ -267,17 +289,17 @@ def _sheet_of(style: Any, x: Any, z: Any, when: float) -> tuple[np.ndarray, np.n
         determinant = a * d - b * b
         x0 = x0 - (d * miss_x - b * miss_z) / determinant
         z0 = z0 - (a * miss_z - b * miss_x) / determinant
-        terms = _terms(style, x0, z0, when)
+        terms = _terms(style, x0, z0, when, spacing)
     return x0, z0, terms
 
 
-def height(style: Any, x: Any, z: Any, when: float = 0.0) -> np.ndarray:
+def height(style: Any, x: Any, z: Any, when: float = 0.0, spacing: float = 0.0) -> np.ndarray:
     """How far the surface stands above its level over the world's ``(x, z)``, in metres."""
-    return _sheet_of(style, x, z, when)[2].height
+    return _sheet_of(style, x, z, when, spacing)[2].height
 
 
 def sheet_normal(style: Any, x0: Any, z0: Any, when: float = 0.0, steepness: Optional[float] = None, footprint: float = 0.0,
-                 terms: Optional[_Terms] = None) -> np.ndarray:
+                 terms: Optional[_Terms] = None, spacing: float = 0.0) -> np.ndarray:
     """The surface normal at the point of the sheet ``(x0, z0)``, as ``(..., 3)`` unit vectors: the swell's tilt, and the detail's on
     top of it.
 
@@ -285,7 +307,7 @@ def sheet_normal(style: Any, x0: Any, z0: Any, when: float = 0.0, steepness: Opt
     None, and ``footprint`` the metres of surface one pixel covers (:func:`detail_slope`).
     """
     if terms is None:
-        terms = _terms(style, x0, z0, when)
+        terms = _terms(style, x0, z0, when, spacing)
     drag_x = 1.0 - terms.bunch_xx
     drag_z = 1.0 - terms.bunch_zz
     cross = terms.bunch_xz
@@ -301,10 +323,11 @@ def sheet_normal(style: Any, x0: Any, z0: Any, when: float = 0.0, steepness: Opt
     return result
 
 
-def normal(style: Any, x: Any, z: Any, when: float = 0.0, steepness: Optional[float] = None, footprint: float = 0.0) -> np.ndarray:
+def normal(style: Any, x: Any, z: Any, when: float = 0.0, steepness: Optional[float] = None, footprint: float = 0.0,
+           spacing: float = 0.0) -> np.ndarray:
     """The surface normal over the world's ``(x, z)`` as ``(..., 3)`` unit vectors (:func:`sheet_normal` at the sheet's point there)."""
-    x0, z0, terms = _sheet_of(style, x, z, when)
-    return sheet_normal(style, x0, z0, when, steepness, footprint, terms)
+    x0, z0, terms = _sheet_of(style, x, z, when, spacing)
+    return sheet_normal(style, x0, z0, when, steepness, footprint, terms, spacing)
 
 
 #: The gusts the detail's strength varies with: a heading from the wind and a length in multiples of the style's ``ripple``.
@@ -445,8 +468,3 @@ def write_tables() -> list[str]:
             path.write_text(before + new + after, encoding='utf-8')
             changed.append(str(path))
     return changed
-
-
-if __name__ == '__main__':  # pragma: no cover - the writer of the shaders' tables
-    for each in write_tables():
-        print('wrote', each)

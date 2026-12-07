@@ -45,6 +45,8 @@ struct WaterDraw {
     // the wave of the sheet's style (webgpustate.wave_rows)
     float4 wave0;
     float4 wave1;
+    float4 wave2;
+    float4 wave3;
     // rgb: the medium's colour in linear light, w: its visibility in metres
     float4 medium;
     // x: the index of refraction, y: the roughness, z: how far the water's depth takes foam to nothing, in metres, w: the lights that do
@@ -65,6 +67,8 @@ struct WaterVertex {
     [[vk::location(1)]] float3 normal : LOCATION1;
     // where on the water this is, in the plane its sheet was meshed in
     [[vk::location(2)]] float2 surface : LOCATION2;
+    // how pinched the swell's plan is here, from 0 to 1 (Waved.fold)
+    [[vk::location(3)]] float fold : LOCATION3;
 };
 
 struct WaterInput {
@@ -74,13 +78,14 @@ struct WaterInput {
 
 [shader("vertex")]
 WaterVertex water_vertex(WaterInput input) {
-    Waved moved = waved(input.position, input.normal, water.wave0, water.wave1);
+    Waved moved = waved(input.position, input.normal, water.wave0, water.wave1, water.wave2, water.wave3);
     float4 placed = mul(water.model_view, float4(moved.position, 1.0));
     WaterVertex result;
     result.eye = placed.xyz;
     float3 turned = mul(water.normal_matrix, float4(moved.normal, 0.0)).xyz;
     result.normal = normalize(turned);
-    result.surface = moved.position.xz;
+    result.surface = input.position.xz;
+    result.fold = moved.fold;
     result.clip = mul(frame.projection, placed);
     return result;
 }
@@ -103,8 +108,7 @@ float3 scene_fogged(float3 colour, float distance) {
     return lerp(colour, frame.fog.rgb, clamp(amount, 0.0, 1.0));
 }
 
-// The step the caustics measure the slope's change over, in metres, and the most they brighten the light.
-static const float CAUSTIC_STEP = 0.03;
+// The most the caustics brighten the light.
 static const float CAUSTIC_PEAK = 5.0;
 
 float hash21(float2 p) {
@@ -134,23 +138,32 @@ float foam_share(float2 surface, float depth) {
     return clamp((pattern - (1.0 - edge) * 0.8) * 2.5, 0.0, 1.0) * edge * water.foam.y;
 }
 
-// The slope of the sheet at a point of its own plane: the swell's and the ripple's.
-float2 sheet_slope(float2 at) {
-    Waved swell = waved(float3(at.x, 0.0, at.y), float3(0.0, 1.0, 0.0), water.wave0, water.wave1);
-    float2 slope = float2(-swell.normal.x, -swell.normal.z) / max(swell.normal.y, 1e-3);
-    return slope + wave_ripple(at, 0.0, water.wave0, water.wave1);
+// The folds the foam of a crest starts at and is whole at: a crest's fold is 0.4 at the most for the predefined styles, where one about to break
+// is 1.
+static const float CREST_FOLD_FROM = 0.12;
+static const float CREST_FOLD_TO = 0.30;
+
+// The foam of a crest: the same pattern as the shore's, where the swell's plan is pinched hard enough that the crest is about to break.
+float crest_foam(float2 surface, float fold) {
+    float pinched = smoothstep(CREST_FOLD_FROM, CREST_FOLD_TO, fold);
+    if (pinched <= 0.0 || water.foam.y <= 0.0) return 0.0;
+    float scale = max(water.foam.x, 1e-3);
+    float2 at = (surface - water.wave1.yz * water.wave1.w) / scale;
+    float pattern = 0.6 * value_noise(at) + 0.4 * value_noise(at * 2.3 + float2(water.wave1.w * 0.25, 3.7));
+    return clamp((pattern - 0.35) * 2.5, 0.0, 1.0) * pinched * water.foam.y;
 }
 
 // How much more or less light than a flat sheet's reaches a point `depth` metres under the sheet's point `at`: the light the sheet's
 // swell and ripple gather or spread as they bend it.  The ray through a crest is bent toward the vertical and the one through a trough
 // away from it, so the patch of the bed a patch of the surface lights is the surface's patch moved by `depth` times the bend
-// of the slope, and the light it carries is divided by the area that patch has become.
+// of the slope, and the light it carries is divided by the area that patch has become.  The bend of the slope is the curvature of the
+// height, which the waves give in closed form.
 float caustic_gain(float2 at, float depth, float ior) {
     float reach = depth * (1.0 - 1.0 / ior);
-    float2 centre = sheet_slope(at);
-    float2 along_x = (sheet_slope(at + float2(CAUSTIC_STEP, 0.0)) - centre) / CAUSTIC_STEP;
-    float2 along_z = (sheet_slope(at + float2(0.0, CAUSTIC_STEP)) - centre) / CAUSTIC_STEP;
-    float determinant = (1.0 + reach * along_x.x) * (1.0 + reach * along_z.y) - reach * reach * along_x.y * along_z.x;
+    SwellTerms swell = swell_terms(at, water.wave0, water.wave1, water.wave2, water.wave3);
+    RippleTerms ripple = ripple_terms(at, 0.0, water.wave0, water.wave1, water.wave2);
+    float3 bend = swell.curvature + ripple.curvature;
+    float determinant = (1.0 + reach * bend.x) * (1.0 + reach * bend.z) - reach * reach * bend.y * bend.y;
     return min(1.0 / max(abs(determinant), 0.1), CAUSTIC_PEAK);
 }
 
@@ -179,7 +192,7 @@ float caustic_share(float2 pixel, float3 p, float3 v, float depth_of_water, floa
 }
 
 [shader("fragment")]
-float4 water_fragment(WaterVertex input) : SV_Target {
+float4 water_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Target {
     int2 extent = depth_size();
     int2 pixel = int2(input.clip.xy);
     hit_pixel = uint2(pixel);
@@ -189,13 +202,17 @@ float4 water_fragment(WaterVertex input) : SV_Target {
 
     float3 p = input.eye;
     float3 v = normalize(-p);
+    // A camera under the surface looks up through it, which this pass does not draw: the sheet's triangles wind to face up.
+    if (!front) discard;
+    // A swell's interpolated normal can face away from a camera that is low over the water, on the far side of a crest the triangle is still
+    // front-facing on: the shading normal is turned to face it.
     float3 n_geom = normalize(input.normal);
-    // A camera under the surface looks up through it, which this pass does not draw.
-    if (dot(n_geom, v) <= 0.0) discard;
+    float facing = dot(n_geom, v);
+    if (facing < 0.02) n_geom = normalize(n_geom + v * (0.02 - facing));
 
     float footprint = length(fwidth(input.surface));
     float3 n = n_geom;
-    float2 ripple = wave_ripple(input.surface, footprint, water.wave0, water.wave1);
+    float2 ripple = wave_ripple(input.surface, footprint, water.wave0, water.wave1, water.wave2);
     if (ripple.x != 0.0 || ripple.y != 0.0) {
         float3 surface_x = mul(water.normal_matrix, float4(1.0, 0.0, 0.0, 0.0)).xyz;
         float3 surface_z = mul(water.normal_matrix, float4(0.0, 0.0, 1.0, 0.0)).xyz;
@@ -272,10 +289,12 @@ float4 water_fragment(WaterVertex input) : SV_Target {
         arriving = arriving + body;
     }
 
-    // The reflection: the ray scene along the rippled normal's mirror direction, kept above the sheet itself.
+    // The reflection: the ray scene along the rippled normal's mirror direction, kept above the sheet's plane.  The ray scene does not hold
+    // the water, so a ray that dips below the plane, which the far side of a wave does to a low view, would meet the bed and show it.
     float3 r = reflect(-v, n);
-    float lift = dot(r, n_geom);
-    if (lift < 0.02) r = normalize(r + n_geom * (0.02 - lift));
+    float3 sheet_up = normalize(mul(water.normal_matrix, float4(0.0, 1.0, 0.0, 0.0)).xyz);
+    float lift = dot(r, sheet_up);
+    if (lift < 0.02) r = normalize(r + sheet_up * (0.02 - lift));
     float3 reflected;
     RayDesc ray;
     ray.Origin = world_here + world_normal * ray_view.reach.x;
@@ -301,7 +320,7 @@ float4 water_fragment(WaterVertex input) : SV_Target {
     float fresnel = f0.r + (1.0 - f0.r) * pow(clamp(1.0 - n_dot_v, 0.0, 1.0), 5.0);
     float3 colour = under * (1.0 - fresnel) + reflected * fresnel + specular * exposure;
 
-    float foam = foam_share(input.surface, vertical);
+    float foam = max(foam_share(input.surface, vertical), crest_foam(input.surface, input.fold));
     colour = lerp(colour, float3(0.9) * arriving * exposure, foam);
     return float4(scene_fogged(colour, length(p)), 1.0);
 }

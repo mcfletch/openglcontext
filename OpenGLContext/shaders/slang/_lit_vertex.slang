@@ -85,10 +85,11 @@ VertexOutput place(MappedInput input_vertex, Object surface, uint instance) {
     VertexOutput result = {};
     if ((FEATURES & FEATURE_WAVES) != 0u) {
         uint state = uint(surface.scope.y + 0.5);
-        Waved moved = waved(input.position, input.normal, draw_states[state].wave0, draw_states[state].wave1);
+        Waved moved = waved(input.position, input.normal, draw_states[state].wave0, draw_states[state].wave1, draw_states[state].wave2, draw_states[state].wave3);
+        // The ripple is read where the point is on the undisturbed sheet: a crest moves the vertex within the sheet's plane.
+        result.surface = input.position.xz;
         input.position = moved.position;
         input.normal = moved.normal;
-        result.surface = input.position.xz;
     }
     float4 placed = mul(surface.model_view, float4(input.position, 1.0));
     // Normalised here as pbr.vert does: vertices whose normals the matrix leaves of different lengths (a non-uniform

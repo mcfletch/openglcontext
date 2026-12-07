@@ -60,9 +60,12 @@ struct DrawState {
     // the planes that clip the draw, in the object's own space: kept where a*x + b*y + c*z + d is zero or more
     float4 planes[8];
     // the water's wave (_wave_inc.glsl's uniforms): amplitude, wavelength, speed and the steepness of the ripple; the ripple's scale, the
-    // flow in x and z, and the time.  A wavelength of 0 is a draw that is not water.
+    // flow in x and z, and the time; the seed, the spread of the swell's headings, the crest and the wind's heading; the metres between the mesh's
+    // vertices.  A wavelength of 0 is a draw that is not water.
     float4 wave0;
     float4 wave1;
+    float4 wave2;
+    float4 wave3;
     // an octahedral impostor: x the views along a side of its atlas (0 for a draw that is not one), y 1 for the upper hemisphere only, z the inset of
     // a view's tile, half a texel of the atlas
     float4 card;
