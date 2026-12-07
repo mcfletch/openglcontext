@@ -17,6 +17,8 @@
 #include "_fullscreen.slang"
 #include "_gbuffer_view.slang"
 #include "_ao.slang"
+#include "_geometric_normal.slang"
+#include "_upsample.slang"
 
 float multi_bounce(float visibility, float albedo) {
     float a = 2.0404 * albedo - 0.3324;
@@ -51,6 +53,7 @@ float4 apply_fragment(Screen input) : SV_Target {
     if (kind < 0.5 || depth >= 1.0) return colour;
     float3 n = view_normal_at(pixel);
     float z = eye_distance(depth);
+    UpsampleCentre here = upsample_centre(ao.inverse_projection, ao.sizes.xy, pixel, n);
 
     // The occlusion target is half the scene's size: its four nearest texels, weighted by how near they are
     // and how alike their surface is, so the occlusion does not bleed across a depth edge.
@@ -68,10 +71,7 @@ float4 apply_fragment(Screen input) : SV_Target {
             int2 at = clamp(base + int2(dx, dy), int2(0), limit);
             int2 source = at * 2;
             float bilinear = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y);
-            float dz = abs(eye_distance(depth_at(source)) - z);
-            float depth_weight = exp(-dz / (0.03 * z + 0.02));
-            float normal_weight = pow(max(dot(n, view_normal_at(source)), 0.0), 16.0);
-            float w = bilinear * depth_weight * normal_weight + 1e-5;
+            float w = bilinear * upsample_weight(here, ao.inverse_projection, ao.sizes.xy, source) + 1e-5;
             float4 taken = occlusion.Load(int3(at.x, limit.y - at.y, 0));
             visibility = visibility + w * taken.a;
             bent = bent + w * (taken.rgb * 2.0 - 1.0);
