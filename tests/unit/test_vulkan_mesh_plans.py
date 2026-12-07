@@ -81,3 +81,20 @@ def test_a_still_scene_has_its_plans_made_once():
         drawn_image(context)
         assert set(pool._groups.plans) == set(held)
         assert all(pool._groups.plans[key] is plan for key, plan in held.items())
+
+
+def test_a_native_loop_with_no_call_for_meshes_leaves_them_to_the_device(monkeypatch):
+    """A build of ``native/render_core`` from before ``record_meshes`` still records the runs, and the meshes are bound one at a time."""
+    real = vulkan_device.NATIVE
+    if real is None:
+        pytest.skip('the native loop is not installed')
+
+    class Older:
+        def __getattr__(self, name):
+            if name == 'record_meshes':
+                raise AttributeError(name)
+            return getattr(real, name)
+
+    native = picture()
+    monkeypatch.setattr(vulkan_device, 'NATIVE', Older())
+    assert np.abs(native - picture()).max() == 0
