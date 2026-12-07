@@ -122,7 +122,7 @@ class Signs:
         rim_z = cz - 0.18
         self.kit.add(m['steel_grey'], Geometry(*_along_z(surfaces.cylinder(inner, 0.5, 40, repeat=1.0), (cx, cy, rim_z))))
         # a thin neon ring behind the tyre: the tyre stands in front of a glowing halo
-        self.kit.add(m['neon_magenta'], surfaces.moved(build.ring(major + minor + 0.12, major + minor + 0.2, 72), (cx, cy, cz - 0.55)))
+        self.kit.add(m['halo_orange'], surfaces.moved(build.ring(major + minor + 0.12, major + minor + 0.2, 72), (cx, cy, cz - 0.55)))
         spokes = []
         for k in range(5):
             a = 2.0 * math.pi * k / 5.0 + 0.3

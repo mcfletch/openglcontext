@@ -69,7 +69,7 @@ def definition_fields(options: Any) -> dict[str, Any]:
 
     api = options.api or 'vulkan'
     fields: dict[str, Any] = dict(
-        temporalAA=options.taa, renderScale=options.render_scale, bloom=True, ibl='full', iblIntensity=0.25, exposure=options.exposure, shadowCascades=2,
+        temporalAA=options.taa, renderScale=options.render_scale, bloom=True, ibl='full', iblIntensity=0.18, exposure=options.exposure, shadowCascades=2,
         emissiveLights=not options.no_emissive, emissiveLightThreshold=options.emissive_threshold, weather=not options.no_weather, ambientOcclusion='gtao', volumetricFog=not options.no_fog,
         volumetricFogRange=220.0, volumetricFogDensity=options.fog_density)
     if not options.no_rays:
