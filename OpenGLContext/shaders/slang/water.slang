@@ -257,7 +257,7 @@ float4 water_fragment(WaterVertex input) : SV_Target {
         if (strength < 1e-4) continue;
         if ((i < 32u && (ray_view.casting.x & (1u << i)) != 0u) || light.spot.z > 0.5) {
             float3 l = normalize(mul(ray_view.eye_to_world, float4(toward_eye, 0.0)).xyz);
-            float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p) - light.spot.w - 2.0 * ray_view.reach.x;
+            float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p) - SOURCE_CLEARANCE * light.spot.w - 2.0 * ray_view.reach.x;
             if (!lit_from(world_here + world_normal * ray_view.reach.x, l, distance)) continue;
         }
         specular = specular + lobe;

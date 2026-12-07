@@ -212,8 +212,8 @@ they are shaded, as one choice made light by light for each pixel, with the nois
 The filtered shadows ignore a draw's light scope.
 
 A light with a source radius (``LightRecord.source_radius``, which :ref:`emissive lights <vulkan-emissive-lights>` set) has its ray aimed
-at a random point of a disc of that radius facing the surface, so its shadow is soft, and what lies within the radius of the light does not
-shadow it. A device with no ray queries has no sampled shadows, and the lights past the first 4 that cast are unshadowed. Sampled shadows
+at a random point of a disc of that radius facing the surface, so its shadow is soft, and what lies within 1.75 radii of the light does not
+shadow it, so that a glowing shape does not shadow its own light. A device with no ray queries has no sampled shadows, and the lights past the first 4 that cast are unshadowed. Sampled shadows
 darken the diffuse and specular light of a surface's base layer: the sheen, clearcoat and transmission terms, and the lights of a document's
 Phong materials, are not shadowed by them.
 
@@ -584,7 +584,9 @@ stood between it and the light.
      - Meaning
    * - ``rayTracedGI`` (``OPENGLCONTEXT_RAY_GI``)
      - off
-     - Trace the bounce light.
+     - Trace the bounce light. It is off by default and meant for scenes lit by glowing or strongly lit local surfaces, such as a street of
+       neon or a room with a sunlit patch. It is not calibrated to replace an environment's ambient light at the same exposure: a scene
+       lit by an environment alone is darker with it where the sky is hidden, as the courtyard of Sponza is.
    * - ``rayTracedGIRange`` (``OPENGLCONTEXT_RAY_GI_RANGE``)
      - 30
      - How far a ray looks for a surface, in metres, from 1 to 1,000. A ray that finds none brings the environment's light
@@ -593,6 +595,9 @@ stood between it and the light.
      - 1
      - Rays a traced pixel sends each frame, from 1 to 4. A traced pixel stands for 2 x 2 pixels of the frame, so the
        default is a ray for a quarter of them, and 2 is a ray for a half.
+   * - ``rayTracedGICell`` (``OPENGLCONTEXT_RAY_GI_CELL``)
+     - 1
+     - The side of a cell of the irradiance cache in metres, from 0.25 to 16. The cache is 32 x 16 x 32 cells about the camera.
    * - ``rayTracedGIIntensity`` (``OPENGLCONTEXT_RAY_GI_INTENSITY``)
      - 1
      - Multiplies the light the rays gather, from 0 to 8; 1 is the light as it arrives.
@@ -608,14 +613,24 @@ How it is drawn, each frame of one view:
   the ray meets it, as a traced reflection's hit is (:ref:`vulkan-ray-reflections`): its emission, with the maps of its
   material, and each light that reaches it with a traced shadow. The environment's light reaches it by the share of its
   hemisphere that is open, which one more ray along its normal answers. The light such a hit receives from the surfaces
-  about it is taken to be what the pixel the ray left received a frame ago, times the hit's diffuse colour, so that the
-  light of further bounces gathers in enclosed places.
+  about it is read from an irradiance cache and multiplied by the hit's diffuse colour, so that the light of further bounces gathers.
 * The rays are filtered by two draws over their neighbours, the first over the 5 x 5 pixels about a pixel and the second over
   the 5 x 5 three pixels apart, each weighing a neighbour by its distance and by its depth and normal against the pixel's.
   The result is accumulated over frames: the first frames are averaged evenly and later ones weigh 8 per cent. A view that
   stays as it is draws 24 more frames, over which the grain goes.
+* The cache is a grid of 32 x 16 x 32 probes of ``rayTracedGICell`` metres (1 m) about the camera, which follows it. Each probe holds the
+  light that arrives along each of its six axes, as the mean radiance over the cosine-weighted hemisphere of that axis, from one ray a frame
+  per axis blended 10 per cent into what it held, and whether it is outside geometry (its ray met the back of a surface first). A hit
+  reads the eight probes about it, weighted by distance, by how far each is in front of the hit's surface and by the share of each
+  one's faces that face along its normal. A cell the window takes in starts afresh.
 * The light replaces the image-based diffuse light of the lit colour: the surface's diffuse colour times the light the rays
   gathered, upsampled to the frame's size with a filter guided by depth and normal.
+
+Where ``emissiveLights`` is on, the lamps of a glowing shape light what is near it directly, so the traced bounce light does not count
+the emission of a hit on a shape whose emissive colour reaches ``emissiveLightThreshold`` as light: the shape still shows its glow where
+it is seen and in reflections, and a ray that hits it brings what it is lit by but not its glow (the screen march and the frame's colour,
+which hold the glow, are not used for those rays). The emission of a shape below the threshold, which has no lamps, is counted, and with
+the option off the rays count all of it. Either way a surface near a glowing shape is lit once.
 
 An emissive material lights what is near it through its hits: a glowing strip, sign or window needs no light node, and a
 surface it cannot be seen from is dark. A small bright emitter is hit by few rays, so the light it casts shows grain, which
@@ -633,9 +648,10 @@ replace where they are on. ``rayTracedOcclusion`` traces rays of its own for tha
 unless the specular occlusion of a surface without reflections is wanted.
 
 On a Radeon 8060S through Mesa, drawing 3840 by 2160 from 1920 by 1080 (``temporalAA='taau'``, ``renderScale=0.5``) in the
-courtyard of the Khronos Sponza under a sun, with traced shadows and reflections, one ray a traced pixel, the graphics
-card's time (timestamp queries) is 0.05 ms for the pyramid, 5.1 ms for the rays, 1.4 ms for the filter and 0.3 ms for the
-correction: 6.9 ms. The frame takes 13.9 ms with the traced bounce light, 11.4 ms with traced occlusion in its place, and
+courtyard of the Khronos Sponza under a sun, with traced shadows, reflections and occlusion, one ray a traced pixel, the graphics
+card's time (timestamp queries) is 0.06 ms for the pyramid, 0.44 ms for the cache, 5.3 ms for the rays, 1.66 ms for the filter and
+0.31 ms for the correction: about 7.8 ms. The frame took 18.1 ms with the traced bounce light and traced occlusion, on a machine
+that was in use by others (the traced reflections read 1.74 ms against 1.5 ms in a quieter run). Before the cache, the frame took 13.9 ms with the traced bounce light, 11.4 ms with traced occlusion in its place, and
 15.7 ms with both. In a street of the ``opengl_towns`` fantasy city at dusk, walked at 15 m/s with traced shadows, reflections and
 occlusion, a frame takes 12.8 ms without the traced bounce light and 20.5 ms with it. ``rayTracedGIRays`` multiplies the cost of the rays, and the cost of a ray grows with the size of the ray scene and with how far
 the ray goes before it hits something or leaves.
@@ -645,8 +661,8 @@ Limits:
 * Normal, occlusion and light maps, the light probe grid, local fog and the scene's fog, and the material extensions
   (clearcoat, sheen, transmission and the rest) are not applied to a hit. The environment a ray brings is the scene's: the
   zones that reach the surface are not read.
-* A hit that was not on the screen a frame ago is lit by the lights, its emission, the share of the environment that
-  reaches it and the light the pixel the ray left received, and by nothing else: no ray is traced from the hit. Where the
+* A hit that was not on the screen a frame ago is lit by the lights, its emission and the cache's light, and by nothing else:
+  no ray is traced from the hit. The cache has the resolution of its cells: a patch of light smaller than a cell is spread over it. Where the
   light that reaches a place differs much from the light that reaches the surfaces it sees out of the screen's sight, the
   picture differs from a path tracer's, and ``rayTracedGIIntensity`` scales the whole.
 * Skinned meshes, water and other shapes moved in their vertex stage, blended and transmissive surfaces, and terrain,
@@ -659,8 +675,9 @@ Limits:
   whose shadow rays pass through geometry that is not built yet would be gathered as lit.
 * A frame with no frame before it (the first, a resize) traces every ray against the ray scene.
 * In a closed box whose walls all glow, the light settles to the radiance that every bounce adds up to (the glow over one less the
-  albedo) within 10 per cent, and in a closed box lit through a small opening it settles to within a factor of two of the box's
-  radiosity (``tests/unit/test_vulkan_ray_gi.py`` solves it for diffuse patches). The light of a wall that is removed fades over a few tens of frames.
+  albedo) within 10 per cent (4 per cent short at an albedo of 0.4, 8 at 0.6 and 23 at 0.8: about 7 per cent of the light is lost in each bounce), in a
+  closed box with one glowing patch it settles to the box's radiosity within 10 per cent, and in a closed box lit through a small opening it
+  settles to 1.66 times its radiosity, an inaccuracy that is not explained (cells of 0.5 m give 1.4 and of 2 m give 1.8) (``tests/unit/test_vulkan_ray_gi.py`` solves it for diffuse patches). The light of a wall that is removed fades over a few tens of frames.
 
 .. _gi-demo:
 

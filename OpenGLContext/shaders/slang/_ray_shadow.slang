@@ -22,7 +22,7 @@ uint mask_channel(uint casting, uint index) {
 }
 
 // 1 where nothing that casts (webgpurays.CASTS) is between `light` and the point `eye` (eye space) lifted `lift` along
-// `normal`, 0 where something is.  What is within the light's source radius (Light.spot.w) of the light does not shadow it, so that
+// `normal`, 0 where something is.  What is within SOURCE_CLEARANCE source radii of the light does not shadow it, so that
 // an emissive shape does not shadow its own light.
 float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal, float lift, float reach) {
     float3 toward;
@@ -34,7 +34,7 @@ float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal
         float3 away = light.position.xyz - eye;
         distance = length(away);
         toward = away / max(distance, 1e-4);
-        distance = max(distance - light.spot.w, 0.0);
+        distance = max(distance - SOURCE_CLEARANCE * light.spot.w, 0.0);
     }
     // A surface facing away from the light is in the shadow of itself: the ray would meet the surface it starts on.
     if (dot(normal, toward) < -0.05) return 0.0;
