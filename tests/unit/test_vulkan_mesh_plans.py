@@ -98,3 +98,21 @@ def test_a_native_loop_with_no_call_for_meshes_leaves_them_to_the_device(monkeyp
     native = picture()
     monkeypatch.setattr(vulkan_device, 'NATIVE', Older())
     assert np.abs(native - picture()).max() == 0
+
+
+def test_plans_of_draws_no_frame_has_made_lately_are_let_go_and_made_again_by_the_next_that_draws_them():
+    from OpenGLContext.passes import webgpupass
+
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        for _ in range(3):
+            drawn_image(context)
+        before = drawn_image(context).astype(int)
+        pool = webgpu_pass(context)
+        made = [key for key in pool._groups.plans if key[0] == 'mesh']
+        assert made
+        pool._frames += webgpupass.GROUP_FRAMES + 1
+        pool.let_go_groups()
+        assert not [key for key in pool._groups.plans if key[0] == 'mesh']
+        after = drawn_image(context).astype(int)
+        assert set(key for key in pool._groups.plans if key[0] == 'mesh') == set(made)
+    assert np.abs(before - after).max() == 0
