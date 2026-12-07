@@ -26,7 +26,7 @@ from typing import Any, NamedTuple, Optional, cast
 import numpy as np
 
 from OpenGLContext.passes import webgpuprepare, webgpuscene
-from OpenGLContext.render.device import Buffer, BufferUsage, Device, RayGeometry, RayPlacement, Texture
+from OpenGLContext.render.device import Buffer, BufferUsage, Device, RayBlock, RayGeometry, RayPlacement, Texture
 from OpenGLContext.scenegraph.meshpool import RangeAllocator
 
 log = logging.getLogger(__name__)
@@ -450,8 +450,11 @@ class FrameRays:
         webgpuprepare.hit_rows_wanted = True
         self.scene = device.create_ray_scene()
         self.scene.build_seconds = BUILD_SECONDS
-        #: Counts the changes of the scene, the buffers and the table, so that a bind group naming them is made again.
+        #: Counts the changes of the scene's structure, the buffers and the table, so that a bind group naming them is made again, and
+        #: every change of what the scene holds, which a filter of what rays met starts its frames again by.
         self.serial = 0
+        self.version = 0
+        self._scene_version = 0
         self._white = white
         self._geometry: weakref.WeakKeyDictionary[Any, RayGeometry] = weakref.WeakKeyDictionary()
         self._vertices: weakref.WeakKeyDictionary[Any, np.ndarray] = weakref.WeakKeyDictionary()
@@ -464,6 +467,10 @@ class FrameRays:
         #: The mask and data of each placement of the scene as it was last set, by its geometry and matrix.
         self._placed: Optional[dict[tuple[RayGeometry, bytes], tuple[int, int]]] = None
         self._placements: dict[tuple[RayGeometry, bytes, int, int], RayPlacement] = {}
+        #: The block the fixed placements were made into, with the fixed placements and the state of the records it was made at, and the block the scene was last set with.
+        self._block: Optional[tuple[dict, tuple[int, int], RayBlock, dict]] = None
+        self._placed_block: Optional[RayBlock] = None
+        self._placed_own: Optional[dict] = None
         #: The placements of the last :class:`Fixed` given: its token, whether it was placed with materials, and what it placed and wanted.
         self._fixed: Optional[tuple[Any, bool, dict, dict]] = None
         #: Where the records and meshes stood when a frame last settled on its fixed placements, and what it added to them.
@@ -539,29 +546,64 @@ class FrameRays:
                 return
         else:
             changed = seen is not None and self._write_records({**fixed_wanted, **own_wanted})
-        # A mesh that is both at one place is placed once: a caster that is placed already is left, and what is seen adds its bit and its record.
-        placed = dict(fixed_placed)
-        for key, (mask, entry) in own_placed.items():
-            if mask & CASTS:
-                placed.setdefault(key, (CASTS, None))
-            if mask & SEEN:
-                held_mask = placed.get(key, (0, None))[0]
-                if not held_mask & SEEN:
-                    placed[key] = (held_mask | SEEN, entry)
+        # The records and buffers the placements are made against: a frame whose scene changes (a shape that moves) leaves them as they were.
+        recorded = changed
         slot = None if self._held is None else self._held.slot
-        now = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in placed.items()}
-        if now != self._placed or self.scene.pending:
-            made = {}
-            for (geometry, world), (mask, data) in now.items():
-                name = (geometry, world, mask, data)
-                made[name] = self._placements.get(name) or RayPlacement(
-                    geometry, np.frombuffer(world, np.float32).reshape(4, 4), data=data, mask=mask)
-            self._placements = made
-            changed = self.scene.set(list(made.values())) or changed
-            self._placed = now
+        found = self._block_of(fixed_placed, slot) if fixed is not None and fixed_placed and not self.waiting else None
+        if found is not None and not any(key in fixed_placed for key in own_placed):
+            # What the frame adds is placed beside the block the fixed placements were made into once: the cost is the frame's own.
+            block, now_fixed = found
+            now_own = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in own_placed.items()}
+            if now_own != self._placed_own or self.scene.pending or self._placed_block is not block:
+                self._placements = self._placements_of(now_own)
+                changed = self.scene.set(list(self._placements.values()), block) or changed
+                self._placed, self._placed_own, self._placed_block = {**now_fixed, **now_own}, now_own, block
+        else:
+            self._placed_block = self._placed_own = None
+            # A mesh that is both at one place is placed once: a caster that is placed already is left, and what is seen adds its bit and its record.
+            placed = dict(fixed_placed)
+            for key, (mask, entry) in own_placed.items():
+                if mask & CASTS:
+                    placed.setdefault(key, (CASTS, None))
+                if mask & SEEN:
+                    held_mask = placed.get(key, (0, None))[0]
+                    if not held_mask & SEEN:
+                        placed[key] = (held_mask | SEEN, entry)
+            now = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in placed.items()}
+            if now != self._placed or self.scene.pending:
+                self._placements = self._placements_of(now)
+                changed = self.scene.set(list(self._placements.values())) or changed
+                self._placed = now
         if changed:
             self.serial += 1
-        self._steady = (self._state(), own_placed) if fixed is not None and self._fixed is not None and not changed and not self.waiting else None
+        if changed or self.scene.version != self._scene_version:
+            self.version += 1
+            self._scene_version = self.scene.version
+        self._steady = (self._state(), own_placed) if fixed is not None and self._fixed is not None and not recorded and not self.waiting else None
+
+    def _placements_of(self, now: dict[tuple[RayGeometry, bytes], tuple[int, int]]) -> dict[tuple[RayGeometry, bytes, int, int], RayPlacement]:
+        """The placements of ``now``, made again only where the geometry, place, mask or data is not one the last call made."""
+        made = {}
+        for (geometry, world), (mask, data) in now.items():
+            name = (geometry, world, mask, data)
+            made[name] = self._placements.get(name) or RayPlacement(
+                geometry, np.frombuffer(world, np.float32).reshape(4, 4), data=data, mask=mask)
+        return made
+
+    def _block_of(self, fixed_placed: dict, slot: Optional[Callable[[tuple[Any, ...]], int]]) -> tuple[RayBlock, dict]:
+        """The block of the fixed placements and what each is placed as, made again where they or the records they name are not those it was made of."""
+        held = self._block
+        if held is not None and held[0] is fixed_placed and held[1] == self._state():
+            return held[2], held[3]
+        now = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in fixed_placed.items()}
+        made = RayBlock(list(self._placements_of_block(now)))
+        self._block = (fixed_placed, self._state(), made, now)
+        return made, now
+
+    @staticmethod
+    def _placements_of_block(now: dict[tuple[RayGeometry, bytes], tuple[int, int]]) -> Iterable[RayPlacement]:
+        for (geometry, world), (mask, data) in now.items():
+            yield RayPlacement(geometry, np.frombuffer(world, np.float32).reshape(4, 4), data=data, mask=mask)
 
     def _state(self) -> tuple[int, int]:
         """What counts the changes of the records and of the meshes in the buffers, which a frame's placements are made from."""

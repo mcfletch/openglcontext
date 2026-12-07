@@ -208,8 +208,10 @@ def test_the_shapes_of_an_arriving_tile_are_made_over_the_frames_that_follow(mon
     from OpenGLContext.passes import webgpupass
 
     monkeypatch.setattr(webgpupass, 'STATIC_FREE', 10)
+    monkeypatch.setattr(webgpupass, 'LOADING_FREE', 10)
     monkeypatch.setattr(webgpupass, 'HOLD_EVERY', 1)
     monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
+    monkeypatch.setattr(webgpupass, 'LOADING_SECONDS', 0.0)
     shapes = [basenodes.Shape(geometry=triangle(0.05 * n, 0.0, 0.04), appearance=colour(n % 9)) for n in range(40)]
     with scene_context([scenes.sun(), *shapes], size=SIZE, api='vulkan', software=True, ibl='off') as context:
         counts = []
@@ -241,34 +243,36 @@ def test_a_frame_in_which_nothing_changed_asks_the_store_nothing():
         assert len(webgpu_pass(context)._stored) == 9
 
 
-def test_a_shape_moved_or_changed_is_asked_for_again_and_drawn_as_it_is_now():
+def test_a_shape_moved_is_placed_from_its_transform_and_one_changed_is_asked_for_again():
     children = field()
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
         drawn(context, 3)
         store = webgpu_pass(context)._store
         children[2].translation = (5.0, 1.0, 0.0)
-        assert asks(context, store) >= 9
-        # The frame that held the shape anew is not recorded; the one after it is, and the frames after that ask nothing.
-        assert asks(context, store) >= 9
+        assert asks(context, store) == 0
         assert asks(context, store, 3) == 0
+        entry = store.find(children[2].children[0])
+        assert np.allclose(entry.world[3, :3], (5.0, 1.0, 0.0))
         children[3].children[0].appearance.material.baseColor = (1.0, 0.0, 0.0)
         assert asks(context, store) >= 9
         assert asks(context, store, 4) <= 9
 
 
-def test_the_picture_that_arrives_late_is_found_within_the_frames_between_asks():
-    from OpenGLContext.passes.webgpupass import _Settled
+def test_a_picture_that_arrives_in_a_texture_is_drawn_by_the_next_frame():
+    from PIL import Image
 
-    texture = basenodes.PixelTexture()
+    texture = basenodes.ImageTexture()
     appearance = basenodes.Appearance(material=PhysicalMaterial(baseColor=(1.0, 1.0, 1.0), roughness=0.9, metallic=0.0), texture=texture)
     shape = basenodes.Shape(geometry=triangle(0.0, 0.0), appearance=appearance)
     with scene_context([scenes.sun(), shape], size=SIZE, api='vulkan', software=True, ibl='off') as context:
         drawn(context, 3)
         store = webgpu_pass(context)._store
-        texture.image = [1, 1, 3, 0xFF0000]
-        for _ in range(_Settled.REASK + 2):
-            picture = drawn(context, 1)
-        assert picture[..., 0].max() > 100 and picture[..., 2].max() < 60
+        picture = Image.new('RGB', (2, 2), (255, 0, 0))
+        picture.info['url'] = 'memory:arriving-picture'
+        # a loader thread leaves the picture in the node and sends no signal
+        texture.__dict__[' image'] = picture
+        shown = drawn(context, 1)
+        assert shown[..., 0].max() > 100 and shown[..., 2].max() < 60
         assert store.find(shape) is not None
 
 
@@ -285,3 +289,26 @@ def test_a_tabled_shape_drawn_one_at_a_time_has_no_row_in_its_state_slot(monkeyp
         single = drawn(context, 3)
         assert len(webgpu_pass(context)._stored_runs) == 0
     assert np.abs(held - single).max() <= 1
+
+
+def test_the_shapes_a_scene_starts_with_are_made_in_long_slices_and_those_that_arrive_later_in_short_ones(monkeypatch):
+    from OpenGLContext.passes import webgpupass
+
+    monkeypatch.setattr(webgpupass, 'STATIC_FREE', 4)
+    monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
+    monkeypatch.setattr(webgpupass, 'LOADING_FREE', 40)
+    monkeypatch.setattr(webgpupass, 'LOADING_SECONDS', 0.0)
+    monkeypatch.setattr(webgpupass, 'HOLD_EVERY', 8)
+    shapes = [basenodes.Shape(geometry=triangle(0.05 * n, 0.0, 0.04), appearance=colour(n % 9)) for n in range(40)]
+    more = [basenodes.Shape(geometry=triangle(0.05 * n, 1.0, 0.04), appearance=colour(n % 9)) for n in range(40)]
+    sun = scenes.sun()
+    with scene_context([sun, *shapes], size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        drawn(context, 1)
+        pool = webgpu_pass(context)
+        assert len(pool._stored) == 40 and not pool._loading
+        context.getSceneGraph().children.extend(more)
+        counts = []
+        for _ in range(40):
+            drawn(context, 1)
+            counts.append(len(pool._stored))
+        assert counts[0] < 60 and counts[-1] == 80, counts

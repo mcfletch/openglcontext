@@ -16,7 +16,9 @@ older objects, which with a world streaming is a full collection every few secon
 """
 from __future__ import annotations
 
+import contextlib
 import gc
+from collections.abc import Iterator
 
 __all__ = ['PACED', 'SWITCH_SECONDS', 'Pacing', 'freeze_loaded', 'frozen', 'pace', 'switch_often']
 
@@ -63,22 +65,53 @@ def pace(thresholds: tuple[int, int, int] = PACED) -> tuple[int, int, int]:
 
 
 class Pacing:
-    """A program's collector kept out of its frames from a frame it names: call :meth:`frame` once a frame.
+    """A program's collector kept out of its frames: call :meth:`loaded` where its world is made and :meth:`frame` once a frame.
 
-    On frame ``settle`` the program's long-lived state is collected once and frozen (:func:`freeze_loaded`), collections are paced
-    (:func:`pace`) and the interpreter is handed between threads more often (:func:`switch_often`).  A program that knows when its world is loaded does the two itself.
+    :meth:`loaded` collects and freezes what the program holds when its world has just been made (:func:`freeze_loaded`), paces
+    collections (:func:`pace`) and hands the interpreter between threads more often (:func:`switch_often`).  What the first frames
+    make from that world (the device pass's statics, textures and pictures, which a frame builds a few at a time) is made after it,
+    so :meth:`frame` freezes it as well on frame ``settle`` of frames the program says were ready, ``True`` by default.  A program
+    that knows when its world is loaded and that its frames have converged does the two itself.
     """
 
     def __init__(self, settle: int = 120) -> None:
         self.settle = settle
         self.frames = 0
-        #: How many objects the freeze put out of the collector's reach; None before it.
+        #: How many objects the freeze of :meth:`loaded` and of the settled frame put out of the collector's reach; None before each.
+        self.loaded_objects: int | None = None
         self.frozen: int | None = None
 
-    def frame(self) -> bool:
-        """Count a frame; True on the one that froze the program's objects."""
-        self.frames += 1
-        if self.frozen is not None or self.frames < self.settle:
+    @contextlib.contextmanager
+    def loading(self) -> Iterator[None]:
+        """A block that makes the program's world: no collection runs in it, and :meth:`loaded` follows it where it ends without an error."""
+        was = gc.isenabled()
+        gc.disable()
+        try:
+            yield
+        except BaseException:
+            if was:
+                gc.enable()
+            raise
+        if was:
+            gc.enable()
+        self.loaded()
+
+    def loaded(self) -> int:
+        """Freeze what the program holds now, pace collections and the interpreter's thread switches; how many objects were frozen."""
+        self.loaded_objects = freeze_loaded()
+        pace()
+        switch_often()
+        return self.loaded_objects
+
+    def frame(self, ready: bool = True) -> bool:
+        """Count a frame; True on the one that froze the program's objects.
+
+        A frame that is not ``ready`` (the program still has shapes to build, or a still camera's history has not converged) restarts the count.
+        """
+        if self.frozen is not None:
+            return False
+        self.frames = self.frames + 1 if ready else 0
+        if self.frames < self.settle:
             return False
         self.frozen = freeze_loaded()
         pace()

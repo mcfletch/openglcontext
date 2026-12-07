@@ -850,3 +850,68 @@ class TestTextureTables:
     def test_only_a_table_slot_holds_several(self):
         with pytest.raises(ValueError, match='one thing'):
             BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT, count=2)
+
+
+def test_a_vertex_and_an_index_buffer_set_again_in_a_pass_are_bound_once(device, monkeypatch):
+    """Two draws of one mesh bind its buffers once; a draw of another binds its own, and the picture is the draws'."""
+    binds = []
+    for name in ('vkCmdBindVertexBuffers', 'vkCmdBindIndexBuffer'):
+        original = getattr(vulkan_device.vk, name)
+        monkeypatch.setattr(vulkan_device.vk, name, lambda *given, _original=original, _name=name: binds.append(_name) or _original(*given))
+    pipeline = pipeline_of(device)
+    group = tint(device, pipeline)
+    first = device.create_buffer(BufferUsage.VERTEX, data=quad(0.5, (1, 0, 0, 1)))
+    other = device.create_buffer(BufferUsage.VERTEX, data=quad(0.2, (0, 1, 0, 1)))
+    indices = device.create_buffer(BufferUsage.INDEX, data=INDICES)
+    color = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+    depth = device.create_texture(8, 8, TextureFormat.DEPTH24, TextureUsage.RENDER)
+    frame = device.begin_frame()
+    with frame.render_pass(color, depth) as pass_:
+        pass_.set_pipeline(pipeline)
+        pass_.set_bind_group(0, group)
+        for buffer in (first, first, other, other):
+            pass_.set_vertex_buffer(0, buffer)
+            pass_.set_index_buffer(indices)
+            pass_.draw_indexed(len(INDICES))
+    device.submit(frame)
+    assert binds.count('vkCmdBindVertexBuffers') == 2 and binds.count('vkCmdBindIndexBuffer') == 1
+    assert device.read_texture(color)[4, 4, 1] == 255
+
+
+def test_buffers_written_while_in_flight_are_barriered_only_where_one_is_written_twice(device, monkeypatch):
+    """The copies into different buffers run with no barrier between them, the second into one buffer after one, and a later upload after all."""
+    buffers = [device.create_buffer(BufferUsage.STORAGE, size=64) for _ in range(3)]
+    device.timeline.wait_all()
+    barriers = []
+    original = VulkanDevice.barrier
+    monkeypatch.setattr(VulkanDevice, 'barrier', staticmethod(lambda commands: barriers.append(1) or original(commands)))
+    for each in buffers:
+        each.used = device.timeline.next_number
+    for number, each in enumerate(buffers):
+        each.write(bytes([number + 1]) * 64)
+    started = len(barriers)
+    assert started == 1, 'one barrier opens the uploads, and none follows a copy into another buffer'
+    buffers[1].write(bytes([9]) * 64)
+    assert len(barriers) == started + 1
+    device.timeline.wait_all()
+    assert [bytes(each.read(64))[0] for each in buffers] == [1, 9, 3]
+
+
+def test_a_render_pass_makes_its_barriers_in_one_call_at_each_end(device, monkeypatch):
+    """The earlier writes and the layouts of the attachments are one call before the pass, and the layouts back are one after it."""
+    calls = []
+    original = vulkan_device.vk.vkCmdPipelineBarrier
+    monkeypatch.setattr(vulkan_device.vk, 'vkCmdPipelineBarrier', lambda *given: calls.append(given) or original(*given))
+    color = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+    extra = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+    depth = device.create_texture(8, 8, TextureFormat.DEPTH24, TextureUsage.RENDER)
+    frame = device.begin_frame()
+    calls.clear()
+    with frame.render_pass(color, depth, extra_colors=[extra]):
+        inside = len(calls)
+    made = list(calls)
+    device.submit(frame)
+    assert inside == 1 and len(made) == 2
+    before, after = made
+    assert before[4] == 1 and before[8] >= 2 and after[4] == 0 and after[8] == before[8]
+    assert device.read_texture(color).shape == (8, 8, 4)

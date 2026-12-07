@@ -409,17 +409,12 @@ class VulkanDevice(Device):
             1, _MEMORY_BARRIER, 0, None, 0, None)
 
     @staticmethod
-    def transition(commands: Any, texture: VulkanTexture, old: int, new: int,
-                   level: Optional[int] = None, layer: Optional[int] = None) -> None:
-        """Move ``texture`` from layout ``old`` to ``new``, with every earlier write visible.
-
-        All of it, or mip ``level`` of array layer ``layer`` alone, which leaves the rest readable
-        while that subresource is drawn into.
-        """
+    def _image_barrier(texture: VulkanTexture, old: int, new: int, level: Optional[int], layer: Optional[int]) -> Any:
+        """The barrier that moves ``texture`` from layout ``old`` to ``new``, made once for each such move."""
         key = (old, new, level, layer)
         barrier = texture.barriers.get(key)
         if barrier is None:
-            barrier = texture.barriers[key] = [vk.VkImageMemoryBarrier(
+            barrier = texture.barriers[key] = vk.VkImageMemoryBarrier(
                 srcAccessMask=vk.VK_ACCESS_MEMORY_WRITE_BIT,
                 dstAccessMask=vk.VK_ACCESS_MEMORY_READ_BIT | vk.VK_ACCESS_MEMORY_WRITE_BIT,
                 oldLayout=old, newLayout=new,
@@ -428,10 +423,34 @@ class VulkanDevice(Device):
                     aspectMask=texture.aspect,
                     baseMipLevel=level or 0, levelCount=vk.VK_REMAINING_MIP_LEVELS if level is None else 1,
                     baseArrayLayer=layer or 0,
-                    layerCount=vk.VK_REMAINING_ARRAY_LAYERS if layer is None else 1))]
+                    layerCount=vk.VK_REMAINING_ARRAY_LAYERS if layer is None else 1))
+        return barrier
+
+    @staticmethod
+    def transition(commands: Any, texture: VulkanTexture, old: int, new: int,
+                   level: Optional[int] = None, layer: Optional[int] = None) -> None:
+        """Move ``texture`` from layout ``old`` to ``new``, with every earlier write visible.
+
+        All of it, or mip ``level`` of array layer ``layer`` alone, which leaves the rest readable
+        while that subresource is drawn into.
+        """
         vk.vkCmdPipelineBarrier(
             commands, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
-            0, None, 0, None, 1, barrier)
+            0, None, 0, None, 1, [VulkanDevice._image_barrier(texture, old, new, level, layer)])
+
+    @staticmethod
+    def transitions(commands: Any, moves: Sequence[tuple[VulkanTexture, int, int, Optional[int], Optional[int]]],
+                    memory: bool = False) -> None:
+        """Every ``(texture, old, new, level, layer)`` of ``moves`` as :meth:`transition` makes it, in one call, and the earlier writes visible to the later commands where ``memory``."""
+        global _MEMORY_BARRIER
+        if memory and _MEMORY_BARRIER is None:
+            _MEMORY_BARRIER = [vk.VkMemoryBarrier(
+                srcAccessMask=vk.VK_ACCESS_MEMORY_WRITE_BIT,
+                dstAccessMask=vk.VK_ACCESS_MEMORY_READ_BIT | vk.VK_ACCESS_MEMORY_WRITE_BIT)]
+        images = [VulkanDevice._image_barrier(*move) for move in moves]
+        vk.vkCmdPipelineBarrier(
+            commands, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+            1 if memory else 0, _MEMORY_BARRIER if memory else None, 0, None, len(images), images or None)
 
     # -- resources ------------------------------------------------------------------------
 
@@ -875,9 +894,8 @@ def _mark_used(resource: object, number: int) -> None:
         resource.used = number
     elif isinstance(resource, _VulkanBindGroup):
         resource.used = number
-        for entry in resource.entries:
-            if isinstance(entry, BufferBinding):
-                _mark_used(entry.buffer, number)
+        for buffer in resource.buffers:
+            _mark_used(buffer, number)
 
 
 def _destroyer(destroy: Callable[..., Any], device: Any, handle: Any) -> Callable[[], None]:
@@ -956,9 +974,9 @@ class VulkanBuffer(Buffer):
         # A submission or an upload that has not run reads the buffer: the write goes behind it.
         timeline = device.timeline
         staging, at = timeline.stage(view)
-        uploads = timeline.uploads()
+        uploads = timeline.uploads_for(self)
         vk.vkCmdCopyBuffer(uploads, staging.handle, self.handle, 1, [vk.VkBufferCopy(at, offset, len(view))])
-        device.barrier(uploads)
+        timeline.written(self)
         timeline.keep(self)
         self.used = timeline.next_number
 
@@ -1245,7 +1263,8 @@ class _VulkanPipeline(Pipeline):
 
 class _VulkanBindGroup(BindGroup):
     def __init__(self, entries: list[Any]) -> None:
-        #: Held so that what the set names lives as long as the group.
+        #: Held so that what the set names lives as long as the group; the buffers among them are in :attr:`buffers`.
+        self.buffers: tuple[Any, ...] = ()
         self.entries = entries
         self.structures: list[Any] = []
         self.set: Any = None
@@ -1253,6 +1272,15 @@ class _VulkanBindGroup(BindGroup):
         self.layout: Any = None
         self.counts: dict[int, int] = {}
         self.used = 0
+
+    @property
+    def entries(self) -> list[Any]:
+        return self._entries
+
+    @entries.setter
+    def entries(self, entries: list[Any]) -> None:
+        self._entries = entries
+        self.buffers = tuple(entry.buffer for entry in entries if isinstance(entry, BufferBinding))
 
 
 class _Encoder:
@@ -1267,10 +1295,12 @@ class _Encoder:
         self.pipeline: Optional[_VulkanPipeline] = None
         self.groups: dict[int, tuple[_VulkanBindGroup, tuple[int, ...]]] = {}
         self.unbound: set[int] = set()
-
-    @property
-    def commands(self) -> Any:
-        return self.frame.recording()
+        #: The buffers bound as vertex buffers by slot and as the index buffer, which a draw of the same mesh page does not bind again.
+        self.vertex_buffers: dict[int, VulkanBuffer] = {}
+        self.index_buffer: Optional[VulkanBuffer] = None
+        self.index_format: Optional[IndexFormat] = None
+        #: The command buffer the pass records into, which the frame holds until it is submitted.
+        self.commands: Any = frame.recording()
 
     def set_pipeline(self, pipeline: Pipeline) -> None:
         assert isinstance(pipeline, _VulkanPipeline)
@@ -1333,11 +1363,17 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
 
     def set_vertex_buffer(self, slot: int, buffer: Buffer) -> None:
         assert isinstance(buffer, VulkanBuffer)
+        if self.vertex_buffers.get(slot) is buffer:
+            return
+        self.vertex_buffers[slot] = buffer
         self.frame.kept[buffer] = None
         vk.vkCmdBindVertexBuffers(self.commands, slot, 1, [buffer.handle], [0])
 
     def set_index_buffer(self, buffer: Buffer, format: IndexFormat = IndexFormat.UINT32) -> None:
         assert isinstance(buffer, VulkanBuffer)
+        if self.index_buffer is buffer and self.index_format is format:
+            return
+        self.index_buffer, self.index_format = buffer, format
         self.frame.kept[buffer] = None
         vk.vkCmdBindIndexBuffer(self.commands, buffer.handle, 0, formats.INDEX[IndexFormat(format)])
 
@@ -1391,6 +1427,7 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
             kept[group] = None
         NATIVE.record_runs(int(device.instance), int(device.handle), int(self.commands), common, made, device.most_draws)
         self.pipeline, self.groups, self.unbound = None, {}, set()
+        self.vertex_buffers, self.index_buffer = {}, None
 
     def begin_occlusion(self, queries: OcclusionQueries, index: int) -> None:
         assert isinstance(queries, _VulkanOcclusion)
@@ -1687,12 +1724,12 @@ class _VulkanFrame(Frame):
             depth.check_layer(0, depth_layer)
         if colours:
             width, height = colours[0][0].level_size(colours[0][2])
-        device.barrier(commands)
         drawn = vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
         attachments = []
+        moves: list[tuple[VulkanTexture, int, int, Optional[int], Optional[int]]] = []
         for texture, layer, level, value in colours:
             texture.check_layer(level, layer)
-            device.transition(commands, texture, texture.resting, drawn, level, layer)
+            moves.append((texture, texture.resting, drawn, level, layer))
             key = (level, layer, None if value is None else tuple(value))
             attached = texture.attachments.get(key)
             if attached is None:
@@ -1716,7 +1753,7 @@ class _VulkanFrame(Frame):
                 load = vk.VK_ATTACHMENT_LOAD_OP_LOAD if keep_depth else vk.VK_ATTACHMENT_LOAD_OP_CLEAR
                 store = vk.VK_ATTACHMENT_STORE_OP_STORE
             if layout != depth.resting:
-                device.transition(commands, depth, depth.resting, layout, 0, depth_layer)
+                moves.append((depth, depth.resting, layout, 0, depth_layer))
                 deep = (depth, layout)
             key = ('depth', depth_layer, layout, int(load), int(store), depth_clear)
             attached = depth.attachments.get(key)
@@ -1729,6 +1766,8 @@ class _VulkanFrame(Frame):
             if depth.format.has_stencil:
                 info.pStencilAttachment = attached
             self.kept[depth] = None
+        # Every earlier write is visible, and the attachments are in the layouts they are drawn in, with one call.
+        device.transitions(commands, moves, memory=True)
         encoder = _VulkanRenderEncoder(self)
         vk.vkCmdBeginRendering(commands, info)
         try:
@@ -1736,11 +1775,13 @@ class _VulkanFrame(Frame):
             yield encoder
         finally:
             vk.vkCmdEndRendering(commands)
+            back: list[tuple[VulkanTexture, int, int, Optional[int], Optional[int]]] = []
             for texture, layer, level, _value in colours:
-                device.transition(commands, texture, drawn, texture.resting, level, layer)
+                back.append((texture, drawn, texture.resting, level, layer))
                 self.kept[texture] = None
             if deep is not None:
-                device.transition(commands, deep[0], deep[1], deep[0].resting, 0, depth_layer)
+                back.append((deep[0], deep[1], deep[0].resting, 0, depth_layer))
+            device.transitions(commands, back)
 
 
 #: The global memory barrier of :meth:`VulkanDevice.barrier`, made when first needed.

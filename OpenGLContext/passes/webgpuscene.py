@@ -692,11 +692,21 @@ class LampTable:
     changes then, :func:`~OpenGLContext.passes.webgpushadow.light_token`).  A frame carries all the rows into the eye space of its
     view with NumPy, so the work in Python a frame is a lookup for each lamp.  The rows are those :func:`light_records` makes from each
     lamp's model-view.
+
+    Given ``changes`` (:class:`~OpenGLContext.passes.webgpuwatch.Changes`), the table watches the lamps' paths: a frame in which none of
+    their nodes was set or moved, over the same lamps, carries the rows and places made for the frame before and asks each lamp for nothing.
+    The lamps are asked again every :attr:`REASK` frames.
     """
 
-    def __init__(self, token: Callable[[Any], object]) -> None:
+    REASK = 30
+
+    def __init__(self, token: Callable[[Any], object], changes: Any = None) -> None:
         self._token = token
         self._kept: weakref.WeakKeyDictionary[Any, tuple[object, Optional[np.ndarray]]] = weakref.WeakKeyDictionary()
+        self._changes = changes
+        #: The lamps of the last frame with the rows, places and slots made of them, the changes' count then, and the frames it has answered.
+        self._placed: Optional[tuple[list[tuple[Any, Any]], np.ndarray, np.ndarray, dict[int, int], int]] = None
+        self._age = 0
 
     def _template(self, node: Any) -> Optional[np.ndarray]:
         """The row of ``node`` with its position, direction and radius in its own coordinates, None for a light that is off."""
@@ -711,11 +721,33 @@ class LampTable:
             held = self._kept[node] = (token, row)
         return held[1]
 
-    def rows(self, lamps: Sequence[tuple[Any, Any]], headlight: bool, model_view: Any) -> tuple[np.ndarray, dict[int, int]]:
-        """The rows of ``lamps``, ``(node, path)`` pairs, in the eye space of the row-vector ``model_view``, the headlight after them.
+    def _same(self, lamps: Sequence[tuple[Any, Any]]) -> bool:
+        """Whether nothing the rows of the last frame were made from has changed but where some lamps are: the lamps, their nodes and their paths.
 
-        The second answer maps a lamp's index to its row; a lamp that is off has none.
+        The places of the lamps under a transform that moved are made again, and no others.
         """
+        held = self._placed
+        changes = self._changes
+        if held is None or changes is None:
+            return False
+        moved = changes.take_moved()
+        if changes.generation != held[4] or self._age >= self.REASK or len(held[0]) != len(lamps):
+            return False
+        if not all(a[0] is b[0] and a[1] is b[1] for a, b in zip(held[0], lamps, strict=True)):
+            return False
+        if moved:
+            under = set(moved)
+            worlds = held[2].copy()
+            for index, row in held[3].items():
+                path = lamps[index][1]
+                if any(node in under for node in path):
+                    worlds[row] = path.transformMatrix()
+            self._placed = (held[0], held[1], worlds, held[3], held[4])
+        self._age += 1
+        return True
+
+    def _make(self, lamps: Sequence[tuple[Any, Any]]) -> tuple[np.ndarray, np.ndarray, dict[int, int]]:
+        """The templates of the lamps that are on, their world matrices, and the row each lamp's index names."""
         found: list[np.ndarray] = []
         worlds: list[Any] = []
         slots: dict[int, int] = {}
@@ -725,10 +757,30 @@ class LampTable:
                 slots[index] = len(found)
                 found.append(template)
                 worlds.append(path.transformMatrix())
-        rows = np.array(found, dtype=np.float32).reshape(-1, _ROW)
+        return np.array(found, dtype=np.float32).reshape(-1, _ROW), np.asarray(worlds, dtype=np.float64).reshape(-1, 4, 4), slots
+
+    def rows(self, lamps: Sequence[tuple[Any, Any]], headlight: bool, model_view: Any) -> tuple[np.ndarray, dict[int, int]]:
+        """The rows of ``lamps``, ``(node, path)`` pairs, in the eye space of the row-vector ``model_view``, the headlight after them.
+
+        The second answer maps a lamp's index to its row; a lamp that is off has none.
+        """
+        if self._same(lamps):
+            held = self._placed
+            assert held is not None
+            base, worlds, slots = held[1], held[2], held[3]
+        else:
+            changes = self._changes
+            if changes is not None:
+                for _node, path in lamps:
+                    changes.watch_path(path)
+            base, worlds, slots = self._make(lamps)
+            if changes is not None:
+                self._placed = (list(lamps), base, worlds, slots, changes.generation)
+                self._age = 0
+        rows = base.copy()
         if len(rows):
             view = np.asarray(model_view, dtype=np.float64)
-            carried = np.matmul(np.asarray(worlds, dtype=np.float64).reshape(-1, 4, 4), view)
+            carried = np.matmul(worlds, view)
             kind = rows[:, 0]
             wide = rows.astype(np.float64)
             placed = (kind == 2.0) | (kind == 3.0)
@@ -1161,6 +1213,8 @@ class _Structure:
     candidates: list[tuple[Any, Any, Optional[str]]]
     #: Each node that chooses its rendered children, with the children it had.
     dynamic: list[tuple[Any, tuple]]
+    #: The nodes that are bound to the context that draws them (a TimeSensor, a KeySensor), in walk order.
+    bindable: list[Any] = field(default_factory=list)
 
     def current(self) -> bool:
         """Whether every node that chooses its children still chooses the ones it had."""
@@ -1178,6 +1232,7 @@ def _structure(nodes: Iterable[Any], paths: dict) -> _Structure:
     fixed = Walked()
     candidates: list[tuple[Any, Any, Optional[str]]] = []
     dynamic: list[tuple[Any, tuple]] = []
+    bindable: list[Any] = []
     root = paths.get('root')
     if root is None:    # an empty path is false, so not `or`
         root = nodepath.NodePath([])
@@ -1190,6 +1245,8 @@ def _structure(nodes: Iterable[Any], paths: dict) -> _Structure:
         if cls not in kinds:
             kinds[cls] = _kind_of(cls)
         name = kinds[cls]
+        if hasattr(node, 'bind'):
+            bindable.append(node)
         if hasattr(node, 'geometry'):
             candidates.append((node, path, name))
         elif name == 'lights':
@@ -1198,7 +1255,7 @@ def _structure(nodes: Iterable[Any], paths: dict) -> _Structure:
             getattr(fixed, name).append((node, path) if name in _WITH_NODE else path)
     paths.clear()
     paths.update(fresh)
-    return _Structure(fixed, candidates, dynamic)
+    return _Structure(fixed, candidates, dynamic, bindable)
 
 
 def _resolve(structure: _Structure) -> Walked:
@@ -1283,6 +1340,11 @@ class SceneWalk:
     def generation(self) -> tuple[int, int]:
         """What counts the walk's structure: the changes to the scene's structure, and how many times the walk was made again."""
         return self._watch.generation, self._rebuilds
+
+    @property
+    def bindable(self) -> list[Any]:
+        """The nodes of the last walk that are bound to the context that draws them."""
+        return [] if self._structure is None else self._structure.bindable
 
     def walked(self, nodes: Iterable[Any]) -> Walked:
         """The :class:`Walked` of ``nodes``, a set of lists of its own for the caller to change."""

@@ -180,11 +180,11 @@ def fixed_of(token, mesh, shown, xs, calls):
 def test_placements_given_as_fixed_are_made_once_while_their_token_is_the_same(rays):
     mesh, shown, calls = Mesh(), material(), []
     rays.update([], [], fixed_of(1, mesh, shown, (0, 1), calls))
-    serial = rays.serial
+    serial, version = rays.serial, rays.version
     rays.update([], [], fixed_of(1, mesh, shown, (0, 1), calls))
-    assert calls == ['casters', 'seen'] and rays.serial == serial
+    assert calls == ['casters', 'seen'] and rays.serial == serial and rays.version == version
     rays.update([], [], fixed_of(2, mesh, shown, (0, 1, 2), calls))
-    assert calls == ['casters', 'seen'] * 2 and rays.serial > serial
+    assert calls == ['casters', 'seen'] * 2 and rays.version > version
 
 
 def test_fixed_placements_are_placed_with_what_a_frame_adds_to_them(rays):
@@ -218,11 +218,31 @@ def test_fixed_placements_that_settled_are_placed_again_when_what_the_frame_adds
     other = Mesh(triangles=2)
     rays.update([(other, place(50))], [(other, place(50), shown)], fixed_of(1, mesh, shown, range(4), calls))
     rays.update([(other, place(50))], [(other, place(50), shown)], fixed_of(1, mesh, shown, range(4), calls))
-    serial = rays.serial
+    version = rays.version
     rays.update([(other, place(60))], [(other, place(60), shown)], fixed_of(1, mesh, shown, range(4), calls))
-    assert rays.serial > serial and len(rays._placed) == 5
+    assert rays.version > version and len(rays._placed) == 5
     rays.update([], [], fixed_of(1, mesh, shown, range(4), calls))
     assert len(rays._placed) == 4
+
+
+def test_a_frame_that_moves_a_few_placements_makes_only_those_placements_again(rays, monkeypatch):
+    monkeypatch.setattr(rays.scene, 'build_seconds', 1e9)
+    mesh, shown, calls = Mesh(), material(), []
+    other = Mesh(triangles=2)
+    for x in (50, 50):
+        rays.update([(other, place(x))], [(other, place(x), shown)], fixed_of(1, mesh, shown, range(40), calls))
+    made, handed = [], []
+    real, put = webgpurays.RayPlacement, rays.scene.set
+    monkeypatch.setattr(webgpurays, 'RayPlacement', lambda *given, **named: made.append(1) or real(*given, **named))
+    monkeypatch.setattr(rays.scene, 'set', lambda placements, fixed=None: handed.append((len(placements), None if fixed is None else len(fixed))) or put(placements, fixed))
+    serial, version, asked = rays.serial, rays.version, []
+    holds = webgpurays._HitRecords.holds
+    monkeypatch.setattr(webgpurays._HitRecords, 'holds', lambda self, entry: asked.append(entry) or holds(self, entry))
+    for x in (60, 70, 80):
+        rays.update([(other, place(x))], [(other, place(x), shown)], fixed_of(1, mesh, shown, range(40), calls))
+    assert made == [1, 1, 1] and handed == [(1, 40)] * 3 and rays.version == version + 3 and rays.serial == serial
+    assert len(asked) == 3, 'a record is asked for the placement of the frame alone'
+    assert len(rays._placed) == 41
 
 
 def test_geometry_past_the_frames_build_time_is_placed_by_the_frames_after(rays, monkeypatch):
@@ -268,9 +288,9 @@ def test_fixed_placements_left_out_for_want_of_room_are_asked_for_again(rays, mo
 def test_what_moves_is_placed_again(rays):
     mesh, shown = Mesh(), material()
     rays.update([], [(mesh, place(0), shown)])
-    serial, records = rays.serial, rays.records
+    version, records = rays.version, rays.records
     rays.update([], [(mesh, place(1), shown)])
-    assert rays.serial > serial
+    assert rays.version > version
     assert rays.records is records
 
 

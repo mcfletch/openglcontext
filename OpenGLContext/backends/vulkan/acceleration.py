@@ -13,15 +13,17 @@ from __future__ import annotations
 import time
 import weakref
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 from OpenGL import vk
 
-from OpenGLContext.render.device import BufferUsage, DeviceUnavailable, RayGeometry, RayPlacement, RayScene
+from OpenGLContext.render.device import BufferUsage, DeviceUnavailable, RayBlock, RayGeometry, RayPlacement, RayScene
 
-__all__ = ['BUILD_INPUT', 'INSTANCE', 'Structure', 'VulkanRayScene', 'bottom_level', 'instance_records', 'scratch_alignment', 'top_level']
+__all__ = ['BUILD_INPUT', 'INSTANCE', 'Structure', 'TopLevel', 'VulkanRayScene', 'bottom_level', 'instance_records', 'scratch_alignment', 'top_level']
 
+#: The instances a top level structure has room for when the scene first has fewer.
+MINIMUM_INSTANCES = 64
 #: The usage of a buffer a structure is built from.
 BUILD_INPUT = vk.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
 #: ``VkAccelerationStructureInstanceKHR``: the transform's three rows; the custom index in the low 24 bits of a word
@@ -43,7 +45,7 @@ def _aligned(value: int, alignment: int) -> int:
 class Structure:
     """An acceleration structure and the buffers it is built from and lives in, its build recorded as it is made."""
 
-    def __init__(self, device: Any, kind: int, geometry: Any, count: int, inputs: Sequence[Any]) -> None:
+    def __init__(self, device: Any, kind: int, geometry: Any, count: int, inputs: Sequence[Any], build: bool = True) -> None:
         handle = device.handle
         alignment = device.scratch_alignment
         info = vk.VkAccelerationStructureBuildGeometryInfoKHR(
@@ -51,6 +53,7 @@ class Structure:
             mode=vk.VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR, pGeometries=[geometry])
         sizes = vk.vkGetAccelerationStructureBuildSizesKHR(
             handle, vk.VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, info, [count])
+        self.device = device
         self.inputs = tuple(inputs)
         self.storage = device.create_buffer(
             BufferUsage.STORAGE, sizes.accelerationStructureSize, device_address=True,
@@ -59,19 +62,27 @@ class Structure:
             buffer=self.storage.handle, size=sizes.accelerationStructureSize, type=kind))
         device.own(self, lambda: vk.vkDestroyAccelerationStructureKHR(handle, structure))
         self.handle = structure
-        scratch = device.create_buffer(
+        #: The structure's own scratch memory, which each build of it uses in turn.
+        self.scratch = device.create_buffer(
             BufferUsage.STORAGE, sizes.buildScratchSize + alignment, device_address=True, clear=False)
         info.dstAccelerationStructure = structure
-        info.scratchData = vk.VkDeviceOrHostAddressKHR(deviceAddress=_aligned(scratch.address, alignment))
+        info.scratchData = vk.VkDeviceOrHostAddressKHR(deviceAddress=_aligned(self.scratch.address, alignment))
+        self._info = info
+        self.address = vk.vkGetAccelerationStructureDeviceAddressKHR(
+            handle, vk.VkAccelerationStructureDeviceAddressInfoKHR(accelerationStructure=structure))
+        if build:
+            self.rebuild(count)
+
+    def rebuild(self, count: int) -> None:
+        """Record the build of the structure from its inputs, ``count`` primitives of them, with the device's uploads, which run ahead of the next submission."""
+        device = self.device
         ranges = vk.VkAccelerationStructureBuildRangeInfoKHR(primitiveCount=count)
         commands = device.timeline.uploads()
         device.barrier(commands)
-        vk.vkCmdBuildAccelerationStructuresKHR(commands, 1, [info], [ranges])
+        vk.vkCmdBuildAccelerationStructuresKHR(commands, 1, [self._info], [ranges])
         device.barrier(commands)
         device.timeline.keep(self)
-        device.timeline.keep(scratch)
-        self.address = vk.vkGetAccelerationStructureDeviceAddressKHR(
-            handle, vk.VkAccelerationStructureDeviceAddressInfoKHR(accelerationStructure=structure))
+        device.timeline.keep(self.scratch)
 
 
 def bottom_level(device: Any, positions: np.ndarray, indices: np.ndarray) -> tuple[Structure, Any, Any]:
@@ -117,6 +128,34 @@ def top_level(device: Any, records: np.ndarray, below: Sequence[Structure]) -> S
     return Structure(device, vk.VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, geometry, len(records), [inputs, *below])
 
 
+class TopLevel:
+    """A top level structure whose instances are written again and which is built again in place, so that what names it stays good.
+
+    It has room for ``capacity`` instances; one built over fewer reads that many of its inputs.
+    """
+
+    def __init__(self, device: Any, capacity: int) -> None:
+        self.capacity = capacity
+        self.inputs = device.create_buffer(
+            BufferUsage.STORAGE, size=capacity * INSTANCE.itemsize, device_address=True, extra_usage=BUILD_INPUT)
+        geometry = vk.VkAccelerationStructureGeometryKHR(
+            geometryType=vk.VK_GEOMETRY_TYPE_INSTANCES_KHR,
+            geometry=vk.VkAccelerationStructureGeometryDataKHR(
+                instances=vk.VkAccelerationStructureGeometryInstancesDataKHR(
+                    data=vk.VkDeviceOrHostAddressConstKHR(deviceAddress=self.inputs.address))))
+        self.structure = Structure(device, vk.VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, geometry, capacity, [self.inputs], build=False)
+        #: The bottom levels the instances name, which the structure holds as long as they are what it was built from.
+        self.below: list[Structure] = []
+
+    def build(self, records: np.ndarray, below: list[Structure]) -> None:
+        """Write the instances ``records`` of the bottom levels ``below`` and record the build of the structure over them."""
+        if len(records):
+            self.inputs.write(records.tobytes())
+        self.structure.device.timeline.keep(self.below)
+        self.below = below
+        self.structure.rebuild(len(records))
+
+
 class VulkanRayScene(RayScene):
     """Geometry placed in the world, for rays to meet."""
 
@@ -127,33 +166,79 @@ class VulkanRayScene(RayScene):
         self._below: weakref.WeakKeyDictionary[RayGeometry, Structure] = weakref.WeakKeyDictionary()
         #: The instance records the structure was built from, which name its bottom levels by their addresses.
         self._signature = b''
-        #: The top level structure, None before the scene is first set.
+        #: The top level structure, None before the scene is first set, and what it is built in; counts of the changes of what it holds.
         self.structure: Structure | None = None
+        self._top: TopLevel | None = None
+        self.version = 0
+        #: The ``fixed`` block of the last call that had every structure of it made, with its bottom levels and instance records.
+        self._block: tuple[RayBlock, list[Structure], np.ndarray] | None = None
+        #: How many bottom levels the call being made has made.
+        self._built = 0
 
-    def set(self, placements: Sequence[RayPlacement]) -> bool:
-        """Place the scene's geometry; True where the top level structure was built again."""
-        self.device.alive()
+    def _place(self, placements: Sequence[RayPlacement], began: float) -> tuple[list[Structure], np.ndarray, int]:
+        """The bottom levels and the instance records of ``placements``, and how many were left out for want of time to make their structures."""
         below = []
         placed = []
-        began = time.perf_counter()
-        built = 0
-        self.pending = 0
+        left = 0
         for each in placements:
             made = self._below.get(each.geometry)
             if made is None:
-                if self.build_seconds is not None and built and time.perf_counter() - began > self.build_seconds:
-                    self.pending += 1
+                if self.build_seconds is not None and self._built and time.perf_counter() - began > self.build_seconds:
+                    left += 1
                     continue
                 made = self._below[each.geometry] = bottom_level(
                     self.device, each.geometry.positions, each.geometry.indices)[0]
-                built += 1
+                self._built += 1
             below.append(made)
             placed.append(each)
         records = instance_records([(made.address, each.transform, each.data, each.mask)
                                     for made, each in zip(below, placed, strict=True)])
+        return below, records, left
+
+    def set(self, placements: Sequence[RayPlacement], fixed: Optional[RayBlock] = None) -> bool:
+        """Place the scene's geometry: ``fixed`` and then ``placements``; True where the top level structure is another one, after which bind groups naming the scene are made again.
+
+        A change that fits the room the structure has is built in place and answers False; :attr:`version` counts every change.
+
+        What is made of a ``fixed`` block is kept while the block is given again, which leaves the work of a call that is the few
+        placements that move.
+        """
+        self.device.alive()
+        began = time.perf_counter()
+        self._built = 0
+        self.pending = 0
+        below: list[Structure] = []
+        records = np.zeros(0, INSTANCE)
+        if fixed is not None:
+            held = self._block
+            if held is None or held[0] is not fixed:
+                found = self._place(fixed.placements, began)
+                self.pending += found[2]
+                held = (fixed, found[0], found[1]) if not found[2] else None
+                if held is not None:
+                    self._block = held
+                else:
+                    self._block = None
+                    held = (fixed, found[0], found[1])
+            below, records = list(held[1]), held[2]
+        own_below, own_records, left = self._place(placements, began)
+        self.pending += left
+        if len(records):
+            records = np.concatenate([records, own_records]) if len(own_records) else records
+            below.extend(own_below)
+        else:
+            records, below = own_records, own_below
         signature = records.tobytes()
         if self.structure is not None and signature == self._signature:
             return False
-        self.structure = top_level(self.device, records, below)
         self._signature = signature
+        self.version += 1
+        top = self._top
+        if top is not None and len(records) <= top.capacity:
+            # The instances are written again and the structure built over them again: what names it is still good.
+            top.build(records, below)
+            return False
+        self._top = top = TopLevel(self.device, max(len(records) + len(records) // 2, MINIMUM_INSTANCES))
+        top.build(records, below)
+        self.structure = top.structure
         return True

@@ -20,7 +20,8 @@ The pyramid's rows are counted from the bottom, as the trace's arithmetic counts
 """
 from __future__ import annotations
 
-from typing import Optional
+import weakref
+from typing import Any, Optional, cast
 
 import numpy as np
 
@@ -39,7 +40,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.state import PipelineState
 
-__all__ = ['BLOCK_BYTES', 'FORMATS', 'WebGPUHiZ', 'WebGPUReflections', 'block', 'unsupported_reason']
+__all__ = ['BLOCK_BYTES', 'FORMATS', 'HiZPair', 'WebGPUHiZ', 'WebGPUReflections', 'block', 'unsupported_reason']
 
 #: The bytes of the uniform block the draws read: three matrices and four vectors.
 BLOCK_BYTES = 3 * 64 + 4 * 16
@@ -130,6 +131,47 @@ class WebGPUHiZ:
         self._groups.clear()
 
 
+class HiZPair:
+    """The pyramids of the frame's depth and of the frame before's, which every screen-space pass of a device that reads one shares.
+
+    The first :meth:`step` of a frame builds the pyramid of its depth; the others of that frame are answered what it made.
+    """
+
+    def __init__(self, device: Device) -> None:
+        self._hizs = (WebGPUHiZ(device), WebGPUHiZ(device))
+        self._index = 0
+        self._frame: Any = _NO_FRAME
+        self._depth: Optional[Texture] = None
+        self._result: tuple[Texture, Optional[Texture], int] = (cast(Texture, None), None, 0)
+
+    def step(self, frame: Frame, depth: Texture) -> tuple[Texture, Optional[Texture], int]:
+        """The pyramid of ``depth``, built in ``frame`` where it was not yet, the pyramid of the frame before (None where there was none), and the levels of the first."""
+        if self._frame() is frame and self._depth is depth:
+            return self._result
+        current = self._hizs[self._index]
+        pyramid = current.build(frame, depth)
+        self._result = (pyramid, self._hizs[1 - self._index].texture, current.levels)
+        self._index = 1 - self._index
+        self._frame, self._depth = weakref.ref(frame), depth
+        return self._result
+
+
+def _NO_FRAME() -> None:
+    """The frame of a pair that has built none."""
+    return None
+
+
+_PAIRS: 'weakref.WeakKeyDictionary[Device, HiZPair]' = weakref.WeakKeyDictionary()
+
+
+def hiz_of(device: Device) -> HiZPair:
+    """The pyramids ``device``'s screen-space passes share."""
+    found = _PAIRS.get(device)
+    if found is None:
+        found = _PAIRS[device] = HiZPair(device)
+    return found
+
+
 class WebGPUReflections:
     """The trace, the filter and the correction of one view's frames."""
 
@@ -139,8 +181,7 @@ class WebGPUReflections:
         self.history = history if history is not None else WebGPUFrameHistory(device)
         self._owns_history = history is None
         #: The pyramid of this frame and of the frame before: the second is what a hit is checked against.
-        self._hizs = (WebGPUHiZ(device), WebGPUHiZ(device))
-        self._hiz_index = 0
+        self._hiz = hiz_of(device)
         rgba = TextureFormat.RGBA16_FLOAT
         self._trace = ScreenPass(device, 'ssr_trace', 'trace_fragment', (rgba,),
                                  (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR), BLOCK_BYTES, filter='linear')
@@ -183,16 +224,14 @@ class WebGPUReflections:
         """
         size = gbuffer.size
         self._fit(size)
-        current = self._hizs[self._hiz_index]
-        pyramid = current.build(frame, depth)
+        pyramid, earlier, levels = self._hiz.step(frame, depth)
         found = self.history.eye_to_previous(model_view)
-        earlier = self._hizs[1 - self._hiz_index].texture
         usable = found is not None and self.history.texture is not None
         traced = self._textures['traced']
         previous = self._textures['filtered%d' % (1 - self._write)]
         written = self._textures['filtered%d' % self._write]
         packed = block(projection, found if found is not None else np.identity(4), size, (traced.width, traced.height), max_roughness,
-                       thickness, number, reach, usable, current.levels, NEW_FRAME, traced_frame is not None)
+                       thickness, number, reach, usable, levels, NEW_FRAME, traced_frame is not None)
         # With no frame before, the trace stops at its first test and reads neither history texture.
         history = self.history.texture if usable and self.history.texture is not None else scene
         history_depth = earlier if usable and earlier is not None else pyramid
@@ -209,7 +248,6 @@ class WebGPUReflections:
         self._apply.run(frame, (corrected, specular), packed,
                         (scene, gbuffer.surface, probe, gbuffer.specular_weight, written, depth, gbuffer.normal), clear=(0.0,) * 4)
         self._write = 1 - self._write
-        self._hiz_index = 1 - self._hiz_index
         return corrected, specular
 
     def remember(self, frame: Frame, shown: Texture, model_projection: np.ndarray) -> None:
@@ -223,7 +261,7 @@ class WebGPUReflections:
         """Give back the targets; the next call makes them again, and the history too where this pass made it."""
         if self._owns_history:
             self.history.release()
-        for each in (*self._hizs, self._trace, self._resolve, self._apply):
+        for each in (self._trace, self._resolve, self._apply):
             each.release()
         self._rays = None
         self._textures = {}

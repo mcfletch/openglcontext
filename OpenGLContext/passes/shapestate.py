@@ -30,7 +30,7 @@ from pydispatch import dispatcher
 from vrml import cache, protofunctions
 from vrml.weaklist import WeakRefs
 
-__all__ = ('BY_VIEW', 'ShapeState', 'STATE_KEY', 'all_columnar', 'all_shapes', 'changed_since', 'neutral', 'derived', 'walk_effects', 'environment_changed', 'environment_stamp', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
+__all__ = ('BY_VIEW', 'depend_on_field', 'ShapeState', 'STATE_KEY', 'all_columnar', 'all_shapes', 'changed_since', 'neutral', 'derived', 'walk_effects', 'environment_changed', 'environment_stamp', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
            'touched', 'watch', 'watch_signal', 'NodeWatch', 'node_watch', 'WATCH_KEY', 'Look', 'LOOK_KEY', 'look_of', 'PLAIN_SORT_KEY')
 
 #: The key a shape's state is held under in vrml's cache.
@@ -128,19 +128,7 @@ class _Holder(cache.CacheHolder):
         if field is None:
             super().depend(node, None)
             return
-        if isinstance(field, bytes):
-            field = field.decode('utf-8')
-        if isinstance(field, str):
-            try:
-                field = protofunctions.getField(node, field)
-            except AttributeError:
-                stood = protofunctions.stands_for(node)
-                if stood is node:
-                    raise
-                node, field = stood, protofunctions.getField(stood, field)
-        watching = node_watch(node)
-        for signal in ('set', 'del', 'route'):
-            watching.subscribe(self, (signal, field))
+        depend_on_field(self, node, field)
 
     def clear(self, signal: Any = None, sender: Any = None) -> None:
         super().clear(signal, sender)
@@ -150,6 +138,27 @@ class _Holder(cache.CacheHolder):
         dropped = super().__call__(signal, sender)
         _moved(self._named())
         return dropped
+
+
+def depend_on_field(holder: Any, node: Any, field: Any) -> None:
+    """Clear ``holder`` when ``field`` of ``node``, a field or its name, is set, deleted or routed to, through the node's one connection (:class:`NodeWatch`)
+
+    A holder that depends on a node's every field, or on the fields of many nodes that many holders share, connects the dispatcher once for
+    each node and not three times for each field of each holder.
+    """
+    if isinstance(field, bytes):
+        field = field.decode('utf-8')
+    if isinstance(field, str):
+        try:
+            field = protofunctions.getField(node, field)
+        except AttributeError:
+            stood = protofunctions.stands_for(node)
+            if stood is node:
+                raise
+            node, field = stood, protofunctions.getField(stood, field)
+    watching = node_watch(node)
+    for signal in ('set', 'del', 'route'):
+        watching.subscribe(holder, (signal, field))
 
 
 def touched(signal: Any = None, sender: Any = None) -> None:  # noqa: ARG001 a pydispatch receiver

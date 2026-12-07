@@ -56,6 +56,7 @@ from __future__ import annotations
 import contextlib
 import time
 from types import SimpleNamespace
+import copy
 import functools
 import itertools
 import hashlib
@@ -556,6 +557,9 @@ class _Draw:
     movers: Optional[webgpumotion.Movers] = None
     #: Whether an instanced draw stands for this shape's draw, which the motion pass then draws as part of the instanced draw.
     grouped = False
+    #: For a run of the static store: whether its shapes moved lately, and where they are in the entries of the view, in the order of its records.
+    dynamic = False
+    members: Optional[np.ndarray] = None
     #: For a draw of the motion pass that draws an instanced draw again: that draw, whose records and first instance it shares, and the model-view
     #: each instance had a frame ago.
     source: Optional['_Draw'] = None
@@ -639,6 +643,10 @@ class _Found:
 #: a tile that arrives are drawn over the frames that follow, not in one.
 STATIC_SECONDS = 0.004
 STATIC_FREE = 16
+#: The same for the frames before the pass has drawn all of the shapes it was first given, when no frame time is kept for what is already
+#: on screen: a loading phase builds in slices of this many seconds, and holds what it has built in each frame.
+LOADING_SECONDS = 0.25
+LOADING_FREE = 1
 #: A shape new to a store that holds some is held on every this-many frames, so that what is made of the whole set (the shape walk, the ray
 #: block, the shadow casters) is made again once for a tile's shapes and not for each one as its static is made.
 HOLD_EVERY = 8
@@ -680,22 +688,27 @@ class _Settled:
     """What a walk of a view's shapes found while nothing the store's shapes are drawn from changed.
 
     A later frame over the same shapes, with the same shapes hidden, in the same structure and with the count of changes where this left it, has the
-    same entries: ``stored`` are the store's, ``known`` by shape, and ``rest`` the shapes the walk must still ask each frame.
+    same entries: ``stored`` are the store's, ``known`` by shape, and ``rest`` the shapes the walk must still ask each frame.  What is not a field being
+    set (a picture that arrives in a texture node, a morph target's weights, a source a cube map is read from) is looked at each frame in the
+    statics of the entries ``watching`` names, and every :attr:`REASK` frames the shapes are asked again whatever the frames showed.
     """
 
     def __init__(self, shapes: list, hidden: Any, changed: int, structure: int, stored: list, known: dict, rest: list,
-                 worlds: list, bounded: bool) -> None:
+                 worlds: list, bounded: bool, watching: Callable[[], Iterable[Any]]) -> None:
         self.shapes, self.hidden, self.changed, self.structure = shapes, hidden, changed, structure
         self.stored, self.known, self.rest, self.worlds, self.bounded = stored, known, rest, worlds, bounded
-        #: How many frames this answered; a picture that arrives sets no field, so every ``REASK`` frames the shapes are asked again.
+        self.watching = watching
+        #: How many frames this answered.
         self.age = 0
+        #: What the entries of ``stored`` cast, made when first asked for.
+        self.casters: Optional[list[Any]] = None
 
-    REASK = 30
+    REASK = 600
 
     def holds(self, shapes: list, hidden: Any, changed: int, structure: int) -> bool:
         """Whether the walk of ``shapes`` now is what this one walked."""
         if (changed != self.changed or structure != self.structure or len(shapes) != len(self.shapes) or hidden != self.hidden
-                or self.age >= self.REASK):
+                or self.age >= self.REASK or not all(entry.static.current() for entry in self.watching())):
             return False
         if all(a[0] is b[0] and a[1] is b[1] for a, b in zip(shapes, self.shapes, strict=True)):
             self.age += 1
@@ -774,6 +787,10 @@ class _Static:
         #: None for a shape that needs a draw of its own.
         self.crowd_key: Any = None
 
+    def waits(self) -> bool:
+        """Whether the static is made of something that can arrive or change with no field being set: a picture a texture node has not yet, a mesh that morphs, a source read each frame."""
+        return self.deformed is not None or bool(self.sources) or any(image is None for _node, image in self.pictures)
+
     def current(self) -> bool:
         """Whether every texture is the picture it was made with, and a morphing mesh is as deformed as it was."""
         if self.deformed is not None and self.deformed[0].deform_version != self.deformed[1]:
@@ -833,9 +850,14 @@ def _rays_meet(draw: _Draw) -> bool:
     return draw.kind == 'mesh' and draw.skin is None and not draw.waved
 
 
-def _stored_seen(plan: '_Planned') -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
-    """What reflections of the view ``plan`` show of the shapes the static store holds, each with its material."""
+def _stored_seen(plan: '_Planned', dynamic: Optional[bool] = None) -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
+    """What reflections of the view ``plan`` show of the shapes the static store holds, each with its material.
+
+    Only the shapes that moved lately where ``dynamic`` is true, only those that stand still where it is false.
+    """
     for entry in plan.stored:
+        if dynamic is not None and entry.dynamic != dynamic:
+            continue
         if entry.seen is None:
             entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
         yield entry.static.mesh, entry.world, entry.seen
@@ -865,14 +887,24 @@ def _reflected(plan: '_Planned', states: webgpustate.StateTable, stored: bool = 
 
 
 def _glowing(draws: Iterable['_Draw'], threshold: float) -> Optional[webgpuemitters.Emitters]:
-    """The lights of the meshes among ``draws`` that glow: each opaque triangle mesh that is not posed or waved, whose emissive colour has a channel of at least ``threshold``."""
+    """The lights of the meshes among ``draws`` that glow: each opaque triangle mesh that is not posed or waved, whose emissive colour has a channel of at least ``threshold``.
+
+    The emissive colours of the draws are read from their tails together, so that a frame of ten thousand draws makes a light only for the few that glow.
+    """
+    eligible = [draw for draw in draws
+                if draw.kind == 'mesh' and not (draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None or draw.shadow_only)]
+    if not eligible:
+        return None
+    tails = [draw.tail for draw in eligible]
+    if len({len(tail) for tail in tails}) == 1 and len(tails[0]) >= 28:
+        rows = np.frombuffer(b''.join(tails), np.float32).reshape(len(tails), -1)
+        glowing = np.flatnonzero(rows[:, 4:7].max(axis=1) >= threshold)
+    else:
+        glowing = np.flatnonzero([np.frombuffer(tail, np.float32, 3, 16).max() >= threshold for tail in tails])
     found: list[tuple[Any, np.ndarray, np.ndarray]] = []
-    for draw in draws:
-        if draw.kind != 'mesh' or draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None or draw.shadow_only:
-            continue
+    for number in glowing:
+        draw = eligible[int(number)]
         emissive = np.frombuffer(draw.tail, np.float32, 3, 16)
-        if emissive.max() < threshold:
-            continue
         for world in _placed_worlds(draw):
             found.append((draw.mesh, world, emissive))
     if not found:
@@ -972,8 +1004,9 @@ class _Planned:
         #: For each map, whether it holds what its draws would draw, so that its pass is left out; and what the memory records once the frame is submitted.
         self.layer_kept: list[bool] = []
         self.shadow_pending: Optional[tuple] = None
-        #: The draws that cast shadows, whether or not the colour pass draws them instanced.
-        self.casters: list[_Draw] = []
+        #: The draws that cast shadows, whether or not the colour pass draws them instanced, other than what the static store's shapes cast, which is listed apart.
+        self.loose_casters: list[_Draw] = []
+        self.stored_casters: list[_Draw] = []
         #: The crowds drawn from a table of figures, which have no draws of their own, and the casters among them.
         self.crowd_casters: list[_CasterBatch] = []
         #: The casters and crowd casters the shadow maps are drawn from: all of them, or where rays trace the rest, those rays do not meet.
@@ -1050,6 +1083,11 @@ class _Planned:
         self.clip_projection: np.ndarray = np.identity(4)
         #: The volumetric fog of the frame (:func:`~OpenGLContext.passes.webgpufog.plan_for`), None where it has none.
         self.fog: Optional[webgpufog.FogPlan] = None
+
+    @property
+    def casters(self) -> list[_Draw]:
+        """Every draw that casts a shadow."""
+        return self.loose_casters + self.stored_casters
 
     @property
     def traces_surfaces(self) -> bool:
@@ -1269,6 +1307,14 @@ class WebGPUPass:
         self._pool: Optional[webgpumeshpool.DeviceMeshPool] = None
         #: The static pooled shapes held as columns, and those the last ``shape_draws`` drew from them with their runs' draws.
         self._store = webgpustore.StaticStore()
+        #: Whether the pass has yet to draw a frame with all the shapes it was given, which it builds in longer slices (:data:`LOADING_SECONDS`).
+        self._loading = True
+        #: The nodes bound to the context, and the walk they were found by.
+        self._bound: weakref.WeakSet[Any] = weakref.WeakSet()
+        self._bound_at: Optional[tuple[int, int]] = None
+        #: The frame the store was last told began, and the settled walk the last view's entries were found by.
+        self._store_frame = -1
+        self._stored_snapshot: Optional[_Settled] = None
         self._stored: list[webgpustore.Entry] = []
         self._stored_runs: list[_Draw] = []
         self._indirect: Optional[Buffer] = None
@@ -1346,7 +1392,7 @@ class WebGPUPass:
         #: The lights of the frame and the tile lists of its views (:mod:`~OpenGLContext.passes.webgpulightstore`), made with the first frame.
         self._light_store: Optional[webgpulightstore.LightStore] = None
         #: The scene's lamps as rows of the light buffer, kept from frame to frame.
-        self._lamp_table = webgpuscene.LampTable(webgpushadow.light_token)
+        self._lamp_table = webgpuscene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
         #: Which layer of the probe each zone's environment is in, the cube each capturing zone is drawn into, the zone being captured
         #: now, the cubes the probe's arrays are made to hold, and the nodes the zones hide from the frame's camera.
         self._zone_layers: Optional[webgpuzones.ProbeLayers] = None
@@ -1485,20 +1531,23 @@ class WebGPUPass:
         """
         main = (planned.stack or [planned])[0]
         rays = self.scene_rays(device)
-        single = ((draw.mesh, world) for draw in main.casters if _rays_meet(draw) and not draw.stored_caster
-                  for world in _placed_worlds(draw))
+        single = ((draw.mesh, world) for draw in main.loose_casters if _rays_meet(draw) for world in _placed_worlds(draw))
         stored = main.stored
+        # The shapes that moved lately are placed by the frame, the others by the token's frames: a move changes no token.
         fixed = webgpurays.Fixed(
             (self._store.generation, tuple(map(id, stored))),
-            lambda: ((entry.static.mesh, entry.world) for entry in stored if entry.static.casts),
-            lambda: _stored_seen(main))
+            lambda: ((entry.static.mesh, entry.world) for entry in stored if entry.static.casts and not entry.dynamic),
+            lambda: _stored_seen(main, dynamic=False))
+        moving = [entry for entry in stored if entry.dynamic]
+        single = itertools.chain(single, ((entry.static.mesh, entry.world) for entry in moving if entry.static.casts))
         # Shapes drawn as one instanced batch are held apart, as columns of their places.
         batched = ((batch.mesh, world) for batch in main.crowd_casters if batch.skin is None for world in batch.worlds)
         seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]] = None
         if main.traced_reflections or main.traced_gi or main.water_draws:
-            seen = _reflected(main, self._states, stored=False)
+            seen = itertools.chain(_reflected(main, self._states, stored=False), _stored_seen(main, dynamic=True))
         elif main.traced_occlusion:
-            seen = ((mesh, world, None) for mesh, world, _material in _reflected(main, self._states, stored=False))
+            seen = ((mesh, world, None) for mesh, world, _material in itertools.chain(
+                _reflected(main, self._states, stored=False), _stored_seen(main, dynamic=True)))
         rays.update(itertools.chain(single, batched), seen, fixed)
         if rays.scene.pending or rays.waiting:
             self.request_redraw()
@@ -2079,6 +2128,7 @@ class WebGPUPass:
         quality.use(*quality.chosen(context))
         nodes = self._nodes = scene.renderedChildren() if scene is not None else context.renderedChildren()
         walked = self._scene_walk.walked(nodes)
+        self.bind_nodes()
         self.stats.reset()
         self._states.reset()
         self._zone_states.reset()
@@ -2136,6 +2186,17 @@ class WebGPUPass:
                 paths.extend(found)
             planned.pick_paths = paths
         return planned
+
+    def bind_nodes(self) -> None:
+        """Bind the nodes of the scene that are bound to the context that draws them (a TimeSensor that polls the clock, a KeySensor) once each, where the walk was made again."""
+        found = self._scene_walk.generation
+        if found == self._bound_at:
+            return
+        self._bound_at = found
+        for node in self._scene_walk.bindable:
+            if node not in self._bound:
+                self._bound.add(node)
+                node.bind(self.context)
 
     def plan_generated(self, context: Any, scene: Any, walked: Any, parts: Optional[list[webgpuparts.Part]] = None) -> list['_Planned']:
         """The plans of the generated textures the last frame asked for: six faces of a cube, or a picture, each.
@@ -2515,7 +2576,7 @@ class WebGPUPass:
         glass.sort(key=_origin_depth)
         blended.sort(key=lambda d: d.depth)
         stored, stored_runs = self._stored, self._stored_runs
-        casters.extend(self.stored_caster(entry) for entry in stored if entry.static.casts)
+        planned_stored_casters = self.stored_casters(stored)
         opaque = crowd_draws + self.collapse(device, opaque, crowd_used + len(stored)) + stored_runs
         node_frame = None if not self._node_shapes else webgpunodes.NodeFrame(
             device, np.asarray(model_view, dtype=np.float64), np.asarray(projection, dtype=np.float64),
@@ -2542,7 +2603,8 @@ class WebGPUPass:
         planned.draws_of_shapes = [each for each in draws if not each.shadow_only]
         planned.stored = stored
         planned.stored_by_shape = self._frame_entries[1] if self._frame_entries is not None else {}
-        planned.casters = casters
+        planned.loose_casters = casters
+        planned.stored_casters = planned_stored_casters
         planned.crowd_casters = crowd_casters
         planned.crowd_draws = crowd_draws
         planned.traced_reflections = options[1] and self.traced_reflections(context, device)
@@ -2616,7 +2678,8 @@ class WebGPUPass:
             poses.extend(group.movers.poses)
             worlds.append(group.movers.worlds)
         found = self._shape_motion.step(tokens, np.concatenate(worlds), model_view, projection, poses)
-        if not found.rows or found.camera is None:
+        runs = [each for each in planned.draws if each.dynamic]
+        if found.camera is None or not (found.rows or runs):
             return
         place = 0
         for row in found.rows:
@@ -2635,8 +2698,21 @@ class WebGPUPass:
             if found.changed[first:end].any():
                 planned.motion_draws.append(self.instanced_motion_draw(group, found.then[first:end], found.camera))
             first = end
+        for run in runs:
+            planned.motion_draws.append(self.stored_motion_draw(run, found.camera))
         planned.motion_table = webgpumotion.table(webgpuscene.webgpu_clip(projection), webgpuscene.webgpu_clip(found.projection),
                                                   found.model_views[:place])
+
+    def stored_motion_draw(self, run: _Draw, camera: np.ndarray) -> _Draw:
+        """The motion pass's draw of the run ``run`` of shapes that moved lately: its records and indirect records are the colour pass's, and each
+        instance has the model-view it had a frame ago, with ``camera`` the model-view of the camera of that frame."""
+        assert run.members is not None
+        stored = self._stored
+        slots = np.fromiter((stored[int(member)].slot for member in run.members), np.int64, len(run.members))
+        made = copy.copy(run)
+        made.source, made.prepassed, made.dynamic = run, False, False
+        made.before = webgpuscene.matrix_bytes(np.matmul(self._store.before(slots), np.asarray(camera, dtype=np.float64)))
+        return made
 
     @staticmethod
     def instanced_motion_draw(group: _Draw, then: np.ndarray, camera: np.ndarray) -> _Draw:
@@ -2949,10 +3025,11 @@ class WebGPUPass:
         if not renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)):
             memory.unshadowed()
             return
-        planned.map_casters, planned.map_crowd_casters = planned.casters, planned.crowd_casters
+        planned.map_casters, planned.map_crowd_casters = planned.loose_casters + planned.stored_casters, planned.crowd_casters
         if self._traced:
-            # Surfaces trace the casters rays meet, and read maps of the rest; no layer node's draw samples a map.
-            planned.map_casters = [draw for draw in planned.casters if not _rays_meet(draw)]
+            # Surfaces trace the casters rays meet, and read maps of the rest; no layer node's draw samples a map.  The shapes the
+            # static store holds are triangles where their arrays put them, which rays meet.
+            planned.map_casters = [draw for draw in planned.loose_casters if not _rays_meet(draw)]
             planned.map_crowd_casters = [batch for batch in planned.crowd_casters if batch.skin is not None]
         casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
         if not casting or not (planned.map_casters or planned.node_casters or planned.map_crowd_casters):
@@ -3010,14 +3087,19 @@ class WebGPUPass:
         planned.shadow_pending = (lit_by, made_of, plan, planned.shadow_block, planned.layer_blocks, keys, maps, cubes)
 
     def stored_caster_arrays(self, stored: list[webgpustore.Entry]) -> Optional[tuple[np.ndarray, np.ndarray]]:
-        """The world points and boxes of what the shapes of the static store cast, made again only where the set of entries or one's place changes."""
+        """The world points and boxes of what the shapes of the static store cast.
+
+        The entries that stand still are made again only where the set of entries changes, the entries that moved lately each time.
+        """
         token = (self._store.generation, tuple(map(id, stored)))
         held = self._stored_arrays
         if held is None or held[0] != token:
             records = [(None, None, entry.world, entry.static.volume, None, None)
-                       for entry in stored if entry.static.casts and entry.static.volume is not None]
+                       for entry in stored if not entry.dynamic and entry.static.casts and entry.static.volume is not None]
             held = self._stored_arrays = (token, webgpushadow.caster_arrays(records))
-        return held[1]
+        moving = [(None, None, entry.world, entry.static.volume, None, None)
+                  for entry in stored if entry.dynamic and entry.static.casts and entry.static.volume is not None]
+        return webgpushadow.join_arrays(held[1], webgpushadow.caster_arrays(moving) if moving else None)
 
     def shadow_cascades(self, context: Any) -> int:
         """The cascades of a directional light this frame: the definition's ``shadowCascades`` where it names a count, else the frame rate's (:class:`~OpenGLContext.passes.shadowcascades.CascadeCount`).
@@ -3482,7 +3564,8 @@ class WebGPUPass:
         bounded = self._crowd_rows.bounded if drawn else True
         # Each shape of the frame is asked of the store: whether it holds an entry made for this place and for the static the shape has now.
         stored, find, static_of = self._stored, self._store.find, self.context.cache.getData
-        budget = _BuildBudget(STATIC_SECONDS, STATIC_FREE)
+        loading = self._loading
+        budget = _BuildBudget(LOADING_SECONDS if loading else STATIC_SECONDS, LOADING_FREE if loading else STATIC_FREE)
         holds_some = len(self._store) > 0
         # The entries a frame's first view found are the entries of its other views (a mirror's): a shape is asked once a frame.
         structure = self._scene_walk.generation
@@ -3492,6 +3575,16 @@ class WebGPUPass:
             settled = next((each for each in self._settled if each.holds(shapes, hidden, started, structure)), None)
         rest: list[tuple[Any, Any]] = []
         recording = holding and not drawn
+        movers: list[webgpustore.Entry] = []
+        places: list[Any] = []
+        if holding:
+            if self._store_frame != self._frames:
+                self._store_frame = self._frames
+                self._store.begin_frame()
+                self._store.rest(self._frames)
+            # Shapes under a transform that was moved are placed where their paths put them now, which asks nothing of the rest.
+            self.place_moved(self._changes.take_moved())
+        self._stored_snapshot = settled
         if settled is not None:
             stored.extend(settled.stored)
             asked = self._frame_entries = (self._frames, settled.known, list(settled.worlds))
@@ -3521,9 +3614,16 @@ class WebGPUPass:
             worlds.append(matrix)
             if holding:
                 entry = find(shape)
-                if entry is not None and entry.matrix is matrix:
+                if entry is not None:
                     held = entry.static
                     if static_of(shape, _STATIC_KEY) is held and held.current():
+                        if entry.matrix is not matrix:
+                            # A path made again has a matrix of its own, so the path is looked at where the matrix is another.
+                            if entry.path() is not path:
+                                self._store.attach(entry, path)
+                                self._changes.watch_path(path)
+                            movers.append(entry)
+                            places.append(matrix)
                         known[shape] = entry
                         stored.append(entry)
                         if not held.bounded:
@@ -3544,18 +3644,19 @@ class WebGPUPass:
                     bounded = bounded and self.has_bounds(shape)
             elif static.kind != 'none' and not self.draws_nothing(shape):
                 if holding and self.storable(static, shape):
-                    if entry is None and holds_some and self._frames % HOLD_EVERY:
+                    if entry is None and holds_some and not loading and self._frames % HOLD_EVERY:
                         budget.deferred += 1
                         budget.unbuilt += 1
                         continue
                     entry = self._store.hold(shape, static, matrix, (
                         static.mesh.pooled.page, self.run_resources(device, static), static.mapping, static.extras, static.cull,
-                        static.front_face, static.cutout))
+                        static.front_face, static.cutout), path)
                     known[shape] = entry
                     self._stored.append(entry)
+                    self._store.watch(entry, static.waits())
                     if recording:
                         rest.pop()
-                    self._changes.watch(path)
+                    self._changes.watch_path(path)
                     self._changes.watch(node for node, _image in static.pictures)
                     self._changes.bump()
                     bounded = bounded and static.bounded
@@ -3565,13 +3666,16 @@ class WebGPUPass:
                 for node in static.generated:
                     if self.generated_schedule().request(node, path):
                         self.request_redraw()
+        self._store.move(movers, places, self._frames)
+        if loading and shapes and not budget.deferred:
+            self._loading = False
         notice = getattr(self.context, 'notePreparing', None)
         if notice is not None:
             notice(budget.unbuilt)
         if budget.deferred:
             self.request_redraw()
         elif settled is None and holding and not drawn and self._changes.generation == started:
-            latest = _Settled(list(shapes), frozenset(hidden), started, structure, list(self._stored), known, rest, worlds, bounded)
+            latest = _Settled(list(shapes), frozenset(hidden), started, structure, list(self._stored), known, rest, worlds, bounded, self._store.watching)
             # A view with the same shapes hidden has its answer replaced, so that shapes it no longer walks are let go.
             self._settled = [latest, *[each for each in self._settled if each.hidden != latest.hidden][:1]]
         # The scenegraph answers a path's transform from the matrix object it gave last, which
@@ -3621,6 +3725,22 @@ class WebGPUPass:
                 draws.append(each)
         return draws
 
+    def place_moved(self, nodes: list[Any]) -> None:
+        """Place the shapes the static store holds under the transforming ``nodes`` that were moved where their paths put them now."""
+        if not nodes:
+            return
+        entries: list[webgpustore.Entry] = []
+        matrices: list[Any] = []
+        for entry in self._store.under(nodes):
+            path = entry.path()
+            if path is None:
+                continue
+            matrix = path.transformMatrix()
+            if matrix is not entry.matrix:
+                entries.append(entry)
+                matrices.append(matrix)
+        self._store.move(entries, matrices, self._frames)
+
     def stores(self, device: Device) -> bool:
         """Whether the view being prepared draws its static pooled shapes from the store: on a device that makes
         multi-draws, a view in which none of them has a state of its own, and that no pick reads."""
@@ -3646,6 +3766,7 @@ class WebGPUPass:
         draw.run_key = (*run.key, turned)
         draw.tabled = resources.tabled
         draw.cutout = cutout
+        draw.dynamic, draw.members = run.dynamic, run.members
         return draw
 
     def tabling(self, device: Device) -> bool:
@@ -3681,6 +3802,16 @@ class WebGPUPass:
         static.shell = shell
         static.stored_tail = webgpumaptable.with_row(static.tail, row)
         return shell
+
+    def stored_casters(self, stored: list[webgpustore.Entry]) -> list[_Draw]:
+        """What the entries of ``stored`` cast into a shadow map, kept with the walk the entries were found by while it answers frames."""
+        snapshot = self._stored_snapshot
+        if snapshot is not None and snapshot.casters is not None and len(snapshot.stored) == len(stored):
+            return snapshot.casters
+        made = [self.stored_caster(entry) for entry in stored if entry.static.casts]
+        if snapshot is not None and len(snapshot.stored) == len(stored):
+            snapshot.casters = made
+        return made
 
     def stored_caster(self, entry: webgpustore.Entry) -> _Draw:
         """What a stored shape casts into a shadow map, made once for its entry."""
@@ -4897,6 +5028,9 @@ class WebGPUPass:
                 found[channel] = _Map(target.texture, self.sampler_for(device, self.depth_sampler(state) if target.depth_map else state))
             else:
                 found[channel] = None
+                if node:
+                    # A picture that comes to a node that has none is found when the node's ``image`` is no longer what it was.
+                    static.pictures.append((node, getattr(node, 'image', None)))
         return found
 
     def resources_for(self, device: Device, maps: dict[str, Optional[_Map]],
@@ -5884,6 +6018,7 @@ class WebGPUPass:
         for draw in plan.motion_draws:
             if draw.source is not None:
                 draw.first_instance = draw.source.first_instance
+                draw.parts_at, draw.parts_back_at = draw.source.parts_at, draw.source.parts_back_at
                 spans.append((draw.first_instance, draw.before))
         buffers.write_instances(spans)
         if any(draw.skin is not None for draw in plan.motion_draws):
@@ -6093,6 +6228,7 @@ class WebGPUPass:
         bound: Optional[_Mesh] = None    # the mesh the pass's vertex and index buffers hold
         verbs = PassDraws(encoder)
         shared: Optional[list[tuple[int, BindGroup, tuple[int, ...]]]] = None
+        common: dict[tuple, list[tuple[int, BindGroup, tuple[int, ...]]]] = {}
         pending: list[tuple[RunPlan, int, Buffer, int, int]] = []
         for draw in draws:
             if draw.run_key is not None and not self._sighting:
@@ -6119,7 +6255,12 @@ class WebGPUPass:
             kind = self.draw_kind(draw)
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
-                for index, group, offsets in self.shared_groups(device, pipeline, draw, frames, shadows, maps, cubes, frame_index):
+                # What a pipeline's draws of one kind share is the same for the whole of the pass.
+                found = common.get((pipeline, kind, draw.blended, draw.pick))
+                if found is None:
+                    found = common[(pipeline, kind, draw.blended, draw.pick)] = self.shared_groups(
+                        device, pipeline, draw, frames, shadows, maps, cubes, frame_index)
+                for index, group, offsets in found:
                     encoder.set_bind_group(index, group, offsets)
                 current = pipeline
                 bound = None
