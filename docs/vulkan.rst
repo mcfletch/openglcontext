@@ -800,6 +800,18 @@ or one the table has no room for, binds its own textures and is its own run.  Th
 updated before a frame records its commands, in place or, where a frame in flight still
 reads it, in a copy.  ``OPENGLCONTEXT_MAP_TABLE=0`` binds each material's textures instead.
 
+A held shape that moves is placed by writing its columns: setting a field of a transform above it (a route
+into ``translation``, a ``rotation`` set in code) names the transform, the frame asks the shapes under that
+transform for their paths' matrices and writes them with one NumPy assignment, and nothing else of the held
+shapes is visited.  The shapes' vertices, materials and signals stay as they were, the ray scene places the
+moved shapes' instances again, and the motion pass draws them with the model-view they had a frame ago, so
+temporal anti-aliasing follows them.  A shape that moved is drawn in runs of its own, apart from the runs of the
+shapes that stand still, so that what is made once for those (the ray scene's fixed placements, the shadow
+casters' arrays) is not made again for each move; it returns to the runs of the shapes that stand still after
+``webgpustore.REST_FRAMES`` (120) frames without moving.  A frame in which fifty shapes move costs the paths'
+matrices of those fifty shapes and the writes of their columns.  A set that is not a transform's field
+(a ``children`` change, a material, a geometry) is a change, and the next frame asks every shape.
+
 .. _vulkan-speed:
 
 Speed

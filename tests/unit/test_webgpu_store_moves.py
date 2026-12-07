@@ -1,0 +1,164 @@
+"""Shapes the static store holds are moved by writing their columns, and what watches them counts a move apart from a change."""
+import gc
+
+import numpy as np
+import pytest
+
+from OpenGLContext.passes import webgpuscene, webgpustore, webgpuwatch
+from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.scenegraph.nodepath import NodePath
+
+NO_PLANES = np.empty((0, 4))
+
+
+class Shape:
+    """A key the store holds weakly."""
+
+
+class Mesh:
+    def __init__(self, count, first, base):
+        self.index_count, self.first_index, self.base_vertex = count, first, base
+
+    def sphere(self, volume=None):
+        return (0.0, 0.5, 0.0, 1.5)
+
+    def box(self, volume=None):
+        return (0.0, 0.5, 0.0, 1.0, 1.0, 1.0)
+
+
+class Static:
+    volume = None
+    stored_tail = None
+
+    def __init__(self, tail, mesh):
+        self.tail, self.mesh = tail, mesh
+
+
+def place(x, flip=False):
+    matrix = np.eye(4)
+    matrix[3, :3] = (x, 0.5, -2.0)
+    if flip:
+        matrix[0, 0] = -1.0
+    return matrix
+
+
+def view():
+    matrix = np.eye(4)
+    matrix[3, :3] = (0.5, -1.0, -6.0)
+    return matrix
+
+
+def held(count=12):
+    rng = np.random.default_rng(3)
+    store = webgpustore.StaticStore()
+    found = []
+    for number in range(count):
+        tail = rng.random(webgpustore.TAIL_FLOATS).astype(np.float32).tobytes()
+        shape = Shape()
+        found.append((shape, store.hold(shape, Static(tail, Mesh(3 * number + 3, 10 * number, number)), place(number * 0.5),
+                                        ('page', number % 3))))
+    return store, found
+
+
+def drawn(store, entries):
+    return [(run.key, run.blocks, run.parts.tobytes(), run.dynamic) for run, _turned in store.runs(entries, view(), False)]
+
+
+def records(store, entries):
+    """Every instance record the view's runs hold, one bytes object each."""
+    size = webgpuscene.OBJECT_BYTES
+    return sorted(blocks[at:at + size] for _key, blocks, _parts, _dynamic in drawn(store, entries) for at in range(0, len(blocks), size))
+
+
+def test_a_moved_entry_is_drawn_where_it_went_with_no_new_hold():
+    store, found = held()
+    entries = [entry for _shape, entry in found]
+    moved = [entries[2], entries[5], entries[6]]
+    store.move(moved, [place(1.0), place(1.0), place(1.0)])
+    generation = store.generation
+    matrices = [place(7.0), place(-3.0, flip=True), place(1.25)]
+    store.move(moved, matrices)
+    assert store.generation == generation
+    assert all(entry.matrix is matrix for entry, matrix in zip(moved, matrices, strict=True))
+    fresh, again = held()
+    for index, matrix in zip((2, 5, 6), matrices, strict=True):
+        slot = again[index][1].slot
+        fresh._worlds[slot] = matrix
+        fresh._turned[slot] = np.linalg.det(matrix[:3, :3]) < 0.0
+    assert records(store, entries) == records(fresh, [entry for _s, entry in again])
+
+
+def test_an_entry_that_moved_is_drawn_in_a_run_of_its_own_and_is_static_again_after_it_rests():
+    store, found = held()
+    entries = [entry for _shape, entry in found]
+    before = len(drawn(store, entries))
+    store.move([entries[0]], [place(9.0)], frame=10)
+    assert entries[0].dynamic and not entries[1].dynamic
+    runs = drawn(store, entries)
+    assert len(runs) == before + 1
+    assert sum(dynamic for *_rest, dynamic in runs) == 1
+    assert store.dynamic_entries() == [entries[0]]
+    generation = store.generation
+    assert store.rest(10 + webgpustore.REST_FRAMES - 1) == 0 and entries[0].dynamic
+    assert store.rest(10 + webgpustore.REST_FRAMES + 1) == 1
+    assert not entries[0].dynamic and store.dynamic_entries() == []
+    assert store.generation > generation
+    assert len(drawn(store, entries)) == before
+
+
+def test_a_move_keeps_the_world_the_shadows_and_rays_read():
+    store, found = held()
+    entry = found[3][1]
+    entry.caster = type('Drawn', (), {'world': entry.world})()
+    drawn_before = entry.caster
+    matrix = place(4.0)
+    store.move([entry], [matrix])
+    assert entry.world is matrix or np.array_equal(entry.world, matrix)
+    assert drawn_before.world is entry.world or entry.caster is None
+
+
+def test_the_entries_under_a_transform_are_found_by_its_node_and_not_after_they_are_collected():
+    store = webgpustore.StaticStore()
+    outer = basenodes.Transform(translation=(1, 0, 0))
+    inner = basenodes.Transform(translation=(0, 1, 0))
+    group = basenodes.Group()
+    first, second = Shape(), Shape()
+    path = NodePath([outer, inner, group])
+    a = store.hold(first, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), place(0.0), ('page', 0), path)
+    b = store.hold(second, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), place(1.0), ('page', 0), NodePath([outer]))
+    assert set(store.under([outer])) == {a, b}
+    assert store.under([inner]) == [a]
+    assert store.under([group]) == []
+    assert a.path() is path
+    del first, a
+    gc.collect()
+    assert store.under([inner]) == []
+    assert store.under([outer]) == [b]
+
+
+def test_a_signal_from_a_transform_moves_and_any_other_changes():
+    outer = basenodes.Transform(translation=(1, 0, 0))
+    shape = basenodes.Shape(geometry=basenodes.Box())
+    outer.children = [shape]
+    changes = webgpuwatch.Changes()
+    changes.watch_path(NodePath([outer, shape]))
+    count = changes.generation
+    outer.translation = (2, 0, 0)
+    assert changes.generation == count
+    assert changes.take_moved() == [outer]
+    assert changes.take_moved() == []
+    shape.appearance = basenodes.Appearance()
+    assert changes.generation == count + 1
+    outer.children.append(basenodes.Shape())
+    assert changes.generation > count + 1
+    assert changes.take_moved() == []
+
+
+def test_a_move_writes_the_columns_of_the_entries_it_names_and_no_others():
+    store, found = held(20)
+    entries = [entry for _shape, entry in found]
+    others = store._worlds[[entry.slot for entry in entries[8:]]].copy()
+    matrices = [place(float(n)) for n in range(8)]
+    store.move(entries[:8], matrices)
+    assert np.array_equal(store._worlds[[entry.slot for entry in entries[:8]]], np.array(matrices))
+    assert np.array_equal(store._worlds[[entry.slot for entry in entries[8:]]], others)

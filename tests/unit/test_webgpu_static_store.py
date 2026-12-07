@@ -241,16 +241,16 @@ def test_a_frame_in_which_nothing_changed_asks_the_store_nothing():
         assert len(webgpu_pass(context)._stored) == 9
 
 
-def test_a_shape_moved_or_changed_is_asked_for_again_and_drawn_as_it_is_now():
+def test_a_shape_moved_is_placed_from_its_transform_and_one_changed_is_asked_for_again():
     children = field()
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
         drawn(context, 3)
         store = webgpu_pass(context)._store
         children[2].translation = (5.0, 1.0, 0.0)
-        assert asks(context, store) >= 9
-        # The frame that held the shape anew is not recorded; the one after it is, and the frames after that ask nothing.
-        assert asks(context, store) >= 9
+        assert asks(context, store) == 0
         assert asks(context, store, 3) == 0
+        entry = store.find(children[2].children[0])
+        assert np.allclose(entry.world[3, :3], (5.0, 1.0, 0.0))
         children[3].children[0].appearance.material.baseColor = (1.0, 0.0, 0.0)
         assert asks(context, store) >= 9
         assert asks(context, store, 4) <= 9

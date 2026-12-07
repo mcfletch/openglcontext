@@ -10,15 +10,16 @@ names no graphics API.
 from __future__ import annotations
 
 import weakref
-from collections.abc import Hashable, Sequence
+from collections.abc import Hashable, Iterable, Sequence
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
+from vrml.vrml97 import nodetypes
 
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import webgpuemitters, webgpuscene
 
-__all__ = ['NATIVE', 'Entry', 'Run', 'StaticStore', 'frustum_planes']
+__all__ = ['NATIVE', 'REST_FRAMES', 'Entry', 'Run', 'StaticStore', 'frustum_planes']
 
 try:
     import opengl_render_core as _native
@@ -30,6 +31,8 @@ NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().low
 #: The floats of the material half of an object block.
 TAIL_FLOATS = (webgpuscene.OBJECT_BYTES - 2 * 64) // 4
 _START = 256
+#: How many frames an entry that moved is kept apart from the entries that stand still after its last move.
+REST_FRAMES = 120
 
 
 class Entry:
@@ -41,18 +44,35 @@ class Entry:
         #: The path's matrix object the column was made from; a new object is a new place.
         self.matrix = matrix
         self.world = world
+        #: The path the shape is drawn at, as a weak reference, and what its run is keyed by.
+        self.path: Any = _NO_PATH
+        self.key: tuple = ()
+        #: Whether the entry has moved lately, which keeps it in runs of its own, and the frame it last moved on.
+        self.dynamic = False
+        self.moved_at = -1
         #: What the pass keeps for the shape's shadow caster and for rays, made when first asked for.
         self.caster: Any = None
         self.seen: Any = None
 
 
+def _NO_PATH() -> None:
+    """The path of an entry held with none."""
+    return None
+
+
 class Run(NamedTuple):
-    """One run of a view: its shapes' common key, the first of its entries, and their instance records and indirect records ``(n, 5)``."""
+    """One run of a view: its shapes' common key, the first of its entries, and their instance records and indirect records ``(n, 5)``.
+
+    ``dynamic`` says the run's entries are ones that have moved lately, and ``members`` where they are in the entries the view was asked about,
+    in the order of the run's records.
+    """
 
     key: tuple
     first: Entry
     blocks: bytes
     parts: np.ndarray
+    dynamic: bool = False
+    members: Optional[np.ndarray] = None
 
 
 def frustum_planes(model_view: np.ndarray, projection: np.ndarray, pad: float = 0.25) -> np.ndarray:
@@ -81,16 +101,24 @@ class StaticStore:
         self._free: list[int] = []
         self._used = 0
         #: The run of each key in use, the keys of the runs, how many columns each has, and the runs not in use.
-        self._groups: dict[tuple[Hashable, ...], int] = {}
+        self._groups: dict[tuple[Any, bool], int] = {}
         self._keys: list[Any] = []
         self._members: list[int] = []
         self._spare: list[int] = []
+        #: Whether each run is of entries that moved lately.
+        self._moving_runs: list[bool] = []
         #: Whether each column is in a run.
         self._joined: set[int] = set()
-        #: Counts the shapes held, held anew or let go, so that what was made from the set of entries is made again when it moves.
+        #: Counts the shapes held, held anew or let go, and the entries that begin or end moving, so that what was made from the set of
+        #: entries is made again when it changes.
         self.generation = 0
+        #: Counts the calls that placed entries, so that what was made from their places is made again.
+        self.placed = 0
+        self._moving: weakref.WeakSet[Entry] = weakref.WeakSet()
+        #: The entries under each transforming node of their paths.
+        self._under: weakref.WeakKeyDictionary[Any, weakref.WeakSet[Entry]] = weakref.WeakKeyDictionary()
         #: The lights of the glowing shapes, with the generation and threshold they were made for.
-        self._emitters: Optional[tuple[tuple[int, float], Optional[webgpuemitters.Emitters]]] = None
+        self._emitters: Optional[tuple[tuple[int, int, float], Optional[webgpuemitters.Emitters]]] = None
         self._grow(_START)
 
     def __len__(self) -> int:
@@ -104,6 +132,8 @@ class StaticStore:
             return made
 
         self._worlds = larger(getattr(self, '_worlds', None), (4, 4), np.float64)
+        #: Where each column was a frame ago, for the entries that moved lately.
+        self._before = larger(getattr(self, '_before', None), (4, 4), np.float64)
         self._tails = larger(getattr(self, '_tails', None), (TAIL_FLOATS,), np.float32)
         self._ranges = larger(getattr(self, '_ranges', None), (3,), np.uint32)
         self._spheres = larger(getattr(self, '_spheres', None), (4,), np.float64)
@@ -116,11 +146,12 @@ class StaticStore:
         """The entry of ``shape``, or None where it is not held."""
         return self._entries.get(shape)
 
-    def hold(self, shape: Any, static: Any, matrix: Any, key: tuple) -> Entry:
+    def hold(self, shape: Any, static: Any, matrix: Any, key: tuple, path: Any = None) -> Entry:
         """``shape`` drawn by ``static`` placed by the path matrix ``matrix``, in the run of ``key``.
 
         ``static`` has a pooled mesh; ``key`` names what a run shares, the mesh's page first.  A shape held already is
-        held anew.
+        held anew.  ``path`` is the path ``matrix`` is the transform of: the entries under a transforming node of it are
+        found by :meth:`under`, and :meth:`move` is given the matrices of the paths they are placed by.
         """
         self.generation += 1
         entry = self._entries.get(shape)
@@ -137,34 +168,127 @@ class StaticStore:
             entry.static, entry.matrix, entry.world = static, matrix, np.asarray(matrix, dtype=np.float64)
             entry.caster = entry.seen = None
             self._leave(entry.slot)
+        entry.key = key
+        if path is not None:
+            self.attach(entry, path)
         slot, mesh = entry.slot, static.mesh
-        self._worlds[slot] = entry.world
+        self._worlds[slot] = self._before[slot] = entry.world
         self._tails[slot] = np.frombuffer(static.tail if static.stored_tail is None else static.stored_tail, np.float32)
         self._ranges[slot] = (mesh.index_count, mesh.first_index, mesh.base_vertex)
         self._spheres[slot] = mesh.sphere(static.volume)
         self._boxes[slot] = mesh.box(static.volume)
-        group = self._groups.get(key)
+        self._join(slot, key, entry.dynamic)
+        self._turned[slot] = np.linalg.det(entry.world[:3, :3]) < 0.0
+        return entry
+
+    def _join(self, slot: int, key: tuple, dynamic: bool) -> None:
+        """Put the column ``slot`` in the run of ``key``, of the entries that moved lately where ``dynamic``."""
+        group = self._groups.get((key, dynamic))
         if group is None:
             if self._spare:
                 group = self._spare.pop()
-                self._keys[group] = key
+                self._keys[group], self._moving_runs[group] = key, dynamic
             else:
                 group = len(self._keys)
                 self._keys.append(key)
                 self._members.append(0)
-            self._groups[key] = group
+                self._moving_runs.append(dynamic)
+            self._groups[(key, dynamic)] = group
         self._members[group] += 1
         self._joined.add(slot)
         self._group[slot] = group
-        self._turned[slot] = np.linalg.det(entry.world[:3, :3]) < 0.0
-        return entry
+
+    def attach(self, entry: Entry, path: Any) -> None:
+        """Say that ``entry`` is drawn at ``path``, so that :meth:`under` finds it by the transforming nodes of the path."""
+        entry.path = weakref.ref(path)
+        for node in path:
+            if isinstance(node, nodetypes.Transforming):
+                held = self._under.get(node)
+                if held is None:
+                    held = self._under[node] = weakref.WeakSet()
+                held.add(entry)
+
+    def under(self, nodes: Iterable[Any]) -> list[Entry]:
+        """The entries whose paths hold one of the transforming ``nodes``."""
+        found: dict[int, Entry] = {}
+        for node in nodes:
+            held = self._under.get(node)
+            if held is None:
+                continue
+            if not held:
+                del self._under[node]
+                continue
+            for entry in held:
+                found[entry.slot] = entry
+        return list(found.values())
+
+    def move(self, entries: Sequence[Entry], matrices: Sequence[Any], frame: int = 0) -> None:
+        """Place ``entries`` by ``matrices``, the matrices of the paths they are drawn at now: one write of the columns for all of them.
+
+        An entry that moves is kept in runs of its own (:attr:`Entry.dynamic`) until it has stood still for :data:`REST_FRAMES`
+        frames (:meth:`rest`), so that what is made once for the entries that stand still is not made again for each move.
+        """
+        count = len(entries)
+        if not count:
+            return
+        worlds = np.asarray(matrices, dtype=np.float64).reshape(count, 4, 4)
+        slots = np.fromiter((entry.slot for entry in entries), np.int64, count)
+        turned = np.linalg.det(worlds[:, :3, :3]) < 0.0
+        changed = turned != self._turned[slots]
+        first = np.fromiter((entry.moved_at != frame for entry in entries), np.bool_, count)
+        self._before[slots[first]] = self._worlds[slots[first]]
+        self._worlds[slots] = worlds
+        self._turned[slots] = turned
+        self.placed += 1
+        for number, (entry, matrix) in enumerate(zip(entries, matrices, strict=True)):
+            entry.matrix, entry.world, entry.moved_at = matrix, np.asarray(matrix, dtype=np.float64), frame
+            drawn = entry.caster
+            if drawn is not None:
+                if changed[number]:
+                    entry.caster = None
+                else:
+                    drawn.world = entry.world
+            if not entry.dynamic:
+                self._regroup(entry, True)
+
+    def _regroup(self, entry: Entry, dynamic: bool) -> None:
+        """Move ``entry`` between the runs of the entries that stand still and the runs of those that moved lately."""
+        self._leave(entry.slot)
+        entry.dynamic = dynamic
+        if dynamic:
+            self._moving.add(entry)
+        else:
+            self._moving.discard(entry)
+        self._join(entry.slot, entry.key, dynamic)
+
+    def begin_frame(self) -> None:
+        """Say that the frame about to be planned begins: the entries that moved lately are where they were a frame ago until :meth:`move` moves them."""
+        moving = self.dynamic_entries()
+        if moving:
+            slots = np.fromiter((entry.slot for entry in moving), np.int64, len(moving))
+            self._before[slots] = self._worlds[slots]
+
+    def before(self, slots: np.ndarray) -> np.ndarray:
+        """The places the columns ``slots`` had a frame ago, ``(n, 4, 4)``."""
+        return self._before[slots]
+
+    def dynamic_entries(self) -> list[Entry]:
+        """The entries that moved lately, in the order of their columns."""
+        return sorted(self._moving, key=lambda entry: entry.slot)
+
+    def rest(self, frame: int) -> int:
+        """Return the entries that have not moved for :data:`REST_FRAMES` frames to the runs of the entries that stand still; how many."""
+        tired = [entry for entry in self._moving if frame - entry.moved_at > REST_FRAMES]
+        for entry in tired:
+            self._regroup(entry, False)
+        return len(tired)
 
     def emitters(self, threshold: float) -> Optional[webgpuemitters.Emitters]:
         """The lights of the held shapes whose emissive colour has a channel of at least ``threshold`` (:func:`~OpenGLContext.passes.webgpuemitters.emitters_of`).
 
         They are made from the columns, again only when the set of shapes or a shape's place or material changes.
         """
-        key = (self.generation, float(threshold))
+        key = (self.generation, self.placed, float(threshold))
         if self._emitters is None or self._emitters[0] != key:
             slots = np.fromiter((entry.slot for entry in self._entries.values()), np.int64, len(self._entries))
             boxes = self._boxes[slots]
@@ -186,7 +310,7 @@ class StaticStore:
         group = int(self._group[slot])
         self._members[group] -= 1
         if not self._members[group]:
-            del self._groups[self._keys[group]]
+            del self._groups[(self._keys[group], self._moving_runs[group])]
             self._keys[group] = None
             self._spare.append(group)
 
@@ -206,7 +330,7 @@ class StaticStore:
             return []
         slots = np.fromiter((entry.slot for entry in entries), np.int64, len(entries))
         make = self.runs_native if NATIVE is not None else self.runs_numpy
-        return [(Run(self._keys[kind >> 1], entries[int(members[0])], blocks, parts), bool(kind & 1))
+        return [(Run(self._keys[kind >> 1], entries[int(members[0])], blocks, parts, self._moving_runs[kind >> 1], members), bool(kind & 1))
                 for kind, members, blocks, parts in make(
                     slots, view, flipped, np.empty((0, 4)) if planes is None else np.ascontiguousarray(planes, dtype=np.float64))]
 
