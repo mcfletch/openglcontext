@@ -21,7 +21,10 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.state import BLEND_ADDITIVE, PipelineState
 
-__all__ = ['FAR_RATIO', 'FAR_SHARE', 'LEAST_LENGTH_PIXELS', 'LEAST_SHARE', 'LIGHTS', 'LIGHT_SCALE', 'RAIN_BYTES', 'RainDrawer', 'rain_block', 'lit_by', 'shown_streaks', 'streak_extent', 'streaks_drawn']
+__all__ = [
+    'FAR_RATIO', 'FAR_SHARE', 'LEAST_LENGTH_PIXELS', 'LEAST_SHARE', 'LIGHTS', 'LIGHT_SCALE', 'RAIN_BYTES', 'SCATTER', 'SKY_SHARE', 'RainDrawer', 'lit_by', 'rain_block',
+    'shown_streaks', 'streak_extent', 'streaks_drawn',
+]
 
 #: The lights a streak is lit by: ``RAIN_LIGHTS`` of ``rain.slang``.
 LIGHTS = 8
@@ -29,19 +32,20 @@ LIGHTS = 8
 RAIN_BYTES = 2 * 64 + 5 * 16 + webgpunodes.DISPLAY_BYTES + 16 + LIGHTS * 96
 #: The half side of the far box of rain as a multiple of the near box's (``rainRadius``), and its streaks as a share of the near box's.
 FAR_RATIO = 3.2
-FAR_SHARE = 1.0
+FAR_SHARE = 3.0
 #: The least length of a streak on the screen, in pixels, and the least share of its light a streak keeps where it is thickened to a pixel.
 LEAST_LENGTH_PIXELS = 6.0
 LEAST_SHARE = 0.3
 #: The width of a streak in metres, and the least it is drawn in pixels.
 STREAK_WIDTH = 0.012
 LEAST_PIXELS = 1.1
-#: The share of a light that a streak scatters toward the eye.
-SCATTER = 0.5
+#: The multiple of a light's radiance a streak scatters toward the eye: a drop gathers the light of a patch of air much wider than itself.
+SCATTER = 8.0
 #: The distance in metres at which a light weighs half as much for the rain as it does beside the eye (:func:`lit_by`).
 LIGHT_SCALE = 30.0
-#: The sky's light on a streak, which makes it show where no lamp does: a fraction of the colour of the rain.
-SKY_LIGHT = (0.02, 0.022, 0.03)
+#: The share of the environment's mean radiance (:func:`~OpenGLContext.passes.webgpuibl.mean_radiance`) that falls on a streak, which makes it
+#: show against a lit sky where no lamp does.
+SKY_SHARE = 1.3
 
 _GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),)
 
@@ -102,7 +106,7 @@ def rain_block(frame: NodeFrame, weather: Any, clock: float) -> bytes:
     rows[2] = (wind_x, wind_z, STREAK_WIDTH, LEAST_PIXELS)
     rows[3] = (*weather.color_of_rain(), SCATTER)
     # A pixel at one metre is 2 / (the lens's scale and the target's height) metres across.
-    rows[4] = (2.0 / (max(float(np.asarray(frame.projection)[1, 1]), 1e-6) * max(frame.size[1], 1)), *SKY_LIGHT)
+    rows[4] = (2.0 / (max(float(np.asarray(frame.projection)[1, 1]), 1e-6) * max(frame.size[1], 1)), *(SKY_SHARE * np.asarray(frame.sky_light, dtype=np.float64)))
     near = float(max(float(weather.rainRadius), 1.0))
     far = np.array([(near * FAR_RATIO, shown_streaks(weather) * FAR_SHARE, LEAST_LENGTH_PIXELS, LEAST_SHARE)], np.float32)
     lights = lit_by(frame.lamps if frame.lamps is not None else webgpulights.rows_of(list(frame.lights)))

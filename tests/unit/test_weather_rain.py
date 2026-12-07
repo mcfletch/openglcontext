@@ -113,3 +113,11 @@ def test_a_directional_light_always_lights_the_rain_and_fewer_lights_than_the_mo
     sun = webgpuscene.LightRecord(kind=1, intensity=0.01)
     assert sun.pack() in [each.pack() for each in webgpurain.lit_by(webgpulights.rows_of(lamps + [sun]))]
     assert [each.pack() for each in webgpurain.lit_by(webgpulights.rows_of(lamps[:3]))] == [each.pack() for each in lamps[:3]]
+
+
+def test_the_sky_that_lights_the_rain_is_the_mean_radiance_of_the_environment_the_frame_has():
+    held = frame()
+    held.sky_light = (0.2, 0.1, 0.05)
+    row = rows(webgpurain.rain_block(held, Weather(rainIntensity=1.0), 0.0))[4]
+    assert row[1:].tolist() == pytest.approx([0.2 * webgpurain.SKY_SHARE, 0.1 * webgpurain.SKY_SHARE, 0.05 * webgpurain.SKY_SHARE])
+    assert rows(webgpurain.rain_block(frame(), Weather(rainIntensity=1.0), 0.0))[4, 1:].tolist() == [0.0, 0.0, 0.0]
