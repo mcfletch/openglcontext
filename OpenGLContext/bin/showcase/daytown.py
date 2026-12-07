@@ -155,6 +155,6 @@ class DayTown:
     def _look(self, kind: str, variant: int) -> Any:
         if (kind, variant) not in self._looks:
             tints = ((0.035, 0.06, 0.07), (0.05, 0.075, 0.1), (0.06, 0.08, 0.06))
-            maps, _size = bridgemap.bay_tile(kind, 1 + variant, px_per_m=max(16.0, 40.0 * self.detail), tint=tints[variant % 3])
+            maps, _size = bridgemap.bay_tile(kind, 1 + variant, px_per_m=max(16.0, (128.0 if kind == 'brick' else 48.0) * self.detail), tint=tints[variant % 3])
             self._looks[(kind, variant)] = surfaces.pbr_material(maps, relief=1.6, roughness=1.0, metallic=1.0)
         return self._looks[(kind, variant)]
