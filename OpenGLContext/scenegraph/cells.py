@@ -3,7 +3,7 @@
 A built-up area made as one mesh for each material is drawn whole whatever the camera sees of it.  :class:`CellLevels` takes the same geometry
 in pieces, each added to the square of the ground it stands in and to the level of detail it is, and :meth:`CellLevels.nodes` makes the pieces
 of a cell one shape for each key (a material, a role) at each level, and the levels of the cell one chain.  A render pass then culls the shapes
-of cells outside the view and draws each cell at the level its distance asks for (:doc:`docs/lod.rst <lod>`).
+of cells outside the view and draws each cell at the level its distance asks for (docs/lod.rst, "Cells of a built-up area").
 
 A level is chosen by how much of the window the cell covers, so it follows the lens: a camera that zooms keeps a finer level on screen, as the
 cell takes more pixels.  The distances the caller states are the distances at which a cell hands over to the next level for a lens of
@@ -67,8 +67,8 @@ class CellLevels:
         """One :class:`~OpenGLContext.scenegraph.lod.ScreenCoverageLOD` for each cell that holds geometry, in the order each cell was first added to.
 
         ``make_shape(key, geometry)`` makes the shape of a level's merged ``geometry`` of ``key``.  ``handover`` are the distances in metres, one fewer
-        than there are levels and rising, at which the nearest point of a cell (its middle where ``from_centre``) stops being drawn at one level and is drawn at the next; ``cull`` is
-        the distance beyond which the last level is not drawn, None to draw it however far.  ``field_of_view`` is the vertical angle in degrees the
+        than there are levels and rising, at which the nearest point of a cell (its middle where ``from_centre``) stops being drawn at one level and is
+        drawn at the next; ``cull`` is the distance beyond which the last level is not drawn, None to draw it however far.  ``field_of_view`` is the vertical angle in degrees the
         distances are for (the engine's default where None).  ``in_rays`` False sets ``visibleToRays`` false on every shape, for a ray scene that holds
         :meth:`ray_proxy` in place of the chains.
         """

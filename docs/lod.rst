@@ -416,8 +416,8 @@ A pass makes what a level draws (its meshes on the device) in the frame that fir
 frames that follow. A level that a moving camera reaches for the first time then leaves its node empty for the frames until it is
 made. The Vulkan and WebGPU pass shows every level of every LOD node once, in turn, as it finishes making what the level before drew
 (``LevelChoice(warm=True)``), before the node chooses by distance. A scene with LOD nodes draws each of their levels in its first
-frames, and ``context.shapesPreparing()`` counts the levels still to be shown. A node that is added to the scene later is shown level
-by level when it arrives. A level that waits more than ``levelchoice.WARM_PATIENCE`` (300) frames for its meshes is left, so a shape that
+frames, and ``context.shapesPreparing()`` counts the levels still to be shown. The warm-up covers the scene the pass is first given: a node
+that is added later chooses by distance from its first frame, and its levels are made when they are first drawn. A level that waits more than ``levelchoice.WARM_PATIENCE`` (300) frames for its meshes is left, so a shape that
 cannot be made does not keep a node from choosing. The warm-up makes every level resident, so the device holds the meshes of all the
 levels and not those of the levels in use. A held shape of a level that is not drawn is not in the frame, the ray scene or the lights of
 ``emissiveLights``.

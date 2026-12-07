@@ -205,10 +205,23 @@ def test_a_held_shape_the_frame_does_not_draw_gives_no_light():
     store, found = glowing()
     entries = [entry for _shape, entry in found]
     assert len(store.emitters(1.0)) == 2
-    assert len(store.emitters(1.0, live=entries[:3])) == 1, 'the glowing shape of a level that is not drawn is held and lights nothing'
-    assert len(store.emitters(1.0, live=entries[:5])) == 2
-    assert store.emitters(1.0, live=entries[2:4]) is None
+    assert len(store.emitters(1.0, live=entries[:3], token=1)) == 1, 'the glowing shape of a level that is not drawn is held and lights nothing'
+    assert len(store.emitters(1.0, live=entries[:5], token=2)) == 2
+    assert store.emitters(1.0, live=entries[2:4], token=3) is None
     assert len(store.emitters(1.0)) == 2, 'with no live set every held shape counts'
     store.move([entries[4]], [place(20.0)])
-    assert len(store.emitters(1.0, live=entries[:3])) == 1
-    assert len(store.emitters(1.0, live=entries[3:])) == 1
+    assert len(store.emitters(1.0, live=entries[:3], token=4)) == 1
+    assert len(store.emitters(1.0, live=entries[3:], token=5)) == 1
+
+
+def test_a_level_a_node_chooses_is_not_a_change_to_what_the_shapes_are_drawn_from():
+    from OpenGLContext.scenegraph import lod  # noqa: PLC0415 only this test chooses a level
+
+    chain = lod.LOD(level=[basenodes.Group(), basenodes.Group()], range=[10.0])
+    changes = webgpuwatch.Changes()
+    changes.watch_path(NodePath([chain]))
+    count = changes.generation
+    assert chain.show(1) is True
+    assert changes.generation == count, 'the shapes of the level that stays are drawn from what they were'
+    chain.range = [20.0]
+    assert changes.generation == count + 1

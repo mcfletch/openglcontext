@@ -5,6 +5,10 @@ A shape the store holds is drawn from its place (the transforms above it), its :
 nodes of a held shape's path or pictures, and a :class:`StaticHolder` counts the clearing of a static; a frame whose count is
 the one the last answered for, over the same shapes, finds the entries it found.
 
+A node that chooses which of its children is drawn (a ``Switch``, a LOD node) and chooses another changes which shapes the walk has and nothing the
+shapes it keeps are drawn from: it is not counted either, and a walk that differs from the last in the shapes under it is patched
+(:meth:`~OpenGLContext.passes.webgpupass._Settled.patched`).
+
 A transform of a path that has one of its own fields set has moved the shapes under it and changed nothing they are drawn from:
 :class:`Changes` names it in :meth:`~Changes.take_moved` and does not count it, so that a frame in which some shapes moved asks
 for the places of the shapes under those transforms and nothing of the rest.  The module names no graphics API.
@@ -18,6 +22,8 @@ from typing import Any
 from pydispatch import dispatcher
 from vrml import cache
 from vrml.vrml97 import nodetypes
+
+from OpenGLContext.scenegraph.switch import SWITCH_CHANGE_SIGNAL
 
 __all__ = ['Changes', 'StaticHolder']
 
@@ -68,7 +74,7 @@ class Changes:
 
     def _signal(self, signal: Any = None, sender: Any = None, **_named: Any) -> None:
         ident = id(sender)
-        if ident not in self._ids:
+        if ident not in self._ids or signal == SWITCH_CHANGE_SIGNAL:
             return
         if ident in self._placing and _sets_a_value(signal):
             self._moved.add(sender)
