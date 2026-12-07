@@ -124,7 +124,7 @@ The streaks are one instanced draw of ``rainIntensity`` times 16,384 quads (``sh
 buffer and the cost does not depend on the scene. The drops fall through a box of ``2 * rainRadius`` metres a side about the
 camera and wrap from one face to the opposite, so they stand still in the world as the camera moves through them.
 
-A streak is lit where it is by the eight strongest of the frame's lamps (the lights of emissive shapes are not among them), by each light's colour, intensity, distance and cone, and
+A streak is lit where it is by the lights of the tile of the frame it is in (:ref:`vulkan-lights`): the scene's lamps and, with ``emissiveLights``, the lights of the glowing shapes, at most 16 of a tile's list (directional lights and the strongest first), by each light's colour, intensity, distance and cone, and
 scatters forward: it is brightest with the light behind it. The sky's light on it is faint. So a streak shows in a lamp's light and
 is lost against a dark sky. Streaks are added to the frame, tested against the scene's depth, and are never less than a pixel across
 (a thinner streak gives up the light of the width it lacks). They fade in between 0.4 and 2.5 metres from the eye.

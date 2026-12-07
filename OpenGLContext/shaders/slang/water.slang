@@ -34,6 +34,10 @@ static const float INV_PI = 0.31830988618379;
 #include "_lit_waves.slang"
 #include "_rt_scene_hit.slang"
 
+// The view's tile lists (webgpulights.py), at the index after the hit bindings.
+[[vk::binding(13, 2)]] StructuredBuffer<uint> tile_lists;
+#include "_light_walk.slang"
+
 // One sheet of water, in the dynamic buffer of group 0.
 struct WaterDraw {
     float4x4 model_view;
@@ -152,10 +156,12 @@ float caustic_gain(float2 at, float depth, float ior) {
 
 // What the light of the first directional light, which the caustics are made of, does to the opaque surface `depth_of_water` behind the sheet
 // along the view ray through `p`, as a multiple of the lit colour: 1 where the surface is out of its light or too deep to show them.
-float caustic_share(float3 p, float3 v, float depth_of_water, float ior) {
-    uint count = uint(frame.display.w + 0.5);
-    for (uint i = 0u; i < count; i++) {
-        Light light = light_list[frame.light_info.x + i];
+float caustic_share(float2 pixel, float3 p, float3 v, float depth_of_water, float ior) {
+    // The lights of the pixel's tile list the directional lights first.
+    LightWalk walk = walk_lights(pixel);
+    for (uint k = 0u; k < walk.count; k++) {
+        uint i = walk_index(walk, k);
+        Light light = view_light(i);
         if (int(light.kind.x + 0.5) != 1) continue;
         float3 toward = normalize(mul(ray_view.eye_to_world, float4(-normalize(light.direction.xyz), 0.0)).xyz);
         if (toward.y < 0.1) return 1.0;
@@ -224,7 +230,7 @@ float4 water_fragment(WaterVertex input) : SV_Target {
         }
     }
     float3 bed = lit_colour.SampleLevel(linear_sampler, seen_at, 0.0).rgb;
-    if (scene < 1.0 && water.foam.w > 0.0) bed = bed * caustic_share(p, v, depth_of_water, ior);
+    if (scene < 1.0 && water.foam.w > 0.0) bed = bed * caustic_share(input.clip.xy, p, v, depth_of_water, ior);
 
     // Beer-Lambert absorption in the medium: the visibility is the distance over which green is taken to a fiftieth, and red goes
     // sooner.  What is not transmitted is the medium's own light.
@@ -236,14 +242,16 @@ float4 water_fragment(WaterVertex input) : SV_Target {
     float3 specular = float3(0.0);
     float3 f0 = float3(pow((ior - 1.0) / (ior + 1.0), 2.0));
     float alpha = roughness * roughness;
-    uint count = uint(frame.display.w + 0.5);
+    // The lights of the tile the fragment is in, as the lit surfaces walk them.
+    LightWalk walk = walk_lights(input.clip.xy);
     uint unlit_by = uint(water.surface.w + 0.5);
     float3 world_here = mul(ray_view.eye_to_world, float4(p, 1.0)).xyz;
     float3 world_normal = normalize(mul(ray_view.eye_to_world, float4(n_geom, 0.0)).xyz);
-    for (uint i = 0u; i < count; i++) {
-        Light light = light_list[frame.light_info.x + i];
+    for (uint k = 0u; k < walk.count; k++) {
+        uint i = walk_index(walk, k);
+        Light light = view_light(i);
         int kind = int(light.kind.x + 0.5);
-        if (kind == 0 || (i < 16u && (unlit_by & (1u << i)) != 0u)) continue;
+        if (kind == 0 || scoped_out(unlit_by, i)) continue;
         float3 toward_eye;
         float attenuation = light_attenuation(light, p, toward_eye);
         float n_dot_l = dot(n, toward_eye);

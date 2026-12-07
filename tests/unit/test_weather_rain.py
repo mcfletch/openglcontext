@@ -48,11 +48,10 @@ def test_the_display_has_no_fog_so_that_a_streak_is_not_mixed_with_its_colour():
     assert display.tolist() == [1.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]
 
 
-def test_the_lights_are_those_of_the_frame_up_to_the_eight_a_streak_is_lit_by():
+def test_the_block_holds_no_lights_which_a_streak_reads_from_the_frames_tile_lists():
     lights = [webgpuscene.LightRecord(kind=2, color=(1.0, 0.5, 0.2), position=(0.0, 3.0, -2.0)) for _ in range(10)]
     block = webgpurain.rain_block(frame(lights=lights), Weather(rainIntensity=1.0), 0.0)
-    assert block[-96:] == lights[0].pack()
-    assert len(block) == webgpurain.RAIN_BYTES
+    assert len(block) == webgpurain.RAIN_BYTES == 2 * 64 + 5 * 16 + webgpurain.webgpunodes.DISPLAY_BYTES
 
 
 def test_a_disabled_node_shows_no_streaks_and_a_dry_one_shows_none():

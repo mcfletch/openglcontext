@@ -1513,7 +1513,7 @@ class WebGPUPass:
         assert self._zone_buffer is not None and self._light_store is not None
         return webgpurayreflections.TracedFrame(
             self.scene_rays(device), plan.frame_block, self._ray_mask, irradiance, prefilter, sampler, self._zone_buffer,
-            self._light_store.lights, self._frames)
+            self._light_store.lights, self._frames, self._light_store.tiles)
 
     def __call__(self, context: Any) -> bool:
         """Draw the context's frame; False where there was none to draw.
@@ -2531,6 +2531,8 @@ class WebGPUPass:
         blended.extend(each for each in layered if each.blended)
         blended.sort(key=lambda d: d.depth)
         planned = _Planned(solid + glass + blended, frame_block)
+        if node_frame is not None:
+            node_frame.lighting = lambda: (planned.frame_block, self._light_store.lights, self._light_store.tiles) if self._light_store is not None else None
         planned.view_lights = view_lights
         planned.steps = self.plan_steps(solid, glass, blended)
         planned.part = part
