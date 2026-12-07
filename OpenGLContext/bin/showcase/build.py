@@ -15,7 +15,7 @@ import numpy as np
 from OpenGLContext.scenegraph import basenodes, surfaces
 from OpenGLContext.scenegraph.surfaces import Geometry
 
-__all__ = ['Kit', 'bar', 'screen', 'disc', 'grid_surface', 'profile_strip', 'ring', 'static_shape', 'torus_tread', 'tube', 'turned', 'placed_at']
+__all__ = ['Kit', 'bar', 'dome', 'pyramid', 'screen', 'disc', 'grid_surface', 'profile_strip', 'ring', 'static_shape', 'torus_tread', 'tube', 'turned', 'placed_at']
 
 Vec = Sequence[float] | np.ndarray
 #: The emissive colour, in linear radiance, from which a shape is a light.
@@ -103,6 +103,45 @@ def screen(width: float, height: float, at: Vec = (0.0, 0.0, 0.0), yaw: float = 
                     np.array([[0, 1], [1, 1], [1, 0], [0, 0]], 'f'), np.tile(np.array([1.0, 0.0, 0.0, 1.0], 'f'), (4, 1)),
                     np.array([0, 1, 2, 0, 2, 3], np.uint32))
     return surfaces.placed(flat, _t(at), (0.0, 1.0, 0.0, yaw))
+
+
+def pyramid(width: float, depth: float, height: float, at: Vec = (0.0, 0.0, 0.0)) -> Geometry:
+    """A four-sided roof of a ``width`` by ``depth`` base and ``height``, its base on ``at``, flat-shaded."""
+    hw, hd = width / 2.0, depth / 2.0
+    corners = [(-hw, 0.0, -hd), (hw, 0.0, -hd), (hw, 0.0, hd), (-hw, 0.0, hd)]
+    apex = (0.0, height, 0.0)
+    positions, normals, uvs, tangents, indices = [], [], [], [], []
+    for i in range(4):
+        a, b = np.array(corners[i]), np.array(corners[(i + 1) % 4])
+        n = np.cross(np.array(apex) - a, b - a)
+        n = n / np.linalg.norm(n)
+        if n[1] < 0.0:
+            n = -n
+        base = len(positions)
+        positions += [a, b, apex]
+        normals += [n, n, n]
+        uvs += [[0, 0], [1, 0], [0.5, 1]]
+        d = (b - a) / np.linalg.norm(b - a)
+        tangents += [[d[0], d[1], d[2], 1.0]] * 3
+        tri = [base, base + 1, base + 2]
+        if np.dot(np.cross(b - a, np.array(apex) - a), n) < 0.0:
+            tri = tri[::-1]
+        indices += tri
+    return surfaces.moved(Geometry(np.asarray(positions, 'f'), np.asarray(normals, 'f'), np.asarray(uvs, 'f'), np.asarray(tangents, 'f'),
+                                   np.asarray(indices, np.uint32)), _t(at))
+
+
+def dome(radius: float, sides: int = 14, at: Vec = (0.0, 0.0, 0.0), flatten: float = 0.45) -> Geometry:
+    """The upper half of a sphere of ``radius``, squashed to ``flatten`` of its height: an umbrella's canopy, open below."""
+    whole = surfaces.sphere(radius, sides)
+    keep = whole.positions[:, 1] >= -1e-4
+    remap = -np.ones(len(whole.positions), int)
+    remap[keep] = np.arange(int(keep.sum()))
+    tri = whole.indices.reshape(-1, 3)
+    valid = keep[tri].all(axis=1)
+    positions = whole.positions[keep].copy()
+    positions[:, 1] *= flatten
+    return surfaces.moved(Geometry(positions, whole.normals[keep], whole.texcoords[keep], whole.tangents[keep], remap[tri[valid]].ravel().astype(np.uint32)), _t(at))
 
 
 def disc(radius: float, sides: int = 24, at: Vec = (0, 0, 0), facing: str = 'z', repeat: float = 1.0, flip: bool = False) -> Geometry:
