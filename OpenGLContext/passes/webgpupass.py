@@ -5764,7 +5764,8 @@ class WebGPUPass:
                 plan.projection, self.traced_frame(device, plan), not (rays.scene.pending or rays.waiting),
                 int(renderoptions.option_number(context, 'rayTracedGIRays')),
                 float(renderoptions.option_number(context, 'rayTracedGIRange')),
-                float(renderoptions.option_number(context, 'rayTracedGIIntensity')), number)
+                float(renderoptions.option_number(context, 'rayTracedGIIntensity')), number,
+                cell=float(renderoptions.option_number(context, 'rayTracedGICell')))
         elif self._traced_bounce is not None:
             self._traced_bounce.release()
             self._traced_bounce = None

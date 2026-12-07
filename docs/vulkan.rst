@@ -260,6 +260,9 @@ stood between it and the light.
      - 1
      - Rays a traced pixel sends each frame, from 1 to 4. A traced pixel stands for 2 x 2 pixels of the frame, so the
        default is a ray for a quarter of them, and 2 is a ray for a half.
+   * - ``rayTracedGICell`` (``OPENGLCONTEXT_RAY_GI_CELL``)
+     - 1
+     - The side of a cell of the irradiance cache in metres, from 0.25 to 16. The cache is 32 x 16 x 32 cells about the camera.
    * - ``rayTracedGIIntensity`` (``OPENGLCONTEXT_RAY_GI_INTENSITY``)
      - 1
      - Multiplies the light the rays gather, from 0 to 8; 1 is the light as it arrives.
@@ -275,12 +278,16 @@ How it is drawn, each frame of one view:
   the ray meets it, as a traced reflection's hit is (:ref:`vulkan-ray-reflections`): its emission, with the maps of its
   material, and each light that reaches it with a traced shadow. The environment's light reaches it by the share of its
   hemisphere that is open, which one more ray along its normal answers. The light such a hit receives from the surfaces
-  about it is taken to be what the pixel the ray left received a frame ago, times the hit's diffuse colour, so that the
-  light of further bounces gathers in enclosed places.
+  about it is read from an irradiance cache and multiplied by the hit's diffuse colour, so that the light of further bounces gathers.
 * The rays are filtered by two draws over their neighbours, the first over the 5 x 5 pixels about a pixel and the second over
   the 5 x 5 three pixels apart, each weighing a neighbour by its distance and by its depth and normal against the pixel's.
   The result is accumulated over frames: the first frames are averaged evenly and later ones weigh 8 per cent. A view that
   stays as it is draws 24 more frames, over which the grain goes.
+* The cache is a grid of 32 x 16 x 32 probes of ``rayTracedGICell`` metres (1 m) about the camera, which follows it. Each probe holds the
+  light that arrives along each of its six axes, as the mean radiance over the cosine-weighted hemisphere of that axis, from one ray a frame
+  per axis blended 10 per cent into what it held, and whether it is outside geometry (its ray met the back of a surface first). A hit
+  reads the eight probes about it, weighted by distance, by how far each is in front of the hit's surface and by the share of each
+  one's faces that face along its normal. A cell the window takes in starts afresh.
 * The light replaces the image-based diffuse light of the lit colour: the surface's diffuse colour times the light the rays
   gathered, upsampled to the frame's size with a filter guided by depth and normal.
 
@@ -312,8 +319,8 @@ Limits:
 * Normal, occlusion and light maps, the light probe grid, local fog and the scene's fog, and the material extensions
   (clearcoat, sheen, transmission and the rest) are not applied to a hit. The environment a ray brings is the scene's: the
   zones that reach the surface are not read.
-* A hit that was not on the screen a frame ago is lit by the lights, its emission, the share of the environment that
-  reaches it and the light the pixel the ray left received, and by nothing else: no ray is traced from the hit. Where the
+* A hit that was not on the screen a frame ago is lit by the lights, its emission and the cache's light, and by nothing else:
+  no ray is traced from the hit. The cache has the resolution of its cells: a patch of light smaller than a cell is spread over it. Where the
   light that reaches a place differs much from the light that reaches the surfaces it sees out of the screen's sight, the
   picture differs from a path tracer's, and ``rayTracedGIIntensity`` scales the whole.
 * Skinned meshes, water and other shapes moved in their vertex stage, blended and transmissive surfaces, and terrain,
@@ -326,8 +333,8 @@ Limits:
   whose shadow rays pass through geometry that is not built yet would be gathered as lit.
 * A frame with no frame before it (the first, a resize) traces every ray against the ray scene.
 * In a closed box whose walls all glow, the light settles to the radiance that every bounce adds up to (the glow over one less the
-  albedo) within 10 per cent, and in a closed box lit through a small opening it settles to within a factor of two of the box's
-  radiosity (``tests/unit/test_vulkan_ray_gi.py`` solves it for diffuse patches). The light of a wall that is removed fades over a few tens of frames.
+  albedo) within 10 per cent (within 4 per cent at an albedo of 0.4 and 23 per cent short at 0.8), in a closed box with one glowing patch it
+  settles to the box's radiosity within 10 per cent, and in a closed box lit through a small opening it settles to 1.6 times its radiosity (``tests/unit/test_vulkan_ray_gi.py`` solves it for diffuse patches). The light of a wall that is removed fades over a few tens of frames.
 
 .. _gi-demo:
 

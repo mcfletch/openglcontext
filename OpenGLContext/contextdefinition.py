@@ -557,6 +557,10 @@ class ContextDefinition( node.Node ):
     #: Multiplies the light rayTracedGI gathers, 1 being the light as it arrives (env: OPENGLCONTEXT_RAY_GI_INTENSITY).
     rayTracedGIIntensity = field.newField( "rayTracedGIIntensity", "SFFloat", 1,
                                            lambda: renderoptions.option_default('rayTracedGIIntensity'))
+    #: The side in metres of a cell of the irradiance cache of rayTracedGI, a grid of 32 x 16 x 32 cells about the camera
+    #: (env: OPENGLCONTEXT_RAY_GI_CELL).
+    rayTracedGICell = field.newField( "rayTracedGICell", "SFFloat", 1,
+                                      lambda: renderoptions.option_default('rayTracedGICell'))
     #: Reflections traced in the depth buffer, falling back to probes where the trace finds nothing
     #: (env: OPENGLCONTEXT_SSR).
     screenSpaceReflections = field.newField( "screenSpaceReflections", "SFBool", 1,
@@ -715,6 +719,7 @@ class ContextDefinition( node.Node ):
         'rayTracedGIRange': {'label': 'Traced bounce light range', 'minimum': 1.0, 'maximum': 200.0, 'step': 1.0, 'suffix': ' m'},
         'rayTracedGIRays': {'label': 'Traced bounce rays', 'minimum': 1, 'maximum': 4, 'step': 1},
         'rayTracedGIIntensity': {'label': 'Traced bounce intensity', 'minimum': 0.0, 'maximum': 4.0, 'step': 0.05},
+        'rayTracedGICell': {'label': 'Traced bounce cache cell', 'minimum': 0.25, 'maximum': 16.0, 'step': 0.25, 'suffix': ' m'},
         'screenSpaceReflections': {'label': 'Screen-space reflections'},
         'ssrMaxRoughness': {'label': 'Reflection roughness limit', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.05},
         'probeGrid': {'label': 'Light-probe grid'},
@@ -754,7 +759,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'debugView', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'debugView', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself
