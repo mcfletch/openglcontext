@@ -235,8 +235,11 @@ What is in it
 * 150 blocks lie between the towers and the site, and a row of mid-rise buildings with lit shopfronts stands behind the station. They are built as geometry
   (:ref:`facades`): five kinds (tenement and warehouse in brick, office in concrete, flats in render, glazed in curtain wall), each with its own windows,
   walls of brick or concrete or glass, reveals, sills and frames, a lit room behind each lit window (a lamp, a television, curtains, a blind, shelves, an office), balconies,
-  fire escapes, a set-back above six storeys and roof plant. Within 140 m of the site a face has rooms behind its windows, to 230 m a back wall behind each lit window, and beyond that flat pictures; a face that looks away from the site is flat at any distance.
-  The rooms glow under the emissive threshold and light nothing.
+  fire escapes, a set-back above six storeys and roof plant. The blocks are gathered into 40 m cells, each a chain of three levels
+  (:ref:`lod-cells`) that the pass culls with the view and draws by the cell's distance from the camera: within 140 m of its middle a
+  face has rooms behind its windows, to 230 m a back wall behind each lit window, and beyond that one wall with a quad for each window in front
+  of it. A face that looks away from the site is flat at any distance. The ray scene holds the flat level of every cell in one ``RayProxy``
+  (:ref:`lod-rays`). The rooms glow under the emissive threshold and light nothing.
 * Cars, people, palms, lamps, poles with wires, traffic lights, a shelter and the rest are the assets above, placed by
   ``Showcase._populate``; two cars drive the road on ``TimeSensor`` and ``PositionInterpolator`` routes.
 

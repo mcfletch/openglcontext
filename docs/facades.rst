@@ -60,15 +60,17 @@ point ``u`` metres along the face, ``v`` up and ``w`` out.
        windows are lit. ``ground=False`` leaves the lowest storey without windows.
    * - ``add_wall(face, style)``
      - A plain wall with no openings.
-   * - ``add_slabs(face, style, every=1)``
-     - The edge of every ``every``-th floor as a band a little proud of the wall, and a coping.
+   * - ``add_slabs(face, style, every=1, front_only=False)``
+     - The edge of every ``every``-th floor as a band a little proud of the wall, and a coping. ``front_only`` builds each band's front
+       alone, a third of the quads.
    * - ``add_balconies(face, style, rng, share, depth)``
      - A slab, a top rail and a front of upright bars on a share of the bays above the lowest storey.
    * - ``add_fire_escape(face, u, style, width)``
      - A landing at each floor and a flight between them, with rails.
-   * - ``add_roof(centre, size, y, rng, parapet=1.0, plant=1.0)``
+   * - ``add_roof(centre, size, y, rng, parapet=1.0, plant=1.0, detail=2)``
      - The roof's membrane, a parapet round it and plant: air-handling boxes, a stair or lift penthouse, a water tank on a stand, vents
-       and a mast. ``parapet`` scales the wall's height, 0 for none, and ``plant`` the amount, 0 for none.
+       and a mast. ``parapet`` scales the wall's height, 0 for none, and ``plant`` the amount, 0 for none. At ``detail`` -1 the
+       parapet is the outward faces of its four walls and the plant leaves out its vents and the thin parts of its boxes, tanks and masts.
    * - ``box(face, u0, v0, w0, u1, v1, w1, role)``
      - A box in a face's frame, for what the methods above do not make.
 
@@ -102,9 +104,31 @@ built with less:
    * - 0
      - a flat picture of the room in the opening, no reveals
      - 1
+   * - -1
+     - a flat picture of the room 5 cm in front of the wall, which has no openings
+     - 1
 
-A dark window is four reveals, a sill, a frame and a pane (13 quads) at detail 2, and a pane alone at 0. A wall costs about one quad for
-each window and one for each storey.
+A dark window is four reveals, a sill, a frame and a pane (13 quads) at detail 2, and a pane alone at 0 and -1. A wall costs about one quad for
+each window and one for each storey at detail 0 and above, and one quad at -1.
+
+.. _facades-levels:
+
+Levels of one building
+~~~~~~~~~~~~~~~~~~~~~~
+
+A face takes the same draws from ``rng`` at every detail, and ``add_roof`` does too, so the windows lit at detail 2 are the ones lit at detail -1.
+``facade.replay(rng, count)`` yields ``count`` generators, each in the state ``rng`` was in when the call began, and leaves ``rng`` where one
+build leaves it. A builder that takes the same draws at each level then builds a building once for each:
+
+.. code-block:: python
+
+   for level, draws in enumerate(facade.replay(rng, 3)):
+       build_block(draws, kits[level], detail=(2, 1, -1)[level])
+
+Balconies and fire escapes take draws too, so a builder that leaves them out of a coarse level takes the draws all the same, into a kit it
+throws away. ``kit.add_slabs(face, style, front_only=True)`` and ``add_roof(..., detail=-1)`` are the coarse level's slabs and roof.
+The kits' geometry of each level goes to ``scenegraph.cells.CellLevels``, which makes the levels of each cell a chain that the
+render pass chooses among by the camera's distance (:ref:`lod-cells`).
 
 .. _facades-rooms:
 

@@ -438,7 +438,8 @@ OpenGLContext/
 │   ├── clippass.py   # The pass's side: each draw given its planes, the
 │   │                 # shaders' clip distances or glClipPlane
 │   ├── levelchoice.py # Which level each LOD node of a frame draws, from the
-│   │                 # frame's cameras -- no GL -- docs/lod.rst
+│   │                 # frame's cameras, and each level shown once first
+│   │                 # (warm) -- no GL -- docs/lod.rst
 │   ├── zonepass.py   # The pass's side of zones: placing them each frame,
 │   │                 # what each draw is given, captures -- docs/zones-internals.rst
 │   ├── zonelayers.py # What zones give a draw, a camera, a listener -- no GL
@@ -849,6 +850,11 @@ OpenGLContext/
 │   ├── interiors.py  # An atlas of lit rooms (back wall, side wall, ceiling, floor)
 │   │                 # for the rooms behind a facade's windows -- NumPy only
 │   │                 # -- docs/facades.rst#facades-rooms
+│   ├── cells.py      # Geometry gathered by cell of the ground and level of
+│   │                 # detail: a ScreenCoverageLOD for each cell, and the RayProxy
+│   │                 # of one level of all of them -- NumPy only -- docs/lod.rst#lod-cells
+│   ├── rayproxy.py   # RayProxy: shapes the ray scene holds and the frame does not
+│   │                 # draw -- docs/lod.rst#lod-rays
 │   ├── weathersky.py # WeatherSky: an HDRBackground whose panorama follows a
 │   │                 # Weather's overcast, a painted sky for each level -- no GL
 │   │                 # -- docs/weather.rst#weather-sky
