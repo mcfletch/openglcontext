@@ -122,7 +122,7 @@ def test_the_time_to_take_a_range_does_not_grow_with_the_gaps_that_alignment_lef
 
     def prepare(count):
         ranges = Ranges(1 << 40)
-        for number in range(count):
+        for _ in range(count):
             ranges.take(300, 256)
 
         def take():
