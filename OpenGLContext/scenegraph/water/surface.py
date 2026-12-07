@@ -110,6 +110,18 @@ class WaterStyle(Varied, node.Node):
     bright patterns on what is under the water, from 0 for none to 1; it applies
     to water that is shaded by ray query (``rayTracedWater``).
 
+    ``bodyVisibility``, ``bodyColor`` and ``bodyAbsorption`` describe the water's body where it is not the
+    :data:`~OpenGLContext.scenegraph.water.medium.MEDIA` water: the metres in which green falls to a fiftieth over
+    a surface that is seen through it, the colour its own scattered light has (linear), and the multiple of that
+    attenuation each of red, green and blue suffers (clear water takes red soonest, which is the default
+    ``(1.0, 0.55, 0.4)``; a silty canal that takes blue soonest is ``(0.7, 0.5, 1.0)``). A ``bodyVisibility`` of 0
+    leaves the body to the medium. Shaded by ray query (``rayTracedWater``).
+
+    ``oil``, ``litter`` and ``scum`` are how much of the surface wears a film, each from 0 for none to 1: ``oil``
+    is slicks that calm the ripple and reflect in the colours of a thin film, ``litter`` is floating leaves, flecks
+    and bits of foam in patches, and ``scum`` is foam in lines along the wind, as a current gathers it. The films
+    drift with ``flow``. Shaded by ray query (``rayTracedWater``).
+
     The ripple's length sets the scale the water reads at. Open water seen
     from a distance wants it at metres; a pond seen from its own bank wants it
     at a hand's breadth, or its glitter is a few dark bands across it.
@@ -135,6 +147,12 @@ class WaterStyle(Varied, node.Node):
     crest = field.newField('crest', 'SFFloat', 1, 0.0)
     seed = field.newField('seed', 'SFInt32', 1, 0)
     wind = field.newField('wind', 'SFFloat', 1, 0.0)
+    bodyVisibility = field.newField('bodyVisibility', 'SFFloat', 1, 0.0)
+    bodyColor = field.newField('bodyColor', 'SFColor', 1, (0.004, 0.022, 0.030))
+    bodyAbsorption = field.newField('bodyAbsorption', 'SFColor', 1, (1.0, 0.55, 0.4))
+    oil = field.newField('oil', 'SFFloat', 1, 0.0)
+    litter = field.newField('litter', 'SFFloat', 1, 0.0)
+    scum = field.newField('scum', 'SFFloat', 1, 0.0)
 
     def moving(self) -> bool:
         """Whether anything about it changes with time."""

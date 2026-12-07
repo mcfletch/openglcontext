@@ -275,3 +275,67 @@ def test_crests_that_are_pinched_carry_foam():
     foam = (crests_from_above(steep) > 150).all(axis=2).sum()
     none = (crests_from_above(plain) > 150).all(axis=2).sum()
     assert foam > 2 * none + 10, (foam, none)
+
+
+def test_a_style_with_a_body_and_films_packs_them_in_the_sheets_block():
+    """The body of the water and its films are the last rows of a sheet's block: colour and visibility, absorption, then oil, litter and scum."""
+    from types import SimpleNamespace
+    style = BREEZE.varied(name='canal', bodyVisibility=2.5, bodyColor=(0.1, 0.08, 0.02), bodyAbsorption=(0.7, 0.5, 1.0), oil=0.4, litter=0.3, scum=0.2)
+    mesh = water_surface(-10, 10, -10, 10, level=0.0, resolution=9, style=style, on_gpu=True)
+    draw = SimpleNamespace(wave=mesh, block=bytes(512), world=None, cull='none', front_face='ccw', mesh=object())
+    sheet = webgpuwater.sheet_of(draw)
+    rows = np.frombuffer(sheet.block[128:128 + 9 * 16], np.float32).reshape(9, 4)
+    assert np.allclose(rows[4], (0.1, 0.08, 0.02, 2.5))
+    assert np.allclose(rows[7, :3], (0.7, 0.5, 1.0))
+    assert np.allclose(rows[8, :3], (0.4, 0.3, 0.2))
+
+
+def test_a_style_with_no_body_takes_the_medium_and_clear_water_absorption():
+    from types import SimpleNamespace
+    from OpenGLContext.scenegraph.water import medium
+    mesh = water_surface(-10, 10, -10, 10, level=0.0, resolution=9, style=BREEZE, on_gpu=True)
+    draw = SimpleNamespace(wave=mesh, block=bytes(512), world=None, cull='none', front_face='ccw', mesh=object())
+    rows = np.frombuffer(webgpuwater.sheet_of(draw).block[128:128 + 9 * 16], np.float32).reshape(9, 4)
+    held = medium.MEDIA[medium.WATER]
+    assert np.allclose(rows[4], (*held.color, held.visibility))
+    assert np.allclose(rows[7, :3], webgpuwater.CLEAR_ABSORPTION)
+    assert np.allclose(rows[8], 0.0)
+
+
+def test_a_silty_body_takes_the_blue_out_of_deep_water_first():
+    silty = FLAT.varied(name='silty', bodyVisibility=3.0, bodyColor=(0.03, 0.025, 0.008), bodyAbsorption=(0.7, 0.45, 1.0))
+    pixel = drawn(scene(depth=6.0, bed=(0.9, 0.8, 0.3), style=silty))[50:60, 20:44].mean(axis=(0, 1))
+    assert pixel[0] > pixel[2], pixel
+
+
+def close_over(style, at=0.0, height=1.2):
+    """A sheet of ``style`` seen from straight above at ``height`` metres, ``at`` metres along x, lit from high up: the picture of its middle."""
+    children = overhead(style, depth=3.0)
+    children[0] = Viewpoint(position=(at, height, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2.0))
+    children[5] = sheet(style)
+    return drawn(children, size=(96, 96))[16:80, 16:80]
+
+
+STRETCH = (0.0, 6.0, 12.0, 18.0, 24.0)
+
+
+def test_litter_floats_on_the_surface_in_flecks():
+    clean = close_over(FLAT.varied(name='clean', litter=0.0))
+    dirty = close_over(FLAT.varied(name='dirty', litter=1.0))
+    assert dirty.mean(axis=2).std() > clean.mean(axis=2).std() + 2.0, (dirty.mean(axis=2).std(), clean.mean(axis=2).std())
+
+
+def test_foam_gathers_in_lines_along_the_wind():
+    """Seen from 3 m, over a stretch of the water, a style with ``scum`` has pale foam in lines that the same style without it does not."""
+    def foam(at):
+        clean = close_over(FLAT.varied(name='clean', scum=0.0, flow=(1.0, 0.0)), at, 3.0)
+        lined = close_over(FLAT.varied(name='lined', scum=1.0, flow=(1.0, 0.0)), at, 3.0)
+        return int(((lined - clean).mean(axis=2) > 25).sum()), int(((clean - lined).mean(axis=2) > 25).sum())
+    found = [foam(at) for at in STRETCH]
+    assert sum(more for more, _less in found) > 60 and sum(less for _more, less in found) == 0, found
+
+
+def test_an_oil_slick_changes_what_the_water_reflects_and_the_picture_stays_valid():
+    def difference(at):
+        return np.abs(close_over(BREEZE.varied(name='clean', oil=0.0, caustics=0.0), at, 3.0) - close_over(BREEZE.varied(name='slick', oil=1.0, caustics=0.0), at, 3.0)).mean()
+    assert max(difference(at) for at in STRETCH) > 0.3
