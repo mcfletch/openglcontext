@@ -635,7 +635,10 @@ of a loaded world is a quarter of a second in a frame; the walk starts after it.
 (``gcpacing.pace()``: 2000, 10 and 1000 in place of 700, 10 and 10), so a full collection of what streams in afterwards is rare, and
 the interpreter is handed between threads every half millisecond in place of every five (``gcpacing.switch_often()``), so the frame
 loop is not kept waiting by a worker thread that is computing. A program
-that is not the viewer calls ``gcpacing.Pacing().frame()`` once a frame, which does both on its 120th.
+that is not the viewer makes its world in a ``with pacing.loading():`` block of a ``gcpacing.Pacing()``, which runs it with the
+collector off and freezes what it holds as it ends, and calls ``pacing.frame(ready)`` once a frame, which freezes the objects the
+first frames make (the device pass's statics and textures) on the 120th frame in a row that was ``ready`` (``not context.wantsMoreFrames()``)
+and does the pacing and the thread switch interval again. ``oglc-showcase`` does both.
 On an offscreen backend (``OPENGLCONTEXT_BACKEND=egl``) the main loop draws, and
 loads and streams the world, until the walk has ended (:doc:`backends`
 describes the loop), so a walk can be timed with no window and no display server.
