@@ -135,8 +135,8 @@ class Signs:
         # two spot lights from below wash the tyre
         for dx in (-1.6, 1.6):
             self.lights.append(basenodes.SpotLight(
-                location=(cx + dx, cy - major - 1.3, cz + 3.0), direction=(-dx * 0.08, 0.8, -0.6), color=(1.0, 0.9, 0.78), intensity=900.0,
-                radius=16.0, cutOffAngle=0.5, beamWidth=0.3, attenuation=(1.0, 0.0, 0.05), shadows=False))
+                location=(cx + dx, cy - major - 1.3, cz + 3.0), direction=(-dx * 0.08, 0.8, -0.6), color=(1.0, 0.9, 0.78), intensity=140.0,
+                radius=16.0, cutOffAngle=0.5, beamWidth=0.3, attenuation=(1.0, 0.0, 0.04), shadows=False))
         # a bracket frame behind the tyre to the mast head: two arms and a hoop
         x, y, z = self.at
         top = self.height
@@ -195,7 +195,7 @@ class Signs:
         self.kit.add(m['steel_dark'], surfaces.moved(surfaces.block((board_w + 0.2, board_h + 0.2, 0.34), repeat=1.0), (x, by, z)))
         self.kit.add(m['red_paint'], surfaces.moved(surfaces.block((board_w + 0.26, 0.32, 0.38)), (x, by + board_h / 2.0 + 0.2, z)))
         self.price_material = self._price_material()
-        self.price_node = surfaces.moved(surfaces.panel(board_w, board_h - 0.5, repeat=board_w), (x, by - 0.2, z + 0.175))
+        self.price_node = build.screen(board_w, board_h - 0.5, (x, by - 0.2, z + 0.175))
         self.kit.add(self.price_material, self.price_node)
         self.kit.add(m['neon_red'], surfaces.moved(surfaces.block((board_w, 0.05, 0.05)), (x, by + board_h / 2.0 - 0.0, z + 0.2)))
         name = lettering.channel_letters('ORRIN', height=0.25, depth=0.1, tracking=0.1)

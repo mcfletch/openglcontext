@@ -106,8 +106,9 @@ class CameraPath:
         return eye, math.atan2(-d[0], -d[2]), math.atan2(float(d[1]), flat)
 
     def quaternion_at(self, seconds: float) -> Any:
-        """The rotation (an OpenGLContext quaternion) that faces the target: yaw about +y, then pitch about the camera's x."""
+        """The orientation a view platform takes to face the target: the inverse of yaw about +y then pitch about x, which is the
+        convention of :meth:`~OpenGLContext.viewer.walkroute.WalkRoute.heading_at` (the platform holds the world-to-view rotation)."""
         from OpenGLContext import quaternion
 
         _, yaw, pitch = self.pose_at(seconds)
-        return quaternion.fromXYZR(0, 1, 0, yaw) * quaternion.fromXYZR(1, 0, 0, pitch)
+        return quaternion.fromXYZR(1, 0, 0, -pitch) * quaternion.fromXYZR(0, 1, 0, -yaw)

@@ -120,10 +120,11 @@ def concrete_apron(extent: tuple[float, float] = (8.0, 8.0), px_per_m: float = 1
         radius = (0.12 + rng.random() * 0.5) * metre
         yy, xx = np.ogrid[max(0, int(cy - 3 * radius)):min(height, int(cy + 3 * radius)),
                           max(0, int(cx - 3 * radius)):min(width, int(cx + 3 * radius))]
-        falloff = np.exp(-(((xx - cx) ** 2 + (yy - cy) ** 2) / (radius * radius)))
+        warp = 0.35 + 1.3 * medium[yy, xx]
+        falloff = np.exp(-(((xx - cx) ** 2 + (yy - cy) ** 2) / (radius * radius * warp)))
         rough = fine[yy, xx] * 0.6 + medium[yy, xx] * 0.4
-        oil[yy, xx] = np.maximum(oil[yy, xx], _smooth(0.28, 0.5, falloff * (0.6 + rough)))
-    base = base * (1.0 - 0.55 * oil[..., None])
+        oil[yy, xx] = np.maximum(oil[yy, xx], _smooth(0.15, 0.7, falloff * (0.5 + rough)) * (0.35 + 0.5 * rng.random()))
+    base = base * (1.0 - 0.4 * oil[..., None])
     roughness = roughness * (1.0 - 0.45 * oil)
 
     # cracks, one with a few branches; sealed repairs show as lighter lines
@@ -298,8 +299,7 @@ def tower_windows(width_cells: int, floors: int, seed: int, *, size: tuple[int, 
 
 def price_board(rows: Sequence[tuple[str, str]], size: tuple[int, int] = (512, 512), font: str | None = None,
                 ink: tuple[int, int, int] = (255, 196, 80), name: str = '') -> Image.Image:
-    """A fuel price board's face: a line of fuel names and prices in segment-lit warm digits on black, as the texture a box face reads
-    (flipped top to bottom)."""
+    """A fuel price board's face: fuel names and prices in warm digits on black, as the texture of a :func:`surfaces.panel`."""
     from PIL import ImageFont
 
     from OpenGLContext.scenegraph import lettering
@@ -314,13 +314,14 @@ def price_board(rows: Sequence[tuple[str, str]], size: tuple[int, int] = (512, 5
         title = ImageFont.truetype(path, int(size[1] * 0.1))
         draw.text((size[0] / 2.0, pad + size[1] * 0.07), name, fill=(235, 235, 235), font=title, anchor='mm')
     row_height = (size[1] - top - pad) / count
-    face = ImageFont.truetype(path, int(row_height * 0.58))
+    price_font = ImageFont.truetype(path, int(row_height * 0.6))
+    label_font = ImageFont.truetype(path, int(row_height * 0.3))
     for number, (label, price) in enumerate(rows):
         y = top + number * row_height
         draw.rectangle((pad, y + 4, size[0] - pad, y + row_height - 4), outline=tuple(int(c * 0.45) for c in ink), width=3)
-        draw.text((pad * 2.5, y + row_height / 2.0), label, fill=(240, 240, 240), font=face, anchor='lm')
-        draw.text((size[0] - pad * 2.5, y + row_height / 2.0), price, fill=ink, font=face, anchor='rm')
-    return image.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+        draw.text((pad * 2.0, y + row_height / 2.0), label, fill=(240, 240, 240), font=label_font, anchor='lm')
+        draw.text((size[0] - pad * 2.0, y + row_height / 2.0), price, fill=ink, font=price_font, anchor='rm')
+    return image
 
 
 def shop_interior(size: tuple[int, int] = (1024, 320), seed: int = 5) -> np.ndarray:

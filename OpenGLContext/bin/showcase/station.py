@@ -100,7 +100,7 @@ class Station:
             fy = base + along * math.sin(tilt) + offset * up[1]
             return (fx, fy, z)
 
-        self._slab('canopy_white', (run + 0.4, 0.46, depth + 0.4), at(0.26, mid_z), roll=tilt, repeat=2.0)
+        self._slab('canopy_roof', (run + 0.4, 0.46, depth + 0.4), at(0.26, mid_z), roll=tilt, repeat=2.0)
         # front fascia, deeper than the slab, with a red band and the neon channel below it
         self._slab('canopy_white', (run + 0.6, 0.95, 0.2), at(0.12, CZ1 + 0.28), roll=tilt, repeat=2.0)
         self._slab('red_paint', (run + 0.62, 0.16, 0.22), at(-0.18, CZ1 + 0.28), roll=tilt)
@@ -177,7 +177,7 @@ class Station:
         pane_x = [cx - 7.0, cx + 7.0]
         door_x = cx
         for px in pane_x:
-            self.window_panels.append(surfaces.moved(surfaces.panel(pane_w, pane_h, repeat=pane_w), (px, gy + sill + pane_h / 2.0, face)))
+            self.window_panels.append(build.screen(pane_w, pane_h, (px, gy + sill + pane_h / 2.0, face)))
             self.kit.add(window, self.window_panels[-1])
             # frame: top, bottom and mullions
             for dy in (sill - 0.04, sill + pane_h + 0.04):
@@ -186,7 +186,7 @@ class Station:
                 self.kit.add(self.m['alu'], surfaces.moved(surfaces.block((0.07, pane_h + 0.1, 0.12)), (px + dx, gy + sill + pane_h / 2.0, face + 0.05)))
         # the door: glass in a frame with a push bar, a mat and a light above it
         door_w, door_h = 2.0, 2.2
-        panel = surfaces.moved(surfaces.panel(door_w, door_h, repeat=door_w), (door_x, gy + door_h / 2.0 + 0.05, face))
+        panel = build.screen(door_w, door_h, (door_x, gy + door_h / 2.0 + 0.05, face))
         self.window_panels.append(panel)
         self.kit.add(window, panel)
         for dx in (-door_w / 2.0, 0.0, door_w / 2.0):
@@ -298,7 +298,7 @@ class Station:
         self.kit.add(m['steel_dark'], surfaces.moved(surfaces.panel(1.0, 2.1), (x1 - 1.8, gy + 1.05, face)))
         # the painted sign across the top of the front
         sign = self._painted_sign()
-        self.kit.add(sign, surfaces.moved(surfaces.panel(12.0, 3.0, repeat=12.0), (cx - 1.0, gy + top - 1.6, face + 0.01)))
+        self.kit.add(sign, build.screen(12.0, 3.0, (cx - 1.0, gy + top - 1.6, face + 0.01)))
         # two gooseneck lamps light it from above
         for lx in (cx - 5.0, cx + 3.0):
             self.kit.add(m['steel_dark'], build.tube((lx, gy + top - 0.1, face + 0.1), (lx, gy + top + 0.25, face + 0.55), 0.03, 6))

@@ -87,6 +87,7 @@ class Skyline:
         self.towers = plan_towers(seed, count)
         self.nodes: list[Any] = []
         self._build(seed, detail)
+        self._district(seed, detail)
 
     def _window_material(self, tower: Tower, detail: float) -> Any:
         from PIL import Image
@@ -126,3 +127,42 @@ class Skyline:
                                                            (tower.x + sx * (tower.width / 2.0 + 0.3), tower.height * 0.45, tower.z + sz * (tower.depth / 2.0 + 0.3))))
                 crown_kit.add(neon, surfaces.moved(surfaces.block((tower.width + 1.2, 2.0, tower.depth + 1.2)), (tower.x, tower.height - 1.0, tower.z)))
         self.nodes += crown_kit.shapes()
+
+    def _district(self, seed: int, detail: float, count: int = 150) -> None:
+        """Low blocks between the site and the towers, 70 to 330 m out, each a few floors with dim windows; blocks of one size share a picture."""
+        from PIL import Image
+
+        from OpenGLContext.scenegraph.imagedata import ImageDataTexture
+        from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+
+        rng = np.random.default_rng(seed + 100)
+        looks: dict[tuple[int, int, int], Any] = {}
+        merged: dict[tuple[int, int, int], list[Geometry]] = {}
+        wall = self.m['wall_dark']
+        roofs = []
+        placed = 0
+        while placed < count:
+            angle = rng.random() * 2.0 * math.pi
+            distance = 130.0 + 220.0 * rng.random()
+            x, z = math.sin(angle) * distance, -math.cos(angle) * distance
+            if abs(x) < 105.0 and -42.0 < z < 46.0:
+                continue
+            width = float(rng.choice((14.0, 20.0, 28.0)))
+            floors = int(rng.choice((3, 5, 8, 12)))
+            depth = float(rng.choice((14.0, 22.0)))
+            key = (int(width), floors, int(rng.integers(0, 3)))
+            if key not in looks:
+                columns = max(3, int(width / 2.2))
+                picture = textures.tower_windows(columns, floors, 500 + hash(key) % 1000, size=(columns * 4, floors * 4), lit=0.3,
+                                                 palette=((1.0, 0.75, 0.45), (1.0, 0.85, 0.65), (0.8, 0.88, 1.0)))
+                looks[key] = PhysicalMaterial(baseColor=(0.02, 0.02, 0.025), metallic=0.0, roughness=0.3, emissiveColor=(1.0, 1.0, 1.0),
+                                              emissiveStrength=1.6, emissiveTexture=ImageDataTexture(image=Image.fromarray(picture, 'RGB')), **DRY)
+                merged[key] = []
+            tower = Tower(x, z, width, depth, floors * 3.4, 1, floors, 0, None, 0)
+            sides, roof = tower_geometry(tower)
+            merged[key].append(surfaces.moved(sides, (x, 0.0, z)))
+            roofs.append(surfaces.moved(roof, (x, 0.0, z)))
+            placed += 1
+        for key, parts in merged.items():
+            self.nodes.append(build.static_shape(surfaces.merge(parts), looks[key]))
+        self.nodes.append(build.static_shape(surfaces.merge(roofs), wall))

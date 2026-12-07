@@ -1,0 +1,154 @@
+"""oglc-showcase: the Vulkan renderer's showcase, a petrol station at dusk with every feature on.
+
+A forecourt under a long red-neon canopy, a lattice mast carrying a giant tyre and a neon arrow, a tyre shop, street lamps, parked and
+driving cars, people, palms and a skyline in haze.  The window is an ``api='vulkan'`` context with ``emissiveLights``,
+``volumetricFog``, ``weather``, traced shadows, reflections and occlusion, bloom and ``temporalAA``.  Walk with the arrow keys,
+or play one of the camera paths (``1`` the crane shot, ``2`` the walk through the forecourt, ``3`` the drive along the road,
+``0`` stops it), and switch the features with the keys (``--help`` lists them).
+"""
+from __future__ import annotations
+
+import logging
+import sys
+from pathlib import Path
+from typing import Any, Optional
+
+__all__ = ['PATHS', 'arguments', 'main', 'path_file']
+
+#: The camera paths, by the key that plays each.
+PATHS: dict[str, str] = {'1': 'hero', '2': 'walk', '3': 'drive'}
+_DIRECTORY = Path(__file__).parent / 'paths'
+
+
+def path_file(name: str) -> Path:
+    """The JSON file of the camera path ``name``."""
+    return _DIRECTORY / ('%s.json' % name)
+
+
+def build_parser() -> Any:
+    """The command line of ``oglc-showcase``."""
+    import argparse  # noqa: PLC0415 only the command parses arguments
+
+    from OpenGLContext import apioption  # noqa: PLC0415 kept with the command line
+    from OpenGLContext.bin.showcase.scene import Showcase  # noqa: PLC0415 kept with the command line
+
+    keys = Showcase.help() + '\n  1 2 3 -- play the crane, walk and drive camera paths; 0 stops'
+    parser = argparse.ArgumentParser(prog='oglc-showcase', description=(__doc__ or '').split('\n\n')[0], epilog='keys:\n' + keys,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--size', default='1280x720', metavar='WxH', help='the window size')
+    parser.add_argument('--render-scale', type=float, default=1.0, metavar='SCALE', help='the fraction of the window a taau frame is drawn at, 0.5 to 1.0')
+    parser.add_argument('--taa', choices=('taa', 'taau', 'off'), default='taau', help='temporal anti-aliasing to start with')
+    parser.add_argument('--path', choices=sorted(PATHS.values()), help='play a camera path from the start')
+    parser.add_argument('--at', metavar='PATH:SECONDS', help='hold the camera at a time of a path, for a still, e.g. hero:6')
+    parser.add_argument('--detail', type=float, default=1.0, help='the scale of the generated maps; under 1 builds faster')
+    parser.add_argument('--no-rays', action='store_true', help='start with no traced shadows, reflections or occlusion')
+    parser.add_argument('--no-fog', action='store_true', help='start with no volumetric fog')
+    parser.add_argument('--fog-density', type=float, default=1.0, help='a scale on the haze\'s extinction')
+    parser.add_argument('--exposure', type=float, default=0.4, help='the exposure the frame is tone mapped at')
+    parser.add_argument('--rain', action='store_true', help='start with rain')
+    parser.add_argument('--time', choices=('dusk', 'late', 'night'), default='dusk', help='the time of day to start at')
+    apioption.add_api_argument(parser)
+    return parser
+
+
+def arguments(argv: Optional[list[str]] = None) -> Any:
+    """The command line, parsed."""
+    return build_parser().parse_args(argv)
+
+
+def definition_fields(options: Any) -> dict[str, Any]:
+    """The context definition fields the command line asks for; the ray, fog and weather options need ``api='vulkan'``."""
+    from OpenGLContext import apioption  # noqa: PLC0415 kept with the command line
+
+    api = options.api or 'vulkan'
+    fields: dict[str, Any] = dict(
+        temporalAA=options.taa, renderScale=options.render_scale, bloom=True, ibl='full', iblIntensity=0.25, exposure=options.exposure, shadowCascades=2,
+        emissiveLights=True, emissiveLightThreshold=3.0, weather=True, ambientOcclusion='gtao', volumetricFog=not options.no_fog,
+        volumetricFogRange=220.0, volumetricFogDensity=options.fog_density)
+    if not options.no_rays:
+        fields.update(rayTracedShadows=True, rayTracedReflections=True, rayTracedOcclusion=True)
+    fields.update(apioption.definition_fields(api))
+    return fields
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    """Open the showcase in a window; ``--help`` prints the keys and exits."""
+    options = arguments(argv)
+    from OpenGLContext import apioption, quaternion
+    from OpenGLContext.bin.showcase.scene import TIMES, Showcase
+    from OpenGLContext.context import Context as BaseContext
+    from OpenGLContext.contextdefinition import ContextDefinition
+    from OpenGLContext.events import systemtime
+    from OpenGLContext.scenegraph import basenodes
+    from OpenGLContext.viewer.camerapath import CameraPath
+
+    width, height = (int(part) for part in options.size.lower().split('x'))
+    still = None
+    if options.at:
+        name, _, seconds = options.at.partition(':')
+        still = (name, float(seconds or 0.0))
+
+    class ShowcaseContext(BaseContext):
+        renderer = 'pbr'
+
+        def OnInit(self) -> None:
+            self.showcase = Showcase(options.detail)
+            self.sg = basenodes.sceneGraph(children=self.showcase.children)
+            for route in self.showcase.routes:
+                self.sg.addRoute(*route)
+            if options.rain:
+                self.showcase.weather.rainIntensity = 0.5
+            wanted = {'dusk': 0, 'late': 1, 'night': 2}[options.time]
+            while self.showcase.time != wanted:
+                self.showcase.press('n', self.contextDefinition)
+            self.paths = {name: CameraPath.read(path_file(name)) for name in PATHS.values()}
+            self.playing = None if still else options.path
+            self.started: Optional[float] = None
+            self.held = still
+            for key in list(Showcase.KEYS) + list(PATHS) + ['0']:
+                self.addEventHandler('keypress', name=key, function=self.OnKey)
+            print('oglc-showcase\n' + Showcase.help())
+
+        def OnKey(self, event: Any) -> None:
+            key = event.name
+            if key in PATHS:
+                self.playing, self.started, self.held = PATHS[key], None, None
+                print('camera path: %s' % self.playing)
+            elif key == '0':
+                self.playing = None
+                print('camera path stopped')
+            else:
+                said = self.showcase.press(key, self.contextDefinition)
+                if said:
+                    print(said)
+            self.triggerRedraw(True)
+
+        def OnIdle(self) -> None:
+            if self.held is not None:
+                name, seconds = self.held
+                self._pose(self.paths[name], seconds)
+                self.triggerRedraw(True)
+            elif self.playing is not None:
+                now = systemtime.systemTime()
+                if self.started is None:
+                    self.started = now
+                path = self.paths[self.playing]
+                self._pose(path, now - self.started)
+                if now - self.started > path.duration:
+                    self.playing = None
+                self.triggerRedraw(True)
+
+        def _pose(self, path: CameraPath, seconds: float) -> None:
+            platform = self.getViewPlatform()
+            platform.setPosition([float(v) for v in path.eye_at(seconds)])
+            platform.quaternion = path.quaternion_at(seconds)
+
+    logging.basicConfig(level=logging.INFO)
+    apioption.apply_api(options.api or 'vulkan')
+    ShowcaseContext.ContextMainLoop(definition=ContextDefinition(
+        title='OpenGLContext showcase', size=(width, height), **definition_fields(options)))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

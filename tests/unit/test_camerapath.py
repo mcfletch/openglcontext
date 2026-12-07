@@ -64,7 +64,11 @@ def test_bad_paths_are_refused(arguments):
         CameraPath(**arguments)
 
 
-def test_the_quaternion_faces_the_target():
-    path = CameraPath([(0, 0, 0), (0, 0, -10)], 10.0)
-    q = path.quaternion_at(2.0)
-    assert q is not None
+def test_the_platform_quaternion_turns_the_view_toward_the_target():
+    path = CameraPath([(0, 10, 0), (0, 10, 0.001)], 5.0, look=[(10, 0, -10), (10, 0, -10)])
+    _, yaw, pitch = path.pose_at(1.0)
+    # the matrix of a platform quaternion is the view's, a row-vector matrix: the camera's forward is its transpose applied to -z
+    view = np.array(path.quaternion_at(1.0).matrix())[:3, :3]
+    forward = view @ np.array([0.0, 0.0, -1.0])
+    toward = np.array([10.0, -10.0, -10.0]) / np.linalg.norm([10.0, -10.0, -10.0])
+    assert np.allclose(forward, toward, atol=1e-3)
