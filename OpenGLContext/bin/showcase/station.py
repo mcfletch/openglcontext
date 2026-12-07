@@ -113,7 +113,7 @@ class Station:
         self.kit.add(self.m['alu'], surfaces.moved(surfaces.block((0.18, 0.12, depth + 0.24)), (end_x + 0.3, end_y - 0.16, mid_z - 0.1)))
         self.kit.add(self.m['neon_red'], surfaces.moved(surfaces.block((0.055, 0.055, depth + 0.1)), (end_x + 0.4, end_y - 0.16, mid_z - 0.1)))
         # a second, thinner tube in amber along the roof's top edge
-        self.kit.add(self.m['neon_amber'], build.turned(surfaces.block((run + 0.2, 0.035, 0.035)), at=at(0.5, CZ1 + 0.29), roll=tilt))
+        self.kit.add(self.m['neon_cyan'], build.turned(surfaces.block((run + 0.2, 0.035, 0.035)), at=at(0.5, CZ1 + 0.29), roll=tilt))
         # light panels in the soffit: two rows, each in a galvanised frame
         panel = self.m['panel']
         for row_z in (CZ0 + 3.0, CZ0 + 7.2):
@@ -201,7 +201,13 @@ class Station:
         at_name = (cx, gy + 3.62, face + 0.17)
         self.kit.add(self.m['neon_amber'], surfaces.moved(face_geo, at_name))
         self.kit.add(self.m['chrome'], surfaces.moved(wall_geo, at_name))
+        self.kit.add(self.m['neon_cyan'], surfaces.moved(surfaces.block((width - 0.9, 0.04, 0.05)), (cx, gy + 3.33, face + 0.18)))
         self._rooftop(x0, x1, z0, z1, gy + top + 0.52)
+        # a blue-white security floodlight on the corner of the shop, washing the forecourt
+        self.kit.add(self.m['steel_dark'], surfaces.moved(surfaces.block((0.5, 0.18, 0.3)), (x1 - 0.5, gy + top - 0.4, face + 0.35)))
+        self.kit.add(self.m['led_cool'], surfaces.moved(surfaces.block((0.42, 0.02, 0.22)), (x1 - 0.5, gy + top - 0.5, face + 0.38)))
+        self.lights.append(basenodes.SpotLight(location=(x1 - 0.5, gy + top - 0.6, face + 0.5), direction=(0.25, -0.8, 0.55), color=(0.7, 0.85, 1.0), intensity=420.0,
+                                               radius=30.0, cutOffAngle=0.9, beamWidth=0.5, attenuation=(0.0, 0.0, 1.0), shadows=True))
         # a drainpipe and a lit exit sign
         self.kit.add(self.m['galvanised'], build.tube((x1 - 0.1, gy, z1 + 0.1), (x1 - 0.1, gy + top, z1 + 0.1), 0.05, 10))
 
@@ -299,6 +305,11 @@ class Station:
         # the painted sign across the top of the front
         sign = self._painted_sign()
         self.kit.add(sign, build.screen(12.0, 3.0, (cx - 1.0, gy + top - 1.6, face + 0.01)))
+        self.kit.add(self.m['neon_cyan'], surfaces.moved(surfaces.block((12.2, 0.05, 0.06)), (cx - 1.0, gy + top - 0.05, face + 0.07)))
+        self.kit.add(self.m['neon_cyan'], surfaces.moved(surfaces.block((12.2, 0.05, 0.06)), (cx - 1.0, gy + top - 3.12, face + 0.07)))
+        # painted bays on the forecourt in front of it
+        for bx in np.arange(x0 + 1.0, x1 - 1.0, 2.8):
+            self.kit.add(self.m['paint_white'], surfaces.moved(surfaces.block((0.1, 0.008, 4.6)), (float(bx), layout.ground_height(float(bx), z1 + 3.5) + 0.004, z1 + 3.4)))
         # two gooseneck lamps light it from above
         for lx in (cx - 5.0, cx + 3.0):
             self.kit.add(m['steel_dark'], build.tube((lx, gy + top - 0.1, face + 0.1), (lx, gy + top + 0.25, face + 0.55), 0.03, 6))

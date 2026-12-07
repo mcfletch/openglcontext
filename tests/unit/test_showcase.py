@@ -40,13 +40,18 @@ class TestTheScene:
         assert all(getattr(shape.geometry, 'static', False) for shape in shapes)
 
     def test_two_cars_drive_on_routes(self, scene):
-        assert len(scene.routes) == 4
         assert {route[1] for route in scene.routes} == {'fraction_changed', 'value_changed'}
+        assert sum(route[3] == 'set_translation' for route in scene.routes) == 2
 
-    def test_the_weather_is_damp_with_a_few_puddles_and_no_rain(self, scene):
+    def test_the_palm_crowns_sway_on_one_clock(self, scene):
+        turning = [route for route in scene.routes if route[3] == 'set_rotation']
+        assert len(turning) >= 8
+        assert len({id(route[0]) for route in scene.routes if route[3] == 'set_fraction' and route[2] in [r[0] for r in turning]}) == 1
+
+    def test_the_weather_is_damp_with_a_few_puddles_and_a_drizzle(self, scene):
         assert 0.4 <= scene.weather.wetness <= 0.7
         assert 0.1 <= scene.weather.puddles <= 0.3
-        assert scene.weather.rainIntensity == 0.0
+        assert 0.0 < scene.weather.rainIntensity <= 0.5
 
     def test_the_first_viewpoint_is_the_crane_shot_start(self, scene):
         from OpenGLContext.scenegraph import basenodes
@@ -60,8 +65,8 @@ class TestTheKeys:
 
     def test_rain_toggles(self, scene):
         definition = ContextDefinition()
-        assert scene.press('r', definition) == 'rain on' and scene.weather.rainIntensity > 0
         assert scene.press('r', definition) == 'rain off' and scene.weather.rainIntensity == 0
+        assert scene.press('r', definition) == 'rain on' and scene.weather.rainIntensity > 0
 
     def test_wetness_steps_dry_damp_wet(self):
         local = Showcase(detail=0.25, towers=3)
@@ -124,9 +129,10 @@ class TestTheCommand:
 
     def test_the_defaults_turn_every_feature_on(self):
         fields = showcase_main.definition_fields(showcase_main.arguments([]))
-        for name in ('emissiveLights', 'volumetricFog', 'weather', 'bloom', 'rayTracedShadows', 'rayTracedReflections', 'rayTracedOcclusion', 'rayTracedGI'):
+        for name in ('emissiveLights', 'volumetricFog', 'weather', 'bloom', 'rayTracedShadows', 'rayTracedReflections', 'rayTracedOcclusion'):
             assert fields[name], name
         assert fields['api'] == 'vulkan' and fields['temporalAA'] == 'taau'
+        assert not fields['rayTracedGI'] and showcase_main.definition_fields(showcase_main.arguments(['--gi']))['rayTracedGI']
 
     def test_the_command_line_turns_features_off(self):
         fields = showcase_main.definition_fields(showcase_main.arguments(['--no-rays', '--no-fog', '--render-scale', '0.5']))
@@ -165,6 +171,21 @@ class TestTheSkyline:
         sides, roof = skyline.tower_geometry(skyline.Tower(0, 0, 30, 20, 100, 8, 25, 1, None, 0))
         assert sides.texcoords.min() == 0.0 and sides.texcoords.max() == 1.0
         assert sides.positions[:, 1].max() == 100.0 and roof.positions[:, 1].min() >= 100.0
+
+
+    def test_a_tall_tower_sets_back_in_three_tiers_that_stack_to_its_height(self):
+        tower = skyline.Tower(0, 0, 40, 30, 300, 11, 75, 1, (1.0, 0.0, 0.5), 0)
+        tiers = skyline.Skyline.tiers(tower)
+        assert len(tiers) == 3
+        assert sum(tier.height for tier in tiers) == pytest.approx(300.0)
+        assert tiers[0].width > tiers[1].width > tiers[2].width
+        assert [tier.crown for tier in tiers] == [None, None, (1.0, 0.0, 0.5)]
+        assert len(skyline.Skyline.tiers(skyline.Tower(0, 0, 40, 30, 150, 11, 37, 1, None, 0))) == 2
+
+    def test_a_facade_has_metal_mullions_between_columns_and_glass_between_them(self):
+        maps = textures.facade(4, 6, 8)
+        assert maps.base.shape == (48, 32, 3) and maps.metallic[:, 0].min() == 1.0
+        assert maps.metallic[20, 3] == 0.0 and maps.roughness[20, 3] < maps.roughness[20, 0]
 
 
 class TestTheGroundMaps:
@@ -208,7 +229,7 @@ class TestTheGroundMaps:
 def test_one_frame_is_drawn_lit_by_its_neon_on_a_vulkan_device():
     pytest.importorskip('OpenGL.vk')
     from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: PLC0415 GL
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import scene_context, settled_image  # noqa: PLC0415 GL
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
@@ -218,8 +239,7 @@ def test_one_frame_is_drawn_lit_by_its_neon_on_a_vulkan_device():
     fields.pop('api'), fields.pop('windowsystem', None)
     fields['temporalAA'] = 'off'
     with scene_context(local.children, size=(192, 108), api='vulkan', software=True, **fields) as context:
-        for _ in range(4):
-            image = drawn_image(context)
+        image = settled_image(context, limit=300)
         assert not context.windowsystem.device.messages
     picture = np.asarray(image, 'f8')
     assert np.isfinite(picture).all()

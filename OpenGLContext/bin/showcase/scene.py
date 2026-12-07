@@ -66,8 +66,8 @@ class Showcase:
         self.traffic = traffic
         self.m = Materials()
         self.rng = np.random.default_rng(seed)
-        self.weather = Weather(wetness=0.5, puddles=0.18, rainIntensity=0.0, windDirection=(1.0, 0.0, 0.3), windSpeed=2.0, clock=-1.0)
-        self.fog = Fog(color=(0.5, 0.35, 0.6), extinction=0.0007, anisotropy=0.5, ambientIntensity=0.01, heightFalloff=0.012)
+        self.weather = Weather(wetness=0.5, puddles=0.18, rainIntensity=0.3, windDirection=(1.0, 0.0, 0.3), windSpeed=2.0, clock=-1.0)
+        self.fog = Fog(color=(0.62, 0.40, 0.78), extinction=0.0011, anisotropy=0.55, ambientIntensity=0.12, heightFalloff=0.010)
         self.routes: list[tuple[Any, str, Any, str]] = []
         self.placed: list[Any] = []
         self.lamps: list[Any] = []
@@ -134,27 +134,30 @@ class Showcase:
             for side, z, yaw in ((0, layout.KERB_NEAR - 0.9, math.pi), (1, layout.KERB_FAR + 0.9, 0.0)):
                 shifted = float(x) + (12.0 if side else 0.0)
                 lamp = self._place(props.street_lamp('cobra', 8.6), shifted, z, yaw)
-                if number % 3 == 1:
+                if number % 2 == 1:
                     for light in lamp.lights:
                         light.color = (0.72, 0.86, 1.0)
                 self.lamps.append(lamp)
                 self.lamp_intensity += [float(light.intensity) for light in lamp.lights]
 
-        # parked and standing cars: three kinds at most, which the renderer draws whole
+        # parked and standing cars
         self._place(cars.car('lowrider', paint='#1d6b3c', seed=1, underglow='#20ff60'), -10.5, -1.4, math.pi / 2)
         self._place(cars.car('suv', paint='#5a5d66', seed=2), 6.5, -7.0, -math.pi / 2)
-        self._place(cars.car('suv', paint='#8a3b20', seed=3), 17.0, -8.6, 0.35)
+        self._place(cars.car('pickup', paint='#8a3b20', seed=3), 17.0, -8.6, 0.35)
         self._place(cars.car('police', paint='#e8e8ec', seed=4), -32.0, layout.KERB_FAR - 0.9, -math.pi / 2, y=layout.ROAD_FLOOR)
-        self._place(cars.car('suv', paint='#2a3f7a', seed=5), 24.0, layout.KERB_FAR - 0.9, math.pi / 2, y=layout.ROAD_FLOOR)
+        self._place(cars.car('sedan', paint='#2a3f7a', seed=5), 24.0, layout.KERB_FAR - 0.9, math.pi / 2, y=layout.ROAD_FLOOR)
         self._place(cars.car('suv', paint='#d8d8d0', seed=6, lights_on=False), -54.0, layout.KERB_FAR - 0.9, -math.pi / 2, y=layout.ROAD_FLOOR)
         if self.traffic:
             self._drive(cars.car('suv', paint='#b81e2d', seed=7), 13.6, 90.0, -90.0, 46.0)
-            self._drive(cars.car('suv', paint='#d9b020', seed=8), 18.3, -90.0, 90.0, 52.0)
+            self._drive(cars.car('sedan', paint='#d9b020', seed=8), 18.3, -90.0, 90.0, 52.0)
 
         # people and a dog
         for seed, pose, x, z, yaw in ((1, 'stand', -5.6, -2.6, math.pi), (2, 'wait', -20.5, 4.2, 0.4), (3, 'sit', -25.0, layout.KERB_NEAR - 0.3, math.pi),
                                       (4, 'phone', 4.0, 7.0, 2.6), (5, 'stand', -13.5, layout.KERB_NEAR - 0.6, math.pi), (6, 'walk', 29.0, 9.0, -1.2),
                                       (7, 'stand', 22.0, -11.5, 0.0), (8, 'walk', -16.0, layout.KERB_FAR + 2.5, 1.6)):
+            self._place(people.pedestrian(seed, pose), x, z, yaw)
+        for seed, pose, x, z, yaw in ((9, 'walk', -20.5, 9.0, -1.2), (10, 'phone', -15.0, 7.4, 2.4), (11, 'stand', -3.5, 5.2, 0.3), (12, 'walk', 6.0, 7.2, 1.7),
+                                      (2, 'wait', 12.5, 6.0, -0.5), (4, 'walk', -8.0, -10.0, 0.0)):
             self._place(people.pedestrian(seed, pose), x, z, yaw)
         self._place(people.dog(1), -24.0, 4.8, 1.2)
         self._place(people.cyclist(), -2.0, 15.5, -math.pi / 2, y=layout.ROAD_FLOOR + 0.04)
@@ -162,20 +165,20 @@ class Showcase:
 
         # palms and trees, shrubs and hedge
         for k, (x, z) in enumerate(((-72.0, 24.0), (-44.0, 24.5), (-6.0, 24.0), (14.0, 24.5), (46.0, 24.0), (-36.0, 8.0), (36.0, 9.0), (40.0, -14.0))):
-            self._place(vegetation.palm(k + 1, 8.0 + 2.0 * float(self.rng.random())), x, z, float(self.rng.random()) * 6.0)
+            self._sway(self._place(vegetation.palm(k + 1, 8.0 + 2.0 * float(self.rng.random())), x, z, float(self.rng.random()) * 6.0), k)
         self._place(vegetation.tree(1), -36.0, -26.0)
         self._place(vegetation.tree(2), 34.0, -27.0)
         self._place(vegetation.hedge(60.0), -10.0, 29.5)
         for k in range(6):
-            self._place(vegetation.shrub(k, 0.8 + 0.4 * float(self.rng.random())), 15.0 + 2.2 * k, 9.2, float(self.rng.random()) * 6.0)
+            self._place(vegetation.shrub(k, 0.45 + 0.25 * float(self.rng.random())), 15.0 + 2.2 * k, 9.2, float(self.rng.random()) * 6.0)
 
         # street furniture: poles with wires, traffic lights at the crossing, a shelter, bins, cones, tyres and a vending machine
         poles = [(float(x), layout.KERB_FAR + 5.0) for x in np.arange(-72.0, 80.0, 36.0)]
         for x, z in poles:
             self._place(props.pole_with_wires(), x, z, 0.0)
         for (x0, z0), (x1, z1) in zip(poles, poles[1:]):
-            for dy, dz in ((8.4, -0.3), (8.4, 0.3), (7.6, 0.0)):
-                span = props.cable_span((x0, dy, z0 + dz), (x1, dy, z1 + dz), 0.9)
+            for dy, dz in ((8.4, -0.3), (7.7, 0.25)):
+                span = props.cable_span((x0, dy, z0 + dz), (x1, dy, z1 + dz), 1.4, radius=0.008)
                 self.children.append(span)
         self._place(props.traffic_light(2), -14.6, layout.KERB_NEAR - 0.5, math.pi)
         self._place(props.traffic_light(2), -14.6, layout.KERB_FAR + 0.5, 0.0)
@@ -243,6 +246,24 @@ class Showcase:
                                                np.asarray(colours), threshold)
             emitted = 0 if found is None else len(found.position)
         return {'nodes': len(nodes), 'emissive shapes': len(centres), 'emissive lights': emitted, 'total': len(nodes) + emitted}
+
+    def _sway(self, palm: Any, number: int) -> None:
+        """Rock the crown groups of ``palm`` a few degrees about a horizontal axis on one ``TimeSensor`` and an ``OrientationInterpolator`` each.
+
+        The crowns are not static meshes then, which the pass draws on its own."""
+        if not hasattr(self, 'wind'):
+            self.wind = basenodes.TimeSensor(cycleInterval=7.0, loop=True)
+            self.children.append(self.wind)
+        for index, name in enumerate(('crown.outer', 'crown.mid', 'crown.inner')):
+            crown = palm.named.get(name)
+            if crown is None:
+                continue
+            self._pool(crown, moving=True)
+            tilt = 0.035 - 0.008 * index
+            axis = (math.cos(number), 0.0, math.sin(number))
+            rock = basenodes.OrientationInterpolator(key=[0.0, 0.5, 1.0], keyValue=[(*axis, -tilt), (*axis, tilt), (*axis, -tilt)])
+            self.routes += [(self.wind, 'fraction_changed', rock, 'set_fraction'), (rock, 'value_changed', crown, 'set_rotation')]
+            self.children.append(rock)
 
     @staticmethod
     def _pool(node: Any, *, moving: bool = False) -> None:

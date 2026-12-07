@@ -47,9 +47,9 @@ def build_parser() -> Any:
     parser.add_argument('--no-emissive', action='store_true', help='start with emissive shapes giving no light')
     parser.add_argument('--no-weather', action='store_true', help='start without the weather option')
     parser.add_argument('--no-traffic', action='store_true', help='leave out the cars that drive the road')
-    parser.add_argument('--no-gi', action='store_true', help='start with no traced global illumination')
+    parser.add_argument('--gi', action='store_true', help='start with traced global illumination, which costs about 27 ms a frame at 4K from 1080p')
     parser.add_argument('--no-fog', action='store_true', help='start with no volumetric fog')
-    parser.add_argument('--fog-density', type=float, default=1.0, help='a scale on the haze\'s extinction')
+    parser.add_argument('--fog-density', type=float, default=1.2, help='a scale on the haze\'s extinction')
     parser.add_argument('--exposure', type=float, default=0.8, help='the exposure the frame is tone mapped at')
     parser.add_argument('--rain', action='store_true', help='start with rain')
     parser.add_argument('--time', choices=('dusk', 'late', 'night'), default='dusk', help='the time of day to start at')
@@ -72,7 +72,7 @@ def definition_fields(options: Any) -> dict[str, Any]:
         emissiveLights=not options.no_emissive, emissiveLightThreshold=options.emissive_threshold, weather=not options.no_weather, ambientOcclusion='gtao', volumetricFog=not options.no_fog,
         volumetricFogRange=220.0, volumetricFogDensity=options.fog_density)
     if not options.no_rays:
-        fields.update(rayTracedShadows=True, rayTracedReflections=True, rayTracedOcclusion=True, rayTracedGI=not options.no_gi)
+        fields.update(rayTracedShadows=True, rayTracedReflections=True, rayTracedOcclusion=True, rayTracedGI=options.gi)
     fields.update(apioption.definition_fields(api))
     if renderoptions.env_text('OPENGLCONTEXT_BACKEND').strip():
         # a run that names its window system (the offscreen 'vulkan' one, say) is not given a GLFW window over it

@@ -273,19 +273,17 @@ figures are a ceiling.
      - Mean frame (ms)
      - Frames a second
      - CPU a frame (ms)
-   * - all
-     - 82.5
-     - 12.1
-     - 28.3
-   * - no emissive lights
-     - 39.2
-     - 25.5
-     - 24.3
-   * - no emissive lights, fog, rays, weather or global illumination
-     - 28.9
-     - 34.6
-     - 21.3
+   * - all but global illumination (the default)
+     - 65.0
+     - 15.4
+     - 35.1
+   * - all, with ``--gi``
+     - 92.2
+     - 10.9
+     - 35.9
 
-The emissive lights, the scene's 186 and those of the assets' lamps, lenses and displays, cost about 43 ms of a frame; raising
-``--emissive-threshold`` to 9 leaves 76 ms. The scene does not reach 60 frames a second at this size. With the emissive lights, fog, rays,
-weather and global illumination off the frame is CPU-bound: the pass records about 200 draws in 80 render passes a frame.
+Traced global illumination costs about 27 ms and brightens the underside of the canopy a little (about 5 levels of 255 under it, 1 in the
+crane shot) and adds a fine dither there, so it is off by default and ``i`` or ``--gi`` turns it on. Earlier measurements of the scene
+without the palms' sway and the extra pedestrians put the emissive lights (the scene's 186 and those of the assets' lamps, lenses and
+displays) at about 43 ms of a frame, and the frame with every feature off at 29 ms, CPU-bound. The scene does not reach 60 frames a
+second at this size.
