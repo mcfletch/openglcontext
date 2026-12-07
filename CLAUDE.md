@@ -148,7 +148,8 @@ OpenGLContext/
 │   ├── showcase/     # oglc-showcase: the Vulkan renderer's showcase, a petrol station at dusk
 │   │                 # (scene, ground, station, signs, skyline, mast, textures, camera paths);
 │   │                 # oglc-bridge: a street and canal in full sun under a highway on piers
-│   │                 # (bridge, bridge_main, bridgeplan, viaduct, bridgemap, daytown);
+│   │                 # (bridge, bridge_main, bridgeplan, viaduct, bridgemap, daytown, bridgefacade,
+│   │                 # bridgeflora, bridgeplanting, bridgedress, bridgedecals);
 │   │                 # assets/ is the content library both are dressed from -- docs/showcase.rst
 │   ├── gi_demo.py    # oglc-gi-demo: a neon-lit alley at night and keys for traced
 │   │                 # global illumination, reflections and bloom -- docs/vulkan.rst#gi-demo

@@ -121,3 +121,20 @@ milliseconds it adds at 4K from 1080p.
   of each step on.
 - Settled stills beside the OpenGL renderer's, with no blotches, seams, ghosting or grain that does not settle.
 - A page per step that states what it costs and what it does not do.
+
+## The bridge scene reworked (branch vk-bridge2)
+
+**Status:** 2026-12-07; art direction was that the first bridge scene showed no detail but a railing, a clean water sheet, stand-in buildings, plastic grass and bean-bag shrubs.
+
+What changed, by the complaint:
+
+- Composition: five camera paths (`underpass`, `quay`, `rise`, `canal`, `lawn`) put a pier, the underside, a bank or the water within 10 m of the eye in every frame, with a bright opening beyond the shade.
+  The quay's continuous railing is a chain between bollards.
+- Water: `WaterStyle` has a body (`bodyVisibility`, `bodyColor`, `bodyAbsorption`) and films (`oil`, `litter`, `scum`), drawn by `water.slang`; the canal is a green-brown silt with oil slicks, litter and foam lines,
+  flotsam rafts along the wall and the bank, and a launch with a wake.
+- Buildings: `bridgefacade.py` builds the front rows with openings, reveals, glass that wears a room, frames, sills, shutters, balconies, laundry, awnings, shopfronts, cornices and roofs.
+- Grass and shrubs: `bridgeflora.py` and `bridgeplanting.py`: a lawn map 144 m long that does not repeat, tufts near the camera paths, shrubs of cards of leaves with bent normals, clipped hedges.
+- Dressing: girders, cross beams, cable trays and lamp cages under the deck, tags and posters on the piers, a waterline of stained stone, steps, rings, boats and a barge (`viaduct.underside`, `bridgedress.py`).
+
+Hooks the foliage wants from the engine (the branch vk-garden supplies the alpha test in rays): the tufts cast no shadow because a ray meets a card as a solid rectangle; with alpha-tested rays they can cast and be seen by
+the bounce light as blades. Vertex colours on lit triangle meshes would let the lawn's large-scale variation come from the mesh and its fine detail from a small tiled map.

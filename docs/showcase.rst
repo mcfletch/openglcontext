@@ -349,9 +349,9 @@ illumination. The underside of the deck and the ground beneath it are not reache
 lights beside them, which ``rayTracedGI`` gathers (:ref:`vulkan-ray-gi`).
 
 .. figure:: images/demos/bridge-compare.jpg
-   :alt: Three views under a highway deck, each drawn without the bounce light, with it and as a path trace of it: without, the underside and the piers are an even blue-grey; with it they are warm where the sunlit paving is in view and green where the lawn is, and they darken into the shade
+   :alt: Three views under a highway deck, each drawn without the bounce light, with it and as a path trace of it: without, the underside, the piers and the paving are an even blue-grey; with it they are darker, warm where the sunlit paving is in view and green where the lawn is, and the lawn in the shade takes the green of the lawn in the sun
 
-   The same views of ``oglc-bridge`` drawn three ways, from the left: ``rayTracedGI`` off, on, and the reference path trace
+   The ``underpass`` path at 13 s, the ``quay`` path at 12 s and the ``lawn`` path at 13 s of ``oglc-bridge`` drawn three ways, from the left: ``rayTracedGI`` off, on, and the reference path trace
    (``rayTracedGIReference``).
 
 .. code-block:: console
@@ -367,17 +367,36 @@ What is in it
 * The highway is two carriageways of 10.5 m with a slot of 2 m between them, 22.5 m across in all, 140 m long. The deck is a box
   section with wings that thin to 0.7 m at the edge; its underside is 5.6 m over the street and its surface 7.6 m. It carries
   three lanes a side with solid edge lines and dashed lane lines, concrete parapets, a steel guard rail, lamp standards in the slot and
-  a queue of cars. Four rows of round piers with cap beams, bearing pads and footings carry it (``viaduct.py``); a collector pipe hangs under each
-  carriageway and drops beside the piers; expansion joints cross the underside at each row. The concrete is cast in boards with panel
+  a queue of cars. Four rows of round piers with cap beams, bearing pads and footings carry it (``viaduct.py``). Under each carriageway
+  three girders 0.5 m wide and 0.62 m deep run its length, cross beams join them every 7.5 m, a galvanised cable tray with three cables hangs from
+  brackets beside the middle girder in stretches between the cap beams, and a caged bulkhead lamp hangs every 9 m (``viaduct.underside``); a collector
+  pipe hangs under each carriageway and drops beside the piers, and expansion joints cross the underside at each row. The concrete is cast in boards with panel
   joints and tie holes, with drips running the way water runs on each face, lime where they have dried, soot, cracks, and moss and
-  dirt at the foot of a pier (``bridgemap.weathered_concrete``).
+  dirt at the foot of a pier (``bridgemap.weathered_concrete``). The columns that stand on the promenade and the quay wear spray-painted tags and
+  pasted posters, cards cut out by alpha that follow the curve of the column (``bridgedress.pier_decals``, ``bridgedecals``).
 * The street is two lanes of sun-bleached asphalt with crossings, manholes and parked cars, with a pavement of pale concrete slabs
-  on either side. South of it a promenade of slabs, a grass bank with palms and shrubs, a canal about 14 m across with a water sheet
-  (``rayTracedWater``), and a quay wall of limestone blocks with a railing, bollards and a promenade of palms and benches.
-* Buildings of brick, plaster, concrete and glass line the street and the quay in rows that leave the highway's corridor clear, with
-  mid-rise blocks behind them and towers 260 to 900 m out (``daytown.py``). A wall wears one bay of its facade repeated by the
-  metre; the glass is smooth and not metallic, so traced reflections show the sky in it. Nothing glows.
-* Cars, people, cyclists, a dog, palms, trees, hedges, lamps, benches and bins are the assets above, with their lights and glow taken out. Two
+  on either side. South of it a promenade of slabs, a grass bank, a canal about 14 m across and a quay wall of limestone blocks. Bicycles are locked
+  to the quay and a pier, people walk the quay, and benches, bins and bollards stand on both.
+* The canal is murky water: a ``WaterStyle`` with a body of green-brown silt that takes the blue out of what is under it within a metre or two
+  (:ref:`water-body`), a few centimetres of swell and a hand's-breadth ripple that break up the reflections of the buildings, slicks of oil, floating
+  litter and lines of foam that drift with a slow current (:ref:`water-films`), and a wake of foam behind a launch that crosses it in thirty seconds.
+  The quay wall has a waterline of stained stone with a lime crust at the tide mark and a skirt of algae (``bridgemap.canal_wall``), stone steps down
+  to the water, iron mooring rings, bollards with a chain, a ladder, fender piles, two rowing boats, a barge with a cabin and planters, and rafts of leaves, foam, plastic and bottles lying on the water along the wall and the bank (``bridgedress``).
+* The grass bank wears one lawn map 144 m long that does not repeat (``bridgeflora.lawn_maps``): mown in stripes, patches of lush, yellowed and straw grass,
+  clover with white flowers, dandelions, leaf litter, trodden earth where three desire paths cross it to the water, and a fringe of long growth along the cut
+  edge of the promenade. Where a camera path comes within 11 m of the lawn, tufts of grass stand on it, 28 to the square metre within 4 m of the path and none beyond 11 m,
+  with a filler of short growth, 70 to the square metre, within 2.5 m: two crossed cards cut out by the alpha of a picture of blades that are dark at the foot and yellow at the tip, which let light through
+  (``diffuseTransmission``) and cast no shadow of their own. Beside them are clipped hedges with a leaf-clump surface and cards of leaves standing out of it,
+  and drifts of shrubs (laurel, olive, white and pink hydrangea, lavender): stems that fork, under cards of sprigs of leaves with veins, in five tints, whose vertex
+  normals bend away from the shrub's centre so that it shades as a rounded mass (``bridgeflora``, ``bridgeplanting``).
+* The buildings that front the street and the canal are built, not textured (``daytown.py``, ``bridgefacade.py``): each wall is the wall itself in strips around
+  every opening, with the reveal of the opening, a pane wearing a picture of a room (curtains, a blind, a lamp, shelves), frames, sills and lintels, shutters,
+  balconies with railings, awnings of striped canvas, air conditioners, down pipes, a cornice, and on the ground floor a shopfront with a fascia that
+  names the shop. The stone, brick, render and concrete of the walls have a stain below every sill and streaks from the head down. The roofs are hipped tile with
+  chimneys and pots, or flat with a parapet, a plant room, a tank on legs and aerials. Blocks beyond the street's front rows have the walls, reveals and glass; the towers
+  that stand out to 900 m are glass and concrete walls of bays that repeat (``bridgemap.bay_tile``), whose glass is smooth and not metallic, so traced reflections
+  show the sky in it. Nothing glows.
+* Cars, people, cyclists, a dog, palms, trees, lamps, benches and bins are the assets above, with their lights and glow taken out. Two
   cars and two bicycles drive the street on routes.
 * The sun is a ``DirectionalLight`` 54 degrees up at azimuth 250 (from -z toward +x), of intensity 8.5, with a traced shadow. The sky is
   :func:`~OpenGLContext.scenegraph.dusksky.dusk_panorama` as a day sky with the same sun, which is the environment light; ``Fog`` hazes
@@ -394,36 +413,48 @@ by the sun with its traced shadow, because a directional light is lit exactly at
 open end is lit warm by the paving, and green by the lawn where the lawn is in its view. Without the option the underside has the
 environment's diffuse light: the lower half of the panorama, a flat blue-grey, scaled by occlusion.
 
-Drawn at 1920 by 1080 in the three views of the figure, the picture with the bounce light on differs from the reference by a mean of 7, 7
-and 5 levels of 255, and the picture without it by 25, 30 and 18. The frames' means fall from 98, 96 and 83 without the bounce light to 76, 63 and 63 with
-it and 76, 68 and 67 in the reference: where the sky is hidden by the deck the light is less than the environment's, and where the sunlit paving
+Drawn at 1920 by 1080 in the three views of the figure, the picture with the bounce light on differs from the reference by a mean of 6, 5
+and 6 levels of 255, and the picture without it by 36, 27 and 22. The frames' means fall from 86, 86 and 85 without the bounce light to 53, 56 and 65 with
+it and 51, 60 and 70 in the reference: where the sky is hidden by the deck the light is less than the environment's, and where the sunlit paving
 or the lawn is in view of the underside it is more and takes their colour. In the view the test holds, from the sunlit edge of the shade looking up and east
 at the underside, the upper rows are at least 12 per cent brighter than without, with a red over blue ratio at least 1.3 times as
 high, and fall off into the shade faster than the even light without it (``tests/unit/test_showcase_bridge.py``, on a device with ray tracing).
 
-.. figure:: images/demos/bridge-quay.jpg
-   :alt: Looking across a canal from its quay at the underside of a highway on piers, with a grass bank in sun and in shade and the canal below
-
-   The ``quay`` path at 9 s: the underside takes a green cast from the lawn in the sun beside it, and the strip of sun through the slot lies across the grass.
-
 .. figure:: images/demos/bridge-underpass.jpg
-   :alt: A promenade under a highway deck, with a pier on the right and sunlit buildings and palms ahead
+   :alt: A promenade under a highway deck with a pier on the left wearing a tag and posters, a bench and bicycle, a hedge and the canal on the right and a street of shopfronts and palms beyond the shade
 
-   The ``underpass`` path at 6 s, in the shade of the deck at the first pier.
+   The ``underpass`` path at 13 s: the pier's concrete and its tag and posters in the shade, the girders and cross beams above, a bicycle locked to a rail, and the bright street
+   beyond the opening.
+
+.. figure:: images/demos/bridge-quay.jpg
+   :alt: Looking along a canal from its quay at the underside of a highway on piers, with the lawn of the far bank in sun and in shade, the canal below and a pier close on the right
+
+   The ``quay`` path at 12 s: the canal is green-brown and wears litter and oil, the far bank is lawn with hedges and shrubs, and bicycles and people stand on the quay.
+
+.. figure:: images/demos/bridge-canal.jpg
+   :alt: Looking up a canal at water level between a grass bank and a stone quay wall, under the deck of a highway, with building fronts and palms beyond
+
+   The ``canal`` path at 14 s: dark water in the shade of the deck, the quay wall with its mooring ring and ladder, and the bright opening beyond.
+
+.. figure:: images/demos/bridge-lawn.jpg
+   :alt: The grass bank at knee height with tufts of grass, shrubs with pink flowers, a hedge, a bench and a bicycle beside the pier
+
+   The ``lawn`` path at 13 s: tufts of grass standing in a lawn of mixed greens, flowering shrubs and a clipped hedge, with the pier and the deck beyond.
 
 .. figure:: images/demos/bridge-rise.jpg
-   :alt: Over a street and a canal from high up, with a highway on piers crossing them and cars on its deck
+   :alt: From above the promenade, a highway on piers crossing a street and a canal, with the buildings of the far bank
 
-   The ``rise`` path at 12 s.
+   The ``rise`` path at 14 s, 7 m over the promenade: the deck and its piers over the street and the canal, shopfronts, balconies and awnings on the buildings that front them.
 
 Keys and options
 ----------------
 
 ``i`` the bounce light, ``p`` the reference path trace, ``n`` noon, afternoon and late afternoon, ``s`` ``g`` and ``o`` the traced shadows,
 reflections and occlusion, ``f`` the fog, ``[`` and ``]`` its density, ``w`` dry, damp or wet surfaces, ``t`` the temporal mode and ``e`` the exposure.
-``1``, ``2`` and ``3`` play the camera paths ``underpass`` (a walk on the promenade from the sun into the shade and out), ``quay`` (a slow dolly
-along the quay looking at the underside across the canal) and ``rise`` (from the shade at a pier up and back over the street to the open sky) of 20
-seconds each (``OpenGLContext/bin/showcase/paths/*.json``), and ``0`` stops one. ``--at quay:9`` holds the camera at second 9 of a
+``1`` to ``5`` play the camera paths ``underpass`` (a walk along the promenade from the sun into the shade past a pier with its tags and posters, with the street
+and the bright opening beyond), ``quay`` (a walk along the quay looking across the canal, with a column passing close on the right), ``rise`` (a climb from the water's edge of the bank, over the promenade and the street to 8 m,
+looking all the way at the bridge and its piers), ``canal`` (a boat's-eye ride along the water under the deck) and ``lawn`` (a walk
+at knee height over the grass bank, past shrubs and hedges) of 20 seconds each (``OpenGLContext/bin/showcase/paths/*.json``), and ``0`` stops one. ``--at quay:9`` holds the camera at second 9 of a
 path for a still, ``--loop`` repeats a path.
 
 .. list-table::

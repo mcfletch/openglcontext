@@ -59,8 +59,46 @@ class TestTheScene:
         assert quiet.routes == [] and quiet.moving == []
 
     def test_parts_may_be_left_out(self, scene):
-        bare = Bridge(detail=0.25, towers=2, traffic=False, omit=['people', 'skyline', 'palms', 'highway'])
+        bare = Bridge(detail=0.25, towers=2, traffic=False, omit=['people', 'skyline', 'palms', 'highway', 'flora', 'dress'])
         assert len(bare.children) < len(scene.children) * 0.7
+
+    def test_the_canal_is_murky_water_with_films_that_may_be_left_out(self, scene):
+        style = scene.sheet.waveStyle
+        assert style.bodyVisibility > 0.0 and style.bodyColor[0] > style.bodyColor[2], 'a green-brown body'
+        assert style.bodyAbsorption[2] > style.bodyAbsorption[0], 'that takes the blue out first'
+        assert style.oil > 0.0 and style.litter > 0.0 and style.scum > 0.0
+        clean = Bridge(detail=0.25, towers=1, traffic=False, omit=['films', 'skyline', 'palms', 'people'])
+        assert clean.sheet.waveStyle.oil == clean.sheet.waveStyle.litter == clean.sheet.waveStyle.scum == 0.0
+        assert clean.sheet.waveStyle.bodyVisibility == style.bodyVisibility
+
+    def test_the_underside_has_girders_and_the_piers_wear_decals(self, scene):
+        materials = {id(s.appearance.material) for s in _shapes(scene)}
+        assert id(scene.m['girder']) in materials and id(scene.m['cable']) in materials
+        decals = [s for s in _shapes(scene) if getattr(s.appearance, 'alphaMode', '') == 'MASK' and s.castShadow is False and not s.geometry.solid]
+        assert len(decals) >= 20
+
+    def test_the_bank_is_planted_with_shrubs_hedges_and_tufts_that_keep_clear_of_the_camera_paths(self, scene):
+        shapes = scene.flora.shapes()
+        assert len(shapes) > 50 and all(getattr(s.geometry, 'static', False) for s in shapes)
+        masked = [s for s in shapes if getattr(s.appearance, 'alphaMode', '') == 'MASK']
+        assert any(s.castShadow is False for s in masked) and any(s.castShadow is not False for s in masked)
+        assert scene.eyes.shape[1] == 3
+        for shape in shapes:
+            if shape.castShadow is False:
+                continue
+            points = shape.geometry.positions
+            nearest = min(float(np.linalg.norm(points[k:k + 2000, None, :] - scene.eyes[None], axis=2).min()) for k in range(0, len(points), 2000))
+            assert nearest > 0.7, 'no shrub or hedge is within a metre of where a camera goes'
+
+    def test_the_front_rows_of_buildings_are_styled_and_leave_out_the_facades_on_request(self, scene):
+        assert any(block.style for block in scene.town.blocks)
+        plain = Bridge(detail=0.25, towers=1, traffic=False, omit=['facades', 'people', 'palms'])
+        assert not any(block.style for block in plain.town.blocks)
+
+    def test_a_launch_crosses_the_canal_with_a_wake_of_foam(self, scene):
+        launch = next(node for node in scene.moving if any(getattr(getattr(c, 'appearance', None), 'alphaMode', '') == 'MASK' for c in node.children))
+        assert abs(launch.translation[2] - 6.5) < 1e-6
+        assert not any(getattr(c.geometry, 'static', False) for c in launch.children if isinstance(c, basenodes.Shape))
 
     def test_a_viewpoint_can_be_made_from_an_eye_and_a_target(self):
         view = Bridge.look_from((0.0, 1.7, 0.0), (10.0, 1.7, 0.0))
@@ -103,9 +141,11 @@ class TestTheCameraPaths:
         eyes = np.array([path.eye_at(t) for t in np.linspace(0.0, 20.0, 81)])
         assert np.abs(np.diff(eyes, axis=0)).max() < 2.0
         plan = bridgeplan.VIADUCT
+        clearance = {'lawn': 0.3, 'canal': 0.5}.get(name, 1.0)
         for x, y, z in eyes:
-            assert y > bridgeplan.ground_height(z) + 1.0 or y > 1.0 and z > bridgeplan.QUAY_EDGE
-            inside_deck = plan.carriageways[0][0] <= x <= plan.carriageways[1][1] and plan.soffit - 0.3 <= y <= plan.top + 0.3 and plan.length[0] <= z <= plan.length[1]
+            floor = max(bridgeplan.ground_height(z), bridgeplan.WATER_LEVEL if bridgeplan.BANK_TOP[1] < z < bridgeplan.QUAY_EDGE else -99.0)
+            assert y > floor + clearance, (name, x, y, z)
+            inside_deck = abs(x) > plan.slot / 2.0 and plan.carriageways[0][0] <= x <= plan.carriageways[1][1] and plan.soffit - 0.3 <= y <= plan.top + 0.3 and plan.length[0] <= z <= plan.length[1]
             assert not inside_deck, (name, x, y, z)
 
     def test_the_underpass_goes_from_the_sun_into_the_shade_and_out_again(self):
@@ -122,12 +162,32 @@ class TestTheCameraPaths:
             _position, _yaw, pitch = path.pose_at(t)
             assert pitch > 0.0, 'the camera looks up'
 
-    def test_the_rise_starts_in_the_shade_and_ends_high_over_the_open_street(self):
+    def test_the_rise_climbs_from_the_bank_to_above_the_street_always_looking_at_the_bridge(self):
         path = CameraPath.read(showcase_main.path_file('rise'))
+        plan = bridgeplan.VIADUCT
+        eyes = np.array([path.eye_at(t) for t in np.linspace(0.0, 20.0, 41)])
+        assert eyes[0][1] - bridgeplan.ground_height(eyes[0][2]) < 2.2 and bridgeplan.BANK_TOP[0] < eyes[0][2]
+        assert np.all(np.diff(eyes[:, 1]) > 0.0), 'it only rises'
+        assert eyes[-1][1] > 7.0 and eyes[-1][2] < bridgeplan.STREET[1]
+        for t in np.linspace(0.0, 20.0, 21):
+            target = path.target_at(t)
+            assert plan.carriageways[0][0] - 3.0 < target[0] < plan.carriageways[1][1] and plan.soffit - 4.0 < target[1] < plan.top
         toward = bridgeplan.sun_toward(SUN_AZIMUTH, TIMES[0][1])
-        x, _y, z = path.eye_at(0.0)
-        assert viaduct.in_deck_shadow((x, 0.0, z), toward, bridgeplan.VIADUCT)
-        assert path.eye_at(20.0)[1] > 30.0
+        assert not viaduct.in_deck_shadow((eyes[-1][0], 0.0, eyes[-1][2]), toward, plan), 'it ends in the sun'
+
+    def test_the_canal_is_a_ride_along_the_water_toward_the_bridge_with_the_deck_overhead(self):
+        path = CameraPath.read(showcase_main.path_file('canal'))
+        for t in np.linspace(0.0, 20.0, 21):
+            x, y, z = path.eye_at(t)
+            assert bridgeplan.BANK_TOP[1] < z < bridgeplan.QUAY_EDGE and y < bridgeplan.WATER_LEVEL + 1.5
+        assert path.eye_at(20.0)[0] > path.eye_at(0.0)[0] + 40.0
+
+    def test_the_lawn_is_a_walk_at_knee_height_over_the_grass_bank(self):
+        path = CameraPath.read(showcase_main.path_file('lawn'))
+        for t in np.linspace(0.0, 20.0, 21):
+            x, y, z = path.eye_at(t)
+            assert bridgeplan.BANK_TOP[0] < z < -1.0
+            assert 0.3 < y - bridgeplan.ground_height(z) < 1.2
 
 
 class TestTheKeys:

@@ -27,14 +27,22 @@ def _t(point: Vec) -> tuple[float, float, float]:
     return (x, y, z)
 
 
-def static_shape(geometry: Geometry, material: Any, *, cast_shadow: bool = True, name: str | None = None) -> Any:
+def static_shape(geometry: Geometry, material: Any, *, cast_shadow: bool = True, name: str | None = None, alpha: str = 'OPAQUE', cutoff: float = 0.5,
+                 solid: bool = True) -> Any:
     """A ``Shape`` of ``geometry`` in ``material`` that the pass pools: a static, unique mesh (nothing else repeats it, so the pass keys it by
-    node and does not hash its arrays), at the origin of its parent."""
+    node and does not hash its arrays), at the origin of its parent.
+
+    ``alpha`` is the appearance's alpha mode; ``'MASK'`` cuts the shape out where the material's base colour is under ``cutoff`` in alpha.
+    A ``solid`` false mesh is drawn from both sides, as a card is."""
     from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 
     look = basenodes.Appearance(material=material)
+    if alpha != 'OPAQUE':
+        look.alphaMode = alpha
+        if alpha == 'MASK':
+            look.alphaCutoff = cutoff
     mesh = PBRMesh(positions=geometry.positions, normals=geometry.normals, texcoords=geometry.texcoords, tangents=geometry.tangents,
-                   indices=geometry.indices, appearance=look, unique=True)
+                   indices=geometry.indices, appearance=look, unique=True, solid=solid)
     mesh.static = True
     shape = basenodes.Shape(geometry=mesh, appearance=look)
     if not cast_shadow:
