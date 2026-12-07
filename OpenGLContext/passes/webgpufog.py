@@ -20,7 +20,7 @@ from vrml.x3d import binding
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import atmosphere, fogvolume
 from OpenGLContext.passes.fogvolume import FogGrid, FogPlan
-from OpenGLContext.passes.webgpurays import FrameRays
+from OpenGLContext.passes.webgpurays import FrameRays, alpha_layout
 from OpenGLContext.passes.webgpurayshadows import BIAS, REACH
 from OpenGLContext.passes.webgpushadow import SHADOWS_BYTES
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, ScreenPass
@@ -43,7 +43,7 @@ _COMPUTE = ShaderStages.COMPUTE
 _CELLS = (BindingLayout(0, BindingKind.UNIFORM, _COMPUTE), BindingLayout(1, BindingKind.STORAGE, _COMPUTE),
           BindingLayout(2, BindingKind.STORAGE_READ_WRITE, _COMPUTE))
 #: What its cells are lit through where visibility is a ray, and where it is a shadow map: the ray scene; the ``Shadows`` block, the depth array, the sampler and the cubes.
-_RAY_GROUP = (BindingLayout(0, BindingKind.ACCELERATION_STRUCTURE, _COMPUTE),)
+_RAY_GROUP = (BindingLayout(0, BindingKind.ACCELERATION_STRUCTURE, _COMPUTE), *alpha_layout(1, _COMPUTE))
 _MAP_GROUP = (BindingLayout(0, BindingKind.UNIFORM, _COMPUTE), BindingLayout(1, BindingKind.DEPTH_TEXTURE_ARRAY, _COMPUTE),
               BindingLayout(2, BindingKind.COMPARISON_SAMPLER, _COMPUTE), BindingLayout(3, BindingKind.DEPTH_CUBE_ARRAY, _COMPUTE))
 #: The frame's depth, which the inject pass limits its cells by.
@@ -195,7 +195,7 @@ class WebGPUFog:
         if source.rays is not None:
             rays = source.rays
             return self._group(('rays', rays.serial), lambda: self._device.create_bind_group(
-                self._pipeline(True), 1, [AccelerationBinding(0, rays.scene)]))
+                self._pipeline(True), 1, [AccelerationBinding(0, rays.scene), *rays.alpha_bindings(1)]))
         if source.shadows is None:
             raise ValueError('fog with no rays reads shadow maps')
         block, maps, cubes = source.shadows

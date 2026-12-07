@@ -17,7 +17,7 @@ import numpy as np
 from OpenGLContext.passes import webgpuscene
 from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpurayfilter import RayFilter
-from OpenGLContext.passes.webgpurays import FrameRays
+from OpenGLContext.passes.webgpurays import FrameRays, alpha_layout
 from OpenGLContext.passes.webgpurayshadows import BIAS
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, ScreenPass
 from OpenGLContext.render.device import (
@@ -32,6 +32,7 @@ _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
 _LAYOUT = (
     BindingLayout(0, BindingKind.ACCELERATION_STRUCTURE, ShaderStages.FRAGMENT),
     BindingLayout(1, BindingKind.UNIFORM, ShaderStages.FRAGMENT),
+    *alpha_layout(2),
 )
 
 
@@ -78,7 +79,7 @@ class RayOcclusion:
         self._view.write(webgpuscene.matrix_bytes(np.linalg.inv(model_view)) + np.array([BIAS, 0, 0, 0], np.float32).tobytes())
         if self._group is None or self._group[0] != traced.rays.serial:
             self._group = (traced.rays.serial, self._trace.group([
-                AccelerationBinding(0, traced.rays.scene), BufferBinding(1, self._view, size=_VIEW_BYTES)]))
+                AccelerationBinding(0, traced.rays.scene), BufferBinding(1, self._view, size=_VIEW_BYTES), *traced.rays.alpha_bindings(2)]))
         self._trace.run(frame, (rays_found,), block, (depth, gbuffer.normal, gbuffer.surface), further=self._group[1])
         return self._filter.run(frame, depth, gbuffer, rays_found, drawn, model_view, traced.projection, traced.rays.version)
 

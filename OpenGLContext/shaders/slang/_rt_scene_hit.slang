@@ -8,8 +8,6 @@
 #ifndef OGLC_RT_SCENE_HIT
 #define OGLC_RT_SCENE_HIT
 
-#define HIT_TEXTURES 1024
-
 #include "_weather.slang"
 
 // The camera of the rays, and how far they go.
@@ -23,36 +21,12 @@ struct RayView {
     float4 reach;
 };
 
-// The material and vertices of what a ray met, by the data of its placement (passes/webgpurays.py).
-struct HitRecord {
-    // rgb: the base colour factor, linear, w: 1 for a material the weather does not wet
-    float4 base;
-    // rgb: the emissive colour at its strength, w: metallic
-    float4 emissive;
-    // x: roughness, y: 1 for an unlit surface, z: 1 with vertex colours, w: 1 outside the scope of the environment light
-    float4 surface;
-    // the table's place plus one of the base colour, metallic-roughness and emissive maps, 0 for none
-    uint4 maps;
-    // x: the record's first vertex in `hit_vertices`, y: its first index in `hit_indices`, z: the zones that reach
-    // the surface, their place in `zone_states`, w: the lights that do not light it, a bit each
-    uint4 geometry;
-    // the coordinate set each map reads, in the order of `maps`
-    uint4 sets;
-    // two rows a map, each (a, b, c) applied to (s, t, 1)
-    float4 rows[6];
-};
-
-// A vertex of `hit_vertices`: position, normal, first coordinates, colour, second coordinates.
-static const uint VERTEX_FLOATS = 14u;
-
 [[vk::binding(0, 2)]] RaytracingAccelerationStructure ray_scene;
 [[vk::binding(1, 2)]] ConstantBuffer<RayView> ray_view;
 [[vk::binding(2, 2)]] ConstantBuffer<Frame> frame;
-[[vk::binding(3, 2)]] StructuredBuffer<HitRecord> records;
-[[vk::binding(4, 2)]] StructuredBuffer<float> hit_vertices;
-[[vk::binding(5, 2)]] StructuredBuffer<uint> hit_indices;
-[[vk::binding(6, 2)]] Texture2D<float4> hit_textures[HIT_TEXTURES];
-[[vk::binding(7, 2)]] SamplerState hit_sampler;
+// The hit records, vertices, indices and textures, bindings 3 to 7, and the sampler that reads the textures (_ray_alpha.slang).
+#define RAY_ALPHA_GROUP 2
+#define RAY_ALPHA_BASE 3
 [[vk::binding(8, 2)]] TextureCubeArray<float4> irradiance_map;
 [[vk::binding(9, 2)]] TextureCubeArray<float4> prefilter_map;
 [[vk::binding(10, 2)]] SamplerState environment_sampler;
@@ -66,29 +40,6 @@ static const uint VERTEX_FLOATS = 14u;
 // The rays' masks (webgpurays.CASTS, SEEN).
 static const uint CASTS = 1u;
 static const uint SEEN = 2u;
-
-struct Vertex {
-    float3 position;
-    float3 normal;
-    float2 uv0;
-    float4 colour;
-    float2 uv1;
-};
-
-float3 floats3(uint at) {
-    return float3(hit_vertices[at], hit_vertices[at + 1u], hit_vertices[at + 2u]);
-}
-
-Vertex vertex_at(uint number) {
-    uint at = number * VERTEX_FLOATS;
-    Vertex found;
-    found.position = floats3(at);
-    found.normal = floats3(at + 3u);
-    found.uv0 = float2(hit_vertices[at + 6u], hit_vertices[at + 7u]);
-    found.colour = float4(floats3(at + 8u), hit_vertices[at + 11u]);
-    found.uv1 = float2(hit_vertices[at + 12u], hit_vertices[at + 13u]);
-    return found;
-}
 
 // What a ray met, in the world.
 struct Hit {
@@ -132,9 +83,9 @@ bool lit_from(float3 origin, float3 toward, float distance) {
     ray.Direction = toward;
     ray.TMin = 0.0;
     ray.TMax = max(distance, 0.0);
-    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> query;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | ALPHA_RAY_FLAGS> query;
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, CASTS, ray);
-    query.Proceed();
+    proceed_masked(query);
     return query.CommittedStatus() == COMMITTED_NOTHING;
 }
 
@@ -150,6 +101,8 @@ struct LitPoint {
     float roughness;
     float n_dot_v;
     uint scope;
+    // the share of the light on the far side of the surface that passes through it, in each colour channel (diffuse transmission)
+    float3 transmit;
 };
 
 // A hit with at most this many lights is lit by all of them; one with more by a selection of them (sampled_light_terms).
@@ -171,12 +124,16 @@ float3 light_term(Light light, uint index, LitPoint p) {
     float attenuation = light_attenuation(light, p.eye, toward_eye);
     float3 l = normalize(mul(ray_view.eye_to_world, float4(toward_eye, 0.0)).xyz);
     float n_dot_l = dot(p.n, l);
+    // A surface that lets light through is lit from its far side as well, by the light that passes through it.
+    bool through = n_dot_l < 0.0 && any(p.transmit > float3(0.0));
+    if (through) n_dot_l = -n_dot_l;
     if (attenuation <= 0.0 || n_dot_l <= 0.0) return float3(0.0);
     bool own_ray = index < 32u && (ray_view.casting.x & (1u << index)) != 0u;
     if (own_ray || light.spot.z > 0.5) {
         float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - SOURCE_CLEARANCE * light.spot.w - 2.0 * ray_view.reach.x;
-        if (!lit_from(p.position + p.n * ray_view.reach.x, l, distance)) return float3(0.0);
+        if (!lit_from(p.position + (through ? -p.n : p.n) * ray_view.reach.x, l, distance)) return float3(0.0);
     }
+    if (through) return p.transmit * INV_PI * light.color.rgb * light.kind.y * attenuation * n_dot_l;
     float3 h = normalize(l + p.v);
     float alpha = p.roughness * p.roughness;
     float3 f = f_schlick(max(dot(p.v, h), 0.0), p.f0, 1.0);
@@ -193,6 +150,7 @@ float light_weight(Light light, uint index, LitPoint p, float3 n_eye) {
     float3 toward_eye;
     float attenuation = light_attenuation(light, p.eye, toward_eye);
     float n_dot_l = dot(n_eye, toward_eye);
+    if (any(p.transmit > float3(0.0))) n_dot_l = abs(n_dot_l);
     if (attenuation <= 0.0 || n_dot_l <= 0.0) return 0.0;
     return dot(light.color.rgb, float3(0.3, 0.59, 0.11)) * light.kind.y * attenuation * n_dot_l;
 }
@@ -286,7 +244,9 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
 
     // The frame's lights are in eye space, so the surface is taken there to be lit.
     float3 eye = mul(ray_view.world_to_eye, float4(position, 1.0)).xyz;
-    LitPoint lit = { position, eye, n, v, albedo, f0, metallic, roughness, n_dot_v, record.geometry.w };
+    uint passes = record.maps.w;
+    float3 transmit = float3(float((passes >> 16u) & 255u), float((passes >> 8u) & 255u), float(passes & 255u)) * (float(passes >> 24u) / (255.0 * 255.0));
+    LitPoint lit = { position, eye, n, v, albedo, f0, metallic, roughness, n_dot_v, record.geometry.w, transmit };
     uint count = uint(frame.display.w + 0.5);
     if (count <= EXACT_LIGHTS) {
         for (uint i = 0u; i < count; i++) colour = colour + light_term(light_list[frame.light_info.x + i], i, lit);
@@ -325,9 +285,9 @@ Hit build_hit(uint instance, uint primitive, float2 weights, float3x4 placed, fl
     Hit hit;
     hit.record = records[instance];
     uint first = hit.record.geometry.y + 3u * primitive;
-    Vertex a = vertex_at(hit.record.geometry.x + hit_indices[first]);
-    Vertex b = vertex_at(hit.record.geometry.x + hit_indices[first + 1u]);
-    Vertex c = vertex_at(hit.record.geometry.x + hit_indices[first + 2u]);
+    HitVertex a = hit_vertex_at(hit.record.geometry.x + hit_indices[first]);
+    HitVertex b = hit_vertex_at(hit.record.geometry.x + hit_indices[first + 1u]);
+    HitVertex c = hit_vertex_at(hit.record.geometry.x + hit_indices[first + 2u]);
     float3 share = float3(1.0 - weights.x - weights.y, weights.x, weights.y);
     float3 local_normal = a.normal * share.x + b.normal * share.y + c.normal * share.z;
     // A normal is carried to the world by the transpose of the matrix that carries points from it.
@@ -353,9 +313,9 @@ bool trace_hit(RayDesc ray, uint mask, out Hit hit, out float3 position, out flo
     hit = (Hit)0;
     position = float3(0.0);
     distance = 0.0;
-    RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+    RayQuery<ALPHA_RAY_FLAGS> query;
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, mask, ray);
-    query.Proceed();
+    proceed_masked(query, ALPHA_BUDGET_SECONDARY);
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return false;
     distance = query.CommittedRayT();
     position = ray.Origin + ray.Direction * distance;

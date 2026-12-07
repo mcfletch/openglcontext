@@ -186,9 +186,11 @@ float mapped_shadow(uint index, float3 eye, float3 normal) {
 // The share of light `index` that reaches the surface at `eye`.  Where rays are traced, what they meet is found by them
 // and what they do not (posed and waved shapes, and layer nodes' casters) by the maps, which then hold those; a surface
 // takes the darker of the two.
-float shadow_factor(uint index, float3 eye, float3 normal) {
+// `normal` is the surface's normal on the side the light arrives from, and `far_side` says that is not the side the eye sees, so that what the
+// shadow pass traced for the seen side does not answer for it.
+float shadow_factor(uint index, float3 eye, float3 normal, bool far_side = false) {
 #if RAY_SHADOWS
-    float traced = traced_shadow(index, eye, normal);
+    float traced = traced_shadow(index, eye, normal, far_side);
     if (traced <= 0.0 || shadows.params.x <= 0.5) return traced;
     return min(traced, mapped_shadow(index, eye, normal));
 #else
