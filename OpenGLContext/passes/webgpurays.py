@@ -490,8 +490,10 @@ class Fixed:
 class FrameRays:
     """The ray scene of one device's frames, and the records and buffers a hit is shaded from."""
 
-    def __init__(self, device: Device, white: Optional[Texture] = None) -> None:
+    def __init__(self, device: Device, white: Optional[Texture] = None, alpha_tests: bool = True) -> None:
         self.device = device
+        #: Whether a mesh whose material is alpha masked is alpha tested by the rays that meet it (:data:`TESTED`); False places it as an opaque mesh.
+        self.alpha_tests = alpha_tests
         webgpuprepare.hit_rows_wanted = True
         self.scene = device.create_ray_scene()
         self.scene.build_seconds = BUILD_SECONDS
@@ -687,7 +689,7 @@ class FrameRays:
                 continue
             key = (geometry, np.asarray(world, np.float32).tobytes())
             material = caster[2] if len(caster) > 2 else None
-            if material is not None and cutoff_of(material) > 0.0 and self._admitted(mesh, geometry):
+            if self.alpha_tests and material is not None and cutoff_of(material) > 0.0 and self._admitted(mesh, geometry):
                 tested[key] = entry = (mesh, *material)
                 placed.setdefault(key, (CASTS | TESTED, entry))
             else:
@@ -709,7 +711,7 @@ class FrameRays:
                     record = found
                 else:
                     tested.pop(key, None)
-                    if material is not None and cutoff_of(material) > 0.0:
+                    if self.alpha_tests and material is not None and cutoff_of(material) > 0.0:
                         mask |= TESTED
                 placed[key] = (mask | SEEN, record)
         for entry in tested.values():
