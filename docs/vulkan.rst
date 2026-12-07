@@ -529,6 +529,11 @@ off separate into layers: the nearer darker and crisper, the farther lighter and
 * A pixel that shows the sky is hazed by the optical depth of its whole ray: a medium that thins with height leaves the zenith clear and
   veils the horizon, which is the horizon band.
 
+.. figure:: images/vulkan-aerial-perspective.jpg
+   :alt: Two stills of a petrol station at dusk with a skyline of towers behind it: on the left the towers are dark and alike, on the right the farther ones are lighter and pinker
+
+   The skyline of ``oglc-showcase`` with ``aerialPerspective`` 0 (left) and 1 (right): the towers at 100 to 700 metres separate into layers.
+
 ``aerialPerspective`` 0 has the last slice of the grid continue to the surface, as a medium of one density does. The arithmetic is
 :mod:`~OpenGLContext.passes.atmosphere`, whose NumPy functions are the shader's reference (``tests/unit/test_atmosphere.py``) and whose
 ``composite`` is checked against a drawn floor that runs to the horizon (``tests/unit/test_vulkan_aerial.py``).
@@ -544,8 +549,7 @@ intensity 70 a few thousandths of its own radiance along a ray, and a medium of 
 A scene that wants shafts near the ground and a clear distance gives its Fog an ``extinction`` of 0.01 to 0.03 with a ``heightFalloff`` of
 0.03 to 0.05 per metre.
 
-The 16 lights of the grid are the frame's that matter most to the eye (nearer lights outrank farther ones of the same intensity).
-Of them, the point and spot lights whose visibility is not read, at most eight, are the halo lights: they are not in the grid, and
+Of the 16 lights that scatter, the point and spot lights whose visibility is not read, at most eight, are the halo lights: they are not in the grid, and
 the apply pass integrates their scattering along each view ray at the pixel's own resolution. The integral takes 8 samples
 at equal steps of the angle the light sees along the ray, where the integrand is smoothest, over the part of the ray inside the
 cone of a spot light (ray against cone, solved exactly); the radiance at each is the light's intensity with its distance, range and
