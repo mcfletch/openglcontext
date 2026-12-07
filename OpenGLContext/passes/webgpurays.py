@@ -480,7 +480,7 @@ class Fixed:
 
     __slots__ = ('casters', 'seen', 'token')
 
-    def __init__(self, token: Any, casters: Callable[[], Iterable[tuple[Any, np.ndarray]]],
+    def __init__(self, token: Any, casters: Callable[[], Iterable[tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]]]],
                  seen: Callable[[], Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]]) -> None:
         self.token = token
         self.casters = casters
@@ -686,7 +686,7 @@ class FrameRays:
             if geometry is None:
                 continue
             key = (geometry, np.asarray(world, np.float32).tobytes())
-            material = caster[2] if len(caster) > 2 else None  # type: ignore[misc]  # a caster of two has no material
+            material = caster[2] if len(caster) > 2 else None
             if material is not None and cutoff_of(material) > 0.0 and self._admitted(mesh, geometry):
                 tested[key] = entry = (mesh, *material)
                 placed.setdefault(key, (CASTS | TESTED, entry))
@@ -698,20 +698,20 @@ class FrameRays:
                 continue
             if material is not None and not self._admitted(mesh, geometry):
                 continue
-            entry = None
+            record: Optional[tuple[Any, ...]] = None
             if material is not None:
-                entry = (mesh, *material)
-                wanted[entry] = None
+                record = (mesh, *material)
+                wanted[record] = None
             key = (geometry, np.asarray(world, np.float32).tobytes())
             mask, found = placed.get(key, (0, None))
             if not mask & SEEN:
-                if entry is None and mask & TESTED:
-                    entry = found
+                if record is None and mask & TESTED:
+                    record = found
                 else:
                     tested.pop(key, None)
                     if material is not None and cutoff_of(material) > 0.0:
                         mask |= TESTED
-                placed[key] = (mask | SEEN, entry)
+                placed[key] = (mask | SEEN, record)
         for entry in tested.values():
             wanted[entry] = None
 

@@ -476,7 +476,7 @@ class MeshDrawer(_Layer):
             near, proxies = self._near, self._proxies
 
             def items() -> list[tuple[Any, np.ndarray, Any]]:
-                found = []
+                found: list[tuple[Any, np.ndarray, Any]] = []
                 for number, rows in near.items():
                     if not len(rows):
                         continue
