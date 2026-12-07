@@ -69,6 +69,9 @@ Status is for `api='vulkan'` on the branch `vk-scene`, which holds the merged fe
 | haze and the shafts of lamps | volumetric fog | `Fog`, `volumetricFog` | done; the 16 lights that scatter are those that matter most to the eye (changed for this scene) |
 | the sky and the light it gives | HDR panorama as background and image-based light | `dusksky.dusk_panorama`, `HDRBackground` | done; dusk, late dusk and night on a key |
 | towers with their own lit windows | emissive texture under the light threshold | `skyline.py` | done |
+| blocks and mid-rise buildings as buildings | `facade.FacadeKit`: openings with reveals, sills and frames, a lit room behind each lit window, balconies, fire escapes, set-backs, roof plant; `interiors.room_atlas` | `skyline.py` | done 2026-12-07 on branch `vk-look`; ~210,000 quads, built less finely beyond 170 and 270 m (`docs/facades.rst`) |
+| an overcast sky for the rain | `dusksky.dusk_panorama(overcast=)`, `Weather.overcast`, `WeatherSky` | `scene.py` key `c` | done 2026-12-07 |
+| damp concrete that is not a mirror | the water film takes the surface's roughness, smooth only in hollows of the grain and in puddles (`_weather.slang`); broom marks and aggregate in `textures.concrete_apron` | `ground.py` | done 2026-12-07 |
 | cars, people, palms, lamps, wires, props | static pooled meshes, folded by material | `showcase.assets`, `flatten.py` | done; the people are not in the ray scene |
 | lettering | channel letters from glyph outlines | `scenegraph.lettering` | done |
 | camera paths | timed paths with look points | `viewer.camerapath` | done |

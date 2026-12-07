@@ -297,7 +297,7 @@ class FacadeKit:
             self._quads('reveal', face, u, v, w, np.broadcast_to(normal, (n, 3)), uv)
 
     def _sills(self, face: Face, style: WindowStyle, u0: np.ndarray, u1: np.ndarray, v0: np.ndarray) -> None:
-        """A sill under each window: a top that slopes out and a front."""
+        """A sill under each window: a flat top a little proud of the wall and its front."""
         u0, u1, v0 = (a.reshape(-1) for a in (u0, u1, v0))
         n = len(u0)
         a, b = u0 - 0.05, u1 + 0.05

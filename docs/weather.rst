@@ -92,7 +92,7 @@ pass (``shaders/slang/_weather.slang``). With ``w`` the larger of ``wetness``, t
 * A film of water lies over the surface as a dielectric layer, the clearcoat lobe of the material: a strength of
   ``0.5 w`` and the puddles' own 0.45. It gives the lamps their glints on wet ground and adds the environment's reflection. A material
   with a clearcoat of its own keeps it where it is stronger. The film's roughness is that of the surface's grain: ``0.05 + 0.3 r`` for a
-  surface of roughness ``r`` (0.32 for concrete at 0.9, 0.25 for asphalt at 0.66), never under 0.12, and the film's normal is the surface's own,
+  surface of roughness ``r`` (0.31 for concrete at 0.85, 0.21 for asphalt at 0.52), never under 0.12, and the film's normal is the surface's own,
   bumped by its normal map. The film's strength falls off as the surface turns from facing up to vertical (0.15 at a vertical wall) and is
   nil on a surface facing down, since water stays on what faces up and a canopy's underside is out of the rain. A thin film on rough concrete or asphalt therefore reflects a lamp or a neon tube as a soft, stretched smear that
   follows the grain and the broom marks, and not as a clean image.
