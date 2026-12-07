@@ -147,6 +147,12 @@ def test_a_signal_from_a_transform_moves_and_any_other_changes():
     assert changes.generation == count
     assert changes.take_moved() == [outer]
     assert changes.take_moved() == []
+    path = basenodes.PositionInterpolator(key=[0.0, 1.0], keyValue=[(0, 0, 0), (4, 0, 0)])
+    scene = basenodes.sceneGraph(children=[outer, path])
+    scene.addRoute(path, 'value_changed', outer, 'set_translation')
+    path.set_fraction = 0.5
+    assert changes.generation == count
+    assert changes.take_moved() == [outer]
     shape.appearance = basenodes.Appearance()
     assert changes.generation == count + 1
     outer.children.append(basenodes.Shape())
