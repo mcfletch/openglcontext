@@ -322,11 +322,12 @@ Limits:
 * A mirror (a planar reflection) takes none of it.
 * The filter spreads the light over surfaces of one plane for up to 12 pixels of the half-size target, so a gradient of
   the light finer than 24 pixels of the frame is smoothed.
+* A frame drawn while the ray scene is being built is left as it was, and its colour is not kept for the rays of the next: a light
+  whose shadow rays pass through geometry that is not built yet would be gathered as lit.
 * A frame with no frame before it (the first, a resize) traces every ray against the ray scene.
 * In a closed box whose walls all glow, the light settles to the radiance that every bounce adds up to (the glow over one less the
-  albedo) within 10 per cent. In a closed box lit only through a small opening the light a sunlit patch gives the rest of the box
-  settles to about ten times its radiosity, and the light of a wall that is removed fades over about a hundred frames.
-  ``tests/unit/test_vulkan_ray_gi.py`` holds both cases.
+  albedo) within 10 per cent, and in a closed box lit through a small opening it settles to within a factor of two of the box's
+  radiosity (``tests/unit/test_vulkan_ray_gi.py`` solves it for diffuse patches). The light of a wall that is removed fades over a few tens of frames.
 
 .. _gi-demo:
 

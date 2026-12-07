@@ -102,15 +102,21 @@ class WebGPURayGI:
         self._size = size
 
     def apply(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
-              model_view: np.ndarray, unjittered: np.ndarray, traced: TracedFrame, rays: int = 1, reach: float = DEFAULT_RANGE,
+              model_view: np.ndarray, unjittered: np.ndarray, traced: TracedFrame, complete: bool = True, rays: int = 1, reach: float = DEFAULT_RANGE,
               intensity: float = 1.0, number: int = 0, ambient_diffuse: Optional[Texture] = None) -> tuple[Texture, Texture]:
         """Record the bounce light: ``scene`` with it traced, and the image-based diffuse light it leaves uncovered.
 
         ``projection`` is what the frame was drawn with and ``model_view`` and ``unjittered`` the camera's world-to-eye and projection
-        matrices, in the row-vector convention, without jitter.  ``traced`` is what the rays are traced with, ``rays`` the number a
+        matrices, in the row-vector convention, without jitter.  ``traced`` is what the rays are traced with and ``complete`` whether the ray
+        scene holds everything the frame places: while it does not, what a hit is lit by is wrong (a light's shadow rays pass through what is
+        yet to be built), and the frame is left as it was with nothing accumulated.  ``rays`` is the number a
         traced pixel sends, ``reach`` how far in metres a ray looks for a surface, and ``intensity`` multiplies the light they gather.
         ``ambient_diffuse`` is the diffuse light to replace where it is not the G-buffer's.  Both textures answered are valid until the next call.
         """
+        if not complete:
+            self._filter.release()
+            self._gathered = None
+            return scene, ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
         size = gbuffer.size
         self._fit(size)
         current = self._hizs[self._hiz_index]

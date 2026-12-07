@@ -5758,9 +5758,10 @@ class WebGPUPass:
         if bounce and plan.traced_gi:
             if self._traced_bounce is None:
                 self._traced_bounce = webgpuraygi.WebGPURayGI(device, self._frame_history)
+            rays = self.scene_rays(device)
             corrected, probe_diffuse = self._traced_bounce.apply(
                 frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection, plan.model_view,
-                plan.projection, self.traced_frame(device, plan),
+                plan.projection, self.traced_frame(device, plan), not (rays.scene.pending or rays.waiting),
                 int(renderoptions.option_number(context, 'rayTracedGIRays')),
                 float(renderoptions.option_number(context, 'rayTracedGIRange')),
                 float(renderoptions.option_number(context, 'rayTracedGIIntensity')), number)
@@ -5803,6 +5804,11 @@ class WebGPUPass:
     def remember_frame(self, frame: Frame, plan: _Planned, shown: Optional[Texture]) -> None:
         """Keep the finished colour of the frame, ``shown`` being the HDR image before the bloom composite, for the passes of the next that read it."""
         if self._frame_history is not None and (plan.screen_space_options[1] or plan.screen_space_options[2]) and shown is not None:
+            rays = self._scene_rays
+            if plan.traced_gi and rays is not None and (rays.scene.pending or rays.waiting):
+                # A frame drawn while the ray scene is built was shadowed by part of it, and the rays of the next gather its colour.
+                self._frame_history.reset()
+                return
             self._frame_history.remember(frame, shown, np.asarray(plan.model_view, dtype=np.float64) @ np.asarray(plan.projection, dtype=np.float64))
 
     def encode_bloom(self, device: Device, frame: Frame, chain: _Bloom, color: Texture,
