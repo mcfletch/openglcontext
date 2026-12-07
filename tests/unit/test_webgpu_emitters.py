@@ -106,9 +106,17 @@ class TestRows:
         assert rows.shape == (1, lights.ROW_FLOATS)
         assert rows[0, lights.KIND] == 2
         assert rows[0, lights.POSITION].tolist() == pytest.approx([1.0, 0.0, -7.0])
-        assert rows[0, lights.ATTENUATION].tolist() == [0.0, 0.0, 1.0]
+        near = made.near[0]
+        assert rows[0, lights.ATTENUATION].tolist() == pytest.approx([near * near, -2.0 * near, 1.0], abs=1e-6) or near == 0.0
         assert rows[0, 22] == 1.0
         assert rows[0, 23] == pytest.approx(made.source[0])
+
+    def test_a_point_is_lit_from_its_distance_less_the_nearness_of_the_shape(self):
+        made = found(extents=(0.4, 1.0, 0.4))
+        assert made.near[0] == pytest.approx(emitters.NEAR * 0.4)
+        a, b, c = found(extents=(0.4, 1.0, 0.4)).rows(np.eye(4))[0, lights.ATTENUATION]
+        for distance in (1.0, 2.5):
+            assert 1.0 / (a + b * distance + c * distance * distance) == pytest.approx(1.0 / (distance - made.near[0]) ** 2)
 
     def test_the_rows_of_a_frame_without_traced_shadows_are_not_sampled(self):
         assert found().rows(np.eye(4), sampled=False)[0, 22] == 0.0

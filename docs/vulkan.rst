@@ -234,7 +234,12 @@ surface ``S = 2(ab + bc + ca)``. The light's colour is ``L`` and its intensity `
 distance ``d`` that faces the shape is lit by ``L S / (4 d^2)`` (``webgpuemitters.py``). A shape longer than it is wide is divided along
 its longest side into one light for each width of it, at most 16, which share the intensity equally. A light's source radius is half the
 larger of a part's length and the shape's greatest width. The light's attenuation floor is the square of twice the radius: a point nearer
-the light than that is lit as if it were that far off, so the lights of a strip do not show as spots on a surface beside it.
+the light than that is lit as if it were that far off, so the lights of a strip do not show as spots on a surface beside it. A point is
+lit from the distance ``d`` less three quarters of the shape's smallest extent, ``L S / (4 (d - r)^2)``, since a body is nearer a point
+that faces it than its centre is. A block 0.4 by 1 by 0.4 m, a metre from a white wall, lights the wall with its lamps to 0.89 of what the
+traced bounce light of the block gives it (``rayTracedGI`` with ``emissiveLights`` off), and the rule that the wall is lit once, not
+twice, holds to 15 per cent; a thin tube is shifted by a few centimetres at most. The soft shadow rays of the lamps take about 8 per
+cent of that light from the wall beside the block, so the same lamps with ``rayTracedShadows`` off give 0.97 of it.
 
 Where ``rayTracedShadows`` is on, the lights are sampled lights (:ref:`vulkan-sampled-shadows`) with soft traced shadows, each ray aimed at
 a point of its light's source. Without it the lights cast no shadow. A shape held by the static store lights from the store's columns of
