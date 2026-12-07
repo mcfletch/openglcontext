@@ -93,3 +93,20 @@ def test_the_far_box_is_wider_than_the_near_one_and_has_streaks_of_its_own():
 def test_a_dry_or_disabled_node_draws_no_streaks_in_either_box():
     assert webgpurain.streaks_drawn(Weather(rainIntensity=0.0)) == 0
     assert webgpurain.streaks_drawn(Weather(rainIntensity=1.0, enabled=False)) == 0
+
+
+def test_the_lights_that_light_the_rain_are_those_near_the_eye_and_not_the_first_to_be_listed():
+    far = [webgpuscene.LightRecord(kind=2, intensity=70.0, position=(0.0, 3.0, -200.0 - index)) for index in range(8)]
+    near = [webgpuscene.LightRecord(kind=2, intensity=70.0, position=(0.0, 3.0, -10.0 - index)) for index in range(3)]
+    chosen = webgpurain.lit_by(far + near)
+    assert len(chosen) == webgpurain.LIGHTS and all(each in chosen for each in near)
+    block = webgpurain.rain_block(frame(lights=far + near), Weather(rainIntensity=1.0), 0.0)
+    packed = [block[-96 * (webgpurain.LIGHTS - at):][:96] for at in range(webgpurain.LIGHTS)]
+    assert all(each.pack() in packed for each in near)
+
+
+def test_a_directional_light_always_lights_the_rain_and_fewer_lights_than_the_most_are_all_kept():
+    lamps = [webgpuscene.LightRecord(kind=2, intensity=70.0, position=(0.0, 3.0, -5.0)) for _ in range(12)]
+    sun = webgpuscene.LightRecord(kind=1, intensity=0.01)
+    assert sun in webgpurain.lit_by(lamps + [sun])
+    assert webgpurain.lit_by(lamps[:3]) == lamps[:3]
