@@ -31,6 +31,7 @@ float4 resolve_fragment(Screen input) : SV_Target {
     float3 n = view_normal_at(source);
     float z = eye_distance(depth);
     float roughness = surface.r;
+    if (ssr.traced.y < 0.5) return traced.Load(int3(pixel.x, limit.y - pixel.y, 0));
     float rough_share = clamp(roughness / max(ssr.params.x, 1e-3), 0.0, 1.0);
     float sigma = lerp(0.6, 2.2, rough_share);
     int reach = 2;

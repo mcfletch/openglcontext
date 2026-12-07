@@ -504,6 +504,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     float3 reflection = float3(0.0);
     float3 ibl_weight = float3(0.0);
     float reflection_roughness = roughness;
+    float3 reflection_normal = n;
     float fill = frame.ibl.z;
     if (ibl_mode() > 0.5) {
         float2 ab_table;
@@ -566,18 +567,21 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         ambient = ambient * coat_attenuation;
         reflection = reflection * coat_attenuation + coat_environment * coat_f * coat;
         // The reflection is one lobe of the two layers' light: the weight it is traced with is theirs together, and its roughness
-        // is theirs by the share each reflects, so that a mirror coat over a rough base is traced as the mirror it is.
+        // and normal are theirs by the share each reflects, so that a mirror coat over a rough, bumped base is traced as the
+        // smooth mirror it is.  The G-buffer's normal is the lobe's.
         float base_share = dot(ibl_weight * coat_attenuation, float3(0.2126, 0.7152, 0.0722));
         float coat_share = coat_f * coat;
         if (ibl_mode() > 0.5 || GBUFFER_ONLY == 2u || TRACED_TERMS != 0u) {
-            reflection_roughness = lerp(roughness, clamp(coat_roughness, 0.04, 1.0), coat_share / max(coat_share + base_share, 1e-4));
+            float coat_weight = coat_share / max(coat_share + base_share, 1e-4);
+            reflection_roughness = lerp(roughness, clamp(coat_roughness, 0.04, 1.0), coat_weight);
+            reflection_normal = normalize(lerp(n, n_coat, coat_weight));
             ibl_weight = ibl_weight * coat_attenuation + float3(coat_share);
         }
     }
 
     // The terms enter the colour multiplied by the exposure, which the screen-space passes take out of it.
     g_colour = albedo * (1.0 - metallic);
-    g_normal = encode_normal_octahedral(n);
+    g_normal = encode_normal_octahedral(reflection_normal);
     g_surface = float4(reflection_roughness, metallic, (mirror_slot > 0u ? 5.0 : 1.0) / 255.0,
                        clamp(dot(albedo, float3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
     g_diffuse = ambient * exposure;
