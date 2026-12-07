@@ -742,9 +742,16 @@ Where :py:attr:`Device.ray_queries` is true, a shader traces rays against a
 
 The slot is a ``BindingKind.ACCELERATION_STRUCTURE``. A geometry is built into
 what rays traverse once, and kept while the ``RayGeometry`` is; the scene is
-built again when ``set`` is given other placements, after which the bind groups
-naming it are made again. A build runs ahead of the next frame submitted, so
-``set`` does not wait for the graphics card. ``data`` is what a shader reads as the instance's
+built again when ``set`` is given other placements. A scene built over as many
+placements as it has room for (room is made for half as many again as the
+first ``set`` gives, and for 64 at least) is built in place, which leaves the
+bind groups naming it as they were: ``set`` answers ``False`` for it and
+``scene.version`` counts the change. ``set`` answers ``True`` where the scene is
+another structure, after which the bind groups naming it are made again. A
+``RayBlock`` of placements given as ``fixed`` beside the placements that move
+is made into instance records once and kept while the same block is given
+again, so a frame in which a few of many placements move works on those few.
+A build runs ahead of the next frame submitted, so ``set`` does not wait for the graphics card. ``data`` is what a shader reads as the instance's
 custom index, and ``mask`` (8 bits) says which rays meet the placement: those
 whose own mask shares a bit with it.
 
