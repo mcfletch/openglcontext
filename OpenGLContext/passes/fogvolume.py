@@ -108,7 +108,7 @@ class FogLights(NamedTuple):
 
 
 def fog_lights(rows: np.ndarray, headlight: bool, casting: int = 0, more: Optional[np.ndarray] = None) -> FogLights:
-    """The lights a medium is lit by: the strongest :data:`MAX_FOG_LIGHTS` of the frame's, except a headlight, which lights what is seen and not the air between.
+    """The lights a medium is lit by: the :data:`MAX_FOG_LIGHTS` that matter most to the eye (:func:`~OpenGLContext.passes.webgpulights.nearest_indices`), except a headlight, which lights what is seen and not the air between.
 
     ``rows`` are the frame's lamps in the light buffer's layout (``headlight`` saying whether the last is the headlight) and ``more`` the
     rows of the lights that follow them there, such as the emissive shapes'.  ``casting`` has a bit for each lamp with a ray of its own;
@@ -116,7 +116,7 @@ def fog_lights(rows: np.ndarray, headlight: bool, casting: int = 0, more: Option
     """
     lamps = rows[:-1] if headlight and len(rows) else rows
     pool = lamps if more is None or not len(more) else np.concatenate([lamps, more])
-    chosen = webgpulights.strongest_indices(pool, MAX_FOG_LIGHTS)
+    chosen = webgpulights.nearest_indices(pool, MAX_FOG_LIGHTS)
     origins = tuple(at if at < len(lamps) else NO_ORIGIN for at in chosen)
     casts = 0
     for place, (at, origin) in enumerate(zip(chosen, origins)):

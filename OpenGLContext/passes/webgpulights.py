@@ -24,7 +24,7 @@ import numpy as np
 from OpenGLContext.passes.webgpuscene import NO_TILES, LightRecord
 
 __all__ = ['CUTOFF', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows',
-           'importance', 'importances', 'reach', 'reaches', 'rows_of', 'strongest', 'strongest_indices', 'strongest_rows', 'view_lights']
+           'importance', 'importances', 'nearest_indices', 'reach', 'reaches', 'rows_of', 'strongest', 'strongest_indices', 'strongest_rows', 'view_lights']
 
 #: The side of a tile in pixels; ``TILE_SIZE`` in ``shaders/slang/_lit_frame.slang`` is the same.
 TILE = 32
@@ -102,6 +102,20 @@ def strongest_indices(rows: np.ndarray, count: int) -> list[int]:
     if len(rows) <= count:
         return list(range(len(rows)))
     ranked = np.lexsort((np.arange(len(rows)), -importances(rows), rows[:, KIND] != _KIND_DIRECTIONAL))
+    return sorted(ranked[:count].tolist())
+
+
+def nearest_indices(rows: np.ndarray, count: int, scale: float = 30.0) -> list[int]:
+    """The indices of the ``count`` lights of ``rows`` (eye space) that matter most to what the eye sees, in their own order.
+
+    A light is ranked by its importance over ``1 + (d / scale)^2`` for its distance ``d`` from the eye, so a bright light far away
+    gives way to a dimmer one beside the camera; directional lights count as the most.
+    """
+    if len(rows) <= count:
+        return list(range(len(rows)))
+    distance = np.linalg.norm(rows[:, POSITION].astype(np.float64), axis=1)
+    weight = importances(rows) / (1.0 + (distance / max(scale, 1e-6)) ** 2)
+    ranked = np.lexsort((np.arange(len(rows)), -weight, rows[:, KIND] != _KIND_DIRECTIONAL))
     return sorted(ranked[:count].tolist())
 
 

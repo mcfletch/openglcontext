@@ -86,6 +86,18 @@ class TestTheLights:
         assert found.origins == tuple(range(24, 40))
         assert found.rows[:, webgpulights.INTENSITY].tolist() == pytest.approx([each.intensity for each in records[24:]])
 
+    def test_a_dimmer_light_by_the_eye_outranks_a_bright_one_far_off(self):
+        near = [webgpuscene.LightRecord(kind=2, intensity=10.0, position=(0.0, 0.0, -3.0 - index)) for index in range(16)]
+        far = webgpuscene.LightRecord(kind=2, intensity=400.0, position=(0.0, 0.0, -900.0))
+        found = fogvolume.fog_lights(lamp_rows(*near, far), headlight=False)
+        assert found.origins == tuple(range(16))
+
+    def test_a_directional_light_is_always_kept(self):
+        lamps = [webgpuscene.LightRecord(kind=2, intensity=10.0, position=(0.0, 0.0, -3.0)) for _ in range(20)]
+        sun = webgpuscene.LightRecord(kind=1, intensity=0.01)
+        found = fogvolume.fog_lights(lamp_rows(*lamps, sun), headlight=False)
+        assert 20 in found.origins
+
     def test_the_lights_after_the_lamps_are_lamps_of_no_place(self):
         more = lamp_rows(webgpuscene.LightRecord(kind=2, intensity=50.0))
         found = fogvolume.fog_lights(lamp_rows(webgpuscene.LightRecord(kind=1)), False, 0, more)
