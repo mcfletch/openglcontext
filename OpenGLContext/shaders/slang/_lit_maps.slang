@@ -50,6 +50,7 @@ static const uint FIRST_EXTENSION_CHANNEL = 6u;
 
 // The layer of extension map `which` in `extension_maps`, or -1 where the material has none.
 int ext_layer(uint which) {
+    if (omitted(OMIT_EXTENSION_MAPS)) return -1;
     uint word = mapping.layers.x;
     if (which >= 12u) {
         word = mapping.layers.w;

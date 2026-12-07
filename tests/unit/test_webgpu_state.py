@@ -4,11 +4,12 @@ import numpy as np
 import pytest
 from vrml.x3d import nodes as x3dnodes
 
-from OpenGLContext.passes import webgpuscene, webgpustate
+from OpenGLContext.passes import webgpumaterial, webgpuscene, webgpustate
 from OpenGLContext.render import slang
 from OpenGLContext.scenegraph import basenodes, meshgeometry
 from OpenGLContext.scenegraph.billboard import UNTURNED, Billboard
 from OpenGLContext.scenegraph.fog import FOG_LINEAR, LocalFog
+from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_scenes as scenes
@@ -338,6 +339,14 @@ class TestPipelinesAreMadeForWhatTheirDrawsRead:
     """A lit pipeline compiles out the state reads, the planes, the zones and the mirror that none of its draws has."""
 
     def lit_features(self, children, **definition):
+        return {each & webgpustate.STATE_FEATURES for each in self.lit_constants(children, **definition)}
+
+    def lit_omissions(self, children, **definition):
+        """The parts of the lit surface each lit pipeline of the scene keeps, as sets of the names in ``webgpumaterial.OMISSIONS``."""
+        return {frozenset(name for name, bit in webgpumaterial.OMISSIONS.items() if not each & bit)
+                for each in self.lit_constants(children, **definition)}
+
+    def lit_constants(self, children, **definition):
         from OpenGLContext.passes.renderpass import webgpu_pass
 
         with scene_context(children, size=SIZE, api='webgpu', ibl='off', **definition) as context:
@@ -353,8 +362,8 @@ class TestPipelinesAreMadeForWhatTheirDrawsRead:
             device.create_pipeline = record
             webgpu_pass(context)._pipelines.clear()
             drawn_image(context)
-        return {description.constants['FEATURES'] for description in made
-                if entry_of(description, ShaderStage.FRAGMENT) in ('fragment_main', 'fragment_instanced')}
+        return [int(description.constants['FEATURES']) for description in made
+                if entry_of(description, ShaderStage.FRAGMENT) in ('fragment_main', 'fragment_instanced')]
 
     def test_a_plain_scene_is_drawn_with_none(self):
         assert self.lit_features([seen_from_six(), emissive_ball()]) == {0}
@@ -367,6 +376,40 @@ class TestPipelinesAreMadeForWhatTheirDrawsRead:
     def test_a_local_fog_reads_the_state_alone(self):
         group = basenodes.Group(children=[LocalFog(color=(1, 0, 0), visibilityRange=9.0), emissive_ball()])
         assert self.lit_features([seen_from_six(), group]) == {webgpustate.READS_STATE}
+
+    def test_a_pbr_material_without_extensions_is_drawn_with_every_part_left_out(self):
+        ball = basenodes.Shape(appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.5, 0.2, 0.1))), geometry=basenodes.Sphere())
+        assert self.lit_omissions([seen_from_six(), ball]) == {frozenset()}
+
+    def test_a_clearcoat_keeps_its_part_and_a_plain_material_beside_it_does_not(self):
+        def ball(**fields):
+            return basenodes.Shape(appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.5, 0.2, 0.1), **fields)),
+                                   geometry=basenodes.Sphere())
+
+        found = self.lit_omissions([seen_from_six(), ball(), basenodes.Transform(translation=(0, 3, 0), children=[ball(clearcoat=0.6)])])
+        assert found == {frozenset(), frozenset({'coat'})}
+
+    def test_a_material_lit_by_x3ds_rules_keeps_the_documents_part(self):
+        assert self.lit_omissions([seen_from_six(), emissive_ball()], lighting='x3d') == {frozenset({'document'})}
+
+    def test_leaving_the_unused_parts_out_changes_no_pixel(self, monkeypatch):
+        def ball(x, **fields):
+            return basenodes.Transform(translation=(x, 0, 0), children=[basenodes.Shape(
+                appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.6, 0.3, 0.2), roughness=0.4, **fields)),
+                geometry=basenodes.Sphere(radius=0.8))])
+
+        def scene():
+            return [basenodes.Viewpoint(position=(0, 0, 6), fieldOfView=0.8), basenodes.DirectionalLight(direction=(-1, -1, -1), intensity=1.5),
+                    basenodes.PointLight(location=(1, 2, 3), intensity=2.0, color=(0.4, 0.5, 1.0)),
+                    ball(-1.8), ball(0.0, clearcoat=0.8), ball(1.8, sheenColor=(0.5, 0.2, 0.2), sheenRoughness=0.5)]
+
+        with scene_context(scene(), size=(96, 96), api='webgpu', ibl='off') as context:
+            lean = drawn_image(context).astype(int)
+        monkeypatch.setattr(webgpumaterial, 'omissions', lambda mapping: 0)
+        with scene_context(scene(), size=(96, 96), api='webgpu', ibl='off') as context:
+            full = drawn_image(context).astype(int)
+        assert lean.std() > 10, 'the balls are in the picture'
+        assert np.abs(lean - full).max() <= 1
 
     def test_an_instanced_draw_reads_what_any_of_its_shapes_does(self):
         clipped = basenodes.Group(children=[x3dnodes.ClipPlane(plane=(1, 0, 0, 5)), emissive_ball(0.2)])

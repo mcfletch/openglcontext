@@ -1,5 +1,5 @@
 // The shadows of a view traced after its prepass and ahead of its colour passes (passes/webgpurayshadows.py): a ray from
-// each surface the prepass drew to each of the first four lights that cast, a channel a light in the order of their bits.
+// each surface the prepass drew to each of the first four lights that cast and reach it, a channel a light in the order of their bits.
 // The prepass holds depth alone, so a surface's normal is its triangle's, from the depth about it, turned toward the eye.
 // The lit surface reads the mask where it would trace (_lit_rays.slang), so a surface traces once however often its
 // pixel is drawn over.
@@ -42,7 +42,15 @@ float4 mask_fragment(Screen input) : SV_Target {
     uint channel = 0u;
     for (uint index = 0u; index < 32u && channel < MASKED_LIGHTS; index++) {
         if ((ray_shadows.casting.x & (1u << index)) == 0u) continue;
-        lit[channel] = ray_to_light(light_list[frame.light_info.x + index], frame.eye_to_world, p, n, lift, ray_shadows.reach.y);
+        Light light = light_list[frame.light_info.x + index];
+        // A light whose attenuation at the surface is zero is not traced, since the lit surface weighs its shadow by that attenuation.  The
+        // attenuation is taken at a point a tenth of the way to the light, because the position found from the depth differs from the
+        // surface's own, so that a surface just outside the light's reach keeps its ray.
+        float3 toward;
+        float3 nearer = light.position.xyz + (p - light.position.xyz) * 0.9;
+        if (int(light.kind.x + 0.5) == 1 || light_attenuation(light, nearer, toward) > 0.0) {
+            lit[channel] = ray_to_light(light, frame.eye_to_world, p, n, lift, ray_shadows.reach.y);
+        }
         channel += 1u;
     }
     return lit;

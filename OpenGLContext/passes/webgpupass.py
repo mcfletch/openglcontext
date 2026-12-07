@@ -5503,13 +5503,15 @@ class WebGPUPass:
 
     # -- drawing ------------------------------------------------------------
     def pipeline(self, device: Device, system: Any, draw: _Draw) -> Pipeline:
+        # The parts of the lit surface the draw's material has no use for are left out of its fragment stage.
+        omitted = webgpumaterial.omissions(draw.mapping) if draw.kind == 'mesh' and draw.mapping is not None and not draw.wire else 0
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
                getattr(draw.mesh, 'stream_normals', None) is not None,
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
                self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed, self._sighting, draw.tabled,
                self._depth_only and draw.run_key is not None and not draw.cutout, self._depth_only, self._primed and draw.prepassed, self._lit_gbuffer,
-               self._weathered, self._selecting and draw.prepassed)
+               self._weathered, self._selecting and draw.prepassed, omitted)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -5607,7 +5609,8 @@ class WebGPUPass:
                 # The light the scattering draws take in, and their distance, into the 32-bit buffer.
                 entries = (entries[0], 'fragment_instanced_scatter' if draw.instanced else 'fragment_scatter')
                 blend, color, depth_format = None, webgpuscatter.COLOR_FORMAT, webgpuscatter.DEPTH_FORMAT
-            constants: dict[str, float] = {'FEATURES': float(draw.features)} if lit or (draw.kind in ('line', 'point') and not draw.pick) else {}
+            constants: dict[str, float] = (
+                {'FEATURES': float(draw.features | (omitted if lit else 0))} if lit or (draw.kind in ('line', 'point') and not draw.pick) else {})
             if lit and self._weathered:
                 constants['WEATHER'] = 1.0
             if self._masking and draw.prepassed:
