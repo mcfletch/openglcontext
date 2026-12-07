@@ -379,6 +379,6 @@ def test_a_wall_beside_a_neon_strip_is_as_bright_with_its_lamps_as_with_the_boun
     alone = drawn(neon_and_wall(), emissiveLights=False)[40:100, 120:160].mean()
     with_lamps = drawn(neon_and_wall(), emissiveLights=True)[40:100, 120:160].mean()
     assert alone > plain + 8.0 and with_lamps > plain + 8.0, (plain, alone, with_lamps)
-    # Lit twice the wall would be about twice as bright with the lamps.  The strip is a box a metre from the wall, which its lamps (points
-    # of the intensity a body of its area gives) light a little less than the rays that hit the box itself do.
-    assert 0.6 * alone < with_lamps < 1.3 * alone, (alone, with_lamps)
+    # Lit twice the wall would be about twice as bright with the lamps.  The strip is a box a metre from the wall, which its lamps light
+    # as the rays that hit the box itself do, to the 15 per cent of the rule.
+    assert 0.85 * alone < with_lamps < 1.15 * alone, (alone, with_lamps)

@@ -13,7 +13,8 @@ irradiance there with the cosine terms averaged.  A shape much longer than it is
 :data:`MAX_PARTS` lights of an equal share each, so that a strip is lit along its length.  Each light's source radius, which a
 sampled shadow ray is aimed within, is half the larger of a part's length and the shape's greatest cross-section; the attenuation
 floor is the square of twice that radius, so a point nearer a light than its part is long is lit as if it were that far off, which keeps
-the lights of a strip from showing as spots on a surface beside it.
+the lights of a strip from showing as spots on a surface beside it.  A point is lit from the distance ``d`` less :data:`NEAR` of the shape's smallest
+extent (the attenuation is ``1 / (d - r)^2``), because a body is nearer a point that faces it than its centre is.
 
 Everything here is NumPy over columns and names no device.
 """
@@ -28,17 +29,24 @@ import numpy as np
 from OpenGLContext.passes.webgpulights import (
     AMBIENT, ATTENUATION, COLOUR, FLOOR, INTENSITY, KIND, POSITION, RADIUS, RANGE, ROW_FLOATS)
 
-__all__ = ['CUTOFF', 'MAX_PARTS', 'THRESHOLD', 'Emitters', 'emitters_of', 'joined']
+__all__ = ['CUTOFF', 'MAX_PARTS', 'NEAR', 'RANGE_RATIO', 'THRESHOLD', 'Emitters', 'emitters_of', 'joined']
 
 #: The emissive channel, in linear radiance, at which a shape lights its surroundings unless the definition's ``emissiveLightThreshold`` says otherwise.
 THRESHOLD = 1.0
 #: The lights a shape is split into along its longest side at most.
 MAX_PARTS = 16
+#: How far a lamp is taken to sit inside its shape's surface, as a share of the shape's smallest extent: a point that faces a body is lit
+#: from nearer than its centre.  The share is the one at which the lamps of a block a metre from a wall light it as the traced bounce light
+#: of the block does (0.89 of it in ``tests/unit/test_vulkan_ray_gi.py``).
+NEAR = 0.75
 #: The columns of a row that are not in webgpulights' names.
 #: The radiance, in the units of a light's intensity, under which an emissive light is taken to reach nothing: a light of a large
 #: shape would otherwise list itself in every tile of a view that shows it, however far off, and a scene of hundreds of glowing shapes
 #: shades each pixel by all of them.  A level of 8-bit colour is 1/255 of a unit of radiance.
 CUTOFF = 1.0 / 128.0
+#: A light's range, which fades its radiance to nothing at that distance and is how far the tiles list it, as a multiple of the distance at which
+#: the radiance falls to :data:`CUTOFF`: the fade (``1 - (d / range) ** 4``) then leaves a light within 3 per cent of its radiance at half that distance.
+RANGE_RATIO = 1.25
 _SPOT = slice(20, 24)
 _POINT = 2.0
 
@@ -53,6 +61,8 @@ class Emitters:
     intensity: np.ndarray
     #: The radius of each light's source in world units.
     source: np.ndarray
+    #: How far the light sits inside its shape's surface toward a point that faces it, in world units: :data:`NEAR` of the shape's smallest extent.
+    near: Optional[np.ndarray] = None
 
     def __len__(self) -> int:
         return len(self.intensity)
@@ -72,9 +82,12 @@ class Emitters:
         rows[:, AMBIENT] = 0.0
         rows[:, POSITION] = (np.concatenate([self.position, np.ones((len(self), 1))], axis=1) @ view)[:, :3]
         rows[:, 12:15] = (0.0, 0.0, -1.0)
-        rows[:, ATTENUATION] = (0.0, 0.0, 1.0)
-        # the distance at which the light's radiance falls to CUTOFF, from the centre of its source: the reach its tiles are listed by
-        rows[:, RANGE] = np.sqrt(np.maximum(self.colour.max(axis=1) * rows[:, INTENSITY], 0.0) / CUTOFF)
+        # The distance a point is lit from is that to the shape's surface and not to its middle, a body being nearer than its centre: (d - r)^2.
+        near = np.zeros(len(self)) if self.near is None else np.asarray(self.near, dtype=np.float64) * scale
+        rows[:, ATTENUATION] = np.column_stack([near * near, -2.0 * near, np.ones(len(self))])
+        # the distance at which the radiance falls to CUTOFF is that of a point source from the surface the light is measured to plus the
+        # distance to that surface, and the range is a multiple of it
+        rows[:, RANGE] = RANGE_RATIO * (near + np.sqrt(np.maximum(self.colour.max(axis=1) * rows[:, INTENSITY], 0.0) / CUTOFF))
         rows[:, _SPOT] = np.column_stack([np.full(len(self), 1.57), np.full(len(self), 0.785), np.full(len(self), 1.0 if sampled else 0.0),
                                           self.source * scale])
         return rows
@@ -88,7 +101,8 @@ def joined(*parts: Optional[Emitters]) -> Optional[Emitters]:
     if len(held) == 1:
         return held[0]
     return Emitters(np.concatenate([each.position for each in held]), np.concatenate([each.colour for each in held]),
-                    np.concatenate([each.intensity for each in held]), np.concatenate([each.source for each in held]))
+                    np.concatenate([each.intensity for each in held]), np.concatenate([each.source for each in held]),
+                    np.concatenate([np.zeros(len(each)) if each.near is None else each.near for each in held]))
 
 
 def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emissive: np.ndarray,
@@ -124,4 +138,5 @@ def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emi
     direction = axes[rows, longest]
     position = place[shape_of] + direction[shape_of] * (0.5 * length[shape_of] * along)[:, None]
     source = 0.5 * np.maximum(length[shape_of] / parts[shape_of], cross[shape_of])
-    return Emitters(position, colour[shape_of], area[shape_of] / (4.0 * parts[shape_of]), np.maximum(source, 1e-3))
+    near = NEAR * full.min(axis=1)
+    return Emitters(position, colour[shape_of], area[shape_of] / (4.0 * parts[shape_of]), np.maximum(source, 1e-3), near[shape_of])

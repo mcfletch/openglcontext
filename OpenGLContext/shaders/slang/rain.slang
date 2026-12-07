@@ -6,7 +6,9 @@
 #include "_frame.slang"
 #include "_layer_display.slang"
 
-static const uint RAIN_LIGHTS = 8u;
+// The most lights of its tile's list a streak is lit by: the list orders the lights that reach everything first and the others by their
+// strength, so the cap leaves out the weakest.
+static const uint RAIN_LIGHTS = 16u;
 // How much of a streak's light shows at the centre of its width, and the distances from the eye over which a near streak fades in.
 static const float RAIN_OPACITY = 0.45;
 static const float2 RAIN_NEAR = float2(0.4, 2.5);
@@ -29,10 +31,14 @@ struct Rain {
     // x: half the side of the far box in metres, y: how many streaks it has (they follow the near box's in the instance count), z: the
     // least length of a streak in pixels, w: the least share of its light a thickened streak keeps
     float4 far;
-    Light lights[8];
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Rain> rain;
+// The view's frame block, its lights and their tile lists (passes/webgpulights.py), which the lit surfaces are shaded by.
+[[vk::binding(0, 1)]] ConstantBuffer<Frame> frame;
+[[vk::binding(1, 1)]] StructuredBuffer<Light> light_list;
+[[vk::binding(2, 1)]] StructuredBuffer<uint> tile_lists;
+#include "_light_walk.slang"
 
 struct RainOutput {
     float4 clip : SV_Position;
@@ -55,13 +61,18 @@ float rain_random(uint drop, uint which) {
     return float(rain_hash(drop * 0x9e3779b1u + which * 0x85ebca6bu + 0x1234567u) & 0xffffffu) / 16777216.0;
 }
 
-// The light a streak at `eye` scatters toward the eye: the sky's, and each light's by its distance and cone, forward scattering where the
-// light is behind the streak.
+// The light a streak at `eye` scatters toward the eye: the sky's, and by their distance and cone those of the lights of the tile the
+// streak is in, forward scattering where the light is behind the streak.  The lights are the lit surfaces': the scene's and the glowing
+// shapes' (emissiveLights).
 float3 rain_light(float3 eye) {
     float3 total = rain.view.yzw;
     float3 seen = normalize(eye);
-    for (uint i = 0u; i < RAIN_LIGHTS; i++) {
-        Light light = rain.lights[i];
+    float4 clip = mul(rain.clip, float4(eye, 1.0));
+    float2 ndc = clip.xy / max(clip.w, 1e-4);
+    float2 pixel = frame.area.xy + float2(ndc.x * 0.5 + 0.5, 0.5 - 0.5 * ndc.y) * frame.area.zw;
+    LightWalk walk = walk_lights(pixel);
+    for (uint k = 0u; k < min(walk.count, RAIN_LIGHTS); k++) {
+        Light light = view_light(walk_index(walk, k));
         if (int(light.kind.x + 0.5) == 0) continue;
         float3 l;
         float attenuation = light_attenuation(light, eye, l);

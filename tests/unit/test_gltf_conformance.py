@@ -86,9 +86,9 @@ TOLERANCES = {
 #: baseline's, and how it is shaded is not.
 VULKAN_TOLERANCES = {
     'PrimitiveModeNormalsTest': (
-        8.0,
-        'the points and lines of a mesh are drawn on Vulkan where desktop GL draws them, in their vertex colours and not lit by their '
-        'normals; the discs and strokes are where the baseline has them and their shading differs.'
+        6.5,
+        'the points and lines of a mesh with normals are lit on Vulkan by the frame\'s lights and the analytic sky, where desktop GL lights them '
+        'with the environment probe, and those of a mesh with none are in their vertex colours; the discs and strokes are where the baseline has them.'
     ),
 }
 

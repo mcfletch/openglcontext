@@ -52,6 +52,8 @@ class TracedFrame(NamedTuple):
     #: The frame's light buffer, and the number the choice of the lights a hit is lit by is made with.
     lights: Buffer
     seed: int = 0
+    #: The tile lists of the views' lights (:mod:`~OpenGLContext.passes.webgpulights`), which the frame block's ``light_info`` places; water reads them.
+    tiles: Optional[Buffer] = None
 
 
 def view_block(model_view: np.ndarray, projection: np.ndarray, traced_height: int, casting: int, seed: int = 0) -> bytes:
