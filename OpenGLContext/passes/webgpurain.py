@@ -7,7 +7,6 @@ off or the node's rain is none.
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
@@ -52,20 +51,18 @@ def shown_streaks(weather: Any) -> int:
     return int(weather.streaks) if weather.enabled else 0
 
 
-def lit_by(lights: Sequence[webgpuscene.LightRecord], count: int = LIGHTS) -> list[webgpuscene.LightRecord]:
-    """The ``count`` of the frame's ``lights`` (eye space) that light the rain: those that matter most to the part of the world about the eye, in their own order.
+def lit_by(rows: np.ndarray, count: int = LIGHTS) -> list[webgpuscene.LightRecord]:
+    """The ``count`` of the lamps ``rows`` (a light buffer's, eye space) that light the rain, as records: those that matter most to the part of the world about the eye, in their own order.
 
     A light is ranked by its importance (its brightest channel times its intensity) over ``1 + (d / LIGHT_SCALE) ** 2`` for its distance ``d``
     from the eye, and a directional light counts as the most.
     """
-    lights = list(lights)
-    if len(lights) <= count:
-        return lights
-    rows = webgpulights.rows_of(lights)
+    if len(rows) <= count:
+        return [webgpuscene.LightRecord.from_row(row) for row in rows]
     distance = np.linalg.norm(rows[:, webgpulights.POSITION].astype(np.float64), axis=1)
     weight = webgpulights.importances(rows) / (1.0 + (distance / LIGHT_SCALE) ** 2)
     ranked = np.lexsort((np.arange(len(rows)), -weight, rows[:, webgpulights.KIND] != 1))
-    return [lights[at] for at in sorted(ranked[:count].tolist())]
+    return [webgpuscene.LightRecord.from_row(rows[at]) for at in sorted(ranked[:count].tolist())]
 
 
 def streaks_drawn(weather: Any) -> int:
@@ -108,7 +105,7 @@ def rain_block(frame: NodeFrame, weather: Any, clock: float) -> bytes:
     rows[4] = (2.0 / (max(float(np.asarray(frame.projection)[1, 1]), 1e-6) * max(frame.size[1], 1)), *SKY_LIGHT)
     near = float(max(float(weather.rainRadius), 1.0))
     far = np.array([(near * FAR_RATIO, shown_streaks(weather) * FAR_SHARE, LEAST_LENGTH_PIXELS, LEAST_SHARE)], np.float32)
-    lights = lit_by(frame.lights)
+    lights = lit_by(frame.lamps if frame.lamps is not None else webgpulights.rows_of(list(frame.lights)))
     packed = b''.join(light.pack() for light in lights).ljust(LIGHTS * 96, b'\0')
     return (webgpuscene.matrix_bytes(view) + webgpuscene.matrix_bytes(frame.clip) + rows.tobytes() + _display(frame) + far.tobytes() + packed)[:RAIN_BYTES]
 

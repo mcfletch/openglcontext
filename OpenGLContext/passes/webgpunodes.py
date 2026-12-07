@@ -129,6 +129,9 @@ class NodeFrame:
     fog_bound: bool = False
     #: Whether the context has the ``weather`` option on, which a ``Weather`` node draws its rain by.
     weather: bool = False
+    #: Every lamp of the frame as rows of the light buffer in eye space, which a layer that picks the lights nearest the eye chooses from; None
+    #: where the frame gives only ``lights``.
+    lamps: Optional[np.ndarray] = None
     _planes: Optional[np.ndarray] = None
 
     def frustum_planes(self) -> np.ndarray:

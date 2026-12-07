@@ -2526,7 +2526,7 @@ class WebGPUPass:
             size if resolved_at is None else resolved_at, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=webgpulights.strongest_rows(lights, webgpuscene.LAYER_LIGHTS),
             window_height=target_size[1],
             origin=(0, 0) if part is None else (int(part.rect[0]), int(part.rect[1])), scopes=self._scopes, clips=self._clips, view=None if part is None else part.view,
-            fog_bound=binding.current_path([p for _n, p in walked.fogs]) is not None, weather=self._weathered)
+            fog_bound=binding.current_path([p for _n, p in walked.fogs]) is not None, weather=self._weathered, lamps=lights)
         layered = self.node_draws(device, node_frame) if node_frame is not None else []
         solid = sky_draws + opaque + [each for each in layered if not each.blended]
         blended.extend(each for each in layered if each.blended)
