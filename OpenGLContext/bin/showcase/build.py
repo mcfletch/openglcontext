@@ -18,6 +18,8 @@ from OpenGLContext.scenegraph.surfaces import Geometry
 __all__ = ['Kit', 'bar', 'screen', 'disc', 'grid_surface', 'profile_strip', 'ring', 'static_shape', 'torus_tread', 'tube', 'turned', 'placed_at']
 
 Vec = Sequence[float]
+#: The emissive colour, in linear radiance, from which a shape is a light.
+EMISSIVE_LIGHT = 3.0
 
 
 def static_shape(geometry: Geometry, material: Any, *, cast_shadow: bool = True, name: str | None = None) -> Any:
@@ -284,11 +286,20 @@ class Kit:
         self._parts: list[tuple[Any, list[Geometry]]] = []
 
     def add(self, material: Any, *geometries: Geometry) -> None:
-        for held, parts in self._parts:
-            if held is material:
-                parts.extend(geometries)
-                return
+        """Gather ``geometries``.  A glowing material's pieces added by one call are a shape of their own, so that each is a light
+        (``emissiveLights`` lights the box of a shape); other materials' pieces are merged with those of the same material."""
+        if not self._glows(material):
+            for held, parts in self._parts:
+                if held is material:
+                    parts.extend(geometries)
+                    return
         self._parts.append((material, list(geometries)))
+
+    @staticmethod
+    def _glows(material: Any) -> bool:
+        strength = getattr(material, 'emissiveStrength', 0.0)
+        colour = getattr(material, 'emissiveColor', (0.0, 0.0, 0.0))
+        return float(max(colour)) * float(strength) >= EMISSIVE_LIGHT
 
     def count(self) -> int:
         """The number of pieces gathered."""

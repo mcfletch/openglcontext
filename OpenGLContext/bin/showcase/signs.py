@@ -135,7 +135,7 @@ class Signs:
         # two spot lights from below wash the tyre
         for dx in (-1.6, 1.6):
             self.lights.append(basenodes.SpotLight(
-                location=(cx + dx, cy - major - 1.3, cz + 3.0), direction=(-dx * 0.08, 0.8, -0.6), color=(1.0, 0.9, 0.78), intensity=140.0,
+                location=(cx + dx, cy - major - 1.3, cz + 3.0), direction=(-dx * 0.08, 0.8, -0.6), color=(1.0, 0.9, 0.78), intensity=260.0,
                 radius=16.0, cutOffAngle=0.5, beamWidth=0.3, attenuation=(1.0, 0.0, 0.04), shadows=False))
         # a bracket frame behind the tyre to the mast head: two arms and a hoop
         x, y, z = self.at
