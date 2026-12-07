@@ -235,7 +235,7 @@ What is in it
 * 150 blocks lie between the towers and the site, and a row of mid-rise buildings with lit shopfronts stands behind the station. They are built as geometry
   (:ref:`facades`): five kinds (tenement and warehouse in brick, office in concrete, flats in render, glazed in curtain wall), each with its own windows,
   walls of brick or concrete or glass, reveals, sills and frames, a lit room behind each lit window (a lamp, a television, curtains, a blind, shelves, an office), balconies,
-  fire escapes, a set-back above six storeys and roof plant. Within 170 m of the site a block has rooms, to 270 m back walls only, and beyond flat pictures.
+  fire escapes, a set-back above six storeys and roof plant. Within 140 m of the site a face has rooms behind its windows, to 230 m a back wall behind each lit window, and beyond that flat pictures; a face that looks away from the site is flat at any distance.
   The rooms glow under the emissive threshold and light nothing.
 * Cars, people, palms, lamps, poles with wires, traffic lights, a shelter and the rest are the assets above, placed by
   ``Showcase._populate``; two cars drive the road on ``TimeSensor`` and ``PositionInterpolator`` routes.
@@ -301,6 +301,13 @@ card's time for the frame with all the features is 56.0 ms: the lit pass 22.3, t
 the sampled shadows 3.1, the selection of the lights each 2 by 2 pixels are lit by 1.0 and the tile lists of the lights 0.2 (:ref:`vulkan-light-selection`);
 the frame is bound by the graphics card, with 25 ms of CPU. The scene does not reach 60 frames a second at this size. With the emissive lights, fog, rays,
 weather and global illumination off the frame is CPU-bound: the pass records about 200 draws in 80 render passes a frame.
+
+The skyline of :ref:`facades` and the wet film that takes the surface's roughness (:ref:`weather-wet`) change the frame on the crane path with
+global illumination on (``--gi``), at 3840 by 2160 from 1920 by 1080 on the same card. The mean frame is 37.0 ms (27.0 frames a second) with the skyline as
+textured boxes and 40.4 ms (24.8) with the built skyline; the card's time for the frame is 35.9 and 39.7 ms. A skyline built with one quad for each window
+and no depth is 38.0 ms, so the 260,000 triangles of the rooms, reveals and frames cost 1.7 ms, in the depth and lit passes. The other 2.1 ms is
+the lit pass over the windows' and the film's shading (13.1 to 14.3 ms) and the traced reflections, whose rays spread as the film's roughness rises
+(8.2 to 9.8 ms). ``Skyline.NEAR`` and ``Skyline.FAR`` (140 and 230 m) set how far from the site a face has rooms and back walls.
 
 What each part costs
 ~~~~~~~~~~~~~~~~~~~~
