@@ -109,7 +109,7 @@ class TestTheViewerTakesIt:
     def test_the_window_names_the_api(self):
         options = view.parse_args([MODEL, '--api', 'gles', '--size', '640x480'])
         assert options.window() == {
-            'size': (640, 480), 'fullscreen': False, 'api': 'gles'}
+            'size': (640, 480), 'sizeInPixels': True, 'fullscreen': False, 'api': 'gles'}
 
     def test_a_webgpu_window_is_the_glfw_presenting_one(self):
         options = view.parse_args([MODEL, '--api', 'webgpu', '--size', '640x480'])
@@ -123,7 +123,7 @@ class TestTheViewerTakesIt:
     @pytest.mark.usefixtures('api_unnamed')
     def test_without_the_option_the_window_is_what_it_was(self):
         options = view.parse_args([MODEL, '--size', '640x480'])
-        assert options.window() == {'size': (640, 480), 'fullscreen': False}
+        assert options.window() == {'size': (640, 480), 'sizeInPixels': True, 'fullscreen': False}
 
     def test_the_options_reach_the_context(self, monkeypatch):
         seen = {}
@@ -131,7 +131,7 @@ class TestTheViewerTakesIt:
         monkeypatch.setattr(view.TestContext, 'ContextMainLoop',
                             classmethod(lambda _cls, **window: seen.update(window)))
         view.main([MODEL, '--api', 'gles', '--size', '640x480'])
-        assert seen == {'size': (640, 480), 'fullscreen': False, 'api': 'gles'}
+        assert seen == {'size': (640, 480), 'sizeInPixels': True, 'fullscreen': False, 'api': 'gles'}
 
     def test_the_render_environment_carries_it_to_every_thread(self, monkeypatch):
         from OpenGLContext.viewer.environment import apply_render_env

@@ -30,6 +30,9 @@ class FakeGLFW:
         self.created = []
         self.callbacks = {}
         self.framebuffer = (32, 24)
+        #: When set, the display's scale: a window's framebuffer is its size times it, and the primary monitor reports it.
+        self.scale = None
+        self.window_size = (0, 0)
         self.destroyed = []
         self.terminated = False
         self.closing = False
@@ -50,10 +53,20 @@ class FakeGLFW:
         self.hints.append((hint, value))
 
     def get_primary_monitor(self):
-        return None
+        return None if self.scale is None else 'the-monitor'
+
+    def get_monitor_content_scale(self, monitor):
+        return (self.scale, self.scale)
+
+    def get_window_size(self, window):
+        return self.window_size
+
+    def set_window_size(self, window, width, height):
+        self.window_size = (width, height)
 
     def create_window(self, width, height, title, monitor, share):
         self.created.append((width, height, title))
+        self.window_size = (width, height)
         return 'the-window'
 
     def destroy_window(self, window):
@@ -61,7 +74,9 @@ class FakeGLFW:
         self.destroyed.append(window)
 
     def get_framebuffer_size(self, window):
-        return self.framebuffer
+        if self.scale is None:
+            return self.framebuffer
+        return (round(self.window_size[0] * self.scale), round(self.window_size[1] * self.scale))
 
     def window_should_close(self, window):
         return self.closing
@@ -272,6 +287,57 @@ def test_a_display_that_scales_gives_a_framebuffer_larger_than_the_window(monkey
         assert fake.created[0][:2] == (32, 24)
         assert system.drawableSize() == (64, 48)
         assert (system.color.width, system.color.height) == (64, 48)
+    finally:
+        system.release()
+
+
+@pytest.mark.parametrize('scale,window', [(2.0, (1920, 1080)), (1.0, (3840, 2160))])
+def test_a_size_in_pixels_makes_a_window_whose_framebuffer_has_that_many(monkeypatch, scale, window):
+    """A 3840x2160 picture is 3840x2160 pixels on a display scaled by 2 as on one that is not."""
+    reason = webgpu_unavailable()
+    if reason:
+        pytest.skip(reason)
+    from OpenGLContext.contextdefinition import ContextDefinition
+    from OpenGLContext.windowsystem import glfw as glfwsystem
+    from OpenGLContext.windowsystem import webgpuwindow
+
+    fake = FakeGLFW()
+    fake.scale = scale
+    monkeypatch.setattr(webgpuwindow, 'glfw', fake)
+    monkeypatch.setattr(glfwsystem, 'glfw', fake)
+    monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'canvasFactory', staticmethod(lambda info: None))
+    monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'surfaceFactory',
+                        staticmethod(lambda device, info, canvas: FakeSurface(device)))
+    system = webgpuwindow.WebGPUGLFWWindowSystem(StubContext())
+    system.open(ContextDefinition(api='webgpu', size=(3840, 2160), sizeInPixels=True, vsync=True))
+    try:
+        assert fake.created[0][:2] == window
+        assert fake.get_framebuffer_size('the-window') == (3840, 2160)
+        assert system.drawableSize() == (3840, 2160)
+    finally:
+        system.release()
+
+
+def test_a_size_in_toolkit_units_is_the_window_whatever_the_scale(monkeypatch):
+    reason = webgpu_unavailable()
+    if reason:
+        pytest.skip(reason)
+    from OpenGLContext.contextdefinition import ContextDefinition
+    from OpenGLContext.windowsystem import glfw as glfwsystem
+    from OpenGLContext.windowsystem import webgpuwindow
+
+    fake = FakeGLFW()
+    fake.scale = 2.0
+    monkeypatch.setattr(webgpuwindow, 'glfw', fake)
+    monkeypatch.setattr(glfwsystem, 'glfw', fake)
+    monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'canvasFactory', staticmethod(lambda info: None))
+    monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'surfaceFactory',
+                        staticmethod(lambda device, info, canvas: FakeSurface(device)))
+    system = webgpuwindow.WebGPUGLFWWindowSystem(StubContext())
+    system.open(ContextDefinition(api='webgpu', size=(1920, 1080), vsync=True))
+    try:
+        assert fake.created[0][:2] == (1920, 1080)
+        assert fake.get_framebuffer_size('the-window') == (3840, 2160)
     finally:
         system.release()
 
