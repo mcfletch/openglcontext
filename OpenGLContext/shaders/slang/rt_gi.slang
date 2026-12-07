@@ -293,9 +293,9 @@ float3 radiance_along(float3 origin, float3 direction, float width_base, float w
     ray.Direction = direction;
     ray.TMin = 0.0;
     ray.TMax = ssr.params.w;
-    RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+    RayQuery<RAY_FLAG_NONE> query;
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, SEEN, ray);
-    query.Proceed();
+    proceed_masked(query);
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return float3(0.0);
     escaped = false;
     distance = query.CommittedRayT();
@@ -386,9 +386,9 @@ float3 path_radiance(float3 origin, float3 direction, int bounces, float width_b
         ray.Direction = direction;
         ray.TMin = 0.0;
         ray.TMax = ssr.params.w;
-        RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+        RayQuery<RAY_FLAG_NONE> query;
         query.TraceRayInline(ray_scene, RAY_FLAG_NONE, SEEN, ray);
-        query.Proceed();
+        proceed_masked(query);
         if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
             if (bounce == 0) escaped = true; else sum += weight * limited_sample(sky_radiance(direction), 32.0);
             break;

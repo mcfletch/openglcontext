@@ -12,6 +12,9 @@
 [[vk::constant_id(5)]] const uint SELECTION = 0u;
 
 [[vk::binding(0, 4)]] RaytracingAccelerationStructure ray_scene;
+// The hit records, vertices, indices and textures and the sampler that reads them, bindings 5 to 9 (_ray_alpha.slang).
+#define RAY_ALPHA_GROUP 4
+#define RAY_ALPHA_BASE 5
 #include "_ray_shadow.slang"
 [[vk::binding(1, 4)]] ConstantBuffer<RayShadows> ray_shadows;
 [[vk::binding(2, 4)]] Texture2D<float4> shadow_mask;
@@ -43,9 +46,9 @@ float3 filtered_sampled_shadow(float2 pixel, float z) {
 }
 
 // How much of light `index` reaches the surface at `eye` (eye space): 0 where something is between them.
-float traced_shadow(uint index, float3 eye, float3 normal) {
+float traced_shadow(uint index, float3 eye, float3 normal, bool far_side = false) {
     if (index >= 32u || (ray_shadows.casting.x & (1u << index)) == 0u) return 1.0;
-    if (SHADOW_MASK != 0u) {
+    if (SHADOW_MASK != 0u && !far_side) {
         uint channel = mask_channel(ray_shadows.casting.x, index);
         if (channel < MASKED_LIGHTS) {
             // The mask's texel this surface covers, its rows from the top as the target's are.

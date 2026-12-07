@@ -8,8 +8,6 @@
 #ifndef OGLC_RT_SCENE_HIT
 #define OGLC_RT_SCENE_HIT
 
-#define HIT_TEXTURES 1024
-
 #include "_weather.slang"
 
 // The camera of the rays, and how far they go.
@@ -23,36 +21,12 @@ struct RayView {
     float4 reach;
 };
 
-// The material and vertices of what a ray met, by the data of its placement (passes/webgpurays.py).
-struct HitRecord {
-    // rgb: the base colour factor, linear, w: 1 for a material the weather does not wet
-    float4 base;
-    // rgb: the emissive colour at its strength, w: metallic
-    float4 emissive;
-    // x: roughness, y: 1 for an unlit surface, z: 1 with vertex colours, w: 1 outside the scope of the environment light
-    float4 surface;
-    // the table's place plus one of the base colour, metallic-roughness and emissive maps, 0 for none
-    uint4 maps;
-    // x: the record's first vertex in `hit_vertices`, y: its first index in `hit_indices`, z: the zones that reach
-    // the surface, their place in `zone_states`, w: the lights that do not light it, a bit each
-    uint4 geometry;
-    // the coordinate set each map reads, in the order of `maps`
-    uint4 sets;
-    // two rows a map, each (a, b, c) applied to (s, t, 1)
-    float4 rows[6];
-};
-
-// A vertex of `hit_vertices`: position, normal, first coordinates, colour, second coordinates.
-static const uint VERTEX_FLOATS = 14u;
-
 [[vk::binding(0, 2)]] RaytracingAccelerationStructure ray_scene;
 [[vk::binding(1, 2)]] ConstantBuffer<RayView> ray_view;
 [[vk::binding(2, 2)]] ConstantBuffer<Frame> frame;
-[[vk::binding(3, 2)]] StructuredBuffer<HitRecord> records;
-[[vk::binding(4, 2)]] StructuredBuffer<float> hit_vertices;
-[[vk::binding(5, 2)]] StructuredBuffer<uint> hit_indices;
-[[vk::binding(6, 2)]] Texture2D<float4> hit_textures[HIT_TEXTURES];
-[[vk::binding(7, 2)]] SamplerState hit_sampler;
+// The hit records, vertices, indices and textures, bindings 3 to 7, and the sampler that reads the textures (_ray_alpha.slang).
+#define RAY_ALPHA_GROUP 2
+#define RAY_ALPHA_BASE 3
 [[vk::binding(8, 2)]] TextureCubeArray<float4> irradiance_map;
 [[vk::binding(9, 2)]] TextureCubeArray<float4> prefilter_map;
 [[vk::binding(10, 2)]] SamplerState environment_sampler;
@@ -66,29 +40,6 @@ static const uint VERTEX_FLOATS = 14u;
 // The rays' masks (webgpurays.CASTS, SEEN).
 static const uint CASTS = 1u;
 static const uint SEEN = 2u;
-
-struct Vertex {
-    float3 position;
-    float3 normal;
-    float2 uv0;
-    float4 colour;
-    float2 uv1;
-};
-
-float3 floats3(uint at) {
-    return float3(hit_vertices[at], hit_vertices[at + 1u], hit_vertices[at + 2u]);
-}
-
-Vertex vertex_at(uint number) {
-    uint at = number * VERTEX_FLOATS;
-    Vertex found;
-    found.position = floats3(at);
-    found.normal = floats3(at + 3u);
-    found.uv0 = float2(hit_vertices[at + 6u], hit_vertices[at + 7u]);
-    found.colour = float4(floats3(at + 8u), hit_vertices[at + 11u]);
-    found.uv1 = float2(hit_vertices[at + 12u], hit_vertices[at + 13u]);
-    return found;
-}
 
 // What a ray met, in the world.
 struct Hit {
@@ -132,9 +83,9 @@ bool lit_from(float3 origin, float3 toward, float distance) {
     ray.Direction = toward;
     ray.TMin = 0.0;
     ray.TMax = max(distance, 0.0);
-    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> query;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, CASTS, ray);
-    query.Proceed();
+    proceed_masked(query);
     return query.CommittedStatus() == COMMITTED_NOTHING;
 }
 
@@ -325,9 +276,9 @@ Hit build_hit(uint instance, uint primitive, float2 weights, float3x4 placed, fl
     Hit hit;
     hit.record = records[instance];
     uint first = hit.record.geometry.y + 3u * primitive;
-    Vertex a = vertex_at(hit.record.geometry.x + hit_indices[first]);
-    Vertex b = vertex_at(hit.record.geometry.x + hit_indices[first + 1u]);
-    Vertex c = vertex_at(hit.record.geometry.x + hit_indices[first + 2u]);
+    HitVertex a = hit_vertex_at(hit.record.geometry.x + hit_indices[first]);
+    HitVertex b = hit_vertex_at(hit.record.geometry.x + hit_indices[first + 1u]);
+    HitVertex c = hit_vertex_at(hit.record.geometry.x + hit_indices[first + 2u]);
     float3 share = float3(1.0 - weights.x - weights.y, weights.x, weights.y);
     float3 local_normal = a.normal * share.x + b.normal * share.y + c.normal * share.z;
     // A normal is carried to the world by the transpose of the matrix that carries points from it.
@@ -353,9 +304,9 @@ bool trace_hit(RayDesc ray, uint mask, out Hit hit, out float3 position, out flo
     hit = (Hit)0;
     position = float3(0.0);
     distance = 0.0;
-    RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+    RayQuery<RAY_FLAG_NONE> query;
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, mask, ray);
-    query.Proceed();
+    proceed_masked(query);
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return false;
     distance = query.CommittedRayT();
     position = ray.Origin + ray.Direction * distance;

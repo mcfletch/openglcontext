@@ -1,0 +1,110 @@
+// The alpha test of rays (passes/webgpurays.py): a placement whose material is alpha-masked (glTF's MASK) is not opaque to a ray
+// query, which offers each triangle it meets as a candidate; `alpha_keeps` reads the placement's hit record, interpolates the
+// triangle's texture coordinates at the candidate and commits the hit where the base colour map's alpha is at least the cutoff.
+//
+// A module declares `ray_scene`, defines RAY_ALPHA_GROUP and RAY_ALPHA_BASE, the group and first binding of the five bindings below, and
+// includes this file.  Its pipeline's layout has, from that binding on, the hit records, the vertices and the indices of the hit meshes, the
+// table of their textures and the sampler that reads it (webgpurays.FrameRays; webgpurays.alpha_layout and alpha_bindings).
+#ifndef OGLC_RAY_ALPHA
+#define OGLC_RAY_ALPHA
+
+#define HIT_TEXTURES 1024
+
+// The material and vertices of what a ray met, by the data of its placement (passes/webgpurays.py).
+struct HitRecord {
+    // rgb: the base colour factor, linear, w: 1 for a material the weather does not wet
+    float4 base;
+    // rgb: the emissive colour at its strength, w: metallic
+    float4 emissive;
+    // x: roughness, y: 1 for an unlit surface, z: 1 with vertex colours, w: 1 outside the scope of the environment light
+    float4 surface;
+    // the table's place plus one of the base colour, metallic-roughness and emissive maps, 0 for none
+    uint4 maps;
+    // x: the record's first vertex in `hit_vertices`, y: its first index in `hit_indices`, z: the zones that reach
+    // the surface, their place in `zone_states`, w: the lights that do not light it, a bit each
+    uint4 geometry;
+    // x, y, z: the coordinate set each map reads, in the order of `maps`, w: 0 for an opaque material and for a masked one 1 plus the
+    // cutoff in 254ths
+    uint4 sets;
+    // two rows a map, each (a, b, c) applied to (s, t, 1)
+    float4 rows[6];
+};
+
+// A vertex of `hit_vertices`: position, normal, first coordinates, colour, second coordinates.
+static const uint HIT_VERTEX_FLOATS = 14u;
+
+[[vk::binding(RAY_ALPHA_BASE, RAY_ALPHA_GROUP)]] StructuredBuffer<HitRecord> records;
+[[vk::binding(RAY_ALPHA_BASE + 1, RAY_ALPHA_GROUP)]] StructuredBuffer<float> hit_vertices;
+[[vk::binding(RAY_ALPHA_BASE + 2, RAY_ALPHA_GROUP)]] StructuredBuffer<uint> hit_indices;
+[[vk::binding(RAY_ALPHA_BASE + 3, RAY_ALPHA_GROUP)]] Texture2D<float4> hit_textures[HIT_TEXTURES];
+[[vk::binding(RAY_ALPHA_BASE + 4, RAY_ALPHA_GROUP)]] SamplerState hit_sampler;
+
+struct HitVertex {
+    float3 position;
+    float3 normal;
+    float2 uv0;
+    float4 colour;
+    float2 uv1;
+};
+
+float3 hit_floats3(uint at) {
+    return float3(hit_vertices[at], hit_vertices[at + 1u], hit_vertices[at + 2u]);
+}
+
+HitVertex hit_vertex_at(uint number) {
+    uint at = number * HIT_VERTEX_FLOATS;
+    HitVertex found;
+    found.position = hit_floats3(at);
+    found.normal = hit_floats3(at + 3u);
+    found.uv0 = float2(hit_vertices[at + 6u], hit_vertices[at + 7u]);
+    found.colour = float4(hit_floats3(at + 8u), hit_vertices[at + 11u]);
+    found.uv1 = float2(hit_vertices[at + 12u], hit_vertices[at + 13u]);
+    return found;
+}
+
+// The masked candidates a ray tests; a ray that meets more is stopped by the next, as a thicket of leaves stops it.
+static const uint ALPHA_BUDGET = 8u;
+// The angle a ray's footprint covers, in radians: the texture's level is chosen for the width it has at the candidate.
+static const float ALPHA_FOOTPRINT = 0.004;
+
+// Whether the candidate triangle `primitive` of placement `instance`, hit `ray_t` along its ray at barycentric coordinates `weights`, is
+// kept by its material's alpha test.  `placed` is the placement's object to world matrix.  `tested` counts the candidates tested.
+bool alpha_keeps(uint instance, uint primitive, float2 weights, float3x4 placed, float ray_t, inout uint tested) {
+    HitRecord record = records[instance];
+    uint map = record.maps.x;
+    if (record.sets.w == 0u || map == 0u) return true;
+    tested += 1u;
+    if (tested > ALPHA_BUDGET) return true;
+    uint first = record.geometry.y + 3u * primitive;
+    HitVertex a = hit_vertex_at(record.geometry.x + hit_indices[first]);
+    HitVertex b = hit_vertex_at(record.geometry.x + hit_indices[first + 1u]);
+    HitVertex c = hit_vertex_at(record.geometry.x + hit_indices[first + 2u]);
+    float3 share = float3(1.0 - weights.x - weights.y, weights.x, weights.y);
+    float2 at = record.sets.x == 1u ? a.uv1 * share.x + b.uv1 * share.y + c.uv1 * share.z : a.uv0 * share.x + b.uv0 * share.y + c.uv0 * share.z;
+    float2 st = float2(dot(record.rows[0].xyz, float3(at, 1.0)), dot(record.rows[1].xyz, float3(at, 1.0)));
+    float3 edge1 = mul(placed, float4(b.position - a.position, 0.0));
+    float3 edge2 = mul(placed, float4(c.position - a.position, 0.0));
+    float2 span1 = b.uv0 - a.uv0;
+    float2 span2 = c.uv0 - a.uv0;
+    float density = 0.5 * log2(max(abs(span1.x * span2.y - span1.y * span2.x), 1e-12) / max(length(cross(edge1, edge2)), 1e-12));
+    uint slot = NonUniformResourceIndex(map - 1u);
+    uint w, h, levels;
+    hit_textures[slot].GetDimensions(0, w, h, levels);
+    float level = density + 0.5 * log2(float(w) * float(h)) + log2(max(ray_t * ALPHA_FOOTPRINT, 1e-6));
+    float alpha = hit_textures[slot].SampleLevel(hit_sampler, st, clamp(level, 0.0, float(levels - 1u))).a;
+    return alpha >= float(record.sets.w - 1u) * (1.0 / 254.0);
+}
+
+// Run `query` to its end, committing the masked triangles whose alpha test keeps them.
+void proceed_masked<let flags : RAY_FLAG>(inout RayQuery<flags> query) {
+    uint tested = 0u;
+    while (query.Proceed()) {
+        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE
+            && alpha_keeps(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics(),
+                           query.CandidateObjectToWorld3x4(), query.CandidateTriangleRayT(), tested)) {
+            query.CommitNonOpaqueTriangleHit();
+        }
+    }
+}
+
+#endif
