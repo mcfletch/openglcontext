@@ -115,6 +115,8 @@ class StaticStore:
         #: Counts the calls that placed entries, so that what was made from their places is made again.
         self.placed = 0
         self._moving: weakref.WeakSet[Entry] = weakref.WeakSet()
+        #: The entries whose statics are made of something that can arrive with no field being set, which a frame looks at (:meth:`watching`).
+        self._watched: weakref.WeakSet[Entry] = weakref.WeakSet()
         #: The entries under each transforming node of their paths.
         self._under: weakref.WeakKeyDictionary[Any, weakref.WeakSet[Entry]] = weakref.WeakKeyDictionary()
         #: The lights of the glowing shapes, with the generation and threshold they were made for.
@@ -198,6 +200,17 @@ class StaticStore:
         self._members[group] += 1
         self._joined.add(slot)
         self._group[slot] = group
+
+    def watch(self, entry: Entry, waiting: bool) -> None:
+        """Say whether the static of ``entry`` waits for something that arrives with no field being set: a picture, a morph, a source."""
+        if waiting:
+            self._watched.add(entry)
+        else:
+            self._watched.discard(entry)
+
+    def watching(self) -> list[Entry]:
+        """The entries that :meth:`watch` named as waiting."""
+        return list(self._watched)
 
     def attach(self, entry: Entry, path: Any) -> None:
         """Say that ``entry`` is drawn at ``path``, so that :meth:`under` finds it by the transforming nodes of the path."""
