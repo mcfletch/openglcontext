@@ -5110,7 +5110,7 @@ fn mapped_shadow_0( index_12 : u32,  eye_12 : vec3<f32>,  normal_36 : vec3<f32>)
     return 1.0f;
 }
 
-fn shadow_factor_0( index_13 : u32,  eye_13 : vec3<f32>,  normal_37 : vec3<f32>) -> f32
+fn shadow_factor_0( index_13 : u32,  eye_13 : vec3<f32>,  normal_37 : vec3<f32>,  far_side_0 : bool) -> f32
 {
     return mapped_shadow_0(index_13, eye_13, normal_37);
 }
@@ -6452,7 +6452,7 @@ fn shade_0( _S438 : VertexOutput_0,  _S439 : bool,  _S440 : bool) -> vec4<f32>
             }
             if(shadows_wanted_0())
             {
-                shadow_1 = shadow_factor_0(i_16, _S438.eye_0, reflect_n_0);
+                shadow_1 = shadow_factor_0(i_16, _S438.eye_0, reflect_n_0, false);
             }
             else
             {
@@ -6819,7 +6819,7 @@ fn shade_0( _S438 : VertexOutput_0,  _S439 : bool,  _S440 : bool) -> vec4<f32>
         }
         if(layered_0)
         {
-            shadow_1 = shadow_factor_0(slot_6.index_14, _S438.eye_0, reflect_n_0);
+            shadow_1 = shadow_factor_0(slot_6.index_14, _S438.eye_0, reflect_n_0, false);
         }
         else
         {
@@ -8166,7 +8166,7 @@ fn shade_1( _S587 : VertexOutput_0,  _S588 : bool,  _S589 : u32,  _S590 : bool) 
             }
             if(shadows_wanted_0())
             {
-                shadow_2 = shadow_factor_0(i_18, _S587.eye_0, reflect_n_1);
+                shadow_2 = shadow_factor_0(i_18, _S587.eye_0, reflect_n_1, false);
             }
             else
             {
@@ -8533,7 +8533,7 @@ fn shade_1( _S587 : VertexOutput_0,  _S588 : bool,  _S589 : u32,  _S590 : bool) 
         }
         if(layered_1)
         {
-            shadow_2 = shadow_factor_0(slot_7.index_14, _S587.eye_0, reflect_n_1);
+            shadow_2 = shadow_factor_0(slot_7.index_14, _S587.eye_0, reflect_n_1, false);
         }
         else
         {

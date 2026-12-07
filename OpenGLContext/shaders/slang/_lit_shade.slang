@@ -486,7 +486,13 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         if (attenuation <= 0.0) continue;
         float shadow = 1.0;
         if (shadows_wanted() && (n_dot_l > 0.0 || translucency > 0.0)) {
+#if RAY_SHADOWS
+            // The light that reaches the far side of a surface that lets light through is shadowed from that side.
+            bool far_side = translucency > 0.0 && dot(seen_normal, l) < 0.0;
+            shadow = shadow_factor(i, input.eye, far_side ? -seen_normal : seen_normal, far_side);
+#else
             shadow = shadow_factor(i, input.eye, seen_normal);
+#endif
         }
         float3 radiance_base = light.color.rgb * light.kind.y * attenuation * shadow * share;
         // KHR_materials_diffuse_transmission: light on the far side scatters through, driven by the back-facing cosine.

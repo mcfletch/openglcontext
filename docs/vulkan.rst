@@ -120,10 +120,10 @@ trace as each surface is shaded.
 What rays do not meet casts into shadow maps, which the surfaces read beside
 their rays, so it casts as it does without the option: skinned meshes, water and
 other shapes moved in their vertex stage, lines and points, and terrain,
-vegetation and the other layer nodes. A scene with none of these draws no maps.
+the vegetation layers other than instanced tree meshes (:ref:`vegetation-rays`) and the other layer nodes. A scene with none of these draws no maps.
 Layer nodes receive no shadows on this renderer.
 
-* Cut-out (alpha-masked) surfaces cast the shadow of their whole triangles.
+* Cut-out (alpha-masked) surfaces cast the shadow of the pixels their texture keeps (:ref:`vulkan-foliage-rays`).
 * A shape with ``shadowOnly`` (:ref:`OGLC_shadowOnly <shadowonly>`) casts into the shadow maps and the shadow rays. It is not drawn in
   the frame, the G-buffer or a pick, and reflection and occlusion rays do not hit it.
 
@@ -131,6 +131,56 @@ On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
 camera, with maps and traced: four shapes and a floor 1.7 and 0.6, 2,000
 distinct boxes 51 and 24, ``tests/gallery/gallery.glb`` 2.6 and 1.8,
 ``tests/wrls/pyopenglchapel.wrl`` 1.0 and 1.0.
+
+.. _vulkan-foliage-rays:
+
+Foliage in rays
+~~~~~~~~~~~~~~~
+
+A material that is alpha masked (``Appearance.alphaMode='MASK'``, glTF's ``MASK``) with a base colour map is not opaque to a ray. Where the
+material has a cutoff, the ray scene places its meshes as not opaque (``RayPlacement.masked``) with a hit record
+(``webgpurays.TESTED``), and a ray query offers each triangle it meets as a candidate. The shader (``_ray_alpha.slang``) reads the record,
+interpolates the triangle's texture coordinates at the candidate, samples the alpha of the base colour map and commits the hit where it is at least the
+cutoff. The sample is of the level the ray's footprint covers there, 0.004 radians of the distance along it, so a leaf's edge is
+smooth at a distance and sharp up close. The tests of every kind of ray that meets the scene are made so:
+
+* shadow rays toward the lights, in the lit pass, the shadow mask pass and the sampled shadows;
+* reflection rays, the rays of the water, and the rays of the bounce light and the reference path trace;
+* occlusion rays and the shadow rays of volumetric fog, so that light shafts come through a canopy.
+
+A ray tests at most 8 candidates, and the ninth masked triangle it meets stops it, as the depth of a thicket of leaves does. A material
+with a cutoff and no base colour map is all one alpha and is opaque to rays, as is a mesh whose map found no place in the table of 1,024
+textures (``HIT_TEXTURES``). The alpha tested is that of the base colour map; the base colour's alpha factor and the vertex colour's alpha are not.
+``OPENGLCONTEXT_RAY_ALPHA=0`` places every masked mesh as opaque, which is what stops a ray as a whole triangle.
+The hit record of a caster is made where the frame has none, which costs the lit pass, the shadow passes, the occlusion pass and the fog five bindings
+each (the hit records, vertices, indices, the table of textures and its sampler).
+
+A leaf lets light through when its material has ``diffuseTransmission`` (KHR_materials_diffuse_transmission, with ``diffuseTransmissionColor``):
+
+* Where shadows are traced, a surface lit from its far side asks for its shadow from that side: the shadow map is read, and the ray started, on the side the light
+  arrives from, so the shadow of the leaf itself does not darken what the sun gives through it. A frame whose shadows are maps shadows such a surface
+  as desktop GL does. The shadow mask pass traced the side the eye sees and
+  does not hold that answer, so a translucent surface traces its own ray toward each light where the light is behind it.
+* A bounce ray or a reflection that meets a leaf from the shaded side finds it lit by the sun and the lamps through it, in the colour of the
+  material's transmission colour times its factor (``light_term`` of ``_rt_scene_hit.slang``), with a shadow ray from the lit side.
+  The hit record holds the factor and the colour in a word, one byte each.
+
+Cost, on a Radeon 8060S at 3840 by 2160 from 1920 by 1080 with every ray feature on, walking ``oglc-garden``'s promenade (:ref:`showcase-garden`): the walk takes 41.2 ms a frame (24.3 frames a second, the slowest 1% 47.9 ms), and 27.2 ms (36.7 frames a second) with ``OPENGLCONTEXT_RAY_ALPHA=0``,
+so the alpha test is 14.0 ms of the frame. The card's time by pass, from timestamps around each pass, with the alpha test and without it: the bounce light's
+rays 11.3 and 4.8 ms, the traced reflections 7.1 and 2.8, the shadow mask 4.5 and 1.3, the bounce light's cache 2.4 and 1.2, the traced occlusion 1.8 and 1.0, and the
+lit surfaces 4.4 and 4.3 (the whole frame 42.5 and 24.6). A ray through a canopy meets many cards, and every candidate is a read of the record, three indices and
+three vertices' coordinates and a sample of a texture picked out of the table; the lit pass spends little because a pixel reads the shadow mask. Scenes with no masked mesh
+pay 0.1 ms of the card for the passes' extra bindings (the town walk, 3840 by 2160 from 1920 by 1080 with every ray option on: 73.9 and 73.9 frames a second against 73.8 and 74.3
+before, the slowest 1% 36.0 and 35.2 ms against 35.3 and 33.9). A frame with a translucent surface has the shadow mask trace the light's side of surfaces that face away
+from it, which is most of its 3.2 ms here.
+
+Limits:
+
+* A frame of masked meshes keeps their textures in the table of 1,024 that hits read, with every other texture the rays read.
+* The environment's light on a leaf from behind (the sky through it) is not applied to a hit, whose ambient is that of the environment on
+  the side the ray met.
+* Instanced tree meshes of a vegetation layer stand in the ray scene as proxies (:ref:`vegetation-rays`); clumps, billboards and terrain do not.
+* Blended surfaces are not in the ray scene and so cast no traced shadow.
 
 .. _vulkan-lights:
 
@@ -405,7 +455,7 @@ Limits of a hit that is shaded where the ray meets it:
   scene's fog, and the material extensions (clearcoat, sheen, transmission and
   the rest) are not applied.
 * Skinned meshes, water and other shapes moved in their vertex stage, blended
-  and transmissive surfaces, and terrain, vegetation and the other layer nodes
+  and transmissive surfaces, and terrain, the vegetation layers other than instanced tree meshes and the other layer nodes
   are not reflected.
 * A reflection is not reflected in turn, except where the surface hit was on
   screen.
@@ -496,7 +546,7 @@ decides, and the log says why once.
   without, a metal surface that mirrors what hides the sky from it goes dark,
   where with them it shows what it mirrors.
 * Skinned meshes, water and other shapes moved in their vertex stage, blended
-  and transmissive surfaces, and terrain, vegetation and the other layer nodes
+  and transmissive surfaces, and terrain, the vegetation layers other than instanced tree meshes and the other layer nodes
   occlude nothing. Where those are what should darken a scene, the screen-space
   search sees whatever of them is in view.
 
@@ -958,7 +1008,7 @@ Limits:
   Where the light that reaches a place differs much from the light that reaches the surfaces it sees out of the
   screen's sight, the picture differs from a path tracer's, and ``rayTracedGIIntensity`` scales the whole.
 * Skinned meshes, water and other shapes moved in their vertex stage, blended and transmissive surfaces, and terrain,
-  vegetation and the other layer nodes are not in the ray scene, so rays pass through them where they are not on screen.
+  the vegetation layers other than instanced tree meshes and the other layer nodes are not in the ray scene, so rays pass through them where they are not on screen.
 * Light baked into a lightmap or the probe grid is part of the surface's image-based diffuse light, and is replaced.
 * A mirror (a planar reflection) takes none of it.
 * The filter spreads the light over surfaces of one plane for up to 12 pixels of the half-size target, so a gradient of

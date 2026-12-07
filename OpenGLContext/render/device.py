@@ -1185,13 +1185,16 @@ class RayPlacement:
     """A :class:`RayGeometry` placed in the world by the row-vector 4x4 ``transform``.
 
     ``data`` (24 bits) is what a shader reads of the placement a ray hits. ``mask`` (8 bits) says which rays meet it:
-    those whose own mask shares a bit with it.
+    those whose own mask shares a bit with it.  A ``masked`` placement is not opaque: a ray query offers each of its triangles
+    as a candidate, which the shader commits or passes over (an alpha-tested leaf card); any other placement is opaque and its
+    triangles commit as they are met.
     """
 
     geometry: RayGeometry
     transform: np.ndarray
     data: int = 0
     mask: int = 0xFF
+    masked: bool = False
 
     def __post_init__(self) -> None:
         if not 0 <= self.data < 1 << 24:

@@ -87,7 +87,7 @@ def play(options: Any, fields: dict[str, Any], make_scene: Callable[[], Any], pa
     """Open a window on the scene ``make_scene`` builds, with the camera paths ``paths`` (key to name) on its number keys.
 
     ``options`` carries ``size``, ``at``, ``path`` and ``loop``; the scene has ``children``, ``routes``, ``press`` and ``KEYS``.  ``setup`` is called with the
-    scene once it is built and the context's definition.  This is what ``oglc-showcase`` and ``oglc-bridge`` both run.
+    scene once it is built and the context's definition.  This is what ``oglc-showcase``, ``oglc-bridge`` and ``oglc-garden`` run.  A scene with a ``start(context)`` method has it called once the scene is in the context.
     """
     from OpenGLContext import apioption, gcpacing
     from OpenGLContext.context import Context as BaseContext
@@ -116,6 +116,9 @@ def play(options: Any, fields: dict[str, Any], make_scene: Callable[[], Any], pa
             self.sg = basenodes.sceneGraph(children=self.showcase.children)
             for route in self.showcase.routes:
                 self.sg.addRoute(*route)
+            if hasattr(self.showcase, 'start'):
+                # a scene that animates itself (a swaying canopy) is stepped by the context each frame
+                self.showcase.start(self)
             if setup is not None:
                 setup(self.showcase, self.contextDefinition)
             self.paths = {name: CameraPath.read(path_file(name)) for name in paths.values()}

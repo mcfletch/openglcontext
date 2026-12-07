@@ -1,13 +1,15 @@
 // What traced shadows are traced with (passes/webgpurayshadows.py) and the ray toward a light, for the lit surface
 // (_lit_rays.slang) and the shadow pass ahead of it (rt_shadow_mask.slang).  A module includes this after _frame.slang and
-// after declaring `RaytracingAccelerationStructure ray_scene`.
+// after declaring `RaytracingAccelerationStructure ray_scene` and defining RAY_ALPHA_GROUP and RAY_ALPHA_BASE (_ray_alpha.slang).
 #ifndef OGLC_RAY_SHADOW
 #define OGLC_RAY_SHADOW
 #include "_gradient_noise.slang"
+#include "_ray_alpha.slang"
 
 struct RayShadows {
     // x: the lights that cast a traced shadow of their own, a bit each of the first 32, y: the frame's number, which the choice
-    // of the light a pixel traces its sampled shadow toward is made with
+    // of the light a pixel traces its sampled shadow toward is made with, z: 1 where the frame has translucent surfaces, whose far side the
+    // shadow mask traces from where the light is
     uint4 casting;
     // x: how far a ray starts off the surface, y: how far a ray toward a directional light goes, in world units
     float4 reach;
@@ -21,10 +23,12 @@ uint mask_channel(uint casting, uint index) {
     return countbits(casting & ((1u << index) - 1u));
 }
 
-// 1 where nothing that casts (webgpurays.CASTS) is between `light` and the point `eye` (eye space) lifted `lift` along
+// 1 where nothing that casts (webgpurays.CASTS) and passes its alpha test is between `light` and the point `eye` (eye space) lifted `lift` along
 // `normal`, 0 where something is.  What is within SOURCE_CLEARANCE source radii of the light does not shadow it, so that
 // an emissive shape does not shadow its own light.
-float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal, float lift, float reach) {
+// A surface facing away from the light is in the shadow of itself, unless `through` says the light reaches the far side of such a surface (it is
+// translucent): the ray then starts on that side.
+float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal, float lift, float reach, bool through = false) {
     float3 toward;
     float distance;
     if (int(light.kind.x + 0.5) == 1) {
@@ -37,15 +41,18 @@ float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal
         distance = max(distance - SOURCE_CLEARANCE * light.spot.w, 0.0);
     }
     // A surface facing away from the light is in the shadow of itself: the ray would meet the surface it starts on.
-    if (dot(normal, toward) < -0.05) return 0.0;
+    if (dot(normal, toward) < -0.05) {
+        if (!through) return 0.0;
+        normal = -normal;
+    }
     RayDesc ray;
     ray.Origin = mul(eye_to_world, float4(eye + normal * lift, 1.0)).xyz;
     ray.Direction = normalize(mul(eye_to_world, float4(toward, 0.0)).xyz);
     ray.TMin = 0.0;
     ray.TMax = max(distance - 2.0 * lift, 0.0);
-    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> query;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | ALPHA_RAY_FLAGS> query;
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, 1u, ray);
-    query.Proceed();
+    proceed_masked(query);
     return query.CommittedStatus() == COMMITTED_NOTHING ? 1.0 : 0.0;
 }
 
