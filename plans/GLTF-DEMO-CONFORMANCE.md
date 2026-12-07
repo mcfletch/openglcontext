@@ -358,7 +358,11 @@ named by `OPENGLCONTEXT_PARTHENON` in a git worktree.
   entries give.
 - ScatteringSkull draws the subsurface scatter on Vulkan, tinted by the multiscatter albedo; the
   baseline is GL's translucent bone without it.
-- Parthenon interior views (`cam01` to `cam06`) differ by 2.3% to 92%: the environment light
-  reaches the rooms on Vulkan where GL's zone probes leave them dark. With `ibl` off the Vulkan
-  rooms are as dark as the baseline, and the two zones reach the pass with a probe, so the zone
-  environment's effect on the lit pass is where to look. Their tolerances are the figures measured.
+- Parthenon interior views (`cam01` to `cam06`) differed by 2.3% to 92% until the capture of a
+  zone's probe on WebGPU and Vulkan read the frame's shadow maps (`shade_mirror_views`); the
+  capture had drawn the room lit by the sun with no shadow. They now differ by 0.4% to 4.1%:
+  `cam05` and `cam06` keep tolerances for the blue of the naos floor's reflection.
+- Vulkan is held to `VULKAN_TOLERANCES` and the general tolerance, not to the GL driver
+  tolerances: GlassBrokenWindow 4.0%, PrimitiveModeNormalsTest 6.5%, `cam05` 3.5%, `cam06` 4.5%.
+- `--first-run` on both regression commands says the baselines are yet to be made; without it a
+  run over an empty baseline directory fails.
