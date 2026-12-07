@@ -274,7 +274,8 @@ class Shape(basenodes.Shape):
             if hasattr(shader_program, 'set_wave'):
                 shader_program.set_wave(
                     getattr(self.geometry, 'waveStyle', None) or None,
-                    float(getattr(self.geometry, 'wave_time', 0.0) or 0.0))
+                    float(getattr(self.geometry, 'wave_time', 0.0) or 0.0),
+                    spacing=float(getattr(self.geometry, 'wave_spacing', 0.0) or 0.0))
             depth = getattr(self.geometry, 'depthDraw', None)
             if depth is None or not depth(mode):
                 self.geometry.render(textured=False, mode=mode)
@@ -411,7 +412,8 @@ class Shape(basenodes.Shape):
         if hasattr(shader_program, 'set_wave'):
             shader_program.set_wave(
                 getattr(self.geometry, 'waveStyle', None) or None,
-                float(getattr(self.geometry, 'wave_time', 0.0) or 0.0))
+                float(getattr(self.geometry, 'wave_time', 0.0) or 0.0),
+                spacing=float(getattr(self.geometry, 'wave_spacing', 0.0) or 0.0))
         self.geometry.render(textured=True, mode=mode)
 
     def _render_shader_appearance(self, mode: Any) -> bool:

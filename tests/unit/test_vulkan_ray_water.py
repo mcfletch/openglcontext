@@ -61,14 +61,14 @@ def scene(*things, depth=1.0, style=FLAT, bed=BED):
     ]
 
 
-def opened(children, api='vulkan', **definition):
+def opened(children, api='vulkan', size=SIZE, **definition):
     reason = vulkan_unavailable(prefer='software') if api == 'vulkan' else webgpu_unavailable('software')
     if reason:
         pytest.skip(reason)
     definition.setdefault('rayTracedWater', True)
     definition.setdefault('ibl', 'off')
     definition.setdefault('shadows', False)
-    return scene_context(children, size=SIZE, api=api, software=True, **definition)
+    return scene_context(children, size=size, api=api, software=True, **definition)
 
 
 def settled(context, frames=3):
@@ -78,8 +78,8 @@ def settled(context, frames=3):
     return picture.astype(float)
 
 
-def drawn(children, frames=3, **definition):
-    with opened(children, **definition) as context:
+def drawn(children, frames=3, size=SIZE, **definition):
+    with opened(children, size=size, **definition) as context:
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
@@ -256,3 +256,22 @@ def test_water_is_lit_by_the_lights_of_its_tile_and_no_others(monkeypatch):
     monkeypatch.setattr(webgpulights, 'reaches', lambda rows: np.zeros(len(rows)))
     out_of_reach = drawn(scene(*lamps(40), depth=6.0))
     assert out_of_reach[24:44, 16:48].max() < none[24:44, 16:48].max() + 5, (out_of_reach[24:44, 16:48].max(), none[24:44, 16:48].max())
+
+
+def crests_from_above(style):
+    """Deep water of ``style`` seen from straight above on a fine mesh, lit from high up: the picture of its middle."""
+    children = overhead(style, depth=8.0)
+    children[0] = Viewpoint(position=(0.0, 14.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2.0), fieldOfView=1.4)
+    mesh = water_surface(-10, 10, -10, 10, level=0.0, resolution=81, style=style, on_gpu=True, when=0.0)
+    mesh.wave_time = 2.0
+    children[5] = Shape(geometry=mesh, appearance=mesh.appearance)
+    return drawn(children, size=(96, 96))[16:80, 16:80]
+
+
+def test_crests_that_are_pinched_carry_foam():
+    """Foam is where the swell's plan is pinched: a style with a crest shows white on its crests that the same style without one does not."""
+    steep = CHOPPY.varied(name='steep', steepness=0.0, caustics=0.0, crest=0.95)
+    plain = steep.varied(name='plain', crest=0.0)
+    foam = (crests_from_above(steep) > 150).all(axis=2).sum()
+    none = (crests_from_above(plain) > 150).all(axis=2).sum()
+    assert foam > 2 * none + 10, (foam, none)

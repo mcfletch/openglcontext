@@ -150,13 +150,14 @@ void main() {
     vec3 previousPosition = previousSkinned(unskinnedPosition, position);
     // Water moves on the card too, and after the mesh's own animation:
     // the wave belongs to the surface rather than to the vertices.
+    vec2 sheetPoint = position.xz;
     applyWave(position, normal);
     // Where this fragment stands on the water, and which way that surface's
     // own x and z point once they are in eye space. Read before the modelview,
     // because the field is read in the plane the sheet was meshed in; the axes
     // are what lets the fragment shader tilt whatever normal it has by the
     // ripple's slopes without needing a matrix of its own.
-    vSurface = position.xz;
+    vSurface = sheetPoint;
     vSurfX = nrm * vec3(1.0, 0.0, 0.0);
     vSurfZ = nrm * vec3(0.0, 0.0, 1.0);
 

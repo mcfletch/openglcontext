@@ -238,7 +238,7 @@ float4 shadow_skinned_vertex([[vk::location(0)]] float3 position : LOCATION0, [[
 [shader("vertex")]
 float4 shadow_waved_vertex([[vk::location(0)]] float3 position : LOCATION0) : SV_Position {
     uint state = uint(object.scope.y + 0.5);
-    Waved moved = waved(position, float3(0.0, 1.0, 0.0), draw_states[state].wave0, draw_states[state].wave1);
+    Waved moved = waved(position, float3(0.0, 1.0, 0.0), draw_states[state].wave0, draw_states[state].wave1, draw_states[state].wave2, draw_states[state].wave3);
     return caster_clip(moved.position);
 }
 

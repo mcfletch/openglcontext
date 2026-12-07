@@ -443,6 +443,11 @@ class PBRMesh(x3d.X3DGeometryNode):
     #: and not a field.
     wave_time: float = 0.0
 
+    #: The metres between the vertices of the mesh that carries :attr:`waveStyle`'s swell, which the wave is drawn to the limit of: a wave
+    #: with fewer than four vertices to a wavelength fades out, and one with fewer than two is not drawn
+    #: (:func:`~OpenGLContext.scenegraph.water.spectrum.carried`). 0 draws every wave.
+    wave_spacing: float = 0.0
+
     @property
     def appearance(self) -> Any:
         """The mesh's own appearance, drawn with where its shape has none

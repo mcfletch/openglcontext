@@ -197,7 +197,7 @@ MESH_FLOOR = 9
 #: on the zero crossings is down to where the sheet happens to start. A Gerstner
 #: crest is narrower than the sine it is made from, so it wants the four as
 #: well.
-MESH_PER_WAVE = 4.0
+MESH_PER_WAVE = spectrum.FULL_SAMPLES
 
 #: The swell's shortest wave as a share of the style's ``wavelength``
 #: (:data:`~OpenGLContext.scenegraph.water.spectrum.SWELL`).
@@ -231,14 +231,17 @@ def _heading(style: 'WaterStyle') -> float:
     return spectrum.heading(style)
 
 
-def wave_point(style: 'WaterStyle', x: Any, z: Any, when: float = 0.0) -> np.ndarray:
+def wave_point(style: 'WaterStyle', x: Any, z: Any, when: float = 0.0, spacing: float = 0.0) -> np.ndarray:
     """Where the point of the undisturbed sheet at ``(x, z)`` is at ``when``, as ``(..., 3)`` offsets from its level.
 
     This is the surface as the vertex shader draws it: a mesh vertex of a flat sheet at ``(x, z)`` is drawn here. With no ``crest``
     the point only rises and falls and the answer is ``(x, wave_height(x, z), z)``; with one it also moves toward the crest nearest
     it, which is what narrows a crest. Meshing a sheet with the wave in it is a call of this on the sheet's grid.
+
+    ``spacing`` is the metres between the vertices of the mesh that draws the surface, which draws a wave only as far as it has vertices to
+    carry it (:func:`~OpenGLContext.scenegraph.water.spectrum.carried`); 0 is the field itself.
     """
-    return spectrum.point(style, x, z, when) if style.amplitude else _flat_point(x, z)
+    return spectrum.point(style, x, z, when, spacing) if style.amplitude else _flat_point(x, z)
 
 
 def _flat_point(x: Any, z: Any) -> np.ndarray:
@@ -249,7 +252,7 @@ def _flat_point(x: Any, z: Any) -> np.ndarray:
 
 
 def wave_height(style: 'WaterStyle', x: Any, z: Any,
-                when: float = 0.0) -> np.ndarray:
+                when: float = 0.0, spacing: float = 0.0) -> np.ndarray:
     """How far the surface stands above its level at each point of the world, in metres.
 
     Zero everywhere for a style with no amplitude, which is what still water
@@ -262,11 +265,11 @@ def wave_height(style: 'WaterStyle', x: Any, z: Any,
     z = np.asarray(z, dtype='d')
     if not style.amplitude:
         return np.zeros(np.broadcast(x, z).shape, dtype='d')
-    return spectrum.height(style, x, z, when)
+    return spectrum.height(style, x, z, when, spacing)
 
 
 def wave_normal(style: 'WaterStyle', x: Any, z: Any,
-                when: float = 0.0) -> np.ndarray:
+                when: float = 0.0, spacing: float = 0.0) -> np.ndarray:
     """The surface normal at each point of the world, as ``(..., 3)`` unit vectors.
 
     Two things tilt it: the slope of the swell, which is displacement, and the
@@ -277,14 +280,14 @@ def wave_normal(style: 'WaterStyle', x: Any, z: Any,
     z = np.asarray(z, dtype='d')
     if not style.amplitude:
         return _tilted(style, x, z, when)
-    return spectrum.normal(style, x, z, when)
+    return spectrum.normal(style, x, z, when, spacing=spacing)
 
 
-def _on_sheet(style: 'WaterStyle', x: Any, z: Any, when: float) -> tuple[np.ndarray, np.ndarray]:
+def _on_sheet(style: 'WaterStyle', x: Any, z: Any, when: float, spacing: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
     """Where the points of a flat sheet at ``(x, z)`` are drawn at ``when`` (:func:`wave_point`), and their normals."""
     if not style.amplitude:
         return _flat_point(x, z), _tilted(style, np.asarray(x, dtype='d'), np.asarray(z, dtype='d'), when)
-    return spectrum.point(style, x, z, when), spectrum.sheet_normal(style, x, z, when)
+    return spectrum.point(style, x, z, when, spacing), spectrum.sheet_normal(style, x, z, when, spacing=spacing)
 
 
 def _tilted(style: 'WaterStyle', x: np.ndarray, z: np.ndarray, when: float) -> np.ndarray:
@@ -296,12 +299,12 @@ def _tilted(style: 'WaterStyle', x: np.ndarray, z: np.ndarray, when: float) -> n
     return normals
 
 
-def wave_fold(style: 'WaterStyle', x: Any, z: Any, when: float = 0.0) -> np.ndarray:
+def wave_fold(style: 'WaterStyle', x: Any, z: Any, when: float = 0.0, spacing: float = 0.0) -> np.ndarray:
     """How pinched the surface is where the sheet's point ``(x, z)`` is drawn, from 0 where it is level or stretched to 1 where a
     crest is about to break. Zero for a style with no ``crest``; a renderer paints foam where it is high."""
     if not style.amplitude:
         return np.zeros(np.broadcast(np.asarray(x), np.asarray(z)).shape, dtype='d')
-    return spectrum.fold(style, x, z, when)
+    return spectrum.fold(style, x, z, when, spacing)
 
 
 def _fine_ripple(x: np.ndarray, z: np.ndarray, steepness: float,
@@ -357,6 +360,7 @@ def water_surface(x0: float, x1: float, z0: float, z1: float,
     xs = np.linspace(float(x0), float(x1), max(2, int(resolution)))
     zs = np.linspace(float(z0), float(z1), max(2, int(resolution)))
     gx, gz = np.meshgrid(xs, zs, indexing='ij')
+    spacing = max(abs(float(x1) - float(x0)) / (len(xs) - 1), abs(float(z1) - float(z0)) / (len(zs) - 1))
     if on_gpu:
         # Flat, because the card is going to move it: a mesh built with the
         # wave already in it and then moved again is the wave applied twice.
@@ -364,7 +368,7 @@ def water_surface(x0: float, x1: float, z0: float, z1: float,
         normals = np.zeros(gx.shape + (3,), dtype='d')
         normals[..., 1] = 1.0
     else:
-        positions, normals = _on_sheet(style, gx, gz, when)
+        positions, normals = _on_sheet(style, gx, gz, when, spacing)
         positions[..., 1] += float(level)
     positions = positions.reshape(-1, 3)
     mesh = PBRMesh(positions=positions.astype('f'),
@@ -373,7 +377,7 @@ def water_surface(x0: float, x1: float, z0: float, z1: float,
                    solid=False,
                    appearance=Appearance(
                        material=material if material is not None else water_material()))
-    return _driven(mesh, style, when, on_gpu)
+    return _driven(mesh, style, when, on_gpu, spacing)
 
 
 def _ripple(gx: np.ndarray, gz: np.ndarray, ripple: float) -> np.ndarray:
@@ -450,11 +454,13 @@ def water_ribbon(course: Any, width: Any, style: Optional[WaterStyle] = None,
     right = line - across * half
     edges = np.stack([left, right], axis=1).reshape(-1, 3)
     edges[:, 1] += float(lift)
+    # A ribbon is two vertices wide, so the surface it draws is carried as far as its width and the rungs along it allow.
+    spacing = float(max(np.mean(widths), np.mean(np.linalg.norm(np.diff(line[:, [0, 2]], axis=0), axis=1))))
     if on_gpu:
         normals = np.zeros((len(edges), 3), dtype='d')
         normals[:, 1] = 1.0
     else:
-        moved, normals = _on_sheet(style, edges[:, 0], edges[:, 2], when)
+        moved, normals = _on_sheet(style, edges[:, 0], edges[:, 2], when, spacing)
         edges[:, 0] = moved[:, 0]
         edges[:, 1] += moved[:, 1]
         edges[:, 2] = moved[:, 2]
@@ -463,11 +469,11 @@ def water_ribbon(course: Any, width: Any, style: Optional[WaterStyle] = None,
                    solid=False,
                    appearance=Appearance(
                        material=material if material is not None else water_material()))
-    return _driven(mesh, style, when, on_gpu)
+    return _driven(mesh, style, when, on_gpu, spacing)
 
 
 def _driven(mesh: PBRMesh, style: WaterStyle, when: float,
-            on_gpu: bool) -> PBRMesh:
+            on_gpu: bool, spacing: float = 0.0) -> PBRMesh:
     """Tell a mesh what moves it, if anything does.
 
     The style and the time are the whole contract with the card: a shape reads
@@ -477,6 +483,7 @@ def _driven(mesh: PBRMesh, style: WaterStyle, when: float,
     if on_gpu:
         mesh.waveStyle = style
         mesh.wave_time = float(when)
+        mesh.wave_spacing = float(spacing)
     return mesh
 
 
@@ -569,11 +576,12 @@ def water_glints(course: Any, width: Any, spacing: float,
                where - across * half + ahead * long_half]
     points = np.stack(corners, axis=1).reshape(-1, 3)
     points[:, 1] += float(lift)
+    spacing = float(max(np.max(2.0 * half), np.max(2.0 * long_half)))
     if on_gpu:
         normals = np.zeros((len(points), 3), dtype='d')
         normals[:, 1] = 1.0
     else:
-        moved, normals = _on_sheet(style, points[:, 0], points[:, 2], when)
+        moved, normals = _on_sheet(style, points[:, 0], points[:, 2], when, spacing)
         points[:, 0] = moved[:, 0]
         points[:, 1] += moved[:, 1]
         points[:, 2] = moved[:, 2]
@@ -587,4 +595,4 @@ def water_glints(course: Any, width: Any, spacing: float,
                    solid=False,
                    appearance=Appearance(
                        material=material if material is not None else water_material()))
-    return _driven(mesh, style, when, on_gpu)
+    return _driven(mesh, style, when, on_gpu, spacing)
