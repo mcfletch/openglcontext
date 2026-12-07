@@ -1,0 +1,83 @@
+"""The draws of meshes a pass records together, each with the plan made for its static, are the draws it records one at a time
+(``WebGPUPass.mesh_plan``, ``RenderPassEncoder.draw_meshes``)."""
+import numpy as np
+import pytest
+
+pytest.importorskip('OpenGL.vk')
+
+from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
+from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
+from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
+from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+
+SIZE = (96, 96)
+
+
+@pytest.fixture(autouse=True)
+def available(monkeypatch):
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
+
+
+def scene():
+    """Two skinned bars in two poses, a mirrored one, and spheres and a box of materials of their own."""
+    figures = scenes.two_skinned_bars_in_two_poses()
+    mirrored = basenodes.Transform(translation=(0.0, 0.0, -1.0), scale=(-0.5, 0.5, 0.5), children=[scenes.skinned_bar([np.eye(4), scenes.bend(0.4)])])
+    plain = [basenodes.Transform(translation=(-2.0 + 2.0 * n, -1.6, 0.0), children=[
+        scenes.lit(basenodes.Sphere(radius=0.4) if n % 2 else basenodes.Box(size=(0.6, 0.6, 0.6)), scenes.tint(n, 3))]) for n in range(3)]
+    texture = basenodes.PixelTexture(image=[2, 2, 3, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00])
+    painted = basenodes.Shape(appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(1, 1, 1), baseTexture=texture)),
+                              geometry=basenodes.Box(size=(0.5, 0.5, 0.5)))
+    return [*figures, mirrored, *plain, basenodes.Transform(translation=(2.0, 1.6, 0.0), children=[painted])]
+
+
+def picture(**definition):
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
+        for _ in range(3):
+            drawn_image(context)
+        image = drawn_image(context).astype(int)
+        assert not context.windowsystem.device.messages
+    return image
+
+
+@pytest.mark.parametrize('definition', [{}, {'shadows': True}, {'rayTracedShadows': True, 'rayTracedOcclusion': True}, {'temporalAA': 'taa'}],
+                         ids=['plain', 'shadows', 'traced', 'taa'])
+def test_meshes_recorded_together_are_the_picture_of_meshes_recorded_one_at_a_time(monkeypatch, definition):
+    together = picture(**definition)
+    monkeypatch.setattr(WebGPUPass, 'MESH_PLANS', False)
+    alone = picture(**definition)
+    assert together.max() > 60
+    assert np.abs(together - alone).max() == 0
+
+
+def test_meshes_are_recorded_by_the_calls_that_record_them_together(monkeypatch):
+    calls = []
+    original = vulkan_device._VulkanRenderEncoder.draw_meshes
+    monkeypatch.setattr(vulkan_device._VulkanRenderEncoder, 'draw_meshes', lambda self, shared, draws: calls.append(len(draws)) or original(self, shared, draws))
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        for _ in range(3):
+            drawn_image(context)
+        assert sum(calls) >= 6
+
+
+def test_meshes_are_the_same_picture_where_the_device_records_none_natively(monkeypatch):
+    native = picture()
+    monkeypatch.setattr(vulkan_device, 'NATIVE', None)
+    assert np.abs(native - picture()).max() == 0
+
+
+def test_a_still_scene_has_its_plans_made_once():
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        for _ in range(3):
+            drawn_image(context)
+        pool = webgpu_pass(context)
+        held = dict(pool._groups.plans)
+        drawn_image(context)
+        assert set(pool._groups.plans) == set(held)
+        assert all(pool._groups.plans[key] is plan for key, plan in held.items())
