@@ -398,6 +398,9 @@ Rendering
   and the ray tracer draw, measured frame times, ``oglc-raytrace``, and the
   Vulkan device and ray tracer used directly.
 
+- :doc:`Showcase assets <showcase>` - the library of cars, vegetation, people, street furniture and signs
+  the Vulkan showcase scene is built from, their lights, materials and contact sheets.
+
 - :doc:`Rendering APIs <renderapi>` - the engineering reference: the ``api`` field (desktop OpenGL,
   OpenGL ES 3 and WebGPU), the render package and the backends, the device
   description every pass asks what a driver can do, the shader dialect that
