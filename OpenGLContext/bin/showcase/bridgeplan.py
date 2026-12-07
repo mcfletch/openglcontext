@@ -23,7 +23,7 @@ BANK_TOP = (-6.4, 1.2)
 #: The surface of the canal.
 WATER_LEVEL = -2.8
 #: The canal bed's height, and the z range of the water.
-BED = -4.3
+BED = -7.0
 #: The quay wall's z, and the paved quay from the wall to ``SOUTH_FRONT``.
 QUAY_EDGE = 15.0
 QUAY = (15.0, 22.0)
@@ -80,4 +80,4 @@ class Viaduct:
         return self.carriageways[1][1] - self.carriageways[0][0]
 
 
-VIADUCT = Viaduct(carriageways=((-13.0, -1.0), (1.0, 13.0)), soffit=6.2, top=8.2, length=(-64.0, 74.0), bents=(-35.0, -9.5, 18.5, 44.0))
+VIADUCT = Viaduct(carriageways=((-11.5, -1.0), (1.0, 11.5)), soffit=5.6, top=7.6, length=(-64.0, 74.0), bents=(-35.0, -9.5, 18.5, 44.0))
