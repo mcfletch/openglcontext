@@ -14,7 +14,9 @@ from typing import Any, ClassVar
 import numpy as np
 
 from OpenGLContext.bin.showcase import build, flatten, ground, layout, signs, skyline, station
+from OpenGLContext.bin.showcase.cast import Cast
 from OpenGLContext.bin.showcase.materials import LIGHT_THRESHOLD, Materials
+from OpenGLContext.character.routes import Route
 from OpenGLContext.scenegraph import basenodes, dusksky, surfaces
 from OpenGLContext.scenegraph.fog import Fog
 from OpenGLContext.scenegraph.weather import Weather
@@ -96,6 +98,10 @@ class Showcase:
             self.children += part.nodes
         self.children += self.station.lights + self.signs.lights
         self._populate()
+        #: The people, animated: standing, talking, sitting and walking the routes of :data:`~OpenGLContext.bin.showcase.layout.WALKS`.
+        self.cast = Cast({name: Route(points, name=name) for name, points in layout.WALKS.items()},
+                         ground=lambda x, z: np.array([layout.ground_height(float(a), float(b)) for a, b in zip(x, z, strict=True)]))
+        self.cast.adopt(self.placed)
         self.children += flatten.flatten(self.placed)
 
     @staticmethod
@@ -109,6 +115,15 @@ class Showcase:
         turn = quaternion.fromXYZR(0, 1, 0, yaw) * quaternion.fromXYZR(1, 0, 0, pitch)
         x, y, z, angle = turn.XYZR()
         return basenodes.Viewpoint(position=tuple(float(v) for v in eye), orientation=(float(x), float(y), float(z), float(angle)), description=name)
+
+    # -- the people ---------------------------------------------------------------
+    def start(self, context: Any) -> None:
+        """Step the people each frame on ``context``, posed on its device and by what its camera sees."""
+        self.cast.start(context)
+
+    def settle(self, seconds: float = 0.0, eye: Any = None) -> int:
+        """Run the people ``seconds`` on and pose each where it has got to, for a still or a test; the number posed."""
+        return self.cast.settle(seconds, eye=eye)
 
     # -- the sky -----------------------------------------------------------------
     def _panorama(self, overcast: float) -> Any:
@@ -162,11 +177,11 @@ class Showcase:
 
         # people and a dog
         for seed, pose, x, z, yaw in ((1, 'stand', -5.6, -2.6, math.pi), (2, 'wait', -27.0, 3.6, 2.67), (3, 'sit', -25.0, layout.KERB_NEAR - 0.3, math.pi),
-                                      (4, 'phone', 4.0, 7.0, 2.6), (5, 'stand', -13.5, layout.KERB_NEAR - 0.6, math.pi), (6, 'walk', 29.0, 9.0, -1.2),
-                                      (7, 'stand', 22.0, -11.5, 0.0), (8, 'walk', -16.0, layout.KERB_FAR + 2.5, 1.6)):
+                                      (4, 'phone', 4.0, 7.0, 2.6), (5, 'stand', -13.5, layout.KERB_NEAR - 0.6, math.pi), (6, 'walk', 45.0, 10.0, -1.2),
+                                      (7, 'stand', 22.0, -11.5, 0.0), (8, 'walk', -16.0, 22.7, 1.6)):
             self._place(people.pedestrian(seed, pose), x, z, yaw)
-        for seed, pose, x, z, yaw in () if 'people' in self.omit else ((9, 'walk', -19.0, 10.6, -1.2), (10, 'phone', -14.0, 9.4, 2.4), (11, 'stand', -3.5, 5.2, 0.3),
-                                      (4, 'walk', -8.0, -10.0, 0.0)):
+        for seed, pose, x, z, yaw in () if 'people' in self.omit else ((9, 'walk', -48.0, 5.5, -1.2), (10, 'phone', -14.0, 9.4, 2.4), (11, 'stand', -3.5, 5.2, 0.3),
+                                      (4, 'walk', -30.0, -9.8, 0.0)):
             self._place(people.pedestrian(seed, pose), x, z, yaw)
         for seed, pose, x, z, yaw in () if 'people' in self.omit else ((5, 'wait', -14.6, -10.9, 0.15), (3, 'phone', -13.3, -11.2, -0.1), (6, 'stand', -12.1, -10.8, 0.2), (7, 'stand', -10.5, 0.7, math.pi),
                                       (8, 'wait', 30.4, layout.KERB_FAR + 1.5, 0.2), (1, 'wait', 31.6, layout.KERB_FAR + 1.7, -0.2), (11, 'sit', 32.4, layout.KERB_FAR + 2.2, 0.0)):

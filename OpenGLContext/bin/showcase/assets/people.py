@@ -127,14 +127,26 @@ def _bounds(model: Any) -> tuple[np.ndarray, np.ndarray]:
     return low, high
 
 
+#: The parsed document of each figure, read once and shared by every instance of it: the instances then share their vertex and keyframe data.
+_DOCUMENTS: dict[str, Any] = {}
+
+
+def _load(name: str, path: str) -> Any:
+    """A new :class:`~OpenGLContext.character.CharacterModel` of the figure ``name`` read from ``path``, over a document that every instance of the figure shares."""
+    from OpenGLContext.character import CharacterModel  # noqa: PLC0415 the character package pulls in the loaders
+    from OpenGLContext.loaders.gltf import load_gltf, parse_gltf  # noqa: PLC0415 only a figure load needs them
+    if name not in _DOCUMENTS:
+        _DOCUMENTS[name] = parse_gltf(path)
+    return CharacterModel(load_gltf(document=_DOCUMENTS[name]))
+
+
 def _character(name: str, pose: str, seed: int) -> Optional[kit.Asset]:
     """The figure ``name`` in ``pose`` as an asset, or None where its file is not in the content directory."""
     import os  # noqa: PLC0415 only a figure load looks at the disk
     path = figures.figure_path(name)
     if not os.path.exists(path):
         return None
-    from OpenGLContext.character import CharacterModel  # noqa: PLC0415 the character package pulls in the loaders
-    model = CharacterModel.load(path)
+    model = _load(name, path)
     clip, fraction = CLIPS[pose]
     model.play(clip)
     phase = (fraction + (0.23 * seed if pose == 'walk' else 0.11 * seed)) % 1.0
@@ -159,7 +171,8 @@ def _character(name: str, pose: str, seed: int) -> Optional[kit.Asset]:
     asset = kit.Asset()
     holder = basenodes.Transform(rotation=(0.0, 1.0, 0.0, math.pi), children=[model.group])
     asset.children.append(holder)
-    asset.model = model                                
+    asset.model = model
+    asset.activity, asset.figure = pose, name
     asset.bounds = _bounds(model)
     asset.triangles = _count(model.group)
     asset.material_names = frozenset(_materials(model.group))
@@ -253,7 +266,7 @@ def pedestrian(seed: int, pose: str = 'stand', *, clothing: Optional[str] = None
     if asset is None:
         log.info('figure %s is not in %s; using a mannequin (python -m OpenGLContext.bin.showcase.assets.figures makes them)', name, figures.figure_directory())
         asset = _mannequin(name, pose, seed)
-        asset.model = None                            
+        asset.model = None
     return asset
 
 
@@ -366,7 +379,7 @@ def dog(seed: int = 0) -> kit.Asset:
 
 # --- a person on a vehicle -------------------------------------------------------------------------------------
 
-def _mounted(name: str, vehicle: kit.Asset, pose_clip: str, seat: tuple[float, float, float], turn: float = 0.0) -> kit.Asset:
+def _mounted(name: str, vehicle: kit.Asset, pose_clip: str, seat: tuple[float, float, float], activity: str, turn: float = 0.0) -> kit.Asset:
     """A figure seated at ``seat`` on ``vehicle``, a group of the two."""
     group = kit.Asset()
     group.children.append(vehicle)
@@ -376,7 +389,7 @@ def _mounted(name: str, vehicle: kit.Asset, pose_clip: str, seat: tuple[float, f
     group.bounds = vehicle.bounds
     group.triangles = vehicle.triangles
     group.material_names = vehicle.material_names
-    group.model = None                               
+    group.model = None
     person = _character(name, 'stand', 0)
     if person is not None:
         model = person.model                         
@@ -387,6 +400,7 @@ def _mounted(name: str, vehicle: kit.Asset, pose_clip: str, seat: tuple[float, f
         holder.rotation = (0.0, 1.0, 0.0, math.pi + turn)
         group.children.append(person)
         group.model = model
+        group.activity, group.figure = activity, name
         group.triangles += person.triangles
         group.material_names = group.material_names | person.material_names
         low, high = group.bounds
@@ -406,11 +420,11 @@ def cyclist(seed: int = 4) -> kit.Asset:
     """A person on a bicycle, riding toward -Z; the bicycle is :func:`~OpenGLContext.bin.showcase.assets.props.bicycle`, so its wheels are in ``named``."""
     from OpenGLContext.bin.showcase.assets import props  # noqa: PLC0415 props imports this module's siblings
     names = [f.name for f in figures.FIGURES]
-    return _mounted(names[seed % len(names)], props.bicycle(), 'Sitting_Idle_Loop', (0.0, 0.52, 0.2))
+    return _mounted(names[seed % len(names)], props.bicycle(), 'Sitting_Idle_Loop', (0.0, 0.52, 0.2), 'cycle')
 
 
 def rider(seed: int = 9) -> kit.Asset:
     """A person on a small motorbike, riding toward -Z; the bike is :func:`~OpenGLContext.bin.showcase.assets.props.motorbike`."""
     from OpenGLContext.bin.showcase.assets import props  # noqa: PLC0415 props imports this module's siblings
     names = [f.name for f in figures.FIGURES]
-    return _mounted(names[seed % len(names)], props.motorbike(), 'Driving_Loop', (0.0, 0.42, 0.18))
+    return _mounted(names[seed % len(names)], props.motorbike(), 'Driving_Loop', (0.0, 0.42, 0.18), 'ride')
