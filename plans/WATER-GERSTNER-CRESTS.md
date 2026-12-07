@@ -1,9 +1,31 @@
 # Crests that are sharp, and troughs that are flat
 
-Status: **Planned** — nothing built. Follows
+Status: **Landed with the spectrum** (branch vk-waves). Follows
 [WATER.md](WATER.md), which named the three styles and left their shape alone.
-[WATER-FOAM.md](WATER-FOAM.md) wants the fold this produces, and
+[WATER-FOAM.md](WATER-FOAM.md) reads the fold this produces, and
 [WATER-SHOALING.md](WATER-SHOALING.md) steepens what this shapes.
+
+## What landed
+
+The three sine trains are 40 swell waves and 16 ripple waves
+(`scenegraph/water/spectrum.py`), and the swell's waves are Gerstner waves where
+a style has a `crest`:
+
+- `wave_point(style, x, z, when)`, `wave_height` and `wave_normal`, with
+  `wave_height` answering for a point of the world by Newton's method on the
+  plan's map (it is `surface_height_at` of this plan, under its original name).
+- `crest` is 0 to 1 of the way to the fold, held to 0.95: the share of
+  each wave's pull toward its crest is `crest` over the sum of the waves'
+  slopes, so the Jacobian stays positive and the map is one to one.
+- The skew of the height over a patch stays near zero for every style (0.01
+  for `choppy`): a spectrum of forty waves in many headings is close to Gaussian
+  in its heights, and what the crest gives is local, where waves meet at a
+  crest and the plan is pinched. `wave_fold` measures it, and the traced
+  water draws foam where it is 0.12 and more.
+- GLSL, Slang and NumPy read the same tables, and
+  `tests/unit/test_water_agree.py` holds the shaders to NumPy.
+
+The paragraphs below are the design as proposed.
 
 `choppy` is not choppy. It is `flowing` with the numbers turned up: amplitude
 0.42 m against 0.09, wavelength 7.0 m against 4.5, speed 2.4 against 1.6. The
@@ -105,10 +127,9 @@ sitting on it.
 
 ## What this is not
 
-**Not a spectrum.** Three trains, not a Phillips or JONSWAP spectrum with an
-FFT behind it. The three-train field is what makes this seamless, tileable and
-free of a per-frame transform; a spectrum is a different feature with a
-different cost, and it is not this one.
+**Not an FFT ocean.** The spectrum is a few dozen waves summed at each point,
+with no transform behind it, which is what keeps it seamless between sheets and
+free of a per-frame pass.
 
 **Not foam.** A Gerstner crest that folds is where foam belongs, and the fold
 term is the signal [WATER-FOAM.md](WATER-FOAM.md) reads. Producing it is this
