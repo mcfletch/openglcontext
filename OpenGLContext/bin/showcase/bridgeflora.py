@@ -480,7 +480,15 @@ class Flora:
             lump = 0.025 * np.sin(angles * 7 + t * 20 + seed) * rng.uniform(0.7, 1.3)
             ring = np.stack([point[0] + side[0] * (ring_w + lump), point[1] + np.maximum(ring_h + lump, 0.0), point[2] + side[2] * (ring_w + lump)], axis=1)
             rings.append(ring)
-        geometry = kit.loft(np.asarray(rings), True, 0.5, True, caps='fb')
+        # the ends are rounded off: the first and last stations shrink toward the hedge's own centre line
+        ring_array = np.asarray(rings)
+        axis_points = ring_array.mean(axis=1, keepdims=True)
+        taper = np.ones(stations)
+        for index, factor in ((0, 0.0), (1, 0.55), (2, 0.85)):
+            taper[index] = min(taper[index], factor)
+            taper[stations - 1 - index] = min(taper[stations - 1 - index], factor)
+        ring_array = axis_points + (ring_array - axis_points) * taper[:, None, None]
+        geometry = kit.loft(ring_array, True, 0.5, True)
         self.add_opaque(self.hedge_material(colour, seed % 2), geometry)
         count = int(length * 22)
         spots = np.zeros((count, 3))

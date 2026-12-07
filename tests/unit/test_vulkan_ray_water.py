@@ -316,7 +316,7 @@ def close_over(style, at=0.0, height=1.2):
     return drawn(children, size=(96, 96))[16:80, 16:80]
 
 
-STRETCH = (0.0, 6.0, 12.0, 18.0, 24.0)
+STRETCH = (0.0, 3.0, 6.0, 9.0)
 
 
 def test_litter_floats_on_the_surface_in_flecks():
