@@ -1,5 +1,5 @@
 {
- "digest": "2586b79fec5d7c09da930ab47c30eac1c26004f49886cf93140ab4ffcd83f85f",
+ "digest": "6cdd995f8c3c3ecf46384a5f033c6a9bcde3a063353f97b1a1607248e7d9ef98",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -523,6 +523,12 @@
    "constants": []
   },
   "rt_gi": {
+   "constants": []
+  },
+  "rt_gi_guide": {
+   "constants": []
+  },
+  "rt_gi_links": {
    "constants": []
   },
   "rt_gi_resolve": {

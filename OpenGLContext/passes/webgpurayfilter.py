@@ -45,11 +45,13 @@ def resolve_block(drawn: np.ndarray, eye_to_previous: Optional[np.ndarray], size
 class RayFilter:
     """One view's samples filtered, and what has accumulated of them."""
 
-    def __init__(self, device: Device, module: str = 'ao_resolve', strides: tuple[int, ...] = (1,)) -> None:
+    def __init__(self, device: Device, module: str = 'ao_resolve', strides: tuple[int, ...] = (1,), guided: bool = False) -> None:
         self._device = device
         self._strides = strides
-        self._resolve = ScreenPass(device, module, 'resolve_fragment', (TextureFormat.RGBA16_FLOAT,),
-                                   (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED), RESOLVE_BYTES, filter='linear')
+        self._guided = guided
+        #: The module reads a texture of normals and distances (``run``'s ``guide``) in place of the G-buffer where it is guided.
+        inputs = (COLOUR, COLOUR, SAMPLED) if guided else (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED)
+        self._resolve = ScreenPass(device, module, 'resolve_fragment', (TextureFormat.RGBA16_FLOAT,), inputs, RESOLVE_BYTES, filter='linear')
         self._textures: Optional[tuple[Texture, Texture]] = None
         #: Where the draws before the last leave their result, which the next takes in place of the samples.
         self._between: Optional[Texture] = None
@@ -76,11 +78,12 @@ class RayFilter:
             self._camera, self._age, self._write = None, 0, 0
 
     def run(self, frame: Frame, depth: Texture, gbuffer: GBufferTextures, samples: Texture, drawn: np.ndarray, model_view: np.ndarray,
-            projection: np.ndarray, serial: int) -> Texture:
+            projection: np.ndarray, serial: int, guide: Optional[Texture] = None) -> Texture:
         """Record the filter over ``samples``; the filtered and accumulated texture, valid until the next call.
 
         ``drawn`` is the row-vector projection the frame was drawn with, ``model_view`` and ``projection`` the camera's
-        without jitter, and ``serial`` counts the changes of the scene the samples were traced against.
+        without jitter, and ``serial`` counts the changes of the scene the samples were traced against.  A guided filter
+        reads ``guide`` (the size of ``samples``) in place of ``depth`` and the G-buffer.
         """
         self.fit(samples)
         assert self._textures is not None
@@ -101,8 +104,8 @@ class RayFilter:
             target = written if last else self._between
             assert target is not None
             # A draw before the last leaves the pixels' own light to the frame before, which only the last reads.
-            self._resolve.run(frame, (target,), resolve_block(drawn, eye_to_previous, size, weight, stride, last),
-                              (depth, gbuffer.normal, gbuffer.surface, source, previous))
+            inputs = (guide, source, previous) if self._guided and guide is not None else (depth, gbuffer.normal, gbuffer.surface, source, previous)
+            self._resolve.run(frame, (target,), resolve_block(drawn, eye_to_previous, size, weight, stride, last), inputs)
             source = target
         self._camera, self._serial = camera, serial
         self._age += 1
