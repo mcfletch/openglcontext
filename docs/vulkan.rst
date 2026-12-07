@@ -780,6 +780,13 @@ device's buffers and textures from what is ready. Vulkan fills a texture's mip
 levels on the device. A mesh a loader marks ``unique`` is not compared with
 others for one to share.
 
+The statics of the shapes a frame has not drawn before are made a few at a time, so that the shapes of a tile that arrives are
+drawn over the frames that follow (``webgpupass.STATIC_FREE`` of them, and 4 ms more, a frame, and a new shape is held in the
+store on every eighth frame). Until the pass has drawn a frame with every shape its scene had, no frame shows what is already
+on screen, and the frames are slices of a quarter of a second (``webgpupass.LOADING_SECONDS``) that hold what they make
+each time: a glTF scene of ten thousand shapes, each with a mesh and a material of its own, is drawn after thirty seconds
+in place of two minutes.
+
 .. _vulkan-static-store:
 
 Static meshes in few draws
