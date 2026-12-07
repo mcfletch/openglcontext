@@ -48,3 +48,46 @@ def test_a_loading_frame_builds_to_its_own_budget_as_before():
 def test_a_shape_is_made_in_every_frame(cost):
     _made, budget = made_in_a_frame(cost)
     assert budget.built[0] >= 1
+
+
+def test_shapes_that_arrive_after_the_first_frames_and_take_ten_milliseconds_each_are_made_a_few_to_a_frame(monkeypatch):
+    import time
+
+    pytest.importorskip('OpenGL.vk')
+    from OpenGLContext.passes.renderpass import webgpu_pass
+    from OpenGLContext.passes.webgpupass import WebGPUPass
+    from OpenGLContext.scenegraph import basenodes
+    from OpenGLContext.testing.glcontext import vulkan_unavailable
+    from OpenGLContext.testing.scenes import drawn_image, scene_context
+    from tests.unit import webgpu_scenes as scenes
+    from tests.unit.test_webgpu_mesh_pool import triangle
+
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    built = []
+    real = WebGPUPass.build_static
+
+    def slow(self, device, shape):
+        time.sleep(0.01)
+        built.append(shape)
+        return real(self, device, shape)
+
+    def shapes(row):
+        return [basenodes.Shape(geometry=triangle(0.05 * n, row, 0.04), appearance=basenodes.Appearance(
+            material=basenodes.PhysicalMaterial(baseColor=(0.8, 0.1 * (n % 9), 0.2)))) for n in range(40)]
+
+    with scene_context([scenes.sun(), *shapes(0.0)], size=(32, 32), api='vulkan', software=True, ibl='off') as context:
+        for _ in range(60):
+            drawn_image(context)
+            if not webgpu_pass(context)._loading:
+                break
+        monkeypatch.setattr(WebGPUPass, 'build_static', slow)
+        context.getSceneGraph().children.extend(shapes(1.0))
+        per_frame = []
+        for _ in range(12):
+            built.clear()
+            drawn_image(context)
+            per_frame.append(len(built))
+    assert sum(per_frame) > 5, per_frame
+    assert max(per_frame) <= 3, per_frame
