@@ -239,7 +239,7 @@ lit from the distance ``d`` less three quarters of the shape's smallest extent, 
 that faces it than its centre is. A block 0.4 by 1 by 0.4 m, a metre from a white wall, lights the wall with its lamps to 0.89 of what the
 traced bounce light of the block gives it (``rayTracedGI`` with ``emissiveLights`` off), and the rule that the wall is lit once, not
 twice, holds to 15 per cent; a thin tube is shifted by a few centimetres at most. The soft shadow rays of the lamps take about 8 per
-cent of that light from the wall beside the block, so the same lamps with ``rayTracedShadows`` off give 0.97 of it.
+cent of that light from the wall beside the block, so the same lamps with ``rayTracedShadows`` off give 0.96 of it.
 
 Where ``rayTracedShadows`` is on, the lights are sampled lights (:ref:`vulkan-sampled-shadows`) with soft traced shadows, each ray aimed at
 a point of its light's source. Without it the lights cast no shadow. A shape held by the static store lights from the store's columns of
