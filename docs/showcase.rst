@@ -225,7 +225,9 @@ What is in it
 * The air is a ``Fog`` that ``volumetricFog`` scatters the nearest 16 of the frame's lights in; the sky is a generated panorama
   (:func:`~OpenGLContext.scenegraph.dusksky.dusk_panorama`) that lights the scene; ``Weather`` makes the ground damp with a few puddles,
   and ``r`` starts rain.
-* Fourteen towers 300 to 800 metres out have a window picture of their own, neon crowns and aircraft lamps, and 150 lower blocks lie
+* The air is warm orange near the ground and deep blue-purple overhead: the sky is a dusk with a raised sun (``sun_elevation`` 1.5) and a
+  thick horizon band, the fog takes its colour from the medium and not from the sky, and the key light is blue.
+* Fourteen towers 300 to 800 metres out have a window picture of their own, neon crowns, aircraft lamps, set-back tiers with curtain-wall maps, hip roofs with a lit band, lit banners and helipad rings, and 150 lower blocks lie
   between them and the site.
 * Cars, people, palms, lamps, poles with wires, traffic lights, a shelter and the rest are the assets above, placed by
   ``Showcase._populate``; two cars drive the road on ``TimeSensor`` and ``PositionInterpolator`` routes.

@@ -69,8 +69,9 @@ class Showcase:
         self.omit = frozenset(omit)
         self.m = Materials()
         self.rng = np.random.default_rng(seed)
-        self.weather = Weather(wetness=0.5, puddles=0.18, rainIntensity=0.3, windDirection=(1.0, 0.0, 0.3), windSpeed=2.0, clock=-1.0)
-        self.fog = Fog(color=(0.62, 0.40, 0.78), extinction=0.0011, anisotropy=0.55, ambientIntensity=0.12, heightFalloff=0.010)
+        self.weather = Weather(wetness=0.5, puddles=0.18, rainIntensity=0.08, windDirection=(1.0, 0.0, 0.3), windSpeed=2.0, clock=-1.0)
+        self.fog = Fog(color=(0.95, 0.55, 0.32), extinction=0.011, anisotropy=0.6, ambientIntensity=0.09, heightFalloff=0.04,
+                        aerialPerspective=1.0, aerialDistanceScale=1.0, hazeSource='color')
         self.routes: list[tuple[Any, str, Any, str]] = []
         self.placed: list[Any] = []
         self.lamps: list[Any] = []
@@ -78,7 +79,7 @@ class Showcase:
         self.time = 0
         self._skies: dict[int, Any] = {}
         self.sky = HDRBackground(image=self._panorama(0), exposure=SKY_EXPOSURE)
-        self.moon = basenodes.DirectionalLight(direction=(0.35, -0.5, -0.8), color=(0.30, 0.42, 1.0), intensity=0.8, shadows=False)
+        self.moon = basenodes.DirectionalLight(direction=(0.35, -0.5, -0.8), color=(0.18, 0.30, 1.0), intensity=0.9, shadows=False)
         self.children: list[Any] = [
             basenodes.NavigationInfo(headlight=False, type=['WALK', 'ANY'], speed=3.0, avatarSize=[0.4, 1.7, 0.5]),
             self.viewpoint('hero', 0.0),
@@ -108,7 +109,7 @@ class Showcase:
     # -- the sky -----------------------------------------------------------------
     def _panorama(self, step: int) -> Any:
         if step not in self._skies:
-            self._skies[step] = dusksky.dusk_panorama(DUSK_SKY if self.detail >= 1.0 else DUSK_SKY // 2, night=TIMES[step][1], sun_azimuth=math.radians(40.0), brightness=1.2)
+            self._skies[step] = dusksky.dusk_panorama(DUSK_SKY if self.detail >= 1.0 else DUSK_SKY // 2, night=TIMES[step][1], sun_azimuth=math.radians(40.0), sun_elevation=1.5, brightness=1.2, haze=0.7)
         return self._skies[step]
 
     # -- placement ---------------------------------------------------------------
@@ -179,9 +180,26 @@ class Showcase:
         planters = build.Kit()
         for k in range(0 if 'planters' in self.omit else 3):
             px = 15.0 + 2.4 * k
-            planters.add(self.m['wood'], surfaces.moved(surfaces.block((1.9, 0.55, 0.7), repeat=0.6), (px, layout.ground_height(px, 9.2) + 0.28, 9.2)))
-            planters.add(self.m['void'], surfaces.moved(surfaces.block((1.7, 0.02, 0.5)), (px, layout.ground_height(px, 9.2) + 0.56, 9.2)))
-            self._place(vegetation.shrub(k, 0.3 + 0.1 * float(self.rng.random())), px, 9.2, float(self.rng.random()) * 6.0, y=layout.ground_height(px, 9.2) + 0.56)
+            gy = layout.ground_height(px, 9.2)
+            planters.add(self.m['wood'], surfaces.moved(surfaces.block((1.9, 0.5, 0.7), repeat=0.6), (px, gy + 0.25, 9.2)))
+            planters.add(self.m['soil'], surfaces.moved(surfaces.block((1.74, 0.06, 0.54), repeat=0.4), (px, gy + 0.52, 9.2)))
+            for dx in (-0.95, 0.95):
+                planters.add(self.m['galvanised'], build.tube((px + dx, gy + 0.02, 8.85), (px + dx, gy + 0.56, 8.85), 0.03, 6), build.tube((px + dx, gy + 0.02, 9.55), (px + dx, gy + 0.56, 9.55), 0.03, 6))
+            for dz in (-0.36, 0.36):
+                planters.add(self.m['galvanised'], build.tube((px - 0.95, gy + 0.56, 9.2 + dz), (px + 0.95, gy + 0.56, 9.2 + dz), 0.025, 6))
+            self._place(vegetation.shrub(k, 0.3 + 0.1 * float(self.rng.random())), px, 9.2, float(self.rng.random()) * 6.0, y=gy + 0.54)
+            for name in ('flower_pink', 'flower_yellow', 'flower_white'):
+                blooms = []
+                for _ in range(10):
+                    fx, fz = px + float(self.rng.uniform(-0.8, 0.8)), 9.2 + float(self.rng.uniform(-0.25, 0.25))
+                    blooms.append(surfaces.moved(surfaces.sphere(0.03, 6), (fx, gy + 0.6 + float(self.rng.uniform(0.0, 0.18)), fz)))
+                planters.add(self.m[name], *blooms)
+        for x, z, colour in ((-14.6, -10.9, 'umbrella_red'), (30.4, layout.KERB_FAR + 1.5, 'umbrella_blue'), (31.6, layout.KERB_FAR + 1.7, 'umbrella_black'),
+                             (-5.6, -2.6, 'umbrella_yellow')) if 'people' not in self.omit else ():
+            # an umbrella over a standing figure: a pole from the hand, a dome and a rim
+            gy = layout.ground_height(x, z)
+            planters.add(self.m['steel_dark'], build.tube((x + 0.05, gy + 1.25, z), (x + 0.05, gy + 2.15, z), 0.01, 5))
+            planters.add(self.m[colour], build.dome(0.62, 14, (x + 0.05, gy + 2.1, z)))
         self.children += planters.shapes()
         if 'litter' not in self.omit:
             self._litter()

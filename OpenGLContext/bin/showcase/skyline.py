@@ -152,6 +152,15 @@ class Skyline:
                                                            (tower.x + sx * (tower.width / 2.0 + 0.3), height * 0.45, tower.z + sz * (tower.depth / 2.0 + 0.3))))
                 crown_kit.add(neon, surfaces.moved(surfaces.block((top.width + 1.2, 2.0, top.depth + 1.2)), (tower.x, height - 1.0, tower.z)))
             index = self.towers.index(tower)
+            if index % 3 == 2:
+                # a hip roof on the top tier, with a lit band under its eaves
+                crown_kit.add(self.m['alu'], build.pyramid(top.width * 0.9, top.depth * 0.9, top.width * 0.35, (tower.x, height + 0.4, tower.z)))
+                band = self.m.add('band%d' % index, emissive((1.0, 0.55, 0.2) if index % 2 else (0.3, 0.8, 1.0), 2.8))
+                crown_kit.add(band, surfaces.moved(surfaces.block((top.width + 0.6, 1.2, top.depth + 0.6)), (tower.x, height - 2.2, tower.z)))
+            if index % 5 == 3:
+                # a lit banner across the face toward the site
+                banner = self.m.add('banner%d' % index, emissive((1.0, 0.8, 0.3), 2.8))
+                crown_kit.add(banner, surfaces.moved(surfaces.block((tiers[0].width * 0.6, 4.0, 0.6)), (tower.x, tiers[0].height * 0.8, tower.z + tiers[0].depth / 2.0 + 0.4)))
             if index % 4 == 0:
                 # a helipad: a ring of light on the roof of the top tier
                 crown_kit.add(self.m.add('helipad', emissive((0.2, 0.9, 1.0), 2.8)), surfaces.moved(surfaces.placed(build.ring(top.width * 0.3, top.width * 0.33, 48), (0, 0, 0), (1.0, 0.0, 0.0, -math.pi / 2)),
@@ -204,7 +213,7 @@ class Skyline:
         x = -92.0 if midrise else 92.0
         while x < 92.0:
             width = float(rng.choice((14.0, 16.0, 20.0)))
-            floors = int(rng.choice((5, 6, 8)))
+            floors = int(rng.choice((3, 4, 5)))
             add_block(x + width / 2.0, -92.0, width, floors, 16.0)
             front = -92.0 + 8.05
             for k in range(int(width // 4.2)):
@@ -217,7 +226,7 @@ class Skyline:
             x, z = math.sin(angle) * distance, -math.cos(angle) * distance
             if abs(x) < 105.0 and -42.0 < z < 46.0:
                 continue
-            add_block(x, z, float(rng.choice((14.0, 20.0, 28.0))), int(rng.choice((3, 5, 8, 12))), float(rng.choice((14.0, 22.0))))
+            add_block(x, z, float(rng.choice((14.0, 20.0, 28.0))), int(rng.choice((2, 3, 4, 6))), float(rng.choice((14.0, 22.0))))
             placed += 1
         self.nodes += tanks.shapes() + shopfronts.shapes()
         for key, parts in merged.items():
