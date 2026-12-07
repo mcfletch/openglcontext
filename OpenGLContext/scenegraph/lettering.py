@@ -11,10 +11,11 @@ engine carry.  Everything else here is arithmetic on arrays, so the same text, s
 """
 from __future__ import annotations
 
+import importlib
 import math
 from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -56,7 +57,7 @@ def find_font(name: str | Path | None = None) -> Path:
         if Path(candidate).is_file():
             return Path(candidate)
     try:
-        import matplotlib  # noqa: PLC0415 an optional source of DejaVu
+        matplotlib = importlib.import_module('matplotlib')  # an optional source of DejaVu
 
         bundled = Path(matplotlib.get_data_path()) / 'fonts' / 'ttf' / 'DejaVuSans-Bold.ttf'
         tried.append(str(bundled))
@@ -79,13 +80,13 @@ class Lettering(NamedTuple):
     glyphs: int
 
 
-def _flatten(glyph_set: object, name: str, steps: int) -> list[np.ndarray]:
+def _flatten(glyph_set: Any, name: str, steps: int) -> list[np.ndarray]:
     """The contours of glyph ``name`` in font units, curves cut into ``steps`` segments each."""
     from fontTools.pens.basePen import BasePen
 
     class Collect(BasePen):
         def __init__(self) -> None:
-            super().__init__(glyph_set)  # type: ignore[arg-type]
+            super().__init__(glyph_set)
             self.rings: list[list[tuple[float, float]]] = []
             self.here: tuple[float, float] = (0.0, 0.0)
 
@@ -119,7 +120,7 @@ def _flatten(glyph_set: object, name: str, steps: int) -> list[np.ndarray]:
             pass
 
     pen = Collect()
-    glyph_set[name].draw(pen)  # type: ignore[index]
+    glyph_set[name].draw(pen)
     return [np.asarray(ring, 'f8') for ring in pen.rings if len(ring) >= 3]
 
 
@@ -250,8 +251,8 @@ def _shifted(parts: Sequence[Geometry], dx: float) -> Geometry:
     return whole._replace(positions=positions)
 
 
-def _cap(rings: Iterable[np.ndarray], z: float, facing: float, repeat: float, tessellate: object) -> Geometry:
-    cut = tessellate(list(rings), winding='nonzero')  # type: ignore[operator]
+def _cap(rings: Iterable[np.ndarray], z: float, facing: float, repeat: float, tessellate: Any) -> Geometry:
+    cut = tessellate(list(rings), winding='nonzero')
     points = np.asarray(cut.points, 'f')
     triangles = np.asarray(cut.triangles, np.uint32)
     count = len(points)
@@ -279,8 +280,8 @@ def _walls(rings: Iterable[np.ndarray], depth: float, smooth: float, repeat: flo
         run_end = run + np.linalg.norm(following - ring, axis=1)
         front, back = depth / 2.0, -depth / 2.0
         # four vertices an edge: its start and end, each at the front and at the back
-        for corner, (point, normal, along, z) in enumerate((
-                (ring, start, run, front), (following, end, run_end, front), (following, end, run_end, back), (ring, start, run, back))):
+        for point, normal, along, z in (
+                (ring, start, run, front), (following, end, run_end, front), (following, end, run_end, back), (ring, start, run, back)):
             positions.append(np.column_stack([point, np.full(count, z)]))
             normals.append(np.column_stack([normal, np.zeros(count)]))
             texcoords.append(np.column_stack([along / repeat, np.full(count, (front - z) / repeat)]))

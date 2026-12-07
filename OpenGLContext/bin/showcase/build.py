@@ -7,7 +7,7 @@ makes one shape of each material.  No GL.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
@@ -17,9 +17,14 @@ from OpenGLContext.scenegraph.surfaces import Geometry
 
 __all__ = ['Kit', 'bar', 'screen', 'disc', 'grid_surface', 'profile_strip', 'ring', 'static_shape', 'torus_tread', 'tube', 'turned', 'placed_at']
 
-Vec = Sequence[float]
+Vec = Sequence[float] | np.ndarray
 #: The emissive colour, in linear radiance, from which a shape is a light.
 EMISSIVE_LIGHT = 3.0
+
+
+def _t(point: Vec) -> tuple[float, float, float]:
+    x, y, z = (float(v) for v in point)
+    return (x, y, z)
 
 
 def static_shape(geometry: Geometry, material: Any, *, cast_shadow: bool = True, name: str | None = None) -> Any:
@@ -47,12 +52,12 @@ def turned(geometry: Geometry, yaw: float = 0.0, at: Vec = (0.0, 0.0, 0.0), roll
         out = surfaces.placed(out, (0, 0, 0), (1.0, 0.0, 0.0, pitch))
     if yaw:
         out = surfaces.placed(out, (0, 0, 0), (0.0, 1.0, 0.0, yaw))
-    return surfaces.moved(out, at)
+    return surfaces.moved(out, _t(at))
 
 
 def placed_at(geometry: Geometry, at: Vec, yaw: float = 0.0) -> Geometry:
     """``geometry`` turned about y and moved to ``at``, as :func:`~OpenGLContext.scenegraph.surfaces.placed` would."""
-    return surfaces.placed(geometry, at, (0.0, 1.0, 0.0, yaw))
+    return surfaces.placed(geometry, _t(at), (0.0, 1.0, 0.0, yaw))
 
 
 def tube(a: Vec, b: Vec, radius: float, sides: int = 8, repeat: float = 1.0) -> Geometry:
@@ -96,7 +101,7 @@ def screen(width: float, height: float, at: Vec = (0.0, 0.0, 0.0), yaw: float = 
     flat = Geometry(np.array([[-hw, -hh, 0], [hw, -hh, 0], [hw, hh, 0], [-hw, hh, 0]], 'f'), np.tile(np.array([0.0, 0.0, 1.0], 'f'), (4, 1)),
                     np.array([[0, 1], [1, 1], [1, 0], [0, 0]], 'f'), np.tile(np.array([1.0, 0.0, 0.0, 1.0], 'f'), (4, 1)),
                     np.array([0, 1, 2, 0, 2, 3], np.uint32))
-    return surfaces.placed(flat, at, (0.0, 1.0, 0.0, yaw))
+    return surfaces.placed(flat, _t(at), (0.0, 1.0, 0.0, yaw))
 
 
 def disc(radius: float, sides: int = 24, at: Vec = (0, 0, 0), facing: str = 'z', repeat: float = 1.0, flip: bool = False) -> Geometry:
@@ -115,7 +120,7 @@ def disc(radius: float, sides: int = 24, at: Vec = (0, 0, 0), facing: str = 'z',
         flat = surfaces.placed(flat, (0, 0, 0), (1.0, 0.0, 0.0, -math.pi / 2))
     elif facing == 'x':
         flat = surfaces.placed(flat, (0, 0, 0), (0.0, 1.0, 0.0, math.pi / 2))
-    return surfaces.moved(flat, at)
+    return surfaces.moved(flat, _t(at))
 
 
 def ring(inner: float, outer: float, sides: int = 32, at: Vec = (0, 0, 0), repeat: float = 1.0) -> Geometry:
@@ -131,7 +136,7 @@ def ring(inner: float, outer: float, sides: int = 32, at: Vec = (0, 0, 0), repea
     flat = Geometry(positions.astype('f'), np.tile(np.array([0.0, 0.0, 1.0], 'f'), (count, 1)),
                     (np.column_stack([positions[:, 0], -positions[:, 1]]) / repeat).astype('f'),
                     np.tile(np.array([1.0, 0.0, 0.0, 1.0], 'f'), (count, 1)), np.asarray(indices, np.uint32))
-    return surfaces.moved(flat, at)
+    return surfaces.moved(flat, _t(at))
 
 
 def profile_strip(profile: Sequence[tuple[float, float]], x0: float, x1: float, z: float = 0.0, *, repeat: tuple[float, float] = (1.0, 1.0),
@@ -145,7 +150,11 @@ def profile_strip(profile: Sequence[tuple[float, float]], x0: float, x1: float, 
     pts = np.asarray(profile, 'f8')
     segments = len(pts) - 1
     run = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
-    positions, normals, texcoords, tangents, indices = [], [], [], [], []
+    positions: list[list[float]] = []
+    normals: list[np.ndarray] = []
+    texcoords: list[list[float]] = []
+    tangents: list[list[float]] = []
+    indices: list[int] = []
     length = x1 - x0
     for i in range(segments):
         d = pts[i + 1] - pts[i]
@@ -176,7 +185,7 @@ def profile_strip(profile: Sequence[tuple[float, float]], x0: float, x1: float, 
     return Geometry(pos, np.asarray(normals, 'f'), np.asarray(texcoords, 'f'), np.asarray(tangents, 'f'), idx.ravel())
 
 
-def grid_surface(x0: float, x1: float, z0: float, z1: float, height, *, step: float = 0.5, repeat: tuple[float, float] = (1.0, 1.0),
+def grid_surface(x0: float, x1: float, z0: float, z1: float, height: Callable[[float, float], float], *, step: float = 0.5, repeat: tuple[float, float] = (1.0, 1.0),
                  mirror_u: bool = False) -> Geometry:
     """A surface over the rectangle ``x0..x1`` by ``z0..z1`` at ``height(x, z)``, facing up, cut into squares of about ``step`` metres.
 

@@ -69,7 +69,7 @@ class Materials:
             'rubber': lambda: paint((0.022, 0.022, 0.024), 0.82),
             'canopy_white': lambda: surfaces.pbr_material(textures.grimy_wall((0.62, 0.62, 0.6), 512, 31), roughness=1.0, metallic=0.0),
             'canopy_roof': lambda: surfaces.pbr_material(textures.grimy_wall((0.16, 0.165, 0.17), 512, 32), roughness=1.0, metallic=0.0),
-            'canopy_soffit': lambda: paint((0.06, 0.062, 0.07), 0.6, 0.6),
+            'canopy_soffit': lambda: paint((0.42, 0.43, 0.46), 0.55, 0.0),
             'red_paint': lambda: paint((0.55, 0.035, 0.03), 0.4, 0.2, clearcoat=0.5, clearcoatRoughness=0.2),
             'yellow_paint': lambda: paint((0.8, 0.55, 0.04), 0.45),
             'wall_cream': lambda: surfaces.pbr_material(textures.grimy_wall((0.62, 0.55, 0.42), 512, 21), roughness=1.0, metallic=0.0),

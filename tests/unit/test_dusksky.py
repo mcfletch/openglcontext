@@ -56,3 +56,8 @@ def test_cloud_changes_the_sky_and_clear_sky_is_smooth():
     cloudy = dusksky.dusk_panorama(256, cloud=0.9)
     row = slice(20, 50)
     assert np.abs(np.diff(cloudy[row], axis=1)).mean() > 2.0 * np.abs(np.diff(clear[row], axis=1)).mean()
+
+
+def test_brightness_scales_the_whole_sky():
+    plain = dusksky.dusk_panorama(128, brightness=1.0)
+    assert np.allclose(dusksky.dusk_panorama(128, brightness=0.5), plain * 0.5, rtol=1e-5)

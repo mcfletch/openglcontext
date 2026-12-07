@@ -1,0 +1,228 @@
+"""oglc-showcase: the Vulkan renderer's showcase scene, without a window, and one frame drawn on a software device."""
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from OpenGLContext.bin.showcase import main as showcase_main
+from OpenGLContext.bin.showcase import skyline, textures
+from OpenGLContext.bin.showcase.scene import TIMES, Showcase
+from OpenGLContext.contextdefinition import ContextDefinition
+from OpenGLContext.viewer.camerapath import CameraPath
+from tests.helpers.tomlreader import tomllib
+
+
+@pytest.fixture(scope='module')
+def scene():
+    return Showcase(detail=0.25, towers=8)
+
+
+class TestTheScene:
+
+    def test_it_has_more_than_a_hundred_lights(self, scene):
+        counts = scene.light_counts()
+        assert counts['total'] > 100
+        assert counts['emissive lights'] > counts['nodes'] / 2, 'most of the light is from glowing shapes'
+
+    def test_the_same_seed_makes_the_same_scene(self, scene):
+        again = Showcase(detail=0.25, towers=8)
+        assert len(again.children) == len(scene.children)
+        assert again.light_counts() == scene.light_counts()
+        first = [np.asarray(c.geometry.positions)[:4] for c in scene.children if getattr(getattr(c, 'geometry', None), 'positions', None) is not None][:30]
+        second = [np.asarray(c.geometry.positions)[:4] for c in again.children if getattr(getattr(c, 'geometry', None), 'positions', None) is not None][:30]
+        assert all(np.array_equal(a, b) for a, b in zip(first, second))
+
+    def test_every_shape_of_the_scene_is_a_static_mesh_the_pass_pools(self, scene):
+        from OpenGLContext.scenegraph import basenodes
+
+        shapes = [child for child in scene.children if isinstance(child, basenodes.Shape)]
+        assert len(shapes) > 100
+        assert all(getattr(shape.geometry, 'static', False) for shape in shapes)
+
+    def test_two_cars_drive_on_routes(self, scene):
+        assert len(scene.routes) == 4
+        assert {route[1] for route in scene.routes} == {'fraction_changed', 'value_changed'}
+
+    def test_the_weather_is_damp_with_a_few_puddles_and_no_rain(self, scene):
+        assert 0.4 <= scene.weather.wetness <= 0.7
+        assert 0.1 <= scene.weather.puddles <= 0.3
+        assert scene.weather.rainIntensity == 0.0
+
+    def test_the_first_viewpoint_is_the_crane_shot_start(self, scene):
+        from OpenGLContext.scenegraph import basenodes
+
+        view = next(child for child in scene.children if isinstance(child, basenodes.Viewpoint))
+        start = CameraPath.read(showcase_main.path_file('hero')).eye_at(0.0)
+        assert np.allclose(view.position, start, atol=1e-3)
+
+
+class TestTheKeys:
+
+    def test_rain_toggles(self, scene):
+        definition = ContextDefinition()
+        assert scene.press('r', definition) == 'rain on' and scene.weather.rainIntensity > 0
+        assert scene.press('r', definition) == 'rain off' and scene.weather.rainIntensity == 0
+
+    def test_wetness_steps_dry_damp_wet(self):
+        local = Showcase(detail=0.25, towers=3)
+        seen = [local.press('w', ContextDefinition()) for _ in range(3)]
+        assert [round(local.weather.wetness, 2)] == [0.5]
+        assert 'wet' in seen[1] and 'dry' in seen[2] or 'wet' in seen[1] + seen[2]
+
+    def test_time_of_day_changes_the_sky_and_wraps(self):
+        local = Showcase(detail=0.25, towers=3)
+        first = np.array(local.sky._equirect, copy=True)
+        assert local.press('n', ContextDefinition()) == 'time: %s' % TIMES[1][0]
+        assert local.sky._equirect.mean() < first.mean()
+        local.press('n', ContextDefinition())
+        assert local.press('n', ContextDefinition()) == 'time: %s' % TIMES[0][0]
+
+    @pytest.mark.parametrize('key, field', [('f', 'volumetricFog'), ('e', 'emissiveLights'), ('s', 'rayTracedShadows'),
+                                            ('g', 'rayTracedReflections'), ('o', 'rayTracedOcclusion')])
+    def test_a_feature_key_toggles_its_option(self, scene, key, field):
+        definition = ContextDefinition()
+        before = bool(getattr(definition, field))
+        scene.press(key, definition)
+        assert bool(getattr(definition, field)) is not before
+        scene.press(key, definition)
+        assert bool(getattr(definition, field)) is before
+
+    def test_the_haze_keys_scale_the_density(self, scene):
+        definition = ContextDefinition()
+        base = float(definition.volumetricFogDensity)
+        scene.press(']', definition)
+        assert definition.volumetricFogDensity > base
+        scene.press('[', definition)
+        scene.press('[', definition)
+        assert definition.volumetricFogDensity < base
+
+    def test_the_lamps_switch(self, scene):
+        assert scene.press('l', ContextDefinition()) == 'street lamps off'
+        assert not any(light.on for lamp in scene.lamps for light in lamp.lights)
+        assert scene.press('l', ContextDefinition()) == 'street lamps on'
+
+    def test_the_prices_change(self, scene):
+        assert scene.press('p', ContextDefinition()) == 'prices changed'
+
+    def test_a_key_the_scene_does_not_use_says_nothing(self, scene):
+        assert scene.press('q', ContextDefinition()) == ''
+
+    def test_the_help_names_every_key(self):
+        assert all(key in Showcase.help() for key in Showcase.KEYS)
+
+
+class TestTheCommand:
+
+    def test_it_is_installed(self):
+        project = tomllib.loads((Path(__file__).resolve().parents[2] / 'pyproject.toml').read_text(encoding='utf-8'))
+        assert project['project']['scripts']['oglc-showcase'] == 'OpenGLContext.bin.showcase.main:main'
+
+    def test_help_prints_the_keys_and_opens_no_window(self, capsys):
+        with pytest.raises(SystemExit):
+            showcase_main.main(['--help'])
+        assert 'keys:' in capsys.readouterr().out
+
+    def test_the_defaults_turn_every_feature_on(self):
+        fields = showcase_main.definition_fields(showcase_main.arguments([]))
+        for name in ('emissiveLights', 'volumetricFog', 'weather', 'bloom', 'rayTracedShadows', 'rayTracedReflections', 'rayTracedOcclusion'):
+            assert fields[name], name
+        assert fields['api'] == 'vulkan' and fields['temporalAA'] == 'taau'
+
+    def test_the_command_line_turns_features_off(self):
+        fields = showcase_main.definition_fields(showcase_main.arguments(['--no-rays', '--no-fog', '--render-scale', '0.5']))
+        assert 'rayTracedShadows' not in fields and not fields['volumetricFog'] and fields['renderScale'] == 0.5
+
+    @pytest.mark.parametrize('name', sorted(showcase_main.PATHS.values()))
+    def test_each_camera_path_runs_twenty_seconds_and_stays_off_the_ground(self, name):
+        path = CameraPath.read(showcase_main.path_file(name))
+        assert path.duration == 20.0 and path.name == name
+        eyes = np.array([path.eye_at(t) for t in np.linspace(0.0, 20.0, 41)])
+        assert eyes[:, 1].min() > 1.0
+        assert np.abs(np.diff(eyes, axis=0)).max() < 4.0, 'no jump between samples a half second apart'
+
+
+class TestTheSkyline:
+
+    def test_towers_stand_between_three_and_eight_hundred_metres_out_and_are_tall(self):
+        towers = skyline.plan_towers(2, 14)
+        assert len(towers) == 14
+        for tower in towers:
+            assert 295.0 <= np.hypot(tower.x, tower.z) <= 805.0
+            assert tower.height >= 120.0
+
+    def test_the_same_seed_plans_the_same_towers(self):
+        assert skyline.plan_towers(5, 10) == skyline.plan_towers(5, 10)
+        assert skyline.plan_towers(5, 10) != skyline.plan_towers(6, 10)
+
+    def test_a_windows_picture_is_lit_in_runs_of_floors_and_varies_with_the_seed(self):
+        one = textures.tower_windows(10, 30, 1, size=(80, 240))
+        assert one.shape == (240, 80, 3) and one.dtype == np.uint8
+        assert 0.1 < (one.max(axis=2) > 0).mean() < 0.6
+        assert not np.array_equal(one, textures.tower_windows(10, 30, 2, size=(80, 240)))
+        assert np.array_equal(one, textures.tower_windows(10, 30, 1, size=(80, 240)))
+
+    def test_a_towers_faces_read_the_whole_picture(self):
+        sides, roof = skyline.tower_geometry(skyline.Tower(0, 0, 30, 20, 100, 8, 25, 1, None, 0))
+        assert sides.texcoords.min() == 0.0 and sides.texcoords.max() == 1.0
+        assert sides.positions[:, 1].max() == 100.0 and roof.positions[:, 1].min() >= 100.0
+
+
+class TestTheGroundMaps:
+
+    def test_a_patch_of_apron_is_the_size_asked_and_the_same_for_a_seed(self):
+        one = textures.concrete_apron((2.0, 2.0), 48.0, seed=3)
+        assert one.base.shape == (96, 96, 3)
+        assert np.array_equal(one.base, textures.concrete_apron((2.0, 2.0), 48.0, seed=3).base)
+        assert not np.array_equal(one.base, textures.concrete_apron((2.0, 2.0), 48.0, seed=4).base)
+
+    def test_wear_darkens_and_a_joint_is_darker_than_the_slab(self):
+        worn = textures.concrete_apron((4.0, 4.0), 48.0, seed=1, slab=2.0, wear=2.0)
+        clean = textures.concrete_apron((4.0, 4.0), 48.0, seed=1, slab=2.0, wear=0.0, stains=0, cracks=0, patches=0, tyre_marks=0)
+        assert worn.base.mean() < clean.base.mean()
+        joint = clean.base[:, 0:2].mean()
+        assert joint < clean.base[:, 24:40].mean() * 0.85
+
+    def test_the_road_paint_continues_across_patches(self):
+        # patches of 30 m with a 9 m period of dashes (3 m of paint): the second patch's first dash is where the pattern puts it
+        first = textures.asphalt_road(30.0, 6.0, 16.0, 1, x0=0.0)
+        second = textures.asphalt_road(30.0, 6.0, 16.0, 1, x0=30.0)
+        row = int(3.0 * 16.0)
+
+        def painted(maps, x0):
+            columns = np.nonzero(maps.base[row - 1:row + 1].mean(axis=2).min(axis=0) > 0.15)[0]
+            return [x0 + (i + 0.5) / 16.0 for i in columns]
+        found = painted(first, 0.0) + painted(second, 30.0)
+        assert any(x < 30.0 for x in found) and any(x >= 30.0 for x in found)
+        assert all((x % 9.0) < 3.2 for x in found), 'every painted column is in a dash of the 9 m pattern'
+
+    def test_the_price_board_is_a_picture_of_the_size_asked(self):
+        image = textures.price_board((('UNL', '1.89'), ('DSL', '1.95')), (128, 128), name='X')
+        assert image.size == (128, 128)
+
+    def test_a_tyre_map_carries_lettering_on_the_sidewalls_and_none_on_the_tread(self):
+        maps = textures.tyre_rubber((256, 64))
+        assert maps.base[:, :].max() > 0.3
+        assert maps.base[28:36].max() < 0.1, 'the tread band between the sidewalls is plain rubber'
+
+
+def test_one_frame_is_drawn_lit_by_its_neon_on_a_vulkan_device():
+    pytest.importorskip('OpenGL.vk')
+    from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    local = Showcase(detail=0.25, towers=6)
+    fields = showcase_main.definition_fields(showcase_main.arguments([]))
+    fields.pop('api'), fields.pop('windowsystem', None)
+    fields['temporalAA'] = 'off'
+    with scene_context(local.children, size=(192, 108), api='vulkan', software=True, **fields) as context:
+        for _ in range(4):
+            image = drawn_image(context)
+        assert not context.windowsystem.device.messages
+    picture = np.asarray(image, 'f8')
+    assert np.isfinite(picture).all()
+    assert picture.max() > 150, 'something glows'
+    assert picture.mean() > 12, 'the frame is not black'
+    red = (picture[..., 0] > 160) & (picture[..., 1] < 110) & (picture[..., 2] < 110)
+    assert red.sum() > 8, 'the red neon of the canopy shows'

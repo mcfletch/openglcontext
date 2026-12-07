@@ -123,12 +123,13 @@ def main(argv: Optional[list[str]] = None) -> int:
                     print(said)
             self.triggerRedraw(True)
 
-        def OnIdle(self) -> None:
+        def OnIdle(self, *_arguments: Any) -> int:
             if self.held is not None:
                 name, seconds = self.held
                 self._pose(self.paths[name], seconds)
                 self.triggerRedraw(True)
-            elif self.playing is not None:
+                return 1
+            if self.playing is not None:
                 now = systemtime.systemTime()
                 if self.started is None:
                     self.started = now
@@ -137,6 +138,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 if now - self.started > path.duration:
                     self.playing = None
                 self.triggerRedraw(True)
+                return 1
+            return 0
 
         def _pose(self, path: CameraPath, seconds: float) -> None:
             platform = self.getViewPlatform()

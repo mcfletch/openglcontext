@@ -62,6 +62,7 @@ class Signs:
         self.tyre_centre = (at[0], at[1] + height + 1.6, at[2] + 0.7)
         self.price_material: Any = None
         self.price_node: Any = None
+        self.price_texture: Any = None
         self._mast()
         self._tyre()
         self._arrow()
@@ -207,8 +208,8 @@ class Signs:
         from OpenGLContext.scenegraph.imagedata import ImageDataTexture
         from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 
-        picture = textures.price_board(FUELS, (int(256 * self.detail ** 0.5) * 2, int(448 * self.detail ** 0.5) * 2), name='ORRIN')
-        texture = ImageDataTexture(image=picture)
+        self._price_size = (int(256 * self.detail ** 0.5) * 2, int(448 * self.detail ** 0.5) * 2)
+        texture = ImageDataTexture(image=textures.price_board(FUELS, self._price_size, name='ORRIN'))
         material = PhysicalMaterial(baseColor=(0.03, 0.03, 0.03), metallic=0.0, roughness=0.3, emissiveColor=(1.0, 0.9, 0.75), emissiveStrength=3.4,
                                     emissiveTexture=texture, **DRY)
         self.price_texture = texture
@@ -216,8 +217,7 @@ class Signs:
 
     def set_prices(self, rows: tuple[tuple[str, str], ...]) -> None:
         """Re-paint the totem's digits: ``rows`` of (fuel, price)."""
-        picture = textures.price_board(rows, self.price_texture.image.size if hasattr(self.price_texture.image, 'size') else (512, 896), name='ORRIN')
-        self.price_texture.image = picture
+        self.price_texture.image = textures.price_board(rows, self._price_size, name='ORRIN')
 
 
 def _along_z(geometry: Geometry, at: tuple[float, float, float]) -> tuple[Any, ...]:

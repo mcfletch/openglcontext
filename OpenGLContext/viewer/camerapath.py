@@ -95,7 +95,7 @@ class CameraPath:
         ahead = _spline(self.points, self.times, min(t + 0.5, self.duration))
         if np.linalg.norm(ahead - here) < 1e-9:
             ahead = here - (_spline(self.points, self.times, max(t - 0.5, 0.0)) - here)
-        return here + (ahead - here) * 8.0
+        return np.asarray(here + (ahead - here) * 8.0)
 
     def pose_at(self, seconds: float) -> tuple[np.ndarray, float, float]:
         """``(eye, yaw, pitch)`` at ``seconds``: the yaw is the VRML97 rotation about +y that turns -z toward the target and the

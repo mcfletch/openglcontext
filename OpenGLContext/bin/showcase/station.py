@@ -222,7 +222,7 @@ class Station:
         """Air-conditioning units, vents, a satellite dish, a water tank and the pipes between them, on a flat roof at ``y``."""
         m = self.m
         # three packaged units with grilles and fans
-        for i, (ux, uz, uw) in enumerate(((x0 + 3.0, z0 + 3.0, 2.2), (x0 + 6.2, z0 + 3.4, 1.8), (x1 - 4.0, z0 + 2.8, 2.6))):
+        for ux, uz, uw in ((x0 + 3.0, z0 + 3.0, 2.2), (x0 + 6.2, z0 + 3.4, 1.8), (x1 - 4.0, z0 + 2.8, 2.6)):
             self.kit.add(m['galvanised'], surfaces.moved(surfaces.block((uw, 1.1, 1.3), repeat=0.5), (ux, y + 0.7, uz)))
             self.kit.add(m['steel_dark'], surfaces.moved(surfaces.block((uw + 0.1, 0.06, 1.4)), (ux, y + 1.28, uz)))
             for k in range(int(uw / 0.5)):
