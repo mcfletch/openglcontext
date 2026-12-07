@@ -372,6 +372,27 @@ Limits: the first frame and a frame after a resize gather nothing; only what is 
 moves lends its colour from where it was a frame ago; and the same limits on what writes the G-buffer apply as for
 ambient occlusion. While the G-buffer is written, its attachment 1 holds the diffuse colour in place of object ids.
 
+.. _ray-traced-gi:
+
+Traced bounce light
+-------------------
+
+On ``api='vulkan'`` with ray queries, ``rayTracedGI`` (environment ``OPENGLCONTEXT_RAY_GI``) takes the place of
+``screenSpaceGI``: rays from each surface gather the diffuse light of what is on screen and of what is out of view, so an
+interior is lit by the light that reaches it and not by an even ambient term. It reads the G-buffer and the colour of the frame
+before, as the screen-space bounce light does, and the frame's ray scene as traced reflections do.
+
+- A ray is walked through the depth pyramid first, and traced against the ray scene where it leaves the screen. A quarter of
+  the frame's pixels send a ray each frame (``rayTracedGIRays`` raises that to a half), and the rays are filtered and
+  accumulated over frames.
+- Where a ray reaches nothing within ``rayTracedGIRange`` (metres, default 30) it brings the environment's diffuse light, so
+  a surface with open sky above it is lit as the environment alone lights it.
+- It replaces the image-based diffuse light of the lit colour. The diffuse light left for ambient occlusion to scale is none
+  where a ray was traced, so the occlusion of the diffuse light is part of the bounce light and is not applied twice.
+- ``rayTracedGIIntensity`` multiplies the light gathered (default 1).
+
+Its fields, what it costs and what it leaves out are in :ref:`vulkan-ray-gi`.
+
 .. _debug-view:
 
 Debug views
@@ -456,6 +477,10 @@ The environment variables and their defaults are in :doc:`environment`.
    * - ``screenSpaceGI``
      - off
      - Diffuse bounce light gathered from what is on screen.
+   * - ``rayTracedGI``
+     - off
+     - Diffuse bounce light traced by ray query (``api='vulkan'``), with ``rayTracedGIRange`` (30 m),
+       ``rayTracedGIRays`` (1 to 4 a traced pixel) and ``rayTracedGIIntensity`` (1). See :ref:`vulkan-ray-gi`.
    * - ``screenSpaceReflections``
      - off
      - Reflections traced in the depth buffer.

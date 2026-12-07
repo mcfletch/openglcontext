@@ -17,6 +17,10 @@ SETTINGS = {
     'ambientOcclusion': ('gtao', 'OPENGLCONTEXT_AO'),
     'ambientOcclusionRadius': (1.5, 'OPENGLCONTEXT_AO_RADIUS'),
     'screenSpaceGI': (True, 'OPENGLCONTEXT_SSGI'),
+    'rayTracedGI': (True, 'OPENGLCONTEXT_RAY_GI'),
+    'rayTracedGIRange': (12.0, 'OPENGLCONTEXT_RAY_GI_RANGE'),
+    'rayTracedGIRays': (3, 'OPENGLCONTEXT_RAY_GI_RAYS'),
+    'rayTracedGIIntensity': (2.0, 'OPENGLCONTEXT_RAY_GI_INTENSITY'),
     'screenSpaceReflections': (True, 'OPENGLCONTEXT_SSR'),
     'ssrMaxRoughness': (0.25, 'OPENGLCONTEXT_SSR_MAX_ROUGHNESS'),
     'probeGrid': (False, 'OPENGLCONTEXT_PROBE_GRID'),
@@ -52,6 +56,8 @@ def test_a_field_somebody_wrote_outranks_the_variable(name):
         other = not value
     elif isinstance(value, str):
         other = 'off'
+    elif isinstance(value, int):
+        other = value + 1
     else:
         other = value + 0.25
     with renderoptions.scoped_env({variable: text(value)}):
