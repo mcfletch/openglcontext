@@ -1224,10 +1224,15 @@ class RayScene(abc.ABC):
     build_seconds: Optional[float] = None
     #: How many placements of the last :meth:`set` were left out for want of their structures.
     pending = 0
+    #: Counts the changes of what the scene holds, whether or not they make it another structure.
+    version = 0
 
     @abc.abstractmethod
     def set(self, placements: Sequence[RayPlacement], fixed: Optional[RayBlock] = None) -> bool:
-        """Place the scene's geometry: those of ``fixed`` and then ``placements``; True where it changed, after which bind groups naming the scene are made again."""
+        """Place the scene's geometry: those of ``fixed`` and then ``placements``; True where the scene is another structure than it was, after which bind groups naming the scene are made again.
+
+        :attr:`version` counts every change of what the scene holds.
+        """
 
 
 @dataclass(frozen=True)

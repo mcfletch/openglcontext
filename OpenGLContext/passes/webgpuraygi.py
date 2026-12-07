@@ -139,7 +139,7 @@ class WebGPURayGI:
         self._trace.run(frame, (target,), packed, (depth, gbuffer.normal, gbuffer.surface, pyramid, previous_colour, previous_depth,
                                                    self._gathered if self._gathered is not None and usable else previous_colour),
                         clear=(0.0,) * 4, further=self._group[1])
-        filtered = self._gathered = self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, traced.rays.serial)
+        filtered = self._gathered = self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, traced.rays.version)
         probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
         corrected, diffuse = self._textures['corrected'], self._textures['diffuse']
         covered = apply_block(projection, np.identity(4), size, (target.width, target.height), DEFAULT_RADIUS, number, False)

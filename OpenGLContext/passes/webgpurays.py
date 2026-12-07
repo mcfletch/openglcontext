@@ -450,8 +450,11 @@ class FrameRays:
         webgpuprepare.hit_rows_wanted = True
         self.scene = device.create_ray_scene()
         self.scene.build_seconds = BUILD_SECONDS
-        #: Counts the changes of the scene, the buffers and the table, so that a bind group naming them is made again.
+        #: Counts the changes of the scene's structure, the buffers and the table, so that a bind group naming them is made again, and
+        #: every change of what the scene holds, which a filter of what rays met starts its frames again by.
         self.serial = 0
+        self.version = 0
+        self._scene_version = 0
         self._white = white
         self._geometry: weakref.WeakKeyDictionary[Any, RayGeometry] = weakref.WeakKeyDictionary()
         self._vertices: weakref.WeakKeyDictionary[Any, np.ndarray] = weakref.WeakKeyDictionary()
@@ -573,6 +576,9 @@ class FrameRays:
                 self._placed = now
         if changed:
             self.serial += 1
+        if changed or self.scene.version != self._scene_version:
+            self.version += 1
+            self._scene_version = self.scene.version
         self._steady = (self._state(), own_placed) if fixed is not None and self._fixed is not None and not recorded and not self.waiting else None
 
     def _placements_of(self, now: dict[tuple[RayGeometry, bytes], tuple[int, int]]) -> dict[tuple[RayGeometry, bytes, int, int], RayPlacement]:

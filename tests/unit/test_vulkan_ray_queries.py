@@ -106,9 +106,24 @@ def test_a_scene_is_built_again_only_when_it_changes(device):
     scene = device.create_ray_scene()
     placements = [RayPlacement(SQUARE, moved(-0.5, 0.5))]
     assert scene.set(placements)
-    assert not scene.set([RayPlacement(SQUARE, moved(-0.5, 0.5))])
-    assert scene.set([RayPlacement(SQUARE, moved(0.5, 0.5))])
+    version = scene.version
+    assert not scene.set([RayPlacement(SQUARE, moved(-0.5, 0.5))]) and scene.version == version
+    scene.set([RayPlacement(SQUARE, moved(0.5, 0.5))])
+    assert scene.version == version + 1
     assert looked(device, scene)[1, 6, 0] == 255
+
+
+def test_a_scene_that_changes_within_its_room_is_built_in_place_and_one_that_outgrows_it_is_another_structure(device):
+    scene = device.create_ray_scene()
+    assert scene.set([RayPlacement(SQUARE, moved(-0.5, 0.5), data=7)])
+    structure = scene.structure
+    for x in (0.5, -0.25):
+        assert not scene.set([RayPlacement(SQUARE, moved(x, -0.5), data=3)])
+        assert scene.structure is structure
+    assert tuple(looked(device, scene)[6, 2]) == (255, 3, 0, 255)
+    many = [RayPlacement(SQUARE, moved(0.01 * number, 0.5), data=number) for number in range(200)]
+    assert scene.set(many) and scene.structure is not structure
+    assert tuple(looked(device, scene)[1, 4])[0] == 255
 
 
 def test_a_fixed_block_and_the_placements_that_move_are_one_scene(device, monkeypatch):
@@ -120,7 +135,9 @@ def test_a_fixed_block_and_the_placements_that_move_are_one_scene(device, monkey
     assert scene.set([RayPlacement(SQUARE, moved(0.5, -0.5), data=200)], fixed=block)
     picture = looked(device, scene)
     assert (tuple(picture[1, 1]), tuple(picture[1, 6]), tuple(picture[6, 6])) == ((255, 7, 0, 255), (255, 8, 0, 255), (255, 200, 0, 255))
-    assert scene.set([RayPlacement(SQUARE, moved(-0.5, -0.5), data=9)], fixed=block)
+    version = scene.version
+    scene.set([RayPlacement(SQUARE, moved(-0.5, -0.5), data=9)], fixed=block)
+    assert scene.version == version + 1
     picture = looked(device, scene)
     assert (tuple(picture[1, 1]), tuple(picture[6, 1]), tuple(picture[6, 6])) == ((255, 7, 0, 255), (255, 9, 0, 255), (0, 0, 0, 255))
     assert not scene.set([RayPlacement(SQUARE, moved(-0.5, -0.5), data=9)], fixed=block)
