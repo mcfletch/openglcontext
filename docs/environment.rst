@@ -704,6 +704,12 @@ The window, capture and the interface
      - path
      - ``tests/reference_images/gltf_baseline``
      - Where ``oglc-gltf-regression`` finds the images it compares against.
+   * - ``OPENGLCONTEXT_PARTHENON``
+     - path
+     - ``../parthenon/parthenon.glb`` beside the checkout
+     - The Parthenon ``.glb`` the glTF roster draws its ten Parthenon views from, for a checkout that is not beside the
+       ``parthenon`` project (a git worktree). A view with no model is reported as failed to draw by
+       ``oglc-gltf-regression`` and skipped by the suite.
    * - ``OPENGLCONTEXT_X3D_BASELINE``
      - path
      - ``tests/reference_images/x3d_baseline``
