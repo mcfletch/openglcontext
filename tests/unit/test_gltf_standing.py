@@ -41,14 +41,20 @@ class TestStanding:
         assert standing.tolerance_for('PrimitiveModeNormalsTest') == RR.DEFAULT_TOLERANCE
         assert standing.tolerance_for('PrimitiveModeNormalsTest', 'vulkan') == 6.5
 
+    def test_a_view_of_a_scene_may_have_a_tolerance_of_its_own(self):
+        assert standing.tolerance_for('Parthenon', 'vulkan', 'Parthenon__cam06') > 90.0
+        assert standing.tolerance_for('Parthenon', 'vulkan', 'Parthenon__cam00') == RR.DEFAULT_TOLERANCE
+        assert standing.tolerance_for('Parthenon', None, 'Parthenon__cam06') == RR.DEFAULT_TOLERANCE
+
     def test_a_waived_scene_gives_its_reason(self):
         assert 'subsurface' in standing.waiver('ScatteringSkull')
 
     def test_every_entry_names_a_roster_scene_and_a_reason(self):
         roster = {scene.name for scene in gltf_demos.iter_scenes()}
+        views = {scene.slug(camera) for scene in gltf_demos.iter_scenes() for camera in scene.camera_ids()}
         for table in (standing.TOLERANCES, standing.VULKAN_TOLERANCES):
             for name, (percent, reason) in table.items():
-                assert name in roster and percent > RR.DEFAULT_TOLERANCE and reason
+                assert (name in roster or name in views) and percent > RR.DEFAULT_TOLERANCE and reason
         assert set(standing.WAIVERS) <= roster
 
 
@@ -88,6 +94,23 @@ class TestTheCommandHoldsViewsToTheirStanding:
         args = (out_dir, base_dir, str(tmp_path / 'r.html'), RR.DEFAULT_TOLERANCE, RR.DIFF_THRESHOLD)
         assert R.build_report(*args).regressions == 1
         assert R.build_report(*args, api='vulkan').regressions == 0
+
+    def test_a_view_with_a_tolerance_of_its_own_is_held_to_it_and_its_sibling_views_are_not(self, tmp_path):
+        out_dir, base_dir = str(tmp_path / 'out'), str(tmp_path / 'base')
+        for camera in ('cam05', 'cam06'):
+            slug = 'Parthenon__' + camera
+            os.makedirs(out_dir, exist_ok=True)
+            with open(os.path.join(out_dir, slug + '.json'), 'w') as handle:
+                json.dump({'scene': 'Parthenon', 'slug': slug}, handle)
+            _bless(base_dir, slug, (40, 40, 40))
+            image = Image.new('RGB', (40, 40), (40, 40, 40))
+            image.paste((250, 250, 250), (0, 0, 40, 36))      # 90% of the frame
+            image.save(os.path.join(out_dir, slug + '.png'))
+        lines = []
+        R.build_report(out_dir, base_dir, str(tmp_path / 'r.html'), RR.DEFAULT_TOLERANCE, RR.DIFF_THRESHOLD,
+                       api='vulkan', say=lines.append)
+        verdicts = {line.split()[1]: line.split()[0] for line in lines}
+        assert verdicts == {'Parthenon__cam05': 'REGRESSED', 'Parthenon__cam06': 'MATCH'}
 
     def test_a_raised_general_tolerance_is_not_lowered_by_a_scene_entry(self, tmp_path):
         out_dir, base_dir = self._partly_different(tmp_path, 'GlassBrokenWindow', 0.5)
