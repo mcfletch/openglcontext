@@ -139,6 +139,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                 self.triggerRedraw(True)
                 return 1
             if self.playing is not None:
+                if self.started is None and (self.shapesPreparing() or self.framesToConverge()):
+                    # a path starts once the pass has built what the scene holds, so that nothing arrives while the camera moves
+                    self._pose(self.paths[self.playing], 0.0)
+                    self.triggerRedraw(True)
+                    return 1
                 now = systemtime.systemTime()
                 if self.started is None:
                     self.started = now

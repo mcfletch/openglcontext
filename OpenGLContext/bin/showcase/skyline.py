@@ -151,6 +151,15 @@ class Skyline:
                         crown_kit.add(neon, surfaces.moved(surfaces.block((0.9, height * 0.9, 0.9)),
                                                            (tower.x + sx * (tower.width / 2.0 + 0.3), height * 0.45, tower.z + sz * (tower.depth / 2.0 + 0.3))))
                 crown_kit.add(neon, surfaces.moved(surfaces.block((top.width + 1.2, 2.0, top.depth + 1.2)), (tower.x, height - 1.0, tower.z)))
+            index = self.towers.index(tower)
+            if index % 4 == 0:
+                # a helipad: a ring of light on the roof of the top tier
+                crown_kit.add(self.m.add('helipad', emissive((0.2, 0.9, 1.0), 2.8)), surfaces.moved(surfaces.placed(build.ring(top.width * 0.3, top.width * 0.33, 48), (0, 0, 0), (1.0, 0.0, 0.0, -math.pi / 2)),
+                                                                                                    (tower.x, height + 0.2, tower.z)))
+            if index % 5 == 1:
+                # a lit vertical sign down a corner of the face toward the site
+                sign = self.m.add('towersign%d' % index, emissive((1.0, 0.1, 0.55) if index % 2 else (0.1, 0.8, 1.0), 2.8))
+                crown_kit.add(sign, surfaces.moved(surfaces.block((3.0, tiers[0].height * 0.55, 0.8)), (tower.x + tower.width * 0.25, tiers[0].height * 0.55, tower.z + tower.depth / 2.0 + 0.5)))
         self.nodes += crown_kit.shapes()
 
     def _district(self, seed: int, detail: float, count: int = 150) -> None:
@@ -165,16 +174,10 @@ class Skyline:
         merged: dict[tuple[int, int, int], list[Geometry]] = {}
         wall = self.m['wall_dark']
         roofs = []
-        placed = 0
-        while placed < count:
-            angle = rng.random() * 2.0 * math.pi
-            distance = 130.0 + 220.0 * rng.random()
-            x, z = math.sin(angle) * distance, -math.cos(angle) * distance
-            if abs(x) < 105.0 and -42.0 < z < 46.0:
-                continue
-            width = float(rng.choice((14.0, 20.0, 28.0)))
-            floors = int(rng.choice((3, 5, 8, 12)))
-            depth = float(rng.choice((14.0, 22.0)))
+        tanks = build.Kit()
+        shopfronts = build.Kit()
+
+        def add_block(x: float, z: float, width: float, floors: int, depth: float) -> None:
             key = (int(width), floors, int(rng.integers(0, 3)))
             if key not in looks:
                 columns = max(3, int(width / 2.2))
@@ -187,7 +190,36 @@ class Skyline:
             sides, roof = tower_geometry(tower)
             merged[key].append(surfaces.moved(sides, (x, 0.0, z)))
             roofs.append(surfaces.moved(roof, (x, 0.0, z)))
+            if rng.random() < 0.3:
+                # a water tank on a steel stand
+                top = tower.height + 1.5
+                for sx in (-0.8, 0.8):
+                    for sz in (-0.8, 0.8):
+                        tanks.add(self.m['steel_grey'], build.tube((x + sx, top, z + sz), (x + sx, top + 2.0, z + sz), 0.08, 6))
+                tanks.add(self.m['wood'], surfaces.moved(surfaces.cylinder(1.3, 2.2, 14), (x, top + 3.1, z)))
+                tanks.add(self.m['steel_dark'], surfaces.moved(surfaces.cylinder(1.35, 0.15, 14), (x, top + 4.25, z)))
+
+        # a row of mid-rise buildings behind the station, with lit shopfronts at street level, so the skyline stands behind a town
+        glows = [self.m.add('shop%d' % n, emissive(colour, 2.8)) for n, colour in enumerate(((1.0, 0.7, 0.4), (0.2, 0.8, 1.0), (1.0, 0.2, 0.6), (1.0, 0.9, 0.7)))]
+        x = -92.0
+        while x < 92.0:
+            width = float(rng.choice((14.0, 16.0, 20.0)))
+            floors = int(rng.choice((5, 6, 8)))
+            add_block(x + width / 2.0, -92.0, width, floors, 16.0)
+            front = -92.0 + 8.05
+            for k in range(int(width // 4.2)):
+                shopfronts.add(glows[int(rng.integers(len(glows)))], surfaces.moved(surfaces.block((3.2, 2.8, 0.2)), (x + 2.4 + 4.2 * k, 1.8, front)))
+            x += width + float(rng.uniform(1.0, 4.0))
+        placed = 0
+        while placed < count:
+            angle = rng.random() * 2.0 * math.pi
+            distance = 130.0 + 220.0 * rng.random()
+            x, z = math.sin(angle) * distance, -math.cos(angle) * distance
+            if abs(x) < 105.0 and -42.0 < z < 46.0:
+                continue
+            add_block(x, z, float(rng.choice((14.0, 20.0, 28.0))), int(rng.choice((3, 5, 8, 12))), float(rng.choice((14.0, 22.0))))
             placed += 1
+        self.nodes += tanks.shapes() + shopfronts.shapes()
         for key, parts in merged.items():
             self.nodes.append(build.static_shape(surfaces.merge(parts), looks[key]))
         self.nodes.append(build.static_shape(surfaces.merge(roofs), wall))

@@ -66,7 +66,8 @@ class Ground:
         found = []
         for seed in (1, 2, 3):
             maps = textures.concrete_apron(PATCH, 192.0 * self.detail, seed, wear=1.0 + 0.2 * seed % 3, stains=5 + seed, cracks=4 + seed,
-                                           patches=1 if seed != 2 else 2, tyre_marks=2 + seed)
+                                           patches=1 if seed != 2 else 2, tyre_marks=2 + seed,
+                                           colour=((0.34, 0.335, 0.32), (0.30, 0.31, 0.33), (0.37, 0.35, 0.31))[seed - 1])
             found.append(surfaces.pbr_material(maps, relief=2.5, roughness=1.0, metallic=0.0))
         return found
 

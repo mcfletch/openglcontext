@@ -307,6 +307,7 @@ class Station:
         self.kit.add(sign, build.screen(12.0, 3.0, (cx - 1.0, gy + top - 1.6, face + 0.01)))
         self.kit.add(self.m['neon_cyan'], surfaces.moved(surfaces.block((12.2, 0.05, 0.06)), (cx - 1.0, gy + top - 0.05, face + 0.07)))
         self.kit.add(self.m['neon_cyan'], surfaces.moved(surfaces.block((12.2, 0.05, 0.06)), (cx - 1.0, gy + top - 3.12, face + 0.07)))
+        self.kit.add(self.m['neon_magenta'], surfaces.moved(surfaces.block((0.06, top - 0.3, 0.06)), (x0 + 0.15, gy + (top - 0.3) / 2.0 + 0.1, face + 0.1)))
         # painted bays on the forecourt in front of it
         for bx in np.arange(x0 + 1.0, x1 - 1.0, 2.8):
             self.kit.add(self.m['paint_white'], surfaces.moved(surfaces.block((0.1, 0.008, 4.6)), (float(bx), layout.ground_height(float(bx), z1 + 3.5) + 0.004, z1 + 3.4)))
