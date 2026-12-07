@@ -235,10 +235,13 @@ def test_a_frame_that_moves_a_few_placements_makes_only_those_placements_again(r
     real, put = webgpurays.RayPlacement, rays.scene.set
     monkeypatch.setattr(webgpurays, 'RayPlacement', lambda *given, **named: made.append(1) or real(*given, **named))
     monkeypatch.setattr(rays.scene, 'set', lambda placements, fixed=None: handed.append((len(placements), None if fixed is None else len(fixed))) or put(placements, fixed))
-    serial = rays.serial
+    serial, asked = rays.serial, []
+    holds = webgpurays._HitRecords.holds
+    monkeypatch.setattr(webgpurays._HitRecords, 'holds', lambda self, entry: asked.append(entry) or holds(self, entry))
     for x in (60, 70, 80):
         rays.update([(other, place(x))], [(other, place(x), shown)], fixed_of(1, mesh, shown, range(40), calls))
     assert made == [1, 1, 1] and handed == [(1, 40)] * 3 and rays.serial == serial + 3
+    assert len(asked) == 3, 'a record is asked for the placement of the frame alone'
     assert len(rays._placed) == 41
 
 

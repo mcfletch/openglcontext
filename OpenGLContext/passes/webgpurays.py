@@ -543,6 +543,8 @@ class FrameRays:
                 return
         else:
             changed = seen is not None and self._write_records({**fixed_wanted, **own_wanted})
+        # The records and buffers the placements are made against: a frame whose scene changes (a shape that moves) leaves them as they were.
+        recorded = changed
         slot = None if self._held is None else self._held.slot
         found = self._block_of(fixed_placed, slot) if fixed is not None and fixed_placed and not self.waiting else None
         if found is not None and not any(key in fixed_placed for key in own_placed):
@@ -571,7 +573,7 @@ class FrameRays:
                 self._placed = now
         if changed:
             self.serial += 1
-        self._steady = (self._state(), own_placed) if fixed is not None and self._fixed is not None and not changed and not self.waiting else None
+        self._steady = (self._state(), own_placed) if fixed is not None and self._fixed is not None and not recorded and not self.waiting else None
 
     def _placements_of(self, now: dict[tuple[RayGeometry, bytes], tuple[int, int]]) -> dict[tuple[RayGeometry, bytes, int, int], RayPlacement]:
         """The placements of ``now``, made again only where the geometry, place, mask or data is not one the last call made."""
