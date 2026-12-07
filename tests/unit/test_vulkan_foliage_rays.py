@@ -35,7 +35,7 @@ def leaf_card(alpha_mode='MASK', cutoff=0.5, transmission=0.0):
         coord=basenodes.Coordinate(point=[(-1, 2, -1), (1, 2, -1), (1, 2, 1), (-1, 2, 1)]),
         coordIndex=[0, 1, 2, 3, -1], solid=False,
         texCoord=basenodes.TextureCoordinate(point=[(0, 0), (1, 0), (1, 1), (0, 1)]))
-    fields = {'alphaMode': alpha_mode, 'alphaCutoff': cutoff} if alpha_mode == 'MASK' else {}
+    fields = {'alphaMode': alpha_mode, 'alphaCutoff': cutoff}
     material = {'diffuseTransmission': transmission, 'diffuseTransmissionColor': (0.3, 0.8, 0.2)} if transmission else {}
     return scenes.mapped(face, fields, baseTexture=card_texture(), metallic=0.0, roughness=0.9, **material)
 
@@ -116,3 +116,37 @@ def test_a_leaf_in_shade_does_not_glow():
         for _ in range(3):
             picture = drawn_image(context)
     assert picture[24:40, 24:40].astype(float).mean() < 10
+
+
+def reflected_card(alpha_mode):
+    """A mirror floor seen from above and in front, and a card high behind it, red where its texture is opaque (its left half): the row of the floor that mirrors it."""
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    face = basenodes.IndexedFaceSet(
+        coord=basenodes.Coordinate(point=[(-2, 5.25, -4), (2, 5.25, -4), (2, 6.75, -4), (-2, 6.75, -4)]),
+        coordIndex=[0, 1, 2, 3, -1], solid=False,
+        texCoord=basenodes.TextureCoordinate(point=[(0, 0), (1, 0), (1, 1), (0, 1)]))
+    fields = {'alphaMode': alpha_mode, 'alphaCutoff': 0.5}
+    card = scenes.mapped(face, fields, baseTexture=card_texture(), colour=(0.0, 0.0, 0.0), emissiveColor=(1.0, 0.0, 0.0), metallic=0.0, roughness=1.0)
+    mirror = basenodes.Appearance(material=basenodes.PhysicalMaterial(baseColor=(0.9, 0.9, 0.9), metallic=1.0, roughness=0.04))
+    children = [Viewpoint(position=(0.0, 3.0, 6.0), orientation=(1.0, 0.0, 0.0, -math.radians(35.0))), NavigationInfo(headlight=False),
+                basenodes.Transform(translation=(0.0, -0.1, 0.0), children=[basenodes.Shape(geometry=basenodes.Box(size=(20.0, 0.2, 20.0)), appearance=mirror)]), card]
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedReflections=True) as context:
+        device = context.windowsystem.device
+        if not (device.ray_queries and device.texture_table_size):
+            pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
+        for _ in range(3):
+            picture = drawn_image(context)
+    return picture[41].astype(float)
+
+
+def test_a_reflection_of_a_mask_card_shows_the_pixels_its_alpha_keeps():
+    row = reflected_card('MASK')
+    assert row[27:31, 0].mean() > 100, row[27:31]
+    assert row[34:38, 0].mean() < 40, row[34:38]
+
+
+def test_a_reflection_of_an_opaque_card_shows_all_of_it():
+    row = reflected_card('OPAQUE')
+    assert row[27:31, 0].mean() > 100 and row[34:38, 0].mean() > 100, row
