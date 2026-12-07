@@ -751,8 +751,10 @@ suite and the command both read, so a view has one standing under both:
   general 2% of pixels (a pixel differs when a channel is more than 8 apart), each
   with its percentage and the reason beside it.
 * ``VULKAN_TOLERANCES`` - scenes, or single views by slug (``Parthenon__cam06``), that
-  Vulkan shades differently from GL with what is shown unchanged, applied to a run
-  drawn on Vulkan only.
+  Vulkan shades differently from GL with what is shown unchanged. A run drawn on Vulkan
+  is held to these and to the general tolerance, and not to ``TOLERANCES``, which are
+  differences between desktop GL drivers. Each figure is the difference measured to
+  the next half percent.
 * ``WAIVERS`` - scenes whose glTF feature is not implemented. The suite marks them
   ``xfail``; the command compares them and reports the difference as ``WAIVED``
   without failing the run.
