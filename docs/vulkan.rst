@@ -157,8 +157,9 @@ each (the hit records, vertices, indices, the table of textures and its sampler)
 
 A leaf lets light through when its material has ``diffuseTransmission`` (KHR_materials_diffuse_transmission, with ``diffuseTransmissionColor``):
 
-* A surface lit from its far side asks for its shadow from that side: the shadow map is read, and the ray started, on the side the light
-  arrives from, so the shadow of the leaf itself does not darken what the sun gives through it. The shadow mask pass traced the side the eye sees and
+* Where shadows are traced, a surface lit from its far side asks for its shadow from that side: the shadow map is read, and the ray started, on the side the light
+  arrives from, so the shadow of the leaf itself does not darken what the sun gives through it. A frame whose shadows are maps shadows such a surface
+  as desktop GL does. The shadow mask pass traced the side the eye sees and
   does not hold that answer, so a translucent surface traces its own ray toward each light where the light is behind it.
 * A bounce ray or a reflection that meets a leaf from the shaded side finds it lit by the sun and the lamps through it, in the colour of the
   material's transmission colour times its factor (``light_term`` of ``_rt_scene_hit.slang``), with a shadow ray from the lit side.

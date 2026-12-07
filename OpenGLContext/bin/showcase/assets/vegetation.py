@@ -224,7 +224,7 @@ def tree(seed: int, height: float = 7.5, leaves: tuple[str, ...] = ('foliage.lea
 def shrub(seed: int, radius: float = 1.0, leaves: tuple[str, ...] = ('foliage.leaf',), dense: bool = False) -> kit.Asset:
     """A rounded shrub about ``radius`` metres across: lumpy foliage masses under a skin of leaf cards, each wearing one of the materials ``leaves`` names.
 
-    A ``dense`` shrub has small masses and 2.6 times the cards, which cover it where a sparse one shows its masses."""
+    A ``dense`` shrub has small masses and 3.7 times the cards, which cover it where a sparse one shows its masses."""
     def make() -> kit.Builder:
         rng = np.random.default_rng(3000 + seed)
         builder = kit.Builder('shrub')
@@ -232,12 +232,12 @@ def shrub(seed: int, radius: float = 1.0, leaves: tuple[str, ...] = ('foliage.le
         for _ in range(blobs):
             at = rng.normal(size=3) * radius * 0.28
             at[1] = abs(at[1]) * 0.6 + radius * 0.4
-            size = radius * ((0.3 + 0.2 * rng.random()) if dense else (0.4 + 0.25 * rng.random()))
+            size = radius * ((0.18 + 0.12 * rng.random()) if dense else (0.4 + 0.25 * rng.random()))
             blob = kit.sphere((size, size * 0.8, size), 14, 0.4)
             displace = _noise3(blob.positions, int(rng.integers(0, 9999)), 2.5 / max(radius, 0.3)) - 0.5
             blob = blob._replace(positions=(blob.positions + blob.normals * displace[:, None] * size * 0.3).astype('f'))
             builder.add('foliage.dark', blob, matrix=kit.trs(at))
-        for _ in range(int((180 if dense else 70) * radius)):
+        for _ in range(int((260 if dense else 70) * radius)):
             direction = rng.normal(size=3)
             direction[1] = abs(direction[1]) * 0.6 + 0.2
             direction /= np.linalg.norm(direction)

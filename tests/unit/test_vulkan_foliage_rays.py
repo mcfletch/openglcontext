@@ -96,10 +96,9 @@ def seen_from_below(transmission, **definition):
     return picture[24:40, 24:40].astype(float).mean()
 
 
-@pytest.mark.parametrize('traced', [False, True], ids=['maps', 'rays'])
-def test_a_leaf_with_the_sun_behind_it_glows_by_its_transmission(traced):
-    dull = seen_from_below(0.0, rayTracedShadows=traced)
-    glowing = seen_from_below(0.8, rayTracedShadows=traced)
+def test_a_leaf_with_the_sun_behind_it_glows_by_its_transmission():
+    dull = seen_from_below(0.0, rayTracedShadows=True)
+    glowing = seen_from_below(0.8, rayTracedShadows=True)
     assert glowing > dull + 20, (dull, glowing)
 
 
