@@ -112,7 +112,8 @@ _IMAGE_GROUP = (
     BindingLayout(4, BindingKind.SAMPLER, _FRAGMENT),
 )
 #: Group 2: what the reflection traces read, the vertex stage reading the frame block as well.
-_TRACE_GROUP = tuple(dataclasses.replace(each, visibility=_VERTEX_FRAGMENT) if each.index == 2 else each for each in TRACE_LAYOUT)
+_TRACE_GROUP = (*(dataclasses.replace(each, visibility=_VERTEX_FRAGMENT) if each.index == 2 else each for each in TRACE_LAYOUT),
+                BindingLayout(len(TRACE_LAYOUT), BindingKind.STORAGE, ShaderStages.FRAGMENT))
 _DEPTH_COPY_GROUP = (BindingLayout(0, BindingKind.DEPTH_TEXTURE, _FRAGMENT),)
 
 _IDENTITY = np.identity(4)
@@ -212,7 +213,7 @@ class TracedWater:
         history_depth = self._depth_then
         rays = traced.rays
         assert rays.records is not None and rays.vertices is not None and rays.indices is not None
-        trace_key = (rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones, traced.lights)
+        trace_key = (rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones, traced.lights, traced.tiles)
         with begin_pass(frame, colour, self._depth, clear=None) as encoder:
             current: Optional[Pipeline] = None
             verbs = PassDraws(encoder)
@@ -224,7 +225,8 @@ class TracedWater:
                     encoder.set_bind_group(1, self._group(pipeline, 1, (depth, self._lit, history, history_depth), [
                         TextureBinding(0, depth), TextureBinding(1, self._lit), TextureBinding(2, history),
                         TextureBinding(3, history_depth), SamplerBinding(4, self._sampler)]))
-                    encoder.set_bind_group(2, self._group(pipeline, 2, trace_key, hit_bindings(traced, self._view, self._frame, self._trace_sampler)))
+                    encoder.set_bind_group(2, self._group(pipeline, 2, trace_key, [
+                        *hit_bindings(traced, self._view, self._frame, self._trace_sampler), BufferBinding(len(TRACE_LAYOUT), traced.tiles)]))
                 encoder.set_bind_group(0, self._group(pipeline, 0, (self._sheets,), [
                     BufferBinding(0, self._block, size=BLOCK_BYTES), BufferBinding(1, self._sheets, size=SHEET_BYTES)]),
                     (number * stride,))

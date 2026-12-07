@@ -228,3 +228,31 @@ def test_the_caustics_fade_with_the_depth_of_the_water():
 
     near, far = effect(0.3), effect(12.0)
     assert near > 1.0 and far < 0.4 * near, (near, far)
+
+
+def lamps(count, seed=11):
+    """``count`` white lamps over the sheet, each reaching a few metres."""
+    rng = np.random.default_rng(seed)
+    return [PointLight(location=(float(x), 1.0, float(z)), intensity=4.0, color=(1.0, 1.0, 1.0), radius=3.0, attenuation=(0.0, 0.0, 1.0))
+            for x, z in (rng.random((count, 2)) - 0.5) * 16.0]
+
+
+def test_water_lit_by_many_lamps_is_what_every_lamp_gives_it(monkeypatch):
+    """With more lights than ``TILED_FROM`` the sheet reads its tile's list, which holds every lamp that reaches the tile."""
+    from OpenGLContext.passes import webgpulights
+    children = scene(*lamps(40), depth=6.0)
+    tiled = drawn(children)
+    monkeypatch.setattr(webgpulights, 'TILED_FROM', 10 ** 6)
+    untiled = drawn(scene(*lamps(40), depth=6.0))
+    assert np.abs(tiled - untiled).max() < 3.0, np.abs(tiled - untiled).max()
+
+
+def test_water_is_lit_by_the_lights_of_its_tile_and_no_others(monkeypatch):
+    """Lamps that reach no tile light the lit surfaces nowhere, and the sheet takes no light from them either."""
+    from OpenGLContext.passes import webgpulights
+    shown = drawn(scene(*lamps(40), depth=6.0))
+    none = drawn(scene(depth=6.0))
+    assert shown[24:44, 16:48].max() > none[24:44, 16:48].max() + 30
+    monkeypatch.setattr(webgpulights, 'reaches', lambda rows: np.zeros(len(rows)))
+    out_of_reach = drawn(scene(*lamps(40), depth=6.0))
+    assert out_of_reach[24:44, 16:48].max() < none[24:44, 16:48].max() + 5, (out_of_reach[24:44, 16:48].max(), none[24:44, 16:48].max())

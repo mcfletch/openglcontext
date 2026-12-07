@@ -129,6 +129,19 @@ def test_rain_is_seen_where_a_light_shines_on_it():
     assert changed(rain, none) > 60
 
 
+def neon_strip():
+    return Transform(translation=(0.0, 3.0, -1.0), children=[
+        Shape(geometry=Box(size=(6.0, 0.3, 0.3)), appearance=Appearance(material=PhysicalMaterial(
+            baseColor=(0.0, 0.0, 0.0), emissiveColor=(1.0, 0.1, 0.1), emissiveStrength=60.0)))])
+
+
+def test_rain_is_seen_where_a_glowing_shape_shines_on_it():
+    """With ``emissiveLights`` a neon strip is a row of lights, which the streaks near it scatter."""
+    none = drawn(scene(neon_strip(), Weather(rainIntensity=0.0, clock=2.0), lit=False), emissiveLights=True, emissiveLightThreshold=3.0)
+    rain = drawn(scene(neon_strip(), Weather(rainIntensity=1.0, clock=2.0), lit=False), emissiveLights=True, emissiveLightThreshold=3.0)
+    assert changed(rain, none) > 40, changed(rain, none)
+
+
 def test_rain_is_not_seen_against_nothing():
     none = drawn(scene(Weather(rainIntensity=0.0, clock=2.0), lit=False))
     rain = drawn(scene(Weather(rainIntensity=1.0, clock=2.0), lit=False))

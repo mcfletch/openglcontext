@@ -174,7 +174,9 @@ Limits:
 
 * A light's scope (X3D's ``global`` field) applies to the first 16 lights. The lights after them light everything.
 * Layer nodes (particles, terrain, vegetation, volumes) read a block of 8 lights of their own: the 8 strongest of the frame, directional
-  lights first.
+  lights first. Rain is the exception: a streak is lit by the first 16 lights of the list of the tile it is in, which holds the lights of
+  the lit surfaces, the glowing shapes' among them. Traced water walks its tile's list too, so a sheet under hundreds of lights costs
+  what its tile's lights cost.
 * Shadow maps are made for the first 4 lights that cast, directional lights first.
 * The definition's ``maximumLights`` limits the OpenGL passes; this pass does not read it.
 
