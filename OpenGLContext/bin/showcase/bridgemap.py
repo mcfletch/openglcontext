@@ -24,6 +24,14 @@ def _wrapped_distance(coords: np.ndarray, period: float, offset: float = 0.0) ->
     return np.minimum(shifted, period - shifted)
 
 
+def _discs(size: tuple[int, int], spots: np.ndarray, blur: float) -> np.ndarray:
+    """A mask of ``size`` (width, height) with a disc at each row ``(x, y, radius)`` of ``spots``."""
+    def draw(pen: ImageDraw.ImageDraw) -> None:
+        for x, y, r in spots:
+            pen.ellipse((x - r, y - r, x + r, y + r), fill=255)
+    return _mask(size, draw, blur)
+
+
 def weathered_concrete(extent: tuple[float, float] = (7.2, 7.2), px_per_m: float = 40.0, seed: int = 1, *, streaks: str = 'v',
                        colour: Sequence[float] = (0.47, 0.455, 0.43), board: float = 0.6, panel: float = 2.4, dirt: float = 0.5,
                        moss: float = 0.0, foot: float = 0.0, efflorescence: float = 0.5, cracks: int = 3) -> Maps:
@@ -45,13 +53,13 @@ def weathered_concrete(extent: tuple[float, float] = (7.2, 7.2), px_per_m: float
     seam_v = _smooth(0.02, 0.004, _wrapped_distance(xs, panel))[None, :]
     seams = np.maximum(seam_h * 0.55, seam_v)
     # bug holes and tie holes
-    count = int(extent[0] * extent[1] * 2)
-    spots = np.column_stack([rng.random(count) * width, rng.random(count) * height, rng.uniform(0.8, 2.2, count)])
-    holes = _mask((width, height), lambda draw: [draw.ellipse((x - r, y - r, x + r, y + r), fill=255) for x, y, r in spots], 0.7)
+    count = int(extent[0] * extent[1] * 0.35)
+    spots = np.column_stack([rng.random(count) * width, rng.random(count) * height, rng.uniform(0.7, 1.6, count)])
+    holes = _discs((width, height), spots, 0.7)
     ties = np.zeros(shape, 'f4')
     gx, gy = _wrapped_distance(xs, panel / 2.0, panel / 4.0)[None, :], _wrapped_distance(ys, 1.2, 0.3)[:, None]
     ties = _smooth(0.03, 0.012, np.hypot(gx, gy)).astype('f4')
-    base = np.asarray(colour, 'f4') * tone[..., None] * (1.0 - 0.28 * seams[..., None]) * (1.0 - 0.5 * holes[..., None]) * (1.0 - 0.7 * ties[..., None])
+    base = np.asarray(colour, 'f4') * tone[..., None] * (1.0 - 0.28 * seams[..., None]) * (1.0 - 0.3 * holes[..., None]) * (1.0 - 0.7 * ties[..., None])
     relief = 0.55 + 0.3 * fine + 0.1 * medium - 0.35 * seams - 0.4 * holes - 0.4 * ties
 
     # drips: columns (or rows) of dark streaks that run the way water does, fading along their run, with lime where dried
@@ -161,7 +169,8 @@ def paving(extent: tuple[float, float] = (4.0, 4.0), px_per_m: float = 56.0, see
     base = base * (1.0 - stain[..., None]) * (1.0 - 0.06 * lip[..., None])
     moss = joint * _smooth(0.5, 0.8, _grain(shape, 18, seed + 6, octaves=2))
     base = base * (1.0 - 0.75 * joint[..., None]) * (1.0 - 0.3 * moss[..., None]) + np.array([0.05, 0.09, 0.03], 'f4') * moss[..., None] * 0.6
-    gum = _mask((width, height), lambda draw: [draw.ellipse((x - 2, y - 2, x + 2, y + 2), fill=255) for x, y in zip(rng.random(int(extent[0] * extent[1] * 2)) * width, rng.random(int(extent[0] * extent[1] * 2)) * height)], 0.8)
+    count = int(extent[0] * extent[1] * 2)
+    gum = _discs((width, height), np.column_stack([rng.random(count) * width, rng.random(count) * height, np.full(count, 2.0)]), 0.8)
     base = base * (1.0 - 0.45 * gum[..., None])
     roughness = np.clip(0.8 + 0.12 * fine - 0.25 * wear * mottle + 0.1 * joint, 0.35, 1.0)
     return Maps(np.clip(base, 0.0, 1.0), roughness, np.zeros(shape), np.clip(0.55 + 0.3 * fine - 0.45 * joint - 0.1 * lip, 0.0, 1.0))
