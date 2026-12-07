@@ -128,15 +128,15 @@ class Signs:
                                     (cx + (inner - 0.05) * math.cos(a), cy + (inner - 0.05) * math.sin(a), rim_z + 0.05), 0.24, 0.1))
         self.kit.add(m['alu'], *spokes)
         self.kit.add(m['steel_dark'], surfaces.moved(build.disc(inner, 40, at=(0, 0, 0)), (cx, cy, rim_z - 0.05)))
-        self.kit.add(m['neon_red'], surfaces.moved(build.disc(0.34, 24), (cx, cy, rim_z + 0.11)))
+        self.kit.add(m['neon_red_dim'], surfaces.moved(build.disc(0.34, 24), (cx, cy, rim_z + 0.11)))
         self.kit.add(m['chrome'], Geometry(*_along_z(surfaces.cylinder(0.36, 0.1, 24), (cx, cy, rim_z + 0.06))))
         # a neon bead round the inside of the tyre's face, and a red neon ring on the rim's lip
         ring_pts = np.array([[cx + (inner + 0.02) * math.cos(a), cy + (inner + 0.02) * math.sin(a)] for a in np.linspace(0, 2 * math.pi, 72, endpoint=False)])
-        self.kit.add(m['neon_amber'], *_loop(ring_pts, 0.03, rim_z + 0.28, 5))
+        self.kit.add(m['neon_amber_dim'], *_loop(ring_pts, 0.03, rim_z + 0.28, 5))
         # two spot lights from below wash the tyre
         for dx in (-1.6, 1.6):
             self.lights.append(basenodes.SpotLight(
-                location=(cx + dx, cy - major - 1.3, cz + 3.0), direction=(-dx * 0.08, 0.8, -0.6), color=(1.0, 0.9, 0.78), intensity=260.0,
+                location=(cx + dx, cy - major - 1.3, cz + 3.0), direction=(-dx * 0.08, 0.8, -0.6), color=(1.0, 0.9, 0.78), intensity=130.0,
                 radius=16.0, cutOffAngle=0.5, beamWidth=0.3, attenuation=(1.0, 0.0, 0.04), shadows=False))
         # a bracket frame behind the tyre to the mast head: two arms and a hoop
         x, y, z = self.at

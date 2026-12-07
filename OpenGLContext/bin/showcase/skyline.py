@@ -97,39 +97,60 @@ class Skyline:
         from PIL import Image
 
         from OpenGLContext.scenegraph.imagedata import ImageDataTexture
-        from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 
         palettes = (((1.0, 0.78, 0.45), (1.0, 0.88, 0.7), (0.75, 0.85, 1.0)), ((1.0, 0.7, 0.4), (0.95, 0.95, 0.85), (1.0, 0.55, 0.3)),
                     ((0.8, 0.9, 1.0), (0.9, 0.95, 1.0), (1.0, 0.85, 0.6)))
-        scale = max(2, int(round(6 * math.sqrt(detail))))
+        scale = max(3, int(round(8 * math.sqrt(detail))))
         picture = textures.tower_windows(tower.columns, tower.floors, tower.seed, size=(tower.columns * scale, tower.floors * scale),
                                          lit=0.4 + 0.2 * (tower.tint / 2.0), palette=palettes[tower.tint])
-        return PhysicalMaterial(baseColor=(0.012, 0.014, 0.02), metallic=0.0, roughness=0.12, emissiveColor=(1.0, 1.0, 1.0), emissiveStrength=2.4,
-                                emissiveTexture=ImageDataTexture(image=Image.fromarray(picture, 'RGB')), **DRY)
+        maps = textures.facade(tower.columns, tower.floors, scale, tower.seed)
+        return surfaces.pbr_material(maps, relief=1.0, roughness=1.0, metallic=1.0, emissiveColor=(1.0, 1.0, 1.0), emissiveStrength=2.4,
+                                     emissiveTexture=ImageDataTexture(image=Image.fromarray(picture, 'RGB')), **DRY)
+
+    @staticmethod
+    def tiers(tower: Tower) -> list[Tower]:
+        """``tower`` as set-back tiers: a tall one is three, a shorter one two, each narrower than the one below and with its own windows."""
+        shape = ((1.0, 1.0, 0.0, 0.64), (0.76, 0.8, 0.64, 0.88), (0.52, 0.58, 0.88, 1.0)) if tower.height > 200 else ((1.0, 1.0, 0.0, 0.8), (0.7, 0.75, 0.8, 1.0))
+        found = []
+        for number, (wide, deep, low, high) in enumerate(shape):
+            height = tower.height * (high - low)
+            width, depth = tower.width * wide, tower.depth * deep
+            found.append(Tower(tower.x, tower.z, width, depth, height, max(3, int(width / 3.4)), max(2, int(height / 4.0)), tower.seed + number,
+                               tower.crown if number == len(shape) - 1 else None, tower.tint))
+        return found
 
     def _build(self, seed: int, detail: float) -> None:
         rooftop = self.m['steel_dark']
         crown_kit = build.Kit()
         lamp = self.m.add('aircraft', emissive((1.0, 0.03, 0.02), 2.8))
         for tower in self.towers:
-            sides, roof = tower_geometry(tower)
-            at = (tower.x, 0.0, tower.z)
-            self.nodes.append(build.static_shape(surfaces.moved(sides, at), self._window_material(tower, detail)))
-            crown_kit.add(rooftop, surfaces.moved(roof, at))
+            base = 0.0
+            tiers = self.tiers(tower)
+            for number, tier in enumerate(tiers):
+                sides, roof = tower_geometry(tier)
+                self.nodes.append(build.static_shape(surfaces.moved(sides, (tier.x, base, tier.z)), self._window_material(tier, detail)))
+                crown_kit.add(rooftop, surfaces.moved(roof, (tier.x, base, tier.z)))
+                if number < len(tiers) - 1:
+                    # a ledge where the next tier sets back
+                    crown_kit.add(self.m['alu'], surfaces.moved(surfaces.block((tier.width + 1.0, 0.5, tier.depth + 1.0)), (tier.x, base + tier.height + 1.6, tier.z)))
+                base += tier.height
+            top = tiers[-1]
+            height = base
             # plant on the roof, an antenna and aircraft lamps on its corners
-            crown_kit.add(rooftop, surfaces.moved(surfaces.block((tower.width * 0.4, 6.0, tower.depth * 0.4)), (tower.x, tower.height + 4.5, tower.z)))
-            crown_kit.add(rooftop, build.tube((tower.x, tower.height + 7.5, tower.z), (tower.x, tower.height + 46.0, tower.z), 0.5, 6))
+            crown_kit.add(rooftop, surfaces.moved(surfaces.block((top.width * 0.5, 6.0, top.depth * 0.5)), (tower.x, height + 4.5, tower.z)))
+            crown_kit.add(rooftop, surfaces.moved(surfaces.block((top.width * 0.2, 3.0, top.depth * 0.25)), (tower.x + top.width * 0.2, height + 9.0, tower.z)))
+            crown_kit.add(rooftop, build.tube((tower.x, height + 7.5, tower.z), (tower.x, height + 46.0, tower.z), 0.5, 6))
             for sx in (-1, 1):
                 for sz in (-1, 1):
-                    crown_kit.add(lamp, surfaces.moved(surfaces.sphere(1.3, 8), (tower.x + sx * tower.width / 2.0, tower.height + 2.0, tower.z + sz * tower.depth / 2.0)))
-            crown_kit.add(lamp, surfaces.moved(surfaces.sphere(1.6, 8), (tower.x, tower.height + 46.0, tower.z)))
+                    crown_kit.add(lamp, surfaces.moved(surfaces.sphere(1.3, 8), (tower.x + sx * top.width / 2.0, height + 2.0, tower.z + sz * top.depth / 2.0)))
+            crown_kit.add(lamp, surfaces.moved(surfaces.sphere(1.6, 8), (tower.x, height + 46.0, tower.z)))
             if tower.crown is not None:
                 neon = self.m.add('crown%d' % tower.seed, emissive(tower.crown, 2.8))
                 for sx in (-1, 1):
                     for sz in (-1, 1):
-                        crown_kit.add(neon, surfaces.moved(surfaces.block((0.9, tower.height * 0.9, 0.9)),
-                                                           (tower.x + sx * (tower.width / 2.0 + 0.3), tower.height * 0.45, tower.z + sz * (tower.depth / 2.0 + 0.3))))
-                crown_kit.add(neon, surfaces.moved(surfaces.block((tower.width + 1.2, 2.0, tower.depth + 1.2)), (tower.x, tower.height - 1.0, tower.z)))
+                        crown_kit.add(neon, surfaces.moved(surfaces.block((0.9, height * 0.9, 0.9)),
+                                                           (tower.x + sx * (tower.width / 2.0 + 0.3), height * 0.45, tower.z + sz * (tower.depth / 2.0 + 0.3))))
+                crown_kit.add(neon, surfaces.moved(surfaces.block((top.width + 1.2, 2.0, top.depth + 1.2)), (tower.x, height - 1.0, tower.z)))
         self.nodes += crown_kit.shapes()
 
     def _district(self, seed: int, detail: float, count: int = 150) -> None:

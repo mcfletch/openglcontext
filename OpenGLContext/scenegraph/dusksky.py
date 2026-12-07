@@ -62,11 +62,12 @@ def dusk_panorama(width: int = 2048, *, night: float = 0.0, sun_azimuth: float =
     ramp = np.clip(above / (0.5 * math.pi), 0.0, 1.0)
     towards_zenith = np.power(ramp, 0.55)[..., None]
     towards_mid = _smooth(0.0, 0.45, ramp)[..., None]
-    side = (0.2 + 0.8 * np.exp(-(angle / 1.3) ** 2))[..., None]
+    side = (0.45 + 0.55 * np.exp(-(angle / 1.3) ** 2))[..., None]
     sky = low * side * (1.0 - towards_mid) + mid * towards_mid
     sky = sky * (1.0 - towards_zenith) + zenith * towards_zenith
     glow = np.exp(-(angle / 0.55) ** 2)[..., None] * np.exp(-above / 0.22)[..., None]
-    sky = sky + warm * glow * 0.5 + np.array([0.9, 0.4, 0.55]) * glow_strength * np.exp(-(angle / 1.2) ** 2)[..., None] * 0.25
+    band = (np.exp(-above / 0.11) * np.exp(-(angle / 2.2) ** 2))[..., None]
+    sky = sky + np.array([1.9, 0.62, 0.34]) * glow_strength * band * 0.55 + warm * glow * 0.5 + np.array([0.9, 0.4, 0.55]) * glow_strength * np.exp(-(angle / 1.2) ** 2)[..., None] * 0.25
 
     # cloud on a plane overhead: the further from straight up, the further the plane
     plane = 1.0 / np.maximum(d[..., 1], 0.06)

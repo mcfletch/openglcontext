@@ -16,7 +16,7 @@ from OpenGLContext.scenegraph import surfaces
 from OpenGLContext.scenegraph.surfaces import Maps
 
 __all__ = ['asphalt_road', 'concrete_apron', 'concrete_plain', 'grimy_wall', 'painted_sign', 'price_board', 'shop_interior', 'tower_windows',
-           'tyre_rubber']
+           'tyre_rubber', 'facade']
 
 
 def _mask(size: tuple[int, int], draw: Callable[[ImageDraw.ImageDraw], None], blur: float = 0.0) -> np.ndarray:
@@ -414,3 +414,30 @@ def tyre_rubber(size: tuple[int, int] = (2048, 512), names: Sequence[str] = ('TA
     base = np.full((height, width, 3), 0.024, 'f4') * (0.7 + 0.6 * grain[..., None]) + 0.01 * (fleck[..., None] > 0.985)
     base = base * (1.0 - mask[..., None]) + np.array([0.55, 0.55, 0.52], 'f4') * (0.6 + 0.4 * grain[..., None]) * mask[..., None]
     return Maps(np.clip(base, 0.0, 1.0), np.clip(0.8 - 0.1 * mask, 0.0, 1.0), np.zeros((height, width)), np.clip(0.35 + 0.35 * mask + 0.2 * grain, 0.0, 1.0))
+
+
+def facade(columns: int, floors: int, scale: int = 6, seed: int = 0, tint: Sequence[float] = (0.012, 0.016, 0.026)) -> Maps:
+    """The base maps of a tower's curtain wall, ``columns`` by ``floors`` panes of ``scale`` pixels: dark reflective glass, metal mullions between the columns,
+    spandrel bands at the floors, and a few panes that are a different glass.  Roughness is low on glass so that traced reflections show the sky."""
+    rng = np.random.default_rng(seed)
+    width, height = columns * scale, floors * scale
+    base = np.empty((height, width, 3), 'f4')
+    base[:] = np.asarray(tint, 'f4')
+    rough = np.full((height, width), 0.06, 'f4')
+    metal = np.zeros((height, width), 'f4')
+    relief = np.full((height, width), 0.5, 'f4')
+    for column in range(columns + 1):
+        x0 = min(column * scale, width - 1)
+        base[:, max(0, x0 - 0): x0 + 1] = (0.09, 0.09, 0.1)
+        rough[:, max(0, x0 - 0): x0 + 1] = 0.35
+        metal[:, max(0, x0 - 0): x0 + 1] = 1.0
+        relief[:, max(0, x0 - 0): x0 + 1] = 0.8
+    for floor in range(floors):
+        y0 = floor * scale
+        base[y0:y0 + max(1, scale // 5), :] = (0.07, 0.07, 0.08)
+        rough[y0:y0 + max(1, scale // 5), :] = 0.4
+        metal[y0:y0 + max(1, scale // 5), :] = 1.0
+    shifted = rng.random((floors, columns)) < 0.12
+    for floor, column in zip(*np.nonzero(shifted)):
+        base[floor * scale + 1:(floor + 1) * scale, column * scale + 1:(column + 1) * scale] = (0.02, 0.04, 0.06)
+    return Maps(base, rough, metal, relief)
