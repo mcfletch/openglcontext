@@ -437,6 +437,9 @@ of it in front of the opaque depth takes its colour from:
 - Foam where the water is shallower than 0.3 m, which is where the sheet meets the quay, a hull or a post: a pattern 0.4 m across that
   drifts with the surface and thins with depth, lit by the environment and the lights. The same pattern is drawn on crests that are pinched
   (:ref:`water-wave-field`).
+- The body of the water, from the style when it has one (:ref:`water-body`): the colour its own light has, the distance it is seen
+  through and the multiple of that attenuation each of red, green and blue suffers.
+- Films on the surface (:ref:`water-films`): oil slicks, floating litter and foam in lines along the current.
 
 The result replaces the picture under the sheet, so the sheet is opaque to what is behind it and no blended draw is involved. The
 water material's colour, transparency and planar reflector do not take part; its roughness and index of refraction do.
@@ -470,6 +473,54 @@ Its limits:
   does not reflect another.
 - The medium is ``MEDIA['water']`` for every sheet; changing its fields changes them all.
 - Temporal anti-aliasing reprojects a pixel of the sheet with the motion of the opaque surface under it, as it does for a blended sheet.
+
+.. _water-body:
+
+The body of the water
+~~~~~~~~~~~~~~~~~~~~~
+
+Where a style has a ``bodyVisibility`` above 0, a sheet of that style is traced with its own body in place of the ``water``
+:class:`~OpenGLContext.scenegraph.water.medium.Medium`: a canal and a lake in one world can be different waters.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Field
+     - Unit
+     - Default
+   * - ``bodyVisibility``
+     - metres in which green falls to a fiftieth over a surface seen through the water; 0 leaves the medium's visibility and colour
+     - 0.0
+   * - ``bodyColor``
+     - linear colour the water's own scattered light has, as a multiple of the light that arrives at its surface
+     - (0.004, 0.022, 0.030)
+   * - ``bodyAbsorption``
+     - the multiple of the attenuation that red, green and blue suffer; clear water takes red soonest
+     - (1.0, 0.55, 0.4)
+
+A silty canal with a ``bodyVisibility`` of 1.2, a ``bodyColor`` of ``(0.012, 0.013, 0.005)`` and a ``bodyAbsorption`` of
+``(0.75, 0.5, 1.15)`` takes the blue out of what is under it within a metre and closes to a green-brown. ``bodyColor`` is scaled by the sun
+and the sky that reach the surface: it is a fraction of that light, so the colour of water in sun is brighter than in the shade of a bridge. The light has a floor of
+0.25 of a white diffuse surface's (0.5 for the films), the share the surroundings give back where the sun does not reach, so shaded water is not black.
+
+.. _water-films:
+
+Films on the surface
+~~~~~~~~~~~~~~~~~~~~
+
+``oil``, ``litter`` and ``scum`` are how much of the surface wears each film, 0 for none to 1. They are functions of the sheet's
+world position and the time, so sheets that meet agree along their seam, and they drift with the style's ``flow``. Each fades where
+a pixel is wider than its pattern, so they are not seen from far off.
+
+- ``oil`` is slicks 5 m across, drawn out along the wind. A slick calms the ripple it lies on and reflects in the colours of a thin
+  film, which change with the film's thickness and the angle it is seen from.
+- ``litter`` is floating leaves, flecks of paper and bits of foam, 5 to 10 cm long, one at most in each 16 cm cell of the world's grid, lit by
+  what arrives at the surface. They gather in patches several metres across and leave clear water between them; ``litter`` widens the patches.
+- ``scum`` is foam in lines along the wind about 1.3 m apart that bend with the current, broken into stretches a few metres long and flecked, 3 to 13 cm wide.
+
+A film does not know where an obstacle is, so what collects against a wall or a pier is geometry in the scene: floating shapes at the
+water's level. The cost is in :ref:`the bridge scene's measurements <showcase-bridge>`.
 
 .. _media:
 
