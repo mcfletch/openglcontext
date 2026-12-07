@@ -32,7 +32,7 @@ def build_parser() -> Any:
     parser.add_argument('--no-rays', action='store_true', help='start with no traced shadows, reflections or occlusion')
     parser.add_argument('--no-fog', action='store_true', help='start with no volumetric fog')
     parser.add_argument('--fog-density', type=float, default=1.0, help="a scale on the haze's extinction")
-    parser.add_argument('--exposure', type=float, default=0.55, help='the exposure the frame is tone mapped at')
+    parser.add_argument('--exposure', type=float, default=0.7, help='the exposure the frame is tone mapped at')
     parser.add_argument('--time', type=int, choices=range(len(TIMES)), default=0, help='the time of day to start at: ' + ', '.join('%d %s' % (k, n) for k, (n, _) in enumerate(TIMES)))
     parser.add_argument('--omit', default='', metavar='PARTS', help='leave out parts of the scene, to measure them: a comma list of people, skyline, palms, highway')
     parser.add_argument('--no-traffic', action='store_true', help='leave out the cars and bicycles that move')

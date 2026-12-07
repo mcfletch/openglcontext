@@ -30,8 +30,12 @@ SUN_AZIMUTH = 250.0
 SKY_WIDTH = 2048
 #: The street runs from -EXTENT to EXTENT along x.
 EXTENT = 150.0
+#: The ground, the canal and the quay run to this x each way, beyond the street's textured length.
+REACH = 900.0
 #: The sun's radiance as a directional light, linear, and its colour.
-SUN_INTENSITY = 7.5
+#: The viewpoints' field of view in radians.
+FIELD_OF_VIEW = 1.0
+SUN_INTENSITY = 8.5
 SUN_COLOUR = (1.0, 0.93, 0.80)
 _UP = (0.0, 1.0, 0.0)
 
@@ -136,7 +140,7 @@ class Bridge:
 
         turn = quaternion.fromXYZR(0, 1, 0, yaw) * quaternion.fromXYZR(1, 0, 0, pitch)
         x, y, z, angle = turn.XYZR()
-        return basenodes.Viewpoint(position=tuple(float(v) for v in eye), orientation=(float(x), float(y), float(z), float(angle)), description=description)
+        return basenodes.Viewpoint(position=tuple(float(v) for v in eye), orientation=(float(x), float(y), float(z), float(angle)), fieldOfView=FIELD_OF_VIEW, description=description)
 
     # -- materials ---------------------------------------------------------------------
     def _px(self, base: float) -> float:
@@ -151,8 +155,8 @@ class Bridge:
         add('pier', concrete(bridgemap.weathered_concrete((4.8, 4.8), px(40.0), 4, streaks='v', dirt=0.4, foot=0.3, moss=0.12)))
         add('cap', concrete(bridgemap.weathered_concrete((4.8, 4.8), px(40.0), 5, streaks='v', dirt=0.6, efflorescence=0.8)))
         add('highway', surfaces.pbr_material(bridgemap.highway_asphalt(12.0, 24.0, px(30.0)), relief=1.5, roughness=1.0, metallic=0.0))
-        add('paving', concrete(bridgemap.paving((4.0, 4.0), px(56.0), 41)))
-        add('paving_b', concrete(bridgemap.paving((4.0, 4.0), px(56.0), 42, colour=(0.6, 0.56, 0.5))))
+        add('paving', concrete(bridgemap.paving((4.0, 4.0), px(56.0), 41, colour=(0.47, 0.44, 0.39))))
+        add('paving_b', concrete(bridgemap.paving((4.0, 4.0), px(56.0), 42, colour=(0.45, 0.43, 0.39))))
         add('lawn', concrete(bridgemap.grass_lawn((8.0, 8.0), px(40.0), 51)))
         add('ashlar', concrete(bridgemap.ashlar((5.4, 5.4), px(48.0), 61)))
         add('ashlar_wet', concrete(bridgemap.ashlar((5.4, 5.4), px(40.0), 62, colour=(0.34, 0.38, 0.29))))
@@ -167,7 +171,7 @@ class Bridge:
         m['galvanised']  # noqa: B018 made now so the first use is not a pause
 
     # -- the ground --------------------------------------------------------------------
-    def _strip(self, material: Any, points: list[tuple[float, float]], repeat: tuple[float, float], *, x0: float = -EXTENT, x1: float = EXTENT) -> Any:
+    def _strip(self, material: Any, points: list[tuple[float, float]], repeat: tuple[float, float], *, x0: float = -REACH, x1: float = REACH) -> Any:
         """A strip of ground along x between the (z, y) ``points``, which run toward +z, wearing ``material`` at ``repeat`` metres."""
         z0 = points[0][0]
         geometry = build.profile_strip([(z - z0, y) for z, y in points], x0, x1, z0, repeat=repeat)
@@ -178,9 +182,9 @@ class Bridge:
         nodes: list[Any] = []
         top = plan.KERB
         # pavements: the plaza under the highway and the walk north of the street, the promenade, the quay
-        nodes.append(self._strip(self.m['paving'], [(-80.0, top), (plan.STREET[0], top)], (4.0, 4.0)))
+        nodes.append(self._strip(self.m['paving'], [(-REACH, top), (plan.STREET[0], top)], (4.0, 4.0)))
         nodes.append(self._strip(self.m['paving_b'], [(plan.PROMENADE[0], top), (plan.PROMENADE[1], top)], (4.0, 4.0)))
-        nodes.append(self._strip(self.m['paving'], [(plan.QUAY[0], top), (plan.QUAY[1], top), (plan.SOUTH_FRONT + 14.0, top)], (4.0, 4.0)))
+        nodes.append(self._strip(self.m['paving'], [(plan.QUAY[0], top), (REACH, top)], (4.0, 4.0)))
         # the street, laid in patches of one length with the paint continuing across them
         z0, z1 = plan.STREET[0] + 0.08, plan.STREET[1] - 0.08
         patch = 32.0
@@ -193,28 +197,28 @@ class Bridge:
             material = surfaces.pbr_material(maps, relief=1.6, roughness=1.0, metallic=0.0)
             geometry = build.profile_strip([(0.0, 0.0), (z1 - z0, 0.0)], x0, x0 + patch, z0, repeat=(patch, z1 - z0))
             nodes.append(build.static_shape(geometry, material))
+        # beyond the textured street the asphalt is one map repeated
+        for x0, x1 in ((-REACH, -EXTENT), (EXTENT, REACH)):
+            nodes.append(self._strip(self.m['ground'], [(z0, 0.0), (z1, 0.0)], (16.0, 16.0), x0=x0, x1=x1))
         # kerbs at the street's two edges
         kerbs = build.Kit()
         for z, face in ((plan.STREET[0], 1.0), (plan.STREET[1], -1.0)):
-            kerbs.add(self.m['kerb'], surfaces.moved(surfaces.block((2.0 * EXTENT, plan.KERB, 0.3), repeat=2.0), (0.0, plan.KERB / 2.0, z - face * 0.15 + 0.0)))
+            kerbs.add(self.m['kerb'], surfaces.moved(surfaces.block((2.0 * REACH, plan.KERB, 0.3), repeat=2.0), (0.0, plan.KERB / 2.0, z - face * 0.15 + 0.0)))
         nodes += kerbs.shapes()
         # the grass bank and the canal bed
         nodes.append(self._strip(self.m['lawn'], [(plan.BANK_TOP[0], plan.KERB), (-6.0, 0.0), (-3.5, -0.5), (-1.0, -1.7), (plan.BANK_TOP[1], plan.WATER_LEVEL)], (8.0, 8.0)))
         nodes.append(self._strip(self.m['bed'], [(plan.BANK_TOP[1], plan.WATER_LEVEL), (3.0, plan.BED), (plan.QUAY_EDGE, plan.BED)], (8.0, 8.0)))
         # a stone edge between the promenade and the grass
         edge = build.Kit()
-        edge.add(self.m['kerb'], surfaces.moved(surfaces.block((2.0 * EXTENT, 0.3, 0.3), repeat=2.0), (0.0, 0.0, plan.PROMENADE[1] + 0.1)))
+        edge.add(self.m['kerb'], surfaces.moved(surfaces.block((2.0 * REACH, 0.3, 0.3), repeat=2.0), (0.0, 0.0, plan.PROMENADE[1] + 0.1)))
         nodes += edge.shapes()
-        # the horizon: a plane under everything, beyond the street's end
-        plane = build.grid_surface(-900.0, 900.0, -900.0, 900.0, lambda x, z: -0.4, step=450.0, repeat=(8.0, 8.0))
-        nodes.append(build.static_shape(plane, self.m['paving']))
         self.children += nodes
 
     def _canal(self) -> None:
         from OpenGLContext.scenegraph.water import BREEZE, water_surface
 
         plan = bridgeplan
-        sheet = water_surface(-EXTENT, EXTENT, plan.BANK_TOP[1] - 0.3, plan.QUAY_EDGE + 0.05, level=plan.WATER_LEVEL, resolution=129, style=BREEZE, on_gpu=True)
+        sheet = water_surface(-REACH, REACH, plan.BANK_TOP[1] - 0.3, plan.QUAY_EDGE + 0.05, level=plan.WATER_LEVEL, resolution=257, style=BREEZE, on_gpu=True)
         self.water = basenodes.Shape(geometry=sheet, appearance=sheet.appearance)
         self.sheet = sheet
         self.children.append(self.water)
@@ -268,19 +272,19 @@ class Bridge:
         plan = bridgeplan
         kit = build.Kit()
         height = plan.KERB - plan.BED + 0.2
-        wet = 1.6
-        kit.add(self.m['ashlar_wet'], surfaces.moved(surfaces.block((2.0 * EXTENT, wet + 0.1, 1.0), repeat=5.4), (0.0, plan.BED - 0.1 + (wet + 0.1) / 2.0, plan.QUAY_EDGE + 0.5)))
-        kit.add(self.m['ashlar'], surfaces.moved(surfaces.block((2.0 * EXTENT, height - wet, 1.0), repeat=5.4), (0.0, plan.BED - 0.1 + wet + (height - wet) / 2.0, plan.QUAY_EDGE + 0.5)))
+        wet = plan.WATER_LEVEL - plan.BED + 0.5
+        kit.add(self.m['ashlar_wet'], surfaces.moved(surfaces.block((2.0 * REACH, wet + 0.1, 1.0), repeat=5.4), (0.0, plan.BED - 0.1 + (wet + 0.1) / 2.0, plan.QUAY_EDGE + 0.5)))
+        kit.add(self.m['ashlar'], surfaces.moved(surfaces.block((2.0 * REACH, height - wet, 1.0), repeat=5.4), (0.0, plan.BED - 0.1 + wet + (height - wet) / 2.0, plan.QUAY_EDGE + 0.5)))
         kit.add(self.m['galvanised'], *[surfaces.moved(surfaces.block((0.5, 0.04, 0.5)), (float(x), plan.KERB + 0.02, plan.QUAY_EDGE + 0.4)) for x in np.arange(-140.0, 141.0, 14.0)])
         # the coping, a railing set back from the edge, and bollards
-        coping = surfaces.moved(surfaces.block((2.0 * EXTENT, 0.12, 0.7), repeat=2.0), (0.0, plan.KERB + 0.06, plan.QUAY_EDGE + 0.35))
+        coping = surfaces.moved(surfaces.block((2.0 * REACH, 0.12, 0.7), repeat=2.0), (0.0, plan.KERB + 0.06, plan.QUAY_EDGE + 0.35))
         kit.add(self.m['kerb'], coping)
         rail = build.Kit()
         for x in np.arange(-EXTENT, EXTENT + 0.1, 2.5):
             if abs(x) < 0.0:
                 continue
-            rail.add(self.m['steel_dark'], build.tube((float(x), plan.KERB, plan.QUAY_EDGE + 0.6), (float(x), plan.KERB + 1.05, plan.QUAY_EDGE + 0.6), 0.03, 6))
-        rail.add(self.m['steel_dark'], build.tube((-EXTENT, plan.KERB + 1.05, plan.QUAY_EDGE + 0.6), (EXTENT, plan.KERB + 1.05, plan.QUAY_EDGE + 0.6), 0.035, 6),
+            rail.add(self.m['pipe'], build.tube((float(x), plan.KERB, plan.QUAY_EDGE + 0.6), (float(x), plan.KERB + 1.05, plan.QUAY_EDGE + 0.6), 0.03, 6))
+        rail.add(self.m['pipe'], build.tube((-EXTENT, plan.KERB + 1.05, plan.QUAY_EDGE + 0.6), (EXTENT, plan.KERB + 1.05, plan.QUAY_EDGE + 0.6), 0.035, 6),
                  build.tube((-EXTENT, plan.KERB + 0.55, plan.QUAY_EDGE + 0.6), (EXTENT, plan.KERB + 0.55, plan.QUAY_EDGE + 0.6), 0.02, 6))
         self.children += kit.shapes() + rail.shapes()
 
@@ -294,7 +298,7 @@ class Bridge:
         blocks += daytown.plan_row(12, plan.SOUTH_FRONT, 1, -EXTENT, EXTENT, gap=gap, floors=(5, 14), depth=24.0)
         for row, far in ((13, -75.0), (14, 75.0)):
             blocks += daytown.plan_row(row, far, -1 if far < 0 else 1, -260.0, 260.0, gap=gap + 6.0, floors=(8, 22), depth=26.0, widths=(20.0, 40.0))
-        blocks += daytown.plan_towers(15, towers, 260.0, 900.0, forward=0.0, spread=math.radians(150))
+        blocks += [t for t in daytown.plan_towers(15, towers, 260.0, 900.0, forward=0.0, spread=math.radians(150)) if abs(t.z) > 80.0 + t.depth / 2.0]
         self.town = daytown.DayTown(self.m, blocks, self.detail)
         self.children += self.town.nodes
 
@@ -338,7 +342,7 @@ class Bridge:
         # lamps along the north kerb and the quay, off in daylight
         for x in np.arange(-132.0, 134.0, 22.0):
             self._place(lamps.street_lamp('cobra', 8.6, lit=False), float(x) + 3.0, plan.STREET[0] - 1.0, math.pi)
-            self._place(lamps.street_lamp('post', 4.5, lit=False), float(x) + 11.0, plan.QUAY[0] + 1.4, 0.0)
+            self._place(lamps.street_lamp('post', 4.5, lit=False), float(x) + 11.0, plan.QUAY[1] - 0.8, 0.0)
         # parked cars along the north kerb, facing along the street
         for x, kind, colour, seed in ((-96.0, 'sedan', '#2a3f7a', 1), (-82.0, 'suv', '#d8d8d0', 2), (-61.0, 'pickup', '#8a3b20', 3), (-50.0, 'sedan', '#a8a8ac', 4),
                                        (-19.0, 'suv', '#1d6b3c', 5), (-5.0, 'sedan', '#c8c0a0', 6), (21.0, 'police', '#e8e8ec', 7), (40.0, 'suv', '#5a5d66', 8),
