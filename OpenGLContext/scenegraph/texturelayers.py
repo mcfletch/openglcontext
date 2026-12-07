@@ -56,7 +56,7 @@ from vrml.x3d import nodes as x3d
 from OpenGLContext.scenegraph import texgen
 from OpenGLContext.scenegraph.physicalmaterial import pbr_material
 from OpenGLContext.scenegraph.texturemapping import MAX_SETS, texture_transform_matrix
-from OpenGLContext.scenegraph.watching import first_watch
+from OpenGLContext.scenegraph.watching import depend as depend_field, first_watch
 
 log = logging.getLogger(__name__)
 
@@ -420,7 +420,7 @@ _MISSING = object()
 def _depend_fields(holder: Any, source: Any) -> None:
     for declared in protofunctions.getFields(source):
         if not declared.name.startswith(' '):
-            holder.depend(source, declared)
+            depend_field(holder, source, declared)
 
 
 def _depend(holder: Any, appearance: Any) -> None:
@@ -428,7 +428,7 @@ def _depend(holder: Any, appearance: Any) -> None:
     if first_watch(holder, appearance):
         for name in ('material', 'backMaterial', 'texture', 'textureTransform'):
             if hasattr(appearance, name):
-                holder.depend(appearance, name)
+                depend_field(holder, appearance, name)
     sources = [getattr(appearance, 'material', None), getattr(appearance, 'backMaterial', None),
                getattr(appearance, 'texture', None)]
     sources.extend(_transform_nodes(appearance))
@@ -437,7 +437,7 @@ def _depend(holder: Any, appearance: Any) -> None:
         sources.append(transform)
     texture = getattr(appearance, 'texture', None)
     if isinstance(texture, x3d.MultiTexture) and first_watch(holder, texture, 'texture'):
-        holder.depend(texture, 'texture')
+        depend_field(holder, texture, 'texture')
     for source in sources:
         if source and first_watch(holder, source):
             _depend_fields(holder, source)
@@ -448,10 +448,10 @@ def _depend_geometry(holder: Any, geometry: Any) -> None:
     if not isinstance(geometry, node.Node) or not hasattr(geometry, 'texCoord'):
         return
     if first_watch(holder, geometry, 'texCoord'):
-        holder.depend(geometry, 'texCoord')
+        depend_field(holder, geometry, 'texCoord')
     coordinates = geometry.texCoord
     if isinstance(coordinates, x3d.MultiTextureCoordinate) and first_watch(holder, coordinates, 'texCoord'):
-        holder.depend(coordinates, 'texCoord')
+        depend_field(holder, coordinates, 'texCoord')
     for entry in coordinate_nodes(geometry):
         if first_watch(holder, entry):
             _depend_fields(holder, entry)

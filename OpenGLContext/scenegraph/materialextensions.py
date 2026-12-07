@@ -19,7 +19,7 @@ from typing import Any, Optional
 from vrml import node, protofunctions
 from vrml.x3d import codecs, xite
 
-from OpenGLContext.scenegraph.watching import first_watch
+from OpenGLContext.scenegraph.watching import depend as depend_field, first_watch
 
 
 class AnisotropyMaterialExtension(xite.AnisotropyMaterialExtension):
@@ -156,12 +156,12 @@ def source_of(material: Any, name: str) -> "tuple[Any, Any]":
 
 def depend(holder: Any, material: Any) -> None:
     """Make `holder` clear when `material`'s extensions, or any field of them, is set"""
-    holder.depend(material, 'extensions')
+    depend_field(holder, material, 'extensions')
     for found in getattr(material, 'extensions', ()):
         if isinstance(found, node.Node):
             for declared in protofunctions.getFields(found):
                 if not declared.name.startswith(' '):
-                    holder.depend(found, declared)
+                    depend_field(holder, found, declared)
 
 
 class ExtensionValue:
@@ -231,7 +231,7 @@ def depend_texture(holder: Any, material: Any, name: str) -> None:
     """Make `holder` clear when the texture `name` of `material` is set"""
     owner, declared = texture_source(material, name)
     if name in MATERIAL_FIELDS and first_watch(holder, material, 'extensions'):
-        holder.depend(material, 'extensions')
+        depend_field(holder, material, 'extensions')
     if owner is not None:
-        holder.depend(owner, declared)
+        depend_field(holder, owner, declared)
 
