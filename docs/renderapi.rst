@@ -1868,8 +1868,8 @@ volume, and from the environment, in the colour channels, and the distance in fr
 light scattered many times leaves the back lobes (``back_share``).  The colour passes read the buffer texel by texel
 (``textureLoad``, as GL's buffer is read with nearest filtering) at the 55 golden-angle offsets of
 ``scatter.scatter_samples`` (the uniform of ``webgpuscatter.samples_block``), weighting each by the Burley profile over the
-distance between the two points (``subsurface_light``) and adding the result, tinted by the diffuse transmission colour, to
-the lit colour.  The blended draws, the pick draws and the scatter pass itself read an empty buffer, so a scattering material
+distance between the two points (``subsurface_light``) and adding the result, tinted by the diffuse transmission colour and by
+the multiscatter colour over the single-scatter albedo the buffer was written with, to the lit colour.  The blended draws, the pick draws and the scatter pass itself read an empty buffer, so a scattering material
 that blends gets no subsurface light, as on GL.  The buffer is bound at binding 6 of group 3 and the samples at binding 7; the
 retroreflection and multiscatter maps are layers 14 and 16 of the extension array, five bits a layer in the block's three
 layer words.
@@ -2052,7 +2052,9 @@ and classified against every zone together (``FrameZones.refresh``, ``zonelayers
   face (``_Planned.convolve``).  The schedule is the GL pass's own (``CaptureSchedule``): a zone is asked for when something it lights is first drawn
   and captured twice, the first with no environment of its own and the second lit by the first, and once more when the camera is first inside it;
   the nearest zone is captured first and ``zoneCaptureFaces`` (``OPENGLCONTEXT_ZONE_CAPTURE_FACES``, 6 by default) faces are drawn a frame.  A zone reads the
-  scene's environment until its first capture is convolved.  Probe layers are read only where the frame is lit by the prefiltered probe (``ibl``
+  scene's environment until its first capture is convolved.  The faces read the shadow maps the frame's own view made, through their own cameras, as
+  the mirror views do, so a room shut from the sun is dark in its capture; those maps are fitted to the frame's view, and a surface the capture sees
+  that the view does not take the sun unshadowed.  Probe layers are read only where the frame is lit by the prefiltered probe (``ibl``
   ``full``); in the analytic mode and with the environment off the shares scale the sky or the ambient fill.
 * ``ZoneLights`` gives a draw its light mask: a light a zone names lights the draws that reach the zone, and off outside every zone that names it, and a
   zone with its lights setting not enabled darkens every light it does not name for what is wholly inside it (``zonelayers.light_mask``).  The mask is

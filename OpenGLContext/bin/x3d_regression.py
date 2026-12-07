@@ -36,7 +36,7 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -404,7 +404,7 @@ def render_scenes(scenes: Sequence[Scene], out_dir: str, baseline_root: str,
         record.update(_reference(scene, report, args, new_path))
         atomicfiles.write_text(os.path.join(out_dir, scene.slug + '.json'),
                                json.dumps(record, indent=2))
-        return '  OK    %s' % scene.name
+        return '  DREW  %s' % scene.name
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         for line in pool.map(one, scenes):
@@ -414,7 +414,8 @@ def render_scenes(scenes: Sequence[Scene], out_dir: str, baseline_root: str,
 
 def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: float,
                  diff_threshold: int, drawn: Optional[Sequence[str]] = None,
-                 title: str = 'X3D Example Regression -- our reference vs new'
+                 title: str = 'X3D Example Regression -- our reference vs new',
+                 say: Optional[Callable[[str], None]] = None
                  ) -> renderregression.ReportCounts:
     """The HTML report of the renders in `out_dir`, with each document's reference
     as the upstream column; the rows that fail, among `drawn` where given"""
@@ -423,7 +424,7 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
         title=title,
         upstream=lambda meta, _slug: meta.get('upstream'),
         describe=_describe, drawn=drawn,
-        upstream_label=lambda meta: str(meta.get('reference') or 'Upstream'))
+        upstream_label=lambda meta: str(meta.get('reference') or 'Upstream'), say=say)
 
 
 def _describe(meta: dict[str, Any]) -> str:
@@ -472,8 +473,8 @@ def run(args: argparse.Namespace) -> int:
     counts = build_report(out_dir, baseline_root, report, args.tolerance,
                           args.diff_threshold, drawn,
                           title='Node Sample Regression -- our reference vs new' if samples
-                          else 'X3D Example Regression -- our reference vs new')
-    return renderregression.exit_status(counts, report)
+                          else 'X3D Example Regression -- our reference vs new', say=print)
+    return renderregression.exit_status(counts, report, baseline_root, getattr(args, 'first_run', False))
 
 def close_to_reference(record: dict[str, Any], within: float) -> bool:
     """Whether a render differs from its reference by less than `within`
