@@ -643,6 +643,10 @@ class _Found:
 #: a tile that arrives are drawn over the frames that follow, not in one.
 STATIC_SECONDS = 0.004
 STATIC_FREE = 16
+#: The same for the frames before the pass has drawn all of the shapes it was first given, when no frame time is kept for what is already
+#: on screen: a loading phase builds in slices of this many seconds, and holds what it has built in each frame.
+LOADING_SECONDS = 0.05
+LOADING_FREE = 64
 #: A shape new to a store that holds some is held on every this-many frames, so that what is made of the whole set (the shape walk, the ray
 #: block, the shadow casters) is made again once for a tile's shapes and not for each one as its static is made.
 HOLD_EVERY = 8
@@ -1293,6 +1297,8 @@ class WebGPUPass:
         self._pool: Optional[webgpumeshpool.DeviceMeshPool] = None
         #: The static pooled shapes held as columns, and those the last ``shape_draws`` drew from them with their runs' draws.
         self._store = webgpustore.StaticStore()
+        #: Whether the pass has yet to draw a frame with all the shapes it was given, which it builds in longer slices (:data:`LOADING_SECONDS`).
+        self._loading = True
         #: The nodes bound to the context, and the walk they were found by.
         self._bound: weakref.WeakSet[Any] = weakref.WeakSet()
         self._bound_at: Optional[tuple[int, int]] = None
@@ -3546,7 +3552,8 @@ class WebGPUPass:
         bounded = self._crowd_rows.bounded if drawn else True
         # Each shape of the frame is asked of the store: whether it holds an entry made for this place and for the static the shape has now.
         stored, find, static_of = self._stored, self._store.find, self.context.cache.getData
-        budget = _BuildBudget(STATIC_SECONDS, STATIC_FREE)
+        loading = self._loading
+        budget = _BuildBudget(LOADING_SECONDS if loading else STATIC_SECONDS, LOADING_FREE if loading else STATIC_FREE)
         holds_some = len(self._store) > 0
         # The entries a frame's first view found are the entries of its other views (a mirror's): a shape is asked once a frame.
         structure = self._scene_walk.generation
@@ -3625,7 +3632,7 @@ class WebGPUPass:
                     bounded = bounded and self.has_bounds(shape)
             elif static.kind != 'none' and not self.draws_nothing(shape):
                 if holding and self.storable(static, shape):
-                    if entry is None and holds_some and self._frames % HOLD_EVERY:
+                    if entry is None and holds_some and not loading and self._frames % HOLD_EVERY:
                         budget.deferred += 1
                         budget.unbuilt += 1
                         continue
@@ -3648,6 +3655,8 @@ class WebGPUPass:
                     if self.generated_schedule().request(node, path):
                         self.request_redraw()
         self._store.move(movers, places, self._frames)
+        if loading and shapes and not budget.deferred:
+            self._loading = False
         notice = getattr(self.context, 'notePreparing', None)
         if notice is not None:
             notice(budget.unbuilt)
