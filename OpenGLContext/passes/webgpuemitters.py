@@ -28,13 +28,17 @@ import numpy as np
 from OpenGLContext.passes.webgpulights import (
     AMBIENT, ATTENUATION, COLOUR, FLOOR, INTENSITY, KIND, POSITION, RADIUS, RANGE, ROW_FLOATS)
 
-__all__ = ['MAX_PARTS', 'THRESHOLD', 'Emitters', 'emitters_of', 'joined']
+__all__ = ['CUTOFF', 'MAX_PARTS', 'THRESHOLD', 'Emitters', 'emitters_of', 'joined']
 
 #: The emissive channel, in linear radiance, at which a shape lights its surroundings unless the definition's ``emissiveLightThreshold`` says otherwise.
 THRESHOLD = 1.0
 #: The lights a shape is split into along its longest side at most.
 MAX_PARTS = 16
 #: The columns of a row that are not in webgpulights' names.
+#: The radiance, in the units of a light's intensity, under which an emissive light is taken to reach nothing: a light of a large
+#: shape would otherwise list itself in every tile of a view that shows it, however far off, and a scene of hundreds of glowing shapes
+#: shades each pixel by all of them.  A level of 8-bit colour is 1/255 of a unit of radiance.
+CUTOFF = 1.0 / 128.0
 _SPOT = slice(20, 24)
 _POINT = 2.0
 
@@ -69,7 +73,8 @@ class Emitters:
         rows[:, POSITION] = (np.concatenate([self.position, np.ones((len(self), 1))], axis=1) @ view)[:, :3]
         rows[:, 12:15] = (0.0, 0.0, -1.0)
         rows[:, ATTENUATION] = (0.0, 0.0, 1.0)
-        rows[:, RANGE] = 0.0
+        # the distance at which the light's radiance falls to CUTOFF, from the centre of its source: the reach its tiles are listed by
+        rows[:, RANGE] = np.sqrt(np.maximum(self.colour.max(axis=1) * rows[:, INTENSITY], 0.0) / CUTOFF)
         rows[:, _SPOT] = np.column_stack([np.full(len(self), 1.57), np.full(len(self), 0.785), np.full(len(self), 1.0 if sampled else 0.0),
                                           self.source * scale])
         return rows

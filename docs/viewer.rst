@@ -643,6 +643,33 @@ describes the loop), so a walk can be timed with no window and no display server
 ``tools/walkthrough.py`` in the workspace walks every sample and reports whether
 it held sixty frames a second.
 
+.. _viewer-camera-path:
+
+Camera paths
+~~~~~~~~~~~~
+
+A walk route has the camera face along its way. :class:`OpenGLContext.viewer.camerapath.CameraPath` is a timed path that can
+also say what the camera looks at, for a crane shot or a fly-through; it is read from a JSON file of the same form:
+
+.. code-block:: json
+
+   {"name": "hero", "duration": 20.0, "loop": false,
+    "points": [[x, y, z], [x, y, z]], "look": [[x, y, z], [x, y, z]]}
+
+``points`` are eye positions spread evenly over ``duration`` seconds (or at the seconds ``times`` lists, one for each) and the
+eye moves along the Catmull-Rom curve through them; ``look`` are the points the camera faces, in the same timing, and without them
+the camera faces along the way it is going. ``loop`` repeats the path. ``eye_at(t)``, ``target_at(t)`` and ``pose_at(t)`` (the eye,
+the yaw and the pitch in radians) answer a time, and ``quaternion_at(t)`` is the orientation a view platform takes:
+
+.. code-block:: python
+
+   path = CameraPath.read('hero.json')
+   platform = context.getViewPlatform()
+   platform.setPosition(list(path.eye_at(seconds)))
+   platform.quaternion = path.quaternion_at(seconds)
+
+``oglc-showcase`` plays three such paths (:ref:`showcase-scene`).
+
 .. rst-class:: technical
 
 Recording needs `pyopengl-video <https://pypi.org/project/pyopengl-video/>`__,

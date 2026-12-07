@@ -110,6 +110,18 @@ class TestRows:
         assert rows[0, 22] == 1.0
         assert rows[0, 23] == pytest.approx(made.source[0])
 
+    def test_a_light_reaches_as_far_as_it_leaves_the_cutoff_of_radiance(self):
+        rows = found().rows(np.eye(4))
+        peak = float(rows[0, lights.COLOUR].max() * rows[0, lights.INTENSITY])
+        assert rows[0, lights.RANGE] == pytest.approx((peak / emitters.CUTOFF) ** 0.5, rel=1e-5)
+        assert lights.reaches(rows)[0] == pytest.approx(rows[0, lights.RANGE], rel=1e-5), 'the tile lists use it'
+        assert peak / rows[0, lights.RANGE] ** 2 == pytest.approx(emitters.CUTOFF, rel=1e-5)
+
+    def test_a_dimmer_light_reaches_less_far(self):
+        bright = found(colour=np.array([[8.0, 0.0, 0.0]])).rows(np.eye(4))
+        dim = found(colour=np.array([[4.0, 0.0, 0.0]])).rows(np.eye(4))
+        assert dim[0, lights.RANGE] < bright[0, lights.RANGE]
+
     def test_the_rows_of_a_frame_without_traced_shadows_are_not_sampled(self):
         assert found().rows(np.eye(4), sampled=False)[0, 22] == 0.0
 
