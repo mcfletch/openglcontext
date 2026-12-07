@@ -116,3 +116,16 @@ def test_plans_of_draws_no_frame_has_made_lately_are_let_go_and_made_again_by_th
         after = drawn_image(context).astype(int)
         assert set(key for key in pool._groups.plans if key[0] == 'mesh') == set(made)
     assert np.abs(before - after).max() == 0
+
+
+def test_a_draw_names_its_static_and_does_not_hold_it():
+    """A draw a pass keeps (a shadow map's casters are compared with the next frame's) must not keep a shape's mesh alive: a mesh that changed is let go."""
+    from OpenGLContext.passes.webgpupass import _Static
+
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        for _ in range(3):
+            drawn_image(context)
+        planned = webgpu_pass(context).prepare(context)
+        draws = [each for each in planned.draws if each.kind == 'mesh']
+        assert draws and all(each.token is not None for each in draws)
+        assert not [value for each in draws for value in vars(each).values() if isinstance(value, _Static)]
