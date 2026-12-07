@@ -4,7 +4,8 @@
 below it the twilight sequence.  Just under the horizon a thin band of orange to pink light lies low behind the skyline, brightest
 toward the sun's azimuth, with the pink "belt of Venus" above the dark blue of the earth's shadow opposite it.  Cloud is a fractal layer
 lit from below on the sun's side, so its undersides glow and the thick middles stay dark; as the sun sinks the glow shrinks and
-darkens and stars show at the zenith.  The result is linear radiance with values above 1 in the glow, which is what an image-based
+darkens and stars show at the zenith.  ``overcast`` replaces that cloud with a low, thick deck: soft large patches of thicker and
+thinner grey-violet cloud, lit from below by the horizon's glow, with no edges and no clear sky between.  The result is linear radiance with values above 1 in the glow, which is what an image-based
 light wants: an ``HDRBackground`` draws it as the sky and lights the scene with it, so the surfaces that face the band are lit warm.
 
 The columns of the image run round the horizon, so the picture is a function of direction alone: the same ``seed`` makes the same sky.
@@ -97,17 +98,22 @@ def _day_sky(elevation: np.ndarray, theta: np.ndarray, sun_height: float) -> np.
 
 
 def dusk_panorama(width: int = 2048, *, night: float = 0.0, sun_azimuth: float = 0.35, sun_elevation: float = -2.0,
-                  cloud: float = 0.55, seed: int = 7, stars: bool = True, brightness: float = 1.0, haze: float = 0.3) -> np.ndarray:
+                  cloud: float = 0.55, seed: int = 7, stars: bool = True, brightness: float = 1.0, haze: float = 0.3,
+                  overcast: float = 0.0) -> np.ndarray:
     """The sky as ``(width // 2, width, 3)`` float32 radiance.
 
     ``sun_azimuth`` is the angle of the sun from -z toward +x, in radians, and ``sun_elevation`` its height in degrees above the horizon
     (below it where negative), lowered a further 14 degrees as ``night`` goes from 0 to 1.  At a sun height of 10 degrees or more the sky
     is a day sky with the sun's disc in it; from the horizon down it is the twilight.  ``cloud`` is the share of the sky that cloud covers, 0 to 1;
-    ``haze`` the thickness of the air near the horizon, 0 to 1, which widens the bright band and softens it.  ``stars`` shows the stars from a
+    ``haze`` the thickness of the air near the horizon, 0 to 1, which widens the bright band and softens it.  ``overcast`` is how far the
+    sky is covered by a low deck of cloud, 0 to 1: the wisps of ``cloud`` thin out as it rises and at 1 the whole sky above the horizon is
+    the deck.  ``stars`` shows the stars from a
     sun 6 degrees under the horizon on.  ``brightness`` multiplies the whole sky, for a scene whose exposure is set by its lamps.
     """
     night = float(np.clip(night, 0.0, 1.0))
     haze = float(np.clip(haze, 0.0, 1.0))
+    overcast = float(np.clip(overcast, 0.0, 1.0))
+    cloud = cloud * (1.0 - overcast)
     height = width // 2
     d = sky_directions(width, height)
     elevation = np.arcsin(np.clip(d[..., 1], -1.0, 1.0))
@@ -148,6 +154,10 @@ def dusk_panorama(width: int = 2048, *, night: float = 0.0, sun_azimuth: float =
     shine = np.clip(lit, 0.0, 1.0)
     cloud_colour = dark * (1.0 - shine) + lit_by * lit * (1.0 - day) * 1.9 + _rgb(1.3, 1.28, 1.25) * day * shine
     sky = sky * (1.0 - density[..., None]) + cloud_colour * density[..., None]
+    if overcast > 0.0:
+        deck, cover = _overcast_deck(d, elevation, away, depth, day, seed, overcast)
+        sky = sky * (1.0 - cover[..., None]) + deck * cover[..., None]
+        density = np.maximum(density, cover)
 
     if stars and sun_degrees < -6.0:
         sky = sky + _stars(width, height, elevation, sky, density, seed, float(_smooth(6.0, 14.0, -sun_degrees)))
@@ -160,6 +170,36 @@ def dusk_panorama(width: int = 2048, *, night: float = 0.0, sun_azimuth: float =
     fall = np.exp(-np.clip(-elevation, 0.0, None) * 2.0)[..., None]
     sky = sky * (1.0 - below) + ground * fall * below
     return np.asarray(np.maximum(sky * brightness, 0.0), np.float32)
+
+
+def _overcast_deck(d: np.ndarray, elevation: np.ndarray, away: np.ndarray, depth: float, day: float, seed: int,
+                   overcast: float) -> tuple[np.ndarray, np.ndarray]:
+    """The overcast deck for the directions ``d``: its radiance as ``(..., 3)`` and its opacity, 0 to 1.
+
+    The deck is a layer a few hundred metres up, so a direction near the horizon meets it far off and sees it brighter and flatter.  Its
+    thickness is fractal noise of a coarse scale, so that the grey lightens and darkens in broad soft patches; where it is thin the glow
+    below shows through.  What lights it is the horizon's glow, strongest toward the sun's azimuth and falling off with height.
+    """
+    above = np.clip(elevation, 0.0, None)
+    plane = 1.0 / np.maximum(d[..., 1], 0.12)
+    cx, cz = d[..., 0] * plane * 0.9 + 31.0, d[..., 2] * plane * 0.9 - 7.0
+    patches = noise.fbm(cx * 0.6, cz * 0.6, seed + 40, octaves=4)
+    mottle = noise.fbm(cx * 2.4, cz * 2.4, seed + 41, octaves=4)
+    # toward the horizon the noise coordinates stop changing with height, so the patches fade out there rather than streak
+    contrast = _smooth(0.05, 0.40, d[..., 1])
+    thickness = np.clip(0.5 + ((patches - 0.5) * 2.2 + (mottle - 0.5) * 0.7) * contrast, 0.0, 1.0)
+    # darker and denser where thick; the glow lights the thin parts and the underside of the thick ones less
+    glow = _glow(above * 0.35, away, depth, 0.0) * np.exp(-above / 0.8)[..., None]
+    grey = _rgb(0.082, 0.064, 0.108) * (1.0 - 0.75 * depth)
+    shade = (0.55 + 0.8 * (1.0 - thickness))[..., None]
+    lit = glow * (0.35 + 0.65 * (1.0 - thickness) ** 1.4)[..., None] * 0.85
+    night_deck = grey * shade + lit
+    day_deck = _rgb(0.46, 0.47, 0.50) * (0.7 + 0.5 * (1.0 - thickness))[..., None]
+    deck = night_deck * (1.0 - day) + day_deck * day
+    # the deck closes over the sky as `overcast` rises: broken gaps in the thinnest places first, none at 1
+    reach = 1.0 - 1.5 * overcast
+    cover = _smooth(reach, reach + 0.5, patches) * _smooth(0.0, 0.08, elevation) * (0.9 + 0.1 * thickness)
+    return np.asarray(deck), np.asarray(cover)
 
 
 def _stars(width: int, height: int, elevation: np.ndarray, sky: np.ndarray, density: np.ndarray, seed: int, amount: float) -> np.ndarray:

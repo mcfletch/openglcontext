@@ -211,10 +211,12 @@ temporal upscaling on together, and is built from this package's own pieces and 
 What is in it
 -------------
 
-* The ground is concrete in slabs with expansion joints, tyre marks, oil, cracks and a repair, laid as patches over a height
+* The ground is concrete in slabs with expansion joints, tyre marks, oil, cracks, a repair and the fine ridges of a finishing broom, laid as patches over a height
   function that falls 0.4 per cent toward the road and holds five shallow dishes; two trench drains with bars; kerbs with chamfers, a
   gutter and two dropped driveways; an asphalt road crowned at the middle, with a dashed centre line that continues across its patches,
-  zebra crossings, arrows, tar and manhole covers. Every map is made in code (``textures.py``) for the place it is laid.
+  zebra crossings, arrows, tar and manhole covers. Every map is made in code (``textures.py``) for the place it is laid. The concrete's
+  roughness averages 0.85 and never falls under 0.4, and the asphalt's averages 0.52; a wet film takes the surface's roughness (:ref:`weather-wet`), so the lamps and
+  neon lie on the ground as soft smears with small glints in the hollows of its grain, and only the puddles are mirrors.
 * The station is a canopy of 30 by 11 metres on eight round columns whose underside carries 14 recessed light panels and whose front
   edge carries a red neon tube in an aluminium channel above a second, amber one; the shop has a glazed front lit from inside, a name in
   channel letters and a roof with air-conditioning units, vents, a dish and a water tank; the tyre shop has a half-raised roll-up
@@ -224,11 +226,17 @@ What is in it
   chrome-returned channel letters (:ref:`text-channel-letters`) and a service door; a price totem repaints its digits on the ``p`` key.
 * The air is a ``Fog`` that ``volumetricFog`` scatters the nearest 16 of the frame's lights in; the sky is a generated panorama
   (:func:`~OpenGLContext.scenegraph.dusksky.dusk_panorama`) that lights the scene; ``Weather`` makes the ground damp with a few puddles,
-  and ``r`` starts rain.
+  and ``r`` starts rain. ``Weather.overcast`` is 1, and :class:`~OpenGLContext.scenegraph.weathersky.WeatherSky` paints the dusk sky as a low deck of grey-violet cloud (:ref:`weather-sky`); the
+  ``c`` key steps the cloud through clear, broken and overcast.
 * The air is warm orange near the ground and deep blue-purple overhead: the sky is a dusk with a raised sun (``sun_elevation`` 1.5) and a
   thick horizon band, the fog takes its colour from the medium and not from the sky, and the key light is blue.
-* Fourteen towers 300 to 800 metres out have a window picture of their own, neon crowns, aircraft lamps, set-back tiers with curtain-wall maps, hip roofs with a lit band, lit banners and helipad rings, and 150 lower blocks lie
-  between them and the site.
+* Fourteen towers 300 to 800 metres out have a window picture of their own (lit floors, rooms of different brightness, blinds, curtains and furniture, a frame in shadow
+  round each window), floor slabs across their faces, neon crowns, aircraft lamps, set-back tiers with curtain-wall maps, a parapet and plant on every roof, hip roofs with a lit band, lit banners and helipad rings.
+* 150 blocks lie between the towers and the site, and a row of mid-rise buildings with lit shopfronts stands behind the station. They are built as geometry
+  (:ref:`facades`): five kinds (tenement and warehouse in brick, office in concrete, flats in render, glazed in curtain wall), each with its own windows,
+  walls of brick or concrete or glass, reveals, sills and frames, a lit room behind each lit window (a lamp, a television, curtains, a blind, shelves, an office), balconies,
+  fire escapes, a set-back above six storeys and roof plant. Within 140 m of the site a face has rooms behind its windows, to 230 m a back wall behind each lit window, and beyond that flat pictures; a face that looks away from the site is flat at any distance.
+  The rooms glow under the emissive threshold and light nothing.
 * Cars, people, palms, lamps, poles with wires, traffic lights, a shelter and the rest are the assets above, placed by
   ``Showcase._populate``; two cars drive the road on ``TimeSensor`` and ``PositionInterpolator`` routes.
 
@@ -243,7 +251,7 @@ emissive threshold (the tower windows, the aircraft lamps) glows and lights noth
 Keys
 ~~~~
 
-``r`` rain, ``w`` dry, damp or wet surfaces, ``f`` the fog, ``[`` and ``]`` its density, ``n`` dusk, late dusk or night, ``e`` the
+``r`` rain, ``c`` clear, broken or overcast sky, ``w`` dry, damp or wet surfaces, ``f`` the fog, ``[`` and ``]`` its density, ``n`` dusk, late dusk or night, ``e`` the
 emissive lights, ``s`` ``g`` and ``o`` the traced shadows, reflections and occlusion, ``l`` the street lamps, ``t`` the temporal
 mode, ``p`` the prices. ``1``, ``2`` and ``3`` play the crane, walk and drive camera paths of 20 seconds each
 (``OpenGLContext/bin/showcase/paths/*.json``, :ref:`viewer-camera-path`) and ``0`` stops one. ``--at hero:6`` holds the camera at
@@ -293,6 +301,13 @@ card's time for the frame with all the features is 56.0 ms: the lit pass 22.3, t
 the sampled shadows 3.1, the selection of the lights each 2 by 2 pixels are lit by 1.0 and the tile lists of the lights 0.2 (:ref:`vulkan-light-selection`);
 the frame is bound by the graphics card, with 25 ms of CPU. The scene does not reach 60 frames a second at this size. With the emissive lights, fog, rays,
 weather and global illumination off the frame is CPU-bound: the pass records about 200 draws in 80 render passes a frame.
+
+The skyline of :ref:`facades` and the wet film that takes the surface's roughness (:ref:`weather-wet`) change the frame on the crane path with
+global illumination on (``--gi``), at 3840 by 2160 from 1920 by 1080 on the same card. The mean frame is 37.0 ms (27.0 frames a second) with the skyline as
+textured boxes and 40.4 ms (24.8) with the built skyline; the card's time for the frame is 35.9 and 39.7 ms. A skyline built with one quad for each window
+and no depth is 38.0 ms, so the 260,000 triangles of the rooms, reveals and frames cost 1.7 ms, in the depth and lit passes. The other 2.1 ms is
+the lit pass over the windows' and the film's shading (13.1 to 14.3 ms) and the traced reflections, whose rays spread as the film's roughness rises
+(8.2 to 9.8 ms). ``Skyline.NEAR`` and ``Skyline.FAR`` (140 and 230 m) set how far from the site a face has rooms and back walls.
 
 What each part costs
 ~~~~~~~~~~~~~~~~~~~~

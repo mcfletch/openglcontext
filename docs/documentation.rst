@@ -357,6 +357,9 @@ Rendering
   and brushed metals as maps made with NumPy; the geometry that wears them at
   their real size; making a surface of your own and writing it to files.
 
+- :doc:`Facades and Rooms <facades>` -- the faces of buildings as geometry: walls round window openings with reveals, sills and frames, a
+  lit room behind every lit window from an atlas of rooms, balconies, fire escapes and roofs with plant, built less finely the further they are.
+
 - :doc:`PBR Uber-Shader <ubershader>` -- a line-by-line walkthrough of the PBR
   fragment shader: its textures, uniforms and lobes.
 
@@ -504,8 +507,8 @@ Worlds and content
   capture size of a zone's probe.
 
 - :doc:`Weather <weather>` -- the ``Weather`` node: wet surfaces with a darker, saturated colour, a lower roughness and a film of
-  water, puddles in a world-space mask that mirror and ring in the rain, rain streaks lit by the scene's lights, the option, the
-  traced reflections of wet surfaces, the limits and the cost.
+  water that takes the surface's own roughness, puddles in a world-space mask that mirror and ring in the rain, rain streaks lit by the
+  scene's lights, an overcast sky that follows the node, the option, the traced reflections of wet surfaces, the limits and the cost.
 
 - :doc:`Water <water>` -- lakes, rivers and choppy weather from one wave field
   computed from world position and time and applied in the vertex shader,
