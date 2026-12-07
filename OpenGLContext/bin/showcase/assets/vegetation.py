@@ -175,7 +175,11 @@ def tree(seed: int, height: float = 7.5) -> kit.Asset:
                 tilt = (rng.random() - 0.3) * 1.2
                 card = kit.quad(size, size)
                 crown.add('foliage.leaf', card, matrix=kit.trs(around, (0, 1, 0, turn)) @ kit.trs(rotation=(1, 0, 0, tilt)))
-        crown.add('foliage.dark', kit.sphere((radius_crown * 0.55, height * 0.2, radius_crown * 0.55), 12), matrix=kit.trs((0.0, height * 0.22, 0.0)))
+        if tips:
+            tip_y = np.array([t[0][1] for t in tips])
+            mass_y = float(tip_y.mean()) - 0.1 * height
+            mass_h = max(0.25 * height, 0.35 * float(tip_y.max() - tip_y.min()) + 0.4)
+            crown.add('foliage.dark', kit.sphere((radius_crown * 0.45, mass_h, radius_crown * 0.45), 12), matrix=kit.trs((0.0, mass_y, 0.0)))
         return builder
 
     return kit.cached(('tree', int(seed), round(float(height), 2)), make).instance()

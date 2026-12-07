@@ -486,7 +486,13 @@ def _skin(section: np.ndarray, repeat: float, outward: bool, wrap: bool) -> Geom
 
 
 def _grid_normals(section: np.ndarray, wrap: bool) -> np.ndarray:
-    along_station = np.gradient(section, axis=0)
+    # the stations are not evenly spaced, so the slope between them is taken over the distance between them
+    centre = section.mean(axis=1)
+    distance = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(centre, axis=0), axis=1))])
+    if len(distance) > 1 and np.all(np.diff(distance) > 1e-9):
+        along_station = np.gradient(section, distance, axis=0)
+    else:
+        along_station = np.gradient(section, axis=0)
     if wrap:
         along_ring = (np.roll(section, -1, axis=1) - np.roll(section, 1, axis=1)) * 0.5
     else:

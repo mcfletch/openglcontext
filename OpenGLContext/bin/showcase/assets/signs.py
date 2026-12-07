@@ -234,15 +234,15 @@ def lattice_mast(height: float = 14.0, base: float = 1.3, top: float = 0.55) -> 
 
 # --- the tyre ---------------------------------------------------------------------------------------------------
 
-def tyre_sign(diameter: float = 3.2, lit: bool = True) -> kit.Asset:
+def tyre_sign(diameter: float = 3.2, lit: bool = True, footing: bool = True) -> kit.Asset:
     """A giant tyre standing on its edge, 3.2 m across by default, facing -z, its lettered sidewall toward the viewer.
 
     The tyre has a grooved tread with the shoulders and sidewall bulge of the car tyre it is modelled on and moulded sidewall lettering; a steel hoop on
     the inside edge holds it to three struts and a spine.  Its origin is at the foot of the spine, the tyre centred 0.2 m above the ground plus its radius.
-    ``lit`` adds two floodlights on brackets below it aimed up the face (``SpotLight`` named ``'flood.left'`` and ``'flood.right'``), as a tyre of this size
+    ``footing`` false leaves out the concrete block the spine stands in, for a tyre hung on a mast.  ``lit`` adds two floodlights on arms from the spine below it aimed up the face (``SpotLight`` named ``'flood.left'`` and ``'flood.right'``), as a tyre of this size
     would be lit.
     """
-    key = ('tyre_sign', round(float(diameter), 2), bool(lit))
+    key = ('tyre_sign', round(float(diameter), 2), bool(lit), bool(footing))
 
     def make() -> kit.Builder:
         builder = kit.Builder('tyre_sign')
@@ -260,11 +260,12 @@ def tyre_sign(diameter: float = 3.2, lit: bool = True) -> kit.Asset:
             a = math.pi / 2 + 2 * math.pi * k / 3 + math.pi
             builder.add('steel.galvanized.dirty', kit.bar((0.0, centre[1], 0.18), (centre[0] + (rim_r - 0.02) * math.cos(a), centre[1] + (rim_r - 0.02) * math.sin(a), 0.0), 0.03, 6, 0.4))
         builder.add('steel.galvanized.dirty', kit.box((0.3, centre[1] + 0.2, 0.22), 0.02, 0.5), matrix=kit.trs((0.0, (centre[1] + 0.2) / 2.0 - 0.0, 0.2)))
-        builder.add('concrete', kit.box((0.9, 0.3, 0.9), 0.02, 0.6), matrix=kit.trs((0, 0.15, 0.2)))
+        if footing:
+            builder.add('concrete', kit.box((0.9, 0.3, 0.9), 0.02, 0.6), matrix=kit.trs((0, 0.15, 0.2)))
         if lit:
             for side, name in ((-1, 'flood.left'), (1, 'flood.right')):
                 x = side * r * 0.9
-                builder.add('steel.galvanized.dirty', kit.bar((x, 0.0, -0.5), (x, 0.6, -0.5), 0.03, 6, 0.4))
+                builder.add('steel.galvanized.dirty', kit.bar((0.0, 0.45, 0.2), (x, 0.62, -0.5), 0.03, 6, 0.4))
                 builder.add('lamp.housing', kit.box((0.5, 0.1, 0.32), 0.03, 0.4), matrix=kit.trs((x, 0.64, -0.5), (1, 0, 0, 0.9)))
                 builder.add('emit:#fff0d8:8', kit.quad(0.44, 0.26), matrix=kit.trs((x, 0.69, -0.58), (1, 0, 0, 0.9)) @ kit.trs(rotation=(1, 0, 0, 0.0)))
                 builder.light('SpotLight', name, location=(x, 0.72, -0.62), direction=(-side * 0.25, 0.9, 0.5), color=(1.0, 0.9, 0.78), intensity=60.0, cutOffAngle=0.5,
@@ -332,7 +333,7 @@ def gas_tower(height: float = 13.0, tyre_diameter: float = 3.0, text: str = 'GAS
     group = kit.Asset()
     group.children.append(mast)
     parts: list[tuple[str, kit.Asset, Sequence[float]]] = [('mast', mast, (0, 0, 0))]
-    tyre = tyre_sign(tyre_diameter)
+    tyre = tyre_sign(tyre_diameter, True, False)
     tyre.translation = (0.0, height - 1.1 - tyre_diameter / 2.0 - 0.9 + 0.5, -0.9)
     arrow = arrow_sign(text, 3.4, 1.3)
     arrow.translation = (0.4, height - tyre_diameter - 2.7 + 0.5, -0.9)
