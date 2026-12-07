@@ -274,18 +274,20 @@ figures are a ceiling.
      - Frames a second
      - CPU a frame (ms)
    * - all
-     - 82.5
-     - 12.1
-     - 28.3
+     - 56.6
+     - 17.7
+     - 27.3
    * - no emissive lights
-     - 39.2
-     - 25.5
-     - 24.3
+     - 41.0
+     - 24.4
+     - 25.0
    * - no emissive lights, fog, rays, weather or global illumination
      - 28.9
      - 34.6
      - 21.3
 
-The emissive lights, the scene's 186 and those of the assets' lamps, lenses and displays, cost about 43 ms of a frame; raising
-``--emissive-threshold`` to 9 leaves 76 ms. The scene does not reach 60 frames a second at this size. With the emissive lights, fog, rays,
+The emissive lights, the scene's 186 and those of the assets' lamps, lenses and displays, cost about 16 ms of a frame. The graphics
+card's time for the frame with all the features is 56.5 ms: the lit pass 22.6, the bounce light's rays 8.1, traced reflections 6.4, the shadow mask 5.9,
+the sampled shadows 3.1, the selection of the lights each 2 by 2 pixels are lit by 1.0 and the tile lists of the lights 0.2 (:ref:`vulkan-light-selection`);
+the frame is bound by the graphics card, with 27 ms of CPU. The scene does not reach 60 frames a second at this size. With the emissive lights, fog, rays,
 weather and global illumination off the frame is CPU-bound: the pass records about 200 draws in 80 render passes a frame.
