@@ -201,7 +201,7 @@ float gi_light_weight(Light light, uint index, GiPoint p) {
 
 // The lights each cell of the cache's window has, in the texel of `light_cells` of the cell (lights_fragment): the indices of up to
 // four of the frame's lights that count most there, a directional light before any other, and -1 where there are fewer.
-static const uint GI_LIGHT_SAMPLES = 2u;
+static const uint GI_LIGHT_SAMPLES = 1u;
 
 // The index, in the frame's lights, that the entry `entry` of the cell `cell` of the window holds, or -1.
 int cell_light(float3 cell, int entry) {
