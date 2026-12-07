@@ -1,0 +1,266 @@
+"""oglc-bridge: the bridge scene without a window, its camera paths and command line, one frame on a software device and the bounce light on a device with ray tracing."""
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from OpenGLContext.bin.showcase import bridge_main, bridgeplan, viaduct
+from OpenGLContext.bin.showcase import main as showcase_main
+from OpenGLContext.bin.showcase.bridge import SUN_AZIMUTH, TIMES, Bridge
+from OpenGLContext.contextdefinition import ContextDefinition
+from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.viewer.camerapath import CameraPath
+from tests.helpers.tomlreader import tomllib
+
+
+@pytest.fixture(scope='module')
+def scene():
+    return Bridge(detail=0.25, towers=4)
+
+
+def _shapes(scene):
+    return [child for child in scene.children if isinstance(child, basenodes.Shape)]
+
+
+class TestTheScene:
+
+    def test_the_sun_is_a_directional_light_that_casts_and_is_the_first_light(self, scene):
+        lights = [c for c in scene.children if isinstance(c, (basenodes.DirectionalLight, basenodes.PointLight, basenodes.SpotLight))]
+        assert lights[0] is scene.sun and scene.sun.shadows
+        assert np.allclose(-np.asarray(scene.sun.direction), bridgeplan.sun_toward(SUN_AZIMUTH, TIMES[0][1]))
+
+    def test_it_has_no_glowing_surface_that_would_make_a_light(self, scene):
+        counts = scene.light_counts()
+        assert counts['emissive shapes'] == 0 and counts['nodes'] == 1, 'the sun alone'
+
+    def test_every_shape_of_the_scene_is_a_static_mesh_the_pass_pools(self, scene):
+        shapes = [s for s in _shapes(scene) if s is not scene.water]
+        assert len(shapes) > 80
+        assert all(getattr(shape.geometry, 'static', False) for shape in shapes)
+
+    def test_the_canal_is_a_water_sheet_at_the_water_level(self, scene):
+        assert scene.water in scene.children
+        assert scene.sheet.positions[:, 1].mean() == pytest.approx(bridgeplan.WATER_LEVEL, abs=0.05)
+
+    def test_the_highway_is_two_decks_on_a_pier_row_at_each_bent(self, scene):
+        names = {id(s.appearance.material) for s in _shapes(scene)}
+        assert id(scene.m['soffit']) in names and id(scene.m['pier']) in names and id(scene.m['cap']) in names
+
+    def test_the_same_seed_makes_the_same_scene(self, scene):
+        again = Bridge(detail=0.25, towers=4)
+        assert len(again.children) == len(scene.children)
+        first = [np.asarray(c.geometry.positions)[:4] for c in _shapes(scene) if getattr(c.geometry, 'positions', None) is not None][:40]
+        second = [np.asarray(c.geometry.positions)[:4] for c in _shapes(again) if getattr(c.geometry, 'positions', None) is not None][:40]
+        assert all(np.array_equal(a, b) for a, b in zip(first, second))
+
+    def test_cars_and_bicycles_drive_on_routes_and_traffic_may_be_left_out(self, scene):
+        assert sum(route[3] == 'set_translation' for route in scene.routes) == len(scene.moving) >= 4
+        quiet = Bridge(detail=0.25, towers=2, traffic=False)
+        assert quiet.routes == [] and quiet.moving == []
+
+    def test_parts_may_be_left_out(self, scene):
+        bare = Bridge(detail=0.25, towers=2, traffic=False, omit=['people', 'skyline', 'palms', 'highway'])
+        assert len(bare.children) < len(scene.children) * 0.7
+
+    def test_a_viewpoint_can_be_made_from_an_eye_and_a_target(self):
+        view = Bridge.look_from((0.0, 1.7, 0.0), (10.0, 1.7, 0.0))
+        assert tuple(view.position) == (0.0, 1.7, 0.0)
+        axis_angle = view.orientation
+        assert axis_angle[1] * axis_angle[3] == pytest.approx(-np.pi / 2), 'facing +x is a turn of a quarter about y'
+
+    def test_the_first_viewpoint_is_the_start_of_the_underpass_path(self, scene):
+        view = next(c for c in scene.children if isinstance(c, basenodes.Viewpoint))
+        assert np.allclose(view.position, CameraPath.read(showcase_main.path_file('underpass')).eye_at(0.0), atol=1e-3)
+
+
+class TestTheShade:
+    """The geometry puts the street under the highway out of the sun for every time of day, and the open street in it."""
+
+    @pytest.mark.parametrize('step', range(len(TIMES)))
+    def test_the_middle_of_the_street_under_the_deck_is_in_shade_and_the_street_away_from_it_is_not(self, step):
+        toward = bridgeplan.sun_toward(SUN_AZIMUTH, TIMES[step][1])
+        plan = bridgeplan.VIADUCT
+        z = 0.5 * sum(bridgeplan.STREET)
+        shaded = [x for x in np.arange(-40.0, 60.0, 1.0) if viaduct.in_deck_shadow((x, 0.0, z), toward, plan)]
+        assert shaded, 'some of the street is shaded'
+        assert min(shaded) > -40.0 and max(shaded) < 60.0, 'and not all of it'
+        assert viaduct.in_deck_shadow((plan.carriageways[1][0] + 1.0, 0.0, z), toward, plan) or step > 0
+
+    def test_a_strip_of_sun_falls_through_the_slot_at_noon(self):
+        toward = bridgeplan.sun_toward(SUN_AZIMUTH, TIMES[0][1])
+        plan = bridgeplan.VIADUCT
+        z = 0.5 * sum(bridgeplan.STREET)
+        lit = [x for x in np.arange(-3.0, 14.0, 0.05) if not viaduct.in_deck_shadow((x, 0.0, z), toward, plan)]
+        assert lit and max(lit) - min(lit) < 3.0
+
+
+class TestTheCameraPaths:
+
+    @pytest.mark.parametrize('name', sorted(bridge_main.PATHS.values()))
+    def test_each_path_runs_twenty_seconds_without_a_jump_and_stays_clear_of_the_deck_and_the_ground(self, name):
+        path = CameraPath.read(showcase_main.path_file(name))
+        assert path.duration == 20.0 and path.name == name
+        eyes = np.array([path.eye_at(t) for t in np.linspace(0.0, 20.0, 81)])
+        assert np.abs(np.diff(eyes, axis=0)).max() < 2.0
+        plan = bridgeplan.VIADUCT
+        for x, y, z in eyes:
+            assert y > bridgeplan.ground_height(z) + 1.0 or y > 1.0 and z > bridgeplan.QUAY_EDGE
+            inside_deck = plan.carriageways[0][0] <= x <= plan.carriageways[1][1] and plan.soffit - 0.3 <= y <= plan.top + 0.3 and plan.length[0] <= z <= plan.length[1]
+            assert not inside_deck, (name, x, y, z)
+
+    def test_the_underpass_goes_from_the_sun_into_the_shade_and_out_again(self):
+        path = CameraPath.read(showcase_main.path_file('underpass'))
+        toward = bridgeplan.sun_toward(SUN_AZIMUTH, TIMES[0][1])
+        shade = [viaduct.in_deck_shadow((x, 0.0, z), toward, bridgeplan.VIADUCT) for x, _y, z in (path.eye_at(t) for t in np.linspace(0.0, 20.0, 41))]
+        assert not shade[0] and any(shade) and not shade[-1]
+
+    def test_the_quay_dolly_stays_on_the_quay_and_looks_up_at_the_underside(self):
+        path = CameraPath.read(showcase_main.path_file('quay'))
+        for t in np.linspace(0.0, 20.0, 21):
+            eye = path.eye_at(t)
+            assert bridgeplan.QUAY[0] <= eye[2] <= bridgeplan.QUAY[1]
+            _position, _yaw, pitch = path.pose_at(t)
+            assert pitch > 0.0, 'the camera looks up'
+
+    def test_the_rise_starts_in_the_shade_and_ends_high_over_the_open_street(self):
+        path = CameraPath.read(showcase_main.path_file('rise'))
+        toward = bridgeplan.sun_toward(SUN_AZIMUTH, TIMES[0][1])
+        x, _y, z = path.eye_at(0.0)
+        assert viaduct.in_deck_shadow((x, 0.0, z), toward, bridgeplan.VIADUCT)
+        assert path.eye_at(20.0)[1] > 30.0
+
+
+class TestTheKeys:
+
+    @pytest.mark.parametrize('key, field', [('s', 'rayTracedShadows'), ('g', 'rayTracedReflections'), ('o', 'rayTracedOcclusion'), ('f', 'volumetricFog'), ('i', 'rayTracedGI')])
+    def test_a_feature_key_toggles_its_option(self, scene, key, field):
+        definition = ContextDefinition()
+        before = bool(getattr(definition, field))
+        scene.press(key, definition)
+        assert bool(getattr(definition, field)) is not before
+        scene.press(key, definition)
+        assert bool(getattr(definition, field)) is before
+
+    def test_the_reference_key_asks_for_a_path_trace_of_surface_hits_and_turns_it_off(self, scene):
+        definition = ContextDefinition()
+        assert 'on' in scene.press('p', definition) and definition.rayTracedGIReference > 0
+        assert 'off' in scene.press('p', definition) and definition.rayTracedGIReference == 0
+
+    def test_the_time_key_moves_the_sun_and_changes_the_sky_and_wraps(self):
+        local = Bridge(detail=0.25, towers=2, traffic=False, omit=['people', 'skyline', 'palms'])
+        first = np.array(local.sky._equirect, copy=True)
+        before = np.asarray(local.sun.direction).copy()
+        assert TIMES[1][0] in local.press('n', ContextDefinition())
+        assert local.sun.direction[1] != before[1]
+        assert not np.array_equal(local.sky._equirect, first)
+        assert np.allclose(-np.asarray(local.sun.direction), local.sun_toward())
+        local.press('n', ContextDefinition())
+        local.press('n', ContextDefinition())
+        assert np.allclose(np.asarray(local.sun.direction), before)
+
+    def test_wetness_steps_dry_damp_wet(self):
+        local = Bridge(detail=0.25, towers=2, traffic=False, omit=['people', 'skyline', 'palms', 'highway'])
+        seen = [local.press('w', ContextDefinition()) for _ in range(3)]
+        assert 'damp' in seen[0] and 'wet' in seen[1] and 'dry' in seen[2]
+
+    def test_the_haze_keys_scale_the_density(self, scene):
+        definition = ContextDefinition()
+        base = float(definition.volumetricFogDensity)
+        scene.press(']', definition)
+        assert definition.volumetricFogDensity > base
+        scene.press('[', definition)
+        scene.press('[', definition)
+        assert definition.volumetricFogDensity < base
+
+    def test_a_key_the_scene_does_not_use_says_nothing(self, scene):
+        assert scene.press('q', ContextDefinition()) == ''
+
+    def test_the_help_names_every_key(self):
+        assert all(key in Bridge.help() for key in Bridge.KEYS)
+
+
+class TestTheCommand:
+
+    def test_it_is_installed(self):
+        project = tomllib.loads((Path(__file__).resolve().parents[2] / 'pyproject.toml').read_text(encoding='utf-8'))
+        assert project['project']['scripts']['oglc-bridge'] == 'OpenGLContext.bin.showcase.bridge_main:main'
+
+    def test_help_prints_the_keys_and_opens_no_window(self, capsys):
+        with pytest.raises(SystemExit):
+            bridge_main.main(['--help'])
+        assert 'keys:' in capsys.readouterr().out
+
+    def test_the_defaults_turn_the_traced_light_on_with_shadows_reflections_and_occlusion(self):
+        fields = bridge_main.definition_fields(bridge_main.arguments([]))
+        for name in ('rayTracedGI', 'rayTracedShadows', 'rayTracedReflections', 'rayTracedOcclusion', 'rayTracedWater', 'volumetricFog', 'bloom'):
+            assert fields[name], name
+        assert fields['api'] == 'vulkan' and fields['temporalAA'] == 'taau' and not fields['emissiveLights']
+
+    def test_the_command_line_turns_the_bounce_light_off_or_asks_for_the_reference(self):
+        assert not bridge_main.definition_fields(bridge_main.arguments(['--no-gi']))['rayTracedGI']
+        fields = bridge_main.definition_fields(bridge_main.arguments(['--reference', '6']))
+        assert fields['rayTracedGIReference'] == 6 and fields['rayTracedGIRays'] == 16 and fields['rayTracedGIRange'] == 1000.0
+        far = bridge_main.definition_fields(bridge_main.arguments(['--gi-far', '25']))
+        assert far['rayTracedGIFar'] == 25.0
+
+    def test_no_rays_leaves_every_traced_option_out(self):
+        fields = bridge_main.definition_fields(bridge_main.arguments(['--no-rays']))
+        assert not any(name.startswith('rayTraced') and name != 'rayTracedWater' for name in fields)
+
+
+def _definition(extra):
+    fields = bridge_main.definition_fields(bridge_main.arguments(extra))
+    fields.pop('api'), fields.pop('windowsystem', None)
+    fields['temporalAA'] = 'off'
+    fields['renderScale'] = 1.0
+    return fields
+
+
+def test_one_frame_is_drawn_sunlit_on_a_software_vulkan_device():
+    pytest.importorskip('OpenGL.vk')
+    from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import scene_context, settled_image  # noqa: PLC0415 GL
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    local = Bridge(detail=0.25, towers=3, traffic=False)
+    local.children[1] = Bridge.viewpoint('underpass', 6.0)
+    with scene_context(local.children, size=(192, 108), api='vulkan', software=True, **_definition(['--no-gi'])) as context:
+        picture = np.asarray(settled_image(context, limit=300), 'f8')
+        assert not context.windowsystem.device.messages
+    assert np.isfinite(picture).all()
+    assert picture.mean() > 30, 'the frame is not black'
+    assert picture.max() > 200 and picture.std() > 20, 'sunlit surfaces against shade'
+
+
+#: A camera in the street at the sunlit edge of the shade, looking up and east at the underside: its upper rows see the underside near the open
+#: end, where the sunlit paving and walls beside the highway are in view of it, and its lower rows the underside deeper in.
+EYE, LOOK = (-8.0, 1.7, -19.0), (-3.0, 5.6, -19.0)
+
+
+def _underside(extra):
+    """The frame that looks up at the underside of the highway from the street, with the bounce light as ``extra`` asks for it."""
+    from OpenGLContext.passes.webgpuraygi import BOUNCE_FRAMES  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import scene_context, settled_image  # noqa: PLC0415 GL
+    local = Bridge(detail=0.25, towers=3, traffic=False, omit=['people'])
+    fields = _definition(extra)
+    fields.update(rayTracedGIFar=60.0)
+    local.children[1] = Bridge.look_from(EYE, LOOK)
+    with scene_context(local.children, size=(256, 144), api='vulkan', environment={'OPENGLCONTEXT_VULKAN_ADAPTER': 'hardware'}, **fields) as context:
+        # the bounce light asks for BOUNCE_FRAMES still frames to gather, which the image waits for
+        return np.asarray(settled_image(context, limit=BOUNCE_FRAMES + 200), 'f8')
+
+
+def test_the_underside_of_the_highway_gets_warm_light_from_the_sunlit_ground_beside_it_with_the_bounce_light_on():
+    pytest.importorskip('OpenGL.vk')
+    from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: PLC0415 GL
+    reason = vulkan_unavailable(ray_tracing=True, prefer='hardware')
+    if reason:
+        pytest.skip(reason)
+    off, on = _underside(['--no-gi']), _underside([])
+    near, deep = slice(0, 50), slice(95, 144)
+    near_off, near_on = off[near].reshape(-1, 3).mean(axis=0), on[near].reshape(-1, 3).mean(axis=0)
+    deep_off, deep_on = off[deep].reshape(-1, 3).mean(axis=0), on[deep].reshape(-1, 3).mean(axis=0)
+    assert near_on.mean() > near_off.mean() * 1.12, 'more light where the sunlit ground is in view: %s against %s' % (near_on, near_off)
+    assert near_on[0] / near_on[2] > near_off[0] / near_off[2] * 1.3, 'and it is warm, as what sends it is, not the sky\'s blue: %s against %s' % (near_on, near_off)
+    assert near_on.mean() / deep_on.mean() > 1.2 * near_off.mean() / deep_off.mean(), 'it falls off into the shade, where without it the light is even'

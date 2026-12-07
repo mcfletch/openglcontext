@@ -36,6 +36,26 @@ comes on a key.
 Three camera paths, each 20 s (`paths/*.json`): a crane shot from above the road across the canopy to the mast and the skyline (the
 near view from eye height is the second), a walk through the forecourt at eye height, and a slow drive along the near lane.
 
+## The daytime scene: a highway over a street and a canal
+
+**Status:** built 2026-12-07 as `oglc-bridge` (`OpenGLContext/bin/showcase/bridge*.py`, `docs/showcase.rst#showcase-bridge`) on branch `vk-bridge`.
+
+The article's "under the bridge" shot is a daytime picture of traced global illumination: the underside of a concrete highway and the ground
+under it are out of the sun, and what lights them is what the sun lights beside the opening. The scene is a street and a canal at midday
+under a highway on piers, with grass, palms, brick and glass buildings, cars, people and bicycles. The sun is a directional light with a traced shadow, the sky a day
+panorama, and the same views are drawn with `rayTracedGI` off, on and as the reference path trace.
+
+| element of the scene | feature | built from | status |
+|---|---|---|---|
+| warm bounce from sunlit paving, green from the lawn, onto the underside and the piers | `rayTracedGI`, `rayTracedGIFar` | the sun as a directional light lit exactly at every hit | done; the drawn light is within a mean of 5 to 7 levels of 255 of `rayTracedGIReference` in three views (without it, 18 to 30); the underside near the sunlit ground is at least 12 per cent brighter and warmer than the environment's light, and deeper in the shade darker |
+| a strip of sun through the slot between the carriageways | traced shadows, `Fog` shafts | `viaduct.deck_outline`, two carriageways 2 m apart | done |
+| the canal and its caustics | `rayTracedWater` | `water_surface`, `BREEZE` | done; the sheet is not in the ray scene, so the bounce light has no water in it |
+| sparkle from the water on the underside | | | open: needs the water sheet in the ray scene |
+| weathered concrete, cracked asphalt, brick, glass | PBR maps | `bridgemap.py`, `textures.py` | done |
+| reflections of the sky in glass and of the deck in the water | `rayTracedReflections` | smooth glass maps | done |
+| the day sky and the haze | `dusksky.dusk_panorama`, `Fog` with `aerialPerspective` | | done |
+| frame time | 60 frames a second at 4K from 1080p | | not met: 36 to 40 frames a second (99th percentile 36 to 58 ms) with every feature on, 50 to 58 with the bounce light off; see `docs/showcase.rst#showcase-bridge` |
+
 ## What each part is, and where it stands
 
 Status is for `api='vulkan'` on the branch `vk-scene`, which holds the merged feature branches.

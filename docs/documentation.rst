@@ -128,6 +128,9 @@ Installing the package puts these commands on your path:
    The Vulkan renderer's showcase: a petrol station at dusk with a sloped neon canopy, a lattice mast carrying a giant tyre and a
    neon arrow, a tyre shop, street lamps, cars, people, palms and a skyline in haze, with every feature on. See :ref:`the
    scene <showcase-scene>`.
+``oglc-bridge``
+   A street and a canal in full sun under a highway on piers, drawn with traced global illumination: the underside of the
+   deck and the ground beneath it are lit by what the sun lights beside them. See :ref:`the bridge scene <showcase-bridge>`.
 ``oglc-forecourt``
    A petrol forecourt at dusk lit by a neon strip, a sign and 120 coloured bulbs, with emissive lights
    and traced shadows on ``api='vulkan'``. See :ref:`the forecourt <vulkan-forecourt>`.

@@ -873,7 +873,8 @@ surface it cannot be seen from is dark. A small bright emitter is hit by few ray
 and the frames only partly remove. With ``emissiveLights`` on, the emitter is a lamp, sampled by a ray toward it, and the surfaces
 about it are lit without grain; ``oglc-gi-demo`` turns it on and ``e`` switches it to show the difference.
 
-``oglc-gi-demo`` is an alley lit by neon alone (:ref:`gi-demo`).
+``oglc-gi-demo`` is an alley lit by neon alone (:ref:`gi-demo`); ``oglc-bridge`` is a street and a canal in full sun under a highway, whose underside is
+lit by the sunlit ground beside it (:ref:`showcase-bridge`).
 
 Ambient occlusion
 ~~~~~~~~~~~~~~~~~
