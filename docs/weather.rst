@@ -5,7 +5,8 @@ Weather
 
 .. rst-class:: introduction
 
-A ``Weather`` node in a scene makes its surfaces wet, stands water on the ground where it faces up and lets rain fall. The
+A ``Weather`` node in a scene makes its surfaces wet, stands water on the ground where it faces up, lets rain fall and says how far the
+sky is clouded over. The
 renderers that draw it are those of ``api='vulkan'`` and ``api='webgpu'``, with the ``weather`` option on; the traced reflections
 of a Vulkan context show the same wet surfaces as the frame does.
 
@@ -44,6 +45,10 @@ The node
    * - ``puddles``
      - SFFloat, 0
      - The share of the ground that faces up that stands in puddles, 0 to 1. About a fifth of it at 0.25, a half at 0.5, most of it at 1.
+   * - ``overcast``
+     - SFFloat, 0
+     - How much of the sky a low cloud deck covers, 0 clear to 1 overcast. The node only holds the number: :ref:`weather-sky` paints the
+       sky from it.
    * - ``rainIntensity``
      - SFFloat, 0
      - How hard it rains, 0 to 1. 1 draws 16,384 streaks in the near box and 49,152 in the far box; the rings on the puddles are as many
@@ -84,9 +89,16 @@ pass (``shaders/slang/_weather.slang``). With ``w`` the larger of ``wetness``, t
 
 * The base colour is raised to the power ``1 + 0.6 w``, which darkens it and saturates it, and a metal is left alone.
 * The roughness moves toward ``0.04 + 0.14 r`` for a roughness ``r``, and is never raised.
-* A film of water lies over the surface as a smooth dielectric layer, the clearcoat lobe of the material: a strength of
-  ``0.5 w`` and the puddles' own 0.45, over a roughness of 0.12 that falls to 0.03 in a puddle. It gives the lamps their glints on wet ground and
-  adds the environment's reflection. A material with a clearcoat of its own keeps it where it is stronger.
+* A film of water lies over the surface as a dielectric layer, the clearcoat lobe of the material: a strength of
+  ``0.5 w`` and the puddles' own 0.45. It gives the lamps their glints on wet ground and adds the environment's reflection. A material
+  with a clearcoat of its own keeps it where it is stronger. The film's roughness is that of the surface's grain: ``0.05 + 0.3 r`` for a
+  surface of roughness ``r`` (0.32 for concrete at 0.9, 0.25 for asphalt at 0.66), never under 0.12, and the film's normal is the surface's own,
+  bumped by its normal map. The film's strength falls off as the surface turns from facing up to vertical (0.15 at a vertical wall) and is
+  nil on a surface facing down, since water stays on what faces up and a canopy's underside is out of the rain. A thin film on rough concrete or asphalt therefore reflects a lamp or a neon tube as a soft, stretched smear that
+  follows the grain and the broom marks, and not as a clean image.
+* Water that is deep enough to lie smooth collects in the hollows of the grain: a second, finer mask (a noise 11 and 29 times as fine as
+  ``puddleScale``) picks the hollows, more of them as ``wetness`` rises, and in them the film's roughness is 0.09 and its normal turns
+  toward the water's own. The damp ground reflects in small sharp glints in a field of soft ones, and the puddles proper stay mirrors.
 
 Wet surfaces reflect: the ground's roughness is low enough for ``rayTracedReflections`` and ``screenSpaceReflections`` to trace
 it (``ssrMaxRoughness``), so the lamps, signs and buildings stand in it.
@@ -106,6 +118,29 @@ moves and the same on each surface at that place, and are as large as ``puddleSc
 * The base colour is a further 30 per cent darker.
 * While it rains, rings spread over the water, each a short wave packet that widens and fades over a second or so. Two layers
   of rings, of 0.55 and 0.9 metres to a cell, are tilted into the normal, so they distort what the puddle reflects.
+
+.. _weather-sky:
+
+An overcast sky
+---------------
+
+``overcast`` is the cover of the sky, and the sky is a panorama (:ref:`pbr-dusk-sky`) that the node does not paint.
+:class:`~OpenGLContext.scenegraph.weathersky.WeatherSky` joins them: it holds an ``HDRBackground``, a ``Weather`` and a function that paints the
+panorama for a cover (``lambda cover: dusksky.dusk_panorama(2048, overcast=cover)``), and installs the panorama of the weather's
+cover when the cover has moved to another of ``levels`` steps between clear and overcast. A panorama is painted once for a level and kept.
+``sync()`` makes the check and answers whether it installed a sky; ``repaint()`` forgets the painted skies, for a change in what the function
+reads (the time of day).
+
+.. code-block:: python
+
+   weather = Weather(wetness=0.5, rainIntensity=0.3, overcast=1.0)
+   sky = HDRBackground(exposure=1.0)
+   weather_sky = WeatherSky(sky, weather, lambda cover: dusksky.dusk_panorama(2048, night=0.0, overcast=cover), levels=2)
+   ...
+   weather.overcast = 0.0
+   weather_sky.sync()        # clear sky: the wisps of cloud and the colours of the dusk
+
+The sky is also the scene's environment light, so the panorama's change is the change in what the surfaces reflect and are lit by.
 
 .. _weather-dry:
 

@@ -7,11 +7,15 @@ context with the ``weather`` option on (``api='vulkan'`` and ``api='webgpu'``) i
   value and puts a thin water film over the surface that reflects as a smooth dielectric does.  ``puddles``
   is how much of the surface that faces up is standing water: a mask made from the surface's own normal and
   a noise over the world's ground plane, in which the surface is a flat, near-perfect mirror.  While it
-  rains, rings spread over the puddles.  A material opts out with ``PhysicalMaterial.wettable``.  The
+  rains, rings spread over the puddles.  Outside the puddles the film takes the surface's own roughness and normal, so a damp rough
+  surface reflects in broken, blurred glints and only the hollows of its grain and the puddles reflect sharply.
+  A material opts out with ``PhysicalMaterial.wettable``.  The
   traced reflections shade what they hit with the same rules, so a wet wall shows wet in a wet floor.
 * Rain falls.  ``rainIntensity`` is the share of ``RAIN_STREAKS`` streaks drawn in a box that follows the
   camera.  Each streak is lit by the frame's lights, so it shows where a lamp shines and not against an
   unlit sky.  ``windDirection`` and ``windSpeed`` slant the streaks and carry the rings' ripple.
+* The sky clouds over.  ``overcast`` is how much of the sky a low cloud deck covers, 0 clear to 1 overcast; the node only says it, and
+  :class:`~OpenGLContext.scenegraph.weathersky.WeatherSky` repaints an ``HDRBackground``'s panorama to match.
 
 The node is in the engine's ``OpenGLContext`` component, so X3D documents of every encoding name it.
 The renderer's half is :mod:`OpenGLContext.passes.webgpuweather` and
@@ -57,6 +61,8 @@ class Weather(nodetypes.Children, node.Node):
     wetness = field.newField('wetness', 'SFFloat', 1, 0.0, minimum=0.0, maximum=1.0)
     #: The share of upward-facing ground that stands in puddles, 0 none to 1 most of it.
     puddles = field.newField('puddles', 'SFFloat', 1, 0.0, minimum=0.0, maximum=1.0)
+    #: How much of the sky a low cloud deck covers, 0 clear to 1 overcast.
+    overcast = field.newField('overcast', 'SFFloat', 1, 0.0, minimum=0.0, maximum=1.0)
     #: How hard it rains, 0 not at all to 1 the full ``RAIN_STREAKS``; it also sets how many puddles ripple.
     rainIntensity = field.newField('rainIntensity', 'SFFloat', 1, 0.0, minimum=0.0, maximum=1.0)
     #: The way the wind blows, a direction in the world; its vertical part is ignored.
@@ -81,6 +87,7 @@ class Weather(nodetypes.Children, node.Node):
     UI_HINTS = {
         'wetness': {'label': 'Wetness', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.05},
         'puddles': {'label': 'Puddles', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.05},
+        'overcast': {'label': 'Overcast', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.05},
         'rainIntensity': {'label': 'Rain', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.05},
         'windSpeed': {'label': 'Wind (m/s)', 'minimum': 0.0, 'maximum': 40.0, 'step': 0.5},
         'rainSpeed': {'label': 'Fall speed (m/s)', 'minimum': 1.0, 'maximum': 20.0, 'step': 0.5},
@@ -102,6 +109,11 @@ class Weather(nodetypes.Children, node.Node):
     def puddled(self) -> float:
         """:attr:`puddles` from 0 to 1."""
         return _unit(self.puddles)
+
+    @property
+    def cloud_cover(self) -> float:
+        """:attr:`overcast` from 0 to 1."""
+        return _unit(self.overcast)
 
     @property
     def rain(self) -> float:
