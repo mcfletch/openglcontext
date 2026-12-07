@@ -1675,12 +1675,15 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
 
     # -- water ------------------------------------------------------------
     def set_wave(self, style: Any, when: float = 0.0,
-                 program: Any = None) -> None:
+                 program: Any = None, spacing: float = 0.0) -> None:
         """Move the next draw as ``style`` says, or not at all.
 
         ``None`` turns the wave off for the draws that follow, which is what
         every other shape in the scene wants; the uniform is a branch the whole
         draw takes together, so a hillside pays nothing for the lake beside it.
+
+        ``spacing`` is the metres between the mesh's vertices, which the swell is
+        drawn to the limit of (``PBRMesh.wave_spacing``).
 
         The mesh is uploaded once and only these uniforms change, which is what
         makes a moving surface cost nothing per frame -- the same arrangement
@@ -1699,6 +1702,11 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self._set_uniform2f('waveFlow', (float(style.flow[0]),
                                          float(style.flow[1])), target)
         self._set_uniform1f('waveTime', float(when), target)
+        self._set_uniform1f('waveSpread', float(style.spread), target)
+        self._set_uniform1f('waveCrest', float(style.crest), target)
+        self._set_uniform1f('waveSeed', float(style.seed), target)
+        self._set_uniform1f('waveWind', float(style.wind), target)
+        self._set_uniform1f('waveSpacing', float(spacing), target)
         self._set_uniform1i('waveEnabled', 1, target)
 
     # -- material / appearance --------------------------------------------

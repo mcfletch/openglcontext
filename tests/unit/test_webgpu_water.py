@@ -21,20 +21,20 @@ class TestTheWaveOfADraw:
         mesh = water.sheet(FLOWING, when=2.5)
         rows = webgpustate.wave_rows(mesh)
         assert rows.dtype == np.float32
-        np.testing.assert_allclose(rows, [[0.09, 4.5, 1.6, 0.063], [11.0, 1.0, 0.0, 2.5]], rtol=1e-6)
+        np.testing.assert_allclose(rows, [[0.16, 4.5, 1.6, 0.063], [3.0, 1.0, 0.0, 2.5], [3.0, 0.45, 0.35, 0.0], [0.375, 0.0, 0.0, 0.0]], rtol=1e-6)
 
-    def test_the_rows_are_the_last_two_vectors_of_a_state(self):
+    def test_the_rows_are_the_four_vectors_before_the_card_of_a_state(self):
         rows = webgpustate.wave_rows(water.sheet(CHOPPY, when=1.0))
         block = np.frombuffer(webgpustate.pack_state(wave=rows), dtype=np.float32).reshape(-1, 4)
-        assert block[-3:-1].tolist() == rows.tolist()
-        assert not block[:-3].any() and not block[-1].any()
+        assert block[-5:-1].tolist() == rows.tolist()
+        assert not block[:-5].any() and not block[-1].any()
 
     def test_the_wave_is_a_bit_of_the_features(self):
         assert webgpustate.shader_features(2, clipped=False, zoned=False, mirrored=False, waved=True) == (
             webgpustate.READS_STATE | webgpustate.WAVES)
 
-    def test_the_reach_is_the_three_trains_at_their_highest(self):
-        assert webgpustate.wave_reach(water.sheet(CHOPPY)) == pytest.approx(0.42 * 1.89)
+    def test_the_reach_is_four_standard_deviations_of_the_swell(self):
+        assert webgpustate.wave_reach(water.sheet(CHOPPY)) == pytest.approx(CHOPPY.amplitude * 2.0)
         assert webgpustate.wave_reach(water.sheet(STILL)) == 0.0
 
     def test_the_box_of_a_caster_is_raised_by_the_reach_above_and_lowered_below(self):
@@ -58,8 +58,8 @@ class TestTheWaveOfADraw:
 
         (record,) = webgpushadow.caster_records(walked.shapes, Mode())
         points = np.asarray(record[3].getPoints())
-        assert points[:, 1].max() == pytest.approx(0.42 * 1.89, abs=1e-5)
-        assert points[:, 1].min() == pytest.approx(-0.42 * 1.89, abs=1e-5)
+        assert points[:, 1].max() == pytest.approx(CHOPPY.amplitude * 2.0, abs=1e-5)
+        assert points[:, 1].min() == pytest.approx(-CHOPPY.amplitude * 2.0, abs=1e-5)
 
 
 @pytest.fixture

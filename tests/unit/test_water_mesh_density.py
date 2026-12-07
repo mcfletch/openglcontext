@@ -41,18 +41,31 @@ def _carried(style, side, per_wave=2.0):
 
 class TestTheMeshCarriesTheSwell:
     @pytest.mark.parametrize('style', [FLOWING, CHOPPY, LAKE, BREEZE])
-    @pytest.mark.parametrize('side', [4.0, 12.0, 20.0, 40.0])
-    def test_a_sheet_the_limit_does_not_cap_holds_every_wave_at_the_rule(self, style, side):
-        if mesh_across(side, style) >= MESH_LIMIT:
-            pytest.skip('capped by the budget')
+    @pytest.mark.parametrize('share', [0.1, 0.5, 1.0])
+    def test_a_sheet_the_limit_does_not_cap_holds_every_wave_at_the_rule(self, style, share):
+        """Up to the widest sheet the budget carries: ``MESH_LIMIT - 1`` intervals of a quarter of the swell's shortest wave."""
+        side = share * (MESH_LIMIT - 1) / MESH_PER_WAVE * style.wavelength * SWELL_SHORTEST
+        assert mesh_across(side, style) <= MESH_LIMIT
         assert _carried(style, side, MESH_PER_WAVE * 0.999) == 1.0
 
     @pytest.mark.parametrize('style', [FLOWING, CHOPPY, LAKE])
-    def test_the_limit_leaves_a_big_sheet_the_waves_it_can_sample(self, style):
-        """At the limit a sheet holds the swell's waves at two samples a wavelength or better, which is what the mesh can hold at all."""
+    def test_a_sheet_the_limit_caps_draws_only_the_waves_it_can_carry(self, style):
+        """A mesh too coarse for a wave does not alias it into a longer one: the wave fades out and the sheet is as high as the rest says."""
         side = 400.0
         assert mesh_across(side, style) == MESH_LIMIT
-        assert _carried(style, side) > 0.0
+        spacing = side / (MESH_LIMIT - 1)
+        axis = np.linspace(0.0, 300.0 * style.wavelength, 400)
+        x, z = np.meshgrid(axis, axis, indexing='ij')
+        flat = style.varied(crest=0.0)
+        swell = spectrum.components(flat, spacing)
+        drawn = float(np.std(wave_height(flat, x, z, 0.0, spacing)))
+        assert drawn == pytest.approx(float(np.sqrt(np.sum(swell.amplitude ** 2) / 2.0)), rel=0.15, abs=1e-6)
+
+    def test_a_wave_is_drawn_whole_at_the_rule_and_not_at_all_below_two_samples(self):
+        assert float(spectrum.carried(4.0, 1.0)) == 1.0
+        assert float(spectrum.carried(2.0, 1.0)) == 0.0
+        assert float(spectrum.carried(3.0, 1.0)) == pytest.approx(0.5)
+        assert float(spectrum.carried(1.0, 0.0)) == 1.0
 
     def test_a_small_sheet_is_not_meshed_coarser_than_the_old_default(self):
         """The nine-across default was not wrong everywhere -- only on big sheets.

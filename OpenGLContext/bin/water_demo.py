@@ -88,9 +88,10 @@ class WaterDemo:
         style = self.sheet.waveStyle
         self.sheet.wave_time = seconds
         x, z = BOAT_AT
-        rise = float(wave_height(style, x, z, seconds))
-        along = wave_normal(style, x + 2.0, z, seconds), wave_normal(style, x - 2.0, z, seconds)
-        across = wave_normal(style, x, z + 1.0, seconds), wave_normal(style, x, z - 1.0, seconds)
+        spacing = self.sheet.wave_spacing
+        rise = float(wave_height(style, x, z, seconds, spacing))
+        along = wave_normal(style, x + 2.0, z, seconds, spacing), wave_normal(style, x - 2.0, z, seconds, spacing)
+        across = wave_normal(style, x, z + 1.0, seconds, spacing), wave_normal(style, x, z - 1.0, seconds, spacing)
         boat = self.harbour.boat
         boat.translation = (x, rise, z)
         pitch = 0.5 * (float(along[0][2]) - float(along[1][2]))
