@@ -83,7 +83,7 @@ def definition_fields(options: Any) -> dict[str, Any]:
 def main(argv: Optional[list[str]] = None) -> int:
     """Open the showcase in a window; ``--help`` prints the keys and exits."""
     options = arguments(argv)
-    from OpenGLContext import apioption, quaternion
+    from OpenGLContext import apioption, gcpacing, quaternion
     from OpenGLContext.bin.showcase.scene import TIMES, Showcase
     from OpenGLContext.context import Context as BaseContext
     from OpenGLContext.contextdefinition import ContextDefinition
@@ -101,6 +101,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         renderer = 'pbr'
 
         def OnInit(self) -> None:
+            self.pacing = gcpacing.Pacing(settle=60)
+            # The scene is made with no collection, and what it holds is then out of the collector's way for the rest of the run.
+            with self.pacing.loading():
+                self.make_scene()
+
+        def make_scene(self) -> None:
             self.showcase = Showcase(options.detail, traffic=not options.no_traffic)
             self.sg = basenodes.sceneGraph(children=self.showcase.children)
             for route in self.showcase.routes:
@@ -133,6 +139,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             self.triggerRedraw(True)
 
         def OnIdle(self, *_arguments: Any) -> int:
+            self.pacing.frame(not self.wantsMoreFrames())
             if self.held is not None:
                 name, seconds = self.held
                 self._pose(self.paths[name], seconds)

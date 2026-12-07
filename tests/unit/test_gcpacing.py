@@ -70,3 +70,47 @@ def test_a_program_freezes_and_paces_on_the_frame_it_names():
         gc.unfreeze()
         gc.set_threshold(*before)
         sys.setswitchinterval(interval)
+
+
+def test_a_program_freezes_what_it_holds_where_its_world_is_made_and_again_after_frames_that_were_ready():
+    import sys
+
+    interval = sys.getswitchinterval()
+    before = gc.get_threshold()
+    pacing = gcpacing.Pacing(settle=3)
+    try:
+        made = [object() for _ in range(5)] and [[n] for n in range(500)]
+        assert pacing.loaded() > 0 and pacing.loaded_objects is not None and gcpacing.frozen() > 0
+        assert gc.get_threshold() == gcpacing.PACED
+        assert made and pacing.frozen is None
+        assert [pacing.frame(ready) for ready in (True, True, False, True, True, True)] == [False, False, False, False, False, True]
+        assert pacing.frozen is not None
+    finally:
+        gc.unfreeze()
+        gc.set_threshold(*before)
+        sys.setswitchinterval(interval)
+
+
+def test_a_world_made_in_a_loading_block_has_no_collection_in_it_and_is_frozen_after_it():
+    import sys
+
+    interval = sys.getswitchinterval()
+    before = gc.get_threshold()
+    pacing = gcpacing.Pacing()
+    seen = []
+    gc.callbacks.append(lambda phase, info: seen.append(phase) if phase == 'start' else None)
+    try:
+        with pacing.loading():
+            assert not gc.isenabled()
+            seen.clear()
+            made = [[n] for n in range(5000)]
+            assert seen == []
+        assert gc.isenabled() and pacing.loaded_objects is not None and made
+        with pytest.raises(RuntimeError), pacing.loading():
+            raise RuntimeError('the world did not load')
+        assert gc.isenabled()
+    finally:
+        gc.callbacks.pop()
+        gc.unfreeze()
+        gc.set_threshold(*before)
+        sys.setswitchinterval(interval)
