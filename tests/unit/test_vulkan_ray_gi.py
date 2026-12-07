@@ -249,9 +249,9 @@ def test_a_closed_box_of_glowing_walls_settles_to_the_light_every_bounce_adds_up
     assert 0.85 * expected < traced < 1.1 * expected, (traced, expected)
 
 
-def radiosity_of_a_lit_box(side, albedo, sun, hole, cells=16):
+def radiosity_of_a_lit_box(side, albedo, sun, hole, cells=16, closed=False):
     """The radiance of each patch of the inside of the cube [-side, side]^3 whose ceiling has a square hole of half-width ``hole``
-    that a vertical sun of irradiance ``sun`` comes through, solved for diffuse surfaces of one albedo: the centres, and the radiances."""
+    that a vertical sun of irradiance ``sun`` comes through (``closed`` fills the hole), solved for diffuse surfaces of one albedo: the centres, and the radiances."""
     step = 2 * side / cells
     centres, normals, albedos, lit = [], [], [], []
     along = (np.arange(cells) + 0.5) * step - side
@@ -265,7 +265,7 @@ def radiosity_of_a_lit_box(side, albedo, sun, hole, cells=16):
                     under = abs(centre[0]) < hole and abs(centre[2]) < hole
                     centres.append(centre)
                     normals.append(normal)
-                    albedos.append(0.0 if (axis == 1 and sign > 0 and under) else albedo)
+                    albedos.append(0.0 if (axis == 1 and sign > 0 and under and not closed) else albedo)
                     lit.append(sun if (axis == 1 and sign < 0 and under) else 0.0)
     centres, normals, albedos, lit = (np.array(each) for each in (centres, normals, albedos, lit))
     between = centres[None, :, :] - centres[:, None, :]
@@ -311,3 +311,74 @@ def test_a_box_lit_through_a_hole_settles_to_its_radiosity():
             if expected < 0.05:
                 ratios.append(picture[row, column] / max(expected, 1e-6))
     assert 0.5 < np.median(ratios) < 2.0, np.median(ratios)
+
+
+def test_a_box_with_a_glowing_patch_on_its_floor_settles_to_its_radiosity():
+    """The same box closed, the patch glowing in place of the sun: what the rest of the box receives from it, bounce after bounce, is the radiosity."""
+    side, thick, hole, albedo, glow = 4.0, 0.2, 0.5, 0.5, 0.478
+
+    def wall(at, size):
+        return block(at, size, (albedo,) * 3)
+    children = [
+        Viewpoint(position=(0.0, 3.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2), fieldOfView=1.2), NavigationInfo(headlight=False),
+        wall((0, -side - thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        wall((-side - thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)), wall((side + thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
+        wall((0, 0, -side - thick / 2), (2 * side, 2 * side, thick)), wall((0, 0, side + thick / 2), (2 * side, 2 * side, thick)),
+        wall((0, side + thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        block((0, -side + 0.01, 0), (2 * hole, 0.02, 2 * hole), (albedo,) * 3, emissive=(glow,) * 3),
+    ]
+    picture = linear(drawn(children, frames=150)).mean(axis=2)
+    centres, radiance = radiosity_of_a_lit_box(side, albedo, glow * np.pi / albedo, hole, closed=True)
+    size, reach_of_view = picture.shape[0], math.tan(0.6)
+    seen, expected = 0.0, 0.0
+    for row in range(0, size, 3):
+        for column in range(0, size, 3):
+            direction = np.array([((column + 0.5) / size * 2 - 1) * reach_of_view, -1.0, -(1 - (row + 0.5) / size * 2) * reach_of_view])
+            origin = np.array([0.0, 3.0, 0.0])
+            hits = [(side * sign - origin[axis]) / direction[axis] for axis in range(3) for sign in (-1, 1) if abs(direction[axis]) > 1e-9]
+            point = origin + min(each for each in hits if each > 0) * direction
+            there = radiance[np.argmin(((centres - point) ** 2).sum(1))]
+            if there < 0.05:
+                seen += picture[row, column]
+                expected += there
+    assert 0.9 < seen / expected < 1.1, seen / expected
+
+
+def neon_and_wall():
+    """A white wall seen from a floor, and a neon strip beside it that lights nothing but through the traced bounce light."""
+    strip = [block((0.0, 1.0, -1.0), (0.4, 1.0, 0.4), (0.0, 0.0, 0.0), emissive=(0.0, 6.0, 0.0))]
+    return corner(WHITE, sun=False, more=strip)
+
+
+def wall_and_strip(traced, lamps):
+    """The mean green of the wall beside the strip, and the brightest green of the picture (the strip itself), with ``emissiveLights`` as ``lamps``."""
+    picture = drawn(neon_and_wall(), rayTracedGI=traced, emissiveLights=lamps, frames=40)
+    return picture[40:100, 120:160].mean(axis=(0, 1))[1], picture[..., 1].max()
+
+
+def test_where_lamps_give_the_light_of_an_emissive_surface_the_traced_bounce_light_does_not_count_it():
+    """With ``emissiveLights`` on, the lamps of a glowing shape light what is near it directly, so a ray that hits the shape brings none of
+    its glow; the shape still shows its glow where it is seen.  Off, the rays bring it.  Counted twice, the wall would have the light of
+    the lamps and the whole of the bounce light."""
+    plain, _ = wall_and_strip(False, False)
+    counted, glow_counted = wall_and_strip(True, False)
+    lamps_alone, _ = wall_and_strip(False, True)
+    both, glow_with_lamps = wall_and_strip(True, True)
+    assert counted > plain + 8.0, (plain, counted)
+    assert lamps_alone > plain + 8.0, (plain, lamps_alone)
+    assert both < lamps_alone + 0.5 * (counted - plain), (plain, counted, lamps_alone, both)
+    assert glow_with_lamps > 150.0 and glow_counted > 150.0, (glow_counted, glow_with_lamps)
+
+
+def test_a_wall_beside_a_neon_strip_is_as_bright_with_its_lamps_as_with_the_bounce_light_alone():
+    """The rule's other half, which wants the lamps of the ``emissiveLights`` option: the wall is lit once, not twice."""
+    from OpenGLContext.contextdefinition import ContextDefinition  # noqa: PLC0415 after the skip
+    if not hasattr(ContextDefinition(), 'emissiveLights'):
+        pytest.skip('this branch has no emissiveLights')
+    plain = drawn(neon_and_wall(), rayTracedGI=False, emissiveLights=False)[40:100, 120:160].mean()
+    alone = drawn(neon_and_wall(), emissiveLights=False)[40:100, 120:160].mean()
+    with_lamps = drawn(neon_and_wall(), emissiveLights=True)[40:100, 120:160].mean()
+    assert alone > plain + 8.0 and with_lamps > plain + 8.0, (plain, alone, with_lamps)
+    # Lit twice the wall would be about twice as bright with the lamps.  The strip is a box a metre from the wall, which its lamps (points
+    # of the intensity a body of its area gives) light a little less than the rays that hit the box itself do.
+    assert 0.6 * alone < with_lamps < 1.3 * alone, (alone, with_lamps)

@@ -16,6 +16,10 @@ struct Light {
     float4 spot;
 };
 
+// How far from a light's position a ray toward it ends, as a multiple of the light's source radius (Light.spot.w): the body of an emissive
+// shape reaches the corners of its box, which are up to the square root of three times that radius from the light.
+static const float SOURCE_CLEARANCE = 1.75;
+
 struct Frame {
     float4x4 projection;
     // rgb: the flat ambient fill, w: 1 for a document, whose displayed colours are tone-mapped
