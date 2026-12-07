@@ -106,11 +106,13 @@ def test_every_mesh_of_a_scene_of_many_is_drawn(static):
 
 @pytest.mark.parametrize('static', [False, True], ids=['dynamic', 'static'])
 def test_the_frames_before_the_scene_is_prepared_draw_what_is_ready(monkeypatch, static):
-    """The pass makes the statics of the shapes it has not drawn before a few to a frame; a picture taken after two frames has some of the meshes."""
+    """The pass makes the statics of the shapes it has not drawn before a few to a frame (in the loading slices as in the frames after them); a picture taken after two frames has some of the meshes."""
     from OpenGLContext.passes import webgpupass
 
-    monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
+    for prefix in ('STATIC', 'LOADING'):
+        monkeypatch.setattr(webgpupass, prefix + '_SECONDS', 0.0)
     monkeypatch.setattr(webgpupass, 'STATIC_FREE', 8)
+    monkeypatch.setattr(webgpupass, 'LOADING_FREE', 8)
     with scene_context(grid(static), size=SIZE, api='vulkan', software=True, ibl='off') as context:
         drawn_image(context)
         early = missing(drawn_image(context))
@@ -123,8 +125,10 @@ def test_the_frames_before_the_scene_is_prepared_draw_what_is_ready(monkeypatch,
 def test_a_settled_image_that_the_context_never_finishes_wanting_is_an_error(monkeypatch):
     from OpenGLContext.passes import webgpupass
 
-    monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
+    for prefix in ('STATIC', 'LOADING'):
+        monkeypatch.setattr(webgpupass, prefix + '_SECONDS', 0.0)
     monkeypatch.setattr(webgpupass, 'STATIC_FREE', 2)
+    monkeypatch.setattr(webgpupass, 'LOADING_FREE', 2)
     with scene_context(grid(False), size=SIZE, api='vulkan', software=True, ibl='off') as context:
         with pytest.raises(AssertionError, match='still wanted frames after 3'):
             settled_image(context, limit=3)
