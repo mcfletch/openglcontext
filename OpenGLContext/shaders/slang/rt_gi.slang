@@ -39,11 +39,7 @@ static const float PI = 3.14159265358979;
 static const float INV_PI = 0.31830988618379;
 
 #include "_brdf_terms.slang"
-#include "_ssr_march.slang"
 #include "_rt_scene_hit.slang"
-
-// The most steps a ray takes through the pyramid before it is traced against the ray scene.
-static const int SCREEN_STEPS = 24;
 
 #include "_gi_view.slang"
 
@@ -60,31 +56,6 @@ float3 cosine_direction(float3 n, float2 u) {
     float across = sqrt(u.x);
     float turn = 2.0 * PI * u.y;
     return across * cos(turn) * tangent + across * sin(turn) * bitangent + sqrt(max(1.0 - u.x, 0.0)) * n;
-}
-
-// The light the frame before gave what the ray meets on the screen, found by walking the ray through the pyramid, where it meets
-// the front of a surface it is in front of by no more than the thickness.
-bool screen_hit(float3 start, float3 direction, out float3 colour) {
-    colour = float3(0.0);
-    if (ssr.history.x < 0.5) return false;
-    float reach = ssr.params.w;
-    if (direction.z > 0.0) reach = min(reach, max(-start.z - 0.05, 0.0) / direction.z);
-    float3 s0 = screen_of(start);
-    float3 s1 = screen_of(start + direction * reach);
-    float3 d = s1 - s0;
-    // The ray comes towards the camera or lies in the plane of the screen.
-    if (d.z <= 1e-7 || reach <= 0.0) return false;
-    float3 ray;
-    if (!march_pyramid(s0, s1, min(int(ssr.history.y), SCREEN_STEPS), ray)) return false;
-    int2 extent = depth_size();
-    int2 seen_pixel = clamp(int2(ray.xy * float2(extent)), int2(0), extent - int2(1));
-    float surface_depth = depth_at(seen_pixel);
-    // A hit behind a surface by more than its thickness is the ray passing under it.
-    if (eye_distance(min(ray.z, 0.999999)) - eye_distance(surface_depth) > ssr.params.y) return false;
-    // The back of a surface, which the screen does not show the light on.
-    if (dot(view_normal_at(seen_pixel), direction) > 0.0) return false;
-    float3 hit_eye = view_position(ssr.inverse_projection, ray.xy, surface_depth);
-    return drawn_before(mul(ray_view.eye_to_world, float4(hit_eye, 1.0)).xyz, colour);
 }
 
 // The irradiance cache: a grid of probes about the camera, each six texels of the atlas `cache`, the light that arrives from the cell's
@@ -111,8 +82,8 @@ int2 probe_texel(float3 cell, int face) {
 // the share of its faces that face along `normal` and by whether it is outside geometry.  The probe that weighs most is the one in the
 // surface's own room: the others count only where the links between the probes (rt_gi_links.slang) join them to it along the edges of the
 // cell, so that the light of the room beyond a wall does not reach this side of it.
-float3 cache_irradiance(float3 position, float3 normal) {
-    if (!lookup_usable) return float3(0.0);
+float4 cache_irradiance(float3 position, float3 normal) {
+    if (!lookup_usable) return float4(0.0);
     float3 dims = gi_view.dims.xyz;
     float cell = gi_view.params.z;
     float3 found = position / cell - 0.5;
@@ -149,7 +120,7 @@ float3 cache_irradiance(float3 position, float3 normal) {
             reference = corner;
         }
     }
-    if (biggest <= 1e-3) return float3(0.0);
+    if (biggest <= 1e-3) return float4(0.0);
     // The link of the edge from `corner` along the axis `axis` (0, 1 or 2) to the corner a cell on, which the first of them holds.
     float reach[8];
     for (int corner = 0; corner < 8; corner++) reach[corner] = corner == reference ? 1.0 : 0.0;
@@ -183,7 +154,7 @@ float3 cache_irradiance(float3 position, float3 normal) {
         sum += weight * lights[corner];
         total += weight;
     }
-    return finite(sum / total);
+    return float4(finite(sum / total), 1.0);
 }
 
 // A surface point the bounce light shades: only what its diffuse light is made of.
@@ -314,7 +285,7 @@ float3 radiance_along(float3 origin, float3 direction, float width_base, float w
     emitted_share = counted ? 1.0 : 0.0;
     float3 direct = gi_shade_hit(hit, position, width_base + distance * width_slope);
     // The probes are read a little off the surface, as a surface is lit a little off its own.
-    return direct + hit_diffuse * cache_irradiance(position + hit.normal * (0.3 * gi_view.params.z), hit.normal);
+    return direct + hit_diffuse * cache_irradiance(position + hit.normal * (0.3 * gi_view.params.z), hit.normal).rgb;
 }
 
 // The radiance the environment sends along the world `direction`, in the units of the lit colour: the diffuse light of a surface is its
@@ -437,6 +408,15 @@ float4 trace_fragment(Screen input) : SV_Target {
     lookup_first = gi_view.window.xyz;
     lookup_usable = true;
 
+    // A pixel far from the eye takes the light the cache holds where it is, the light of its place in the room to the cache's resolution.
+    if (gi_view.dims.w < 0.5 && gi_view.far.x > 0.0 && -p.z > gi_view.far.x) {
+        float3 world_normal = normalize(mul(ray_view.eye_to_world, float4(n, 0.0)).xyz);
+        float3 world_at = mul(ray_view.eye_to_world, float4(p, 1.0)).xyz;
+        float4 held = cache_irradiance(world_at + world_normal * (0.3 * gi_view.params.z), world_normal);
+        if (held.a > 0.5) return float4(held.rgb * gi_view.params.y, 1.0);
+    }
+    // The pixels are traced in a checkerboard that swaps each frame, which the filter fills in; the reference traces them all.
+    if (gi_view.dims.w < 0.5 && ((uint(input.clip.x) + uint(input.clip.y) + uint(ssr.params.z)) & 1u) != 0u) return float4(0.0);
     hit_pixel = uint2(input.clip.xy);
     float2 at = float2(input.clip.x, float(half_height) - input.clip.y);
     float2 spread = float2(gradient_noise(at), gradient_noise(at.yx * 1.7 + 11.0));
@@ -454,7 +434,7 @@ float4 trace_fragment(Screen input) : SV_Target {
         // The footprint widens with the distance from the camera, by the angle of a pixel.
         if (reference > 0) {
             light = path_radiance(origin, world, reference - 1, -p.z * ray_view.reach.w, ray_view.reach.w, uint(ssr.params.z) * 16u + uint(number), escaped);
-        } else if (gi_view.params.w > 0.0 || !screen_hit(start, direction, light)) {
+        } else {
             float distance;
             bool from_back;
             light = radiance_along(origin, world, -p.z * ray_view.reach.w, ray_view.reach.w, true, distance, from_back, escaped);

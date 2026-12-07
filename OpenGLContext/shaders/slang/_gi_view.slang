@@ -13,6 +13,8 @@ struct GiView {
     float4 before;
     // xyz: the cells of the window each way, w: the path length of the reference trace, 0 for the cache
     float4 dims;
+    // x: the distance in metres beyond which a pixel takes the cache's light in place of rays, 0 for never
+    float4 far;
 };
 
 [[vk::binding(13, 2)]] ConstantBuffer<GiView> gi_view;

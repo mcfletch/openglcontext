@@ -476,3 +476,20 @@ def test_a_wall_beside_a_neon_strip_is_as_bright_with_its_lamps_as_with_the_boun
     # Lit twice the wall would be about twice as bright with the lamps.  The strip is a box a metre from the wall, which its lamps (points
     # of the intensity a body of its area gives) light a little less than the rays that hit the box itself do.
     assert 0.6 * alone < with_lamps < 1.3 * alone, (alone, with_lamps)
+
+
+def grain_beside_a_strip(lamps):
+    """The grain of the wall beside a bright neon strip: the deviation of the second difference along a row, in levels, which leaves the slope of the light out."""
+    strip = [block((0.0, 1.0, -1.0), (0.4, 1.0, 0.4), (0.0, 0.0, 0.0), emissive=(0.0, 1.0, 0.0), strength=30.0)]
+    picture = drawn(corner(WHITE, sun=False, more=strip), emissiveLights=lamps, frames=60)
+    wall = picture[40:100, 100:180].mean(axis=2)
+    return np.diff(wall, n=2, axis=1).std(), wall.mean()
+
+
+def test_a_wall_beside_a_neon_strip_has_no_grain_where_the_strip_is_a_lamp():
+    """A small bright emitter is met by few rays, so the light it casts by them is grain; as a lamp it is sampled by a ray toward it."""
+    smooth, level = grain_beside_a_strip(True)
+    grainy, _ = grain_beside_a_strip(False)
+    assert level > 30.0, level
+    assert smooth < 1.5, smooth
+    assert grainy > 2.0 * smooth, (grainy, smooth)
