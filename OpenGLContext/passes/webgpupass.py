@@ -2159,7 +2159,8 @@ class WebGPUPass:
             walked, bound = self.stage_stack(context, scene, walked, parts, window)
         self.upload_waiting_lights()
         generated = self.plan_generated(context, scene, walked, parts)
-        captures = self.plan_zone_captures(context, scene, walked) + generated
+        zone_captures = self.plan_zone_captures(context, scene, walked)
+        captures = zone_captures + generated
         if parts is None:
             navigation = self.bind_cameras(context, scene, walked)
             walked = self.level_walk(walked, None, window)
@@ -2171,6 +2172,7 @@ class WebGPUPass:
             planned = self.prepare_part(context, scene, walked, None, navigation, window)
             self.shade_mirror_views(planned, mirror_views)
             self.shade_mirror_views(planned, [each for each in generated if each.of_frame])
+            self.shade_mirror_views(planned, zone_captures)
             captures = captures + mirror_views
         else:
             if self.temporal_wanted(context):
@@ -2182,6 +2184,7 @@ class WebGPUPass:
             planned = self.prepare_stack(context, scene, walked, parts, window, bound)
             self.shade_mirror_views(planned, self._stack_mirrors)
             self.shade_mirror_views(planned, [each for each in generated if each.of_frame])
+            self.shade_mirror_views(planned, zone_captures)
             captures = captures + self._stack_mirrors
         planned.generated_plans = captures
         planned.pick_events = self.pick_events(context)
@@ -4355,7 +4358,7 @@ class WebGPUPass:
 
     @staticmethod
     def shade_mirror_views(primary: '_Planned', views: list['_Planned']) -> None:
-        """Let the mirror views, and the drawings of generated textures of the frame's own scene, read the shadow maps the frame's ``primary`` plan made, through their own cameras, as the GL pass's do."""
+        """Let the mirror views, the drawings of generated textures of the frame's own scene and the captures of zones' probes read the shadow maps the frame's ``primary`` plan made, through their own cameras, as the GL pass's do."""
         if primary.shadows is None:
             return
         for view in views:

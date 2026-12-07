@@ -164,6 +164,16 @@ class TestTheSummaryAgreesWithTheExitStatus:
         counts = RR.ReportCounts(0, 0, matched=0, unbaselined=3)
         assert RR.exit_status(counts, 'r.html', str(tmp_path / 'nowhere')) == 1
 
+    def test_a_first_run_names_baselines_that_do_not_exist_yet(self, tmp_path):
+        counts = RR.ReportCounts(0, 0, unbaselined=149)
+        assert RR.exit_status(counts, 'r.html', str(tmp_path / 'nowhere'), first_run=True) == 0
+
+    def test_both_commands_take_the_first_run_flag(self):
+        from OpenGLContext.bin import x3d_regression
+        assert R.build_parser().parse_args(['--first-run']).first_run is True
+        assert x3d_regression.build_parser().parse_args(['--first-run']).first_run is True
+        assert R.build_parser().parse_args([]).first_run is False
+
     def test_a_new_scene_awaiting_its_baseline_is_not_a_failure(self, tmp_path):
         _bless(str(tmp_path), 'Duck', (1, 1, 1))
         counts = RR.ReportCounts(0, 0, matched=4, unbaselined=1)
@@ -195,6 +205,14 @@ class TestTheCommandRunEndToEnd:
         _stage(out_dir, 'Duck', (9, 9, 9))
         assert R.run(self._args(tmp_path, str(tmp_path / 'no-submodule'), out_dir)) == 1
         assert 'no baselines in' in capsys.readouterr().out
+
+    def test_a_first_run_over_no_baselines_is_not_a_failure(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(R.gltf, 'cache_reference_screenshot', lambda _scene: None)
+        out_dir = str(tmp_path / 'out')
+        _stage(out_dir, 'Duck', (9, 9, 9))
+        args = self._args(tmp_path, str(tmp_path / 'not-yet'), out_dir)
+        args.first_run = True
+        assert R.run(args) == 0
 
     def test_the_vulkan_run_is_held_to_the_vulkan_tolerances(self, monkeypatch, tmp_path):
         monkeypatch.setattr(R.gltf, 'cache_reference_screenshot', lambda _scene: None)

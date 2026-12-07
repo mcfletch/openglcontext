@@ -477,7 +477,7 @@ def run(args: argparse.Namespace) -> int:
     print('Verdicts against %s%s:' % (baseline_root, ' (drawn on %s)' % api if api else ''))
     counts = build_report(out_dir, baseline_root, report, args.tolerance, args.diff_threshold,
                           drawn, api, print)
-    return renderregression.exit_status(counts, report, baseline_root)
+    return renderregression.exit_status(counts, report, baseline_root, getattr(args, 'first_run', False))
 
 
 def build_parser(prog: str = 'oglc-gltf-regression') -> argparse.ArgumentParser:
