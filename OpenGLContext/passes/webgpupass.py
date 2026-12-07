@@ -645,7 +645,7 @@ STATIC_SECONDS = 0.004
 STATIC_FREE = 16
 #: The same for the frames before the pass has drawn all of the shapes it was first given, when no frame time is kept for what is already
 #: on screen: a loading phase builds in slices of this many seconds, and holds what it has built in each frame.
-LOADING_SECONDS = 0.1
+LOADING_SECONDS = 0.25
 LOADING_FREE = 1
 #: A shape new to a store that holds some is held on every this-many frames, so that what is made of the whole set (the shape walk, the ray
 #: block, the shadow casters) is made again once for a tile's shapes and not for each one as its static is made.
