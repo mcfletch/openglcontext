@@ -342,3 +342,41 @@ def test_a_box_with_a_glowing_patch_on_its_floor_settles_to_its_radiosity():
                 seen += picture[row, column]
                 expected += there
     assert 0.9 < seen / expected < 1.1, seen / expected
+
+
+def neon_and_wall():
+    """A white wall seen from a floor, and a neon strip beside it that lights nothing but through the traced bounce light."""
+    strip = [block((0.0, 1.0, -1.0), (0.4, 1.0, 0.4), (0.0, 0.0, 0.0), emissive=(0.0, 6.0, 0.0))]
+    return corner(WHITE, sun=False, more=strip)
+
+
+def wall_and_strip(monkeypatch, traced, lamps):
+    """The mean colour of the wall beside the strip, and of the strip itself, with ``lamps`` standing for ``emissiveLights``."""
+    from OpenGLContext import renderoptions  # noqa: PLC0415 after the skip
+    flag = renderoptions.flag
+    monkeypatch.setattr(renderoptions, 'flag', lambda source, name, default: lamps if name == 'emissiveLights' else flag(source, name, default))
+    picture = drawn(neon_and_wall(), rayTracedGI=traced, frames=40)
+    return picture[40:100, 120:160].mean(axis=(0, 1))[1], picture[..., 1].max()
+
+
+def test_where_lamps_give_the_light_of_an_emissive_surface_the_traced_bounce_light_does_not_count_it(monkeypatch):
+    """With ``emissiveLights`` on, the lamps of a glowing shape light what is near it directly, so a ray that hits the shape brings none of
+    its glow; the shape still shows its glow where it is seen.  Off, the rays bring it."""
+    plain, _ = wall_and_strip(monkeypatch, False, False)
+    counted, glow_counted = wall_and_strip(monkeypatch, True, False)
+    left_to_lamps, glow_with_lamps = wall_and_strip(monkeypatch, True, True)
+    assert counted > plain + 8.0, (plain, counted)
+    assert left_to_lamps < plain + 3.0, (plain, left_to_lamps)
+    assert glow_with_lamps > 150.0 and glow_counted > 150.0, (glow_counted, glow_with_lamps)
+
+
+def test_a_wall_beside_a_neon_strip_is_as_bright_with_its_lamps_as_with_the_bounce_light_alone():
+    """The rule's other half, which wants the lamps of the ``emissiveLights`` option: the wall is lit once, not twice."""
+    from OpenGLContext.contextdefinition import ContextDefinition  # noqa: PLC0415 after the skip
+    if not hasattr(ContextDefinition(), 'emissiveLights'):
+        pytest.skip('this branch has no emissiveLights')
+    plain = drawn(neon_and_wall(), rayTracedGI=False, emissiveLights=False)[40:100, 120:160].mean()
+    alone = drawn(neon_and_wall(), emissiveLights=False)[40:100, 120:160].mean()
+    with_lamps = drawn(neon_and_wall(), emissiveLights=True)[40:100, 120:160].mean()
+    assert alone > plain + 8.0 and with_lamps > plain + 8.0, (plain, alone, with_lamps)
+    assert abs(with_lamps - alone) < 0.15 * alone, (alone, with_lamps)

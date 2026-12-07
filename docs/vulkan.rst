@@ -251,7 +251,9 @@ stood between it and the light.
      - Meaning
    * - ``rayTracedGI`` (``OPENGLCONTEXT_RAY_GI``)
      - off
-     - Trace the bounce light.
+     - Trace the bounce light. It is off by default and meant for scenes lit by glowing or strongly lit local surfaces, such as a street of
+       neon or a room with a sunlit patch. It is not calibrated to replace an environment's ambient light at the same exposure: a scene
+       lit by an environment alone is darker with it where the sky is hidden, as the courtyard of Sponza is.
    * - ``rayTracedGIRange`` (``OPENGLCONTEXT_RAY_GI_RANGE``)
      - 30
      - How far a ray looks for a surface, in metres, from 1 to 1,000. A ray that finds none brings the environment's light
@@ -291,6 +293,11 @@ How it is drawn, each frame of one view:
 * The light replaces the image-based diffuse light of the lit colour: the surface's diffuse colour times the light the rays
   gathered, upsampled to the frame's size with a filter guided by depth and normal.
 
+Where ``emissiveLights`` is on, the lamps of a glowing shape light what is near it directly, so the traced bounce light does not count
+the emission of what a ray hits as light: the shape still shows its glow where it is seen and in reflections, and a ray that hits it
+brings what it is lit by but not its glow (the screen march and the frame's colour, which hold the glow, are not used for those rays).
+With it off the rays count it. Either way a surface near a glowing shape is lit once.
+
 An emissive material lights what is near it through its hits: a glowing strip, sign or window needs no light node, and a
 surface it cannot be seen from is dark. A small bright emitter is hit by few rays, so the light it casts shows grain, which
 the filter and the frames spread out; ``rayTracedGIRays`` of 2 or more lowers it at the price of the rays.
@@ -307,9 +314,10 @@ replace where they are on. ``rayTracedOcclusion`` traces rays of its own for tha
 unless the specular occlusion of a surface without reflections is wanted.
 
 On a Radeon 8060S through Mesa, drawing 3840 by 2160 from 1920 by 1080 (``temporalAA='taau'``, ``renderScale=0.5``) in the
-courtyard of the Khronos Sponza under a sun, with traced shadows and reflections, one ray a traced pixel, the graphics
-card's time (timestamp queries) is 0.05 ms for the pyramid, 5.1 ms for the rays, 1.4 ms for the filter and 0.3 ms for the
-correction: 6.9 ms. The frame takes 13.9 ms with the traced bounce light, 11.4 ms with traced occlusion in its place, and
+courtyard of the Khronos Sponza under a sun, with traced shadows, reflections and occlusion, one ray a traced pixel, the graphics
+card's time (timestamp queries) is 0.06 ms for the pyramid, 0.44 ms for the cache, 5.3 ms for the rays, 1.66 ms for the filter and
+0.31 ms for the correction: about 7.8 ms. The frame took 18.1 ms with the traced bounce light and traced occlusion, on a machine
+that was in use by others (the traced reflections read 1.74 ms against 1.5 ms in a quieter run). Before the cache, the frame took 13.9 ms with the traced bounce light, 11.4 ms with traced occlusion in its place, and
 15.7 ms with both. In a street of the ``opengl_towns`` fantasy city at dusk, walked at 15 m/s with traced shadows, reflections and
 occlusion, a frame takes 12.8 ms without the traced bounce light and 20.5 ms with it. ``rayTracedGIRays`` multiplies the cost of the rays, and the cost of a ray grows with the size of the ray scene and with how far
 the ray goes before it hits something or leaves.
@@ -333,8 +341,9 @@ Limits:
   whose shadow rays pass through geometry that is not built yet would be gathered as lit.
 * A frame with no frame before it (the first, a resize) traces every ray against the ray scene.
 * In a closed box whose walls all glow, the light settles to the radiance that every bounce adds up to (the glow over one less the
-  albedo) within 10 per cent (within 4 per cent at an albedo of 0.4 and 23 per cent short at 0.8), in a closed box with one glowing patch it
-  settles to the box's radiosity within 10 per cent, and in a closed box lit through a small opening it settles to 1.6 times its radiosity (``tests/unit/test_vulkan_ray_gi.py`` solves it for diffuse patches). The light of a wall that is removed fades over a few tens of frames.
+  albedo) within 10 per cent (4 per cent short at an albedo of 0.4, 8 at 0.6 and 23 at 0.8: about 7 per cent of the light is lost in each bounce), in a
+  closed box with one glowing patch it settles to the box's radiosity within 10 per cent, and in a closed box lit through a small opening it
+  settles to 1.66 times its radiosity, an inaccuracy that is not explained (cells of 0.5 m give 1.4 and of 2 m give 1.8) (``tests/unit/test_vulkan_ray_gi.py`` solves it for diffuse patches). The light of a wall that is removed fades over a few tens of frames.
 
 .. _gi-demo:
 
