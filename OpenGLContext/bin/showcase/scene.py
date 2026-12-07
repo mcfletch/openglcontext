@@ -1,0 +1,255 @@
+"""The showcase scene: a petrol station at dusk beside a road, with a skyline behind it.  No GL.
+
+:class:`Showcase` builds the scenegraph, from the ground, the station, the signs and the skyline of this package and the content
+of :mod:`~OpenGLContext.bin.showcase.assets`, and holds the nodes the keys change: the weather, the fog, the sky and the lamps.
+:meth:`Showcase.press` applies a key to those nodes and to the context's definition.  Two cars drive the road on
+``TimeSensor`` and ``PositionInterpolator`` routes, which :attr:`Showcase.routes` lists for the window to add to its scenegraph.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, ClassVar
+
+import numpy as np
+
+from OpenGLContext.bin.showcase import ground, layout, signs, skyline, station
+from OpenGLContext.bin.showcase.materials import LIGHT_THRESHOLD, Materials
+from OpenGLContext.scenegraph import basenodes, dusksky
+from OpenGLContext.scenegraph.fog import Fog
+from OpenGLContext.scenegraph.weather import Weather
+
+__all__ = ['DUSK_SKY', 'Showcase', 'TIMES']
+
+#: The sky's night parameter for each time of day the ``n`` key steps through.
+TIMES: tuple[tuple[str, float], ...] = (('dusk', 0.0), ('late dusk', 0.45), ('night', 1.0))
+#: The panorama's width in pixels.
+DUSK_SKY = 2048
+
+#: The multiplier on the drawn sky, which is brighter than the light it gives the scene.
+SKY_EXPOSURE = 1.0
+_UP = (0.0, 1.0, 0.0)
+
+
+def _yaw(angle: float) -> tuple[float, float, float, float]:
+    return (0.0, 1.0, 0.0, angle)
+
+
+class Showcase:
+    """The scene's nodes and what each key does to them; builds the whole scene on construction.
+
+    ``detail`` scales the resolution of the generated maps (1.0 is the shipped one) and ``seed`` varies the placement of what is
+    scattered.  :attr:`children` is the scene's list, :attr:`routes` the routes of its animation.
+    """
+
+    KEYS: ClassVar[dict[str, str]] = {
+        'r': 'rain on and off',
+        'w': 'wetness: dry, damp, wet',
+        'f': 'volumetric fog on and off',
+        '[': 'a thinner haze',
+        ']': 'a thicker haze',
+        'n': 'time of day: dusk, late dusk, night',
+        'e': 'emissive shapes as lights on and off',
+        's': 'traced shadows on and off',
+        'g': 'traced reflections on and off',
+        'o': 'traced occlusion on and off',
+        'l': 'the street lamps on and off',
+        't': 'temporal anti-aliasing: taa, taau, off',
+        'p': 'change the prices on the totem',
+    }
+
+    def __init__(self, detail: float = 1.0, seed: int = 1, *, towers: int = 14) -> None:
+        from OpenGLContext.scenegraph.hdrbackground import HDRBackground
+
+        self.detail = detail
+        self.seed = seed
+        self.m = Materials()
+        self.rng = np.random.default_rng(seed)
+        self.weather = Weather(wetness=0.5, puddles=0.18, rainIntensity=0.0, windDirection=(1.0, 0.0, 0.3), windSpeed=2.0, clock=-1.0)
+        self.fog = Fog(color=(0.5, 0.35, 0.6), extinction=0.0007, anisotropy=0.5, ambientIntensity=0.01, heightFalloff=0.012)
+        self.routes: list[tuple[Any, str, Any, str]] = []
+        self.lamps: list[Any] = []
+        self.lamp_intensity: list[float] = []
+        self.time = 0
+        self._skies: dict[int, Any] = {}
+        self.sky = HDRBackground(image=self._panorama(0), exposure=SKY_EXPOSURE)
+        self.moon = basenodes.DirectionalLight(direction=(0.35, -0.5, -0.8), color=(0.45, 0.5, 0.95), intensity=0.55, shadows=False)
+        self.children: list[Any] = [
+            basenodes.NavigationInfo(headlight=False, type=['WALK', 'ANY'], speed=3.0, avatarSize=[0.4, 1.7, 0.5]),
+            basenodes.Viewpoint(position=(-30.0, 12.5, 30.0), orientation=(0.0, 1.0, 0.0, -0.62), description='crane'),
+            self.sky, self.moon, self.weather, self.fog]
+        self.ground = ground.Ground(self.m, detail)
+        self.station = station.Station(self.m, detail)
+        self.signs = signs.Signs(self.m, detail=detail)
+        self.skyline = skyline.Skyline(self.m, detail, seed=2, count=towers)
+        for part in (self.ground, self.station, self.signs, self.skyline):
+            self.children += part.nodes
+        self.children += self.station.lights + self.signs.lights
+        self._populate()
+        for node in self.children:
+            for light in getattr(node, 'lights', ()):
+                if tuple(light.attenuation) == (1.0, 0.0, 0.0):
+                    light.attenuation = (0.0, 0.0, 1.0)
+                    light.intensity = float(light.intensity) * 0.4
+
+    # -- the sky -----------------------------------------------------------------
+    def _panorama(self, step: int) -> Any:
+        if step not in self._skies:
+            self._skies[step] = dusksky.dusk_panorama(DUSK_SKY if self.detail >= 1.0 else DUSK_SKY // 2, night=TIMES[step][1], sun_azimuth=math.radians(40.0), brightness=1.2)
+        return self._skies[step]
+
+    # -- placement ---------------------------------------------------------------
+    def _place(self, asset: Any, x: float, z: float, yaw: float = 0.0, y: float | None = None) -> Any:
+        asset.translation = (x, layout.ground_height(x, z) if y is None else y, z)
+        asset.rotation = _yaw(yaw)
+        self.children.append(asset)
+        return asset
+
+    def _populate(self) -> None:
+        from OpenGLContext.bin.showcase.assets import cars, people, props, vegetation
+
+        # pumps on the islands, one each side of each end, facing the cars
+        for k, (x, z, _) in enumerate(self.station.pump_places):
+            self._place(props.gas_pump(k), x, z, 0.0 if k % 2 == 0 else math.pi)
+
+        # street lamps along both kerbs, sodium with a few cool LEDs; their arms reach over the road
+        for number, x in enumerate(np.arange(-84.0, 90.0, 24.0)):
+            for side, z, yaw in ((0, layout.KERB_NEAR - 0.9, math.pi), (1, layout.KERB_FAR + 0.9, 0.0)):
+                shifted = float(x) + (12.0 if side else 0.0)
+                lamp = self._place(props.street_lamp('cobra', 8.6), shifted, z, yaw)
+                if number % 3 == 1:
+                    for light in lamp.lights:
+                        light.color = (0.72, 0.86, 1.0)
+                self.lamps.append(lamp)
+                self.lamp_intensity += [float(light.intensity) for light in lamp.lights]
+
+        # parked and standing cars
+        self._place(cars.car('lowrider', paint='#1d6b3c', seed=1, underglow='#20ff60'), -10.5, -1.4, math.pi / 2)
+        self._place(cars.car('suv', paint='#5a5d66', seed=2), 6.5, -7.0, -math.pi / 2)
+        self._place(cars.car('pickup', paint='#8a3b20', seed=3), 17.0, -8.6, 0.35)
+        self._place(cars.car('police', paint='#e8e8ec', seed=4), -32.0, layout.KERB_FAR - 0.9, -math.pi / 2, y=layout.ROAD_FLOOR)
+        self._place(cars.car('sedan', paint='#2a3f7a', seed=5), 24.0, layout.KERB_FAR - 0.9, math.pi / 2, y=layout.ROAD_FLOOR)
+        self._place(cars.car('suv', paint='#d8d8d0', seed=6, lights_on=False), -54.0, layout.KERB_FAR - 0.9, -math.pi / 2, y=layout.ROAD_FLOOR)
+        self._drive(cars.car('suv', paint='#b81e2d', seed=7), 13.6, 90.0, -90.0, 46.0)
+        self._drive(cars.car('sedan', paint='#d9b020', seed=8), 18.3, -90.0, 90.0, 52.0)
+
+        # people and a dog
+        for seed, pose, x, z, yaw in ((1, 'stand', -5.6, -2.6, math.pi), (2, 'wait', -20.5, 4.2, 0.4), (3, 'sit', -25.0, layout.KERB_NEAR - 0.3, math.pi),
+                                      (4, 'phone', 4.0, 7.0, 2.6), (5, 'stand', -13.5, layout.KERB_NEAR - 0.6, math.pi), (6, 'walk', 29.0, 9.0, -1.2),
+                                      (7, 'stand', 22.0, -11.5, 0.0), (8, 'walk', -16.0, layout.KERB_FAR + 2.5, 1.6)):
+            self._place(people.pedestrian(seed, pose), x, z, yaw)
+        self._place(people.dog(1), -24.0, 4.8, 1.2)
+        self._place(people.cyclist(), -2.0, 15.5, -math.pi / 2, y=layout.ROAD_FLOOR + 0.04)
+        self._place(people.rider(), 10.5, 8.5, 0.9)
+
+        # palms and trees, shrubs and hedge
+        for k, (x, z) in enumerate(((-72.0, 24.0), (-44.0, 24.5), (-6.0, 24.0), (14.0, 24.5), (46.0, 24.0), (-36.0, 8.0), (36.0, 9.0), (40.0, -14.0))):
+            self._place(vegetation.palm(k + 1, 8.0 + 2.0 * float(self.rng.random())), x, z, float(self.rng.random()) * 6.0)
+        self._place(vegetation.tree(1), -36.0, -26.0)
+        self._place(vegetation.tree(2), 34.0, -27.0)
+        self._place(vegetation.hedge(60.0), -10.0, 29.5)
+        for k in range(6):
+            self._place(vegetation.shrub(k, 0.8 + 0.4 * float(self.rng.random())), 15.0 + 2.2 * k, 9.2, float(self.rng.random()) * 6.0)
+
+        # street furniture: poles with wires, traffic lights at the crossing, a shelter, bins, cones, tyres and a vending machine
+        poles = [(float(x), layout.KERB_FAR + 5.0) for x in np.arange(-72.0, 80.0, 36.0)]
+        for x, z in poles:
+            self._place(props.pole_with_wires(), x, z, 0.0)
+        for (x0, z0), (x1, z1) in zip(poles, poles[1:]):
+            for dy, dz in ((8.4, -0.3), (8.4, 0.3), (7.6, 0.0)):
+                span = props.cable_span((x0, dy, z0 + dz), (x1, dy, z1 + dz), 0.9)
+                self.children.append(span)
+        self._place(props.traffic_light(2), -14.6, layout.KERB_NEAR - 0.5, math.pi)
+        self._place(props.traffic_light(2), -14.6, layout.KERB_FAR + 0.5, 0.0)
+        self._place(props.bus_shelter(), 31.0, layout.KERB_FAR + 1.8, 0.0)
+        self._place(props.vending_machine(), -7.5, SHOP_FRONT, 0.0)
+        self._place(props.bench(), -17.0, SHOP_FRONT + 0.3, 0.0)
+        self._place(props.trash_can(), -11.5, SHOP_FRONT + 0.3, 0.0)
+        self._place(props.fire_hydrant(), -2.6, 8.2, 0.0)
+        self._place(props.newspaper_box(), -3.5, SHOP_FRONT + 0.2, 0.0)
+        self._place(props.security_floodlight(), -4.0, SHOP_FRONT, 0.0, y=layout.ground_height(-4.0, SHOP_FRONT) + 3.3)
+        for k in range(4):
+            self._place(props.traffic_cone(), 12.0 + 1.1 * k, -6.0, 0.0)
+        self._place(props.tyre_stack(5), 10.0, -11.6, 0.4)
+        self._place(props.tyre_stack(3), 11.4, -11.7, 0.0)
+        self._place(props.tyre_stack(6), 24.5, -11.8, 1.0)
+        self._place(props.dumpster(), 29.5, -20.0, 0.5)
+        self._place(props.pallet_stack(), 28.0, -14.0, 0.2)
+        for k in range(3):
+            self._place(props.bollard(), 22.0 + 1.0 * k, 10.8, 0.0)
+
+    def _drive(self, car: Any, lane_z: float, x_from: float, x_to: float, seconds: float) -> None:
+        """A car along the road from ``x_from`` to ``x_to`` over ``seconds``, on routes, nose along its way."""
+        yaw = -math.pi / 2 if x_to > x_from else math.pi / 2
+        car.rotation = _yaw(yaw)
+        y = layout.ROAD_FLOOR + 0.03
+        car.translation = (x_from, y, lane_z)
+        clock = basenodes.TimeSensor(cycleInterval=seconds, loop=True)
+        mover = basenodes.PositionInterpolator(key=[0.0, 1.0], keyValue=[(x_from, y, lane_z), (x_to, y, lane_z)])
+        self.routes += [(clock, 'fraction_changed', mover, 'set_fraction'), (mover, 'value_changed', car, 'set_translation')]
+        self.children += [car, clock, mover]
+        self.moving = getattr(self, 'moving', []) + [car]
+
+    # -- the keys -------------------------------------------------------------------
+    WETNESS: ClassVar[tuple[tuple[str, float, float], ...]] = (('dry', 0.0, 0.0), ('damp', 0.5, 0.18), ('wet', 0.95, 0.6))
+
+    def press(self, key: str, definition: Any) -> str:
+        """Apply ``key`` to the scene and ``definition``; a line saying what it now is, or an empty one for a key the scene does not use."""
+        if key == 'r':
+            self.weather.rainIntensity = 0.0 if self.weather.rainIntensity > 0.0 else 0.5
+            return 'rain %s' % ('on' if self.weather.rainIntensity > 0.0 else 'off')
+        if key == 'w':
+            names = [name for name, _, _ in self.WETNESS]
+            now = min(range(len(self.WETNESS)), key=lambda i: abs(self.WETNESS[i][1] - self.weather.wetness))
+            name, wetness, puddles = self.WETNESS[(now + 1) % len(self.WETNESS)]
+            self.weather.wetness, self.weather.puddles = wetness, puddles
+            return 'surfaces %s (%s)' % (name, ', '.join(names))
+        if key == 'f':
+            definition.volumetricFog = not bool(definition.volumetricFog)
+            return 'volumetric fog %s' % ('on' if definition.volumetricFog else 'off')
+        if key in '[]':
+            density = float(definition.volumetricFogDensity) * (0.6 if key == '[' else 1.6)
+            definition.volumetricFogDensity = min(8.0, max(0.1, density))
+            return 'haze density %.2g times' % definition.volumetricFogDensity
+        if key == 'n':
+            self.time = (self.time + 1) % len(TIMES)
+            self.sky.setImage(self._panorama(self.time))
+            night = TIMES[self.time][1]
+            self.moon.intensity = 0.55 * (1.0 - 0.5 * night)
+            return 'time: %s' % TIMES[self.time][0]
+        if key == 'e':
+            definition.emissiveLights = not bool(definition.emissiveLights)
+            return 'emissive lights %s' % ('on' if definition.emissiveLights else 'off')
+        if key == 's':
+            definition.rayTracedShadows = not bool(definition.rayTracedShadows)
+            return 'traced shadows %s' % ('on' if definition.rayTracedShadows else 'off')
+        if key == 'g':
+            definition.rayTracedReflections = not bool(definition.rayTracedReflections)
+            return 'traced reflections %s' % ('on' if definition.rayTracedReflections else 'off')
+        if key == 'o':
+            definition.rayTracedOcclusion = not bool(definition.rayTracedOcclusion)
+            return 'traced occlusion %s' % ('on' if definition.rayTracedOcclusion else 'off')
+        if key == 'l':
+            on = not any(light.on for lamp in self.lamps for light in lamp.lights)
+            for lamp in self.lamps:
+                for light in lamp.lights:
+                    light.on = on
+            return 'street lamps %s' % ('on' if on else 'off')
+        if key == 't':
+            modes = ('taa', 'taau', 'off')
+            mode = str(definition.temporalAA)
+            definition.temporalAA = modes[(modes.index(mode) + 1) % 3] if mode in modes else modes[0]
+            return 'temporal anti-aliasing: %s' % definition.temporalAA
+        if key == 'p':
+            bump = 0.07 * (1 + int(self.rng.integers(3)))
+            self.signs.set_prices(tuple((name, '%.2f' % (float(price) + bump)) for name, price in signs.FUELS))
+            return 'prices changed'
+        return ''
+
+    @classmethod
+    def help(cls) -> str:
+        """The keys, one to a line."""
+        return '\n'.join('  %s -- %s' % item for item in cls.KEYS.items())
+
+
+#: The z of the shop's front.
+SHOP_FRONT = station.SHOP[3] + 0.2

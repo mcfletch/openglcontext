@@ -38,10 +38,10 @@ def _smooth(a: float, b: float, x: np.ndarray) -> np.ndarray:
 
 
 def dusk_panorama(width: int = 2048, *, night: float = 0.0, sun_azimuth: float = 0.35, sun_elevation: float = -2.0,
-                  cloud: float = 0.55, seed: int = 7, stars: bool = True) -> np.ndarray:
+                  cloud: float = 0.55, seed: int = 7, stars: bool = True, brightness: float = 1.0) -> np.ndarray:
     """The sky as ``(width // 2, width, 3)`` float32 radiance.
 
-    ``sun_azimuth`` is the angle of the glow from -z toward +x in radians, ``sun_elevation`` the sun's height in degrees before
+    ``brightness`` scales the whole sky, for a scene whose exposure is set by its lamps.  ``sun_azimuth`` is the angle of the glow from -z toward +x in radians, ``sun_elevation`` the sun's height in degrees before
     ``night`` lowers it, ``cloud`` the share of the sky that cloud covers (0 to 1).
     """
     night = float(np.clip(night, 0.0, 1.0))
@@ -98,4 +98,4 @@ def dusk_panorama(width: int = 2048, *, night: float = 0.0, sun_azimuth: float =
     ground = (low * 0.45)[0] if low.ndim > 1 else low * 0.45
     below = _smooth(0.0, 0.25, -elevation)[..., None]
     sky = sky * (1.0 - below) + (ground * np.exp(-np.clip(-elevation, 0.0, None) * 2.0)[..., None]) * below
-    return np.asarray(np.maximum(sky, 0.0), np.float32)
+    return np.asarray(np.maximum(sky * brightness, 0.0), np.float32)

@@ -15,7 +15,7 @@ import numpy as np
 from OpenGLContext.scenegraph import basenodes, surfaces
 from OpenGLContext.scenegraph.surfaces import Geometry
 
-__all__ = ['Kit', 'bar', 'disc', 'grid_surface', 'profile_strip', 'ring', 'static_shape', 'torus_tread', 'tube', 'turned', 'placed_at']
+__all__ = ['Kit', 'bar', 'screen', 'disc', 'grid_surface', 'profile_strip', 'ring', 'static_shape', 'torus_tread', 'tube', 'turned', 'placed_at']
 
 Vec = Sequence[float]
 
@@ -85,6 +85,16 @@ def bar(a: Vec, b: Vec, width: float, depth: float | None = None, repeat: float 
     if sine < 1e-9:
         axis = np.array([1.0, 0.0, 0.0])
     return surfaces.placed(box, (start + end) / 2.0, (*[float(v) for v in axis], angle))
+
+
+def screen(width: float, height: float, at: Vec = (0.0, 0.0, 0.0), yaw: float = 0.0) -> Geometry:
+    """A ``width`` by ``height`` rectangle facing +z whose texture runs once across it, row 0 of the picture at the top: a display, a sign face
+    or a window onto a picture."""
+    hw, hh = width / 2.0, height / 2.0
+    flat = Geometry(np.array([[-hw, -hh, 0], [hw, -hh, 0], [hw, hh, 0], [-hw, hh, 0]], 'f'), np.tile(np.array([0.0, 0.0, 1.0], 'f'), (4, 1)),
+                    np.array([[0, 1], [1, 1], [1, 0], [0, 0]], 'f'), np.tile(np.array([1.0, 0.0, 0.0, 1.0], 'f'), (4, 1)),
+                    np.array([0, 1, 2, 0, 2, 3], np.uint32))
+    return surfaces.placed(flat, at, (0.0, 1.0, 0.0, yaw))
 
 
 def disc(radius: float, sides: int = 24, at: Vec = (0, 0, 0), facing: str = 'z', repeat: float = 1.0, flip: bool = False) -> Geometry:
