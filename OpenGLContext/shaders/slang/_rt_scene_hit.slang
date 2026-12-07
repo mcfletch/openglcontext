@@ -223,11 +223,19 @@ float3 sampled_light_terms(uint count, LitPoint p) {
     float3 n_eye = normalize(mul(ray_view.world_to_eye, float4(p.n, 0.0)).xyz);
     LightSelection selection = begin_selection(hit_pixel, ray_view.casting.y);
     for (uint i = 0u; i < count; i++) offer_to_selection(selection, i, light_weight(light_list[frame.light_info.x + i], i, p, n_eye));
+    // The chosen lights stand for the rest, which is a small part of the light where a few lights dominate: a chosen light is then lit with
+    // the chance that the rest is of the whole and its share is raised to match, so that the expected light is the same.
+    float keep = selection.total > 0.0 ? min(4.0 * selection.rest / selection.total, 1.0) : 1.0;
     float3 sum = float3(0.0);
     for (uint slot = 0u; slot < uint(SELECT_TOP + SELECT_PICKS); slot++) {
         float share;
         uint i = selected_light(selection, slot, share);
-        if (share > 0.0) sum += light_term(light_list[frame.light_info.x + i], i, p) * share;
+        if (share <= 0.0) continue;
+        if (slot >= uint(SELECT_TOP)) {
+            if (pick_noise(selection.seed, i, 31u + slot) >= keep) continue;
+            share /= keep;
+        }
+        sum += light_term(light_list[frame.light_info.x + i], i, p) * share;
     }
     return sum;
 }
