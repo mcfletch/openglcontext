@@ -122,10 +122,10 @@ class Skyline:
     :attr:`facades` is the :class:`~OpenGLContext.scenegraph.facade.FacadeKit` of each wall look, by the wall's material name.
     """
 
-    #: A block is built with rooms behind its windows within ``NEAR`` metres of the site, with a back wall behind each lit window up to ``FAR``, and with flat pictures
-    #: beyond.
-    NEAR = 170.0
-    FAR = 270.0
+    #: A face of a block is built with rooms behind its windows within ``NEAR`` metres of the site, with a back wall behind each lit window up to ``FAR``, and with flat pictures
+    #: beyond or where it looks away from the site.
+    NEAR = 140.0
+    FAR = 230.0
 
     def __init__(self, materials: Any, detail: float = 1.0, seed: int = 2, count: int = 14, midrise: bool = True) -> None:
         self.m = materials
@@ -255,7 +255,7 @@ class Skyline:
         """A block at ``x, z``: its faces, the set-back of a tall one, balconies and fire escapes by its look, and the plant on its roof.
 
         ``shops`` makes the lowest storey of the face toward ``+z`` glazed shopfronts.  ``toward`` is where the camera paths are: a face that
-        looks away from it, in a block built flat, is a plain wall.
+        looks away from it is built flat, and a plain wall in a block that is built flat.
         """
         name, kind = look if look is not None else self._choose_look(rng)
         kit = self._kit(kind.wall)
@@ -276,7 +276,7 @@ class Skyline:
                 if shops and number == 0 and index == 0:
                     self._shopfront(rng, kit, face, style, detail)
                 else:
-                    kit.add_face(rng=rng, face=face, style=style, detail=detail)
+                    kit.add_face(rng=rng, face=face, style=style, detail=0 if away else detail)
                     kit.add_slabs(face, style)
                     if kind.balconies and detail >= 1 and number == 0 and index % 2 == 0:
                         kit.add_balconies(face, style, rng, kind.balconies)

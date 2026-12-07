@@ -130,5 +130,6 @@ Cost
 
 Geometry is drawn through the pass's pooled store of static meshes, and the number of shapes is that of the roles and wall looks, not of
 buildings. The cost is in vertices: four for each quad, 48 bytes each. The showcase's skyline (150 blocks and a row of mid-rise
-buildings) is about 210,000 quads, a little over 40 MB, and its figures are in :ref:`showcase-scene`. Setting ``castShadow`` false on the
+buildings, most faces flat) is about 127,000 quads, 516,000 vertices and 260,000 triangles, 25 MB, against 14,000 triangles for the
+boxes it replaced, and its figures are in :ref:`showcase-scene`. Setting ``castShadow`` false on the
 shapes of ``reveal``, ``frame``, ``glass`` and ``room`` leaves their quads out of the shadow maps.
