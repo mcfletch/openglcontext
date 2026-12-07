@@ -326,6 +326,9 @@ Limits of a hit that is shaded where the ray meets it:
   made of a per-pixel offset (interleaved gradient noise) advanced each frame by the R2 sequence. The G-buffer's normal of a
   clear-coated surface is that of its lobe (the base's and the coat's by the share each reflects), so the normal map of the paint
   under a smooth coat does not ripple the mirror reflection.
+* The filtered rays are half the size of the frame and are taken to the frame's pixels by the four nearest, weighted by how near they
+  are, how far their surface is from the pixel's plane (so a floor seen at a slant is one surface), how alike their normal and
+  their roughness are.
 * ``webgpureflections.FILTER`` switches the filter off, for measuring: a rough ground rippled by a normal map under 20 small bright
   bulbs differs from the mean of 32 frames of the same view by 0.75 levels of 255 with the filter and 28 without
   (``tests/unit/test_vulkan_reflection_noise.py``).
