@@ -2487,7 +2487,7 @@ class WebGPUPass:
             more_lights=0 if emitted is None else len(emitted), weather=self.weather_block(walked))
         view_lights = webgpulights.view_lights(
             lights, frame_clip, webgpuscene.frame_area(frame_view, target_size),
-            more=emitted_rows)
+            more=emitted_rows, select_from=int(renderoptions.number(context, 'sampleLightsFrom', webgpulights.SELECT_FROM)))
         opaque: list[_Draw] = []
         glass: list[_Draw] = []
         blended: list[_Draw] = []
@@ -5552,7 +5552,7 @@ class WebGPUPass:
         if store.serial != serial:
             self._groups.clear()
         for plan, place in zip(stack, places, strict=True):
-            plan.frame_block = webgpuscene.with_light_info(plan.frame_block, *place)
+            plan.frame_block = webgpuscene.with_light_info(plan.frame_block, *place, seed=self._frames, select_from=plan.view_lights.select_from)
 
     def upload(self, device: Device, planned: _Planned) -> None:
         """Write the frame's blocks: every draw's object block, the frame blocks and the shadow block.
@@ -5805,11 +5805,12 @@ class WebGPUPass:
         assert self._rays is not None
         mask = self._shadow_mask.run(frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights)
         self._sampled_prepass = None
-        if bool(plan.view_lights.rows[:, 22].any()):
+        sampled = bool(plan.view_lights.rows[:, 22].any())
+        if sampled or plan.view_lights.selects:
             if self._sampled_shadows is None:
                 self._sampled_shadows = webgpurayshadows.SampledShadows(device)
             self._sampled_prepass = self._sampled_shadows.run(
-                frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights, self._light_store.tiles)
+                frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights, self._light_store.tiles, sampled)
         return mask
 
     def encode_lit_gbuffer(self, device: Device, frame: Frame, plan: _Planned, target: Texture, depth: Texture, draws: list[_Draw],

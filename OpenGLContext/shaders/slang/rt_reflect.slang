@@ -31,6 +31,9 @@ static const float INV_PI = 0.31830988618379;
 
 #include "_brdf_terms.slang"
 #include "_visible_normal.slang"
+// A reflection of a light is as sharp as the surface is smooth, so a hit shades more of its lights than the bounce light does.
+#define SELECT_TOP 3
+#define SELECT_PICKS 2
 #include "_rt_scene_hit.slang"
 
 [shader("fragment")]

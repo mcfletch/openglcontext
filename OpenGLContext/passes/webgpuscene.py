@@ -852,13 +852,15 @@ def frame_area(view: Sequence[float], target: Sequence[float]) -> tuple[float, f
     return area
 
 
-def with_light_info(block: bytes, first: int, tile_base: int = NO_TILES, grid_width: int = 0) -> bytes:
+def with_light_info(block: bytes, first: int, tile_base: int = NO_TILES, grid_width: int = 0, seed: int = 0, select_from: int = 0) -> bytes:
     """``block``, a frame's block, told where its lights are in the light buffer.
 
     ``first`` is the buffer's index of the view's first light, ``tile_base`` the index in the tile buffer of the view's tile lists
-    (:data:`NO_TILES` for a view whose pixels read all its lights) and ``grid_width`` the tiles of a row of them.
+    (:data:`NO_TILES` for a view whose pixels read all its lights) and ``grid_width`` the tiles of a row of them.  ``seed`` is the number
+    the choices among a pixel's lights (``_light_select.slang``) are varied by from frame to frame, and ``select_from`` the length of a
+    pixel's list of lights past which it makes them (0 for never).  They share one word, the seed's 24 low bits and the length's 8 high.
     """
-    info = np.array([(first, tile_base, grid_width, 0)], dtype=np.uint32).tobytes()
+    info = np.array([(first, tile_base, grid_width, (min(select_from, 255) << 24) | (seed & 0xFFFFFF))], dtype=np.uint32).tobytes()
     return block[:LIGHT_INFO_OFFSET] + info + block[LIGHT_INFO_OFFSET + 16:]
 
 
