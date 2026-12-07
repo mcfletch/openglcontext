@@ -1258,6 +1258,29 @@ A mesh's acceleration structure is built once and kept while the ``RayMesh``
 object is; the top level structure is rebuilt when an instance, its place or
 its material changes.
 
+The glTF roster on Vulkan
+------------------------
+
+The glTF conformance roster is drawn on Vulkan against the baselines desktop GL
+blessed, which were checked against Khronos' own pictures of each sample. A view
+on Vulkan must show what the baseline shows: the same geometry, materials,
+textures and orientation, and a tone and exposure in the same range. Shadows,
+reflections and bounce light may differ.
+
+.. code-block:: bash
+
+   oglc-gltf-regression --api vulkan --out-dir /tmp/vk-roster
+   pytest tests/unit/test_gltf_conformance.py -k vulkan
+
+The command prints a verdict per view and exits 1 if one regressed; the suite
+fails the same views. Both hold a view to the standing it has in
+``OpenGLContext.testing.gltfconformance``, where a scene Vulkan shades
+differently from GL has a tolerance of its own in ``VULKAN_TOLERANCES`` with the
+reason beside it (:ref:`reference-images`). The baselines come from the
+``tests/reference_images`` submodule or from ``OPENGLCONTEXT_GLTF_BASELINE``.
+The Parthenon views need the Parthenon model beside the checkout and are
+reported as failed to draw without it.
+
 Limits
 ------
 

@@ -112,8 +112,9 @@ Installing the package puts these commands on your path:
    Gallery <gallery>`.
 ``oglc-gltf-regression``
    Renders every glTF demo and compares it with a verified baseline, to check
-   that a rendering change affected only what it was meant to. ``--api vulkan``
-   draws the demos on Vulkan.
+   that a rendering change affected only what it was meant to. It prints a
+   verdict for each view and exits 1 if one regressed. ``--api vulkan`` draws the
+   demos on Vulkan. See :ref:`Reference images <reference-images>`.
 ``oglc-x3d-regression``
    Renders Web3D's X3D example archives and compares each with a blessed
    baseline, showing X_ITE's render of the document, or Web3D's, beside ours.

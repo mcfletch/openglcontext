@@ -714,6 +714,8 @@ it can. Scripts that update their scene there are listed in
 ``RANDOMIZED_SCRIPTS`` in ``tests/test_all_scripts.py`` and are checked only
 for their exit status.
 
+.. _reference-images:
+
 Reference images
 ~~~~~~~~~~~~~~~~
 
@@ -740,15 +742,38 @@ scene is captured without them. Set
 ``OPENGLCONTEXT_GLTF_BASELINE`` to use a copy stored elsewhere.
 ``oglc-gltf-regression --api vulkan`` draws the views on Vulkan and compares
 them with the same baselines, which desktop GL blessed; the suite does the same
-for every view in ``test_view_matches_baseline_on_vulkan``. A view that
-Vulkan shades differently from GL, with what is shown unchanged, has a tolerance
-of its own in ``VULKAN_TOLERANCES`` with the reason beside it.
+for every view in ``test_view_matches_baseline_on_vulkan``.
+
+What a glTF view is held to is in ``OpenGLContext.testing.gltfconformance``, which the
+suite and the command both read, so a view has one standing under both:
+
+* ``TOLERANCES`` - scenes whose frame differs between drivers by more than the
+  general 2% of pixels (a pixel differs when a channel is more than 8 apart), each
+  with its percentage and the reason beside it.
+* ``VULKAN_TOLERANCES`` - scenes that Vulkan shades differently from GL with what
+  is shown unchanged, applied to a run drawn on Vulkan only.
+* ``WAIVERS`` - scenes whose glTF feature is not implemented. The suite marks them
+  ``xfail``; the command compares them and reports the difference as ``WAIVED``
+  without failing the run.
+
+The command prints one line per view as it is drawn (``DREW``, which says the
+viewer wrote an image and nothing about how it compares) and, once the report is
+built, one verdict line per view: ``MATCH``, ``REGRESSED``, ``WAIVED``,
+``UNBASELINED`` or ``ERROR``, with the percentage of the frame that differs
+and the percentage allowed. A run ends with the counts of each, and exits 1 where any
+view regressed or failed to draw. A baseline directory with no images in it
+(a checkout without the reference-images submodule) fails the run: nothing was
+compared. ``--tolerance`` is the least a view is held to, so a scene's own tolerance
+raises it and never lowers it; ``--api vulkan`` selects the Vulkan tolerances, with
+``--report-only`` as with a drawing run.
+
 ``x3d_baseline/`` holds the same for Web3D's X3D examples, one PNG and one
 JSON record per document, which ``oglc-x3d-regression`` compares against
 (``OPENGLCONTEXT_X3D_BASELINE`` for a copy elsewhere).
 
-Without the submodule the tests still run. A view with no reference image is
-reported as having none; it does not fail.
+Without the submodule the unit suite still runs: its glTF conformance tests skip, naming the
+repository, and ``oglc-gltf-regression`` fails with the directory it found empty. A view with no
+reference image among the others is reported as ``UNBASELINED`` and does not fail.
 
 .. _teardown:
 

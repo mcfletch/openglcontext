@@ -33,11 +33,11 @@ import os
 import subprocess
 import sys
 import urllib.parse
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, cast
 
 from OpenGLContext import atomicfiles, renderoptions
-from OpenGLContext.testing import renderregression
+from OpenGLContext.testing import gltfconformance, renderregression
 from OpenGLContext.loaders import gltf
 from OpenGLContext.loaders import resolver
 from OpenGLContext.loaders import gltf_demos
@@ -251,7 +251,7 @@ def render_view(spec: gltf_demos.SceneSpec, camera: int | None, model: str, out:
             env['OPENGLCONTEXT_BACKEND'] = 'vulkan'
     try:
         proc = subprocess.run(
-            [sys.executable, '-m', 'OpenGLContext.bin.view'] + args,
+            renderregression.module_command('OpenGLContext.bin.view', args),
             timeout=120, capture_output=True, text=True,
             cwd=renderregression.source_root() or REPO, env=env)
     except subprocess.TimeoutExpired:
@@ -404,7 +404,7 @@ def _render_one(spec: gltf_demos.SceneSpec, camera: int | None, url: str | None,
         renderregression.write_failure(out_dir, slug, metadata)
         return '  FAIL  %s (%s)' % (slug, metadata['error'])
     atomicfiles.write_text(os.path.join(out_dir, slug + '.json'), json.dumps(metadata, indent=2))
-    return '  OK    %s' % slug
+    return '  DREW  %s' % slug
 
 
 def bless(out_dir: str, baseline_root: str, names: Sequence[str]) -> int:
@@ -423,20 +423,34 @@ def bless(out_dir: str, baseline_root: str, names: Sequence[str]) -> int:
     return 0
 
 
+def allowance_for(api: str | None) -> Callable[[dict[str, Any], str], renderregression.Allowance]:
+    """What each row of a run drawn with `api` is held to: the tolerance and the waiver
+    `gltfconformance` gives its scene, as the conformance suite holds it"""
+    def allowance(meta: dict[str, Any], slug: str) -> renderregression.Allowance:
+        scene = meta.get('scene', slug.split('__')[0])
+        return renderregression.Allowance(
+            gltfconformance.tolerance_for(scene, api), gltfconformance.waiver(scene))
+    return allowance
+
+
 def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: float,
-                 diff_threshold: int,
-                 drawn: list[str] | None = None) -> renderregression.ReportCounts:
+                 diff_threshold: int, drawn: list[str] | None = None, api: str | None = None,
+                 say: Callable[[str], None] | None = None) -> renderregression.ReportCounts:
     """Assemble the HTML report from whatever renders are present in ``out_dir``
     (each ``<slug>.json`` + ``<slug>.png``), diffed against the baseline, with the
     Khronos screenshot of each scene as the upstream reference. Decoupled from
     rendering, so re-rendering one scene then rebuilding keeps every other row.
-    Returns the rows that fail, among `drawn` where given."""
+    Each row is held to the standing its scene has in the conformance suite
+    (`gltfconformance`) for `api`, the graphics API the views were drawn with
+    (None for desktop GL), and `say` is given its verdict line. Returns what the
+    rows found, among `drawn` where given."""
     return renderregression.build_report(
         out_dir, baseline_root, report_path, tolerance, diff_threshold,
         title='glTF Demo Regression -- our reference vs new',
         upstream=lambda meta, slug: gltf.cache_reference_screenshot(
             meta.get('scene', slug.split('__')[0])),
-        drawn=drawn, upstream_label=lambda _meta: 'Khronos')
+        drawn=drawn, upstream_label=lambda _meta: 'Khronos',
+        allowance=allowance_for(api), say=say)
 
 
 def run(args: argparse.Namespace) -> int:
@@ -459,9 +473,11 @@ def run(args: argparse.Namespace) -> int:
         drawn = render_scenes(select_scenes(args.only), out_dir, baseline_root,
                               parthenon, args, provenance)
 
-    counts = build_report(out_dir, baseline_root, report,
-                          args.tolerance, args.diff_threshold, drawn)
-    return renderregression.exit_status(counts, report)
+    api = getattr(args, 'api', None)
+    print('Verdicts against %s%s:' % (baseline_root, ' (drawn on %s)' % api if api else ''))
+    counts = build_report(out_dir, baseline_root, report, args.tolerance, args.diff_threshold,
+                          drawn, api, print)
+    return renderregression.exit_status(counts, report, baseline_root)
 
 
 def build_parser(prog: str = 'oglc-gltf-regression') -> argparse.ArgumentParser:

@@ -21,7 +21,7 @@ Two levels:
   ``visual``): render the view and fail if it diverges from its baseline beyond
   tolerance. Skips cleanly when there is no display or the model can't be fetched.
 
-``WAIVERS`` lists scenes whose glTF features are not yet implemented; they are
+``gltfconformance.WAIVERS`` lists scenes whose glTF features are not yet implemented; they are
 ``xfail`` rather than gated. To (re)establish baselines after reviewing renders
 against the upstream Khronos references::
 
@@ -34,71 +34,23 @@ import pytest
 
 
 from OpenGLContext.bin import gltf_regression as R
+from OpenGLContext.testing import gltfconformance as standing
 from OpenGLContext.testing import renderregression as RR
 from OpenGLContext.loaders import gltf_demos
 from OpenGLContext.loaders.gltf import fastdecode
 from OpenGLContext.testing.display import display_available
 
 
-# Scenes whose glTF features OpenGLContext does not yet support. They render but
-# not to reference parity, so they are not baselined and are expected to fail
-# (xfail) rather than gate the suite. Keyed by SceneSpec.name -> reason.
-WAIVERS = {
-    'ScatteringSkull':
-        'full volumetric subsurface scattering (KHR_materials_volume scatter) is '
-        'not implemented; the skull renders as translucent bone via '
-        'KHR_materials_diffuse_transmission, not true SSS.',
-    'USDShaderBallForGltf':
-        'nested-shell (multi-layer) transmission is not implemented; the outer '
-        'shell does not refract through the inner layers as the reference does.',
-}
-
-# Scenes whose frame legitimately differs between drivers by more than the
-# general tolerance, and what each is held to instead. Keyed by SceneSpec.name
-# -> (percent, reason). The frame is still compared: what these buy is room for
-# a difference the GL specification leaves to the implementation, not room for
-# a wrong render, which differs across far more of the frame than any figure
-# here.
-TOLERANCES = {
-    'CommercialRefrigerator': (
-        5.0,
-        'roughness-blurred transmission reads a nine-level mip chain of the '
-        'backdrop, and glGenerateMipmap of a non-power-of-two frame is '
-        'implementation-defined -- 900x640 halves to an odd 225 at level two '
-        'and each driver chooses what to do with the odd column. The '
-        'difference is confined to what is seen through the frosted door, and '
-        'compounds with the mip level the shader reaches at high roughness. '
-        'Generating the chain ourselves would settle it and is the durable fix.'
-    ),
-    'GlassBrokenWindow': (
-        5.0,
-        'the same transmission mip chain, seen through the cracked pane. Every '
-        'pixel outside the glass is identical between an NVIDIA RTX 3060 Ti '
-        '(which blessed the baseline) and an Intel UHD 630, and inside it 4% '
-        'differ by a mean of 1.75/255 -- the fracture lines, where the '
-        'roughness is highest and the shader reaches furthest up the chain. '
-        'The durable fix is the one named above, and settles both.'
-    ),
-}
-
-
-#: What a view drawn on Vulkan may differ by from its baseline beyond what ``TOLERANCES`` allows every API: what is shown is the
-#: baseline's, and how it is shaded is not.
-VULKAN_TOLERANCES = {
-    'PrimitiveModeNormalsTest': (
-        6.5,
-        'the points and lines of a mesh with normals are lit on Vulkan by the frame\'s lights and the analytic sky, where desktop GL lights them '
-        'with the environment probe, and those of a mesh with none are in their vertex colours; the discs and strokes are where the baseline has them.'
-    ),
-}
+# What each view is held to -- its waiver and its tolerance -- is
+# ``OpenGLContext.testing.gltfconformance``'s, which ``oglc-gltf-regression``
+# reads as well.
+WAIVERS = standing.WAIVERS
 
 
 def _tolerance_for(spec, api=None):
     """How much of this scene's frame may differ from its baseline, drawn with ``api`` (None for the viewer's own, desktop GL)."""
-    if api == 'vulkan' and spec.name in VULKAN_TOLERANCES:
-        return VULKAN_TOLERANCES[spec.name][0]
-    entry = TOLERANCES.get(spec.name)
-    return entry[0] if entry else RR.DEFAULT_TOLERANCE
+    return standing.tolerance_for(spec.name, api)
+
 
 _BASELINE_ROOT = R.default_baseline_root()
 _HAS_DISPLAY = display_available()
