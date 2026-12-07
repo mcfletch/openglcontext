@@ -148,6 +148,11 @@ Choosing the renderer
      - ``1``
      - The default of the definition's ``emissiveLightThreshold``: the emissive colour, in linear radiance, at which a shape lights its
        surroundings. See :ref:`vulkan-emissive-lights`.
+   * - ``OPENGLCONTEXT_VOLUMETRIC_FOG``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``volumetricFog``: an ``api='vulkan'`` context scatters the scene's Fog in a grid of cells
+       lit by the frame's lights. See :ref:`vulkan-volumetric-fog`.
    * - ``OPENGLCONTEXT_NAGA``
      - a path or a command name
      - ``naga`` on ``PATH``

@@ -24,7 +24,7 @@ import numpy as np
 from OpenGLContext.passes.webgpuscene import NO_TILES, LightRecord
 
 __all__ = ['CUTOFF', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows',
-           'importance', 'importances', 'reach', 'reaches', 'rows_of', 'strongest', 'strongest_rows', 'view_lights']
+           'importance', 'importances', 'reach', 'reaches', 'rows_of', 'strongest', 'strongest_indices', 'strongest_rows', 'view_lights']
 
 #: The side of a tile in pixels; ``TILE_SIZE`` in ``shaders/slang/_lit_frame.slang`` is the same.
 TILE = 32
@@ -97,12 +97,17 @@ def reach(record: LightRecord, cutoff: float = CUTOFF) -> float:
     return float(reaches(rows_of([record]), cutoff)[0])
 
 
+def strongest_indices(rows: np.ndarray, count: int) -> list[int]:
+    """The indices of the ``count`` most important of the lights ``rows``, in their own order; directional lights count as the most."""
+    if len(rows) <= count:
+        return list(range(len(rows)))
+    ranked = np.lexsort((np.arange(len(rows)), -importances(rows), rows[:, KIND] != _KIND_DIRECTIONAL))
+    return sorted(ranked[:count].tolist())
+
+
 def strongest_rows(rows: np.ndarray, count: int) -> list[LightRecord]:
     """The ``count`` most important of the lights ``rows`` as records, in their own order; directional lights count as the most."""
-    if len(rows) <= count:
-        return [LightRecord.from_row(row) for row in rows]
-    ranked = np.lexsort((np.arange(len(rows)), -importances(rows), rows[:, KIND] != _KIND_DIRECTIONAL))
-    return [LightRecord.from_row(rows[at]) for at in sorted(ranked[:count].tolist())]
+    return [LightRecord.from_row(rows[at]) for at in strongest_indices(rows, count)]
 
 
 def strongest(records: Sequence[LightRecord], count: int) -> list[LightRecord]:

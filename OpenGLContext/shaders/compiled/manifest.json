@@ -1,5 +1,5 @@
 {
- "digest": "a59e89572579b3a6c0266f4ded3b1b554fc7659ba73e21e8be0a66001efa5aad",
+ "digest": "d8008462390045de33826a5375a20bc3082da8bea27d0c13ff51999418deaddc",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -8,6 +8,18 @@
    "constants": []
   },
   "bloom": {
+   "constants": []
+  },
+  "fog_apply": {
+   "constants": []
+  },
+  "fog_inject+RAYS=0": {
+   "constants": []
+  },
+  "fog_inject+RAYS=1": {
+   "constants": []
+  },
+  "fog_integrate": {
    "constants": []
   },
   "generated": {
