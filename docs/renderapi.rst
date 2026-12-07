@@ -2116,17 +2116,18 @@ Water
 ~~~~~
 
 A mesh with a ``waveStyle`` (:doc:`water`: ``water_surface``, ``water_ribbon`` and ``water_glints`` with ``on_gpu=True``, a tagged glTF surface) is
-moved and shaded as GL moves and shades it.  Its draw carries the style's amplitude, wavelength, speed, steepness, ripple scale and flow, and the
-geometry's ``wave_time``, in the last two vectors of its state (``webgpustate.wave_rows``), read from the table once a frame, so that advancing
-``wave_time`` uploads nothing but the table.
+moved and shaded as GL moves and shades it.  Its draw carries the style's amplitude, wavelength, speed, steepness, ripple scale, flow, seed, spread, crest
+and wind, the geometry's ``wave_time`` and the metres between its vertices (``wave_spacing``), in four vectors of its state (``webgpustate.wave_rows``), read from
+the table once a frame, so that advancing ``wave_time`` uploads nothing but the table.
 
-* The vertex stage (``waved`` in ``pbr_lit.slang``, from ``_wave_inc.glsl``'s ``applyWave``) adds the three crossing trains to the vertex's height from its
-  own x and z and sets the normal from their slopes, before the model-view places it.  Every vertex entry that places a vertex does this,
-  so the pick pass, the wireframe and point shadings and the mirror views see the moved sheet.
-* The fragment stage tilts the normal by the ripple (``wave_ripple``, from ``waveRipple``: six trains in gusts, each fading as its wavelength falls from four
-  pixels to two, measured by ``fwidth`` of the position in the sheet) along the sheet's own axes, before a normal map is read.
-* A shadow map moves water as the lit pass does (``shadow_waved_vertex``).  The caster's bounds are raised and lowered by the three trains' sum of
-  amplitudes (``webgpustate.wave_reach``) where the map is fitted, and where a map determines whether the sheet is in its view.  The desktop shadow pass
+* The vertex stage (``waved`` in ``_lit_waves.slang``, from ``_wave_inc.glsl``'s ``applyWave``) sums the swell's 40 waves at the vertex's own x and z, moves the
+  vertex up and, for a style with a crest, toward the crests, and sets the normal from the surface's tangents, before the model-view places it.  Every vertex
+  entry that places a vertex does this, so the pick pass, the wireframe and point shadings and the mirror views see the moved sheet.
+* The fragment stage tilts the normal by the ripple (``wave_ripple``, from ``waveRipple``: sixteen waves in gusts, each fading as its wavelength falls from four
+  pixels to two, measured by ``fwidth`` of the position in the sheet) along the sheet's own axes, before a normal map is read.  The position is the vertex's
+  place in the undisturbed sheet.
+* A shadow map moves water as the lit pass does (``shadow_waved_vertex``).  The caster's bounds are raised and lowered by four standard deviations of the swell
+  (``webgpustate.wave_reach``) where the map is fitted, and where a map determines whether the sheet is in its view.  The desktop shadow pass
   sets the wave of every caster as well.
 * Water is a mirror (``reflection.shape_reflector``), so it reflects the scene through the mirror machinery of :ref:`webgpu-mirrors`, and the
   environment probe where nothing was mirrored; a camera under the surface gets no reflection.  A draw of water is never part of an instanced group.
@@ -2135,7 +2136,7 @@ geometry's ``wave_time``, in the last two vectors of its state (``webgpustate.wa
 The 17 scenes of ``tests/unit/webgpu_water_scenes.py`` (still, breeze, choppy and flowing styles at three times, a style of the scene, a sheet at a level,
 water built with the wave in its vertices, a shore the sheet reflects, a lake to the horizon, a river, a bed under the sheet, the shadow of the wave, a
 camera under water and under slime, and the medium switched off) match desktop GL to 1 of 255 over most of the picture, up to 9 on at most 11 pixels at a crest, a reflected edge or a shadow's edge, with a mean difference of 0.09
-to 0.53: the ripple is a sum of sines and cosines of arguments in the hundreds of radians, which the two compilers round differently.
+to 0.53: the swell and the ripple are sums of sines and cosines of arguments in the hundreds of radians, which the two compilers round differently.
 
 .. _webgpu-lod:
 
