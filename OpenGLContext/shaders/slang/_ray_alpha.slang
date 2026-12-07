@@ -18,7 +18,8 @@ struct HitRecord {
     float4 emissive;
     // x: roughness, y: 1 for an unlit surface, z: 1 with vertex colours, w: 1 outside the scope of the environment light
     float4 surface;
-    // the table's place plus one of the base colour, metallic-roughness and emissive maps, 0 for none
+    // x, y, z: the table's place plus one of the base colour, metallic-roughness and emissive maps, 0 for none; w: the material's diffuse
+    // transmission, the factor in the top byte and the tint's red, green and blue below it, 0 for none
     uint4 maps;
     // x: the record's first vertex in `hit_vertices`, y: its first index in `hit_indices`, z: the zones that reach
     // the surface, their place in `zone_states`, w: the lights that do not light it, a bit each

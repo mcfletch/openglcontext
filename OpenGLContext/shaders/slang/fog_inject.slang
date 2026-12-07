@@ -23,6 +23,10 @@
 
 #if RAYS
 [[vk::binding(0, 1)]] RaytracingAccelerationStructure ray_scene;
+// The hit records, vertices, indices and textures and the sampler that reads them, bindings 1 to 5 (_ray_alpha.slang).
+#define RAY_ALPHA_GROUP 1
+#define RAY_ALPHA_BASE 1
+#include "_ray_alpha.slang"
 
 // 1 where nothing that casts is between `eye` and the light, 0 where something is.
 float light_visibility(uint index, Light light, float3 eye, float3 toward, float away) {
@@ -31,9 +35,9 @@ float light_visibility(uint index, Light light, float3 eye, float3 toward, float
     ray.Direction = normalize(mul(fog.eye_to_world, float4(toward, 0.0)).xyz);
     ray.TMin = 0.0;
     ray.TMax = max(away - fog.reach.x, 0.0);
-    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> query;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, 1u, ray);
-    query.Proceed();
+    proceed_masked(query);
     return query.CommittedStatus() == COMMITTED_NOTHING ? 1.0 : 0.0;
 }
 #else

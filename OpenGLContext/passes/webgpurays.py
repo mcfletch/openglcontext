@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 
 __all__ = [
     'CASTS', 'HIT_TEXTURES', 'INDEX_ROOM', 'RECORD_BYTES', 'RECORD_ROOM', 'SEEN', 'TESTED', 'VERTEX_FLOATS', 'VERTEX_ROOM',
-    'Fixed', 'FrameRays', 'HitMaterial', 'alpha_layout', 'cutoff_of', 'hit_record', 'hit_vertices', 'maps_of',
+    'Fixed', 'FrameRays', 'HitMaterial', 'alpha_layout', 'cutoff_of', 'hit_record', 'hit_vertices', 'maps_of', 'transmission_word',
 ]
 
 #: The bit of a placement's mask, and of a ray's, for meshes that cast shadows.
@@ -66,6 +66,8 @@ STALE = 90
 _MAPS = (0, 1, 4)
 #: Where the rows of the texture transforms and the material's flag bits (``Mapping.x3d.x``) are in a ``Mapping`` block.
 _ROWS_AT, _FLAGS_AT = 16, 288
+#: Where the translucency of a ``Mapping`` block starts: the tint, then the factor of KHR_materials_diffuse_transmission.
+_TRANSLUCENCY_AT = 272
 #: The flag of glTF's specular-glossiness workflow.
 _SPECULAR_GLOSSINESS = 512
 #: The flag of a material the weather does not wet (``pbrpass.DRY_BIT``).
@@ -118,6 +120,17 @@ def cutoff_of(material: HitMaterial) -> float:
     return float(tail[3, 3])
 
 
+def transmission_word(mapping: Optional[bytes]) -> int:
+    """The diffuse transmission of a ``Mapping`` block as a word of a hit record: the factor in the top byte and the tint's red, green and blue below it; 0 for a material with none."""
+    if mapping is None:
+        return 0
+    tint, factor = np.frombuffer(mapping, np.float32, 3, _TRANSLUCENCY_AT), float(np.frombuffer(mapping, np.float32, 1, _TRANSLUCENCY_AT + 12)[0])
+    if not factor > 0.0:
+        return 0
+    red, green, blue = (int(round(min(max(float(v), 0.0), 1.0) * 255.0)) for v in tint)
+    return int(round(min(factor, 1.0) * 255.0)) << 24 | red << 16 | green << 8 | blue
+
+
 def _flags_of(mapping: Optional[bytes]) -> int:
     """The material's flag bits of a ``Mapping`` block, 0 for a draw with none."""
     if mapping is None:
@@ -147,6 +160,7 @@ def hit_record(material: HitMaterial, first_vertex: int, first_index: int, place
     for number, channel in enumerate(_MAPS):
         words[0, number] = places[number] + 1 if number in places else 0
         words[2, number], rows[2 * number:2 * number + 2] = _coordinates(material.mapping, channel)
+    words[0, 3] = transmission_word(material.mapping)
     cutoff = cutoff_of(material)
     if cutoff > 0.0 and 0 in places:
         words[2, 3] = 1 + int(round(min(cutoff, 1.0) * 254.0))

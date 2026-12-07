@@ -101,6 +101,8 @@ struct LitPoint {
     float roughness;
     float n_dot_v;
     uint scope;
+    // the share of the light on the far side of the surface that passes through it, in each colour channel (diffuse transmission)
+    float3 transmit;
 };
 
 // A hit with at most this many lights is lit by all of them; one with more by a selection of them (sampled_light_terms).
@@ -122,12 +124,16 @@ float3 light_term(Light light, uint index, LitPoint p) {
     float attenuation = light_attenuation(light, p.eye, toward_eye);
     float3 l = normalize(mul(ray_view.eye_to_world, float4(toward_eye, 0.0)).xyz);
     float n_dot_l = dot(p.n, l);
+    // A surface that lets light through is lit from its far side as well, by the light that passes through it.
+    bool through = n_dot_l < 0.0 && any(p.transmit > float3(0.0));
+    if (through) n_dot_l = -n_dot_l;
     if (attenuation <= 0.0 || n_dot_l <= 0.0) return float3(0.0);
     bool own_ray = index < 32u && (ray_view.casting.x & (1u << index)) != 0u;
     if (own_ray || light.spot.z > 0.5) {
         float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - SOURCE_CLEARANCE * light.spot.w - 2.0 * ray_view.reach.x;
-        if (!lit_from(p.position + p.n * ray_view.reach.x, l, distance)) return float3(0.0);
+        if (!lit_from(p.position + (through ? -p.n : p.n) * ray_view.reach.x, l, distance)) return float3(0.0);
     }
+    if (through) return p.transmit * INV_PI * light.color.rgb * light.kind.y * attenuation * n_dot_l;
     float3 h = normalize(l + p.v);
     float alpha = p.roughness * p.roughness;
     float3 f = f_schlick(max(dot(p.v, h), 0.0), p.f0, 1.0);
@@ -144,6 +150,7 @@ float light_weight(Light light, uint index, LitPoint p, float3 n_eye) {
     float3 toward_eye;
     float attenuation = light_attenuation(light, p.eye, toward_eye);
     float n_dot_l = dot(n_eye, toward_eye);
+    if (any(p.transmit > float3(0.0))) n_dot_l = abs(n_dot_l);
     if (attenuation <= 0.0 || n_dot_l <= 0.0) return 0.0;
     return dot(light.color.rgb, float3(0.3, 0.59, 0.11)) * light.kind.y * attenuation * n_dot_l;
 }
@@ -237,7 +244,9 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
 
     // The frame's lights are in eye space, so the surface is taken there to be lit.
     float3 eye = mul(ray_view.world_to_eye, float4(position, 1.0)).xyz;
-    LitPoint lit = { position, eye, n, v, albedo, f0, metallic, roughness, n_dot_v, record.geometry.w };
+    uint passes = record.maps.w;
+    float3 transmit = float3(float((passes >> 16u) & 255u), float((passes >> 8u) & 255u), float(passes & 255u)) * (float(passes >> 24u) / (255.0 * 255.0));
+    LitPoint lit = { position, eye, n, v, albedo, f0, metallic, roughness, n_dot_v, record.geometry.w, transmit };
     uint count = uint(frame.display.w + 0.5);
     if (count <= EXACT_LIGHTS) {
         for (uint i = 0u; i < count; i++) colour = colour + light_term(light_list[frame.light_info.x + i], i, lit);
