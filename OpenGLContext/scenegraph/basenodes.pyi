@@ -221,6 +221,7 @@ from OpenGLContext.scenegraph.volumestyles import ProjectionVolumeStyle as Proje
 from OpenGLContext.scenegraph.volumestyles import ShadedVolumeStyle as ShadedVolumeStyle
 from OpenGLContext.scenegraph.volumestyles import SilhouetteEnhancementVolumeStyle as SilhouetteEnhancementVolumeStyle
 from OpenGLContext.scenegraph.volumestyles import ToneMappedVolumeStyle as ToneMappedVolumeStyle
+from OpenGLContext.scenegraph.weather import Weather as Weather
 from OpenGLContext.scenegraph.x3dgroups import CADAssembly as CADAssembly
 from OpenGLContext.scenegraph.x3dgroups import CADFace as CADFace
 from OpenGLContext.scenegraph.x3dgroups import CADLayer as CADLayer
@@ -700,6 +701,7 @@ __all__ = [
     'VolumePickSensor',
     'VolumeScatterMaterialExtension',
     'WaveShaper',
+    'Weather',
     'WindPhysicsModel',
     'WorldInfo',
     'X3DScene',

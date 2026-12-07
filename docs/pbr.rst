@@ -628,7 +628,8 @@ Texture maps are the ``...Texture`` fields described above. Each map varies
 its property across the surface (see :ref:`Texture Maps <maps>` above). Where
 a map and a factor both exist, they are multiplied. The mapping labels and
 ``lightmapStrength`` are described under :ref:`bakedlight` and
-:ref:`animated-surfaces`.
+:ref:`animated-surfaces`. ``wettable`` (true by default) says whether the scene's ``Weather`` wets the
+material (:ref:`weather-dry`).
 
 .. rst-class:: technical
 

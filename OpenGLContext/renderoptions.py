@@ -81,7 +81,9 @@ def is_render_configuration(name: str) -> bool:
 ENVIRONMENT: tuple[str, ...] = (
     'OPENGLCONTEXT_PROFILE', 'OPENGLCONTEXT_API', 'OPENGLCONTEXT_BACKEND', 'OPENGLCONTEXT_RENDERER',
     'OPENGLCONTEXT_LIGHTING',
-    'OPENGLCONTEXT_RAY_TRACING', 'OPENGLCONTEXT_RAY_SHADOWS', 'OPENGLCONTEXT_RAY_REFLECTIONS', 'OPENGLCONTEXT_RAY_OCCLUSION', 'OPENGLCONTEXT_SHADOWS', 'OPENGLCONTEXT_SHADOWS_SOFT',
+    'OPENGLCONTEXT_VOLUMETRIC_FOG',
+    'OPENGLCONTEXT_NATIVE',
+    'OPENGLCONTEXT_RAY_TRACING', 'OPENGLCONTEXT_RAY_SHADOWS', 'OPENGLCONTEXT_RAY_REFLECTIONS', 'OPENGLCONTEXT_RAY_OCCLUSION', 'OPENGLCONTEXT_EMISSIVE_LIGHTS', 'OPENGLCONTEXT_EMISSIVE_THRESHOLD', 'OPENGLCONTEXT_WEATHER', 'OPENGLCONTEXT_SHADOWS', 'OPENGLCONTEXT_SHADOWS_SOFT',
     'OPENGLCONTEXT_SHADOW_CASCADES', 'OPENGLCONTEXT_SHADOW_DISTANCE',
     'OPENGLCONTEXT_SHADOW_FAR_INTERVAL',
     'OPENGLCONTEXT_MAXIMUM_LIGHTS',
@@ -335,6 +337,12 @@ def number(source: Any, name: str, default: float) -> float:
     """
     value = _value(source, name)
     return float(default if value is None else value)
+
+
+def sequence(source: Any, name: str, default: Sequence[float]) -> Sequence[float]:
+    """A list option, or ``default`` where there is no definition or nothing set it."""
+    value = _value(source, name)
+    return default if value is None or not len(value) else [float(each) for each in value]
 
 
 # -- defaults from the environment ---------------------------------------

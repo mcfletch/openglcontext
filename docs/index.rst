@@ -152,6 +152,9 @@ Features
   - :doc:`Light-probe grids <probegrid>`: a box of baked probes that lights
     what moves, with visibility so a probe behind a wall adds nothing
 
+  - :doc:`Weather <weather>`: wet surfaces, puddles that mirror and rain lit by the
+    scene, from one node, on the Vulkan and WebGPU renderers
+
   - :doc:`Zones <zones>`: regions of a scene with their own image-based light,
     lamps that light only their room, local ambience and reverb, visibility
     and gravity
@@ -364,6 +367,7 @@ Documentation
    zones
    zones-internals
    probegrid
+   weather
    water
    roads
    baking
