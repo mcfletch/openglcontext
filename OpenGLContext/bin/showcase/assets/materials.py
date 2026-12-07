@@ -157,7 +157,7 @@ def car_paint(colour: tuple[float, float, float], flake: float = 0.0) -> Physica
     """Clear-coated automotive enamel of a linear ``colour``; ``flake`` above 0 adds metallic flake."""
     seed = int(sum(colour) * 1000) % 1000
     maps = textures.orange_peel_maps(256, colour, flake, seed)
-    return _textured(maps, relief=0.8, metallic=0.0 + 0.0 * flake, clearcoat=1.0, clearcoatRoughness=0.04)
+    return _textured(maps, relief=0.2, metallic=0.0, clearcoat=1.0, clearcoatRoughness=0.04)
 
 
 def enamel(colour: tuple[float, float, float], wear: float = 0.5) -> PhysicalMaterial:
@@ -268,6 +268,12 @@ def _concrete_dark() -> PhysicalMaterial:
     return _textured(textures.concrete_maps(512, 8, tone=0.3, stain=0.9), relief=2.2)
 
 
+def _ground_neutral() -> PhysicalMaterial:
+    value = 0.2 + 0.05 * textures.fbm2(256, 6, 6, 3, 4) + 0.02 * textures.fbm2(256, 64, 64, 4, 2)
+    image = np.stack([value, value * 0.98, value * 0.95], axis=-1)
+    return _textured(surfaces.Maps(image, np.full((256, 256), 0.7), np.zeros((256, 256)), textures.fbm2(256, 64, 64, 4, 2)), relief=0.08)
+
+
 def _asphalt() -> PhysicalMaterial:
     return _textured(textures.asphalt_maps(512, 2), relief=2.5)
 
@@ -375,6 +381,7 @@ register('lamp.housing', _lamp_housing)
 register('concrete', _concrete)
 register('concrete.dark', _concrete_dark)
 register('asphalt', _asphalt)
+register('ground.neutral', _ground_neutral)
 register('wood.pallet', _wood_pallet)
 register('wood.bench', _wood_bench)
 register('bark.palm', _bark_palm)
