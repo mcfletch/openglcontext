@@ -67,7 +67,7 @@ def sway(position: np.ndarray, time: float, wind: Sequence[float], stiffness: An
     speed = math.hypot(wind[0], wind[1])
     if speed < 1e-6:
         return np.zeros((len(position), 3))
-    direction = np.array([wind[0], wind[1]]) / speed
+    heading = np.array([wind[0], wind[1]]) / speed
     strength = speed * (1.0 - _GUST_SHARE + _GUST_SHARE * gust(position, time, wind))
     phase = 2.0 * math.pi * _fraction(position[:, 0] * 0.7548776662 + position[:, 1] * 0.5698402909)
     natural = _NATURAL + 8 * np.floor(8.0 * _fraction(position[:, 0] * 0.3819660113 + position[:, 1] * 0.2360679775))
@@ -75,15 +75,15 @@ def sway(position: np.ndarray, time: float, wind: Sequence[float], stiffness: An
     along = lean * (1.0 + 0.45 * np.sin(natural * _TURN * time + phase))
     across = _CROSS * lean * np.sin(np.floor(1.5 * natural) * _TURN * time + 2.0 * phase)
     # The horizontal direction the plant leans toward, in radians of lean: along the wind and across it.
-    toward = np.stack([direction[0] * along - direction[1] * across, direction[1] * along + direction[0] * across], axis=1)
+    toward = np.stack([heading[0] * along - heading[1] * across, heading[1] * along + heading[0] * across], axis=1)
     return np.stack([toward[:, 1], np.zeros(len(position)), -toward[:, 0]], axis=1)
 
 
 def rotation_vector(axis: Sequence[float], angle: float) -> np.ndarray:
     """The rotation vector of a turn of ``angle`` about ``axis``."""
-    axis = np.asarray(axis, np.float64)
-    length = np.linalg.norm(axis)
-    return np.zeros(3) if length < 1e-12 else axis / length * angle
+    direction = np.asarray(axis, np.float64)
+    length = float(np.linalg.norm(direction))
+    return np.zeros(3) if length < 1e-12 else direction / length * angle
 
 
 def rotations_about(rotations: np.ndarray, pivots: np.ndarray) -> np.ndarray:
