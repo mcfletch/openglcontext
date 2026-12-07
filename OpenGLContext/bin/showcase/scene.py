@@ -69,8 +69,9 @@ class Showcase:
         self.omit = frozenset(omit)
         self.m = Materials()
         self.rng = np.random.default_rng(seed)
-        self.weather = Weather(wetness=0.5, puddles=0.18, rainIntensity=0.3, windDirection=(1.0, 0.0, 0.3), windSpeed=2.0, clock=-1.0)
-        self.fog = Fog(color=(0.62, 0.40, 0.78), extinction=0.0011, anisotropy=0.55, ambientIntensity=0.12, heightFalloff=0.010)
+        self.weather = Weather(wetness=0.5, puddles=0.18, rainIntensity=0.15, windDirection=(1.0, 0.0, 0.3), windSpeed=2.0, clock=-1.0)
+        self.fog = Fog(color=(0.62, 0.40, 0.78), extinction=0.011, anisotropy=0.6, ambientIntensity=0.05, heightFalloff=0.04,
+                        aerialPerspective=1.0, aerialDistanceScale=1.0, hazeSource='sky')
         self.routes: list[tuple[Any, str, Any, str]] = []
         self.placed: list[Any] = []
         self.lamps: list[Any] = []
@@ -108,7 +109,7 @@ class Showcase:
     # -- the sky -----------------------------------------------------------------
     def _panorama(self, step: int) -> Any:
         if step not in self._skies:
-            self._skies[step] = dusksky.dusk_panorama(DUSK_SKY if self.detail >= 1.0 else DUSK_SKY // 2, night=TIMES[step][1], sun_azimuth=math.radians(40.0), brightness=1.2)
+            self._skies[step] = dusksky.dusk_panorama(DUSK_SKY if self.detail >= 1.0 else DUSK_SKY // 2, night=TIMES[step][1], sun_azimuth=math.radians(40.0), brightness=1.2, haze=0.6)
         return self._skies[step]
 
     # -- placement ---------------------------------------------------------------
