@@ -842,6 +842,16 @@ OpenGLContext/
 │   │                 # TrueType face's glyph outlines -- no GL -- docs/text.rst#text-channel-letters
 │   ├── dusksky.py    # A dusk or night sky as an equirectangular HDR panorama for an
 │   │                 # HDRBackground -- no GL -- docs/pbr.rst
+│   ├── facade.py     # Building faces as geometry with depth: walls round window
+│   │                 # openings, reveals, sills, frames, a lit room behind each lit
+│   │                 # window, slabs, balconies, fire escapes and roofs, by role,
+│   │                 # with less detail further off -- NumPy only -- docs/facades.rst
+│   ├── interiors.py  # An atlas of lit rooms (back wall, side wall, ceiling, floor)
+│   │                 # for the rooms behind a facade's windows -- NumPy only
+│   │                 # -- docs/facades.rst#facades-rooms
+│   ├── weathersky.py # WeatherSky: an HDRBackground whose panorama follows a
+│   │                 # Weather's overcast, a painted sky for each level -- no GL
+│   │                 # -- docs/weather.rst#weather-sky
 │   ├── surfaces.py   # Procedural PBR maps (marble, tiles, brick, metals) and
 │   │                 # geometry that wears them by the metre; NumPy only,
 │   │                 # so Blender loads it too -- docs/surfaces.rst
