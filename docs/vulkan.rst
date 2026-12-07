@@ -352,8 +352,8 @@ The lobe of a clear-coated surface, the lobe filter and the low-discrepancy sequ
 a weight, a roughness and a normal it wrote before, and ``ssr_apply`` reads one more texel of the G-buffer's surface for each of the
 four rays it takes. On a Radeon 8060S at 3840 by 2160 drawn from 1920 by 1080, walks of the ``opengl_towns`` fantasy
 city (``rayTracedShadows``, ``rayTracedReflections`` and ``rayTracedOcclusion`` on, ``taau``) run at 72.2 and 72.2 frames a second
-before and 71.0 and 72.7 after (99th percentile 42 and 45 ms before, 33 and 35 ms after), and the showcase's crane path at 14.5 and 15.1
-before and 15.6 and 14.3 after, the showcase being limited by the CPU.
+before and 72.8 and 71.8 after (99th percentile 42 and 45 ms before, 33 and 34 ms after), and the showcase's crane path at 14.5 and 15.1
+before and 15.4 and 15.5 after, the showcase being limited by the CPU.
 
 On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
 camera, with no reflections, screen-space and traced:
