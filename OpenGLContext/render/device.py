@@ -40,7 +40,7 @@ __all__ = [
     'ComputePassEncoder', 'ComputePipelineDescription', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
     'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'GpuTimer', 'IndexFormat', 'LoadOp',
     'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PrimitiveTopology', 'Program',
-    'ProgramDescription', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
+    'ProgramDescription', 'RayBlock', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages', 'SourceProgram',
     'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Swizzle', 'TargetIncomplete', 'Texture', 'TextureBinding',
     'TextureDescription', 'TextureDimension', 'TextureFormat', 'TextureKind', 'TextureTableBinding', 'TextureTarget', 'TextureUsage',
@@ -1200,6 +1200,22 @@ class RayPlacement:
             raise ValueError('the mask of a placement is 8 bits, not %d' % (self.mask,))
 
 
+class RayBlock:
+    """Placements that a scene keeps what it made of while it is given the same block again.
+
+    A caller whose scene is mostly placements that do not change from frame to frame makes one block of them, and gives it to
+    :meth:`RayScene.set` beside the few that do.
+    """
+
+    __slots__ = ('placements', '__weakref__')
+
+    def __init__(self, placements: Sequence['RayPlacement']) -> None:
+        self.placements = tuple(placements)
+
+    def __len__(self) -> int:
+        return len(self.placements)
+
+
 class RayScene(abc.ABC):
     """Geometry placed in the world, which shaders trace rays against through an :class:`AccelerationBinding`."""
 
@@ -1210,8 +1226,8 @@ class RayScene(abc.ABC):
     pending = 0
 
     @abc.abstractmethod
-    def set(self, placements: Sequence[RayPlacement]) -> bool:
-        """Place the scene's geometry; True where it changed, after which bind groups naming the scene are made again."""
+    def set(self, placements: Sequence[RayPlacement], fixed: Optional[RayBlock] = None) -> bool:
+        """Place the scene's geometry: those of ``fixed`` and then ``placements``; True where it changed, after which bind groups naming the scene are made again."""
 
 
 @dataclass(frozen=True)

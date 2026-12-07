@@ -6,12 +6,13 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGL import vk  # noqa: E402 after the skip
 
+from OpenGLContext.backends.vulkan import acceleration  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.acceleration import instance_records  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.render.device import (  # noqa: E402 after the skip
     AccelerationBinding, BindingKind, BindingLayout, BufferUsage, DeviceUnavailable, PipelineDescription,
-    RayGeometry, RayPlacement, ShaderStages, SourceProgram, TextureFormat, TextureUsage, VertexAttribute,
+    RayBlock, RayGeometry, RayPlacement, ShaderStages, SourceProgram, TextureFormat, TextureUsage, VertexAttribute,
     VertexFormat, VertexLayout,
 )
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
@@ -108,6 +109,26 @@ def test_a_scene_is_built_again_only_when_it_changes(device):
     assert not scene.set([RayPlacement(SQUARE, moved(-0.5, 0.5))])
     assert scene.set([RayPlacement(SQUARE, moved(0.5, 0.5))])
     assert looked(device, scene)[1, 6, 0] == 255
+
+
+def test_a_fixed_block_and_the_placements_that_move_are_one_scene(device, monkeypatch):
+    block = RayBlock([RayPlacement(SQUARE, moved(-0.5, 0.5), data=7), RayPlacement(SQUARE, moved(0.5, 0.5), data=8)])
+    made = []
+    original = acceleration.instance_records
+    monkeypatch.setattr(acceleration, 'instance_records', lambda placed: made.append(len(placed)) or original(placed))
+    scene = device.create_ray_scene()
+    assert scene.set([RayPlacement(SQUARE, moved(0.5, -0.5), data=200)], fixed=block)
+    picture = looked(device, scene)
+    assert (tuple(picture[1, 1]), tuple(picture[1, 6]), tuple(picture[6, 6])) == ((255, 7, 0, 255), (255, 8, 0, 255), (255, 200, 0, 255))
+    assert scene.set([RayPlacement(SQUARE, moved(-0.5, -0.5), data=9)], fixed=block)
+    picture = looked(device, scene)
+    assert (tuple(picture[1, 1]), tuple(picture[6, 1]), tuple(picture[6, 6])) == ((255, 7, 0, 255), (255, 9, 0, 255), (0, 0, 0, 255))
+    assert not scene.set([RayPlacement(SQUARE, moved(-0.5, -0.5), data=9)], fixed=block)
+    assert made == [2, 1, 1, 1], 'the block is made into records once'
+    one = device.create_ray_scene()
+    one.set([*block.placements, RayPlacement(SQUARE, moved(-0.5, -0.5), data=9)])
+    a, b = (np.frombuffer(each._signature, acceleration.INSTANCE) for each in (one, scene))
+    assert np.array_equal(a['transform'], b['transform']) and np.array_equal(a['index_mask'], b['index_mask'])
 
 
 def test_a_scene_is_built_ahead_of_the_next_frame_and_waits_for_nothing(device):

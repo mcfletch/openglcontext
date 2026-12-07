@@ -225,6 +225,23 @@ def test_fixed_placements_that_settled_are_placed_again_when_what_the_frame_adds
     assert len(rays._placed) == 4
 
 
+def test_a_frame_that_moves_a_few_placements_makes_only_those_placements_again(rays, monkeypatch):
+    monkeypatch.setattr(rays.scene, 'build_seconds', 1e9)
+    mesh, shown, calls = Mesh(), material(), []
+    other = Mesh(triangles=2)
+    for x in (50, 50):
+        rays.update([(other, place(x))], [(other, place(x), shown)], fixed_of(1, mesh, shown, range(40), calls))
+    made, handed = [], []
+    real, put = webgpurays.RayPlacement, rays.scene.set
+    monkeypatch.setattr(webgpurays, 'RayPlacement', lambda *given, **named: made.append(1) or real(*given, **named))
+    monkeypatch.setattr(rays.scene, 'set', lambda placements, fixed=None: handed.append((len(placements), None if fixed is None else len(fixed))) or put(placements, fixed))
+    serial = rays.serial
+    for x in (60, 70, 80):
+        rays.update([(other, place(x))], [(other, place(x), shown)], fixed_of(1, mesh, shown, range(40), calls))
+    assert made == [1, 1, 1] and handed == [(1, 40)] * 3 and rays.serial == serial + 3
+    assert len(rays._placed) == 41
+
+
 def test_geometry_past_the_frames_build_time_is_placed_by_the_frames_after(rays, monkeypatch):
     monkeypatch.setattr(rays.scene, 'build_seconds', 0.0)
     meshes = [Mesh() for _ in range(4)]
