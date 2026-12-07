@@ -316,6 +316,27 @@ device's buffers and textures from what is ready. Vulkan fills a texture's mip
 levels on the device. A mesh a loader marks ``unique`` is not compared with
 others for one to share.
 
+.. _vulkan-build-pace:
+
+Building a scene over frames
+----------------------------
+
+A shape's draw is made from its mesh, material and maps the first time a frame asks for it.  A frame
+makes that for at most 16 shapes that have none and for as many more as fit in 4 ms
+(``STATIC_FREE`` and ``STATIC_SECONDS`` in ``passes/webgpupass.py``), and leaves the others for the
+frames that follow, so a world that arrives does not stop the frame it arrives in.  Shapes the pass
+holds as columns (:ref:`vulkan-static-store`) join the columns on every eighth frame once it holds
+any, which also leaves a few frames between a tile's shapes being made and being drawn.  The
+number of meshes, materials and textures a scene may have is not limited by this: every shape is
+drawn once its draw is made, and a scene of several hundred shapes is whole after a few dozen
+frames.
+
+``Context.shapesPreparing()`` is the number of shapes still to be made, and a bounded run asks for
+frames until it is 0 (``Context.wantsMoreFrames()``; a settled capture waits for it).  A program
+that draws a fixed number of frames and reads the last has the shapes made by then: sixteen or a few more after one frame.  ``OpenGLContext.testing.scenes.settled_image`` draws until the
+count is 0 and returns that frame; ``tests/unit/test_webgpu_many_meshes.py`` draws a hundred
+different meshes each way.
+
 .. _vulkan-static-store:
 
 Static meshes in few draws
