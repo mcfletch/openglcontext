@@ -293,6 +293,11 @@ def texel_bounds(size: tuple[int, int]) -> tuple[float, float, float, float]:
     return (0.5 / size[0], 0.5 / size[1], 1.0 - 0.5 / size[0], 1.0 - 0.5 / size[1])
 
 
+def parts_triangles(parts: np.ndarray) -> int:
+    """The triangles the indirect records ``parts`` (``(n, 5)``: indices, instances, first index, base vertex, first instance) draw."""
+    return int(parts[:, 0].astype(np.int64) @ parts[:, 1].astype(np.int64)) // 3
+
+
 class _Mesh:
     """A geometry's vertices on the device, with the arrays they were made from."""
 
@@ -6342,6 +6347,7 @@ class WebGPUPass:
                 if shared is None:
                     shared = self.shared_groups(device, plan.pipeline, draw, frames, shadows, maps, cubes, frame_index)
                 assert draw.parts is not None and self._indirect is not None
+                self.stats.triangles += parts_triangles(draw.parts)
                 pending.append((plan, draw.mapping_offset, self._indirect,
                                 draw.parts_back_at if backwards else draw.parts_at, len(draw.parts)))
                 continue
@@ -6394,8 +6400,10 @@ class WebGPUPass:
                 verbs.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 6, instances=draw.mesh.vertex_count)
             elif draw.parts is not None:
                 assert self._indirect is not None
+                self.stats.triangles += parts_triangles(draw.parts)
                 encoder.draw_indexed_indirect_many(self._indirect, draw.parts_back_at if backwards else draw.parts_at, len(draw.parts))
             else:
+                self.stats.triangles += draw.mesh.index_count // 3 * max(1, draw.instances)
                 verbs.draw_elements(PrimitiveTopology.TRIANGLE_LIST, draw.mesh.index_count, IndexFormat.UINT32,
                                     first_index=draw.mesh.first_index, base_vertex=draw.mesh.base_vertex,
                                     instances=draw.instances, first_instance=draw.first_instance)

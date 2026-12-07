@@ -1229,6 +1229,18 @@ class RayScene(abc.ABC):
     pending = 0
     #: Counts the changes of what the scene holds, whether or not they make it another structure.
     version = 0
+    #: What the scene held after the last :meth:`set`: how many placements, and the triangles of the geometry they place, each counted once for each placement.
+    placed = 0
+    triangles = 0
+    @property
+    def structure_bytes(self) -> int:
+        """The bytes the scene's acceleration structures take; 0 for a device that does not say."""
+        return 0
+
+    @property
+    def scratch_bytes(self) -> int:
+        """The bytes of build scratch memory the structures keep; 0 for a device that does not say."""
+        return 0
 
     @abc.abstractmethod
     def set(self, placements: Sequence[RayPlacement], fixed: Optional[RayBlock] = None) -> bool:

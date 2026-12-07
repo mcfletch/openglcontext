@@ -7,10 +7,11 @@ end.  Those numbers exist inside the render pass for a moment each frame and
 are then thrown away, so this is where they are kept.
 
 Every field here is counted, not estimated: it is incremented at the place the
-pass does the thing it counts.  Triangle counts are deliberately absent: the
-pass does not know them -- a geometry node does, and instrumenting every
-``render()`` in the system to find out would cost more than the answer is
-worth.  A number that is not counted is not reported, rather than guessed at.
+pass does the thing it counts.  The GL passes do not count triangles: a geometry node knows them, and
+instrumenting every ``render()`` would cost more than the answer is worth.  The
+device pass counts them where it records a draw, from the records it has in
+hand (``triangles``).  A number that is not counted is not reported, rather
+than guessed at.
 
 Read it through the debug overlay
 (:func:`OpenGLContext.ui.debugoverlay.render_provider`), which is what turns
@@ -33,7 +34,7 @@ class RenderStats:
 
     __slots__ = ('shapes', 'opaque', 'transparent', 'instanceGroups',
                  'instances', 'draws', 'prepass', 'mirrorViews', 'mirrorTexels',
-                 'mirrorDraws', 'mirrorMilliseconds', 'skipped', 'tested')
+                 'mirrorDraws', 'mirrorMilliseconds', 'skipped', 'tested', 'triangles')
 
     def __init__(self) -> None:
         self.reset()
@@ -68,6 +69,9 @@ class RenderStats:
         #: GPU time of the mirror views, measured a frame or two late; None
         #: until a measurement is back.
         self.mirrorMilliseconds: Optional[float] = None
+        #: Triangles the device pass submitted in every pass of the frame (depth, shadow, lit, mirror and the rest), culled runs counted
+        #: as they are recorded.  The GL passes do not count them.
+        self.triangles = 0
 
     def __repr__(self) -> str:
         return ('RenderStats(shapes=%d, draws=%d, instances=%d in %d groups)'

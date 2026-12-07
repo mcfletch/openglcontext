@@ -1342,6 +1342,11 @@ A mesh's acceleration structure is built once and kept while the ``RayMesh``
 object is; the top level structure is rebuilt when an instance, its place or
 its material changes.
 
+After each :meth:`~OpenGLContext.render.device.RayScene.set` the scene says what it holds: ``placed`` is the number of placements,
+``triangles`` the triangles of their geometry counted once for each placement, ``structure_bytes`` the bytes of every acceleration structure
+and ``scratch_bytes`` the build scratch memory the structures keep. ``WebGPUPass.stats.triangles`` counts the triangles the pass submitted in
+every pass of a frame. ``oglc-world-bench`` records them (:ref:`world-bench`).
+
 The glTF roster on Vulkan
 ------------------------
 

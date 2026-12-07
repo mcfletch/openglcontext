@@ -301,6 +301,11 @@ simulation packages update.
      - The context class, the main loop, the profile and the context
        definition.
      - :doc:`Window Systems <backends>`
+   * - ``world``
+     - A world of square tiles: the grid that names them, the generator that
+       streams them and the blocks of buildings that fill them, and the walk
+       that measures what streaming them costs.
+     - :doc:`Tiled worlds <world>`
    * - ``windowsystem``
      - The window each context draws in, one module per toolkit (``glfw``,
        ``glut``, ``pygame``, ``tk``, ``wx``) and per offscreen binding

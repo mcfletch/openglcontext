@@ -135,6 +135,9 @@ Installing the package puts these commands on your path:
 ``oglc-garden``
    A park in the afternoon with palms, broad-leaved trees, flowering borders and a pond, drawn with traced shadows through the leaves, traced bounce light
    and trees that sway in the wind: leaves are alpha tested by every ray and glow with the sun behind them. See :ref:`the garden scene <showcase-garden>`.
+``oglc-world-bench``
+   A camera walks a street of generated city tiles on ``api='vulkan'`` while the tiles stream in and out, and each frame's CPU
+   and graphics card time, triangles drawn and traced, and device memory are recorded. See :doc:`Tiled worlds <world>`.
 ``oglc-forecourt``
    A petrol forecourt at dusk lit by a neon strip, a sign and 120 coloured bulbs, with emissive lights
    and traced shadows on ``api='vulkan'``. See :ref:`the forecourt <vulkan-forecourt>`.
@@ -482,6 +485,9 @@ Worlds and content
   procedural and DEM heightmaps, caves and overhangs, the ``oglc-terrain``
   viewer, and what a third-party ``tileset.json`` is allowed to reference.
   Support is :ref:`experimental <tiles3d>`.
+
+- :doc:`Tiled worlds <world>` -- a grid of generated tiles of city blocks, the generator
+  that streams them, and the walk that measures what the number of tiles costs on a Vulkan device.
 
 - :doc:`Terrain & Landscapes <terrain>` -- choosing between a height field and
   streamed tiles, and the :ref:`height field <terrain-heightfield>`: one

@@ -975,6 +975,17 @@ OpenGLContext/
 │   │                 # surface -- docs/renderapi.rst#webgpu-window
 │   └── webgpupresent.py # The surface format and present mode, the copy into a surface and
 │                     # keeping it configured: a plain object over device.Surface, no device
+├── world/            # A world of tiles: the grid, what fills a tile, and the walk that
+│   │                 # measures streaming them -- docs/world.rst
+│   ├── grid.py       # TileGrid: tile keys, places, bounds, the tiles near a point
+│   │                 # and a window of tiles round it -- no GL
+│   ├── tiles.py      # GridTiles: a grid and an author as the generator
+│   │                 # GeneratedTiles streams; static_shape -- no GL
+│   ├── blocks.py     # BlockAuthor, BlockMaker: a city block of facade buildings
+│   │                 # for each tile, at one or two levels -- no GL
+│   ├── measure.py    # FrameRecord, spikes, summarise: the figures of a walk -- no GL
+│   └── bench.py      # oglc-world-bench: a walk through streamed tiles on a Vulkan
+│                     # device, each frame measured -- docs/world.rst
 ├── apioption.py      # The --api option: add_api_argument, apply_api and the
 │                     # definition fields that name the graphics API -- docs/viewer.rst
 ├── atomicfiles.py    # A file or directory written whole or not at all:
