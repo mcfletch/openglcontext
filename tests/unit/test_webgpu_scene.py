@@ -1061,6 +1061,35 @@ class TestLampTable:
         lamps[1][0].intensity = 9.0
         assert (webgpushadow.light_token(lamps[0][0]), webgpushadow.light_token(lamps[2][0])) == first
 
+    def test_a_frame_in_which_no_lamp_was_set_or_moved_asks_no_lamp_for_its_place(self, monkeypatch):
+        from OpenGLContext.passes import webgpushadow, webgpuwatch
+
+        lamps, view = self.lamps(), self.view()
+        table = scene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
+        first, _slots = table.rows(lamps, False, view)
+        asked = []
+        original = type(lamps[0][1]).transformMatrix
+        monkeypatch.setattr(type(lamps[0][1]), 'transformMatrix', lambda path, *given, **named: asked.append(path) or original(path, *given, **named))
+        again, _slots = table.rows(lamps, False, view)
+        assert asked == [] and np.array_equal(first, again)
+        carried, _slots = table.rows(lamps, True, self.view() @ np.eye(4))
+        assert asked == [] and carried.shape[0] == again.shape[0] + 1
+
+    def test_a_lamp_moved_or_set_or_swapped_gives_the_rows_a_scene_of_it_would(self):
+        from OpenGLContext.passes import webgpushadow, webgpuwatch
+
+        lamps, view = self.lamps(), self.view()
+        table = scene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
+        table.rows(lamps, False, view)
+        lamps[0][1][0].translation = (5.0, 0.0, 0.0)
+        moved, _slots = table.rows(lamps, False, view)
+        assert np.allclose(moved, self.reference(lamps, view, False)[0], rtol=1e-6, atol=1e-6)
+        lamps[1][0].intensity = 9.0
+        set_, _slots = table.rows(lamps, False, view)
+        assert set_[1, 1] == pytest.approx(9.0)
+        fewer, slots = table.rows(lamps[:3], False, view)
+        assert fewer.shape[0] == 3 and slots == {0: 0, 1: 1, 2: 2}
+
     def test_no_lamps_make_no_rows(self):
         rows, slots = scene.LampTable(lambda node: node).rows([], True, np.eye(4))
         assert rows.shape == (1, 24) and not slots
