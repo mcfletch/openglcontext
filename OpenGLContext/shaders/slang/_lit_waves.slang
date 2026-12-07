@@ -1,7 +1,6 @@
 // The wave field of _wave_inc.glsl: the swell that moves water's vertices and the fine ripple that tilts its normal.
 #ifndef OGLC_LIT_WAVES
 #define OGLC_LIT_WAVES
-#include "_lit_frame.slang"
 
 // Three crossing trains read from the position in the sheet's own x and z: each train's turn from the style's heading, its share of
 // the amplitude and how much longer its wavelength is.
