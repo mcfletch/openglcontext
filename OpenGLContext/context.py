@@ -1100,9 +1100,9 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         self._framesToConverge = max(0, int(frames))
 
     def framesToConverge(self) -> int:
-        """The frames still wanted before a resolve over time (``temporalAA``) stops changing the picture.
+        """The frames still wanted before a resolve over time (``temporalAA``) or the traced bounce light (``rayTracedGI``) stops changing the picture.
 
-        0 where the option is off. A loop that draws only on change keeps asking while this is above
+        0 where neither is on. A loop that draws only on change keeps asking while this is above
         0, so a camera that stops is drawn that many more times; a settled capture waits for it.
         """
         return self._framesToConverge

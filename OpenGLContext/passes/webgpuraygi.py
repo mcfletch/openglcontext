@@ -42,7 +42,7 @@ from OpenGLContext.render.device import (
     TextureFormat, TextureUsage,
 )
 
-__all__ = ['cache_window', 'CACHE_BLEND', 'CACHE_CELLS', 'DEFAULT_CELL', 'DEFAULT_FAR', 'DEFAULT_RANGE', 'GI_BYTES', 'LINKS_BLOCK_BYTES', 'LINKS_FRAMES', 'MAX_RAYS', 'STRIDES', 'WebGPURayGI', 'gi_block']
+__all__ = ['cache_window', 'BOUNCE_FRAMES', 'BounceSettling', 'CACHE_BLEND', 'CACHE_CELLS', 'DEFAULT_CELL', 'DEFAULT_FAR', 'DEFAULT_RANGE', 'GI_BYTES', 'LINKS_BLOCK_BYTES', 'LINKS_FRAMES', 'MAX_RAYS', 'STRIDES', 'WebGPURayGI', 'gi_block']
 
 #: How far a ray goes before it takes the environment's light, in metres, where the definition names none.
 DEFAULT_RANGE = 30.0
@@ -54,6 +54,9 @@ STRIDES = (1, 3)
 #: are averaged evenly, so that the light of the bounces that build up over frames is there within a few of them.
 CACHE_CELLS = (32, 16, 32)
 CACHE_BLEND = 0.1
+#: The frames after the ray scene last changed that the light of the bounces takes to gather: each bounce reads the frame and the cache of the
+#: frame before it, so the light builds up over frames, and a scene of albedo 0.5 has 0.9 to 1.0 of the light it settles to after this many.
+BOUNCE_FRAMES = 400
 #: The distance in metres from the eye beyond which a pixel takes the light of the cache in place of rays, where the definition names none.
 DEFAULT_FAR = 6.0
 #: The side of a cell of the cache in metres, where the definition names none.
@@ -93,7 +96,35 @@ def gi_block(rays: int, intensity: float, cell: float = DEFAULT_CELL, window: Op
 def cache_window(model_view: np.ndarray, cell: float) -> np.ndarray:
     """The first cell of the cache's window for a camera with the row-vector world-to-eye matrix ``model_view``: the window is centred on the camera."""
     position = np.linalg.inv(np.asarray(model_view, dtype=np.float64))[3, :3]
-    return np.floor(position / cell) - np.array(CACHE_CELLS) // 2
+    first: np.ndarray = np.floor(position / cell) - np.array(CACHE_CELLS) // 2
+    return first
+
+
+class BounceSettling:
+    """The frames the light of the bounces still wants after the ray scene changed.
+
+    The count restarts where the scene's :attr:`~OpenGLContext.render.device.RayScene.version` is not the one the frame before saw, and where the
+    cache has no frame before it (the first frame, a frame drawn while the scene was being built, another cell size).
+    """
+
+    def __init__(self, frames: int = BOUNCE_FRAMES) -> None:
+        self.frames = frames
+        self._version: Optional[int] = None
+        self._still = 0
+
+    def frame(self, version: int, readable: bool = True) -> None:
+        """Count a frame drawn against the ray scene at ``version``, whose cache ``readable`` says holds the frame before's."""
+        self._still = self._still + 1 if readable and version == self._version else 0
+        self._version = version
+
+    def reset(self) -> None:
+        """Forget what was counted, as a frame left as it was (the ray scene not complete) does."""
+        self._version, self._still = None, 0
+
+    @property
+    def wanted(self) -> int:
+        """The frames still wanted for the light of the bounces to gather."""
+        return max(0, self.frames - self._still)
 
 
 class WebGPURayGI:
@@ -135,12 +166,15 @@ class WebGPURayGI:
         self._links_serial = -1
         self._links_frames = 0
         self._links_group: Optional[tuple[tuple[object, ...], BindGroup]] = None
+        self._settling = BounceSettling()
+        #: The path length of the reference trace the last frame was drawn with, which has no cache and so no bounces to wait for.
+        self._reference = 0
         self._lights_group: Optional[tuple[tuple[object, ...], BindGroup]] = None
 
     @property
     def converging(self) -> int:
-        """The frames a view that stays as it is still wants for the rays' grain to settle."""
-        return self._filter.converging
+        """The frames a view that stays as it is still wants for the rays' grain to settle and the light of the bounces to gather."""
+        return max(self._filter.converging, 0 if self._reference else self._settling.wanted)
 
     def _fit(self, size: tuple[int, int]) -> None:
         if self._size == size:
@@ -186,6 +220,7 @@ class WebGPURayGI:
         if not complete:
             self._filter.release()
             self._window = None
+            self._settling.reset()
             return scene, ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
         size = gbuffer.size
         self._fit(size)
@@ -203,6 +238,8 @@ class WebGPURayGI:
         window = cache_window(model_view, cell)
         readable = self._window is not None and self._cell == cell
         self._cache_age = self._cache_age + 1 if readable else 0
+        self._settling.frame(traced.rays.version, readable)
+        self._reference = reference
         blend = max(CACHE_BLEND, 1.0 / (self._cache_age + 1))
         self._gi.write(gi_block(rays, intensity, cell, window, self._window if readable else None, lamps=lamps, reference=reference, blend=blend, far=far))
         key = (traced.rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones, traced.lights)
@@ -220,7 +257,7 @@ class WebGPURayGI:
         if not readable or traced.rays.serial != self._links_serial:
             self._links_serial, self._links_frames = traced.rays.serial, LINKS_FRAMES
         assert self._light_cells is not None and self._lights_group is not None
-        if not np.array_equal(window, self._window) or self._links_frames > 0:
+        if self._window is None or not np.array_equal(window, self._window) or self._links_frames > 0:
             self._links_pass.run(frame, (self._links,), bytes(LINKS_BLOCK_BYTES), (), clear=(0.0,) * 4, further=self._links_group[1])
         self._links_frames = max(self._links_frames - 1, 0)
         common = (depth, gbuffer.normal, gbuffer.surface, pyramid, previous_colour, previous_depth)
@@ -248,3 +285,4 @@ class WebGPURayGI:
         self._atlas = []
         self._links = self._light_cells = self._links_group = self._lights_group = None
         self._window = self._cell = self._cache_group = self._group = self._size = None
+        self._settling.reset()

@@ -857,6 +857,8 @@ How it is drawn, each frame of one view:
   The neighbours' depth and normal are read from a texture of the target's size that a draw of its own makes. The result is accumulated over
   frames, found where the surface was: the first frames are averaged evenly and later ones weigh 8 per cent. A view that
   stays as it is draws 24 more frames, over which the grain goes.
+  The light of the bounces takes longer to gather: ``context.framesToConverge()`` stays above 0 until 400 frames have been drawn since the
+  ray scene last changed, so a settled capture and an on-demand window draw the scene lit by its bounces and not by the first of them.
 * The light replaces the image-based diffuse light of the lit colour: the surface's diffuse colour times the light the rays
   gathered, upsampled to the frame's size with a filter guided by depth and normal.
 
@@ -966,8 +968,12 @@ Limits:
 * Each bounce takes a frame, so a scene whose surfaces reflect much of the light (an albedo of 0.6 or more) takes some tens of frames to
   settle: a closed box of glowing walls of albedo 0.6 is within 10 per cent of the radiance every bounce adds up to after 150 frames and
   within 4 per cent after 400. The light of a wall that is removed fades over a few tens of frames.
+  ``framesToConverge()`` asks for the 400. A scene whose surfaces reflect more than that takes longer, and a picture drawn with fewer
+  frames is darker than the one it settles to. In a box of 8 m lit through a hole, with the cache's cells of 1 m, the picture 400 frames after
+  the ray scene was whole is between 1.04 and 1.15 of the box's radiosity, according to how many frames the ray scene took to build, and every build gives 1.13 after
+  1,200 frames; cells of 2 m give 1.25.
 * ``tests/unit/test_vulkan_ray_gi.py`` solves the radiosity of boxes of diffuse patches (an open top under a flat sky, a hole the sun comes through, a glowing patch) and compares the
-  picture with it to within 12 per cent.
+  picture of the context once it wants no more frames with it to within 12 per cent.
 
 .. _gi-demo:
 
