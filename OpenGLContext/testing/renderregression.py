@@ -13,8 +13,13 @@ directory of the same layout. This module holds the parts they share:
 - :func:`promote`, the renders a run drew made baselines, after review;
 - :func:`build_report`, the HTML report of whatever renders the directory
   holds, with the baseline, the render, the difference and, where the format
-  publishes one, an upstream reference side by side, and :func:`exit_status`,
-  what a run's command exits with.
+  publishes one, an upstream reference side by side, and a verdict line per row;
+  and :func:`exit_status`, the summary of those verdicts and what a run's
+  command exits with.
+
+A drawn view has no verdict until it is compared: drawing succeeds when the
+viewer wrote its image, and the comparison with the baseline follows when the
+report is built.
 """
 from __future__ import annotations
 
@@ -25,7 +30,7 @@ import os
 import signal
 import subprocess
 import sys
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from typing import Any, NamedTuple, Optional
 
 from OpenGLContext import atomicfiles, renderoptions
@@ -33,7 +38,7 @@ from OpenGLContext import atomicfiles, renderoptions
 __all__ = [
     'BACKENDS', 'DEFAULT_TOLERANCE', 'DIFF_THRESHOLD', 'source_root', 'gl_renderer',
     'provenance', 'capture_environment', 'parse_size', 'add_arguments',
-    'compare', 'is_regression', 'ReportCounts', 'render_failure', 'write_failure',
+    'module_command', 'compare', 'is_regression', 'Allowance', 'ReportCounts', 'render_failure', 'write_failure',
     'promote', 'build_report',
     'exit_status',
 ]
@@ -109,10 +114,34 @@ def gl_renderer(backend: str = 'glfw') -> dict[str, str]:
         return {'gl_renderer': 'unknown', 'gl_version': ''}
 
 
+#: What a drawing process runs: the module named, as ``__main__``, with the engine imported from `argv[1]`.
+_RUN_MODULE = (
+    'import runpy, sys; sys.path.insert(0, sys.argv[1]); module = sys.argv[2]; '
+    'sys.argv[:] = [module] + sys.argv[3:]; runpy.run_module(module, run_name="__main__", alter_sys=True)')
+
+
+def module_command(module: str, args: Sequence[str]) -> list[str]:
+    """The command line that runs `module` with `args` as ``python -m`` would, importing the
+    engine from where this process imported it
+
+    ``python -m`` puts the working directory first on the path, so a command run from one
+    checkout while importing another would draw with the code of the checkout it stood in.
+    """
+    return [sys.executable, '-c', _RUN_MODULE, PACKAGE_PARENT, module, *args]
+
+
+def _code_root() -> str:
+    """The directory of the checkout this package was imported from; the working tree's
+    where the package is installed and has no git directory beside it"""
+    if os.path.exists(os.path.join(PACKAGE_PARENT, '.git')):
+        return PACKAGE_PARENT
+    return source_root() or PACKAGE_PARENT
+
+
 def provenance(renderer: Callable[[], dict[str, str]] = gl_renderer) -> dict[str, str]:
-    """The git revision (``-dirty`` where the tree has changes), the time and
-    the GPU's identity, stamped into each render's record"""
-    root = source_root() or PACKAGE_PARENT
+    """The git revision of the code that draws (``-dirty`` where the tree has changes), the
+    time and the GPU's identity, stamped into each render's record"""
+    root = _code_root()
     git = 'unknown'
     try:
         rev = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=root,
@@ -215,13 +244,28 @@ def is_regression(result: Any, tolerance: float) -> bool:
     return bool(result.percent_different > tolerance)
 
 
+class Allowance(NamedTuple):
+    """What one row of a report is held to, where that is not the run's own tolerance"""
+
+    tolerance: float
+    """Percent of pixels the row may have differing; the run's tolerance is the least it is held to."""
+    waiver: Optional[str] = None
+    """Why the row's difference is known and does not fail the run; None for a row that is gated."""
+
+
 class ReportCounts(NamedTuple):
-    """The rows of a report that fail a run"""
+    """What a report found, by row"""
 
     regressions: int
     """Renders that differ from their baselines past the tolerance."""
     errors: int
     """Renders that failed: no image, or a drawing process that did not exit cleanly."""
+    matched: int = 0
+    """Renders within the tolerance of their baselines."""
+    waived: int = 0
+    """Renders of rows with a waiver, compared and reported, never failing."""
+    unbaselined: int = 0
+    """Renders with no baseline blessed for them yet."""
 
 
 def render_failure(returncode: int, stderr: Optional[str], written: bool) -> Optional[str]:
@@ -292,8 +336,10 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
                  describe: Callable[[dict[str, Any]], str] = lambda meta: meta.get('description', ''),
                  drawn: Optional[Collection[str]] = None,
                  upstream_label: Callable[[dict[str, Any]], str] = lambda _meta: 'Upstream',
+                 allowance: Optional[Callable[[dict[str, Any], str], Allowance]] = None,
+                 say: Optional[Callable[[str], None]] = None,
                  ) -> ReportCounts:
-    """Write the HTML report of the renders in `out_dir`; the rows that fail
+    """Write the HTML report of the renders in `out_dir`; what its rows found
 
     Each ``<slug>.json`` in `out_dir` is a row: its ``<slug>.png`` against the
     baseline of that name in `baseline_root`, with the difference image, and
@@ -304,6 +350,11 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
     drew, every other row is shown as not drawn and counts for nothing. Images
     from other trees are copied in beside the renders, so the report and its
     render directory move as one.
+
+    `allowance(record, slug)` gives a row's own :class:`Allowance`: its tolerance
+    where that is more than `tolerance`, and its waiver, which makes a row that
+    differs a ``waived`` one in place of a regression. `say` is given one line per
+    row as it is judged: the verdict, the slug and how much of the frame differs.
     """
     from OpenGLContext.testing.report_generator import TestReportGenerator  # noqa: PLC0415 only when reporting
     gen = TestReportGenerator(title=title)
@@ -323,7 +374,11 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
         except OSError:
             return src
 
-    regressions = errors = 0
+    def announce(verdict: str, slug: str, detail: str = '') -> None:
+        if say is not None:
+            say('  %-11s %s%s' % (verdict, slug, '  ' + detail if detail else ''))
+
+    regressions = errors = matched = waived = unbaselined = 0
     slugs = sorted(name[:-5] for name in os.listdir(out_dir) if name.endswith('.json'))
     for slug in slugs:
         try:
@@ -339,20 +394,33 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
         except Exception:
             upstream_path = None
         status, stats, stderr = 'pass', None, ''
+        own = allowance(meta, slug) if allowance is not None else Allowance(tolerance)
+        allowed = max(tolerance, own.tolerance)
         if drawn is not None and slug not in drawn:
             status, stderr = 'skip', 'not drawn in this run'
         elif meta.get('error') or not os.path.exists(new_path):
             status, errors = 'error', errors + 1
             stderr = str(meta.get('error') or 'no render on disk')
+            announce('ERROR', slug, stderr)
         elif not os.path.exists(baseline_path):
-            status, stderr = 'skip', 'no baseline -- bless after reviewing'
+            status, stderr, unbaselined = 'skip', 'no baseline -- bless after reviewing', unbaselined + 1
+            announce('UNBASELINED', slug)
         else:
             result, stats = compare(baseline_path, new_path, diff_path, diff_threshold)
-            if is_regression(result, tolerance):
+            detail = ('shape differs: %s' % result if not result.shapes_match else
+                      '%.2f%% differ (allowed %.1f%%)' % (stats['percent_different'], allowed))
+            if own.waiver is not None:
+                status, waived = 'skip', waived + 1
+                stderr = 'WAIVED: %s\n%s' % (own.waiver, result)
+                announce('WAIVED', slug, detail)
+            elif is_regression(result, allowed):
                 status, regressions = 'fail', regressions + 1
                 stderr = 'REGRESSION: %s' % result
+                announce('REGRESSED', slug, detail)
             else:
+                matched += 1
                 stderr = str(result)
+                announce('MATCH', slug, detail)
         if meta.get('problems'):
             stderr = '\n'.join([stderr] + list(meta['problems'])).strip()
         gen.add_test({
@@ -372,14 +440,35 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
     # Linked rather than embedded: a run is hundreds of views of four images
     # each, which embedded would make one HTML file of hundreds of megabytes.
     gen.save(report_path, embed_images=False)
-    return ReportCounts(regressions, errors)
+    return ReportCounts(regressions, errors, matched, waived, unbaselined)
 
 
-def exit_status(counts: ReportCounts, report_path: str) -> int:
-    """Print where the report is and what failed; 1 where anything did, else 0"""
+def exit_status(counts: ReportCounts, report_path: str,
+                baseline_root: Optional[str] = None) -> int:
+    """Print where the report is and what it found; 1 where anything failed, else 0
+
+    A run that failed nothing but compared nothing, because `baseline_root` holds
+    no baselines (a checkout without its reference images), is a failure too: it
+    has not held the renders to anything.
+    """
     print('\nReport: %s' % report_path)
+    print('%d match their baselines, %d regressed, %d waived, %d without a baseline, %d failed to draw'
+          % (counts.matched, counts.regressions, counts.waived, counts.unbaselined, counts.errors))
     if counts.regressions:
         print('%d regression(s) detected.' % counts.regressions)
     if counts.errors:
         print('%d render(s) failed.' % counts.errors)
-    return 1 if counts.regressions or counts.errors else 0
+    unheld = (baseline_root is not None and not counts.matched and not counts.waived
+              and counts.unbaselined and not _has_baselines(baseline_root))
+    if unheld:
+        print('no baselines in %s: nothing was compared. Check out the reference images, '
+              'or name a copy of them.' % baseline_root)
+    return 1 if counts.regressions or counts.errors or unheld else 0
+
+
+def _has_baselines(root: str) -> bool:
+    """Whether `root` is a directory holding at least one baseline image"""
+    try:
+        return any(name.endswith('.png') for name in os.listdir(root))
+    except OSError:
+        return False
