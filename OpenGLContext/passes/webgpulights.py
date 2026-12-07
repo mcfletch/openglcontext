@@ -2,7 +2,8 @@
 
 A frame's lights are records in a storage buffer (:data:`~OpenGLContext.passes.webgpuscene.LIGHT_BYTES` each) that holds as
 many as the scene has; the limit is the device's storage buffer range.  A view with more than :data:`TILED_FROM` lights is
-divided into tiles of :data:`TILE` pixels square, and each tile lists the lights whose reach touches it.  A lit pixel shades
+divided into tiles of :data:`TILE` pixels square, and each tile lists the lights whose reach touches it, made on the device
+(:mod:`~OpenGLContext.passes.webgpulightbin`) where it has compute shaders and by :func:`bin_rows` where it has not.  A lit pixel shades
 by the lights of its tile.  A view with fewer lights has no tile lists and a pixel shades by all of them.
 
 A light reaches as far as its colour, intensity and attenuation leave a contribution of at least :data:`CUTOFF`, its ``range``
@@ -23,7 +24,7 @@ import numpy as np
 
 from OpenGLContext.passes.webgpuscene import NO_TILES, LightRecord
 
-__all__ = ['CUTOFF', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'SELECT_FROM', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows',
+__all__ = ['CUTOFF', 'REACH', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'SELECT_FROM', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'DeviceTiles', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows', 'device_tiles',
            'importance', 'importances', 'nearest_indices', 'reach', 'reaches', 'rows_of', 'strongest', 'strongest_indices', 'strongest_rows', 'view_lights']
 
 #: The side of a tile in pixels; ``TILE_SIZE`` in ``shaders/slang/_lit_frame.slang`` is the same.
@@ -49,6 +50,10 @@ KIND, INTENSITY, RADIUS, FLOOR = 0, 1, 2, 3
 COLOUR, AMBIENT = slice(4, 7), 7
 POSITION = slice(8, 11)
 ATTENUATION, RANGE = slice(16, 19), 19
+#: The fourth float of a light's direction, where a view whose tile lists the device makes holds its reach: how far in eye-space units it touches.
+REACH = 15
+#: The reach written for a light that nothing ends; the shader takes a reach from this as every tile's.
+_EVERYWHERE = 1.0e30
 #: The floats of a light's row.
 ROW_FLOATS = 24
 
@@ -137,11 +142,14 @@ def strongest(records: Sequence[LightRecord], count: int) -> list[LightRecord]:
 
 @dataclass
 class LightTiles:
-    """A view's tile lists: a word for the start of each tile's list and one past the last, then the lists, tiles in rows from the top."""
+    """A view's tile lists, in the words the shader reads: a counter the device's binning uses, the first word and the length of each tile's list, then the lists.
+
+    Tiles are in rows from the top; a list's first word is counted from the first word of the view's.
+    """
 
     #: Tiles across and down.
     grid: tuple[int, int]
-    #: The words the shader reads: ``tiles + 1`` starts (counted from the first word), then the lights of each tile in turn.
+    #: The words the shader reads: the counter, ``tiles`` pairs of a list's first word and its length, then the lights of each tile in turn.
     words: np.ndarray
     #: Lights that did not fit the budget of a tile that reaches them, summed over the tiles.
     dropped: int = 0
@@ -153,12 +161,36 @@ class LightTiles:
     @property
     def longest(self) -> int:
         """The most lights any tile lists."""
-        return int(np.diff(self.words[:self.tiles + 1].astype(np.int64)).max(initial=0))
+        return int(self.words[2:2 * self.tiles + 1:2].max(initial=0))
 
     def lights_of(self, x: int, y: int) -> list[int]:
         """The light indices tile ``(x, y)`` lists."""
         tile = y * self.grid[0] + x
-        return [int(each) for each in self.words[self.words[tile]:self.words[tile + 1]]]
+        first, length = int(self.words[1 + 2 * tile]), int(self.words[2 + 2 * tile])
+        return [int(each) for each in self.words[first:first + length]]
+
+
+@dataclass
+class DeviceTiles:
+    """What the device bins a view's lights into tile lists with (:mod:`~OpenGLContext.passes.webgpulightbin`): the view's grid and projection, and the words its lists may take."""
+
+    grid: tuple[int, int]
+    #: ``(first_light, lights, tiles_across, tiles_down)``, and the view's rectangle in pixels.
+    area: tuple[float, float, float, float]
+    #: The row-vector projection entries the rectangles are made from, and the projection's kind: ``c00, c11, c20, c21, c30, c31, kind``,
+    #: with ``kind`` 1 for a perspective, 2 for an orthographic projection and 0 for any other, which leaves every light in every tile.
+    clip: tuple[float, float, float, float, float, float, int]
+    #: The words the lists of the tiles may take, beyond the counter and the first words and lengths.
+    capacity: int
+
+    @property
+    def tiles(self) -> int:
+        return self.grid[0] * self.grid[1]
+
+    @property
+    def words(self) -> int:
+        """The words the view takes of the tile buffer."""
+        return 1 + 2 * self.tiles + self.capacity
 
 
 @dataclass
@@ -169,15 +201,29 @@ class ViewLights:
     tiles: Optional[LightTiles] = None
     #: The length of a pixel's list of lights past which it is shaded by a selection of them; 0 shades them all.
     select_from: int = 0
+    #: Where the device is to make the tile lists, in place of ``tiles``.
+    on_device: Optional[DeviceTiles] = None
 
     @property
     def count(self) -> int:
         return len(self.rows)
 
     @property
+    def tiled(self) -> bool:
+        """Whether the view's pixels read the lights of their tile, listed by :func:`bin_rows` or made on the device."""
+        return self.tiles is not None or self.on_device is not None
+
+    @property
     def selects(self) -> bool:
-        """Whether some pixel of the view is shaded by a selection of its lights: a tile lists more than ``select_from`` of them."""
-        return self.select_from > 0 and self.tiles is not None and self.tiles.longest > self.select_from
+        """Whether some pixel of the view is shaded by a selection of its lights: a tile lists more than ``select_from`` of them.
+
+        Tile lists the device makes are not known here, so a view with more lights than that is taken to select.
+        """
+        if self.select_from <= 0:
+            return False
+        if self.on_device is not None:
+            return self.count > self.select_from
+        return self.tiles is not None and self.tiles.longest > self.select_from
 
     @property
     def records(self) -> bytes:
@@ -185,7 +231,7 @@ class ViewLights:
 
     @property
     def tile_base(self) -> int:
-        return NO_TILES if self.tiles is None else 0
+        return NO_TILES if self.tiles is None and self.on_device is None else 0
 
 
 def _screen_rects(centres: np.ndarray, radii: np.ndarray, clip: np.ndarray, area: tuple[float, float, float, float],
@@ -233,6 +279,15 @@ def _screen_rects(centres: np.ndarray, radii: np.ndarray, clip: np.ndarray, area
     return np.stack([first_x, last_x, first_y, last_y], axis=1).astype(np.int64), seen
 
 
+def _words_of(tiles: int, counts: np.ndarray, lights: np.ndarray) -> np.ndarray:
+    """The words of the tile lists of ``tiles`` tiles that list ``counts`` lights each, ``lights`` being the lists one after the other."""
+    words = np.zeros(1 + 2 * tiles + len(lights), dtype=np.uint32)
+    words[1:2 * tiles + 1:2] = 1 + 2 * tiles + np.cumsum(counts) - counts
+    words[2:2 * tiles + 2:2] = counts
+    words[1 + 2 * tiles:] = lights
+    return words
+
+
 def bin_rows(rows: np.ndarray, clip: np.ndarray, area: tuple[float, float, float, float], budget: int = TILE_WORDS) -> LightTiles:
     """The tile lists of the lights ``rows`` (:func:`rows_of`), of a view of ``area`` (pixels: x, y, width, height) drawn with the row-vector projection ``clip``.
 
@@ -243,7 +298,7 @@ def bin_rows(rows: np.ndarray, clip: np.ndarray, area: tuple[float, float, float
     """
     grid = (max(1, math.ceil(area[2] / TILE)), max(1, math.ceil(area[3] / TILE)))
     tiles = grid[0] * grid[1]
-    empty = LightTiles(grid, np.full(tiles + 1, tiles + 1, dtype=np.uint32))
+    empty = LightTiles(grid, _words_of(tiles, np.zeros(tiles, dtype=np.int64), np.zeros(0, dtype=np.uint32)))
     if len(rows) == 0:
         return empty
     clip = np.asarray(clip, dtype=np.float64)
@@ -259,7 +314,7 @@ def bin_rows(rows: np.ndarray, clip: np.ndarray, area: tuple[float, float, float
     wide = rects[ranked, 1] - rects[ranked, 0] + 1
     high = rects[ranked, 3] - rects[ranked, 2] + 1
     sizes = wide * high
-    fits = np.cumsum(sizes) <= max(budget - tiles - 1, 0)
+    fits = np.cumsum(sizes) <= max(budget - 2 * tiles - 1, 0)
     dropped = int(sizes[~fits].sum())
     ranked, wide, high, sizes = ranked[fits], wide[fits], high[fits], sizes[fits]
     if len(ranked) == 0:
@@ -277,11 +332,7 @@ def bin_rows(rows: np.ndarray, clip: np.ndarray, area: tuple[float, float, float
     by_tile = np.argsort(tile_of.astype(np.uint16 if tiles <= 0xFFFF else np.uint32), kind='stable')
     tile_of, light_of = tile_of[by_tile], light_of[by_tile]
     counts = np.bincount(tile_of, minlength=tiles)
-    words = np.empty(tiles + 1 + len(light_of), dtype=np.uint32)
-    words[0] = tiles + 1
-    words[1:tiles + 1] = tiles + 1 + np.cumsum(counts)
-    words[tiles + 1:] = light_of
-    return LightTiles(grid, words, dropped)
+    return LightTiles(grid, _words_of(tiles, counts, light_of), dropped)
 
 
 def bin_lights(records: Sequence[LightRecord], clip: np.ndarray, area: tuple[float, float, float, float],
@@ -291,10 +342,40 @@ def bin_lights(records: Sequence[LightRecord], clip: np.ndarray, area: tuple[flo
 
 
 def view_lights(lights: Union[np.ndarray, Sequence[LightRecord]], clip: np.ndarray, area: tuple[float, float, float, float],
-                tiled_from: Optional[int] = None, more: Optional[np.ndarray] = None, select_from: int = 0) -> ViewLights:
-    """The buffers' contents for a view: ``lights``, records or rows (:func:`rows_of`), and the ``more`` rows after them, and tile lists where there are more than ``tiled_from`` lights (:data:`TILED_FROM`)."""
+                tiled_from: Optional[int] = None, more: Optional[np.ndarray] = None, select_from: int = 0,
+                on_device: bool = False) -> ViewLights:
+    """The buffers' contents for a view: ``lights``, records or rows (:func:`rows_of`), and the ``more`` rows after them, and tile lists where there are more than ``tiled_from`` lights (:data:`TILED_FROM`).
+
+    With ``on_device`` the lists are left for the device to make (:func:`device_tiles`): each light's reach is written into the fourth float
+    of its direction, which no shader reads for another purpose.
+    """
     rows = lights if isinstance(lights, np.ndarray) else rows_of(lights)
     if more is not None and len(more):
         rows = np.concatenate([rows, more.astype(np.float32)])
-    tiles = bin_rows(rows, clip, area) if len(rows) > (TILED_FROM if tiled_from is None else tiled_from) else None
-    return ViewLights(rows, tiles, select_from)
+    if len(rows) <= (TILED_FROM if tiled_from is None else tiled_from):
+        return ViewLights(rows, None, select_from)
+    if on_device:
+        rows = np.array(rows, dtype=np.float32)
+        rows[:, REACH] = np.minimum(reaches(rows), _EVERYWHERE)
+        return ViewLights(rows, None, select_from, device_tiles(len(rows), clip, area))
+    return ViewLights(rows, bin_rows(rows, clip, area), select_from)
+
+
+def device_tiles(count: int, clip: np.ndarray, area: tuple[float, float, float, float], budget: int = TILE_WORDS) -> DeviceTiles:
+    """What the device bins ``count`` lights of a view of ``area`` drawn with the row-vector projection ``clip`` into tile lists with.
+
+    The lists may take at most ``budget`` words with the counter and the first words and lengths of the tiles; a tile whose list does not fit is
+    listed fewer lights than reach it.
+    """
+    grid = (max(1, math.ceil(area[2] / TILE)), max(1, math.ceil(area[3] / TILE)))
+    tiles = grid[0] * grid[1]
+    clip = np.asarray(clip, dtype=np.float64)
+    kind = 0
+    if not (abs(clip[0, 1]) > 1e-9 or abs(clip[1, 0]) > 1e-9 or abs(clip[0, 3]) > 1e-9 or abs(clip[1, 3]) > 1e-9):
+        if abs(clip[2, 3] + 1.0) < 1e-9 and abs(clip[3, 3]) < 1e-9:
+            kind = 1
+        elif abs(clip[2, 3]) < 1e-9 and abs(clip[3, 3] - 1.0) < 1e-9:
+            kind = 2
+    capacity = max(min(count * tiles, budget - 1 - 2 * tiles), 0)
+    return DeviceTiles(grid, area, (float(clip[0, 0]), float(clip[1, 1]), float(clip[2, 0]), float(clip[2, 1]), float(clip[3, 0]), float(clip[3, 1]), kind),
+                       capacity)
