@@ -955,9 +955,9 @@ class VulkanBuffer(Buffer):
         # A submission or an upload that has not run reads the buffer: the write goes behind it.
         timeline = device.timeline
         staging, at = timeline.stage(view)
-        uploads = timeline.uploads()
+        uploads = timeline.uploads_for(self)
         vk.vkCmdCopyBuffer(uploads, staging.handle, self.handle, 1, [vk.VkBufferCopy(at, offset, len(view))])
-        device.barrier(uploads)
+        timeline.written(self)
         timeline.keep(self)
         self.used = timeline.next_number
 
