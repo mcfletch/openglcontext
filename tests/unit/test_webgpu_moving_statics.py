@@ -191,3 +191,30 @@ def test_a_store_is_asked_to_move_only_the_entries_under_the_transforms_that_mov
         step(places, 0, 5)
         drawn_image(context)
     assert [count for count in moved if count] == [5]
+
+
+def test_the_work_of_a_frame_grows_with_the_shapes_that_move_and_no_faster(monkeypatch):
+    """Four times the shapes moved ask four times the paths for their matrices at most, of the same 64 shapes."""
+    calls = []
+    original = NodePath.transformMatrix
+    monkeypatch.setattr(NodePath, 'transformMatrix', lambda self, *given, **named: calls.append(1) or original(self, *given, **named))
+    with contextlib.ExitStack() as stack:
+        def prepare(moving):
+            children, places = field(64, 8)
+            context = stack.enter_context(scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off'))
+            for _ in range(80):
+                drawn_image(context)
+                if not context.wantsMoreFrames():
+                    break
+            frame = [0]
+
+            def run():
+                calls.clear()
+                frame[0] += 1
+                step(places, frame[0], moving)
+                drawn_image(context)
+                return len(calls)
+            return run
+
+        found = check_scaling(prepare, n=4, most=4.6, measure='count')
+    assert found.costs[0] > 0
