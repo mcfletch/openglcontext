@@ -134,6 +134,9 @@ Features
     stone and brushed metals made with NumPy, and geometry that wears them by
     the metre
 
+  - :doc:`Facades and rooms <facades>`: building faces as geometry with depth, a
+    lit room behind each lit window, balconies, fire escapes and roof plant
+
   - :ref:`HDR backgrounds <environment-lighting>`: a Radiance ``.hdr`` or
     OpenEXR ``.exr`` panorama drawn as the sky, tone-mapped with the scene and reflected by
     metallic surfaces
@@ -327,6 +330,7 @@ Documentation
    renderpasses
    pbr
    surfaces
+   facades
    ubershader
    glslversions
    shadows
