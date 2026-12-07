@@ -46,7 +46,7 @@ static const int SCREEN_STEPS = 24;
 
 // What the pass is asked for, beside the camera's and the frame's blocks.
 struct GiView {
-    // x: the rays a pixel, y: the intensity, z: the side of a cell of the cache in metres
+    // x: the rays a pixel, y: the intensity, z: the side of a cell of the cache in metres, w: 1 where the emission of what a ray hits is light
     float4 params;
     // xyz: the first cell of the window of the cache, w: 1 where the cache of the frame before can be read
     float4 window;
@@ -171,10 +171,13 @@ float3 radiance_along(float3 origin, float3 direction, float width_base, float w
     from_back = !query.CommittedTriangleFrontFace();
     float3 position = origin + direction * distance;
     float3 colour;
-    if (use_history && drawn_before(position, colour)) return colour;
+    // The colour a hit had on the screen holds its emission, which is not light where lamps give it.
+    bool counted = gi_view.params.w > 0.5;
+    if (use_history && counted && drawn_before(position, colour)) return colour;
     Hit hit = build_hit(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
                         query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), direction);
     ambient_share = 0.0;
+    emitted_share = counted ? 1.0 : 0.0;
     float3 direct = shade_hit(hit, position, direction, width_base + distance * width_slope);
     // The probes are read a little off the surface, as a surface is lit a little off its own.
     return direct + hit_diffuse * cache_irradiance(position + hit.normal * (0.3 * gi_view.params.z), hit.normal);
@@ -211,7 +214,7 @@ float4 trace_fragment(Screen input) : SV_Target {
         float3 direction = cosine_direction(n, u);
         if (dot(direction, flat_normal) <= 0.0) direction = reflect(direction, flat_normal);
         float3 light;
-        if (!screen_hit(start, direction, light)) {
+        if (gi_view.params.w < 0.5 || !screen_hit(start, direction, light)) {
             float distance;
             bool from_back;
             // The footprint widens with the distance from the camera, by the angle of a pixel.

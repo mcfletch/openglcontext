@@ -5765,7 +5765,8 @@ class WebGPUPass:
                 int(renderoptions.option_number(context, 'rayTracedGIRays')),
                 float(renderoptions.option_number(context, 'rayTracedGIRange')),
                 float(renderoptions.option_number(context, 'rayTracedGIIntensity')), number,
-                cell=float(renderoptions.option_number(context, 'rayTracedGICell')))
+                cell=float(renderoptions.option_number(context, 'rayTracedGICell')),
+                emission=not renderoptions.flag(context, 'emissiveLights', False))
         elif self._traced_bounce is not None:
             self._traced_bounce.release()
             self._traced_bounce = None

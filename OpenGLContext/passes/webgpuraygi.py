@@ -60,16 +60,17 @@ _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | Te
 
 
 def gi_block(rays: int, intensity: float, cell: float = DEFAULT_CELL, window: Optional[np.ndarray] = None,
-             before: Optional[np.ndarray] = None, blend: float = CACHE_BLEND) -> bytes:
+             before: Optional[np.ndarray] = None, blend: float = CACHE_BLEND, emission: bool = True) -> bytes:
     """The ``GiView`` block: ``rays`` a traced pixel (1 to :data:`MAX_RAYS`), the ``intensity`` of what they gather and the ``cell`` of the cache.
 
     ``window`` is the first cell of the cache's window, ``before`` the first cell of the window a frame ago where the cache of that frame
-    can be read and None where it cannot, and ``blend`` the weight of a new sample of a probe.
+    can be read and None where it cannot, ``blend`` the weight of a new sample of a probe and ``emission`` whether the emission of what a ray
+    hits is light: it is not where lamps give it, and then the frame's colour is not read for a hit either, since it holds the emission.
     """
     first = np.zeros(3) if window is None else np.asarray(window, dtype=np.float64)
     last = np.zeros(3) if before is None else np.asarray(before, dtype=np.float64)
     return np.array([
-        (min(max(int(rays), 1), MAX_RAYS), intensity, cell, 0.0),
+        (min(max(int(rays), 1), MAX_RAYS), intensity, cell, 1.0 if emission else 0.0),
         (*first, 0.0 if before is None else 1.0),
         (*last, blend),
         (*CACHE_CELLS, 0.0)], np.float32).tobytes()
@@ -140,14 +141,15 @@ class WebGPURayGI:
     def apply(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
               model_view: np.ndarray, unjittered: np.ndarray, traced: TracedFrame, complete: bool = True, rays: int = 1, reach: float = DEFAULT_RANGE,
               intensity: float = 1.0, number: int = 0, ambient_diffuse: Optional[Texture] = None,
-              cell: float = DEFAULT_CELL) -> tuple[Texture, Texture]:
+              cell: float = DEFAULT_CELL, emission: bool = True) -> tuple[Texture, Texture]:
         """Record the bounce light: ``scene`` with it traced, and the image-based diffuse light it leaves uncovered.
 
         ``projection`` is what the frame was drawn with and ``model_view`` and ``unjittered`` the camera's world-to-eye and projection
         matrices, in the row-vector convention, without jitter.  ``traced`` is what the rays are traced with and ``complete`` whether the ray
         scene holds everything the frame places: while it does not, what a hit is lit by is wrong (a light's shadow rays pass through what is
         yet to be built), and the frame is left as it was with nothing accumulated.  ``rays`` is the number a
-        traced pixel sends, ``reach`` how far in metres a ray looks for a surface, and ``intensity`` multiplies the light they gather.
+        traced pixel sends, ``reach`` how far in metres a ray looks for a surface, ``intensity`` multiplies the light they gather, ``cell`` is the side in metres of a cell of the cache of the light that reaches
+        the surfaces they hit, and ``emission`` whether the emission of what a ray hits counts as light (:func:`gi_block`).
         ``ambient_diffuse`` is the diffuse light to replace where it is not the G-buffer's.  Both textures answered are valid until the next call.
         """
         if not complete:
@@ -171,7 +173,7 @@ class WebGPURayGI:
         self._frame.write(traced.frame_block)
         window = cache_window(model_view, cell)
         readable = self._window is not None and self._cell == cell
-        self._gi.write(gi_block(rays, intensity, cell, window, self._window if readable else None))
+        self._gi.write(gi_block(rays, intensity, cell, window, self._window if readable else None, emission=emission))
         key = (traced.rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones)
         if self._group is None or self._group[0] != key:
             entries = [*hit_bindings(traced, self._camera, self._frame, self._sampler), BufferBinding(len(LAYOUT), self._gi, size=GI_BYTES)]
