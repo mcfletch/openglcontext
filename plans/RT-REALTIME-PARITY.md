@@ -173,12 +173,12 @@ Foliage in the ray scene and a park to show it, 2026-12-07 (`oglc-garden`, `docs
 - Instanced tree meshes (`InstancedMeshLOD`) stand in the ray scene as proxy meshes of their near set (`NodeDrawer.ray_proxies`) and are left out of a traced frame's shadow maps.
 - A translucent leaf (`diffuseTransmission`) is shadowed from the side the light arrives from, in the lit pass and the shadow mask (`RayShadows.casting.z`), and a bounce or reflection ray that meets one from the shaded side finds it lit through.
 - Wind: `scenegraph/vegetation/wind.py` turns groups about pivots in the weather's wind (`WindSway`); the rays meet the groups where they are drawn. No vertex-stage wind: leaves do not flutter, and grass,
-  flowers, shrubs and the vegetation layers' vertex stages do not sway. The 122 groups of the garden cost 8 ms of CPU a frame.
-- With the leaves in the ray scene the traced bounce light in three views of the garden is within 2 to 5 levels of 255 of the reference path trace (256 by 144, `tests/unit/test_showcase_garden.py`);
-  the flat ambient light is 35 to 53 levels off.
-- Cost at 4K from 1080p: the walk 44.8 ms a frame (22 frames a second) with every option, 29.7 without the bounce light, 27.2 without the alpha test, 24.2 with neither the rays nor the bounce light;
+  flowers, shrubs and the vegetation layers' vertex stages do not sway. The 122 groups of the garden cost 11 ms of CPU a frame.
+- With the leaves in the ray scene the traced bounce light in three views of the garden is within 2.3 to 5.5 levels of 255 of the reference path trace at 1920 by 1080 (the test holds 8 at 256 by 144);
+  the flat ambient light is 48 to 70 levels off.
+- Cost at 4K from 1080p: the walk 41.2 ms a frame (24 frames a second) with every option, 29.7 without the bounce light, 27.2 without the alpha test, 24.2 with neither the rays nor the bounce light;
   the town walk is unchanged (73.9 frames a second against 74.0).
-- Open: the alpha test is 17.6 ms of the garden walk, 6.5 of it the bounce light's rays; an opacity micromap, a coverage atlas read without the table of textures or a lower rate for the bounce rays would be the levers.
+- Open: the alpha test is 14.0 ms of the garden walk, 6.5 of the card's time the bounce light's rays; an opacity micromap, a coverage atlas read without the table of textures or a lower rate for the bounce rays would be the levers.
   A reference frame of 1920 by 1080 and one of 3840 by 2160 with 16 rays a pixel lost the device on this card, whose cause was not found; the stills use `--gi-rays 4`. Vertex-stage wind and proxies for ground cover are not built.
   The sway's CPU cost scales with the groups moved, and each frame that moves any rebuilds the ray scene's top level.
 
