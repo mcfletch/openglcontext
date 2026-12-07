@@ -28,7 +28,7 @@ try:
     import opengl_render_core as _native
 except ImportError:
     _native = None
-#: The native loop (``native/render_core``) that lists the lights of each tile, None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``.
+#: The native loop (``native/render_core``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``tile_lists`` has none to list the lights of each tile with.
 NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
 
 __all__ = ['CUTOFF', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows',
@@ -258,8 +258,9 @@ def bin_rows(rows: np.ndarray, clip: np.ndarray, area: tuple[float, float, float
     ranked, wide, high, sizes = ranked[fits], wide[fits], high[fits], sizes[fits]
     if len(ranked) == 0:
         return LightTiles(grid, empty.words, dropped)
-    if NATIVE is not None:
-        return LightTiles(grid, NATIVE.tile_lists(
+    native_lists = getattr(NATIVE, 'tile_lists', None)
+    if native_lists is not None:
+        return LightTiles(grid, native_lists(
             np.ascontiguousarray(rects[ranked], dtype=np.int64), np.ascontiguousarray(ranked, dtype=np.uint32), grid[0], tiles), dropped)
     # A light covers a rectangle of tiles: a run of consecutive tiles for each row of it.  The runs are made light by light in rank
     # order, so a stable sort of the tiles of every run keeps each tile's lights in rank order; a 16-bit key is sorted by radix.

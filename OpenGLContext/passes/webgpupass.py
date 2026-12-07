@@ -1305,6 +1305,9 @@ class WebGPUPass:
         self._pool: Optional[webgpumeshpool.DeviceMeshPool] = None
         #: The static pooled shapes held as columns, and those the last ``shape_draws`` drew from them with their runs' draws.
         self._store = webgpustore.StaticStore()
+        #: The nodes bound to the context, and the walk they were found by.
+        self._bound: weakref.WeakSet[Any] = weakref.WeakSet()
+        self._bound_at: Optional[tuple[int, int]] = None
         #: The frame the store was last told began, and the settled walk the last view's entries were found by.
         self._store_frame = -1
         self._stored_snapshot: Optional[_Settled] = None
@@ -2121,6 +2124,7 @@ class WebGPUPass:
         quality.use(*quality.chosen(context))
         nodes = self._nodes = scene.renderedChildren() if scene is not None else context.renderedChildren()
         walked = self._scene_walk.walked(nodes)
+        self.bind_nodes()
         self.stats.reset()
         self._states.reset()
         self._zone_states.reset()
@@ -2178,6 +2182,17 @@ class WebGPUPass:
                 paths.extend(found)
             planned.pick_paths = paths
         return planned
+
+    def bind_nodes(self) -> None:
+        """Bind the nodes of the scene that are bound to the context that draws them (a TimeSensor that polls the clock, a KeySensor) once each, where the walk was made again."""
+        found = self._scene_walk.generation
+        if found == self._bound_at:
+            return
+        self._bound_at = found
+        for node in self._scene_walk.bindable:
+            if node not in self._bound:
+                self._bound.add(node)
+                node.bind(self.context)
 
     def plan_generated(self, context: Any, scene: Any, walked: Any, parts: Optional[list[webgpuparts.Part]] = None) -> list['_Planned']:
         """The plans of the generated textures the last frame asked for: six faces of a cube, or a picture, each.

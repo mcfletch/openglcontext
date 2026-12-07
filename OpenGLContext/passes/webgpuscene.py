@@ -1202,6 +1202,8 @@ class _Structure:
     candidates: list[tuple[Any, Any, Optional[str]]]
     #: Each node that chooses its rendered children, with the children it had.
     dynamic: list[tuple[Any, tuple]]
+    #: The nodes that are bound to the context that draws them (a TimeSensor, a KeySensor), in walk order.
+    bindable: list[Any] = field(default_factory=list)
 
     def current(self) -> bool:
         """Whether every node that chooses its children still chooses the ones it had."""
@@ -1219,6 +1221,7 @@ def _structure(nodes: Iterable[Any], paths: dict) -> _Structure:
     fixed = Walked()
     candidates: list[tuple[Any, Any, Optional[str]]] = []
     dynamic: list[tuple[Any, tuple]] = []
+    bindable: list[Any] = []
     root = paths.get('root')
     if root is None:    # an empty path is false, so not `or`
         root = nodepath.NodePath([])
@@ -1231,6 +1234,8 @@ def _structure(nodes: Iterable[Any], paths: dict) -> _Structure:
         if cls not in kinds:
             kinds[cls] = _kind_of(cls)
         name = kinds[cls]
+        if hasattr(node, 'bind'):
+            bindable.append(node)
         if hasattr(node, 'geometry'):
             candidates.append((node, path, name))
         elif name == 'lights':
@@ -1239,7 +1244,7 @@ def _structure(nodes: Iterable[Any], paths: dict) -> _Structure:
             getattr(fixed, name).append((node, path) if name in _WITH_NODE else path)
     paths.clear()
     paths.update(fresh)
-    return _Structure(fixed, candidates, dynamic)
+    return _Structure(fixed, candidates, dynamic, bindable)
 
 
 def _resolve(structure: _Structure) -> Walked:
@@ -1324,6 +1329,11 @@ class SceneWalk:
     def generation(self) -> tuple[int, int]:
         """What counts the walk's structure: the changes to the scene's structure, and how many times the walk was made again."""
         return self._watch.generation, self._rebuilds
+
+    @property
+    def bindable(self) -> list[Any]:
+        """The nodes of the last walk that are bound to the context that draws them."""
+        return [] if self._structure is None else self._structure.bindable
 
     def walked(self, nodes: Iterable[Any]) -> Walked:
         """The :class:`Walked` of ``nodes``, a set of lists of its own for the caller to change."""
