@@ -895,3 +895,23 @@ def test_buffers_written_while_in_flight_are_barriered_only_where_one_is_written
     assert len(barriers) == started + 1
     device.timeline.wait_all()
     assert [bytes(each.read(64))[0] for each in buffers] == [1, 9, 3]
+
+
+def test_a_render_pass_makes_its_barriers_in_one_call_at_each_end(device, monkeypatch):
+    """The earlier writes and the layouts of the attachments are one call before the pass, and the layouts back are one after it."""
+    calls = []
+    original = vulkan_device.vk.vkCmdPipelineBarrier
+    monkeypatch.setattr(vulkan_device.vk, 'vkCmdPipelineBarrier', lambda *given: calls.append(given) or original(*given))
+    color = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+    extra = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+    depth = device.create_texture(8, 8, TextureFormat.DEPTH24, TextureUsage.RENDER)
+    frame = device.begin_frame()
+    calls.clear()
+    with frame.render_pass(color, depth, extra_colors=[extra]):
+        inside = len(calls)
+    made = list(calls)
+    device.submit(frame)
+    assert inside == 1 and len(made) == 2
+    before, after = made
+    assert before[4] == 1 and before[8] >= 2 and after[4] == 0 and after[8] == before[8]
+    assert device.read_texture(color).shape == (8, 8, 4)
