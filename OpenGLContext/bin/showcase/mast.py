@@ -54,7 +54,7 @@ def lattice_mast(at: tuple[float, float, float], height: float, base: float, top
 
     def corner(level: float, half: float, sx: float, sz: float) -> np.ndarray:
         x, z = sx * half, sz * half
-        return origin + np.array([x * cos + z * sin, level, -x * sin + z * cos])
+        return np.asarray(origin + np.array([x * cos + z * sin, level, -x * sin + z * cos]))
 
     # panels get shorter toward the head, as the mast narrows
     fractions = np.linspace(0.0, 1.0, panels + 1) ** 1.15

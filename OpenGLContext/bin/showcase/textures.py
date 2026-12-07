@@ -7,7 +7,7 @@ made for the place it lies: stains, tyre marks, cracks and repairs are drawn int
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -19,13 +19,18 @@ __all__ = ['asphalt_road', 'concrete_apron', 'concrete_plain', 'grimy_wall', 'pa
            'tyre_rubber']
 
 
-def _mask(size: tuple[int, int], draw, blur: float = 0.0) -> np.ndarray:
+def _mask(size: tuple[int, int], draw: Callable[[ImageDraw.ImageDraw], None], blur: float = 0.0) -> np.ndarray:
     """A float mask of ``size`` (width, height) painted by ``draw(ImageDraw)``, blurred by ``blur`` pixels."""
     image = Image.new('L', size, 0)
     draw(ImageDraw.Draw(image))
     if blur > 0.0:
         image = image.filter(ImageFilter.GaussianBlur(blur))
     return np.asarray(image, 'f4') / 255.0
+
+
+def _rectangle(size: tuple[int, int], box: tuple[float, float, float, float], blur: float = 1.0) -> np.ndarray:
+    """A float mask of ``size`` (width, height) that is 1 inside ``box`` (x0, y0, x1, y1), blurred by ``blur`` pixels."""
+    return _mask(size, lambda draw: draw.rectangle(box, fill=255), blur)
 
 
 def _grain(shape: tuple[int, int], cells: int, seed: int, octaves: int = 4) -> np.ndarray:
@@ -133,7 +138,7 @@ def concrete_apron(extent: tuple[float, float] = (8.0, 8.0), px_per_m: float = 1
             start = (rng.random() * width, rng.random() * height)
             trunk = _walk(rng, start, int(40 + rng.random() * 60), 0.05 * metre, 0.5)
             draw.line(trunk, fill=255, width=max(1, int(0.012 * metre)))
-            for branch in range(3):
+            for _ in range(3):
                 at = trunk[int(rng.random() * len(trunk))]
                 draw.line(_walk(rng, at, int(8 + rng.random() * 18), 0.04 * metre, 0.6), fill=200, width=max(1, int(0.008 * metre)))
     crack = _mask((width, height), cracking, blur=0.8)
@@ -145,11 +150,9 @@ def concrete_apron(extent: tuple[float, float] = (8.0, 8.0), px_per_m: float = 1
         pw, ph = (0.9 + rng.random()) * metre, (0.6 + rng.random() * 0.8) * metre
         x0, y0 = rng.random() * (width - pw), rng.random() * (height - ph)
 
-        def box(draw: ImageDraw.ImageDraw) -> None:
-            draw.rectangle((x0, y0, x0 + pw, y0 + ph), fill=255)
-        inside = _mask((width, height), box, blur=1.0)
-        outline = np.clip(inside - _mask((width, height), lambda d: d.rectangle((x0 + 0.03 * metre, y0 + 0.03 * metre,
-                                                                                  x0 + pw - 0.03 * metre, y0 + ph - 0.03 * metre), fill=255), blur=1.0), 0.0, 1.0)
+        inside = _rectangle((width, height), (x0, y0, x0 + pw, y0 + ph))
+        inset = 0.03 * metre
+        outline = np.clip(inside - _rectangle((width, height), (x0 + inset, y0 + inset, x0 + pw - inset, y0 + ph - inset)), 0.0, 1.0)
         base = base * (1.0 + 0.1 * inside[..., None]) * (1.0 - 0.7 * outline[..., None])
         relief = relief + 0.08 * inside - 0.3 * outline
         roughness = roughness + 0.03 * inside
@@ -205,8 +208,8 @@ def asphalt_road(length: float = 32.0, width: float = 9.0, px_per_m: float = 64.
     for _ in range(3):
         pw, ph = (1.2 + rng.random() * 2.0) * metre, (0.8 + rng.random()) * metre
         px, py = rng.random() * (w - pw), rng.random() * (h - ph)
-        inside = _mask((w, h), lambda d: d.rectangle((px, py, px + pw, py + ph), fill=255), blur=1.0)
-        edge = np.clip(inside - _mask((w, h), lambda d: d.rectangle((px + 3, py + 3, px + pw - 3, py + ph - 3), fill=255), blur=1.0), 0, 1)
+        inside = _rectangle((w, h), (px, py, px + pw, py + ph))
+        edge = np.clip(inside - _rectangle((w, h), (px + 3, py + 3, px + pw - 3, py + ph - 3)), 0, 1)
         base = base * (1.0 - 0.18 * inside[..., None]) * (1.0 - 0.5 * edge[..., None])
         roughness = roughness - 0.06 * inside - 0.3 * edge
 
@@ -223,7 +226,7 @@ def asphalt_road(length: float = 32.0, width: float = 9.0, px_per_m: float = 64.
         bars = ((ys % 0.9) < 0.45)[:, None] & (ys > 0.6)[:, None] & (ys < width - 0.6)[:, None]
         paint = np.maximum(paint, (bars & in_cross).astype('f4') * 0.95)
     for ax, ay in arrows:
-        def shaft(draw: ImageDraw.ImageDraw, ax=ax, ay=ay) -> None:
+        def shaft(draw: ImageDraw.ImageDraw, ax: float = ax, ay: float = ay) -> None:
             cx, cy = (ax - x0) * metre, ay * metre
             draw.rectangle((cx - 0.9 * metre, cy - 0.11 * metre, cx + 0.5 * metre, cy + 0.11 * metre), fill=255)
             draw.polygon([(cx + 0.5 * metre, cy - 0.45 * metre), (cx + 1.5 * metre, cy), (cx + 0.5 * metre, cy + 0.45 * metre)], fill=255)
@@ -396,7 +399,7 @@ def tyre_rubber(size: tuple[int, int] = (2048, 512), names: Sequence[str] = ('TA
     small = ImageFont.truetype(path, int(height * 0.052))
 
     def words(draw: ImageDraw.ImageDraw) -> None:
-        for side, (centre, flip) in enumerate(((0.2, False), (0.8, True))):
+        for side, centre in enumerate((0.2, 0.8)):
             for column in range(2):
                 cx = width * (column + 0.5) / 2.0 + side * width * 0.1
                 draw.text((cx, height * centre), names[0], fill=255, font=big, anchor='mm')

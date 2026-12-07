@@ -75,7 +75,7 @@ class Showcase:
         self.moon = basenodes.DirectionalLight(direction=(0.35, -0.5, -0.8), color=(0.45, 0.5, 0.95), intensity=0.55, shadows=False)
         self.children: list[Any] = [
             basenodes.NavigationInfo(headlight=False, type=['WALK', 'ANY'], speed=3.0, avatarSize=[0.4, 1.7, 0.5]),
-            basenodes.Viewpoint(position=(-30.0, 12.5, 30.0), orientation=(0.0, 1.0, 0.0, -0.62), description='crane'),
+            self.viewpoint('hero', 0.0),
             self.sky, self.moon, self.weather, self.fog]
         self.ground = ground.Ground(self.m, detail)
         self.station = station.Station(self.m, detail)
@@ -90,6 +90,18 @@ class Showcase:
                 if tuple(light.attenuation) == (1.0, 0.0, 0.0):
                     light.attenuation = (0.0, 0.0, 1.0)
                     light.intensity = float(light.intensity) * 1.0
+
+    @staticmethod
+    def viewpoint(name: str, seconds: float = 0.0) -> Any:
+        """A ``Viewpoint`` at the eye of the camera path ``name`` at ``seconds``, facing what the path looks at."""
+        from OpenGLContext import quaternion  # noqa: PLC0415 only the viewpoint needs it
+        from OpenGLContext.bin.showcase.main import path_file  # noqa: PLC0415 the path files are the command's
+        from OpenGLContext.viewer.camerapath import CameraPath  # noqa: PLC0415 only the viewpoint needs it
+
+        eye, yaw, pitch = CameraPath.read(path_file(name)).pose_at(seconds)
+        turn = quaternion.fromXYZR(0, 1, 0, yaw) * quaternion.fromXYZR(1, 0, 0, pitch)
+        x, y, z, angle = turn.XYZR()
+        return basenodes.Viewpoint(position=tuple(float(v) for v in eye), orientation=(float(x), float(y), float(z), float(angle)), description=name)
 
     # -- the sky -----------------------------------------------------------------
     def _panorama(self, step: int) -> Any:

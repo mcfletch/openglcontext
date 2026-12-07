@@ -63,7 +63,11 @@ def tower_geometry(tower: Tower) -> tuple[Geometry, Geometry]:
     hw, hd, h = tower.width / 2.0, tower.depth / 2.0, tower.height
     corners = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)]
     normals = [(0, 0, -1), (1, 0, 0), (0, 0, 1), (-1, 0, 0)]
-    positions, norms, uvs, tangents, indices = [], [], [], [], []
+    positions: list[list[float]] = []
+    norms: list[tuple[int, int, int]] = []
+    uvs: list[list[int]] = []
+    tangents: list[list[float]] = []
+    indices: list[int] = []
     for i in range(4):
         (ax, az), (bx, bz) = corners[i], corners[(i + 1) % 4]
         base = len(positions)

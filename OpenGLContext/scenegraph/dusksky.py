@@ -90,9 +90,9 @@ def dusk_panorama(width: int = 2048, *, night: float = 0.0, sun_azimuth: float =
         rng = np.random.default_rng(seed)
         count = int(width * height * 0.0009)
         rows, columns = rng.integers(0, height, count), rng.integers(0, width, count)
-        brightness = rng.random(count) ** 4 * 1.6 * night
+        glint = rng.random(count) ** 4 * 1.6 * night
         seen = (elevation[rows, columns] > 0.02) * (1.0 - density[rows, columns])
-        sky[rows, columns] += (brightness * seen)[:, None] * np.array([0.95, 0.97, 1.1])
+        sky[rows, columns] += (glint * seen)[:, None] * np.array([0.95, 0.97, 1.1])
 
     # below the horizon: the haze colour, darkening downward
     ground = (low * 0.45)[0] if low.ndim > 1 else low * 0.45

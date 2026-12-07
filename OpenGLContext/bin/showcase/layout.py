@@ -43,7 +43,7 @@ def road_height(z: float) -> float:
     middle = (KERB_NEAR + KERB_FAR) / 2.0
     half = (KERB_FAR - KERB_NEAR) / 2.0
     share = 1.0 - min(abs(z - middle) / half, 1.0)
-    return ROAD_FLOOR + CROWN * share ** 1.5
+    return float(ROAD_FLOOR + CROWN * share ** 1.5)
 
 
 def driveway_at(x: float) -> bool:
