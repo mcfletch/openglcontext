@@ -103,7 +103,7 @@ def motorbike(colour: str = '#a82020') -> kit.Asset:
             builder.add('chrome', kit.bar((sx * 0.3, 1.05, -0.4), (sx * 0.32, 1.22, -0.36), 0.006, 5, 0.2))
             builder.add('chrome', kit.sphere((0.04, 0.03, 0.015), 8), matrix=kit.trs((sx * 0.32, 1.24, -0.36)))
         builder.add('chrome', kit.cylinder(0.11, 0.1, 20, 0.1, 0.3, True, y0=0.0, bevel=0.012), matrix=kit.trs((0.0, 0.95, -0.46), (1, 0, 0, -math.pi / 2)))
-        builder.add('lens:#fff4d2:6', kit.sphere((0.095, 0.095, 0.03), 16), matrix=kit.trs((0.0, 0.95, -0.572)))
+        builder.add('lens:#fff4d2:2.5', kit.sphere((0.085, 0.085, 0.03), 16), matrix=kit.trs((0.0, 0.95, -0.572)))
         # fenders, exhaust and rear suspension
         builder.add(paint, kit.box((0.14, 0.012, 0.42), 0.005, 0.3), matrix=kit.trs((0.0, 0.42, -0.6), (1, 0, 0, -0.35)))
         builder.add('chrome', kit.tube(np.array([(0.12, 0.28, 0.22), (0.14, 0.2, 0.4), (0.15, 0.24, 0.8)]), 0.028, 10, 0.3))

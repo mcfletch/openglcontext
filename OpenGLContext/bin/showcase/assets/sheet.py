@@ -82,7 +82,7 @@ def dusk_panorama(height: int = 64, width: int = 256, strength: float = 1.0) -> 
     rows = np.linspace(0.0, 1.0, height)
     zenith = np.array([0.03, 0.025, 0.12])
     mid = np.array([0.35, 0.12, 0.3])
-    horizon = np.array([2.0, 0.65, 0.65])
+    horizon = np.array([1.1, 0.42, 0.5])
     ground = np.array([0.03, 0.025, 0.035])
     colours = np.empty((height, 3))
     for index, v in enumerate(rows):
@@ -97,7 +97,7 @@ def dusk_panorama(height: int = 64, width: int = 256, strength: float = 1.0) -> 
 def family_expression(name: str) -> str:
     """The expression a ``--family`` stands for, a list of one of everything in it."""
     families = {
-        'cars': "[cars.car(kind, paint=colour) for kind, colour in (('lowrider', '#8a1c2b'), ('suv', '#35405a'), ('pickup', '#c9c4b8'), ('sedan', '#1c5a43'), ('police', '#16181d'))]",
+        'cars': "[cars.car(kind, paint=colour) for kind, colour in (('lowrider', '#a3123f'), ('suv', '#1f4f9a'), ('pickup', '#d97a1c'), ('sedan', '#0f6b5a'), ('police', '#16181d'))]",
         'vegetation': "[vegetation.palm(1), vegetation.palm(2, 7.0), vegetation.tree(3), vegetation.shrub(4, 1.2), vegetation.hedge(4.0), vegetation.grass_edge(3.0)]",
         'people': "[people.pedestrian(i, pose) for i, pose in enumerate(('stand', 'walk', 'sit', 'wait', 'phone'))] + [people.dog(1), people.cyclist(), people.rider()]",
         'props': "[props.gas_pump(1), props.trash_can(), props.traffic_cone(), props.tyre_stack(4), props.bollard(), props.bench(), props.vending_machine(), props.newspaper_box(), props.fire_hydrant()]",
@@ -133,7 +133,7 @@ def _wanted_assets(expression: str) -> list[Any]:
 def render_sheet(assets: Sequence[Any], output: str, *, shot_size: tuple[int, int] = SHOT_SIZE, sky: float = 0.3,
                  software: bool = True, settle: int = 8, ground: str = 'ground.neutral', repeat: float = 2.0,
                  sun: float = 1.0, only: Optional[str] = None, views: Sequence[Shot] = (),
-                 focus: Optional[int] = None) -> list[str]:
+                 focus: Optional[int] = None, foci: Sequence[int] = (), rays: bool = True, arrange: bool = True) -> list[str]:
     """Render ``assets`` side by side from the three cameras into the PNG ``output``; the names of the shots, in order."""
     from PIL import Image
 
@@ -143,13 +143,22 @@ def render_sheet(assets: Sequence[Any], output: str, *, shot_size: tuple[int, in
     from OpenGLContext.testing.scenes import drawn_image, scene_context
 
     offsets, low, high = layout(assets)
+    if not arrange:
+        offsets = [(0.0, 0.0)] * len(assets)
     placed = []
     for asset, (x, z) in zip(assets, offsets):
         asset.translation = (x + float(asset.translation[0]), float(asset.translation[1]), z + float(asset.translation[2]))
         placed.append(asset)
     if focus is not None:
         low, high = assets[focus].bounds[0] + np.asarray(assets[focus].translation, 'd'), assets[focus].bounds[1] + np.asarray(assets[focus].translation, 'd')
-    shots = list(views) if views else shots_for(low, high)
+    if foci:
+        shots = []
+        for index in foci:
+            at = np.asarray(assets[index].translation, 'd')
+            shots.append(shots_for(assets[index].bounds[0] + at, assets[index].bounds[1] + at)[0])
+            shots[-1] = Shot('asset%d' % index, shots[-1].eye, shots[-1].target, shots[-1].fov)
+    else:
+        shots = list(views) if views else shots_for(low, high)
     if only:
         shots = [s for s in shots if s.name == only]
     # the ground is a big flat quad on the asphalt material
@@ -176,8 +185,8 @@ def render_sheet(assets: Sequence[Any], output: str, *, shot_size: tuple[int, in
         camera.position = shot.eye
         camera.orientation = camera_orientation(shot.eye, shot.target)
         camera.fieldOfView = shot.fov
-        with scene_context(children, size=shot_size, api='vulkan', software=software, ibl='full', rayTracedShadows=True,
-                           rayTracedReflections=True, rayTracedOcclusion=True, temporalAA='off') as context:
+        with scene_context(children, size=shot_size, api='vulkan', windowsystem='vulkan', software=software, ibl='full', rayTracedShadows=rays,
+                           rayTracedReflections=rays, rayTracedOcclusion=rays, temporalAA='off') as context:
             for _ in range(settle):
                 picture = drawn_image(context)
         pictures.append(picture)
@@ -196,6 +205,10 @@ def parse_view(text: str, number: int = 0) -> Shot:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    # A sheet is drawn offscreen on the software device; with no display named, no toolkit can open a window.
+    for name in ('WAYLAND_DISPLAY', 'DISPLAY'):
+        os.environ.pop(name, None)  # noqa: TID251 the command's own process, before any context is made
+    os.environ.setdefault('EGL_PLATFORM', 'surfaceless')  # noqa: TID251 the command's own process, before any context is made
     parser = argparse.ArgumentParser(prog='showcase-sheet', description=__doc__.split('\n\n')[0] if __doc__ else None)
     parser.add_argument('expression', nargs='?', help='a Python expression giving an asset or a list of them')
     parser.add_argument('--family', choices=('cars', 'vegetation', 'people', 'props', 'street', 'urban', 'signs'))
@@ -206,7 +219,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument('--size', default='1280x720')
     parser.add_argument('--view', action='append', default=[], metavar='EX,EY,EZ:TX,TY,TZ[:FOV]',
                         help='a camera of your own, in place of the three; give it again for more')
+    parser.add_argument('--foci', default='', help='comma-separated indices of a list: one close view of each')
     parser.add_argument('--focus', type=int, help='aim the cameras at this asset of a list, the others stay in the scene')
+    parser.add_argument('--no-rays', action='store_true', help='raster shadows and no traced reflections or occlusion')
     parser.add_argument('--settle', type=int, default=8, help='frames drawn before each shot is kept')
     args = parser.parse_args(argv)
     expression = family_expression(args.family) if args.family else args.expression
@@ -214,7 +229,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.error('give an expression or --family')
     width, height = (int(v) for v in args.size.split('x'))
     render_sheet(_wanted_assets(expression), args.output, shot_size=(width, height), sky=args.sky, sun=args.sun, only=args.only, views=[parse_view(text, n) for n, text in enumerate(args.view)],
-                 settle=args.settle, focus=args.focus)
+                 settle=args.settle, focus=args.focus, rays=not args.no_rays, foci=[int(v) for v in args.foci.split(',') if v])
     return 0
 
 

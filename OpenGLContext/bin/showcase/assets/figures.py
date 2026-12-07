@@ -17,7 +17,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from OpenGLContext import atomicfiles
 from typing import Any, Optional
 
 __all__ = ['FIGURES', 'Figure', 'LICENCES', 'figure_directory', 'figure_path', 'generate', 'main', 'manifest', 'present']
@@ -48,19 +47,19 @@ FIGURES: tuple[Figure, ...] = (
     Figure('woman.elegant', dict(gender=0, age=0.5, weight=0.4, height=0.55, caucasian=0.5, african=0.1, asian=0.4, outfit='female_elegantsuit01',
                                  hair='bob01', shoes='shoes01'), 'a woman in a suit, bobbed hair'),
     Figure('teen.hoodie', dict(gender=1, age=0.27, weight=0.4, height=0.45, caucasian=0.2, african=0.2, asian=0.6, outfit='male_casualsuit05',
-                               hair='short03', shoes='shoes04'), 'a teenager'),
+                               hat='donitz_monk_robe_hood', shoes='shoes04'), 'a teenager in a hood'),
     Figure('man.elder', dict(gender=1, age=0.9, weight=0.55, height=0.4, caucasian=0.8, african=0.1, asian=0.1, outfit='male_casualsuit01',
                              hair='short04', hat='fedora01', shoes='shoes02'), 'an older man in a hat'),
     Figure('woman.sport', dict(gender=0, age=0.35, weight=0.35, height=0.5, muscle=0.6, caucasian=0.3, african=0.3, asian=0.4, outfit='female_sportsuit01',
                                hair='ponytail01', shoes='shoes04'), 'a woman in sports clothes, ponytail'),
     Figure('man.big', dict(gender=1, age=0.45, weight=0.85, height=0.65, caucasian=0.1, african=0.8, asian=0.1, outfit='male_casualsuit06', hair='afro01',
-                           shoes='shoes06'), 'a large man'),
+                           over='punkduck_winter_coat', shoes='shoes06'), 'a large man in a long coat'),
     Figure('woman.coat', dict(gender=0, age=0.6, weight=0.5, height=0.5, caucasian=0.7, african=0.1, asian=0.2, outfit='female_casualsuit01',
                               over='punkduck_winter_coat', hair='bob02', shoes='toigo_ankle_boots_female'), 'a woman in a winter coat'),
     Figure('man.suit', dict(gender=1, age=0.5, weight=0.45, height=0.62, caucasian=0.4, african=0.2, asian=0.4, outfit='male_elegantsuit01', hair='short01',
-                            shoes='shoes01'), 'a man in a suit'),
+                            hat='fedora_cocked', shoes='shoes01'), 'a man in a suit and hat'),
     Figure('woman.dress', dict(gender=0, age=0.4, weight=0.5, height=0.5, caucasian=0.3, african=0.2, asian=0.5, outfit='toigo_keyhole_neck_dress',
-                               hair='braid01', shoes='shoes03'), 'a woman in a dress, a braid'),
+                               hair='braid01', hat='aethelraed_unraed_cloche_hat', shoes='shoes03'), 'a woman in a dress and cloche hat'),
     Figure('man.beanie', dict(gender=1, age=0.38, weight=0.5, height=0.52, caucasian=0.5, african=0.3, asian=0.2, outfit='male_casualsuit02',
                               hat='elvs_slouchy_beanie1', hair='short03', shoes='shoes05'), 'a man in a beanie'),
 )
@@ -128,6 +127,7 @@ def generate(directory: Optional[str] = None, names: Optional[Sequence[str]] = N
             continue
         make(Path(path), dict(figure.values))
         made.append(path)
+    from OpenGLContext import atomicfiles  # noqa: PLC0415 only a write needs it
     atomicfiles.write_bytes(os.path.join(directory, 'manifest.json'), json.dumps(manifest(directory), indent=2).encode('utf-8'))
     return made
 

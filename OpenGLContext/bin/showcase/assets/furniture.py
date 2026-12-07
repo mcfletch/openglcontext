@@ -285,7 +285,7 @@ def dumpster() -> kit.Asset:
     """A steel skip dumpster 2.0 m by 1.2 m: a ribbed body that widens toward the top, two hinged lids with handles, fork pockets and a worn green enamel with rust at its edges."""
     def make() -> kit.Builder:
         builder = kit.Builder('dumpster')
-        green = 'enamel:#27553a:0.95'
+        green = 'enamel:#2d6244:0.45'
         length, depth, height = 2.0, 1.15, 1.2
         rings = []
         for y, w, d in ((0.2, length / 2 - 0.1, depth / 2 - 0.12), (0.4, length / 2 - 0.05, depth / 2 - 0.05), (height, length / 2, depth / 2)):
