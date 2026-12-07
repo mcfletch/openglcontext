@@ -42,7 +42,7 @@ from OpenGLContext.render.device import (
     TextureFormat, TextureUsage,
 )
 
-__all__ = ['cache_window', 'CACHE_BLEND', 'CACHE_CELLS', 'DEFAULT_CELL', 'DEFAULT_FAR', 'DEFAULT_RANGE', 'GI_BYTES', 'LINKS_BLOCK_BYTES', 'MAX_RAYS', 'STRIDES', 'WebGPURayGI', 'gi_block']
+__all__ = ['cache_window', 'CACHE_BLEND', 'CACHE_CELLS', 'DEFAULT_CELL', 'DEFAULT_FAR', 'DEFAULT_RANGE', 'GI_BYTES', 'LINKS_BLOCK_BYTES', 'LINKS_FRAMES', 'MAX_RAYS', 'STRIDES', 'WebGPURayGI', 'gi_block']
 
 #: How far a ray goes before it takes the environment's light, in metres, where the definition names none.
 DEFAULT_RANGE = 30.0
@@ -62,6 +62,8 @@ DEFAULT_CELL = 1.0
 GI_BYTES = 80
 #: The bytes of the block the links pass is given, which it does not read.
 LINKS_BLOCK_BYTES = 16
+#: The frames the links are made again for after the scene changes.
+LINKS_FRAMES = 3
 
 _GI_LAYOUT = (*LAYOUT, BindingLayout(len(LAYOUT), BindingKind.UNIFORM, ShaderStages.FRAGMENT))
 _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
@@ -104,9 +106,10 @@ class WebGPURayGI:
         self._hizs = (WebGPUHiZ(device), WebGPUHiZ(device))
         self._hiz_index = 0
         rgba = TextureFormat.RGBA16_FLOAT
-        inputs = (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR, COLOUR, COLOUR)
+        inputs = (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR, COLOUR, COLOUR, COLOUR)
         self._trace = ScreenPass(device, 'rt_gi', 'trace_fragment', (rgba,), inputs, BLOCK_BYTES, filter='linear', further=_GI_LAYOUT)
         self._cache_pass = ScreenPass(device, 'rt_gi', 'cache_fragment', (rgba,), inputs, BLOCK_BYTES, filter='linear', further=_GI_LAYOUT)
+        self._lights_pass = ScreenPass(device, 'rt_gi', 'lights_fragment', (rgba,), inputs, BLOCK_BYTES, filter='linear', further=_GI_LAYOUT)
         self._links_pass = ScreenPass(device, 'rt_gi_links', 'links_fragment', (TextureFormat.R8_UNORM,), (), LINKS_BLOCK_BYTES, further=_GI_LAYOUT)
         self._filter = RayFilter(device, 'rt_gi_resolve', STRIDES, guided=True)
         self._guide_pass = ScreenPass(device, 'rt_gi_guide', 'guide_fragment', (rgba,), (DEPTH, COLOUR, COLOUR), RESOLVE_BYTES)
@@ -122,13 +125,18 @@ class WebGPURayGI:
         #: The cache's atlas of this frame and of the frame before, the first cell of the window the last frame wrote, and the cell's side.
         self._atlas: list[Texture] = []
         self._links: Optional[Texture] = None
+        self._light_cells: Optional[Texture] = None
         self._atlas_write = 0
         self._window: Optional[np.ndarray] = None
         self._cell: Optional[float] = None
         #: The frames the cache has been written, which set how much a new sample weighs.
         self._cache_age = 0
         self._cache_group: Optional[tuple[tuple[object, ...], BindGroup]] = None
+        #: The scene the links were last made for.
+        self._links_serial = -1
+        self._links_frames = 0
         self._links_group: Optional[tuple[tuple[object, ...], BindGroup]] = None
+        self._lights_group: Optional[tuple[tuple[object, ...], BindGroup]] = None
 
     @property
     def converging(self) -> int:
@@ -153,6 +161,8 @@ class WebGPURayGI:
             nx, ny, nz = CACHE_CELLS
             self._atlas = [self._device.create_texture(6 * nx, nz * ny, TextureFormat.RGBA16_FLOAT, _USAGE) for _ in range(2)]
             self._links = self._device.create_texture(6 * nx, nz * ny, TextureFormat.R8_UNORM, _USAGE)
+            self._light_cells = self._device.create_texture(nx, nz * ny, TextureFormat.RGBA16_FLOAT, _USAGE)
+            self._lights_pass.release()
             self._cache_pass.release()
             self._links_pass.release()
             self._cache_group = None
@@ -204,13 +214,23 @@ class WebGPURayGI:
             self._group = (key, self._trace.group(entries))
             self._cache_group = (key, self._cache_pass.group(entries))
             self._links_group = (key, self._links_pass.group(entries))
+            self._lights_group = (key, self._lights_pass.group(entries))
         assert self._cache_group is not None
         before, written = self._atlas[1 - self._atlas_write], self._atlas[self._atlas_write]
         assert self._links is not None and self._links_group is not None
-        self._links_pass.run(frame, (self._links,), bytes(LINKS_BLOCK_BYTES), (), clear=(0.0,) * 4, further=self._links_group[1])
+        # What each probe sees of its neighbours changes with the scene, which a frame traces against a frame after it changes, and with the
+        # cells the window takes in.
+        if not readable or traced.rays.serial != self._links_serial:
+            self._links_serial, self._links_frames = traced.rays.serial, LINKS_FRAMES
+        assert self._light_cells is not None and self._lights_group is not None
+        if not np.array_equal(window, self._window) or self._links_frames > 0:
+            self._links_pass.run(frame, (self._links,), bytes(LINKS_BLOCK_BYTES), (), clear=(0.0,) * 4, further=self._links_group[1])
+        self._links_frames = max(self._links_frames - 1, 0)
         common = (depth, gbuffer.normal, gbuffer.surface, pyramid, previous_colour, previous_depth)
-        self._cache_pass.run(frame, (written,), packed, (*common, before, self._links), clear=(0.0,) * 4, further=self._cache_group[1])
-        self._trace.run(frame, (target,), packed, (*common, written, self._links), clear=(0.0,) * 4, further=self._group[1])
+        # Which of the frame's lights count in each cell, for the lights the hits are lit by.
+        self._lights_pass.run(frame, (self._light_cells,), packed, (*common, before, self._links, self._links), clear=(0.0,) * 4, further=self._lights_group[1])
+        self._cache_pass.run(frame, (written,), packed, (*common, before, self._links, self._light_cells), clear=(0.0,) * 4, further=self._cache_group[1])
+        self._trace.run(frame, (target,), packed, (*common, written, self._links, self._light_cells), clear=(0.0,) * 4, further=self._group[1])
         self._window, self._cell = window, cell
         self._atlas_write = 1 - self._atlas_write
         guide = self._textures['guide']
@@ -226,9 +246,9 @@ class WebGPURayGI:
 
     def release(self) -> None:
         """Give back the targets; the next call makes them again."""
-        for each in (*self._hizs, self._trace, self._cache_pass, self._links_pass, self._guide_pass, self._filter, self._apply):
+        for each in (*self._hizs, self._trace, self._cache_pass, self._lights_pass, self._links_pass, self._guide_pass, self._filter, self._apply):
             each.release()
         self._textures = {}
         self._atlas = []
-        self._links = self._links_group = None
+        self._links = self._light_cells = self._links_group = self._lights_group = None
         self._window = self._cell = self._cache_group = self._group = self._size = None

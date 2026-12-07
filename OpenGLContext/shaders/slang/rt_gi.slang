@@ -28,7 +28,8 @@
 [[vk::binding(5, 1)]] Texture2D<float4> previous_depth;
 [[vk::binding(6, 1)]] Texture2D<float4> cache;
 [[vk::binding(7, 1)]] Texture2D<float4> links;
-[[vk::binding(8, 1)]] SamplerState linear_sampler;
+[[vk::binding(8, 1)]] Texture2D<float4> light_cells;
+[[vk::binding(9, 1)]] SamplerState linear_sampler;
 
 #include "_fullscreen.slang"
 #include "_gbuffer_view.slang"
@@ -185,44 +186,65 @@ float3 gi_light_term(Light light, uint index, GiPoint p) {
     return p.diffuse * INV_PI * light.color.rgb * light.kind.y * attenuation * n_dot_l;
 }
 
+// How much a light that is not directional counts toward the choice among the lights for a point: its strength over the distance, with its
+// range and cone left to the light's own term.
 float gi_light_weight(Light light, uint index, GiPoint p) {
-    int kind = int(light.kind.x + 0.5);
-    if (kind == 0 || (index < 16u && (p.scope & (1u << index)) != 0u)) return 0.0;
-    float3 toward_eye;
-    float attenuation = light_attenuation(light, p.eye, toward_eye);
-    float n_dot_l = dot(p.n, normalize(mul(ray_view.eye_to_world, float4(toward_eye, 0.0)).xyz));
-    if (attenuation <= 0.0 || n_dot_l <= 0.0) return 0.0;
-    return max(max(light.color.r, light.color.g), light.color.b) * light.kind.y * attenuation * n_dot_l;
+    if (light.kind.x < 0.5 || (index < 16u && (p.scope & (1u << index)) != 0u)) return 0.0;
+    float3 toward = light.position.xyz - p.eye;
+    float squared = dot(toward, toward);
+    float reach = sqrt(squared);
+    float3 a = light.attenuation.xyz;
+    float attenuation = 1.0 / max(a.x + a.y * reach + a.z * squared, max(light.kind.w, 1e-4));
+    if ((light.attenuation.w > 0.0 && reach > light.attenuation.w) || (light.kind.z > 0.0 && reach > light.kind.z)) return 0.0;
+    return max(max(light.color.r, light.color.g), light.color.b) * light.kind.y * attenuation;
 }
 
-// The lights of the frame on the point: all of them where they are few, else GI_LIGHT_SAMPLES of them chosen by their weight, as the hit
-// shading of a traced reflection does it (_rt_scene_hit.slang's sampled_light_terms) without the specular term.
-static const uint GI_LIGHT_SAMPLES = 4u;
+// The lights each cell of the cache's window has, in the texel of `light_cells` of the cell (lights_fragment): the indices of up to
+// four of the frame's lights that count most there, a directional light before any other, and -1 where there are fewer.
+static const uint GI_LIGHT_SAMPLES = 2u;
 
+// The index, in the frame's lights, that the entry `entry` of the cell `cell` of the window holds, or -1.
+int cell_light(float3 cell, int entry) {
+    float3 dims = gi_view.dims.xyz;
+    float3 inside = clamp(cell, gi_view.window.xyz, gi_view.window.xyz + dims - 1.0);
+    int3 wrapped = int3(positive_modulo(inside, dims));
+    float4 held = light_cells.Load(int3(wrapped.x, wrapped.z + int(dims.z) * wrapped.y, 0));
+    return int(floor(held[entry] + 0.5));
+}
+
+// The frame's lights on the point.  The lights its cell holds are the ones that count: a directional light is lit exactly, and where the
+// others are few they are lit exactly too; where they are many GI_LIGHT_SAMPLES of them are chosen by systematic sampling of their weights, one
+// number from 0 to 1 spread evenly among the neighbouring pixels placing the samples at equal steps along the sum, and a light that carries several
+// samples is lit once for them all.
 float3 gi_light_terms(uint count, GiPoint p) {
-    if (count <= EXACT_LIGHTS) {
-        float3 sum = float3(0.0);
-        for (uint i = 0u; i < count; i++) sum += gi_light_term(light_list[frame.light_info.x + i], i, p);
-        return sum;
-    }
+    float3 cell = floor(p.position / gi_view.params.z);
+    int indices[4];
+    float3 sum = float3(0.0);
+    float weights[4];
     float total = 0.0;
-    for (uint i = 0u; i < count; i++) total += gi_light_weight(light_list[frame.light_info.x + i], i, p);
-    if (total <= 0.0) return float3(0.0);
+    for (int entry = 0; entry < 4; entry++) {
+        indices[entry] = cell_light(cell, entry);
+        weights[entry] = 0.0;
+        if (indices[entry] < 0 || uint(indices[entry]) >= count) continue;
+        Light light = light_list[frame.light_info.x + uint(indices[entry])];
+        if (light.kind.x > 0.5 && light.kind.x < 1.5) sum += gi_light_term(light, uint(indices[entry]), p);
+        else weights[entry] = gi_light_weight(light, uint(indices[entry]), p);
+        total += weights[entry];
+    }
+    if (total <= 0.0) return sum;
     float start = sample_noise(hit_pixel, ray_view.casting.y, 0u).x;
     float step = total / float(GI_LIGHT_SAMPLES);
     float run = 0.0;
     uint placed = 0u;
-    float3 sum = float3(0.0);
-    for (uint i = 0u; i < count && placed < GI_LIGHT_SAMPLES; i++) {
-        float weight = gi_light_weight(light_list[frame.light_info.x + i], i, p);
-        if (weight <= 0.0) continue;
-        run += weight;
+    for (int entry = 0; entry < 4 && placed < GI_LIGHT_SAMPLES; entry++) {
+        if (weights[entry] <= 0.0) continue;
+        run += weights[entry];
         uint hits = 0u;
         while (placed < GI_LIGHT_SAMPLES && (float(placed) + start) * step <= run) {
             hits++;
             placed++;
         }
-        if (hits > 0u) sum += gi_light_term(light_list[frame.light_info.x + i], i, p) * (float(hits) * step / weight);
+        if (hits > 0u) sum += gi_light_term(light_list[frame.light_info.x + uint(indices[entry])], uint(indices[entry]), p) * (float(hits) * step / weights[entry]);
     }
     return sum;
 }
@@ -476,4 +498,47 @@ float4 cache_fragment(Screen input) : SV_Target {
     gather(gathered, direction, light, escaped);
     float4 sample = float4(gathered_light(gathered, axis), from_back ? 0.0 : 1.0);
     return kept ? lerp(old, sample, gi_view.before.w) : sample;
+}
+
+// The light cells, a texel of them a draw: the cell's four lights that count most at its centre, by the weight of a light there (its strength
+// over the distance, the nearest a light is taken to be half a cell), a directional light counting for more than any other.
+[shader("fragment")]
+float4 lights_fragment(Screen input) : SV_Target {
+    int2 texel = int2(input.clip.xy);
+    float3 dims = gi_view.dims.xyz;
+    int rows = int(dims.z);
+    float3 wrapped = float3(float(texel.x), float(texel.y / rows), float(texel.y % rows));
+    float3 first = gi_view.window.xyz;
+    float3 cell_at = first + positive_modulo(wrapped - first, dims);
+    float3 world = (cell_at + 0.5) * gi_view.params.z;
+    GiPoint centre = { world, mul(ray_view.world_to_eye, float4(world, 1.0)).xyz, float3(0.0, 1.0, 0.0), float3(0.0), 0u };
+    uint count = uint(frame.display.w + 0.5);
+    float best_weight[4] = { 0.0, 0.0, 0.0, 0.0 };
+    int best_light[4] = { -1, -1, -1, -1 };
+    for (uint i = 0u; i < count; i++) {
+        Light light = light_list[frame.light_info.x + i];
+        float weight = 0.0;
+        if (light.kind.x > 0.5 && light.kind.x < 1.5) {
+            weight = 1e9;
+        } else {
+            float3 toward = light.position.xyz - centre.eye;
+            float reach = max(length(toward), 0.5 * gi_view.params.z);
+            float3 a = light.attenuation.xyz;
+            float squared = reach * reach;
+            float attenuation = 1.0 / max(a.x + a.y * reach + a.z * squared, max(light.kind.w, 1e-4));
+            bool beyond = (light.attenuation.w > 0.0 && reach > light.attenuation.w) || (light.kind.z > 0.0 && reach > light.kind.z);
+            weight = light.kind.x < 0.5 || beyond ? 0.0 : max(max(light.color.r, light.color.g), light.color.b) * light.kind.y * attenuation;
+        }
+        if (weight <= best_weight[3]) continue;
+        // Insert into the sorted four.
+        int at = 3;
+        while (at > 0 && weight > best_weight[at - 1]) {
+            best_weight[at] = best_weight[at - 1];
+            best_light[at] = best_light[at - 1];
+            at--;
+        }
+        best_weight[at] = weight;
+        best_light[at] = int(i);
+    }
+    return float4(float(best_light[0]), float(best_light[1]), float(best_light[2]), float(best_light[3]));
 }
