@@ -393,7 +393,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         // Water over the surface is a smooth dielectric layer of its own, as the clearcoat is.
         coat = wet.film;
         n_coat = wet_film_normal;
-        coat_roughness = lerp(0.12, 0.03, wet.puddle);
+        coat_roughness = wet.film_roughness;
         nc_dot_v = max(dot(n_coat, v), 1e-4);
     }
     float retro = omitted(OMIT_COAT) ? 0.0 : mapping.coat.w * retroreflection_texel.r;
