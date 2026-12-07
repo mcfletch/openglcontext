@@ -693,6 +693,8 @@ class _Settled:
         self.stored, self.known, self.rest, self.worlds, self.bounded = stored, known, rest, worlds, bounded
         #: How many frames this answered; a picture that arrives sets no field, so every ``REASK`` frames the shapes are asked again.
         self.age = 0
+        #: What the entries of ``stored`` cast, made when first asked for.
+        self.casters: Optional[list[Any]] = None
 
     REASK = 30
 
@@ -981,8 +983,9 @@ class _Planned:
         #: For each map, whether it holds what its draws would draw, so that its pass is left out; and what the memory records once the frame is submitted.
         self.layer_kept: list[bool] = []
         self.shadow_pending: Optional[tuple] = None
-        #: The draws that cast shadows, whether or not the colour pass draws them instanced.
-        self.casters: list[_Draw] = []
+        #: The draws that cast shadows, whether or not the colour pass draws them instanced, other than what the static store's shapes cast, which is listed apart.
+        self.loose_casters: list[_Draw] = []
+        self.stored_casters: list[_Draw] = []
         #: The crowds drawn from a table of figures, which have no draws of their own, and the casters among them.
         self.crowd_casters: list[_CasterBatch] = []
         #: The casters and crowd casters the shadow maps are drawn from: all of them, or where rays trace the rest, those rays do not meet.
@@ -1059,6 +1062,11 @@ class _Planned:
         self.clip_projection: np.ndarray = np.identity(4)
         #: The volumetric fog of the frame (:func:`~OpenGLContext.passes.webgpufog.plan_for`), None where it has none.
         self.fog: Optional[webgpufog.FogPlan] = None
+
+    @property
+    def casters(self) -> list[_Draw]:
+        """Every draw that casts a shadow."""
+        return self.loose_casters + self.stored_casters
 
     @property
     def traces_surfaces(self) -> bool:
@@ -1278,8 +1286,9 @@ class WebGPUPass:
         self._pool: Optional[webgpumeshpool.DeviceMeshPool] = None
         #: The static pooled shapes held as columns, and those the last ``shape_draws`` drew from them with their runs' draws.
         self._store = webgpustore.StaticStore()
-        #: The frame the store was last told began.
+        #: The frame the store was last told began, and the settled walk the last view's entries were found by.
         self._store_frame = -1
+        self._stored_snapshot: Optional[_Settled] = None
         self._stored: list[webgpustore.Entry] = []
         self._stored_runs: list[_Draw] = []
         self._indirect: Optional[Buffer] = None
@@ -1357,7 +1366,7 @@ class WebGPUPass:
         #: The lights of the frame and the tile lists of its views (:mod:`~OpenGLContext.passes.webgpulightstore`), made with the first frame.
         self._light_store: Optional[webgpulightstore.LightStore] = None
         #: The scene's lamps as rows of the light buffer, kept from frame to frame.
-        self._lamp_table = webgpuscene.LampTable(webgpushadow.light_token)
+        self._lamp_table = webgpuscene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
         #: Which layer of the probe each zone's environment is in, the cube each capturing zone is drawn into, the zone being captured
         #: now, the cubes the probe's arrays are made to hold, and the nodes the zones hide from the frame's camera.
         self._zone_layers: Optional[webgpuzones.ProbeLayers] = None
@@ -1496,8 +1505,7 @@ class WebGPUPass:
         """
         main = (planned.stack or [planned])[0]
         rays = self.scene_rays(device)
-        single = ((draw.mesh, world) for draw in main.casters if _rays_meet(draw) and not draw.stored_caster
-                  for world in _placed_worlds(draw))
+        single = ((draw.mesh, world) for draw in main.loose_casters if _rays_meet(draw) for world in _placed_worlds(draw))
         stored = main.stored
         # The shapes that moved lately are placed by the frame, the others by the token's frames: a move changes no token.
         fixed = webgpurays.Fixed(
@@ -2529,7 +2537,7 @@ class WebGPUPass:
         glass.sort(key=_origin_depth)
         blended.sort(key=lambda d: d.depth)
         stored, stored_runs = self._stored, self._stored_runs
-        casters.extend(self.stored_caster(entry) for entry in stored if entry.static.casts)
+        planned_stored_casters = self.stored_casters(stored)
         opaque = crowd_draws + self.collapse(device, opaque, crowd_used + len(stored)) + stored_runs
         node_frame = None if not self._node_shapes else webgpunodes.NodeFrame(
             device, np.asarray(model_view, dtype=np.float64), np.asarray(projection, dtype=np.float64),
@@ -2555,7 +2563,8 @@ class WebGPUPass:
         planned.draws_of_shapes = [each for each in draws if not each.shadow_only]
         planned.stored = stored
         planned.stored_by_shape = self._frame_entries[1] if self._frame_entries is not None else {}
-        planned.casters = casters
+        planned.loose_casters = casters
+        planned.stored_casters = planned_stored_casters
         planned.crowd_casters = crowd_casters
         planned.crowd_draws = crowd_draws
         planned.traced_reflections = options[1] and self.traced_reflections(context, device)
@@ -2976,10 +2985,11 @@ class WebGPUPass:
         if not renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)):
             memory.unshadowed()
             return
-        planned.map_casters, planned.map_crowd_casters = planned.casters, planned.crowd_casters
+        planned.map_casters, planned.map_crowd_casters = planned.loose_casters + planned.stored_casters, planned.crowd_casters
         if self._traced:
-            # Surfaces trace the casters rays meet, and read maps of the rest; no layer node's draw samples a map.
-            planned.map_casters = [draw for draw in planned.casters if not _rays_meet(draw)]
+            # Surfaces trace the casters rays meet, and read maps of the rest; no layer node's draw samples a map.  The shapes the
+            # static store holds are triangles where their arrays put them, which rays meet.
+            planned.map_casters = [draw for draw in planned.loose_casters if not _rays_meet(draw)]
             planned.map_crowd_casters = [batch for batch in planned.crowd_casters if batch.skin is not None]
         casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
         if not casting or not (planned.map_casters or planned.node_casters or planned.map_crowd_casters):
@@ -3533,6 +3543,7 @@ class WebGPUPass:
                 self._store.rest(self._frames)
             # Shapes under a transform that was moved are placed where their paths put them now, which asks nothing of the rest.
             self.place_moved(self._changes.take_moved())
+        self._stored_snapshot = settled
         if settled is not None:
             stored.extend(settled.stored)
             asked = self._frame_entries = (self._frames, settled.known, list(settled.worlds))
@@ -3746,6 +3757,16 @@ class WebGPUPass:
         static.shell = shell
         static.stored_tail = webgpumaptable.with_row(static.tail, row)
         return shell
+
+    def stored_casters(self, stored: list[webgpustore.Entry]) -> list[_Draw]:
+        """What the entries of ``stored`` cast into a shadow map, kept with the walk the entries were found by while it answers frames."""
+        snapshot = self._stored_snapshot
+        if snapshot is not None and snapshot.casters is not None and len(snapshot.stored) == len(stored):
+            return snapshot.casters
+        made = [self.stored_caster(entry) for entry in stored if entry.static.casts]
+        if snapshot is not None and len(snapshot.stored) == len(stored):
+            snapshot.casters = made
+        return made
 
     def stored_caster(self, entry: webgpustore.Entry) -> _Draw:
         """What a stored shape casts into a shadow map, made once for its entry."""
