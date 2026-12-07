@@ -9,15 +9,18 @@ and the side walls is the geometry's own.  :meth:`~FacadeKit.add_slabs` puts the
 :meth:`~FacadeKit.add_fire_escape` stand on it, and :meth:`~FacadeKit.add_roof` makes the parapet and the plant of a roof.
 
 A face's ``detail`` says how much of that to build: 2 is everything above, 1 leaves out the frames and gives a lit window's room its back wall
-alone, and 0 is the wall with a flat picture of the room in each opening and no reveals or sills.  The same ``rng`` makes the same building.
+alone, 0 is the wall with a flat picture of the room in each opening and no reveals or sills, and -1 is one wall quad with a quad for each window
+in front of it.  The same ``rng`` makes the same building, and a face takes the same draws from it at every detail, so the windows that are lit
+at one detail are the ones that are lit at the others.  :func:`replay` hands a building's builder the same stream once for each detail it is built at.
 
 Texture coordinates of the wall roles are in repeats of ``tile`` metres, measured on the wall's own plane, so a wall material tiles at
 one scale whatever the face's size.  The geometry is flat shaded: every quad has its own four vertices.
 """
 from __future__ import annotations
 
+import copy
 import math
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -26,16 +29,34 @@ import numpy as np
 from OpenGLContext.scenegraph.interiors import RoomAtlas
 from OpenGLContext.scenegraph.surfaces import Geometry
 
-__all__ = ['FacadeKit', 'Face', 'QuadBatch', 'ROLES', 'WindowStyle']
+__all__ = ['FLAT_LIFT', 'FacadeKit', 'Face', 'QuadBatch', 'ROLES', 'WindowStyle', 'replay']
 
 #: What the kit's pieces are, each a shape of its own material: the wall, the floor slabs and sills (concrete), the reveals (the wall's
 #: own material or a plaster), the frames and glazing bars (metal), the glass of a dark window, the rooms behind a lit one (the emissive atlas),
 #: the roof's membrane, the plant and parapets on it, and rails, ladders and stairs (metal).
 ROLES: tuple[str, ...] = ('wall', 'slab', 'reveal', 'frame', 'glass', 'room', 'roof', 'plant', 'metal')
 
+#: How far in front of the wall, in metres, the windows of a flat face (detail -1) stand.
+FLAT_LIFT = 0.05
 _UP = np.array([0.0, 1.0, 0.0])
 _QUAD_ORDER = np.array([0, 1, 2, 0, 2, 3])
 _QUAD_FLIPPED = np.array([0, 2, 1, 0, 3, 2])
+
+
+def replay(rng: np.random.Generator, count: int) -> Iterator[np.random.Generator]:
+    """``count`` generators, each in the state ``rng`` is in when the call begins, for building one building ``count`` times at different details.
+
+    Once every generator has been taken and used, ``rng`` is left in the state the last was left in: a builder that takes the same draws at each
+    detail leaves the stream where one build of it would, so what is built after it is the same whatever the number of details.
+    """
+    state = copy.deepcopy(rng.bit_generator.state)
+    last = None
+    for _ in range(count):
+        last = np.random.Generator(type(rng.bit_generator)())
+        last.bit_generator.state = copy.deepcopy(state)
+        yield last
+    if last is not None:
+        rng.bit_generator.state = last.bit_generator.state
 
 
 class QuadBatch:
@@ -185,6 +206,8 @@ class FacadeKit:
     def add_face(self, face: Face, style: WindowStyle, rng: np.random.Generator, detail: int = 2, *, ground: bool = True) -> np.ndarray:
         """Build ``face``; the ``(floors, columns)`` array of which windows are lit rooms (False where dark or absent).
 
+        ``detail`` is 2 to -1 (the module's description); the draws taken from ``rng`` are the same at each.
+
         ``ground`` is False for a face whose lowest storey is not to have windows (a wall against another building, a shopfront made apart).
         """
         floors = face.floors
@@ -205,7 +228,10 @@ class FacadeKit:
         v0 = (rows * face.floor_height + style.sill)[:, None] * np.ones(count)
         v1 = v0 + style.height
         window_u0, window_u1 = np.broadcast_to(u0, v0.shape), np.broadcast_to(u1, v0.shape)
-        self._wall(face, style, u0, u1, rows, first)
+        if detail < 0:
+            self._wall_plain(face, style)
+        else:
+            self._wall(face, style, u0, u1, rows, first)
         if detail >= 1:
             self._reveals(face, style, window_u0, window_u1, v0, v1)
             self._sills(face, style, window_u0, window_u1, v0)
@@ -215,7 +241,7 @@ class FacadeKit:
         lit = rng.random(v0.shape) < chance
         room_depth = style.depth[0] + (style.depth[1] - style.depth[0]) * rng.random(v0.shape)
         variant = rng.integers(0, self.atlas.variants, v0.shape)
-        glazing = style.reveal if detail >= 1 else 0.0
+        glazing = style.reveal if detail >= 1 else -FLAT_LIFT if detail < 0 else 0.0
         if detail >= 2:
             self._frames(face, style, window_u0, window_u1, v0, v1)
         dark = ~lit
@@ -391,8 +417,10 @@ class FacadeKit:
         """``face`` as a plain wall with no openings."""
         self._wall_plain(face, style)
 
-    def add_slabs(self, face: Face, style: WindowStyle, every: int = 1) -> None:
-        """The edge of every ``every``-th floor as a band across the face, a little proud of the wall, and a coping at the top."""
+    def add_slabs(self, face: Face, style: WindowStyle, every: int = 1, *, front_only: bool = False) -> None:
+        """The edge of every ``every``-th floor as a band across the face, a little proud of the wall, and a coping at the top.
+
+        ``front_only`` builds each band's front alone, without its top and underside, for a face seen from far off."""
         steps = np.unique(np.append(np.arange(0, face.floors + 1, every), face.floors))
         count = len(steps)
         y = steps * face.floor_height
@@ -406,6 +434,8 @@ class FacadeKit:
         front_w = np.full(front_v.shape, out)
         uv_front = np.stack([mid_u / style.tile, -front_v / style.tile], axis=-1)
         self._quads('slab', face, mid_u, front_v, front_w, np.broadcast_to(face.outward, (count, 3)), uv_front)
+        if front_only:
+            return
         top_v = np.stack([high] * 4, 1)
         top_w = np.stack([np.zeros(count), np.zeros(count), np.full(count, out), np.full(count, out)], 1)
         self._quads('slab', face, mid_u, top_v, top_w, np.broadcast_to(_UP, (count, 3)), np.stack([mid_u / style.tile, -top_w / style.tile], axis=-1))
@@ -464,21 +494,26 @@ class FacadeKit:
 
     # -- roofs -------------------------------------------------------------------------------
     def add_roof(self, centre: tuple[float, float], size: tuple[float, float], y: float, rng: np.random.Generator, *, parapet: float = 1.0,
-                 plant: float = 1.0, tile: float = 4.0) -> None:
+                 plant: float = 1.0, tile: float = 4.0, detail: int = 2) -> None:
         """The roof of a rectangular building: its membrane, a parapet round it and plant on it, from the plan ``centre`` and ``size`` (x, z).
 
         ``parapet`` scales the wall's height (0 for none) and ``plant`` the amount of plant: boxes of air handling, a stair or lift penthouse, a
-        water tank on a stand, vents and an antenna mast.  Heights are metres above the roof surface ``y``.
+        water tank on a stand, vents and an antenna mast.  Heights are metres above the roof surface ``y``.  At ``detail`` -1 the parapet is the
+        outward faces of its four walls and the plant is its boxes alone; the draws taken from ``rng`` are the same at every detail.
         """
         cx, cz = centre
         w, d = size
         roof = _facing_up(cx, cz, w, d, y, tile)
         self.batches['roof'].add(*roof)
+        flat = detail < 0
         if parapet > 0.0:
             height, thick = 0.9 * parapet, 0.35
             for fa in (Face((cx - w / 2.0, cz + d / 2.0), (cx + w / 2.0, cz + d / 2.0), 1, height, y), Face((cx + w / 2.0, cz - d / 2.0), (cx - w / 2.0, cz - d / 2.0), 1, height, y),
                        Face((cx + w / 2.0, cz + d / 2.0), (cx + w / 2.0, cz - d / 2.0), 1, height, y), Face((cx - w / 2.0, cz - d / 2.0), (cx - w / 2.0, cz + d / 2.0), 1, height, y)):
-                self.box(fa, 0.0, 0.0, -thick, fa.width, height, 0.0, 'wall', tile, back=True)
+                if flat:
+                    self.batches['wall'].add(*_flat_quad(fa, fa.width, height, tile))
+                else:
+                    self.box(fa, 0.0, 0.0, -thick, fa.width, height, 0.0, 'wall', tile, back=True)
         count = int(round(plant * (1 + rng.integers(2, 6) * min(1.0, w * d / 300.0))))
         for _ in range(count):
             kind = rng.random()
@@ -487,22 +522,27 @@ class FacadeKit:
             if kind < 0.45:
                 sx, sy, sz = 1.2 + 1.8 * rng.random(), 0.8 + 0.9 * rng.random(), 1.0 + 1.5 * rng.random()
                 self._world_box(x, y, z, sx, sy, sz, 'plant')
-                self._world_box(x, y + sy, z, sx * 0.6, 0.08, sz * 0.6, 'metal')
+                if not flat:
+                    self._world_box(x, y + sy, z, sx * 0.6, 0.08, sz * 0.6, 'metal')
             elif kind < 0.62:
                 sy = 2.4 + 0.8 * rng.random()
                 self._world_box(x, y, z, 2.2 + 1.5 * rng.random(), sy, 2.0 + 1.5 * rng.random(), 'wall')
             elif kind < 0.8:
                 radius, height = 1.0 + 0.5 * rng.random(), 1.8 + 0.8 * rng.random()
-                for lx in (-0.7, 0.7):
-                    for lz in (-0.7, 0.7):
-                        self._world_box(x + lx, y, z + lz, 0.1, 1.8, 0.1, 'metal')
-                self._prism(x, y + 1.8, z, radius, height, 10, 'plant')
+                if not flat:
+                    for lx in (-0.7, 0.7):
+                        for lz in (-0.7, 0.7):
+                            self._world_box(x + lx, y, z + lz, 0.1, 1.8, 0.1, 'metal')
+                    self._prism(x, y + 1.8, z, radius, height, 10, 'plant')
             elif kind < 0.92:
-                self._prism(x, y, z, 0.18 + 0.1 * rng.random(), 0.8 + 0.8 * rng.random(), 8, 'metal')
+                vent = 0.18 + 0.1 * rng.random(), 0.8 + 0.8 * rng.random()
+                if not flat:
+                    self._prism(x, y, z, vent[0], vent[1], 8, 'metal')
             else:
                 height = 5.0 + 6.0 * rng.random()
-                self._world_box(x, y, z, 0.1, height, 0.1, 'metal')
-                self._world_box(x, y + height * 0.8, z, 0.9, 0.05, 0.05, 'metal')
+                if not flat:
+                    self._world_box(x, y, z, 0.1, height, 0.1, 'metal')
+                    self._world_box(x, y + height * 0.8, z, 0.9, 0.05, 0.05, 'metal')
 
     def _world_box(self, x: float, y: float, z: float, sx: float, sy: float, sz: float, role: str) -> None:
         """An axis-aligned box standing on ``y`` centred on ``x, z``: five sides."""

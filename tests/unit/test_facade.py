@@ -180,3 +180,60 @@ def test_a_face_turned_about_the_vertical_is_the_same_face_turned():
     turned = facade.Face((0, 0), (0, -10), 2)
     assert np.allclose(turned.at(3.0, 1.0, 2.0), (2.0, 1.0, -3.0))
     assert np.allclose(plain.at(3.0, 1.0, 2.0), (3.0, 1.0, 2.0))
+
+
+def test_a_flat_face_is_one_wall_with_a_quad_for_each_window_in_front_of_it(atlas):
+    kit, face, lit = build(atlas, detail=-1, floors=3, width=12.0, blank=0.0)
+    assert kit.quads('wall') == 1
+    assert kit.quads('reveal') == kit.quads('frame') == 0
+    assert kit.quads('glass') + kit.quads('room') == 3 * 3 and kit.quads('room') == int(lit.sum())
+    for role in ('glass', 'room'):
+        assert kit.geometries()[role].positions[:, 2].min() > 0.0, 'in front of the wall, which has no openings to sit behind'
+
+
+def test_every_detail_draws_the_same_windows_from_the_same_seed(atlas):
+    lit = [build(atlas, detail=d, seed=9, lit_floors=0.6)[2] for d in (2, 1, 0, -1)]
+    assert all(np.array_equal(lit[0], other) for other in lit[1:])
+    states = []
+    for d in (2, 1, 0, -1):
+        rng = np.random.default_rng(9)
+        facade.FacadeKit(atlas).add_face(facade.Face((0, 0), (20, 0), 4), facade.WindowStyle(), rng, d)
+        states.append(rng.bit_generator.state['state']['state'])
+    assert len(set(states)) == 1, 'the stream a face takes does not depend on how much of it is built'
+
+
+def test_the_levels_build_fewer_quads_each(atlas):
+    counts = [sum(len(b) for b in build(atlas, detail=d)[0].batches.values()) for d in (2, 1, 0, -1)]
+    assert counts[0] > counts[1] > counts[2] > counts[3]
+
+
+def test_front_only_slabs_are_one_band_a_floor(atlas):
+    kit = facade.FacadeKit(atlas)
+    kit.add_slabs(facade.Face((0, 0), (10, 0), 4), facade.WindowStyle(), front_only=True)
+    assert kit.quads('slab') == 5
+    assert np.allclose(kit.geometries()['slab'].normals, (0, 0, 1))
+
+
+def test_a_flat_roof_takes_the_draws_of_a_full_one_and_builds_less(atlas):
+    made = {}
+    for detail in (2, -1):
+        kit, rng = facade.FacadeKit(atlas), np.random.default_rng(3)
+        kit.add_roof((0.0, 0.0), (30.0, 20.0), 12.0, rng, parapet=1.0, plant=3.0, detail=detail)
+        made[detail] = (sum(len(b) for b in kit.batches.values()), rng.bit_generator.state['state']['state'])
+    assert made[-1][0] < made[2][0] and made[-1][1] == made[2][1]
+    parapet = facade.FacadeKit(atlas)
+    parapet.add_roof((0.0, 0.0), (30.0, 20.0), 12.0, np.random.default_rng(3), parapet=1.0, plant=0.0, detail=-1)
+    assert parapet.quads('wall') == 4 and parapet.quads('roof') == 1
+
+
+def test_replay_gives_each_build_the_stream_as_it_was_and_leaves_it_where_one_build_would(atlas):
+    rng = np.random.default_rng(11)
+    expected = np.random.default_rng(11)
+    first = expected.random(5)
+    after = expected.bit_generator.state
+    seen = []
+    for each in facade.replay(rng, 3):
+        seen.append(each.random(5))
+    assert all(np.array_equal(first, part) for part in seen)
+    assert rng.bit_generator.state == after
+    assert list(facade.replay(np.random.default_rng(1), 0)) == []
