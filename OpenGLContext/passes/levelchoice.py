@@ -7,7 +7,8 @@ when the scene's paths do.  A frame drawn through several cameras draws the fine
 
 A pass makes what a level draws (its meshes' objects on the device) the first frame the level is drawn, and a level that arrives later than the
 frame that asked for it leaves a hole where its node is.  With ``warm`` a node shows each of its levels once, in turn, as the pass says what the level
-drew has been made, before the node chooses by distance, so that every later change of level draws something made already.
+drew has been made, before the node chooses by distance, so that every later change of level draws something made already.  The pass sets ``warm`` while
+it makes the scene it was first given, and a node that arrives after that chooses by distance from its first frame: its levels are made when first drawn.
 """
 from __future__ import annotations
 

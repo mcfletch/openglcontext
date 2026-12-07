@@ -708,6 +708,9 @@ class _Settled:
         self.casters: Optional[list[Any]] = None
 
     REASK = 600
+    #: The share of a walk's shapes that may differ from this walk's for :meth:`patched` to answer, and how many more matrices than shapes it keeps.
+    PATCHED = 0.25
+    MATRICES = 2
 
     def holds(self, shapes: list, hidden: Any, changed: int, structure: tuple[int, int]) -> bool:
         """Whether the walk of ``shapes`` now is what this one walked."""
@@ -718,6 +721,53 @@ class _Settled:
             self.age += 1
             return True
         return False
+
+    def patched(self, shapes: list, hidden: Any, changed: int) -> Optional['_Patch']:
+        """What the walk of ``shapes`` shares with this one where a few of its shapes differ (a LOD node changed its level), or None.
+
+        The shapes this walk had that ``shapes`` has not, or has at another path, leave the entries; those ``shapes`` has that this walk had not are
+        the ``walk`` the frame still asks.  Nothing is answered for a walk that differs in more than :attr:`PATCHED` of its shapes, one the store
+        was made from something else for, or one that keeps more than :attr:`MATRICES` matrices a shape.
+        """
+        if (changed != self.changed or hidden != self.hidden or self.age >= self.REASK or len(self.worlds) > self.MATRICES * len(shapes) + 16
+                or not all(entry.static.current() for entry in self.watching())):
+            return None
+        before = _paths_by_shape(self.shapes)
+        now = _paths_by_shape(shapes)
+        arrived = [each for each in shapes if not _is_in(each, before)]
+        left = [each for each in self.shapes if not _is_in(each, now)]
+        if len(left) + len(arrived) > self.PATCHED * len(shapes):
+            return None
+        leaving = _paths_by_shape(left)
+        gone = {entry for shape, _path in left if (entry := self.known.get(shape)) is not None}
+        known = {shape: entry for shape, entry in self.known.items() if shape not in leaving}
+        return _Patch([entry for entry in self.stored if entry not in gone], known, [each for each in self.rest if not _is_in(each, leaving)],
+                      list(self.worlds), arrived, self.bounded)
+
+
+def _paths_by_shape(pairs: Iterable[tuple[Any, Any]]) -> dict[Any, list[Any]]:
+    """The paths a walk's shapes are at, by shape: a shape used under several parents is at several."""
+    found: dict[Any, list[Any]] = {}
+    for shape, path in pairs:
+        found.setdefault(shape, []).append(path)
+    return found
+
+
+def _is_in(pair: tuple[Any, Any], paths: dict[Any, list[Any]]) -> bool:
+    """Whether the shape of ``pair`` is at its path in ``paths``."""
+    return any(path is pair[1] for path in paths.get(pair[0], ()))
+
+
+class _Patch(NamedTuple):
+    """What a walk keeps of the one before it: the entries it still has, by shape and in a list, the shapes it must still ask each frame, the matrices
+    held for the paths, the shapes to ask now, and whether every shape it kept has bounds."""
+
+    stored: list
+    known: dict
+    rest: list
+    worlds: list
+    walk: list
+    bounded: bool
 
 
 class _Static:
@@ -2398,6 +2448,7 @@ class WebGPUPass:
             viewers.append(lod.viewer_for(platform, model_view, projection))
         if len(self._levelled) != len(walked.levelled) or any(a is not b for a, b in zip(self._levelled, walked.levelled, strict=True)):
             self._levelled, self._level_generation = list(walked.levelled), self._level_generation + 1
+        self._levels.warm = self._loading
         if not self._levels.choose(walked.levelled, viewers, self._level_generation, ready=not self._unbuilt):
             return walked
         return self._scene_walk.walked(self._nodes)
@@ -3632,12 +3683,22 @@ class WebGPUPass:
             # Shapes under a transform that was moved are placed where their paths put them now, which asks nothing of the rest.
             self.place_moved(self._changes.take_moved())
         self._stored_snapshot = settled
+        kept = None
+        if holding and not drawn and settled is None:
+            # A frame that changed a few shapes (a LOD node's level) asks those and keeps the entries of the rest.
+            kept = next((found for each in self._settled if (found := each.patched(shapes, hidden, started)) is not None), None)
         asked: Optional[tuple[int, dict[Any, Any], list[Any]]]
         if settled is not None:
             stored.extend(settled.stored)
             asked = self._frame_entries = (self._frames, settled.known, list(settled.worlds))
             bounded = bounded and settled.bounded
             walk: Any = settled.rest
+        elif kept is not None:
+            stored.extend(kept.stored)
+            asked = self._frame_entries = (self._frames, kept.known, kept.worlds)
+            bounded = bounded and kept.bounded
+            rest = kept.rest
+            walk = kept.walk
         else:
             asked = self._frame_entries
             if asked is None or asked[0] != self._frames or not holding:
@@ -5755,7 +5816,7 @@ class WebGPUPass:
         threshold = self.lamp_threshold(context)
         if threshold <= 0.0:
             return None
-        return webgpuemitters.joined(self._store.emitters(threshold, self._stored), _glowing(draws, threshold), _glowing_instances(crowd_draws, threshold))
+        return webgpuemitters.joined(self._store.emitters(threshold, self._stored, (self._scene_walk.generation, self._hidden)), _glowing(draws, threshold), _glowing_instances(crowd_draws, threshold))
 
     def upload_lights(self, device: Device, stack: list['_Planned']) -> None:
         """Write the lights and tile lists of ``stack``'s views, and tell each view's frame block where they are."""
