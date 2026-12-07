@@ -764,7 +764,8 @@ built, one verdict line per view: ``MATCH``, ``REGRESSED``, ``WAIVED``,
 and the percentage allowed. A run ends with the counts of each, and exits 1 where any
 view regressed or failed to draw. A baseline directory with no images in it
 (a checkout without the reference-images submodule) fails the run: nothing was
-compared. ``--tolerance`` is the least a view is held to, so a scene's own tolerance
+compared, and ``--first-run`` says that the baselines are yet to be made from
+the run's renders (``oglc-x3d-regression`` takes it too). ``--tolerance`` is the least a view is held to, so a scene's own tolerance
 raises it and never lowers it; ``--api vulkan`` selects the Vulkan tolerances, with
 ``--report-only`` as with a drawing run.
 

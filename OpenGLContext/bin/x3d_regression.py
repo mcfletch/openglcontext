@@ -474,7 +474,7 @@ def run(args: argparse.Namespace) -> int:
                           args.diff_threshold, drawn,
                           title='Node Sample Regression -- our reference vs new' if samples
                           else 'X3D Example Regression -- our reference vs new', say=print)
-    return renderregression.exit_status(counts, report)
+    return renderregression.exit_status(counts, report, baseline_root, getattr(args, 'first_run', False))
 
 def close_to_reference(record: dict[str, Any], within: float) -> bool:
     """Whether a render differs from its reference by less than `within`

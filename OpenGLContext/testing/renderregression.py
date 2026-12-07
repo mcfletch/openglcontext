@@ -190,6 +190,9 @@ def add_arguments(parser: argparse.ArgumentParser, *, names: str, baselines: str
     parser.add_argument('--bless', nargs='*', metavar='PART', default=None,
                         help='make the renders already drawn, as the report shows them, the '
                              'baselines: every one, or those %s; nothing is drawn' % names)
+    parser.add_argument('--first-run', action='store_true',
+                        help='the baselines do not exist yet: draw the views for review, and exit 0 where none had a '
+                             'baseline to compare with (a run over an empty baseline directory otherwise fails)')
     parser.add_argument('--baseline-root', metavar='DIR',
                         help='the baselines (default: %s)' % baselines)
     parser.add_argument('--out-dir', metavar='DIR',
@@ -444,12 +447,13 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
 
 
 def exit_status(counts: ReportCounts, report_path: str,
-                baseline_root: Optional[str] = None) -> int:
+                baseline_root: Optional[str] = None, first_run: bool = False) -> int:
     """Print where the report is and what it found; 1 where anything failed, else 0
 
     A run that failed nothing but compared nothing, because `baseline_root` holds
     no baselines (a checkout without its reference images), is a failure too: it
-    has not held the renders to anything.
+    has not held the renders to anything. `first_run` says the baselines are yet to be
+    made from this run's renders, and the run is then not held to them.
     """
     print('\nReport: %s' % report_path)
     print('%d match their baselines, %d regressed, %d waived, %d without a baseline, %d failed to draw'
@@ -458,11 +462,11 @@ def exit_status(counts: ReportCounts, report_path: str,
         print('%d regression(s) detected.' % counts.regressions)
     if counts.errors:
         print('%d render(s) failed.' % counts.errors)
-    unheld = (baseline_root is not None and not counts.matched and not counts.waived
+    unheld = (baseline_root is not None and not first_run and not counts.matched and not counts.waived
               and counts.unbaselined and not _has_baselines(baseline_root))
     if unheld:
-        print('no baselines in %s: nothing was compared. Check out the reference images, '
-              'or name a copy of them.' % baseline_root)
+        print('no baselines in %s: nothing was compared. Check out the reference images, name a copy of '
+              'them, or pass --first-run where the baselines are yet to be made.' % baseline_root)
     return 1 if counts.regressions or counts.errors or unheld else 0
 
 
