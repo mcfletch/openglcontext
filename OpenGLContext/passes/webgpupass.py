@@ -60,6 +60,7 @@ import copy
 import functools
 import itertools
 import hashlib
+import struct
 import operator
 import logging
 import os
@@ -852,6 +853,22 @@ def _rays_meet(draw: _Draw) -> bool:
     return draw.kind == 'mesh' and draw.skin is None and not draw.waved
 
 
+def _caster_material(draw: _Draw) -> Optional[webgpurays.HitMaterial]:
+    """The material of the caster ``draw`` where it is alpha-masked, for the alpha test of the rays that meet it; None where it is opaque."""
+    if draw.resources is None or len(draw.tail) < 64 or struct.unpack_from('f', draw.tail, 60)[0] <= 0.0:
+        return None
+    return webgpurays.HitMaterial(draw.tail, draw.mapping, draw.resources)
+
+
+def _stored_caster(entry: webgpustore.Entry) -> tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]:
+    """``(mesh, world, material)`` of a shape of the static store that casts, the material where it is alpha-masked."""
+    if not entry.static.cutout:
+        return entry.static.mesh, entry.world, None
+    if entry.seen is None:
+        entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
+    return entry.static.mesh, entry.world, entry.seen
+
+
 def _stored_seen(plan: '_Planned', dynamic: Optional[bool] = None) -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
     """What reflections of the view ``plan`` show of the shapes the static store holds, each with its material.
 
@@ -1532,15 +1549,16 @@ class WebGPUPass:
         """
         main = (planned.stack or [planned])[0]
         rays = self.scene_rays(device)
-        single: Iterable[tuple[Any, np.ndarray]] = ((draw.mesh, world) for draw in main.loose_casters if _rays_meet(draw) for world in _placed_worlds(draw))
+        single: Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]] = (
+            (draw.mesh, world, _caster_material(draw)) for draw in main.loose_casters if _rays_meet(draw) for world in _placed_worlds(draw))
         stored = main.stored
         # The shapes that moved lately are placed by the frame, the others by the token's frames: a move changes no token.
         fixed = webgpurays.Fixed(
             (self._store.generation, tuple(map(id, stored))),
-            lambda: ((entry.static.mesh, entry.world) for entry in stored if entry.static.casts and not entry.dynamic),
+            lambda: (_stored_caster(entry) for entry in stored if entry.static.casts and not entry.dynamic),
             lambda: _stored_seen(main, dynamic=False))
         moving = [entry for entry in stored if entry.dynamic]
-        single = itertools.chain(single, ((entry.static.mesh, entry.world) for entry in moving if entry.static.casts))
+        single = itertools.chain(single, (_stored_caster(entry) for entry in moving if entry.static.casts))
         # Shapes drawn as one instanced batch are held apart, as columns of their places.
         batched = ((batch.mesh, world) for batch in main.crowd_casters if batch.skin is None for world in batch.worlds)
         seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]] = None

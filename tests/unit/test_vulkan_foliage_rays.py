@@ -1,0 +1,118 @@
+"""Rays that meet alpha-masked surfaces (``alphaMode='MASK'``): a leaf card casts the shadow of the pixels its texture keeps.
+
+A floor, a horizontal card two units over it whose texture is opaque on its left half and clear on its right, and a sun at 45
+degrees: the card's shadow lies on the floor beside it, dark under the opaque half and lit under the clear half.
+"""
+import math
+
+import numpy as np
+import pytest
+
+pytest.importorskip('OpenGL.vk')
+
+from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
+from OpenGLContext.scenegraph.basenodes import DirectionalLight, NavigationInfo, Viewpoint  # noqa: E402 after the skip
+from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+
+SIZE = (64, 64)
+#: The columns of the middle rows under the shadow of the card's opaque half, and of its clear half.
+SHADED, CLEAR = slice(34, 41), slice(44, 51)
+
+
+def card_texture(size=16):
+    """Opaque green on the left half, alpha 0 on the right."""
+    rows = np.zeros((size, size, 4), np.uint8)
+    rows[..., :3] = (40, 160, 40)
+    rows[:, : size // 2, 3] = 255
+    return scenes.picture_texture(rows)
+
+
+def leaf_card(alpha_mode='MASK', cutoff=0.5, transmission=0.0):
+    """A horizontal card, x from -1 to 1 at 2 units' height, two-sided, the texture's left half at its negative x."""
+    face = basenodes.IndexedFaceSet(
+        coord=basenodes.Coordinate(point=[(-1, 2, -1), (1, 2, -1), (1, 2, 1), (-1, 2, 1)]),
+        coordIndex=[0, 1, 2, 3, -1], solid=False,
+        texCoord=basenodes.TextureCoordinate(point=[(0, 0), (1, 0), (1, 1), (0, 1)]))
+    fields = {'alphaMode': alpha_mode, 'alphaCutoff': cutoff} if alpha_mode == 'MASK' else {}
+    material = {'diffuseTransmission': transmission, 'diffuseTransmissionColor': (0.3, 0.8, 0.2)} if transmission else {}
+    return scenes.mapped(face, fields, baseTexture=card_texture(), metallic=0.0, roughness=0.9, **material)
+
+
+def floor():
+    return basenodes.Transform(translation=(0.0, -0.1, 0.0), children=[scenes.lit(basenodes.Box(size=(14.0, 0.2, 14.0)), (0.8, 0.8, 0.8))])
+
+
+def scene(card):
+    return [Viewpoint(position=(-3.0, 8.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2)), NavigationInfo(headlight=False),
+            DirectionalLight(direction=(-1.0, -1.0, 0.0), intensity=2.0), floor(), card]
+
+
+def drawn(card, frames=3, **definition):
+    """The mean brightness of the floor under the card's opaque half and under its clear half."""
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    with scene_context(scene(card), size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
+        for _ in range(frames):
+            picture = drawn_image(context)
+        device = context.windowsystem.device
+        if not device.ray_queries:
+            pytest.skip('%s offers no ray queries' % (device.description,))
+        assert not list(getattr(device, 'messages', []))
+    rows = picture[SIZE[1] // 2 - 2: SIZE[1] // 2 + 2].astype(float).mean(axis=2)
+    return rows[:, SHADED].mean(), rows[:, CLEAR].mean(), picture
+
+
+@pytest.fixture(autouse=True)
+def validating(monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
+
+
+def test_a_mask_card_casts_the_shadow_of_its_opaque_pixels_only():
+    shaded, clear, _picture = drawn(leaf_card(), rayTracedShadows=True)
+    assert shaded < 0.6 * clear, (shaded, clear)
+
+
+def test_an_opaque_card_casts_the_shadow_of_its_whole_triangles():
+    shaded, clear, _picture = drawn(leaf_card('OPAQUE'), rayTracedShadows=True)
+    assert max(shaded, clear) < 30, (shaded, clear)
+
+
+def seen_from_below(transmission, **definition):
+    """The mean brightness of a card with the sun behind it: the sun above, the eye under it looking up."""
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    card = leaf_card('OPAQUE', transmission=transmission)
+    children = [Viewpoint(position=(0.0, 0.0, 0.0), orientation=(1.0, 0.0, 0.0, math.pi / 2), fieldOfView=0.6), NavigationInfo(headlight=False),
+                DirectionalLight(direction=(-1.0, -1.0, 0.0), intensity=3.0), card]
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
+        for _ in range(3):
+            picture = drawn_image(context)
+        if not context.windowsystem.device.ray_queries:
+            pytest.skip('no ray queries')
+    return picture[24:40, 24:40].astype(float).mean()
+
+
+@pytest.mark.parametrize('traced', [False, True], ids=['maps', 'rays'])
+def test_a_leaf_with_the_sun_behind_it_glows_by_its_transmission(traced):
+    dull = seen_from_below(0.0, rayTracedShadows=traced)
+    glowing = seen_from_below(0.8, rayTracedShadows=traced)
+    assert glowing > dull + 20, (dull, glowing)
+
+
+def test_a_leaf_in_shade_does_not_glow():
+    """A second card over the leaf stops the sun behind it."""
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    shade = scenes.mapped(basenodes.Box(size=(6.0, 0.1, 6.0)), colour=(0.5, 0.5, 0.5))
+    covered = basenodes.Transform(translation=(0.0, 3.0, 0.0), children=[shade])
+    children = [Viewpoint(position=(0.0, 0.0, 0.0), orientation=(1.0, 0.0, 0.0, math.pi / 2), fieldOfView=0.6), NavigationInfo(headlight=False),
+                DirectionalLight(direction=(0.0, -1.0, 0.0), intensity=3.0), leaf_card('OPAQUE', transmission=0.8), covered]
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+        for _ in range(3):
+            picture = drawn_image(context)
+    assert picture[24:40, 24:40].astype(float).mean() < 10

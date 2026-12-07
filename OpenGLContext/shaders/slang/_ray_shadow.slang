@@ -1,9 +1,10 @@
 // What traced shadows are traced with (passes/webgpurayshadows.py) and the ray toward a light, for the lit surface
 // (_lit_rays.slang) and the shadow pass ahead of it (rt_shadow_mask.slang).  A module includes this after _frame.slang and
-// after declaring `RaytracingAccelerationStructure ray_scene`.
+// after declaring `RaytracingAccelerationStructure ray_scene` and defining RAY_ALPHA_GROUP and RAY_ALPHA_BASE (_ray_alpha.slang).
 #ifndef OGLC_RAY_SHADOW
 #define OGLC_RAY_SHADOW
 #include "_gradient_noise.slang"
+#include "_ray_alpha.slang"
 
 struct RayShadows {
     // x: the lights that cast a traced shadow of their own, a bit each of the first 32, y: the frame's number, which the choice
@@ -21,7 +22,7 @@ uint mask_channel(uint casting, uint index) {
     return countbits(casting & ((1u << index) - 1u));
 }
 
-// 1 where nothing that casts (webgpurays.CASTS) is between `light` and the point `eye` (eye space) lifted `lift` along
+// 1 where nothing that casts (webgpurays.CASTS) and passes its alpha test is between `light` and the point `eye` (eye space) lifted `lift` along
 // `normal`, 0 where something is.  What is within SOURCE_CLEARANCE source radii of the light does not shadow it, so that
 // an emissive shape does not shadow its own light.
 float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal, float lift, float reach) {
@@ -43,9 +44,9 @@ float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal
     ray.Direction = normalize(mul(eye_to_world, float4(toward, 0.0)).xyz);
     ray.TMin = 0.0;
     ray.TMax = max(distance - 2.0 * lift, 0.0);
-    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> query;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, 1u, ray);
-    query.Proceed();
+    proceed_masked(query);
     return query.CommittedStatus() == COMMITTED_NOTHING ? 1.0 : 0.0;
 }
 
