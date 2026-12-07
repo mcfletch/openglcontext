@@ -56,6 +56,24 @@ panorama, and the same views are drawn with `rayTracedGI` off, on and as the ref
 | the day sky and the haze | `dusksky.dusk_panorama`, `Fog` with `aerialPerspective` | | done |
 | frame time | 60 frames a second at 4K from 1080p | | not met: 36 to 40 frames a second (99th percentile 36 to 58 ms) with every feature on, 50 to 58 with the bounce light off; see `docs/showcase.rst#showcase-bridge` |
 
+## The garden scene: a park in the afternoon
+
+**Status:** built 2026-12-07 as `oglc-garden` (`OpenGLContext/bin/showcase/garden*.py`, `docs/showcase.rst#showcase-garden`) on branch `vk-garden`.
+
+The article's vegetation shots are a sunlit park: leaves cut against the sky, light through a canopy onto the ground and the people, green bounce light under the
+crown, trees in water. The scene is a promenade across a lawn with flowering borders, palms and broad-leaved trees, a pond, benches, people and a skyline in haze.
+
+| element of the scene | feature | built from | status |
+|---|---|---|---|
+| dappled sun on the path, the lawn and the people | traced shadows with the leaf cards alpha tested | `RayPlacement.masked`, `_ray_alpha.slang`, `FrameRays` (`TESTED`) | done; shadow, reflection, bounce, occlusion and fog rays all test the alpha, at most 6 candidates a ray |
+| green bounce light under the canopy and in its shade | `rayTracedGI` with leaves in the ray scene | leaf cards in the ray scene; translucent hits lit from behind (`light_term`) | done; within 2 to 5 levels of 255 of `rayTracedGIReference` in three views at 960 by 540 (the flat ambient light is 35 to 53 off) |
+| leaves glow with the sun behind them | `diffuseTransmission` in the lit pass and in hits | far-side shadow of a translucent surface (`shadow_factor(far_side)`), the shadow mask's `through` | done |
+| trees that sway, with their shadows | `WindSway` rotating groups; rays meet the leaning trees | `scenegraph/vegetation/wind.py` | done for groups; leaf flutter, grass and the layers' vertex stage have no wind |
+| instanced tree meshes in the ray scene | `NodeDrawer.ray_proxies`, `MeshDrawer` | the near set as proxy meshes, alpha tested | done; ground cover and impostors are not in it |
+| veined leaves, bark, mulch, flowers | maps made in code | `gardenmap.py`, `assets/vegetation.py` | done |
+| the trees in the pond | `rayTracedWater` | `water_surface` | done; the sheet is not in the ray scene |
+| frame time | 60 frames a second at 4K from 1080p | | not met; see `docs/showcase.rst#showcase-garden` |
+
 ## What each part is, and where it stands
 
 Status is for `api='vulkan'` on the branch `vk-scene`, which holds the merged feature branches.

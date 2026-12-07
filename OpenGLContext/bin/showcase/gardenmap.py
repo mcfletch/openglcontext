@@ -1,4 +1,4 @@
-"""The pictures the garden scene's plants wear: broad leaves with veins and a variation of colour, a bed of flowers, shrub foliage.  NumPy and Pillow, no GL.
+"""The pictures the garden scene's plants wear: broad leaves with veins and a variation of colour, and a bed of flowers.  NumPy and Pillow, no GL.
 
 Each is an RGBA picture cut out by its alpha (a material of ``alphaMode='MASK'``), with the colour of the leaf carried into the transparent
 texels about it so that a filtered edge takes no dark fringe.
@@ -151,17 +151,3 @@ def flower_spray(size: int = 512, seed: int = 0, petals: Colour = (236, 90, 130)
             draw.line([tuple(top), tuple(tip)], fill=_shade(petals, tone * 0.78), width=1)
         draw.ellipse([tuple(top - radius * 0.28), tuple(top + radius * 0.28)], fill=_shade(centre, rng.uniform(0.85, 1.1)))
     return _matte(_mottle(image.resize((size, size), Image.Resampling.LANCZOS), seed, 0.1), (70, 118, 44))
-
-
-def lawn_detail(size: int, seed: int, tone: Colour = (64, 108, 40)) -> np.ndarray:
-    """A lawn's base colour as an ``(size, size, 3)`` float array in 0 to 1: blades' tone noise, patches of drier and fresher growth, and clover."""
-    fine = fbm2(size, 96, 96, seed, 4)
-    patches = fbm2(size, 6, 6, seed + 1, 4)
-    clover = fbm2(size, 40, 40, seed + 2, 3)
-    base = np.array(tone, np.float32) / 255.0
-    dry = np.array([0.78, 0.7, 0.34], np.float32)
-    mix = np.clip((patches - 0.5) * 2.2 + 0.35, 0.0, 1.0)[..., None]
-    colour = base * (1.0 - 0.45 * mix) + dry * base * 0.45 * mix
-    colour = colour * (0.62 + 0.8 * fine[..., None])
-    colour = colour * (1.0 + 0.35 * (clover[..., None] > 0.64) * np.array([-0.2, 0.25, -0.1], np.float32))
-    return np.clip(colour, 0.0, 1.0)

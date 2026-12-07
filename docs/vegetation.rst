@@ -654,6 +654,60 @@ corridor plus a crown's width. `OpenGLContext-editor
 bakes a world (``ProceduralWorld.outside_the_clearing``). :doc:`Roads <roads>`
 describes the road itself.
 
+.. _vegetation-wind:
+
+Wind
+----
+
+``OpenGLContext.scenegraph.vegetation.wind`` leans and sways plants in the wind of the scene's :doc:`Weather <weather>`
+(``windDirection`` and ``windSpeed``). A plant is built as groups, and each group that sways is a ``Transform`` the wind turns about a pivot:
+the trunk about its base, a crown about the top of the trunk, each ring of a palm's fronds about its own pivot. The turns nest, so the trunk
+bends in two stages, and the rays that give shadows, reflections and bounce light meet the plant where it is drawn, because a rotation of a
+group is what a ray scene follows exactly.
+
+.. code-block:: python
+
+   from OpenGLContext.scenegraph.vegetation.wind import WindSway
+
+   sway = WindSway(weather, rate=24.0, reach=70.0)
+   lean = Transform(translation=base, children=[tree])       # the trunk's turn, about its base
+   sway.add(lean, (x, z), stiffness=2.4)
+   sway.add(crown, (x, z), stiffness=1.7, yaw=tree_yaw)      # the crown's turn, about the top of the trunk
+   context.animate(lambda step: sway.update(systemtime.systemTime(), eye))
+
+``add(transform, position, stiffness, yaw=0.0, pivot=(0, 0, 0))`` takes the group, the ground place (x, z) its sway is worked from, a
+stiffness (a plant of 2 leans half as far as one of 1) and the turn about +Y of the frame the group is in; ``update(seconds, eye)`` sets the
+groups' rotations. A group is set when the wind has moved it by 0.0005 radians since it was set, no more than ``rate`` times a second (24 by
+default), and only within ``reach`` metres of ``eye`` where ``reach`` is given. A scene with no ``Weather`` has still air.
+
+What the sway is, in :func:`~OpenGLContext.scenegraph.vegetation.wind.sway`:
+
+- The wind's speed and a gust: a pattern of two waves that crosses the ground (a wave of 30 m and 17 s), which makes the wind at a plant
+  between 0.4 and 1 times its speed.
+- A plant of stiffness 1 leans 0.011 radians for each metre a second of the wind that reaches it, along the wind (a palm of stiffness 1.6 in a wind of
+  5 m/s leans 1.5 degrees on average and 3 at most, and in 11 m/s 3 and 6), and sways along it by 45 per cent of that and across it by 35 per cent at its
+  own natural frequency, 0.39 to 0.45 Hz, and phase, both from its place.
+- Every rate is a whole number of turns in 1,024 seconds, the period the weather's clock wraps at, so there is no step in the motion where it wraps.
+
+``sway(position, time, wind, stiffness)`` answers the rotation vectors (``(n, 3)``, radians) of any number of plants and
+``rotations_about(rotations, pivots)`` their row-vector matrices, for a program that moves plants its own way. The limit is the rate and the
+size of the groups: each group that moves is a shape the static store moves (:ref:`vulkan-static-store`) and a change of the ray scene, and the 122 groups of
+``oglc-garden`` at 24 Hz cost 8 ms of the frame's CPU time (23.4 ms of the thread against 15.6 ms with the groups still); leaves flutter with no motion of their own, and grass, flowers and
+shrubs do not sway.
+
+.. _vegetation-rays:
+
+In the ray scene
+----------------
+
+On ``api='vulkan'`` with ray tracing, the near trees of an ``InstancedMeshLOD`` stand in the ray scene as proxy meshes: each species' parts
+(``species_parts``) at each row of the near set, with the picture of the part alpha tested at the cutout the layer's own shader uses (0.33).
+The proxies are placed again when the near set is staged or the node's matrix changes, and no more often, so a still camera costs nothing and
+the instanced draw itself is unchanged. The node's trees then cast traced shadows with the shapes of the scene and show in reflections
+and the bounce light, and are left out of the shadow maps of a traced frame. Ground cover (``InstancedClumps``, ``InstancedBillboards``) and the
+far impostors are not in the ray scene. A leaf with light behind it glows where its material has ``diffuseTransmission``
+(:ref:`vulkan-foliage-rays`).
+
 Demos and source
 ----------------
 

@@ -30,11 +30,11 @@ def build_parser() -> Any:
     parser.add_argument('--no-gi', action='store_true', help='start with no traced global illumination')
     parser.add_argument('--gi-far', type=float, default=40.0, metavar='METRES', help='the distance from the eye beyond which a pixel takes the irradiance cache and sends no ray')
     parser.add_argument('--gi-rays', type=int, default=1, help='rays a traced pixel sends each frame')
-    parser.add_argument('--reference', type=int, default=0, metavar='HITS', help='the bounce light as a path trace of that many surface hits, to compare the drawn light against')
+    parser.add_argument('--reference', type=int, default=0, metavar='HITS', help='the bounce light as a path trace of that many surface hits, to compare the drawn light against, 16 rays a pixel or --gi-rays where that is more than 1')
     parser.add_argument('--no-rays', action='store_true', help='start with no traced shadows, reflections or occlusion')
     parser.add_argument('--no-fog', action='store_true', help='start with no volumetric fog')
     parser.add_argument('--fog-density', type=float, default=1.0, help="a scale on the haze's extinction")
-    parser.add_argument('--exposure', type=float, default=1.0, help='the exposure the frame is tone mapped at')
+    parser.add_argument('--exposure', type=float, default=1.6, help='the exposure the frame is tone mapped at')
     parser.add_argument('--time', type=int, choices=range(len(TIMES)), default=0, help='the time of day to start at: ' + ', '.join('%d %s' % (k, n) for k, (n, _) in enumerate(TIMES)))
     parser.add_argument('--omit', default='', metavar='PARTS', help='leave out parts of the scene, to measure them: a comma list of people, skyline, trees, beds, grass, sway')
     apioption.add_api_argument(parser)
@@ -59,7 +59,7 @@ def definition_fields(options: Any) -> dict[str, Any]:
         fields.update(rayTracedShadows=True, rayTracedReflections=True, rayTracedOcclusion=True)
         fields.update(rayTracedGI=not options.no_gi, rayTracedGIFar=options.gi_far, rayTracedGIRays=options.gi_rays, rayTracedGIRange=60.0)
         if options.reference:
-            fields.update(rayTracedGI=True, rayTracedGIReference=options.reference, rayTracedGIRays=16, rayTracedGIRange=1000.0)
+            fields.update(rayTracedGI=True, rayTracedGIReference=options.reference, rayTracedGIRays=options.gi_rays if options.gi_rays > 1 else 16, rayTracedGIRange=1000.0)
     fields.update(apioption.definition_fields(api))
     if renderoptions.env_text('OPENGLCONTEXT_BACKEND').strip():
         fields.pop('windowsystem', None)
