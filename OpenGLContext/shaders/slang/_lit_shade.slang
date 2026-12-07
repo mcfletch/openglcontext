@@ -67,7 +67,21 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     // The vertex normal on the side the surface is seen from, which its shadows are received on.
     float3 seen_normal = front ? normalize(input.normal) : -normalize(input.normal);
 #if RAY_SHADOWS
-    trace_own_rays(input.eye, seen_normal);
+    if (SHADOW_MASK != 0u) {
+        // A fragment the alpha test will discard is not traced for.  It is discarded where it is below, after the derivatives its neighbours
+        // read are taken, so the test here only keeps its rays from being traced: it is made for the draws that have no texture chain or hatch
+        // to change its answer.
+        bool cut_out = false;
+        if (surface.flags.w > 0.0 && mapping.layer_count.x == 0u && mapping.hatch.w == 0.0) {
+            float cut_alpha = surface.base_color.a;
+            if ((uint(surface.params.z + 0.5) & 1u) != 0u) {
+                cut_alpha *= map_texel(0u, surface, base_texture, base_sampler, uv_for(0u, input.uv, input.uv1), frame.target_size.z).a;
+            }
+            if (surface.params.w > 0.5) cut_alpha *= input.color.a;
+            cut_out = cut_alpha < surface.flags.w;
+        }
+        if (!cut_out) trace_own_rays(input.eye, seen_normal);
+    }
 #endif
     float exposure = frame.display.x;
     uint maps = uint(surface.params.z + 0.5);

@@ -93,6 +93,20 @@ def test_the_shadow_falls_where_the_shadow_maps_put_it():
     assert (difference > 30).mean() < 0.04, (difference > 30).mean()
 
 
+def test_a_cut_out_card_is_drawn_where_its_alpha_passes_and_not_where_it_fails():
+    def card(x, colour, transparency):
+        material = PhysicalMaterial(baseColor=colour, metallic=0.0, roughness=0.9, transparency=transparency)
+        return Transform(translation=(x, 2.0, 0.0), children=[
+            Shape(geometry=Box(size=(1.2, 0.2, 1.2)), appearance=Appearance(material=material, alphaMode='MASK', alphaCutoff=0.5))])
+
+    children = scene(sun())[:-1] + [card(-1.0, (1.0, 0.2, 0.2), 0.7), card(1.0, (0.2, 0.2, 1.0), 0.2)]
+    picture = drawn(children=children, rayTracedShadows=True)[2]
+    row = SIZE[1] // 2
+    left, right = picture[row, SIZE[0] // 2 - 13], picture[row, SIZE[0] // 2 + 13]
+    assert abs(left[0] - left[2]) < 25, 'the card whose alpha fails shows the floor: %s' % (left,)
+    assert right[2] - right[0] > 60, 'the card whose alpha passes is drawn: %s' % (right,)
+
+
 def test_a_shadow_follows_the_occluder_that_moves():
     children = scene(sun())
     occluder = children[-1]
