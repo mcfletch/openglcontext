@@ -92,6 +92,10 @@ class WaterStyle(Varied, node.Node):
     metres a second the surface drifts, as ``(x, z)``, and it is also the
     direction the crests travel where it is not zero.
 
+    ``caustics`` is how much of the sun's light the swell and ripple gather into
+    bright patterns on what is under the water, from 0 for none to 1; it applies
+    to water that is shaded by ray query (``rayTracedWater``).
+
     The ripple's length sets the scale the water reads at. Open water seen
     from a distance wants it at metres; a pond seen from its own bank wants it
     at a hand's breadth, or its glitter is a few dark bands across it.
@@ -112,6 +116,7 @@ class WaterStyle(Varied, node.Node):
     steepness = field.newField('steepness', 'SFFloat', 1, RIPPLE)
     flow = field.newField('flow', 'SFVec2f', 1, (0.0, 0.0))
     ripple = field.newField('ripple', 'SFFloat', 1, RIPPLE_SCALE)
+    caustics = field.newField('caustics', 'SFFloat', 1, 0.5)
 
     def moving(self) -> bool:
         """Whether anything about it changes with time."""
