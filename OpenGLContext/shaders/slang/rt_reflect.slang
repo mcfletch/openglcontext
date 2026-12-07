@@ -27,6 +27,7 @@
 #include "_gradient_noise.slang"
 #include "_frame.slang"
 #include "_geometric_normal.slang"
+#include "_weather.slang"
 
 static const float PI = 3.14159265358979;
 static const float INV_PI = 0.31830988618379;
@@ -47,7 +48,7 @@ struct RayView {
 
 // The material and vertices of what a ray met, by the data of its placement (passes/webgpurays.py).
 struct HitRecord {
-    // rgb: the base colour factor, linear
+    // rgb: the base colour factor, linear, w: 1 for a material the weather does not wet
     float4 base;
     // rgb: the emissive colour at its strength, w: metallic
     float4 emissive;
@@ -92,6 +93,8 @@ static const uint SEEN = 2u;
 struct Vertex {
     float3 position;
     float3 normal;
+    // the triangle's own normal, toward the ray's origin
+    float3 flat_normal;
     float2 uv0;
     float4 colour;
     float2 uv1;
@@ -116,6 +119,8 @@ Vertex vertex_at(uint number) {
 struct Hit {
     HitRecord record;
     float3 normal;
+    // the triangle's own normal, toward the ray's origin
+    float3 flat_normal;
     float2 uv0;
     float2 uv1;
     float4 colour;
@@ -261,6 +266,13 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
     if (record.maps.z != 0u) emitted = emitted * linear_texel(map_texel(hit, 2u, width).rgb);
 
     float3 n = hit.normal;
+    // The weather wets what the ray meets as it wets the surfaces on screen: the colour, the roughness and, in a puddle, the normal.
+    if (frame.weather[1].w > 0.5) {
+        WetSurface wet = wet_surface(frame.weather[0], frame.weather[1], position, hit.flat_normal, n, albedo, roughness, metallic, record.base.w > 0.5);
+        albedo = wet.albedo;
+        roughness = max(wet.roughness, 0.04);
+        n = wet.normal;
+    }
     float3 v = -direction;
     float n_dot_v = max(dot(n, v), 1e-4);
     float3 f0 = lerp(float3(0.04), albedo, metallic);
@@ -361,6 +373,8 @@ float4 trace_fragment(Screen input) : SV_Target {
     hit.colour = a.colour * share.x + b.colour * share.y + c.colour * share.z;
     float3 edge1 = mul(placed, float4(b.position - a.position, 0.0));
     float3 edge2 = mul(placed, float4(c.position - a.position, 0.0));
+    hit.flat_normal = normalize(cross(edge1, edge2));
+    if (dot(hit.flat_normal, ray.Direction) > 0.0) hit.flat_normal = -hit.flat_normal;
     float2 span1 = b.uv0 - a.uv0;
     float2 span2 = c.uv0 - a.uv0;
     hit.density = 0.5 * log2(max(abs(span1.x * span2.y - span1.y * span2.x), 1e-12) / max(length(cross(edge1, edge2)), 1e-12));

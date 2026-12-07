@@ -13,6 +13,7 @@
 #include "_lit_shadows.slang"
 #include "_lit_x3d.slang"
 #include "_lit_scatter.slang"
+#include "_weather.slang"
 
 // What `shade` leaves of the surface for the G-buffer pass (passes/gbuffer.py lists the attachments): zero where the fragment returned before
 // the lit surface's own shading, which reads as surface class 0.
@@ -186,6 +187,29 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         coat_normal = float3(coat_normal.xy * mapping.coat.z, coat_normal.z);
         n_coat = normalize(mul(coat_normal, float3x3(tc, bc, n_geom)));
     }
+    float metallic = surface.params.x;
+    float roughness_factor = surface.params.y;
+    bool specular_glossiness = (flags & 512u) != 0u;
+    if (specular_glossiness) {
+        // glTF's specular-glossiness workflow: no metal, a roughness of 1 less the glossiness, which the map's alpha scales.
+        metallic = 0.0;
+        roughness_factor = 1.0 - surface.params.y * specular_color_texel.a;
+    } else if ((maps & 2u) != 0u) {
+        roughness_factor = roughness_factor * mr_texel.g;
+        metallic = metallic * mr_texel.b;
+    }
+    // The weather wets the surface: its colour, roughness and normal, and a film of water that the clearcoat's lobe carries.
+    WetSurface wet = {};
+    float3 wet_film_normal = n_coat;
+    if (WEATHER != 0u && !phong && frame.weather[1].w > 0.5 && mirror_slot == 0u) {
+        float3 world_point = mul(frame.eye_to_world, float4(input.eye, 1.0)).xyz;
+        wet = wet_surface(frame.weather[0], frame.weather[1], world_point, to_world(face_normal), to_world(n), albedo, roughness_factor,
+                          metallic, (flags & 2048u) != 0u);
+        albedo = wet.albedo;
+        roughness_factor = wet.roughness;
+        n = world_to_eye(wet.normal);
+        wet_film_normal = world_to_eye(wet.film_normal);
+    }
     float3 v = normalize(-input.eye);
     float n_dot_v = max(dot(n, v), 1e-4);
     // A mirror that shows only its reflection: nothing of the material is applied, and where there was nothing to mirror it shows the sky.
@@ -250,17 +274,6 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         return float4(finish(document ? color * exposure : color, document, eye_distance, draw_linear), alpha);
     }
 
-    float metallic = surface.params.x;
-    float roughness_factor = surface.params.y;
-    bool specular_glossiness = (flags & 512u) != 0u;
-    if (specular_glossiness) {
-        // glTF's specular-glossiness workflow: no metal, a roughness of 1 less the glossiness, which the map's alpha scales.
-        metallic = 0.0;
-        roughness_factor = 1.0 - surface.params.y * specular_color_texel.a;
-    } else if ((maps & 2u) != 0u) {
-        roughness_factor = roughness_factor * mr_texel.g;
-        metallic = metallic * mr_texel.b;
-    }
     float roughness = clamp(roughness_factor, 0.04, 1.0);
     float alpha_r = roughness * roughness;
 
@@ -317,6 +330,13 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     }
     float coat = mapping.coat.x * clearcoat_texel.r;
     float coat_roughness = mapping.coat.y * clearcoat_roughness_texel.g;
+    if (wet.film > coat) {
+        // Water over the surface is a smooth dielectric layer of its own, as the clearcoat is.
+        coat = wet.film;
+        n_coat = wet_film_normal;
+        coat_roughness = lerp(0.12, 0.03, wet.puddle);
+        nc_dot_v = max(dot(n_coat, v), 1e-4);
+    }
     float retro = mapping.coat.w * retroreflection_texel.r;
     float translucency = mapping.translucency.w * translucency_texel.a;
     float3 translucency_tint = mapping.translucency.rgb * translucency_to_linear;

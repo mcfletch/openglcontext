@@ -538,6 +538,17 @@ Demo
 ``l`` the lamps. ``--api vulkan`` is its default; ``--ray-shadows`` traces the shadows, which shadows the shafts by rays, and
 ``--taa taau --render-scale 0.5`` draws at half size and upscales.
 
+.. _vulkan-weather:
+
+Weather
+-------
+
+With ``weather`` on (``Context(api='vulkan', weather=True)``, or ``OPENGLCONTEXT_WEATHER=1``) the scene's ``Weather`` node wets the
+surfaces of the lit pass, stands water on the ground, and draws rain lit by the frame's lights. The traced reflections shade
+what a ray meets with the same darkening, roughness and puddles, so wet ground and wet walls show wet in each other. The
+option is off by default and a frame drawn with it off is drawn as without it. :doc:`weather` is the guide: the node's
+fields, what a wet surface is, the puddles and the rain, and what the option costs.
+
 .. _vulkan-ray-tracing:
 
 Ray tracing

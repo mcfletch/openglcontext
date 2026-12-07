@@ -471,6 +471,10 @@ class TestACleanRenderingEnvironment:
             # frame is the same with it, and a child of a validated run should
             # be validated too.
             'OPENGLCONTEXT_VULKAN_VALIDATION',
+            # Whether the render loops run in the native crate or in NumPy: the
+            # same pictures at a different cost, and a child should be measured
+            # the way its parent was.  See OpenGLContext.backends.vulkan.device.
+            'OPENGLCONTEXT_NATIVE',
         }
         assert not (seen - set(renderoptions.ENVIRONMENT) - allowed)
 
