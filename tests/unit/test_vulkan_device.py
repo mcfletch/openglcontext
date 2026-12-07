@@ -850,3 +850,29 @@ class TestTextureTables:
     def test_only_a_table_slot_holds_several(self):
         with pytest.raises(ValueError, match='one thing'):
             BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT, count=2)
+
+
+def test_a_vertex_and_an_index_buffer_set_again_in_a_pass_are_bound_once(device, monkeypatch):
+    """Two draws of one mesh bind its buffers once; a draw of another binds its own, and the picture is the draws'."""
+    binds = []
+    for name in ('vkCmdBindVertexBuffers', 'vkCmdBindIndexBuffer'):
+        original = getattr(vulkan_device.vk, name)
+        monkeypatch.setattr(vulkan_device.vk, name, lambda *given, _original=original, _name=name: binds.append(_name) or _original(*given))
+    pipeline = pipeline_of(device)
+    group = tint(device, pipeline)
+    first = device.create_buffer(BufferUsage.VERTEX, data=quad(0.5, (1, 0, 0, 1)))
+    other = device.create_buffer(BufferUsage.VERTEX, data=quad(0.2, (0, 1, 0, 1)))
+    indices = device.create_buffer(BufferUsage.INDEX, data=INDICES)
+    color = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+    depth = device.create_texture(8, 8, TextureFormat.DEPTH24, TextureUsage.RENDER)
+    frame = device.begin_frame()
+    with frame.render_pass(color, depth) as pass_:
+        pass_.set_pipeline(pipeline)
+        pass_.set_bind_group(0, group)
+        for buffer in (first, first, other, other):
+            pass_.set_vertex_buffer(0, buffer)
+            pass_.set_index_buffer(indices)
+            pass_.draw_indexed(len(INDICES))
+    device.submit(frame)
+    assert binds.count('vkCmdBindVertexBuffers') == 2 and binds.count('vkCmdBindIndexBuffer') == 1
+    assert device.read_texture(color)[4, 4, 1] == 255
