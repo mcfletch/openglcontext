@@ -135,3 +135,58 @@ def test_with_no_aerial_perspective_the_medium_past_the_grid_scatters_only_its_o
     fog = Fog(color=(0.2, 0.2, 0.2), extinction=EXTINCTION, ambientIntensity=0.0, anisotropy=0.0, aerialPerspective=0.0)
     picture = drawn([sky_scene(), box], fog, ibl='full')
     assert picture[30:34, 31:33].mean() < 0.05
+
+
+def beam_scene(on, wall_at=10.0, shadows=False):
+    from OpenGLContext.scenegraph.basenodes import SpotLight  # noqa: PLC0415 kept with its use
+
+    beam = SpotLight(location=(0.0, -0.4, -1.0), direction=(0.0, 0.0, -1.0), beamWidth=0.12, cutOffAngle=0.2, intensity=on * 60.0,
+                     attenuation=(0.0, 0.0, 1.0), radius=60.0, shadows=shadows)
+    return [beam, dark((200.0, 100.0, 1.0), (0.0, 0.0, -wall_at))]
+
+
+@pytest.mark.parametrize('shadows', [False, True], ids=['halo', 'grid'])
+def test_a_headlamp_cone_is_a_wedge_in_the_haze_that_the_light_switches(shadows):
+    fog = Fog(color=(1.0, 1.0, 1.0), extinction=0.03, ambientIntensity=0.0, anisotropy=0.3, hazeSource='color')
+    options = dict(rayTracedShadows=True, shadows=True) if shadows else {}
+    lit = drawn(beam_scene(1.0, shadows=shadows), fog, frames=16, **options).mean(axis=2)
+    off = drawn(beam_scene(0.0, shadows=shadows), fog, frames=16, **options).mean(axis=2)
+    axis, outside = lit[31:34, 31:34].mean(), lit[31:34, 6:12].mean()
+    assert axis > 4.0 * outside + 0.002, (axis, outside)
+    assert np.abs(off).max() < 1e-3
+    assert off[31:34, 31:34].mean() == pytest.approx(off[31:34, 6:12].mean(), abs=1e-3)
+
+
+def test_a_lamp_glows_in_the_haze_about_itself_and_not_where_it_is_off():
+    from OpenGLContext.scenegraph.basenodes import PointLight  # noqa: PLC0415 kept with its use
+
+    def glow(on):
+        lamp = PointLight(location=(0.0, 0.0, -12.0), intensity=on * 80.0, attenuation=(0.0, 0.0, 1.0), radius=60.0, shadows=False)
+        return drawn([lamp, dark((200.0, 100.0, 1.0), (0.0, 0.0, -60.0))], Fog(color=(1.0, 1.0, 1.0), extinction=0.03, ambientIntensity=0.0, anisotropy=0.0,
+                                                                               hazeSource='color'), frames=16).mean(axis=2)
+
+    lit, off = glow(1.0), glow(0.0)
+    centre, ring = lit[31:34, 31:34].mean(), lit[31:34, 8:14].mean()
+    assert centre > 3.0 * ring and ring > 0.0005, (centre, ring)
+    assert np.abs(off).max() < 1e-3
+
+
+def test_the_glow_about_a_lamp_follows_the_integral_where_the_grid_is_far_too_coarse_for_it():
+    from OpenGLContext.scenegraph.basenodes import PointLight  # noqa: PLC0415 kept with its use
+
+    lamp = PointLight(location=(0.0, 0.0, -12.0), intensity=80.0, attenuation=(0.0, 0.0, 1.0), radius=60.0, shadows=False)
+    fog = Fog(color=(1.0, 1.0, 1.0), extinction=0.03, ambientIntensity=0.0, anisotropy=0.0, hazeSource='color')
+    picture = drawn([lamp, dark((200.0, 100.0, 1.0), (0.0, 0.0, -60.0))], fog, frames=16, volumetricFogGrid=[8, 5, 8]).mean(axis=2)
+    medium = atmosphere.Atmosphere(0.03, 0.0, 0.0, (0.0, 0.0, 0.0), (1.0, 1.0, 1.0), Aerial())
+    row = np.zeros(24, np.float32)
+    row[:4] = (2.0, 80.0, 60.0, 1.0)
+    row[4:7] = 1.0
+    row[8:11] = (0.0, 0.0, -12.0)
+    row[16:19] = (0.0, 0.0, 1.0)
+    for column in (27, 29, 36):
+        x = ((column + 0.5) / (SIZE[0] / 2.0) - 1.0) * math.tan(FOV / 2.0)
+        direction = np.array([x, -(32.5 / 32.0 - 1.0) * math.tan(FOV / 2.0) * 0.0, -1.0])
+        direction /= np.linalg.norm(direction)
+        expected = atmosphere.light_scatter(row, direction=direction, end=RANGE * float(np.linalg.norm([x, 0.0, 1.0])), atmosphere=medium, anisotropy=0.0,
+                                            eye_to_world=np.identity(4)).mean()
+        assert picture[31:33, column].mean() == pytest.approx(expected, rel=0.25), column

@@ -42,6 +42,9 @@ struct FogApply {
     float4 sun_light;
     // xyz: the eye in the world
     float4 eye_position;
+    // x: how many halo lights, y: the medium's extinction in 1/m, z: its anisotropy
+    float4 halo;
+    Light halos[8];
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<FogApply> apply;
@@ -54,6 +57,9 @@ struct FogApply {
 
 static const float BLEND_START = 0.5;
 static const float HORIZON = 0.03;
+// The samples a halo light's scattering is integrated at along a ray, and the closest a sample comes to a point light in metres.
+static const int HALO_SAMPLES = 8;
+static const float HALO_MIN_DISTANCE = 0.3;
 
 float4 read_cell(StructuredBuffer<float4> buffer, int3 cell) {
     int3 size = int3(int(apply.dims.x + 0.5), int(apply.dims.y + 0.5), int(apply.dims.z + 0.5));
@@ -159,6 +165,106 @@ float3 aerial_light(float3 ray, float stretch, float reach, float range, float s
     return light;
 }
 
+// The part of the ray from the eye along `direction` to the distance `end` that can lie in the cone of the spot light `light`, as
+// (near, far); near is far where the ray misses the cone.  A point light has the whole ray.  atmosphere.cone_interval in NumPy.
+float2 cone_interval(Light light, float3 direction, float end) {
+    if (int(light.kind.x + 0.5) != 3) return float2(0.0, end);
+    float3 apex = light.position.xyz;
+    float3 axis = normalize(light.direction.xyz);
+    float c2 = cos(light.spot.y);
+    c2 = c2 * c2;
+    float q = dot(direction, axis);
+    float r = dot(apex, axis);
+    float along = dot(direction, apex);
+    float a = q * q - c2;
+    float b = -2.0 * q * r + 2.0 * c2 * along;
+    float c = r * r - c2 * dot(apex, apex);
+    // the pieces of the line where the quadratic is not negative, at most two
+    float2 first = float2(1.0, -1.0);
+    float2 second = float2(1.0, -1.0);
+    const float BIG = 1e30;
+    if (abs(a) < 1e-9) {
+        if (abs(b) > 1e-12) {
+            float root = -c / b;
+            first = b > 0.0 ? float2(root, BIG) : float2(-BIG, root);
+        } else if (c >= 0.0) {
+            first = float2(-BIG, BIG);
+        }
+    } else {
+        float discriminant = b * b - 4.0 * a * c;
+        if (discriminant < 0.0) {
+            if (a > 0.0) first = float2(-BIG, BIG);
+        } else {
+            float root = sqrt(discriminant);
+            float x0 = (-b - root) / (2.0 * a);
+            float x1 = (-b + root) / (2.0 * a);
+            float low = min(x0, x1);
+            float high = max(x0, x1);
+            if (a > 0.0) {
+                first = float2(-BIG, low);
+                second = float2(high, BIG);
+            } else {
+                first = float2(low, high);
+            }
+        }
+    }
+    // in front of the light
+    float2 front = float2(-BIG, BIG);
+    if (abs(q) < 1e-9) {
+        if (-r < 0.0) return float2(0.0, 0.0);
+    } else if (q > 0.0) {
+        front = float2(r / q, BIG);
+    } else {
+        front = float2(-BIG, r / q);
+    }
+    float near = BIG;
+    float far = -BIG;
+    float2 pieces[2] = { first, second };
+    for (int i = 0; i < 2; i++) {
+        float low = max(max(pieces[i].x, front.x), 0.0);
+        float high = min(min(pieces[i].y, front.y), end);
+        if (low < high) {
+            near = min(near, low);
+            far = max(far, high);
+        }
+    }
+    return near < far ? float2(near, far) : float2(0.0, 0.0);
+}
+
+// The light the halo lights scatter toward the eye along a ray of direction `direction` (eye space) to the distance `end`: the medium's
+// extinction at each sample, the light's radiance there for its distance and cone, the phase function and the transmittance back to the
+// eye, at samples spaced by equal steps of the angle the light sees along the ray.  atmosphere.light_scatter in NumPy.
+float3 halo_light(float3 direction, float end, float3 world_direction) {
+    int count = min(int(apply.halo.x + 0.5), 8);
+    float3 total = float3(0.0);
+    float extinction0 = apply.halo.y;
+    for (int i = 0; i < count; i++) {
+        Light light = apply.halos[i];
+        float2 span = cone_interval(light, direction, end);
+        if (span.y <= span.x) continue;
+        float along = dot(light.position.xyz, direction);
+        float closest = max(sqrt(max(dot(light.position.xyz, light.position.xyz) - along * along, 0.0)), HALO_MIN_DISTANCE);
+        float angle_near = atan((span.x - along) / closest);
+        float angle_far = atan((span.y - along) / closest);
+        float3 sum = float3(0.0);
+        for (int k = 0; k < HALO_SAMPLES; k++) {
+            float angle = angle_near + (float(k) + 0.5) / float(HALO_SAMPLES) * (angle_far - angle_near);
+            float t = along + closest * tan(angle);
+            float weight = (closest * closest + (t - along) * (t - along)) / closest * (angle_far - angle_near) / float(HALO_SAMPLES);
+            float3 point = direction * t;
+            float3 toward;
+            float attenuation = light_attenuation(light, point, toward);
+            if (attenuation <= 0.0) continue;
+            float height = apply.eye_position.y + world_direction.y * t;
+            float extinction = extinction0 * exp(-apply.medium.y * max(height - apply.medium.z, 0.0));
+            float kept = exp(-optical_depth(extinction0, apply.medium.y, apply.medium.z, apply.eye_position.y, world_direction.y, 0.0, t));
+            sum += weight * extinction * kept * light.color.rgb * light.kind.y * attenuation * henyey_greenstein(dot(toward, direction), apply.halo.z);
+        }
+        total += sum;
+    }
+    return total * apply.tint.rgb;
+}
+
 [shader("fragment")]
 float4 apply_fragment(Screen input) : SV_Target {
     int2 texel = int2(input.clip.xy);
@@ -190,6 +296,11 @@ float4 apply_fragment(Screen input) : SV_Target {
         float kept = exp(-extinction * (reach - range) * stretch);
         light += transmittance * (last.rgb / extinction) * (1.0 - kept) * apply.dims.w;
         transmittance *= kept;
+    }
+    if (apply.halo.x > 0.5) {
+        float3 direction = normalize(ray);
+        float3 world_direction = normalize(mul(apply.eye_to_world, float4(direction, 0.0)).xyz);
+        light += apply.dims.w * halo_light(direction, min(reach, range) * stretch, world_direction);
     }
     return float4(colour.rgb * transmittance + light, colour.a);
 }

@@ -207,3 +207,82 @@ def test_aerial_perspective_travels_through_an_x3d_document(encoding):
     found = read.children[0]
     assert (found.aerialPerspective, found.aerialDistanceScale, found.sunGlow, found.sunGlowAnisotropy) == pytest.approx((0.7, 2.5, 0.4, 0.55))
     assert found.hazeSource == 'color'
+
+
+def spot_row(position, direction, *, beam=0.2, cutoff=0.4, intensity=60.0, colour=(1.0, 1.0, 1.0), attenuation=(0.0, 0.0, 1.0)):
+    return webgpulights.rows_of([webgpuscene.LightRecord(
+        kind=3, intensity=intensity, color=colour, position=position, direction=direction, attenuation=attenuation, beam_width=beam,
+        cutoff_angle=cutoff)])[0]
+
+
+def point_row(position, intensity=60.0):
+    return webgpulights.rows_of([webgpuscene.LightRecord(kind=2, intensity=intensity, position=position, attenuation=(0.0, 0.0, 1.0))])[0]
+
+
+def quadrature(row, direction, end, medium, anisotropy, eye_to_world, steps=40_000):
+    """The scattering of the light along the ray by the midpoint rule over equal steps of distance, which the equal-angle estimate is compared with."""
+    world = np.asarray(eye_to_world, dtype=np.float64)
+    height, slope = float(world[3, 1]), float(direction @ world[:3, :3][:, 1])
+    total = np.zeros(3)
+    for t in (np.arange(steps) + 0.5) * end / steps:
+        attenuation, toward = atmosphere.light_attenuation(row, direction * t)
+        if attenuation <= 0.0:
+            continue
+        extinction = medium.extinction * math.exp(-medium.falloff * max(height + slope * t - medium.base, 0.0))
+        kept = math.exp(-float(atmosphere.optical_depth(medium.extinction, medium.falloff, medium.base, height, slope, 0.0, t)))
+        total += (end / steps) * extinction * kept * attenuation * row[1] * np.asarray(row[4:7], dtype=np.float64) * float(
+            atmosphere.henyey_greenstein(float(np.dot(toward, direction)), anisotropy))
+    return total * np.asarray(medium.colour)
+
+
+THIN = Atmosphere(extinction=0.02, falloff=0.0, base=0.0, ambient=(0, 0, 0), colour=(1.0, 0.9, 0.8), aerial=Aerial())
+HEIGHT = Atmosphere(extinction=0.03, falloff=0.05, base=0.0, ambient=(0, 0, 0), colour=(1.0, 1.0, 1.0), aerial=Aerial())
+
+
+def looking(*vector):
+    vector = np.asarray(vector, dtype=np.float64)
+    return vector / np.linalg.norm(vector)
+
+
+class TestTheScatterOfALight:
+
+    @pytest.mark.parametrize('aim', [(0.0, 0.0, -1.0), (0.05, 0.02, -1.0), (0.3, 0.0, -1.0), (-0.12, 0.05, -1.0)], ids=['along', 'near', 'across', 'edge'])
+    def test_a_point_light_is_integrated_as_the_quadrature_has_it(self, aim):
+        row = point_row((0.4, 0.3, -12.0))
+        direction = looking(*aim)
+        found = atmosphere.light_scatter(row, direction=direction, end=50.0, atmosphere=THIN, anisotropy=0.3, eye_to_world=np.identity(4))
+        assert found == pytest.approx(quadrature(row, direction, 50.0, THIN, 0.3, np.identity(4)), rel=0.03)
+
+    @pytest.mark.parametrize('aim', [(0.0, 0.0, -1.0), (0.03, -0.02, -1.0), (0.1, 0.0, -1.0), (-0.2, 0.0, -1.0)], ids=['axis', 'inside', 'edge', 'outside'])
+    def test_a_spot_light_scatters_inside_its_cone_only_as_the_quadrature_has_it(self, aim):
+        row = spot_row((0.0, -0.5, -1.0), (0.0, 0.0, -1.0))
+        direction = looking(*aim)
+        found = atmosphere.light_scatter(row, direction=direction, end=40.0, atmosphere=THIN, anisotropy=0.5, eye_to_world=np.identity(4))
+        assert found == pytest.approx(quadrature(row, direction, 40.0, THIN, 0.5, np.identity(4)), rel=0.05, abs=1e-5)
+
+    def test_a_medium_that_thins_with_height_is_integrated_with_its_own_extinction(self):
+        row = point_row((2.0, 3.0, -9.0))
+        lifted = np.identity(4)
+        lifted[3, 1] = 4.0
+        direction = looking(0.1, 0.1, -1.0)
+        found = atmosphere.light_scatter(row, direction=direction, end=60.0, atmosphere=HEIGHT, anisotropy=0.0, eye_to_world=lifted)
+        assert found == pytest.approx(quadrature(row, direction, 60.0, HEIGHT, 0.0, lifted), rel=0.03)
+
+    def test_a_ray_that_ends_before_the_light_takes_only_the_air_it_crosses(self):
+        row = point_row((0.0, 0.0, -30.0))
+        near_end = atmosphere.light_scatter(row, direction=looking(0.0, 0.0, -1.0), end=10.0, atmosphere=THIN, anisotropy=0.0, eye_to_world=np.identity(4))
+        far_end = atmosphere.light_scatter(row, direction=looking(0.0, 0.0, -1.0), end=40.0, atmosphere=THIN, anisotropy=0.0, eye_to_world=np.identity(4))
+        assert 0.0 < near_end.sum() < far_end.sum()
+
+    def test_the_cone_interval_holds_the_ray_where_it_is_in_the_cone(self):
+        row = spot_row((0.0, 0.0, -10.0), (0.0, 0.0, 1.0), cutoff=0.3)
+        near, far = atmosphere.cone_interval(row, looking(0.0, 0.0, -1.0), 50.0)
+        assert (near, far) == pytest.approx((0.0, 10.0))
+        away = spot_row((0.0, 0.0, -10.0), (0.0, 0.0, -1.0), cutoff=0.3)
+        assert atmosphere.cone_interval(away, looking(1.0, 0.0, 0.0), 50.0) == (0.0, 0.0)
+        assert atmosphere.cone_interval(away, looking(0.0, 0.0, -1.0), 50.0) == pytest.approx((10.0, 50.0))
+        assert atmosphere.cone_interval(point_row((0.0, 0.0, -5.0)), looking(0.0, 0.0, -1.0), 7.0) == (0.0, 7.0)
+
+    def test_a_light_that_is_off_has_the_ray_to_itself(self):
+        assert not atmosphere.light_scatter(point_row((0.0, 0.0, -5.0), intensity=0.0), direction=looking(0.0, 0.0, -1.0), end=20.0, atmosphere=THIN,
+                                            anisotropy=0.0, eye_to_world=np.identity(4)).any()

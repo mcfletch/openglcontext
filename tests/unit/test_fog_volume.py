@@ -204,3 +204,47 @@ def test_the_params_block_turns_a_depth_buffer_value_into_a_depth_along_the_view
     for depth in (near, 2.0, 40.0, far):
         ndc = -perspective[2][2] - perspective[3][2] / -depth
         assert reach[2] / (ndc + reach[3]) == pytest.approx(depth, rel=1e-4)
+
+
+class TestTheHaloLights:
+
+    @staticmethod
+    def split(records, casting=0, rays=True, traced=None):
+        found = fogvolume.fog_lights(lamp_rows(*records), headlight=False, casting=casting)
+        return fogvolume.halo_split(found, casting, rays), found
+
+    def test_point_and_spot_lights_that_nothing_shadows_are_integrated_along_the_view_rays(self):
+        sun = webgpuscene.LightRecord(kind=1)
+        lamp = webgpuscene.LightRecord(kind=2, intensity=70.0)
+        spot = webgpuscene.LightRecord(kind=3, intensity=70.0)
+        split, _found = self.split([sun, lamp, spot])
+        assert [int(kind) for kind in split.rows[:, webgpulights.KIND]] == [1]
+        assert [int(kind) for kind in split.halos[:, webgpulights.KIND]] == [2, 3]
+
+    def test_a_light_whose_visibility_is_traced_stays_in_the_grid_and_the_bits_follow_the_rows(self):
+        records = [webgpuscene.LightRecord(kind=2, intensity=1.0 + index) for index in range(5)]
+        split, found = self.split(records, casting=0b00110)
+        assert found.traced == 0b00110
+        assert split.origins == (1, 2) and split.traced == 0b11
+        assert len(split.halos) == 3
+
+    def test_without_rays_a_lamp_that_casts_keeps_its_shadow_map_in_the_grid(self):
+        records = [webgpuscene.LightRecord(kind=2, intensity=1.0 + index) for index in range(4)]
+        split, _found = self.split(records, casting=0b0101, rays=False)
+        assert split.origins == (0, 2) and len(split.halos) == 2
+
+    def test_a_sampled_light_keeps_its_shadow(self):
+        split, _found = self.split([webgpuscene.LightRecord(kind=2, sampled=True)], rays=False)
+        assert len(split.rows) == 1 and len(split.halos) == 0
+
+    def test_no_more_halos_than_a_block_holds_and_the_rest_stay_in_the_grid(self):
+        split, _found = self.split([webgpuscene.LightRecord(kind=2, intensity=1.0 + index) for index in range(14)])
+        assert len(split.halos) == fogvolume.HALO_LIGHTS and len(split.rows) == 14 - fogvolume.HALO_LIGHTS
+
+    def test_the_apply_block_carries_the_halo_lights(self):
+        split, _found = self.split([webgpuscene.LightRecord(kind=2, intensity=70.0)])
+        block = fogvolume.apply_block(plan(lights=split), (1920, 1080))
+        halo = np.frombuffer(block, np.float32, count=4, offset=fogvolume.APPLY_BYTES - 96 * fogvolume.HALO_LIGHTS - 16)
+        assert halo[0] == 1.0 and halo[1] == pytest.approx(0.02) and halo[2] == pytest.approx(0.4)
+        row = np.frombuffer(block, np.float32, count=24, offset=fogvolume.APPLY_BYTES - 96 * fogvolume.HALO_LIGHTS)
+        assert row[0] == 2.0 and row[1] == 70.0
