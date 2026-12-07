@@ -664,10 +664,67 @@ bounce light is not darkened twice. What ambient occlusion still scales is the s
 replace where they are on. ``rayTracedOcclusion`` traces rays of its own for that; leave it off with ``rayTracedGI``
 unless the specular occlusion of a surface without reflections is wanted.
 
-Cost
-~~~~
+What the bounce light costs
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-@COST@
+On a Radeon 8060S through Mesa, drawing 3840 by 2160 from 1920 by 1080 (``temporalAA='taau'``, ``renderScale=0.5``) with traced shadows and
+reflections, the graphics card's time (timestamp queries) of each stage of the bounce light, in milliseconds, medians:
+
+.. list-table::
+   :header-rows: 1
+
+   * - View
+     - Pyramid
+     - Links
+     - Cache
+     - Rays
+     - Guide
+     - Filter
+     - Correction
+     - Total
+   * - The courtyard of the Khronos Sponza under a sun, standing
+     - 0.05
+     - 0 (0.05 where the window moves)
+     - 0.37
+     - 3.2
+     - 0.07
+     - 0.27
+     - 0.31
+     - 4.3
+   * - The same, walking its length at 2 m/s
+     - 0.05
+     - 0.05
+     - 0.37
+     - 2.9
+     - 0.05
+     - 0.26
+     - 0.28
+     - 3.9
+   * - ``oglc-showcase --gi``, the camera path ``hero`` at 6 s (120 lights, ``emissiveLights``)
+     - 0.05
+     - 0.10
+     - 0.93
+     - 2.9
+     - 0.03
+     - 0.27
+     - 0.20
+     - 4.5
+   * - ``oglc-showcase --gi``, the camera path ``walk`` at 8 s
+     - 0.05
+     - 0.09
+     - 0.76
+     - 3.5
+     - 0.04
+     - 0.29
+     - 0.20
+     - 4.9
+
+The cost of the rays grows with the lights of the frame, since each hit is lit: a hit chooses among the few lights its cell of the cache holds
+(the four that count most at the cell's centre, a directional light among them) in place of all of the frame's, and samples one. The traced reflections
+of the two views of the showcase take 13 and 27 ms of their own. ``rayTracedGIRays`` multiplies the cost of the rays, ``rayTracedGIFar`` lowers it
+(6 m in place of 12 saves a millisecond in the courtyard), and the cost of a ray grows with the size of the ray scene and with how far the ray goes
+before it hits something or leaves. A walk through a street of the ``opengl_towns`` fantasy city at dusk at 15 m/s with ``rayTracedGI`` off takes 72 fps
+and a 99th percentile of 34 ms, with or without this pass in the build.
 
 Limits:
 
@@ -710,6 +767,7 @@ puddles and the wet setts show the strips through ``rayTracedReflections``.
 
    $ oglc-gi-demo
    $ oglc-gi-demo --no-gi --render-scale 0.5
+   $ oglc-gi-demo --no-lamps
 
 It opens with ``rayTracedShadows``, ``rayTracedReflections``, ``rayTracedGI``, ``emissiveLights``, ``bloom`` and ``temporalAA='taau'`` on, drawn at
 two thirds of the window's size. ``g`` switches the bounce light (``rayTracedGI`` and ``screenSpaceGI``, so that a device

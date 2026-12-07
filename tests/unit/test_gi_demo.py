@@ -53,8 +53,9 @@ def test_g_switches_the_traced_and_the_screen_space_light_together():
 
 def test_the_demo_opens_with_its_glowing_surfaces_as_lamps_and_e_switches_them():
     from types import SimpleNamespace  # noqa: PLC0415 kept with its use
-    fields = GIDemo.definition_fields(SimpleNamespace(no_reflections=False, no_gi=False, taa='taau', render_scale=0.667))
+    fields = GIDemo.definition_fields(SimpleNamespace(no_reflections=False, no_gi=False, no_lamps=False, taa='taau', render_scale=0.667))
     assert fields['emissiveLights'] is True
+    assert GIDemo.definition_fields(SimpleNamespace(no_reflections=False, no_gi=False, no_lamps=True, taa='taau', render_scale=0.667))['emissiveLights'] is False
     definition, demo = ContextDefinition(), GIDemo()
     definition.emissiveLights = True
     assert demo.press('e', definition) == 'emissive lamps off'

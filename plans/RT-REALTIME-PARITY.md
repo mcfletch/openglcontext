@@ -76,7 +76,7 @@ author's estimates unless he names a source.
 | Temporal upscaling | 1440p rendered, 4K shown | `temporalAA='taau'` | to be measured and checked with the ray features |
 | Traced shadows once a pixel | shadow rays on PS5 Pro, sun and local lights | shadow pass after a prepass | done 2026-12-06 |
 | Soft shadows from finite emitters, denoised | contact-sharp, softening with distance | one jittered ray to the sun's disc or a lamp's radius, filtered and accumulated | open |
-| Ray-traced global illumination | about a ray for a quarter to half the pixels; screen first, then the ray scene; simple hit shading; a world cache for further bounces; denoised, accumulated, upsampled | `rayTracedGI` | done 2026-12-06 except the world cache; see `docs/vulkan.rst#vulkan-ray-gi` |
+| Ray-traced global illumination | about a ray for a quarter to half the pixels; screen first, then the ray scene; simple hit shading; a world cache for further bounces; denoised, accumulated, upsampled | `rayTracedGI` | done 2026-12-07 with the irradiance cache; calibrated to the environment's light, measured against a reference path trace; see `docs/vulkan.rst#vulkan-ray-gi` |
 | Reflections | screen-space first, rays for the rest, low resolution, simpler scene, own denoiser | `rayTracedReflections` has the hybrid and the filter | denoiser for rough surfaces open |
 | Ambient occlusion | part of the GI | one ray a pixel at half resolution, accumulated | done; folds into GI |
 | Volumetric fog and light shafts | a 160x88x64 camera grid to 160 m, half-resolution march beyond, local lights in it | `volumetricFog`: that grid, up to 16 lights with traced or shadow-map visibility, temporal reprojection with jitter; the medium past 160 m is the last slice continued, with no march | done 2026-12-06; 0.5 ms of the card at 4K from 1080p |
@@ -121,6 +121,28 @@ light buffer, the sampled light choice and the wet surface; `_rt_hit.slang` is g
 - `webgpurayreflections.hit_bindings` lists the light buffer as binding 12; the reflection, water and bounce passes bind through it.
 - `traced_gi` joins `traced_reflections`, `traced_occlusion` and the water draws in `traces_surfaces` and in what the ray scene is
   built for.
+
+### `vk-gi2`
+
+The traced bounce light of 2026-12-07, measured against a reference path trace (`rayTracedGIReference`).
+
+- Sponza under a sun with the bounce light matches the reference within 5 per cent in the regions measured
+  (`tests/unit/test_vulkan_ray_gi_sponza.py`); the atrium is dark because the courtyard is a slot 6 m wide and 11 m high under a studio sky and a
+  sun that reaches strips of its floor, as the reference finds it. The earlier picture was no darker than the reference was.
+- An escaped ray brought the environment's irradiance in its direction, so a surface under an open analytic sky took 88 per cent of the
+  light it took without the option. A pixel is now lit by the environment's irradiance on its surface times the share of its radiance, weighted by
+  direction, that the escaped rays carry, and an open surface is within 1 per cent.
+- The 1.66 times of the box lit through a hole was light of the probes the walls separate from the room, which a lookup took through the walls, and
+  the outside of the box was lit by the sun. A lookup counts a probe only where the links (`rt_gi_links.slang`) join it to the probe that weighs most.
+  The 7 per cent a bounce of the furnace was the time the cache takes to fill, not a loss: a box of albedo 0.6 is 90 per cent there at 150 frames
+  and 97 at 400.
+- The filter read the frame before a quarter of a texel off each frame, which carried the light 3 texels across a surface, and clamped
+  the history to the neighbours, which took 10 to 35 per cent from sparse bright light. Both are gone.
+- Cost at 4K from 1080p: the courtyard 7.8 to 4.3 ms standing and 3.9 walking; the showcase hero 18.2 to 4.5 ms and its walk 54.6 to 4.9 ms.
+  The hit's lights read per-cell lists, which took the light choice of a hit from a hundred lights to four.
+- Open: the bounce light under the showcase's canopy is 5 levels of 255 brighter than the reference's; the cache's light at a pixel is within
+  20 per cent of the rays' in a box of 8 m; a scene lit by glowing surfaces that are not lamps shows grain; Sponza's picture with the bounce light is a third
+  of its flat ambient in the shade, as the reference is.
 
 ## Performance
 
