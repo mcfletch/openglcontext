@@ -1280,10 +1280,8 @@ class _Encoder:
         self.vertex_buffers: dict[int, VulkanBuffer] = {}
         self.index_buffer: Optional[VulkanBuffer] = None
         self.index_format: Optional[IndexFormat] = None
-
-    @property
-    def commands(self) -> Any:
-        return self.frame.recording()
+        #: The command buffer the pass records into, which the frame holds until it is submitted.
+        self.commands: Any = frame.recording()
 
     def set_pipeline(self, pipeline: Pipeline) -> None:
         assert isinstance(pipeline, _VulkanPipeline)

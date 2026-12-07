@@ -684,24 +684,43 @@ class _Settled:
     """What a walk of a view's shapes found while nothing the store's shapes are drawn from changed.
 
     A later frame over the same shapes, with the same shapes hidden, in the same structure and with the count of changes where this left it, has the
-    same entries: ``stored`` are the store's, ``known`` by shape, and ``rest`` the shapes the walk must still ask each frame.
+    same entries: ``stored`` are the store's, ``known`` by shape, and ``rest`` the shapes the walk must still ask each frame.  What is not a field being
+    set (a picture that arrives in a texture node, a morph target's weights, a source a cube map is read from) is looked at each frame in the
+    ``watched`` of the entries' statics, and every :attr:`REASK` frames the shapes are asked again whatever the frames showed.
     """
 
     def __init__(self, shapes: list, hidden: Any, changed: int, structure: int, stored: list, known: dict, rest: list,
                  worlds: list, bounded: bool) -> None:
         self.shapes, self.hidden, self.changed, self.structure = shapes, hidden, changed, structure
         self.stored, self.known, self.rest, self.worlds, self.bounded = stored, known, rest, worlds, bounded
-        #: How many frames this answered; a picture that arrives sets no field, so every ``REASK`` frames the shapes are asked again.
+        #: How many frames this answered.
         self.age = 0
         #: What the entries of ``stored`` cast, made when first asked for.
         self.casters: Optional[list[Any]] = None
+        pictures: dict[Any, Any] = {}
+        sources: list[tuple[Callable[[], Any], Any]] = []
+        deformed: dict[Any, int] = {}
+        for entry in stored:
+            static = entry.static
+            pictures.update(static.pictures)
+            if static.deformed is not None:
+                deformed[static.deformed[0]] = static.deformed[1]
+            sources.extend(static.sources)
+        self.watched = (list(pictures.items()), list(deformed.items()), sources)
 
-    REASK = 30
+    REASK = 600
+
+    def current(self) -> bool:
+        """Whether every picture, deformed mesh and source of the entries' statics is as their statics were made with."""
+        pictures, deformed, sources = self.watched
+        return (all(image is getattr(node, 'image', None) for node, image in pictures)
+                and all(mesh.deform_version == version for mesh, version in deformed)
+                and all(read() is held for read, held in sources))
 
     def holds(self, shapes: list, hidden: Any, changed: int, structure: int) -> bool:
         """Whether the walk of ``shapes`` now is what this one walked."""
         if (changed != self.changed or structure != self.structure or len(shapes) != len(self.shapes) or hidden != self.hidden
-                or self.age >= self.REASK):
+                or self.age >= self.REASK or not self.current()):
             return False
         if all(a[0] is b[0] and a[1] is b[1] for a, b in zip(shapes, self.shapes, strict=True)):
             self.age += 1
@@ -4983,6 +5002,9 @@ class WebGPUPass:
                 found[channel] = _Map(target.texture, self.sampler_for(device, self.depth_sampler(state) if target.depth_map else state))
             else:
                 found[channel] = None
+                if node:
+                    # A picture that comes to a node that has none is found when the node's ``image`` is no longer what it was.
+                    static.pictures.append((node, getattr(node, 'image', None)))
         return found
 
     def resources_for(self, device: Device, maps: dict[str, Optional[_Map]],
@@ -6170,6 +6192,7 @@ class WebGPUPass:
         bound: Optional[_Mesh] = None    # the mesh the pass's vertex and index buffers hold
         verbs = PassDraws(encoder)
         shared: Optional[list[tuple[int, BindGroup, tuple[int, ...]]]] = None
+        common: dict[tuple, list[tuple[int, BindGroup, tuple[int, ...]]]] = {}
         pending: list[tuple[RunPlan, int, Buffer, int, int]] = []
         for draw in draws:
             if draw.run_key is not None and not self._sighting:
@@ -6196,7 +6219,12 @@ class WebGPUPass:
             kind = self.draw_kind(draw)
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
-                for index, group, offsets in self.shared_groups(device, pipeline, draw, frames, shadows, maps, cubes, frame_index):
+                # What a pipeline's draws of one kind share is the same for the whole of the pass.
+                found = common.get((pipeline, kind, draw.blended, draw.pick))
+                if found is None:
+                    found = common[(pipeline, kind, draw.blended, draw.pick)] = self.shared_groups(
+                        device, pipeline, draw, frames, shadows, maps, cubes, frame_index)
+                for index, group, offsets in found:
                     encoder.set_bind_group(index, group, offsets)
                 current = pipeline
                 bound = None
