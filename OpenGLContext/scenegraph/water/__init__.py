@@ -54,8 +54,10 @@ from OpenGLContext.scenegraph.water.surface import (
     water_glints,
     water_ribbon,
     water_surface,
+    wave_fold,
     wave_height,
     wave_normal,
+    wave_point,
 )
 from OpenGLContext.scenegraph.water.volumes import Volume, Volumes
 
@@ -64,7 +66,7 @@ __all__ = [
     'RIPPLE', 'RIPPLE_SCALE', 'water_material', 'water_surface', 'water_ribbon', 'water_glints',
     'bounds',
     'WaterStyle', 'STILL', 'FLOWING', 'CHOPPY', 'LAKE', 'BREEZE', 'MESH_LIMIT',
-    'MESH_PER_WAVE', 'mesh_across', 'wave_height', 'wave_normal',
+    'MESH_PER_WAVE', 'mesh_across', 'wave_height', 'wave_normal', 'wave_point', 'wave_fold',
     'Medium', 'MEDIA', 'WATER', 'SLIME', 'LAVA', 'UNKNOWN', 'medium_for',
     'worst_of', 'Volume', 'Volumes',
     'medium_fog', 'apply', 'muffle_for', 'submerge',
