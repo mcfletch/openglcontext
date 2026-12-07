@@ -3598,10 +3598,11 @@ class WebGPUPass:
                 if entry is not None:
                     held = entry.static
                     if static_of(shape, _STATIC_KEY) is held and held.current():
-                        if entry.path() is not path:
-                            self._store.attach(entry, path)
-                            self._changes.watch_path(path)
                         if entry.matrix is not matrix:
+                            # A path made again has a matrix of its own, so the path is looked at where the matrix is another.
+                            if entry.path() is not path:
+                                self._store.attach(entry, path)
+                                self._changes.watch_path(path)
                             movers.append(entry)
                             places.append(matrix)
                         known[shape] = entry
