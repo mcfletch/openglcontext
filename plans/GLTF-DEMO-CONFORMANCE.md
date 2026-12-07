@@ -352,8 +352,8 @@ tolerance and waiver. The 159 views of the roster come out as 157 within their s
 2 waived (ScatteringSkull, USDShaderBallForGltf) and none failing, with the Parthenon model
 named by `OPENGLCONTEXT_PARTHENON` in a git worktree.
 
-- 22 views differ from their baselines by more than 0.5% of the frame; 19 of them by less than 2%,
-  from reflections, image-based light and specular.
+- Of the 149 views that are not the Parthenon's, 22 differ from their baselines by more than 0.5% of
+  the frame and 19 of those by less than 2%, from reflections, image-based light and specular.
 - `PrimitiveModeNormalsTest` (6.3%) and `GlassBrokenWindow` (3.7%) are held to the figures their
   entries give.
 - ScatteringSkull draws the subsurface scatter on Vulkan, tinted by the multiscatter albedo; the
