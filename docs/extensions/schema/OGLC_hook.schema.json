@@ -50,6 +50,10 @@
         "steepness": {"type": "number", "minimum": 0},
         "ripple": {"type": "number", "minimum": 0.01, "description": "Metres the surface tilt repeats over."},
         "caustics": {"type": "number", "minimum": 0, "maximum": 1, "description": "How much of the sun's light the waves gather on what is under traced water."},
+        "spread": {"type": "number", "minimum": 0, "maximum": 3.1416, "description": "Radians either side of the wind the swell's waves run."},
+        "crest": {"type": "number", "minimum": 0, "maximum": 1, "description": "How far the crests are drawn toward breaking."},
+        "seed": {"type": "integer", "minimum": 0, "maximum": 65535, "description": "Which of the many ways the waves can line up."},
+        "wind": {"type": "number", "description": "Radians from +x toward +z: the wind's direction over water that does not flow."},
         "flow": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "Metres a second the surface drifts, as (x, z)."}
       }
     },
