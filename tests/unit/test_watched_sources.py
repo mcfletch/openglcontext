@@ -80,10 +80,12 @@ class Recording:
         self.asked.append((source, field))
 
 
-def test_a_materials_texture_table_asks_for_its_extensions_once():
+def test_a_materials_texture_table_asks_for_its_extensions_once(monkeypatch):
+    from OpenGLContext.passes import shapestate
     from OpenGLContext.scenegraph import materialextensions
     material = PhysicalMaterial()
     holder = Recording()
+    monkeypatch.setattr(shapestate, 'depend_on_field', lambda held, source, field: held.depend(source, field))
     for name in material.CHANNELS.values():
         materialextensions.depend_texture(holder, material, name)
     assert sum(1 for source, field in holder.asked if field == 'extensions') == 1
