@@ -453,6 +453,7 @@ open_audit_sanctioned = [
     "OpenGLContext.stalltrace",
     "OpenGLContext.telemetry",
     "OpenGLContext.video",
+    "OpenGLContext.viewer.camerapath",  # the path file the user names
     "OpenGLContext.viewer.walkroute",   # the route file the user names with --walk-route
     "OpenGLContext.userpaths",
     "OpenGLContext.contextconfig",
@@ -468,6 +469,7 @@ open_audit_sanctioned = [
     "OpenGLContext.passes.ibl",
     "OpenGLContext.scenegraph.audio",
     "OpenGLContext.scenegraph.instancedgl",
+    "OpenGLContext.scenegraph.lettering",   # the TrueType face the caller names
     "OpenGLContext.scenegraph.terrain.ground",
     "OpenGLContext.scenegraph.terrain.heightfield",
     "OpenGLContext.scenegraph.text._toolsfont",
