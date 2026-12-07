@@ -61,14 +61,14 @@ Status is for `api='vulkan'` on the branch `vk-scene`, which holds the merged fe
 On the Radeon 8060S at 3840 by 2160 from 1920 by 1080 the scene with all features on runs at the figures in
 `docs/showcase.rst#showcase-scene`; with the emissive lights, fog, rays, weather and global illumination off it is CPU-bound at about 29 ms (21 ms of CPU). The pass records
 about 200 draws in 80 render passes a frame whatever the scene holds, and the emissive lights (the scene's 186 and the assets') add about 16 ms
-(2026-12-07: 43 ms before the light selection pass, the tile lists made on the device and fewer lights shaded by a hit; the frame is 56.6 ms, 17.7 frames a
-second, with the lit pass 22.6 ms of it). `--emissive-threshold` trades lights for time, though the assets' own glowing parts reach 14. Two cars that
+(2026-12-07: 43 ms before the light selection pass, the tile lists made on the device and fewer lights shaded by a hit; the frame is 56.1 ms, 17.8 frames a
+second, with the lit pass 22.3 ms of it). `--emissive-threshold` trades lights for time, though the assets' own glowing parts reach 14. Two cars that
 drive cost 6 ms of CPU because a moved static shape is held again each frame. Levers that were found and used: shapes made `unique` so that the pass pools
 them (890 shapes asked each frame at 35 microseconds each otherwise), assets folded by material, a reach for each emissive light
 (`webgpuemitters.CUTOFF`), a selection of the lights that shade each 2 by 2 pixels (the strongest 8 and 4 chosen among the rest, with the rest's
 diffuse light as the sum of their irradiance), tile lists made by a compute pass, and 2 or 3 strongest and 2 chosen lights for a hit. Levers that were
 not taken: a partial settled walk that tolerates a few moving shapes, fewer render passes a frame, and the lit pass's cost per light: with the lights
-selected it still takes 22.6 ms, 11 ms more than without the emissive lights, and a pass over a G-buffer of the lights it selects was not built because
+selected it still takes 22.3 ms, 11 ms more than without the emissive lights, and a pass over a G-buffer of the lights it selects was not built because
 the G-buffer holds no base colour for a metal.
 
 ## Order of work
