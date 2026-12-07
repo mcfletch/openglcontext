@@ -76,3 +76,14 @@ def test_the_matrices_kept_alive_do_not_pile_up_over_patches():
     swapped = [*base.shapes[1:], (Thing('t'), Thing('q'))]
     base.worlds.extend(Thing('old') for _ in range(100))
     assert base.patched(swapped, None, 3) is None
+
+
+def test_a_walk_with_crowds_is_kept_while_the_same_shapes_are_drawn_from_the_columns():
+    base = settled()
+    crowd = frozenset({base.shapes[0][0]})
+    base.drawn = crowd
+    assert base.holds(base.shapes, None, 3, (1, 1), crowd) is True
+    assert base.holds(base.shapes, None, 3, (1, 1), frozenset()) is False, 'the crowd is not drawn from the columns now'
+    assert base.holds(base.shapes, None, 3, (1, 1), frozenset({base.shapes[1][0]})) is False, 'another crowd is'
+    assert base.patched([*base.shapes[1:], (Thing('t'), Thing('q'))], None, 3, crowd) is not None
+    assert base.patched([*base.shapes[1:], (Thing('t'), Thing('q'))], None, 3, frozenset()) is None
