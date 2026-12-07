@@ -111,3 +111,29 @@ def test_a_pass_writes_its_blocks_to_buffers_in_turn_a_frame_at_a_time():
         device.close()
     assert sorted(held) == sorted(blocks)
     assert not messages
+
+
+def test_the_screen_space_passes_of_a_device_share_one_pyramid_of_each_frames_depth():
+    from OpenGLContext.passes import webgpureflections
+
+    device = device_of('vulkan')
+    try:
+        depth = device.create_texture(32, 32, TextureFormat.DEPTH24, TextureUsage.RENDER | TextureUsage.SAMPLED)
+        pair = webgpureflections.hiz_of(device)
+        assert webgpureflections.hiz_of(device) is pair
+        built = []
+        for each in pair._hizs:
+            original = each.build
+            each.build = lambda frame, drawn, _original=original: built.append(1) or _original(frame, drawn)
+        first = device.begin_frame()
+        pyramid, earlier, levels = pair.step(first, depth)
+        assert pair.step(first, depth)[0] is pyramid and earlier is None and levels == pyramid.mip_levels and built == [1]
+        device.submit(first)
+        second = device.begin_frame()
+        again, before, _levels = pair.step(second, depth)
+        assert again is not pyramid and before is pyramid and built == [1, 1]
+        device.submit(second)
+    finally:
+        messages = list(getattr(device, 'messages', []))
+        device.close()
+    assert not messages
