@@ -357,12 +357,13 @@ warn_unused_ignores = true
 ignore_missing_imports = false
 
 # Packages that ship neither inline types nor stubs: optional toolkits and
-# loaders, and the workspace's ttfquery and pyopengl-video, which have no
-# py.typed.
+# loaders, the workspace's ttfquery and pyopengl-video, which have no
+# py.typed, and opengl_render_core, the compiled accelerator of native/render_core
+# that the render passes use where it is installed.
 [[tool.mypy.overrides]]
 module = [
     "DracoPy", "OpenEXR", "PyInstaller", "PyInstaller.*", "fontTools", "fontTools.*",
-    "psutil", "pygame", "pygame.*", "pygltflib", "pygltflib.*", "pyopengl_video",
+    "opengl_render_core", "psutil", "pygame", "pygame.*", "pygltflib", "pygltflib.*", "pyopengl_video",
     "pyopengl_video.*", "resourcepackage", "scipy", "scipy.*", "ttfquery", "ttfquery.*",
     "wgpu", "wgpu.*", "win32con", "win32ui", "wx", "wx.*",
 ]

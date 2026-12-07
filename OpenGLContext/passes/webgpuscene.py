@@ -1018,7 +1018,8 @@ def mesh_stream_normals(mesh: Any) -> Optional[bytes]:
     normals = getattr(mesh, 'normals', None)
     if found is None or normals is None or len(normals) != len(mesh.positions):
         return None
-    return np.asarray(normals, dtype=np.float32).reshape(-1, 3)[found[1]].tobytes()
+    rows: np.ndarray = np.asarray(normals, dtype=np.float32).reshape(-1, 3)[found[1]]
+    return rows.tobytes()
 
 
 def stream_tail(size: Any, base: Sequence[float], metallic: float, roughness: float) -> bytes:

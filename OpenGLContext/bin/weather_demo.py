@@ -393,11 +393,12 @@ def main(argv: Optional[list[str]] = None) -> int:
             if said:
                 print(said)
 
-        def OnIdle(self) -> None:
+        def OnIdle(self, *_arguments: Any) -> int:
             now = systemtime.systemTime()
             if self.demo.step(now - self._last):
                 self.triggerRedraw(True)
             self._last = now
+            return 0
 
     logging.basicConfig(level=logging.INFO)
     apioption.apply_api(options.api)

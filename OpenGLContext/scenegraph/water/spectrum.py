@@ -41,6 +41,8 @@ from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
+from OpenGLContext import atomicfiles
+
 __all__ = ['FULL_SAMPLES', 'LEAST_SAMPLES', 'carried', 'DETAIL', 'DETAIL_COUNT', 'Swell', 'SWELL', 'SWELL_COUNT', 'SWELL_GAIN', 'SWELL_SLOPES', 'CREST_LIMIT',
            'components', 'detail_slope', 'fold', 'glsl_tables', 'heading', 'height', 'normal', 'point', 'sheet_normal', 'slang_tables', 'write_tables']
 
@@ -81,8 +83,8 @@ _DETAIL_ENERGY = 2.57
 SWELL_GAIN = 0.5 * np.sqrt(2.0)
 
 
-def _fract(value: Any) -> Any:
-    return value - np.floor(value)
+def _fract(value: Any) -> np.ndarray:
+    return np.asarray(value - np.floor(value))
 
 
 def _swell_table(count: int = SWELL_COUNT, octaves: tuple[float, float] = _SWELL_OCTAVES) -> np.ndarray:
@@ -260,7 +262,8 @@ def fold(style: Any, x0: Any, z0: Any, when: float = 0.0, spacing: float = 0.0) 
     One minus the determinant of the map from the sheet to the surface's plan.
     """
     terms = _terms(style, x0, z0, when, spacing)
-    return 1.0 - ((1.0 - terms.bunch_xx) * (1.0 - terms.bunch_zz) - terms.bunch_xz ** 2)
+    pinched: np.ndarray = 1.0 - ((1.0 - terms.bunch_xx) * (1.0 - terms.bunch_zz) - terms.bunch_xz ** 2)
+    return pinched
 
 
 def _sheet_of(style: Any, x: Any, z: Any, when: float, spacing: float = 0.0) -> tuple[np.ndarray, np.ndarray, _Terms]:
@@ -460,6 +463,6 @@ def write_tables() -> list[str]:
         before, old, after = between_markers(path.read_text(encoding='utf-8'))
         new = globals()[writer]()
         if new != old:
-            path.write_text(before + new + after, encoding='utf-8')
+            atomicfiles.write_text(str(path), before + new + after)
             changed.append(str(path))
     return changed

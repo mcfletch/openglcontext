@@ -140,6 +140,12 @@ The traced bounce light of 2026-12-07, measured against a reference path trace (
   the history to the neighbours, which took 10 to 35 per cent from sparse bright light. Both are gone.
 - Cost at 4K from 1080p: the courtyard 7.8 to 4.3 ms standing and 3.9 walking; the showcase hero 18.2 to 4.5 ms and its walk 54.6 to 4.9 ms.
   The hit's lights read per-cell lists, which took the light choice of a hit from a hundred lights to four.
+- The settled bounce light is not the radiosity: a box of 8 m lit through a hole, with the cache's cells of 1 m, is 1.13 of the radiosity once it
+  has converged (1,200 frames; 1.25 with cells of 2 m), where the path-traced reference is 0.93 and a box lit by a glowing patch is 1.13 against the reference's 1.04.
+  How the light gathers depends on how many frames came before the ray scene was whole: 400 frames after it, the same box is between 1.04 and 1.15, and
+  at 100 frames between 0.66 and 1.27. `Context.framesToConverge` asks for 400 frames after the ray scene last changes (`BOUNCE_FRAMES`);
+  `tests/unit/test_vulkan_ray_gi.py` builds the scene in its first frame (`built_at_once`) so the frames drawn are the same on every run. Open: the cache's
+  bias with the size of its cells, and the dependence of the first hundreds of frames on the frames before the scene was whole.
 - Open: the bounce light under the showcase's canopy is 5 levels of 255 brighter than the reference's; the cache's light at a pixel is within
   20 per cent of the rays' in a box of 8 m; a scene lit by glowing surfaces that are not lamps shows grain; Sponza's picture with the bounce light is a third
   of its flat ambient in the shade, as the reference is.

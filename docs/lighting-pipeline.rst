@@ -176,7 +176,8 @@ A window that draws only when something changes still has to draw the frames a h
 When a resolved frame ends, the pass tells the context how many more frames a still camera wants
 (``context.framesToConverge()``) and requests the next one, so a camera that stops is drawn that many more
 times and then no more. The count starts again at a frame whose camera matrices differ from the frame before, and at
-any reset of the history. ``context.wantsMoreFrames()`` answers True while any are wanted, which keeps an offscreen loop
+any reset of the history; a context with ``rayTracedGI`` also wants the 400 frames its bounce light takes to gather
+after the ray scene last changed (:ref:`vulkan-ray-gi`). ``context.wantsMoreFrames()`` answers True while any are wanted, which keeps an offscreen loop
 drawing, and a :ref:`settled capture <capture-your-own>` waits for 0. A
 window that records video draws a frame every tick and needs nothing added.
 

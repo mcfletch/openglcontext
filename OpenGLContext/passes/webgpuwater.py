@@ -213,6 +213,7 @@ class TracedWater:
         history_depth = self._depth_then
         rays = traced.rays
         assert rays.records is not None and rays.vertices is not None and rays.indices is not None
+        assert traced.tiles is not None, 'the water trace reads the tile lists of the frame\'s lights'
         trace_key = (rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones, traced.lights, traced.tiles)
         with begin_pass(frame, colour, self._depth, clear=None) as encoder:
             current: Optional[Pipeline] = None

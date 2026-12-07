@@ -8,9 +8,12 @@ from OpenGLContext.scenegraph import lettering
 @pytest.fixture(scope='module')
 def font():
     try:
-        return lettering.find_font()
+        found = lettering.find_font()
     except FileNotFoundError:
+        found = None
+    if found is None:
         pytest.skip('no TrueType face installed')
+    return found
 
 
 def test_a_letter_with_a_hole_has_two_rings(font):

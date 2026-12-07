@@ -964,7 +964,8 @@ top-down ``(H, W, 3)`` array. ``settled_image(context)`` draws frames until
 the context wants no more (``shapesPreparing()`` and ``framesToConverge()``
 are 0) and returns the last, for a scene the pass makes over several frames
 (:ref:`vulkan-build-pace`) or a ``temporalAA`` history; it raises
-``AssertionError`` after ``limit`` frames, 600 by default. The ``scene_context`` fixture skips the test
+``AssertionError`` after ``limit`` frames, 600 by default; a scene with ``rayTracedGI`` wants 400 frames of its bounce light after its ray scene is built
+(:ref:`vulkan-ray-gi`), on top of the frames the build takes, so a test of one names a ``limit`` that allows for both. The Vulkan and WebGPU pass builds in slices of wall-clock time, so the number of frames before a scene is whole depends on the machine's load; the ``built_at_once`` fixture of ``tests/unit`` lifts the slices, for a test whose picture settles over frames after the scene is whole. The ``scene_context`` fixture skips the test
 where no core-profile context can be made.
 
 .. _testing-software-rasteriser:

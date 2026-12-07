@@ -21,7 +21,6 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 
-SPONZA = Path(os.environ.get('OPENGLCONTEXT_SPONZA', str(Path.home() / 'oglc-demos' / 'sponza' / 'base')))
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 #: Where the sun is, and where each view stands and looks.
@@ -51,19 +50,25 @@ def look_along(direction):
     return [float(x), float(y), float(z), float(np.cos(angle / 2.0))]
 
 
+def sponza_directory():
+    """Where the Sponza sample is: ``OPENGLCONTEXT_SPONZA``, or the viewer's library."""
+    return Path(os.environ.get('OPENGLCONTEXT_SPONZA', str(Path.home() / 'oglc-demos' / 'sponza' / 'base')))
+
+
 @pytest.fixture(scope='module')
 def sponza_with_a_sun(tmp_path_factory):
     """Sponza's .gltf beside copies of its other files, with a directional light added."""
-    if not (SPONZA / 'Sponza.gltf').is_file():
-        pytest.skip('no Sponza sample at %s' % SPONZA)
+    sample = sponza_directory()
+    if not (sample / 'Sponza.gltf').is_file():
+        pytest.skip('no Sponza sample at %s' % sample)
     reason = vulkan_unavailable(ray_tracing=True, prefer='hardware')
     if reason:
         pytest.skip(reason)
     here = tmp_path_factory.mktemp('sponza')
-    for each in SPONZA.iterdir():
+    for each in sample.iterdir():
         if each.name != 'Sponza.gltf':
             shutil.copyfile(each, here / each.name)
-    document = json.loads((SPONZA / 'Sponza.gltf').read_text())
+    document = json.loads((sample / 'Sponza.gltf').read_text())
     document.setdefault('extensionsUsed', []).append('KHR_lights_punctual')
     document.setdefault('extensions', {})['KHR_lights_punctual'] = {'lights': [{'type': 'directional', 'color': [1.0, 0.9, 0.72], 'intensity': 3.6}]}
     document['nodes'].append({'name': 'sun', 'rotation': look_along(SUN), 'extensions': {'KHR_lights_punctual': {'light': 0}}})

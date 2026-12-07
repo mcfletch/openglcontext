@@ -695,7 +695,7 @@ class _Settled:
     statics of the entries ``watching`` names, and every :attr:`REASK` frames the shapes are asked again whatever the frames showed.
     """
 
-    def __init__(self, shapes: list, hidden: Any, changed: int, structure: int, stored: list, known: dict, rest: list,
+    def __init__(self, shapes: list, hidden: Any, changed: int, structure: tuple[int, int], stored: list, known: dict, rest: list,
                  worlds: list, bounded: bool, watching: Callable[[], Iterable[Any]]) -> None:
         self.shapes, self.hidden, self.changed, self.structure = shapes, hidden, changed, structure
         self.stored, self.known, self.rest, self.worlds, self.bounded = stored, known, rest, worlds, bounded
@@ -707,7 +707,7 @@ class _Settled:
 
     REASK = 600
 
-    def holds(self, shapes: list, hidden: Any, changed: int, structure: int) -> bool:
+    def holds(self, shapes: list, hidden: Any, changed: int, structure: tuple[int, int]) -> bool:
         """Whether the walk of ``shapes`` now is what this one walked."""
         if (changed != self.changed or structure != self.structure or len(shapes) != len(self.shapes) or hidden != self.hidden
                 or self.age >= self.REASK or not all(entry.static.current() for entry in self.watching())):
@@ -1290,9 +1290,6 @@ class WebGPUPass:
         self._depth_only = self._primed = False
         #: Whether the pass being encoded draws the lit surfaces into the frame's colour and the G-buffer at once.
         self._lit_gbuffer = False
-        self._counting = None
-        self._mask_read = None
-        self._sampled_read = None
         self._shadow_mask: Optional[webgpurayshadows.ShadowMask] = None
         self._sampled_prepass: Optional[Texture] = None
         self._sampled_shadows: Optional[webgpurayshadows.SampledShadows] = None
@@ -1535,7 +1532,7 @@ class WebGPUPass:
         """
         main = (planned.stack or [planned])[0]
         rays = self.scene_rays(device)
-        single = ((draw.mesh, world) for draw in main.loose_casters if _rays_meet(draw) for world in _placed_worlds(draw))
+        single: Iterable[tuple[Any, np.ndarray]] = ((draw.mesh, world) for draw in main.loose_casters if _rays_meet(draw) for world in _placed_worlds(draw))
         stored = main.stored
         # The shapes that moved lately are placed by the frame, the others by the token's frames: a move changes no token.
         fixed = webgpurays.Fixed(
@@ -3595,6 +3592,7 @@ class WebGPUPass:
             # Shapes under a transform that was moved are placed where their paths put them now, which asks nothing of the rest.
             self.place_moved(self._changes.take_moved())
         self._stored_snapshot = settled
+        asked: Optional[tuple[int, dict[Any, Any], list[Any]]]
         if settled is not None:
             stored.extend(settled.stored)
             asked = self._frame_entries = (self._frames, settled.known, list(settled.worlds))
@@ -3658,6 +3656,7 @@ class WebGPUPass:
                         budget.deferred += 1
                         budget.unbuilt += 1
                         continue
+                    assert static.mesh is not None and static.mesh.pooled is not None, 'storable() holds a pooled mesh'
                     entry = self._store.hold(shape, static, matrix, (
                         static.mesh.pooled.page, self.run_resources(device, static), static.mapping, static.extras, static.cull,
                         static.front_face, static.cutout), path)
@@ -3832,7 +3831,7 @@ class WebGPUPass:
                          False, 0.0, kind='mesh', mapping=static.mapping, extras=static.extras)
             made.world, made.caster, made.stored_caster = entry.world, True, True
             entry.caster = made
-        return entry.caster
+        return cast(_Draw, entry.caster)
 
     def crowd_batches(self, entries: list, heads: list[bytes], mirrors: np.ndarray) -> set[int]:
         """Draw the crowds among ``entries`` from their tables, with no draw of a figure's own; the indices of the entries drawn so.
@@ -6381,7 +6380,7 @@ class WebGPUPass:
                       cubes: Texture, frame_index: int) -> list[tuple[int, BindGroup, tuple[int, ...]]]:
         """The bind groups every draw of a pass reads under ``pipeline``: the frame, and for a lit draw the shadows, the environment and the rays."""
         kind = self.draw_kind(draw)
-        found = [(0, self.group_for(
+        found: list[tuple[int, BindGroup, tuple[int, ...]]] = [(0, self.group_for(
             device, pipeline, 0, ('frame', kind, self._motion_buffers.bound() if self._moving and self._motion_buffers else None),
             functools.partial(self.frame_bindings, frames)), (frame_index * self._frame_stride,))]
         if draw.kind == 'mesh':

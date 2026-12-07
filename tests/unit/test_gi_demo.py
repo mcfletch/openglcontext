@@ -115,23 +115,47 @@ def test_help_prints_usage_and_opens_no_window(capsys):
     assert 'keys:' in capsys.readouterr().out
 
 
-def test_the_alley_takes_the_colour_of_its_neon_when_it_is_drawn():
+#: The right wall of the alley above its plinth, in the pixels of a 192 x 108 picture.
+RIGHT_WALL = (slice(10, 50), slice(130, 190))
+
+
+def linear_wall(picture):
+    """The mean linear light of the right wall in an sRGB ``picture``."""
+    scaled = picture[RIGHT_WALL].mean(axis=(0, 1)) / 255.0
+    return np.where(scaled <= 0.04045, scaled / 12.92, ((scaled + 0.055) / 1.055) ** 2.4)
+
+
+def drawn_alley(traced, monkeypatch, swapped=False):
+    """The picture of the alley once its context wants no more frames, with the bounce light ``traced`` or not and the colours of the magenta and cyan strips ``swapped`` or not."""
     from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: PLC0415 GL
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import scene_context, settled_image  # noqa: PLC0415 GL
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    pictures = {}
-    for name, traced in (('off', False), ('on', True)):
-        with scene_context(Alley().children, size=(192, 108), api='vulkan', software=True, rayTracedShadows=True,
-                           rayTracedGI=traced, ibl='off') as context:
-            if not context.windowsystem.device.ray_queries:
-                pytest.skip('no ray queries')
-            for _ in range(16):
-                pictures[name] = drawn_image(context).astype(float)
-    wall = (slice(10, 50), slice(130, 190))
-    assert not np.allclose(pictures['off'][wall], pictures['on'][wall], atol=2.0)
-    lit = pictures['on'][wall].mean(axis=(0, 1))
-    # The wall is lit by a pink strip and a cyan one, so its colour is a mix of the two that goes from one to the other as the light gathers
-    # over the frames: it is the neon's and not a grey when its strongest channel is well above its weakest.
-    assert lit.max() > 1.3 * lit.min(), lit
+    with monkeypatch.context() as patch:
+        if swapped:
+            magenta, cyan = NEON['magenta'], NEON['cyan']
+            patch.setitem(NEON, 'magenta', cyan)
+            patch.setitem(NEON, 'cyan', magenta)
+        alley = Alley()
+    with scene_context(alley.children, size=(192, 108), api='vulkan', software=True, rayTracedShadows=True,
+                       rayTracedGI=traced, ibl='off') as context:
+        if not context.windowsystem.device.ray_queries:
+            pytest.skip('no ray queries')
+        return settled_image(context, limit=3000).astype(float)
+
+
+@pytest.mark.usefixtures('built_at_once')
+def test_the_alley_takes_the_colour_of_its_neon_when_it_is_drawn(monkeypatch):
+    """The strips glow into the alley, so the right wall is lit across it by the magenta strip of the left wall: red first, then blue, green least.
+
+    The wall has no light but the bounce light, and the strip of its own that it carries is flush with it and lights it at a grazing angle only.
+    With the colours of the two strips exchanged the same wall turns toward cyan.
+    """
+    unlit = linear_wall(drawn_alley(False, monkeypatch))
+    magenta = linear_wall(drawn_alley(True, monkeypatch))
+    cyan = linear_wall(drawn_alley(True, monkeypatch, swapped=True))
+    assert unlit.max() < 0.004, unlit
+    assert magenta[0] > magenta[2] > magenta[1], magenta
+    assert magenta[0] / magenta[1] > 2.0, magenta
+    assert magenta[0] / magenta[1] > 1.6 * (cyan[0] / cyan[1]), (magenta, cyan)
