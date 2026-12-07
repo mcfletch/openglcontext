@@ -57,10 +57,9 @@ class LightBin:
 
     def _compiled(self) -> tuple[Pipeline, Pipeline]:
         if self._pipelines is None:
-            program = slang.module_program
-            self._pipelines = tuple(  # type: ignore[assignment]  # a pair
-                self._device.create_compute_pipeline(ComputePipelineDescription(program(self._device, 'light_bin', compute=entry), (_GROUP,)))
-                for entry in ('clear_counter', 'bin_lights'))
+            made = [self._device.create_compute_pipeline(ComputePipelineDescription(
+                slang.module_program(self._device, 'light_bin', compute=entry), (_GROUP,))) for entry in ('clear_counter', 'bin_lights')]
+            self._pipelines = (made[0], made[1])
         return self._pipelines
 
     def run(self, frame: Frame, views: Sequence[tuple[DeviceTiles, int, int, int]], lights: Buffer, tiles: Buffer) -> None:

@@ -136,7 +136,7 @@ class ShadowMask:
                                 _VIEW_BYTES, further=_MASK_GROUP)
         self._frame = device.create_buffer(BufferUsage.UNIFORM, webgpuscene.FRAME_BYTES)
         self._texture: Optional[Texture] = None
-        self._group: Optional[tuple[tuple[int, Buffer], BindGroup]] = None
+        self._group: Optional[tuple[tuple[tuple[int, int], Buffer], BindGroup]] = None
 
     @property
     def texture(self) -> Optional[Texture]:
