@@ -8,6 +8,9 @@
 // 1 for the pipelines of the surfaces the shadow mask was traced for.
 [[vk::constant_id(2)]] const uint SHADOW_MASK = 0u;
 
+// 1 for the pipelines of a view whose pixels are shaded by a selection of the lights that reach them (light_select.slang, which sampleLightsFrom limits).
+[[vk::constant_id(5)]] const uint SELECTION = 0u;
+
 [[vk::binding(0, 4)]] RaytracingAccelerationStructure ray_scene;
 #include "_ray_shadow.slang"
 [[vk::binding(1, 4)]] ConstantBuffer<RayShadows> ray_shadows;

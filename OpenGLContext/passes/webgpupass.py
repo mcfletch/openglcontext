@@ -1244,7 +1244,7 @@ class WebGPUPass:
         #: The G-buffer the last frame wrote for the screen-space passes, None where it wrote none, and whether the pass being encoded writes it.
         self._gbuffer: Optional[webgpugbuffer.GBufferTextures] = None
         self._gbuffering = False
-        self._prepassing = self._masking = self._sighting = False
+        self._prepassing = self._masking = self._sighting = self._selecting = False
         #: Whether the pass being encoded writes only the depth of the draws that a later pass of the view shows over it (a mirror view's), and
         #: whether it is that later pass, which tests ``LESS_EQUAL`` against what the first wrote.
         self._depth_only = self._primed = False
@@ -1537,7 +1537,7 @@ class WebGPUPass:
     def _begin_encoding(self) -> None:
         """Put the flags that say what the pass being encoded is where a frame starts, whatever the frame before did."""
         self._hdr = self._scattering = self._gbuffering = self._weighing = self._moving = False
-        self._prepassing = self._masking = False
+        self._prepassing = self._masking = self._selecting = False
         self._depth_only = self._primed = self._lit_gbuffer = False
         #: The shadow mask the colour passes being encoded read, None while none are.
         self._mask_read: Optional[Texture] = None
@@ -1679,6 +1679,7 @@ class WebGPUPass:
                     sampling = step.kind == 'sampled'
                     self._reading_depth = depth if sampling else None
                     self._masking, self._mask_read, self._sampled_read = prepassed, mask, self._sampled_prepass if prepassed else None
+                    self._selecting = prepassed and plan.view_lights.selects
                     try:
                         draws = _over_prepass(step.draws) if prepassed else step.draws
                         lit = [each for each in draws if each.prepassed and each.kind == 'mesh'] if prepassed and first else []
@@ -1701,6 +1702,7 @@ class WebGPUPass:
                     finally:
                         self._reading_depth = None
                         self._masking, self._mask_read, self._sampled_read = False, None, None
+                        self._selecting = False
                 first = False
         self._reading_backdrop = None
         self._reading_scatter = None
@@ -5352,7 +5354,7 @@ class WebGPUPass:
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
                self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed, self._sighting, draw.tabled,
                self._depth_only and draw.run_key is not None and not draw.cutout, self._depth_only, self._primed and draw.prepassed, self._lit_gbuffer,
-               self._weathered)
+               self._weathered, self._selecting and draw.prepassed)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -5453,6 +5455,8 @@ class WebGPUPass:
                 # At the depth the prepass left, reading the shadows traced for it.
                 depth = DepthState(write=True, compare=CompareFunction.LESS_EQUAL)
                 constants['SHADOW_MASK'] = 1.0
+                if self._selecting:
+                    constants['SELECTION'] = 1.0
             if self._gbuffering:
                 # The surface into the G-buffer's targets: at the depth the colour passes left it, or ahead of them in a prepass.
                 entries = (entries[0], webgpugbuffer.INSTANCED_ENTRY if draw.instanced else webgpugbuffer.ENTRY)
@@ -6180,7 +6184,7 @@ class WebGPUPass:
     def run_flags(self) -> tuple:
         """What a pipeline of the static store's runs depends on that the pass changes from one of its passes to the next."""
         return (self._hdr, self._scattering, self._gbuffering, self._moving, self._traced, self._weighing,
-                self._prepassing, self._masking, self._sighting, self._depth_only, self._primed, self._lit_gbuffer)
+                self._prepassing, self._masking, self._selecting, self._sighting, self._depth_only, self._primed, self._lit_gbuffer)
 
     def run_plan(self, device: Device, system: Any, draw: _Draw) -> RunPlan:
         """The plan of the run ``draw``, made for the pass being encoded and kept with the bind groups."""
