@@ -29,6 +29,19 @@ CANOPY = (-15.0, 15.0, -9.5, 1.5, 4.9, 5.9)
 DRIVEWAYS = ((-36.0, -27.0), (27.0, 36.0))
 
 
+#: Oil on the forecourt (x, z, radius): under the pumps and the parked cars.
+OIL = tuple((x, z + dz, 0.45) for x, z in ((-9.8, -4.2), (-6.2, -4.2), (6.2, -4.2), (9.8, -4.2)) for dz in (-1.0, 1.0)) + tuple(
+    (x + dx, z, 0.5) for x, z in ((-10.5, -1.4), (6.5, -7.0), (17.0, -8.6)) for dx in (-1.3, 1.3))
+#: Tyre marks as arcs (centre x, centre z, radius, start degrees, span degrees), swept toward the pumps.
+ARCS = ((-18.0, 7.5, 9.0, 300.0, 60.0), (16.0, 8.0, 8.0, 195.0, 70.0), (-2.0, 9.0, 11.0, 235.0, 50.0), (0.0, 6.0, 6.0, 200.0, 45.0))
+#: Painted bays (x of the left line, z of the back line, length, bay width, count): in front of the shop and the tyre shop.
+BAYS = ((-23.0, -11.4, 4.6, 2.8, 4), (8.0, -11.4, 4.6, 2.8, 5))
+#: Where a drain's water has run down the forecourt (x, z from, length).
+STREAKS = tuple((x, 4.5, 6.0) for x in (-14.0, -6.0, 2.0, 10.0))
+
+__all__ += ['ARCS', 'BAYS', 'OIL', 'STREAKS']
+
+
 def ground_height(x: float, z: float) -> float:
     """The height of the forecourt at ``(x, z)``: its fall toward the road less the dishes."""
     y = SLOPE * (KERB_NEAR - z)

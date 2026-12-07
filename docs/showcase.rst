@@ -283,3 +283,45 @@ crane shot) and adds a fine dither there, so it is off by default and ``i`` or `
 without the palms' sway and the extra pedestrians put the emissive lights (the scene's 186 and those of the assets' lamps, lenses and
 displays) at about 43 ms of a frame, and the frame with every feature off at 29 ms, CPU-bound. The scene does not reach 60 frames a
 second at this size.
+What each part costs
+~~~~~~~~~~~~~~~~~~~~
+
+``--omit litter,midrise,people,planters,sway`` and ``--no-traffic`` leave a part out, for measuring. The mean frame and the CPU time of a
+frame at 3840 by 2160 from 1920 by 1080, with all else on, on a Radeon 8060S that other work shared (the means move by 10 ms or more
+from run to run; the CPU medians by 5 ms):
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Left out
+     - Mean frame (ms)
+     - CPU a frame (ms)
+   * - nothing
+     - 80.2
+     - 40.4
+   * - the litter (340 pieces in 4 meshes)
+     - 83.3
+     - 39.6
+   * - the mid-rise row
+     - 72.4
+     - 50.8
+   * - the extra pedestrians
+     - 66.9
+     - 41.0
+   * - the planters and their shrubs
+     - 66.6
+     - 46.7
+   * - the palms' sway (8 crowns of 3 groups)
+     - 63.3
+     - 42.3
+   * - the two driving cars
+     - 63.4
+     - 40.9
+   * - all of the above
+     - 67.6
+     - 25.7
+
+The litter costs nothing measurable; the sway, the cars that drive and the pedestrians each cost 10 ms or more of the frame, and
+together the additions are about 15 ms of CPU. The sway then moves the outer fronds of four palms, the planters are three, the
+mid-rise row shares 12 window pictures in place of 36, and the extra pedestrians number nine.

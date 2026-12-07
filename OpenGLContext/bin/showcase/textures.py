@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
+from typing import NamedTuple
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -15,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFilter
 from OpenGLContext.scenegraph import surfaces
 from OpenGLContext.scenegraph.surfaces import Maps
 
-__all__ = ['asphalt_road', 'concrete_apron', 'concrete_plain', 'grimy_wall', 'painted_sign', 'price_board', 'shop_interior', 'tower_windows',
+__all__ = ['Features', 'asphalt_road', 'kerb_painted', 'concrete_apron', 'concrete_plain', 'grimy_wall', 'painted_sign', 'price_board', 'shop_interior', 'tower_windows',
            'tyre_rubber', 'facade']
 
 
@@ -26,6 +27,22 @@ def _mask(size: tuple[int, int], draw: Callable[[ImageDraw.ImageDraw], None], bl
     if blur > 0.0:
         image = image.filter(ImageFilter.GaussianBlur(blur))
     return np.asarray(image, 'f4') / 255.0
+
+
+class Features(NamedTuple):
+    """What is drawn into a patch of apron at known places, in metres from the patch's corner (across, down)."""
+
+    #: Oil under something parked or a pump: (x, y, radius).
+    oil: tuple[tuple[float, float, float], ...] = ()
+    #: Tyre marks as arcs of a circle: (centre x, centre y, radius, start degrees, span degrees).
+    arcs: tuple[tuple[float, float, float, float, float], ...] = ()
+    #: Wet edges: a dark ring where a puddle meets the surface: (x, y, radius of the puddle).
+    rings: tuple[tuple[float, float, float], ...] = ()
+    #: Parking bays: (x, y of the back, length, width, count), each separated by a painted line; an arrow in each bay when ``arrows``.
+    bays: tuple[tuple[float, float, float, float, int], ...] = ()
+    arrows: bool = False
+    #: Streaks left by a drain's water: (x, y start, length).
+    streaks: tuple[tuple[float, float, float], ...] = ()
 
 
 def _rectangle(size: tuple[int, int], box: tuple[float, float, float, float], blur: float = 1.0) -> np.ndarray:
@@ -72,7 +89,7 @@ def concrete_plain(size: int = 512, seed: int = 3, colour: Sequence[float] = (0.
 
 
 def concrete_apron(extent: tuple[float, float] = (8.0, 8.0), px_per_m: float = 192.0, seed: int = 1, *, slab: float = 4.0,
-                   wear: float = 1.0, stains: int = 6, cracks: int = 5, patches: int = 1, tyre_marks: int = 3,
+                   features: Features | None = None, wear: float = 1.0, stains: int = 6, cracks: int = 5, patches: int = 1, tyre_marks: int = 3,
                    colour: Sequence[float] = (0.34, 0.335, 0.32)) -> Maps:
     """A concrete apron patch of ``extent`` metres (across, down): slabs of ``slab`` metres with joints, and by ``wear`` (0 to 2)
     oil stains, tyre marks, cracks and a repair, each placed by the seed."""
@@ -157,10 +174,74 @@ def concrete_apron(extent: tuple[float, float] = (8.0, 8.0), px_per_m: float = 1
         relief = relief + 0.08 * inside - 0.3 * outline
         roughness = roughness + 0.03 * inside
 
+    if features is not None:
+        base, roughness, relief = _apply_features(features, base, roughness, relief, (width, height), metre, medium, fine, rng)
+
     # the surface worn smooth and a little paler along where people walk: low-frequency polish
     polish = _smooth(0.55, 0.85, _grain(shape, 4, seed + 7, octaves=2)) * 0.5 * amount
     roughness = roughness - 0.1 * polish
     return Maps(np.clip(base, 0.0, 1.0), np.clip(roughness, 0.25, 1.0), np.zeros(shape), np.clip(relief, 0.0, 1.0))
+
+
+def _apply_features(features: Features, base: np.ndarray, roughness: np.ndarray, relief: np.ndarray, size: tuple[int, int], metre: float,
+                    medium: np.ndarray, fine: np.ndarray, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Draw ``features`` into the maps: oil blots, tyre-mark arcs, dark rings round puddles, painted bays with arrows and drain streaks."""
+    width, height = size
+    shape = (height, width)
+    oil = np.zeros(shape, 'f4')
+    for x, y, radius in features.oil:
+        cx, cy, r = x * metre, y * metre, radius * metre
+        low_y, high_y = max(0, int(cy - 2.5 * r)), min(height, int(cy + 2.5 * r))
+        low_x, high_x = max(0, int(cx - 2.5 * r)), min(width, int(cx + 2.5 * r))
+        if low_y >= high_y or low_x >= high_x:
+            continue
+        yy, xx = np.ogrid[low_y:high_y, low_x:high_x]
+        warp = 0.4 + 1.2 * medium[low_y:high_y, low_x:high_x]
+        falloff = np.exp(-(((xx - cx) ** 2 + (yy - cy) ** 2) / (r * r * warp)))
+        oil[low_y:high_y, low_x:high_x] = np.maximum(oil[low_y:high_y, low_x:high_x], _smooth(0.1, 0.6, falloff * (0.6 + fine[low_y:high_y, low_x:high_x])))
+    base = base * (1.0 - 0.62 * oil[..., None])
+    roughness = roughness * (1.0 - 0.5 * oil)
+
+    def arcs(draw: ImageDraw.ImageDraw) -> None:
+        for x, y, radius, start, span in features.arcs:
+            cx, cy, r = x * metre, y * metre, radius * metre
+            for offset in (-0.8 * metre / 2.0, 0.8 * metre / 2.0):
+                draw.arc((cx - r + offset, cy - r + offset, cx + r + offset, cy + r + offset), start, start + span, fill=int(170 + rng.random() * 70), width=max(2, int(0.16 * metre)))
+    marks = _mask((width, height), arcs, blur=2.4) * _smooth(0.25, 0.6, _grain(shape, 70, 5, octaves=3))
+    base = base * (1.0 - 0.6 * marks[..., None])
+    roughness = roughness - 0.2 * marks
+
+    def rings(draw: ImageDraw.ImageDraw) -> None:
+        for x, y, radius in features.rings:
+            cx, cy, r = x * metre, y * metre, radius * metre
+            draw.ellipse((cx - r, cy - r, cx + r, cy + r), outline=255, width=max(3, int(0.12 * metre)))
+    wet = _mask((width, height), rings, blur=0.07 * metre)
+    base = base * (1.0 - 0.38 * wet[..., None])
+    roughness = roughness - 0.15 * wet
+
+    def paint(draw: ImageDraw.ImageDraw) -> None:
+        for x, y, length, bay, count in features.bays:
+            for k in range(count + 1):
+                lx = (x + k * bay) * metre
+                draw.rectangle((lx - 0.05 * metre, y * metre, lx + 0.05 * metre, (y + length) * metre), fill=255)
+            draw.rectangle((x * metre, y * metre - 0.05 * metre, (x + count * bay) * metre, y * metre + 0.05 * metre), fill=255)
+            if features.arrows:
+                for k in range(count):
+                    cx, top = (x + (k + 0.5) * bay) * metre, (y + 0.35 * length) * metre
+                    draw.rectangle((cx - 0.06 * metre, top, cx + 0.06 * metre, top + 1.4 * metre), fill=255)
+                    draw.polygon([(cx - 0.3 * metre, top + 1.4 * metre), (cx + 0.3 * metre, top + 1.4 * metre), (cx, top + 2.0 * metre)], fill=255)
+    painted = _mask((width, height), paint, blur=0.8) * _smooth(0.2, 0.7, _grain(shape, 50, 9, octaves=3)) * 0.9
+    base = base * (1.0 - painted[..., None]) + np.array([0.5, 0.5, 0.45], 'f4') * painted[..., None]
+    roughness = roughness * (1.0 - painted) + 0.6 * painted
+
+    def streaks(draw: ImageDraw.ImageDraw) -> None:
+        for x, y, length in features.streaks:
+            for _ in range(5):
+                dx = (rng.random() - 0.5) * 0.5
+                draw.line([(x + dx) * metre, y * metre, (x + dx + (rng.random() - 0.5) * 0.3) * metre, (y + length) * metre], fill=int(120 + rng.random() * 100), width=max(2, int(0.05 * metre)))
+    runs = _mask((width, height), streaks, blur=2.0)
+    base = base * (1.0 - 0.3 * runs[..., None])
+    return base, roughness, relief
 
 
 def asphalt_road(length: float = 32.0, width: float = 9.0, px_per_m: float = 64.0, seed: int = 11, *, x0: float = 0.0,
@@ -441,3 +522,18 @@ def facade(columns: int, floors: int, scale: int = 6, seed: int = 0, tint: Seque
     for floor, column in zip(*np.nonzero(shifted)):
         base[floor * scale + 1:(floor + 1) * scale, column * scale + 1:(column + 1) * scale] = (0.02, 0.04, 0.06)
     return Maps(base, rough, metal, relief)
+
+
+def kerb_painted(size: int = 512, seed: int = 4, colour: Sequence[float] = (0.7, 0.5, 0.05)) -> Maps:
+    """Kerb concrete (:func:`concrete_plain`) with a band of yellow paint on the kerb's face and chamfer, worn by traffic and dirt.
+
+    The map is laid on a kerb strip whose texture repeats every 2 metres across the profile: the face is the band at about 0.13 to
+    0.26 of the map's height."""
+    maps = concrete_plain(size, seed, (0.38, 0.375, 0.36))
+    rows = (np.arange(size) + 0.5) / size
+    band = ((rows > 0.12) & (rows < 0.27)).astype('f4')[:, None] * np.ones((1, size), 'f4')
+    wear = _smooth(0.35, 0.8, _grain((size, size), 12, seed + 3, octaves=4))
+    dirt = 0.55 + 0.45 * wear
+    painted = band * dirt
+    base = np.asarray(maps.base) * (1.0 - painted[..., None]) + np.asarray(colour, 'f4') * painted[..., None]
+    return Maps(np.clip(base, 0.0, 1.0), np.asarray(maps.roughness) * (1.0 - 0.2 * painted), np.asarray(maps.metallic), np.asarray(maps.height))

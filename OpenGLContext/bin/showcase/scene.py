@@ -8,6 +8,7 @@ of :mod:`~OpenGLContext.bin.showcase.assets`, and holds the nodes the keys chang
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from typing import Any, ClassVar
 
 import numpy as np
@@ -58,12 +59,14 @@ class Showcase:
         'p': 'change the prices on the totem',
     }
 
-    def __init__(self, detail: float = 1.0, seed: int = 1, *, towers: int = 14, traffic: bool = True) -> None:
+    def __init__(self, detail: float = 1.0, seed: int = 1, *, towers: int = 14, traffic: bool = True, omit: Iterable[str] = ()) -> None:
         from OpenGLContext.scenegraph.hdrbackground import HDRBackground
 
         self.detail = detail
         self.seed = seed
         self.traffic = traffic
+        #: Parts of the scene to leave out, for measuring what each costs: 'litter', 'midrise', 'people', 'planters', 'sway'.
+        self.omit = frozenset(omit)
         self.m = Materials()
         self.rng = np.random.default_rng(seed)
         self.weather = Weather(wetness=0.5, puddles=0.18, rainIntensity=0.3, windDirection=(1.0, 0.0, 0.3), windSpeed=2.0, clock=-1.0)
@@ -83,7 +86,7 @@ class Showcase:
         self.ground = ground.Ground(self.m, detail)
         self.station = station.Station(self.m, detail)
         self.signs = signs.Signs(self.m, detail=detail)
-        self.skyline = skyline.Skyline(self.m, detail, seed=2, count=towers)
+        self.skyline = skyline.Skyline(self.m, detail, seed=2, count=towers, midrise='midrise' not in self.omit)
         for part in (self.ground, self.station, self.signs, self.skyline):
             self.children += part.nodes
         self.children += self.station.lights + self.signs.lights
@@ -150,14 +153,14 @@ class Showcase:
             self._drive(cars.car('sedan', paint='#d9b020', seed=8), 18.3, -90.0, 90.0, 52.0)
 
         # people and a dog
-        for seed, pose, x, z, yaw in ((1, 'stand', -5.6, -2.6, math.pi), (2, 'wait', -20.5, 4.2, 0.4), (3, 'sit', -25.0, layout.KERB_NEAR - 0.3, math.pi),
+        for seed, pose, x, z, yaw in ((1, 'stand', -5.6, -2.6, math.pi), (2, 'wait', -27.0, 3.6, 2.67), (3, 'sit', -25.0, layout.KERB_NEAR - 0.3, math.pi),
                                       (4, 'phone', 4.0, 7.0, 2.6), (5, 'stand', -13.5, layout.KERB_NEAR - 0.6, math.pi), (6, 'walk', 29.0, 9.0, -1.2),
                                       (7, 'stand', 22.0, -11.5, 0.0), (8, 'walk', -16.0, layout.KERB_FAR + 2.5, 1.6)):
             self._place(people.pedestrian(seed, pose), x, z, yaw)
-        for seed, pose, x, z, yaw in ((9, 'walk', -19.0, 10.6, -1.2), (10, 'phone', -14.0, 9.4, 2.4), (11, 'stand', -3.5, 5.2, 0.3), (12, 'walk', 6.0, 7.2, 1.7),
-                                      (2, 'wait', 12.5, 6.0, -0.5), (4, 'walk', -8.0, -10.0, 0.0)):
+        for seed, pose, x, z, yaw in () if 'people' in self.omit else ((9, 'walk', -19.0, 10.6, -1.2), (10, 'phone', -14.0, 9.4, 2.4), (11, 'stand', -3.5, 5.2, 0.3),
+                                      (4, 'walk', -8.0, -10.0, 0.0)):
             self._place(people.pedestrian(seed, pose), x, z, yaw)
-        for seed, pose, x, z, yaw in ((5, 'wait', -14.6, -10.9, 0.15), (3, 'phone', -13.3, -11.2, -0.1), (6, 'stand', -12.1, -10.8, 0.2), (7, 'stand', -10.5, 0.7, math.pi),
+        for seed, pose, x, z, yaw in () if 'people' in self.omit else ((5, 'wait', -14.6, -10.9, 0.15), (3, 'phone', -13.3, -11.2, -0.1), (6, 'stand', -12.1, -10.8, 0.2), (7, 'stand', -10.5, 0.7, math.pi),
                                       (8, 'wait', 30.4, layout.KERB_FAR + 1.5, 0.2), (1, 'wait', 31.6, layout.KERB_FAR + 1.7, -0.2), (11, 'sit', 32.4, layout.KERB_FAR + 2.2, 0.0)):
             self._place(people.pedestrian(seed, pose), x, z, yaw)
         self._place(people.cyclist(), -15.5, 19.5, -math.pi / 2, y=layout.ROAD_FLOOR + 0.04)
@@ -167,31 +170,34 @@ class Showcase:
 
         # palms and trees, shrubs and hedge
         for k, (x, z) in enumerate(((-72.0, 24.0), (-44.0, 24.5), (-6.0, 24.0), (14.0, 24.5), (46.0, 24.0), (-36.0, 8.0), (36.0, 9.0), (40.0, -14.0))):
-            self._sway(self._place(vegetation.palm(k + 1, 8.0 + 2.0 * float(self.rng.random())), x, z, float(self.rng.random()) * 6.0), k)
+            palm = self._place(vegetation.palm(k + 1, 8.0 + 2.0 * float(self.rng.random())), x, z, float(self.rng.random()) * 6.0)
+            if 'sway' not in self.omit and k < 4:
+                self._sway(palm, k)
         self._place(vegetation.tree(1), -36.0, -26.0)
         self._place(vegetation.tree(2), 34.0, -27.0)
         self._place(vegetation.hedge(60.0), -10.0, 29.5)
         planters = build.Kit()
-        for k in range(5):
+        for k in range(0 if 'planters' in self.omit else 3):
             px = 15.0 + 2.4 * k
             planters.add(self.m['wood'], surfaces.moved(surfaces.block((1.9, 0.55, 0.7), repeat=0.6), (px, layout.ground_height(px, 9.2) + 0.28, 9.2)))
             planters.add(self.m['void'], surfaces.moved(surfaces.block((1.7, 0.02, 0.5)), (px, layout.ground_height(px, 9.2) + 0.56, 9.2)))
             self._place(vegetation.shrub(k, 0.3 + 0.1 * float(self.rng.random())), px, 9.2, float(self.rng.random()) * 6.0, y=layout.ground_height(px, 9.2) + 0.56)
         self.children += planters.shapes()
-        self._litter()
+        if 'litter' not in self.omit:
+            self._litter()
 
         # street furniture: poles with wires, traffic lights at the crossing, a shelter, bins, cones, tyres and a vending machine
         poles = [(float(x), layout.KERB_FAR + 5.0) for x in np.arange(-72.0, 80.0, 36.0)]
         for x, z in poles:
             self._place(props.pole_with_wires(), x, z, 0.0)
-        for (x0, z0), (x1, z1) in zip(poles, poles[1:]):
-            for dy, dz in ((8.4, -0.3), (7.7, 0.25)):
+        for number, ((x0, z0), (x1, z1)) in enumerate(zip(poles, poles[1:])):
+            for dy, dz in (((8.4, 0.0),) if number % 2 else ((8.4, -0.3), (7.7, 0.25))):
                 span = props.cable_span((x0, dy, z0 + dz), (x1, dy, z1 + dz), 1.4, radius=0.004)
                 self.children.append(span)
         fittings = build.Kit()
         for number, (x, z) in enumerate(poles):
             for dz in (-0.3, 0.25):
-                fittings.add(self.m['steel_grey'], surfaces.moved(surfaces.cylinder(0.035, 0.14, 8), (x, 8.3, z + dz)))
+                fittings.add(self.m['ceramic'], surfaces.moved(surfaces.cylinder(0.05, 0.22, 8), (x, 8.3, z + dz)))
             if number == 1:
                 fittings.add(self.m['steel_grey'], surfaces.moved(surfaces.cylinder(0.3, 0.8, 14), (x, 7.0, z - 0.5)))
                 fittings.add(self.m['galvanised'], surfaces.moved(surfaces.cylinder(0.31, 0.06, 14), (x, 7.43, z - 0.5)))
@@ -199,6 +205,7 @@ class Showcase:
         self._place(props.traffic_light(2), -14.6, layout.KERB_NEAR - 0.5, math.pi)
         self._place(props.traffic_light(2), -14.6, layout.KERB_FAR + 0.5, 0.0)
         self._place(props.bus_shelter(), 31.0, layout.KERB_FAR + 1.8, 0.0)
+        self._place(props.bench(), 27.0, layout.KERB_FAR + 2.4, 0.0)
         self._place(props.vending_machine(), -7.5, SHOP_FRONT, 0.0)
         self._place(props.bench(), -17.0, SHOP_FRONT + 0.3, 0.0)
         self._place(props.trash_can(), -11.5, SHOP_FRONT + 0.3, 0.0)
@@ -278,13 +285,13 @@ class Showcase:
         self.children += kit.shapes(cast_shadow=False)
 
     def _sway(self, palm: Any, number: int) -> None:
-        """Rock the crown groups of ``palm`` a few degrees about a horizontal axis on one ``TimeSensor`` and an ``OrientationInterpolator`` each.
+        """Rock the outer fronds of ``palm`` a few degrees about a horizontal axis on one ``TimeSensor`` and an ``OrientationInterpolator`` each.
 
         The crowns are not static meshes then, which the pass draws on its own."""
         if not hasattr(self, 'wind'):
             self.wind = basenodes.TimeSensor(cycleInterval=7.0, loop=True)
             self.children.append(self.wind)
-        for index, name in enumerate(('crown.outer', 'crown.mid', 'crown.inner')):
+        for index, name in enumerate(('crown.outer',)):
             crown = palm.named.get(name)
             if crown is None:
                 continue

@@ -46,6 +46,7 @@ def build_parser() -> Any:
     parser.add_argument('--emissive-threshold', type=float, default=3.0, help='the emissive radiance from which a shape is a light')
     parser.add_argument('--no-emissive', action='store_true', help='start with emissive shapes giving no light')
     parser.add_argument('--no-weather', action='store_true', help='start without the weather option')
+    parser.add_argument('--omit', default='', metavar='PARTS', help="leave out parts of the scene, to measure them: a comma list of litter, midrise, people, planters, sway")
     parser.add_argument('--no-traffic', action='store_true', help='leave out the cars that drive the road')
     parser.add_argument('--gi', action='store_true', help='start with traced global illumination, which costs about 27 ms a frame at 4K from 1080p')
     parser.add_argument('--no-fog', action='store_true', help='start with no volumetric fog')
@@ -101,7 +102,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         renderer = 'pbr'
 
         def OnInit(self) -> None:
-            self.showcase = Showcase(options.detail, traffic=not options.no_traffic)
+            self.showcase = Showcase(options.detail, traffic=not options.no_traffic, omit=[part for part in options.omit.split(',') if part])
             self.sg = basenodes.sceneGraph(children=self.showcase.children)
             for route in self.showcase.routes:
                 self.sg.addRoute(*route)

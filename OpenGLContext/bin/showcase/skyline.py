@@ -86,12 +86,12 @@ def tower_geometry(tower: Tower) -> tuple[Geometry, Geometry]:
 class Skyline:
     """The nodes of the towers, the lower blocks and their lamps."""
 
-    def __init__(self, materials: Any, detail: float = 1.0, seed: int = 2, count: int = 14) -> None:
+    def __init__(self, materials: Any, detail: float = 1.0, seed: int = 2, count: int = 14, midrise: bool = True) -> None:
         self.m = materials
         self.towers = plan_towers(seed, count)
         self.nodes: list[Any] = []
         self._build(seed, detail)
-        self._district(seed, detail)
+        self._district(seed, detail, midrise=midrise)
 
     def _window_material(self, tower: Tower, detail: float) -> Any:
         from PIL import Image
@@ -162,7 +162,7 @@ class Skyline:
                 crown_kit.add(sign, surfaces.moved(surfaces.block((3.0, tiers[0].height * 0.55, 0.8)), (tower.x + tower.width * 0.25, tiers[0].height * 0.55, tower.z + tower.depth / 2.0 + 0.5)))
         self.nodes += crown_kit.shapes()
 
-    def _district(self, seed: int, detail: float, count: int = 150) -> None:
+    def _district(self, seed: int, detail: float, count: int = 150, midrise: bool = True) -> None:
         """Low blocks between the site and the towers, 70 to 330 m out, each a few floors with dim windows; blocks of one size share a picture."""
         from PIL import Image
 
@@ -178,7 +178,7 @@ class Skyline:
         shopfronts = build.Kit()
 
         def add_block(x: float, z: float, width: float, floors: int, depth: float) -> None:
-            key = (int(width), floors, int(rng.integers(0, 3)))
+            key = (int(width), floors, 0)
             if key not in looks:
                 columns = max(3, int(width / 2.2))
                 picture = textures.tower_windows(columns, floors, 500 + hash(key) % 1000, size=(columns * 4, floors * 4), lit=0.3,
@@ -201,7 +201,7 @@ class Skyline:
 
         # a row of mid-rise buildings behind the station, with lit shopfronts at street level, so the skyline stands behind a town
         glows = [self.m.add('shop%d' % n, emissive(colour, 2.8)) for n, colour in enumerate(((1.0, 0.7, 0.4), (0.2, 0.8, 1.0), (1.0, 0.2, 0.6), (1.0, 0.9, 0.7)))]
-        x = -92.0
+        x = -92.0 if midrise else 92.0
         while x < 92.0:
             width = float(rng.choice((14.0, 16.0, 20.0)))
             floors = int(rng.choice((5, 6, 8)))
