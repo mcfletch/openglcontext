@@ -196,3 +196,21 @@ def test_the_filter_block_says_the_stride_and_whether_to_accumulate():
     history = np.frombuffer(packed[-16:], np.float32)
     assert list(history) == [1.0, 0.25, 3.0, 0.0]
     assert list(np.frombuffer(webgpurayfilter.resolve_block(identity, None, (64, 32), 0.25)[-16:], np.float32)) == [0.0, 0.25, 1.0, 1.0]
+
+
+def degenerate_panel():
+    """A panel facing the camera whose vertex normals have no length, as a degenerate triangle's have."""
+    from OpenGLContext.scenegraph import surfaces  # noqa: PLC0415 after the skip
+    geometry = surfaces.panel(1.5, 1.5)
+    flat = geometry._replace(normals=np.zeros_like(geometry.normals))
+    return surfaces.shape(flat, PhysicalMaterial(baseColor=WHITE, metallic=0.0, roughness=0.9), (0.0, 1.0, 0.0))
+
+
+@pytest.mark.parametrize('traced', [False, True])
+def test_a_surface_whose_vertex_normals_have_no_length_is_lit_by_its_face(traced):
+    """Normalising a normal of no length makes every term of the surface not a number, which reads as black and, in the G-buffer, spreads."""
+    children = [Viewpoint(position=(0.0, 1.0, 3.0), orientation=(0.0, 1.0, 0.0, 0.0)), NavigationInfo(headlight=False),
+                DirectionalLight(direction=(0.0, -0.3, -1.0), intensity=3.0), degenerate_panel()]
+    picture = drawn(children, rayTracedGI=traced, ibl='analytic', frames=6)
+    centre = picture[80:112, 80:112].mean()
+    assert centre > 40.0, centre

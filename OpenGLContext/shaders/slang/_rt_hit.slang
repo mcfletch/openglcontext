@@ -131,6 +131,16 @@ bool lit_from(float3 origin, float3 toward, float distance) {
     return query.CommittedStatus() == COMMITTED_NOTHING;
 }
 
+// A traced sample made fit to accumulate: one that is not a number is none, and one past what a half float of the frame's colour holds
+// is as much as that.  Clamping the brightness of an infinite sample alone would scale it by nothing and make it not a number.  Bright
+// samples are then clamped so a firefly does not compound through the frame to frame loop.
+float3 limited_sample(float3 radiance) {
+    radiance = select(isnan(radiance), float3(0.0), radiance);
+    radiance = clamp(radiance, float3(0.0), float3(65000.0));
+    float luminance = dot(radiance, float3(0.2126, 0.7152, 0.0722));
+    return radiance * min(1.0, 32.0 / max(luminance, 1e-4));
+}
+
 // How much of the environment's light reaches the surface being shaded, which a caller that knows the surface to be enclosed lowers.
 static float ambient_share = 1.0;
 
