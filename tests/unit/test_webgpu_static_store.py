@@ -208,6 +208,7 @@ def test_the_shapes_of_an_arriving_tile_are_made_over_the_frames_that_follow(mon
     from OpenGLContext.passes import webgpupass
 
     monkeypatch.setattr(webgpupass, 'STATIC_FREE', 10)
+    monkeypatch.setattr(webgpupass, 'STATIC_FREE_SECONDS', 1e9)
     monkeypatch.setattr(webgpupass, 'LOADING_FREE', 10)
     monkeypatch.setattr(webgpupass, 'HOLD_EVERY', 1)
     monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
@@ -295,6 +296,7 @@ def test_the_shapes_a_scene_starts_with_are_made_in_long_slices_and_those_that_a
     from OpenGLContext.passes import webgpupass
 
     monkeypatch.setattr(webgpupass, 'STATIC_FREE', 4)
+    monkeypatch.setattr(webgpupass, 'STATIC_FREE_SECONDS', 1e9)
     monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
     monkeypatch.setattr(webgpupass, 'LOADING_FREE', 40)
     monkeypatch.setattr(webgpupass, 'LOADING_SECONDS', 0.0)

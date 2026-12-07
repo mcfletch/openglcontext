@@ -1101,9 +1101,10 @@ Building a scene over frames
 ----------------------------
 
 A shape's draw is made from its mesh, material and maps the first time a frame asks for it.  A frame
-makes that for at most 16 shapes that have none and for as many more as fit in 4 ms
-(``STATIC_FREE`` and ``STATIC_SECONDS`` in ``passes/webgpupass.py``), and leaves the others for the
-frames that follow, so a world that arrives does not stop the frame it arrives in.  Shapes the pass
+makes that for the first shape that has none, for up to 16 more while it has spent under 16 ms, and for as many more as fit in 4 ms
+(``STATIC_FREE``, ``STATIC_FREE_SECONDS`` and ``STATIC_SECONDS`` in ``passes/webgpupass.py``), and leaves the others for the
+frames that follow, so a world that arrives does not stop the frame it arrives in: shapes that take 25 ms each to make,
+a mesh and several maps of a megapixel or more, are one to a frame, where sixteen of them would be a frame of 400 ms.  Shapes the pass
 holds as columns (:ref:`vulkan-static-store`) join the columns on every eighth frame once it holds
 any, which also leaves a few frames between a tile's shapes being made and being drawn.  The
 number of meshes, materials and textures a scene may have is not limited by this: every shape is
@@ -1136,6 +1137,18 @@ directional light's shadow maps (``native/render_core/src/shadow.rs``, the arith
 that cover each tile of a view with many lights (``native/render_core/src/lights.rs``, the
 arithmetic of ``bin_rows`` in ``passes/webgpulights.py``: 395 lights over 8160 tiles take
 0.3 ms where NumPy takes 6.4).
+
+The draws that are not runs of the store, a skinned figure's, a shape that blends, a car's shapes, are recorded
+together too (``RenderPassEncoder.draw_meshes``, ``record_meshes`` in ``native/render_core/src/record.rs``): what a
+draw binds that does not change from frame to frame (its pipeline, its group at index 1, its vertex and index buffers) is a
+``MeshPlan``, made once for the draw's static and the state of the pass and kept with the bind groups, so a frame
+adds a tuple of offsets and draw arguments for each draw and one call records the lot.  A draw that counts samples for
+a mirror's sight, a wireframe, a line or point set and a layer node's draw are recorded one at a time.  ``MeshPlan``
+and the call are on the device interface: a device with no native recorder binds each draw itself.
+
+A view's walk of its shapes is kept while nothing the store's shapes are drawn from changes
+(:ref:`vulkan-build-pace`), crowds drawn from their columns among them: a frame asks the shapes that are not in the store or a
+crowd and no others.
 
 The native loop is the Rust crate ``native/render_core`` (``opengl_render_core``).  It is installed with
 ``pip install ./native/render_core`` where a Rust toolchain (``rustup``) is present, which builds it with ``maturin``; a

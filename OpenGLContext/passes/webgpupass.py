@@ -644,9 +644,11 @@ class _Found:
 
 
 #: The seconds a frame spends making the statics of shapes it has not drawn before, once it has made :data:`STATIC_FREE` of them: the shapes of
-#: a tile that arrives are drawn over the frames that follow, not in one.
+#: a tile that arrives are drawn over the frames that follow, not in one.  The free ones are made while the frame has spent less than
+#: :data:`STATIC_FREE_SECONDS`, so shapes that cost a frame milliseconds each are not made sixteen to a frame.
 STATIC_SECONDS = 0.004
 STATIC_FREE = 16
+STATIC_FREE_SECONDS = 0.016
 #: The same for the frames before the pass has drawn all of the shapes it was first given, when no frame time is kept for what is already
 #: on screen: a loading phase builds in slices of this many seconds, and holds what it has built in each frame.
 LOADING_SECONDS = 0.25
@@ -672,10 +674,15 @@ class _BuildBudget:
         self.unbuilt = 0
 
     def allows(self, remake: bool = False) -> bool:
-        """Whether another static may be made now, a new shape's or a remade one's; counts the shape left for a later frame where not."""
+        """Whether another static may be made now, a new shape's or a remade one's; counts the shape left for a later frame where not.
+
+        The first of each kind is always made, so that a frame makes progress; the free ones after it are made while the time spent is under
+        :data:`STATIC_FREE_SECONDS`, and any more while it is under the budget.
+        """
         part = 1 if remake else 0
         share = 0.5 if remake else 1.0
-        if self.built[part] < self.free * share or self.spent[part] < self.seconds * share:
+        built, spent = self.built[part], self.spent[part]
+        if built < 1 or (built < self.free * share and spent < STATIC_FREE_SECONDS * share) or spent < self.seconds * share:
             return True
         self.deferred += 1
         if not remake:
