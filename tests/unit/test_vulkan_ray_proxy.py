@@ -93,3 +93,30 @@ def test_a_pooled_shape_that_is_not_visible_to_rays_is_shadowed_by_the_maps_inst
     assert shade(picture) == pytest.approx(shade(traced_picture), abs=4.0)
     unshadowed, _count, _triangles = traced(floor_scene(stored_occluder(visibleToRays=False, castShadow=False)))
     assert shade(unshadowed) > 1.5 * shade(picture)
+
+
+def test_the_ray_scene_does_not_change_when_a_level_of_detail_does():
+    from OpenGLContext.bin.showcase import build  # noqa: PLC0415 only this test builds pooled shapes
+    from OpenGLContext.scenegraph import basenodes, surfaces  # noqa: PLC0415 as above
+    from OpenGLContext.testing.scenes import settled_image  # noqa: PLC0415 as above
+
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+
+    def level(size):
+        shape = build.static_shape(surfaces.moved(surfaces.block((size, 0.2, size)), (0.0, 2.0, 0.0)), PhysicalMaterial(baseColor=(0.8, 0.1, 0.1), roughness=0.9))
+        shape.visibleToRays = False
+        return shape
+
+    chain = basenodes.LOD(level=[level(2.0), level(1.0)], range=[30.0])
+    stand_in = RayProxy(children=[build.static_shape(surfaces.moved(surfaces.block((2.0, 0.2, 2.0)), (0.0, 2.0, 0.0)), PhysicalMaterial(baseColor=(0.8, 0.8, 0.8)))])
+    with scene_context(floor_scene(chain, stand_in), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+        settled_image(context)
+        rays = context._webgpuPass._scene_rays
+        version, placed = rays.version, len(rays._placed)
+        context.getViewPlatform().position = (0.0, 40.0, 0.0)
+        for _ in range(4):
+            drawn_image(context)
+        assert chain.whichLevel == 1, 'the level changed'
+        assert (rays.version, len(rays._placed)) == (version, placed), 'the ray scene did not'

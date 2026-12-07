@@ -698,8 +698,10 @@ class _Settled:
     """
 
     def __init__(self, shapes: list, hidden: Any, changed: int, structure: tuple[int, int], stored: list, known: dict, rest: list,
-                 worlds: list, bounded: bool, watching: Callable[[], Iterable[Any]]) -> None:
+                 worlds: list, bounded: bool, watching: Callable[[], Iterable[Any]], drawn: frozenset = frozenset()) -> None:
         self.shapes, self.hidden, self.changed, self.structure = shapes, hidden, changed, structure
+        #: The shapes drawn from the crowds' columns, which the walk leaves out of ``stored`` and ``rest``.
+        self.drawn = drawn
         self.stored, self.known, self.rest, self.worlds, self.bounded = stored, known, rest, worlds, bounded
         self.watching = watching
         #: How many frames this answered.
@@ -712,9 +714,9 @@ class _Settled:
     PATCHED = 0.25
     MATRICES = 2
 
-    def holds(self, shapes: list, hidden: Any, changed: int, structure: tuple[int, int]) -> bool:
+    def holds(self, shapes: list, hidden: Any, changed: int, structure: tuple[int, int], drawn: frozenset = frozenset()) -> bool:
         """Whether the walk of ``shapes`` now is what this one walked."""
-        if (changed != self.changed or structure != self.structure or len(shapes) != len(self.shapes) or hidden != self.hidden
+        if (changed != self.changed or structure != self.structure or len(shapes) != len(self.shapes) or hidden != self.hidden or drawn != self.drawn
                 or self.age >= self.REASK or not all(entry.static.current() for entry in self.watching())):
             return False
         if all(a[0] is b[0] and a[1] is b[1] for a, b in zip(shapes, self.shapes, strict=True)):
@@ -722,14 +724,14 @@ class _Settled:
             return True
         return False
 
-    def patched(self, shapes: list, hidden: Any, changed: int) -> Optional['_Patch']:
+    def patched(self, shapes: list, hidden: Any, changed: int, drawn: frozenset = frozenset()) -> Optional['_Patch']:
         """What the walk of ``shapes`` shares with this one where a few of its shapes differ (a LOD node changed its level), or None.
 
         The shapes this walk had that ``shapes`` has not, or has at another path, leave the entries; those ``shapes`` has that this walk had not are
         the ``walk`` the frame still asks.  Nothing is answered for a walk that differs in more than :attr:`PATCHED` of its shapes, one the store
         was made from something else for, or one that keeps more than :attr:`MATRICES` matrices a shape.
         """
-        if (changed != self.changed or hidden != self.hidden or self.age >= self.REASK or len(self.worlds) > self.MATRICES * len(shapes) + 16
+        if (changed != self.changed or hidden != self.hidden or drawn != self.drawn or self.age >= self.REASK or len(self.worlds) > self.MATRICES * len(shapes) + 16
                 or not all(entry.static.current() for entry in self.watching())):
             return None
         before = _paths_by_shape(self.shapes)
@@ -1606,7 +1608,7 @@ class WebGPUPass:
         stored = main.stored
         # The shapes that moved lately are placed by the frame, the others by the token's frames: a move changes no token.
         fixed = webgpurays.Fixed(
-            (self._store.generation, tuple(map(id, stored))),
+            (self._store.generation, tuple(id(entry) for entry in stored if entry.static.rays)),
             lambda: ((entry.static.mesh, entry.world) for entry in stored if entry.static.casts and entry.static.rays and not entry.dynamic),
             lambda: _stored_seen(main, dynamic=False))
         moving = [entry for entry in stored if entry.dynamic]
@@ -3669,10 +3671,10 @@ class WebGPUPass:
         structure = self._scene_walk.generation
         started = self._changes.generation
         settled = None
-        if holding and not drawn:
-            settled = next((each for each in self._settled if each.holds(shapes, hidden, started, structure)), None)
+        if holding:
+            settled = next((each for each in self._settled if each.holds(shapes, hidden, started, structure, drawn)), None)
         rest: list[tuple[Any, Any]] = []
-        recording = holding and not drawn
+        recording = holding
         movers: list[webgpustore.Entry] = []
         places: list[Any] = []
         if holding:
@@ -3684,9 +3686,9 @@ class WebGPUPass:
             self.place_moved(self._changes.take_moved())
         self._stored_snapshot = settled
         kept = None
-        if holding and not drawn and settled is None:
+        if holding and settled is None:
             # A frame that changed a few shapes (a LOD node's level) asks those and keeps the entries of the rest.
-            kept = next((found for each in self._settled if (found := each.patched(shapes, hidden, started)) is not None), None)
+            kept = next((found for each in self._settled if (found := each.patched(shapes, hidden, started, drawn)) is not None), None)
         asked: Optional[tuple[int, dict[Any, Any], list[Any]]]
         if settled is not None:
             stored.extend(settled.stored)
@@ -3785,8 +3787,8 @@ class WebGPUPass:
             notice(budget.unbuilt + self._levels.warming)
         if budget.deferred or self._levels.warming:
             self.request_redraw()
-        elif settled is None and holding and not drawn and self._changes.generation == started:
-            latest = _Settled(list(shapes), frozenset(hidden), started, structure, list(self._stored), known, rest, worlds, bounded, self._store.watching)
+        elif settled is None and holding and self._changes.generation == started:
+            latest = _Settled(list(shapes), frozenset(hidden), started, structure, list(self._stored), known, rest, worlds, bounded, self._store.watching, drawn)
             # A view with the same shapes hidden has its answer replaced, so that shapes it no longer walks are let go.
             self._settled = [latest, *[each for each in self._settled if each.hidden != latest.hidden][:1]]
         # The scenegraph answers a path's transform from the matrix object it gave last, which
