@@ -22,6 +22,8 @@ SETTINGS = {
     'rayTracedGIRays': (3, 'OPENGLCONTEXT_RAY_GI_RAYS'),
     'rayTracedGIIntensity': (2.0, 'OPENGLCONTEXT_RAY_GI_INTENSITY'),
     'rayTracedGICell': (2.5, 'OPENGLCONTEXT_RAY_GI_CELL'),
+    'rayTracedGIReference': (4, 'OPENGLCONTEXT_RAY_GI_REFERENCE'),
+    'rayTracedGIFar': (9.0, 'OPENGLCONTEXT_RAY_GI_FAR'),
     'screenSpaceReflections': (True, 'OPENGLCONTEXT_SSR'),
     'ssrMaxRoughness': (0.25, 'OPENGLCONTEXT_SSR_MAX_ROUGHNESS'),
     'probeGrid': (False, 'OPENGLCONTEXT_PROBE_GRID'),
