@@ -40,7 +40,7 @@ def test_a_car_a_lamp_a_palm_and_a_neon_sign_draw_cleanly_and_light_the_ground()
     palm.translation = (-5.0, 0.0, 3.0)
     sign = signs.neon_sign('GAS')
     sign.translation = (-3.0, 0.0, -4.0)
-    with scene_context(scene(car, lamp, palm, sign), size=SIZE, api='vulkan', software=True, ibl='analytic') as context:
+    with scene_context(scene(car, lamp, palm, sign), size=SIZE, api='vulkan', windowsystem='vulkan', software=True, ibl='analytic') as context:
         drawn_image(context)
         picture = drawn_image(context)
         assert not context.windowsystem.device.messages

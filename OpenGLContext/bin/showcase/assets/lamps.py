@@ -298,7 +298,7 @@ def pole_with_wires(height: float = 10.0, span: float = 22.0, sag: float = 0.55)
             reach = span
             for x, y in spots:
                 path = kit.catenary((x, y + 0.14, 0.0), (x + reach, y + 0.14, 0.0), sag)
-                builder.add('wire', kit.tube(path, 0.013, 5, 1.0))
+                builder.add('wire', kit.tube(path, 0.017, 5, 1.0))
             low = [(-0.5, arm_y - 2.3 + 0.03), (0.5, arm_y - 2.3 + 0.03)]
             for x, y in low:
                 builder.add('wire', kit.tube(kit.catenary((x, y, 0.0), (x + reach, y, 0.0), sag * 0.6), 0.011, 5, 1.0))
