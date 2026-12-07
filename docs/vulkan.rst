@@ -815,6 +815,10 @@ casters' arrays) is not made again for each move; it returns to the runs of the 
 matrices of those fifty shapes and the writes of their columns.  A set that is not a transform's field
 (a ``children`` change, a material, a geometry) is a change, and the next frame asks every shape.
 
+The nodes a route runs through are polled and bound as the GL pass does it: a ``TimeSensor`` or a ``KeySensor`` in the
+scene is bound to the context when the walk of the scene finds it, so a ``TimeSensor`` routed through a
+``PositionInterpolator`` into a transform's ``set_translation`` drives the shapes under that transform.
+
 .. _vulkan-speed:
 
 Speed
