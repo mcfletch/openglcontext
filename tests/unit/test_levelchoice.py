@@ -3,6 +3,7 @@ import logging
 
 import numpy as np
 
+from OpenGLContext.passes import levelchoice
 from OpenGLContext.passes.levelchoice import LevelChoice
 from OpenGLContext.scenegraph import lod
 from OpenGLContext.scenegraph.transform import Transform
@@ -89,6 +90,17 @@ class TestWarming:
             choice.choose([Path(found)], [viewer(5.0)], 1, ready=ready)
             shown.append(found.whichLevel)
         assert shown == [0, 0, 0, 1, 2, 0]
+
+    def test_a_level_that_is_never_made_is_left_after_a_while(self):
+        found = node()
+        choice = LevelChoice(warm=True)
+        frames = 0
+        while choice.warming != 0 or frames == 0:
+            choice.choose([Path(found)], [viewer(5.0)], 1, ready=False)
+            frames += 1
+            assert frames < 10 * levelchoice.WARM_PATIENCE
+        assert levelchoice.WARM_PATIENCE <= frames <= 3 * (levelchoice.WARM_PATIENCE + 1) + 1
+        assert found.whichLevel == 0, 'it chooses by distance'
 
     def test_the_rounds_still_to_come_are_counted(self):
         a, b = node(), lod.LOD(level=[Transform(), Transform()], range=[10.0])

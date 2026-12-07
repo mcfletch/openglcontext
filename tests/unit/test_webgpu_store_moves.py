@@ -199,3 +199,16 @@ def test_the_lights_of_a_moved_shape_are_where_it_went_and_those_of_the_others_a
     assert made == [5, 1, 1]
     store.emitters(1.0)
     assert made == [5, 1, 1]
+
+
+def test_a_held_shape_the_frame_does_not_draw_gives_no_light():
+    store, found = glowing()
+    entries = [entry for _shape, entry in found]
+    assert len(store.emitters(1.0)) == 2
+    assert len(store.emitters(1.0, live=entries[:3])) == 1, 'the glowing shape of a level that is not drawn is held and lights nothing'
+    assert len(store.emitters(1.0, live=entries[:5])) == 2
+    assert store.emitters(1.0, live=entries[2:4]) is None
+    assert len(store.emitters(1.0)) == 2, 'with no live set every held shape counts'
+    store.move([entries[4]], [place(20.0)])
+    assert len(store.emitters(1.0, live=entries[:3])) == 1
+    assert len(store.emitters(1.0, live=entries[3:])) == 1
