@@ -77,7 +77,9 @@ fn light_attenuation_0( light_1 : ptr<function, Light_std140_0>,  at_0 : vec3<f3
     var attenuation_2 : f32;
     if(_S4 > 0.0f)
     {
-        attenuation_2 = attenuation_1 * clamp(1.0f - pow(dist_0 / _S4, 4.0f), 0.0f, 1.0f);
+        var reach_0 : f32 = dist_0 / _S4;
+        var reach_1 : f32 = reach_0 * reach_0;
+        attenuation_2 = attenuation_1 * clamp(1.0f - reach_1 * reach_1, 0.0f, 1.0f);
     }
     else
     {
@@ -265,24 +267,24 @@ fn ld_fogged_0( color_1 : vec3<f32>,  eye_distance_0 : f32,  display_2 : ptr<fun
     {
         return color_1;
     }
-    var reach_0 : f32 = density_0 * eye_distance_0;
+    var reach_2 : f32 = density_0 * eye_distance_0;
     var fog_1 : f32;
     if(mode_0 == i32(1))
     {
-        fog_1 = 1.0f - exp(- reach_0);
+        fog_1 = 1.0f - exp(- reach_2);
     }
     else
     {
         if(mode_0 == i32(2))
         {
-            fog_1 = reach_0;
+            fog_1 = reach_2;
         }
         else
         {
-            var clear_0 : f32 = 1.0f - reach_0;
+            var clear_0 : f32 = 1.0f - reach_2;
             if(clear_0 > 0.0f)
             {
-                fog_1 = 1.0f - exp(- reach_0 / max(clear_0, 9.99999997475242708e-07f));
+                fog_1 = 1.0f - exp(- reach_2 / max(clear_0, 9.99999997475242708e-07f));
             }
             else
             {

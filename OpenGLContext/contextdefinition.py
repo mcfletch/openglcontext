@@ -304,6 +304,13 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_EMISSIVE_THRESHOLD
     emissiveLightThreshold = field.newField( "emissiveLightThreshold", "SFFloat", 1,
                                              lambda: float(renderoptions.env_number('OPENGLCONTEXT_EMISSIVE_THRESHOLD', 1.0)))
+    #: Past this many lights reaching a pixel, on api='vulkan' and api='webgpu', the pixel is shaded by the lights that have a shadow
+    #: of their own, the strongest few of the others and a few chosen among the rest by their strength, each chosen light standing for
+    #: its share of the rest; the temporal resolve averages the choice from frame to frame. 0 shades every light that reaches a pixel.
+    #: See docs/vulkan.rst
+    #: env: OPENGLCONTEXT_SAMPLE_LIGHTS_FROM
+    sampleLightsFrom = field.newField( "sampleLightsFrom", "SFInt32", 1,
+                                       lambda: int(renderoptions.env_number('OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', 24)))
     #: Volumetric fog and light shafts, on a device with compute (api='vulkan'): the scene's bound Fog is a medium
     #: in a camera-aligned grid that the sun and the local lights are scattered in, with the visibility the shadow
     #: maps or the traced shadows give. It replaces the Fog's fade by distance. See docs/vulkan.rst

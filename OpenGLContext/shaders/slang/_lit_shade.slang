@@ -24,6 +24,43 @@ static float3 g_diffuse = float3(0.0);
 static float3 g_specular = float3(0.0);
 static float3 g_weight = float3(0.0);
 
+// The light a fragment's loop takes at round `k`: its index in the view's lights, the share of the lights it stands for, and the share of its
+// diffuse light the fragment gives it.  A round that names no light is not valid.
+struct LightSlot {
+    bool valid;
+    uint index;
+    float share;
+    float diffuse_share;
+};
+
+LightSlot light_slot(
+#if RAY_SHADOWS
+    bool selecting, BlockSelection block,
+#endif
+    LightWalk walk, uint k, uint rounds) {
+    LightSlot slot;
+    slot.valid = k < rounds;
+    slot.index = 0u;
+    slot.share = 1.0;
+    slot.diffuse_share = 1.0;
+#if RAY_SHADOWS
+    if (selecting && slot.valid) {
+        if (k < 32u) {
+            slot.valid = (ray_shadows.casting.x & (1u << k)) != 0u;
+            slot.index = k;
+        } else {
+            slot.index = block_light(block, k - 32u, slot.share);
+            slot.valid = slot.share > 0.0;
+            if ((k - 32u) >= uint(SELECT_TOP)) slot.diffuse_share = 0.0;
+        }
+        return slot;
+    }
+#endif
+    if (!slot.valid) return slot;
+    slot.index = walk_index(walk, k);
+    return slot;
+}
+
 // The lit colour of a fragment of `surface`: a draw's own block, or one instance's record.  In the scatter pass it is the light
 // the surface's diffuse transmission takes in with the distance in front of the eye, for the scatter buffer.
 float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) {
@@ -255,6 +292,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         if (draw_linear) specular_texel_colour = srgb_to_linear(specular_texel_colour);
         float3 specular_material = mapping.specular.rgb * specular_texel_colour;
         LightWalk walk = walk_lights(input.clip.xy);
+        prepare_shadow_lookup();
         float3 lit = float3(0.0);
         for (uint k = 0u; k < walk.count; k++) {
             uint i = walk_index(walk, k);
@@ -370,6 +408,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     float3 specular_sum = float3(0.0);
     float3 sheen_sum = float3(0.0);
     LightWalk walk = walk_lights(input.clip.xy);
+    prepare_shadow_lookup();
     uint count = GBUFFER_ONLY != 0u ? 0u : walk.count;
 #if RAY_SHADOWS
     SampledChoice sampled = no_choice();
@@ -377,8 +416,33 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     float3 sampled_diffuse = float3(0.0);
     float3 sampled_specular = float3(0.0);
 #endif
-    for (uint k = 0u; k < count; k++) {
-        uint i = walk_index(walk, k);
+#if RAY_SHADOWS
+    // A pixel that more lights reach than the frame's limit (`sampleLightsFrom`) is shaded by the lights that have a ray of their own and the
+    // lights its 2 x 2 block's record names (light_select.slang): the strongest of the others and a few chosen among the rest, each of
+    // those standing for its share.  The diffuse light of the rest is the sum of their irradiance times the diffuse colour, with the
+    // shadow of the sampled ones taken away as it is for the others; the chosen lights give the rest's specular light alone.
+    bool selecting = SHADOW_MASK != 0u && SELECTION != 0u && selects_from(frame.light_info.w, count);
+    BlockSelection block;
+    block.found = false;
+    if (selecting) {
+        block = block_selection(input.clip.xy, -input.eye.z);
+        selecting = block.found;
+    }
+    uint rounds = selecting ? 32u + uint(SELECT_TOP) + uint(SELECT_PICKS) : count;
+#else
+    bool selecting = false;
+    uint rounds = count;
+#endif
+    for (uint k = 0u; k < rounds; k++) {
+#if RAY_SHADOWS
+        LightSlot slot = light_slot(selecting, block, walk, k, rounds);
+#else
+        LightSlot slot = light_slot(walk, k, rounds);
+#endif
+        if (!slot.valid) continue;
+        uint i = slot.index;
+        float share = slot.share;
+        float diffuse_share = slot.diffuse_share;
         Light light = view_light(i);
         int kind = int(light.kind.x + 0.5);
         if (kind == 0 || scoped_out(lights_off, i)) continue;
@@ -390,14 +454,14 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         if (shadows_wanted() && (n_dot_l > 0.0 || translucency > 0.0)) {
             shadow = shadow_factor(i, input.eye, seen_normal);
         }
-        float3 radiance_base = light.color.rgb * light.kind.y * attenuation * shadow;
+        float3 radiance_base = light.color.rgb * light.kind.y * attenuation * shadow * share;
         // KHR_materials_diffuse_transmission: light on the far side scatters through, driven by the back-facing cosine.
         if (translucency > 0.0) {
             float n_dot_l_back = max(dot(-n, l), 0.0);
-            diffuse_sum = diffuse_sum + transmit * translucency * INV_PI * n_dot_l_back * radiance_base * back_share;
+            diffuse_sum = diffuse_sum + transmit * translucency * INV_PI * n_dot_l_back * radiance_base * back_share * diffuse_share;
             if (scatter_pass) {
                 // What enters the volume: lit from the front by the single scatter, and from behind through the volume.
-                float3 inside = translucency_tint * INV_PI * radiance_base * single_scatter
+                float3 inside = diffuse_share * translucency_tint * INV_PI * radiance_base * single_scatter
                                 * (n_dot_l + n_dot_l_back * volume_attenuation * (float3(1.0) - single_scatter));
                 scatter_light = scatter_light + inside * translucency
                                 * (float3(1.0) - f_schlick(max(dot(normalize(l + v), v), 0.0), diel_f0, f90));
@@ -437,7 +501,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
             spec = lerp(spec, dr * vis * fr, retro);
             kd = lerp(kd, (float3(1.0) - fr) * (1.0 - metallic), retro);
         }
-        float3 diffuse = kd * albedo * INV_PI * (1.0 - translucency);
+        float3 diffuse = kd * albedo * INV_PI * (1.0 - translucency) * diffuse_share;
         if (any(sheen_colour != float3(0.0))) {
             float sr = clamp(sheen_roughness, 0.0, 1.0);
             sheen_sum = sheen_sum + sheen_colour * d_charlie(sr, n_dot_h) * v_sheen(n_dot_l, n_dot_v, sr)
@@ -474,6 +538,22 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         }
 #endif
     }
+#if RAY_SHADOWS
+    if (selecting) {
+        float3 rest_diffuse = (float3(1.0) - f0) * (1.0 - metallic) * albedo * INV_PI;
+        diffuse_sum += rest_diffuse * (1.0 - translucency) * block.rest;
+        sampled_diffuse += rest_diffuse * (1.0 - translucency) * block.rest_sampled;
+        if (translucency > 0.0) {
+            float3 rest_back_diffuse = transmit * translucency * INV_PI * back_share;
+            diffuse_sum += rest_back_diffuse * block.rest_back;
+            sampled_diffuse += rest_back_diffuse * block.rest_back_sampled;
+            if (scatter_pass) {
+                scatter_light += translucency_tint * translucency * INV_PI * single_scatter * (float3(1.0) - f_schlick(n_dot_v, diel_f0, f90))
+                                 * (block.rest + block.rest_back * volume_attenuation * (float3(1.0) - single_scatter));
+            }
+        }
+    }
+#endif
 #if RAY_SHADOWS
     if (SHADOW_MASK != 0u) {
         float3 reaching = filtered_sampled_shadow(input.clip.xy, -input.eye.z);

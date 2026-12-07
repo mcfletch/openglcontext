@@ -152,9 +152,16 @@ struct LitPoint {
     uint scope;
 };
 
-// A hit with at most this many lights is lit by all of them; one with more by a few chosen among them by their strength at the hit.
+// A hit with at most this many lights is lit by all of them; one with more by a selection of them (sampled_light_terms).
 static const uint EXACT_LIGHTS = 8u;
-static const uint LIGHT_SAMPLES = 8u;
+// The lights a hit shades as they are and the lights chosen among the rest; the module that includes this may define them first.
+#ifndef SELECT_TOP
+#define SELECT_TOP 4
+#endif
+#ifndef SELECT_PICKS
+#define SELECT_PICKS 4
+#endif
+#include "_light_select.slang"
 
 // What light `index` gives the point, its own ray tested where it has one or is sampled.
 float3 light_term(Light light, uint index, LitPoint p) {
@@ -179,14 +186,15 @@ float3 light_term(Light light, uint index, LitPoint p) {
 }
 
 // How strongly light `index` lights the point, ignoring its shadow and the surface's response: what the choice among the lights weighs them by.
-float light_weight(Light light, uint index, LitPoint p) {
+// `n_eye` is the point's normal in eye space, where the lights are.
+float light_weight(Light light, uint index, LitPoint p, float3 n_eye) {
     int kind = int(light.kind.x + 0.5);
     if (kind == 0 || (index < 16u && (p.scope & (1u << index)) != 0u)) return 0.0;
     float3 toward_eye;
     float attenuation = light_attenuation(light, p.eye, toward_eye);
-    float n_dot_l = dot(p.n, normalize(mul(ray_view.eye_to_world, float4(toward_eye, 0.0)).xyz));
+    float n_dot_l = dot(n_eye, toward_eye);
     if (attenuation <= 0.0 || n_dot_l <= 0.0) return 0.0;
-    return max(max(light.color.r, light.color.g), light.color.b) * light.kind.y * attenuation * n_dot_l;
+    return dot(light.color.rgb, float3(0.3, 0.59, 0.11)) * light.kind.y * attenuation * n_dot_l;
 }
 
 // The pixel whose ray this is, which the lights of a hit are chosen for.
@@ -211,29 +219,26 @@ static float emitted_share = 1.0;
 // What `shade_hit` leaves of the surface it shaded: its diffuse colour, which the light the surface receives from others multiplies.
 static float3 hit_diffuse = float3(0.0);
 
-// The point lit by LIGHT_SAMPLES of the `count` lights, chosen by systematic sampling of their weights: one number from 0 to 1, spread
-// evenly among the neighbouring pixels, places LIGHT_SAMPLES targets at equal steps along the sum of the weights, and the light each falls
-// in is counted for the share of the sum it stands for.  A light that carries several targets is lit once.  Where the lights that matter
-// are few the sum is the lights' own; where they are many it is a sample of them whose error the filter and the frames average out.
+// The point lit by the strongest SELECT_TOP of the `count` lights and SELECT_PICKS chosen among the rest by their weights, each standing for its
+// share of the rest (_light_select.slang): where the lights that matter are few the sum is the lights' own, and where they are many it is
+// a sample of them whose error the filter and the frames average out.
 float3 sampled_light_terms(uint count, LitPoint p) {
-    float total = 0.0;
-    for (uint i = 0u; i < count; i++) total += light_weight(light_list[frame.light_info.x + i], i, p);
-    if (total <= 0.0) return float3(0.0);
-    float start = sample_noise(hit_pixel, ray_view.casting.y, 0u).x;
-    float step = total / float(LIGHT_SAMPLES);
-    float run = 0.0;
-    uint placed = 0u;
+    float3 n_eye = normalize(mul(ray_view.world_to_eye, float4(p.n, 0.0)).xyz);
+    LightSelection selection = begin_selection(hit_pixel, ray_view.casting.y);
+    for (uint i = 0u; i < count; i++) offer_to_selection(selection, i, light_weight(light_list[frame.light_info.x + i], i, p, n_eye));
+    // The chosen lights stand for the rest, which is a small part of the light where a few lights dominate: a chosen light is then lit with
+    // the chance that the rest is of the whole and its share is raised to match, so that the expected light is the same.
+    float keep = selection.total > 0.0 ? min(4.0 * selection.rest / selection.total, 1.0) : 1.0;
     float3 sum = float3(0.0);
-    for (uint i = 0u; i < count && placed < LIGHT_SAMPLES; i++) {
-        float weight = light_weight(light_list[frame.light_info.x + i], i, p);
-        if (weight <= 0.0) continue;
-        run += weight;
-        uint hits = 0u;
-        while (placed < LIGHT_SAMPLES && (float(placed) + start) * step <= run) {
-            hits++;
-            placed++;
+    for (uint slot = 0u; slot < uint(SELECT_TOP + SELECT_PICKS); slot++) {
+        float share;
+        uint i = selected_light(selection, slot, share);
+        if (share <= 0.0) continue;
+        if (slot >= uint(SELECT_TOP)) {
+            if (pick_noise(selection.seed, i, 31u + slot) >= keep) continue;
+            share /= keep;
         }
-        if (hits > 0u) sum += light_term(light_list[frame.light_info.x + i], i, p) * (float(hits) * step / weight);
+        sum += light_term(light_list[frame.light_info.x + i], i, p) * share;
     }
     return sum;
 }

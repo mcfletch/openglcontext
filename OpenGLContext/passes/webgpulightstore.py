@@ -54,11 +54,12 @@ class LightStore:
     def write(self, views: Sequence[ViewLights]) -> list[ViewPlace]:
         """Write the lights and tile lists of ``views`` in turn; where each view's are.
 
-        A view's lights past the device's capacity are not written, and its count is the frame block's to lower.
+        A view's lights past the device's capacity are not written, and its count is the frame block's to lower.  The words of a view whose
+        lists the device makes (:class:`~OpenGLContext.passes.webgpulights.DeviceTiles`) are left for its binning to write.
         """
         capacity = self.capacity
         records = bytearray()
-        tiles: list[np.ndarray] = []
+        lists: list[tuple[int, np.ndarray]] = []
         places: list[ViewPlace] = []
         first = 0
         tile_words = 0
@@ -67,21 +68,28 @@ class LightStore:
             held = min(view.count, max(capacity - first, 0))
             self.dropped += view.count - held
             records += view.records[:held * webgpuscene.LIGHT_BYTES]
-            if view.tiles is None or held < view.count:
+            if held < view.count or (view.tiles is None and view.on_device is None):
                 places.append((first, webgpuscene.NO_TILES, 0))
+            elif view.on_device is not None:
+                places.append((first, tile_words, view.on_device.grid[0]))
+                tile_words += view.on_device.words
             else:
+                assert view.tiles is not None
                 places.append((first, tile_words, view.tiles.grid[0]))
-                tiles.append(view.tiles.words)
+                lists.append((tile_words, view.tiles.words))
                 tile_words += view.tiles.words.size
             first += held
         self.written = first
         self._lights = self._fit(self._lights, bytes(records))
-        self._tiles = self._fit(self._tiles, np.concatenate(tiles).tobytes() if tiles else b'')
+        self._tiles = self._fit(self._tiles, b'', 4 * tile_words)
+        for at, words in lists:
+            self._tiles.write(words.tobytes(), 4 * at)
         return places
 
-    def _fit(self, held: Buffer, data: bytes) -> Buffer:
-        if len(data) > held.size:
-            held = self._device.create_buffer(BufferUsage.STORAGE, size=max(len(data), 2 * held.size))
+    def _fit(self, held: Buffer, data: bytes, size: int = 0) -> Buffer:
+        needed = max(len(data), size)
+        if needed > held.size:
+            held = self._device.create_buffer(BufferUsage.STORAGE, size=max(needed, 2 * held.size))
             self.serial += 1
         if data:
             held.write(data)

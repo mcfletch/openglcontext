@@ -146,8 +146,26 @@ bool shadows_wanted() {
 #endif
 }
 
+// Which lights have a shadow map, for a surface to ask about the lights it is lit by without searching the maps for each: a bit for each of the
+// first 32 lights, and whether a later one has a map.  `prepare_shadow_lookup` sets them, once for a fragment before its lights.
+static uint mapped_lights = 0u;
+static bool mapped_late = false;
+
+void prepare_shadow_lookup() {
+    mapped_lights = 0u;
+    mapped_late = false;
+    uint slots = uint(shadows.params.x + 0.5);
+    for (uint s = 0u; s < 4u; s++) {
+        if (s >= slots) break;
+        uint held = uint(shadows.info[s].x + 0.5);
+        if (held < 32u) mapped_lights |= 1u << held;
+        else mapped_late = true;
+    }
+}
+
 // The share of light `index` its shadow map lets through to the surface at `eye`; 1 for a light with no map.
 float mapped_shadow(uint index, float3 eye, float3 normal) {
+    if (index < 32u ? (mapped_lights & (1u << index)) == 0u : !mapped_late) return 1.0;
     float3 receiver = eye + normal * shadows.params.y;
     uint slots = uint(shadows.params.x + 0.5);
     for (uint s = 0u; s < slots; s++) {

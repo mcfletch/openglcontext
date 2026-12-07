@@ -1,0 +1,235 @@
+"""The selection of the lights that shade each 2 by 2 pixels (``passes/webgpulightselect.py``, ``shaders/slang/light_select.slang``).
+
+The arithmetic of the records and of the frame block's light word needs no device; the pictures are drawn on the software Vulkan device with
+traced shadows, which is where the pass runs: a view with a prepass whose tiles list more lights than ``sampleLightsFrom``.
+"""
+import re
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from OpenGLContext import renderoptions
+from OpenGLContext.contextdefinition import ContextDefinition
+from OpenGLContext.passes import webgpulightbin, webgpulightselect, webgpulights, webgpuscene
+
+SLANG = Path(webgpulightselect.__file__).parents[1] / 'shaders' / 'slang'
+
+
+class TestRecordArithmetic:
+    def test_a_view_has_a_block_for_each_two_by_two_pixels(self):
+        assert webgpulightselect.blocks_of((1920, 1080)) == (960, 540)
+
+    def test_a_view_of_odd_size_has_a_block_for_the_odd_pixel(self):
+        assert webgpulightselect.blocks_of((5, 3)) == (3, 2)
+
+    def test_a_view_of_one_pixel_has_one_block(self):
+        assert webgpulightselect.blocks_of((1, 1)) == (1, 1)
+
+    def test_a_records_first_word_follows_the_rows_before_it(self):
+        assert webgpulightselect.record_offset(3, 2, 10) == 23 * webgpulightselect.RECORD_WORDS
+
+    def test_the_constants_are_the_shaders(self):
+        select = (SLANG / '_light_select.slang').read_text()
+        records = (SLANG / '_select_records.slang').read_text()
+        assert int(re.search(r'#define SELECT_TOP (\d+)', select).group(1)) == webgpulightselect.SELECT_TOP
+        assert int(re.search(r'#define SELECT_PICKS (\d+)', select).group(1)) == webgpulightselect.SELECT_PICKS
+        assert int(re.search(r'RECORD_WORDS = (\d+)u', records).group(1)) == webgpulightselect.RECORD_WORDS
+
+    def test_a_record_holds_every_word_the_pass_writes(self):
+        """The last word of the sampled shadow pass's share is inside the record."""
+        top, picks = webgpulightselect.SELECT_TOP, webgpulightselect.SELECT_PICKS
+        sampled_at = top + 2 * picks + 4 * 4
+        assert sampled_at + 11 <= webgpulightselect.RECORD_WORDS
+
+
+class TestFrameBlock:
+    def block(self):
+        return webgpuscene.pack_frame(np.eye(4), [], (0.0, 0.0, 0.0), 1.0, 0, False)
+
+    def info(self, block):
+        offset = webgpuscene.LIGHT_INFO_OFFSET
+        return np.frombuffer(block[offset:offset + 16], dtype=np.uint32)
+
+    def test_the_light_word_holds_the_frames_number_and_the_length_selected_from(self):
+        told = webgpuscene.with_light_info(self.block(), 5, 7, 20, seed=0x123456, select_from=24)
+        first, base, width, word = self.info(told)
+        assert (first, base, width) == (5, 7, 20)
+        assert word & 0xFFFFFF == 0x123456 and word >> 24 == 24
+
+    def test_a_frame_number_past_24_bits_wraps_and_leaves_the_length_alone(self):
+        told = webgpuscene.with_light_info(self.block(), 0, seed=(1 << 24) + 9, select_from=3)
+        word = int(self.info(told)[3])
+        assert word & 0xFFFFFF == 9 and word >> 24 == 3
+
+    def test_a_length_past_255_is_the_most_a_word_holds(self):
+        told = webgpuscene.with_light_info(self.block(), 0, select_from=1000)
+        assert int(self.info(told)[3]) >> 24 == 255
+
+    def test_a_block_of_no_selection_has_a_zero_word(self):
+        assert int(self.info(webgpuscene.with_light_info(self.block(), 0))[3]) == 0
+
+
+class TestWhichViewsSelect:
+    def lights(self, count, select_from, side=40.0):
+        """``count`` lights over the view, each reaching all of it."""
+        rows = np.zeros((count, webgpulights.ROW_FLOATS), dtype=np.float32)
+        rows[:, webgpulights.KIND] = 2.0
+        rows[:, webgpulights.INTENSITY] = 1.0
+        rows[:, webgpulights.COLOUR] = 1.0
+        rows[:, webgpulights.POSITION] = (0.0, 0.0, -5.0)
+        rows[:, webgpulights.ATTENUATION] = (0.0, 0.0, 1.0)
+        rows[:, webgpulights.FLOOR] = 1.0
+        rows[:, webgpulights.RANGE] = side
+        clip = np.array([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, -1.0, -1.0], [0.0, 0.0, -1.0, 0.0]])
+        return webgpulights.view_lights(rows, clip, (0.0, 0.0, 128.0, 128.0), select_from=select_from)
+
+    def test_the_longest_tile_list_is_what_selects(self):
+        view = self.lights(30, 24)
+        assert view.tiles is not None and view.tiles.longest == 30 and view.selects
+
+    def test_a_view_whose_lists_are_no_longer_than_the_limit_does_not(self):
+        assert not self.lights(24, 24).selects
+
+    def test_a_limit_of_zero_never_selects(self):
+        assert not self.lights(60, 0).selects
+
+    def test_a_view_with_no_tile_lists_does_not(self):
+        assert not self.lights(5, 1).selects
+
+    def test_the_definition_names_the_limit(self):
+        assert ContextDefinition().sampleLightsFrom == webgpulights.SELECT_FROM
+        assert ContextDefinition(sampleLightsFrom=0).sampleLightsFrom == 0
+        assert renderoptions.number(ContextDefinition(sampleLightsFrom=40), 'sampleLightsFrom', 24) == 40.0
+
+
+pytest.importorskip('OpenGL.vk')
+
+from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from tests.unit import webgpu_light_scenes as scenes  # noqa: E402 after the skip
+
+SIZE = (128, 96)
+
+
+@pytest.fixture
+def available(monkeypatch):
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
+
+
+def frames(children, count, skip=8, size=SIZE, **definition):
+    """``count`` frames drawn after ``skip``, as floats."""
+    pictures = []
+    fields = dict(temporalAA='off', rayTracedShadows=True, bloom=False)
+    fields.update(definition)
+    with scene_context(children, size=size, api='vulkan', software=True, ibl='off', **fields) as context:
+        for number in range(skip + count):
+            picture = drawn_image(context).astype(float)
+            if number >= skip:
+                pictures.append(picture)
+        assert not context.windowsystem.device.messages
+    return pictures
+
+
+def crowd(count=200):
+    """The lit floor under ``count`` lamps, each reaching a quarter of it."""
+    return scenes.lit_floor(scenes.lamps(count, side=10.0, radius=5.0, intensity=1.5))
+
+
+@pytest.mark.usefixtures('available')
+class TestEquivalence:
+    def test_a_frame_with_no_more_lights_than_the_limit_is_what_the_exact_pass_draws(self):
+        lamps = scenes.lamps(12, side=10.0, radius=5.0, intensity=1.5)
+        selected = frames(scenes.lit_floor(lamps), 1, sampleLightsFrom=24)[0]
+        exact = frames(scenes.lit_floor(scenes.lamps(12, side=10.0, radius=5.0, intensity=1.5)), 1, sampleLightsFrom=0)[0]
+        assert np.abs(selected - exact).max() == 0
+
+    def test_two_hundred_lights_selected_are_within_two_levels_of_all_of_them_shaded(self):
+        """The mean of the frames, which averages the choice among the lights, against every light shaded: under 2 levels of 255 on average."""
+        selected = np.mean(frames(crowd(), 16, sampleLightsFrom=24), axis=0)
+        exact = np.mean(frames(crowd(), 16, sampleLightsFrom=0), axis=0)
+        assert np.abs(selected - exact).mean() < 2.0, np.abs(selected - exact).mean()
+
+    def test_the_selected_picture_is_as_bright_as_the_exact_one(self):
+        """The rest's light is the sum of its irradiance, so the selection does not lose the light of the lights it leaves out."""
+        selected = np.mean(frames(crowd(), 8, sampleLightsFrom=24), axis=0)
+        exact = np.mean(frames(crowd(), 8, sampleLightsFrom=0), axis=0)
+        assert abs(selected.mean() - exact.mean()) < 1.0, (selected.mean(), exact.mean())
+
+    def test_a_frame_of_selected_lights_is_within_a_few_levels_of_the_mean_of_many(self):
+        """The noise of one frame: the choice among the weakest lights is made again each frame."""
+        pictures = frames(crowd(), 12, sampleLightsFrom=24)
+        mean = np.mean(pictures, axis=0)
+        noise = np.mean([np.sqrt(np.mean((each - mean) ** 2)) for each in pictures[:4]])
+        assert noise < 3.0, noise
+
+    def test_the_choice_is_made_again_each_frame(self):
+        first, second = frames(crowd(), 2, sampleLightsFrom=24)
+        assert 0.0 < np.abs(first - second).mean()
+
+
+class TestTilesMadeOnTheDevice:
+    """The lists of the tiles a view's lights reach, made by ``light_bin.slang`` and by ``bin_rows``, give the picture the same lights."""
+
+    def lit(self, monkeypatch, children, on_device, **definition):
+        monkeypatch.setattr(webgpulightbin, 'supported', lambda _device: on_device)
+        return frames(children, 1, sampleLightsFrom=0, rayTracedShadows=False, **definition)[0]
+
+    def overhead_ortho(self, lamps):
+        from OpenGLContext.scenegraph.viewpoint import OrthoViewpoint  # noqa: PLC0415 only this case needs it
+        children = scenes.lit_floor(lamps)
+        children[0] = OrthoViewpoint(position=(0.0, 9.0, 0.0), orientation=(1.0, 0.0, 0.0, -np.pi / 2), fieldOfView=[-7.0, -7.0, 7.0, 7.0])
+        return children
+
+    @pytest.mark.usefixtures('available')
+    def test_a_perspective_view_lists_the_lights_the_host_lists(self, monkeypatch):
+        device = self.lit(monkeypatch, scenes.lit_floor(scenes.lamps(60, side=14.0, radius=2.0, intensity=2.0)), True, size=(160, 120))
+        host = self.lit(monkeypatch, scenes.lit_floor(scenes.lamps(60, side=14.0, radius=2.0, intensity=2.0)), False, size=(160, 120))
+        assert np.abs(device - host).max() <= 1.0, np.abs(device - host).max()
+
+    @pytest.mark.usefixtures('available')
+    def test_an_orthographic_view_lists_the_lights_the_host_lists(self, monkeypatch):
+        device = self.lit(monkeypatch, self.overhead_ortho(scenes.lamps(60, side=14.0, radius=2.0, intensity=2.0)), True, size=(160, 120))
+        host = self.lit(monkeypatch, self.overhead_ortho(scenes.lamps(60, side=14.0, radius=2.0, intensity=2.0)), False, size=(160, 120))
+        assert np.abs(device - host).max() <= 1.0, np.abs(device - host).max()
+
+    @pytest.mark.usefixtures('available')
+    def test_lights_that_reach_every_tile_are_listed_in_every_tile(self, monkeypatch):
+        lamps = scenes.lamps(30, side=2.0, radius=40.0, intensity=0.5)
+        device = self.lit(monkeypatch, scenes.lit_floor(lamps), True)
+        host = self.lit(monkeypatch, scenes.lit_floor(scenes.lamps(30, side=2.0, radius=40.0, intensity=0.5)), False)
+        assert np.abs(device - host).max() <= 1.0 and device.mean() > 10.0
+
+    def test_a_view_binned_on_the_device_has_no_host_lists_and_each_lights_reach(self):
+        rows = np.zeros((12, webgpulights.ROW_FLOATS), dtype=np.float32)
+        rows[:, webgpulights.KIND] = 2.0
+        rows[:, webgpulights.INTENSITY] = 4.0
+        rows[:, webgpulights.COLOUR] = 1.0
+        rows[:, webgpulights.ATTENUATION] = (0.0, 0.0, 1.0)
+        rows[:, webgpulights.FLOOR] = 1.0
+        rows[0, webgpulights.KIND] = 1.0
+        clip = np.array([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, -1.0, -1.0], [0.0, 0.0, -1.0, 0.0]])
+        view = webgpulights.view_lights(rows, clip, (0.0, 0.0, 128.0, 128.0), on_device=True)
+        assert view.tiles is None and view.on_device is not None and view.tiled
+        assert view.on_device.grid == (4, 4) and view.on_device.clip[6] == 1
+        reaches = view.rows[:, webgpulights.REACH]
+        assert reaches[0] >= 1e20
+        assert np.allclose(reaches[1:], webgpulights.reaches(rows)[1:], rtol=1e-5)
+        assert rows[:, webgpulights.REACH].max() == 0.0
+
+    def test_the_words_a_device_view_takes_are_its_counter_its_tiles_pairs_and_the_lists(self):
+        general = np.diag([1.0, 1.0, 1.0, 2.0])
+        shape = webgpulights.device_tiles(100, general, (0.0, 0.0, 640.0, 480.0))
+        assert shape.tiles == 300 and shape.words == 1 + 600 + shape.capacity
+        assert shape.capacity == 100 * 300 and shape.clip[6] == 0
+
+    def test_the_lists_of_a_device_view_take_the_budget_and_no_more(self):
+        shape = webgpulights.device_tiles(3000, np.diag([1.0, 1.0, 1.0, 2.0]), (0.0, 0.0, 3840.0, 2160.0))
+        assert shape.words == webgpulights.TILE_WORDS
+
+    def test_an_orthographic_projection_is_the_kind_the_shader_bins_by(self):
+        clip = np.array([[0.1, 0.0, 0.0, 0.0], [0.0, 0.1, 0.0, 0.0], [0.0, 0.0, -0.02, 0.0], [0.0, 0.0, -1.0, 1.0]])
+        assert webgpulights.device_tiles(5, clip, (0.0, 0.0, 64.0, 64.0)).clip[6] == 2

@@ -2,7 +2,8 @@
 
 A column beside a neon strip over a rough floor under 40 coloured bulbs (``webgpu_light_scenes.lit_column``) is drawn with the temporal
 resolve off.  Each frame is compared with the mean of many frames of the same view, over the column and the floor: the root mean square
-of the difference, in levels of 255, is the noise of one frame.
+of the difference, in levels of 255, is the noise of one frame.  Every light is shaded (``sampleLightsFrom`` 0), so that the noise is that of the
+shadows and the reflections alone; ``test_webgpu_lightselect.py`` measures the choice among the lights.
 """
 import numpy as np
 import pytest
@@ -37,7 +38,7 @@ def frames(bulbs=40, **definition):
     """The pictures of ``MEAN`` frames of the column scene, the temporal resolve off, after ``WARM`` frames."""
     pictures = []
     fields = dict(temporalAA='off', rayTracedShadows=True, rayTracedReflections=True, emissiveLights=True, emissiveLightThreshold=3.0,
-                  bloom=False)
+                  bloom=False, sampleLightsFrom=0)
     fields.update(definition)
     with scene_context(scenes.lit_column(bulbs), size=SIZE, api='vulkan', software=True, ibl='off', **fields) as context:
         for number in range(WARM + MEAN):

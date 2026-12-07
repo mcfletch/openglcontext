@@ -57,11 +57,11 @@ def planned_lights(children, **definition):
 class TestManyLights:
     def test_a_frame_of_eight_lights_has_no_tile_lists(self):
         view = planned_lights(scenes.lit_floor(scenes.lamps(8)))
-        assert view.count == 8 and view.tiles is None
+        assert view.count == 8 and not view.tiled
 
     def test_a_frame_of_more_lights_has_every_light_and_tile_lists(self):
         view = planned_lights(scenes.lit_floor(scenes.lamps(40)))
-        assert view.count == 40 and view.tiles is not None
+        assert view.count == 40 and view.tiled
 
     def test_a_hundred_and_fifty_lights_are_all_in_the_buffer(self):
         assert planned_lights(scenes.lit_floor(scenes.lamps(150))).count == 150

@@ -90,7 +90,7 @@ class TestTiles:
     def test_the_grid_has_a_tile_for_each_tile_pixels(self):
         tiles = lights.bin_lights([lamp()], perspective(), AREA)
         assert tiles.grid == (20, 15)
-        assert tiles.words[0] == 301
+        assert tiles.words[1] == 2 * 300 + 1 and tiles.words[2] == len(tiles.lights_of(0, 0))
 
     @pytest.mark.parametrize('side', ['left', 'right', 'top', 'bottom'])
     def test_a_light_to_one_side_lists_in_tiles_on_that_side_only(self, side):
@@ -133,7 +133,7 @@ class TestTiles:
 
     def test_the_weakest_lights_are_left_out_of_every_tile_where_the_budget_is_spent(self):
         records = [lamp(0.0, 0.0, -5.0, intensity=1.0 + at, light_range=50.0) for at in range(100)]
-        tiles = lights.bin_lights(records, perspective(), AREA, budget=300 + 1 + 300 * 40)
+        tiles = lights.bin_lights(records, perspective(), AREA, budget=2 * 300 + 1 + 300 * 40)
         middle = tiles.lights_of(tiles.grid[0] // 2, tiles.grid[1] // 2)
         assert middle == list(range(99, 59, -1))
         assert tiles.dropped == 60 * 300
@@ -173,6 +173,41 @@ class TestTiles:
     def test_a_light_off_the_side_that_cannot_reach_in_is_in_no_tile(self):
         tiles = lights.bin_lights([lamp(-20.0, 0.0, -5.0, intensity=1.0, light_range=1.0)], perspective(), AREA)
         assert not any(tiles.lights_of(x, y) for x in range(tiles.grid[0]) for y in range(tiles.grid[1]))
+
+
+class TestNativeTileLists:
+    """A native ``tile_lists`` answers the start of each tile's list and then the lists; the words made of it are the NumPy ones."""
+
+    @staticmethod
+    def native_like(rects, ranked, grid_width, tiles):
+        """What ``native/render_core``'s ``tile_lists`` answers: where each tile's list starts and ends, then the lists."""
+        per_tile = [[] for _ in range(tiles)]
+        for rect, light in zip(rects, ranked):
+            for y in range(rect[2], rect[3] + 1):
+                for x in range(rect[0], rect[1] + 1):
+                    per_tile[y * grid_width + x].append(int(light))
+        words = [tiles + 1]
+        for found in per_tile:
+            words.append(words[-1] + len(found))
+        return np.array(words + [light for found in per_tile for light in found], dtype=np.uint32)
+
+    def test_the_words_are_the_numpy_words(self, monkeypatch):
+        records = [lamp(0.5 * index - 6.0, 0.3 * (index % 7) - 1.0, -3.0 - index, intensity=2.0 + index, light_range=4.0) for index in range(30)]
+        records.append(scene.LightRecord(kind=1))
+        wanted = lights.bin_lights(records, perspective(), AREA)
+        assert len(wanted.words) > wanted.tiles
+        calls = []
+
+        class Native:
+            @staticmethod
+            def tile_lists(*arguments):
+                calls.append(arguments)
+                return TestNativeTileLists.native_like(*arguments)
+
+        monkeypatch.setattr(lights, 'NATIVE', Native)
+        found = lights.bin_lights(records, perspective(), AREA)
+        assert calls
+        assert np.array_equal(found.words, wanted.words) and found.dropped == wanted.dropped
 
 
 class TestPointsAreInTheirTiles:

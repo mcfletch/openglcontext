@@ -1,5 +1,5 @@
 {
- "digest": "2586b79fec5d7c09da930ab47c30eac1c26004f49886cf93140ab4ffcd83f85f",
+ "digest": "556603417212082006a690381ea4a299ee91f759d986f9ecd9dadf8364735c63",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -37,6 +37,12 @@
   "ibl": {
    "constants": []
   },
+  "light_bin": {
+   "constants": []
+  },
+  "light_select": {
+   "constants": []
+  },
   "mirrors": {
    "constants": []
   },
@@ -72,6 +78,11 @@
      "uint"
     ],
     [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -98,6 +109,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
      "uint"
     ],
     [
@@ -130,6 +146,11 @@
      "uint"
     ],
     [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -156,6 +177,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
      "uint"
     ],
     [
@@ -188,6 +214,11 @@
      "uint"
     ],
     [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -214,6 +245,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
      "uint"
     ],
     [
@@ -246,6 +282,11 @@
      "uint"
     ],
     [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -272,6 +313,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
      "uint"
     ],
     [
@@ -304,6 +350,11 @@
      "uint"
     ],
     [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -330,6 +381,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
      "uint"
     ],
     [
@@ -362,6 +418,11 @@
      "uint"
     ],
     [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -388,6 +449,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
      "uint"
     ],
     [
@@ -420,6 +486,11 @@
      "uint"
     ],
     [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -446,6 +517,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
      "uint"
     ],
     [
@@ -478,6 +554,11 @@
      "uint"
     ],
     [
+     "SELECTION",
+     5,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -504,6 +585,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "SELECTION",
+     5,
      "uint"
     ],
     [
