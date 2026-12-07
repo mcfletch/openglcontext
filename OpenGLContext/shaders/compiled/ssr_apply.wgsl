@@ -142,17 +142,22 @@ fn apply_fragment( _S7 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) ->
         applied_0.specular_0 = vec4<f32>(specular_1, 1.0f);
         return applied_0;
     }
-    var fade_0 : f32 = 1.0f - smoothstep(0.80000001192092896f * ssr_0.params_0.x, ssr_0.params_0.x, surface_0.x);
+    var _S11 : f32 = surface_0.x;
+    var fade_0 : f32 = 1.0f - smoothstep(0.80000001192092896f * ssr_0.params_0.x, ssr_0.params_0.x, _S11);
     var pixel_3 : vec2<i32> = flip_row_0(_S8);
-    var _S11 : vec3<f32> = view_normal_at_0(pixel_3);
-    var _S12 : f32 = eye_distance_0(depth_at_0(pixel_3));
+    var depth_2 : f32 = depth_at_0(pixel_3);
+    var _S12 : vec3<f32> = view_normal_at_0(pixel_3);
+    var _S13 : f32 = eye_distance_0(depth_2);
+    var _S14 : vec2<f32> = vec2<f32>(pixel_3);
+    var _S15 : vec2<f32> = vec2<f32>(0.5f);
+    var _S16 : vec3<f32> = view_position_0(mat4x4<f32>(ssr_0.inverse_projection_0.data_0[i32(0)][i32(0)], ssr_0.inverse_projection_0.data_0[i32(1)][i32(0)], ssr_0.inverse_projection_0.data_0[i32(2)][i32(0)], ssr_0.inverse_projection_0.data_0[i32(3)][i32(0)], ssr_0.inverse_projection_0.data_0[i32(0)][i32(1)], ssr_0.inverse_projection_0.data_0[i32(1)][i32(1)], ssr_0.inverse_projection_0.data_0[i32(2)][i32(1)], ssr_0.inverse_projection_0.data_0[i32(3)][i32(1)], ssr_0.inverse_projection_0.data_0[i32(0)][i32(2)], ssr_0.inverse_projection_0.data_0[i32(1)][i32(2)], ssr_0.inverse_projection_0.data_0[i32(2)][i32(2)], ssr_0.inverse_projection_0.data_0[i32(3)][i32(2)], ssr_0.inverse_projection_0.data_0[i32(0)][i32(3)], ssr_0.inverse_projection_0.data_0[i32(1)][i32(3)], ssr_0.inverse_projection_0.data_0[i32(2)][i32(3)], ssr_0.inverse_projection_0.data_0[i32(3)][i32(3)]), (_S14 + _S15) * ssr_0.sizes_0.xy, depth_2);
     var width_1 : u32;
     var height_1 : u32;
     {var dim = textureDimensions((reflection_0));((width_1)) = dim.x;((height_1)) = dim.y;};
-    var _S13 : vec2<i32> = vec2<i32>(i32(width_1), i32(height_1)) - vec2<i32>(i32(1));
-    var half_position_0 : vec2<f32> = vec2<f32>(pixel_3) * vec2<f32>(0.5f);
-    var _S14 : vec2<i32> = vec2<i32>(floor(half_position_0));
-    var _S15 : vec2<f32> = half_position_0 - vec2<f32>(_S14);
+    var _S17 : vec2<i32> = vec2<i32>(i32(width_1), i32(height_1)) - vec2<i32>(i32(1));
+    var half_position_0 : vec2<f32> = _S14 * _S15;
+    var _S18 : vec2<i32> = vec2<i32>(floor(half_position_0));
+    var _S19 : vec2<f32> = half_position_0 - vec2<f32>(_S18);
     var found_0 : vec4<f32> = vec4<f32>(0.0f);
     var total_0 : f32 = 0.0f;
     var dy_0 : i32 = i32(0);
@@ -175,33 +180,34 @@ fn apply_fragment( _S7 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) ->
             {
                 break;
             }
-            var at_0 : vec2<i32> = clamp(_S14 + vec2<i32>(dx_0, dy_0), vec2<i32>(i32(0)), _S13);
+            var at_0 : vec2<i32> = clamp(_S18 + vec2<i32>(dx_0, dy_0), vec2<i32>(i32(0)), _S17);
             var other_0 : vec2<i32> = at_0 * vec2<i32>(i32(2));
             if(dx_0 == i32(0))
             {
-                untraced_0 = 1.0f - _S15.x;
+                untraced_0 = 1.0f - _S19.x;
             }
             else
             {
-                untraced_0 = _S15.x;
+                untraced_0 = _S19.x;
             }
-            var _S16 : f32;
+            var _S20 : f32;
             if(dy_0 == i32(0))
             {
-                _S16 = 1.0f - _S15.y;
+                _S20 = 1.0f - _S19.y;
             }
             else
             {
-                _S16 = _S15.y;
+                _S20 = _S19.y;
             }
-            var w_0 : f32 = untraced_0 * _S16 * exp(- abs(eye_distance_0(depth_at_0(other_0)) - _S12) / (0.02999999932944775f * _S12 + 0.01999999955296516f)) * pow(max(dot(_S11, view_normal_at_0(other_0)), 0.0f), 16.0f) + 0.00000999999974738f;
-            var _S17 : vec3<i32> = vec3<i32>(at_0.x, _S13.y - at_0.y, i32(0));
-            var _S18 : vec4<f32> = found_0 + vec4<f32>(w_0) * (textureLoad((reflection_0), ((_S17)).xy, ((_S17)).z));
-            var _S19 : f32 = total_0 + w_0;
-            var _S20 : i32 = dx_0 + i32(1);
-            found_0 = _S18;
-            total_0 = _S19;
-            dx_0 = _S20;
+            var _S21 : vec3<i32> = vec3<i32>(flip_row_0(other_0), i32(0));
+            var w_0 : f32 = untraced_0 * _S20 * exp(- abs(dot(view_position_0(mat4x4<f32>(ssr_0.inverse_projection_0.data_0[i32(0)][i32(0)], ssr_0.inverse_projection_0.data_0[i32(1)][i32(0)], ssr_0.inverse_projection_0.data_0[i32(2)][i32(0)], ssr_0.inverse_projection_0.data_0[i32(3)][i32(0)], ssr_0.inverse_projection_0.data_0[i32(0)][i32(1)], ssr_0.inverse_projection_0.data_0[i32(1)][i32(1)], ssr_0.inverse_projection_0.data_0[i32(2)][i32(1)], ssr_0.inverse_projection_0.data_0[i32(3)][i32(1)], ssr_0.inverse_projection_0.data_0[i32(0)][i32(2)], ssr_0.inverse_projection_0.data_0[i32(1)][i32(2)], ssr_0.inverse_projection_0.data_0[i32(2)][i32(2)], ssr_0.inverse_projection_0.data_0[i32(3)][i32(2)], ssr_0.inverse_projection_0.data_0[i32(0)][i32(3)], ssr_0.inverse_projection_0.data_0[i32(1)][i32(3)], ssr_0.inverse_projection_0.data_0[i32(2)][i32(3)], ssr_0.inverse_projection_0.data_0[i32(3)][i32(3)]), (vec2<f32>(other_0) + _S15) * ssr_0.sizes_0.xy, depth_at_0(other_0)) - _S16, _S12)) / (0.00999999977648258f * _S13 + 0.00999999977648258f)) * exp(- abs((textureLoad((g_surface_0), ((_S21)).xy, ((_S21)).z)).x - _S11) * 8.0f) * pow(max(dot(_S12, view_normal_at_0(other_0)), 0.0f), 16.0f) + 0.00000999999974738f;
+            var _S22 : vec3<i32> = vec3<i32>(at_0.x, _S17.y - at_0.y, i32(0));
+            var _S23 : vec4<f32> = found_0 + vec4<f32>(w_0) * (textureLoad((reflection_0), ((_S22)).xy, ((_S22)).z));
+            var _S24 : f32 = total_0 + w_0;
+            var _S25 : i32 = dx_0 + i32(1);
+            found_0 = _S23;
+            total_0 = _S24;
+            dx_0 = _S25;
         }
         dy_0 = dy_0 + i32(1);
     }
