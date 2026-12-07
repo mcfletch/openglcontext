@@ -189,7 +189,8 @@ frame in milliseconds, in three runs each:
 
 The option adds no measurable time while the scene is dry. Wet surfaces and puddles add about 0.7 ms. The rain on top of them is within the spread of
 the runs, which is up to 0.3 ms from one run to the next; the first run of the first row was made with other work on the card. The rain draw's cost
-does not depend on the scene.
+does not depend on the scene's size; each streak's four vertices walk at most 16 lights of their tile's list, and the figures above were measured
+before streaks read the tile lists.
 
 .. _weather-demo:
 
