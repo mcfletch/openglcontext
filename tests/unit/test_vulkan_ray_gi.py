@@ -24,8 +24,8 @@ WHITE = (0.8, 0.8, 0.8)
 RED = (0.8, 0.05, 0.05)
 
 
-def material(colour, emissive=(0.0, 0.0, 0.0)):
-    return Appearance(material=PhysicalMaterial(baseColor=colour, metallic=0.0, roughness=0.9, emissiveColor=emissive))
+def material(colour, emissive=(0.0, 0.0, 0.0), strength=1.0):
+    return Appearance(material=PhysicalMaterial(baseColor=colour, metallic=0.0, roughness=0.9, emissiveColor=emissive, emissiveStrength=strength))
 
 
 def block(at, size, colour=WHITE, **kwargs):
@@ -58,6 +58,7 @@ def opened(children, api='vulkan', **definition):
     if reason:
         pytest.skip(reason)
     definition.setdefault('rayTracedGI', True)
+    definition.setdefault('rayTracedGIFar', 0.0)
     definition.setdefault('rayTracedShadows', True)
     definition.setdefault('ibl', 'off')
     return scene_context(children, size=SIZE, api=api, software=True, toneMapping='none', **definition)
@@ -113,6 +114,79 @@ def test_a_surface_nothing_stands_near_is_lit_as_the_environment_lights_it():
     traced = drawn(open_floor, ibl='analytic')
     # The analytic sky is lit by its colour in the direction of the normal; the rays average it over the hemisphere.
     assert np.abs(traced - plain).max() < 12.0, np.abs(traced - plain).max()
+
+
+def under_the_sky(children, gi, sky, frames=30):
+    """The picture of ``children`` where the environment is ``sky``: the analytic studio sky, or a flat fill of 0.3 (``'flat'``)."""
+    definition = {'ibl': 'analytic'} if sky == 'analytic' else {'ibl': 'off'}
+    with opened(children, rayTracedGI=gi, **definition) as context:
+        if sky == 'flat':
+            context.gltf_scene_ambient = 0.3
+        return settled(context, frames)
+
+
+@pytest.mark.parametrize('sky', ['analytic', 'flat'])
+def test_a_surface_under_an_open_sky_is_as_bright_with_the_bounce_light_as_without(sky):
+    """The bounce light replaces the environment's diffuse light and must leave the exposure of what nothing covers as it was."""
+    open_floor = [Viewpoint(position=(0.0, 4.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2)), NavigationInfo(headlight=False),
+                  block((0.0, -0.1, 0.0), (20.0, 0.2, 20.0))]
+    plain = linear(under_the_sky(open_floor, False, sky)[80:112, 80:112]).mean()
+    traced = linear(under_the_sky(open_floor, True, sky)[80:112, 80:112]).mean()
+    assert 0.95 < traced / plain < 1.05, (traced, plain)
+
+
+def test_a_surface_the_cache_lights_is_as_bright_under_an_open_sky_as_without_the_bounce_light():
+    """A pixel farther from the eye than ``rayTracedGIFar`` takes the light of the cache, which has the environment's light where nothing covers it."""
+    open_floor = [Viewpoint(position=(0.0, 4.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2)), NavigationInfo(headlight=False),
+                  block((0.0, -0.1, 0.0), (20.0, 0.2, 20.0))]
+    plain = linear(drawn(open_floor, rayTracedGI=False, ibl='analytic')[80:112, 80:112]).mean()
+    cached = linear(drawn(open_floor, ibl='analytic', rayTracedGIFar=1.0)[80:112, 80:112]).mean()
+    assert 0.95 < cached / plain < 1.05, (cached, plain)
+
+
+def test_a_wall_that_stands_in_the_sky_is_as_bright_on_the_side_that_is_open_as_without_the_bounce_light():
+    """A vertical wall of an open field sees the sky over a half of its hemisphere and the ground under it, as the flat fill of the environment
+    has it, and the ground is as the sky: the wall is as bright as it is without the bounce light."""
+    field = [Viewpoint(position=(0.0, 1.5, 4.0), orientation=(0.0, 1.0, 0.0, 0.0), fieldOfView=1.0), NavigationInfo(headlight=False),
+             block((0.0, 2.0, 0.0), (0.2, 4.0, 40.0)), block((0.0, -0.1, 0.0), (40.0, 0.2, 40.0))]
+    field[0] = Viewpoint(position=(4.0, 2.0, 0.0), orientation=(0.0, 1.0, 0.0, math.pi / 2), fieldOfView=0.8)
+    plain = linear(under_the_sky(field, False, 'flat')[60:130, 60:130]).mean()
+    traced = linear(under_the_sky(field, True, 'flat')[60:130, 60:130]).mean()
+    # The flat fill is the same on every side and the floor, a surface of albedo 0.8 under a sky of 0.3, gives the wall only what it reflects
+    # of what reaches it: the sky above and the ground below, of a half each.  The wall is lit by 0.3 above its horizon, and by 0.8 * 0.3 times
+    # the share of the sky the ground has below it.
+    assert 0.8 * plain < traced < 1.15 * plain, (traced, plain)
+
+
+def open_box(side, albedo, thick=0.2):
+    """A box of walls of ``albedo`` that nothing covers, whose inside is the cube [-side, side]^3, seen from far above."""
+    def wall(at, size):
+        return block(at, size, (albedo,) * 3)
+    return [
+        Viewpoint(position=(0.0, 5.5, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2), fieldOfView=1.6), NavigationInfo(headlight=False),
+        wall((0, -side - thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        wall((-side - thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)), wall((side + thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
+        wall((0, 0, -side - thick / 2), (2 * side, 2 * side, thick)), wall((0, 0, side + thick / 2), (2 * side, 2 * side, thick)),
+    ]
+
+
+@pytest.mark.parametrize('albedo', [0.3, 0.5])
+def test_a_box_open_to_a_flat_sky_settles_to_its_radiosity(albedo):
+    """Each patch of the walls is its albedo times the light of the sky through the opening and of the other patches: with the opening a surface
+    of the sky's radiance, the radiosity of the enclosure is what the picture shows, to the exposure of the open sky."""
+    side, sky = 3.0, 0.3
+    picture = linear(under_the_sky(open_box(side, albedo), True, 'flat', frames=150)).mean(axis=2)
+    centres, normals, faces, step = cube_patches(side, 12)
+    open_lid = faces == 2
+    radiance = radiosity(centres, normals, step, np.where(open_lid, 0.0, albedo), np.where(open_lid, sky, 0.0))
+    seen = view_of_cube(picture, side, 5.5, 1.6)
+    shown, expected = 0.0, 0.0
+    for row, column, point in seen:
+        there = radiance[np.argmin(((centres - point) ** 2).sum(1))]
+        shown += picture[row, column]
+        expected += there
+    assert len(seen) > 400
+    assert 0.88 < shown / expected < 1.12, (shown / expected, shown / len(seen), expected / len(seen))
 
 
 def test_what_covers_a_surface_takes_the_environment_from_it():
@@ -182,7 +256,7 @@ def test_a_device_with_no_ray_queries_draws_without_it_and_says_so_once(caplog):
 
 
 def test_the_options_are_held_to_their_ranges():
-    assert webgpuraygi.gi_block(9, 2.0) == webgpuraygi.gi_block(webgpuraygi.MAX_RAYS, 2.0)
+    assert webgpuraygi.gi_block(webgpuraygi.MAX_RAYS + 5, 2.0) == webgpuraygi.gi_block(webgpuraygi.MAX_RAYS, 2.0)
     assert webgpuraygi.gi_block(0, 2.0) == webgpuraygi.gi_block(1, 2.0)
     block_values = np.frombuffer(webgpuraygi.gi_block(3, 1.5), np.float32)
     assert list(block_values[:2]) == [3.0, 1.5]
@@ -243,17 +317,17 @@ def test_a_closed_box_of_glowing_walls_settles_to_the_light_every_bounce_adds_up
     """Each wall is its own glow and albedo times what it receives, which is the radiance of the walls: radiance = glow / (1 - albedo)."""
     glow = 0.2
     plain = linear(drawn(furnace(albedo, glow), rayTracedGI=False, frames=4)[40:150, 40:150].mean())
-    traced = linear(drawn(furnace(albedo, glow), frames=80)[40:150, 40:150].mean())
+    traced = linear(drawn(furnace(albedo, glow), frames=150)[40:150, 40:150].mean())
     expected = glow / (1.0 - albedo)
     assert abs(plain - glow) < 0.1 * glow, plain
-    assert 0.85 * expected < traced < 1.1 * expected, (traced, expected)
+    assert 0.89 * expected < traced < 1.07 * expected, (traced, expected)
 
 
-def radiosity_of_a_lit_box(side, albedo, sun, hole, cells=16, closed=False):
-    """The radiance of each patch of the inside of the cube [-side, side]^3 whose ceiling has a square hole of half-width ``hole``
-    that a vertical sun of irradiance ``sun`` comes through (``closed`` fills the hole), solved for diffuse surfaces of one albedo: the centres, and the radiances."""
+def cube_patches(side, cells):
+    """The patches of the inside of the cube [-side, side]^3, ``cells`` along each edge of each face: their centres, the normals that face inward, the
+    face each lies on (``2 * axis`` for the face at the positive end of the axis and ``2 * axis + 1`` for the negative end) and the side of a patch."""
     step = 2 * side / cells
-    centres, normals, albedos, lit = [], [], [], []
+    centres, normals, faces = [], [], []
     along = (np.arange(cells) + 0.5) * step - side
     for axis in range(3):
         for sign in (1.0, -1.0):
@@ -262,12 +336,14 @@ def radiosity_of_a_lit_box(side, albedo, sun, hole, cells=16, closed=False):
                     centre, normal = np.zeros(3), np.zeros(3)
                     centre[axis], normal[axis] = sign * side, -sign
                     centre[[k for k in range(3) if k != axis]] = (first, second)
-                    under = abs(centre[0]) < hole and abs(centre[2]) < hole
                     centres.append(centre)
                     normals.append(normal)
-                    albedos.append(0.0 if (axis == 1 and sign > 0 and under and not closed) else albedo)
-                    lit.append(sun if (axis == 1 and sign < 0 and under) else 0.0)
-    centres, normals, albedos, lit = (np.array(each) for each in (centres, normals, albedos, lit))
+                    faces.append(2 * axis + (0 if sign > 0 else 1))
+    return np.array(centres), np.array(normals), np.array(faces), step
+
+
+def radiosity(centres, normals, step, albedos, emission):
+    """The radiance of each patch of an enclosure of diffuse surfaces, each of ``albedos`` that emits ``emission``: B = emission + albedo * (form factors B)."""
     between = centres[None, :, :] - centres[:, None, :]
     squared = (between ** 2).sum(-1)
     np.fill_diagonal(squared, 1.0)
@@ -276,12 +352,39 @@ def radiosity_of_a_lit_box(side, albedo, sun, hole, cells=16, closed=False):
     to_there = np.clip(-np.einsum('ijk,jk->ij', between, normals) / length, 0, None)
     form = from_here * to_there / (np.pi * squared) * step * step
     np.fill_diagonal(form, 0.0)
-    radiance = np.linalg.solve(np.eye(len(centres)) - albedos[:, None] * form, albedos * lit / np.pi)
-    return centres, radiance
+    return np.linalg.solve(np.eye(len(centres)) - albedos[:, None] * form, emission)
+
+
+def radiosity_of_a_lit_box(side, albedo, sun, hole, cells=16, closed=False):
+    """The radiance of each patch of the inside of the cube [-side, side]^3 whose ceiling has a square hole of half-width ``hole``
+    that a vertical sun of irradiance ``sun`` comes through (``closed`` fills the hole), solved for diffuse surfaces of one albedo: the centres, and the radiances."""
+    centres, normals, faces, step = cube_patches(side, cells)
+    under = (np.abs(centres[:, 0]) < hole) & (np.abs(centres[:, 2]) < hole)
+    albedos = np.where((faces == 2) & under & (not closed), 0.0, albedo)
+    lit = np.where((faces == 3) & under, sun, 0.0)
+    return centres, radiosity(centres, normals, step, albedos, albedos * lit / np.pi)
+
+
+def view_of_cube(picture, side, height, field, cells_per_pixel=3):
+    """The pixels of a picture drawn from (0, ``height``, 0) looking down with ``field`` radians of view across, that see the inside of the cube
+    [-side, side]^3: the pixel's row, its column and the point of the cube it sees."""
+    size, reach_of_view = picture.shape[0], math.tan(field / 2)
+    origin = np.array([0.0, height, 0.0])
+    seen = []
+    for row in range(0, size, cells_per_pixel):
+        for column in range(0, size, cells_per_pixel):
+            direction = np.array([((column + 0.5) / size * 2 - 1) * reach_of_view, -1.0, -(1 - (row + 0.5) / size * 2) * reach_of_view])
+            at_top = origin + direction * ((height - side) / -direction[1])
+            if height > side and (abs(at_top[0]) >= side or abs(at_top[2]) >= side):
+                continue
+            hits = [(side * sign - origin[axis]) / direction[axis] for axis in range(3) for sign in (-1, 1)
+                    if abs(direction[axis]) > 1e-9 and not (axis == 1 and sign > 0 and height > side)]
+            seen.append((row, column, origin + min(each for each in hits if each > 0) * direction))
+    return seen
 
 
 def test_a_box_lit_through_a_hole_settles_to_its_radiosity():
-    side, thick, hole, albedo, sun = 4.0, 0.2, 0.5, 0.5, 3.0
+    side, thick, hole, albedo, sun = 4.0, 0.2, 0.5, 0.5, 12.0
 
     def wall(at, size):
         return block(at, size, (albedo,) * 3)
@@ -300,22 +403,23 @@ def test_a_box_lit_through_a_hole_settles_to_its_radiosity():
     picture = linear(drawn(children, frames=150)).mean(axis=2)
     centres, radiance = radiosity_of_a_lit_box(side, albedo, sun, hole)
     size, reach_of_view = picture.shape[0], math.tan(0.6)
-    ratios = []
+    seen, expected = 0.0, 0.0
     for row in range(0, size, 3):
         for column in range(0, size, 3):
             direction = np.array([((column + 0.5) / size * 2 - 1) * reach_of_view, -1.0, -(1 - (row + 0.5) / size * 2) * reach_of_view])
             origin = np.array([0.0, 3.0, 0.0])
             hits = [(side * sign - origin[axis]) / direction[axis] for axis in range(3) for sign in (-1, 1) if abs(direction[axis]) > 1e-9]
             point = origin + min(each for each in hits if each > 0) * direction
-            expected = radiance[np.argmin(((centres - point) ** 2).sum(1))]
-            if expected < 0.05:
-                ratios.append(picture[row, column] / max(expected, 1e-6))
-    assert 0.5 < np.median(ratios) < 2.0, np.median(ratios)
+            there = radiance[np.argmin(((centres - point) ** 2).sum(1))]
+            if there < 0.05 * sun / 3.0:
+                seen += picture[row, column]
+                expected += there
+    assert 0.88 < seen / expected < 1.12, seen / expected
 
 
 def test_a_box_with_a_glowing_patch_on_its_floor_settles_to_its_radiosity():
     """The same box closed, the patch glowing in place of the sun: what the rest of the box receives from it, bounce after bounce, is the radiosity."""
-    side, thick, hole, albedo, glow = 4.0, 0.2, 0.5, 0.5, 0.478
+    side, thick, hole, albedo, glow = 4.0, 0.2, 0.5, 0.5, 6.0
 
     def wall(at, size):
         return block(at, size, (albedo,) * 3)
@@ -325,9 +429,9 @@ def test_a_box_with_a_glowing_patch_on_its_floor_settles_to_its_radiosity():
         wall((-side - thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)), wall((side + thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
         wall((0, 0, -side - thick / 2), (2 * side, 2 * side, thick)), wall((0, 0, side + thick / 2), (2 * side, 2 * side, thick)),
         wall((0, side + thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
-        block((0, -side + 0.01, 0), (2 * hole, 0.02, 2 * hole), (albedo,) * 3, emissive=(glow,) * 3),
+        block((0, -side + 0.01, 0), (2 * hole, 0.02, 2 * hole), (albedo,) * 3, emissive=(1.0, 1.0, 1.0), strength=glow),
     ]
-    picture = linear(drawn(children, frames=150)).mean(axis=2)
+    picture = linear(drawn(children, frames=300, emissiveLights=False)).mean(axis=2)
     centres, radiance = radiosity_of_a_lit_box(side, albedo, glow * np.pi / albedo, hole, closed=True)
     size, reach_of_view = picture.shape[0], math.tan(0.6)
     seen, expected = 0.0, 0.0
@@ -338,7 +442,7 @@ def test_a_box_with_a_glowing_patch_on_its_floor_settles_to_its_radiosity():
             hits = [(side * sign - origin[axis]) / direction[axis] for axis in range(3) for sign in (-1, 1) if abs(direction[axis]) > 1e-9]
             point = origin + min(each for each in hits if each > 0) * direction
             there = radiance[np.argmin(((centres - point) ** 2).sum(1))]
-            if there < 0.05:
+            if there < 0.1 * glow:
                 seen += picture[row, column]
                 expected += there
     assert 0.9 < seen / expected < 1.1, seen / expected
@@ -382,3 +486,50 @@ def test_a_wall_beside_a_neon_strip_is_as_bright_with_its_lamps_as_with_the_boun
     # Lit twice the wall would be about twice as bright with the lamps.  The strip is a box a metre from the wall, which its lamps light
     # as the rays that hit the box itself do, to the 15 per cent of the rule.
     assert 0.85 * alone < with_lamps < 1.15 * alone, (alone, with_lamps)
+
+
+
+def grain_beside_a_strip(lamps):
+    """The grain of the wall beside a bright neon strip: the deviation of the second difference along a row, in levels, which leaves the slope of the light out."""
+    strip = [block((0.0, 1.0, -1.0), (0.4, 1.0, 0.4), (0.0, 0.0, 0.0), emissive=(0.0, 1.0, 0.0), strength=30.0)]
+    picture = drawn(corner(WHITE, sun=False, more=strip), emissiveLights=lamps, frames=60)
+    wall = picture[40:100, 100:180].mean(axis=2)
+    return np.diff(wall, n=2, axis=1).std(), wall.mean()
+
+
+def test_a_wall_beside_a_neon_strip_has_no_grain_where_the_strip_is_a_lamp():
+    """A small bright emitter is met by few rays, so the light it casts by them is grain; as a lamp it is sampled by a ray toward it."""
+    smooth, level = grain_beside_a_strip(True)
+    grainy, _ = grain_beside_a_strip(False)
+    assert level > 30.0, level
+    assert smooth < 1.5, smooth
+    assert grainy > 2.0 * smooth, (grainy, smooth)
+
+
+def test_a_box_lit_through_a_hole_has_its_radiosity_where_the_cache_lights_every_pixel():
+    """The cache has the resolution of its cells, so the light it gives a pixel is within 25 per cent of the radiosity where the rays' is within 12."""
+    side, thick, hole, albedo, sun = 4.0, 0.2, 0.5, 0.5, 12.0
+
+    def wall(at, size):
+        return block(at, size, (albedo,) * 3)
+    reach = (side + thick + hole) / 2
+    children = [
+        Viewpoint(position=(0.0, 3.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2), fieldOfView=1.2), NavigationInfo(headlight=False),
+        DirectionalLight(direction=(0.0, -1.0, 1e-4), intensity=sun),
+        wall((0, -side - thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        wall((-side - thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)), wall((side + thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
+        wall((0, 0, -side - thick / 2), (2 * side, 2 * side, thick)), wall((0, 0, side + thick / 2), (2 * side, 2 * side, thick)),
+        wall((-reach, side + thick / 2, 0), (side + thick - hole, thick, 2 * side + 2 * thick)),
+        wall((reach, side + thick / 2, 0), (side + thick - hole, thick, 2 * side + 2 * thick)),
+        wall((0, side + thick / 2, -reach), (2 * hole, thick, side + thick - hole)),
+        wall((0, side + thick / 2, reach), (2 * hole, thick, side + thick - hole)),
+    ]
+    picture = linear(drawn(children, frames=150, rayTracedGIFar=1.0)).mean(axis=2)
+    centres, radiance = radiosity_of_a_lit_box(side, albedo, sun, hole)
+    seen, expected = 0.0, 0.0
+    for row, column, point in view_of_cube(picture, side, 3.0, 1.2):
+        there = radiance[np.argmin(((centres - point) ** 2).sum(1))]
+        if there < 0.05 * sun / 3.0:
+            seen += picture[row, column]
+            expected += there
+    assert 0.75 < seen / expected < 1.25, seen / expected

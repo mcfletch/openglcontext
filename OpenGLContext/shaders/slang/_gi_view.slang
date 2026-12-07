@@ -1,0 +1,43 @@
+// What the traced bounce light's passes (passes/webgpuraygi.py) are asked for beside the camera's and the frame's blocks, and where a
+// texel of the irradiance cache's atlas is in the world.  The atlas has six texels for each probe of a grid about the camera, a cell of the
+// grid being a place in the world whose texels are those its coordinates wrap to.
+#ifndef OGLC_GI_VIEW
+#define OGLC_GI_VIEW
+
+struct GiView {
+    // x: the rays a pixel, y: the intensity, z: the side of a cell of the cache in metres, w: the emissive channel from which a shape's lamps give its light, 0 for none
+    float4 params;
+    // xyz: the first cell of the window of the cache, w: 1 where the cache of the frame before can be read
+    float4 window;
+    // xyz: the first cell of that window a frame before, w: the weight of a new sample of a probe
+    float4 before;
+    // xyz: the cells of the window each way, w: the path length of the reference trace, 0 for the cache
+    float4 dims;
+    // x: the distance in metres beyond which a pixel takes the cache's light in place of rays, 0 for never
+    float4 far;
+};
+
+[[vk::binding(13, 2)]] ConstantBuffer<GiView> gi_view;
+
+float3 positive_modulo(float3 value, float3 span) {
+    return value - span * floor(value / span);
+}
+
+// The cell of the window that the texel `texel` of the atlas is of, and the face of its probe.
+float3 cell_of_texel(int2 texel, out int face) {
+    float3 dims = gi_view.dims.xyz;
+    int rows = int(dims.z);
+    face = texel.x % 6;
+    float3 wrapped = float3(float(texel.x / 6), float(texel.y / rows), float(texel.y % rows));
+    float3 first = gi_view.window.xyz;
+    return first + positive_modulo(wrapped - first, dims);
+}
+
+// The axis the face `face` of a probe faces along: +x, -x, +y, -y, +z, -z.
+float3 face_axis(int face) {
+    float3 axis = float3(0.0);
+    axis[face / 2] = (face % 2 == 0) ? 1.0 : -1.0;
+    return axis;
+}
+
+#endif

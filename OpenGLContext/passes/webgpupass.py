@@ -6120,7 +6120,8 @@ class WebGPUPass:
                 float(renderoptions.option_number(context, 'rayTracedGIRange')),
                 float(renderoptions.option_number(context, 'rayTracedGIIntensity')), number,
                 cell=float(renderoptions.option_number(context, 'rayTracedGICell')),
-                lamps=self.lamp_threshold(context))
+                lamps=self.lamp_threshold(context), reference=int(renderoptions.option_number(context, 'rayTracedGIReference')),
+                far=float(renderoptions.option_number(context, 'rayTracedGIFar')))
         elif self._traced_bounce is not None:
             self._traced_bounce.release()
             self._traced_bounce = None

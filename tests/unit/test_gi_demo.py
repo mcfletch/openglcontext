@@ -51,6 +51,17 @@ def test_g_switches_the_traced_and_the_screen_space_light_together():
     assert not definition.rayTracedGI and not definition.screenSpaceGI
 
 
+def test_the_demo_opens_with_its_glowing_surfaces_as_lamps_and_e_switches_them():
+    from types import SimpleNamespace  # noqa: PLC0415 kept with its use
+    fields = GIDemo.definition_fields(SimpleNamespace(no_reflections=False, no_gi=False, no_lamps=False, taa='taau', render_scale=0.667))
+    assert fields['emissiveLights'] is True
+    assert GIDemo.definition_fields(SimpleNamespace(no_reflections=False, no_gi=False, no_lamps=True, taa='taau', render_scale=0.667))['emissiveLights'] is False
+    definition, demo = ContextDefinition(), GIDemo()
+    definition.emissiveLights = True
+    assert demo.press('e', definition) == 'emissive lamps off'
+    assert demo.press('e', definition) == 'emissive lamps on'
+
+
 def test_r_and_b_switch_reflections_and_bloom():
     definition, demo = ContextDefinition(), GIDemo()
     assert demo.press('r', definition) == 'traced reflections on'
@@ -121,4 +132,6 @@ def test_the_alley_takes_the_colour_of_its_neon_when_it_is_drawn():
     wall = (slice(10, 50), slice(130, 190))
     assert not np.allclose(pictures['off'][wall], pictures['on'][wall], atol=2.0)
     lit = pictures['on'][wall].mean(axis=(0, 1))
-    assert lit[0] > 1.1 * lit[2] or lit[2] > 1.1 * lit[0], lit
+    # The wall is lit by a pink strip and a cyan one, so its colour is a mix of the two that goes from one to the other as the light gathers
+    # over the frames: it is the neon's and not a grey when its strongest channel is well above its weakest.
+    assert lit.max() > 1.3 * lit.min(), lit
