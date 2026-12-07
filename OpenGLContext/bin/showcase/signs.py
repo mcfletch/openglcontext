@@ -25,7 +25,7 @@ __all__ = ['ARROW', 'FUELS', 'Signs']
 ARROW: tuple[tuple[float, float], ...] = (
     (-2.7, 0.0), (-1.25, 1.15), (-1.25, 0.58), (2.55, 0.58), (2.55, -0.58), (-1.25, -0.58), (-1.25, -1.15))
 #: The fuels and their prices the totem lists, per litre.
-FUELS: tuple[tuple[str, str], ...] = (('UNLEADED', '1.89'), ('PREMIUM', '2.04'), ('DIESEL', '1.95'))
+FUELS: tuple[tuple[str, str], ...] = (('REGULAR', '1.89'), ('PREMIUM', '2.04'), ('DIESEL', '1.95'))
 
 
 def _inset(points: tuple[tuple[float, float], ...], by: float) -> np.ndarray:

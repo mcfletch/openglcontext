@@ -317,8 +317,8 @@ def price_board(rows: Sequence[tuple[str, str]], size: tuple[int, int] = (512, 5
         title = ImageFont.truetype(path, int(size[1] * 0.1))
         draw.text((size[0] / 2.0, pad + size[1] * 0.07), name, fill=(235, 235, 235), font=title, anchor='mm')
     row_height = (size[1] - top - pad) / count
-    price_font = ImageFont.truetype(path, int(row_height * 0.6))
-    label_font = ImageFont.truetype(path, int(row_height * 0.3))
+    price_font = ImageFont.truetype(path, int(row_height * 0.5))
+    label_font = ImageFont.truetype(path, int(row_height * 0.2))
     for number, (label, price) in enumerate(rows):
         y = top + number * row_height
         draw.rectangle((pad, y + 4, size[0] - pad, y + row_height - 4), outline=tuple(int(c * 0.45) for c in ink), width=3)

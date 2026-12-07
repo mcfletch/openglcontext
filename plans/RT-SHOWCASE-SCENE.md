@@ -1,6 +1,6 @@
 # A showcase scene for the Vulkan renderer
 
-**Status:** planned 2026-12-06.  Nothing in this plan is built; the table says which parts exist.
+**Status:** planned 2026-12-06; the scene is built (below).  The order of work after the scene is the maintainer's.
 
 ## What it is for
 
@@ -14,41 +14,58 @@ test frames.  It is modelled on the article's own scenes, not copied from them:
 - spotlights behind figures cast shadowed shafts through fog at night;
 - a neon-lit alley, where a ray from the pavement picks up the colour of a wall (traced global illumination).
 
-## The scene: a forecourt on a canal, after rain
+## The scene: a petrol station at dusk
 
-A petrol forecourt on a canal quay at dusk, shortly after rain.  A canopy over four pumps carries a red
-neon strip along its edge and a lit price sign.  Two parked cars have their headlights on; a third, a
-police car, flashes red and blue.  The quay edge opens onto a canal with a moored yacht; a bridge crosses
-it behind the station and a skyline of lit towers stands beyond.  A few pedestrians stand by the pumps and
-cross the road.  Palms line the quay.  The asphalt is wet.  Light rain falls and the air has a low fog.
+**Status:** built 2026-12-07 as `oglc-showcase` (`OpenGLContext/bin/showcase/`, `docs/showcase.rst`).
 
-Three camera paths, each 20 s: a walk along the forecourt at eye height (the near view), a slow dolly
-along the quay toward the bridge (the water view), and a fly-up from the pumps to the skyline (the
-distance view).
+The first sample (`oglc-forecourt`: a flat plain, a box canopy, a floating price sign, coloured bulbs, a flooded ground) was judged
+against a mood reference, and the scene was redesigned: concrete that is damp and not flooded, a built environment of real
+structures with lights from lamps, panels, tubes and windows, haze, and a place with cars, people and trees. The canal, the yacht and
+the water views are not in it (`rayTracedWater` has its own demo).
+
+A forecourt of 88 by 40 metres with a road along its front. A canopy 30 metres long on eight round columns slopes down 1 metre along
+its length; its underside has 14 recessed light panels and its front and end edges a red neon tube in an aluminium channel above an
+amber one. Behind it a shop with a glazed lit front, a name in channel letters and a roof of plant, and a tyre shop with a half-raised
+roll-up door and a painted sign. A lattice mast of 17 metres carries a giant tyre and a neon arrow with chrome-returned letters, and a
+price totem stands at the other end. The road has a crowned asphalt carriageway, kerbs with a gutter, two dropped driveways, a
+crossing with traffic lights, lamps on both sides and poles with wires. Fourteen towers 300 to 800 metres out stand in haze over 150 lower
+blocks. Cars (a lowrider with green underglow, an SUV, a pickup, a police car, a sedan) are parked and two drive; people, a dog, a
+cyclist and a rider are about; palms, trees and a hedge line the road. The surfaces are damp (wetness 0.5, puddles 0.18) and rain
+comes on a key.
+
+Three camera paths, each 20 s (`paths/*.json`): a crane shot from above the road across the canopy to the mast and the skyline (the
+near view from eye height is the second), a walk through the forecourt at eye height, and a slow drive along the near lane.
 
 ## What each part is, and where it stands
 
-Status is for `api='vulkan'` on the branch `rust-core`.
+Status is for `api='vulkan'` on the branch `vk-scene`, which holds the merged feature branches.
 
 | element of the scene | feature | built from | status |
 |---|---|---|---|
-| neon strip, price sign | emissive surfaces that glow, with bloom | `PhysicalMaterial` emissive, `bloom` | done: glows and blooms, shows in traced reflections, and bounces through screen-space GI and baked lightmaps |
-| light the neon casts on the pavement, cars and canopy | emissive surfaces as direct lights, with traced soft shadows | `emissiveLights`, `rayTracedShadows` | done 2026-12-06 on branch `vk-features`: lights over the shape's box in the light buffer, sampled soft traced shadows; [docs/vulkan.rst](../docs/vulkan.rst) |
-| car and police lights | spot lights with traced shadows, animated colour | `SpotLight`, `rayTracedShadows` | any number of lights; the first 8 that cast have a ray each and the rest sampled shadows; a light's colour animated each frame is not checked |
-| wet asphalt | low roughness, darker base colour, puddle reflections | `Weather`, `weather` option, `rayTracedReflections` | done 2026-12-06: wetness, puddles and ripples in the lit pass and in the traced hits ([docs/weather.rst](../docs/weather.rst)) |
-| reflections in the canal and the yacht's hull | traced reflection and refraction of the water sheet | water nodes, `rayTracedWater` | done: the sheet is shaded after the opaque lighting from the lit picture, a reflection ray and the lights (`passes/webgpuwater.py`); `oglc-water-demo` is the sample; caustics on the bed open |
-| skyline beyond the bridge | streamed distant tiles, level of detail | `opengl_towns` tiles, `DetailGovernor` | done |
-| the forecourt, bridge, quay | static geometry in one pooled store | `opengl_towns` builders, glTF | done |
-| palms | instanced vegetation with wind | `opengl_trees`, vegetation layer | draws on Vulkan; wind on Vulkan not checked |
-| pedestrians | skinned figures, crowds | `opengl_people`, `webgpucrowd` | draw with shadow maps; not in the ray scene, so they cast no traced shadow and are not reflected |
-| skin | subsurface scattering | `opengl_people` | open (`ScatteringSkull` is waived for it) |
-| bounce light from the red neon onto the wet ground and walls | ray-traced global illumination | none; `screenSpaceGI` and baked probes exist | traced GI open; screen-space GI works and is subtle |
-| ambient occlusion | traced, one ray a pixel at half resolution | `rayTracedOcclusion` | done |
-| fog and light shafts from the canopy and spots | volumetric fog with shadowed local lights | `Fog`, `volumetricFog` | done: a camera-aligned grid lit by the sun and local lights with traced or shadow-map visibility (`oglc-fog-demo`); the medium has no ground fog layer or noise |
-| rain | falling particles lit by the scene, wet surfaces | `Weather` | done 2026-12-06: 16,384 streaks in a camera-following box, lit by the frame's lights; no shadow or roof occlusion, no splashes |
-| coloured shadows through the car windows | glass tints the shadow | none | open: rays treat glass as opaque or absent |
-| temporal upscaling | 1080p rendered, 4K shown | `temporalAA='taau'`, `renderScale=0.5` | done |
-| frame time | 60 frames a second at 4K from 1080p, slowest 1% under 33 ms | the measure in RT-REALTIME-PARITY.md | met on the tile town and the forest; not measured on this scene |
+| neon tubes, panels, windows, letters, lamps | emissive shapes as direct lights, with traced soft shadows | `PhysicalMaterial` emissive over `emissiveLightThreshold`; every glowing piece its own shape | done: more than 200 lights; cost about 19 ms of a frame at 4K from 1080p |
+| street lamps, headlamps, spots over signs | spot lights with traced shadows | asset lights, `SpotLight` | done; the first 8 casting lights are traced, the others sampled |
+| damp concrete, puddles, rain | wetness, puddles, rain streaks | `Weather` | done; a puddle follows a noise mask and not the dishes of the ground model |
+| reflections of the neon, lamps and towers in the ground | traced reflections | `rayTracedReflections` | done |
+| haze and the shafts of lamps | volumetric fog | `Fog`, `volumetricFog` | done; the 16 lights that scatter are those that matter most to the eye (changed for this scene) |
+| the sky and the light it gives | HDR panorama as background and image-based light | `dusksky.dusk_panorama`, `HDRBackground` | done; dusk, late dusk and night on a key |
+| towers with their own lit windows | emissive texture under the light threshold | `skyline.py` | done |
+| cars, people, palms, lamps, wires, props | static pooled meshes, folded by material | `showcase.assets`, `flatten.py` | done; the people are not in the ray scene |
+| lettering | channel letters from glyph outlines | `scenegraph.lettering` | done |
+| camera paths | timed paths with look points | `viewer.camerapath` | done |
+| bounce light from the neon onto walls and the ground | ray-traced global illumination | `rayTracedGI` of `vk-gi` | not in this scene: the branch is not part of the merge |
+| coloured shadows through glass; skin scattering | | | open |
+| frame time | 60 frames a second at 4K from 1080p, slowest 1% under 33 ms | the measure in RT-REALTIME-PARITY.md | not met: see below |
+
+### Frame time
+
+On the Radeon 8060S at 3840 by 2160 from 1920 by 1080 the scene with all features on runs at the figures in
+`docs/showcase.rst#showcase-scene`; with the emissive lights, fog, rays and weather off it is CPU-bound at about 19 ms. The pass records
+about 200 draws in 80 render passes a frame whatever the scene holds, and the 200 emissive lights add about 19 ms of GPU time
+(`--emissive-threshold` trades lights for time: 12 leaves only the neon and the lamps, 8 ms). Two cars that drive cost 6 ms of CPU
+because a moved shape is held again each frame. Levers that were found and used: shapes made `unique` so that the pass pools them (890
+shapes asked each frame at 35 microseconds each otherwise), assets folded by material, and a reach for each emissive light
+(`webgpuemitters.CUTOFF`). Levers that were not taken: a partial settled walk that tolerates a few moving shapes, fewer render passes
+a frame, and clustering of lights that share a source.
 
 ## Order of work
 
