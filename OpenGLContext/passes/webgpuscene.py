@@ -1265,37 +1265,57 @@ class _Structure:
         return True
 
 
-def _structure(nodes: Iterable[Any], paths: dict) -> _Structure:
-    """The walk of ``nodes``: what each node is, and its path.  ``paths`` is the table of the last walk's paths, replaced by this one's."""
-    from OpenGLContext.scenegraph import nodepath
-
+def _walk_part(node: Any, root: Any, paths: dict, fresh: dict) -> _Structure:
+    """The walk of one top-level ``node``: what each node under it is, and its path.  ``paths`` are the last walk's, ``fresh`` receives this one's."""
     fixed = Walked()
     candidates: list[tuple[Any, Any, Optional[str]]] = []
     dynamic: list[tuple[Any, tuple]] = []
     bindable: list[Any] = []
+    kinds = _KINDS
+    for found, path in _children([node], root, paths, fresh, dynamic):
+        if isinstance(found, Placed):
+            fixed.placed.append(path)
+        cls = type(found)
+        if cls not in kinds:
+            kinds[cls] = _kind_of(cls)
+        name = kinds[cls]
+        if hasattr(found, 'bind'):
+            bindable.append(found)
+        if hasattr(found, 'geometry'):
+            candidates.append((found, path, name))
+        elif name == 'lights':
+            candidates.append((found, path, name))
+        elif name is not None:
+            getattr(fixed, name).append((found, path) if name in _WITH_NODE else path)
+    return _Structure(fixed, candidates, dynamic, bindable)
+
+
+def _merge(parts: Sequence[_Structure]) -> _Structure:
+    """The structure of the nodes whose walks are ``parts``, in their order."""
+    fixed = Walked()
+    for each in fields(Walked):
+        getattr(fixed, each.name).extend(item for part in parts for item in getattr(part.fixed, each.name))
+    return _Structure(fixed, [item for part in parts for item in part.candidates], [item for part in parts for item in part.dynamic],
+                      [item for part in parts for item in part.bindable])
+
+
+def _structure_parts(nodes: Iterable[Any], paths: dict) -> list[_Structure]:
+    """The walk of each of ``nodes``.  ``paths`` is the table of the last walk's paths, replaced by this one's."""
+    from OpenGLContext.scenegraph import nodepath
+
     root = paths.get('root')
     if root is None:    # an empty path is false, so not `or`
         root = nodepath.NodePath([])
     fresh: dict = {'root': root}
-    kinds = _KINDS
-    for node, path in _children(nodes, root, paths, fresh, dynamic):
-        if isinstance(node, Placed):
-            fixed.placed.append(path)
-        cls = type(node)
-        if cls not in kinds:
-            kinds[cls] = _kind_of(cls)
-        name = kinds[cls]
-        if hasattr(node, 'bind'):
-            bindable.append(node)
-        if hasattr(node, 'geometry'):
-            candidates.append((node, path, name))
-        elif name == 'lights':
-            candidates.append((node, path, name))
-        elif name is not None:
-            getattr(fixed, name).append((node, path) if name in _WITH_NODE else path)
+    parts = [_walk_part(node, root, paths, fresh) for node in nodes]
     paths.clear()
     paths.update(fresh)
-    return _Structure(fixed, candidates, dynamic, bindable)
+    return parts
+
+
+def _structure(nodes: Iterable[Any], paths: dict) -> _Structure:
+    """The walk of ``nodes``: what each node is, and its path.  ``paths`` is the table of the last walk's paths, replaced by this one's."""
+    return _merge(_structure_parts(nodes, paths))
 
 
 def _resolve(structure: _Structure) -> Walked:
@@ -1336,9 +1356,10 @@ def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
 
 
 class StructureWatch:
-    """A count of the changes to the scene's structure: children added or removed, a Switch or LOD choosing, children replaced, a node shown or hidden.
+    """A count of the changes to the scene's structure: children added or removed, children replaced, a node shown or hidden.
 
-    These are the messages the GL pass's observer of the scenegraph acts on.  Receivers are held weakly, so the
+    These are the messages the GL pass's observer of the scenegraph acts on, but for a Switch or LOD choosing, which :class:`SceneWalk` finds by asking
+    each node that chooses.  Receivers are held weakly, so the
     watch disconnects as it is collected.
     """
 
@@ -1349,8 +1370,7 @@ class StructureWatch:
         from OpenGLContext.scenegraph import switch  # noqa: PLC0415 kept with its use
 
         self.generation = 0
-        for signal in (olist.OList.NEW_CHILD_EVT, olist.OList.DEL_CHILD_EVT, switch.SWITCH_CHANGE_SIGNAL, switch.CHILDREN_CHANGE_SIGNAL,
-                       VISIBLE_SIGNAL):
+        for signal in (olist.OList.NEW_CHILD_EVT, olist.OList.DEL_CHILD_EVT, switch.CHILDREN_CHANGE_SIGNAL, VISIBLE_SIGNAL):
             dispatcher.connect(self.changed, signal=signal)
 
     def changed(self, **_named: Any) -> None:
@@ -1359,26 +1379,27 @@ class StructureWatch:
 
 
 class SceneWalk:
-    """The walk of a scene, made again only when something that shapes it has changed.
+    """The walk of a scene, made again only where something that shapes it has changed.
 
-    A walk visits every node of the scene, a joint hierarchy's included.  A scene whose nodes are not being
-    added, removed or re-chosen has the same paths from frame to frame, so the walk is kept while the
-    structure's changes (:class:`StructureWatch`) have not moved, the scene's own nodes are the ones it was made
-    from, and every node that chooses its children by more than its children field still chooses the same.
-    The shapes and lights are read from the kept paths each frame: a shape with a geometry and a light that is on.
+    A walk visits every node of the scene, a joint hierarchy's included.  A scene whose nodes are not being added, removed or shown or hidden has the
+    same paths from frame to frame, so the walk is kept while the structure's changes (:class:`StructureWatch`) have not moved and the scene's own
+    nodes are the ones it was made from.  A node that chooses its children by more than its children field (a Switch, a LOD) is asked each frame, and
+    the walk of the top-level node that holds one that chose another child is made again, and no other.  The shapes and lights are read from the kept
+    paths each frame: a shape with a geometry and a light that is on.
     """
 
     def __init__(self) -> None:
         self._watch = StructureWatch()
         self._paths: dict = {}
         self._structure: Optional[_Structure] = None
+        self._parts: list[_Structure] = []
         self._nodes: tuple = ()
         self._generation = -1
         self._rebuilds = 0
 
     @property
     def generation(self) -> tuple[int, int]:
-        """What counts the walk's structure: the changes to the scene's structure, and how many times the walk was made again."""
+        """What counts the walk's structure: the changes to the scene's structure, and how many times the walk was made again, whole or in part."""
         return self._watch.generation, self._rebuilds
 
     @property
@@ -1391,12 +1412,22 @@ class SceneWalk:
         held = tuple(nodes)
         structure = self._structure
         if (structure is None or self._generation != self._watch.generation or len(held) != len(self._nodes)
-                or any(a is not b for a, b in zip(held, self._nodes, strict=True)) or not structure.current()):
+                or any(a is not b for a, b in zip(held, self._nodes, strict=True))):
             # The generation is read first: a message the walk itself provokes is a change to walk again for.
             self._generation = self._watch.generation
             self._rebuilds += 1
-            structure = self._structure = _structure(held, self._paths)
+            self._parts = _structure_parts(held, self._paths)
+            structure = self._structure = _merge(self._parts)
             self._nodes = held
+        else:
+            stale = [number for number, part in enumerate(self._parts) if not part.current()]
+            if stale:
+                self._rebuilds += 1
+                fresh: dict = {}
+                for number in stale:
+                    self._parts[number] = _walk_part(held[number], self._paths['root'], self._paths, fresh)
+                self._paths.update(fresh)
+                structure = self._structure = _merge(self._parts)
         return _resolve(structure)
 
 

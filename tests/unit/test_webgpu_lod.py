@@ -102,18 +102,18 @@ class TestWhatEditingDoes:
         assert [is_red(each) for each in seen[:3]] == [True, False, False] and is_green(seen[1]) and not is_red(seen[2])
         assert is_red(final), 'then the level its distance names'
 
-    def test_a_frame_that_changes_a_level_walks_the_scene_again_once(self):
+    def test_a_frame_that_changes_a_level_walks_what_holds_the_node_again_once(self):
         node = basenodes.LOD(level=scenes.levels(), range=[10.0, 20.0])
         with scene_context([scenes.seen_from(5.0), scenes.sun(), node], size=SIZE, api='webgpu', ibl='off') as context:
             settled_image(context)
             walks = []
-            real = webgpuscene._structure
-            webgpuscene._structure = lambda *arguments, **named: walks.append(1) or real(*arguments, **named)
+            real = webgpuscene._walk_part
+            webgpuscene._walk_part = lambda *arguments, **named: walks.append(1) or real(*arguments, **named)
             try:
                 context.getViewPlatform().position = (0, 0.5, 14.0)
                 drawn_image(context)
             finally:
-                webgpuscene._structure = real
+                webgpuscene._walk_part = real
         assert walks == [1]
 
     def test_a_frame_that_changes_no_level_does_not_walk_the_scene(self):
@@ -121,15 +121,15 @@ class TestWhatEditingDoes:
         with scene_context([scenes.seen_from(5.0), scenes.sun(), node], size=SIZE, api='webgpu', ibl='off') as context:
             settled_image(context)
             walks = []
-            real = webgpuscene._structure
+            real = webgpuscene._walk_part
 
             def counting(*arguments, **named):
                 walks.append(1)
                 return real(*arguments, **named)
 
-            webgpuscene._structure = counting
+            webgpuscene._walk_part = counting
             try:
                 drawn_image(context)
             finally:
-                webgpuscene._structure = real
+                webgpuscene._walk_part = real
         assert walks == []
