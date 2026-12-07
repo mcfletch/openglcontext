@@ -134,9 +134,7 @@ float3 gathered(float3 start, float3 direction, float surface_z, float2 u, float
     return direct + hit_diffuse * received;
 }
 
-// `light` where it is finite, and none where a degenerate triangle or a division left it infinite or not a number.  The clamp of a
-// bright sample turns an infinite one into a number that is not, and that would pass through the frames that accumulate and spread
-// over the picture.
+// `light` where it is finite, and none where it is not: the light a pixel received is read from a half float texture.
 float3 finite(float3 light) {
     return all(isfinite(light)) ? light : float3(0.0);
 }
@@ -162,6 +160,8 @@ float4 trace_fragment(Screen input) : SV_Target {
     if (kind < 0.5 || kind > 4.5 || depth >= 1.0) return float4(0.0);
     float3 n = view_normal_at(pixel);
     float3 p = view_position(ssr.inverse_projection, (float2(pixel) + 0.5) * ssr.sizes.xy, depth);
+    // A normal that is not a direction would send every ray of the pixel nowhere.
+    if (!all(isfinite(n)) || dot(n, n) < 0.5) return float4(0.0);
     // A ray below the triangle itself, which a normal map's tilt can ask for, would start inside the surface.
     float3 flat_normal = geometric_normal(ssr.inverse_projection, ssr.sizes.xy, pixel, p, n);
     // The surface is found from the depth buffer, whose precision falls with distance, so the ray starts further off it there.
@@ -177,10 +177,7 @@ float4 trace_fragment(Screen input) : SV_Target {
         float2 u = frac(spread + (ssr.params.z + 0.5 * float(number)) * float2(GOLDEN_X, GOLDEN_Y));
         float3 direction = cosine_direction(n, u);
         if (dot(direction, flat_normal) <= 0.0) direction = reflect(direction, flat_normal);
-        float3 radiance = finite(gathered(start, direction, p.z, frac(u.yx + float2(0.37, 0.61)), received));
-        // Bright samples are clamped so a firefly does not compound through the frame to frame loop.
-        float luminance = dot(radiance, float3(0.2126, 0.7152, 0.0722));
-        sum = sum + radiance * min(1.0, 32.0 / max(luminance, 1e-4));
+        sum = sum + limited_sample(gathered(start, direction, p.z, frac(u.yx + float2(0.37, 0.61)), received));
     }
     return float4(sum * (gi_view.params.y / float(rays)), 1.0);
 }
