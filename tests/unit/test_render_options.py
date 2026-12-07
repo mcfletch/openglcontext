@@ -467,6 +467,11 @@ class TestACleanRenderingEnvironment:
             # Where the WGSL translator is: the same shaders whichever process
             # reads it.  See OpenGLContext.backends.vulkan.shaders.
             'OPENGLCONTEXT_NAGA',
+            # Where the Parthenon model a demo or a regression tool opens is, for a
+            # checkout that is not beside the parthenon project.  It names a file,
+            # and the frame is the same whichever process reads it.  See
+            # OpenGLContext.loaders.gltf_demos.
+            'OPENGLCONTEXT_PARTHENON',
             # Whether the Vulkan validation layer watches.  A diagnostic: the
             # frame is the same with it, and a child of a validated run should
             # be validated too.
