@@ -104,8 +104,7 @@ float3 scene_fogged(float3 colour, float distance) {
     return lerp(colour, frame.fog.rgb, clamp(amount, 0.0, 1.0));
 }
 
-// The step the caustics measure the slope's change over, in metres, and the most they brighten the light.
-static const float CAUSTIC_STEP = 0.03;
+// The most the caustics brighten the light.
 static const float CAUSTIC_PEAK = 5.0;
 
 float hash21(float2 p) {
@@ -150,23 +149,17 @@ float crest_foam(float2 surface, float fold) {
     return clamp((pattern - 0.35) * 2.5, 0.0, 1.0) * pinched * water.foam.y;
 }
 
-// The slope of the sheet at a point of its own plane: the swell's and the ripple's.
-float2 sheet_slope(float2 at) {
-    Waved swell = waved(float3(at.x, 0.0, at.y), float3(0.0, 1.0, 0.0), water.wave0, water.wave1, water.wave2, water.wave3);
-    float2 slope = float2(-swell.normal.x, -swell.normal.z) / max(swell.normal.y, 1e-3);
-    return slope + wave_ripple(at, 0.0, water.wave0, water.wave1, water.wave2);
-}
-
 // How much more or less light than a flat sheet's reaches a point `depth` metres under the sheet's point `at`: the light the sheet's
 // swell and ripple gather or spread as they bend it.  The ray through a crest is bent toward the vertical and the one through a trough
 // away from it, so the patch of the bed a patch of the surface lights is the surface's patch moved by `depth` times the bend
-// of the slope, and the light it carries is divided by the area that patch has become.
+// of the slope, and the light it carries is divided by the area that patch has become.  The bend of the slope is the curvature of the
+// height, which the waves give in closed form.
 float caustic_gain(float2 at, float depth, float ior) {
     float reach = depth * (1.0 - 1.0 / ior);
-    float2 centre = sheet_slope(at);
-    float2 along_x = (sheet_slope(at + float2(CAUSTIC_STEP, 0.0)) - centre) / CAUSTIC_STEP;
-    float2 along_z = (sheet_slope(at + float2(0.0, CAUSTIC_STEP)) - centre) / CAUSTIC_STEP;
-    float determinant = (1.0 + reach * along_x.x) * (1.0 + reach * along_z.y) - reach * reach * along_x.y * along_z.x;
+    SwellTerms swell = swell_terms(at, water.wave0, water.wave1, water.wave2, water.wave3);
+    RippleTerms ripple = ripple_terms(at, 0.0, water.wave0, water.wave1, water.wave2);
+    float3 bend = swell.curvature + ripple.curvature;
+    float determinant = (1.0 + reach * bend.x) * (1.0 + reach * bend.z) - reach * reach * bend.y * bend.y;
     return min(1.0 / max(abs(determinant), 0.1), CAUSTIC_PEAK);
 }
 

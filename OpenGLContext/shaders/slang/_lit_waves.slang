@@ -106,6 +106,8 @@ struct SwellTerms {
     float2 move;
     float2 slope;
     float3 bunch;
+    // the second derivatives of the height along the sheet: xx, xz and zz
+    float3 curvature;
 };
 
 SwellTerms swell_terms(float2 sheet, float4 wave0, float4 wave1, float4 wave2, float4 wave3) {
@@ -117,7 +119,7 @@ SwellTerms swell_terms(float2 sheet, float4 wave0, float4 wave1, float4 wave2, f
     float steepest = gain * (TWO_PI / peak) * SWELL_SLOPES;
     float bunching = 0.0;
     if (steepest > 0.0) bunching = crest / steepest;
-    SwellTerms terms = {0.0, float2(0.0), float2(0.0), float3(0.0)};
+    SwellTerms terms = {0.0, float2(0.0), float2(0.0), float3(0.0), float3(0.0)};
     for (uint i = 0u; i < SWELL_COUNT; i++) {
         float4 wave = SWELL[i];
         float carried = 1.0;
@@ -134,6 +136,7 @@ SwellTerms swell_terms(float2 sheet, float4 wave0, float4 wave1, float4 wave2, f
         float slope = amplitude * number * leaning;
         terms.height = terms.height + amplitude * rising;
         terms.slope = terms.slope + slope * direction;
+        terms.curvature = terms.curvature - amplitude * number * number * rising * float3(direction.x * direction.x, direction.x * direction.y, direction.y * direction.y);
         if (bunching > 0.0) {
             terms.move = terms.move + bunching * amplitude * leaning * direction;
             float bunch = bunching * amplitude * number * rising;
@@ -196,9 +199,16 @@ float wave_gust(float2 at, float heading, float when, float scale, float speed) 
     return GUST_CALM + (GUST_PEAK - GUST_CALM) * (0.5 + 0.25 * total);
 }
 
-// The ripple's slopes at a point of the sheet, ``footprint`` metres of surface to a pixel.
-float2 wave_ripple(float2 surface, float footprint, float4 wave0, float4 wave1, float4 wave2) {
-    if (wave0.y <= 0.0 || wave0.w <= 0.0) return float2(0.0);
+// The ripple's slopes at a point of the sheet and their derivatives along it: xx, xz and zz.
+struct RippleTerms {
+    float2 slope;
+    float3 curvature;
+};
+
+// The ripple at a point of the sheet, ``footprint`` metres of surface to a pixel.  The curvature leaves out how the gusts vary the strength.
+RippleTerms ripple_terms(float2 surface, float footprint, float4 wave0, float4 wave1, float4 wave2) {
+    RippleTerms none = {float2(0.0), float3(0.0)};
+    if (wave0.y <= 0.0 || wave0.w <= 0.0) return none;
     float2 flow = wave1.yz;
     bool flowing = flow.x != 0.0 || flow.y != 0.0;
     bool moving = (wave0.x != 0.0 && wave0.z != 0.0) || flowing;
@@ -208,7 +218,7 @@ float2 wave_ripple(float2 surface, float footprint, float4 wave0, float4 wave1, 
     float heading = wave_heading(flow, wave2.w);
     float scale = max(wave1.x, 1e-6);
     float strength = wave0.w * wave_gust(drift, heading, when, scale, wave0.z);
-    float2 slope = float2(0.0);
+    RippleTerms terms = none;
     for (uint i = 0u; i < DETAIL_COUNT; i++) {
         float4 wave = DETAIL[i];
         float wavelength = scale * wave.x;
@@ -220,9 +230,16 @@ float2 wave_ripple(float2 surface, float footprint, float4 wave0, float4 wave1, 
         float2 direction = float2(cos(angle), sin(angle));
         float number = TWO_PI / wavelength;
         float phase = number * dot(drift, direction) - sqrt(WAVE_GRAVITY * number) * when + wave.w + wave_seed_phase(wave2.x, i);
-        slope = slope + strength * wave.z * shown * cos(phase) * direction;
+        float share = strength * wave.z * shown;
+        terms.slope = terms.slope + share * cos(phase) * direction;
+        terms.curvature = terms.curvature - share * number * sin(phase) * float3(direction.x * direction.x, direction.x * direction.y, direction.y * direction.y);
     }
-    return slope;
+    return terms;
+}
+
+// The ripple's slopes at a point of the sheet, ``footprint`` metres of surface to a pixel.
+float2 wave_ripple(float2 surface, float footprint, float4 wave0, float4 wave1, float4 wave2) {
+    return ripple_terms(surface, footprint, wave0, wave1, wave2).slope;
 }
 
 #endif
