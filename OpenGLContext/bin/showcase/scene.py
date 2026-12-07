@@ -89,7 +89,7 @@ class Showcase:
             for light in getattr(node, 'lights', ()):
                 if tuple(light.attenuation) == (1.0, 0.0, 0.0):
                     light.attenuation = (0.0, 0.0, 1.0)
-                    light.intensity = float(light.intensity) * 0.4
+                    light.intensity = float(light.intensity) * 1.0
 
     # -- the sky -----------------------------------------------------------------
     def _panorama(self, step: int) -> Any:
@@ -188,6 +188,41 @@ class Showcase:
         self.routes += [(clock, 'fraction_changed', mover, 'set_fraction'), (mover, 'value_changed', car, 'set_translation')]
         self.children += [car, clock, mover]
         self.moving = getattr(self, 'moving', []) + [car]
+
+    # -- what lights the scene --------------------------------------------------------
+    def light_counts(self, threshold: float = LIGHT_THRESHOLD) -> dict[str, int]:
+        """How many lights the scene has: the light nodes (each asset's included) and the lights its emissive shapes become.
+
+        An emissive shape is a light where its brightest emissive channel (colour times strength, linear) is at least ``threshold``;
+        the scene's own shapes, made in world space, are counted by their boxes as the pass counts them
+        (:func:`~OpenGLContext.passes.webgpuemitters.emitters_of`), and an asset's glowing parts by the lights the asset lists.
+        """
+        from OpenGLContext.passes import webgpuemitters  # noqa: PLC0415 only the count needs the pass's arithmetic
+
+        nodes = [node for node in self.children if isinstance(node, (basenodes.PointLight, basenodes.SpotLight, basenodes.DirectionalLight))]
+        for node in self.children:
+            nodes += list(getattr(node, 'lights', ()))
+        centres, halves, colours = [], [], []
+        for node in self.children:
+            if not isinstance(node, basenodes.Shape):
+                continue
+            material = getattr(node.appearance, 'material', None)
+            mesh = node.geometry
+            if material is None or getattr(mesh, 'positions', None) is None or not hasattr(material, 'emissiveStrength'):
+                continue
+            colour = np.asarray(material.emissiveColor, 'f8') * float(material.emissiveStrength)
+            if colour.max() < threshold or len(mesh.positions) == 0:
+                continue
+            low, high = mesh.positions.min(axis=0), mesh.positions.max(axis=0)
+            centres.append((low + high) / 2.0)
+            halves.append((high - low) / 2.0)
+            colours.append(colour)
+        emitted = 0
+        if centres:
+            found = webgpuemitters.emitters_of(np.tile(np.identity(4), (len(centres), 1, 1)), np.asarray(centres), np.asarray(halves),
+                                               np.asarray(colours), threshold)
+            emitted = 0 if found is None else len(found.position)
+        return {'nodes': len(nodes), 'emissive shapes': len(centres), 'emissive lights': emitted, 'total': len(nodes) + emitted}
 
     # -- the keys -------------------------------------------------------------------
     WETNESS: ClassVar[tuple[tuple[str, float, float], ...]] = (('dry', 0.0, 0.0), ('damp', 0.5, 0.18), ('wet', 0.95, 0.6))

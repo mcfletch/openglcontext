@@ -44,7 +44,7 @@ def build_parser() -> Any:
     parser.add_argument('--no-rays', action='store_true', help='start with no traced shadows, reflections or occlusion')
     parser.add_argument('--no-fog', action='store_true', help='start with no volumetric fog')
     parser.add_argument('--fog-density', type=float, default=1.0, help='a scale on the haze\'s extinction')
-    parser.add_argument('--exposure', type=float, default=0.4, help='the exposure the frame is tone mapped at')
+    parser.add_argument('--exposure', type=float, default=0.8, help='the exposure the frame is tone mapped at')
     parser.add_argument('--rain', action='store_true', help='start with rain')
     parser.add_argument('--time', choices=('dusk', 'late', 'night'), default='dusk', help='the time of day to start at')
     apioption.add_api_argument(parser)
