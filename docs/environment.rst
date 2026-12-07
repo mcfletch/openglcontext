@@ -158,6 +158,11 @@ Choosing the renderer
      - ``0``
      - The default of the definition's ``weather``: an ``api='vulkan'`` or ``api='webgpu'`` context draws the scene's ``Weather`` node,
        its wet surfaces, puddles and rain. See :doc:`weather`.
+   * - ``OPENGLCONTEXT_RAY_WATER``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``rayTracedWater``: an ``api='vulkan'``
+       context shades water sheets by tracing their reflection and refraction. See :ref:`water-traced`.
    * - ``OPENGLCONTEXT_NAGA``
      - a path or a command name
      - ``naga`` on ``PATH``

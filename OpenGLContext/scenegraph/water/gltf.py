@@ -122,7 +122,7 @@ def style_for(named: Any, values: Optional[DocumentValues] = None) -> WaterStyle
 #: centimetre, since the wave divides by both.
 STYLE_RANGES: dict[str, tuple[Optional[float], Optional[float]]] = {
     'amplitude': (0.0, None), 'wavelength': (0.01, None), 'speed': (None, None),
-    'steepness': (0.0, None), 'ripple': (0.01, None),
+    'steepness': (0.0, None), 'ripple': (0.01, None), 'caustics': (0.0, 1.0),
 }
 
 

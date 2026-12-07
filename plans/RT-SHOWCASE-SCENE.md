@@ -36,7 +36,7 @@ Status is for `api='vulkan'` on the branch `rust-core`.
 | light the neon casts on the pavement, cars and canopy | emissive surfaces as direct lights, with traced soft shadows | `emissiveLights`, `rayTracedShadows` | done 2026-12-06 on branch `vk-features`: lights over the shape's box in the light buffer, sampled soft traced shadows; [docs/vulkan.rst](../docs/vulkan.rst) |
 | car and police lights | spot lights with traced shadows, animated colour | `SpotLight`, `rayTracedShadows` | any number of lights; the first 8 that cast have a ray each and the rest sampled shadows; a light's colour animated each frame is not checked |
 | wet asphalt | low roughness, darker base colour, puddle reflections | `Weather`, `weather` option, `rayTracedReflections` | done 2026-12-06: wetness, puddles and ripples in the lit pass and in the traced hits ([docs/weather.rst](../docs/weather.rst)) |
-| reflections in the canal and the yacht's hull | traced reflection and refraction of the water sheet | water nodes, `rayTracedReflections` | water is drawn by the planar mirror; the sheet is blended and not in the G-buffer, so traced reflection of it is open |
+| reflections in the canal and the yacht's hull | traced reflection and refraction of the water sheet | water nodes, `rayTracedWater` | done: the sheet is shaded after the opaque lighting from the lit picture, a reflection ray and the lights (`passes/webgpuwater.py`); `oglc-water-demo` is the sample; caustics on the bed open |
 | skyline beyond the bridge | streamed distant tiles, level of detail | `opengl_towns` tiles, `DetailGovernor` | done |
 | the forecourt, bridge, quay | static geometry in one pooled store | `opengl_towns` builders, glTF | done |
 | palms | instanced vegetation with wind | `opengl_trees`, vegetation layer | draws on Vulkan; wind on Vulkan not checked |
@@ -66,7 +66,7 @@ shows it; the showcase scene is assembled from the samples once the steps are in
    120 coloured bulbs, 175 lights with the option on ([docs/vulkan.rst](../docs/vulkan.rst#vulkan-forecourt)).
 3. Material wetness and puddles; rain particles lit by the scene.  Done 2026-12-06 (`Weather`, `oglc-weather-demo`).
 4. Volumetric fog and light shafts (done 2026-12-06, `docs/vulkan.rst#vulkan-volumetric-fog`).
-5. Water traced reflection and refraction.
+5. Water traced reflection and refraction (done 2026-12-06, `docs/water.rst#water-traced`).
 6. Traced global illumination.
 7. Pedestrians and cars in the ray scene; coloured shadows through glass; skin.
 

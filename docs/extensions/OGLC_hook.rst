@@ -95,7 +95,7 @@ inside. See :doc:`../water`.
        object with ``style`` naming one of those and any of ``amplitude``
        (metres, at least 0), ``wavelength`` (metres, at least 0.01),
        ``speed`` (metres a second), ``steepness`` (at least 0), ``ripple``
-       (metres, at least 0.01) and ``flow`` (two numbers, the drift in
+       (metres, at least 0.01), ``caustics`` (0 to 1) and ``flow`` (two numbers, the drift in
        metres a second along x and z) over it. An unknown name is ``still``.
    * - ``material``
      - string

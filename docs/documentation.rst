@@ -133,6 +133,9 @@ Installing the package puts these commands on your path:
 ``oglc-weather-demo``
    A street and a petrol forecourt at dusk with neon, lamps and lit windows, that goes from dry to wet to a storm with
    keys ``1`` to ``4``. See :doc:`Weather <weather>`.
+``oglc-water-demo``
+   A canal at dusk on ``api='vulkan'``: a bridge, lamps, lit windows and a moored boat reflected in water that is shaded by
+   ray query, with keys for the water, the traced reflections and shadows. See :ref:`water-demo-traced`.
 ``oglc-raytrace``
    Metals and a cylinder on a floor, or a model file, ray traced on Vulkan into
    a picture. See :ref:`Vulkan ray tracing <vulkan-ray-tracing>`.
