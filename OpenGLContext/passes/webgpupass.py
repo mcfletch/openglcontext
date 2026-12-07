@@ -508,8 +508,9 @@ class _Draw:
     run_key: Optional[tuple] = None
     #: Whether the draw is what a shape of the static store casts, which the ray scene takes from the store's entries.
     stored_caster = False
-    #: The :class:`_Static` the draw is made from, which its :class:`~OpenGLContext.render.device.MeshPlan` is kept by; None for a draw with no static.
-    static: Optional['_Static'] = None
+    #: The :attr:`_Static.token` of the static the draw is made from, which its :class:`~OpenGLContext.render.device.MeshPlan` is kept by; None for a draw with no static.
+    #: A token and not the static: a draw kept by a pass does not keep the shape's mesh alive.
+    token: Optional[int] = None
     #: Whether the draw is of a shape that is in the shadow maps and out of the frame: it is a caster and nothing else.
     shadow_only = False
     #: For a run of the static store: whether its shapes are alpha-masked, which keeps them out of a depth pass.
@@ -737,9 +738,13 @@ class _Static:
     for a shape that draws nothing on WebGPU.  ``tail`` is the material half of the object block.
     """
 
+    #: The numbers of the statics made, one each: a draw names its static by it, which holds no reference to the static.
+    _TOKENS = itertools.count(1)
+
     def __init__(self, device: Device, kind: str) -> None:
         self.device = device
         self.kind = kind
+        self.token = next(_Static._TOKENS)
         self.mesh: Optional[_Mesh] = None
         self.tail = b''
         self.resources: Optional[_Resources] = None
@@ -3926,7 +3931,7 @@ class WebGPUPass:
                      webgpuscene.turned_front_face(first.front_face, group.flipped != self._flip_winding), False, 0.0,
                      kind='mesh', mapping=first.mapping, extras=first.extras)
         draw.instanced, draw.instances = True, len(group)
-        draw.static = first
+        draw.token = first.token
         draw.skin = first.skin
         draw.instance_blocks = blocks
         draw.ray_worlds = group.worlds
@@ -4049,7 +4054,7 @@ class WebGPUPass:
                      webgpuscene.turned_front_face(static.front_face, mirrored != self._flip_winding),
                      static.blended, float(depth), kind=static.kind,
                      mapping=static.mapping, extras=static.extras)
-        made.static = static
+        made.token = static.token
         made.tail = tail
         made.model_view = model_view
         made.shadow_only = static.shadow_only
@@ -4805,7 +4810,7 @@ class WebGPUPass:
         draw = _Draw(head.mesh, b'', head.resources, head.cull, head.front_face, False, head.depth,
                      kind='mesh', mapping=head.mapping, extras=head.extras)
         draw.instanced, draw.instances = True, count
-        draw.static = head.static
+        draw.token = head.token
         draw.scatters = head.scatters
         draw.skin = head.skin
         draw.features = functools.reduce(operator.or_, (member.features for member in members), 0)
@@ -6323,7 +6328,7 @@ class WebGPUPass:
                 assert shared is not None
                 encoder.draw_runs(shared, pending)
                 pending, current, bound = [], None, None
-            if meshing and draw.static is not None and draw.kind == 'mesh' and draw.wire is None and draw.parts is None and draw.stream is None \
+            if meshing and draw.token is not None and draw.kind == 'mesh' and draw.wire is None and draw.parts is None and draw.stream is None \
                     and draw.resources is not None:
                 made = self.mesh_plan(device, system, draw)
                 if made is not None:
@@ -6417,7 +6422,7 @@ class WebGPUPass:
         The plans go with the bind groups, so a group made again makes them again.
         """
         palette = None if draw.skin is None else self.skin_palette().buffer
-        key = ('mesh', draw.static, draw.front_face, draw.features, draw.clipped, draw.prepassed, draw.pick, draw.instanced, draw.glass, draw.weighted,
+        key = ('mesh', draw.token, draw.front_face, draw.features, draw.clipped, draw.prepassed, draw.pick, draw.instanced, draw.glass, draw.weighted,
                self.run_flags(), self._weathered, palette)
         found = self._groups.plans.get(key)
         if isinstance(found, MeshPlan):
