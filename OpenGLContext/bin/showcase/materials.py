@@ -58,6 +58,8 @@ class Materials:
         self._made: dict[str, Any] = {}
         self._makers: dict[str, Callable[[], Any]] = {
             'kerb': lambda: surfaces.pbr_material(textures.concrete_plain(512, 4, (0.38, 0.375, 0.36)), roughness=1.0, metallic=0.0),
+            'kerb_paint': lambda: surfaces.pbr_material(textures.kerb_painted(), roughness=1.0, metallic=0.0),
+            'ceramic': lambda: paint((0.55, 0.55, 0.5), 0.3),
             'footing': lambda: surfaces.pbr_material(textures.concrete_plain(512, 6, (0.3, 0.3, 0.29)), roughness=1.0, metallic=0.0),
             'void': lambda: paint((0.012, 0.012, 0.014), 0.9),
             'ground': lambda: surfaces.pbr_material(textures.asphalt_road(16.0, 16.0, 32.0, 90, lanes=1), roughness=1.0, metallic=0.0, **DRY),

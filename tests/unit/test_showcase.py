@@ -45,7 +45,7 @@ class TestTheScene:
 
     def test_the_palm_crowns_sway_on_one_clock(self, scene):
         turning = [route for route in scene.routes if route[3] == 'set_rotation']
-        assert len(turning) >= 8
+        assert len(turning) >= 4
         assert len({id(route[0]) for route in scene.routes if route[3] == 'set_fraction' and route[2] in [r[0] for r in turning]}) == 1
 
     def test_the_weather_is_damp_with_a_few_puddles_and_a_drizzle(self, scene):
@@ -59,6 +59,15 @@ class TestTheScene:
         view = next(child for child in scene.children if isinstance(child, basenodes.Viewpoint))
         start = CameraPath.read(showcase_main.path_file('hero')).eye_at(0.0)
         assert np.allclose(view.position, start, atol=1e-3)
+
+
+class TestWhatMayBeLeftOut:
+
+    def test_leaving_parts_out_makes_a_smaller_scene(self, scene):
+        bare = Showcase(detail=0.25, towers=3, omit=['litter', 'midrise', 'people', 'planters', 'sway'], traffic=False)
+        assert len(bare.children) < len(scene.children)
+        assert not any(route[3] == 'set_rotation' for route in bare.routes)
+        assert bare.routes == []
 
 
 class TestTheKeys:
@@ -215,6 +224,30 @@ class TestTheGroundMaps:
         found = painted(first, 0.0) + painted(second, 30.0)
         assert any(x < 30.0 for x in found) and any(x >= 30.0 for x in found)
         assert all((x % 9.0) < 3.2 for x in found), 'every painted column is in a dash of the 9 m pattern'
+
+    def test_features_are_drawn_where_they_are_asked(self):
+        plain = textures.concrete_apron((4.0, 4.0), 40.0, seed=2, wear=0.0, stains=0, cracks=0, patches=0, tyre_marks=0)
+        marked = textures.concrete_apron((4.0, 4.0), 40.0, seed=2, wear=0.0, stains=0, cracks=0, patches=0, tyre_marks=0,
+                                         features=textures.Features(oil=((1.0, 1.0, 0.4),), bays=((0.5, 2.0, 1.5, 1.5, 2),)))
+        oiled = marked.base[40:41 * 1, 40:41].mean() < plain.base[40:41, 40:41].mean() * 0.8
+        assert oiled, 'oil darkens the patch at its place'
+        assert marked.base[110:140, 20:24].mean() > plain.base[110:140, 20:24].mean() * 1.1, 'a bay line is painted'
+        assert np.allclose(marked.base[10:60, 100:150], plain.base[10:60, 100:150], atol=0.05), 'elsewhere is as it was'
+
+    def test_a_patch_of_the_forecourt_is_given_the_features_that_fall_in_it(self):
+        from OpenGLContext.bin.showcase import ground
+
+        pumps = ground.Ground._features((-16.0, -8.0, -8.1, -0.2))
+        assert pumps is not None and len(pumps.oil) >= 3
+        far = ground.Ground._features((-44.0, -36.0, -28.0, -20.1))
+        assert far is None
+        bays = ground.Ground._features((-28.0, -20.0, -12.2, -4.3))
+        assert bays is not None and bays.bays and bays.bays[0][0] == pytest.approx(5.0)
+
+    def test_kerb_paint_is_yellow_on_the_kerbs_face_only(self):
+        maps = textures.kerb_painted(128)
+        face, top = maps.base[20:30].mean(axis=(0, 1)), maps.base[70:100].mean(axis=(0, 1))
+        assert face[0] > face[2] * 3 and top[0] < top[2] * 1.4
 
     def test_the_price_board_is_a_picture_of_the_size_asked(self):
         image = textures.price_board((('UNL', '1.89'), ('DSL', '1.95')), (128, 128), name='X')

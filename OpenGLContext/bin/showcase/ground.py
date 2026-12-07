@@ -89,10 +89,33 @@ class Ground:
         depth = (z_b - z_a) / rows
         for i in range(columns):
             for j in range(rows):
-                pick = (i * 2 + j * 3) % 3
-                patch = build.grid_surface(x_a + i * width, x_a + (i + 1) * width, z_a + j * depth, z_a + (j + 1) * depth, layout.ground_height,
-                                           step=1.0, repeat=(width, depth), mirror_u=bool((i + j) % 2))
-                self.nodes.append(build.static_shape(patch, variants[pick]))
+                bounds = (x_a + i * width, x_a + (i + 1) * width, z_a + j * depth, z_a + (j + 1) * depth)
+                found = self._features(bounds)
+                if found is None:
+                    material, mirror = variants[(i * 2 + j * 3) % 3], bool((i + j) % 2)
+                else:
+                    maps = textures.concrete_apron(PATCH, 192.0 * self.detail, 40 + 7 * i + j, wear=0.8, stains=3, cracks=3, patches=1, tyre_marks=1, features=found)
+                    material, mirror = surfaces.pbr_material(maps, relief=2.5, roughness=1.0, metallic=0.0), False
+                patch = build.grid_surface(*bounds, layout.ground_height, step=1.0, repeat=(width, depth), mirror_u=mirror)
+                self.nodes.append(build.static_shape(patch, material))
+
+    @staticmethod
+    def _features(bounds: tuple[float, float, float, float]) -> textures.Features | None:
+        """What the forecourt's oil, tyre marks, wet edges, bays and drain streaks put in the patch over ``bounds``, in the patch's own metres."""
+        x0, x1, z0, z1 = bounds
+
+        def inside(x: float, z: float, r: float) -> bool:
+            return x0 - r <= x <= x1 + r and z0 - r <= z <= z1 + r
+        oil = tuple((x - x0, z - z0, r) for x, z, r in layout.OIL if inside(x, z, r))
+        arcs = tuple((cx - x0, cz - z0, r, a, s) for cx, cz, r, a, s in layout.ARCS if inside(cx, cz, r))
+        rings = tuple((x - x0, z - z0, r * 0.95) for x, z, r, _ in layout.DISHES if inside(x, z, r))
+        bays = tuple((x - x0, z - z0, length, bay, count) for x, z, length, bay, count in layout.BAYS
+                     if x < x1 and x + bay * count > x0 and z < z1 and z + length > z0)
+        streaks = tuple((x - x0, max(z, z0) - z0, min(z + length, z1) - max(z, z0)) for x, z, length in layout.STREAKS
+                        if x0 <= x < x1 and z < z1 and z + length > z0)
+        if not (oil or arcs or rings or bays or streaks):
+            return None
+        return textures.Features(oil, arcs, rings, bays, True, streaks)
 
     def _far_side(self) -> None:
         variants = self._apron_variants()[:2]
@@ -115,7 +138,12 @@ class Ground:
         cuts.append(x_b)
         for k in range(0, len(cuts), 2):
             near = [(-0.30, 0.0), (-0.04, 0.0), (0.0, -0.04), (0.0, -0.13), (0.03, -0.162), (0.35, -0.165)]
-            kit.add(concrete, build.profile_strip(near, cuts[k], cuts[k + 1], layout.KERB_NEAR, repeat=(2.0, 2.0)))
+            # no waiting: the kerb in front of the crossing carries a band of yellow paint
+            spans = [(cuts[k], cuts[k + 1], concrete)]
+            if cuts[k] < -20.0 < -8.0 < cuts[k + 1]:
+                spans = [(cuts[k], -20.0, concrete), (-20.0, -8.0, self.materials['kerb_paint']), (-8.0, cuts[k + 1], concrete)]
+            for a, b, look in spans:
+                kit.add(look, build.profile_strip(near, a, b, layout.KERB_NEAR, repeat=(2.0, 2.0)))
             far = [(0.30, 0.0), (0.04, 0.0), (0.0, -0.04), (0.0, -0.13), (-0.03, -0.162), (-0.35, -0.165)]
             kit.add(concrete, build.profile_strip(far[::-1], cuts[k], cuts[k + 1], layout.KERB_FAR, repeat=(2.0, 2.0)))
         for a, b in layout.DRIVEWAYS:
