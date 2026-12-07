@@ -876,3 +876,22 @@ def test_a_vertex_and_an_index_buffer_set_again_in_a_pass_are_bound_once(device,
     device.submit(frame)
     assert binds.count('vkCmdBindVertexBuffers') == 2 and binds.count('vkCmdBindIndexBuffer') == 1
     assert device.read_texture(color)[4, 4, 1] == 255
+
+
+def test_buffers_written_while_in_flight_are_barriered_only_where_one_is_written_twice(device, monkeypatch):
+    """The copies into different buffers run with no barrier between them, the second into one buffer after one, and a later upload after all."""
+    buffers = [device.create_buffer(BufferUsage.STORAGE, size=64) for _ in range(3)]
+    device.timeline.wait_all()
+    barriers = []
+    original = VulkanDevice.barrier
+    monkeypatch.setattr(VulkanDevice, 'barrier', staticmethod(lambda commands: barriers.append(1) or original(commands)))
+    for each in buffers:
+        each.used = device.timeline.next_number
+    for number, each in enumerate(buffers):
+        each.write(bytes([number + 1]) * 64)
+    started = len(barriers)
+    assert started == 1, 'one barrier opens the uploads, and none follows a copy into another buffer'
+    buffers[1].write(bytes([9]) * 64)
+    assert len(barriers) == started + 1
+    device.timeline.wait_all()
+    assert [bytes(each.read(64))[0] for each in buffers] == [1, 9, 3]
