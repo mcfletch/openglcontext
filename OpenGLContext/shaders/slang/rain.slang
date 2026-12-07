@@ -1,7 +1,8 @@
 // Falling rain (scenegraph/weather.py, passes/webgpurain.py): streaks in a box that follows the camera, placed by the drop's number and
 // the clock alone, so a draw has no vertex buffer.  A drop's place in the world is fixed by its number and moves with the fall and the wind;
-// it is shown where the box about the camera repeats it.  Each streak is a quad turned to face the eye along its length, lit by the frame's
-// lights where it is, and added to the frame.
+// it is shown where the box about the camera repeats it.  The drops are in two boxes: the near one, of `camera.w` metres a side's half, and a far one
+// `far.x` metres, whose drops take over beyond the near box's outer third, so that rain reads at a distance.  Each streak is a quad turned to face the
+// eye along its length, lit by the frame's lights where it is, and added to the frame.
 #include "_frame.slang"
 #include "_layer_display.slang"
 
@@ -25,6 +26,9 @@ struct Rain {
     // x: the size of a pixel at a distance of one metre, in metres; yzw: the sky's light on a streak
     float4 view;
     LayerDisplay display;
+    // x: half the side of the far box in metres, y: how many streaks it has (they follow the near box's in the instance count), z: the
+    // least length of a streak in pixels, w: the least share of its light a thickened streak keeps
+    float4 far;
     Light lights[8];
 };
 
@@ -63,16 +67,18 @@ float3 rain_light(float3 eye) {
         float attenuation = light_attenuation(light, eye, l);
         if (attenuation <= 0.0) continue;
         float behind = saturate(dot(l, seen) * 0.5 + 0.5);
-        float phase = lerp(0.25, 1.0, pow(behind, 6.0));
+        float phase = lerp(0.25, 2.0, pow(behind, 8.0));
         total = total + light.color.rgb * light.kind.y * attenuation * phase;
     }
     return total * rain.colour.w;
 }
 
 [shader("vertex")]
-RainOutput rain_vertex(uint vertex : SV_VulkanVertexID, uint drop : SV_VulkanInstanceID) {
+RainOutput rain_vertex(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanInstanceID) {
     RainOutput result;
-    float radius = rain.camera.w;
+    bool far_drop = float(instance) >= rain.fall.w;
+    uint drop = far_drop ? instance - uint(rain.fall.w + 0.5) + 0x5bd1e995u : instance;
+    float radius = far_drop ? rain.far.x : rain.camera.w;
     float side = 2.0 * radius;
     float speed = 0.85 + 0.3 * rain_random(drop, 3u);
     float3 velocity = float3(rain.wind.x * 0.9, -rain.fall.x * speed, rain.wind.y * 0.9);
@@ -80,10 +86,16 @@ RainOutput rain_vertex(uint vertex : SV_VulkanVertexID, uint drop : SV_VulkanIns
     float3 relative = start + velocity * rain.fall.z - rain.camera.xyz;
     relative = relative - side * floor(relative / side + 0.5);
     float3 head = rain.camera.xyz + relative;
-    float3 tail = head - normalize(velocity) * rain.fall.y * lerp(0.7, 1.3, rain_random(drop, 4u));
     float3 edge = abs(relative) / radius;
     float fade = (1.0 - smoothstep(0.7, 1.0, edge.x)) * (1.0 - smoothstep(0.7, 1.0, edge.y)) * (1.0 - smoothstep(0.7, 1.0, edge.z));
-
+    if (far_drop) {
+        // the far box's drops begin where the near box's end
+        float3 inner = abs(relative) / rain.camera.w;
+        fade *= smoothstep(0.7, 1.0, max(inner.x, max(inner.y, inner.z)));
+    }
+    float head_depth = max(-mul(rain.model_view, float4(head, 1.0)).z, 0.1);
+    float length_of = max(rain.fall.y * lerp(0.7, 1.3, rain_random(drop, 4u)), rain.far.z * rain.view.x * head_depth);
+    float3 tail = head - normalize(velocity) * length_of;
     float3 head_eye = mul(rain.model_view, float4(head, 1.0)).xyz;
     float3 tail_eye = mul(rain.model_view, float4(tail, 1.0)).xyz;
     float3 middle = 0.5 * (head_eye + tail_eye);
@@ -100,7 +112,7 @@ RainOutput rain_vertex(uint vertex : SV_VulkanVertexID, uint drop : SV_VulkanIns
     float3 colour = rain_light(middle) * rain.colour.rgb;
     float near = smoothstep(RAIN_NEAR.x, RAIN_NEAR.y, length(middle));
     float variety = lerp(0.5, 1.0, rain_random(drop, 5u));
-    result.colour = float4(colour, fade * near * variety * RAIN_OPACITY * rain.wind.z / width * (middle.z < -0.05 ? 1.0 : 0.0));
+    result.colour = float4(colour, fade * near * variety * RAIN_OPACITY * max(rain.wind.z / width, rain.far.w) * (middle.z < -0.05 ? 1.0 : 0.0));
     result.across = float2(sign, at_tail ? 1.0 : 0.0);
     return result;
 }

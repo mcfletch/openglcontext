@@ -65,3 +65,31 @@ def test_a_weather_with_no_rain_draws_nothing_and_asks_for_no_draw():
     assert Weather().drawsNothing()
     assert Weather(rainIntensity=1.0, enabled=False).drawsNothing()
     assert not Weather(rainIntensity=0.1).drawsNothing()
+
+
+def test_a_streak_is_never_less_than_a_pixel_wide_or_a_few_long_and_keeps_the_light_of_the_width_it_lacks():
+    pixel = 2.0 * np.tan(np.radians(22.5)) / 1080.0
+    near = webgpurain.streak_extent(2.0, pixel, 0.6)
+    assert near == pytest.approx((webgpurain.STREAK_WIDTH, 0.6, 1.0))
+    wide, long, share = webgpurain.streak_extent(30.0, pixel, 0.6)
+    assert wide == pytest.approx(webgpurain.LEAST_PIXELS * 30.0 * pixel) and long == pytest.approx(0.6)
+    assert share == pytest.approx(webgpurain.STREAK_WIDTH / wide) and 0.0 < share < 1.0
+    assert webgpurain.streak_extent(300.0, pixel, 0.6)[2] == webgpurain.LEAST_SHARE
+    _wide, far_long, _share = webgpurain.streak_extent(300.0, pixel, 0.6)
+    assert far_long == pytest.approx(webgpurain.LEAST_LENGTH_PIXELS * 300.0 * pixel) and far_long > 0.6
+    assert webgpurain.streak_extent(0.0, pixel, 0.6)[0] > 0.0
+
+
+def test_the_far_box_is_wider_than_the_near_one_and_has_streaks_of_its_own():
+    weather = Weather(rainIntensity=0.3, rainRadius=10.0)
+    block = webgpurain.rain_block(frame(), weather, 0.0)
+    offset = 2 * 64 + 5 * 16 + webgpurain.webgpunodes.DISPLAY_BYTES
+    far = np.frombuffer(block[offset:offset + 16], np.float32)
+    assert far[0] == pytest.approx(10.0 * webgpurain.FAR_RATIO) and far[1] == weather.streaks * webgpurain.FAR_SHARE
+    assert far[2] == webgpurain.LEAST_LENGTH_PIXELS and far[3] == pytest.approx(webgpurain.LEAST_SHARE)
+    assert webgpurain.streaks_drawn(weather) == weather.streaks + int(round(weather.streaks * webgpurain.FAR_SHARE))
+
+
+def test_a_dry_or_disabled_node_draws_no_streaks_in_either_box():
+    assert webgpurain.streaks_drawn(Weather(rainIntensity=0.0)) == 0
+    assert webgpurain.streaks_drawn(Weather(rainIntensity=1.0, enabled=False)) == 0

@@ -21,12 +21,18 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.state import BLEND_ADDITIVE, PipelineState
 
-__all__ = ['LIGHTS', 'RAIN_BYTES', 'RainDrawer', 'rain_block', 'shown_streaks']
+__all__ = ['FAR_RATIO', 'FAR_SHARE', 'LEAST_LENGTH_PIXELS', 'LEAST_SHARE', 'LIGHTS', 'RAIN_BYTES', 'RainDrawer', 'rain_block', 'shown_streaks', 'streak_extent', 'streaks_drawn']
 
 #: The lights a streak is lit by: ``RAIN_LIGHTS`` of ``rain.slang``.
 LIGHTS = 8
-#: The bytes of ``Rain`` in ``rain.slang``: two matrices, five vectors, the display and the lights.
-RAIN_BYTES = 2 * 64 + 5 * 16 + webgpunodes.DISPLAY_BYTES + LIGHTS * 96
+#: The bytes of ``Rain`` in ``rain.slang``: two matrices, five vectors, the display, the far box and the lights.
+RAIN_BYTES = 2 * 64 + 5 * 16 + webgpunodes.DISPLAY_BYTES + 16 + LIGHTS * 96
+#: The half side of the far box of rain as a multiple of the near box's (``rainRadius``), and its streaks as a share of the near box's.
+FAR_RATIO = 3.2
+FAR_SHARE = 1.0
+#: The least length of a streak on the screen, in pixels, and the least share of its light a streak keeps where it is thickened to a pixel.
+LEAST_LENGTH_PIXELS = 6.0
+LEAST_SHARE = 0.3
 #: The width of a streak in metres, and the least it is drawn in pixels.
 STREAK_WIDTH = 0.012
 LEAST_PIXELS = 1.1
@@ -41,6 +47,24 @@ _GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=T
 def shown_streaks(weather: Any) -> int:
     """How many streaks ``weather`` draws: ``rainIntensity`` of the most there are."""
     return int(weather.streaks) if weather.enabled else 0
+
+
+def streaks_drawn(weather: Any) -> int:
+    """How many streaks the draw has in all: those of the near box and those of the far box."""
+    near = shown_streaks(weather)
+    return near + int(round(near * FAR_SHARE))
+
+
+def streak_extent(distance: float, pixel: float, length: float, width: float = STREAK_WIDTH) -> tuple[float, float, float]:
+    """The width and length in metres of a streak of ``length`` at ``distance`` metres from the eye, and the share of its light it keeps.
+
+    ``pixel`` is the size of a pixel at one metre.  A streak is at least :data:`LEAST_PIXELS` wide and :data:`LEAST_LENGTH_PIXELS` long on the screen,
+    which is what ``rain.slang`` draws; the share is the width it had over the width it is given, and no less than :data:`LEAST_SHARE`: a drop
+    thinner than a pixel is a streak blurred by its fall and by the exposure, which reads at a distance where its geometric coverage of the pixel would not.
+    """
+    one = max(distance, 0.1) * pixel
+    wide = max(width, LEAST_PIXELS * one)
+    return wide, max(length, LEAST_LENGTH_PIXELS * one), max(width / wide, LEAST_SHARE)
 
 
 def _display(frame: NodeFrame) -> bytes:
@@ -63,9 +87,11 @@ def rain_block(frame: NodeFrame, weather: Any, clock: float) -> bytes:
     rows[3] = (*weather.color_of_rain(), SCATTER)
     # A pixel at one metre is 2 / (the lens's scale and the target's height) metres across.
     rows[4] = (2.0 / (max(float(np.asarray(frame.projection)[1, 1]), 1e-6) * max(frame.size[1], 1)), *SKY_LIGHT)
+    near = float(max(float(weather.rainRadius), 1.0))
+    far = np.array([(near * FAR_RATIO, shown_streaks(weather) * FAR_SHARE, LEAST_LENGTH_PIXELS, LEAST_SHARE)], np.float32)
     lights = list(frame.lights)[:LIGHTS]
     packed = b''.join(light.pack() for light in lights).ljust(LIGHTS * 96, b'\0')
-    return (webgpuscene.matrix_bytes(view) + webgpuscene.matrix_bytes(frame.clip) + rows.tobytes() + _display(frame) + packed)[:RAIN_BYTES]
+    return (webgpuscene.matrix_bytes(view) + webgpuscene.matrix_bytes(frame.clip) + rows.tobytes() + _display(frame) + far.tobytes() + packed)[:RAIN_BYTES]
 
 
 class RainDrawer(NodeDrawer):
@@ -99,7 +125,7 @@ class RainDrawer(NodeDrawer):
         from OpenGLContext.events import systemtime  # noqa: PLC0415 kept with its use
 
         weather = self.node
-        count = shown_streaks(weather)
+        count = streaks_drawn(weather)
         if not frame.weather or not count:
             return []
         self.ring.begin(frame.serial)
