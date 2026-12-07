@@ -23,7 +23,7 @@ import numpy as np
 
 from OpenGLContext.passes.webgpuscene import NO_TILES, LightRecord
 
-__all__ = ['CUTOFF', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows',
+__all__ = ['CUTOFF', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'SELECT_FROM', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows',
            'importance', 'importances', 'nearest_indices', 'reach', 'reaches', 'rows_of', 'strongest', 'strongest_indices', 'strongest_rows', 'view_lights']
 
 #: The side of a tile in pixels; ``TILE_SIZE`` in ``shaders/slang/_lit_frame.slang`` is the same.
@@ -35,6 +35,8 @@ TILED_FROM = 8
 #: The radiance, in the light's own units, below which a light is taken to reach nothing: under half a level of an 8-bit
 #: channel after the surface's colour and the 1/pi of Lambert's law.
 CUTOFF = 1.0 / 512.0
+#: A pixel whose tile lists more lights than this is shaded by a selection of them (``shaders/slang/_light_select.slang``); the definition's ``sampleLightsFrom``.
+SELECT_FROM = 24
 
 #: The lights a draw's light scope (X3D's ``global`` field) can leave off it: a bit each of the draw's scope word, below the texture projectors'.
 SCOPED_LIGHTS = 16
@@ -148,6 +150,11 @@ class LightTiles:
     def tiles(self) -> int:
         return self.grid[0] * self.grid[1]
 
+    @property
+    def longest(self) -> int:
+        """The most lights any tile lists."""
+        return int(np.diff(self.words[:self.tiles + 1].astype(np.int64)).max(initial=0))
+
     def lights_of(self, x: int, y: int) -> list[int]:
         """The light indices tile ``(x, y)`` lists."""
         tile = y * self.grid[0] + x
@@ -160,10 +167,17 @@ class ViewLights:
 
     rows: np.ndarray
     tiles: Optional[LightTiles] = None
+    #: The length of a pixel's list of lights past which it is shaded by a selection of them; 0 shades them all.
+    select_from: int = 0
 
     @property
     def count(self) -> int:
         return len(self.rows)
+
+    @property
+    def selects(self) -> bool:
+        """Whether some pixel of the view is shaded by a selection of its lights: a tile lists more than ``select_from`` of them."""
+        return self.select_from > 0 and self.tiles is not None and self.tiles.longest > self.select_from
 
     @property
     def records(self) -> bytes:
@@ -277,10 +291,10 @@ def bin_lights(records: Sequence[LightRecord], clip: np.ndarray, area: tuple[flo
 
 
 def view_lights(lights: Union[np.ndarray, Sequence[LightRecord]], clip: np.ndarray, area: tuple[float, float, float, float],
-                tiled_from: Optional[int] = None, more: Optional[np.ndarray] = None) -> ViewLights:
+                tiled_from: Optional[int] = None, more: Optional[np.ndarray] = None, select_from: int = 0) -> ViewLights:
     """The buffers' contents for a view: ``lights``, records or rows (:func:`rows_of`), and the ``more`` rows after them, and tile lists where there are more than ``tiled_from`` lights (:data:`TILED_FROM`)."""
     rows = lights if isinstance(lights, np.ndarray) else rows_of(lights)
     if more is not None and len(more):
         rows = np.concatenate([rows, more.astype(np.float32)])
     tiles = bin_rows(rows, clip, area) if len(rows) > (TILED_FROM if tiled_from is None else tiled_from) else None
-    return ViewLights(rows, tiles)
+    return ViewLights(rows, tiles, select_from)

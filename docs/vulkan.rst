@@ -178,6 +178,45 @@ Limits:
 * Shadow maps are made for the first 4 lights that cast, directional lights first.
 * The definition's ``maximumLights`` limits the OpenGL passes; this pass does not read it.
 
+.. _vulkan-light-selection:
+
+Selecting among the lights of a pixel
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A tile whose list holds more lights than the definition's ``sampleLightsFrom`` (default 24, ``OPENGLCONTEXT_SAMPLE_LIGHTS_FROM``; 0 shades every
+light that reaches a pixel) has its pixels shaded by a selection of its lights instead of by each of them. Shading a light costs the pixel a full
+evaluation of the material, so a pixel that a hundred lights reach spends its time on the hundred, most of which add less than a level of
+255 each.
+
+In a view that draws a prepass (one view, with shadows traced), a compute pass
+(``shaders/slang/light_select.slang``, ``passes/webgpulightselect.py``) runs after it and makes a record for each 2 by 2 pixels from the lights of the
+block's tile. Each light is weighed by the brightness it gives a rough surface at the block's corner pixel, with the normal of the triangle there (from
+the depth about the pixel) and no material. The record holds:
+
+* the 8 strongest of the lights that have no ray of their own (``SELECT_TOP``), and 4 chosen among the others (``SELECT_PICKS``), each chosen with the
+  chance of its weight in the sum of the others, and the share of the others it stands for: the choice is hashed from the block, the frame's number and the
+  light, so that it differs from block to block and from frame to frame;
+* the irradiance of the lights it leaves out, in front of the surface and behind it, and the part of each that comes from sampled lights.
+
+The lit surface shades the lights with a ray of their own, which a mask or its own rays shadow, the strongest 8 and the chosen 4, each with its own
+normal, material and, for the sampled lights, the filtered sampled shadow (:ref:`vulkan-sampled-shadows`). A chosen light gives only the specular
+light the others give; the diffuse light of the others is their irradiance times the surface's diffuse colour, less what the filtered sampled
+shadow takes from the sampled ones as it does for the lights shaded one by one, and for a surface that lets light through the irradiance behind it
+times the transmission. The sum over the rest is exact in expectation: a frame of a scene with 200 lights, each of which reaches a
+quarter of the floor, differs from the frame that shades every light by under 2 levels of 255 on average over the mean of 16 frames, and one frame
+differs from the mean of many by about 1 to 2 levels (``tests/unit/test_webgpu_lightselect.py``). Where a frame has no temporal anti-aliasing,
+that noise is in the picture; the temporal resolve averages it.
+
+Limits:
+
+* The pass runs where traced shadows draw a prepass. The views that draw no prepass (mirrors, generated textures, blended and transmissive surfaces),
+  and a context with no ray queries, shade every light that reaches a pixel.
+* A light's scope (X3D's ``global`` field) leaves a light out of the shading of the draws it names, as it does for every light, but the draw's
+  selection is made without it: a light the scope leaves out is one of the chosen lights a draw is given and shades nothing.
+* The lights that are not selected from are the ones with a ray of their own (:ref:`vulkan-sampled-shadows`), at most 8 of them, and directional lights
+  that have none are selected from as the others are.
+* A document's Phong materials shade by every light that reaches them.
+
 .. _vulkan-sampled-shadows:
 
 Shadows of many lights
@@ -187,13 +226,12 @@ With ``rayTracedShadows`` on, the first 8 lights that cast, directional lights f
 their own, the first four from the shadow mask. Every other point or spot light that casts has a sampled shadow, which costs a
 fixed number of rays a pixel however many lights reach it.
 
-A view that draws a prepass (one view, with shadows traced) traces the sampled shadows once a pixel after it, in a pass of their own
-(``shaders/slang/rt_shadow_sampled.slang``), and filters them. The pass weighs the lights of the pixel's tile by the brightness each gives
-the pixel without its material, from the normal of the triangle (found from the depth about the pixel, as the shadow mask finds it). The
-two brightest (``TOP_LIGHTS``) trace a ray each. The others are one choice, made by the inverse of their summed weights at a number that
-is spread evenly among neighbouring pixels (interleaved gradient noise, moved by the frame's number), and one ray goes to the light chosen,
-its share scaled up to stand for all the others. The pass writes, in each colour channel, the share of the light of the sampled lights that
-is not blocked, and the pixel's normal.
+A view that draws a prepass (one view, with shadows traced) traces the sampled shadows once for each 2 by 2 pixels after it, in a pass of their own
+(``shaders/slang/rt_shadow_sampled.slang``), and filters them. The lights it traces are chosen by the compute pass of :ref:`vulkan-light-selection`,
+which weighs the sampled lights of the pixel's tile by the brightness each gives the pixel without its material, from the normal of the triangle
+(found from the depth about the pixel, as the shadow mask finds it). The two brightest trace a ray each. The others are one choice, made by their weights
+with a number hashed from the block, the frame's number and the light, and one ray goes to the light chosen, its share scaled up to stand for all the
+others. The pass writes, in each colour channel, the share of the light of the sampled lights that is not blocked, and the pixel's normal.
 
 The shares are filtered by four steps of an a-trous filter (``rt_shadow_filter.slang``, taps 1, 2, 4 and 8 pixels apart, 3 by 3 each),
 which weigh a neighbour by its distance from the pixel's plane, by how alike its normal is, and by how far its share is from the pixel's against

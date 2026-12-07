@@ -57,5 +57,80 @@ float traced_shadow(uint index, float3 eye, float3 normal) {
 }
 
 #include "_sampled_choice.slang"
+#include "_light_select.slang"
+#include "_select_records.slang"
+
+// The records light_select.slang made, a 2 x 2 block's for each pixel of the half-size grid the sampled shadows are on.
+[[vk::binding(4, 4)]] StructuredBuffer<uint> selection;
+
+// The record of the block a pixel is in, and the irradiance of the rest of the lights, taken from the four blocks nearest the pixel as
+// the filtered sampled shadows are, weighted by how near they are and how near in distance from the eye.
+struct BlockSelection {
+    bool found;
+    uint at;
+    float3 rest;
+    float3 rest_sampled;
+    float3 rest_back;
+    float3 rest_back_sampled;
+};
+
+BlockSelection block_selection(float2 pixel, float z) {
+    BlockSelection result;
+    result.found = false;
+    result.at = 0u;
+    result.rest = float3(0.0);
+    result.rest_sampled = float3(0.0);
+    result.rest_back = float3(0.0);
+    result.rest_back_sampled = float3(0.0);
+    int2 limit = int2((int(frame.area.z) + 1) / 2, (int(frame.area.w) + 1) / 2) - int2(1);
+    float2 at = float2(floor(pixel.x) * 0.5, (floor(pixel.y) - 1.0) * 0.5);
+    int2 base = int2(floor(at));
+    float2 f = at - float2(base);
+    float total = 0.0;
+    float best = 0.0;
+    for (int dy = 0; dy < 2; dy++) {
+        for (int dx = 0; dx < 2; dx++) {
+            int2 block = clamp(base + int2(dx, dy), int2(0), limit);
+            uint record = (uint(block.y) * uint(limit.x + 1) + uint(block.x)) * RECORD_WORDS;
+            float depth = asfloat(selection[record + AT_REST + 3u]);
+            if (depth <= 0.0) continue;
+            float w = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y) * exp(-abs(depth - z) / (0.03 * z + 0.02)) + 1e-5;
+            result.rest += w * float3(asfloat(selection[record + AT_REST]), asfloat(selection[record + AT_REST + 1u]), asfloat(selection[record + AT_REST + 2u]));
+            result.rest_sampled += w * float3(asfloat(selection[record + AT_REST_SAMPLED]), asfloat(selection[record + AT_REST_SAMPLED + 1u]),
+                                              asfloat(selection[record + AT_REST_SAMPLED + 2u]));
+            result.rest_back += w * float3(asfloat(selection[record + AT_REST_BACK]), asfloat(selection[record + AT_REST_BACK + 1u]),
+                                           asfloat(selection[record + AT_REST_BACK + 2u]));
+            result.rest_back_sampled += w * float3(asfloat(selection[record + AT_REST_BACK_SAMPLED]), asfloat(selection[record + AT_REST_BACK_SAMPLED + 1u]),
+                                                   asfloat(selection[record + AT_REST_BACK_SAMPLED + 2u]));
+            total += w;
+            if (w > best) {
+                best = w;
+                result.at = record;
+            }
+        }
+    }
+    if (total <= 1e-4) return result;
+    result.rest /= total;
+    result.rest_sampled /= total;
+    result.rest_back /= total;
+    result.rest_back_sampled /= total;
+    result.found = true;
+    return result;
+}
+
+// The `slot`th light of the block's record, the strongest and then the chosen: its index in the view's lights and the share of the rest
+// it stands for; 0 where the slot holds none.
+uint block_light(BlockSelection block, uint slot, out float share) {
+    share = 0.0;
+    if (slot < uint(SELECT_TOP)) {
+        uint found = selection[block.at + AT_TOP + slot];
+        if (found != NONE) share = 1.0;
+        return found;
+    }
+    uint pick = slot - uint(SELECT_TOP);
+    uint found = selection[block.at + AT_PICKS + pick];
+    if (found != NONE) share = asfloat(selection[block.at + AT_PICKS + uint(SELECT_PICKS) + pick]);
+    return found;
+}
 
 #endif

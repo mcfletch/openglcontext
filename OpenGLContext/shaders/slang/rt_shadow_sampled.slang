@@ -22,7 +22,7 @@
 
 struct SampleView {
     float4x4 inverse_projection;   // eye from clip, for the projection the frame is drawn with
-    float4 sizes;                  // xy: one texel of the scene
+    float4 sizes;                  // xy: one texel of the scene, zw: the blocks across and down
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<SampleView> sample_view;
@@ -30,8 +30,14 @@ struct SampleView {
 [[vk::binding(2, 2)]] ConstantBuffer<Frame> frame;
 [[vk::binding(3, 2)]] StructuredBuffer<Light> light_list;
 [[vk::binding(4, 2)]] StructuredBuffer<uint> tile_lists;
+// The records light_select.slang made, a block's for each pixel of this half-size target.
+[[vk::binding(5, 2)]] StructuredBuffer<uint> selection_records;
 #include "_light_walk.slang"
 #include "_sampled_choice.slang"
+#include "_light_select.slang"
+#include "_select_records.slang"
+
+static const uint SAMPLED_TOP = 2u;
 
 struct Sampled {
     float4 visibility : SV_Target0;
@@ -64,71 +70,33 @@ Sampled sample_fragment(Screen input) {
     float3 n = geometric_normal(sample_view.inverse_projection, sample_view.sizes.xy, pixel, p, -normalize(p));
     result.normal = float4(n, 0.0);
     result.visibility.a = -p.z;
-    LightWalk walk = walk_lights(float2(pixel.x, depth_size().y - 1 - pixel.y));
-    float3 total = float3(0.0);
-    float weights = 0.0;
-    float top_weight[TOP_LIGHTS];
-    uint top_index[TOP_LIGHTS];
-    float3 top_light[TOP_LIGHTS];
-    for (uint t = 0u; t < TOP_LIGHTS; t++) {
-        top_weight[t] = 0.0;
-        top_index[t] = 0u;
-        top_light[t] = float3(0.0);
-    }
-    for (uint k = 0u; k < walk.count; k++) {
-        uint i = walk_index(walk, k);
-        float3 given = sampled_light(view_light(i), p, n);
-        float weight = weight_of(given);
-        if (weight <= 0.0) continue;
-        total += given;
-        weights += weight;
-        uint weakest = 0u;
-        for (uint t = 1u; t < TOP_LIGHTS; t++) {
-            if (top_weight[t] < top_weight[weakest]) weakest = t;
-        }
-        if (weight > top_weight[weakest]) {
-            top_weight[weakest] = weight;
-            top_index[weakest] = i;
-            top_light[weakest] = given;
-        }
-    }
+    // The lights that are traced, from the block's record (light_select.slang): the two strongest and one chosen among the others.
+    uint at = (uint(input.clip.y) * uint(sample_view.sizes.z) + uint(input.clip.x)) * RECORD_WORDS + AT_SAMPLED;
+    float weights = asfloat(selection_records[at + 6u]);
     if (weights <= 0.0) return result;
+    float3 total = float3(asfloat(selection_records[at + 8u]), asfloat(selection_records[at + 9u]), asfloat(selection_records[at + 10u]));
+    float rest = asfloat(selection_records[at + 7u]);
+    float top_weight[SAMPLED_TOP] = { asfloat(selection_records[at + 2u]), asfloat(selection_records[at + 3u]) };
+    uint top_index[SAMPLED_TOP] = { selection_records[at], selection_records[at + 1u] };
 
     float3 blocked = float3(0.0);
-    float rest = weights;
-    float2 at = float2(input.clip.xy);
-    for (uint t = 0u; t < TOP_LIGHTS; t++) {
-        if (top_weight[t] <= 0.0) continue;
-        rest -= top_weight[t];
-        float shut = 1.0 - sampled_visibility(view_light(top_index[t]), p, n, at, top_index[t]);
-        blocked += top_light[t] * shut;
+    float2 at_pixel = float2(input.clip.xy);
+    for (uint t = 0u; t < SAMPLED_TOP; t++) {
+        if (top_index[t] == NONE) continue;
+        uint i = top_index[t];
+        float shut = 1.0 - sampled_visibility(view_light(i), p, n, at_pixel, i);
+        blocked += sampled_light(view_light(i), p, n) * shut;
     }
-    if (rest > 1e-6 * weights) {
-        // The inverse of the summed weights of the lights that are not among the brightest, at a number spread among the neighbouring pixels.
-        float wanted = sample_noise(uint2(at), ray_shadows.casting.y, 0u).x * rest;
-        float run = 0.0;
-        for (uint k = 0u; k < walk.count; k++) {
-            uint i = walk_index(walk, k);
-            bool brightest = false;
-            for (uint t = 0u; t < TOP_LIGHTS; t++) {
-                if (top_weight[t] > 0.0 && top_index[t] == i) brightest = true;
-            }
-            if (brightest) continue;
-            float3 given = sampled_light(view_light(i), p, n);
-            float weight = weight_of(given);
-            if (weight <= 0.0) continue;
-            run += weight;
-            if (run >= wanted) {
-                float shut = 1.0 - sampled_visibility(view_light(i), p, n, at, i);
-                blocked += given * shut * (rest / weight);
-                break;
-            }
-        }
+    uint pick = selection_records[at + 4u];
+    float pick_weight = asfloat(selection_records[at + 5u]);
+    if (pick != NONE && pick_weight > 0.0) {
+        float shut = 1.0 - sampled_visibility(view_light(pick), p, n, at_pixel, pick);
+        blocked += sampled_light(view_light(pick), p, n) * shut * (rest / pick_weight);
     }
     float amplitude = rest / weights;
     amplitude *= amplitude;
-    for (uint t = 0u; t < TOP_LIGHTS; t++) {
-        if (top_weight[t] > 0.0 && view_light(top_index[t]).spot.w > 0.0) amplitude += (top_weight[t] / weights) * (top_weight[t] / weights);
+    for (uint t = 0u; t < SAMPLED_TOP; t++) {
+        if (top_index[t] != NONE && view_light(top_index[t]).spot.w > 0.0) amplitude += (top_weight[t] / weights) * (top_weight[t] / weights);
     }
     result.normal.a = 0.5 * sqrt(amplitude);
     result.visibility.rgb = select(total > float3(1e-6), clamp(float3(1.0) - blocked / max(total, float3(1e-6)), 0.0, 1.0), float3(1.0));
