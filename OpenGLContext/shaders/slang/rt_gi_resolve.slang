@@ -51,8 +51,6 @@ float4 resolve_fragment(Screen input) : SV_Target {
 
     float4 sum = float4(0.0);
     float total = 0.0;
-    float4 low = float4(1e9);
-    float4 high = float4(-1e9);
     int stride = int(resolve.history.z + 0.5);
     for (int dy = -REACH; dy <= REACH; dy++) {
         for (int dx = -REACH; dx <= REACH; dx++) {
@@ -68,10 +66,6 @@ float4 resolve_fragment(Screen input) : SV_Target {
             float4 found = traced.Load(int3(at.x, limit.y - at.y, 0));
             sum += weight * found;
             total += weight;
-            if (abs(dx) <= 1 && abs(dy) <= 1) {
-                low = min(low, found);
-                high = max(high, found);
-            }
         }
     }
     float4 filtered = sum / max(total, 1e-6);
@@ -79,9 +73,10 @@ float4 resolve_fragment(Screen input) : SV_Target {
     float4 before = mul(resolve.eye_to_previous, float4(p, 1.0));
     float2 previous_uv = before.xy / before.w * 0.5 + 0.5;
     if (resolve.history.w > 0.5 && resolve.history.x > 0.5 && before.w > 0.0 && all(previous_uv >= float2(0.0)) && all(previous_uv <= float2(1.0))) {
-        float4 earlier = previous.SampleLevel(linear_sampler, float2(previous_uv.x, 1.0 - previous_uv.y), 0.0);
-        float4 slack = 0.25 * (high - low) + 0.02;
-        earlier = clamp(earlier, low - slack, high + slack);
+        // A pixel of this target is the sample of the first pixel of its 2 x 2 block in this order, which is the second row of the block from the top,
+        // so a point is looked for in the frame before half a pixel to the right of, and half a pixel above, where the surface is.
+        float2 before_uv = float2(previous_uv.x + 0.5 * resolve.sizes.x, 1.0 - previous_uv.y - 0.5 * resolve.sizes.y);
+        float4 earlier = previous.SampleLevel(linear_sampler, before_uv, 0.0);
         filtered = lerp(earlier, filtered, resolve.history.y);
     }
     return filtered;

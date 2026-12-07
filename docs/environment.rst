@@ -173,7 +173,7 @@ Choosing the renderer
      - ``30``
      - The default of the definition's ``rayTracedGIRange``: how far a ray of the traced bounce light looks for a surface.
    * - ``OPENGLCONTEXT_RAY_GI_RAYS``
-     - 1 to 4
+     - 1 to 16
      - ``1``
      - The default of the definition's ``rayTracedGIRays``: the rays each traced pixel, which stands for 2 x 2 pixels, sends.
    * - ``OPENGLCONTEXT_RAY_GI_INTENSITY``
@@ -184,6 +184,10 @@ Choosing the renderer
      - metres, 0.25 to 16
      - ``1``
      - The default of the definition's ``rayTracedGICell``: the side of a cell of the traced bounce light's irradiance cache.
+   * - ``OPENGLCONTEXT_RAY_GI_REFERENCE``
+     - 0 to 16
+     - ``0``
+     - The default of the definition's ``rayTracedGIReference``: the path length of the reference trace the traced bounce light is measured against, 0 for the bounce light as it is drawn.
    * - ``OPENGLCONTEXT_NAGA``
      - a path or a command name
      - ``naga`` on ``PATH``
