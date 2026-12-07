@@ -76,7 +76,7 @@ author's estimates unless he names a source.
 | Temporal upscaling | 1440p rendered, 4K shown | `temporalAA='taau'` | to be measured and checked with the ray features |
 | Traced shadows once a pixel | shadow rays on PS5 Pro, sun and local lights | shadow pass after a prepass | done 2026-12-06 |
 | Soft shadows from finite emitters, denoised | contact-sharp, softening with distance | one jittered ray to the sun's disc or a lamp's radius, filtered and accumulated | open |
-| Ray-traced global illumination | about a ray for a quarter to half the pixels; screen first, then the ray scene; simple hit shading; a world cache for further bounces; denoised, accumulated, upsampled | `rayTracedGI` | open |
+| Ray-traced global illumination | about a ray for a quarter to half the pixels; screen first, then the ray scene; simple hit shading; a world cache for further bounces; denoised, accumulated, upsampled | `rayTracedGI` | done 2026-12-06 except the world cache; see `docs/vulkan.rst#vulkan-ray-gi` |
 | Reflections | screen-space first, rays for the rest, low resolution, simpler scene, own denoiser | `rayTracedReflections` has the hybrid and the filter | denoiser for rough surfaces open |
 | Ambient occlusion | part of the GI | one ray a pixel at half resolution, accumulated | done; folds into GI |
 | Volumetric fog and light shafts | a 160x88x64 camera grid to 160 m, half-resolution march beyond, local lights in it | `volumetricFog`: that grid, up to 16 lights with traced or shadow-map visibility, temporal reprojection with jitter; the medium past 160 m is the last slice continued, with no march | done 2026-12-06; 0.5 ms of the card at 4K from 1080p |
@@ -109,36 +109,18 @@ Open after this merge:
 - water lights are summed over every light of the view for each water pixel, with no tile list;
 - rain takes no light from the emissive shapes.
 
-### `vk-gi` against this branch
+### `vk-gi`
 
-`vk-gi` is not merged.  What it changes against `rust-core`, and what each part meets here:
+Merged 2026-12-07 as the fifth.  Its hit shading, which it had moved into `_rt_hit.slang`, is in `_rt_scene_hit.slang` with the
+light buffer, the sampled light choice and the wet surface; `_rt_hit.slang` is gone.
 
-- `contextdefinition.py`, `renderoptions.py`, `pyproject.toml`, `CLAUDE.md`, `docs/documentation.rst`, `docs/environment.rst`,
-  `docs/vulkan.rst`, `docs/lighting-pipeline.rst` and the plans add lines beside lines the other branches added.  Each is kept in
-  full, in the order of the others, with the `rayTracedGI` options after `rayTracedWater` in `renderoptions.ENVIRONMENT`.
-- The shaders: `vk-gi` moves the hit shading of `rt_reflect.slang` into `_rt_hit.slang` and `vk-water` moves it into
-  `_rt_scene_hit.slang`; the two files hold the same code.  Keep `_rt_scene_hit.slang`, which carries the light buffer, the sampled
-  light choice and the wet surface, and add to it what only `_rt_hit.slang` has: `limited_sample`, `ambient_share`, `hit_diffuse`
-  and `build_hit` (`trace_hit` then calls `build_hit`).  Delete `_rt_hit.slang`; `rt_gi.slang` and `rt_reflect.slang` include
-  `_rt_scene_hit.slang`.  `limited_sample` takes the clamp as an argument, 12 for the reflections and 32 for the bounce light as
-  each branch has them.  `rt_gi.slang` shades its hits with `shade_hit`, so it gets the light choice and the wet surface by that.
-  `rt_gi.slang` declares a local `hit_pixel` of its own, which hides the shared `static uint2 hit_pixel` the choice of lights reads:
-  rename the local and set the shared one from the pixel the ray belongs to.
-- `rt_reflect.slang` itself: take `vk-gi`'s version, which includes the hit file and `_ssr_march.slang`, and put back `hit_pixel`
-  and the clamp of the traced radiance (through `limited_sample`).  `ssr_trace.slang` and `_ssr_march.slang` meet nothing here.
-- `webgpurayreflections.py`: `vk-gi`'s `hit_bindings(traced, view, frame, sampler)` replaces the group's list, which here has a
-  twelfth binding for the light buffer and a seed in the view block; add `BufferBinding(12, traced.lights)` to `hit_bindings`, keep
-  `view_block(..., seed)`, and have `webgpuwater.py` take its trace group from `hit_bindings` as well.  `LAYOUT` is public in both.
-  The group's cache key includes `traced.lights` in the reflection, water and bounce passes, and `webgpuraygi.py` passes
-  `traced.seed` to `view_block` as the other two do, so that the lights of a hit are chosen with the frame's number.
-- `webgpurays.py` and `webgpurayocclusion.py`: `vk-gi` changes the mask and the sample accumulation of the occlusion pass, which
-  `vk-features` touched only through `_ray_shadow.slang`; git merges them, and the occlusion test is the check.
-- `webgpupass.py`: `traced_gi` joins `traced_reflections` and `traced_occlusion` in `traces_surfaces`, in `screen_space_options` and
-  in the choice of what the ray scene is built for (`seen` also for `water_draws`); the four additions are independent lines.
-  `_lit_shade.slang` takes its three lines of normal guards beside the wet surface's block and meets nothing.
-- `shaders/compiled/manifest.json` and the compiled shaders are regenerated after the sources are resolved.
-- Tests: `test_vulkan_features_together.py` gets `rayTracedGI` in `FEATURES` and a region where bounce light shows, and the
-  shaders' per-pass tests (`test_vulkan_ray_gi.py`, `test_gi_demo.py`) run beside the water, weather and fog tests.
+- `_rt_scene_hit.slang` holds `build_hit` (`trace_hit` calls it), `limited_sample(radiance, limit)`, `ambient_share` and
+  `hit_diffuse`.  The reflections limit a sample to 12 and the bounce light to 32.
+- `rt_gi.slang` sets the shared `hit_pixel` for the choice of lights, and its own constant buffer is binding 13 of the trace group,
+  after the light buffer.  `webgpuraygi.py` passes `traced.seed` and keys its group by `traced.lights`.
+- `webgpurayreflections.hit_bindings` lists the light buffer as binding 12; the reflection, water and bounce passes bind through it.
+- `traced_gi` joins `traced_reflections`, `traced_occlusion` and the water draws in `traces_surfaces` and in what the ray scene is
+  built for.
 
 ## Performance
 

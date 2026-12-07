@@ -1,4 +1,4 @@
-"""The Vulkan renderer's lighting features on at once: traced shadows, reflections, occlusion and water, volumetric fog, weather,
+"""The Vulkan renderer's lighting features on at once: traced shadows, reflections, occlusion, bounce light and water, volumetric fog, weather,
 emissive lights and temporal upscaling, in one small scene.
 
 The scene is a wet street at dusk beside a canal.  A column stands on the street under a neon strip, thirty lamps line it, a sheet of
@@ -32,6 +32,7 @@ FEATURES = {
     'rayTracedReflections': True,
     'rayTracedOcclusion': True,
     'rayTracedWater': True,
+    'rayTracedGI': True,
     'volumetricFog': True,
     'weather': True,
     'emissiveLights': True,
@@ -41,8 +42,9 @@ FEATURES = {
 REGIONS = {
     'rayTracedShadows': (slice(0, 120), slice(0, 160), 0.4),
     'rayTracedReflections': (slice(60, 120), slice(0, 160), 1.0),
-    'rayTracedOcclusion': (slice(30, 70), slice(0, 160), 0.1),
+    'rayTracedOcclusion': (slice(30, 70), slice(0, 160), 0.03),
     'rayTracedWater': (slice(40, 62), slice(0, 160), 5.0),
+    'rayTracedGI': (slice(0, 120), slice(0, 160), 0.3),
     'volumetricFog': (slice(0, 120), slice(0, 160), 10.0),
     'weather': (slice(45, 120), slice(0, 160), 5.0),
     'emissiveLights': (slice(0, 120), slice(0, 160), 1.0),

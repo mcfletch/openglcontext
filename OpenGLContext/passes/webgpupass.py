@@ -72,7 +72,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory, webgpulights, webgpulightstore, webgpuemitters, webgpuweather)
+    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightstore, webgpuemitters, webgpuweather)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes import webgpufog
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
@@ -986,6 +986,8 @@ class _Planned:
         self.traced_occlusion = False
         #: The draws of water the view shades by ray query after its opaque surfaces are lit (``rayTracedWater``), which none of its steps draws.
         self.water_draws: list[_Draw] = []
+        #: Whether its diffuse bounce light is traced by ray query too.
+        self.traced_gi = False
         self.crowd_shapes: set[Any] = set()
         #: The part's frame as the layer nodes are given it, and the renderers and paths of those that cast shadows.
         self.node_frame: Any = None
@@ -1051,8 +1053,8 @@ class _Planned:
 
     @property
     def traces_surfaces(self) -> bool:
-        """Whether rays meet the view's surfaces, for its reflections or its occlusion."""
-        return self.traced_reflections or self.traced_occlusion or bool(self.water_draws)
+        """Whether rays meet the view's surfaces, for its reflections, its occlusion, its water or its bounce light."""
+        return self.traced_reflections or self.traced_occlusion or self.traced_gi or bool(self.water_draws)
 
 
 def _over_prepass(draws: list[_Draw]) -> list[_Draw]:
@@ -1285,6 +1287,7 @@ class WebGPUPass:
         self._reflections_reason: Optional[str] = None
         #: Bounce light (``screenSpaceGI``), and the frame before, which it and the reflections shade with.
         self._bounce: Optional[webgpugi.WebGPUGI] = None
+        self._traced_bounce: Optional[webgpuraygi.WebGPURayGI] = None
         self._frame_history: Optional[webgpuframehistory.WebGPUFrameHistory] = None
         #: Volumetric fog (``volumetricFog``), made when a frame first has it.
         self._fog: Optional[webgpufog.WebGPUFog] = None
@@ -1463,6 +1466,11 @@ class WebGPUPass:
         return webgpuwater.supported(device) and renderoptions.flag(
             context, 'rayTracedWater', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_WATER', False))
 
+    @staticmethod
+    def traced_gi(context: Any, device: Device) -> bool:
+        """Whether the frames of ``context`` on ``device`` trace their bounce light."""
+        return webgpurayreflections.supported(device) and renderoptions.option_flag(context, 'rayTracedGI')
+
     def scene_rays(self, device: Device) -> webgpurays.FrameRays:
         """What the rays of a frame meet, made when a frame first traces any."""
         if self._scene_rays is None:
@@ -1487,7 +1495,7 @@ class WebGPUPass:
         # Shapes drawn as one instanced batch are held apart, as columns of their places.
         batched = ((batch.mesh, world) for batch in main.crowd_casters if batch.skin is None for world in batch.worlds)
         seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]] = None
-        if main.traced_reflections or main.water_draws:
+        if main.traced_reflections or main.traced_gi or main.water_draws:
             seen = _reflected(main, self._states, stored=False)
         elif main.traced_occlusion:
             seen = ((mesh, world, None) for mesh, world, _material in _reflected(main, self._states, stored=False))
@@ -1759,6 +1767,8 @@ class WebGPUPass:
         wanted = self._temporal.converging() if self._temporal is not None else 0
         if self._occlusion is not None:
             wanted = max(wanted, self._occlusion.converging)
+        if self._traced_bounce is not None:
+            wanted = max(wanted, self._traced_bounce.converging)
         note = getattr(context, 'noteConvergence', None)
         if note is not None:
             note(wanted)
@@ -2536,6 +2546,7 @@ class WebGPUPass:
         planned.traced_reflections = options[1] and self.traced_reflections(context, device)
         planned.water_draws = sorted(water, key=lambda d: -d.depth)
         planned.traced_occlusion = options[0] and self.traced_occlusion(context, device)
+        planned.traced_gi = options[2] and self.traced_gi(context, device)
         planned.crowd_shapes = crowd_shapes
         planned.node_frame = node_frame
         planned.node_casters = [(drawer, path) for shape, path, node in self._node_shapes
@@ -2658,8 +2669,9 @@ class WebGPUPass:
         assert device is not None
         wanted = (renderoptions.option_choice(context, 'ambientOcclusion') != 'off' or self.traced_occlusion(context, device),
                   renderoptions.option_flag(context, 'screenSpaceReflections') or self.traced_reflections(context, device),
-                  renderoptions.option_flag(context, 'screenSpaceGI'))
-        reasons = (self._screen_space_reason, self._screen_space_reason or self._reflections_reason, self._screen_space_reason)
+                  renderoptions.option_flag(context, 'screenSpaceGI') or self.traced_gi(context, device))
+        reasons = (self._screen_space_reason, self._screen_space_reason or self._reflections_reason,
+                   self._screen_space_reason or (self._reflections_reason if self.traced_gi(context, device) else None))
         names = (('ambient-occlusion', 'ambientOcclusion'), ('screen-space-reflections', 'screenSpaceReflections'),
                  ('screen-space-gi', 'screenSpaceGI'))
         for on, reason, (key, name) in zip(wanted, reasons, names):
@@ -2668,6 +2680,8 @@ class WebGPUPass:
         if not webgpurayreflections.supported(device) and renderoptions.flag(
                 context, 'rayTracedReflections', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_REFLECTIONS', False)):
             self.note('ray-reflections', 'rayTracedReflections is off: %s traces no rays over a table of textures' % (device.description,))
+        if renderoptions.option_flag(context, 'rayTracedGI') and not webgpurayreflections.supported(device):
+            self.note('ray-gi', 'rayTracedGI is off: %s traces no rays over a table of textures' % (device.description,))
         if not device.ray_queries and renderoptions.flag(
                 context, 'rayTracedOcclusion', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_OCCLUSION', False)):
             self.note('ray-occlusion', 'rayTracedOcclusion is off: %s traces no rays' % (device.description,))
@@ -5905,7 +5919,20 @@ class WebGPUPass:
         elif self._reflections is not None:
             self._reflections.release()
             self._reflections = None
-        if bounce:
+        if bounce and plan.traced_gi:
+            if self._traced_bounce is None:
+                self._traced_bounce = webgpuraygi.WebGPURayGI(device, self._frame_history)
+            rays = self.scene_rays(device)
+            corrected, probe_diffuse = self._traced_bounce.apply(
+                frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection, plan.model_view,
+                plan.projection, self.traced_frame(device, plan), not (rays.scene.pending or rays.waiting),
+                int(renderoptions.option_number(context, 'rayTracedGIRays')),
+                float(renderoptions.option_number(context, 'rayTracedGIRange')),
+                float(renderoptions.option_number(context, 'rayTracedGIIntensity')), number)
+        elif self._traced_bounce is not None:
+            self._traced_bounce.release()
+            self._traced_bounce = None
+        if bounce and not plan.traced_gi:
             if self._bounce is None:
                 self._bounce = webgpugi.WebGPUGI(device, self._frame_history)
             corrected, probe_diffuse = self._bounce.apply(
@@ -5956,7 +5983,7 @@ class WebGPUPass:
         """Give back what the screen-space options hold: the passes' targets, the frame before and, unless ``keep_gbuffer``, the G-buffer, which a frame with the options off does not use."""
         if not keep_gbuffer:
             self._gbuffer = None
-        for name in ('_occlusion', '_reflections', '_bounce', '_frame_history'):
+        for name in ('_occlusion', '_reflections', '_bounce', '_traced_bounce', '_frame_history'):
             held = getattr(self, name)
             setattr(self, name, None)
             if held is not None:
@@ -5967,6 +5994,11 @@ class WebGPUPass:
         if self._water is not None and plan.water_draws and shown is not None:
             self._water.remember(frame, shown, np.asarray(plan.model_view, dtype=np.float64) @ np.asarray(plan.projection, dtype=np.float64))
         if self._frame_history is not None and (plan.screen_space_options[1] or plan.screen_space_options[2]) and shown is not None:
+            rays = self._scene_rays
+            if plan.traced_gi and rays is not None and (rays.scene.pending or rays.waiting):
+                # A frame drawn while the ray scene is built was shadowed by part of it, and the rays of the next gather its colour.
+                self._frame_history.reset()
+                return
             self._frame_history.remember(frame, shown, np.asarray(plan.model_view, dtype=np.float64) @ np.asarray(plan.projection, dtype=np.float64))
 
     def encode_bloom(self, device: Device, frame: Frame, chain: _Bloom, color: Texture,

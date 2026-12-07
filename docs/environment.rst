@@ -163,6 +163,23 @@ Choosing the renderer
      - ``0``
      - The default of the definition's ``rayTracedWater``: an ``api='vulkan'``
        context shades water sheets by tracing their reflection and refraction. See :ref:`water-traced`.
+   * - ``OPENGLCONTEXT_RAY_GI``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``rayTracedGI``: an ``api='vulkan'``
+       context traces diffuse bounce light in its raster pass. See :ref:`vulkan-ray-gi`.
+   * - ``OPENGLCONTEXT_RAY_GI_RANGE``
+     - metres, 1 to 1000
+     - ``30``
+     - The default of the definition's ``rayTracedGIRange``: how far a ray of the traced bounce light looks for a surface.
+   * - ``OPENGLCONTEXT_RAY_GI_RAYS``
+     - 1 to 4
+     - ``1``
+     - The default of the definition's ``rayTracedGIRays``: the rays each traced pixel, which stands for 2 x 2 pixels, sends.
+   * - ``OPENGLCONTEXT_RAY_GI_INTENSITY``
+     - 0 to 8
+     - ``1``
+     - The default of the definition's ``rayTracedGIIntensity``: a multiplier on the light the rays gather.
    * - ``OPENGLCONTEXT_NAGA``
      - a path or a command name
      - ``naga`` on ``PATH``
