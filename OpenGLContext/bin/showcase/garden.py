@@ -307,7 +307,7 @@ class Garden:
             for k in range(46):
                 x = float(rng.uniform(-70.0, 70.0))
                 z = float(rng.choice((-1.0, 1.0))) * float(rng.uniform(4.6, 8.0))
-                self._place(vegetation.shrub(k, 0.7 + 0.6 * float(rng.random()), vegetation.CANOPY), x, z, float(rng.random()) * 6.0)
+                self._place(vegetation.shrub(k, 0.7 + 0.6 * float(rng.random()), vegetation.CANOPY, dense=True), x, z, float(rng.random()) * 6.0)
             for x in (-70.0, 70.0):
                 self._place(vegetation.hedge(40.0), x, 18.0)
         # flowering borders on both sides of the promenade, and long grass beyond them

@@ -643,9 +643,9 @@ crown that light is green and dim, because the leaves above stop most of what th
 
 Without the bounce light the environment's flat light stands in for it, and a flat light does not know about the crown: the canopy's underside is as bright as the open lawn.
 Drawn at 1920 by 1080 in the three views of the figure with the exposure of the command, the picture with the bounce light differs from the reference path trace
-(``--reference 6 --gi-rays 4``) by a mean of 4.9, 2.3 and 5.6 levels of 255 (the walk, the canopy and the rise), the picture with the traced shadows and the flat ambient
-light by 52.6, 64.2 and 44.4, and the picture of the shadow maps and the flat light, which is what a frame draws with no rays and no bounce light, by 57.4, 69.8 and 48.4. The frames' means with the bounce light are 79.5, 87.5 and 86.9, in the
-reference 83.7, 88.8 and 91.9, and with the flat light 136.5, 153.5 and 134.9: the bounce light is darker than the flat light by about 40 per cent over the frame, and by more under the crowns. ``tests/unit/test_showcase_garden.py`` holds both: on a device with ray
+(``--reference 6 --gi-rays 4``) by a mean of 5.0, 2.3 and 5.5 levels of 255 (the walk, the canopy and the rise), the picture with the traced shadows and the flat ambient
+light by 53.2, 64.2 and 44.9, and the picture of the shadow maps and the flat light, which is what a frame draws with no rays and no bounce light, by 58.4, 69.8 and 49.3. The frames' means with the bounce light are 78.9, 87.4 and 86.6, in the
+reference 83.2, 88.7 and 91.6, and with the flat light 137.0, 153.5 and 135.4: the bounce light is darker than the flat light by about 40 per cent over the frame, and by more under the crowns. ``tests/unit/test_showcase_garden.py`` holds both: on a device with ray
 tracing the traced bounce light is within 8 levels of the reference in all three views at 256 by 144 and the flat light is at least three times as far, and the ground under
 the trees has a standard deviation over 25 levels with a fifth of its pixels in shade and a tenth in sun, which the same view without shadows does not show.
 
@@ -720,10 +720,10 @@ along it, in one process that held the card (``flock``). The frame is the time b
      - 99th percentile (ms)
      - Thread (ms)
    * - ``garden_walk``, all
-     - 44.8
-     - 22.3
-     - 67.9
-     - 23.4
+     - 41.2
+     - 24.3
+     - 47.9
+     - 27.0
    * - ``garden_walk``, no bounce light
      - 29.7
      - 33.7
@@ -745,7 +745,10 @@ along it, in one process that held the card (``flock``). The frame is the time b
      - 55.8
      - 15.6
    * - ``garden_canopy``, all
-     - @@CANOPY@@
+     - 40.9
+     - 24.4
+     - 43.3
+     - 27.1
    * - ``garden_canopy``, no bounce light
      - 27.0
      - 37.1
@@ -796,8 +799,8 @@ The card's time by pass on the walk, from timestamps around each pass over 20 se
      - 42.5
      - 24.6
 
-The scene does not reach 60 frames a second at this size, nor a 99th percentile of 33 ms. The alpha test of the rays is 17.6 ms of the walk's frame and the bounce light 15 ms; the processor is 23 ms a frame with the groups of the
-trees moving and 16 without them, so the ray scene's top level and the static store's moving shapes cost 8 ms of it, and with the bounce light off the frame is bound by the processor and by the card
+The scene does not reach 60 frames a second at this size, nor a 99th percentile of 33 ms. The alpha test of the rays is 14.0 ms of the walk's frame and the bounce light 11.5 ms; the processor is 27 ms a frame with the groups of the
+trees moving and 16 without them, so the ray scene's top level and the static store's moving shapes cost 11 ms of it, and with the bounce light off the frame is bound by the processor and by the card
 together. A broad-leaved tree is about 25,000 triangles, a palm 10,000, a shrub or a patch of grass 1,100; the lit pass costs 4.4 ms because each pixel is shaded once, after the depth pass, and reads the shadow mask.
 
 Limits

@@ -164,8 +164,8 @@ A leaf lets light through when its material has ``diffuseTransmission`` (KHR_mat
   material's transmission colour times its factor (``light_term`` of ``_rt_scene_hit.slang``), with a shadow ray from the lit side.
   The hit record holds the factor and the colour in a word, one byte each.
 
-Cost, on a Radeon 8060S at 3840 by 2160 from 1920 by 1080 with every ray feature on, walking ``oglc-garden``'s promenade (:ref:`showcase-garden`): the walk takes 44.8 ms a frame (22.3 frames a second, the slowest 1% 67.9 ms), and 27.2 ms (36.7 frames a second) with ``OPENGLCONTEXT_RAY_ALPHA=0``,
-so the alpha test is 17.6 ms of the frame. The card's time by pass, from timestamps around each pass, with the alpha test and without it: the bounce light's
+Cost, on a Radeon 8060S at 3840 by 2160 from 1920 by 1080 with every ray feature on, walking ``oglc-garden``'s promenade (:ref:`showcase-garden`): the walk takes 41.2 ms a frame (24.3 frames a second, the slowest 1% 47.9 ms), and 27.2 ms (36.7 frames a second) with ``OPENGLCONTEXT_RAY_ALPHA=0``,
+so the alpha test is 14.0 ms of the frame. The card's time by pass, from timestamps around each pass, with the alpha test and without it: the bounce light's
 rays 11.3 and 4.8 ms, the traced reflections 7.1 and 2.8, the shadow mask 4.5 and 1.3, the bounce light's cache 2.4 and 1.2, the traced occlusion 1.8 and 1.0, and the
 lit surfaces 4.4 and 4.3 (the whole frame 42.5 and 24.6). A ray through a canopy meets many cards, and every candidate is a read of the record, three indices and
 three vertices' coordinates and a sample of a texture picked out of the table; the lit pass spends little because a pixel reads the shadow mask. Scenes with no masked mesh

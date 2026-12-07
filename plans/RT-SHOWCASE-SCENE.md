@@ -65,8 +65,8 @@ crown, trees in water. The scene is a promenade across a lawn with flowering bor
 
 | element of the scene | feature | built from | status |
 |---|---|---|---|
-| dappled sun on the path, the lawn and the people | traced shadows with the leaf cards alpha tested | `RayPlacement.masked`, `_ray_alpha.slang`, `FrameRays` (`TESTED`) | done; shadow, reflection, bounce, occlusion and fog rays all test the alpha, at most 6 candidates a ray |
-| green bounce light under the canopy and in its shade | `rayTracedGI` with leaves in the ray scene | leaf cards in the ray scene; translucent hits lit from behind (`light_term`) | done; within 2 to 5 levels of 255 of `rayTracedGIReference` in three views at 960 by 540 (the flat ambient light is 35 to 53 off) |
+| dappled sun on the path, the lawn and the people | traced shadows with the leaf cards alpha tested | `RayPlacement.masked`, `_ray_alpha.slang`, `FrameRays` (`TESTED`) | done; shadow, reflection, bounce, occlusion and fog rays all test the alpha, at most 6 candidates a shadow ray and 3 a secondary ray |
+| green bounce light under the canopy and in its shade | `rayTracedGI` with leaves in the ray scene | leaf cards in the ray scene; translucent hits lit from behind (`light_term`) | done; within 2.3 to 5.5 levels of 255 of `rayTracedGIReference` in three views at 1920 by 1080 (the flat ambient light is 48 to 70 off) |
 | leaves glow with the sun behind them | `diffuseTransmission` in the lit pass and in hits | far-side shadow of a translucent surface (`shadow_factor(far_side)`), the shadow mask's `through` | done |
 | trees that sway, with their shadows | `WindSway` rotating groups; rays meet the leaning trees | `scenegraph/vegetation/wind.py` | done for groups; leaf flutter, grass and the layers' vertex stage have no wind |
 | instanced tree meshes in the ray scene | `NodeDrawer.ray_proxies`, `MeshDrawer` | the near set as proxy meshes, alpha tested | done; ground cover and impostors are not in it |
