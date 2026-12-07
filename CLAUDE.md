@@ -145,6 +145,10 @@ OpenGLContext/
 │   ├── harbour.py    # The canal oglc-water-demo is set in: quays, houses,
 │   │                 # a bridge, lamps and a boat with a lofted hull; scenery,
 │   │                 # not a command -- docs/water.rst#water-demo-traced
+│   ├── gi_demo.py    # oglc-gi-demo: a neon-lit alley at night and keys for traced
+│   │                 # global illumination, reflections and bloom -- docs/vulkan.rst#gi-demo
+│   ├── gi_alley.py   # The alley oglc-gi-demo lights with its glowing surfaces; scenery,
+│   │                 # not a command
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
 │   ├── x3d_geospatial_demo.py  # The valley tests/tutorials/world/x3d_geospatial.py opens,
@@ -589,6 +593,10 @@ OpenGLContext/
 │   │                 # lit picture, with shaders/slang/water.slang -- docs/water.rst#water-traced
 │   ├── webgpugi.py   # screenSpaceGI on WebGPU, with shaders/slang/ssgi_*.slang
 │   │                 # -- docs/renderapi.rst#webgpu-screen-space
+│   ├── webgpuraygi.py  # rayTracedGI on Vulkan: rays over the hemisphere of each pixel, their filter and the
+│   │                 # correction of the lit colour, with shaders/slang/rt_gi*.slang -- docs/vulkan.rst#vulkan-ray-gi
+│   ├── webgpurayfilter.py  # The filter and accumulation of traced samples at half the frame's size, which
+│   │                 # traced occlusion and the traced bounce light share
 │   ├── webgpureflections.py  # screenSpaceReflections on WebGPU: the nearest-depth pyramid,
 │   │                 # the trace, the filter and the correction, with shaders/slang/hiz.slang and
 │   │                 # ssr_*.slang -- docs/renderapi.rst#webgpu-screen-space

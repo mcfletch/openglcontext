@@ -31,7 +31,6 @@ static const float INV_PI = 0.31830988618379;
 
 #include "_brdf_terms.slang"
 #include "_visible_normal.slang"
-
 #include "_rt_scene_hit.slang"
 
 [shader("fragment")]
@@ -62,10 +61,15 @@ float4 trace_fragment(Screen input) : SV_Target {
     ray.Direction = normalize(mul(ray_view.eye_to_world, float4(r, 0.0)).xyz);
     ray.TMin = 0.0;
     ray.TMax = ray_view.reach.z;
-    Hit hit;
-    float3 position;
-    float distance;
-    if (!trace_hit(ray, SEEN, hit, position, distance)) return float4(0.0);
+    RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, SEEN, ray);
+    query.Proceed();
+    if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return float4(0.0);
+
+    float distance = query.CommittedRayT();
+    float3 position = ray.Origin + ray.Direction * distance;
+    Hit hit = build_hit(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
+                        query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), ray.Direction);
 
     float3 radiance;
     if (!drawn_before(position, radiance)) {
@@ -73,8 +77,6 @@ float4 trace_fragment(Screen input) : SV_Target {
         float width = (-p.z + distance) * ray_view.reach.w + distance * roughness * roughness;
         radiance = shade_hit(hit, position, ray.Direction, width);
     }
-    // Bright samples are clamped so a firefly does not compound through the frame to frame loop.
-    float luminance = dot(radiance, float3(0.2126, 0.7152, 0.0722));
-    radiance = radiance * min(1.0, 12.0 / max(luminance, 1e-4));
+    radiance = limited_sample(radiance, 12.0);
     return float4(radiance, 1.0);
 }

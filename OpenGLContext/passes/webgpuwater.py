@@ -27,7 +27,7 @@ from OpenGLContext.passes.screenspacereflections import DEFAULT_REACH, DEFAULT_T
 from OpenGLContext.passes.webgpuframehistory import WebGPUFrameHistory
 from OpenGLContext.passes.webgpureflections import BLOCK_BYTES, block
 from OpenGLContext.passes.webgpurayreflections import LAYOUT as TRACE_LAYOUT
-from OpenGLContext.passes.webgpurayreflections import VIEW_BYTES, TracedFrame, supported as traces_rays, view_block
+from OpenGLContext.passes.webgpurayreflections import VIEW_BYTES, TracedFrame, hit_bindings, supported as traces_rays, view_block
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode, DepthState, Device, Frame,
@@ -224,20 +224,7 @@ class TracedWater:
                     encoder.set_bind_group(1, self._group(pipeline, 1, (depth, self._lit, history, history_depth), [
                         TextureBinding(0, depth), TextureBinding(1, self._lit), TextureBinding(2, history),
                         TextureBinding(3, history_depth), SamplerBinding(4, self._sampler)]))
-                    encoder.set_bind_group(2, self._group(pipeline, 2, trace_key, [
-                        AccelerationBinding(0, rays.scene),
-                        BufferBinding(1, self._view, size=VIEW_BYTES),
-                        BufferBinding(2, self._frame, size=webgpuscene.FRAME_BYTES),
-                        BufferBinding(3, rays.records),
-                        BufferBinding(4, rays.vertices),
-                        BufferBinding(5, rays.indices),
-                        TextureTableBinding(6, rays.textures),
-                        SamplerBinding(7, self._trace_sampler),
-                        TextureBinding(8, traced.irradiance),
-                        TextureBinding(9, traced.prefilter),
-                        SamplerBinding(10, traced.environment_sampler),
-                        BufferBinding(11, traced.zones),
-                        BufferBinding(12, traced.lights)]))
+                    encoder.set_bind_group(2, self._group(pipeline, 2, trace_key, hit_bindings(traced, self._view, self._frame, self._trace_sampler)))
                 encoder.set_bind_group(0, self._group(pipeline, 0, (self._sheets,), [
                     BufferBinding(0, self._block, size=BLOCK_BYTES), BufferBinding(1, self._sheets, size=SHEET_BYTES)]),
                     (number * stride,))

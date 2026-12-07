@@ -136,6 +136,9 @@ Installing the package puts these commands on your path:
 ``oglc-water-demo``
    A canal at dusk on ``api='vulkan'``: a bridge, lamps, lit windows and a moored boat reflected in water that is shaded by
    ray query, with keys for the water, the traced reflections and shadows. See :ref:`water-demo-traced`.
+``oglc-gi-demo``
+   A narrow alley at night lit only by neon strips, signs and windows, whose white walls take their colours through
+   traced global illumination, with keys for it, reflections and bloom. See :ref:`gi-demo`.
 ``oglc-raytrace``
    Metals and a cylinder on a floor, or a model file, ray traced on Vulkan into
    a picture. See :ref:`Vulkan ray tracing <vulkan-ray-tracing>`.

@@ -21,35 +21,9 @@
 #include "_gradient_noise.slang"
 
 static const float PI = 3.14159265;
-static const int MAX_ITERATIONS = 64;
 
 #include "_visible_normal.slang"
-
-// The scene point on the screen: uv and depth in [0, 1] of a point in the eye's space.
-float3 screen_of(float3 eye) {
-    float4 clip = mul(ssr.projection, float4(eye, 1.0));
-    float3 ndc = clip.xyz / clip.w;
-    return float3(ndc.xy * 0.5 + 0.5, ndc.z * 0.5 + 0.5);
-}
-
-float2 cell_count(int level) {
-    int2 dims = depth_size();
-    return float2(max(dims >> level, int2(1)));
-}
-
-// The nearest depth of a cell of the traversal's level: level 0 is the scene's depth, level n the pyramid's n - 1.
-float nearest_at(int2 cell, int level) {
-    if (level == 0) return depth_at(cell);
-    uint width, height, levels;
-    pyramid.GetDimensions(uint(level - 1), width, height, levels);
-    return pyramid.Load(int3(min(cell, int2(int(width), int(height)) - int2(1)), level - 1)).r;
-}
-
-float3 to_cell_boundary(float3 o, float3 d, float2 cell, float2 cells, float2 direction) {
-    float2 boundary = (cell + max(direction, float2(0.0))) / cells + direction * 1e-5;
-    float2 t = (boundary - o.xy) / d.xy;
-    return o + d * min(t.x, t.y);
-}
+#include "_ssr_march.slang"
 
 [shader("fragment")]
 float4 trace_fragment(Screen input) : SV_Target {
@@ -79,31 +53,9 @@ float4 trace_fragment(Screen input) : SV_Target {
     // The ray comes towards the camera or lies in the plane of the screen.
     if (d.z <= 1e-7 || reach <= 0.0) return float4(0.0);
 
-    // Through the pyramid: into the cell the ray starts in, then across the cells it is clear of, and down
-    // a level where it passes behind a cell's nearest surface.
-    int top = int(ssr.history.z);
-    float2 direction = float2(d.x >= 0.0 ? 1.0 : -1.0, d.y >= 0.0 ? 1.0 : -1.0);
-    int level = min(2, top);
-    float3 ray = to_cell_boundary(s0, d, floor(s0.xy * cell_count(level)), cell_count(level), direction);
     int iterations = int(min(ssr.history.y, float(MAX_ITERATIONS)));
-    for (int i = 0; i < MAX_ITERATIONS; i++) {
-        if (i >= iterations || level < 0) break;
-        if (any(ray.xy < float2(0.0)) || any(ray.xy >= float2(1.0)) || ray.z >= 1.0) break;
-        if (dot(ray - s1, d) > 0.0) break;
-        float2 cells = cell_count(level);
-        float2 old_cell = floor(ray.xy * cells);
-        float nearest = nearest_at(int2(old_cell), level);
-        float3 next = ray;
-        if (nearest > ray.z) next = ray + d * ((nearest - ray.z) / d.z);
-        float2 new_cell = floor(next.xy * cells);
-        if (any(old_cell != new_cell)) {
-            next = to_cell_boundary(ray, d, old_cell, cells, direction);
-            level = min(top, level + 2);
-        }
-        ray = next;
-        level = level - 1;
-    }
-    bool found = level < 0 && all(ray.xy >= float2(0.0)) && all(ray.xy < float2(1.0));
+    float3 ray;
+    bool found = march_pyramid(s0, s1, iterations, ray);
     if (!found) return float4(0.0);
 
     // A hit behind a surface by more than its thickness is the ray passing under it.
