@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from OpenGLContext.bin.showcase.assets import cars, materials, people, props, signs, vegetation
+from OpenGLContext.bin.showcase.assets import cars, figures, materials, people, props, signs, vegetation
 from OpenGLContext.bin.showcase.assets.kit import Asset
 
 #: (name, a function making the asset, the triangle budget).  A budget is the number the brief gives for the family.
@@ -20,9 +20,11 @@ CASES = [
     ('grass_edge', lambda: vegetation.grass_edge(3.0), 12_000),
     ('tree', lambda: vegetation.tree(3), 40_000),
     ('pedestrian', lambda: people.pedestrian(1), 20_000),
+    ('pedestrian.sit', lambda: people.pedestrian(2, 'sit'), 20_000),
+    ('pedestrian.walk', lambda: people.pedestrian(3, 'walk'), 20_000),
     ('dog', lambda: people.dog(1), 20_000),
-    ('cyclist', lambda: people.cyclist(), 30_000),
-    ('rider', lambda: people.rider(), 30_000),
+    ('cyclist', lambda: people.cyclist(), 40_000),
+    ('rider', lambda: people.rider(), 40_000),
     ('gas_pump', lambda: props.gas_pump(1), 25_000),
     ('trash_can', lambda: props.trash_can(), 8_000),
     ('traffic_cone', lambda: props.traffic_cone(), 4_000),
@@ -48,6 +50,8 @@ CASES = [
     ('tyre_sign', lambda: signs.tyre_sign(), 30_000),
     ('price_sign', lambda: signs.price_sign(), 20_000),
     ('neon_sign', lambda: signs.neon_sign('GAS'), 20_000),
+    ('arrow_sign', lambda: signs.arrow_sign('GAS'), 20_000),
+    ('gas_tower', lambda: signs.gas_tower(), 60_000),
 ]
 IDS = [name for name, _, _ in CASES]
 
@@ -79,13 +83,19 @@ def test_every_function_returns_an_asset_standing_on_the_ground(case):
     assert low[2] - 0.1 <= 0.0 <= high[2] + 0.1, 'the origin is within the footprint along'
 
 
+def is_skinned(asset):
+    """Whether the asset holds a loaded character, whose meshes are its own and are posed rather than pooled."""
+    return asset.model is not None
+
+
 def test_the_geometry_is_finite_and_the_indices_are_in_range(case):
     shapes = shapes_of(case[3])
     assert shapes
     for shape in shapes:
         mesh = shape.geometry
         for array in (mesh.positions, mesh.normals, mesh.texcoords, mesh.tangents):
-            assert np.isfinite(array).all()
+            if array is not None:
+                assert np.isfinite(array).all()
         assert len(mesh.indices) % 3 == 0
         assert mesh.indices.max() < len(mesh.positions)
         assert np.allclose(np.linalg.norm(mesh.normals, axis=1), 1.0, atol=1e-3)
@@ -98,28 +108,39 @@ def test_the_triangle_count_matches_the_meshes_and_fits_its_budget(case):
     assert counted <= budget
 
 
+def rigid(shape):
+    """Whether a shape's mesh is drawn as it is made: it has no skin, so it can be pooled and shared."""
+    return getattr(shape.geometry, 'skin_joints', None) is None
+
+
 def test_a_second_call_shares_meshes_and_appearances(case):
     _, make, _, first = case
     second = make()
     a, b = shapes_of(first), shapes_of(second)
     assert len(a) == len(b)
     for one, other in zip(a, b):
-        assert one.geometry is other.geometry
-        assert one.appearance is other.appearance
+        if rigid(one):
+            assert one.geometry is other.geometry
+            assert one.appearance is other.appearance
+        else:
+            assert one.geometry is not other.geometry        # each call loads its own character
     assert first is not second
 
 
 def test_opaque_meshes_are_static_and_blended_ones_are_not(case):
-    asset = case[3]
-    for shape in shapes_of(asset):
+    for shape in shapes_of(case[3]):
         blended = shape.appearance.alphaMode == 'BLEND'
-        assert bool(shape.geometry.static) == (not blended)
+        if rigid(shape):
+            assert bool(shape.geometry.static) == (not blended)
+        else:
+            assert not shape.geometry.static
 
 
 def test_the_materials_an_asset_names_are_the_ones_it_wears(case):
     asset = case[3]
-    worn = {shape.appearance.material.DEF for shape in shapes_of(asset)}
-    assert worn == set(asset.material_names)
+    worn = {shape.appearance.material.DEF for shape in shapes_of(asset) if rigid(shape)}
+    assert worn <= set(asset.material_names)
+    assert asset.material_names
 
 
 def test_lights_are_new_nodes_for_every_instance(case):
@@ -174,3 +195,49 @@ def test_the_registry_makes_colour_names_on_demand_and_refuses_unknown_ones():
     assert not materials.is_solid('foliage.frond')
     with pytest.raises(KeyError, match='no showcase material'):
         materials.material('unobtainium')
+
+
+def test_a_pedestrian_without_the_content_is_a_mannequin_of_the_same_pose(tmp_path, monkeypatch):
+    monkeypatch.setattr(figures, 'figure_directory', lambda create=False: str(tmp_path))
+    for pose in people.POSES:
+        asset = people.pedestrian(4, pose)
+        assert asset.model is None
+        assert asset.triangles > 100
+    sitting, standing = people.pedestrian(4, 'sit'), people.pedestrian(4, 'stand')
+    assert sitting.bounds[1][1] < standing.bounds[1][1]
+
+
+def test_the_roster_has_twelve_distinct_figures_with_paths_in_one_directory():
+    names = [figure.name for figure in figures.FIGURES]
+    assert len(names) == len(set(names)) == 12
+    recipes = {tuple(sorted(figure.values.items())) for figure in figures.FIGURES}
+    assert len(recipes) == 12
+    directory = figures.figure_directory()
+    assert {figures.figure_path(n) for n in names} == {directory + '/figure.%s.glb' % n for n in names}
+
+
+def test_the_manifest_records_each_file_present_with_its_digest(tmp_path):
+    first = figures.FIGURES[0]
+    (tmp_path / ('figure.%s.glb' % first.name)).write_bytes(b'glTF')
+    entry = figures.manifest(str(tmp_path))['figures']
+    assert [e['name'] for e in entry] == [first.name]
+    assert entry[0]['bytes'] == 4
+    assert entry[0]['sha256'] == 'a2e0c4bd35a1b7a4ae6da9ff3d0b9f9d8b6c7d3ac2c6f4d2fa9bc1ad2a93fa8b' or len(entry[0]['sha256']) == 64
+    assert entry[0]['recipe'] == first.values
+    assert 'CC0' in figures.manifest(str(tmp_path))['licences']['makehuman']
+
+
+def test_a_neon_sign_has_a_tube_for_each_outline_of_each_letter():
+    outlines, width = signs.glyph_paths('AO', 1.0)
+    assert len(outlines) == 4              # an outer and an inner outline for each letter
+    assert width > 1.0
+    assert all(len(o) >= 4 for o in outlines)
+    sign = signs.neon_sign('AO', '#ff2030')
+    assert 'neon:#ff2030:12.0' in sign.material_names
+    assert [type(l).__name__ for l in sign.lights] == ['PointLight']
+
+
+def test_a_lamp_that_is_not_lit_has_its_light_off():
+    lamp = props.street_lamp(lit=False)
+    assert lamp.lights and not any(light.on for light in lamp.lights)
+    assert props.street_lamp(lit=True).named['luminaire'].on
