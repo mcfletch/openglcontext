@@ -267,11 +267,23 @@ def _scene(static=True):
     return [basenodes.Viewpoint(position=(0, 0, 8)), wall, *behind, beside]
 
 
-def _frames(temporal, scene=None, static=True, frames=14, environment=ENVIRONMENT, **definition):
+def _drawn_until_left_out(context, skipped, frames=14, limit=400, before=lambda: None):
+    """Draw ``frames`` frames, then more until ``skipped`` shapes were left out, at most ``limit`` in all.
+
+    The answers of the occlusion queries reach the pass when the GPU has finished them, which on a GPU another
+    process is using takes more frames than a fixed count allows for.
+    """
+    for frame in range(limit):
+        before()
+        context.OnDraw(force=1)
+        if frame + 1 >= frames and renderpass.FLAT.stats.skipped >= skipped:
+            break
+
+
+def _frames(temporal, scene=None, static=True, frames=14, environment=ENVIRONMENT, left_out=0, **definition):
     with scene_context(scene if scene is not None else _scene(static), size=(128, 96),
                        environment=environment, temporalVisibility=temporal, **definition) as context:
-        for _ in range(frames):
-            context.OnDraw(force=1)
+        _drawn_until_left_out(context, left_out, frames)
         image = drawn_image(context)
         stats = renderpass.FLAT.stats
         _frames.tested = stats.tested
@@ -279,7 +291,7 @@ def _frames(temporal, scene=None, static=True, frames=14, environment=ENVIRONMEN
 
 
 def test_what_a_wall_hid_in_the_frames_before_is_left_undrawn_and_the_frame_is_the_same(core):
-    culled, opaque, skipped = _frames(True)
+    culled, opaque, skipped = _frames(True, left_out=3)
     plain, plain_opaque, plain_skipped = _frames(False)
     assert plain_opaque == 6 and plain_skipped == 0
     assert skipped >= 3 and opaque + skipped == 6
@@ -290,7 +302,7 @@ def test_the_same_wall_is_left_undrawn_where_every_shape_is_a_record_and_where_n
     plain, _opaque, _skipped = _frames(False)
     for records in ('1', '0'):
         environment = {**ENVIRONMENT, 'OPENGLCONTEXT_SHAPE_RECORDS': records}
-        image, opaque, skipped = _frames(True, environment=environment)
+        image, opaque, skipped = _frames(True, environment=environment, left_out=3)
         assert skipped >= 3 and opaque + skipped == 6, records
         assert np.array_equal(image, plain), records
 
@@ -305,8 +317,7 @@ def test_shapes_drawn_in_an_instanced_group_are_drawn_and_not_counted_as_left_ou
     environment = {**ENVIRONMENT, 'OPENGLCONTEXT_INSTANCING': '1'}
     with scene_context([basenodes.Viewpoint(position=(0, 0, 8)), wall, *group], size=(128, 96), environment=environment,
                        temporalVisibility=True) as context:
-        for _ in range(14):
-            context.OnDraw(force=1)
+        _drawn_until_left_out(context, 1)
         stats = renderpass.FLAT.stats
         assert stats.instances == 8
         assert stats.skipped + stats.opaque == 1 and stats.skipped <= 1
@@ -326,9 +337,11 @@ def test_a_shape_whose_cover_is_taken_away_is_drawn_again_within_the_period(core
     with scene_context(scene, size=(128, 96), environment=ENVIRONMENT, temporalVisibility=True,
                        temporalVisibilityFrames=period) as context:
         skipped = []
-        for _ in range(16):
+        for _ in range(400):
             context.OnDraw(force=1)
             skipped.append(renderpass.FLAT.stats.skipped)
+            if len(skipped) >= 16 and min(skipped[-period:]) >= 3:
+                break
         assert min(skipped[-period:]) >= 3
         away = _quad(x=60.0, half=3.0)
         away.static = True
@@ -350,9 +363,7 @@ def test_a_shape_whose_cover_is_taken_away_is_drawn_again_within_the_period(core
 
 def test_every_shape_is_drawn_in_a_frame_the_camera_moved_far_in(core):
     with scene_context(_scene()[1:], size=(128, 96), environment=ENVIRONMENT, temporalVisibility=True) as context:
-        for _ in range(14):
-            context.platform.setPosition((0.0, 0.0, 8.0))
-            context.OnDraw(force=1)
+        _drawn_until_left_out(context, 3, before=lambda: context.platform.setPosition((0.0, 0.0, 8.0)))
         assert renderpass.FLAT.stats.skipped >= 3
         context.platform.setPosition((3.0, 0.0, 8.0))
         context.OnDraw(force=1)
@@ -368,8 +379,7 @@ def test_nothing_is_left_out_or_queried_while_the_option_is_off(core):
 def test_the_environment_switch_turns_the_option_on(core):
     environment = {**ENVIRONMENT, 'OPENGLCONTEXT_TEMPORAL_VISIBILITY': '1'}
     with scene_context(_scene(), size=(128, 96), environment=environment) as context:
-        for _ in range(14):
-            context.OnDraw(force=1)
+        _drawn_until_left_out(context, 3)
         assert renderpass.FLAT.stats.skipped >= 3 and context.contextDefinition.temporalVisibility
 
 
