@@ -5089,7 +5089,7 @@ fn mapped_shadow_0( index_12 : u32,  eye_12 : vec3<f32>,  normal_36 : vec3<f32>)
     return 1.0f;
 }
 
-fn shadow_factor_0( index_13 : u32,  eye_13 : vec3<f32>,  normal_37 : vec3<f32>) -> f32
+fn shadow_factor_0( index_13 : u32,  eye_13 : vec3<f32>,  normal_37 : vec3<f32>,  far_side_0 : bool) -> f32
 {
     return mapped_shadow_0(index_13, eye_13, normal_37);
 }
@@ -6397,7 +6397,7 @@ fn shade_0( _S440 : VertexOutput_0,  _S441 : bool,  _S442 : bool) -> vec4<f32>
             }
             if(shadows_wanted_0())
             {
-                shadow_1 = shadow_factor_0(i_16, _S440.eye_0, reflect_n_0);
+                shadow_1 = shadow_factor_0(i_16, _S440.eye_0, reflect_n_0, false);
             }
             else
             {
@@ -6710,7 +6710,24 @@ fn shade_0( _S440 : VertexOutput_0,  _S441 : bool,  _S442 : bool) -> vec4<f32>
         }
         if(_S496)
         {
-            shadow_1 = shadow_factor_0(slot_6.index_14, _S440.eye_0, reflect_n_0);
+            var far_side_1 : bool;
+            if(translucency_1 > 0.0f)
+            {
+                far_side_1 = (dot(reflect_n_0, l_4)) < 0.0f;
+            }
+            else
+            {
+                far_side_1 = false;
+            }
+            if(far_side_1)
+            {
+                normal_texel_0 = (vec3<f32>(0) - (reflect_n_0));
+            }
+            else
+            {
+                normal_texel_0 = reflect_n_0;
+            }
+            shadow_1 = shadow_factor_0(slot_6.index_14, _S440.eye_0, normal_texel_0, far_side_1);
         }
         else
         {
@@ -8019,7 +8036,7 @@ fn shade_1( _S591 : VertexOutput_0,  _S592 : bool,  _S593 : u32,  _S594 : bool) 
             }
             if(shadows_wanted_0())
             {
-                shadow_2 = shadow_factor_0(i_18, _S591.eye_0, reflect_n_1);
+                shadow_2 = shadow_factor_0(i_18, _S591.eye_0, reflect_n_1, false);
             }
             else
             {
@@ -8332,7 +8349,24 @@ fn shade_1( _S591 : VertexOutput_0,  _S592 : bool,  _S593 : u32,  _S594 : bool) 
         }
         if(_S648)
         {
-            shadow_2 = shadow_factor_0(slot_7.index_14, _S591.eye_0, reflect_n_1);
+            var far_side_2 : bool;
+            if(translucency_2 > 0.0f)
+            {
+                far_side_2 = (dot(reflect_n_1, l_5)) < 0.0f;
+            }
+            else
+            {
+                far_side_2 = false;
+            }
+            if(far_side_2)
+            {
+                normal_texel_1 = (vec3<f32>(0) - (reflect_n_1));
+            }
+            else
+            {
+                normal_texel_1 = reflect_n_1;
+            }
+            shadow_2 = shadow_factor_0(slot_7.index_14, _S591.eye_0, normal_texel_1, far_side_2);
         }
         else
         {
