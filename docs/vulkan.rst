@@ -1200,6 +1200,33 @@ frames drawn back to back, the same scenes: 2.0, 77, 4.5 and 1.5 ms on
 ``vulkan``; 1.3, 90, 2.7 and 1.1 ms on ``webgpu``; 1.7, 73, 3.2 and 2.8 ms on
 ``gl``.
 
+What the lit pass costs
+~~~~~~~~~~~~~~~~~~~~~~~
+
+A view that draws a prepass shades each visible pixel once, in a pass that writes the frame's colour and the G-buffer. The pass takes the time of
+its fragment stage, which grows with the vector registers the stage needs, since the registers decide how many pixels a SIMD keeps in flight
+while their textures, lights and shadows are read. Three things set the registers and the instructions of the stage.
+
+* The material's parts. A pipeline leaves out the code for a clearcoat, sheen, anisotropy, iridescence, diffuse transmission with the scattering
+  volume, the transmission of glass, the extension maps and a document's lighting (X3D's Phong equation, its texture chain, hatches and unfilled
+  polygons) where the ``Mapping`` block of every draw it serves has zeros for them (the ``OMIT_COAT`` bit and the others of ``FEATURES`` in
+  ``_lit_frame.slang``, set by ``webgpumaterial.omissions``). A scene whose materials differ in these has a pipeline for each combination it
+  uses, made when a draw of the combination is first drawn. The shader of a plain metallic-roughness material is 6.7 thousand instructions in 108
+  registers; with every part it is 19 thousand in 244.
+* The rays of the lights past the shadow mask's four channels. The pixel traces them first, before the arithmetic of its material, so that the ray
+  query's registers are not held beside the material's, and only for the lights whose attenuation at the pixel is not zero.
+* The lights. Each light that reaches a pixel costs the pass 0.5 to 1 ms at 1920 by 1080, whatever its kind: the lights with rays of their own and
+  the strongest and the chosen lights of :ref:`vulkan-light-selection`. A light's cost is its evaluation of the material, so the lights that
+  reach a pixel are what an application can change.
+
+The shadow mask traces a light for the pixels it reaches. It takes the attenuation at a point a tenth of the way to the light from the position
+the depth gives, so that a surface just outside the light's reach keeps its ray. The mask costs what the rays of the lights in range cost, 0.6 ms
+in the crane shot of ``oglc-showcase`` where it took 4.9 ms when every pixel traced each of its four lights.
+
+Measured on a Radeon 8060S through Mesa 25.2 over the camera path of the crane shot of ``oglc-showcase`` played in a loop, at 3840 by 2160 from
+1080p with ``temporalAA='taau'``, every ray option and the global illumination on, the lit pass takes 23.5 ms before and 13.0 ms after. The
+frame's GPU time falls from 50.4 ms to 35.6 ms, and the interval between frames from 50.9 ms to 36.4 ms.
+
 Choosing the device
 -------------------
 
