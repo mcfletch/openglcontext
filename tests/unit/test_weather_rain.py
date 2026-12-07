@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpurain, webgpuscene
+from OpenGLContext.passes import webgpulights, webgpurain, webgpuscene
 from OpenGLContext.passes.webgpunodes import NodeFrame
 from OpenGLContext.scenegraph.weather import Weather
 
@@ -65,3 +65,59 @@ def test_a_weather_with_no_rain_draws_nothing_and_asks_for_no_draw():
     assert Weather().drawsNothing()
     assert Weather(rainIntensity=1.0, enabled=False).drawsNothing()
     assert not Weather(rainIntensity=0.1).drawsNothing()
+
+
+def test_a_streak_is_never_less_than_a_pixel_wide_or_a_few_long_and_keeps_the_light_of_the_width_it_lacks():
+    pixel = 2.0 * np.tan(np.radians(22.5)) / 1080.0
+    near = webgpurain.streak_extent(2.0, pixel, 0.6)
+    assert near == pytest.approx((webgpurain.STREAK_WIDTH, 0.6, 1.0))
+    wide, long, share = webgpurain.streak_extent(30.0, pixel, 0.6)
+    assert wide == pytest.approx(webgpurain.LEAST_PIXELS * 30.0 * pixel) and long == pytest.approx(0.6)
+    assert share == pytest.approx(webgpurain.STREAK_WIDTH / wide) and 0.0 < share < 1.0
+    assert webgpurain.streak_extent(300.0, pixel, 0.6)[2] == webgpurain.LEAST_SHARE
+    _wide, far_long, _share = webgpurain.streak_extent(300.0, pixel, 0.6)
+    assert far_long == pytest.approx(webgpurain.LEAST_LENGTH_PIXELS * 300.0 * pixel) and far_long > 0.6
+    assert webgpurain.streak_extent(0.0, pixel, 0.6)[0] > 0.0
+
+
+def test_the_far_box_is_wider_than_the_near_one_and_has_streaks_of_its_own():
+    weather = Weather(rainIntensity=0.3, rainRadius=10.0)
+    block = webgpurain.rain_block(frame(), weather, 0.0)
+    offset = 2 * 64 + 5 * 16 + webgpurain.webgpunodes.DISPLAY_BYTES
+    far = np.frombuffer(block[offset:offset + 16], np.float32)
+    assert far[0] == pytest.approx(10.0 * webgpurain.FAR_RATIO) and far[1] == weather.streaks * webgpurain.FAR_SHARE
+    assert far[2] == webgpurain.LEAST_LENGTH_PIXELS and far[3] == pytest.approx(webgpurain.LEAST_SHARE)
+    assert webgpurain.streaks_drawn(weather) == weather.streaks + int(round(weather.streaks * webgpurain.FAR_SHARE))
+
+
+def test_a_dry_or_disabled_node_draws_no_streaks_in_either_box():
+    assert webgpurain.streaks_drawn(Weather(rainIntensity=0.0)) == 0
+    assert webgpurain.streaks_drawn(Weather(rainIntensity=1.0, enabled=False)) == 0
+
+
+def test_the_lights_that_light_the_rain_are_those_near_the_eye_and_not_the_first_to_be_listed():
+    far = [webgpuscene.LightRecord(kind=2, intensity=70.0, position=(0.0, 3.0, -200.0 - index)) for index in range(8)]
+    near = [webgpuscene.LightRecord(kind=2, intensity=70.0, position=(0.0, 3.0, -10.0 - index)) for index in range(3)]
+    rows = webgpulights.rows_of(far + near)
+    chosen = [each.pack() for each in webgpurain.lit_by(rows)]
+    assert len(chosen) == webgpurain.LIGHTS and all(each.pack() in chosen for each in near)
+    held = frame(lights=far[:webgpurain.LIGHTS])
+    held.lamps = rows
+    block = webgpurain.rain_block(held, Weather(rainIntensity=1.0), 0.0)
+    packed = [block[-96 * (webgpurain.LIGHTS - at):][:96] for at in range(webgpurain.LIGHTS)]
+    assert all(each.pack() in packed for each in near)
+
+
+def test_a_directional_light_always_lights_the_rain_and_fewer_lights_than_the_most_are_all_kept():
+    lamps = [webgpuscene.LightRecord(kind=2, intensity=70.0, position=(0.0, 3.0, -5.0)) for _ in range(12)]
+    sun = webgpuscene.LightRecord(kind=1, intensity=0.01)
+    assert sun.pack() in [each.pack() for each in webgpurain.lit_by(webgpulights.rows_of(lamps + [sun]))]
+    assert [each.pack() for each in webgpurain.lit_by(webgpulights.rows_of(lamps[:3]))] == [each.pack() for each in lamps[:3]]
+
+
+def test_the_sky_that_lights_the_rain_is_the_mean_radiance_of_the_environment_the_frame_has():
+    held = frame()
+    held.sky_light = (0.2, 0.1, 0.05)
+    row = rows(webgpurain.rain_block(held, Weather(rainIntensity=1.0), 0.0))[4]
+    assert row[1:].tolist() == pytest.approx([0.2 * webgpurain.SKY_SHARE, 0.1 * webgpurain.SKY_SHARE, 0.05 * webgpurain.SKY_SHARE])
+    assert rows(webgpurain.rain_block(frame(), Weather(rainIntensity=1.0), 0.0))[4, 1:].tolist() == [0.0, 0.0, 0.0]

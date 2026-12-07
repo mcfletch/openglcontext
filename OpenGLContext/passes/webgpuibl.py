@@ -40,7 +40,7 @@ log = logging.getLogger(__name__)
 __all__ = [
     'BRDF_SIZE', 'ENVIRONMENT_GROUP', 'ENV_SIZE', 'EnvironmentSource', 'IRRADIANCE_SIZE', 'PREFILTER_LEVELS',
     'PREFILTER_SIZE', 'Probe', 'build_probe', 'choose_source', 'dummy_probe_textures', 'float_mip_chain',
-    'half_faces', 'turn_columns', 'convolve_cube', 'upload_light',
+    'half_faces', 'mean_radiance', 'turn_columns', 'convolve_cube', 'upload_light',
 ]
 
 #: The sizes the GL probe builds, which ``IBLProbe`` states.
@@ -115,6 +115,30 @@ def choose_source(light: Any, panorama: Optional[np.ndarray], generation: int, p
         if found is not None:
             return EnvironmentSource('cube', ('cube', prefix), found)
     return EnvironmentSource('studio', ('studio',))
+
+
+_MEANS: dict[tuple, tuple[np.ndarray, tuple[float, float, float]]] = {}
+
+
+def mean_radiance(source: Optional[EnvironmentSource]) -> tuple[float, float, float]:
+    """The radiance of ``source`` averaged over the sphere, as RGB: the light a streak of rain in the open takes from the sky.
+
+    Known for a panorama, whose rows are weighted by the solid angle they cover; any other source, and None, give black.  The mean is kept
+    for as long as the panorama is the one the source was made from.
+    """
+    if source is None or source.kind != 'equirect' or source.data is None:
+        return (0.0, 0.0, 0.0)
+    held = _MEANS.get(source.key)
+    if held is not None and held[0] is source.data:
+        return held[1]
+    pixels = np.asarray(source.data, dtype=np.float64)
+    weight = np.cos((0.5 - (np.arange(pixels.shape[0]) + 0.5) / pixels.shape[0]) * np.pi)
+    mean = (pixels.mean(axis=1) * weight[:, None]).sum(axis=0) / weight.sum()
+    if len(_MEANS) > 8:
+        _MEANS.clear()
+    result = (float(mean[0]), float(mean[1]), float(mean[2]))
+    _MEANS[source.key] = (source.data, result)
+    return result
 
 
 def half_faces(pixels: Any) -> np.ndarray:

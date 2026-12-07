@@ -431,6 +431,23 @@ The Fog node's fields describe the medium. The new fields are carried through X3
    * - ``baseHeight``
      - 0
      - The height in metres, along the up axis, at and below which the medium has its full extinction.
+   * - ``aerialPerspective``
+     - 1
+     - How much of the haze's radiance the medium beyond the grid scatters toward the eye (:ref:`below <vulkan-aerial-perspective>`), 0 and up.
+       0 continues the last slice of the grid to the surface.
+   * - ``aerialDistanceScale``
+     - 1
+     - A multiple of the extinction beyond the grid, 0 and up. Above 1 hazes the distance faster than the near air.
+   * - ``hazeSource``
+     - sky
+     - ``sky`` reads the haze's radiance from the frame's environment in the direction of the ray, ``color`` takes ``color`` times
+       ``ambientIntensity``.
+   * - ``sunGlow``
+     - 1
+     - A multiple of the light the brightest directional light scatters toward the eye beyond the grid, 0 and up.
+   * - ``sunGlowAnisotropy``
+     - 0.8
+     - The Henyey-Greenstein anisotropy of the sun's glow, 0 to 0.99.
 
 A Fog with neither ``extinction`` nor ``visibilityRange`` has no medium and the frame is drawn with no fog. A ``LocalFog`` keeps
 its fade by distance on the draws it covers, and a layer node (terrain, vegetation, particles) takes no fog from the scene.
@@ -480,11 +497,75 @@ Each frame is three passes between the lit colour and the temporal resolve
 * The lit colour is multiplied by the share at each pixel's depth and the light is added to it. The frame is then drawn as
   linear light, as it is with ``bloom``, and tone-mapped after the fog.
 
-Beyond ``volumetricFogRange`` the last slice's medium continues to the surface, and to eight times the range for a pixel that
-shows the sky.
+Beyond ``volumetricFogRange`` the medium is integrated in closed form (:ref:`vulkan-aerial-perspective`), to the surface, and to eight
+times the range for a pixel that shows the sky. The point and spot lights that nothing shadows are not in the grid: the apply pass
+integrates their scattering along each view ray (:ref:`vulkan-fog-halos`).
+
+.. _vulkan-aerial-perspective:
+
+Aerial perspective
+~~~~~~~~~~~~~~~~~~
+
+Past the grid, ``fog_apply.slang`` takes the medium of the Fog, an extinction ``s`` at and below ``baseHeight`` that falls as
+``exp(-heightFalloff * (h - baseHeight))`` above it, and integrates it along the ray from the eye. The optical depth between two
+distances along a ray that climbs ``m`` metres for each metre is an exponential's integral, so each pixel has its transmittance in
+closed form, as far as the surface or, for a pixel that shows the sky, eight ranges. The haze scatters its radiance
+``S`` toward the eye from the part of the ray between ``a`` and ``b`` as ``S * (T(a) - T(b))``, ``T`` being the transmittance, so a
+far surface is the lighter, and the nearer to the haze's colour, the more medium lies between it and the eye. Towers 300 to 800 metres
+off separate into layers: the nearer darker and crisper, the farther lighter and toward the horizon's colour.
+
+* ``hazeSource`` ``sky``: ``S`` is the radiance of the frame's prefiltered environment (the level 2.5 of the 5 of
+  :mod:`~OpenGLContext.passes.webgpuibl`, a blur of about a quarter of the sky) in the direction of the ray, raised to 1.7 degrees above
+  the horizon where the ray looks lower, at the exposure of the bound ``HDRBackground``. A ray that looks at the ground takes the haze of the
+  sky's horizon band, so a bright warm horizon (:func:`~OpenGLContext.scenegraph.dusksky.dusk_panorama`) is the colour the distance
+  fades to. A frame with no environment of its own (the studio, or ``ibl`` ``off``) has the ``color`` source.
+* ``hazeSource`` ``color``: ``S`` is ``color * ambientIntensity``, the radiance the grid's cells scatter evenly.
+* ``aerialPerspective`` mixes ``S`` between the two: 0 is the medium's own ambient radiance and 1 the whole haze.
+* ``sunGlow`` adds the brightest directional light's radiance times its colour and the Henyey-Greenstein lobe of
+  ``sunGlowAnisotropy`` toward the sun, beyond the grid, so the haze about the sun is bright.
+* The hand-over is continuous. Over the last half of the grid's range (from 0.5 of ``volumetricFogRange`` to the range) the haze
+  replaces the grid's even ambient light by the weight of a smooth step, and what the grid has integrated to the range is what the
+  medium beyond starts from. The glow starts at the range, where its segment has no length.
+* A pixel that shows the sky is hazed by the optical depth of its whole ray: a medium that thins with height leaves the zenith clear and
+  veils the horizon, which is the horizon band.
+
+.. figure:: images/vulkan-aerial-perspective.jpg
+   :alt: Two stills of a petrol station at dusk with a skyline of towers behind it: on the left the towers are dark and alike, on the right the farther ones are lighter and pinker
+
+   A city skyline at dusk behind a petrol station, with ``aerialPerspective`` 0 (left) and 1 (right): the towers at 100 to 700 metres separate into layers.
+
+``aerialPerspective`` 0 has the last slice of the grid continue to the surface, as a medium of one density does. The arithmetic is
+:mod:`~OpenGLContext.passes.atmosphere`, whose NumPy functions are the shader's reference (``tests/unit/test_atmosphere.py``) and whose
+``composite`` is checked against a drawn floor that runs to the horizon (``tests/unit/test_vulkan_aerial.py``).
+
+.. _vulkan-fog-halos:
+
+Light shafts, cones and the glow about a lamp
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+What a light shows in a medium is its radiance at each point of the ray times the extinction, the phase function and the transmittance
+back to the eye, so it follows the medium's density: a medium of 0.0013 per metre (a visibility of 3 kilometres) leaves a lamp of
+intensity 70 a few thousandths of its own radiance along a ray, and a medium of 0.02 (150 metres) shows its glow and a cone plainly.
+A scene that wants shafts near the ground and a clear distance gives its Fog an ``extinction`` of 0.01 to 0.03 with a ``heightFalloff`` of
+0.03 to 0.05 per metre.
+
+Of the 16 lights that scatter, the point and spot lights whose visibility is not read, at most eight, are the halo lights: they are not in the grid, and
+the apply pass integrates their scattering along each view ray at the pixel's own resolution. The integral takes 8 samples
+at equal steps of the angle the light sees along the ray, where the integrand is smoothest, over the part of the ray inside the
+cone of a spot light (ray against cone, solved exactly); the radiance at each is the light's intensity with its distance, range and
+cone attenuation. The glow about a lamp and the wedge of a headlamp are then as sharp as the pixels, with no noise, where a grid cell
+of 12 pixels at 1080p gives a blocky halo. A light whose visibility is read stays in the grid: a traced ray where the frame traces
+its shadows (the first four lights that cast, and sampled lights), or the shadow map of a lamp that casts where it does not, and a
+directional light, whose shafts through a gap between shapes are the grid's, shadowed.
+
+The halo lights are not shadowed, so a headlamp's cone shows behind a pillar that stands in it. A light of the emissive shapes is a
+point light of the radius of its source, and the closest a sample comes to it is 0.3 metres.
 
 Limits:
 
+* The haze reads the sky where the frame has an environment of its own (``ibl`` ``full`` with an ``HDRBackground``, an image-based
+  light or a face set); with the studio or ``ibl`` ``off`` it is the medium's own colour.
+* The halo lights are not shadowed.
 * Blended surfaces are fogged as if they were at the depth of the opaque surface behind them.
 * A hit shaded by traced reflections takes no fog.
 * The visibility of a light in the grid is that of the rays (the casters of :ref:`vulkan-ray-shadows`) or of the shadow maps,
@@ -522,6 +603,12 @@ timestamp queries.
 
 The inject pass runs one thread for each cell (901,120 at the default grid) and the apply pass one thread for each pixel of
 the rendered frame, so the grid's cells and the frame's size are what the cost follows.
+
+In a petrol station street at dusk with 436 lights, 16 of which scatter, at 3840 by 2160 from 1080p, the fog's passes take 0.70 ms with neither aerial perspective nor halo lights.
+Aerial perspective adds 0.03 ms: one more read of the integrated grid and a closed-form integral for each pixel past half the range. Eight
+halo lights add 0.35 ms: each pixel takes 8 samples for each of them. With both the passes take 1.07 ms. The four configurations were drawn
+in turn in one run of 520 frames, 30 frames each, so that the card's clock is the same for all four; each figure is the median of its
+timestamps.
 
 .. _vulkan-fog-demo:
 

@@ -837,6 +837,70 @@ tone-mapped in the same way as lit geometry, so the sky and the lit surfaces
 match. A ``CubeBackground`` of six LDR JPEG faces is cheaper, but it does not
 light the scene.
 
+.. _pbr-dusk-sky:
+
+A generated sky
+~~~~~~~~~~~~~~~
+
+``OpenGLContext.scenegraph.dusksky`` makes a panorama for an ``HDRBackground`` from NumPy, with no file:
+
+.. code-block:: python
+
+   from OpenGLContext.scenegraph import dusksky
+   from OpenGLContext.scenegraph.hdrbackground import HDRBackground
+
+   sky = HDRBackground(image=dusksky.panorama_for('dusk', 2048, sun_azimuth=0.7), exposure=1.0)
+
+``dusk_panorama(width, ...)`` returns ``(width // 2, width, 3)`` float32 radiance, linear, with values above 1 in the glow. The columns run
+round the horizon from -z toward +x, so the picture is a function of direction and the same ``seed`` makes the same sky.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Argument
+     - Default
+     - Meaning
+   * - ``sun_azimuth``
+     - 0.35
+     - The sun's direction round the horizon, in radians from -z toward +x.
+   * - ``sun_elevation``
+     - -2
+     - The sun's height in degrees above the horizon; below it where negative.
+   * - ``night``
+     - 0
+     - 0 to 1: lowers the sun a further 14 degrees as it goes from 0 to 1, which darkens the sky from dusk to night.
+   * - ``cloud``
+     - 0.55
+     - The share of the sky that cloud covers, 0 to 1.
+   * - ``haze``
+     - 0.3
+     - The thickness of the air near the horizon, 0 to 1. More widens the bright band and softens it.
+   * - ``stars``
+     - True
+     - Show the stars once the sun is 6 degrees below the horizon; they are at full strength from 14.
+   * - ``brightness``
+     - 1
+     - A multiple of the whole sky.
+   * - ``seed``
+     - 7
+     - Places the cloud and the stars.
+
+With the sun 10 degrees or more above the horizon the sky is a day sky with the sun's disc in it. From the horizon down it is the
+twilight: a thin band of orange on the horizon, pink above it and purple above that, brightest toward the sun's azimuth, with a pink belt over a dark
+band opposite the sun. The cloud is a fractal layer lit from below on the sun's side: its thin edges glow, and its thick middles
+stay dark. The sun is below the horizon at dusk and has no disc. ``panorama_for`` takes one of ``day``, ``dusk``, ``late`` and ``night``
+(``dusksky.TIMES``) and changes to the arguments above. ``irradiance(panorama, normal)`` is the light a surface facing ``normal`` receives
+from the panorama, and ``view_of(panorama, azimuth)`` a picture of it as a camera sees it, tone-mapped.
+
+.. figure:: images/dusksky-strip.jpg
+   :alt: Four views of the generated sky toward the sun: a pale blue day sky with the sun's glare, a dusk sky with an orange band on the horizon under pink and purple cloud, a late dusk with the band lower and fainter, and a dark blue night sky with a few stars
+
+   ``panorama_for`` at ``day``, ``dusk``, ``late`` and ``night``, looking toward the sun.
+
+The panorama lights the scene as every environment does, so the surfaces that face the band are lit warm and those that face away from it are not.
+The Fog's haze beyond the volumetric grid takes its colour from the same panorama (:ref:`vulkan-aerial-perspective`).
+
 The environment is the bound background's. While another background is
 bound, an ``HDRBackground`` that is switched off neither lights nor is
 reflected by the scene. In a scene read from an X3D or VRML97 document, which

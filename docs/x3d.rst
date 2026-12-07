@@ -706,7 +706,8 @@ instanced group. Lines, points and the VRML97 renderer fog by distance.
 
 A ``Fog`` also describes a medium for volumetric fog on a Vulkan context (:ref:`vulkan-volumetric-fog`): ``extinction``, ``anisotropy``,
 ``ambientIntensity``, ``heightFalloff`` and ``baseHeight`` are fields of the engine's node, written to an X3D document in the
-``OpenGLContext`` metadata set and read back from it.
+``OpenGLContext`` metadata set and read back from it, as are the fields of its aerial perspective (:ref:`vulkan-aerial-perspective`):
+``aerialPerspective``, ``aerialDistanceScale``, ``hazeSource``, ``sunGlow`` and ``sunGlowAnisotropy``.
 
 An enabled ``LocalFog`` fogs the siblings in its parent group and their
 descendants in place of the bound ``Fog`` (``OpenGLContext.passes.localfog``);
