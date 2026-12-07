@@ -31,15 +31,6 @@ CLIPS = {'stand': ('Idle_Loop', 0.35), 'walk': ('Walk_Loop', 0.15), 'sit': ('Sit
          'phone': ('Idle_Loop', 0.6)}
 
 
-def _fur(colour: tuple[float, float, float], pattern: float = 0.0, seed: int = 0) -> Any:
-    fibre = textures.fbm2(256, 90, 6, seed, 3)
-    patch = textures.fbm2(256, 3, 3, seed + 1, 4)
-    shade = (0.7 + 0.5 * fibre) * (1.0 - 0.5 * pattern * (patch > 0.55))
-    base = np.asarray(colour)[None, None, :] * shade[..., None]
-    from OpenGLContext.scenegraph import surfaces  # noqa: PLC0415 only the fur maps need it
-    return materials._textured(surfaces.Maps(np.clip(base, 0, 1), np.full((256, 256), 0.85), np.zeros((256, 256)), fibre), relief=1.5)
-
-
 def _compose(a: tuple[float, ...], b: tuple[float, ...]) -> tuple[float, float, float, float]:
     """The axis-angle rotation of ``b`` then ``a``."""
     matrix = kit.rotation_matrix(a[:3], float(a[3])) @ kit.rotation_matrix(b[:3], float(b[3]))
@@ -59,6 +50,68 @@ def _turn_bone(model: Any, bone: str, rotation: tuple[float, float, float, float
     node = model.humanoid.transform(bone)
     if node is not None:
         node.rotation = _compose(tuple(float(v) for v in node.rotation), rotation)
+
+
+#: The turns of the right upper and lower arm that bring the hand to the ear, found once on the first figure; every figure has the one rig.
+_PHONE: Optional[tuple[tuple[float, ...], tuple[float, ...]]] = None
+
+
+def _hold_to_ear(model: Any) -> None:
+    """Raise the right hand to the side of the head: a search over turns of the upper and lower arm about each axis for the pair that puts the hand nearest the ear, made on the first figure and reused."""
+    global _PHONE
+    human = model.humanoid
+    upper, lower = human.transform('rightUpperArm'), human.transform('rightLowerArm')
+    if upper is None or lower is None:
+        return
+    base = (tuple(float(v) for v in upper.rotation), tuple(float(v) for v in lower.rotation))
+    if _PHONE is None:
+        head = np.asarray(human.position('head'))
+        axes = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
+        best = (1e9, ((0.0, 1.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0)))
+        for axis_u in axes:
+            for angle_u in np.linspace(-2.8, 2.8, 17):
+                turn_u = (*axis_u, float(angle_u))
+                upper.rotation = _compose(base[0], turn_u)
+                for axis_l in axes:
+                    for angle_l in np.linspace(-2.8, 2.8, 17):
+                        turn_l = (*axis_l, float(angle_l))
+                        lower.rotation = _compose(base[1], turn_l)
+                        hand = np.asarray(human.position('rightHand'))
+                        elbow = np.asarray(human.position('rightLowerArm'))
+                        # the hand at the ear, the elbow tucked in below it
+                        distance = float(np.linalg.norm(hand - (head + (-0.09, 0.0, 0.03))) + 0.6 * np.linalg.norm(elbow - (head + (-0.19, -0.27, 0.0))))
+                        if distance < best[0]:
+                            best = (distance, (turn_u, turn_l))
+        _PHONE = best[1]
+    _pose_with(model, {upper: _PHONE[0], lower: _PHONE[1]})
+
+
+def _quaternion(turn: tuple[float, ...]) -> np.ndarray:
+    axis = np.asarray(turn[:3], 'd')
+    axis = axis / max(float(np.linalg.norm(axis)), 1e-12)
+    half = float(turn[3]) / 2.0
+    return np.array([*(axis * math.sin(half)), math.cos(half)])
+
+
+def _product(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """The quaternion product ``a`` then ``b`` as (x, y, z, w) rows."""
+    av, aw, bv, bw = a[:3], a[3], b[:3], b[3]
+    return np.array([*(aw * bv + bw * av + np.cross(av, bv)), aw * bw - float(np.dot(av, bv))])
+
+
+def _pose_with(model: Any, turns: dict[Any, tuple[float, ...]]) -> None:
+    """Pose the model as its clips say, with each joint node in ``turns`` turned on top, and skin it: the skin reads the mixer's pose arrays, not the nodes."""
+    mixer = model.mixer
+    pose = mixer.pose()
+    weights: dict[int, np.ndarray] = {}
+    for layer in mixer.layers:
+        if layer.weight and layer.tracks:
+            mixer._apply_layer(layer, pose, weights)
+    for node, turn in turns.items():
+        slot = next(i for i, transform in enumerate(mixer.rig.transforms) if transform is node)
+        pose[1][slot] = _product(pose[1][slot], _quaternion(turn))
+    mixer._write(pose, weights)
+    mixer._reskin(pose)
 
 
 def _bounds(model: Any) -> tuple[np.ndarray, np.ndarray]:
@@ -84,9 +137,25 @@ def _character(name: str, pose: str, seed: int) -> Optional[kit.Asset]:
     model = CharacterModel.load(path)
     clip, fraction = CLIPS[pose]
     model.play(clip)
-    model.update(fraction * float(model.clips[clip].duration) + 0.003 * (seed % 7))
+    phase = (fraction + (0.23 * seed if pose == 'walk' else 0.11 * seed)) % 1.0
+    model.update(phase * float(model.clips[clip].duration))
     if pose == 'phone':
-        _turn_bone(model, 'rightUpperArm', (0.0, 0.0, 1.0, 0.0))
+        _hold_to_ear(model)
+    elif pose in ('stand', 'wait', 'walk'):
+        # no two figures hold the same stance: the trunk and head are turned by a different amount each
+        rng = np.random.default_rng(seed + 31)
+        yaw = float(rng.uniform(-0.35, 0.35))
+        turns: dict[Any, tuple[float, ...]] = {}
+        assert model.humanoid is not None
+        for bone, share in (('spine', 0.5), ('chest', 0.5), ('head', 0.9)):
+            node = model.humanoid.transform(bone)
+            if node is not None:
+                turns[node] = (0.0, 1.0, 0.0, yaw * share)
+        if pose != 'walk':
+            hips = model.humanoid.transform('hips')
+            if hips is not None:
+                turns[hips] = (0.0, 0.0, 1.0, float(rng.uniform(-0.06, 0.06)))
+        _pose_with(model, turns)
     asset = kit.Asset()
     holder = basenodes.Transform(rotation=(0.0, 1.0, 0.0, math.pi), children=[model.group])
     asset.children.append(holder)
@@ -190,58 +259,109 @@ def pedestrian(seed: int, pose: str = 'stand', *, clothing: Optional[str] = None
 
 # --- the dog ----------------------------------------------------------------------------------------------------
 
+#: The three breeds' coats: (back colour, belly colour, fur length 0 to 1, ear droop, tail curl).
+DOG_BREEDS = (
+    ((0.30, 0.17, 0.07), (0.55, 0.38, 0.2), 0.0, 1.0, 0.2),      # a short-haired tan dog
+    ((0.07, 0.065, 0.06), (0.2, 0.17, 0.14), 0.15, 0.9, 0.45),    # a black one with a tan belly
+    ((0.42, 0.33, 0.2), (0.7, 0.62, 0.46), 1.0, 0.7, 0.9),        # a shaggy one
+)
+
+
+def _fur_material(back: tuple[float, float, float], length: float, seed: int, belly: bool) -> Any:
+    from OpenGLContext.scenegraph import surfaces  # noqa: PLC0415 only the fur maps need it
+    fibre = textures.fbm2(256, int(120 - 60 * length), 8, seed, 3)
+    patch = textures.fbm2(256, 4, 4, seed + 1, 3)
+    shade = (0.65 + 0.55 * fibre) * (0.9 + 0.2 * patch)
+    base = np.asarray(back)[None, None, :] * shade[..., None]
+    height = fibre * (1.0 + 2.0 * length)
+    material = materials._textured(surfaces.Maps(np.clip(base, 0, 1), np.full((256, 256), 0.78 - 0.1 * length), np.zeros((256, 256)), height), relief=2.5 + 2.0 * length)
+    material.sheenColor = tuple(min(1.0, 0.6 * c + 0.3) for c in back)
+    material.sheenRoughness = 0.5
+    return material
+
+
+def _dog_body(spec: tuple[Any, ...], rng: np.random.Generator, builder: kit.Builder, names: tuple[str, str]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The dog's torso, neck and head as one lofted tube along a spine curve: elliptical sections, deep at the chest, tucked at the waist, round at the haunch, narrowing through the neck, skull and muzzle."""
+    back_name, belly_name = names
+    length = spec[2]
+    spine = kit.bezier([(0, 0.42, 0.5), (0, 0.45, 0.15), (0, 0.45, -0.2), (0, 0.56, -0.38), (0, 0.56, -0.52), (0, 0.44, -0.66), (0, 0.4, -0.74)], 48)
+    count = len(spine)
+    t = np.linspace(0.0, 1.0, count)
+    # half width and half height at each station: haunch, waist, chest, neck, skull, muzzle
+    keys_t = [0.0, 0.05, 0.16, 0.34, 0.5, 0.62, 0.7, 0.82, 0.9, 0.97, 1.0]
+    rx = np.interp(t, keys_t, [0.01, 0.1, 0.115, 0.09, 0.105, 0.085, 0.065, 0.07, 0.04, 0.034, 0.01])
+    ry = np.interp(t, keys_t, [0.01, 0.12, 0.13, 0.105, 0.15, 0.1, 0.075, 0.075, 0.045, 0.035, 0.01])
+    rings = []
+    angles = np.linspace(0, 2 * math.pi, 16, endpoint=False)
+    for i in range(count):
+        tangent = spine[min(i + 1, count - 1)] - spine[max(i - 1, 0)]
+        tangent /= np.linalg.norm(tangent)
+        side = np.cross(tangent, (0.0, 1.0, 0.0))
+        side /= np.linalg.norm(side)
+        up = np.cross(side, tangent)
+        # fur length roughens the outline
+        ring = [spine[i] + side * rx[i] * math.cos(a) + up * (ry[i] * math.sin(a) - 0.015 * max(0.0, -math.sin(a))) for a in angles]
+        rings.append(ring)
+    grid = kit.Grid(np.asarray(rings), closed=True, repeat=0.4)
+    belly = np.zeros((count - 1, 16), bool)
+    belly[:, 9:15] = True
+    builder.add(back_name, grid.select(~belly))
+    builder.add(belly_name, grid.select(belly))
+    builder.add(back_name, kit.fan(np.asarray(rings[0]), (0, 0.0, 1.0)), kit.fan(np.asarray(rings[-1]), (0, 0, -1.0)))
+    del length, rng
+    return spine, rx, ry
+
+
 def _dog_template(seed: int) -> kit.Builder:
     rng = np.random.default_rng(seed + 77)
-    coats = [((0.45, 0.3, 0.13), 0.0), ((0.08, 0.07, 0.06), 0.0), ((0.62, 0.55, 0.42), 0.0), ((0.5, 0.32, 0.17), 0.8), ((0.55, 0.52, 0.5), 0.9)]
-    colour, pattern = coats[seed % len(coats)]
-    name = 'fur:%s:%s' % (','.join('%.3f' % c for c in colour), pattern)
-    materials.register(name, lambda: _fur(colour, pattern, seed))
+    spec = DOG_BREEDS[seed % len(DOG_BREEDS)]
+    back, belly, length_fur, droop, curl = spec
+    back_name = 'fur:back:%d' % (seed % 3)
+    belly_name = 'fur:belly:%d' % (seed % 3)
+    materials.register(back_name, lambda: _fur_material(back, length_fur, seed, False))
+    materials.register(belly_name, lambda: _fur_material(belly, length_fur, seed + 5, True))
     builder = kit.Builder('dog')
-    length, height = 0.95, 0.58
-    stations = 18
-    rings = []
-    for i in range(stations):
-        t = i / (stations - 1.0)
-        z = -length / 2 + length * t
-        chest = 0.5 + 0.5 * math.sin(math.pi * min(1.0, 0.15 + 0.8 * t)) ** 0.8
-        width = 0.085 + 0.065 * chest * (1.0 - 0.3 * max(0.0, t - 0.5))
-        up = 0.14 + 0.07 * chest * (1.0 - 0.4 * t)
-        y0 = height - 0.04 - 0.01 * t
-        taper = 1.0 if t > 0.04 and t < 0.96 else 0.5
-        ring = [(width * math.cos(a) * taper, y0 + up * math.sin(a) * taper - 0.04 * max(0.0, -math.sin(a)) - 0.0, z) for a in np.linspace(0, 2 * math.pi, 14, endpoint=False)]
-        rings.append(ring)
-    builder.add(name, kit.loft(np.asarray(rings), True, 0.3, True, caps='fb'))
-    head_down = 0.1 + 0.2 * rng.random()
-    neck = kit.bezier([(0, height + 0.0, -length / 2 + 0.1), (0, height + 0.13, -length / 2 - 0.1), (0, height + 0.12 - head_down, -length / 2 - 0.26)], 8)
-    builder.add(name, kit.tube(neck, np.linspace(0.075, 0.062, len(neck)), 8, 0.3))
-    head_at = neck[-1]
-    builder.add(name, kit.sphere((0.06, 0.06, 0.08), 10), matrix=kit.trs(head_at + (0, 0, -0.03)))
-    builder.add(name, kit.box((0.06, 0.05, 0.14), 0.02, 0.3), matrix=kit.trs(head_at + (0, -0.02, -0.15), (1, 0, 0, 0.12)))
-    builder.add('plastic:#0c0c0e', kit.sphere((0.022, 0.016, 0.02), 6), matrix=kit.trs(head_at + (0, -0.005, -0.225)))
+    spine, rx, ry = _dog_body((0, 0, 0.9), rng, builder, (back_name, belly_name))
+    eye_at = int(0.74 * (len(spine) - 1))
+    ear_at = int(0.62 * (len(spine) - 1))
+    # nose, eyes and ears
+    builder.add('plastic:#09090a', kit.sphere((0.024, 0.02, 0.026), 8), matrix=kit.trs((0.0, 0.405, -0.745)))
     for side in (-1, 1):
-        builder.add('plastic:#080808', kit.sphere(0.011, 6), matrix=kit.trs(head_at + (side * 0.04, 0.025, -0.1)))
-        ear = kit.card_strip(np.array([head_at + (side * 0.045, 0.05, 0.0), head_at + (side * 0.085, 0.03, 0.02), head_at + (side * 0.1, -0.04, 0.04)]), np.array([0.05, 0.07, 0.04]), (0, 1, 0))
-        builder.add(name, ear)
-    tail = kit.bezier([(0, height - 0.05, length / 2 - 0.04), (0, height + 0.06, length / 2 + 0.12), (0, height + 0.02, length / 2 + 0.28)], 8)
-    builder.add(name, kit.tube(tail, np.linspace(0.035, 0.012, len(tail)), 6, 0.3))
-    for sz, zc in ((-1, -length / 2 + 0.14), (1, length / 2 - 0.14)):
+        eye = spine[eye_at] + (side * rx[eye_at] * 0.82, ry[eye_at] * 0.35, -0.01)
+        builder.add('plastic:#050505', kit.sphere(0.011, 6), matrix=kit.trs(eye))
+        ear = spine[ear_at] + (side * rx[ear_at] * 0.9, ry[ear_at] * 0.55 - 0.03 * droop, 0.03)
+        flap = kit.sphere((0.012, 0.045, 0.08 + 0.03 * length_fur), 8)
+        builder.add(back_name, flap, matrix=kit.trs(ear + (side * 0.02, -0.035, 0.0), (0, 0, 1, side * (0.25 + 0.5 * droop))) @ kit.trs(rotation=(1, 0, 0, 0.2)))
+    # tail, set high at the haunch and carried in a curve
+    tail = kit.bezier([(0, 0.42, 0.48), (0, 0.5 + 0.1 * curl, 0.62), (0, 0.52 + 0.28 * curl, 0.7 + 0.1 * curl), (0, 0.45 + 0.35 * curl, 0.78)], 10)
+    builder.add(back_name, kit.tube(tail, np.linspace(0.045 + 0.02 * length_fur, 0.014, len(tail)), 7, 0.3))
+    # legs: shoulder and thigh masses, then tapered tubes to the paws with the weight straight down them
+    for z, hind in ((-0.2, False), (0.33, True)):
         for sx in (-1, 1):
-            hip = np.array([sx * 0.07, height - 0.12, zc])
-            knee = hip + (0.0, -0.22, 0.06 * sz)
-            hock = knee + (0.0, -0.18, -0.08 * sz) if sz > 0 else knee + (0.0, -0.18, 0.04)
-            paw = np.array([hock[0], 0.02, hock[2] - (0.02 if sz > 0 else 0.0)])
-            builder.add(name, kit.tube(np.array([hip, knee, hock, paw]), [0.055 if sz > 0 else 0.045, 0.038, 0.026, 0.024], 7, 0.3))
-            builder.add(name, kit.box((0.05, 0.04, 0.09), 0.015, 0.3), matrix=kit.trs(paw + (0, 0.0, -0.015)))
-    builder.add('rubber', kit.tube(kit.bezier([(0.0, height + 0.02, -length / 2 + 0.07), (0.0, height - 0.06, -length / 2 + 0.07)], 4), 0.02, 5, 0.2))
+            top = np.array([sx * 0.085, 0.4, z])
+            joints: list[Any]
+            if hind:
+                joints = [top + (0, 0.0, 0.03), top + (0.0, -0.14, 0.07), top + (0.0, -0.26, 0.1), (top[0], 0.04, top[2] + 0.1)]
+                radii = [0.075, 0.05, 0.03, 0.024]
+            else:
+                joints = [top, top + (0.0, -0.16, 0.0), top + (0.0, -0.3, 0.0), (top[0], 0.04, z)]
+                radii = [0.06, 0.04, 0.03, 0.025]
+            builder.add(back_name, kit.tube(np.array(joints), radii, 8, 0.3))
+            builder.add(back_name, kit.sphere((0.07, 0.11, 0.1) if hind else (0.06, 0.1, 0.09), 10), matrix=kit.trs(top + (sx * 0.0, -0.02, 0.0)))
+            builder.add(belly_name, kit.sphere((0.035, 0.02, 0.05), 8), matrix=kit.trs((joints[-1][0], 0.02, joints[-1][2] - 0.02)))
+            builder.add('rubber', kit.sphere((0.012, 0.008, 0.012), 4), matrix=kit.trs((joints[-1][0], 0.012, joints[-1][2] - 0.07)))
+    builder.add('plastic:#8a1c1c', kit.tube(kit.bezier([(-0.075, 0.5, -0.38), (0.0, 0.47, -0.4), (0.075, 0.5, -0.38)], 6), 0.012, 5, 0.2))
     return builder
 
 
 def dog(seed: int = 0) -> kit.Asset:
-    """A dog standing, nose toward -Z, about 0.9 m long and 0.6 m at the shoulder: a lofted body, a bent neck, a head with ears, four jointed legs and a tail.
+    """A dog standing, nose toward -Z, about 1.4 m from nose to tail and 0.5 m at the shoulder.
 
-    The coat is one of five (tan, black, cream, brindle, grey patched) chosen by ``seed``.
+    ``seed`` chooses one of three: a short-haired tan dog, a black one with a tan belly and a shaggy one.  The body, neck and head are
+    one lofted tube along the spine with a chest, a waist and a haunch; ears hang, the tail is carried in a curve, the legs take the weight
+    straight down, and the coat is a fur material with a darker back and lighter belly, a fine strand normal map and a soft sheen.
     """
-    return kit.cached(('dog', seed % 5, seed), lambda: _dog_template(seed)).instance()
+    return kit.cached(('dog', seed % 3, seed), lambda: _dog_template(seed)).instance()
 
 
 # --- a person on a vehicle -------------------------------------------------------------------------------------

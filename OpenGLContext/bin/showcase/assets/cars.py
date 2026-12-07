@@ -64,16 +64,16 @@ KINDS: dict[str, CarSpec] = {
     'suv': CarSpec(4.9, 2.0, 2.95, 0.37, 0.25, 0.22, 1.08,
                    ((0.0, 0.8), (0.03, 1.0), (0.1, 1.1), (0.27, 1.14), (0.3, 1.15), (0.44, 1.72), (0.5, 1.78), (0.9, 1.78), (0.93, 1.74), (0.98, 1.45), (1.0, 1.1)),
                    (0.3, 0.44), (0.92, 0.985), ((0.47, 0.6), (0.62, 0.72), (0.74, 0.88)), tumblehome=0.2, axles=(0.2, 0.8),
-                   bumper_height=0.52, lamp='wrap', spoke_count=6, seats=(0.5, 0.66, 0.8)),
+                   bumper_height=0.52, lamp='wrap', spoke_count=6, seats=(0.5, 0.66, 0.8), paint_flake=0.5),
     'pickup': CarSpec(5.4, 2.02, 3.3, 0.38, 0.26, 0.25, 1.1,
                       ((0.0, 0.8), (0.03, 1.0), (0.1, 1.1), (0.28, 1.15), (0.31, 1.16), (0.4, 1.78), (0.45, 1.84), (0.6, 1.84), (0.625, 1.7), (0.65, 1.16),
                        (0.97, 1.16), (1.0, 1.1)),
                       (0.31, 0.4), (0.62, 0.628), ((0.455, 0.54), (0.555, 0.61)), tumblehome=0.17, axles=(0.2, 0.8), bed=(0.65, 0.985),
-                      bumper_height=0.55, lamp='wrap', spoke_count=6, seats=(0.5,)),
+                      bumper_height=0.55, lamp='wrap', spoke_count=6, seats=(0.5,), paint_flake=0.5),
     'sedan': CarSpec(4.7, 1.82, 2.8, 0.33, 0.215, 0.15, 0.95,
                      ((0.0, 0.7), (0.03, 0.86), (0.1, 0.96), (0.27, 1.0), (0.3, 1.01), (0.43, 1.4), (0.5, 1.47), (0.61, 1.46), (0.74, 1.04), (0.78, 1.0),
                       (0.96, 1.0), (1.0, 0.92)),
-                     (0.3, 0.45), (0.62, 0.77), ((0.48, 0.6), (0.62, 0.71)), tumblehome=0.2, axles=(0.19, 0.78), bumper_height=0.44, lamp='wrap', spoke_count=5),
+                     (0.3, 0.45), (0.62, 0.77), ((0.48, 0.6), (0.62, 0.71)), tumblehome=0.2, axles=(0.19, 0.78), bumper_height=0.44, lamp='wrap', spoke_count=5, paint_flake=0.5),
     'police': CarSpec(5.0, 1.92, 2.95, 0.34, 0.235, 0.17, 0.98,
                       ((0.0, 0.72), (0.03, 0.88), (0.1, 0.99), (0.27, 1.03), (0.3, 1.04), (0.43, 1.42), (0.5, 1.5), (0.62, 1.49), (0.74, 1.06), (0.78, 1.02),
                        (0.96, 1.02), (1.0, 0.95)),
@@ -81,7 +81,8 @@ KINDS: dict[str, CarSpec] = {
                       spoke_count=5),
 }
 
-HALF = 13          # points in half a ring: underside centre, up the side, to the roof's centre
+#: Points in half a ring: the thirteen the section is described by, with a smooth point between each pair; half-ring point 2k is described point k.
+HALF = 25
 
 
 # --- the body ---------------------------------------------------------------------------------------------------
@@ -108,16 +109,19 @@ class _Body:
         count = len(self.z)
         fractions = (self.z - self.z_nose) / length
         keys = np.asarray(spec.top)
-        dense = np.interp(fractions, keys[:, 0], keys[:, 1])
-        spread = max(1, int(0.07 * count))
-        self.top = _smooth(dense, spread)
+        # the profile is smoothed over distance on an even grid, then read at the stations, so the stations' uneven spacing cannot show in it
+        grid_f = np.linspace(0.0, 1.0, 600)
+        spread = max(1, int(0.012 * 600))
+        grid_top = _smooth(np.interp(grid_f, keys[:, 0], keys[:, 1]), spread)
+        self.top = np.interp(fractions, grid_f, grid_top)
         self.fractions = fractions
         self.belt = np.full(count, spec.belt) + 0.0 * fractions
         # the belt rises a little over the cabin and falls toward the nose and tail
         self.belt += 0.02 * np.sin(math.pi * np.clip((fractions - 0.2) / 0.7, 0, 1))
         roof = float(keys[:, 1].max())
         self.cabin = np.clip((self.top - self.belt - 0.08) / max(roof - spec.belt - 0.08, 1e-3), 0.0, 1.0)
-        self.cabin = _smooth(self.cabin, max(1, int(0.015 * count)))
+        grid_cabin = _smooth(np.clip((grid_top - spec.belt - 0.08) / max(roof - spec.belt - 0.08, 1e-3), 0.0, 1.0), 6)
+        self.cabin = np.interp(fractions, grid_f, grid_cabin)
         plan = np.interp(fractions, [0.0, 0.035, 0.08, 0.2, 0.8, 0.93, 0.97, 1.0], [0.84, 0.92, 0.97, 1.0, 1.0, 0.985, 0.95, 0.86])
         self.half_width = spec.width / 2.0 * plan
         for wz in self.wheel_z:
@@ -136,7 +140,7 @@ class _Body:
 
     def _stations(self) -> np.ndarray:
         spec = self.spec
-        base = self.z_nose + np.linspace(0.0, 1.0, 96) ** 1.0 * spec.length
+        base = self.z_nose + np.linspace(0.0, 1.0, 70) * spec.length
         extra = []
         for wz in self.wheel_z:
             theta = np.linspace(-math.pi / 2, math.pi / 2, 21)
@@ -144,7 +148,7 @@ class _Body:
         keys = np.asarray(spec.top)[:, 0] * spec.length + self.z_nose
         dense = []
         for k in keys:
-            dense.append(k + np.linspace(-0.12, 0.12, 7))
+            dense.append(k + np.linspace(-0.1, 0.1, 5))
         z = np.unique(np.round(np.concatenate([base, *extra, *dense]), 5))
         z = z[(z >= self.z_nose) & (z <= self.z_nose + spec.length)]
         return z
@@ -194,7 +198,17 @@ class _Body:
                               (x_belt - 0.1, floor_y + 0.04), (x_belt - 0.3, floor_y + 0.008), (0.0, floor_y)])
             ring[6:] = ring[6:] * (1 - mix) + notch * mix
         right = np.array([(x, y) for x, y in ring])
-        return self._full(right, self.z[i])
+        return self._full(self._refined(right), self.z[i])
+
+    @staticmethod
+    def _refined(points: np.ndarray) -> np.ndarray:
+        """A smooth point between each pair of ``points`` (a cubic through four neighbours), doubling the sections' resolution so the skin curves instead of facets."""
+        padded = np.vstack([2 * points[0] - points[1], points, 2 * points[-1] - points[-2]])
+        middles = (-padded[:-3] + 9 * padded[1:-2] + 9 * padded[2:-1] - padded[3:]) / 16.0
+        refined = np.empty((2 * len(points) - 1, points.shape[1]))
+        refined[0::2] = points
+        refined[1::2] = middles
+        return refined
 
     @staticmethod
     def _full(right: np.ndarray, z: float) -> np.ndarray:
@@ -214,8 +228,8 @@ class _Body:
         half = np.where(j < HALF, j, points - j)           # the point's place in the half ring; the quad j joins point j and j+1
         following = (j + 1) % points
         next_half = np.where(following < HALF, following, points - following)
-        low = np.minimum(half, next_half)
-        high = np.maximum(half, next_half)
+        low = np.minimum(half, next_half) / 2.0
+        high = np.maximum(half, next_half) / 2.0
         mid_f = ((self.fractions[:-1] + self.fractions[1:]) / 2.0)[:, None]
         cab = ((self.cabin[:-1] + self.cabin[1:]) / 2.0)[:, None]
         bed = ((self.bed_mix[:-1] + self.bed_mix[1:]) / 2.0)[:, None]
@@ -267,16 +281,17 @@ def _front_z(body: _Body) -> float:
     return body.z_nose
 
 
-def _surface_point(body: _Body, z: float, point: int) -> np.ndarray:
+def _surface_point(body: _Body, z: float, point: float) -> np.ndarray:
     """The point numbered ``point`` of the right half-ring at ``z``, interpolated between stations."""
     i = int(np.clip(np.searchsorted(body.z, z) - 1, 0, len(body.z) - 2))
     t = (z - body.z[i]) / max(body.z[i + 1] - body.z[i], 1e-9)
-    return np.asarray(body.rings[i][point] * (1 - t) + body.rings[i + 1][point] * t)
+    index = int(round(2 * point))
+    return np.asarray(body.rings[i][index] * (1 - t) + body.rings[i + 1][index] * t)
 
 
 def _ring_path(body: _Body, z: float, first: int, last: int, offset: float = 0.004) -> np.ndarray:
     """Points on the right side of the body at ``z`` from half-ring point ``first`` to ``last``, pushed outward a little, for a seam line."""
-    pts = np.array([_surface_point(body, z, p) for p in range(first, last + 1)])
+    pts = np.array([_surface_point(body, z, p) for p in np.arange(first, last + 0.01, 0.5)])
     pts[:, 0] += offset
     return pts
 
@@ -323,7 +338,7 @@ def _build(kind: str, paint: str, seed: int, lights_on: bool, underglow: Optiona
     builder.add('glass.dark', grid.select(glass, -0.012))
     # rubber seals round the glass
     for start, end in grid.edge_between(glass):
-        builder.add('rubber.seal', kit.bar(start, end, 0.009, 4, 0.2, caps=False))
+        builder.add('rubber.seal', kit.bar(start, end, 0.013 if spec.belt > 1.05 else 0.009, 4, 0.2, caps=False))
     # the ends of the skin: a fan over the first and last rings, as the grille panel behind the nose parts and the tail panel
     for end_index, name in ((0, 'front'), (len(body.z) - 1, 'rear')):
         ring = body.rings[end_index]
@@ -347,7 +362,7 @@ def _police_white(body: _Body) -> np.ndarray:
     stations = len(body.z)
     points = 2 * HALF - 2
     j = np.arange(points)
-    half = np.where(j < HALF, j, points - j)
+    half = np.where(j < HALF, j, points - j) / 2.0
     mid_f = ((body.fractions[:-1] + body.fractions[1:]) / 2.0)[:, None]
     return (mid_f > 0.34) & (mid_f < 0.7) & (half >= 3)[None, :] & (half <= 5)[None, :] & np.ones((stations - 1, points), bool)
 
@@ -417,7 +432,7 @@ def _front_end(builder: kit.Builder, spec: CarSpec, body: _Body, lights_on: bool
     builder.add('chrome', kit.box((spec.width * 0.42, 0.018, 0.045), 0.006, 0.4), matrix=kit.trs((0.0, grille_y + 0.11, z - 0.03)))
     builder.add('chrome', kit.box((spec.width * 0.42, 0.018, 0.045), 0.006, 0.4), matrix=kit.trs((0.0, grille_y - 0.11, z - 0.03)))
     _bumper(builder, spec, body, True)
-    lens = 'lens:#fff3d0:%s' % ('7' if lights_on else '0.0')
+    lens = 'lens:#fff3d0:%s' % ('4' if lights_on else '0.0')
     lamp_y = grille_y + 0.02
     for side in (-1, 1):
         if spec.lamp == 'quad':
@@ -501,7 +516,7 @@ def _wheels(builder: kit.Builder, spec: CarSpec, body: _Body) -> None:
         for name_x, sign in (('left', -1), ('right', 1)):
             name = 'wheel.%s.%s' % (name_z, name_x)
             part = builder.child(name, (sign * track, spec.wheel_radius, wz))
-            wheels.wheel(part, spec.wheel_radius, spec.wheel_width, spec.wheel_radius * 0.66, spec.spoke_count, 44, side=sign)
+            wheels.wheel(part, spec.wheel_radius, spec.wheel_width, spec.wheel_radius * 0.66, spec.spoke_count, 36, side=sign)
             builder.wheel_names.append(name)
 
 

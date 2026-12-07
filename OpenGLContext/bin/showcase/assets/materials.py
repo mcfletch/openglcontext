@@ -157,7 +157,7 @@ def car_paint(colour: tuple[float, float, float], flake: float = 0.0) -> Physica
     """Clear-coated automotive enamel of a linear ``colour``; ``flake`` above 0 adds metallic flake."""
     seed = int(sum(colour) * 1000) % 1000
     maps = textures.orange_peel_maps(256, colour, flake, seed)
-    return _textured(maps, relief=0.2, metallic=0.0, clearcoat=1.0, clearcoatRoughness=0.04)
+    return _textured(maps, relief=0.2, clearcoat=1.0, clearcoatRoughness=0.03)
 
 
 def enamel(colour: tuple[float, float, float], wear: float = 0.5) -> PhysicalMaterial:
@@ -245,7 +245,7 @@ def _rim_alloy() -> PhysicalMaterial:
 
 
 def _glass_dark() -> PhysicalMaterial:
-    return PhysicalMaterial(baseColor=(0.012, 0.018, 0.024), metallic=0.0, roughness=0.03, transparency=0.62)
+    return PhysicalMaterial(baseColor=(0.004, 0.007, 0.011), metallic=0.0, roughness=0.02, transparency=0.55)
 
 
 def _glass_clear() -> PhysicalMaterial:

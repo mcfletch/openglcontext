@@ -6,7 +6,7 @@ import math
 import numpy as np
 from PIL import Image, ImageDraw
 
-from OpenGLContext.bin.showcase.assets import kit, materials
+from OpenGLContext.bin.showcase.assets import kit, materials, signs
 
 __all__ = ['shop_window']
 
@@ -72,22 +72,23 @@ def shop_window(width: float = 4.0, height: float = 2.6, lit: bool = True) -> ki
             builder.add('plastic:#c8c4b8', kit.box((0.05, ceiling, depth), 0.0, 0.8, faces='xX'), matrix=kit.trs((sx * (opening / 2 + 0.05), ceiling / 2.0, depth / 2)))
         builder.add('plastic:#d8d4ca', kit.box((width - 2 * pier + 0.1, 0.05, depth), 0.0, 0.8, faces='yY'), matrix=kit.trs((0, ceiling, depth / 2)))
         # shelves of goods along the back and one side, and a counter with a till
-        builder.add('shelf.goods', kit.quad(opening - 0.2, 1.9), matrix=kit.trs((0, 1.05, depth - 0.03), (0, 1, 0, math.pi)))
+        builder.add('shelf.goods', kit.quad(opening - 0.2, 1.9), matrix=kit.trs((0, 1.05, depth - 0.03)))
         builder.add('steel.brushed', kit.box((opening - 0.2, 0.05, 0.4), 0.01, 0.3), matrix=kit.trs((0, 1.98, depth - 0.2)))
         builder.add('enamel:#e8e4d8:0.3', kit.box((1.6, 0.95, 0.6), 0.02, 0.3), matrix=kit.trs((opening / 2 - 1.0, 0.475, 1.9)))
         builder.add('wood.bench', kit.box((1.7, 0.05, 0.7), 0.01, 0.3), matrix=kit.trs((opening / 2 - 1.0, 0.975, 1.9)))
         builder.add('plastic:#2a2d31', kit.box((0.35, 0.28, 0.3), 0.03, 0.3), matrix=kit.trs((opening / 2 - 1.5, 1.16, 1.9)))
         builder.add('screen.keypad', kit.quad(0.14, 0.2), matrix=kit.trs((opening / 2 - 1.5, 1.2, 1.75), (0, 1, 0, math.pi * 0 )) @ kit.trs(rotation=(1, 0, 0, 0.5)))
         for sx in (-1, 1):
-            builder.add('shelf.goods', kit.quad(depth * 0.6, 1.7), matrix=kit.trs((sx * (opening / 2 - 0.02), 1.0, depth * 0.45), (0, 1, 0, -sx * math.pi / 2)))
+            builder.add('shelf.goods', kit.quad(depth * 0.6, 1.7), matrix=kit.trs((sx * (opening / 2 - 0.02), 1.0, depth * 0.45), (0, 1, 0, sx * math.pi / 2)))
         tube = 'emit:#f4f8ff:%s' % ('3.5' if lit else '0.0')
         for k in range(3):
             builder.add(tube, kit.box((opening * 0.7, 0.02, 0.14), 0.0, 0.3), matrix=kit.trs((0, ceiling - 0.03, 0.8 + k * 0.9)))
             builder.add('steel.brushed', kit.box((opening * 0.72, 0.03, 0.2), 0.005, 0.3), matrix=kit.trs((0, ceiling - 0.012, 0.8 + k * 0.9)))
         sign = 'neon:#33e0ff:%s' % ('9' if lit else '0.0')
-        for x0 in (-0.42, -0.14, 0.14, 0.42):
-            ring = [(x0 + 0.09 * math.cos(a), 1.9 + 0.12 * math.sin(a), 0.5) for a in np.linspace(0, 2 * math.pi, 14)]
-            builder.add(sign, kit.tube(ring, 0.008, 5, 0.2, caps=False))
+        paths, line = signs.glyph_paths('OPEN', 0.2)
+        for outline in paths:
+            points = [(line / 2.0 - float(x), 1.75 + float(y), 0.5) for x, y in outline]
+            builder.add(sign, kit.tube(np.asarray(points + [points[0]]), 0.005, 5, 0.2, caps=False))
         if lit:
             builder.light('PointLight', 'interior', location=(0.0, ceiling - 0.3, 1.2), color=(0.95, 0.97, 1.0), intensity=9.0, radius=9.0, attenuation=(0.0, 0.0, 1.0))
         return builder
