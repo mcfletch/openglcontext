@@ -30,7 +30,7 @@ from typing import Any, ClassVar, Optional
 from OpenGLContext import renderoptions
 from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 from OpenGLContext.renderapi.webgpu.surface import WgpuSurface, canvas_context, release_canvas
-from OpenGLContext.windowsystem import webgpupresent
+from OpenGLContext.windowsystem import pixelsize, webgpupresent
 from OpenGLContext.windowsystem.base import SharedContext, wantsVSync
 from OpenGLContext.windowsystem.glfw import GLFWWindowSystem
 from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, WebGPUTargets
@@ -78,6 +78,8 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
             monitor = glfw.get_primary_monitor() or None
             if monitor is not None:
                 width, height = self.fillMonitor(monitor)
+        if monitor is None and definition.sizeInPixels:
+            width, height = pixelsize.toolkit_size((width, height), pixelsize.monitor_scale(glfw))
         glfw.default_window_hints()
         for hint, value in window_hints():
             glfw.window_hint(hint, value)
@@ -87,6 +89,8 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
             glfw.terminate()
             raise RuntimeError('Failed to create a GLFW window')
         self.window = window
+        if monitor is None and definition.sizeInPixels:
+            pixelsize.fit(glfw, window, [max(1, int(value)) for value in definition.size])
         try:
             self.canvas = self.canvasFactory(webgpupresent.present_info(glfw, window))
             self.makeDevice(definition.webgpuAdapter)

@@ -159,8 +159,8 @@ class ViewerOptions:
     #: The graphics API to draw with: ``gl``, ``gles`` or ``webgpu``.  None is
     #: ``OPENGLCONTEXT_API``, and desktop OpenGL where that is unset.
     api: Optional[str] = None
-    #: Window size as ``(width, height)``.  None is :data:`WINDOW_SIZE` for
-    #: an interactive viewer and the backend's default for a capture.
+    #: The framebuffer's size in pixels as ``(width, height)``, whatever the display's scale.  None is :data:`WINDOW_SIZE`
+    #: in the toolkit's units for an interactive viewer and the backend's default for a capture.
     size: Optional[tuple[int, int]] = None
     #: Fill the screen.  None fills it unless :attr:`size` names a window,
     #: with ``OPENGLCONTEXT_FULLSCREEN`` pinning that default.  A hidden
@@ -203,7 +203,8 @@ class ViewerOptions:
         if fullscreen is None:
             fullscreen = renderoptions.env_flag(
                 'OPENGLCONTEXT_FULLSCREEN', self.size is None)
-        return {'size': self.size or WINDOW_SIZE, 'fullscreen': fullscreen, **named}
+        return {'size': self.size or WINDOW_SIZE, 'sizeInPixels': self.size is not None,
+                'fullscreen': fullscreen, **named}
 
     def replace(self, **named: Any) -> 'ViewerOptions':
         """A copy with ``named`` changed -- for a caller who wants to keep the
