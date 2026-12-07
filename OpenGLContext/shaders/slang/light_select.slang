@@ -138,15 +138,6 @@ void scan_lights(LightWalk walk, float3 p, float3 n, float3 view, float n_dot_v,
     }
 }
 
-void write_none(uint at) {
-    for (uint w = 0u; w < RECORD_WORDS; w++) records[at + w] = 0u;
-    for (uint t = 0u; t < SELECT_TOP; t++) records[at + AT_TOP + t] = NONE;
-    for (uint p = 0u; p < SELECT_PICKS; p++) records[at + AT_PICKS + p] = NONE;
-    records[at + AT_SAMPLED] = NONE;
-    records[at + AT_SAMPLED + 1u] = NONE;
-    records[at + AT_SAMPLED + 4u] = NONE;
-}
-
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void select_lights(uint3 block : SV_DispatchThreadID) {
@@ -156,9 +147,13 @@ void select_lights(uint3 block : SV_DispatchThreadID) {
     // The block stands for the corner of its 2 x 2 pixels, and is counted from the top as the sampled shadows are.
     int half_height = (depth_size().y + 1) / 2;
     int2 pixel = int2(int(block.x), half_height - 1 - int(block.y)) * 2;
-    write_none(at);
     float depth = depth_at(pixel);
-    if (depth >= 1.0) return;
+    if (depth >= 1.0) {
+        // A block with no surface has no eye distance, which the lit surface takes for a record to leave out, and no sampled light.
+        records[at + AT_REST + 3u] = 0u;
+        records[at + AT_SAMPLED + 6u] = 0u;
+        return;
+    }
     float3 p = view_position(select_view.inverse_projection, (float2(pixel) + 0.5) * select_view.sizes.xy, depth);
     float3 view = -normalize(p);
     float3 n = geometric_normal(select_view.inverse_projection, select_view.sizes.xy, pixel, p, view);
@@ -184,8 +179,11 @@ void select_lights(uint3 block : SV_DispatchThreadID) {
     if (selecting) {
         // The top lights leave the rest's irradiance, which is what the lit surface adds as diffuse light without shading each.
         for (uint t = 0u; t < SELECT_TOP; t++) {
-            if (selection.top_weight[t] <= 0.0) continue;
             uint i = selection.top_index[t];
+            if (selection.top_weight[t] <= 0.0) {
+                records[at + AT_TOP + t] = NONE;
+                continue;
+            }
             Light light = view_light(i);
             float3 toward;
             float attenuation = light_attenuation(light, p, toward);
@@ -200,30 +198,37 @@ void select_lights(uint3 block : SV_DispatchThreadID) {
             records[at + AT_TOP + t] = i;
         }
         for (uint q = 0u; q < SELECT_PICKS; q++) {
-            if (selection.pick_weight[q] <= 0.0) continue;
-            records[at + AT_PICKS + q] = selection.pick_index[q];
-            records[at + AT_PICKS + SELECT_PICKS + q] = asuint(selection.rest / (float(SELECT_PICKS) * selection.pick_weight[q]));
+            bool held = selection.pick_weight[q] > 0.0;
+            records[at + AT_PICKS + q] = held ? selection.pick_index[q] : NONE;
+            records[at + AT_PICKS + SELECT_PICKS + q] = held ? asuint(selection.rest / (float(SELECT_PICKS) * selection.pick_weight[q])) : 0u;
         }
         rest = max(rest, float3(0.0));
         rest_sampled = max(rest_sampled, float3(0.0));
         rest_back = max(rest_back, float3(0.0));
         rest_back_sampled = max(rest_back_sampled, float3(0.0));
     }
-    records[at + AT_REST] = asuint(rest.x);
-    records[at + AT_REST + 1u] = asuint(rest.y);
-    records[at + AT_REST + 2u] = asuint(rest.z);
-    records[at + AT_REST + 3u] = asuint(-p.z);
-    records[at + AT_REST_SAMPLED] = asuint(rest_sampled.x);
-    records[at + AT_REST_SAMPLED + 1u] = asuint(rest_sampled.y);
-    records[at + AT_REST_SAMPLED + 2u] = asuint(rest_sampled.z);
-    records[at + AT_REST_BACK] = asuint(rest_back.x);
-    records[at + AT_REST_BACK + 1u] = asuint(rest_back.y);
-    records[at + AT_REST_BACK + 2u] = asuint(rest_back.z);
-    records[at + AT_REST_BACK_SAMPLED] = asuint(rest_back_sampled.x);
-    records[at + AT_REST_BACK_SAMPLED + 1u] = asuint(rest_back_sampled.y);
-    records[at + AT_REST_BACK_SAMPLED + 2u] = asuint(rest_back_sampled.z);
+    if (selecting) {
+        records[at + AT_REST] = asuint(rest.x);
+        records[at + AT_REST + 1u] = asuint(rest.y);
+        records[at + AT_REST + 2u] = asuint(rest.z);
+        records[at + AT_REST + 3u] = asuint(-p.z);
+        records[at + AT_REST_SAMPLED] = asuint(rest_sampled.x);
+        records[at + AT_REST_SAMPLED + 1u] = asuint(rest_sampled.y);
+        records[at + AT_REST_SAMPLED + 2u] = asuint(rest_sampled.z);
+        records[at + AT_REST_BACK] = asuint(rest_back.x);
+        records[at + AT_REST_BACK + 1u] = asuint(rest_back.y);
+        records[at + AT_REST_BACK + 2u] = asuint(rest_back.z);
+        records[at + AT_REST_BACK_SAMPLED] = asuint(rest_back_sampled.x);
+        records[at + AT_REST_BACK_SAMPLED + 1u] = asuint(rest_back_sampled.y);
+        records[at + AT_REST_BACK_SAMPLED + 2u] = asuint(rest_back_sampled.z);
+    } else {
+        // A block of a tile that is not selected from is left out of the lit surface's average of the blocks about it.
+        records[at + AT_REST + 3u] = 0u;
+    }
     uint s = at + AT_SAMPLED;
-    if (sampled.total > 0.0) {
+    if (sampled.total <= 0.0) {
+        records[s + 6u] = 0u;
+    } else {
         records[s] = sampled.top_weight[0] > 0.0 ? sampled.top_index[0] : NONE;
         records[s + 1u] = sampled.top_weight[1] > 0.0 ? sampled.top_index[1] : NONE;
         records[s + 2u] = asuint(sampled.top_weight[0]);
