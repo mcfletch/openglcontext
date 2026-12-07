@@ -83,7 +83,8 @@ def block(projection: np.ndarray, eye_to_previous: np.ndarray, size: tuple[int, 
 class WebGPUHiZ:
     """The nearest-depth pyramid of one view's depth, rebuilt each frame (:class:`~OpenGLContext.passes.hiz.HiZ`).
 
-    The texture is half the depth's size and level 0 is the 2 x 2 minimum of the depth.
+    The texture is half the depth's size and level 0 is the 2 x 2 minimum of the depth.  A frame whose passes read no level above 0 has
+    the one level made (:meth:`build`); the levels above it are made when a pass asks for them (:meth:`complete`).
     """
 
     def __init__(self, device: Device) -> None:
@@ -92,6 +93,8 @@ class WebGPUHiZ:
         self._reduce = self._pipeline('hiz_reduce', BindingLayout(1, COLOUR, ShaderStages.FRAGMENT))
         self._texture: Optional[Texture] = None
         self._groups: dict[tuple[object, ...], BindGroup] = {}
+        #: The levels the last :meth:`build` made.
+        self._made = 0
 
     def _pipeline(self, entry: str, binding: BindingLayout) -> Pipeline:
         return self._device.create_pipeline(pipelines.description(
@@ -108,8 +111,8 @@ class WebGPUHiZ:
         """The pyramid as last built, or None before it is."""
         return self._texture
 
-    def build(self, frame: Frame, depth: Texture) -> Texture:
-        """Record the pyramid of ``depth``; the texture, valid until the next call."""
+    def build(self, frame: Frame, depth: Texture, full: bool = True) -> Texture:
+        """Record the pyramid of ``depth``, its first level alone where ``full`` is false; the texture, valid until the next call."""
         size = (max(1, depth.width // 2), max(1, depth.height // 2))
         texture = self._texture
         if texture is None or (texture.width, texture.height) != size:
@@ -117,7 +120,18 @@ class WebGPUHiZ:
                 *size, TextureFormat.R32_FLOAT, TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC,
                 mip_levels=level_count(depth.width, depth.height))
             self._groups.clear()
-        for level in range(texture.mip_levels):
+        self._made = 0
+        self._record(frame, depth, texture, 1 if not full else texture.mip_levels)
+        return texture
+
+    def complete(self, frame: Frame, depth: Texture) -> None:
+        """Record the levels above those :meth:`build` made of ``depth``'s pyramid, in the frame that built it."""
+        texture = self._texture
+        if texture is not None:
+            self._record(frame, depth, texture, texture.mip_levels)
+
+    def _record(self, frame: Frame, depth: Texture, texture: Texture, until: int) -> None:
+        for level in range(self._made, until):
             pipeline = self._base if level == 0 else self._reduce
             key: tuple[object, ...] = (level, depth if level == 0 else None)
             group = self._groups.get(key)
@@ -128,11 +142,12 @@ class WebGPUHiZ:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, group)
                 encoder.draw(3)
-        return texture
+        self._made = max(self._made, until)
 
     def release(self) -> None:
         """Give back the pyramid; the next :meth:`build` makes it again."""
         self._texture = None
+        self._made = 0
         self._groups.clear()
 
 
@@ -149,12 +164,18 @@ class HiZPair:
         self._depth: Optional[Texture] = None
         self._result: tuple[Texture, Optional[Texture], int] = (cast(Texture, None), None, 0)
 
-    def step(self, frame: Frame, depth: Texture) -> tuple[Texture, Optional[Texture], int]:
-        """The pyramid of ``depth``, built in ``frame`` where it was not yet, the pyramid of the frame before (None where there was none), and the levels of the first."""
+    def step(self, frame: Frame, depth: Texture, full: bool = True) -> tuple[Texture, Optional[Texture], int]:
+        """The pyramid of ``depth``, built in ``frame`` where it was not yet, the pyramid of the frame before (None where there was none), and the levels of the first.
+
+        A pass that reads no level above the first asks with ``full`` false; the levels are then made for the next that asks for them.  The pyramid of the frame
+        before is read at its first level alone.
+        """
         if self._frame() is frame and self._depth is depth:
+            if full:
+                self._hizs[1 - self._index].complete(frame, depth)
             return self._result
         current = self._hizs[self._index]
-        pyramid = current.build(frame, depth)
+        pyramid = current.build(frame, depth, full)
         self._result = (pyramid, self._hizs[1 - self._index].texture, current.levels)
         self._index = 1 - self._index
         self._frame, self._depth = weakref.ref(frame), depth
@@ -229,7 +250,7 @@ class WebGPUReflections:
         """
         size = gbuffer.size
         self._fit(size)
-        pyramid, earlier, levels = self._hiz.step(frame, depth)
+        pyramid, earlier, levels = self._hiz.step(frame, depth, traced_frame is None)
         found = self.history.eye_to_previous(model_view)
         usable = found is not None and self.history.texture is not None
         traced = self._textures['traced']

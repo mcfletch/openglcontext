@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import operator
 from collections.abc import Sequence
-from itertools import compress
+from itertools import chain, compress
 from typing import Any, Optional
 
 import numpy as np
@@ -201,7 +201,7 @@ class CrowdGroup:
 class _Table:
     """The groups made from one list of shapes under one stamp."""
 
-    __slots__ = ('bounded', 'groups', 'members', 'paths', 'seen', 'shapes', 'stamp', 'used')
+    __slots__ = ('bounded', 'flat', 'groups', 'members', 'seen', 'stamp', 'used')
 
     def __init__(self, shapes: Sequence[tuple[Any, Any]], groups: list[CrowdGroup], used: int, stamp: Any, seen: int) -> None:
         self.groups = groups
@@ -212,7 +212,8 @@ class _Table:
         #: Whether every figure has bounds, which the frame's projection is trimmed to.
         self.bounded = all(each.bounded for group in groups for each in group.statics)
         self.members: frozenset[Any] = frozenset(shape for each in groups for shape in each.shapes)
-        self.shapes, self.paths = _columns(shapes)
+        #: The shapes and their paths, each pair's two end to end: what a frame's own are compared with by identity.
+        self.flat = _flat(shapes)
 
 
 class CrowdRows:
@@ -265,10 +266,10 @@ class CrowdRows:
         """Whether a table held was made from these ``shapes`` and under ``stamp`` and every figure still wears the picture it was made with; it is then the current one."""
         if not self._tables:
             return False
-        nodes, paths = _columns(shapes)
+        flat = _flat(shapes)
         for at, table in enumerate(self._tables):
-            if (table.stamp == stamp and len(nodes) == len(table.shapes) and all(map(operator.is_, nodes, table.shapes))
-                    and all(map(operator.is_, paths, table.paths)) and all(each.current() for each in table.groups)):
+            if (table.stamp == stamp and len(flat) == len(table.flat) and all(map(operator.is_, flat, table.flat))
+                    and all(each.current() for each in table.groups)):
                 table.seen = self.frame
                 if at:
                     self._tables.insert(0, self._tables.pop(at))
@@ -277,12 +278,9 @@ class CrowdRows:
         return False
 
 
-def _columns(shapes: Sequence[tuple[Any, Any]]) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
-    """The shapes and the paths of ``(shape, path)`` pairs, as two tuples."""
-    if not shapes:
-        return (), ()
-    nodes, paths = zip(*shapes, strict=True)
-    return nodes, paths
+def _flat(shapes: Sequence[tuple[Any, Any]]) -> tuple[Any, ...]:
+    """The shapes and the paths of ``(shape, path)`` pairs, each pair's two end to end."""
+    return tuple(chain.from_iterable(shapes))
 
 
 def stamp_of(*parts: Any) -> tuple[Any, ...]:

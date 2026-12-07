@@ -119,3 +119,76 @@ pub fn record_runs(
     });
     Ok(())
 }
+
+/// One draw of a mesh as Python gives it: the pipeline and its layout, the group at index 1 with its dynamic offsets,
+/// the vertex buffers from slot 0 and the index buffer, the arguments of the indexed draw, and which of the lists of
+/// shared sets the draw reads.
+#[derive(FromPyObject, Clone)]
+pub struct MeshDraw(
+    u64,      // pipeline
+    u64,      // layout
+    u64,      // set
+    Vec<u32>, // dynamic offsets of the set
+    Vec<u64>, // vertex buffers, slot 0 upward
+    u64,      // indices
+    u32,      // index count
+    u32,      // instance count
+    u32,      // first index
+    i32,      // base vertex
+    u32,      // first instance
+    usize,    // the list of shared sets
+);
+
+/// Record `draws` into the command buffer `commands`, which a render pass is open in, each with its own group, vertex
+/// and index buffers, leaving out the binds the draw before it already made.
+///
+/// `shared` are lists of the sets a draw reads besides its own, bound under its layout whenever its pipeline or its
+/// list changes.
+#[pyfunction]
+#[pyo3(signature = (instance, device, commands, shared, draws))]
+pub fn record_meshes(
+    py: Python<'_>,
+    instance: u64,
+    device: u64,
+    commands: u64,
+    shared: Vec<Vec<Shared>>,
+    draws: Vec<MeshDraw>,
+) -> PyResult<()> {
+    let table = loaded(instance, device)?;
+    py.allow_threads(|| unsafe {
+        let device = &table.device;
+        let commands = vk::CommandBuffer::from_raw(commands);
+        let (mut pipeline, mut list, mut indices) = (0u64, usize::MAX, 0u64);
+        let mut vertices: &[u64] = &[];
+        for draw in &draws {
+            let layout = vk::PipelineLayout::from_raw(draw.1);
+            if draw.0 != pipeline || draw.11 != list {
+                if draw.0 != pipeline {
+                    pipeline = draw.0;
+                    device.cmd_bind_pipeline(commands, vk::PipelineBindPoint::GRAPHICS, vk::Pipeline::from_raw(pipeline));
+                }
+                list = draw.11;
+                if let Some(sets) = shared.get(list) {
+                    for (index, set, offsets) in sets {
+                        device.cmd_bind_descriptor_sets(
+                            commands, vk::PipelineBindPoint::GRAPHICS, layout, *index, &[vk::DescriptorSet::from_raw(*set)], offsets);
+                    }
+                }
+            }
+            device.cmd_bind_descriptor_sets(
+                commands, vk::PipelineBindPoint::GRAPHICS, layout, 1, &[vk::DescriptorSet::from_raw(draw.2)], &draw.3);
+            if draw.4.as_slice() != vertices {
+                vertices = draw.4.as_slice();
+                let buffers: Vec<vk::Buffer> = vertices.iter().map(|each| vk::Buffer::from_raw(*each)).collect();
+                let offsets = vec![0u64; buffers.len()];
+                device.cmd_bind_vertex_buffers(commands, 0, &buffers, &offsets);
+            }
+            if draw.5 != indices {
+                indices = draw.5;
+                device.cmd_bind_index_buffer(commands, vk::Buffer::from_raw(indices), 0, vk::IndexType::UINT32);
+            }
+            device.cmd_draw_indexed(commands, draw.6, draw.7, draw.8, draw.9, draw.10);
+        }
+    });
+    Ok(())
+}
