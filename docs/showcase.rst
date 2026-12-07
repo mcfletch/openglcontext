@@ -643,9 +643,9 @@ crown that light is green and dim, because the leaves above stop most of what th
 
 Without the bounce light the environment's flat light stands in for it, and a flat light does not know about the crown: the canopy's underside is as bright as the open lawn.
 Drawn at 1920 by 1080 in the three views of the figure with the exposure of the command, the picture with the bounce light differs from the reference path trace
-(``--reference 6 --gi-rays 4``) by a mean of 5.0, 2.3 and 5.5 levels of 255 (the walk, the canopy and the rise), the picture with the traced shadows and the flat ambient
-light by 53.2, 64.2 and 44.9, and the picture of the shadow maps and the flat light, which is what a frame draws with no rays and no bounce light, by 58.4, 69.8 and 49.3. The frames' means with the bounce light are 78.9, 87.4 and 86.6, in the
-reference 83.2, 88.7 and 91.6, and with the flat light 137.0, 153.5 and 135.4: the bounce light is darker than the flat light by about 40 per cent over the frame, and by more under the crowns. ``tests/unit/test_showcase_garden.py`` holds both: on a device with ray
+(``--reference 6 --gi-rays 4``) by a mean of 5.0, 2.3 and 5.6 levels of 255 (the walk, the canopy and the rise), the picture with the traced shadows and the flat ambient
+light by 53.2, 64.2 and 45.2, and the picture of the shadow maps and the flat light, which is what a frame draws with no rays and no bounce light, by 58.4, 69.8 and 51.7. The frames' means with the bounce light are 78.9, 87.4 and 86.5, in the
+reference 83.2, 88.7 and 91.5, and with the flat light 137.0, 153.5 and 138.2: the bounce light is darker than the flat light by about 40 per cent over the frame, and by more under the crowns. ``tests/unit/test_showcase_garden.py`` holds both: on a device with ray
 tracing the traced bounce light is within 8 levels of the reference in all three views at 256 by 144 and the flat light is at least three times as far, and the ground under
 the trees has a standard deviation over 25 levels with a fifth of its pixels in shade and a tenth in sun, which the same view without shadows does not show.
 
