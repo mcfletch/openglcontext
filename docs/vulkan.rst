@@ -532,7 +532,7 @@ off separate into layers: the nearer darker and crisper, the farther lighter and
 .. figure:: images/vulkan-aerial-perspective.jpg
    :alt: Two stills of a petrol station at dusk with a skyline of towers behind it: on the left the towers are dark and alike, on the right the farther ones are lighter and pinker
 
-   The skyline of ``oglc-showcase`` with ``aerialPerspective`` 0 (left) and 1 (right): the towers at 100 to 700 metres separate into layers.
+   A city skyline at dusk behind a petrol station, with ``aerialPerspective`` 0 (left) and 1 (right): the towers at 100 to 700 metres separate into layers.
 
 ``aerialPerspective`` 0 has the last slice of the grid continue to the surface, as a medium of one density does. The arithmetic is
 :mod:`~OpenGLContext.passes.atmosphere`, whose NumPy functions are the shader's reference (``tests/unit/test_atmosphere.py``) and whose
@@ -603,7 +603,7 @@ timestamp queries.
 The inject pass runs one thread for each cell (901,120 at the default grid) and the apply pass one thread for each pixel of
 the rendered frame, so the grid's cells and the frame's size are what the cost follows.
 
-In the street of ``oglc-showcase`` at 3840 by 2160 from 1080p, the fog's passes take 0.70 ms with neither aerial perspective nor halo lights.
+In a petrol station street at dusk with 436 lights, 16 of which scatter, at 3840 by 2160 from 1080p, the fog's passes take 0.70 ms with neither aerial perspective nor halo lights.
 Aerial perspective adds 0.03 ms: one more read of the integrated grid and a closed-form integral for each pixel past half the range. Eight
 halo lights add 0.35 ms: each pixel takes 8 samples for each of them. With both the passes take 1.07 ms. The four configurations were drawn
 in turn in one run of 520 frames, 30 frames each, so that the card's clock is the same for all four; each figure is the median of its
