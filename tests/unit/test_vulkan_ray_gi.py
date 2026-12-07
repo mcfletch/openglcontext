@@ -17,7 +17,7 @@ from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
 )
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
-from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image  # noqa: E402 after the skip
 
 SIZE = (192, 192)
 WHITE = (0.8, 0.8, 0.8)
@@ -49,7 +49,7 @@ def corner(wall=RED, sun=True, more=()):
 
 
 @pytest.fixture(autouse=True)
-def validating(monkeypatch):
+def validating(monkeypatch, built_at_once):
     monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
 
 
@@ -64,18 +64,23 @@ def opened(children, api='vulkan', **definition):
     return scene_context(children, size=SIZE, api=api, software=True, toneMapping='none', **definition)
 
 
-def settled(context, frames=24):
+#: The most frames a scene is given to build and settle: the engine says when it has (``Context.shapesPreparing`` and ``framesToConverge``), and a
+#: scene that has not by then is a failure and not a wait.
+LIMIT = 3000
+
+
+def settled(context):
+    """The picture of the context once it wants no more frames: its ray scene built, the grain gone and the light of the bounces gathered."""
     if context.windowsystem.device.api == 'vulkan' and not context.windowsystem.device.ray_queries:
         pytest.skip('no ray queries')
-    for _ in range(frames):
-        picture = drawn_image(context)
+    picture = settled_image(context, limit=LIMIT)
     assert not list(getattr(context.windowsystem.device, 'messages', []))
     return picture.astype(float)
 
 
-def drawn(children, api='vulkan', frames=24, **definition):
+def drawn(children, api='vulkan', **definition):
     with opened(children, api, **definition) as context:
-        return settled(context, frames)
+        return settled(context)
 
 
 #: The columns of the back wall beside its corner with the wall at the left, and away from it.
@@ -116,13 +121,13 @@ def test_a_surface_nothing_stands_near_is_lit_as_the_environment_lights_it():
     assert np.abs(traced - plain).max() < 12.0, np.abs(traced - plain).max()
 
 
-def under_the_sky(children, gi, sky, frames=30):
+def under_the_sky(children, gi, sky):
     """The picture of ``children`` where the environment is ``sky``: the analytic studio sky, or a flat fill of 0.3 (``'flat'``)."""
     definition = {'ibl': 'analytic'} if sky == 'analytic' else {'ibl': 'off'}
     with opened(children, rayTracedGI=gi, **definition) as context:
         if sky == 'flat':
             context.gltf_scene_ambient = 0.3
-        return settled(context, frames)
+        return settled(context)
 
 
 @pytest.mark.parametrize('sky', ['analytic', 'flat'])
@@ -175,7 +180,7 @@ def test_a_box_open_to_a_flat_sky_settles_to_its_radiosity(albedo):
     """Each patch of the walls is its albedo times the light of the sky through the opening and of the other patches: with the opening a surface
     of the sky's radiance, the radiosity of the enclosure is what the picture shows, to the exposure of the open sky."""
     side, sky = 3.0, 0.3
-    picture = linear(under_the_sky(open_box(side, albedo), True, 'flat', frames=150)).mean(axis=2)
+    picture = linear(under_the_sky(open_box(side, albedo), True, 'flat')).mean(axis=2)
     centres, normals, faces, step = cube_patches(side, 12)
     open_lid = faces == 2
     radiance = radiosity(centres, normals, step, np.where(open_lid, 0.0, albedo), np.where(open_lid, sky, 0.0))
@@ -218,7 +223,7 @@ def test_the_intensity_scales_the_light():
 
 
 def test_a_settled_picture_has_little_grain():
-    picture = drawn(corner(), frames=60)[44:96, 88:176].mean(axis=2)
+    picture = drawn(corner())[44:96, 88:176].mean(axis=2)
     # The second difference along a row leaves the slope of the light across the wall out.
     grain = np.diff(picture, n=2, axis=1).std()
     assert grain < 1.5, grain
@@ -231,7 +236,7 @@ def test_the_light_follows_what_moves():
     with opened(children) as context:
         before = back_wall(settled(context), NEAR)
         wall.translation = (-40.0, 2.0, 0.0)
-        after = back_wall(settled(context, 40), NEAR)
+        after = back_wall(settled(context), NEAR)
     assert after[0] / after[1] < 0.9 * before[0] / before[1], (before, after)
 
 
@@ -285,7 +290,7 @@ def test_a_surface_whose_vertex_normals_have_no_length_is_lit_by_its_face(traced
     """Normalising a normal of no length makes every term of the surface not a number, which reads as black and, in the G-buffer, spreads."""
     children = [Viewpoint(position=(0.0, 1.0, 3.0), orientation=(0.0, 1.0, 0.0, 0.0)), NavigationInfo(headlight=False),
                 DirectionalLight(direction=(0.0, -0.3, -1.0), intensity=3.0), degenerate_panel()]
-    picture = drawn(children, rayTracedGI=traced, ibl='analytic', frames=6)
+    picture = drawn(children, rayTracedGI=traced, ibl='analytic')
     centre = picture[80:112, 80:112].mean()
     assert centre > 40.0, centre
 
@@ -316,8 +321,8 @@ def furnace(albedo, glow):
 def test_a_closed_box_of_glowing_walls_settles_to_the_light_every_bounce_adds_up_to(albedo):
     """Each wall is its own glow and albedo times what it receives, which is the radiance of the walls: radiance = glow / (1 - albedo)."""
     glow = 0.2
-    plain = linear(drawn(furnace(albedo, glow), rayTracedGI=False, frames=4)[40:150, 40:150].mean())
-    traced = linear(drawn(furnace(albedo, glow), frames=150)[40:150, 40:150].mean())
+    plain = linear(drawn(furnace(albedo, glow), rayTracedGI=False)[40:150, 40:150].mean())
+    traced = linear(drawn(furnace(albedo, glow))[40:150, 40:150].mean())
     expected = glow / (1.0 - albedo)
     assert abs(plain - glow) < 0.1 * glow, plain
     assert 0.89 * expected < traced < 1.07 * expected, (traced, expected)
@@ -384,6 +389,7 @@ def view_of_cube(picture, side, height, field, cells_per_pixel=3):
 
 
 def test_a_box_lit_through_a_hole_settles_to_its_radiosity():
+    """The picture the context settles on, 400 frames after the box is whole, is at 1.04 of the radiosity, and within 12 per cent of it."""
     side, thick, hole, albedo, sun = 4.0, 0.2, 0.5, 0.5, 12.0
 
     def wall(at, size):
@@ -400,7 +406,7 @@ def test_a_box_lit_through_a_hole_settles_to_its_radiosity():
         wall((0, side + thick / 2, -reach), (2 * hole, thick, side + thick - hole)),
         wall((0, side + thick / 2, reach), (2 * hole, thick, side + thick - hole)),
     ]
-    picture = linear(drawn(children, frames=150)).mean(axis=2)
+    picture = linear(drawn(children)).mean(axis=2)
     centres, radiance = radiosity_of_a_lit_box(side, albedo, sun, hole)
     size, reach_of_view = picture.shape[0], math.tan(0.6)
     seen, expected = 0.0, 0.0
@@ -417,13 +423,16 @@ def test_a_box_lit_through_a_hole_settles_to_its_radiosity():
     assert 0.88 < seen / expected < 1.12, seen / expected
 
 
-def test_a_box_with_a_glowing_patch_on_its_floor_settles_to_its_radiosity():
-    """The same box closed, the patch glowing in place of the sun: what the rest of the box receives from it, bounce after bounce, is the radiosity."""
-    side, thick, hole, albedo, glow = 4.0, 0.2, 0.5, 0.5, 6.0
+GLOW_BOX = {'side': 4.0, 'thick': 0.2, 'hole': 0.5, 'albedo': 0.5, 'glow': 6.0}
+
+
+def glowing_box():
+    """A closed box of diffuse walls seen from inside its top, a square patch of its floor glowing."""
+    side, thick, hole, albedo, glow = (GLOW_BOX[name] for name in ('side', 'thick', 'hole', 'albedo', 'glow'))
 
     def wall(at, size):
         return block(at, size, (albedo,) * 3)
-    children = [
+    return [
         Viewpoint(position=(0.0, 3.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2), fieldOfView=1.2), NavigationInfo(headlight=False),
         wall((0, -side - thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
         wall((-side - thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)), wall((side + thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
@@ -431,7 +440,36 @@ def test_a_box_with_a_glowing_patch_on_its_floor_settles_to_its_radiosity():
         wall((0, side + thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
         block((0, -side + 0.01, 0), (2 * hole, 0.02, 2 * hole), (albedo,) * 3, emissive=(1.0, 1.0, 1.0), strength=glow),
     ]
-    picture = linear(drawn(children, frames=300, emissiveLights=False)).mean(axis=2)
+
+
+def test_the_context_wants_frames_until_the_bounce_light_has_gathered():
+    """``framesToConverge`` counts the frames the light of the bounces takes to gather: the walls of a box lit by a glowing patch, in the rows
+    of the picture above and below the patch, are within 10 per cent of their light 200 frames after the context wants no more frames."""
+    walls = np.r_[0:48, 144:192]
+    with opened(glowing_box(), emissiveLights=False) as context:
+        wanted = 0
+        while True:
+            picture = drawn_image(context)
+            if not (context.framesToConverge() or context.shapesPreparing()):
+                break
+            wanted += 1
+        first = linear(picture.astype(float)[walls]).mean()
+        for _ in range(200):
+            picture = drawn_image(context)
+        later = linear(picture.astype(float)[walls]).mean()
+    assert later / first < 1.1, (first, later)
+    assert wanted >= webgpuraygi.BOUNCE_FRAMES, wanted
+
+
+def test_a_box_with_a_glowing_patch_on_its_floor_settles_to_its_radiosity():
+    """The same box closed, the patch glowing in place of the sun: what the rest of the box receives from it, bounce after bounce, is the radiosity.
+
+    The picture is the one the context settles on, 400 frames after the box is whole, at 1.05 of the radiosity.  The light keeps gathering over the
+    next 800 frames to 1.13 of it, which the cells of 1 m of the irradiance cache give in a box of 8 m (``docs/vulkan.rst``), and the bound is
+    the 10 per cent of the picture the context calls settled.
+    """
+    side, hole, albedo, glow = (GLOW_BOX[name] for name in ('side', 'hole', 'albedo', 'glow'))
+    picture = linear(drawn(glowing_box(), emissiveLights=False)).mean(axis=2)
     centres, radiance = radiosity_of_a_lit_box(side, albedo, glow * np.pi / albedo, hole, closed=True)
     size, reach_of_view = picture.shape[0], math.tan(0.6)
     seen, expected = 0.0, 0.0
@@ -456,7 +494,7 @@ def neon_and_wall():
 
 def wall_and_strip(traced, lamps):
     """The mean green of the wall beside the strip, and the brightest green of the picture (the strip itself), with ``emissiveLights`` as ``lamps``."""
-    picture = drawn(neon_and_wall(), rayTracedGI=traced, emissiveLights=lamps, frames=40)
+    picture = drawn(neon_and_wall(), rayTracedGI=traced, emissiveLights=lamps)
     return picture[40:100, 120:160].mean(axis=(0, 1))[1], picture[..., 1].max()
 
 
@@ -492,7 +530,7 @@ def test_a_wall_beside_a_neon_strip_is_as_bright_with_its_lamps_as_with_the_boun
 def grain_beside_a_strip(lamps):
     """The grain of the wall beside a bright neon strip: the deviation of the second difference along a row, in levels, which leaves the slope of the light out."""
     strip = [block((0.0, 1.0, -1.0), (0.4, 1.0, 0.4), (0.0, 0.0, 0.0), emissive=(0.0, 1.0, 0.0), strength=30.0)]
-    picture = drawn(corner(WHITE, sun=False, more=strip), emissiveLights=lamps, frames=60)
+    picture = drawn(corner(WHITE, sun=False, more=strip), emissiveLights=lamps)
     wall = picture[40:100, 100:180].mean(axis=2)
     return np.diff(wall, n=2, axis=1).std(), wall.mean()
 
@@ -524,7 +562,7 @@ def test_a_box_lit_through_a_hole_has_its_radiosity_where_the_cache_lights_every
         wall((0, side + thick / 2, -reach), (2 * hole, thick, side + thick - hole)),
         wall((0, side + thick / 2, reach), (2 * hole, thick, side + thick - hole)),
     ]
-    picture = linear(drawn(children, frames=150, rayTracedGIFar=1.0)).mean(axis=2)
+    picture = linear(drawn(children, rayTracedGIFar=1.0)).mean(axis=2)
     centres, radiance = radiosity_of_a_lit_box(side, albedo, sun, hole)
     seen, expected = 0.0, 0.0
     for row, column, point in view_of_cube(picture, side, 3.0, 1.2):

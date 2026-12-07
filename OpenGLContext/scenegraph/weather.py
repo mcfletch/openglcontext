@@ -20,7 +20,8 @@ The renderer's half is :mod:`OpenGLContext.passes.webgpuweather` and
 from __future__ import annotations
 
 import math
-from typing import Any
+from collections.abc import Iterable
+from typing import Any, Optional
 
 import numpy as np
 from vrml import field, node
@@ -137,7 +138,7 @@ class Weather(nodetypes.Children, node.Node):
         return np.asarray(self.rainColor, np.float32)[:3]
 
 
-def bound_weather(weathers: Any) -> Any:
+def bound_weather(weathers: Iterable[Weather]) -> Optional[Weather]:
     """The first enabled ``Weather`` of ``weathers`` (nodes), or None."""
     for each in weathers:
         if each.enabled:

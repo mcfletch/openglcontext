@@ -1755,10 +1755,10 @@ class _VulkanFrame(Frame):
             if layout != depth.resting:
                 moves.append((depth, depth.resting, layout, 0, depth_layer))
                 deep = (depth, layout)
-            key = ('depth', depth_layer, layout, int(load), int(store), depth_clear)
-            attached = depth.attachments.get(key)
+            depth_key = ('depth', depth_layer, layout, int(load), int(store), depth_clear)
+            attached = depth.attachments.get(depth_key)
             if attached is None:
-                attached = depth.attachments[key] = vk.VkRenderingAttachmentInfo(
+                attached = depth.attachments[depth_key] = vk.VkRenderingAttachmentInfo(
                     imageView=depth.view(vk.VK_IMAGE_VIEW_TYPE_2D, 0, 1, depth_layer, 1), imageLayout=layout,
                     loadOp=load, storeOp=store,
                     clearValue=vk.VkClearValue(depthStencil=vk.VkClearDepthStencilValue(depth_clear, 0)))
