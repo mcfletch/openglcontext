@@ -6420,10 +6420,12 @@ class WebGPUPass:
         key = ('mesh', draw.static, draw.front_face, draw.features, draw.clipped, draw.prepassed, draw.pick, draw.instanced, draw.glass, draw.weighted,
                self.run_flags(), self._weathered, palette)
         found = self._groups.plans.get(key)
-        if found is not None:
-            return cast(MeshPlan, found) if isinstance(found, MeshPlan) else None
-        found = self._groups.plans[key] = self.make_mesh_plan(device, system, draw, palette)
-        return cast(Optional[MeshPlan], found)
+        if isinstance(found, MeshPlan):
+            return found
+        made = self.make_mesh_plan(device, system, draw, palette)
+        if made is not None:
+            self._groups.plans[key] = made
+        return made
 
     def make_mesh_plan(self, device: Device, system: Any, draw: _Draw, palette: Optional[Buffer]) -> Optional[MeshPlan]:
         """The plan of ``draw``: its pipeline, its group at index 1, its vertex and index buffers; None where its slots are not the first few."""
