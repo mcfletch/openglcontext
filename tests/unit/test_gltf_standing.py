@@ -23,9 +23,9 @@ def _stage(out_dir, scene, color):
         json.dump({'scene': scene}, handle)
 
 
-def _bless(base_dir, scene, color):
+def _bless(base_dir, scene, color, size=(40, 40)):
     os.makedirs(base_dir, exist_ok=True)
-    _png(os.path.join(base_dir, scene + '.png'), color)
+    _png(os.path.join(base_dir, scene + '.png'), color, size)
 
 
 class TestStanding:
@@ -33,16 +33,18 @@ class TestStanding:
         assert standing.tolerance_for('Duck') == RR.DEFAULT_TOLERANCE
         assert standing.waiver('Duck') is None
 
-    def test_a_scene_with_its_own_tolerance_is_held_to_it_on_every_api(self):
+    def test_a_driver_tolerance_is_desktop_gl_s_and_vulkan_has_its_own_figure(self):
+        assert standing.tolerance_for('CommercialRefrigerator') == 5.0
+        assert standing.tolerance_for('CommercialRefrigerator', 'vulkan') == RR.DEFAULT_TOLERANCE
         assert standing.tolerance_for('GlassBrokenWindow') == 5.0
-        assert standing.tolerance_for('GlassBrokenWindow', 'vulkan') == 5.0
+        assert standing.tolerance_for('GlassBrokenWindow', 'vulkan') == 4.0
 
     def test_a_vulkan_tolerance_applies_to_vulkan_only(self):
         assert standing.tolerance_for('PrimitiveModeNormalsTest') == RR.DEFAULT_TOLERANCE
         assert standing.tolerance_for('PrimitiveModeNormalsTest', 'vulkan') == 6.5
 
     def test_a_view_of_a_scene_may_have_a_tolerance_of_its_own(self):
-        assert standing.tolerance_for('Parthenon', 'vulkan', 'Parthenon__cam06') > 90.0
+        assert standing.tolerance_for('Parthenon', 'vulkan', 'Parthenon__cam06') == 4.5
         assert standing.tolerance_for('Parthenon', 'vulkan', 'Parthenon__cam00') == RR.DEFAULT_TOLERANCE
         assert standing.tolerance_for('Parthenon', None, 'Parthenon__cam06') == RR.DEFAULT_TOLERANCE
 
@@ -102,9 +104,9 @@ class TestTheCommandHoldsViewsToTheirStanding:
             os.makedirs(out_dir, exist_ok=True)
             with open(os.path.join(out_dir, slug + '.json'), 'w') as handle:
                 json.dump({'scene': 'Parthenon', 'slug': slug}, handle)
-            _bless(base_dir, slug, (40, 40, 40))
-            image = Image.new('RGB', (40, 40), (40, 40, 40))
-            image.paste((250, 250, 250), (0, 0, 40, 36))      # 90% of the frame
+            _bless(base_dir, slug, (40, 40, 40), size=(40, 100))
+            image = Image.new('RGB', (40, 100), (40, 40, 40))
+            image.paste((250, 250, 250), (0, 0, 40, 4))       # 4% of the frame
             image.save(os.path.join(out_dir, slug + '.png'))
         lines = []
         R.build_report(out_dir, base_dir, str(tmp_path / 'r.html'), RR.DEFAULT_TOLERANCE, RR.DIFF_THRESHOLD,

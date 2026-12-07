@@ -1280,11 +1280,13 @@ reason beside it (:ref:`reference-images`). The baselines come from the
 ``tests/reference_images`` submodule or from ``OPENGLCONTEXT_GLTF_BASELINE``.
 The Parthenon views need the Parthenon model, found beside the checkout or
 named by ``OPENGLCONTEXT_PARTHENON``; the command reports them as failed to
-draw without it and the suite skips them. The Parthenon's interior views differ
-from the baseline by up to 92% of the frame: desktop GL leaves the rooms dark
-but for what their doors let in, where the environment light reaches them on
-Vulkan. Their tolerances say so, and the geometry, materials and framing are the
-baseline's.
+draw without it and the suite skips them. A Vulkan view has no tolerance but the
+general one except where ``VULKAN_TOLERANCES`` gives it one: the glass of
+GlassBrokenWindow, the lit points of PrimitiveModeNormalsTest and the floor of
+the Parthenon's naos in two views, each with its reason and the difference
+measured. A zone that captures its probe, as the Parthenon's rooms do, reads
+the frame's shadow maps in its capture, so a room shut from the sun is dark on
+Vulkan as it is on GL.
 
 Limits
 ------
