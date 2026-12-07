@@ -214,3 +214,101 @@ def test_a_surface_whose_vertex_normals_have_no_length_is_lit_by_its_face(traced
     picture = drawn(children, rayTracedGI=traced, ibl='analytic', frames=6)
     centre = picture[80:112, 80:112].mean()
     assert centre > 40.0, centre
+
+
+def linear(levels):
+    """sRGB levels as linear light."""
+    scaled = np.asarray(levels, dtype=float) / 255.0
+    return np.where(scaled <= 0.04045, scaled / 12.92, ((scaled + 0.055) / 1.055) ** 2.4)
+
+
+def furnace(albedo, glow):
+    """A closed box whose walls all glow with ``glow`` and have ``albedo``, seen from its middle: every point of it sees the radiance of every other."""
+    side, thick = 2.0, 0.2
+
+    def wall(at, size):
+        return block(at, size, (albedo,) * 3, emissive=(glow,) * 3)
+    return [
+        Viewpoint(position=(0.0, 0.0, 0.0), fieldOfView=1.6), NavigationInfo(headlight=False),
+        wall((0, -side - thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        wall((0, side + thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        wall((-side - thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
+        wall((side + thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
+        wall((0, 0, -side - thick / 2), (2 * side, 2 * side, thick)), wall((0, 0, side + thick / 2), (2 * side, 2 * side, thick)),
+    ]
+
+
+@pytest.mark.parametrize('albedo', [0.4, 0.6])
+def test_a_closed_box_of_glowing_walls_settles_to_the_light_every_bounce_adds_up_to(albedo):
+    """Each wall is its own glow and albedo times what it receives, which is the radiance of the walls: radiance = glow / (1 - albedo)."""
+    glow = 0.2
+    plain = linear(drawn(furnace(albedo, glow), rayTracedGI=False, frames=4)[40:150, 40:150].mean())
+    traced = linear(drawn(furnace(albedo, glow), frames=80)[40:150, 40:150].mean())
+    expected = glow / (1.0 - albedo)
+    assert abs(plain - glow) < 0.1 * glow, plain
+    assert 0.85 * expected < traced < 1.1 * expected, (traced, expected)
+
+
+def radiosity_of_a_lit_box(side, albedo, sun, hole, cells=16):
+    """The radiance of each patch of the inside of the cube [-side, side]^3 whose ceiling has a square hole of half-width ``hole``
+    that a vertical sun of irradiance ``sun`` comes through, solved for diffuse surfaces of one albedo: the centres, and the radiances."""
+    step = 2 * side / cells
+    centres, normals, albedos, lit = [], [], [], []
+    along = (np.arange(cells) + 0.5) * step - side
+    for axis in range(3):
+        for sign in (1.0, -1.0):
+            for first in along:
+                for second in along:
+                    centre, normal = np.zeros(3), np.zeros(3)
+                    centre[axis], normal[axis] = sign * side, -sign
+                    centre[[k for k in range(3) if k != axis]] = (first, second)
+                    under = abs(centre[0]) < hole and abs(centre[2]) < hole
+                    centres.append(centre)
+                    normals.append(normal)
+                    albedos.append(0.0 if (axis == 1 and sign > 0 and under) else albedo)
+                    lit.append(sun if (axis == 1 and sign < 0 and under) else 0.0)
+    centres, normals, albedos, lit = (np.array(each) for each in (centres, normals, albedos, lit))
+    between = centres[None, :, :] - centres[:, None, :]
+    squared = (between ** 2).sum(-1)
+    np.fill_diagonal(squared, 1.0)
+    length = np.sqrt(squared)
+    from_here = np.clip(np.einsum('ijk,ik->ij', between, normals) / length, 0, None)
+    to_there = np.clip(-np.einsum('ijk,jk->ij', between, normals) / length, 0, None)
+    form = from_here * to_there / (np.pi * squared) * step * step
+    np.fill_diagonal(form, 0.0)
+    radiance = np.linalg.solve(np.eye(len(centres)) - albedos[:, None] * form, albedos * lit / np.pi)
+    return centres, radiance
+
+
+@pytest.mark.xfail(strict=True, reason='a sunlit patch seen through a hole lights the rest of the box about 10 times too much: the converged light is not the radiosity')
+def test_a_box_lit_through_a_hole_settles_to_its_radiosity():
+    side, thick, hole, albedo, sun = 4.0, 0.2, 0.5, 0.5, 3.0
+
+    def wall(at, size):
+        return block(at, size, (albedo,) * 3)
+    reach = (side + thick + hole) / 2
+    children = [
+        Viewpoint(position=(0.0, 3.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2), fieldOfView=1.2), NavigationInfo(headlight=False),
+        DirectionalLight(direction=(0.0, -1.0, 1e-4), intensity=sun),
+        wall((0, -side - thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        wall((-side - thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)), wall((side + thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
+        wall((0, 0, -side - thick / 2), (2 * side, 2 * side, thick)), wall((0, 0, side + thick / 2), (2 * side, 2 * side, thick)),
+        wall((-reach, side + thick / 2, 0), (side + thick - hole, thick, 2 * side + 2 * thick)),
+        wall((reach, side + thick / 2, 0), (side + thick - hole, thick, 2 * side + 2 * thick)),
+        wall((0, side + thick / 2, -reach), (2 * hole, thick, side + thick - hole)),
+        wall((0, side + thick / 2, reach), (2 * hole, thick, side + thick - hole)),
+    ]
+    picture = linear(drawn(children, frames=150)).mean(axis=2)
+    centres, radiance = radiosity_of_a_lit_box(side, albedo, sun, hole)
+    size, reach_of_view = picture.shape[0], math.tan(0.6)
+    ratios = []
+    for row in range(0, size, 3):
+        for column in range(0, size, 3):
+            direction = np.array([((column + 0.5) / size * 2 - 1) * reach_of_view, -1.0, -(1 - (row + 0.5) / size * 2) * reach_of_view])
+            origin = np.array([0.0, 3.0, 0.0])
+            hits = [(side * sign - origin[axis]) / direction[axis] for axis in range(3) for sign in (-1, 1) if abs(direction[axis]) > 1e-9]
+            point = origin + min(each for each in hits if each > 0) * direction
+            expected = radiance[np.argmin(((centres - point) ** 2).sum(1))]
+            if expected < 0.05:
+                ratios.append(picture[row, column] / max(expected, 1e-6))
+    assert 0.5 < np.median(ratios) < 2.0, np.median(ratios)
