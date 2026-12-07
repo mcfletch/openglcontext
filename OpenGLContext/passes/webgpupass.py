@@ -60,6 +60,7 @@ import copy
 import functools
 import itertools
 import hashlib
+import struct
 import operator
 import logging
 import os
@@ -852,6 +853,22 @@ def _rays_meet(draw: _Draw) -> bool:
     return draw.kind == 'mesh' and draw.skin is None and not draw.waved
 
 
+def _caster_material(draw: _Draw) -> Optional[webgpurays.HitMaterial]:
+    """The material of the caster ``draw`` where it is alpha-masked, for the alpha test of the rays that meet it; None where it is opaque."""
+    if draw.resources is None or len(draw.tail) < 64 or struct.unpack_from('f', draw.tail, 60)[0] <= 0.0:
+        return None
+    return webgpurays.HitMaterial(draw.tail, draw.mapping, draw.resources)
+
+
+def _stored_caster(entry: webgpustore.Entry) -> tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]:
+    """``(mesh, world, material)`` of a shape of the static store that casts, the material where it is alpha-masked."""
+    if not entry.static.cutout:
+        return entry.static.mesh, entry.world, None
+    if entry.seen is None:
+        entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
+    return entry.static.mesh, entry.world, entry.seen
+
+
 def _stored_seen(plan: '_Planned', dynamic: Optional[bool] = None) -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
     """What reflections of the view ``plan`` show of the shapes the static store holds, each with its material.
 
@@ -1027,6 +1044,8 @@ class _Planned:
         #: The part's frame as the layer nodes are given it, and the renderers and paths of those that cast shadows.
         self.node_frame: Any = None
         self.node_casters: list[tuple[webgpunodes.NodeDrawer, Any]] = []
+        #: The layer nodes among the casters whose proxy meshes are in the ray scene.
+        self.proxy_casters: list[tuple[webgpunodes.NodeDrawer, Any]] = []
         self.layer_casters: list[tuple[Any, Any]] = []
         #: The colour the target starts as: transparent black under a Background that is not opaque.
         self.clear = (0.0, 0.0, 0.0, 1.0)
@@ -1469,6 +1488,10 @@ class WebGPUPass:
         #: a frame meet, the block traced shadows are drawn with, and the lights of the main view that cast.
         self._traced = False
         self._scene_rays: Optional[webgpurays.FrameRays] = None
+        #: Whether the material of each ``Mapping`` block seen lets light through, kept for the frames after.
+        self._through: dict[bytes, bool] = {}
+        #: The static store's generation and size the last answer for it was made at, and the answer.
+        self._through_stored: tuple[tuple[int, int], bool] = ((-1, -1), False)
         self._rays: Optional[webgpurayshadows.RayShadows] = None
         self._ray_mask = 0
         #: Whether the context has the ``weather`` option on, which compiles the wet surface into the lit pipelines.
@@ -1521,7 +1544,7 @@ class WebGPUPass:
     def scene_rays(self, device: Device) -> webgpurays.FrameRays:
         """What the rays of a frame meet, made when a frame first traces any."""
         if self._scene_rays is None:
-            self._scene_rays = webgpurays.FrameRays(device, white=self.white(device))
+            self._scene_rays = webgpurays.FrameRays(device, white=self.white(device), alpha_tests=renderoptions.env_flag_once('OPENGLCONTEXT_RAY_ALPHA', True))
         return self._scene_rays
 
     def upload_rays(self, device: Device, planned: '_Planned') -> None:
@@ -1532,15 +1555,19 @@ class WebGPUPass:
         """
         main = (planned.stack or [planned])[0]
         rays = self.scene_rays(device)
-        single: Iterable[tuple[Any, np.ndarray]] = ((draw.mesh, world) for draw in main.loose_casters if _rays_meet(draw) for world in _placed_worlds(draw))
+        single: Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]] = (
+            (draw.mesh, world, _caster_material(draw)) for draw in main.loose_casters if _rays_meet(draw) for world in _placed_worlds(draw))
         stored = main.stored
         # The shapes that moved lately are placed by the frame, the others by the token's frames: a move changes no token.
+        # Layer nodes that cast (instanced tree meshes) stand in the ray scene as proxy meshes, placed once for as long as their near set is the same.
+        proxies = [found for drawer, path in main.proxy_casters if (found := drawer.ray_proxies(path)) is not None]
         fixed = webgpurays.Fixed(
-            (self._store.generation, tuple(map(id, stored))),
-            lambda: ((entry.static.mesh, entry.world) for entry in stored if entry.static.casts and not entry.dynamic),
-            lambda: _stored_seen(main, dynamic=False))
+            (self._store.generation, tuple(map(id, stored)), *proxies),
+            lambda: itertools.chain((_stored_caster(entry) for entry in stored if entry.static.casts and not entry.dynamic),
+                                    (item for found in proxies for item in found.items())),
+            lambda: itertools.chain(_stored_seen(main, dynamic=False), (item for found in proxies for item in found.items())))
         moving = [entry for entry in stored if entry.dynamic]
-        single = itertools.chain(single, ((entry.static.mesh, entry.world) for entry in moving if entry.static.casts))
+        single = itertools.chain(single, (_stored_caster(entry) for entry in moving if entry.static.casts))
         # Shapes drawn as one instanced batch are held apart, as columns of their places.
         batched = ((batch.mesh, world) for batch in main.crowd_casters if batch.skin is None for world in batch.worlds)
         seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]] = None
@@ -1555,7 +1582,26 @@ class WebGPUPass:
         if self._traced:
             if self._rays is None:
                 self._rays = webgpurayshadows.RayShadows(rays)
-            self._rays.update(self._ray_mask, self._frames)
+            self._rays.update(self._ray_mask, self._frames, self._translucent(main))
+
+    def _translucent(self, main: '_Planned') -> bool:
+        """Whether a surface of the frame has diffuse transmission, which the shadow mask then traces the light's side of.
+
+        What the static store holds is looked at when its shapes change, the other draws each frame.
+        """
+        stored_key = (self._store.generation, len(main.stored))
+        if self._through_stored[0] != stored_key:
+            self._through_stored = (stored_key, any(self._lets_light_through(entry.static.mapping) for entry in main.stored))
+        return self._through_stored[1] or any(self._lets_light_through(draw.mapping) for draw in main.draws_of_shapes)
+
+    def _lets_light_through(self, mapping: Optional[bytes]) -> bool:
+        """Whether the material of the ``Mapping`` block ``mapping`` has diffuse transmission, kept for the next time it is asked."""
+        if mapping is None:
+            return False
+        known = self._through.get(mapping)
+        if known is None:
+            known = self._through[mapping] = webgpurays.transmission_word(mapping) != 0
+        return known
 
     def traced_frame(self, device: Device, plan: '_Planned') -> webgpurayreflections.TracedFrame:
         """What the reflections of the main view ``plan`` are traced with."""
@@ -2625,6 +2671,10 @@ class WebGPUPass:
         planned.node_frame = node_frame
         planned.node_casters = [(drawer, path) for shape, path, node in self._node_shapes
                                 if (drawer := self.drawer_of(device, node)) is not None and drawer.casts and shadowmath.casts_shadow(shape)]
+        if self._traced:
+            # What a layer node stands for in the ray scene is met by the rays of the surfaces, and is not drawn into the maps.
+            planned.proxy_casters = [each for each in planned.node_casters if each[0].ray_proxies(each[1]) is not None]
+            planned.node_casters = [each for each in planned.node_casters if each not in planned.proxy_casters]
         #: The layer nodes among them that are not the geometry of a shape: the shapes' casters are in the walk's own list.
         planned.layer_casters = [(node, path) for shape, path, node in self._node_shapes
                                  if shape is node and any(drawer.node is node for drawer, _path in planned.node_casters)]

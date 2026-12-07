@@ -14,17 +14,19 @@ G-buffer the screen-space passes read (the ``*_fragment_gbuffer`` entries); the 
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any, Optional, cast
 
 import numpy as np
 
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import shadowmath, webgpugbuffer, webgpunodes, webgpuscene
-from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
+from OpenGLContext.passes import webgpurays
+from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, RayProxies, UniformRing
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, ComputePassEncoder,
     ComputePipelineDescription, CullMode, DepthState, Device, FrontFace, Pipeline, RenderPassEncoder, SamplerBinding,
-    ShaderStages, TextureBinding, TextureFormat, TextureUsage, VertexAttribute, VertexFormat,
+    ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage, VertexAttribute, VertexFormat,
     VertexLayout, VertexStep,
 )
 from OpenGLContext.render import slang
@@ -181,6 +183,48 @@ class _Mesh:
         self.vertices = device.create_buffer(BufferUsage.VERTEX, data=np.ascontiguousarray(vertices, np.float32))
         self.indices = None if indices is None else device.create_buffer(BufferUsage.INDEX, data=np.ascontiguousarray(indices, np.uint32))
         self.count = len(vertices) if indices is None else len(indices)
+
+
+class _Maps:
+    """The textures of a proxy's material, in the places of a draw's resources (the base colour map the first)."""
+
+    __slots__ = ('textures',)
+
+    def __init__(self, base: Texture) -> None:
+        self.textures: list[Optional[Texture]] = [base, None, None, None, None, None]
+
+
+class _Proxy:
+    """The triangles of a tree's part as the ray scene holds them: the arrays a :class:`~OpenGLContext.passes.webgpurays.FrameRays` reads, and the material rays read of them."""
+
+    __slots__ = ('__weakref__', 'arrays', 'hit_rows', 'material')
+
+    #: The alpha under which a ray passes through a tree's texture: the cutout of the layer's own shaders.
+    CUTOFF = 0.33
+
+    def __init__(self, parts: tuple[np.ndarray, ...], picture: '_Texture') -> None:
+        position, normal, uv, index = parts
+        self.arrays = SimpleNamespace(attributes={'POSITION': position, 'NORMAL': normal, 'TEXCOORD_0': uv}, indices=np.asarray(index, np.uint32))
+        self.hit_rows = None
+        factors = {'base_color': (1.0, 1.0, 1.0), 'emissive': (0.0, 0.0, 0.0), 'metallic': 0.0, 'roughness': 0.9}
+        tail = webgpuscene.object_tail(factors, 1.0, 1, False, alpha_cutoff=self.CUTOFF)
+        self.material = webgpurays.HitMaterial(tail, None, _Maps(picture.texture))
+
+
+def instance_worlds(rows: np.ndarray, path: np.ndarray) -> np.ndarray:
+    """The row-vector world matrices of the instances ``rows`` (x, y, z, yaw, scale, shade) of a node reached by the matrix ``path``.
+
+    An instance is turned about +Y by its yaw, scaled and moved to its base point, as ``instance_place`` of ``vegetation.slang`` does.
+    """
+    rows = np.asarray(rows, np.float64).reshape(-1, INSTANCE_FLOATS)
+    cos, sin, scale = np.cos(rows[:, 3]), np.sin(rows[:, 3]), rows[:, 4]
+    placed = np.zeros((len(rows), 4, 4), np.float64)
+    placed[:, 0, 0], placed[:, 0, 2] = cos * scale, -sin * scale
+    placed[:, 1, 1] = scale
+    placed[:, 2, 0], placed[:, 2, 2] = sin * scale, cos * scale
+    placed[:, 3, :3] = rows[:, :3]
+    placed[:, 3, 3] = 1.0
+    return placed @ np.asarray(path, np.float64)
 
 
 class _Layer(NodeDrawer):
@@ -386,14 +430,21 @@ class MeshDrawer(_Layer):
         super().__init__(device, node, shared)
         self._generation = -1
         self._species: list[tuple[list[tuple[_Mesh, _Texture]], Optional[_Rows]]] = []
+        #: What rays meet of each species' parts, and the rows of the near set they are placed at.
+        self._proxies: list[list[_Proxy]] = []
+        self._near: dict[int, np.ndarray] = {}
+        self._proxied: Optional[tuple[tuple[int, bytes], RayProxies]] = None
         pictures: dict[str, _Texture] = {}
         for entry in node.species:
             parts = []
+            proxies = []
             for (position, normal, uv, index), path in node.species_parts(entry):
                 if path not in pictures:
                     pictures[path] = _Texture(device, path)
                 parts.append((_Mesh(device, np.concatenate([position, normal, uv], 1), index.astype(np.uint32)), pictures[path]))
+                proxies.append(_Proxy((position, normal, uv, index), pictures[path]))
             self._species.append((parts, None))
+            self._proxies.append(proxies)
 
     def sets(self) -> list[tuple[_Rows, list[tuple[_Mesh, _Texture]]]]:
         from OpenGLContext.scenegraph.vegetation.nearmesh import CROWN_RISE, CROWN_SPREAD
@@ -403,6 +454,7 @@ class MeshDrawer(_Layer):
             staged = node.staged
             if staged is not None:
                 self._generation = node.generation
+                self._near = dict(staged)
                 self._species = [
                     (parts, _Rows(self, staged[number], (CROWN_SPREAD, CROWN_RISE, 0.0), [(mesh.count, True) for mesh, _picture in parts])
                      if number in staged and len(staged[number]) else None)
@@ -411,4 +463,28 @@ class MeshDrawer(_Layer):
 
     def constants(self, block: np.ndarray) -> None:
         pass
+
+    def ray_proxies(self, path: Any) -> Optional[RayProxies]:
+        """The trees of the near set as meshes of the ray scene: each species' parts at each row, the same meshes the node draws.
+
+        What the ray scene holds changes with the near set, which the node stages as the camera moves, and with the matrix the node is reached by.
+        """
+        self.sets()
+        matrix = np.asarray(path.transformMatrix(), np.float64)
+        key = (self._generation, matrix.tobytes())
+        if self._proxied is None or self._proxied[0] != key:
+            near, proxies = self._near, self._proxies
+
+            def items() -> list[tuple[Any, np.ndarray, Any]]:
+                found: list[tuple[Any, np.ndarray, Any]] = []
+                for number, rows in near.items():
+                    if not len(rows):
+                        continue
+                    worlds = instance_worlds(rows, matrix).astype(np.float32)
+                    for proxy in proxies[number]:
+                        found.extend((proxy, world, proxy.material) for world in worlds)
+                return found
+
+            self._proxied = (key, RayProxies((self._generation, matrix.tobytes()), items))
+        return self._proxied[1]
 

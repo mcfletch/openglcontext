@@ -20,7 +20,7 @@ import importlib
 import weakref
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
@@ -31,7 +31,7 @@ from OpenGLContext.render.device import (
 
 __all__ = [
     'DISPLAY_BYTES', 'NodeDraw', 'NodeDrawer', 'NodeFrame', 'NodeTarget', 'SharedResources', 'UniformRing', 'VertexRing', 'clip_of',
-    'display_block', 'drawer_class', 'drawer_class_of', 'front_face_of', 'register',
+    'display_block', 'drawer_class', 'drawer_class_of', 'front_face_of', 'register', 'RayProxies',
 ]
 
 #: Node classes (by ``module.Class`` name, matched against the names in a node's method resolution order) and the drawer
@@ -193,6 +193,14 @@ class SharedResources:
             return made
 
 
+class RayProxies(NamedTuple):
+    """What a node that is drawn from its own buffers puts in the ray scene: ``items`` is ``(mesh, world, material)`` for each placement of
+    a proxy mesh, a :class:`~OpenGLContext.passes.webgpurays.HitMaterial` for the material, and ``token`` is equal while the same are placed."""
+
+    token: tuple
+    items: Callable[[], Sequence[tuple[Any, np.ndarray, Any]]]
+
+
 class NodeDrawer:
     """The WebGPU renderer of one node: its resources and its draws."""
 
@@ -219,6 +227,13 @@ class NodeDrawer:
     def shadow_draws(self, frame: NodeFrame, path: Any, view: np.ndarray, clip: np.ndarray, size: int) -> list[NodeDraw]:
         """The draws of the node into one shadow map of ``size`` texels a side: ``view`` is world to light, ``clip`` the map's projection in WebGPU's clip space."""
         return []
+
+    def ray_proxies(self, path: Any) -> Optional[RayProxies]:
+        """The meshes the node stands for in the ray scene, placed where the node is reached by ``path``, or None for a node that has none.
+
+        The node's own draws are made on the device from buffers a ray query cannot read; a proxy is what rays meet in their place.
+        """
+        return None
 
     def shadow_key(self, path: Any) -> Optional[tuple[tuple, tuple]]:
         """What :meth:`shadow_draws` of ``path`` is made from, as ``(objects, values)``, or None where that is not known.

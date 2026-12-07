@@ -8,14 +8,20 @@ a scene can sway the fronds with a rotation of each, a few transforms per palm i
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 
+from PIL import Image
+
+from OpenGLContext.bin.showcase import gardenmap
 from OpenGLContext.bin.showcase.assets import kit, materials, textures
 from OpenGLContext.scenegraph import surfaces
+from OpenGLContext.scenegraph.imagedata import ImageDataTexture
+from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 
-__all__ = ['grass_edge', 'hedge', 'palm', 'shrub', 'tree']
+__all__ = ['flower_bed', 'grass_edge', 'grass_patch', 'hedge', 'palm', 'shrub', 'tree']
 
 GOLDEN = math.pi * (3.0 - math.sqrt(5.0))
 
@@ -28,6 +34,33 @@ def _coconut() -> Any:
 
 
 materials.register('coconut', _coconut)
+
+
+def _foliage(picture: Callable[[], Image.Image], tint: tuple[float, float, float], transmission: float = 0.5, roughness: float = 0.55) -> Any:
+    """A material for alpha-cut foliage: ``picture()`` as base colour, and light through the leaf (``diffuseTransmission``) in ``tint``."""
+    def make() -> PhysicalMaterial:
+        material = PhysicalMaterial(baseTexture=ImageDataTexture(image=picture()), baseColor=(1.0, 1.0, 1.0), metallic=0.0, roughness=roughness)
+        material.diffuseTransmission = transmission
+        material.diffuseTransmissionColor = tint
+        return material
+    return make
+
+
+#: The crown foliage of broad-leaved trees: sprays of leaves with veins, each of its own tone; the three are mixed on a tree.
+CANOPY = ('foliage.canopy.a', 'foliage.canopy.b', 'foliage.canopy.c')
+materials.register(CANOPY[0], _foliage(lambda: gardenmap.leaf_spray(512, 11, 26, (58, 118, 40), 0), (0.5, 0.9, 0.24)), 'MASK', 0.45, solid=False)
+materials.register(CANOPY[1], _foliage(lambda: gardenmap.leaf_spray(512, 12, 26, (74, 124, 36), 9), (0.6, 0.9, 0.22)), 'MASK', 0.45, solid=False)
+materials.register(CANOPY[2], _foliage(lambda: gardenmap.leaf_spray(512, 13, 24, (46, 104, 44), 0), (0.42, 0.85, 0.3)), 'MASK', 0.45, solid=False)
+materials.register('foliage.broad', _foliage(lambda: gardenmap.single_leaf(256, 5, (60, 116, 40)), (0.4, 0.78, 0.2)), 'MASK', 0.45, solid=False)
+FLOWERS = {'pink': (236, 92, 132), 'white': (240, 236, 224), 'yellow': (244, 200, 52), 'red': (214, 48, 44), 'violet': (150, 98, 204)}
+
+
+def _flowers(name: str, colour: tuple[int, int, int]) -> None:
+    materials.register('foliage.flower.' + name, _foliage(lambda: gardenmap.flower_spray(512, 20 + len(name), colour), (0.8, 0.6, 0.5), 0.2), 'MASK', 0.45, solid=False)
+
+
+for _name, _colour in FLOWERS.items():
+    _flowers(_name, _colour)
 
 
 def _noise3(points: np.ndarray, seed: int, frequency: float) -> np.ndarray:
@@ -139,10 +172,11 @@ def _branch(rng: np.random.Generator, start: np.ndarray, direction: np.ndarray, 
         _branch(rng, end, child, length * (0.62 + 0.15 * rng.random()), radius * 0.62, depth + 1, limbs, tips)
 
 
-def tree(seed: int, height: float = 7.5) -> kit.Asset:
+def tree(seed: int, height: float = 7.5, leaves: tuple[str, ...] = ('foliage.leaf',)) -> kit.Asset:
     """A broad-leaved tree about ``height`` metres tall with a spreading crown: a forked trunk and limbs of tubes under clusters of alpha-cut leaf cards, dark enough to stand against a dusk sky.
 
-    Its crown is the child transform ``crown`` (pivoting at the first fork) for swaying.
+    ``leaves`` names the materials of the cards, one of them to each card; ``CANOPY`` has leaf pictures with veins.  Its crown is the child
+    transform ``crown`` (pivoting at the first fork) for swaying.
     """
     def make() -> kit.Builder:
         rng = np.random.default_rng(2000 + seed)
@@ -167,28 +201,30 @@ def tree(seed: int, height: float = 7.5) -> kit.Asset:
         # leaf clusters at the tips, and a dark mass inside so the crown is not see-through
         radius_crown = max(float(np.linalg.norm(tip[[0, 2]])) for tip, _ in tips) if tips else height * 0.3
         for tip, _ in tips:
-            for _ in range(14):
+            for _ in range(14 if leaves == ("foliage.leaf",) else 9):
                 size = (1.0 + 0.9 * rng.random()) * (height / 7.5)
                 around = tip + rng.normal(size=3) * 0.6 * size
                 around[1] = max(around[1], tip[1] - 0.5 * size)
                 turn = rng.random() * math.pi * 2
                 tilt = (rng.random() - 0.3) * 1.2
                 card = kit.quad(size, size)
-                crown.add('foliage.leaf', card, matrix=kit.trs(around, (0, 1, 0, turn)) @ kit.trs(rotation=(1, 0, 0, tilt)))
-        if tips:
+                crown.add(leaves[int(rng.integers(0, len(leaves)))], card, matrix=kit.trs(around, (0, 1, 0, turn)) @ kit.trs(rotation=(1, 0, 0, tilt)))
+        if tips and leaves == ('foliage.leaf',):
             tip_y = np.array([t[0][1] for t in tips])
             mass_y = float(tip_y.mean()) - 0.1 * height
             mass_h = max(0.25 * height, 0.35 * float(tip_y.max() - tip_y.min()) + 0.4)
-            crown.add('foliage.dark', kit.sphere((radius_crown * 0.45, mass_h, radius_crown * 0.45), 12), matrix=kit.trs((0.0, mass_y, 0.0)))
+            crown.add('foliage.dark', kit.sphere((radius_crown * 0.34, mass_h * 0.8, radius_crown * 0.34), 12), matrix=kit.trs((0.0, mass_y, 0.0)))
         return builder
 
-    return kit.cached(('tree', int(seed), round(float(height), 2)), make).instance()
+    return kit.cached(('tree', int(seed), round(float(height), 2), leaves), make).instance()
 
 
 # --- low growth --------------------------------------------------------------------------------------------------
 
-def shrub(seed: int, radius: float = 1.0) -> kit.Asset:
-    """A rounded shrub about ``radius`` metres across: lumpy foliage masses under a skin of leaf cards."""
+def shrub(seed: int, radius: float = 1.0, leaves: tuple[str, ...] = ('foliage.leaf',), dense: bool = False) -> kit.Asset:
+    """A rounded shrub about ``radius`` metres across: lumpy foliage masses under a skin of leaf cards, each wearing one of the materials ``leaves`` names.
+
+    A ``dense`` shrub has small masses and 3.7 times the cards, which cover it where a sparse one shows its masses."""
     def make() -> kit.Builder:
         rng = np.random.default_rng(3000 + seed)
         builder = kit.Builder('shrub')
@@ -196,20 +232,21 @@ def shrub(seed: int, radius: float = 1.0) -> kit.Asset:
         for _ in range(blobs):
             at = rng.normal(size=3) * radius * 0.28
             at[1] = abs(at[1]) * 0.6 + radius * 0.4
-            size = radius * (0.5 + 0.3 * rng.random())
+            size = radius * ((0.18 + 0.12 * rng.random()) if dense else (0.4 + 0.25 * rng.random()))
             blob = kit.sphere((size, size * 0.8, size), 14, 0.4)
             displace = _noise3(blob.positions, int(rng.integers(0, 9999)), 2.5 / max(radius, 0.3)) - 0.5
             blob = blob._replace(positions=(blob.positions + blob.normals * displace[:, None] * size * 0.3).astype('f'))
-            builder.add('foliage.hedge', blob, matrix=kit.trs(at))
-        for _ in range(int(40 * radius)):
+            builder.add('foliage.dark', blob, matrix=kit.trs(at))
+        for _ in range(int((260 if dense else 70) * radius)):
             direction = rng.normal(size=3)
             direction[1] = abs(direction[1]) * 0.6 + 0.2
             direction /= np.linalg.norm(direction)
-            at = direction * radius * (0.55 + 0.25 * rng.random()) + (0.0, radius * 0.45, 0.0)
-            size = 0.28 * radius + 0.1
-            builder.add('foliage.leaf', kit.quad(size, size), matrix=kit.trs(at, (0, 1, 0, rng.random() * 6.28)) @ kit.trs(rotation=(1, 0, 0, (rng.random() - 0.5) * 1.5)))
+            at = direction * radius * ((0.5 + 0.4 * rng.random()) if dense else (0.45 + 0.35 * rng.random())) + (0.0, radius * 0.45, 0.0)
+            size = (0.36 if dense else 0.34) * radius + (0.14 if dense else 0.12)
+            builder.add(leaves[int(rng.integers(0, len(leaves)))], kit.quad(size, size),
+                        matrix=kit.trs(at, (0, 1, 0, rng.random() * 6.28)) @ kit.trs(rotation=(1, 0, 0, (rng.random() - 0.5) * 1.5)))
         return builder
-    return kit.cached(('shrub', int(seed), round(float(radius), 2)), make).instance()
+    return kit.cached(('shrub', int(seed), round(float(radius), 2), leaves, dense), make).instance()
 
 
 def hedge(length: float = 4.0, height: float = 1.1, width: float = 0.7, seed: int = 0) -> kit.Asset:
@@ -260,3 +297,42 @@ def grass_edge(length: float = 3.0, seed: int = 0) -> kit.Asset:
                             matrix=kit.trs((x, size * 0.5 - 0.01, z), (0, 1, 0, angle)) @ kit.trs(rotation=(0, 0, 1, lean)))
         return builder
     return kit.cached(('grass_edge', round(float(length), 2), int(seed)), make).instance()
+
+
+def flower_bed(length: float = 4.0, width: float = 1.0, seed: int = 0, colours: tuple[str, ...] = ('pink', 'white', 'yellow')) -> kit.Asset:
+    """A bed ``length`` metres along x and ``width`` across, of mulch with flowers on stalks over broad leaves: clumps of crossed cards, each clump of one of ``colours`` (names of ``FLOWERS``)."""
+    def make() -> kit.Builder:
+        rng = np.random.default_rng(5000 + seed)
+        builder = kit.Builder('flower_bed')
+        builder.add('soil', kit.box((length, 0.1, width), 0.03, 0.5), matrix=kit.trs((0.0, 0.05, 0.0)))
+        clumps = max(3, int(length * width * 2.4))
+        for _ in range(clumps):
+            x, z = (rng.random() - 0.5) * (length - 0.3), (rng.random() - 0.5) * (width - 0.2)
+            size = 0.55 + 0.5 * rng.random()
+            name = 'foliage.flower.' + colours[int(rng.integers(0, len(colours)))]
+            turn = rng.random() * math.pi
+            for card in range(3):
+                builder.add(name, kit.quad(size, size), matrix=kit.trs((x, 0.07 + size * 0.5, z), (0, 1, 0, turn + card * math.pi / 3.0)))
+        for _ in range(int(length * width * 1.5)):
+            x, z = (rng.random() - 0.5) * length, (rng.random() - 0.5) * width
+            size = 0.3 + 0.25 * rng.random()
+            builder.add('foliage.broad', kit.quad(size, size), matrix=kit.trs((x, 0.07 + size * 0.5, z), (0, 1, 0, rng.random() * math.pi)))
+        return builder
+    return kit.cached(('flower_bed', round(float(length), 2), round(float(width), 2), int(seed), colours), make).instance()
+
+
+def grass_patch(radius: float = 1.5, seed: int = 0, density: float = 38.0) -> kit.Asset:
+    """A patch of long grass ``radius`` metres across: ``density`` tufts of crossed alpha-cut cards to a square metre, of varied size and lean."""
+    def make() -> kit.Builder:
+        rng = np.random.default_rng(6000 + seed)
+        builder = kit.Builder('grass_patch')
+        for _ in range(max(3, int(math.pi * radius * radius * density))):
+            at = rng.normal(size=2) * radius * 0.45
+            size = 0.28 + 0.42 * rng.random()
+            lean = (rng.random() - 0.5) * 0.35
+            turn = rng.random() * math.pi
+            for card in range(2):
+                builder.add('foliage.grass', kit.quad(size * 1.2, size),
+                            matrix=kit.trs((float(at[0]), size * 0.5 - 0.01, float(at[1])), (0, 1, 0, turn + card * math.pi / 2.0)) @ kit.trs(rotation=(0, 0, 1, lean)))
+        return builder
+    return kit.cached(('grass_patch', round(float(radius), 2), int(seed), round(float(density), 1)), make).instance()

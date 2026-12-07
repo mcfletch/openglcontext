@@ -211,10 +211,12 @@ temporal upscaling on together, and is built from this package's own pieces and 
 What is in it
 -------------
 
-* The ground is concrete in slabs with expansion joints, tyre marks, oil, cracks and a repair, laid as patches over a height
+* The ground is concrete in slabs with expansion joints, tyre marks, oil, cracks, a repair and the fine ridges of a finishing broom, laid as patches over a height
   function that falls 0.4 per cent toward the road and holds five shallow dishes; two trench drains with bars; kerbs with chamfers, a
   gutter and two dropped driveways; an asphalt road crowned at the middle, with a dashed centre line that continues across its patches,
-  zebra crossings, arrows, tar and manhole covers. Every map is made in code (``textures.py``) for the place it is laid.
+  zebra crossings, arrows, tar and manhole covers. Every map is made in code (``textures.py``) for the place it is laid. The concrete's
+  roughness averages 0.85 and never falls under 0.4, and the asphalt's averages 0.52; a wet film takes the surface's roughness (:ref:`weather-wet`), so the lamps and
+  neon lie on the ground as soft smears with small glints in the hollows of its grain, and only the puddles are mirrors.
 * The station is a canopy of 30 by 11 metres on eight round columns whose underside carries 14 recessed light panels and whose front
   edge carries a red neon tube in an aluminium channel above a second, amber one; the shop has a glazed front lit from inside, a name in
   channel letters and a roof with air-conditioning units, vents, a dish and a water tank; the tyre shop has a half-raised roll-up
@@ -224,11 +226,17 @@ What is in it
   chrome-returned channel letters (:ref:`text-channel-letters`) and a service door; a price totem repaints its digits on the ``p`` key.
 * The air is a ``Fog`` that ``volumetricFog`` scatters the nearest 16 of the frame's lights in; the sky is a generated panorama
   (:func:`~OpenGLContext.scenegraph.dusksky.dusk_panorama`) that lights the scene; ``Weather`` makes the ground damp with a few puddles,
-  and ``r`` starts rain.
+  and ``r`` starts rain. ``Weather.overcast`` is 1, and :class:`~OpenGLContext.scenegraph.weathersky.WeatherSky` paints the dusk sky as a low deck of grey-violet cloud (:ref:`weather-sky`); the
+  ``c`` key steps the cloud through clear, broken and overcast.
 * The air is warm orange near the ground and deep blue-purple overhead: the sky is a dusk with a raised sun (``sun_elevation`` 1.5) and a
   thick horizon band, the fog takes its colour from the medium and not from the sky, and the key light is blue.
-* Fourteen towers 300 to 800 metres out have a window picture of their own, neon crowns, aircraft lamps, set-back tiers with curtain-wall maps, hip roofs with a lit band, lit banners and helipad rings, and 150 lower blocks lie
-  between them and the site.
+* Fourteen towers 300 to 800 metres out have a window picture of their own (lit floors, rooms of different brightness, blinds, curtains and furniture, a frame in shadow
+  round each window), floor slabs across their faces, neon crowns, aircraft lamps, set-back tiers with curtain-wall maps, a parapet and plant on every roof, hip roofs with a lit band, lit banners and helipad rings.
+* 150 blocks lie between the towers and the site, and a row of mid-rise buildings with lit shopfronts stands behind the station. They are built as geometry
+  (:ref:`facades`): five kinds (tenement and warehouse in brick, office in concrete, flats in render, glazed in curtain wall), each with its own windows,
+  walls of brick or concrete or glass, reveals, sills and frames, a lit room behind each lit window (a lamp, a television, curtains, a blind, shelves, an office), balconies,
+  fire escapes, a set-back above six storeys and roof plant. Within 140 m of the site a face has rooms behind its windows, to 230 m a back wall behind each lit window, and beyond that flat pictures; a face that looks away from the site is flat at any distance.
+  The rooms glow under the emissive threshold and light nothing.
 * Cars, people, palms, lamps, poles with wires, traffic lights, a shelter and the rest are the assets above, placed by
   ``Showcase._populate``; two cars drive the road on ``TimeSensor`` and ``PositionInterpolator`` routes.
 
@@ -243,7 +251,7 @@ emissive threshold (the tower windows, the aircraft lamps) glows and lights noth
 Keys
 ~~~~
 
-``r`` rain, ``w`` dry, damp or wet surfaces, ``f`` the fog, ``[`` and ``]`` its density, ``n`` dusk, late dusk or night, ``e`` the
+``r`` rain, ``c`` clear, broken or overcast sky, ``w`` dry, damp or wet surfaces, ``f`` the fog, ``[`` and ``]`` its density, ``n`` dusk, late dusk or night, ``e`` the
 emissive lights, ``s`` ``g`` and ``o`` the traced shadows, reflections and occlusion, ``l`` the street lamps, ``t`` the temporal
 mode, ``p`` the prices. ``1``, ``2`` and ``3`` play the crane, walk and drive camera paths of 20 seconds each
 (``OpenGLContext/bin/showcase/paths/*.json``, :ref:`viewer-camera-path`) and ``0`` stops one. ``--at hero:6`` holds the camera at
@@ -293,6 +301,13 @@ card's time for the frame with all the features is 56.0 ms: the lit pass 22.3, t
 the sampled shadows 3.1, the selection of the lights each 2 by 2 pixels are lit by 1.0 and the tile lists of the lights 0.2 (:ref:`vulkan-light-selection`);
 the frame is bound by the graphics card, with 25 ms of CPU. The scene does not reach 60 frames a second at this size. With the emissive lights, fog, rays,
 weather and global illumination off the frame is CPU-bound: the pass records about 200 draws in 80 render passes a frame.
+
+The skyline of :ref:`facades` and the wet film that takes the surface's roughness (:ref:`weather-wet`) change the frame on the crane path with
+global illumination on (``--gi``), at 3840 by 2160 from 1920 by 1080 on the same card. The mean frame is 37.0 ms (27.0 frames a second) with the skyline as
+textured boxes and 40.4 ms (24.8) with the built skyline; the card's time for the frame is 35.9 and 39.7 ms. A skyline built with one quad for each window
+and no depth is 38.0 ms, so the 260,000 triangles of the rooms, reveals and frames cost 1.7 ms, in the depth and lit passes. The other 2.1 ms is
+the lit pass over the windows' and the film's shading (13.1 to 14.3 ms) and the traced reflections, whose rays spread as the film's roughness rises
+(8.2 to 9.8 ms). ``Skyline.NEAR`` and ``Skyline.FAR`` (140 and 230 m) set how far from the site a face has rooms and back walls.
 
 What each part costs
 ~~~~~~~~~~~~~~~~~~~~
@@ -627,12 +642,236 @@ Limits
 
 * Water is not in the ray scene, so the bounce light does not gather the canal's glints or its caustics, and the underside of the deck takes no
   sparkle from it. The traced water shades the canal itself, with its caustics on the bed.
-* Vegetation cards (palms, trees, hedges) are not in the ray scene either, and are lit by the bounce light as surfaces: their shade is
-  darker than a path trace's. The people and the other skinned meshes are not in it.
-* The tufts, shrubs and hedges are alpha-cut cards, whose alpha the rays do not test: the tufts are left out of the shadow rays, and the bounce light that reaches the lawn in the
-  deck's shade is little, so the tufts there are fewer, shorter and nearly black. The tufts stand only within 11 m of a camera path; a camera elsewhere sees the lawn's map alone beyond it.
+* The people and the other skinned meshes are not in the ray scene. Vegetation cards are, and rays alpha test them (:ref:`vulkan-foliage-rays`).
+* The tufts stand only within 11 m of a camera path; a camera elsewhere sees the lawn's map alone beyond it.
 * The water's films fade where a pixel is wider than their pattern (the litter at 3 cm a pixel, the foam lines at 12 cm), so the canal is clean-looking at a distance of a hundred metres; what collects at a
   wall and the bank is rafts of cards at the water's level.
 * The irradiance cache covers 16 m about the camera horizontally and 8 m vertically, so the underside is lit from the rays of the
   pixels within ``--gi-far`` and from the cache beyond, to the cache's resolution of 1 m.
 * The bounce light is one bounce a frame gathered over frames; a view that is moved quickly shows the light of the places it has left for some tens of frames.
+
+
+.. _showcase-garden:
+
+The garden scene
+================
+
+.. rst-class:: introduction
+
+``oglc-garden`` is a park in the afternoon: a promenade across a lawn, flowering borders, palms and broad-leaved trees, a pond, benches
+and people, with a skyline in haze beyond the trees. It is drawn on ``api='vulkan'`` with traced shadows, bounce light, reflections and
+occlusion, and shows what the rays do with leaves: the sun reaches the ground through the gaps in a canopy, the leaves above glow where
+it is behind them, and the shade under a tree is lit by what the leaves around it are lit by, in green.
+
+.. figure:: images/demos/garden-compare.jpg
+   :alt: One view under a canopy drawn three ways: with a flat ambient light, with the traced bounce light and as the reference path trace
+
+   The same view of ``oglc-garden`` drawn three ways, from the left: with the environment's flat light and no bounce light, with
+   ``rayTracedGI`` and as the reference path trace (``rayTracedGIReference``).
+
+.. code-block:: console
+
+   $ oglc-garden
+   $ oglc-garden --size 3840x2160 --render-scale 0.5 --path garden_walk --loop
+   $ oglc-garden --at garden_canopy:8 --no-gi
+   $ oglc-garden --at garden_canopy:8 --reference 6
+
+What is in it
+-------------
+
+* The lawn is one surface of 300 by 160 m in swells of up to 0.5 m that level out toward the promenade, with a bowl for the pond; beyond it the ground
+  is flat to the horizon. The promenade is 3.4 m of pale paving slabs along x with a stone kerb and a path of 2 m to the pond. The pond is 44 by 20 m
+  between ashlar walls, with a water sheet (``rayTracedWater``) over a silty bed.
+* Trees: 11 palms along the south side of the promenade and 6 on the north (``vegetation.palm``), and 27 broad-leaved trees behind them and around the pond
+  (``vegetation.tree`` with ``vegetation.CANOPY``), 7 to 14 m tall. A crown is 700 to 1,000 cards, each a spray of 24 or 26 leaves of its own tone with a midrib,
+  side veins, a darker rim and a lighter half (``gardenmap.leaf_spray``), in three pictures. Each leaf material has ``diffuseTransmission`` 0.5 in a yellow-green
+  tint, so a leaf with the sun behind it glows. Bark has rings and fissures.
+* 27 flowering borders of 4.4 by 1.2 m on both sides of the promenade (``vegetation.flower_bed``): mulch, and crossed cards of flower heads on stalks
+  over broad leaves in pink, white, yellow, red and violet, with 46 shrubs of 0.7 to 1.3 m behind them, 73 patches of long grass (``vegetation.grass_patch``)
+  on the lawn, benches, lamp posts and bins, ten pedestrians and a dog (``people.pedestrian``), and towers 320 to 900 m out (``daytown.py``). Nothing glows.
+* The sun is a ``DirectionalLight`` 38 degrees up at azimuth 200 (from -z toward +x, so it stands over the park's south and a little to the west), of intensity 7.5,
+  with a traced shadow. The sky is the day :func:`~OpenGLContext.scenegraph.dusksky.dusk_panorama`, which is the environment light; ``Fog``
+  hazes the air with ``aerialPerspective``.
+* The trees lean and sway in the wind of the scene's ``Weather`` (5 m/s, from the west, at 12 s when held for a still): each tree is a group that leans about its base
+  and its crown groups turn further about the top of the trunk (``WindSway``, :ref:`vegetation-wind`): 44 trees in 122 groups, set at 24 Hz within 70 m of the camera.
+  The shadow rays meet the leaning tree where it is drawn.
+
+Where the light comes from
+--------------------------
+
+The sun reaches the ground through the gaps between the leaves of a crown, and every ray that meets a leaf card tests the picture's alpha, so the shadow of a
+crown is a mottle of leaf-shaped shade and light on the path, the lawn and the people. A leaf has its own light: from the sun in front of it, from the sun
+behind it through ``diffuseTransmission``, and from the bounce light, which a ray from a leaf's underside finds on the leaves around it lit by the sun through them. Under a
+crown that light is green and dim, because the leaves above stop most of what the sky and the sun give and the leaves that pass it on are of albedo 0.18.
+
+Without the bounce light the environment's flat light stands in for it, and a flat light does not know about the crown: the canopy's underside is as bright as the open lawn.
+Drawn at 1920 by 1080 in the three views of the figure with the exposure of the command, the picture with the bounce light differs from the reference path trace
+(``--reference 6 --gi-rays 4``) by a mean of 5.0, 2.3 and 5.6 levels of 255 (the walk, the canopy and the rise), the picture with the traced shadows and the flat ambient
+light by 53.2, 64.2 and 45.2, and the picture of the shadow maps and the flat light, which is what a frame draws with no rays and no bounce light, by 58.4, 69.8 and 51.7. The frames' means with the bounce light are 78.9, 87.4 and 86.5, in the
+reference 83.2, 88.7 and 91.5, and with the flat light 137.0, 153.5 and 138.2: the bounce light is darker than the flat light by about 40 per cent over the frame, and by more under the crowns. ``tests/unit/test_showcase_garden.py`` holds both: on a device with ray
+tracing the traced bounce light is within 8 levels of the reference in all three views at 256 by 144 and the flat light is at least three times as far, and the ground under
+the trees has a standard deviation over 25 levels with a fifth of its pixels in shade and a tenth in sun, which the same view without shadows does not show.
+
+.. figure:: images/demos/garden-walk.jpg
+   :alt: A promenade between palms and broad-leaved trees in afternoon sun, the path dappled with leaf-shaped light and flowering borders along it
+
+   The ``garden_walk`` path at 10 s, at 3840 by 2160.
+
+.. figure:: images/demos/garden-canopy.jpg
+   :alt: Looking up through the crown of a tree toward the sun, the leaves dark green with veins, glowing where the sun is behind them
+
+   The ``garden_canopy`` path at 8 s: the crown from beneath, with the sun behind it.
+
+.. figure:: images/demos/garden-rise.jpg
+   :alt: A lawn from above the promenade with the shadows of trees on it as leaf-shaped patches, flowers in a border and a pond beyond
+
+   The ``garden_rise`` path at 3 s.
+
+Keys and options
+----------------
+
+``i`` the bounce light, ``p`` the reference path trace, ``n`` afternoon, late afternoon and noon, ``s`` ``g`` and ``o`` the traced shadows,
+reflections and occlusion, ``f`` the fog, ``[`` and ``]`` its density, ``v`` still air, a breeze or a gale, ``t`` the temporal mode and ``e`` the exposure.
+``1``, ``2`` and ``3`` play the camera paths ``garden_walk`` (along the promenade at eye height from the lawn into the shade of the trees and out), ``garden_canopy``
+(from the ground under a tree, looking up through its crown toward the sun) and ``garden_rise`` (from the promenade up and back over the park) of 20 seconds each
+(``OpenGLContext/bin/showcase/paths/garden_*.json``), and ``0`` stops one. ``--at garden_canopy:8`` holds the camera at second 8 of a path for a still, with the wind held at
+``--clock`` (12 s); ``--loop`` repeats a path.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 12 63
+
+   * - Option
+     - Default
+     - Meaning
+   * - ``--no-gi``, ``--gi-far``, ``--gi-rays``, ``--reference``
+     -
+     - As ``oglc-bridge``, except that ``--gi-rays`` above 1 is also the rays a pixel of the reference, which are 16 otherwise; 4 are enough for a picture, and a reference frame of
+       1920 by 1080 with 16 lost the device on the Radeon 8060S.
+   * - ``--wind``
+     - 5
+     - The wind's speed, in metres a second.
+   * - ``--clock``
+     - -1
+     - Hold the wind's clock at that many seconds; below 0 it is the engine's.
+   * - ``--time``
+     - 0
+     - The sun's height: 0 afternoon (38 degrees), 1 late afternoon (26), 2 noon (58).
+   * - ``--exposure``
+     - 1.6
+     - The exposure the frame is tone mapped at.
+   * - ``--no-rays``, ``--no-fog``, ``--omit``
+     -
+     - As ``oglc-showcase`` (``--omit`` takes ``people``, ``skyline``, ``trees``, ``beds``, ``grass``, ``sway``).
+
+``Garden`` (``OpenGLContext/bin/showcase/garden.py``) holds no GL and builds in about 60 seconds at ``--detail 1``; ``--detail 0.5`` builds in 27.
+
+Cost
+----
+
+At 3840 by 2160 drawn from 1920 by 1080 (``temporalAA='taau'``, ``renderScale=0.5``) on a Radeon 8060S through Mesa, with the defaults of the command (traced shadows,
+reflections, occlusion, water and bounce light, volumetric fog, bloom), each camera path played for 30 seconds after 45 of settling, with the camera moving at the path's pace
+along it, in one process that held the card (``flock``). The frame is the time between two frames; the thread's time is the median of the CPU time of a frame.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Path and features
+     - Mean frame (ms)
+     - Frames a second
+     - 99th percentile (ms)
+     - Thread (ms)
+   * - ``garden_walk``, all
+     - 41.2
+     - 24.3
+     - 47.9
+     - 27.0
+   * - ``garden_walk``, no bounce light
+     - 29.7
+     - 33.7
+     - 43.2
+     - 26.7
+   * - ``garden_walk``, rays do not test alpha (``OPENGLCONTEXT_RAY_ALPHA=0``)
+     - 27.2
+     - 36.7
+     - 36.8
+     - 19.0
+   * - ``garden_walk``, no rays and no bounce light
+     - 24.2
+     - 41.4
+     - 46.3
+     - 23.8
+   * - ``garden_walk``, no sway (``--omit sway``)
+     - 42.4
+     - 23.6
+     - 55.8
+     - 15.6
+   * - ``garden_canopy``, all
+     - 40.9
+     - 24.4
+     - 43.3
+     - 27.1
+   * - ``garden_canopy``, no bounce light
+     - 27.0
+     - 37.1
+     - 39.4
+     - 23.1
+   * - ``garden_rise``, all
+     - 44.7
+     - 22.4
+     - 65.7
+     - 21.4
+   * - ``garden_rise``, no bounce light
+     - 28.5
+     - 35.0
+     - 41.0
+     - 23.6
+
+The card's time by pass on the walk, from timestamps around each pass over 20 seconds, which serialise the passes, in milliseconds:
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Pass
+     - All
+     - Rays do not test alpha
+   * - bounce light's rays (960 by 540)
+     - 11.3
+     - 4.8
+   * - traced reflections
+     - 7.1
+     - 2.8
+   * - shadow mask
+     - 4.5
+     - 1.3
+   * - lit surfaces
+     - 4.4
+     - 4.3
+   * - bounce light's cache
+     - 2.4
+     - 1.2
+   * - fog injection
+     - 2.4
+     -
+   * - traced occlusion
+     - 1.8
+     - 1.0
+   * - the passes of the frame
+     - 42.5
+     - 24.6
+
+The scene does not reach 60 frames a second at this size, nor a 99th percentile of 33 ms. The alpha test of the rays is 14.0 ms of the walk's frame and the bounce light 11.5 ms; the processor is 27 ms a frame with the groups of the
+trees moving and 16 without them, so the ray scene's top level and the static store's moving shapes cost 11 ms of it, and with the bounce light off the frame is bound by the processor and by the card
+together. A broad-leaved tree is about 25,000 triangles, a palm 10,000, a shrub or a patch of grass 1,100; the lit pass costs 4.4 ms because each pixel is shaded once, after the depth pass, and reads the shadow mask.
+
+Limits
+------
+
+* Grass, flowers and shrubs do not sway, and leaves have no flutter: the wind turns the groups a tree is built from.
+* The people are not in the ray scene.
+* The pond's water is not in the ray scene, so the bounce light has no glint from it; the traced water shades the pond itself, with the trees in it.
+* A leaf's shade is that of the leaves above it: the bounce light gathers one bounce a frame, and the sun's light through the first leaf of a crown is
+  scattered on by the leaves behind it as the cache fills, which takes about 400 frames.
+

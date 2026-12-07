@@ -26,20 +26,26 @@ from typing import Any, NamedTuple, Optional, cast
 import numpy as np
 
 from OpenGLContext.passes import webgpuprepare, webgpuscene
-from OpenGLContext.render.device import Buffer, BufferUsage, Device, RayBlock, RayGeometry, RayPlacement, Texture
+from OpenGLContext.render.device import (
+    BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, RayBlock, RayGeometry, RayPlacement, Sampler,
+    SamplerBinding, ShaderStages, Texture, TextureTableBinding,
+)
 from OpenGLContext.scenegraph.meshpool import RangeAllocator
 
 log = logging.getLogger(__name__)
 
 __all__ = [
-    'CASTS', 'HIT_TEXTURES', 'INDEX_ROOM', 'RECORD_BYTES', 'RECORD_ROOM', 'SEEN', 'VERTEX_FLOATS', 'VERTEX_ROOM',
-    'Fixed', 'FrameRays', 'HitMaterial', 'hit_record', 'hit_vertices', 'maps_of',
+    'CASTS', 'HIT_TEXTURES', 'INDEX_ROOM', 'RECORD_BYTES', 'RECORD_ROOM', 'SEEN', 'TESTED', 'VERTEX_FLOATS', 'VERTEX_ROOM',
+    'Fixed', 'FrameRays', 'HitMaterial', 'alpha_layout', 'cutoff_of', 'hit_record', 'hit_vertices', 'maps_of', 'transmission_word',
 ]
 
 #: The bit of a placement's mask, and of a ray's, for meshes that cast shadows.
 CASTS = 1
 #: The bit for meshes that reflections show and traced occlusion meets.
 SEEN = 2
+#: The bit of a placement whose material is alpha-masked: its triangles are candidates for a ray, which commits those its texture's alpha keeps.
+#: No ray's mask has it.
+TESTED = 4
 #: The seconds a frame spends making the structures of new geometry: the rest are made in the frames after it, and rays miss them until then.
 BUILD_SECONDS = 0.003
 
@@ -60,6 +66,8 @@ STALE = 90
 _MAPS = (0, 1, 4)
 #: Where the rows of the texture transforms and the material's flag bits (``Mapping.x3d.x``) are in a ``Mapping`` block.
 _ROWS_AT, _FLAGS_AT = 16, 288
+#: Where the translucency of a ``Mapping`` block starts: the tint, then the factor of KHR_materials_diffuse_transmission.
+_TRANSLUCENCY_AT = 272
 #: The flag of glTF's specular-glossiness workflow.
 _SPECULAR_GLOSSINESS = 512
 #: The flag of a material the weather does not wet (``pbrpass.DRY_BIT``).
@@ -101,6 +109,28 @@ def _coordinates(mapping: Optional[bytes], channel: int) -> tuple[int, np.ndarra
     return int(code & 3 == 1), rows
 
 
+def cutoff_of(material: HitMaterial) -> float:
+    """The alpha cutoff of a material whose base colour map is alpha-masked (glTF's ``MASK``), 0 for one that is opaque to rays.
+
+    A material that has a cutoff and no base colour map is all one alpha, and is opaque.
+    """
+    tail = np.frombuffer(material.tail, np.float32, 20).reshape(5, 4)
+    if maps_of(material)[0] is None:
+        return 0.0
+    return float(tail[3, 3])
+
+
+def transmission_word(mapping: Optional[bytes]) -> int:
+    """The diffuse transmission of a ``Mapping`` block as a word of a hit record: the factor in the top byte and the tint's red, green and blue below it; 0 for a material with none."""
+    if mapping is None:
+        return 0
+    tint, factor = np.frombuffer(mapping, np.float32, 3, _TRANSLUCENCY_AT), float(np.frombuffer(mapping, np.float32, 1, _TRANSLUCENCY_AT + 12)[0])
+    if not factor > 0.0:
+        return 0
+    red, green, blue = (int(round(min(max(float(v), 0.0), 1.0) * 255.0)) for v in tint)
+    return int(round(min(factor, 1.0) * 255.0)) << 24 | red << 16 | green << 8 | blue
+
+
 def _flags_of(mapping: Optional[bytes]) -> int:
     """The material's flag bits of a ``Mapping`` block, 0 for a draw with none."""
     if mapping is None:
@@ -130,6 +160,10 @@ def hit_record(material: HitMaterial, first_vertex: int, first_index: int, place
     for number, channel in enumerate(_MAPS):
         words[0, number] = places[number] + 1 if number in places else 0
         words[2, number], rows[2 * number:2 * number + 2] = _coordinates(material.mapping, channel)
+    words[0, 3] = transmission_word(material.mapping)
+    cutoff = cutoff_of(material)
+    if cutoff > 0.0 and 0 in places:
+        words[2, 3] = 1 + int(round(min(cutoff, 1.0) * 254.0))
     return factors.tobytes() + words.tobytes() + rows.tobytes()
 
 
@@ -426,6 +460,17 @@ class _HitRecords:
                 self.dirty = True
 
 
+def alpha_layout(first: int, stage: ShaderStages = ShaderStages.FRAGMENT) -> tuple[BindingLayout, ...]:
+    """The five bindings a pipeline that traces rays reads alpha-masked materials through (``_ray_alpha.slang``), numbered from ``first``: the hit records, the vertices, the indices, the table of textures and its sampler."""
+    return (
+        BindingLayout(first, BindingKind.STORAGE, stage),
+        BindingLayout(first + 1, BindingKind.STORAGE, stage),
+        BindingLayout(first + 2, BindingKind.STORAGE, stage),
+        BindingLayout(first + 3, BindingKind.TEXTURE_TABLE, stage, count=HIT_TEXTURES),
+        BindingLayout(first + 4, BindingKind.SAMPLER, stage),
+    )
+
+
 class Fixed:
     """Placements that are the same while their ``token`` is, which a frame hands over without making them.
 
@@ -435,7 +480,7 @@ class Fixed:
 
     __slots__ = ('casters', 'seen', 'token')
 
-    def __init__(self, token: Any, casters: Callable[[], Iterable[tuple[Any, np.ndarray]]],
+    def __init__(self, token: Any, casters: Callable[[], Iterable[tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]]]],
                  seen: Callable[[], Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]]) -> None:
         self.token = token
         self.casters = casters
@@ -445,8 +490,10 @@ class Fixed:
 class FrameRays:
     """The ray scene of one device's frames, and the records and buffers a hit is shaded from."""
 
-    def __init__(self, device: Device, white: Optional[Texture] = None) -> None:
+    def __init__(self, device: Device, white: Optional[Texture] = None, alpha_tests: bool = True) -> None:
         self.device = device
+        #: Whether a mesh whose material is alpha masked is alpha tested by the rays that meet it (:data:`TESTED`); False places it as an opaque mesh.
+        self.alpha_tests = alpha_tests
         webgpuprepare.hit_rows_wanted = True
         self.scene = device.create_ray_scene()
         self.scene.build_seconds = BUILD_SECONDS
@@ -456,6 +503,9 @@ class FrameRays:
         self.version = 0
         self._scene_version = 0
         self._white = white
+        #: What the alpha bindings are made of before any record is written, and the sampler that reads the textures.
+        self._nothing: Optional[Buffer] = None
+        self._sampler: Optional[Sampler] = None
         self._geometry: weakref.WeakKeyDictionary[Any, RayGeometry] = weakref.WeakKeyDictionary()
         self._vertices: weakref.WeakKeyDictionary[Any, np.ndarray] = weakref.WeakKeyDictionary()
         self._meshes = _HitMeshes(device)
@@ -491,6 +541,17 @@ class FrameRays:
         """The indices the records name."""
         return self._meshes.indices
 
+    def alpha_bindings(self, first: int) -> list[Any]:
+        """The bindings of :func:`alpha_layout` from ``first``: the hit records and buffers and the table of textures, empty ones where the frame has written none."""
+        assert self._white is not None, 'a table of textures starts with a white one'
+        if self._nothing is None:
+            self._nothing = self.device.create_buffer(BufferUsage.STORAGE, 2 * RECORD_BYTES)
+            self._sampler = self.device.create_sampler(filter='linear', wrap='repeat')
+        assert self._sampler is not None
+        return [BufferBinding(first, self.records or self._nothing), BufferBinding(first + 1, self.vertices or self._nothing),
+                BufferBinding(first + 2, self.indices or self._nothing), TextureTableBinding(first + 3, self.textures or (self._white,)),
+                SamplerBinding(first + 4, self._sampler)]
+
     def geometry(self, mesh: Any) -> Optional[RayGeometry]:
         """The triangles rays meet of the pass's mesh ``mesh``, the same object while the mesh is; None where it has none."""
         found = self._geometry.get(mesh)
@@ -507,10 +568,14 @@ class FrameRays:
             found = self._geometry[mesh] = RayGeometry(positions, np.asarray(indices, dtype=np.uint32))
         return found
 
-    def update(self, casters: Iterable[tuple[Any, np.ndarray]],
+    def update(self, casters: Iterable[tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]]],
                seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]] = None,
                fixed: Optional[Fixed] = None) -> None:
         """Place a frame's meshes: ``(mesh, world)`` ``casters``, and ``(mesh, world, material)`` that reflections show and occlude.
+
+        A caster may be ``(mesh, world, material)`` too: where the material is alpha-masked (:func:`cutoff_of`), the mesh is placed
+        with the record of its material, so that a ray meets only the triangles' pixels the alpha test keeps (:data:`TESTED`).  A
+        mesh with no room in the hit buffers yet is placed as a caster that is opaque.
 
         A ``material`` of None places a mesh that occludes and has no record, for a frame that traces no reflections.
 
@@ -538,14 +603,15 @@ class FrameRays:
         own_placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]] = {}
         own_wanted: dict[tuple[Any, ...], None] = {}
         self._gather(casters, seen, own_placed, own_wanted)
+        records_wanted = seen is not None or bool(own_wanted) or bool(fixed_wanted)
         if steady:
             # The same fixed placements with the same records where they were: only what the frame adds to them is looked at.
             assert self._steady is not None
-            changed = seen is not None and self._write_records(own_wanted, fixed_wanted)
+            changed = records_wanted and self._write_records(own_wanted, fixed_wanted)
             if not changed and self._steady[0] == self._state() and own_placed == self._steady[1] and not self.scene.pending and not self.waiting:
                 return
         else:
-            changed = seen is not None and self._write_records({**fixed_wanted, **own_wanted})
+            changed = records_wanted and self._write_records({**fixed_wanted, **own_wanted})
         # The records and buffers the placements are made against: a frame whose scene changes (a shape that moves) leaves them as they were.
         recorded = changed
         slot = None if self._held is None else self._held.slot
@@ -564,11 +630,11 @@ class FrameRays:
             placed = dict(fixed_placed)
             for key, (mask, entry) in own_placed.items():
                 if mask & CASTS:
-                    placed.setdefault(key, (CASTS, None))
+                    placed.setdefault(key, (mask & (CASTS | TESTED), entry if mask & TESTED else None))
                 if mask & SEEN:
                     held_mask = placed.get(key, (0, None))[0]
                     if not held_mask & SEEN:
-                        placed[key] = (held_mask | SEEN, entry)
+                        placed[key] = (held_mask | SEEN | (mask & TESTED), entry)
             now = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in placed.items()}
             if now != self._placed or self.scene.pending:
                 self._placements = self._placements_of(now)
@@ -587,7 +653,7 @@ class FrameRays:
         for (geometry, world), (mask, data) in now.items():
             name = (geometry, world, mask, data)
             made[name] = self._placements.get(name) or RayPlacement(
-                geometry, np.frombuffer(world, np.float32).reshape(4, 4), data=data, mask=mask)
+                geometry, np.frombuffer(world, np.float32).reshape(4, 4), data=data, mask=mask, masked=bool(mask & TESTED))
         return made
 
     def _block_of(self, fixed_placed: dict, slot: Optional[Callable[[tuple[Any, ...]], int]]) -> tuple[RayBlock, dict]:
@@ -603,35 +669,53 @@ class FrameRays:
     @staticmethod
     def _placements_of_block(now: dict[tuple[RayGeometry, bytes], tuple[int, int]]) -> Iterable[RayPlacement]:
         for (geometry, world), (mask, data) in now.items():
-            yield RayPlacement(geometry, np.frombuffer(world, np.float32).reshape(4, 4), data=data, mask=mask)
+            yield RayPlacement(geometry, np.frombuffer(world, np.float32).reshape(4, 4), data=data, mask=mask, masked=bool(mask & TESTED))
 
     def _state(self) -> tuple[int, int]:
         """What counts the changes of the records and of the meshes in the buffers, which a frame's placements are made from."""
         return (0 if self._held is None else self._held.version, self._meshes.version)
 
-    def _gather(self, casters: Iterable[tuple[Any, np.ndarray]],
+    def _gather(self, casters: Iterable[tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]]],
                 seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]],
                 placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]],
                 wanted: dict[tuple[Any, ...], None]) -> None:
         """Add the places of ``casters`` and ``seen`` to ``placed`` and the materials of ``seen`` to ``wanted``."""
-        for mesh, world in casters:
+        # The records of casters whose alpha test is traced, which a seen placement of the same mesh and place takes the place of.
+        tested: dict[tuple[RayGeometry, bytes], tuple[Any, ...]] = {}
+        for caster in casters:
+            mesh, world = caster[0], caster[1]
             geometry = self.geometry(mesh)
-            if geometry is not None:
-                placed.setdefault((geometry, np.asarray(world, np.float32).tobytes()), (CASTS, None))
+            if geometry is None:
+                continue
+            key = (geometry, np.asarray(world, np.float32).tobytes())
+            material = caster[2] if len(caster) > 2 else None
+            if self.alpha_tests and material is not None and cutoff_of(material) > 0.0 and self._admitted(mesh, geometry):
+                tested[key] = entry = (mesh, *material)
+                placed.setdefault(key, (CASTS | TESTED, entry))
+            else:
+                placed.setdefault(key, (CASTS, None))
         for mesh, world, material in seen or ():
             geometry = self.geometry(mesh)
             if geometry is None:
                 continue
             if material is not None and not self._admitted(mesh, geometry):
                 continue
-            entry = None
+            record: Optional[tuple[Any, ...]] = None
             if material is not None:
-                entry = (mesh, *material)
-                wanted[entry] = None
+                record = (mesh, *material)
+                wanted[record] = None
             key = (geometry, np.asarray(world, np.float32).tobytes())
-            mask, _found = placed.get(key, (0, None))
+            mask, found = placed.get(key, (0, None))
             if not mask & SEEN:
-                placed[key] = (mask | SEEN, entry)
+                if record is None and mask & TESTED:
+                    record = found
+                else:
+                    tested.pop(key, None)
+                    if self.alpha_tests and material is not None and cutoff_of(material) > 0.0:
+                        mask |= TESTED
+                placed[key] = (mask | SEEN, record)
+        for entry in tested.values():
+            wanted[entry] = None
 
     def _admitted(self, mesh: Any, geometry: RayGeometry) -> bool:
         """Whether reflections may show ``mesh`` this frame: it is in the hit buffers, or the frame has taken in few enough new vertices."""

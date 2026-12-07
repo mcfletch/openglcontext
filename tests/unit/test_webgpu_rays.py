@@ -459,3 +459,76 @@ def test_records_past_their_room_are_written_again_in_a_larger_buffer(rays, monk
     for record in range(4):
         factors = np.frombuffer(rays.records.read(16, record * webgpurays.RECORD_BYTES + 16), np.float32)
         assert factors[3] == pytest.approx(0.1 * record)
+
+
+def masked(cutoff=0.5, maps=1, textures=('base',) + (None,) * 5):
+    """A material whose base colour map is cut out at ``cutoff``."""
+    found = dict(base_color=(1.0, 1.0, 1.0), emissive=(0.0, 0.0, 0.0), metallic=0.0, roughness=0.5)
+    return webgpurays.HitMaterial(webgpuscene.object_tail(found, 1.0, maps, False, alpha_cutoff=cutoff), None, Resources(textures))
+
+
+def test_a_masked_material_names_its_cutoff_in_its_record():
+    _factors, words, _rows = parts(webgpurays.hit_record(masked(0.5), 0, 0, {0: 1}))
+    assert words[2, 3] == 1 + 127
+    _factors, words, _rows = parts(webgpurays.hit_record(masked(1.0), 0, 0, {0: 1}))
+    assert words[2, 3] == 255
+
+
+def test_a_material_that_is_not_masked_names_no_cutoff():
+    _factors, words, _rows = parts(webgpurays.hit_record(material(maps=1, textures=('base',) + (None,) * 5), 0, 0, {0: 1}))
+    assert words[2, 3] == 0
+
+
+def test_a_cutoff_with_no_base_colour_map_is_opaque():
+    assert webgpurays.cutoff_of(masked(0.5, maps=0)) == 0.0
+    _factors, words, _rows = parts(webgpurays.hit_record(masked(0.5, maps=0), 0, 0, {}))
+    assert words[2, 3] == 0
+    assert webgpurays.cutoff_of(masked(0.5)) == pytest.approx(0.5)
+
+
+def test_a_map_the_table_has_no_room_for_leaves_the_material_opaque():
+    _factors, words, _rows = parts(webgpurays.hit_record(masked(0.5), 0, 0, {}))
+    assert words[2, 3] == 0
+
+
+def test_a_caster_that_is_masked_is_placed_with_a_record_and_tested(rays, device):
+    mesh = Mesh()
+    rays.update([(mesh, place(0), masked(0.5, textures=(texture(device),) + (None,) * 5)), (mesh, place(1))])
+    assert sorted(mask for mask, _data in rays._placed.values()) == [webgpurays.CASTS, webgpurays.CASTS | webgpurays.TESTED]
+    assert rays.records is not None and rays.textures[1:] and [each.masked for each in rays._placements.values() if each.mask & webgpurays.TESTED] == [True]
+
+
+def test_a_caster_that_is_opaque_to_rays_has_no_record(rays):
+    mesh = Mesh()
+    rays.update([(mesh, place(0), material())])
+    assert [mask for mask, _data in rays._placed.values()] == [webgpurays.CASTS] and rays.records is None
+
+
+def test_a_masked_caster_that_reflections_show_is_placed_once_with_the_record_of_what_is_seen(rays, device):
+    mesh = Mesh()
+    shown = masked(0.5, textures=(texture(device),) + (None,) * 5)
+    rays.update([(mesh, place(0), shown)], [(mesh, place(0), shown)])
+    assert [mask for mask, _data in rays._placed.values()] == [webgpurays.CASTS | webgpurays.TESTED | webgpurays.SEEN]
+    assert len(rays._held._slots) == 1
+
+
+def test_an_instance_of_a_layer_is_placed_as_its_shader_places_it():
+    """``instance_place`` of vegetation.slang: scaled, turned about +Y by the yaw, moved to the base point; then the node's own matrix."""
+    from OpenGLContext.passes import webgpuvegetation
+
+    rows = np.array([(1.0, 0.0, 2.0, np.pi / 2, 2.0, 1.0), (0.0, 3.0, 0.0, 0.0, 1.5, 0.0)], np.float32)
+    path = np.eye(4)
+    path[3, 0] = 10.0
+    worlds = webgpuvegetation.instance_worlds(rows, path)
+    corner = np.array([1.0, 0.0, 0.0, 1.0])
+    assert corner @ worlds[0] == pytest.approx((11.0, 0.0, 0.0, 1.0), abs=1e-5)
+    assert np.array([0.0, 2.0, 0.0, 1.0]) @ worlds[1] == pytest.approx((10.0, 6.0, 0.0, 1.0), abs=1e-5)
+
+
+def test_a_masked_caster_is_placed_as_opaque_where_the_alpha_test_is_off(device):
+    rays = webgpurays.FrameRays(device, white=texture(device), alpha_tests=False)
+    mesh = Mesh()
+    shown = masked(0.5, textures=(texture(device),) + (None,) * 5)
+    rays.update([(mesh, place(0), shown)], [(mesh, place(1), shown)])
+    assert sorted(mask for mask, _data in rays._placed.values()) == [webgpurays.CASTS, webgpurays.SEEN]
+    assert not any(each.masked for each in rays._placements.values())
