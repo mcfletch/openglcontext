@@ -367,6 +367,7 @@ Documentation
    x3d
    vrml97
    tiles3d
+   world
    terrain
    vegetation
    zones

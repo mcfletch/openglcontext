@@ -55,6 +55,9 @@ class Structure:
             handle, vk.VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, info, [count])
         self.device = device
         self.inputs = tuple(inputs)
+        #: The bytes of the structure itself and of the scratch memory its builds use.
+        self.size = int(sizes.accelerationStructureSize)
+        self.scratch_size = int(sizes.buildScratchSize) + alignment
         self.storage = device.create_buffer(
             BufferUsage.STORAGE, sizes.accelerationStructureSize, device_address=True,
             extra_usage=vk.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, clear=False)
@@ -177,12 +180,24 @@ class VulkanRayScene(RayScene):
         self._top: TopLevel | None = None
         self.version = 0
         #: The ``fixed`` block of the last call that had every structure of it made, with its bottom levels and instance records.
-        self._block: tuple[RayBlock, list[Structure], np.ndarray] | None = None
+        self._block: tuple[RayBlock, list[Structure], np.ndarray, int] | None = None
         #: How many bottom levels the call being made has made.
         self._built = 0
 
-    def _place(self, placements: Sequence[RayPlacement], began: float) -> tuple[list[Structure], np.ndarray, int]:
-        """The bottom levels and the instance records of ``placements``, and how many were left out for want of time to make their structures."""
+    @property
+    def structure_bytes(self) -> int:
+        """The bytes of every acceleration structure the scene holds: the bottom level of each geometry and the top level."""
+        top = 0 if self._top is None else self._top.structure.size
+        return int(top + sum(made.size for made in self._below.values()))
+
+    @property
+    def scratch_bytes(self) -> int:
+        """The bytes of build scratch memory the structures keep, which each structure holds for as long as it lives."""
+        top = 0 if self._top is None else self._top.structure.scratch_size
+        return int(top + sum(made.scratch_size for made in self._below.values()))
+
+    def _place(self, placements: Sequence[RayPlacement], began: float) -> tuple[list[Structure], np.ndarray, int, int]:
+        """The bottom levels and the instance records of ``placements``, how many were left out for want of time to make their structures, and the triangles of those placed."""
         below = []
         placed = []
         left = 0
@@ -199,7 +214,7 @@ class VulkanRayScene(RayScene):
             placed.append(each)
         records = instance_records([(made.address, each.transform, each.data, each.mask, each.masked)
                                     for made, each in zip(below, placed, strict=True)])
-        return below, records, left
+        return below, records, left, sum(len(each.geometry.indices) for each in placed)
 
     def set(self, placements: Sequence[RayPlacement], fixed: Optional[RayBlock] = None) -> bool:
         """Place the scene's geometry: ``fixed`` and then ``placements``; True where the top level structure is another one, after which bind groups naming the scene are made again.
@@ -215,20 +230,22 @@ class VulkanRayScene(RayScene):
         self.pending = 0
         below: list[Structure] = []
         records = np.zeros(0, INSTANCE)
+        triangles = 0
         if fixed is not None:
             held = self._block
             if held is None or held[0] is not fixed:
                 found = self._place(fixed.placements, began)
                 self.pending += found[2]
-                held = (fixed, found[0], found[1]) if not found[2] else None
+                held = (fixed, found[0], found[1], found[3]) if not found[2] else None
                 if held is not None:
                     self._block = held
                 else:
                     self._block = None
-                    held = (fixed, found[0], found[1])
-            below, records = list(held[1]), held[2]
-        own_below, own_records, left = self._place(placements, began)
+                    held = (fixed, found[0], found[1], found[3])
+            below, records, triangles = list(held[1]), held[2], held[3]
+        own_below, own_records, left, own_triangles = self._place(placements, began)
         self.pending += left
+        triangles += own_triangles
         if len(records):
             records = np.concatenate([records, own_records]) if len(own_records) else records
             below.extend(own_below)
@@ -238,6 +255,7 @@ class VulkanRayScene(RayScene):
         if self.structure is not None and signature == self._signature:
             return False
         self._signature = signature
+        self.placed, self.triangles = len(records), triangles
         self.version += 1
         top = self._top
         if top is not None and len(records) <= top.capacity:

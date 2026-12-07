@@ -87,6 +87,7 @@ class Ranges:
 class _Block:
     def __init__(self, handle: Any, size: int, shared: bool) -> None:
         self.handle = handle
+        self.size = size
         self.ranges = Ranges(size)
         self.shared = shared
 
@@ -118,6 +119,11 @@ class MemoryPool:
     def blocks(self) -> int:
         """How many blocks are allocated."""
         return sum(len(blocks) for blocks in self._blocks.values())
+
+    @property
+    def allocated(self) -> int:
+        """The bytes of every block allocated, which is what the device has handed this pool."""
+        return sum(block.size for blocks in self._blocks.values() for block in blocks)
 
     def allocate(self, key: Hashable, size: int, alignment: int) -> Allocation:
         """``size`` bytes of the memory ``key`` at a multiple of ``alignment``."""

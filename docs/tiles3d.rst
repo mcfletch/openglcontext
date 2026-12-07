@@ -337,6 +337,8 @@ tileset, so the node makes its tiles again at the next ``update_for_camera``.
 ``shutdown()`` stops the workers. Call both when the world is taken out of a
 scene that goes on, ``shutdown`` alone when the program ends.
 
+A grid of square tiles, a generator of them and a block of buildings to fill each one are in :doc:`Tiled worlds <world>`.
+
 .. _tiles3d-processes:
 
 Tiles made in worker processes

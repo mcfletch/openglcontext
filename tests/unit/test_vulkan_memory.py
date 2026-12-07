@@ -131,3 +131,15 @@ def test_the_time_to_take_a_range_does_not_grow_with_the_gaps_that_alignment_lef
         return take
 
     check_scaling(prepare, n=1000, most=3.0)
+
+
+def test_the_pool_says_how_many_bytes_of_blocks_it_holds(pool):
+    assert pool.allocated == 0
+    pool.allocate('host', 100, 1)
+    pool.allocate('device', 100, 1)
+    large = pool.allocate('host', 2500, 1)
+    assert pool.allocated == 1000 + 1000 + 2500
+    pool.release(large)
+    assert pool.allocated == 2000
+    pool.close()
+    assert pool.allocated == 0
