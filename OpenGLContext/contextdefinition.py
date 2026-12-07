@@ -177,6 +177,12 @@ class ContextDefinition( node.Node ):
     fullscreen = field.newField( "fullscreen", "SFBool", 1,
                                  lambda: renderoptions.env_flag('OPENGLCONTEXT_FULLSCREEN', False))
 
+    #: ``size`` counts framebuffer pixels rather than the toolkit's units.  On a display scaled by 2 a window of
+    #: 1920x1080 units draws 3840x2160 pixels; with this set the window is made the size whose framebuffer is
+    #: ``size``, which is what a benchmark or a picture of a stated resolution wants.  It applies to a windowed
+    #: GLFW context; a full-screen window has the screen's size.  See :mod:`OpenGLContext.windowsystem.pixelsize`.
+    sizeInPixels = field.newField( "sizeInPixels", "SFBool", 1, False)
+
     #: How the context is moved through and looked at: a
     #: :class:`~OpenGLContext.move.navigationdefinition.Navigation` naming the
     #: movement modes in use, the views and their arrangements, and whether
