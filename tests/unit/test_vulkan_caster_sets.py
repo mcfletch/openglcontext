@@ -5,7 +5,7 @@ import contextlib
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpucasters, webgpuscene
+from OpenGLContext.passes import webgpucasters, webgpuscene, webgpushadow
 from OpenGLContext.testing.scaling import check_scaling
 
 # --- the columns: no device -------------------------------------------------
@@ -74,6 +74,34 @@ def test_a_caster_that_keeps_the_end_of_its_own_block_has_it_in_the_block():
     assert found.blocks[:webgpuscene.OBJECT_BYTES - 12] == webgpuscene.pack_depth_object(np.dot(world_at(0.0), view))[:-12]
 
 
+def batch_of(positions, joints=None):
+    """``(mesh, worlds, joints, boxes, skin)`` of casters of one mesh along the x axis."""
+    worlds = np.array([world_at(x) for x in positions])
+    boxes = np.array([box_corners((x, 0.0, 0.0)) for x in positions])
+    return ('mesh', worlds, None if joints is None else np.asarray(joints, dtype=np.float32), boxes, None if joints is None else 'skin')
+
+
+def test_the_casters_of_a_batch_a_map_sees_are_the_records_a_map_draws_of_them_one_batch_at_a_time():
+    """Each batch's records are those of ``caster_views`` over the batch's boxes in the frustum, for any number of batches."""
+    view, projection = look_down_z()
+    batches = [batch_of([0.0, 2.0, 40.0, -2.0], [1.0, 2.0, 3.0, 4.0]), batch_of([-40.0, 40.0]), batch_of([0.5, -0.5, 60.0])]
+    columns = webgpucasters.CasterColumns.of([('template', 'key', world_at(1.0), box_corners((1.0, 0.0, 0.0)), b'')], batches)
+    found = columns.seen(view, projection, 256)
+    assert found.rows.tolist() == [0]
+    assert [(mesh, skin, count) for mesh, skin, count, _records in found.batches] == [('mesh', 'skin', 3), ('mesh', None, 2)]
+    for (_mesh, _skin, _count, records), (_name, worlds, joints, boxes, _) in zip(found.batches, [batches[0], batches[2]], strict=True):
+        seen = webgpushadow.inside_frustum(boxes, view, projection)
+        assert records == webgpuscene.caster_views(worlds[seen], view, None if joints is None else joints[seen])
+
+
+def test_a_map_that_sees_only_some_of_a_set_has_draws_for_those():
+    view, projection = look_down_z()
+    columns = webgpucasters.CasterColumns.of([], [batch_of([40.0, -40.0]), batch_of([0.0])])
+    found = columns.seen(view, projection, 256)
+    assert len(found.rows) == 0 and found.blocks == b''
+    assert [count for _mesh, _skin, count, _records in found.batches] == [1]
+
+
 def test_casters_with_one_key_are_drawn_as_one_template():
     columns = webgpucasters.CasterColumns.of([
         ('a', 'one', world_at(0.0), box_corners((0, 0, 0)), b''), ('b', 'two', world_at(1.0), box_corners((1, 0, 0)), b''),
@@ -85,6 +113,8 @@ def test_casters_with_one_key_are_drawn_as_one_template():
 def test_columns_that_disagree_in_length_are_refused():
     with pytest.raises(ValueError):
         webgpucasters.CasterColumns(['a'], np.zeros(2), np.zeros((1, 4, 4)), np.zeros((1, 8, 3)), np.zeros((1, 12)))
+    with pytest.raises(ValueError):
+        webgpucasters.CasterColumns(['a'], np.zeros(1), np.zeros((3, 4, 4)), np.zeros((3, 8, 3)), np.zeros((1, 12)), [webgpucasters.Batch('m', None, 2, 3)])
 
 
 @pytest.mark.parametrize('alignment, stride', [(256, 256), (64, 256), (16, 208), (1, 208)])
