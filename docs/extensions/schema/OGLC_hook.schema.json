@@ -54,7 +54,13 @@
         "crest": {"type": "number", "minimum": 0, "maximum": 1, "description": "How far the crests are drawn toward breaking."},
         "seed": {"type": "integer", "minimum": 0, "maximum": 65535, "description": "Which of the many ways the waves can line up."},
         "wind": {"type": "number", "description": "Radians from +x toward +z: the wind's direction over water that does not flow."},
-        "flow": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "Metres a second the surface drifts, as (x, z)."}
+        "flow": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "Metres a second the surface drifts, as (x, z)."},
+        "bodyVisibility": {"type": "number", "minimum": 0, "description": "Metres in which green falls to a fiftieth over a surface seen through the water; 0 leaves the medium's own visibility and colour."},
+        "bodyColor": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Linear colour of the water's own scattered light, as a multiple of the light that arrives at its surface."},
+        "bodyAbsorption": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "The multiple of the attenuation that red, green and blue suffer."},
+        "oil": {"type": "number", "minimum": 0, "maximum": 1, "description": "How much of the surface wears slicks that calm the ripple and reflect in the colours of a thin film."},
+        "litter": {"type": "number", "minimum": 0, "maximum": 1, "description": "How much of the surface wears floating leaves, flecks and bits of foam."},
+        "scum": {"type": "number", "minimum": 0, "maximum": 1, "description": "How much of the surface wears foam in lines along the wind."}
       }
     },
     "water": {
