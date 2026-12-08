@@ -1321,6 +1321,10 @@ times, is one convolution with a kernel that reaches 20 texels either side of th
 (``passes/bloomkernel.py``).  A glow target under 160 texels across or high takes the five applications one by one, since the clamp of each at
 the target's edge shows in a target that small.
 
+``scripts/gpu_pass_profile.py`` runs ``oglc-showcase`` and prints the GPU time of each pass of its frame, of each draw call of the prepass and the lit pass,
+and the fragment shader invocations of those two passes, which a pass that shades fragments behind the surface that shows counts more of than the
+frame has pixels.
+
 Choosing the device
 -------------------
 
