@@ -3997,7 +3997,7 @@ class WebGPUPass:
                      webgpuscene.turned_front_face(first.front_face, flipped != self._flip_winding), False, 0.0,
                      kind='mesh', mapping=first.mapping, extras=first.extras)
         draw.instanced, draw.instances = True, len(indices)
-        draw.static = first
+        draw.token = first.token
         draw.skin = first.skin
         draw.instance_blocks = b''.join(blocks)
         draw.ray_worlds = np.asarray([entries[index][2] for index in indices], dtype=np.float64).reshape(-1, 4, 4)
