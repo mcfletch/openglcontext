@@ -44,21 +44,60 @@ type Shared = (u32, u64, Vec<u32>);
 
 struct Loaded {
     device: ash::Device,
+    instance: ash::Instance,
+    /// What the driver answered for `vkCmdDrawIndexed` when the device was loaded: a device made later at the same handle
+    /// by another driver answers another address.
+    canary: usize,
 }
 
+/// The address `device`'s driver answers for the command a recording ends in.
+fn canary_of(instance: &ash::Instance, device: u64) -> usize {
+    let found = unsafe {
+        (instance.fp_v1_0().get_device_proc_addr)(vk::Device::from_raw(device), c"vkCmdDrawIndexed".as_ptr())
+    };
+    found.map_or(0, |each| each as usize)
+}
+
+type Table = Mutex<HashMap<(u64, u64), Arc<Loaded>>>;
+
+fn table() -> &'static Table {
+    static TABLE: OnceLock<Table> = OnceLock::new();
+    TABLE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The function pointers of the device with the raw handles `instance` and `device`, loaded once while the device lives.
+///
+/// A handle is an address, and a device made after another was destroyed may have the address of the first, from another driver:
+/// an entry whose driver answers a different address for a command is loaded again.
 fn loaded(instance: u64, device: u64) -> PyResult<Arc<Loaded>> {
-    static TABLE: OnceLock<Mutex<HashMap<(u64, u64), Arc<Loaded>>>> = OnceLock::new();
-    let table = TABLE.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut held = table.lock().map_err(|_| PyRuntimeError::new_err("the loaded devices are poisoned"))?;
+    let mut held = table().lock().map_err(|_| PyRuntimeError::new_err("the loaded devices are poisoned"))?;
     if let Some(found) = held.get(&(instance, device)) {
-        return Ok(found.clone());
+        if canary_of(&found.instance, device) == found.canary {
+            return Ok(found.clone());
+        }
+        held.remove(&(instance, device));
     }
     let entry = unsafe { ash::Entry::load() }.map_err(|error| PyRuntimeError::new_err(format!("no Vulkan loader: {error}")))?;
     let instance_loaded = unsafe { ash::Instance::load(entry.static_fn(), vk::Instance::from_raw(instance)) };
     let made = unsafe { ash::Device::load(instance_loaded.fp_v1_0(), vk::Device::from_raw(device)) };
-    let found = Arc::new(Loaded { device: made });
+    let canary = canary_of(&instance_loaded, device);
+    let found = Arc::new(Loaded { device: made, instance: instance_loaded, canary });
     held.insert((instance, device), found.clone());
     Ok(found)
+}
+
+/// Forget the device with the raw handles `instance` and `device`, which is being destroyed.
+#[pyfunction]
+pub fn forget_device(instance: u64, device: u64) -> PyResult<()> {
+    let mut held = table().lock().map_err(|_| PyRuntimeError::new_err("the loaded devices are poisoned"))?;
+    held.remove(&(instance, device));
+    Ok(())
+}
+
+/// How many devices are loaded.
+#[pyfunction]
+pub fn loaded_devices() -> PyResult<usize> {
+    Ok(table().lock().map_err(|_| PyRuntimeError::new_err("the loaded devices are poisoned"))?.len())
 }
 
 /// Record `runs` into the command buffer `commands`, which a render pass is open in.

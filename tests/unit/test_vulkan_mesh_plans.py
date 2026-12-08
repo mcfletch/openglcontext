@@ -129,3 +129,17 @@ def test_a_draw_names_its_static_and_does_not_hold_it():
         draws = [each for each in planned.draws if each.kind == 'mesh']
         assert draws and all(each.token is not None for each in draws)
         assert not [value for each in draws for value in vars(each).values() if isinstance(value, _Static)]
+
+
+def test_the_native_loop_holds_a_device_while_it_lives():
+    """Its function pointers are held by the device's handle, which a device made after it may be given again by another driver."""
+    native = vulkan_device.NATIVE
+    if native is None or not hasattr(native, 'loaded_devices'):
+        pytest.skip('the native loop is not installed, or is one with no table of devices')
+    before = native.loaded_devices()
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        for _ in range(3):
+            drawn_image(context)
+        assert native.loaded_devices() == before + 1
+        assert context.windowsystem.device is not None
+    assert native.loaded_devices() == before
