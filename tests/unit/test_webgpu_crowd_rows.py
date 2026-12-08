@@ -350,6 +350,20 @@ class TestAPosedCrowd:
             monkeypatch.undo()
         assert np.abs(pictures[0] - pictures[1]).max() == 0
 
+    @pytest.mark.parametrize(('figures', 'instanced'), [(1, False), (3, True)])
+    def test_a_lone_posed_figure_is_a_single_caster_of_each_map_and_a_few_are_an_instanced_batch(self, figures, instanced):
+        crowd, roots = a_crowd(figures, True)
+        with scene_context(roots, size=SIZE, api='webgpu', ibl='off', shadowCascades=2) as context:
+            context.platform.setPosition((0, 2, 14))
+            self.frames(context, crowd)
+            scenes.shadows_every_frame(context)
+            crowd.update(1 / 60.0, mode=context)
+            planned = context._webgpuPass.prepare(context)
+            posed = [draw for layer in planned.map_draws() for draw in layer if draw.skin is not None]
+        assert posed, 'the figures cast into a map'
+        assert {draw.instanced for draw in posed} == {instanced}
+        assert all(draw.instances == figures for draw in posed if draw.instanced)
+
     def test_a_few_shapes_that_are_not_posed_are_not_drawn_from_columns(self):
         children, _movers, _shapes = field_of_spheres(3)
         with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
