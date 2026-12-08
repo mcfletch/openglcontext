@@ -13,7 +13,7 @@ import numpy as np
 from OpenGLContext.bin.showcase import bridgeplan, viaduct
 from OpenGLContext.bin.showcase.bridgeflora import Flora
 
-__all__ = ['HEDGES', 'DRIFTS', 'eye_samples', 'plant', 'shade_span', 'tuft_points']
+__all__ = ['HEDGES', 'DRIFTS', 'eye_samples', 'plant', 'shade_lift', 'shade_span', 'tuft_points']
 
 #: Clipped hedges on the bank, as ``(x from, x to, z)``.
 HEDGES: tuple[tuple[float, float, float], ...] = ((-68.0, -52.0, -5.6), (-43.0, -31.0, -5.6), (-24.0, -14.0, -5.6), (15.0, 29.0, -5.6), (41.0, 60.0, -5.6))
@@ -65,6 +65,17 @@ def shade_span(elevation: float = 54.0, azimuth: float = 250.0, z: float = -3.0)
     xs = np.arange(-60.0, 60.0, 0.25)
     inside = [x for x in xs if viaduct.in_deck_shadow((x, bridgeplan.ground_height(z), z), toward, bridgeplan.VIADUCT)]
     return (min(inside), max(inside)) if inside else (0.0, 0.0)
+
+
+def shade_lift(x: np.ndarray, span: tuple[float, float], lift: float = 2.2, feather: float = 1.5) -> np.ndarray:
+    """The (n, 3) linear factors that the lawn's colour is multiplied by at the x positions ``x``: ``lift`` on the green channel and a little less on red and blue
+    inside ``span``, easing to 1 over ``feather`` metres outside it. Grass that grows in a deck's shade is a lusher, deeper green than the sunlit turf,
+    and the lift keeps it from reading as black when only skylight and bounce reach it."""
+    x = np.asarray(x, dtype=float)
+    inside = np.clip(np.minimum(x - span[0], span[1] - x) / max(feather, 1e-6) + 0.5, 0.0, 1.0)
+    inside = inside * inside * (3.0 - 2.0 * inside)
+    gain = np.array([0.75, 1.0, 0.75]) * lift
+    return 1.0 + inside[:, None] * (gain[None, :] - 1.0)
 
 
 def _profile() -> list[tuple[float, float]]:
