@@ -970,6 +970,8 @@ def _placed_worlds(draw: _Draw) -> Iterable[np.ndarray]:
 #: Whether an entry of the static store is in the ray scene, and whether it casts a shadow, asked of each entry of a frame in C.
 _IN_RAYS = operator.attrgetter('static.rays')
 _CASTS = operator.attrgetter('static.casts')
+_MESH = operator.attrgetter('mesh')
+_WORLD = operator.attrgetter('world')
 
 
 def _rays_meet(draw: _Draw) -> bool:
@@ -1539,6 +1541,8 @@ class WebGPUPass:
         #: The frame the store was last told began, and the settled walk the last view's entries were found by.
         self._store_frame = -1
         self._stored_snapshot: Optional[_Settled] = None
+        #: The meshes, worlds and columns of the shadow casters that stand still, and what the columns were made under.
+        self._steady_casters: Optional[tuple[tuple[bool, int], list[Any], list[Any], webgpucasters.CasterColumns]] = None
         #: The columns of the entries that moved lately, with what they were made for.
         self._moving_slots: Optional[tuple[tuple, np.ndarray]] = None
         self._stored: list[webgpustore.Entry] = []
@@ -3511,18 +3515,19 @@ class WebGPUPass:
             return
         if made.drawn is webgpushadow._UNSET:
             made.drawn = self.shadow_casting(planned, crowd_boxes())
-        streams, columns, stream_boxes = made.drawn
+        streams, column_sets, stream_boxes = made.drawn
         device = self._device
         stride = webgpucasters.object_stride(device.uniform_alignment if device is not None else 1)
         for (faces, layer, clip), drawn, holds in zip(maps, planned.layer_draws, kept, strict=True):
             if holds:
                 continue
             view = np.asarray(layer.view, dtype=np.float64)
-            found = columns.seen(view, layer.projection, stride)
-            if found is not None:
-                drawn.extend(_shadow_instances(mesh, records, count, skin) for mesh, skin, count, records in found.batches)
-                if len(found.rows):
-                    drawn.append(_CasterRun(columns, found, stride))
+            for columns in column_sets:
+                found = columns.seen(view, layer.projection, stride)
+                if found is not None:
+                    drawn.extend(_shadow_instances(mesh, records, count, skin) for mesh, skin, count, records in found.batches)
+                    if len(found.rows):
+                        drawn.append(_CasterRun(columns, found, stride))
             if streams:
                 drawn += [_stream_shadow_draw(d, np.dot(_world_of(d), view)) for d, seen in zip(
                     streams, webgpushadow.inside_frustum(stream_boxes, view, layer.projection)) if seen]
@@ -3539,6 +3544,9 @@ class WebGPUPass:
         # A clipped caster reads its planes and a waved one its wave, so each is drawn alone.
         alone = [d for d in casters if d.clipped or d.waved]
         casters = [d for d in casters if not d.clipped and not d.waved]
+        # What stands still, a mesh at a place, is made into columns once for as long as the same meshes are at the same places; the rest is made each frame.
+        steady = self.steady_casters([d for d in casters if d.skin is None and d.placements is None])
+        casters = [d for d in casters if d.skin is not None or d.placements is not None]
         groups: list[tuple[Any, list[_Draw]]] = []
         if self.instancing_enabled():
             groups, casters = webgpuscene.caster_groups(casters, self.instance_minimum())
@@ -3591,7 +3599,41 @@ class WebGPUPass:
                 posed.skin = each.skin
                 template = templates[key] = _shadow_draw(posed, b'')
             rows.append((template, key, each.worlds[0], box, tail))
-        return streams, webgpucasters.CasterColumns.of(rows, batches), stream_boxes
+        return streams, [steady, webgpucasters.CasterColumns.of(rows, batches)], stream_boxes
+
+    def steady_casters(self, plain: list[_Draw]) -> webgpucasters.CasterColumns:
+        """The columns of the casters ``plain``, which are one draw each of a mesh at a place: kept while the same meshes are at the same places and instancing is as it was.
+
+        A caster placed again has another world array (a path's matrix is the same object until it changes), so a frame in which a few casters moved makes these again and
+        a frame in which none did asks nothing of them.
+        """
+        settings = (self.instancing_enabled(), self.instance_minimum())
+        meshes = list(map(_MESH, plain))
+        worlds = list(map(_WORLD, plain))
+        held = self._steady_casters
+        if (held is not None and held[0] == settings and len(held[1]) == len(plain) and all(map(operator.is_, held[1], meshes))
+                and all(map(operator.is_, held[2], worlds))):
+            return held[3]
+        groups: list[tuple[Any, list[_Draw]]] = []
+        singles = plain
+        if settings[0]:
+            groups, singles = webgpuscene.caster_groups(plain, settings[1])
+        batches = []
+        for mesh, members in groups:
+            stacked = np.asarray([_world_of(d) for d in members], dtype=np.float64).reshape(-1, 4, 4)
+            batches.append((mesh, stacked, None, webgpuscene.world_corners(mesh.corners(), stacked), None))
+        boxes = webgpuscene.world_corners(np.asarray([d.mesh.corners() for d in singles]).reshape(-1, 8, 3),
+                                          np.asarray([_world_of(d) for d in singles]).reshape(-1, 4, 4))
+        templates: dict[Any, _Draw] = {}
+        rows = []
+        for d, box in zip(singles, boxes, strict=True):
+            template = templates.get(d.mesh)
+            if template is None:
+                template = templates[d.mesh] = _shadow_draw(d, b'')
+            rows.append((template, (d.mesh, False, False, False), _world_of(d), box, b''))
+        made = webgpucasters.CasterColumns.of(rows, batches)
+        self._steady_casters = (settings, meshes, worlds, made)
+        return made
 
     def environment(self, context: Any, document: bool, scene_lit: bool, camera: np.ndarray, walked: Any
                     ) -> tuple[tuple[int, float, float, float], np.ndarray]:

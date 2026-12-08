@@ -99,7 +99,7 @@ class TestTheScene:
     def test_a_launch_crosses_the_canal_with_a_wake_of_foam(self, scene):
         launch = next(node for node in scene.moving if any(getattr(getattr(c, 'appearance', None), 'alphaMode', '') == 'MASK' for c in node.children))
         assert abs(launch.translation[2] - 6.5) < 1e-6
-        assert not any(getattr(c.geometry, 'static', False) for c in launch.children if isinstance(c, basenodes.Shape))
+        assert all(getattr(c.geometry, 'static', False) and getattr(c.geometry, 'unique', False) for c in launch.children if isinstance(c, basenodes.Shape)), 'the pass holds the launch\'s meshes and moves them by their columns'
 
     def test_a_viewpoint_can_be_made_from_an_eye_and_a_target(self):
         view = Bridge.look_from((0.0, 1.7, 0.0), (10.0, 1.7, 0.0))
