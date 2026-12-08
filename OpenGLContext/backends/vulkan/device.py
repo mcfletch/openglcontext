@@ -346,6 +346,10 @@ class VulkanDevice(Device):
         self._programs.clear()
         self.memory.close()
         vk.vkDestroyCommandPool(self.handle, self.command_pool)
+        forget = getattr(NATIVE, 'forget_device', None)
+        if forget is not None:
+            # The native loop holds the device's function pointers by its handle, which a device made later may be given again.
+            forget(int(self.instance), int(self.handle))
         vk.vkDestroyDevice(self.handle)
         if self._messenger is not None:
             self._messenger.close()
