@@ -65,7 +65,7 @@ TARGETS: dict[str, Target] = dict([
     _t('gbuffer.ambient-diffuse', 'the image-based diffuse light the surface reflects, before occlusion', 'render', 'colour', 'lit pass'),
     _t('gbuffer.ambient-specular', 'the image-based specular light the surface reflects, before occlusion', 'render', 'colour', 'lit pass'),
     _t('gbuffer.specular-weight', 'what the specular lobe multiplies the radiance arriving along the reflection by', 'render', 'unit', 'lit pass'),
-    _t('motion', 'where a surface that moved on its own projected in the frame before, less where it projects now, in normalised device coordinates; alpha 1 where drawn',
+    _t('motion', 'where a surface that moved on its own projects now, less where it projected in the frame before, in normalised device coordinates; alpha 1 where drawn',
        'render', 'motion', 'motion pass'),
     _t('hiz.pyramid', 'the nearest depth of each 2 by 2 block of the depth, the first level of the pyramid', 'half', 'depth', 'depth pyramid'),
     _t('reflections.traced', 'the colour each pixel found along its reflected ray, and its confidence', 'half', 'colour', 'reflections'),
@@ -90,8 +90,9 @@ TARGETS: dict[str, Target] = dict([
     _t('ray-gi.cache-links', 'whether each face of each probe sees the probe next to it', 'cache', 'unit', 'traced bounce light'),
     _t('ray-gi.cache-lights', 'the lights each cell of the cache counts', 'cache', 'colour', 'traced bounce light'),
     _t('fog.corrected', 'the frame with the medium applied: its light added and the surface behind it attenuated', 'render', 'colour', 'fog'),
-    _t('oit.accumulated', 'the weighted sum of the blended surfaces, premultiplied', 'render', 'colour', 'order-independent transparency'),
-    _t('oit.weights', 'the product of one minus each blended surface\'s alpha, and the weight sum', 'render', 'alpha', 'order-independent transparency'),
+    _t('oit.accumulated', 'red to blue: the sum of colour, opacity and weight over the blended surfaces; alpha: the product of one minus each opacity',
+       'render', 'colour', 'order-independent transparency'),
+    _t('oit.weights', 'one channel: the sum of opacity times weight over the blended surfaces', 'render', 'colour', 'order-independent transparency'),
     _t('temporal.history', 'the resolved frame at the output size, which the next frame is blended into', 'output', 'colour', 'temporal resolve'),
     _t('bloom.glow', 'the bright part of the frame blurred at half the output size', 'half-output', 'colour', 'bloom'),
     _t('output', 'the frame as shown: tone mapped, with the glow, the overlay and the window\'s encoding', 'output', 'colour', 'bloom composite'),
@@ -188,7 +189,7 @@ def draw(name: str, texels: np.ndarray, exposure: float = 1.0, covered: Optional
     if view == 'surface':
         class_ = values[..., 2] * 255.0
         image = np.stack([values[..., 0], values[..., 1], np.clip(class_ / 8.0, 0.0, 1.0)], axis=-1)
-        return _bytes(image), 'red is roughness, green is metallic, blue is surface class / 8 (0 no surface, 1 terrain and vegetation, above 1 lit materials)'
+        return _bytes(image), 'red is roughness, green is metallic, blue is surface class / 8 (0 no surface, 1 a lit surface, 5 a mirror)'
     if view == 'unit':
         return _bytes(values[..., :3]), 'each channel in 0 (none of the light) to 1 (all of it); alpha is not drawn'
     if view == 'alpha':
