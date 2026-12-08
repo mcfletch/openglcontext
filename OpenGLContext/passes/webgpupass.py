@@ -3381,7 +3381,7 @@ class WebGPUPass:
         def crowd_boxes() -> list[np.ndarray]:
             """The world boxes of the crowds' casters, made once and only where the maps are fitted or drawn."""
             if not boxes:
-                boxes.append([webgpuscene.world_corners(each.local(), each.worlds) for each in planned.map_crowd_casters])
+                boxes.append(webgpuscene.world_corners_of([(each.local(), each.worlds) for each in planned.map_crowd_casters]))
             return boxes[0]
 
         if made.arrays is webgpushadow._UNSET:

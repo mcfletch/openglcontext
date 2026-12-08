@@ -41,7 +41,7 @@ __all__ = [
     'mapping_bytes', 'mip_chain', 'sampler_state', 'vertex_extras', 'wants_extras',
     'CASTER_BYTES', 'caster_groups', 'caster_views', 'content_key', 'mirrored', 'object_head_rows', 'placed_blocks', 'turned_front_face',
     'FACE_INDICES', 'FACE_LAYOUT', 'SKYBOX_INDICES', 'SKYBOX_LAYOUT', 'SKYBOX_POSITIONS', 'face_vertices',
-    'half_panorama', 'panorama_tail', 'SceneWalk', 'StructureWatch', 'box_corners', 'cube_face_clip', 'world_corners', 'box_weights',
+    'half_panorama', 'panorama_tail', 'SceneWalk', 'StructureWatch', 'box_corners', 'cube_face_clip', 'world_corners', 'world_corners_of', 'box_weights',
     'NO_GLASS', 'pack_glass', 'frame_area', 'with_light_info',
 ]
 
@@ -354,6 +354,17 @@ def world_corners(local: Any, worlds: Any) -> np.ndarray:
     boxes = np.broadcast_to(np.asarray(local, dtype=np.float64), (len(matrices), 8, 3))
     homogeneous = np.concatenate([boxes, np.ones((len(matrices), 8, 1))], axis=2)
     return np.asarray(np.einsum('nki,nij->nkj', homogeneous, matrices)[..., :3])
+
+
+def world_corners_of(parts: Sequence[tuple[Any, Any]]) -> list[np.ndarray]:
+    """:func:`world_corners` of each ``(local, worlds)`` of ``parts``, the boxes of every part placed in one stack."""
+    if not parts:
+        return []
+    counts = [len(np.asarray(worlds).reshape(-1, 4, 4)) for _local, worlds in parts]
+    stacked = world_corners(
+        np.concatenate([np.broadcast_to(np.asarray(local, dtype=np.float64), (count, 8, 3)) for (local, _worlds), count in zip(parts, counts, strict=True)]),
+        np.concatenate([np.asarray(worlds, dtype=np.float64).reshape(-1, 4, 4) for _local, worlds in parts]))
+    return list(np.split(stacked, np.cumsum(counts)[:-1]))
 
 
 def cube_face_clip(projection: Any) -> np.ndarray:
