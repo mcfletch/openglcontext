@@ -1269,6 +1269,13 @@ one call whose cost in Python does not depend on how many there are.  A template
 and the pass's bind groups are the ones it was made from, and registered with the native loop as a number
 (``register_plan``, ``release_plans``) that the call names.
 
+The casters that are one draw of a mesh at a place are columns of their own (``WebGPUPass.steady_casters``), made once for as long as the same meshes are at the same places
+(each caster's world is the one array its path's matrix is while the transform has not moved) and read by every map beside the columns of the frame's other casters (the posed
+figures, the casters of placements and the clipped and waved).  A frame in which a figure moved asks nothing of the casters that stand still.  A posed figure that is a crowd
+of one is a single caster of a map, recorded with the other single casters, and a crowd of two or more is an instanced batch.  The scene walk
+(``webgpuscene._resolve``) reads which shapes have a geometry and which lights are on in two passes of C calls and keeps the lists of the frame before while both are as they were;
+the mirrors among the shapes (``scene_mirrors``) are kept while the shapes and paths are the objects of the frame before.
+
 A view's walk of its shapes is kept while nothing the store's shapes are drawn from changes
 (:ref:`vulkan-build-pace`), crowds drawn from their columns among them: a frame asks the shapes that are not in the store or a
 crowd and no others.
