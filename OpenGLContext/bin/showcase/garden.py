@@ -132,7 +132,7 @@ class Garden:
         #: The people, animated: standing, talking, sitting and walking the routes of :data:`WALKS`.
         self.cast = Cast(routes_of(WALKS), ground=ground_height)
         self.cast.adopt(self.placed)
-        self.children += flatten.flatten(self.placed, masked=True)
+        self.children += flatten.flatten([asset for asset in self.placed if asset not in self.cast.moving], masked=True)
         self._eye: Any = lambda: (0.0, 1.7, 0.0)
 
     # -- the sun and the sky ----------------------------------------------------------
