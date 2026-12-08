@@ -216,7 +216,8 @@ OpenGLContext/
 │                     # bust-gallery world's URL, digest and terms, written
 │                     # by release-assets.py, read by oglc-view --pack
 │                     # -- docs/lod.rst
-├── debug/            # Developer aids: buffer dumps, GL state, leak counts
+├── debug/            # Developer aids: buffer dumps, GL state, leak counts, and passlog.py, the
+│                     # passes a device records for each frame -- docs/guide/performance.rst
 ├── demos/            # A view inside a Tk or wx application -- docs/embedding.rst
 │                     # (the Qt one is in the openglcontext-qt distribution)
 ├── edit/             # Editor toolkit: tool modes, plan/orbit views, handles -- docs/editing.rst
@@ -626,6 +627,8 @@ OpenGLContext/
 │   │                 # the NumPy reference of fog_apply.slang -- no GL -- docs/vulkan.rst#vulkan-aerial-perspective
 │   ├── webgpufog.py  # volumetricFog on a device with compute: the grid's buffers and the inject, integrate and
 │   │                 # apply passes, with shaders/slang/fog_*.slang -- docs/vulkan.rst#vulkan-volumetric-fog
+│   ├── webgpudebug.py  # The intermediate targets of a device frame, named, read back and drawn
+│   │                 # as pictures: TARGETS, names, read, picture -- docs/guide/performance.rst
 │   └── webgpuoverlay.py  # The HUD and the overlay panels on WebGPU: the batches of
 │                     # ui/draw.py recorded into the frame, with shaders/slang/overlay.slang
 │                     # -- docs/renderapi.rst#webgpu-overlay

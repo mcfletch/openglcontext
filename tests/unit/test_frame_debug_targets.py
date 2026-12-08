@@ -114,3 +114,18 @@ def test_the_depth_view_ramps_between_the_nearest_and_the_farthest_surface():
     image, legend = webgpudebug.draw('scene-depth', depth)
     assert image[0, 0].sum() < image[9, 9].sum()
     assert '0.2' in legend
+
+
+def test_the_shadow_maps_are_a_target_where_the_frame_draws_them(monkeypatch):
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    monkeypatch.setenv('OPENGLCONTEXT_DEBUG_TARGETS', '1')
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=False) as context:
+        for _ in range(3):
+            drawn_image(context)
+        assert 'shadow-maps' in webgpudebug.names(context)
+        depths = webgpudebug.read(context, 'shadow-maps', layer=0)
+        assert depths.shape[2] == 1 and depths.min() < depths.max() <= 1.0
+        image, legend = webgpudebug.picture(context, 'shadow-maps')
+        assert image.shape[2] == 3 and legend

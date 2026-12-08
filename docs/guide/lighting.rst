@@ -695,9 +695,9 @@ Reading a map
 The cascade is the first whose split is at or beyond the fragment's eye depth. The receiver is moved ``NORMAL_OFFSET`` = 0.02 world units along its normal before the lookup, and the reference depth is lowered by a bias given in shadow texels
 (``shadowmath.depth_bias_terms``), so the same setting means the same slack in every map. ``pcf`` averages comparisons. Each ``SampleCmpLevelZero`` is a hardware comparison with a bilinear filter of its four texels:
 
-* **Percentage-closer filtering** (Reeves et al., 1987) averages the pass-or-fail results of neighbouring texels, not the depths, so the edge becomes a soft band instead of a staircase. A directional light reads 3 by 3 taps one texel apart,
+* Percentage-closer filtering (Reeves et al., 1987) averages the pass-or-fail results of neighbouring texels, not the depths, so the edge becomes a soft band instead of a staircase. A directional light reads 3 by 3 taps one texel apart,
   or 5 by 5 taps two texels apart with ``shadowsSoft``. A spot reads 3 by 3 taps two texels apart. A point light's cube takes one comparison.
-* **Percentage-closer soft shadows** (Fernando, 2005), with ``shadowsSoft`` (``OPENGLCONTEXT_SHADOWS_SOFT``), apply to spot lights. The pass first searches a 5 by 5 pattern of texels for the mean depth of what is nearer
+* Percentage-closer soft shadows (Fernando, 2005), with ``shadowsSoft`` (``OPENGLCONTEXT_SHADOWS_SOFT``), apply to spot lights. The pass first searches a 5 by 5 pattern of texels for the mean depth of what is nearer
   the light than the receiver, then sets the PCF radius from the gap between them, from 3 to 12 texels. A contact stays sharp and a distant shadow spreads. A device that cannot read a depth texture texel by texel uses a radius of 4.
 
 Limits: the maps hold one depth for each texel, so an edge is blocky where a texel covers many pixels. The depth bias leaves thin gaps (peter-panning) and the normal offset leaves a small step, which ``docs/shadows.rst`` describes with the

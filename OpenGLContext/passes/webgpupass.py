@@ -6217,6 +6217,8 @@ class WebGPUPass:
         device = self._device
         if self._drawn_into is not None and self.keeps_targets and self._drawn_into[2]:
             found['scene'], found['scene-depth'] = self._drawn_into[0], self._drawn_into[1]
+        if self._maps is not None and self.keeps_targets:
+            found['shadow-maps'] = self._maps
         if self._shadow_mask is not None:
             add('shadow-', self._shadow_mask.debug_textures())
         if self._sampled_shadows is not None:

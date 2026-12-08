@@ -405,6 +405,11 @@ The size column is ``render`` (the size the frame is drawn at), ``half`` (half t
      - depth
      - depth prepass
      - the depth the prepass wrote and the lit pass tested against; 0 at the near plane, 1 at the far plane
+   * - ``shadow-maps``
+     - own
+     - depth
+     - shadow maps
+     - the depth of the shadow maps, one array layer for each cascade or spot light (the layer argument of read); 0 near the light, 1 far
    * - ``shadow-mask``
      - render
      - unit
