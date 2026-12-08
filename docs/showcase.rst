@@ -93,13 +93,14 @@ Triangle counts are of one instance. A light named in the last column is a node 
      - 1,100; 2,900; 100
      -
    * - ``people.pedestrian(seed, pose='stand', *, clothing=None)``
-     - one of twelve ``opengl_people`` figures in ``'stand'``, ``'walk'``, ``'sit'``, ``'wait'`` or ``'phone'`` held in a frozen pose of a
-       clip; ``asset.model`` is its ``CharacterModel``
+     - one of twelve ``opengl_people`` figures doing ``'stand'``, ``'walk'``, ``'sit'``, ``'wait'`` or ``'phone'``, held at a phase of a
+       clip until a scene's :class:`~OpenGLContext.bin.showcase.cast.Cast` plays it; ``asset.model`` is its ``CharacterModel`` and
+       ``asset.activity`` what it is doing
      - 10,000
      -
    * - ``people.dog(seed)``, ``cyclist()``, ``rider()``
      - a dog in three breeds (short-haired tan, black with a tan belly, shaggy) with a lofted torso, neck and head, drooping ears, a curved
-       tail and a fur material darker on the back than on the belly; a figure on a bicycle; a figure on a small motorbike
+       tail and a fur material darker on the back than on the belly, its legs and tail parts that turn; a figure on a bicycle; a figure on a small motorbike
      - 3,000; 16,000; 21,000
      - the vehicle's lamp
    * - ``props.gas_pump(seed)``
@@ -158,19 +159,67 @@ marked CC-BY carry their credit in the exported file, and the Quaternius Univers
 imported only by the generator. Where the files are absent ``pedestrian`` returns a mannequin of the same pose with ``asset.model``
 None.
 
-The roster includes a hood, a fedora, a cloche hat, a knitted cap and two long coats. Pedestrians of the walking, standing and waiting poses
-are frozen at a phase of their clip and turned at the trunk and head by an amount that depends on ``seed``, so no two share a stance.
+The roster includes a hood, a fedora, a cloche hat, a knitted cap and two long coats. A pedestrian is held at a phase of its clip, and the
+trunk and head of one that stands, waits or walks are turned by an amount that depends on ``seed``, so no two share a stance. The instances
+of one figure share the parsed document, so they share their vertex and keyframe data and read from the file once.
 
 The dog, the vehicles and everything else are made in code.
+
+.. _showcase-cast:
+
+Who is doing what
+~~~~~~~~~~~~~~~~~
+
+Each scene places its people with ``pedestrian`` and hands them to a :class:`~OpenGLContext.bin.showcase.cast.Cast`
+(``scene.cast``, started by the scene's ``start(context)`` and run to a time by ``settle(seconds)``), which animates them with the engine's
+:ref:`population <characters-population>`:
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Activity
+     - What plays
+   * - ``'stand'``
+     - ``Idle_Loop``: breathing and shifting weight
+   * - ``'wait'``
+     - ``Idle_Talking_Loop``: the hands move as the figure talks
+   * - ``'phone'``
+     - ``Idle_Talking_Loop`` with the right arm held to the ear (``cast.PHONE_ARM``, a ``constant_pose`` clip) over it; the roster has no phone clip
+   * - ``'sit'``
+     - ``Sitting_Idle_Loop``, and ``Sitting_Talking_Loop`` for every third seat
+   * - ``'walk'``
+     - ``Idle_Loop`` and ``Walk_Loop`` mixed by the walker's weight, along the nearest route within 4 m, at a pace of 1.1 to 1.45 m/s and 0.25 to
+       0.45 m from the line, on the right of its way; a walker with no route in reach stands
+   * - ``'cycle'``
+     - ``Sitting_Idle_Loop`` with a swing of the legs (``cast.PEDALLING``) added; rides the nearest road at 3.8 to 5 m/s with its wheels turning, or
+       pedals at the speed its node is moved at
+   * - ``'ride'``
+     - ``Driving_Loop``
+   * - dog
+     - trots along the nearest walk at 1.4 to 1.9 m/s, its legs swinging in diagonal pairs a cycle to 0.9 m of ground, waits and turns at the
+       ends; a dog with no walk in reach stands with its tail wagging
+
+Every figure starts at a point of its clip of its own and plays it at 0.92 to 1.08 times its speed. The routes are lines in each scene's
+plan: ``layout.WALKS`` for the station (the far pavement, the western forecourt, the walk in front of the shop, the east kerb and two
+road lanes for cyclists), ``garden.WALKS`` (the promenade and the path to the pond, which stops 3 m short of its bench) and
+``bridgewalks.WALKS`` (the promenade and the quay, each on either side of the piers). ``tests/unit/test_showcase_cast.py`` builds each scene
+and holds every walker's line, on both sides of the way, to 0.4 m or more from every prop, lamp, tree, pier and standing figure in it
+(``Cast.obstacles``, ``Cast.clearances``); the pond path has water to the south of its end and nothing between.
+
+Figures are posed by distance and view (:ref:`level of detail <characters-population>`): every frame inside 12 m, at 30, 15 and 7.5 a
+second out to 110 m, and not at all beyond it or outside the view. A vehicle that a cast moves is left out of the assets a scene
+merges into static meshes (``Cast.moving``).
 
 Limits
 ------
 
 - A skinned figure is drawn by the skinning path, as a ``CharacterModel`` is; it does not enter the static store and is not in the ray
-  scene.
+  scene: it casts into the shadow maps (in the pose it has) and is not in traced reflections, occlusion or bounce light.
 - The vegetation layer's wind is not applied to these meshes. A palm's crown, a tree's crown and a bicycle's or car's wheels are child
   transforms, and a scene moves them with rotations.
 - ``'phone'`` raises the right hand to the ear with no handset in it.
+- A dog has no skeleton: its four legs and tail are parts that turn, so its gait is a swing and not a clip.
 - Text in textures (plates, price board, road signs) is drawn with the first bold sans font found (DejaVu Sans Bold, Open Sans, Arial);
   neon lettering needs one of them as a TrueType file.
 

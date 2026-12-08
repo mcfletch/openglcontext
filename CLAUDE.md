@@ -185,6 +185,15 @@ OpenGLContext/
 │   │                 # -- docs/characters.rst
 │   ├── webgpuskeleton.py  # WebGPUSkeleton: the same on a WebGPU or Vulkan device, with
 │   │                 # shaders/slang/skeleton_*.slang and pose_blend.slang -- docs/renderapi.rst#webgpu-skinning
+│   ├── routes.py     # Route (a line on the ground) and Walkers (figures along routes:
+│   │                 # lanes, gaps, turns at the ends, foot speed = ground speed)
+│   │                 # -- no GL -- docs/characters.rst#characters-population
+│   ├── animationlod.py  # ViewCone, AnimationLOD (poses a second by distance and view)
+│   │                 # and PoseSchedule (which figures are due, with a budget) -- no GL
+│   ├── population.py # Population: figures standing, sitting, walking and riding, one
+│   │                 # crowd per build, posed only where the level of detail says
+│   │                 # -- docs/characters.rst#characters-population
+│   ├── proclips.py   # Clips made in code: constant_pose and swing -- no GL
 │   ├── crowdbodies.py  # A crowd's figures as bodies in the physics world: held
 │   │                 # apart, and the one that walked into another turns away
 │   │                 # -- no GL -- docs/characters.rst#characters-crowd-contacts

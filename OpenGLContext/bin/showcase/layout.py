@@ -39,7 +39,18 @@ BAYS = ((-23.0, -11.4, 4.6, 2.8, 4), (8.0, -11.4, 4.6, 2.8, 5))
 #: Where a drain's water has run down the forecourt (x, z from, length).
 STREAKS = tuple((x, 4.5, 6.0) for x in (-14.0, -6.0, 2.0, 10.0))
 
-__all__ += ['ARCS', 'BAYS', 'OIL', 'STREAKS']
+#: Where people walk and ride, as lines on the ground ``(x, z)``: the far pavement, the western edge of the forecourt, the walk in front of the
+#: shop, the kerb at the east and, for cyclists, the two lanes of the road.  Each keeps 0.7 m or more from every prop, lamp and tree of the scene (``test_showcase_cast``).
+WALKS = {
+    'far pavement': ((-66.0, 22.7), (22.0, 22.7)),
+    'west forecourt': ((-62.0, 5.5), (-31.0, 5.5)),
+    'shop front': ((-42.0, -9.8), (-19.0, -9.8)),
+    'east kerb': ((40.0, 10.0), (57.0, 10.0)),
+    'road far lane': ((-92.0, 16.3), (92.0, 16.3)),
+    'road near lane': ((-92.0, 15.3), (92.0, 15.3)),
+}
+
+__all__ += ['ARCS', 'BAYS', 'OIL', 'STREAKS', 'WALKS']
 
 
 def ground_height(x: float, z: float) -> float:
