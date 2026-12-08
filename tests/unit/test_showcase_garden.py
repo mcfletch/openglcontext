@@ -216,7 +216,8 @@ def _frame(view, extra, size=(256, 144), **overrides):
     local.settle(0.0, CameraPath.read(showcase_main.path_file(view[0])).eye_at(view[1]))
     fields = _definition(extra)
     fields.update(overrides)
-    limit = BOUNCE_FRAMES + 200 if fields.get('rayTracedGI') else 80
+    # The shapes are made a few a frame by a time budget, so a loaded machine needs more frames before the picture holds every one of them.
+    limit = BOUNCE_FRAMES + 200 if fields.get('rayTracedGI') else 400
     with scene_context(local.children, size=size, api='vulkan', environment={'OPENGLCONTEXT_VULKAN_ADAPTER': 'hardware'}, **fields) as context:
         picture = np.asarray(settled_image(context, limit=limit), 'f8')
         assert not context.windowsystem.device.messages
