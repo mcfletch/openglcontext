@@ -21,6 +21,16 @@ def pooled_levels():
     return [level((1.6, 1.6, 1.6), (0.9, 0.15, 0.1)), level((1.8, 1.8, 1.8), (0.1, 0.8, 0.2)), level((2.0, 2.0, 2.0), (0.15, 0.3, 0.95))]
 
 
+def still_shapes():
+    """Two dozen pooled shapes far behind the others: shapes the scene has, whichever level a node chooses."""
+    from OpenGLContext.bin.showcase import build  # noqa: PLC0415 only these tests build pooled shapes
+    from OpenGLContext.scenegraph import surfaces  # noqa: PLC0415 as above
+
+    material = basenodes.PhysicalMaterial(baseColor=(0.5, 0.5, 0.5), metallic=0.0, roughness=0.6)
+    return [basenodes.Transform(translation=(-3.0 + 0.5 * n, -1.4, -12.0), children=[build.static_shape(surfaces.block((0.3, 0.3, 0.3 + 0.01 * n)), material)])
+            for n in range(24)]
+
+
 @pytest.mark.parametrize('waited', [0, 1], ids=['at', 'after'])
 def test_a_level_the_camera_reaches_is_drawn_in_the_first_frame_that_chooses_it(waited):
     """The pass holds a shape new to its store only on every few frames: the two runs choose the level on consecutive frames, one of which is not one of those."""
@@ -67,9 +77,7 @@ def test_a_frame_that_changes_one_level_asks_the_store_about_that_node_and_not_t
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    material = basenodes.PhysicalMaterial(baseColor=(0.5, 0.5, 0.5), metallic=0.0, roughness=0.6)
-    crowd = [basenodes.Transform(translation=(-3.0 + 0.5 * n, -1.4, -12.0), children=[build.static_shape(surfaces.block((0.3, 0.3, 0.3 + 0.01 * n)), material)])
-             for n in range(24)]
+    crowd = still_shapes()
     node = basenodes.LOD(level=pooled_levels(), range=[10.0, 20.0])
     asked = []
     find = webgpustore.StaticStore.find
@@ -80,3 +88,4 @@ def test_a_frame_that_changes_one_level_asks_the_store_about_that_node_and_not_t
         context.getViewPlatform().position = (0, 0.5, 14.0)
         assert is_green(centre(drawn_image(context)))
     assert 0 < len(asked) <= 6, 'one shape of the 25 the scene holds is asked about, not each of them: %d' % len(asked)
+

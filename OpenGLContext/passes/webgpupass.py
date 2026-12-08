@@ -3686,8 +3686,9 @@ class WebGPUPass:
             self.place_moved(self._changes.take_moved())
         self._stored_snapshot = settled
         kept = None
-        if holding and settled is None:
-            # A frame that changed a few shapes (a LOD node's level) asks those and keeps the entries of the rest.
+        first_view = self._frame_entries is None or self._frame_entries[0] != self._frames
+        if holding and settled is None and first_view:
+            # A frame that changed a few shapes (a LOD node's level) asks those and keeps the entries of the rest; its other views (a mirror's) read the entries of its first.
             kept = next((found for each in self._settled if (found := each.patched(shapes, hidden, started, drawn)) is not None), None)
         asked: Optional[tuple[int, dict[Any, Any], list[Any]]]
         if settled is not None:
@@ -3699,8 +3700,7 @@ class WebGPUPass:
             stored.extend(kept.stored)
             asked = self._frame_entries = (self._frames, kept.known, kept.worlds)
             bounded = bounded and kept.bounded
-            rest = kept.rest
-            walk = kept.walk
+            walk = [*kept.rest, *kept.walk]
         else:
             asked = self._frame_entries
             if asked is None or asked[0] != self._frames or not holding:
