@@ -115,22 +115,22 @@ class _Batch:
     def __init__(self, device: Device) -> None:
         self.device = device
         self.frame: Any = None
-        self._skeletons: set[int] = set()
+        self._skeletons: list[Any] = []
 
     def frame_for(self, skeleton: Any) -> Any:
         """The frame ``skeleton`` records its passes into: a skeleton's tables are written before the frame runs, so a second dispatch of one skeleton is in a frame of its own."""
-        if id(skeleton) in self._skeletons:
+        if any(each is skeleton for each in self._skeletons):
             self.flush()
         if self.frame is None:
             self.frame = self.device.begin_frame()
-        self._skeletons.add(id(skeleton))
+        self._skeletons.append(skeleton)
         return self.frame
 
     def flush(self) -> None:
         if self.frame is not None:
             self.device.submit(self.frame)
         self.frame = None
-        self._skeletons = set()
+        self._skeletons = []
 
 
 #: The batch open on each device, between :func:`dispatch_batch`'s entry and exit.
