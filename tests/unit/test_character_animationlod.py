@@ -166,3 +166,18 @@ class TestTheSchedule:
             schedule.grow(20)
             return [schedule.due(f / 60.0, np.full(20, 10.0)).tolist() for f in range(30)]
         assert run(9) == run(9) and run(9) != run(10)
+
+
+class TestFiguresThatBeginTogether:
+    def test_figures_that_come_into_view_in_one_frame_are_not_posed_together_from_then_on(self):
+        schedule = PoseSchedule(seed=11)
+        schedule.grow(60)
+        rates = np.full(60, FROZEN)
+        schedule.due(0.0, rates)
+        rates[:] = 15.0
+        per_frame = []
+        for frame in range(1, 180):
+            per_frame.append(int(schedule.due(frame / 60.0, rates).sum()))
+        assert per_frame[0] == 60, 'a figure that was frozen is posed in the first frame it is not'
+        assert max(per_frame[8:]) <= 30, 'they stay in step: %r' % (per_frame,)
+        assert sum(per_frame[8:]) == pytest.approx(60 * 15 * 172 / 60.0, rel=0.12)
