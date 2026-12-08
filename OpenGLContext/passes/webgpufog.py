@@ -277,6 +277,10 @@ class WebGPUFog:
         self._ping = 1 - self._ping
         return corrected
 
+    def debug_textures(self) -> dict[str, Texture]:
+        """The colour with the medium applied, as ``corrected``, for :mod:`~OpenGLContext.passes.webgpudebug`."""
+        return {} if self._corrected is None else {'corrected': self._corrected}
+
     def release(self) -> None:
         """Give back the grid and the output; the next call makes them again, with no frame before."""
         self._compose.release()

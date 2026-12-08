@@ -112,6 +112,11 @@ class GBufferTextures:
         (self.diffuse_colour, self.normal, self.surface, self.ambient_diffuse, self.ambient_specular,
          self.specular_weight) = textures
 
+    def debug_textures(self) -> dict[str, Texture]:
+        """The six attachments by name, for :mod:`~OpenGLContext.passes.webgpudebug`."""
+        names = ('diffuse', 'normal', 'surface', 'ambient-diffuse', 'ambient-specular', 'specular-weight')
+        return dict(zip(names, self.attachments, strict=True))
+
     @property
     def attachments(self) -> tuple[Texture, ...]:
         """The textures in attachment order."""
