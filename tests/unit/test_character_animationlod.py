@@ -114,6 +114,21 @@ class TestTheSchedule:
         assert max(per_frame) < 30 and min(per_frame) >= 0
         assert sum(per_frame) == pytest.approx(60 * 20, rel=0.05)
 
+    def test_figures_that_a_long_frame_left_behind_do_not_stay_posed_together(self):
+        schedule = PoseSchedule(seed=3)
+        schedule.grow(60)
+        rates = np.full(60, 7.5)
+        clock = 0.0
+        for _frame in range(120):
+            schedule.due(clock, rates)
+            clock += 1.0 / 60.0
+        clock += 0.3
+        per_frame = []
+        for _frame in range(60):
+            per_frame.append(int(schedule.due(clock, rates).sum()))
+            clock += 1.0 / 20.0
+        assert float(np.std(per_frame[1:])) < 22.0, 'the figures that were late are posed together, a frame in every few: %r' % (per_frame,)
+
     def test_a_budget_poses_the_nearest_first_and_every_figure_in_turn(self):
         schedule = PoseSchedule(seed=4, budget=2)
         schedule.grow(6)
