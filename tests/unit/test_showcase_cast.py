@@ -277,3 +277,19 @@ class TestStartingTheCast:
         for _ in range(120):
             context.callbacks[0](1 / 60.0)
         assert cast.population.clock == 0.0 and tuple(asset.translation) == placed_at
+
+
+class TestWhatMovesIsNotMerged:
+
+    def test_the_assets_a_cast_moves_keep_their_shapes_when_the_scene_merges_the_rest(self, scene):
+        moving = scene.cast.moving
+        assert moving, 'the scene has a cyclist or a dog'
+        for asset in moving:
+            shapes = [c for c in _walk(asset) if type(c).__name__ == 'Shape']
+            assert shapes, '%s has been merged into the ground' % asset.activity
+
+
+def _walk(node):
+    yield node
+    for child in getattr(node, 'children', ()) or ():
+        yield from _walk(child)

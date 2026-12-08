@@ -106,7 +106,7 @@ class Bridge:
         self.cast = Cast(routes_of(bridgewalks.WALKS),
                          ground=lambda x, z: np.array([bridgeplan.ground_height(float(v)) for v in z]))
         self.cast.adopt(self.placed + self.moving)
-        self.children += flatten.flatten(self.placed)
+        self.children += flatten.flatten([asset for asset in self.placed if asset not in self.cast.moving])
 
     def start(self, context: Any) -> None:
         """Step the people each frame on ``context``, posed on its device and by what its camera sees."""

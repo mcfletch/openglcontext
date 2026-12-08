@@ -183,7 +183,7 @@ class Showcase:
                                       (4, 'walk', -30.0, -9.8, 0.0)):
             self._place(people.pedestrian(seed, pose), x, z, yaw)
         for seed, pose, x, z, yaw in () if 'people' in self.omit else ((5, 'wait', -14.6, -10.9, 0.15), (3, 'phone', -13.3, -11.2, -0.1), (6, 'stand', -12.1, -10.8, 0.2), (7, 'stand', -10.5, 0.7, math.pi),
-                                      (8, 'wait', 30.4, layout.KERB_FAR + 1.5, 0.2), (1, 'wait', 31.6, layout.KERB_FAR + 1.7, -0.2), (11, 'sit', 32.4, layout.KERB_FAR + 2.2, 0.0)):
+                                      (8, 'wait', 30.4, layout.KERB_FAR + 1.5, 0.2), (1, 'wait', 31.6, layout.KERB_FAR + 1.7, -0.2), (11, 'sit', 27.2, layout.KERB_FAR + 2.35, 0.0)):
             self._place(people.pedestrian(seed, pose), x, z, yaw)
         self._place(people.cyclist(), -15.5, 19.5, -math.pi / 2, y=layout.ROAD_FLOOR + 0.04)
         self._place(people.dog(1), -24.0, 4.8, 1.2)
