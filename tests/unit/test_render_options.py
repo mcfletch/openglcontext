@@ -414,6 +414,16 @@ class TestACleanRenderingEnvironment:
             # not pytest draws the same pixels whatever it says.  See
             # OpenGLContext.testing.desktopgl.
             'OPENGLCONTEXT_FORBID_DESKTOP_GL',
+            # What the Vulkan device audits of its own use (a violation raised or
+            # logged, where the log goes, the validation features asked for).  A
+            # diagnostic: the frames drawn are the same either way, and a
+            # subprocess that dropped it would audit nothing.
+            'OPENGLCONTEXT_VULKAN_AUDIT',
+            'OPENGLCONTEXT_VULKAN_AUDIT_FILE',
+            'OPENGLCONTEXT_VULKAN_VALIDATION_FEATURES',
+            # Whether garbage is collected at the boundary of a frame.  It moves
+            # when a collection happens and not what any frame holds.
+            'OPENGLCONTEXT_GC_BETWEEN_FRAMES',
             # How a *test* is given a GL context -- a hidden window or a
             # windowless surface.  It decides nothing about the frame: the same
             # profile, the same size, the same pixels either way.  And a run

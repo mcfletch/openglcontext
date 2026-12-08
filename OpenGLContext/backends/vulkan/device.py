@@ -42,6 +42,8 @@ from OpenGL.vk import debug
 
 from OpenGLContext import renderoptions
 from OpenGLContext.backends.vulkan import formats, shaders
+from OpenGLContext.backends.vulkan import audit as auditing
+from OpenGLContext.backends.vulkan.audit import ints_of as ints_of_native
 from OpenGLContext.backends.vulkan.acceleration import VulkanRayScene, scratch_alignment
 from OpenGLContext.backends.vulkan.memory import Allocation, MemoryPool
 from OpenGLContext.backends.vulkan.submission import Timeline
@@ -56,8 +58,8 @@ from OpenGLContext.render.device import (
 log = logging.getLogger(__name__)
 
 __all__ = [
-    'ADAPTER_VARIABLE', 'RAY_TRACING_EXTENSIONS', 'SURFACE_EXTENSIONS', 'VALIDATION_VARIABLE', 'VulkanBuffer',
-    'VulkanDevice', 'VulkanSwapImage', 'VulkanTexture', 'choose_adapter',
+    'ADAPTER_VARIABLE', 'RAY_TRACING_EXTENSIONS', 'SURFACE_EXTENSIONS', 'VALIDATION_FEATURES', 'VALIDATION_FEATURES_VARIABLE',
+    'VALIDATION_VARIABLE', 'VulkanBuffer', 'VulkanDevice', 'VulkanSwapImage', 'VulkanTexture', 'choose_adapter',
 ]
 
 #: Names the physical device: ``software``, ``hardware`` or text in its name, joined by ``:``.
@@ -65,6 +67,15 @@ ADAPTER_VARIABLE = 'OPENGLCONTEXT_VULKAN_ADAPTER'
 
 #: Enables the Khronos validation layer where it is installed.
 VALIDATION_VARIABLE = 'OPENGLCONTEXT_VULKAN_VALIDATION'
+
+#: Names the extra checks the validation layer makes, joined by ``,``: ``sync`` for hazards between commands and submissions.
+#: Setting it enables the layer.
+VALIDATION_FEATURES_VARIABLE = 'OPENGLCONTEXT_VULKAN_VALIDATION_FEATURES'
+
+#: The layer's feature each name in :data:`VALIDATION_FEATURES_VARIABLE` turns on.
+VALIDATION_FEATURES = {
+    'sync': vk.VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT,
+}
 
 #: The instance extension each kind of window surface is made with.
 SURFACE_EXTENSIONS = {
@@ -125,7 +136,7 @@ class VulkanDevice(Device):
 
     def __init__(self, instance: Any, messenger: Any, physical: Any, properties: Any,
                  ray_tracing: bool, surface_platforms: frozenset[str] = frozenset(),
-                 ray_queries: bool = False) -> None:
+                 ray_queries: bool = False, audit: Optional[str] = None) -> None:
         self.instance = instance
         #: The kinds of window surface the device presents to; empty where it was not made for one.
         self.surface_platforms = surface_platforms
@@ -150,6 +161,8 @@ class VulkanDevice(Device):
         self._retired: collections.deque[int] = collections.deque()
         self._lost: Optional[str] = None
         self._closed = False
+        #: The record of what the device's resources are and which submissions use them, None unless ``OPENGLCONTEXT_VULKAN_AUDIT`` is on.
+        self.audit: Optional[auditing.DeviceAudit] = None
         self._programs: dict[ProgramDescription, _VulkanProgram] = {}
         self._descriptor_pools: list[Any] = []
         self._set_layouts: dict[tuple[BindingLayout, ...], Any] = {}
@@ -167,22 +180,32 @@ class VulkanDevice(Device):
         self.command_pool = vk.vkCreateCommandPool(self.handle, vk.VkCommandPoolCreateInfo(
             queueFamilyIndex=self.family, flags=vk.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT))
         self.timeline = Timeline(self)
+        mode = auditing.audit_mode(audit)
+        if mode:
+            self.audit = auditing.DeviceAudit(self, serial=mode == 'serial', raising=mode != 'log')
+            auditing.install_command_hooks()
 
     # -- making the device ----------------------------------------------------------
 
     @classmethod
     def create(cls, prefer: str = '', validation: Optional[bool] = None, ray_tracing: bool = True,
-               surface: bool = False) -> VulkanDevice:
+               surface: bool = False, audit: Optional[str] = None) -> VulkanDevice:
         """A device on the adapter ``prefer`` names; :class:`DeviceUnavailable` where there is none.
 
         ``validation`` enables the validation layer; None follows :data:`VALIDATION_VARIABLE`.
         ``ray_tracing=False`` leaves the ray tracing extensions off.  ``surface=True`` makes a device
-        that presents to windows (:mod:`~OpenGLContext.backends.vulkan.surface`).
+        that presents to windows (:mod:`~OpenGLContext.backends.vulkan.surface`).  ``audit`` is ``'on'``, ``'serial'`` or
+        ``'off'`` for the device's :mod:`audit <OpenGLContext.backends.vulkan.audit>`; None follows ``OPENGLCONTEXT_VULKAN_AUDIT``.
         """
         if not vk.loader_available():
             raise DeviceUnavailable('no Vulkan loader (libvulkan) can be opened')
+        features = [name.strip() for name in renderoptions.env_text(VALIDATION_FEATURES_VARIABLE).lower().split(',') if name.strip()]
+        unknown = [name for name in features if name not in VALIDATION_FEATURES]
+        if unknown:
+            raise ValueError('%s names %s; the checks are %s' % (
+                VALIDATION_FEATURES_VARIABLE, ', '.join(unknown), ', '.join(VALIDATION_FEATURES)))
         if validation is None:
-            validation = renderoptions.env_flag(VALIDATION_VARIABLE, False)
+            validation = renderoptions.env_flag(VALIDATION_VARIABLE, False) or bool(features)
         if vk.instance_version() < vk.VK_API_VERSION_1_3:
             raise DeviceUnavailable('the Vulkan loader provides %s; 1.3 is needed'
                                     % (vk.version_string(vk.instance_version()),))
@@ -192,6 +215,8 @@ class VulkanDevice(Device):
             if debug.validation_available():
                 layers.append(debug.VALIDATION_LAYER)
                 extensions.append(vk.VK_EXT_DEBUG_UTILS_EXTENSION_NAME)
+                if features:
+                    extensions.append(vk.VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME)
             else:
                 log.warning('%s is set and the Khronos validation layer is not installed', VALIDATION_VARIABLE)
         platforms: frozenset[str] = frozenset()
@@ -205,7 +230,9 @@ class VulkanDevice(Device):
         try:
             instance = vk.vkCreateInstance(vk.VkInstanceCreateInfo(
                 pApplicationInfo=vk.VkApplicationInfo(pEngineName='OpenGLContext', apiVersion=vk.VK_API_VERSION_1_3),
-                ppEnabledLayerNames=layers, ppEnabledExtensionNames=extensions))
+                ppEnabledLayerNames=layers, ppEnabledExtensionNames=extensions,
+                pNext=vk.VkValidationFeaturesEXT(
+                    pEnabledValidationFeatures=[VALIDATION_FEATURES[name] for name in features]) if layers and features else None))
         except vk.VkError as err:
             raise DeviceUnavailable('no Vulkan instance: %s' % (err,)) from err
         messenger = None
@@ -223,7 +250,7 @@ class VulkanDevice(Device):
             tracing = ray_tracing and set(RAY_TRACING_EXTENSIONS) <= offered
             if platforms and 'VK_KHR_swapchain' not in offered:
                 raise DeviceUnavailable('%s has no swapchain' % (properties.deviceName.decode('utf-8', 'replace'),))
-            return cls(instance, messenger, physical, properties, tracing, platforms, queries)
+            return cls(instance, messenger, physical, properties, tracing, platforms, queries, audit)
         except BaseException:
             if messenger is not None:
                 messenger.close()
@@ -284,6 +311,11 @@ class VulkanDevice(Device):
         """Why the driver took the device away, or None while it is usable."""
         return self._lost
 
+    @property
+    def closing(self) -> bool:
+        """Whether :meth:`close` has begun, which destroys everything made on the device after waiting for it."""
+        return self._closed
+
     def alive(self) -> None:
         """Raise :class:`DeviceClosed` where the device is closed or lost."""
         if self._closed:
@@ -297,9 +329,19 @@ class VulkanDevice(Device):
         ``destroy`` must not refer to ``resource``.
         """
         serial = next(self._serials)
+        audit = self.audit
+        if audit is not None:
+            destroy = audit.checked(resource, destroy)
         self._live[serial] = destroy
         weakref.finalize(resource, self._retired.append, serial)
         return serial
+
+    def mark_used(self, resource: object, number: int) -> None:
+        """Say that submission ``number`` uses ``resource``: the buffer, or the buffers a bind group shows.
+
+        A write to a buffer goes behind the submission that uses it until that submission has run.
+        """
+        _mark_used(resource, number)
 
     def take_retired(self) -> list[Callable[[], None]]:
         """The destructions of what Python has collected since the last submission, for the next to run."""
@@ -314,6 +356,8 @@ class VulkanDevice(Device):
         """Record that the driver took the device away; every call on it then raises :class:`DeviceClosed`."""
         if self._lost is None:
             self._lost = reason
+            if self.audit is not None:
+                log.error('%s', self.audit.report(dump=True))
 
     @property
     def frames_pending(self) -> int:
@@ -372,13 +416,31 @@ class VulkanDevice(Device):
     def _allocate_block(self, key: Any, size: int) -> _Block:
         index, _content, device_address = key
         info = vk.VkMemoryAllocateInfo(allocationSize=size, memoryTypeIndex=index)
-        if device_address:
+        audit = self.audit
+        if device_address or audit is not None:
             info.pNext = vk.VkMemoryAllocateFlagsInfo(flags=vk.VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT)
         memory = vk.vkAllocateMemory(self.handle, info)
         visible = self.memory_properties.memoryTypes[index].propertyFlags & vk.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
-        return _Block(memory, vk.map_memory(self.handle, memory, 0, size) if visible else None)
+        block = _Block(memory, vk.map_memory(self.handle, memory, 0, size) if visible else None)
+        if audit is not None:
+            audit.block_made(block, key, size, *self._probe(memory, index))
+        return block
+
+    def _probe(self, memory: Any, index: int) -> tuple[Any, int]:
+        """``(buffer, address)`` of a small buffer at the start of a block, which says where the driver put the block; ``(None, 0)`` where the memory takes no buffer."""
+        probe = vk.vkCreateBuffer(self.handle, vk.VkBufferCreateInfo(
+            size=256, usage=vk.VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | vk.VK_BUFFER_USAGE_TRANSFER_SRC_BIT))
+        if not vk.vkGetBufferMemoryRequirements(self.handle, probe).memoryTypeBits & (1 << index):
+            vk.vkDestroyBuffer(self.handle, probe)
+            return None, 0
+        vk.vkBindBufferMemory(self.handle, probe, memory, 0)
+        return probe, int(vk.vkGetBufferDeviceAddress(self.handle, vk.VkBufferDeviceAddressInfo(buffer=probe)))
 
     def _free_block(self, block: _Block) -> None:
+        if self.audit is not None:
+            probe = self.audit.block_freed(block)
+            if probe is not None:
+                vk.vkDestroyBuffer(self.handle, probe)
         vk.vkFreeMemory(self.handle, block.memory)
 
     def begin_commands(self) -> Any:
@@ -387,11 +449,13 @@ class VulkanDevice(Device):
             commandPool=self.command_pool, level=vk.VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount=1))
         vk.vkBeginCommandBuffer(commands, vk.VkCommandBufferBeginInfo(
             flags=vk.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT))
+        if self.audit is not None:
+            self.audit.begin(commands)
         return commands
 
     def execute(self, commands: Any) -> None:
         """End ``commands``, submit them after the uploads and wait until they have run."""
-        self.timeline.wait_for(self.timeline.submit([commands]))
+        self.timeline.wait_for(self.timeline.submit([commands], waited=True))
 
     @contextmanager
     def immediate(self) -> Iterator[Any]:
@@ -608,6 +672,8 @@ class VulkanDevice(Device):
             stage=program.stage(ShaderStage.COMPUTE, description.constants), layout=pipeline.layout)])
         pipeline.handle = handle
         self.own(pipeline, _destroyer(vk.vkDestroyPipeline, self.handle, handle))
+        if self.audit is not None:
+            self.audit.alias(handle, pipeline)
         return pipeline
 
     def create_pipeline(self, description: PipelineDescription) -> Pipeline:
@@ -671,6 +737,8 @@ class VulkanDevice(Device):
         [handle] = vk.vkCreateGraphicsPipelines(self.handle, 0, 1, [info])
         pipeline.handle = handle
         self.own(pipeline, _destroyer(vk.vkDestroyPipeline, self.handle, handle))
+        if self.audit is not None:
+            self.audit.alias(handle, pipeline)
         return pipeline
 
     def descriptor_set(self, layout: Any, owner: object) -> Any:
@@ -764,7 +832,24 @@ class VulkanDevice(Device):
                 raise TypeError('a bind group takes buffer, texture and sampler bindings, not %r' % (entry,))
             writes.append(write)
         vk.vkUpdateDescriptorSets(self.handle, len(writes), writes, 0, None)
+        self._audit_group(group)
         return group
+
+    def _audit_group(self, group: _VulkanBindGroup) -> None:
+        """Tell the audit that the descriptors of ``group`` name the resources of its entries."""
+        audit = self.audit
+        if audit is None:
+            return
+        parts: list[object] = list(group.buffers) + list(group.structures)
+        for entry in group.entries:
+            if isinstance(entry, TextureBinding):
+                parts.append(entry.texture)
+            elif isinstance(entry, TextureTableBinding):
+                parts.extend(entry.textures)
+            elif isinstance(entry, SamplerBinding):
+                parts.append(entry.sampler)
+        audit.alias(group.set, group)
+        audit.hold(group, parts)
 
     def update_texture_table(self, group: BindGroup, index: int, places: Mapping[int, Texture]) -> BindGroup:
         assert isinstance(group, _VulkanBindGroup)
@@ -807,6 +892,7 @@ class VulkanDevice(Device):
                 pImageInfo=[vk.VkDescriptorImageInfo(imageView=texture.sampled_view(BindingKind.TEXTURE), imageLayout=texture.resting)]))
         if writes:
             vk.vkUpdateDescriptorSets(self.handle, len(writes), writes, 0, None)
+        self._audit_group(made)
         return made
 
     # -- frames ------------------------------------------------------------------------------
@@ -838,6 +924,8 @@ class VulkanDevice(Device):
         for each in kept:
             _mark_used(each, number)
         try:
+            if self.audit is not None:
+                self.audit.label = frame.site
             self.timeline.submit([commands], kept, frame=counted)
         except BaseException:
             for timer in frame.timers:
@@ -963,6 +1051,9 @@ class VulkanBuffer(Buffer):
             vk.vkDestroyBuffer(handle, buffer)
             pool.release(place)
 
+        if device.audit is not None:
+            device.audit.track(self, 'buffer', handle=self.handle, size=size, address=self.address,
+                               place=(place.handle, place.offset, size))
         device.own(self, destroy)
 
     def write(self, data: Any, offset: int = 0) -> None:
@@ -1001,6 +1092,8 @@ class VulkanBuffer(Buffer):
 
     def fill(self, view: memoryview, offset: int) -> None:
         """Put ``view`` in the buffer now; nothing the GPU has yet to run reads it."""
+        if self.device.audit is not None:
+            self.device.audit.host_write(self)
         self._view[offset:offset + len(view)] = view
 
     def read(self, size: int, offset: int = 0) -> bytes:
@@ -1068,6 +1161,8 @@ class VulkanTexture(Texture):
             vk.vkDestroyImage(handle, image)
             pool.release(place)
 
+        if device.audit is not None:
+            device.audit.track(self, 'image', handle=self.image, size=place.size, place=(place.handle, place.offset, place.size))
         device.own(self, destroy)
         self._clear(device.timeline.uploads())
         device.timeline.keep(self)
@@ -1098,6 +1193,8 @@ class VulkanTexture(Texture):
                 subresourceRange=vk.VkImageSubresourceRange(
                     aspectMask=aspect, baseMipLevel=level, levelCount=levels,
                     baseArrayLayer=layer, layerCount=layers)))
+            if self.device.audit is not None:
+                self.device.audit.alias(found, self)
         return found
 
     def sampled_view(self, binding: BindingKind, levels: Optional[tuple[int, int]] = None) -> Any:
@@ -1436,6 +1533,8 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
             assert isinstance(group, _VulkanBindGroup)
             common.append((index, int(group.set), list(offsets)))
             kept[group] = None
+        if device.audit is not None:
+            device.audit.uses(self.commands, ints_of_native(made, common))
         NATIVE.record_runs(int(device.instance), int(device.handle), int(self.commands), common, made, device.most_draws)
         self.pipeline, self.groups, self.unbound = None, {}, set()
         self.vertex_buffers, self.index_buffer = {}, None
@@ -1470,6 +1569,8 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
                 listed.append((index, int(group.set), list(offsets)))
                 kept[group] = None
             common.append(listed)
+        if self.frame.device.audit is not None:
+            self.frame.device.audit.uses(self.commands, ints_of_native(made, common))
         record(int(self.frame.device.instance), int(self.frame.device.handle), int(self.commands), common, made)
         self.pipeline, self.groups, self.unbound = None, {}, set()
         self.vertex_buffers, self.index_buffer = {}, None
@@ -1691,6 +1792,8 @@ class _VulkanFrame(Frame):
         self.kept: dict[object, None] = {}
         self.readbacks: list[_VulkanReadback] = []
         self.timers: list[Any] = []
+        #: Where the frame was begun, for the device's audit.
+        self.site = auditing.caller() if device.audit is not None else ''
 
     def recording(self) -> Any:
         if self.commands is None:
@@ -1862,6 +1965,8 @@ class _VulkanFrame(Frame):
             if depth.format.has_stencil:
                 info.pStencilAttachment = attached
             self.kept[depth] = None
+        if device.audit is not None:
+            device.audit.uses_resources(commands, [each[0] for each in colours] + ([depth] if depth is not None else []))
         # Every earlier write is visible, and the attachments are in the layouts they are drawn in, with one call.
         device.transitions(commands, moves, memory=True)
         encoder = _VulkanRenderEncoder(self)
