@@ -534,19 +534,29 @@ TimeSensors (1.8 ms, in pyvrml97's field sets and the dispatcher), 67 render pas
 
 ### Frames over 33 ms, second pass
 
-The three-frame period of the CPU is the driver of an offscreen run.  `WindowSystem.drawRequestedFrames`, which the offscreen `vulkan` window system runs, makes the
-idle phases of a loop iteration (the camera path, `Cast.update` and the people's poses, event routing of the frame hooks) only while `wantsMoreFrames()`, which is the
-frames a temporal resolve still wants and the shapes still to be prepared.  Counting `Population.update` calls against `OnDraw` calls over 150 draws of the garden gave one
-call to every three draws, each with the step clamped to 100 ms.  Every benchmark of this tree and of the earlier passes therefore advanced the world at a third of the
-frame rate: two draws in three show the same camera and the same poses, which is why the thread CPU by phase of the frame number is 41, 16 and 31 ms and why
-the figures were posed in lockstep.  A window runs the idle phases every iteration (`WindowSystem.loopIteration`).  `oglc-showcase`, `oglc-bridge` and `oglc-garden` now keep the
-offscreen loop in its idle phases every frame while a camera path plays (`wantsMoreFrames` is true while `playing`), so the run is the frames of a window; the
-frame-time series of this plan before this point are of the offscreen cadence, and the CPU a window pays each frame is that of the frame that advances the world (41 ms of the
-stage-timed hero at 4K from 1080p, against the 31 median).
+The three-frame period of the CPU is made by the offscreen driver.  The offscreen `vulkan` window system runs `WindowSystem.drawRequestedFrames`, which does not defer
+redraws as the window's `mainLoop` does (`deferRedraw`), so each `triggerRedraw(True)` of an idle phase (the camera path in `OnIdle`, the animations' hook) drew a frame there
+and then, before the rest of the idle phases had run: three draws to each step of the world (counted in the garden: one `Population.update` of 100 ms, the step clamped, to
+every three `OnDraw`).  Every benchmark of this tree and of the earlier passes drew the world at that cadence: two draws in three show the same camera and poses, which is why the thread CPU by
+phase of the frame number was 41, 16 and 31 ms and why the figures seemed to be posed in lockstep.  `drawRequestedFrames` now defers redraws while it runs, and `oglc-showcase`,
+`oglc-bridge` and `oglc-garden` keep the loop in its idle phases every frame while a camera path plays (`wantsMoreFrames` is true while `playing`), so a run has the frames of a window.
 
-With the poses spread (`PoseSchedule`: a figure that begins at once is due again by its phase) and the collections made at the frame boundary
-(`gcpacing.Pacing(between_frames=True)`, `OPENGLCONTEXT_GC_BETWEEN_FRAMES=1`), measured as the frame-time series without stamps at 4K from 1080p on the offscreen cadence (intervals in ms,
-stage timers on):
+The frame-time series at 4K from 1080p with the world advancing every frame (no GPU stamps, stage timers on; intervals in ms):
+
+| series | median | mean | p95 | p99 | max | over 33 ms | thread CPU median |
+|---|---|---|---|---|---|---|---|
+| hero GI off | 56.0 | 55.0 | 69.3 | 88.7 | 120.0 | 99.7% | 50.1 |
+| hero GI on | 41.4 | 41.1 | 52.4 | 58.2 | 66.7 | 83.3% | 38.0 |
+| garden | 40.6 | 37.7 | 44.5 | 47.0 | 50.9 | 74.9% | 33.4 |
+| bridge underpass | 39.3 | 38.1 | 46.1 | 48.4 | 60.3 | 78.1% | 36.6 |
+
+(the hero GI off run was made while another job loaded the machine; GI on is the lighter figure.)  The tail is gone, since mean and median now agree and p99 is 1.15 to 1.25 times the median for
+the garden and the bridge, and what is left is the frame's own cost, which is the cost of the frame that advances the world (the 41 ms of the stage-timed hero in the table above, against its 31 ms median):
+the stage-timed hero frame holds the shadow plan made from all the casters each frame (6 ms), `Population.update` and `Cast.update` (5 ms), the cars' ray placements and `place_moved`.  A frame of 12 ms of CPU
+needs those made from what changed.
+
+The earlier series, on the three-draw cadence, with the poses spread (`PoseSchedule`: a figure that begins at once is due again by its phase) and the collections made at the frame boundary
+(`gcpacing.Pacing(between_frames=True)`, `OPENGLCONTEXT_GC_BETWEEN_FRAMES=1`), intervals in ms:
 
 | series | median | mean | p95 | p99 | max | over 33 ms | gc ms in 60 s |
 |---|---|---|---|---|---|---|---|
@@ -562,7 +572,7 @@ stage timers on):
 | bridge underpass, poses spread | 38.7 | 37.2 | 46.4 | 49.2 | 52.5 | 73.3% | 33 |
 | bridge underpass, and boundary collections | 38.8 | 37.7 | 46.6 | 50.3 | 55.2 | 75.3% | 319 |
 
-Neither change moves the tail on that cadence: the figures are posed once in three draws by the driver whatever their phases, and the collection at the boundary lowers what
+Neither change moves the tail on that cadence, which posed the figures once in three draws whatever their phases, and the collection at the boundary lowers what
 the hero's collector spends (1.5 s against 2.2 s) and raises the garden's (a young collection every third frame where the program made few objects), so it is off unless asked for.
 The bridge has no collector's time to speak of (33 ms in 60 s) and no periodic spike: its p99 is 49 ms against a median of 39 (CPU and GPU together).
 
