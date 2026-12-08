@@ -576,3 +576,68 @@ Neither change moves the tail on that cadence, which posed the figures once in t
 the hero's collector spends (1.5 s against 2.2 s) and raises the garden's (a young collection every third frame where the program made few objects), so it is off unless asked for.
 The bridge has no collector's time to speak of (33 ms in 60 s) and no periodic spike: its p99 is 49 ms against a median of 39 (CPU and GPU together).
 
+
+## CPU of the showcase frame, fourth pass, 2026-12-08
+
+Branch `vk-cpu4`, from `vk-cpu3` 80d8760e.  The frame that advances the world (figures posed, cars and trees moved, shadow casters that moved) was profiled
+first, with the offscreen loop of the third pass that draws it every frame.  Stage times are the self time of each Python stage, in milliseconds a frame.
+
+### The profile of the base (4K from 1080p, `oglc-showcase` and `oglc-garden`, ray options on, the machine at a load of 8 to 11)
+
+| stage | hero GI off | hero GI on | garden | bridge underpass | bridge quay |
+|---|---|---|---|---|---|
+| `plan_shadows` | 4.97 | 5.34 | 3.00 | 6.20 | 6.69 |
+| `shape_draws` | 4.60 | 4.68 | 5.60 | 6.90 | 7.30 |
+| `upload_rays` | 4.21 | 4.18 | 7.84 | 3.83 | 3.88 |
+| `encode` | 3.70 | 3.87 | 2.40 | 5.74 | 6.03 |
+| `prepare` and `_prepare_part` | 4.05 | 4.05 | 1.77 | 2.37 | 2.66 |
+| `shadow_casting` and `shadow_layer_draws` | 2.66 | 3.00 | 0.82 | 1.31 | 1.44 |
+| draw call, thread CPU median | 34.8 | 36.2 | 28.0 | 35.0 | 37.5 |
+| the loop outside the draw call (`Cast.update`, `WindSway`, TimeSensors) | 3.2 | 3.6 | 4.4 | 2.5 | 3.7 |
+
+What the frame holds, counted with `diag.py` of the session scratchpad: the hero draws 99 skinned figures a frame as single draws (every one of them has a
+crowd key of its own, the textures of its figure being its own, so `crowd_batches` took none of 114), 128 shapes that moved lately, about 1,500 held shapes and 26
+other loose casters; the garden has about 370 swaying shapes (`WindSway` sets about 130 rotations a frame, 24 times a second) and 60 figures; the bridge
+has 152 skinned figures and 102 unpooled shapes with a content key.  Two scans of every held shape ran each frame, `tuple(compress(map(id, stored), ...))` for the
+fixed placements of the ray scene and for the shadow arrays (1.35 ms each at 1,500 shapes), and `FrameRays.update` gathered a tuple, a key of bytes and a
+`RayPlacement` for each moving shape each frame (the garden's 370 placements were 7.8 ms, 3,200 young objects that live a few frames).
+
+### What changed
+
+- Ray placements of the shapes that moved lately are columns (`RayColumns`, `webgpurays.Moved`): mesh, mask and hit record once for as long as the set is the same,
+  the places written from the store's `worlds_at(slots)` with one assignment, and the instance records of `VulkanRayScene` made from the array.  Software adapter,
+  `FrameRays.update` with 400 moving placements: 1.90 ms as tuples, 0.17 ms as columns (`rays_bench.py`).  4K from 1080p, `upload_rays` 4.21 to 1.11 (hero) and 7.84 to 0.90 (garden).
+- What a frame asks of every held shape (casts, in the ray scene, moved lately, the column) is asked once while the walk is kept (`_Settled.token`, `moving`, `slots`):
+  the two 1.35 ms scans and the column read of `StaticStore.runs` are gone from a settled frame.
+- A shape posed by a skeleton is a crowd from one figure (`crowd_minimum`), so the hero's 99 figures are 99 groups of one drawn from columns, and the records of all
+  groups are worked out in one stack (`blocks_of`), the boxes of all groups placed in one stack (`world_corners_of`).  Software adapter, 640x360: hero `shape_draws` 3.28 to 1.52,
+  `plan_shadows` 3.92 to 2.00, `plan_motion` 0.94 to 0.34, `crowds_from_columns` 0.46 to 1.39.  The three stages save 4.3 ms for 100 figures (43 microseconds each) and the columns cost 14 microseconds a figure.  The same rule for shapes that are not posed made the bridge slower (a software-adapter
+  stage sum of 21 to 29 ms: 270 groups at 27 microseconds each against loose draws that `collapse` instances), so it is for posed figures only.
+- A latent defect the change exposed: a group of columns kept drawing a figure that left the compute pass's crowd without writing its pose (`CrowdGroup.pose` did not look
+  at `skin_is_computed`); it is reached by a crowd of four or more as well.  `test_a_figure_taken_out_of_the_crowd_is_posed_from_its_own_matrices_again` runs with 2 and 5 figures.
+
+Software adapter at 640x360 (the Python stages are the same code and the same work as at 4K; the GPU is not waited for), thread CPU median of the draw call, base to head:
+hero 26.3 to 20.5 ms, garden 20.4 to 15.9, bridge quay 27.4 to 24.7; the bridge underpass is 26.9 and 35.9 for the base and 32.0, 39.5 and 27.0 for the head in
+five runs, which the machine's load does not let a difference be read from.
+
+### What did not pay, and the decisions
+
+- The garbage collector's thresholds: young collections every 10,000 allocations instead of every 2,000 took the frames that hold a collection from 47% to 11% and the
+  collector's time in 60 s from 2.54 s to 2.13 s (hero, 4K from 1080p), the median frame and the p99 unchanged and the longest pause from 19 to 26 ms.  The cost of a collection is the objects
+  it scans, so only what is allocated and kept per frame lowers it; the default stays.
+- At 4K from 1080p the draw call's thread CPU is the frame interval where the GPU limits the frame (the driver spins), so the saving of `upload_rays` in the garden does not
+  move the median there (26.3 ms before and after in `tail.py`); the stage times and the software adapter show it.
+- A native per-frame step for the caster, placement and pose columns: the columns are already NumPy arrays and the step is a few array operations (400 placements, 0.17 ms: 0.4 microsecond
+  each), so a Rust kernel for them saves under 0.1 ms.  What is left is Python walking objects (the scene walk, `shape_draws` for the shapes that are not crowds, `Population` and `Crowd.update`
+  for each figure, the field sets of `WindSway` and the TimeSensors), which a kernel does not reach without the scene graph's objects being columns.
+
+### Left for 12 ms
+
+Per frame, 640x360 software adapter, hero after the changes: `encode` 2.9, `Crowd.update` 2.4 (a loop over the figures and their layers, 12 compute dispatches of 5 buffer writes each), `plan_shadows` 2.0 and
+`shadow_layer_draws` 2.0 (19 maps, the culling of every caster for each, 100 one-figure batches), `shape_draws` 1.5 (the 13 blended shapes and the walk), `crowds_from_columns` 1.4,
+`prepare` 1.7, the loop outside the draw (events 0.6, `Cast.update` 0.6, `Population._pose_rows` 0.3).  The garden's `WindSway` sets about 130 fields a frame
+(3.0 ms in `_frameAnimations`: a dispatcher send, three receivers and a cache clear each), and `place_moved` takes 3.0 ms to work the paths' matrices of the shapes under them.
+Changes that move more than a millisecond each: figures whose pose columns the `Population` owns (no `mixer`, no field set per figure), the shadow plan made from the casters that changed
+and kept maps whose casters in their frustum did not (19 maps are drawn each frame), a `WindSway` that writes the matrices of its groups where a transform is not read by anything else,
+and skinned figures in the ray scene so that their shadow maps are not drawn.
+
