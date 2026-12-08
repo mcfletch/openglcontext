@@ -41,7 +41,7 @@ def bind(frame, buffer):
 
 class TestTheModes:
     @pytest.mark.parametrize('text, mode', [
-        ('', ''), ('0', ''), ('off', ''), ('1', 'on'), ('yes', 'on'), ('serial', 'serial'), (' Serial ', 'serial')])
+        ('', ''), ('0', ''), ('off', ''), ('1', 'on'), ('yes', 'on'), ('serial', 'serial'), (' Serial ', 'serial'), ('log', 'log')])
     def test_the_variable_names_the_mode(self, text, mode):
         assert auditing.audit_mode(text) == mode
 
@@ -319,3 +319,25 @@ class TestWhatUsingAResourceReads:
         assert {audit.record_of(inputs), audit.record_of(storage)} <= everything
         assert audit.record_of(storage) in read
         assert audit.record_of(inputs) not in read
+
+
+class TestLogMode:
+    def test_a_violation_is_logged_and_the_work_goes_on(self, monkeypatch, caplog):
+        reason = vulkan_unavailable()
+        if reason:
+            pytest.skip(reason)
+        logging_device = VulkanDevice.create(ray_tracing=False, audit='log')
+        try:
+            buffer = logging_device.create_buffer(BufferUsage.VERTEX, 64)
+            frame = logging_device.begin_frame()
+            bind(frame, buffer)
+            frame.kept[buffer] = None
+            logging_device.submit(frame, counted=False)
+            not_yet_run(logging_device, monkeypatch)
+            with caplog.at_level('ERROR'):
+                buffer.fill(memoryview(bytes(8)), 0)
+            assert len(logging_device.audit.violations) == 1
+            assert 'written by the host while submission 1' in caplog.text
+        finally:
+            monkeypatch.undo()
+            logging_device.close()
