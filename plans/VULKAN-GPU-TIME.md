@@ -56,6 +56,35 @@ With the global illumination on the lit pass takes 14.0 ms before and 6.5 after;
   whose pass times matched the tree without it in the quiet runs.  The barriers of a pass are 1 microsecond: an empty pass costs the
   GPU 30 microseconds with them and without.
 
+## The lights of the lit pass, second pass over them
+
+Measured on the hero path (GI off) with the machine quiet; a still is the settled picture of a path's second 2 or 6, compared with the tree
+before it.  Two stills of one tree match to a mean of 0.02 to 0.08 levels, the choice of lights being made from the frame's number.
+
+- Lights reaching a pixel.  A probe of the hero's frame (2,632 sample pixels): 59 lights have a non-zero attenuation at a pixel, 43 give more than 1/128
+  of a unit of radiance (`CUTOFF` of the emissive lights), 30 more than 1/64, 11 more than 1/16 and 6 more than 1/8.  The strongest 4 carry 69% of the sum of
+  what the lights give a pixel, 8 carry 78% (45% at the least of the pixels), 16 carry 86% and 24 carry 91%.  The lights are the scene's 40 light
+  nodes (the sun, 39 spots, and the lamps among the points) and 414 point lights of its emissive shapes.
+- The tile lists are not what a pixel costs.  A tile lists 142 to 153 lights and 53 of them reach a pixel of the tile; a pixel shades the 8
+  strongest, 4 chosen and the lights with a ray, so its cost is those 12 to 20 and not the 44.7 that reach it.  Leaving the lights past
+  their range out of the select pass's scan changed neither it nor the lit pass.  Binning by the depth range of a tile as well as its rectangle would shorten the
+  lists to about a third, for the passes that walk a whole list (the blended surfaces, the water, the rain: 0.5 ms and 1.0 ms in the hero and the bridge).
+- A ladder of the lights shaded in full.  Each rung changes the picture where the cars' lamps and the lit windows are, by more than the
+  noise of the choice of lights (mean difference of a pixel against the tree before, over 2 views):
+
+| rung | lit pass, ms | mean level difference | brightness change |
+|---|---|---|---|
+| 8 lights with a ray, 8 strongest, 4 chosen (as it is) | 6.4 | | |
+| 6 lights with a ray | 5.9 to 6.5 | 3.2 to 3.6 | -1.1 to -1.2 |
+| 4 lights with a ray | 5.1 to 5.4 | 3.3 to 3.4 | -1.0 to -1.2 |
+| 6 strongest, 3 chosen | not told from the noise of the runs | 2.5 to 2.6 | -0.1 to -0.5 |
+| 6 strongest, 2 chosen | not told from the noise of the runs | 1.6 to 2.4 | -0.5 |
+| 4 strongest, 2 chosen, 4 with a ray | 5.5 to 6.1 | 3.7 to 4.3 | -1.9 to -2.1 |
+
+  The rungs are in `OWN_RAYS` (`webgpurayshadows.py`) and `SELECT_TOP` and `SELECT_PICKS` (`_light_select.slang`); the engine keeps 8, 8 and 4.
+- A rough dielectric (roughness 0.5 or more, F0 up to 0.1) left no specular light from the chosen lights and from the strongest past the fourth made no
+  difference to the pass's time (6.3 to 6.5 ms against 6.5) and none to the first view's picture: the hero's surfaces are rarely of that kind.
+
 ## Left for 16.6 ms
 
 On this machine the hero's frame with the global illumination off is 30 ms of GPU time.  Of it 17 ms are the passes of the ray queries (the
