@@ -14,7 +14,8 @@ from typing import Any, ClassVar
 
 import numpy as np
 
-from OpenGLContext.bin.showcase import bridgemap, bridgeplan, build, daytown, flatten, textures, viaduct
+from OpenGLContext.bin.showcase import bridgemap, bridgeplan, bridgewalks, build, daytown, flatten, textures, viaduct
+from OpenGLContext.bin.showcase.cast import Cast, routes_of
 from OpenGLContext.bin.showcase.materials import LIGHT_THRESHOLD, Materials, paint
 from OpenGLContext.scenegraph import basenodes, dusksky, surfaces
 from OpenGLContext.scenegraph.fog import Fog
@@ -101,7 +102,19 @@ class Bridge:
         self._quay()
         self._buildings(towers)
         self._populate()
-        self.children += flatten.flatten(self.placed)
+        #: The people, animated: standing, talking, sitting and walking the lines of :data:`~OpenGLContext.bin.showcase.bridgewalks.WALKS`.
+        self.cast = Cast(routes_of(bridgewalks.WALKS),
+                         ground=lambda x, z: np.array([bridgeplan.ground_height(float(v)) for v in z]))
+        self.cast.adopt(self.placed + self.moving)
+        self.children += flatten.flatten([asset for asset in self.placed if asset not in self.cast.moving])
+
+    def start(self, context: Any) -> None:
+        """Step the people each frame on ``context``, posed on its device and by what its camera sees."""
+        self.cast.start(context)
+
+    def settle(self, seconds: float = 0.0, eye: Any = None) -> int:
+        """Run the people to ``seconds`` and pose each where it has got to, for a still or a test; the number posed."""
+        return self.cast.settle(seconds, eye=eye)
 
     # -- the sun and the sky ----------------------------------------------------------
     @property

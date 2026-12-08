@@ -12,8 +12,9 @@ that draws it, which the device's queue runs afterwards.
 """
 from __future__ import annotations
 
+import contextlib
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Any, Optional
 
 import numpy as np
@@ -29,7 +30,7 @@ from OpenGLContext.render.device import (
 
 log = logging.getLogger(__name__)
 
-__all__ = ['WebGPUSkeleton']
+__all__ = ['WebGPUSkeleton', 'dispatch_batch']
 
 #: Bytes of the ``Skeleton`` record of ``_skeleton.slang``: eight 32-bit integers.
 RECORD_BYTES = 32
@@ -84,16 +85,76 @@ class _Table:
     def __init__(self, device: Device) -> None:
         self._device = device
         self.buffer = device.create_buffer(_STORAGE, size=MIN_BYTES)
+        self._last: Optional[tuple[Buffer, np.ndarray]] = None
 
     def reserve(self, size: int) -> None:
         if size > self.buffer.size:
             self.buffer = self._device.create_buffer(_STORAGE, size=max(size, self.buffer.size * 2))
 
-    def write(self, data: np.ndarray) -> None:
+    def write(self, data: np.ndarray, held: bool = False) -> None:
+        """Write ``data``; with ``held``, not at all where it is what this table was last written with.
+
+        ``held`` is for the tables only the host writes, which keep what they were given: the pose and the worlds are written by the
+        device's own passes, so what the host last put there is not what is there.
+        """
         raw = np.ascontiguousarray(data)
         self.reserve(raw.nbytes)
-        if raw.nbytes:
-            self.buffer.write(raw)
+        if not raw.nbytes:
+            return
+        if held:
+            last = self._last
+            if last is not None and last[0] is self.buffer and last[1].shape == raw.shape and last[1].dtype == raw.dtype and np.array_equal(last[1], raw):
+                return
+            self._last = (self.buffer, raw.copy())
+        self.buffer.write(raw)
+
+
+class _Batch:
+    """The compute passes of several skeletons recorded into one frame, which is submitted once."""
+
+    def __init__(self, device: Device) -> None:
+        self.device = device
+        self.frame: Any = None
+        self._skeletons: set[int] = set()
+
+    def frame_for(self, skeleton: Any) -> Any:
+        """The frame ``skeleton`` records its passes into: a skeleton's tables are written before the frame runs, so a second dispatch of one skeleton is in a frame of its own."""
+        if id(skeleton) in self._skeletons:
+            self.flush()
+        if self.frame is None:
+            self.frame = self.device.begin_frame()
+        self._skeletons.add(id(skeleton))
+        return self.frame
+
+    def flush(self) -> None:
+        if self.frame is not None:
+            self.device.submit(self.frame)
+        self.frame = None
+        self._skeletons = set()
+
+
+#: The batch open on each device, between :func:`dispatch_batch`'s entry and exit.
+_OPEN: dict[Any, _Batch] = {}
+
+
+@contextlib.contextmanager
+def dispatch_batch(mode: Any) -> Iterator[None]:
+    """Within the block, the skeletons of the context ``mode`` is or belongs to dispatch into one frame that is submitted when the block ends.
+
+    Each crowd poses with a dispatch of its own; the poses of the crowds of a population are one submission.  Blocks nest as one.
+    """
+    from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: PLC0415 kept with its use
+
+    device = webgpu_pass(getattr(mode, 'context', None) or mode).skin_palette().device
+    if device in _OPEN:
+        yield
+        return
+    batch = _OPEN[device] = _Batch(device)
+    try:
+        yield
+    finally:
+        del _OPEN[device]
+        batch.flush()
 
 
 class WebGPUSkeleton(SkeletonCompute):
@@ -111,6 +172,8 @@ class WebGPUSkeleton(SkeletonCompute):
         self._groups: dict[str, tuple[tuple[Any, ...], BindGroup]] = {}
         self._records: Optional[Buffer] = None
         self._stride = 0
+        #: The blend that :meth:`blend` has recorded for the :meth:`run` after it to dispatch with its own.
+        self._blended: Optional[tuple[str, int, tuple[int, ...], int]] = None
         self.ok = self._build(parents)
 
     @classmethod
@@ -155,6 +218,7 @@ class WebGPUSkeleton(SkeletonCompute):
 
     # -- the frame ---------------------------------------------------------
     def blend(self, tracks: Any, layers: Any, spans: Any, masks: Optional[np.ndarray] = None) -> bool:
+        """Describe the blend of every figure's clips; the device runs it with the :meth:`run` that follows, in one frame with that run's passes."""
         if not self.clip_index or not self._blend_ready():
             return False
         count = len(spans)
@@ -174,15 +238,17 @@ class WebGPUSkeleton(SkeletonCompute):
         if masks is None or not len(masks):
             masks = np.zeros((1, words), dtype=np.uint32)
         self._tables['tracks'].write(played)
-        self._tables['layers'].write(stack)
-        self._tables['figure_layers'].write(ranges)
-        self._tables['masks'].write(np.ascontiguousarray(masks, dtype=np.uint32))
+        self._tables['layers'].write(stack, held=True)
+        self._tables['figure_layers'].write(ranges, held=True)
+        self._tables['masks'].write(np.ascontiguousarray(masks, dtype=np.uint32), held=True)
         self._tables['pose'].reserve(count * joints * 3 * 16)
-        self._dispatch(('blend', BLEND_RECORD, (joints, count, words, 0, 0), (count * joints + GROUP - 1) // GROUP))
+        # The blend is run with the dispatches of the :meth:`run` that follows it, in one frame, so that the group is one submission.
+        self._blended = ('blend', BLEND_RECORD, (joints, count, words, 0, 0), (count * joints + GROUP - 1) // GROUP)
         return True
 
     def run(self, pose: Optional[tuple[np.ndarray, np.ndarray, np.ndarray]],
             targets: Sequence[tuple[int, int, int, int]], palette_buffer: Any, count: int = 0) -> bool:
+        blended, self._blended = self._blended, None
         if not self.ok or not len(targets):
             return False
         joints = self.joints_per_figure
@@ -196,9 +262,10 @@ class WebGPUSkeleton(SkeletonCompute):
         if pose is not None:
             self._tables['pose'].write(gpuskeleton.pack_pose(pose))
         self._tables['world'].reserve(count * joints * 64)
-        self._tables['targets'].write(table)
-        self._tables['mesh_slots'].write(mesh_slots)
-        self._dispatch(('world', WORLD_RECORD, (joints, count, 0, 0, 0), (count * joints + GROUP - 1) // GROUP),
+        self._tables['targets'].write(table, held=True)
+        self._tables['mesh_slots'].write(mesh_slots, held=True)
+        self._dispatch(*([blended] if blended is not None and pose is None else []),
+                       ('world', WORLD_RECORD, (joints, count, 0, 0, 0), (count * joints + GROUP - 1) // GROUP),
                        ('palette', PALETTE_RECORD, (joints, 0, 0, len(targets), widest),
                         (len(targets) * widest + GROUP - 1) // GROUP), palette=palette_buffer)
         return True
@@ -215,13 +282,15 @@ class WebGPUSkeleton(SkeletonCompute):
             block = np.zeros(RECORD_BYTES // 4, dtype=np.int32)
             block[:len(values)] = values
             self._records.write(block, record * self._stride)
-        frame = self.device.begin_frame()
+        batch = _OPEN.get(self.device)
+        frame = self.device.begin_frame() if batch is None else batch.frame_for(self)
         with frame.compute_pass() as encoder:
             for name, record, _values, groups in passes:
                 encoder.set_pipeline(self._pipelines[name])
                 encoder.set_bind_group(0, self._group(name, palette), [record * self._stride])
                 encoder.dispatch(groups)
-        self.device.submit(frame)
+        if batch is None:
+            self.device.submit(frame)
 
     def _group(self, name: str, palette: Any) -> BindGroup:
         """The bind group of pipeline ``name``, made again where a table has been replaced by a larger one."""

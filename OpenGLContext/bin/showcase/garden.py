@@ -22,13 +22,14 @@ from typing import Any, ClassVar
 import numpy as np
 
 from OpenGLContext.bin.showcase import bridgemap, bridgeplan, build, daytown, flatten, gardenmap
+from OpenGLContext.bin.showcase.cast import Cast, routes_of
 from OpenGLContext.bin.showcase.materials import Materials, paint
 from OpenGLContext.scenegraph import basenodes, dusksky, surfaces
 from OpenGLContext.scenegraph.fog import Fog
 from OpenGLContext.scenegraph.vegetation.wind import WindSway
 from OpenGLContext.scenegraph.weather import Weather
 
-__all__ = ['EXTENT', 'Garden', 'POND', 'SUN_AZIMUTH', 'TIMES', 'ground_height']
+__all__ = ['EXTENT', 'Garden', 'POND', 'SUN_AZIMUTH', 'TIMES', 'WALKS', 'ground_height']
 
 #: The sun's height in degrees for each time of day the ``n`` key steps through.
 TIMES: tuple[tuple[str, float], ...] = (('afternoon', 38.0), ('late afternoon', 26.0), ('noon', 58.0))
@@ -45,6 +46,8 @@ POND = (-17.0, 27.0, 17.0, 37.0)
 POND_BED, WATER_LEVEL = -1.0, -0.22
 #: The promenade's half width across z, and the half width of the path to the pond.
 PROMENADE, SPUR = 1.7, 1.0
+#: Where people walk, as lines on the ground ``(x, z)``: along the promenade, and down the path to the pond, stopping 3 m short of the bench at its end.
+WALKS = {'promenade': ((-62.0, 0.0), (62.0, 0.0)), 'pond path': ((0.0, 3.5), (0.0, 13.6))}
 #: The sun's radiance as a directional light, linear, and its colour.
 SUN_INTENSITY = 7.5
 SUN_COLOUR = (1.0, 0.9, 0.74)
@@ -126,7 +129,10 @@ class Garden:
         self._pond()
         self._skyline(towers)
         self._populate()
-        self.children += flatten.flatten(self.placed, masked=True)
+        #: The people, animated: standing, talking, sitting and walking the routes of :data:`WALKS`.
+        self.cast = Cast(routes_of(WALKS), ground=ground_height)
+        self.cast.adopt(self.placed)
+        self.children += flatten.flatten([asset for asset in self.placed if asset not in self.cast.moving], masked=True)
         self._eye: Any = lambda: (0.0, 1.7, 0.0)
 
     # -- the sun and the sky ----------------------------------------------------------
@@ -307,7 +313,10 @@ class Garden:
             for k in range(46):
                 x = float(rng.uniform(-70.0, 70.0))
                 z = float(rng.choice((-1.0, 1.0))) * float(rng.uniform(4.6, 8.0))
-                self._place(vegetation.shrub(k, 0.7 + 0.6 * float(rng.random()), vegetation.CANOPY, dense=True), x, z, float(rng.random()) * 6.0)
+                size, turn = 0.7 + 0.6 * float(rng.random()), float(rng.random()) * 6.0
+                if z > 0.0 and abs(x) < 3.0:
+                    continue
+                self._place(vegetation.shrub(k, size, vegetation.CANOPY, dense=True), x, z, turn)
             for x in (-70.0, 70.0):
                 self._place(vegetation.hedge(40.0), x, 18.0)
         # flowering borders on both sides of the promenade, and long grass beyond them
@@ -315,7 +324,7 @@ class Garden:
             palette = (('pink', 'white', 'yellow'), ('red', 'yellow', 'white'), ('violet', 'pink', 'white'), ('yellow', 'red', 'pink'))
             for k, x in enumerate(np.arange(-44.0, 46.0, 6.0)):
                 for side in (-1.0, 1.0):
-                    if rng.random() < 0.15:
+                    if rng.random() < 0.15 or (side > 0.0 and abs(x) < 3.0):
                         continue
                     self._place(vegetation.flower_bed(4.4, 1.2, k * 2 + int(side > 0), palette[(k + int(side > 0)) % len(palette)]), float(x), side * (PROMENADE + 1.05), 0.0)
         if 'grass' not in self.omit:
@@ -338,8 +347,8 @@ class Garden:
         self._place(props.trash_can(), 31.0, -PROMENADE - 0.5, 0.0)
         # people on the promenade and the lawn
         if 'people' not in self.omit:
-            spots = ((1, 'walk', -20.0, 1.15, 1.57), (2, 'walk', -12.0, -1.1, -1.57), (3, 'stand', -6.0, 4.4, 0.4), (4, 'walk', 11.0, 1.2, 1.57), (5, 'phone', 16.0, -1.2, 0.3),
-                     (6, 'walk', 21.0, -1.15, -1.57), (7, 'wait', 27.0, 1.25, 3.0), (8, 'walk', 33.0, 1.1, 1.57), (9, 'stand', 20.0, 6.5, 3.5), (10, 'walk', -40.0, -1.1, 1.57))
+            spots = ((1, 'walk', -20.0, 1.15, 1.57), (2, 'walk', -12.0, -1.1, -1.57), (3, 'stand', -6.0, 4.4, 0.4), (4, 'walk', 11.0, 1.2, 1.57), (5, 'phone', 16.0, -1.55, 0.3),
+                     (6, 'walk', 21.0, -1.15, -1.57), (7, 'wait', 27.0, 1.55, 3.0), (8, 'walk', 0.0, 7.0, 0.0), (9, 'stand', 20.0, 6.5, 3.5), (10, 'walk', 0.0, 11.0, 3.14))
             for seed, pose, x, z, yaw in spots:
                 self._place(people.pedestrian(seed, pose), x, z, yaw, y=0.02)
             self._place(people.pedestrian(11, 'sit'), 14.0, -PROMENADE - 2.0, math.pi)
@@ -352,9 +361,11 @@ class Garden:
 
         self._eye = lambda: context.getViewPlatform().position
         context.animate(lambda _step: self.sway.update(systemtime.systemTime(), self._eye()))
+        self.cast.start(context)
 
     def settle(self, engine_time: float = 0.0, eye: Any = None) -> int:
         """Set the swaying groups for ``engine_time`` seconds at once, for a still or a test; the number of groups set."""
+        self.cast.settle(engine_time, eye=eye)
         return self.sway.update(engine_time, eye if eye is not None else self._eye())
 
     def press(self, key: str, definition: Any) -> str:

@@ -818,6 +818,174 @@ for each set of figures doing the same kind of work. It shows whether the
 crowd is batching: 150 figures in 3 runs pay the setup cost 3 times, and in
 150 runs they pay it 150 times.
 
+.. _characters-population:
+
+A population of people
+~~~~~~~~~~~~~~~~~~~~~~
+
+``OpenGLContext.character.population.Population`` is what a scene holds for people who each do something: stand and breathe, talk, sit,
+walk a pavement or ride a road. It takes a model and the node that places it, and gives each figure a clip, a point in that clip and
+a rate of its own, so that no two are in step. It poses them through
+:class:`~OpenGLContext.character.crowd.Crowd` and moves the walkers with :class:`~OpenGLContext.character.routes.Walkers`; the figures
+it holds may be of any build, since it keeps one crowd for each (figures with the same joints at rest and the same inverse bind
+matrices share one; ``build_key`` is the key).
+
+.. code-block:: python
+
+   from OpenGLContext.character.animationlod import AnimationLOD
+   from OpenGLContext.character.population import Population
+   from OpenGLContext.character.routes import Route
+
+   population = Population(routes=[Route.rounded([(0, 0), (0, -30), (12, -30)], radius=2.0)],
+                           lod=AnimationLOD(), ground=terrain_height)
+   population.add_idle(model, node, 'Idle_Talking_Loop', offset=0.7, rate=0.96,
+                       overlays={'phone': ('Phone_Ear', ('rightUpperArm',))})
+   population.add_walker(other, other_node, 0, walk='Walk_Loop', idle='Idle_Loop', stride=1.03, pace=1.35, lane=0.5)
+   ...
+   context.animate(lambda dt: population.update(dt, eye, view, mode=context))    # once a frame
+
+``add_idle`` plays a clip on the figure's base layer from ``offset`` seconds at ``rate`` times its speed. ``overlays`` are further
+layers, each a clip over the bones named and everything below them, at full weight. ``add_walker`` puts a figure on a route; ``stride``
+is the speed the walk clip carries the body at, which ``gaitmeasure.measure_stride`` reads from the clip, and ``pace`` is the speed the
+figure walks at. A figure's clock is ``offset + rate * clock``, so a figure that was left alone is at the right point of its clip when it is
+posed again. ``population.advance(seconds)`` runs the walkers forward and poses every figure once, for a still.
+
+Routes and walkers
+^^^^^^^^^^^^^^^^^^
+
+A ``Route`` is a line on the ground (x and z, or the centreline of a ``RoadCourse``), open or closed. ``Route.rounded`` cuts each corner
+with an arc of a given radius. ``route.sample(stations)`` gives the places and headings at distances along it, ``route.nearest(point)``
+the station and the side a point is on, and ``route.clearance(discs)`` the least distance from the line to the edge of any
+``(x, z, radius)``.
+
+``Walkers`` holds every figure on the routes as arrays with a figure axis, and ``step(dt)`` moves them all in a few NumPy
+operations:
+
+* A figure's feet and the ground go by together. The walk clip plays at ``pace / stride``, the walk is mixed in at a weight ``moving``
+  that eases from 0 to 1 over ``fade`` seconds, and the body is moved at ``pace * moving`` in every step, including the steps in which it
+  speeds up, slows down or is held back. ``tests/unit/test_showcase_cast.py`` measures the soles of the roster's figures against the ground
+  while they walk and holds them to under 30 per cent of the walking speed.
+* Figures going one way along a route do not pass through each other: a figure walks at the speed the gap to the one ahead allows
+  (0.7 m of gap is kept, and a figure more than 3.7 m behind is not held back). Figures going opposite ways keep to their own right-hand
+  lanes, ``lane`` metres from the line.
+* At the end of an open route a figure slows to a stop, waits for a time drawn from ``pause``, turns on the spot at ``turn_rate`` and
+  walks back, crossing to its new side at ``side_rate`` metres a second. A route made with ``ends='wrap'`` starts the figure again at its
+  other end, for a street longer than the scene. A closed route goes round.
+* Heading is measured from +Z, as ``Wander``'s is; ``Population(facing=math.pi)`` turns the node for a model that faces -Z at rest.
+
+Level of detail
+^^^^^^^^^^^^^^^
+
+A pose costs the same for a figure a pixel tall as for one that fills the screen. ``AnimationLOD`` gives each figure a rate in poses a
+second from its distance to the eye, and ``PoseSchedule`` says which figures are due in a frame from those rates:
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Distance from the eye
+     - Poses a second
+   * - under 12 m
+     - every frame
+   * - 12 to 30 m
+     - 30
+   * - 30 to 60 m
+     - 15
+   * - 60 to 110 m
+     - 7.5
+   * - beyond 110 m
+     - none, the figure keeps its pose
+
+The bands are ``AnimationLOD(bands=((metres, rate), ...), radius=, margin=)``. A figure the view does not reach is not posed either:
+``ViewCone.from_camera`` (or ``from_platform`` for a ``ViewPlatform``) makes the six planes of the camera's view, a figure is tested by
+a sphere of ``radius`` metres at its middle, and ``margin`` metres (3 by default) let it out of the view before it freezes, so a
+figure walking into the picture is already moving. The figures that are due are spread over the frames by a phase each, so figures at
+one rate do not pose in one frame, and ``PoseSchedule(budget=n)`` caps the poses of a frame at ``n``, nearest first, with the figures it
+leaves out nearer to the next frame's choice.
+
+A figure that is not due costs nothing in Python: its clock, its place and its heading are rows of arrays, and only the figures that are
+due are visited, to set the time and weight of their tracks and the place of their node. A node is written only where its place or heading
+differs from what it was last written with. A frozen figure's palette is not written and its pose version does not move, so the pass
+that draws it finds nothing changed (a shadow map holding it is not drawn again for it). The joint matrices a mesh's bounds are
+worked out from are refreshed on the processor when a figure is first posed and then every ``bounds_interval`` seconds (4) it is posed.
+
+On a device the crowds of one ``update`` dispatch their skeleton passes into one frame that is submitted once
+(``gpuskeleton.skeleton_batch``). ``Crowd.update(dt, mode=, members=, bounds=)`` takes the figures to pose, so that a caller that has
+chosen them pays for those and no others.
+
+Cost
+^^^^
+
+Measured on a Radeon 8060S through Mesa, offscreen at 960 by 540 drawn from half that with temporal upscaling, traced shadows, reflections and
+occlusion, two shadow cascades and bloom: figures of the roster's twelve builds (10,000 triangles each, 57 or 58 joints, 5 or 6 skinned
+meshes), half of them walkers on routes and half playing idle or sitting clips, 90 frames after warm-up, the best of three runs (the card
+was shared, and a run that met another process's work is several times slower). *Update* is ``Population.update`` through the wait for its
+dispatches; *draw* is the CPU time of the frame's draw call, which holds the pass's work for the figures.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Figures
+     - Posed each frame
+     - Update (ms)
+     - Draw, still (ms)
+     - Draw, animated (ms)
+   * - 12, level of detail
+     - 2.9
+     - 1.1
+     - 5.1
+     - 6.3
+   * - 12, all every frame
+     - 12
+     - 2.0
+     - 5.1
+     - 6.9
+   * - 54, level of detail
+     - 11.5
+     - 2.3
+     - 5.5
+     - 11.4
+   * - 54, all every frame
+     - 54
+     - 4.5
+     - 5.5
+     - 12.9
+   * - 150, level of detail
+     - 27.5
+     - 3.6
+     - 5.3
+     - 14.2
+   * - 150, all every frame
+     - 150
+     - 9.3
+     - 5.3
+     - 17.9
+
+The camera looks along a line of figures 4 to 100 metres off. The device's compute passes take 0.05 to 0.3 ms from the last write to the end of the
+frame at every count, so the update is the processor's cost of choosing the figures, setting their tracks and recording their dispatches.
+The level of detail halves the update at 12 figures, and takes a 150-figure crowd's from 9.3 ms to 3.6. The draw column is the pass's: a still
+scene's walk is kept from frame to frame and the frame's draws are recorded once, and a frame in which any palette changes is planned
+again, for the shadow maps that hold the skinned figures and the instanced groups they are drawn in (a group for each mesh of each build: 66 for 54
+figures). That work follows the number of groups and figures, and is the same whether one figure is posed or all of them.
+
+Clips made in code
+^^^^^^^^^^^^^^^^^^
+
+``OpenGLContext.character.proclips`` makes clips for what a file's clips do not carry. ``constant_pose(model, name, {bone: quaternion})``
+holds joints at rotations, played over a mask of them at full weight (a hand held to the ear), and ``swing(model, name, {bone: (axis,
+amplitude, phase)}, period)`` is a loop of joints turning about axes, played on an additive layer over the pose beneath (legs pedalling).
+Both register the clip on the model's mixer, where a crowd reads it with the clips of the file. A crowd reads the clips of its first
+figure, so a clip made for one figure is made for every figure of its build.
+
+Riders
+^^^^^^
+
+``population.add_rider(model, node, base=, pedal=, legs=, wheels=, ...)`` seats a figure on a vehicle. The pedals turn once for each
+``metres_a_turn`` of travel and stop when the vehicle does, and each wheel node turns about x by the distance over its radius. With
+``route=`` the vehicle is ridden along it at ``pace``; without one something else moves the node (a ``PositionInterpolator``, say) and the
+speed is read from where the node goes.
+
 .. _characters-demo:
 
 Seeing it work

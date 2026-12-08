@@ -36,6 +36,7 @@ without rearranging anything.
 from __future__ import annotations
 
 import abc
+import contextlib
 import logging
 from collections.abc import Sequence
 from typing import Any, Optional
@@ -144,6 +145,16 @@ def skeleton_for(mode: Any, parents: np.ndarray, joints: int) -> Optional[tuple[
         return None
     skeleton = GPUSkeleton(parents, joints)
     return (skeleton, palette) if skeleton.ok else None
+
+
+def skeleton_batch(mode: Any) -> Any:
+    """A context manager within which the crowds of ``mode``'s context dispatch their skeleton passes as one submission, where its API draws through a device; one that does nothing elsewhere."""
+    backend = device_backend(mode)
+    if mode is None or backend is None or getattr(backend, 'gpu_skeleton', None) is None or not compute_skeleton_is_enabled():
+        return contextlib.nullcontext()
+    from OpenGLContext.character.webgpuskeleton import dispatch_batch  # noqa: PLC0415 only a device's crowd needs it
+
+    return dispatch_batch(mode)
 
 
 class _Buffer:

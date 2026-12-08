@@ -130,7 +130,13 @@ shows it; the showcase scene is assembled from the samples once the steps are in
 4. Volumetric fog and light shafts (done 2026-12-06, `docs/vulkan.rst#vulkan-volumetric-fog`).
 5. Water traced reflection and refraction (done 2026-12-06, `docs/water.rst#water-traced`).
 6. Traced global illumination.
-7. Pedestrians and cars in the ray scene; coloured shadows through glass; skin.
+7. Pedestrians and cars in the ray scene; coloured shadows through glass; skin.  Cars are in the ray scene.  The pedestrians are animated
+   (2026-12-08, branch `vk-people`): `character.population` poses them by distance and view, `routes` walks them along the pavement,
+   promenade and quay with their feet on the ground, and `bin/showcase/cast.py` hands each scene's people to it
+   ([docs/characters.rst](../docs/characters.rst#characters-population), [docs/showcase.rst](../docs/showcase.rst#showcase-cast)).  A skinned mesh is
+   still not in the ray scene: its shadow comes from the shadow maps, in the pose it has, and it is absent from traced reflections, occlusion and
+   bounce light.  Putting it there takes a compute pass that writes each due figure's posed vertices and a refit of its bottom level structure,
+   rate-limited by the same level of detail; it is not built.
 
 Each step is measured by a still beside the OpenGL renderer's picture of the same view and by the
 milliseconds it adds at 4K from 1080p.

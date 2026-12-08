@@ -730,7 +730,9 @@ class Asset(basenodes.Transform):
     ``lights`` are the light nodes it carries, ``named`` every named sub-assembly (``car.wheels`` are the
     four wheel transforms of a car), ``bounds`` the corners of its box in its own space, ``triangles`` its
     triangle count and ``material_names`` the registry names of the materials it is drawn with, for marking
-    some of them wettable or not.  ``model`` is the ``CharacterModel`` of an asset that is a skinned figure, else None.
+    some of them wettable or not.  ``model`` is the ``CharacterModel`` of an asset that is a skinned figure, else None;
+    ``activity`` is what that figure is doing (``'stand'``, ``'walk'``, ``'sit'``, ``'cycle'`` ...), which a scene's
+    :class:`~OpenGLContext.bin.showcase.cast.Cast` animates it by, and ``figure`` the name of its roster entry.
     """
 
     lights: list[Any]
@@ -740,6 +742,8 @@ class Asset(basenodes.Transform):
     material_names: frozenset[str]
     wheels: list[Any]
     model: Any
+    activity: str
+    figure: str
 
     def __init__(self, **fields: Any) -> None:
         super().__init__(**fields)
@@ -747,6 +751,8 @@ class Asset(basenodes.Transform):
         self.named = {}
         self.wheels = []
         self.model = None
+        self.activity = ''
+        self.figure = ''
         self.bounds = (np.zeros(3), np.zeros(3))
         self.triangles = 0
         self.material_names = frozenset()

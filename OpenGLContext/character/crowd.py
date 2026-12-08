@@ -100,6 +100,7 @@ class Crowd:
         #: enough for all of them.
         self._samplers: dict[str, ClipSampler] = {}
         self._turn = 0
+        self._bounds = True
 
     # -- membership --------------------------------------------------------
     def add(self, figure: Any, rate: float = 0.0) -> Member:
@@ -144,25 +145,45 @@ class Crowd:
 
     # -- the frame ---------------------------------------------------------
     def update(self, dt: float, budget: Optional[int] = None,
-               mode: Any = None) -> int:
+               mode: Any = None,
+               members: Optional[Iterable[Member]] = None,
+               bounds: Optional[bool] = None) -> int:
         """Advance every figure's clocks and pose the ones that are due.
 
         Returns how many figures were posed. Clocks always move -- a figure
         posed every third frame is still where its clip says it is when its
         turn comes -- so what a budget or a rate saves is the pose, not the
         playback.
+
+        ``members`` names the figures to pose and advance, and no others are
+        visited: a caller that decides which figures are due itself (see
+        :class:`~OpenGLContext.character.population.Population`) pays for
+        those figures alone, and ``budget`` and the members' ``rate`` are not
+        read.
+
+        ``bounds`` says whether the CPU-side joint matrices, which a mesh's
+        bounds are worked out from, are refreshed by this update when a
+        compute shader poses the figures; None refreshes them every
+        :attr:`BOUNDS_INTERVAL` updates.
         """
         step = max(0.0, float(dt))
         self._frame += 1
         self._mode = mode
+        self._bounds = self._frame % self.BOUNDS_INTERVAL == 1 if bounds is None else bool(bounds)
         due: list[Member] = []
-        for member in self.members:
-            for layer in member.mixer.layers:
-                layer._settle(step)
-            if self._is_due(member, step):
-                due.append(member)
-        if budget is not None and len(due) > budget:
-            due = self._take_turns(due, budget)
+        if members is not None:
+            due = list(members)
+            for member in due:
+                for layer in member.mixer.layers:
+                    layer._settle(step)
+        else:
+            for member in self.members:
+                for layer in member.mixer.layers:
+                    layer._settle(step)
+                if self._is_due(member, step):
+                    due.append(member)
+            if budget is not None and len(due) > budget:
+                due = self._take_turns(due, budget)
         groups = self._groups(due)
         self.groups = len(groups)
         for group in groups.values():
@@ -224,7 +245,7 @@ class Crowd:
         # A frame that owes nobody a bounds refresh, for figures playing plain
         # clips with nothing hung on them, never needs the pose on this side at
         # all: the whole chain from keyframes to joint palette runs on the GPU.
-        if self._frame % self.BOUNDS_INTERVAL != 1 and self._blend_on_gpu(group):
+        if not self._bounds and self._blend_on_gpu(group):
             return
         if self._has_morph_weights(group):
             # Morph weights are per mesh and of no fixed width, so a figure
@@ -401,7 +422,7 @@ class Crowd:
             return False
         if not skeleton.run(pose, targets, self._palette.buffer):
             return False
-        if self._frame % self.BOUNDS_INTERVAL == 1:
+        if self._bounds:
             self._skin_group(group, pose)
         return True
 
@@ -417,7 +438,7 @@ class Crowd:
         layout = self._layout
         if skeleton is None or layout is None:
             return False
-        if not skeleton.describe_clips(self._all_samplers(), layout.rest_pose()):
+        if not skeleton.clip_index and not skeleton.describe_clips(self._all_samplers(), layout.rest_pose()):
             return False
         played = self._blend_tables(group, skeleton)
         if played is None:
@@ -549,7 +570,8 @@ class Crowd:
         two meshes of one skin are two entries carrying the same joints.
         """
         skeleton = self._skeleton
-        plans = group[0].mixer._skin_plans
+        # Figures of one build have the same slots and inverse binds, and the crowd's first is the same object in every frame.
+        plans = self.members[0].mixer._skin_plans
         skeleton.describe_skins([(slots, bind) for _s, slots, bind, _m in plans])
         mode = self._mode
         targets: list[tuple] = []
