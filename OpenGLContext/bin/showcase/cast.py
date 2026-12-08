@@ -75,7 +75,7 @@ SPEED = (3.8, 5.0)
 
 #: The metres a second each figure's walk is played to carry its feet at, and the metres to the right of its way it keeps.
 PACE = (1.1, 1.45)
-LANE = (0.3, 0.55)
+LANE = (0.25, 0.45)
 
 
 class Cast:
@@ -231,7 +231,7 @@ class Cast:
         return found
 
     def clearances(self, boxes: Iterable[Sequence[float]]) -> list[float]:
-        """For each figure that is moved along a route, the least distance in metres from the line it keeps to, on either side of the way, to any of ``boxes``
+        """For each figure that is moved along a route, the least distance in metres from the line it keeps to, on either side of the way at the widest lane a figure keeps (:data:`LANE`), to any of ``boxes``
         (see :meth:`obstacles`): what is left of the way for the figure's own width."""
         found: list[float] = []
         population = self.population
@@ -242,7 +242,7 @@ class Cast:
             stations = np.linspace(0.0, route.length, max(2, int(route.length / 0.25)))
             places, tangent = route.sample(stations)
             right = np.stack([-np.cos(tangent), np.sin(tangent)], axis=1)
-            lane = abs(float(population.walkers.lane[walker]))
+            lane = max(abs(float(population.walkers.lane[walker])), LANE[1])
             worst = float('inf')
             for side in (-lane, lane):
                 worst = min(worst, _distance_to_boxes(places + side * right, rects))
@@ -256,6 +256,8 @@ class Cast:
         A context holding its camera still (``context.held``, for a still capture) has the cast posed once where it is and left, so that a settled
         picture is of a scene that stands still.
         """
+        if not self.assets:
+            return
         self._posed = False
 
         def step(seconds: float) -> None:

@@ -74,7 +74,7 @@ class TestWhoPlaysWhat:
 
     def test_a_walker_walks_the_nearest_route_and_one_with_no_route_near_stands(self):
         cast = Cast(ROUTES)
-        walking = placed(people.pedestrian(3, 'walk'), 1.0, -30.0, math.pi)
+        walking = placed(people.pedestrian(3, 'walk'), 1.0, -30.0, 0.0)
         lost = placed(people.pedestrian(4, 'walk'), 30.0, -30.0)
         near, far = cast.add(walking), cast.add(lost)
         assert cast.population._driven[near] and not cast.population._driven[far]
@@ -113,11 +113,11 @@ def _lowest_points(model, below=0.06):
 
 class TestTheFeetStayOnTheGround:
 
-    @pytest.mark.parametrize('seed', [1, 5])
+    @pytest.mark.parametrize('seed', [1, 3, 6])
     def test_the_foot_on_the_ground_does_not_slide_while_the_figure_walks(self, seed):
         """The soles that touch the ground move across it at under 30 per cent of the walking speed (a clip played at the wrong rate carries them at the whole of it or twice it)."""
         cast = Cast(routes_of({'path': ((0.0, -4.0), (0.0, -400.0))}))
-        asset = placed(people.pedestrian(seed, 'walk'), 0.0, -10.0, math.pi)
+        asset = placed(people.pedestrian(seed, 'walk'), 0.0, -10.0, 0.0)
         row = cast.add(asset)
         population = cast.population
         parts = _lowest_points(asset.model)
@@ -174,7 +174,8 @@ class TestTheScenesRoutes:
 
     def test_the_scenes_people_are_in_the_cast_and_every_walker_is_on_a_route(self, scene):
         figures = [a for a in scene.placed + getattr(scene, 'moving', []) if getattr(a, 'model', None) is not None]
-        assert len(scene.cast) == len(figures) > 8
+        dogs = [a for a in scene.placed + getattr(scene, 'moving', []) if getattr(a, 'activity', '') == 'dog']
+        assert len(scene.cast) == len(figures) + len(dogs) and len(figures) > 8
         population = scene.cast.population
         driven = np.flatnonzero(population._driven)
         assert len(driven) >= 3
