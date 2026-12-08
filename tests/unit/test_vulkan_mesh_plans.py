@@ -143,3 +143,20 @@ def test_the_native_loop_holds_a_device_while_it_lives():
         assert native.loaded_devices() == before + 1
         assert context.windowsystem.device is not None
     assert native.loaded_devices() == before
+
+
+def test_the_draws_of_a_crowd_name_their_static_and_do_not_hold_it():
+    from OpenGLContext.passes.webgpupass import _Static
+    from tests.unit.test_vulkan_settled_with_crowds import crowd, statics
+
+    with scene_context([scenes.sun(), *statics(4), *crowd()], size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        for _ in range(3):
+            drawn_image(context)
+        pool = webgpu_pass(context)
+        for fresh in (False, True):
+            if fresh:
+                pool._crowd_rows.forget()
+            planned = pool.prepare(context)
+            groups = [each for each in planned.draws if each.instanced and each.run_key is None]
+            assert groups and all(each.token is not None for each in groups)
+            assert not [value for each in groups for value in vars(each).values() if isinstance(value, _Static)]
