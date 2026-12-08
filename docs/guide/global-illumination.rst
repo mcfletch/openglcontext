@@ -151,7 +151,7 @@ within 0.89 to 1.07 of that value for albedos 0.4 and 0.6 (``tests/unit/test_vul
 
 The engine therefore asks a still view for 400 frames before it calls the bounce light settled. ``gi_cache_blend.py`` models one texel of
 the cache that reads its own light back, with the cache's blend weight (below). The model settles at the rate :math:`1 - w(1 - \rho)` a frame.
-It reaches 99.9 per cent of :math:`1/(1-\rho)` at 150 frames for :math:`\rho = 0.6`. The measured box lit through a hole is slower:
+It reaches 99.9 per cent of :math:`1/(1-\rho)` at 150 frames for :math:`\rho = 0.6`. The measured closed box of glowing walls with albedo 0.6 is slower:
 90 per cent at 150 frames and 97 per cent at 400 (``plans/RT-REALTIME-PARITY.md``, section vk-gi2). The model gives the time the cache's blend
 alone needs, and the measured value adds the filter, the history and the geometry of the box.
 

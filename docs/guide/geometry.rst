@@ -781,7 +781,7 @@ How the engine does it
 ~~~~~~~~~~~~~~~~~~~~~~
 
 The motion is a pass of its own, drawn after the colour passes. The G-buffer has no room for it: its six attachments take the 32 bytes a
-device guarantees, and a seventh would make 36.
+device guarantees, and a seventh would pass them (36 bytes at RG16F, 40 at the RGBA16F the motion texture uses).
 
 ``ShapeHistory`` (``webgpumotion.py``) keeps each shape's world transform and pose from one resolved frame to the next, by a token that
 stands for the shape's path, with the camera's model-view and projection of the frame before. ``plan_motion`` asks it which draws
@@ -835,7 +835,7 @@ used. :doc:`temporal` describes the rest of the resolve, the clipping of the his
 .. figure:: ../images/frame/motion.jpg
    :alt: The motion texture of the hero frame; hue is the direction of the shift, brightness its length, black is camera motion only.
 
-   ``motion.jpg``: hue is the direction of the shift and brightness its length up to 8 pixels. Black is a surface that only the camera moves.
+   ``motion.jpg``: hue is the direction of the shift and brightness its length, full at the longest shift of the frame. Black is a surface that only the camera moves.
    Only the shapes that moved on their own appear.
 
 Running ``python docs/guide/examples/geometry_gbuffer.py`` moves a box 0.15 m a frame and reads ``motion`` back. The 68 texels written (lavapipe,
