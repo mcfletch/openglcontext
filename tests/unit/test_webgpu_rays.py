@@ -637,3 +637,27 @@ def test_masked_placements_are_not_thinned_where_the_mode_is_exact(rays, device)
     leaf = picture_texture(device, [alpha_picture(0.5)], False)
     rays.update([(Mesh(), place(0), masked(0.5, textures=(leaf,) + (None,) * 5))])
     assert masks_of(rays) == [(webgpurays.CASTS | webgpurays.TESTED | webgpurays.THINNED_CASTS, True, 1)]
+
+
+def kept_cards(rays):
+    """The triangles of the thinned copy the scene places that still have area, in ``rays``'s placements."""
+    copies = [each for each in rays._placements.values() if not each.masked and each.mask == webgpurays.THINNED_CASTS]
+    assert len(copies) == 1
+    indices = copies[0].geometry.indices
+    return int((indices[:, 0] != indices[:, 1]).sum())
+
+
+def test_the_copy_of_a_masked_mesh_follows_its_material_texture_and_cutoff(thinning, device):
+    from OpenGLContext.passes.webgpupass import picture_texture
+
+    cards = card_mesh(400)
+    mesh = Mesh()
+    mesh.arrays = SimpleNamespace(attributes={'POSITION': cards.positions, 'NORMAL': np.zeros_like(cards.positions), 'TEXCOORD_0': cards.positions[:, :2]},
+                                  indices=cards.indices)
+    half = picture_texture(device, [alpha_picture(0.5)], False)
+    quarter = picture_texture(device, [alpha_picture(0.25)], False)
+    thinning.update([(mesh, place(0), masked(0.5, textures=(half,) + (None,) * 5))])
+    wide = kept_cards(thinning)
+    assert wide == pytest.approx(0.5 * 800, abs=60)
+    thinning.update([(mesh, place(0), masked(0.5, textures=(quarter,) + (None,) * 5))])
+    assert kept_cards(thinning) == pytest.approx(0.25 * 800, abs=60)
