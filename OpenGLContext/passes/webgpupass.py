@@ -903,6 +903,10 @@ def _placed_worlds(draw: _Draw) -> Iterable[np.ndarray]:
     return list(np.matmul(np.asarray(draw.placements, dtype=np.float64).reshape(-1, 4, 4), world))
 
 
+#: Whether an entry of the static store is in the ray scene, asked of each entry of a frame in C.
+_IN_RAYS = operator.attrgetter('static.rays')
+
+
 def _rays_meet(draw: _Draw) -> bool:
     """Whether rays meet the caster ``draw``: triangles where its arrays put them, not posed or waved by their vertex stage, of a shape that is in the ray scene."""
     return draw.kind == 'mesh' and draw.skin is None and not draw.waved and draw.rays
@@ -1608,7 +1612,7 @@ class WebGPUPass:
         stored = main.stored
         # The shapes that moved lately are placed by the frame, the others by the token's frames: a move changes no token.
         fixed = webgpurays.Fixed(
-            (self._store.generation, tuple(id(entry) for entry in stored if entry.static.rays)),
+            (self._store.generation, tuple(itertools.compress(map(id, stored), map(_IN_RAYS, stored)))),
             lambda: ((entry.static.mesh, entry.world) for entry in stored if entry.static.casts and entry.static.rays and not entry.dynamic),
             lambda: _stored_seen(main, dynamic=False))
         moving = [entry for entry in stored if entry.dynamic]
