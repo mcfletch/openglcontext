@@ -595,7 +595,7 @@ of the thinned meshes of a larger one. A removed triangle keeps its place with a
 hit on the copy reads the same hit record and vertices as a hit on the mesh. The share is the fraction of the base colour map's texels that the cutoff keeps. It is counted when the picture is
 uploaded (``webgpupass.picture_texture``), over at most 256 by 256 texels, and the copy is rounded to 64ths and made once for each share.
 
-A mesh whose picture is opaque over 0.97 or more of it is placed again, opaque, whole. One that is clear over all but 0.02 of it has no copy and is not met by the sample rays. ``_placements_at``
+A mesh whose picture is opaque over more than 0.97 of it is placed again, opaque, whole. One whose picture keeps less than 0.02 of it has no copy and is not met by the sample rays. ``_placements_at``
 makes the placements:
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpurays.py
@@ -672,7 +672,7 @@ of two world-space edges. ``density`` is half the logarithm of the texture area 
 #. The albedo from the record's factor, the base colour map and the vertex colour. An unlit surface returns it here.
 #. Roughness and metalness from the factors and the metallic-roughness map. The weather wets the hit as it wets a pixel (``wet_surface``).
 #. The environment: irradiance times albedo for the diffuse part, the prefiltered radiance for the specular part with the BRDF table's approximation, scaled by the zones that reach the surface.
-#. The frame's lights, by ``light_term``: the same BRDF as the lit pass.
+#. The frame's lights, by ``light_term``: the GGX, Smith and Schlick terms of the lit pass, without the material extensions.
 
 The light choice
 ~~~~~~~~~~~~~~~~
@@ -721,7 +721,7 @@ of a context with ``rayTracing=True``, ``oglc-raytrace`` and the tests of the de
 * A ``RayMesh`` is positions, normals and indices. A ``RayInstance`` places a mesh with a ``RayMaterial`` (base colour, metallic, roughness, emissive, unlit). ``RayLight`` is a directional, point or spot light.
 * The pipeline has one ray generation shader (``trace.rgen``), two miss shaders (the sky and the shadow ray's) and one closest-hit shader (``trace.rchit``). The shader binding table holds those four groups
   at the device's base alignment (``_create_binding_table``).
-* A primary ray for each pixel finds the nearest surface. A shadow ray goes to each light, with first-hit termination. A ray that meets a polished metal bounces up to ``bounces`` times (2 by default).
+* A primary ray for each pixel finds the nearest surface. A shadow ray goes to each light, with first-hit termination. A ray that meets a polished metal bounces up to ``bounces`` times (2 by default in ``render``, 3 in ``oglc-raytrace``).
 * The structures are the same ``bottom_level`` and ``top_level`` of ``acceleration.py``. ``set_scene`` keys a mesh's bottom level on the ``RayMesh`` object. It compares the instances, their matrices and materials
   as a signature, and where the signature changed it builds a *new* top level. Unlike the frame's scene it does not build in place, because nothing else holds a bind group on it: ``render`` writes the
   descriptor set for each call.

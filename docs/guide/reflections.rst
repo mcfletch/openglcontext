@@ -6,7 +6,7 @@ Reflections and occlusion
 .. rst-class:: introduction
 
 Two corrections follow the lit pass of a Vulkan frame: one puts what a glossy surface reflects into its specular light, the other
-takes out of the ambient light what the surroundings hide from it. Both read the G-buffer the lit pass writes and both run at half the
+takes out of the ambient light what the surroundings hide from it. Both read the G-buffer the lit pass writes and both estimate their term at half the
 frame's size. Each has a screen-space form that reads the depth buffer and a traced form that asks the ray scene. This chapter covers
 the theory of the two terms, the passes that estimate them, the order they run in, and the alternatives.
 
@@ -140,7 +140,7 @@ sum. The split-sum approximation (Karis 2013) writes the integral as a product o
    \int f_s\, L_i \cos\theta\, d\omega \;\approx\; \underbrace{\bar L(r, \alpha)}_{\text{mean radiance over the lobe}} \cdot
    \underbrace{(F_0\, A(n \cdot v, \alpha) + F_{90}\, B(n \cdot v, \alpha))}_{\text{the lobe's albedo}}
 
-:math:`A` and :math:`B` are a two-dimensional table of the lobe's directional albedo, which the lit pass reads with ``env_brdf_approx``. The
+:math:`A` and :math:`B` are a two-dimensional function of the lobe's directional albedo, which the lit pass reads from a table texture or computes with the fit ``env_brdf_approx``. The
 traced rays estimate :math:`\bar L`. The second factor is the lit pass's own value, written to the G-buffer.
 
 .. figure:: ../images/frame/gbuffer.specular-weight.jpg
@@ -155,7 +155,7 @@ The G-buffer's share
 The lit pass writes six attachments (``OpenGLContext/passes/webgpugbuffer.py``). Three matter here.
 
 * ``gbuffer.surface`` (RGBA8) holds roughness, metallic, the surface class over 255 and the base colour's luminance. The class decides
-  what a pass does with the pixel: 0 is nothing drawn, 1 is a lit surface, 5 is a planar mirror. The correction passes treat classes
+  what a pass does with the pixel: 0 is nothing drawn, 1 is a lit surface, 5 is a planar mirror. The reflection passes treat classes
   1 to 4 as surfaces to correct and leave the others as they are.
 * ``gbuffer.ambient-specular`` (RGBA16F) holds the image-based specular light, :math:`\bar L_\text{probe} \cdot W` times the exposure.
 * ``gbuffer.specular-weight`` (RGBA8) holds :math:`W = F_0 A + F_{90} B`.
@@ -171,12 +171,12 @@ The depth pyramid
 -----------------
 
 A screen-space ray travels through the depth buffer. The straightforward march tests one texel of the depth for each step along the ray,
-and a ray that crosses 1,000 texels takes 1,000 tests. A depth pyramid (Uludag 2014) shortens that. Its level :math:`n` holds, for each
+and a ray that crosses 1,000 texels takes 1,000 tests. A depth pyramid (Uludag 2014) shortens that. Counting the depth itself as level 0, level :math:`n` holds, for each
 :math:`2^n \times 2^n` block of the depth, the least depth in the block. A ray whose depth is nearer than a block's least depth cannot meet
 anything inside the block, so it crosses the whole block in one step.
 
 ``WebGPUHiZ`` in ``webgpureflections.py`` builds the pyramid with ``hiz.slang``: one render pass for each level, a full-screen triangle each.
-Level 0 of the pyramid is half the depth's size and holds the 2 by 2 minimum of the depth. Every level above reduces the level below it.
+Level 0 of the engine's texture is half the depth's size and holds the 2 by 2 minimum of the depth. Every level above reduces the level below it.
 A 1920 by 1080 frame has a pyramid of 960 by 540 down to 1 by 1, which is ``level_count`` = 10 levels.
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/hiz.slang
@@ -306,7 +306,7 @@ before, and the picture there is sampled.
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/ssr_trace.slang, the test and the colour of a hit
 
-Three tests keep a stale picture out. The reprojected point must lie on the previous screen. The previous depth at that point (the pyramid's
+Two tests keep a stale picture out. The reprojected point must lie on the previous screen. The previous depth at that point (the pyramid's
 level 0 of the frame before) must be within ``thickness`` of the hit's own, so a surface that was uncovered or has since moved is not
 reflected. The sampled colour is clamped to a luminance of 32, which stops one bright sample from growing through the loop that feeds each
 frame's picture to the next. The coverage fades to 0 over the outer 8% of the screen. The output is the radiance multiplied by the coverage
@@ -537,7 +537,7 @@ Options and the order of the passes
      - off
      - the ray query in place of the search, on a device with ray queries; it turns occlusion on whatever ``ambientOcclusion`` says
 
-A field set on the context outranks its environment variable, and a variable is read once, at the first ask. An option the device cannot
+A field set on the context outranks its environment variable. The variables of the two ray options are read once, at the first ask, and the others at each ask. An option the device cannot
 run is drawn as off, and the log says why once (``WebGPUPass.screen_space_options``). The correction passes need the G-buffer, so ``api='vulkan'``
 draws it where any of the three screen-space options (including the bounce light, ``screenSpaceGI``) is on. Both reflections and occlusion correct
 a window of one view.
@@ -773,7 +773,7 @@ A ray whose direction is below the triangle's own normal counts as open, because
 One ray has the variance of a coin. With :math:`V = 0.8536` (a wall as high as it is near), the standard deviation of one ray's estimate is 0.357 by ``ray_spread``, of 4 rays 0.177
 and of 49 rays 0.050. The filter's 7 by 7 neighbourhood has about 49 rays, so a still frame is grainy until frames accumulate.
 
-The filter and the accumulation are a ``RayFilter`` (``webgpurayfilter.py``) running ``ao_resolve.slang``, which the traced bounce light shares. It takes the rays
+The filter and the accumulation are a ``RayFilter`` (``webgpurayfilter.py``) running ``ao_resolve.slang``. The traced bounce light uses the same class with ``rt_gi_resolve.slang``. The occlusion filter takes the rays
 within 3 pixels (7 by 7), weighted by distance (:math:`e^{-d^2/8}`), distance from this surface's plane and normal alignment (power 16), and blends with the frame before, found by
 reprojection and held to its 3 by 3 neighbourhood's mean plus or minus 1.5 standard deviations. The new frame's weight is ``max(NEW_FRAME, 1 / (age + 1))`` with
 ``NEW_FRAME`` = 0.08: the first frames average evenly and later ones weigh 8%. A view that stays as it is asks for ``SETTLE`` = 24 more frames (``converging``).
@@ -909,7 +909,7 @@ Try it
 ------
 
 * ``python docs/guide/examples/reflections_hiz_march.py``, then set ``START_LEVEL`` to 0, 1 and 4. The agreement stays at 100%. On a 128 by 128 field the
-  pyramid march takes 18.6, 17.7 and 15.4 steps for 0, 1 and 4 (2 takes 16.9).
+  pyramid march takes 18.4, 17.5 and 15.5 steps for 0, 1 and 4 (2 takes 16.7, as in the table above).
 * ``python docs/guide/examples/reflections_lobe.py``, then change the view to 85 degrees and read the discarded share against the density.
 * ``python docs/guide/examples/reflections_gtao.py``, then set ``ratio`` to 0.25 and 16 in ``main`` and read the three visibilities.
 * ``python docs/guide/examples/reflections_floor.py --roughness 0.3`` and ``--roughness 0.7``. Above 0.6 the trace writes no ray.

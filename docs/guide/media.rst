@@ -341,7 +341,7 @@ The engine script ``media_fog.py`` draws a wall in a medium and reads this targe
    :caption: docs/guide/examples/media_fog.py, seen
 
 On the software Vulkan device (lavapipe) at 64 by 64 pixels, with a medium of 0.05 per metre and the default grid, after 12 frames, the lit wall at 5, 10 and 20 m reads 0.802, 0.624 and 0.379
-against the closed form 0.783, 0.610 and 0.370 (2.4 to 2.5 per cent high). The black wall in an even light of 0.5 reads 0.099, 0.188 and 0.311 against 0.109, 0.195 and 0.315.
+against the closed form 0.783, 0.610 and 0.370 (2.3 to 2.4 per cent high). The black wall in an even light of 0.5 reads 0.099, 0.188 and 0.311 against 0.109, 0.195 and 0.315.
 The grid has 64 slices and a cell samples one point of itself, and the tests hold the reads to 4 per cent of the closed form for the lit wall and to 0.012 for the black one.
 The script lists the passes of the last frame, which for this scene are the colour pass, two compute passes recorded by ``webgpufog.apply`` (the inject and the integration), the apply pass into ``rgba16float``, and the final pass that tone-maps.
 
@@ -664,8 +664,8 @@ is not. The picture is then attenuated:
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/water.slang, Beer-Lambert in the water
 
-The extinction is chosen by a distance a person can see: the medium's ``visibility`` is the distance over which green falls to a fiftieth, so :math:`\sigma = \ln 50 / \text{visibility} = 3.912 / \text{visibility}`. ``absorb`` multiplies it for each colour channel
-(1.0, 0.55 and 0.4 for red, green and blue in clear water, so that red goes sooner). What the transmittance takes away is replaced by the water's own colour, scaled by the sky and the lights that reach the surface:
+The extinction is chosen by a distance a person can see: the medium's ``visibility`` is the distance over which a channel with an ``absorb`` of 1 falls to a fiftieth, so :math:`\sigma = \ln 50 / \text{visibility} = 3.912 / \text{visibility}`. ``absorb`` multiplies it for each colour channel
+(1.0, 0.55 and 0.4 for red, green and blue in clear water, so that red falls to a fiftieth at the visibility and goes first). What the transmittance takes away is replaced by the water's own colour, scaled by the sky and the lights that reach the surface:
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/water.slang
    :language: hlsl

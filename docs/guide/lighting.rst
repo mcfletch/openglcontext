@@ -259,7 +259,7 @@ at a time. The group counts the lights that reach its tile, takes that many word
    :caption: OpenGLContext/shaders/slang/light_bin.slang, bin_lights
 
 Each lane of a chunk tests one light with ``tile_rect``. A 64-bit mask built with ``InterlockedOr`` says which lanes' lights reach the tile, and ``countbits`` of the mask
-gives the group its count and each lane its place in the list. The pass costs a number of rectangle tests equal to the number of lights times the number of tiles, spread over
+gives the group its count and each lane its place in the list. The pass costs at most twice the number of lights times the number of tiles in rectangle tests (once to count a tile's lights and once to write them), spread over
 64 lanes, and the host's cost is the lights' reaches (``webgpulights.reaches`` takes 0.03 ms for 400 lights). The pixel's side is one function:
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/_light_walk.slang
@@ -452,7 +452,7 @@ visibility ray per reuse) buy little on scenes with a few hundred lights. A scen
 Where the shadow comes from
 ---------------------------
 
-The visibility :math:`V_i` is 1 or 0 or a value between. The engine has three sources, and the lit pass takes the smallest:
+The visibility :math:`V_i` is 1 or 0 or a value between. The engine has three sources of visibility:
 
 * a shadow map, drawn from the light and read with a depth comparison;
 * a traced ray from the surface to the light, on a device with ray queries (``rayTracedShadows``, default off, ``OPENGLCONTEXT_RAY_SHADOWS``);
@@ -488,7 +488,6 @@ A channel holds the share of one light that reaches the pixel, 0 or 1 for a hard
 .. literalinclude:: ../../OpenGLContext/shaders/slang/rt_shadow_mask.slang
    :language: hlsl
    :start-at: [shader("fragment")]
-   :end-at: return lit;
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/rt_shadow_mask.slang, mask_fragment
 
@@ -787,7 +786,7 @@ The lit pass reads:
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/_lit_shade.slang
    :language: hlsl
-   :start-at: ibl_weight = f0 * ab_table.x
+   :start-at: float2 ab_table;
    :end-at: reflection = radiance * ibl_weight * occlusion;
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/_lit_shade.slang, the specular environment term
@@ -795,8 +794,8 @@ The lit pass reads:
 ``env_radiance(r_world, roughness)`` reads the specular cube at the level that matches the roughness and ``ibl_weight`` is :math:`F_0 A + F_{90} B`.
 The table's visibility is Schlick-GGX with :math:`k = \alpha/2` (``geometry_schlick_ggx``), a different form of Smith's term from the correlated function of the direct light.
 
-``OPENGLCONTEXT_IBL`` (``ibl``) selects the mode: ``off`` is a flat ambient, ``analytic`` is the studio gradient of ``_frame.slang`` with Karis's polynomial fit of the table (``env_brdf_approx``) and no probe, and ``auto``
-(the default) and ``full`` use the probe. The source is the scene's image-based light, else a registered panorama (``HDRBackground`` or ``OPENGLCONTEXT_ENV_HDR``), else a cube map (``OPENGLCONTEXT_ENV_CUBEMAP``), else the built-in studio. A scene
+``OPENGLCONTEXT_IBL`` (``ibl``) selects the mode: ``off`` is a flat ambient, ``analytic`` is the studio gradient of ``_frame.slang`` with Karis's polynomial fit of the table (``env_brdf_approx``) and no probe, ``full`` uses the probe,
+and ``auto`` (the default) uses the probe on a hardware adapter and the ``analytic`` gradient on a software one or while the frame rate is low. The source is the scene's image-based light, else a registered panorama (``HDRBackground`` or ``OPENGLCONTEXT_ENV_HDR``), else a cube map (``OPENGLCONTEXT_ENV_CUBEMAP``), else the built-in studio. A scene
 with lights of its own scales the studio's fill of a non-metal by ``iblStudioFill`` (0.15), so the shadow of a lamp stays visible. :doc:`../pbr` has the options in full.
 
 The environment term is not shadowed by the sun's shadow map or rays. A pixel under a roof receives the full sky until an occlusion pass (``occlusion`` in the G-buffer, ambient occlusion, traced occlusion or traced global illumination) takes
