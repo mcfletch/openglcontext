@@ -509,3 +509,68 @@ class TestTheBoundingPointsOfCasters:
         box.size = (3, 2, 2)
         webgpushadow.caster_records(walked.shapes, Mode())
         assert len(made) == 2
+
+
+class TestTheArraysOfTheStaticStoresEntries:
+    """The arrays a lot of entries make are those the records of their volumes make, in the order of the volumes' sizes."""
+
+    @staticmethod
+    def entries(count, sizes=None):
+        from types import SimpleNamespace
+
+        rng = np.random.default_rng(7)
+        found = []
+        for number in range(count):
+            half = float(rng.uniform(0.2, 2.0))
+            points = np.array([(x, y, z, 1.0) for x in (-half, half) for y in (-half, half) for z in (-half, half)])
+            if sizes is not None and sizes[number] == 4:
+                points = points[:4]
+            world = np.eye(4)
+            world[3, :3] = rng.uniform(-9, 9, 3)
+            volume = SimpleNamespace(getPoints=lambda points=points: points)
+            found.append(SimpleNamespace(static=SimpleNamespace(volume=volume, caster_points=None), world=world))
+        return found
+
+    @staticmethod
+    def sorted_boxes(boxes):
+        return boxes[np.lexsort(boxes.reshape(len(boxes), -1).T)]
+
+    def test_the_arrays_are_those_of_the_records_of_the_volumes(self):
+        entries = self.entries(40)
+        found = webgpushadow.entry_arrays(entries)
+        records = [(None, None, entry.world, entry.static.volume, None, None) for entry in entries]
+        expected = webgpushadow.caster_arrays(records)
+        assert np.array_equal(found[0], expected[0]) and np.array_equal(found[1], expected[1])
+
+    def test_volumes_of_different_sizes_are_grouped_as_the_batch_groups_them(self):
+        entries = self.entries(20, sizes=[4 if number % 3 == 0 else 8 for number in range(20)])
+        found = webgpushadow.entry_arrays(entries)
+        records = [(None, None, entry.world, entry.static.volume, None, None) for entry in entries]
+        expected = webgpushadow.caster_arrays(records)
+        assert found[0].shape == expected[0].shape and found[1].shape == expected[1].shape
+        assert np.allclose(np.sort(found[0], axis=0), np.sort(expected[0], axis=0))
+        assert np.allclose(self.sorted_boxes(found[1]), self.sorted_boxes(expected[1]))
+
+    def test_an_entry_that_moves_is_placed_where_it_is_and_with_the_points_it_had(self):
+        entries = self.entries(5)
+        before = webgpushadow.entry_arrays(entries)
+        entries[2].world = entries[2].world.copy()
+        entries[2].world[3, 0] += 3.0
+        after = webgpushadow.entry_arrays(entries)
+        assert np.allclose(after[0] - before[0], np.where(np.arange(len(before[0]))[:, None] // 8 == 2, [3.0, 0, 0], 0.0))
+
+    def test_the_points_of_a_volume_are_asked_once(self):
+        entries = self.entries(3)
+        asked = []
+        for entry in entries:
+            volume = entry.static.volume
+            entry.static.volume = type('Counted', (), {'getPoints': lambda self, volume=volume: asked.append(1) or volume.getPoints()})()
+        for _ in range(4):
+            webgpushadow.entry_arrays(entries)
+        assert len(asked) == 3
+
+    def test_entries_whose_volumes_have_no_points_have_no_arrays(self):
+        from types import SimpleNamespace
+
+        none = SimpleNamespace(static=SimpleNamespace(volume=SimpleNamespace(getPoints=lambda: None), caster_points=None), world=np.eye(4))
+        assert webgpushadow.entry_arrays([none]) is None

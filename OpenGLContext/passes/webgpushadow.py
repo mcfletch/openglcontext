@@ -31,7 +31,7 @@ from OpenGLContext.scenegraph import light as light_module
 __all__ = [
     'DEFAULT_CASCADES', 'DEFAULT_RESOLUTION', 'KIND_DIRECTIONAL', 'KIND_POINT', 'KIND_SPOT', 'MAX_CASCADES',
     'MAX_SHADOW_LIGHTS', 'NORMAL_OFFSET', 'SHADOWS_BYTES', 'CasterSet', 'KeptShadows', 'MapInputs', 'ShadowLayer', 'ShadowMemory', 'ShadowPlan', 'ShadowSlot',
-    'caster_records', 'inside_frustum', 'points_of', 'light_reaches_view', 'light_token', 'lights_generation', 'pack_shadows', 'plan_shadows', 'unshadowed', 'watch_light',
+    'caster_records', 'entry_arrays', 'inside_frustum', 'points_of', 'light_reaches_view', 'light_token', 'lights_generation', 'pack_shadows', 'plan_shadows', 'unshadowed', 'watch_light',
 ]
 
 #: Lights that cast shadows in one frame, and the cascades of a directional one.
@@ -396,6 +396,34 @@ def caster_arrays(casters: Sequence[tuple], bounded: Sequence[np.ndarray] = ()) 
     if not points:
         return None
     return np.concatenate(points, axis=0), np.concatenate(corners, axis=0)
+
+
+def entry_arrays(entries: Sequence[Any]) -> Optional[tuple[np.ndarray, np.ndarray]]:
+    """:func:`caster_arrays` of the static store's ``entries``: each one's world points and box, from the volume of its static and its ``world``.
+
+    The points of a static's volume are made double precision once and kept on the static (``caster_points``), and the entries whose volumes have
+    as many points are placed together, so the cost of a call in Python is a few array operations and one attribute read for each entry.  The arrays hold
+    the entries grouped by the number of their volume's points, as :func:`~OpenGLContext.passes.shadowmath.caster_geometry_batch` makes them.
+    """
+    groups: dict[int, list[tuple[np.ndarray, Any]]] = {}
+    for entry in entries:
+        static = entry.static
+        points = static.caster_points
+        if points is None:
+            found = shadowmath.caster_local_points(static.volume)
+            points = static.caster_points = False if found is None else found
+        if points is not False:
+            groups.setdefault(len(points), []).append((points, entry.world))
+    if not groups:
+        return None
+    world_points = []
+    boxes = []
+    for members in groups.values():
+        world, corners = shadowmath.world_bounds(np.stack([points for points, _world in members]),
+                                                 np.stack([np.asarray(world, dtype='d') for _points, world in members]))
+        world_points.append(world.reshape(-1, 3))
+        boxes.append(np.asarray(corners, dtype='d').reshape(-1, 8, 3))
+    return np.concatenate(world_points, axis=0), np.concatenate(boxes, axis=0)
 
 
 def join_arrays(*parts: Optional[tuple[np.ndarray, np.ndarray]]) -> Optional[tuple[np.ndarray, np.ndarray]]:
