@@ -70,8 +70,17 @@ class Structure:
         self._info = info
         self.address = vk.vkGetAccelerationStructureDeviceAddressKHR(
             handle, vk.VkAccelerationStructureDeviceAddressInfoKHR(accelerationStructure=structure))
+        if device.audit is not None:
+            device.audit.alias(structure, self)
+            self.hold()
         if build:
             self.rebuild(count)
+
+    def hold(self, below: Sequence[Any] = ()) -> None:
+        """Tell the device's audit that the structure is made of its buffers and the bottom levels ``below`` that its instances name."""
+        audit = self.device.audit
+        if audit is not None:
+            audit.hold(self, [self.storage], [self.scratch, *self.inputs, *below])
 
     def rebuild(self, count: int) -> None:
         """Record the build of the structure from its inputs, ``count`` primitives of them, with the device's uploads, which run ahead of the next submission."""
@@ -83,6 +92,8 @@ class Structure:
         device.barrier(commands)
         device.timeline.keep(self)
         device.timeline.keep(self.scratch)
+        if device.audit is not None:
+            device.audit.uses_resources(commands, [self, self.scratch, *self.inputs])
 
 
 def bottom_level(device: Any, positions: np.ndarray, indices: np.ndarray) -> tuple[Structure, Any, Any]:
@@ -159,6 +170,7 @@ class TopLevel:
             self.inputs.write(records.tobytes())
         self.structure.device.timeline.keep(self.below)
         self.below = below
+        self.structure.hold(below)
         self.structure.rebuild(len(records))
 
 
