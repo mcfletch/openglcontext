@@ -176,6 +176,9 @@ fn opengl_render_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(version, m)?)?;
     m.add_function(wrap_pyfunction!(view_runs, m)?)?;
     m.add_function(wrap_pyfunction!(record::record_runs, m)?)?;
+    m.add_function(wrap_pyfunction!(record::record_meshes, m)?)?;
+    m.add_function(wrap_pyfunction!(record::forget_device, m)?)?;
+    m.add_function(wrap_pyfunction!(record::loaded_devices, m)?)?;
     lights::register(m)?;
     shadow::register(m)?;
     Ok(())

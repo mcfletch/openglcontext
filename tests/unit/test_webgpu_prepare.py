@@ -119,3 +119,34 @@ class TestInTheFrame:
             scene.children = [*scene.children, group]
             found = drawn_image(context)
             assert found[16, 16, 0] > 40 and found[16, 16, 0] > 2 * found[16, 16, 1]
+
+
+class TestTheDigestOfAPicture:
+    def test_a_small_picture_is_named_by_one_hash_of_its_bytes(self):
+        import hashlib
+
+        texels = np.arange(64 * 64 * 4, dtype=np.uint32).astype(np.uint8).reshape(64, 64, 4)
+        assert webgpuprepare.digest_of(texels) == hashlib.blake2b(texels.tobytes(), digest_size=16).digest()
+
+    @pytest.mark.parametrize('at', [0, 1, (4 << 20) // 8, (4 << 20) // 2 + 3, (4 << 20) + 5, -1])
+    def test_a_large_picture_named_in_parts_changes_name_where_any_byte_does(self, at):
+        texels = np.zeros((1024, 1100, 4), dtype=np.uint8)
+        assert texels.nbytes >= webgpuprepare.PARALLEL_BYTES
+        before = webgpuprepare.digest_of(texels)
+        assert webgpuprepare.digest_of(texels.copy()) == before
+        texels.reshape(-1)[at] = 1
+        assert webgpuprepare.digest_of(texels) != before
+
+    def test_the_parts_of_a_picture_are_hashed_on_threads_of_their_own(self, monkeypatch):
+        import threading
+
+        names = set()
+        real = webgpuprepare.hashlib.blake2b
+
+        def noting(*given, **named):
+            names.add(threading.current_thread().name)
+            return real(*given, **named)
+
+        monkeypatch.setattr(webgpuprepare.hashlib, 'blake2b', noting)
+        webgpuprepare.digest_of(np.ones((1024, 1100, 4), dtype=np.uint8))
+        assert any(name.startswith('texel-digest') for name in names)

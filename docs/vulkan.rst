@@ -1151,14 +1151,19 @@ Building a scene over frames
 ----------------------------
 
 A shape's draw is made from its mesh, material and maps the first time a frame asks for it.  A frame
-makes that for at most 16 shapes that have none and for as many more as fit in 4 ms
-(``STATIC_FREE`` and ``STATIC_SECONDS`` in ``passes/webgpupass.py``), and leaves the others for the
-frames that follow, so a world that arrives does not stop the frame it arrives in.  Shapes the pass
+makes that for the first shape that has none, for up to 16 more while it has spent under 16 ms, and for as many more as fit in 4 ms
+(``STATIC_FREE``, ``STATIC_FREE_SECONDS`` and ``STATIC_SECONDS`` in ``passes/webgpupass.py``), and leaves the others for the
+frames that follow, so a world that arrives does not stop the frame it arrives in: shapes that take 25 ms each to make,
+a mesh and several maps of a megapixel or more, are one to a frame, where sixteen of them would be a frame of 400 ms.  Shapes the pass
 holds as columns (:ref:`vulkan-static-store`) join the columns on every eighth frame once it holds
 any, which also leaves a few frames between a tile's shapes being made and being drawn.  The
 number of meshes, materials and textures a scene may have is not limited by this: every shape is
 drawn once its draw is made, and a scene of several hundred shapes is whole after a few dozen
 frames.
+
+The pictures of a shape's maps are read, named and uploaded in the frame that makes it, unless a loader made them ready
+(``passes/webgpuprepare.py``).  A picture's name is a hash of its texels, which is made in eight parts on threads for a picture of
+4 MiB or more: a 4096 by 4096 picture of four channels takes 7 ms to name where one hash takes 48.
 
 ``Context.shapesPreparing()`` is the number of shapes still to be made, and a bounded run asks for
 frames until it is 0 (``Context.wantsMoreFrames()``; a settled capture waits for it).  A program
@@ -1186,6 +1191,18 @@ directional light's shadow maps (``native/render_core/src/shadow.rs``, the arith
 that cover each tile of a view with many lights (``native/render_core/src/lights.rs``, the
 arithmetic of ``bin_rows`` in ``passes/webgpulights.py``: 395 lights over 8160 tiles take
 0.3 ms where NumPy takes 6.4).
+
+The draws that are not runs of the store, a skinned figure's, a shape that blends, a car's shapes, and those of the shadow maps, are recorded
+together too (``RenderPassEncoder.draw_meshes``, ``record_meshes`` in ``native/render_core/src/record.rs``): what a
+draw binds that does not change from frame to frame (its pipeline, its group at index 1, its vertex and index buffers) is a
+``MeshPlan``, made once for the draw's static and the state of the pass and kept with the bind groups, so a frame
+adds a tuple of offsets and draw arguments for each draw and one call records the lot.  A draw that counts samples for
+a mirror's sight, a wireframe, a line or point set and a layer node's draw are recorded one at a time.  ``MeshPlan``
+and the call are on the device interface: a device with no native recorder binds each draw itself.
+
+A view's walk of its shapes is kept while nothing the store's shapes are drawn from changes
+(:ref:`vulkan-build-pace`), crowds drawn from their columns among them: a frame asks the shapes that are not in the store or a
+crowd and no others.
 
 The native loop is the Rust crate ``native/render_core`` (``opengl_render_core``).  It is installed with
 ``pip install ./native/render_core`` where a Rust toolchain (``rustup``) is present, which builds it with ``maturin``; a
@@ -1283,6 +1300,18 @@ in the crane shot of ``oglc-showcase`` where it took 4.9 ms when every pixel tra
 Measured on a Radeon 8060S through Mesa 25.2 over the camera path of the crane shot of ``oglc-showcase`` played in a loop, at 3840 by 2160 from
 1080p with ``temporalAA='taau'``, every ray option and the global illumination on, the lit pass takes 23.5 ms before and 13.0 ms after. The
 frame's GPU time falls from 50.4 ms to 35.6 ms, and the interval between frames from 50.9 ms to 36.4 ms.
+
+The passes of a frame
+~~~~~~~~~~~~~~~~~~~~~
+
+Each render or compute pass costs the thread about 45 microseconds to record whatever it draws: its barriers, its attachments and
+its bind groups.  The crane shot of ``oglc-showcase`` at 3840 by 2160 from 1080p with every ray option on records 41 passes
+(57 with the bounce light traced): the prepass and the lit pass that writes the G-buffer as it shades, six passes of the traced
+shadow mask and the filters of the sampled shadows, the passes of the screen-space options (the trace of the traced reflections, the
+resolves and the corrections), the fog's grid, the temporal resolve, and the bloom, which is a bright pass, ten blurs and a composite.  The
+lit pass clears the G-buffer's attachments as it begins.  The pyramid of the depth, which the trace through the depth buffer and
+the traced bounce light read, is made to its last level (nine passes) for those and to its first level (one pass) where the
+reflections are traced by ray query and nothing else reads the levels above it.
 
 Choosing the device
 -------------------

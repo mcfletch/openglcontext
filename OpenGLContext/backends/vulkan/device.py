@@ -48,7 +48,7 @@ from OpenGLContext.backends.vulkan.submission import Timeline
 from OpenGLContext.render.device import (
     AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction,
     ComputePassEncoder, ComputePipelineDescription, Device, DeviceClosed, DeviceUnavailable, FilterMode, Frame,
-    GpuTimer, OcclusionQueries, RunPlan, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, RayScene, Readback,
+    GpuTimer, MeshDraw, OcclusionQueries, RunPlan, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, RayScene, Readback,
     RenderPassEncoder, Sampler, SamplerBinding, ShaderStage, Texture, TextureBinding, TextureFormat,
     TextureTableBinding, TextureUsage, WrapMode,
 )
@@ -346,6 +346,10 @@ class VulkanDevice(Device):
         self._programs.clear()
         self.memory.close()
         vk.vkDestroyCommandPool(self.handle, self.command_pool)
+        forget = getattr(NATIVE, 'forget_device', None)
+        if forget is not None:
+            # The native loop holds the device's function pointers by its handle, which a device made later may be given again.
+            forget(int(self.instance), int(self.handle))
         vk.vkDestroyDevice(self.handle)
         if self._messenger is not None:
             self._messenger.close()
@@ -1337,7 +1341,7 @@ try:
     import opengl_render_core as _native
 except ImportError:
     _native = None
-#: The native loop (``native/render_core``) that records runs, None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``.
+#: The native loop (``native/render_core``) that records runs and meshes, None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``.
 NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
 
 
@@ -1426,6 +1430,40 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
             common.append((index, int(group.set), list(offsets)))
             kept[group] = None
         NATIVE.record_runs(int(device.instance), int(device.handle), int(self.commands), common, made, device.most_draws)
+        self.pipeline, self.groups, self.unbound = None, {}, set()
+        self.vertex_buffers, self.index_buffer = {}, None
+
+    def draw_meshes(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], draws: Sequence[MeshDraw]) -> None:
+        record = getattr(NATIVE, 'record_meshes', None)
+        if record is None or not draws:
+            super().draw_meshes(shared, draws)
+            return
+        kept = self.frame.kept
+        made = []
+        for draw in draws:
+            plan = draw.plan
+            held = plan.prepared
+            if held is None:
+                assert isinstance(plan.pipeline, _VulkanPipeline) and isinstance(plan.group, _VulkanBindGroup) and isinstance(plan.indices, VulkanBuffer)
+                buffers = plan.buffers
+                assert all(isinstance(each, VulkanBuffer) for each in buffers)
+                held = plan.prepared = (
+                    (int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), [int(each.handle) for each in buffers],
+                     int(plan.indices.handle)),
+                    dict.fromkeys((plan.pipeline, plan.group, plan.indices, *buffers)))
+            handles = held[0]
+            made.append((handles[0], handles[1], handles[2], draw.offsets, handles[3], handles[4], draw.index_count, draw.instances,
+                         draw.first_index, draw.base_vertex, draw.first_instance, draw.shared))
+            kept.update(held[1])
+        common = []
+        for each in shared:
+            listed = []
+            for index, group, offsets in each:
+                assert isinstance(group, _VulkanBindGroup)
+                listed.append((index, int(group.set), list(offsets)))
+                kept[group] = None
+            common.append(listed)
+        record(int(self.frame.device.instance), int(self.frame.device.handle), int(self.commands), common, made)
         self.pipeline, self.groups, self.unbound = None, {}, set()
         self.vertex_buffers, self.index_buffer = {}, None
 
