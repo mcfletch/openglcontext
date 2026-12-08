@@ -37,9 +37,12 @@ struct RayView {
 #include "_environment.slang"
 #include "_ray_shadow.slang"
 
-// The rays' masks (webgpurays.CASTS, SEEN).
+// The rays' masks (webgpurays.CASTS, SEEN), and the masks the shadow rays of a hit and the rays that find it are traced with: a module whose rays are
+// samples of an estimate sets them to THINNED_CASTS and THINNED_SEEN (_ray_alpha.slang).
 static const uint CASTS = 1u;
 static const uint SEEN = 2u;
+static uint hit_casts = CASTS;
+static uint hit_seen = SEEN;
 
 // What a ray met, in the world.
 struct Hit {
@@ -84,7 +87,7 @@ bool lit_from(float3 origin, float3 toward, float distance) {
     ray.TMin = 0.0;
     ray.TMax = max(distance, 0.0);
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | ALPHA_RAY_FLAGS> query;
-    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, CASTS, ray);
+    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, hit_casts, ray);
     proceed_masked(query);
     return query.CommittedStatus() == COMMITTED_NOTHING;
 }
@@ -129,7 +132,8 @@ float3 light_term(Light light, uint index, LitPoint p) {
     if (through) n_dot_l = -n_dot_l;
     if (attenuation <= 0.0 || n_dot_l <= 0.0) return float3(0.0);
     bool own_ray = index < 32u && (ray_view.casting.x & (1u << index)) != 0u;
-    if (own_ray || light.spot.z > 0.5) {
+    // A sampled light lights a hit whole: its shadow is a ray more for each hit, and the shape of a reflected or bounced light's shadow does not show.
+    if (own_ray) {
         float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - SOURCE_CLEARANCE * light.spot.w - 2.0 * ray_view.reach.x;
         if (!lit_from(p.position + (through ? -p.n : p.n) * ray_view.reach.x, l, distance)) return float3(0.0);
     }

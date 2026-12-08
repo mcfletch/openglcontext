@@ -15,7 +15,7 @@ pytest.importorskip('OpenGL.vk')
 from PIL import Image  # noqa: E402 after the skip
 
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
-    Appearance, Box, DirectionalLight, NavigationInfo, Shape, Transform, UnlitMaterial, Viewpoint, Zone, ZoneEnvironment,
+    Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, UnlitMaterial, Viewpoint, Zone, ZoneEnvironment,
 )
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
@@ -225,3 +225,33 @@ def test_traced_reflections_make_the_first_level_of_the_depth_pyramid_alone(monk
         for _ in range(3):
             drawn_image(context)
         assert recorded and max(recorded) > 1
+
+
+def lamps_over_the_panel(bright_at):
+    """Nine point lights that cast, the one at place ``bright_at`` of them bright and above the panel, and the rest dim and far: the first eight have a ray of their own, the ninth is sampled."""
+    found = []
+    for number in range(9):
+        if number == bright_at:
+            found.append(PointLight(location=(0.0, 10.0, -2.0), intensity=60.0, attenuation=(0.0, 0.0, 1.0), radius=40.0, shadows=True))
+        else:
+            found.append(PointLight(location=(30.0 + number, 30.0, 30.0), intensity=0.001, attenuation=(0.0, 0.0, 1.0), radius=1.0, shadows=True))
+    return found
+
+
+def shaded_share(bright_at):
+    """What a slab between the lamp and the panel leaves of the panel's reflection."""
+    slab = panel(at=(0.0, 7.5, -2.4), size=(8.0, 0.2, 2.0))
+    options = dict(rayTracedShadows=True)
+    lit = drawn(scene(*lamps_over_the_panel(bright_at), panel(lit_blue())), **options)[MIRRORED]
+    shaded = drawn(scene(*lamps_over_the_panel(bright_at), panel(lit_blue()), slab), **options)[MIRRORED]
+    return shaded[2], lit[2]
+
+
+def test_a_light_with_a_ray_of_its_own_is_shadowed_in_the_reflection_of_what_it_lights():
+    shaded, lit = shaded_share(0)
+    assert lit > 30 and shaded < 0.5 * lit, (shaded, lit)
+
+
+def test_a_sampled_light_lights_the_reflection_of_what_it_reaches_whole():
+    shaded, lit = shaded_share(8)
+    assert lit > 30 and shaded > 0.8 * lit, (shaded, lit)
