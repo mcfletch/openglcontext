@@ -262,3 +262,51 @@ class TestBuilds:
                 bind[...] = np.asarray(bind) * scale
             population.add_idle(model, node, 'raise')
         assert sorted(len(crowd) for crowd in population.crowds.values()) == [1, 2]
+
+
+class TestRiders:
+
+    def rider(self, document, route=None, y=0.3):
+        model, node = figure(document, x=0.0, z=-10.0)
+        node.translation = (0.0, y, -10.0)
+        wheels = [Transform(), Transform()]
+        population = Population(routes=[Route([(0.0, -10.0), (0.0, -300.0)])], schedule=PoseSchedule(seed=8), ground=lambda x, z: np.zeros(len(x)))
+        row = population.add_rider(model, node, base='raise', pedal='kick', legs=('rightUpperLeg',), wheels=wheels, wheel_radius=0.5,
+                                   period=1.0, metres_a_turn=4.0, route=route, pace=5.0)
+        return population, model, node, wheels, row
+
+    def test_a_vehicle_moved_by_something_else_turns_its_wheels_and_pedals_by_the_distance_it_goes(self, document):
+        population, model, node, wheels, row = self.rider(document)
+        node.translation = (0.0, 0.3, -10.0)
+        population.update(0.0)
+        for step in range(1, 5):
+            node.translation = (0.0, 0.3, -10.0 - float(step))
+            population.update(0.1)
+        rider = population._riders[row]
+        assert population.travel[row] == pytest.approx(4.0)
+        assert min(rider.pedalling.time, 1.0 - rider.pedalling.time) == pytest.approx(0.0, abs=1e-6), 'four metres is one turn of the pedals'
+        assert wheels[0].rotation[3] == pytest.approx((-4.0 / 0.5) % (2 * math.pi), abs=1e-9)
+        assert tuple(wheels[0].rotation[:3]) == (1.0, 0.0, 0.0)
+
+    def test_a_vehicle_that_has_stopped_has_its_pedals_stilled(self, document):
+        population, model, node, _wheels, _row = self.rider(document)
+        node.translation = (0.0, 0.3, -12.0)
+        population.update(0.1)
+        node.translation = (0.0, 0.3, -13.0)
+        population.update(0.1)
+        assert model.mixer.layer('pedal').weight == 1.0
+        population.update(0.1)
+        assert model.mixer.layer('pedal').weight == 0.0
+
+    def test_a_rider_on_a_route_rides_it_at_its_pace_at_the_height_its_node_has(self, document):
+        population, _model, node, _wheels, row = self.rider(document, route=0, y=0.3)
+        for _ in range(180):
+            population.update(1 / 60.0)
+        assert node.translation[2] < -10.0 - 5.0 * 2.0
+        assert node.translation[1] == pytest.approx(0.3)
+        assert population.travel[row] == pytest.approx(abs(node.translation[2] + 10.0), abs=0.05)
+
+    def test_the_pedals_are_an_additive_layer_over_the_legs(self, document):
+        _population, model, _node, _wheels, _row = self.rider(document)
+        layer = model.mixer.layer('pedal')
+        assert layer.additive and layer.mask and layer.tracks[0].clip is model.mixer.clips['kick']

@@ -14,9 +14,8 @@ from typing import Any, ClassVar
 import numpy as np
 
 from OpenGLContext.bin.showcase import build, flatten, ground, layout, signs, skyline, station
-from OpenGLContext.bin.showcase.cast import Cast
+from OpenGLContext.bin.showcase.cast import Cast, routes_of
 from OpenGLContext.bin.showcase.materials import LIGHT_THRESHOLD, Materials
-from OpenGLContext.character.routes import Route
 from OpenGLContext.scenegraph import basenodes, dusksky, surfaces
 from OpenGLContext.scenegraph.fog import Fog
 from OpenGLContext.scenegraph.weather import Weather
@@ -99,10 +98,10 @@ class Showcase:
         self.children += self.station.lights + self.signs.lights
         self._populate()
         #: The people, animated: standing, talking, sitting and walking the routes of :data:`~OpenGLContext.bin.showcase.layout.WALKS`.
-        self.cast = Cast({name: Route(points, name=name) for name, points in layout.WALKS.items()},
+        self.cast = Cast(routes_of(layout.WALKS),
                          ground=lambda x, z: np.array([layout.ground_height(float(a), float(b)) for a, b in zip(x, z, strict=True)]))
         self.cast.adopt(self.placed)
-        self.children += flatten.flatten(self.placed)
+        self.children += flatten.flatten([asset for asset in self.placed if asset not in self.cast.moving])
 
     @staticmethod
     def viewpoint(name: str, seconds: float = 0.0) -> Any:

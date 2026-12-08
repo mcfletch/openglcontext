@@ -259,17 +259,18 @@ class Walkers:
         self._pending.append((int(route), float(station), 1 if direction >= 0 else -1, float(lane), float(pace)))
         return len(self) - 1
 
-    def add_near(self, route: int, point: Sequence[float], heading: Optional[float] = None, pace: float = 1.3) -> int:
-        """Put a figure on the point of ``route`` nearest ``point``, going the way ``heading`` faces and keeping to the side it stood.
+    def add_near(self, route: int, point: Sequence[float], heading: Optional[float] = None, pace: float = 1.3, lane: Optional[float] = None) -> int:
+        """Put a figure on the point of ``route`` nearest ``point``, going the way ``heading`` faces; its row.
 
-        A figure with no ``heading`` goes forward along the route.  Its row.
+        A figure with no ``heading`` goes forward along the route.  It keeps ``lane`` metres to the right of its way, or the side of the
+        route it stood on where none is given.
         """
         station, off = self.routes[route].nearest(point)
         direction = 1
         if heading is not None:
             _places, tangent = self.routes[route].sample(np.array([station]))
             direction = 1 if math.cos(heading - float(tangent[0])) >= 0.0 else -1
-        return self.add(route, station, direction, lane=off * direction, pace=pace)
+        return self.add(route, station, direction, lane=off * direction if lane is None else lane, pace=pace)
 
     def _admit(self) -> None:
         """Fold what :meth:`add` took in since the last step into the arrays."""
