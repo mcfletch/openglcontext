@@ -88,32 +88,65 @@ void clear_counter() {
     tile_words[bin_view.base.x] = 0u;
 }
 
+// The lanes of a work group, each taking a light of the chunk of that many the group is on.
+static const uint LANES = 64u;
+
+// A bit for each lane of the chunk whose light reaches the tile, two words of 32.
+groupshared uint chunk_mask[2];
+// Where the tile's list starts among the words the view's lists take.
+groupshared uint list_start;
+
+// Sets `chunk_mask` to the lights of the chunk that reach `tile`, a bit for each lane.  Every lane of the group calls it, with a barrier before and
+// after the mask is made, so that the mask of the chunk before is read by all the lanes before it is cleared.
+void chunk_reaching(uint chunk, uint lane, uint lights, uint first, int2 tile) {
+    GroupMemoryBarrierWithGroupSync();
+    if (lane < 2u) chunk_mask[lane] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+    uint index = chunk + lane;
+    if (index < lights && reaches_tile(tile_rect(light_list[first + index]), tile)) {
+        uint ignored;
+        InterlockedOr(chunk_mask[lane >> 5u], 1u << (lane & 31u), ignored);
+    }
+    GroupMemoryBarrierWithGroupSync();
+}
+
+// A work group is one tile, and its 64 lanes test 64 lights at a time.  The tile's list is in the order of the light buffer.
 [shader("compute")]
-[numthreads(8, 8, 1)]
-void bin_lights(uint3 id : SV_DispatchThreadID) {
-    if (id.x >= bin_view.counts.z || id.y >= bin_view.counts.w) return;
-    int2 tile = int2(id.xy);
-    uint index = id.y * bin_view.counts.z + id.x;
+[numthreads(64, 1, 1)]
+void bin_lights(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
+    int2 tile = int2(group.xy);
+    uint index = group.y * bin_view.counts.z + group.x;
     uint first = bin_view.counts.x;
     uint lights = bin_view.counts.y;
     uint count = 0u;
-    for (uint i = 0u; i < lights; i++) {
-        if (reaches_tile(tile_rect(light_list[first + i]), tile)) count++;
+    for (uint chunk = 0u; chunk < lights; chunk += LANES) {
+        chunk_reaching(chunk, lane, lights, first, tile);
+        count += countbits(chunk_mask[0]) + countbits(chunk_mask[1]);
     }
     uint tiles = bin_view.counts.z * bin_view.counts.w;
     uint lists = bin_view.base.x + 1u + 2u * tiles;
     uint room = uint(bin_view.clip_b.w);
-    uint start = 0u;
-    InterlockedAdd(tile_words[bin_view.base.x], count, start);
+    if (lane == 0u) {
+        uint start = 0u;
+        InterlockedAdd(tile_words[bin_view.base.x], count, start);
+        list_start = start;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint start = list_start;
     count = start >= room ? 0u : min(count, room - start);
-    uint at = bin_view.base.x + 1u + 2u * index;
-    tile_words[at] = lists + start - bin_view.base.x;
-    tile_words[at + 1u] = count;
+    if (lane == 0u) {
+        uint at = bin_view.base.x + 1u + 2u * index;
+        tile_words[at] = lists + start - bin_view.base.x;
+        tile_words[at + 1u] = count;
+    }
     uint written = 0u;
-    for (uint i = 0u; i < lights && written < count; i++) {
-        if (reaches_tile(tile_rect(light_list[first + i]), tile)) {
-            tile_words[lists + start + written] = i;
-            written++;
-        }
+    for (uint chunk = 0u; chunk < lights && written < count; chunk += LANES) {
+        chunk_reaching(chunk, lane, lights, first, tile);
+        uint low = lane < 32u ? chunk_mask[0] & ((1u << lane) - 1u) : chunk_mask[0];
+        uint high = lane < 32u ? 0u : chunk_mask[1] & ((1u << (lane - 32u)) - 1u);
+        uint place = written + countbits(low) + countbits(high);
+        bool reaches = ((lane < 32u ? chunk_mask[0] >> lane : chunk_mask[1] >> (lane - 32u)) & 1u) != 0u;
+        if (reaches && place < count) tile_words[lists + start + place] = chunk + lane;
+        written += countbits(chunk_mask[0]) + countbits(chunk_mask[1]);
     }
 }

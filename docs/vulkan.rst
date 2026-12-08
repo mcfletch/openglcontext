@@ -194,7 +194,8 @@ buffer, 96 bytes each. The device's storage buffer range divided by 96 is how ma
 A view with 8 lights or fewer shades each pixel by all of them. A view with more is divided into tiles of 32 by 32 pixels, and each tile
 lists the lights that reach it. A compute pass (``shaders/slang/light_bin.slang``, ``passes/webgpulightbin.py``) makes the lists once for each
 view on a device that has compute shaders, from each light's reach, which the host works out in NumPy (``webgpulights.py``, which also makes
-the lists itself on a device with none). A pixel shades by the lights of its tile. A light reaches as far as its colour, intensity and
+the lists itself on a device with none). The pass is a work group for each tile, whose 64 lanes test 64 lights at a time
+(``tests/unit/test_vulkan_light_bin.py``). A pixel shades by the lights of its tile. A light reaches as far as its colour, intensity and
 attenuation leave 1/512 of a unit of radiance, or as far as its ``radius`` or range if that is nearer, so a tiled view differs from the loop
 over all the lights by less than half a level of an 8-bit channel. A directional light and a light that attenuation does not end are in every
 tile. A tile's list is as long as the number of lights that reach it, in the order of the light buffer. The lists of a view take at most 4 million
