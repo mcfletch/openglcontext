@@ -446,3 +446,83 @@ cube maps each frame), X3D event routing for the animated figures (1.7), the sce
 `encode` 7.8, `shape_draws` 7.1 (253 single draws), `shadow_layer_draws` 2.6.  A native recorder of whole passes (pipeline, groups and the draws of
 a plan as data, one call a pass), figures in the ray scene so that their shadows stop being maps, the single draws of figures as runs of the
 store, and the caster comparison made from columns kept between frames are the changes that move more than a millisecond each.
+
+
+## CPU of the showcase frame, third pass, 2026-12-08
+
+Branch `vk-cpu3`, from `vk-combined` 1607136b and merged with e6a96443.  Each figure below is the median of 30 s to 60 s of a camera path on a loop,
+read from the draw call's thread CPU time, with the other jobs of the machine at a load of 1 to 5 (the figures that are paired were run one after
+the other under `/tmp/gpu.lock`, base first).
+
+Building the native loop: `native/render_core` with the rustup of the earlier sessions
+(`RUSTUP_HOME`, `CARGO_HOME` under the session scratchpad; `cargo build --release --target-dir <dir>`), the library copied as `opengl_render_core.abi3.so` to a
+directory first on `PYTHONPATH`.  The copy has to be a new file moved into place: writing over a library that a running process has mapped crashes that process.
+
+Where the CPU of a frame is measured matters.  At 3840x2160 from 1080p the hero and the bridge are limited by the GPU on the Radeon 8060S: the frame
+interval and the draw call's thread CPU are the same number (hero 30.0 and 30.5 ms, bridge 37.1 and 38.3) because the driver spins while the GPU
+finishes the frame before, so a Python saving there is spent waiting and shows nowhere.  The paired runs below are at 1280x720 from 640x360, where the GPU is
+not what the frame waits for; the stage timers, which are wall times of the Python stages, show the same changes at 4K.
+
+| walk (1280x720 from 640x360) | CPU median ms, base | CPU median ms, vk-cpu3 | CPU mean ms, base | CPU mean ms, vk-cpu3 |
+|---|---|---|---|---|
+| hero, GI off (2 pairs) | 19.96, 19.82 | 18.34, 17.39 | 23.7, 22.7 | 20.0, 18.7 |
+| hero, GI on | 20.15 | 20.10 | 23.5 | 21.3 |
+| bridge underpass (2 pairs) | 31.41, 25.98 | 23.91, 22.72 | 31.4, 26.2 | 23.3, 22.9 |
+| bridge quay | 25.15 | 23.82 | 25.1 | 24.3 |
+| garden (3 pairs) | 11.20, 13.76, 11.69 | 11.15, 12.19, 11.42 | 13.2, 16.1, 13.9 | 14.0, 14.8, 14.6 |
+
+The first stage-timed profile of the base (4K from 1080p, self time of each stage, ms) ranked the hero by `encode` 4.2, `shape_draws` 5.1, `upload_rays` 4.0,
+`plan_shadows` 2.9, `shadow_layer_draws` 3.2; the bridge by `encode` 7.4, `shape_draws` 6.9, `plan_shadows` 6.1, `upload_rays` 3.5, `shadow_layer_draws` 3.2.  cProfile
+over the hero put the scene walk (`SceneWalk.walked`, `_resolve`) at 4% of the frame, the three TimeSensors' event routing (`DoEventCascade`: field sets,
+dispatcher sends and routes in pyvrml97 and pydispatcher) at 4%, `scene_mirrors` at 2.5%, and 67 render passes a frame at 27 microseconds each, 4%.
+
+What changed, with its stage figure (4K from 1080p, base to head):
+
+- A shadow map's single casters are one draw (`passes/webgpucasters.py`, `RenderPassEncoder.draw_mesh_set`, `record_mesh_set`, `register_plan`).  The casters of
+  the maps, instanced batches included, are columns; a map tests every box against its frustum in one call and makes its records and blocks from arrays.  The
+  1216 `_Draw` objects a hero frame made for its maps and the Python recording of them are one call a map.  `shadow_layer_draws` 3.19 to 1.46 (hero), 3.17 to 0.58
+  (bridge underpass), 3.51 to 0.67 (quay); `encode` 4.2 to 3.8, 7.4 to 6.4, 7.9 to 6.9.  The columns are built when the casters change, which costs
+  `shadow_casting` 0.3 to 1.4 (hero) and 0.6 to 1.4 (bridge), so the shadow total of a frame is 6.4 to 6.9 (hero, GI off), 9.0 to 6.1 (hero, GI on), 9.9 to 8.3
+  and 10.6 to 8.8 (bridge), 3.9 to 3.3 (garden).
+- The motion pass's draws of moved shapes name their static's token and are recorded through `draw_meshes`: 107 (hero) and 261 (bridge) draws a frame left the
+  recorder that binds each draw itself (`WebGPUPass.pipeline` 0.24 to 0.04 and 0.54 to 0.01).
+- `SceneWalk.walked` asks the parts that hold a node that chooses its children and no other part.
+- A caster's bounding points are made double precision once for the volume (`webgpushadow.points_of`).
+
+What did not pay: the CPU at 4K, for the reason above; the garden, whose maps hold few casters, which is where the columns' fixed cost shows (medians equal,
+means 0.8 ms over in the last three pairs).  A strong reference to a bounding volume kept the previous volume of an edited shape alive and made the next frame's
+shadow inputs differ once more, which `test_webgpu_shadow_reuse` found; the cache holds weak references.
+
+### Frames over 33 ms
+
+`scripts` used: `tail.py` of the session scratchpad (a row for each frame: the interval, the draw call's wall and thread time, the self time of 45 stages, the
+collector's pauses by generation, the GPU time from two timestamps, and the number of casters whose world or pose changed), and an analysis that names for each
+frame over 33.4 ms the stage whose time exceeds its median by the most.
+
+1. The three-frame period in the intervals of the earlier harness (`benchall.py` with `gpustamps.py`) is made by the harness.  `gpustamps` keeps four
+   query pools and takes one for each `begin_frame`, and the compute poses of `Population.update` (`submit(counted=False)`) are frames of their own: after
+   a posing frame the pool a frame asks for is that of a frame submitted one or two frames before, and `vkGetQueryPoolResults` with `WAIT_BIT` waits for it.
+   `VulkanDevice.begin_frame` took 10 to 37 ms in every third frame, and the intervals of the hero were median 31.0, mean 33.9, p99 77.7 ms with the stamps and
+   median 32.3, mean 33.0, p99 60.4 ms (maximum 67 ms, none over 100 ms) without them, from the same code.  A ring of 24 pools or a pool for the counted frames only
+   removes it.
+2. What remains is a CPU spike in every third frame, hero and garden alike.  `Population.update` poses the figures that are due (15 or 16 of the figures
+   in the hero's view, in the same frame: 2 to 5 ms with `Cast.update` 1 ms), and the frame after it holds the figures' new worlds: the casters' inputs differ,
+   so the shadow plan makes its caster columns, the arrays the cascades are fitted to (`stored_caster_arrays` 2.4 ms, of the moving cars) and the draws of every map
+   again (`shadow_casting` 2.5, `shadow_layer_draws` 2.2, `plan_shadows` +2.4, `encode` +1.5, `plan_motion`, `place_moved`, `FrameRays.update` +5 in the
+   garden).  Thread CPU by phase of the frame number modulo 3: 36.9, 16.9, 28.8 ms (hero), 43.3, 21.4, 22.8 ms (garden).  The figures of one rate are due together
+   because a figure that is frozen and then live begins at once and `PoseSchedule` then keeps its period, so they stay in step.  Spreading them over the frames
+   without more would make every frame pay the whole rebuild, which is a cost of all the casters and not of the ones that changed.
+3. The collector: 718 young collections of 2.1 ms (one for every 2.7 frames, 1.5 s in 60 s) and a collection of the first generation every 27 frames of 10 to
+   18 ms (66 of them, 0.9 s).  The objects they scan are those made since the last and still held, some 700 containers a frame.
+4. Single frames over 40 ms: `shadow_casting` 14 to 15 ms and `plan_motion` 18 to 28 ms and `shape_draws` 10 to 17 ms in frames in which the collector ran (the pause is in
+   those stages' self time).
+
+Left, for the tail: the shadow plan made from the casters that changed and not from all of them (columns that are patched, arrays of the cars' points kept apart from
+the figures'), the pose schedule's figures spread over the frames once that holds, and the collector's survivors per frame (what is allocated and kept for a few
+frames is the draws, plans and groups of the frame) removed at their source.
+
+Left, for the median (28 to 30 ms at 4K from 1080p, about 18 ms hero and 23 ms bridge when the GPU is not waited for): the scene walk's `_resolve` and `current` (2 ms), the
+moving cars' ray placements (`FrameRays._gather`, `_placements_of`, `scene.set`: 3 to 4 ms), the 116 single draws of figures and the 115 unpooled shapes of the bridge that are
+instanced in `collapse` each frame (they have a content key and so no place in the mesh pool; as entries of the static store they would cost the Python of no frame), event routing of the
+TimeSensors (1.8 ms, in pyvrml97's field sets and the dispatcher), 67 render passes a frame (1.8 ms), `scene_mirrors` and `level_walk` (1 ms each).
+
