@@ -74,7 +74,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightbin, webgpulightstore, webgpuemitters, webgpuweather)
+    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightbin, webgpulightstore, webgpuemitters, webgpuweather, webgpucasters)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes import webgpufog
 from OpenGLContext.passes import bloomkernel
@@ -84,7 +84,7 @@ from OpenGLContext.backends.common.passdraws import PassDraws
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, BlendState, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode,
-    DepthState, Device, DeviceUnavailable, Frame, FrontFace, GpuTimer, IndexFormat, MeshDraw, MeshPlan, OcclusionQueries, Pipeline, PrimitiveTopology, RunPlan,
+    DepthState, Device, DeviceUnavailable, Frame, FrontFace, GpuTimer, IndexFormat, MeshDraw, MeshPlan, MeshSet, OcclusionQueries, Pipeline, PrimitiveTopology, RunPlan,
     RenderPassEncoder, Sampler, SamplerBinding, ShaderStages, SourceProgram, Texture, TextureBinding, TextureFormat, TextureUsage,
     VertexLayout,
 )
@@ -900,10 +900,13 @@ class _GroupTable(dict):
     def __init__(self, *given: Any) -> None:
         super().__init__(*given)
         self.plans: dict[tuple, Union[RunPlan, MeshPlan]] = {}
+        #: Counts the times the table was cleared, which what is made of its plans is kept for as long as it is the same.
+        self.epoch = 0
 
     def clear(self) -> None:
         super().clear()
         self.plans.clear()
+        self.epoch += 1
 
 
 #: The mirror surfaces a frame counts the visibility of at most.
@@ -1220,6 +1223,10 @@ class _Planned:
         """Whether rays meet the view's surfaces, for its reflections, its occlusion, its water or its bounce light."""
         return self.traced_reflections or self.traced_occlusion or self.traced_gi or bool(self.water_draws)
 
+    def map_draws(self) -> list[list[_Draw]]:
+        """The draws of each shadow map with a map's single casters one draw each, as a device that records no set of them draws."""
+        return [[draw for each in layer for draw in (each.expanded() if isinstance(each, _CasterRun) else (each,))] for layer in self.layer_draws]
+
 
 def _over_prepass(draws: list[_Draw]) -> list[_Draw]:
     """``draws`` with those a prepass drew in the reverse of their order, each in a place one of them had.
@@ -1274,6 +1281,50 @@ def _shadow_instances(mesh: _Mesh, records: bytes, count: int, skin: Any = None)
     draw.instanced, draw.instances, draw.instance_blocks = True, count, records
     draw.skin = skin
     return draw
+
+
+class _CasterRun(_Draw):
+    """A shadow map's draws of the single casters it sees, as one draw: each caster's mesh drawn once, with the object block of its own.
+
+    ``rows`` are the casters of ``columns`` the map sees, ``members`` the template each is drawn as, and ``blocks`` their object blocks,
+    ``stride`` bytes each, which the frame's upload puts in the buffer at :attr:`offset`.
+    """
+
+    def __init__(self, columns: webgpucasters.CasterColumns, seen: webgpucasters.Seen, stride: int) -> None:
+        super().__init__(None, b'', None, 'none', 'ccw', False, 0.0, kind='shadow_set')
+        self.columns = columns
+        self.rows = seen.rows
+        #: The template of ``columns`` each caster is drawn as.
+        self.templates = seen.members
+        self.blocks = seen.blocks
+        self.stride = stride
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    def expanded(self) -> list[_Draw]:
+        """The draws of the casters one at a time, each with its place in the buffer: what a device that records no set draws."""
+        made = []
+        for position, member in enumerate(self.templates.tolist()):
+            template = self.columns.templates[member]
+            at = position * self.stride
+            draw = _Draw(template.mesh, self.blocks[at:at + webgpuscene.OBJECT_BYTES], None, 'none', 'ccw', False, 0.0, kind='shadow')
+            draw.token, draw.skin, draw.clipped, draw.waved = template.token, template.skin, template.clipped, template.waved
+            draw.offset = self.offset + at
+            made.append(draw)
+        return made
+
+
+class _CasterSetPlan(NamedTuple):
+    """What a pass made of the templates of a :class:`~OpenGLContext.passes.webgpucasters.CasterColumns` for the state it drew them in."""
+
+    meshes: MeshSet
+    #: The template each list of shared groups is made for.
+    drafts: list[_Draw]
+    pipelines: list[Pipeline]
+    state: tuple
+    table: '_GroupTable'
+    epoch: int
 
 
 class WebGPUPass:
@@ -1786,7 +1837,7 @@ class WebGPUPass:
         self.begin_sight(device, frame, planned.stack or [planned])
         maps = self.shadow_maps(device, planned.shadows)
         cubes = self.shadow_cubes(device, planned.shadows)
-        self.layer_draw_counts = [len(layer_draws) for layer_draws in planned.layer_draws]
+        self.layer_draw_counts = [sum(len(each) if isinstance(each, _CasterRun) else 1 for each in layer_draws) for layer_draws in planned.layer_draws]
         self.shadow_passes_drawn = planned.layer_kept.count(False) if planned.layer_kept else len(planned.layer_draws)
         mapped = len(planned.shadows.layers) if planned.shadows is not None else 0
         stack = planned.stack or [planned]
@@ -2876,6 +2927,7 @@ class WebGPUPass:
             made = _Draw(draw.mesh, draw.block, draw.resources, draw.cull, draw.front_face, False, draw.depth,
                          kind='mesh', mapping=draw.mapping, extras=draw.extras)
             made.skin, made.features, made.first_instance, made.wire = draw.skin, draw.features, place, draw.wire
+            made.token = draw.token
             planned.motion_draws.append(made)
             place += 1
         first = len(singles)
@@ -2927,7 +2979,6 @@ class WebGPUPass:
 
     def screen_space_options(self, context: Any) -> tuple[bool, bool, bool]:
         """Whether the frame being planned applies ``ambientOcclusion``, ``screenSpaceReflections`` and ``screenSpaceGI``: the option is on and the device can.
-            made.token = draw.token
 
         An option the device cannot apply says why once and is drawn as off.
         """
@@ -3361,7 +3412,9 @@ class WebGPUPass:
             return
         if made.drawn is webgpushadow._UNSET:
             made.drawn = self.shadow_casting(planned, crowd_boxes())
-        streams, placed, batches, single_boxes, stream_boxes = made.drawn
+        streams, singles, batches, stream_boxes = made.drawn
+        device = self._device
+        stride = webgpucasters.object_stride(device.uniform_alignment if device is not None else 1)
         for (faces, layer, clip), drawn, holds in zip(maps, planned.layer_draws, kept, strict=True):
             if holds:
                 continue
@@ -3371,9 +3424,9 @@ class WebGPUPass:
                 if seen.any():
                     drawn.append(_shadow_instances(
                         mesh, webgpuscene.caster_views(worlds[seen], view, None if joints is None else joints[seen]), int(seen.sum()), skin))
-            visible: Iterable[bool] = (webgpushadow.inside_frustum(single_boxes, view, layer.projection) if len(placed) else [])
-            drawn += [_shadow_draw(d, webgpuscene.pack_depth_object(np.dot(world, view)))
-                      for (d, world), seen in zip(placed, visible) if seen]
+            found = singles.seen(view, layer.projection, stride)
+            if found is not None:
+                drawn.append(_CasterRun(singles, found, stride))
             if streams:
                 drawn += [_stream_shadow_draw(d, np.dot(_world_of(d), view)) for d, seen in zip(
                     streams, webgpushadow.inside_frustum(stream_boxes, view, layer.projection)) if seen]
@@ -3381,8 +3434,9 @@ class WebGPUPass:
                 drawn += self.node_shadow_draws(drawer, path, planned.node_frame, view, clip, plan.cube_resolution if faces else plan.resolution)
 
     def shadow_casting(self, planned: '_Planned', crowd_boxes: list[np.ndarray]) -> tuple:
-        """What the casters of a frame are drawn into every map from: the line and point casters and their boxes, the casters drawn singly and at
-        each placement, with their boxes, and the instanced batches (mesh, worlds, first joints, boxes and the geometry that poses them)."""
+        """What the casters of a frame are drawn into every map from: the line and point casters, the casters drawn singly and at each placement
+        as columns (:class:`~OpenGLContext.passes.webgpucasters.CasterColumns`), the instanced batches (mesh, worlds, first joints, boxes and the
+        geometry that poses them), and the line and point casters' boxes."""
         # Lines and points cast too, as vertices drawn singly; triangles may be drawn instanced.
         streams = [d for d in planned.map_casters if d.kind != 'mesh']
         casters = [d for d in planned.map_casters if d.kind == 'mesh']
@@ -3416,7 +3470,18 @@ class WebGPUPass:
         stream_boxes = webgpuscene.world_corners(
             np.asarray([d.mesh.corners() for d in streams]).reshape(-1, 8, 3),
             np.asarray([_world_of(d) for d in streams]).reshape(-1, 4, 4))
-        return streams, placed, batches, single_boxes, stream_boxes
+        # What a map draws of a caster is its mesh in the light's view, which a posed, clipped or waved one reads the rest of its block from: the draws
+        # that differ in nothing else are one template.
+        templates: dict[tuple, _Draw] = {}
+        rows = []
+        for (d, world), box in zip(placed, single_boxes, strict=True):
+            key = (d.mesh, d.skin is not None, d.clipped, d.waved)
+            template = templates.get(key)
+            if template is None:
+                template = templates[key] = _shadow_draw(d, b'')
+            rows.append((template, key, world, box, d.tail if d.skin is not None or d.clipped or d.waved else b''))
+        singles = webgpucasters.CasterColumns.of(rows)
+        return streams, singles, batches, stream_boxes
 
     def environment(self, context: Any, document: bool, scene_lit: bool, camera: np.ndarray, walked: Any
                     ) -> tuple[tuple[int, float, float, float], np.ndarray]:
@@ -5963,9 +6028,11 @@ class WebGPUPass:
         align = device.uniform_alignment
         stride = -(-webgpuscene.OBJECT_BYTES // align) * align
         stack = planned.generated_plans + (planned.stack or [planned])
-        lists = [[d for d in each if not d.instanced and d.kind != 'node']
+        lists = [[d for d in each if not d.instanced and d.kind not in ('node', 'shadow_set')]
                  for each in (*(drawn for plan in stack for drawn in (plan.draws, plan.pick_draws, plan.motion_draws)), *planned.layer_draws)]
-        total = sum(len(each) for each in lists)
+        # A shadow map's single casters are one draw whose object blocks are made, a stride apart, as the map is planned.
+        sets = [d for each in planned.layer_draws for d in each if isinstance(d, _CasterRun)]
+        total = sum(len(each) for each in lists) + sum(len(d) for d in sets)
         needed = stride * total
         if total:
             if self._objects is None or self._objects.size < needed:
@@ -5979,6 +6046,11 @@ class WebGPUPass:
                     draw.offset = at
                     blocks[at:at + len(draw.block)] = draw.block
                     at += stride
+            for draw in sets:
+                assert draw.stride == stride, 'a map\'s casters are made for the stride the device binds at'
+                draw.offset = at
+                blocks[at:at + len(draw.blocks)] = draw.blocks
+                at += len(draw.blocks)
             self._objects.write(bytes(blocks))
         self.upload_mappings(device, [d for plan in stack for d in plan.draws + plan.pick_draws + plan.motion_draws])
         self.upload_states(device)
@@ -6518,6 +6590,14 @@ class WebGPUPass:
                 assert shared is not None
                 encoder.draw_runs(shared, pending)
                 pending, current, bound = [], None, None
+            if draw.kind == 'shadow_set':
+                assert isinstance(draw, _CasterRun)
+                if meshes:
+                    encoder.draw_meshes(lists, meshes)
+                    meshes = []
+                self.encode_caster_run(device, system, encoder, draw, state if meshing else None, frames, shadows, maps, cubes, frame_index)
+                current = bound = None
+                continue
             if meshing and draw.token is not None and draw.wire is None and draw.parts is None and draw.stream is None \
                     and (draw.resources is not None if draw.kind == 'mesh' else draw.kind == 'shadow' and draw.resources is None):
                 made = self.mesh_plan(device, system, draw, state)
@@ -6598,6 +6678,45 @@ class WebGPUPass:
 
     #: Whether the draws of meshes with a plan are recorded together (:meth:`mesh_plan`); a device that records them in one call is faster for it.
     MESH_PLANS = True
+
+    def encode_caster_run(self, device: Device, system: Any, encoder: RenderPassEncoder, run: _CasterRun, state: Optional[tuple],
+                          frames: Buffer, shadows: Buffer, maps: Texture, cubes: Texture, frame_index: int) -> None:
+        """Record the draws of ``run``, a shadow map's single casters: in one call where every template has a plan and ``state`` is given (the pass records meshes together), else one at a time."""
+        found = None if state is None else self.caster_set_plan(device, system, run.columns, state)
+        if found is None:
+            self.encode(device, encoder, run.expanded(), frame_index, maps, cubes)
+            return
+        lists = [self.shared_groups(device, pipeline, draft, frames, shadows, maps, cubes, frame_index)
+                 for draft, pipeline in zip(found.drafts, found.pipelines, strict=True)]
+        encoder.draw_mesh_set(lists, found.meshes, run.templates, run.offset, run.stride)
+
+    def caster_set_plan(self, device: Device, system: Any, columns: webgpucasters.CasterColumns, state: tuple) -> Optional[_CasterSetPlan]:
+        """What the pass records the templates of ``columns`` with in ``state``, kept with the columns while the pass's bind groups are those it was made from; None where a template has no plan."""
+        found = columns.resolved
+        table = self._groups
+        if found is None or found.table is not table or found.epoch != table.epoch or found.state != state:
+            plans: list[MeshPlan] = []
+            lists: dict[tuple, int] = {}
+            drafts: list[_Draw] = []
+            pipelines: list[Pipeline] = []
+            index = []
+            for template in columns.templates:
+                made = self.mesh_plan(device, system, template, state)
+                if made is None:
+                    columns.resolved = None
+                    return None
+                at = lists.get(made.shared_key)
+                if at is None:
+                    at = lists[made.shared_key] = len(drafts)
+                    drafts.append(template)
+                    pipelines.append(made.pipeline)
+                plans.append(made)
+                index.append(at)
+            args = np.asarray([(each.mesh.index_count, each.mesh.first_index, each.mesh.base_vertex) for each in columns.templates], dtype=np.int32).reshape(-1, 3)
+            found = columns.resolved = _CasterSetPlan(MeshSet(tuple(plans), np.asarray(index, dtype=np.uint32), args), drafts, pipelines, state, table, table.epoch)
+        for each in found.meshes.plans:
+            each.used = self._frames
+        return cast(_CasterSetPlan, found)
 
     def vertex_buffers_of(self, draw: _Draw) -> list[tuple[int, Buffer]]:
         """The vertex buffers ``draw`` reads, with the slot of each: its vertices, its tangents and second coordinates or its normals, and its joints and weights."""

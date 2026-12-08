@@ -592,6 +592,9 @@ OpenGLContext/
 │   │                 # instances and shaders/slang/splats.slang -- docs/renderapi.rst#webgpu-splats
 │   ├── webgpucrowd.py  # A crowd's figures on WebGPU kept as columns from frame to
 │   │                 # frame, drawn as instanced groups -- no device
+│   ├── webgpucasters.py  # The single casters of a frame's shadow maps as columns, and the
+│   │                 # casters a map sees with their object blocks made in a few array
+│   │                 # calls -- no device -- docs/vulkan.rst#vulkan-static-store
 │   ├── webgputemporal.py  # temporalAA on WebGPU: the scene target, the history and the
 │   │                 # resolve, with shaders/slang/taa_resolve.slang -- docs/renderapi.rst#webgpu-temporal
 │   ├── webgpugbuffer.py  # The G-buffer on WebGPU: its five attachments and the entries of

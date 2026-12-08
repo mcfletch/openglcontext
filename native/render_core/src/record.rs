@@ -231,3 +231,141 @@ pub fn record_meshes(
     });
     Ok(())
 }
+
+/// What a mesh plan binds, kept by number so that a draw of the plan names it with one integer: the pipeline and its layout, the
+/// group at index 1, the vertex buffers from slot 0 and the index buffer.
+#[derive(Clone)]
+struct Plan {
+    pipeline: u64,
+    layout: u64,
+    set: u64,
+    vertices: Vec<u64>,
+    indices: u64,
+}
+
+#[derive(Default)]
+struct Plans {
+    held: Vec<Option<Plan>>,
+    free: Vec<u32>,
+}
+
+fn plans() -> &'static Mutex<Plans> {
+    static PLANS: OnceLock<Mutex<Plans>> = OnceLock::new();
+    PLANS.get_or_init(|| Mutex::new(Plans::default()))
+}
+
+/// Keep a plan's handles and answer its number, which `record_mesh_set` takes and `release_plans` gives back.
+#[pyfunction]
+pub fn register_plan(pipeline: u64, layout: u64, set: u64, vertices: Vec<u64>, indices: u64) -> PyResult<u32> {
+    let mut held = plans().lock().map_err(|_| PyRuntimeError::new_err("the plans are poisoned"))?;
+    let plan = Plan { pipeline, layout, set, vertices, indices };
+    if let Some(at) = held.free.pop() {
+        held.held[at as usize] = Some(plan);
+        return Ok(at);
+    }
+    held.held.push(Some(plan));
+    Ok((held.held.len() - 1) as u32)
+}
+
+/// Let go of the plans with these numbers.
+#[pyfunction]
+pub fn release_plans(numbers: Vec<u32>) -> PyResult<()> {
+    let mut held = plans().lock().map_err(|_| PyRuntimeError::new_err("the plans are poisoned"))?;
+    for at in numbers {
+        if let Some(slot) = held.held.get_mut(at as usize) {
+            if slot.take().is_some() {
+                held.free.push(at);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// How many plans are held.
+#[pyfunction]
+pub fn held_plans() -> PyResult<usize> {
+    let held = plans().lock().map_err(|_| PyRuntimeError::new_err("the plans are poisoned"))?;
+    Ok(held.held.iter().filter(|each| each.is_some()).count())
+}
+
+/// Record one indexed draw of a mesh for each of `members`, in order, into the command buffer `commands`, which a render pass is open in.
+///
+/// A member is the position of a template: `plan[t]` is the number of its plan (`register_plan`), `list[t]` which of the lists of `shared`
+/// sets it reads, and `args[t]` its index count, first index and base vertex.  The draw of the member at position `i` reads its group's
+/// object block at the dynamic offset `first_offset + i * stride`.
+#[pyfunction]
+#[pyo3(signature = (instance, device, commands, shared, plan, list, args, members, first_offset, stride))]
+#[allow(clippy::too_many_arguments)]
+pub fn record_mesh_set(
+    py: Python<'_>,
+    instance: u64,
+    device: u64,
+    commands: u64,
+    shared: Vec<Vec<Shared>>,
+    plan: numpy::PyReadonlyArray1<u32>,
+    list: numpy::PyReadonlyArray1<u32>,
+    args: numpy::PyReadonlyArray2<i32>,
+    members: numpy::PyReadonlyArray1<u32>,
+    first_offset: u32,
+    stride: u32,
+) -> PyResult<()> {
+    let plan = plan.as_slice()?;
+    let list = list.as_slice()?;
+    let args = args.as_slice()?;
+    let members = members.as_slice()?;
+    let held = plans().lock().map_err(|_| PyRuntimeError::new_err("the plans are poisoned"))?;
+    for &member in members {
+        let at = member as usize;
+        if at >= plan.len() || at >= list.len() || args.len() < 3 * (at + 1) {
+            return Err(pyo3::exceptions::PyIndexError::new_err("a member names a template the set does not have"));
+        }
+        match held.held.get(plan[at] as usize) {
+            Some(Some(_)) => {}
+            _ => return Err(PyRuntimeError::new_err("a template's plan was released")),
+        }
+    }
+    let table = loaded(instance, device)?;
+    py.allow_threads(|| unsafe {
+        let device = &table.device;
+        let commands = vk::CommandBuffer::from_raw(commands);
+        let (mut pipeline, mut current, mut indices) = (0u64, usize::MAX, 0u64);
+        let mut vertices: &[u64] = &[];
+        for (position, &member) in members.iter().enumerate() {
+            let at = member as usize;
+            let Some(Some(each)) = held.held.get(plan[at] as usize) else { continue };
+            let wanted = list[at] as usize;
+            let layout = vk::PipelineLayout::from_raw(each.layout);
+            if each.pipeline != pipeline || wanted != current {
+                if each.pipeline != pipeline {
+                    pipeline = each.pipeline;
+                    device.cmd_bind_pipeline(commands, vk::PipelineBindPoint::GRAPHICS, vk::Pipeline::from_raw(pipeline));
+                }
+                current = wanted;
+                if let Some(sets) = shared.get(current) {
+                    for (index, set, offsets) in sets {
+                        device.cmd_bind_descriptor_sets(
+                            commands, vk::PipelineBindPoint::GRAPHICS, layout, *index, &[vk::DescriptorSet::from_raw(*set)], offsets);
+                    }
+                }
+            }
+            let offset = first_offset + position as u32 * stride;
+            device.cmd_bind_descriptor_sets(
+                commands, vk::PipelineBindPoint::GRAPHICS, layout, 1, &[vk::DescriptorSet::from_raw(each.set)], &[offset]);
+            if each.vertices.as_slice() != vertices {
+                vertices = each.vertices.as_slice();
+                let mut buffers = [vk::Buffer::null(); 4];
+                let count = vertices.len().min(4);
+                for (to, from) in buffers.iter_mut().zip(vertices.iter()) {
+                    *to = vk::Buffer::from_raw(*from);
+                }
+                device.cmd_bind_vertex_buffers(commands, 0, &buffers[..count], &[0u64; 4][..count]);
+            }
+            if each.indices != indices {
+                indices = each.indices;
+                device.cmd_bind_index_buffer(commands, vk::Buffer::from_raw(indices), 0, vk::IndexType::UINT32);
+            }
+            device.cmd_draw_indexed(commands, args[3 * at] as u32, 1, args[3 * at + 1] as u32, args[3 * at + 2], 0);
+        }
+    });
+    Ok(())
+}
