@@ -644,6 +644,10 @@ that is not the viewer makes its world in a ``with pacing.loading():`` block of 
 collector off and freezes what it holds as it ends, and calls ``pacing.frame(ready)`` once a frame, which freezes the objects the
 first frames make (the device pass's statics and textures) on the 120th frame in a row that was ``ready`` (``not context.wantsMoreFrames()``)
 and does the pacing and the thread switch interval again. ``oglc-showcase`` does both.
+``gcpacing.Pacing(between_frames=True)``, or ``OPENGLCONTEXT_GC_BETWEEN_FRAMES=1``, makes the collections of a paced program at the frame boundary: the device
+pass calls ``gcpacing.collect_between_frames()`` once a frame as the frame is submitted, while the GPU works, and the collector's own threshold is set
+to fifty thousand (``gcpacing.BETWEEN_FRAMES``) so that no collection starts inside the stages that plan and record a frame.  The young generation is
+collected every third frame (``young``) and the first generation after every tenth of those (``older``).
 On an offscreen backend (``OPENGLCONTEXT_BACKEND=egl``) the main loop draws, and
 loads and streams the world, until the walk has ended (:doc:`backends`
 describes the loop), so a walk can be timed with no window and no display server.
