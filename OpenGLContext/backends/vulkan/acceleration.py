@@ -18,7 +18,7 @@ from typing import Any, Optional
 import numpy as np
 from OpenGL import vk
 
-from OpenGLContext.render.device import BufferUsage, DeviceUnavailable, RayBlock, RayGeometry, RayPlacement, RayScene
+from OpenGLContext.render.device import BufferUsage, DeviceUnavailable, RayBlock, RayColumns, RayGeometry, RayPlacement, RayScene
 
 __all__ = ['BUILD_INPUT', 'INSTANCE', 'Structure', 'TopLevel', 'VulkanRayScene', 'bottom_level', 'instance_records', 'scratch_alignment', 'top_level']
 
@@ -29,6 +29,9 @@ BUILD_INPUT = vk.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BI
 #: ``VkAccelerationStructureInstanceKHR``: the transform's three rows; the custom index in the low 24 bits of a word
 #: and the mask above it; the shader binding table offset and the flags the same way; the bottom level's address.
 INSTANCE = np.dtype([('transform', '<f4', (3, 4)), ('index_mask', '<u4'), ('binding_flags', '<u4'), ('below', '<u8')])
+
+
+_IDENTITY = np.eye(4, dtype=np.float32)
 
 
 def scratch_alignment(device: Any) -> int:
@@ -180,6 +183,9 @@ class VulkanRayScene(RayScene):
         self._block: tuple[RayBlock, list[Structure], np.ndarray] | None = None
         #: How many bottom levels the call being made has made.
         self._built = 0
+        #: The columns of the last call that had every structure of them made, with the rows that have one, the bottom levels of those, and their instance records
+        #: but for the places.
+        self._columns: tuple[RayColumns, np.ndarray | None, list[Structure], np.ndarray] | None = None
 
     def _place(self, placements: Sequence[RayPlacement], began: float) -> tuple[list[Structure], np.ndarray, int]:
         """The bottom levels and the instance records of ``placements``, and how many were left out for want of time to make their structures."""
@@ -201,13 +207,53 @@ class VulkanRayScene(RayScene):
                                     for made, each in zip(below, placed, strict=True)])
         return below, records, left
 
-    def set(self, placements: Sequence[RayPlacement], fixed: Optional[RayBlock] = None) -> bool:
-        """Place the scene's geometry: ``fixed`` and then ``placements``; True where the top level structure is another one, after which bind groups naming the scene are made again.
+    def _place_columns(self, columns: RayColumns, began: float) -> tuple[list[Structure], np.ndarray, int]:
+        """The bottom levels and the instance records of ``columns``, and how many rows were left out for want of time to make their structures.
+
+        What does not depend on the places is made once while the same columns are given and every structure of them has been made; the places are written from the array.
+        """
+        held = self._columns
+        if held is None or held[0] is not columns:
+            below: list[Structure] = []
+            keep = np.ones(len(columns), dtype=bool)
+            left = 0
+            for row, geometry in enumerate(columns.geometries):
+                made = self._below.get(geometry)
+                if made is None:
+                    if self.build_seconds is not None and self._built and time.perf_counter() - began > self.build_seconds:
+                        left += 1
+                        keep[row] = False
+                        continue
+                    made = self._below[geometry] = bottom_level(self.device, geometry.positions, geometry.indices)[0]
+                    self._built += 1
+                below.append(made)
+            rows = None if keep.all() else keep
+            chosen = np.flatnonzero(keep)
+            template = instance_records([(made.address, _IDENTITY, int(columns.data[row]), int(columns.masks[row]), bool(columns.masked[row]))
+                                         for made, row in zip(below, chosen, strict=True)])
+            held = (columns, rows, below, template)
+            self._columns = held if not left else None
+            if left:
+                return below, self._with_places(held), left
+        return held[2], self._with_places(held), 0
+
+    @staticmethod
+    def _with_places(held: tuple[RayColumns, np.ndarray | None, list[Structure], np.ndarray]) -> np.ndarray:
+        """The instance records of the columns ``held``, their places written."""
+        columns, rows, _below, template = held
+        records = template.copy()
+        transforms = columns.transforms if rows is None else columns.transforms[rows]
+        records['transform'] = transforms.transpose(0, 2, 1)[:, :3]
+        return records
+
+    def set(self, placements: Sequence[RayPlacement], fixed: Optional[RayBlock] = None, moving: Optional[RayColumns] = None) -> bool:
+        """Place the scene's geometry: ``fixed``, ``moving`` and then ``placements``; True where the top level structure is another one, after which bind groups naming the scene are made again.
 
         A change that fits the room the structure has is built in place and answers False; :attr:`version` counts every change.
 
         What is made of a ``fixed`` block is kept while the block is given again, which leaves the work of a call that is the few
-        placements that move.
+        placements that move.  The ``moving`` columns keep their geometry, masks and data while the same columns are given, and each call writes
+        their places from the array.
         """
         self.device.alive()
         began = time.perf_counter()
@@ -227,6 +273,11 @@ class VulkanRayScene(RayScene):
                     self._block = None
                     held = (fixed, found[0], found[1])
             below, records = list(held[1]), held[2]
+        if moving is not None and len(moving):
+            more_below, more_records, left = self._place_columns(moving, began)
+            self.pending += left
+            below.extend(more_below)
+            records = np.concatenate([records, more_records]) if len(records) else more_records
         own_below, own_records, left = self._place(placements, began)
         self.pending += left
         if len(records):
