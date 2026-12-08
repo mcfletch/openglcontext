@@ -1415,6 +1415,61 @@ taken before a CPU rasteriser. ``OPENGLCONTEXT_VULKAN_VALIDATION=1`` enables
 the Khronos validation layer; its errors are logged and collect in
 ``context.windowsystem.device.messages``.
 
+.. _vulkan-audit:
+
+Auditing a device
+-----------------
+
+``OPENGLCONTEXT_VULKAN_AUDIT=1`` (or ``VulkanDevice.create(audit='on')``) makes a device keep an
+:py:class:`~OpenGLContext.backends.vulkan.audit.DeviceAudit`. The audit records, for each buffer, texture, bind
+group, pipeline and acceleration structure, the place in the program that made it (the first frame outside
+``backends/vulkan``), the range of device memory it holds, what it names (a bind group names its buffers, textures
+and samplers, a top level structure its bottom levels) and the last submission that read or wrote it. It checks three rules:
+
+* A resource is destroyed only when no submission that uses it is still to run and no command buffer being
+  recorded uses it. A destruction that breaks the rule raises
+  :py:class:`~OpenGLContext.backends.vulkan.audit.LifetimeError`, naming the resource and its maker, and the
+  resource is left undestroyed.
+* The host writes a buffer in place only where every submission that reads or writes it has run. A write that
+  breaks the rule raises ``LifetimeError`` where the write is made. The bytes a buffer's instances, vertices or
+  records hold are read by the commands that name the buffer, by the shaders of a bind group that shows it and by
+  an acceleration structure's build.
+* A submission holds what its commands name. A command that binds a buffer, image, pipeline or descriptor set that the
+  frame's ``kept`` list (or what a kept bind group names) does not hold raises ``LifetimeError`` at the submit.
+  A submission the caller waits for at once (``read_texture``, the tracer's ``render``) holds nothing and is not
+  checked.
+
+The commands are seen where they are recorded: the audit wraps ``vkCmdBindPipeline``,
+``vkCmdBindDescriptorSets``, ``vkCmdBindVertexBuffers``, ``vkCmdBindIndexBuffer``, the indirect draws and
+dispatches, and the copies, blits and clears, and reads the handles in the arguments of the native recorder
+(``record_runs``, ``record_meshes``). A resource used by a command the audit does not see (an image barrier, a
+buffer address inside another buffer's data) is not checked.
+
+When the driver reports the device lost, the audit writes to the log the last 256 submissions (number, counted or not,
+the place that began the frame, how many resources the commands used and how many the submission held) and writes
+every allocation, live or destroyed, with its memory block and the block's device address to
+``vulkan-audit-<pid>.json`` in the temporary directory (``OPENGLCONTEXT_VULKAN_AUDIT_FILE`` names another file;
+``{pid}`` in it is the process). A GPU page fault reports the address it read; the allocation that held it is found with
+
+.. code-block:: console
+
+   python -m OpenGLContext.backends.vulkan.audit /tmp/vulkan-audit-1234.json 0x80016e2a6000
+
+which prints the block that contains the address and each allocation that has had those bytes, with its maker, the
+submission that created it and the submission that destroyed it. An address in no block was in memory the device had
+freed.
+
+``OPENGLCONTEXT_VULKAN_AUDIT=serial`` also waits for each submission to finish before the next is made, so that a lost
+device is reported by the submission that lost it. ``OPENGLCONTEXT_VULKAN_AUDIT=log`` logs
+a violation and runs on, so that the work that breaks a rule can be run to the fault it causes; with the dump of
+the lost device, the fault's address names the allocation the work read. The audit makes every memory block allocate with device addresses
+(and puts a 256 byte buffer at the start of each to read the block's address), which takes a little more
+address space.
+
+``OPENGLCONTEXT_VULKAN_VALIDATION_FEATURES=sync`` enables the validation layer with its synchronization checks, which
+report a write that follows a read or write of the same memory with no barrier between. The messages collect in
+``device.messages`` as the layer's other errors do.
+
 Using the device and the tracer directly
 ----------------------------------------
 
@@ -1427,6 +1482,11 @@ count, for compute poses and uploads that are not a picture: it takes no place a
 flight, and the host does not wait for the previous picture because of it. Its programs are SPIR-V, WGSL, or Vulkan GLSL
 (``layout(set = group, binding = slot)``, separate textures and samplers).
 Clip space is y up with depth 0 to 1.
+
+``Buffer.write`` puts the bytes in place where every submission that uses the buffer has run, and otherwise records
+a copy that runs ahead of the next submission, after those that use the buffer. A buffer a frame's commands name,
+a buffer a bind group of the frame shows, and a buffer the uploads read (the instances and the vertices of an
+acceleration structure's build, the source of a copy) are in use by the submission they are recorded into.
 
 :py:class:`~OpenGLContext.backends.vulkan.raytracing.RayTracer` traces meshes
 of your own into a storage texture:
