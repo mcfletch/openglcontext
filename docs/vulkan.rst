@@ -151,7 +151,21 @@ smooth at a distance and sharp up close. The tests of every kind of ray that mee
 A ray tests at most 8 candidates, and the ninth masked triangle it meets stops it, as the depth of a thicket of leaves does. A material
 with a cutoff and no base colour map is all one alpha and is opaque to rays, as is a mesh whose map found no place in the table of 1,024
 textures (``HIT_TEXTURES``). The alpha tested is that of the base colour map; the base colour's alpha factor and the vertex colour's alpha are not.
-``OPENGLCONTEXT_RAY_ALPHA=0`` places every masked mesh as opaque, which is what stops a ray as a whole triangle.
+``OPENGLCONTEXT_RAY_ALPHA`` names how rays meet masked meshes (``renderoptions.ray_alpha_mode``):
+
+* ``exact`` tests the picture at every candidate, for every kind of ray.
+* ``thinned`` tests it for the shadow rays of the lit pass and the shadow mask and the reflections of surfaces smoother than 0.25,
+  and gives the rays that are samples of an estimate that the filters and the frames average a copy of each masked mesh in place of it:
+  the bounce light (and its irradiance cache), traced occlusion, the reflections of surfaces of roughness 0.25 and over, the rays of the shadows of sampled
+  lights, the shadow rays of volumetric fog, and the shadow rays of the hits those find. The copy keeps the cards of the mesh (a pair of triangles each) by a number hashed from the card's place, as many of
+  them as the share of the base colour map's texels that the cutoff keeps, and has them whole and opaque, so that a ray that meets one stops there and is
+  not offered the triangles one at a time. A mesh whose picture is opaque over 0.97 or more of it is placed again, opaque, as it is, and one whose picture
+  is clear over all but 0.02 of it has no copy and is not met by those rays. The copy shares the mesh's record, so a hit on it is shaded from the picture's
+  colour as a hit on the mesh is.
+* ``off`` places every masked mesh as opaque, which is what stops a ray as a whole triangle.
+
+The share is counted when the picture is uploaded, over at most 256 by 256 of its texels, so a texture that did not come through
+``webgpupass.picture_texture`` and a map with no alpha below 1 has no copy and the rays that would have met it meet the mesh.
 The hit record of a caster is made where the frame has none, which costs the lit pass, the shadow passes, the occlusion pass and the fog five bindings
 each (the hit records, vertices, indices, the table of textures and its sampler).
 
