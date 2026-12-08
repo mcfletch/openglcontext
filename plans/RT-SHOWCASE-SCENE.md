@@ -112,6 +112,35 @@ not taken: a partial settled walk that tolerates a few moving shapes, fewer rend
 selected it still takes 22.3 ms, 11 ms more than without the emissive lights, and a pass over a G-buffer of the lights it selects was not built because
 the G-buffer holds no base colour for a metal.
 
+#### The hero frame by merge (2026-12-08)
+
+The hero path at 3840 by 2160 from 1920 by 1080, traced shadows, reflections and occlusion, no global illumination, on the Radeon 8060S. The GPU
+time of a frame is the sum of its render and compute passes (`gpuprofshowcase`, two runs each, in a quiet window); the wall time is the
+interval between frames.
+
+| tree | GPU ms | lit pass | reflections | sampled shadows | occlusion |
+|---|---|---|---|---|---|
+| vk-litcost | 31.7 | 13.4 | 5.8 | 2.6 | 0.7 |
+| + vk-look | 35.1 | 15.2 | 7.0 | 2.5 | 0.9 |
+| + vk-garden | 39.2 | 15.1 | 9.4 | 4.0 | 1.3 |
+| + vk-garden, `OPENGLCONTEXT_RAY_ALPHA=0` | 36.4 | 15.3 | 7.7 | 2.7 | 1.0 |
+| + vk-people | 38.6 | 14.2 | 9.4 | 4.0 | 1.3 |
+| + vk-people, `OPENGLCONTEXT_RAY_ALPHA=0` | 34.4 | 14.1 | 7.2 | 2.4 | 0.9 |
+
+- vk-look adds 3.4 ms: facades and interiors add triangles to every ray pass and to the lit pass.
+- vk-garden adds 4.1 ms, 2.8 of it the alpha test of rays: the hero scene places 61 masked meshes of 60512 triangles among 688 placements of 1.06 million
+  triangles. Of the 6.2 ms the alpha test costs in one measured run, 2.2 ms is the ray queries offering candidates and reading a record, 1.6 ms is
+  reading the triangle's texture coordinates through the index and vertex buffers, and 2.4 ms is the texture read. Reading the vertex buffer as
+  bytes in place of floats changes no pass by more than the run-to-run difference.
+- vk-people adds 0.3 ms of GPU time (the motion pass 0.19, the pose compute 0.11, skinned shadow casters) and a wait on the CPU: the pose of a crowd was
+  submitted as a frame, and a submission counted among the two frames in flight made the host wait for the previous picture, about 70 ms in the
+  frame in which figures were posed. Crowd poses are submitted uncounted (`Device.submit(frame, counted=False)`).
+  The frame interval of the hero loop fell from a mean of 52 to 60 ms (95th percentile 118 to 137 ms) to 46 to 47 ms (66 to 75 ms) while other
+  processes used the machine. The CPU time of a frame rose from 21 to 27 ms to 33 to 44 ms, since the host now records a frame while the
+  processor draws the one before and the two share memory.
+- The figures of the hero loop were posed in one frame in three: those at 15 and 7.5 poses a second that a long frame had left behind were all due
+  again in one frame (`PoseSchedule`). They keep their phases now; the 95th percentile of the frame interval did not change.
+
 ## Order of work
 
 Set by the maintainer 2026-12-06: implement the features, then make sample content that demonstrates each.
