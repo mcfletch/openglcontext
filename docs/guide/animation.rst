@@ -313,10 +313,10 @@ Which draws are drawn is decided by a *pose stamp*. ``ShapeHistory.step`` compar
 its ``skin_version``, which changes only when the pose does. For a mesh a compute pass poses the CPU cannot tell, so ``pose_stamp`` of ``WebGPUPass`` answers the frame's number and the figure is drawn into the motion
 texture in every frame. A crowd paused at one pose is therefore drawn with a shift of zero, which the example below shows.
 
-.. figure:: ../images/frame/motion.jpg
+.. figure:: ../images/frame/motion-hero.jpg
    :alt: The motion target of the showcase hero frame with the crowd walking.
 
-   ``motion.jpg``: the ``motion`` target. The figures that moved on their own are drawn with their shift in x and y, in normalised device coordinates, and alpha 1.
+   ``motion-hero.jpg``: the ``motion`` target of the showcase hero frame, with the clock running. The figures that moved on their own are drawn with their shift in x and y, in normalised device coordinates, and alpha 1.
    Everything else is carried by the camera and is blank. Look for the walking figures and for the cars.
 
 Source files: ``OpenGLContext/passes/webgpumotion.py``, ``OpenGLContext/shaders/slang/_lit_motion.slang``, ``_lit_vertex.slang``, ``_lit_shadows.slang``. Tests: ``tests/unit/test_webgpu_motion.py``, ``tests/unit/test_motion_history.py``,
@@ -390,7 +390,7 @@ keeps the rows in view, and then draws what it kept from an indirect command.
 The cull
 ~~~~~~~~
 
-A row's box reaches ``reach`` sideways of its base point, ``rise`` above it and ``drop`` below it, each times the row's scale. The pass is given eight planes (the six of the view) as ``(n, d)`` with ``dot(n, p) + d >= 0``
+A row's box reaches ``reach`` sideways of its base point, ``rise`` above it and ``drop`` below it, each times the row's scale. The pass has room for eight planes and is given the six of the view as ``(n, d)`` with ``dot(n, p) + d >= 0``
 inside, and the layer's *disc*: a centre in the ground plane and a radius. A box is outside a plane when its corner furthest in front of the plane is still behind it. That corner's distance is the distance of the centre plus
 the box's *support* along the normal (Assarsson and Moeller, 2000):
 
@@ -498,7 +498,7 @@ What the passes cost
 --------------------
 
 Each render or compute pass costs the thread about 45 microseconds to record whatever it draws: its barriers, its attachments and its bind groups (:doc:`../vulkan`, *The passes of a frame*). The showcase's frame was
-41 passes in the CPU table of ``plans/rust-engine.md`` (Radeon 8060S through Mesa, section of 2026-12-07), which is 1.8 ms of thread time to record. A compute pass that held one figure's pose would cost 45 microseconds,
+41 passes in the CPU table of ``plans/rust-engine.md`` (Radeon 8060S through Mesa, section of 2026-12-08), which is 1.8 ms of thread time to record. A compute pass that held one figure's pose would cost 45 microseconds,
 and 250 figures would cost 11 ms before any of them did arithmetic. That is the reason the skeleton passes are few and wide. One pass holds the dispatches of a whole crowd, one thread for each joint of
 each figure, and a group of 64 threads covers a little more than one figure of 57 joints. 500 figures of 57 joints are 28,500 threads, 446 groups. The GPU does the work of 500 poses as wide dispatches, and the host records one pass.
 

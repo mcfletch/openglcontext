@@ -40,10 +40,12 @@ class Target:
     #: The size of the texture against the rendered frame: ``render``, ``half``, ``half-output``, ``output`` (the size the window shows)
     #: or ``cache`` and ``own`` (a size of its own).
     size: str
-    #: How :func:`picture` draws it: ``colour``, ``depth``, ``normal``, ``surface``, ``unit``, ``alpha``, ``motion``, ``signed``, ``cache``.
+    #: How :func:`picture` draws it: ``colour``, ``depth``, ``normal`` (octahedral), ``vector``, ``surface``, ``unit``, ``alpha``, ``motion``, ``cache``.
     view: str
     #: The pass whose output it is.
     owner: str
+    #: Whether the texture's rows run from the bottom, which :func:`draw` turns over.
+    from_bottom: bool = False
 
 
 def _t(name: str, holds: str, size: str, view: str, owner: str) -> tuple[str, Target]:
@@ -60,7 +62,8 @@ TARGETS: dict[str, Target] = dict([
        'shadow mask'),
     _t('sampled-shadows.filtered', 'the share of the light of the sampled lights that reaches the surface, in each colour channel; alpha is the eye distance',
        'half', 'unit', 'sampled shadows'),
-    _t('sampled-shadows.normals', 'the normals the filter weights by', 'half', 'colour', 'sampled shadows'),
+    _t('sampled-shadows.normals', 'the geometric view-space normal in red to blue, which the filter weights by, and half the root of the shadow\'s amplitude in alpha',
+       'half', 'vector', 'sampled shadows'),
     _t('gbuffer.diffuse', 'the base colour less the metal share', 'render', 'colour', 'lit pass'),
     _t('gbuffer.normal', 'the view-space shading normal, octahedral, two components in -1 to 1', 'render', 'normal', 'lit pass'),
     _t('gbuffer.surface', 'roughness, metallic, surface class over 255 and base colour luminance', 'render', 'surface', 'lit pass'),
@@ -69,7 +72,8 @@ TARGETS: dict[str, Target] = dict([
     _t('gbuffer.specular-weight', 'what the specular lobe multiplies the radiance arriving along the reflection by', 'render', 'unit', 'lit pass'),
     _t('motion', 'where a surface that moved on its own projects now, less where it projected in the frame before, in normalised device coordinates; alpha 1 where drawn',
        'render', 'motion', 'motion pass'),
-    _t('hiz.pyramid', 'the nearest depth of each 2 by 2 block of the depth, the first level of the pyramid', 'half', 'depth', 'depth pyramid'),
+    ('hiz.pyramid', Target('hiz.pyramid', 'the nearest depth of each 2 by 2 block of the depth, the first level of the pyramid, its rows counted from the bottom', 'half',
+                           'depth', 'depth pyramid', from_bottom=True)),
     _t('reflections.traced', 'the colour each pixel found along its reflected ray, and its confidence', 'half', 'colour', 'reflections'),
     _t('reflections.filtered', 'the traced colour after the filter and the accumulation of the frames before', 'half', 'colour', 'reflections'),
     _t('reflections.corrected', 'the frame with the reflections applied', 'render', 'colour', 'reflections'),
@@ -167,6 +171,8 @@ def draw(name: str, texels: np.ndarray, exposure: float = 1.0, covered: Optional
     """
     view = TARGETS[name].view if name in TARGETS else 'colour'
     values = np.asarray(texels)
+    if name in TARGETS and TARGETS[name].from_bottom:
+        values = values[::-1]
     if values.dtype == np.uint8:
         values = values.astype(np.float32) / 255.0
     else:
@@ -181,6 +187,9 @@ def draw(name: str, texels: np.ndarray, exposure: float = 1.0, covered: Optional
         image = _ramp(unit)
         image[depth >= 1.0] = 0.0
         return _bytes(image), 'depth %.5f (blue, near) to %.5f (white, far) on a ramp; black is the far plane' % (low, high)
+    if view == 'vector':
+        image = values[..., :3] * 0.5 + 0.5
+        return _bytes(image), 'view-space unit vector: red is +x (right), green is +y (up), blue is +z (toward the eye); alpha is not drawn'
     if view == 'normal':
         codes = values[..., :2].reshape(-1, 2).astype(np.float64)
         normal = normalcoding.decode(codes).reshape(values.shape[:2] + (3,))

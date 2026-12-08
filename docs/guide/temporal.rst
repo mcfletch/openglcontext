@@ -97,7 +97,7 @@ pixel, and each of them needs a sample near it. ``phase_count`` grows the cycle 
    :lineno-match:
    :caption: OpenGLContext/passes/temporalaa.py, phase_count
 
-The rule is :math:`8/s^2`, rounded. Intel's guide for XeSS asks for a jitter sequence of at least :math:`8 (w_{in}/w_{out})^2` entries, the same rule.
+The rule is :math:`8/s^2`, rounded. Intel's guide for XeSS asks for a jitter sequence of at least :math:`8 (w_{out}/w_{in})^2` entries, the same rule.
 The cycle is 32 at ``renderScale`` 0.5, 23 at 0.588, 18 at 0.667, 12 at 0.8 and 8 at 1.0.
 
 Accumulating the samples
@@ -234,9 +234,9 @@ moving runs are drawn by the motion pass with the matrices of the frame before. 
 the history and the colour box does the rest.
 
 .. figure:: ../images/frame/motion.jpg
-   :alt: The motion texture of the hero frame; hue is the direction of the shift, brightness its length, black is camera motion only.
+   :alt: The motion texture of a frame with a box sliding to the right; hue is the direction of the shift, brightness its length, black is camera motion only.
 
-   ``motion.jpg``: the motion texture of the hero frame. Hue is the direction of the shift and brightness its length up to 8 pixels. Black is a surface that only the
+   ``motion.jpg``: the motion texture of a frame in which a box slides over a floor. Hue is the direction of the shift and brightness its length, full at the longest shift of the frame. Black is a surface that only the
    camera moves, so only the shapes that moved of their own accord appear.
 
 The history texture
@@ -285,7 +285,7 @@ spread ``sigma``. The history is then pulled toward the mean where it lies outsi
    :caption: OpenGLContext/shaders/slang/taa_resolve.slang, the clip and the blend
 
 ``taa.clip.x`` is the half-width :math:`k` of the box, which ``colour_box_sigmas(speed)`` gives (2 for a still camera and 0.75 for a fast one). ``outside`` is how many box half-widths the history is from the mean
-in its worst channel. At 1 or less the history is kept. Above 1 it is put on the box's surface, and ``trust`` (:math:`1/\mathrm{outside}`) lowers the weight the history has accumulated, so a history that was
+in its worst channel. At 1 or less the history is kept. Above 1 it is put on the box's surface, and ``trust`` (:math:`1/\mathrm{outside}`) lowers the weight the history has accumulated under ``taau``, so a history that was
 clipped far counts for less in the next blend. A pixel whose history is unrelated to the frame adopts the frame within a few steps.
 
 ``temporal_clamp.py`` runs the same clip on a row of pixels with a bar 8 pixels wide that moves 0.5 pixel a frame while the camera is still, which leaves the camera's reprojection with
@@ -405,7 +405,7 @@ The two sizes are:
    * - Colour and depth passes, prepass, G-buffer, motion, ray passes, screen-space passes
      - the internal size (scene)
      - ``scene``, ``scene-depth``, ``motion``
-   * - The resolve's result, the history, the bloom, the overlay
+   * - The resolve's result, the history, the bloom's composite, the overlay
      - the output size (window)
      - ``temporal.history``, ``output``
 
@@ -480,7 +480,7 @@ window-sized frame has, and the jitter integrates the extra sample noise that th
 
 ``textureLodBias`` (default 0, environment ``OPENGLCONTEXT_TEXTURE_LOD_BIAS``) is added to it. A negative value sharpens further and a positive one softens. In the Vulkan pass the bias is the ``lod_bias`` of the frame block,
 which the shaders add to the level the material's maps are read at. In the GL pass it is each mipmapped texture's own ``GL_TEXTURE_LOD_BIAS``. The pass computes it
-only for a frame that is resolved (``resolved_at`` of ``WebGPUPass.prepare``); any other frame has a bias of 0.
+only for a frame that is resolved (``resolved_at`` of ``WebGPUPass._prepare_part``); any other frame has a bias of 0.
 
 The presets
 ~~~~~~~~~~~
@@ -633,8 +633,8 @@ What the resolve hides
 
 A traced pass costs by the rays it casts. The engine traces its ray passes at the scene's size and fewer than one ray a pixel:
 
-- Traced occlusion casts one ray for each 2 by 2 pixels of the scene, in a texture of half the width and height (``RayOcclusion``). The bounce light traces a few rays for each pixel of such a texture (``RayFilter``).
-- The sampled shadows cast one ray a pixel. The lights that a pixel shades beyond its strongest are chosen by sampling, and the choice changes from frame to frame. The picture of one frame is noise around the mean
+- Traced occlusion casts one ray for each 2 by 2 pixels of the scene, in a texture of half the width and height (``RayOcclusion``). The traced bounce light casts ``rayTracedGIRays`` rays (1 to 16, default 1) for each pixel of such a texture, and ``RayFilter`` filters them.
+- The sampled shadows cast one ray for each 2 by 2 pixels of the scene (the view has a prepass) and filter the result. The lights that a pixel shades beyond its strongest are chosen by sampling, and the choice changes from frame to frame. The picture of one frame is noise around the mean
   (``docs/vulkan.rst``: the choice among the lights is noise that the temporal resolve averages).
 - With ``taau`` at 0.5, the scene is 1920 by 1080 for a 4K window, so one traced sample stands for a block of 4 by 4 window pixels.
 
@@ -790,7 +790,7 @@ Source, tests, debugging
        The notes ``temporal-views``, ``temporal-picks``, ``temporal-device`` and ``dynamic-resolution`` say why a frame was not resolved.
    * - Switches
      - ``temporalAA`` (``off``, ``taa``, ``taau``; ``OPENGLCONTEXT_TAA``), ``renderScale`` (0.5 to 1.0; ``OPENGLCONTEXT_RENDER_SCALE``), ``dynamicResolution``
-       (``OPENGLCONTEXT_DYNAMIC_RESOLUTION``), ``textureLodBias`` (``OPENGLCONTEXT_TEXTURE_LOD_BIAS``). All are off or 0 by default.
+       (``OPENGLCONTEXT_DYNAMIC_RESOLUTION``), ``textureLodBias`` (``OPENGLCONTEXT_TEXTURE_LOD_BIAS``). ``temporalAA`` is ``off``, ``renderScale`` 1.0, ``dynamicResolution`` off and ``textureLodBias`` 0 by default.
 
 The ray passes' own filter is described with the passes that use it: :doc:`global-illumination` and :doc:`reflections`. The user pages are :ref:`temporal-aa` and :ref:`temporal-upscaling`, and
 :doc:`/vulkan` describes the Vulkan device pass as a whole.

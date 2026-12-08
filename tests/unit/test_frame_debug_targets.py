@@ -47,7 +47,7 @@ def frame(monkeypatch):
 
 
 def test_the_catalogue_names_each_target_once_with_a_known_view():
-    views = {'colour', 'depth', 'normal', 'surface', 'unit', 'alpha', 'motion', 'cache'}
+    views = {'colour', 'depth', 'normal', 'vector', 'surface', 'unit', 'alpha', 'motion', 'cache'}
     assert all(each.name == name and each.view in views for name, each in webgpudebug.TARGETS.items())
 
 
