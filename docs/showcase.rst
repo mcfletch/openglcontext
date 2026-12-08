@@ -417,9 +417,9 @@ illumination. The underside of the deck and the ground beneath it are not reache
 lights beside them, which ``rayTracedGI`` gathers (:ref:`vulkan-ray-gi`).
 
 .. figure:: images/demos/bridge-compare.jpg
-   :alt: Three views under a highway deck, each drawn without the bounce light, with it and as a path trace of it: without, the underside and the piers are an even blue-grey; with it they are warm where the sunlit paving is in view and green where the lawn is, and they darken into the shade
+   :alt: Three views under a highway deck, each drawn without the bounce light, with it and as a path trace of it: without, the underside, the piers and the paving are an even blue-grey; with it they are darker, warm where the sunlit paving is in view and green where the lawn is, and the lawn in the shade takes the green of the lawn in the sun
 
-   The same views of ``oglc-bridge`` drawn three ways, from the left: ``rayTracedGI`` off, on, and the reference path trace
+   The ``underpass`` path at 13 s, the ``quay`` path at 12 s and the ``lawn`` path at 13 s of ``oglc-bridge`` drawn three ways, from the left: ``rayTracedGI`` off, on, and the reference path trace
    (``rayTracedGIReference``).
 
 .. code-block:: console
@@ -435,18 +435,41 @@ What is in it
 * The highway is two carriageways of 10.5 m with a slot of 2 m between them, 22.5 m across in all, 140 m long. The deck is a box
   section with wings that thin to 0.7 m at the edge; its underside is 5.6 m over the street and its surface 7.6 m. It carries
   three lanes a side with solid edge lines and dashed lane lines, concrete parapets, a steel guard rail, lamp standards in the slot and
-  a queue of cars. Four rows of round piers with cap beams, bearing pads and footings carry it (``viaduct.py``); a collector pipe hangs under each
-  carriageway and drops beside the piers; expansion joints cross the underside at each row. The concrete is cast in boards with panel
+  a queue of cars. Four rows of round piers with cap beams, bearing pads and footings carry it (``viaduct.py``). Under each carriageway
+  three girders 0.5 m wide and 0.62 m deep run its length, cross beams join them every 7.5 m, a galvanised cable tray with three cables hangs from
+  brackets beside the middle girder in stretches between the cap beams, and a caged bulkhead lamp hangs every 9 m (``viaduct.underside``); a collector
+  pipe hangs under each carriageway and drops beside the piers, and expansion joints cross the underside at each row. The concrete is cast in boards with panel
   joints and tie holes, with drips running the way water runs on each face, lime where they have dried, soot, cracks, and moss and
-  dirt at the foot of a pier (``bridgemap.weathered_concrete``).
+  dirt at the foot of a pier (``bridgemap.weathered_concrete``). The columns that stand on the promenade and the quay wear spray-painted tags and
+  pasted posters, cards cut out by alpha that follow the curve of the column (``bridgedress.pier_decals``, ``bridgedecals``).
 * The street is two lanes of sun-bleached asphalt with crossings, manholes and parked cars, with a pavement of pale concrete slabs
-  on either side. South of it a promenade of slabs, a grass bank with palms and shrubs, a canal about 14 m across with a water sheet
-  (``rayTracedWater``), and a quay wall of limestone blocks with a railing, bollards and a promenade of palms and benches.
-* Buildings of brick, plaster, concrete and glass line the street and the quay in rows that leave the highway's corridor clear, with
-  mid-rise blocks behind them and towers 260 to 900 m out (``daytown.py``). A wall wears one bay of its facade repeated by the
-  metre; the glass is smooth and not metallic, so traced reflections show the sky in it. Nothing glows.
-* Cars, people, cyclists, a dog, palms, trees, hedges, lamps, benches and bins are the assets above, with their lights and glow taken out. Two
+  on either side. South of it a promenade of slabs, a grass bank, a canal about 14 m across and a quay wall of limestone blocks. Bicycles are locked
+  to the quay and a pier, people walk the quay, and benches, bins and bollards stand on both.
+* The canal is murky water: a ``WaterStyle`` with a body of green-brown silt that takes the blue out of what is under it within a metre or two
+  (:ref:`water-body`), a few centimetres of swell and a hand's-breadth ripple that break up the reflections of the buildings, slicks of oil, floating
+  litter and lines of foam that drift with a slow current (:ref:`water-films`), and a wake of foam behind a launch that crosses it in thirty seconds.
+  The quay wall has a waterline of stained stone with a lime crust at the tide mark and a skirt of algae (``bridgemap.canal_wall``), stone steps down
+  to the water, iron mooring rings, bollards with a chain, a ladder, fender piles, two rowing boats, a barge with a cabin and planters, and rafts of leaves, foam, plastic and bottles lying on the water along the wall and the bank (``bridgedress``).
+* The grass bank is a mesh cut in squares of a metre whose vertices carry the lawn's colour (``bridgeflora.lawn_maps``, read by ``LawnField``): mown in stripes, patches of lush, yellowed and straw
+  grass, clover, trodden earth where three desire paths cross it to the water. It wears one tile of turf 1.6 m across that repeats (``bridgeflora.lawn_detail_maps``: thousands of blades seen from above in grey,
+  clover leaflets and a dark mat under them, with a height map for relief), the vertex colour tinting it, so the ground has the detail of blades at 1.5 mm to a pixel and does not repeat to the eye. Where a
+  camera path comes within 11 m of the lawn, blades stand on it (``bridgeflora.blades``): tufts of 11 blades, each a tapered strip of two quads and a tip, 10 to 25 cm tall, leaning and curving, with a colour
+  at every vertex that runs from a dark foot to a yellower tip with some straw-coloured blades, all taken from the lawn's colour under them; farther from the path the tufts are shorter, their tips take the lawn's colour and
+  their blades are one triangle each. A filler of short blades covers the ground within 2.5 m. Blades are opaque and two-sided with ``diffuseTransmission``, so rays meet real triangles, they cast their own shadow and
+  they let the sun through. In the deck's shade (``bridgeplanting.shade_span``) the lawn's colour is lifted to 2.2 times on green and 1.65 on red and blue, easing out over 1.5 m,
+  because grass grown in shade is a deeper green and skylight alone would draw it black. Beside them are clipped hedges with a leaf-clump surface, and drifts of shrubs (laurel, olive, white and pink hydrangea, lavender): stems that fork, under cards of sprigs of leaves with veins, in five
+  tints, whose vertex normals bend away from the shrub's centre so that it shades as a rounded mass (``bridgeflora``, ``bridgeplanting``).
+* The buildings that front the street and the canal are built, not textured (``daytown.py``, ``bridgefacade.py``): each wall is the wall itself in strips around
+  every opening, with the reveal of the opening, a pane wearing a picture of a room (curtains, a blind, a lamp, shelves), frames, sills and lintels, shutters,
+  balconies with railings, awnings of striped canvas, air conditioners, down pipes, a cornice, and on the ground floor a shopfront with a fascia that
+  names the shop. The stone, brick, render and concrete of the walls have a stain below every sill and streaks from the head down. The roofs are hipped tile with
+  chimneys and pots, or flat with a parapet, a plant room, a tank on legs and aerials. Blocks beyond the street's front rows have the walls, reveals and glass; the towers
+  that stand out to 900 m are glass and concrete walls of bays that repeat (``bridgemap.bay_tile``), whose glass is smooth and not metallic, so traced reflections
+  show the sky in it. Nothing glows.
+* Cars, people, cyclists, a dog, palms, trees, lamps, benches and bins are the assets above, with their lights and glow taken out. Two
   cars and two bicycles drive the street on routes.
+* A seated figure is placed by the plan, not by eye: ``bridgeplan.benches()`` lists the benches and ``bridgeplan.seated_origin`` answers the origin that puts the figure's hip joint over the middle of a
+  bench's seat with its pelvis on the slats, from the figure's own hip joint. The cloth of a figure is held to a mean linear albedo of 0.22 (``Bridge.CLOTH_ALBEDO``), since a pale coat in this sun is white.
 * The sun is a ``DirectionalLight`` 54 degrees up at azimuth 250 (from -z toward +x), of intensity 8.5, with a traced shadow. The sky is
   :func:`~OpenGLContext.scenegraph.dusksky.dusk_panorama` as a day sky with the same sun, which is the environment light; ``Fog`` hazes
   the air (extinction 0.0014 per metre) and takes its colour from the sky with ``aerialPerspective``. The surfaces are slightly damp
@@ -462,36 +485,48 @@ by the sun with its traced shadow, because a directional light is lit exactly at
 open end is lit warm by the paving, and green by the lawn where the lawn is in its view. Without the option the underside has the
 environment's diffuse light: the lower half of the panorama, a flat blue-grey, scaled by occlusion.
 
-Drawn at 1920 by 1080 in the three views of the figure, the picture with the bounce light on differs from the reference by a mean of 7, 7
-and 5 levels of 255, and the picture without it by 25, 30 and 18. The frames' means fall from 98, 96 and 83 without the bounce light to 76, 63 and 63 with
-it and 76, 68 and 67 in the reference: where the sky is hidden by the deck the light is less than the environment's, and where the sunlit paving
+Drawn at 1920 by 1080 in the three views of the figure, the picture with the bounce light on differs from the reference by a mean of 6, 5
+and 6 levels of 255, and the picture without it by 36, 27 and 22. The frames' means fall from 86, 86 and 88 without the bounce light to 53, 56 and 68 with
+it and 52, 60 and 73 in the reference: where the sky is hidden by the deck the light is less than the environment's, and where the sunlit paving
 or the lawn is in view of the underside it is more and takes their colour. In the view the test holds, from the sunlit edge of the shade looking up and east
 at the underside, the upper rows are at least 12 per cent brighter than without, with a red over blue ratio at least 1.3 times as
 high, and fall off into the shade faster than the even light without it (``tests/unit/test_showcase_bridge.py``, on a device with ray tracing).
 
-.. figure:: images/demos/bridge-quay.jpg
-   :alt: Looking across a canal from its quay at the underside of a highway on piers, with a grass bank in sun and in shade and the canal below
-
-   The ``quay`` path at 9 s: the underside takes a green cast from the lawn in the sun beside it, and the strip of sun through the slot lies across the grass.
-
 .. figure:: images/demos/bridge-underpass.jpg
-   :alt: A promenade under a highway deck, with a pier on the right and sunlit buildings and palms ahead
+   :alt: A promenade under a highway deck with a pier on the left wearing a tag and posters, a bench and bicycle, a hedge and the canal on the right and a street of shopfronts and palms beyond the shade
 
-   The ``underpass`` path at 6 s, in the shade of the deck at the first pier.
+   The ``underpass`` path at 13 s: the pier's concrete and its tag and posters in the shade, the girders and cross beams above, a bicycle locked to a rail, and the bright street
+   beyond the opening.
+
+.. figure:: images/demos/bridge-quay.jpg
+   :alt: Looking along a canal from its quay at the underside of a highway on piers, with the lawn of the far bank in sun and in shade, the canal below and a pier close on the right
+
+   The ``quay`` path at 12 s: the canal is green-brown and wears litter and oil, the far bank is lawn with hedges and shrubs, and bicycles and people stand on the quay.
+
+.. figure:: images/demos/bridge-canal.jpg
+   :alt: Looking up a canal at water level between a grass bank and a stone quay wall, under the deck of a highway, with building fronts and palms beyond
+
+   The ``canal`` path at 14 s: dark water in the shade of the deck, the quay wall with its mooring ring and ladder, and the bright opening beyond.
+
+.. figure:: images/demos/bridge-lawn.jpg
+   :alt: The grass bank at knee height with tufts of grass, shrubs with pink flowers, a hedge, a bench and a bicycle beside the pier
+
+   The ``lawn`` path at 13 s: tufts of grass standing in a lawn of mixed greens, flowering shrubs and a clipped hedge, with the pier and the deck beyond.
 
 .. figure:: images/demos/bridge-rise.jpg
-   :alt: Over a street and a canal from high up, with a highway on piers crossing them and cars on its deck
+   :alt: From above the promenade, a highway on piers crossing a street and a canal, with the buildings of the far bank
 
-   The ``rise`` path at 12 s.
+   The ``rise`` path at 14 s, 7 m over the promenade: the deck and its piers over the street and the canal, shopfronts, balconies and awnings on the buildings that front them.
 
 Keys and options
 ----------------
 
 ``i`` the bounce light, ``p`` the reference path trace, ``n`` noon, afternoon and late afternoon, ``s`` ``g`` and ``o`` the traced shadows,
 reflections and occlusion, ``f`` the fog, ``[`` and ``]`` its density, ``w`` dry, damp or wet surfaces, ``t`` the temporal mode and ``e`` the exposure.
-``1``, ``2`` and ``3`` play the camera paths ``underpass`` (a walk on the promenade from the sun into the shade and out), ``quay`` (a slow dolly
-along the quay looking at the underside across the canal) and ``rise`` (from the shade at a pier up and back over the street to the open sky) of 20
-seconds each (``OpenGLContext/bin/showcase/paths/*.json``), and ``0`` stops one. ``--at quay:9`` holds the camera at second 9 of a
+``1`` to ``5`` play the camera paths ``underpass`` (a walk along the promenade from the sun into the shade past a pier with its tags and posters, with the street
+and the bright opening beyond), ``quay`` (a walk along the quay looking across the canal, with a column passing close on the right), ``rise`` (a climb from the water's edge of the bank, over the promenade and the street to 8 m,
+looking all the way at the bridge and its piers), ``canal`` (a boat's-eye ride along the water under the deck) and ``lawn`` (a walk
+at knee height over the grass bank, past shrubs and hedges) of 20 seconds each (``OpenGLContext/bin/showcase/paths/*.json``), and ``0`` stops one. ``--at quay:9`` holds the camera at second 9 of a
 path for a still, ``--loop`` repeats a path.
 
 .. list-table::
@@ -522,19 +557,21 @@ path for a still, ``--loop`` repeats a path.
      - The exposure the frame is tone mapped at.
    * - ``--no-rays``, ``--no-fog``, ``--no-traffic``, ``--omit``
      -
-     - As ``oglc-showcase`` (``--omit`` takes ``people``, ``skyline``, ``palms``, ``highway``).
+     - As ``oglc-showcase`` (``--omit`` takes ``people``, ``skyline``, ``palms``, ``highway``, ``flora``, ``dress``, ``facades`` and ``films``).
 
-``Bridge`` (``OpenGLContext/bin/showcase/bridge.py``) holds no GL and builds in about 35 seconds at ``--detail 1``; ``--detail 0.5`` halves
+``Bridge`` (``OpenGLContext/bin/showcase/bridge.py``) holds no GL and builds in about 30 seconds at ``--detail 1``; ``--detail 0.5`` halves
 the resolution of the maps and builds in 20.
 
 Cost
 ----
 
 At 3840 by 2160 drawn from 1920 by 1080 (``temporalAA='taau'``, ``renderScale=0.5``) on a Radeon 8060S through Mesa, with the defaults of
-the command (traced shadows, reflections, occlusion, water and bounce light, volumetric fog, bloom), each camera path played for 450 frames with
+the command (traced shadows, reflections, occlusion, water and bounce light, volumetric fog, bloom), each of the five camera paths played for 450 frames with
 the camera moving at the path's pace along it, in one process that held the card (``flock``). The frame is the time between two
-frames; the second table is the card's time by pass, measured with timestamps around each pass over 90 frames spread along the path, which
-serialise the passes, in milliseconds, medians.
+frames; the last column is the card's time by pass, measured with timestamps around each pass over 30 frames spread along the path, which
+serialise the passes, in milliseconds, medians. The card and the processor were shared with other work during these runs (a load average of 5 to 10),
+which lengthens every frame time: the figures are a ceiling, and the second table sets each path beside the earlier scene of boxes
+measured in the same interval on the same engine.
 
 .. list-table::
    :widths: auto
@@ -548,102 +585,115 @@ serialise the passes, in milliseconds, medians.
      - Passes' sum (ms)
    * - ``underpass``
      - all
-     - 24.9
-     - 40.2
-     - 35.7
-     - 19.7
+     - 34.8
+     - 28.7
+     - 49.9
+     - 31.1
    * - ``underpass``
      - no bounce light
-     - 19.3
-     - 51.7
-     - 24.0
-     - 12.9
+     - 25.6
+     - 39.0
+     - 32.3
+     - 20.9
    * - ``quay``
      - all
-     - 27.4
-     - 36.5
-     - 39.1
-     - 27.1
+     - 44.5
+     - 22.5
+     - 56.6
+     - 35.4
    * - ``quay``
      - no bounce light
-     - 19.9
-     - 50.3
-     - 30.3
-     - 15.1
-   * - ``rise``
-     - all
+     - 33.7
+     - 29.7
+     - 45.6
      - 25.8
-     - 38.8
-     - 57.8
-     - 27.5
+   * - ``rise``
+     - all
+     - 35.6
+     - 28.1
+     - 49.6
+     - 26.7
    * - ``rise``
      - no bounce light
-     - 17.3
-     - 57.9
-     - 24.1
-     - 14.4
-   * - ``underpass``, ``quay``, ``rise``
-     - no rays (shadow maps, no traced reflections, occlusion, water or bounce light)
-     - 24.1, 28.6, 37.5
-     - 41.4, 35.0, 26.7
-     - 31.8, 34.8, 45.6
-     - 9.3, 11.5, 10.3
+     - 27.3
+     - 36.6
+     - 35.7
+     - 18.9
+   * - ``canal``
+     - all
+     - 46.2
+     - 21.6
+     - 56.0
+     - 37.7
+   * - ``canal``
+     - no bounce light
+     - 34.2
+     - 29.2
+     - 49.1
+     - 28.8
+   * - ``lawn``
+     - all
+     - 40.2
+     - 24.9
+     - 56.1
+     - 30.5
+   * - ``lawn``
+     - no bounce light
+     - 28.5
+     - 35.1
+     - 35.9
+     - 21.3
+
+The same paths drawn by the earlier scene of boxes with flat textures (the same lights and options), measured in the same interval:
 
 .. list-table::
    :widths: auto
    :header-rows: 1
 
-   * - Pass (ms)
+   * - Mean frame (ms)
      - ``underpass``
      - ``quay``
      - ``rise``
-   * - bounce light (rays, links, guide, resolve)
-     - 5.0
-     - 5.2
-     - 6.0
-   * - lit surfaces
-     - 3.5
-     - 4.5
-     - 4.9
-   * - traced water
-     - 1.0
-     - 4.7
-     - 2.6
-   * - traced shadows
-     - 1.5
-     - 3.2
-     - 2.0
-   * - traced reflections and screen-space reflections
-     - 1.8
-     - 2.1
-     - 2.1
-   * - ambient occlusion
-     - 2.2
-     - 2.2
-     - 2.5
-   * - bloom
-     - 2.4
-     - 2.4
-     - 2.5
-   * - fog
-     - 1.3
-     - 1.3
-     - 1.3
-   * - temporal resolve
-     - 1.1
-     - 1.1
-     - 1.2
-   * - all of the card's passes
-     - 19.7
-     - 27.1
-     - 27.5
+     - ``canal``
+     - ``lawn``
+   * - this scene, all features
+     - 34.8
+     - 44.5
+     - 35.6
+     - 46.2
+     - 40.2
+   * - the earlier scene of boxes, all features
+     - 33.3
+     - 34.9
+     - 30.8
+     - 35.6
+     - 32.1
+   * - this scene, no bounce light
+     - 25.6
+     - 33.7
+     - 27.3
+     - 34.2
+     - 28.5
+   * - the earlier scene of boxes, no bounce light
+     - 26.1
+     - 28.1
+     - 24.7
+     - 29.8
+     - 26.3
 
-The scene does not reach 60 frames a second at this size, nor a 99th percentile of 33 ms on every path. The bounce light adds 5 to 6 ms of the card's
-time and 5.6 to 8.5 ms to the frame. With it off the frame (17 to 20 ms) is 3 to 6 ms longer than the sum of the card's passes, so the card waits for the processor;
-with shadow maps in place of traced shadows the card has 9 to 12 ms to do and the frame is 24 to 38 ms, so the processor's recording of the shadow cascades is the
-cost there. The water costs 4.7 ms where the canal fills the lower third of the frame, since its pass shades every pixel of the sheet at the frame's full
-size. The means of a second run of the default features were within 1.3 ms of the first on every path. The 99th percentile of ``rise`` is the spike of a few frames in one run (33.9 ms in
-another), and each run has one frame of 320 to 440 ms, after the first ten, that the means and percentiles include; its cause was not found.
+The scene's frame is 1.5 to 10.6 ms longer than the earlier scene's with the bounce light on and 0.5 less to 5.6 ms longer with it off, and none of the paths reaches 60 frames a second
+at this size. The card's passes sum to 1 to 8 ms more with the bounce light on (the longest on ``quay`` and ``canal``) and 0 to 5 ms more with it off. Where the extra goes, in the
+card's time by pass on ``quay`` and ``canal`` with the bounce light on, the boxes' scene then this one: the traced water 6.7 to 10.8 ms and 8.7 to 11.9 ms (the canal fills the lower third of the frame there, and the surface carries
+the body colour and the films), the bounce light's rays 5.4 to 7.2 ms and 5.6 to 7.4 ms, the lit surfaces 3.0 to 3.8 ms and 2.8 to 3.8 ms and the traced reflections 2.0 to 2.4 ms and 2.2 to 3.0 ms.
+The shrubs, hedges and blades (``flora``) are 2 to 6 ms of the card's time, following the number of blades in view (about 175,000 triangles of shrubs and hedges
+in 280 shapes, and blades within 11 m of a camera path). Rays that hit a blade or a leaf alpha test the leaf cards (:ref:`vulkan-foliage-rays`), so the bounce light and the reflections cost more
+with the planting present than without it. ``facades`` (the built walls of the front rows, about 440,000 triangles in 470 shapes), ``dress`` (girders, trays, decals, steps, boats, a barge
+and rafts) and ``films`` (the water's oil, litter and foam) are left out with ``--omit facades``, ``--omit dress`` and ``--omit films``; the runs that left them out fell in load averages of 11 to 19 and
+their differences from a complete run are inside the noise of the frame time, so no figure is given for them. The films are cut early where a pixel is wider than their pattern and where they are absent,
+and the ``films`` runs and ``--omit`` show where the traced water's time goes on a quieter machine.
+
+The levers that cost the least in how the scene looks are the number of blades (``bridgeplanting.plant`` places them within 11 m of a camera path, with ``near`` and ``far`` spacing), the share of facades built with frames, sills,
+shutters and balconies (``DayTown.near``) and the cell the shapes are merged within (``Flora.cell``). On the shortest paths the frame is within 1 ms of the processor's time, so the processor binds it.
 
 Limits
 ------
@@ -651,6 +701,9 @@ Limits
 * Water is not in the ray scene, so the bounce light does not gather the canal's glints or its caustics, and the underside of the deck takes no
   sparkle from it. The traced water shades the canal itself, with its caustics on the bed.
 * The people and the other skinned meshes are not in the ray scene. Vegetation cards are, and rays alpha test them (:ref:`vulkan-foliage-rays`).
+* The blades stand only within 11 m of a camera path; a camera elsewhere sees the lawn's mesh and its tile alone beyond it.
+* The water's films fade where a pixel is wider than their pattern (the litter at 3 cm a pixel, the foam lines at 12 cm), so the canal is clean-looking at a distance of a hundred metres; what collects at a
+  wall and the bank is rafts of cards at the water's level.
 * The irradiance cache covers 16 m about the camera horizontally and 8 m vertically, so the underside is lit from the rays of the
   pixels within ``--gi-far`` and from the cache beyond, to the cache's resolution of 1 m.
 * The bounce light is one bounce a frame gathered over frames; a view that is moved quickly shows the light of the places it has left for some tens of frames.

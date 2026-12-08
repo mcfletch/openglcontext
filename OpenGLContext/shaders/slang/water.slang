@@ -55,6 +55,10 @@ struct WaterDraw {
     // x: the size of the foam's pattern in metres, y: the foam's strength, z: the medium's scattered light as a multiple of what arrives,
     // w: the strength of the caustics on what is under the water, 0 for none
     float4 foam;
+    // xyz: the multiple of the medium's attenuation that red, green and blue suffer
+    float4 absorb;
+    // x: how much of the surface is slick with oil, y: how much is covered in floating litter, z: how much has foam gathered in lines, 0 to 1 each
+    float4 film;
     // the world to the sheet's own space, which the wave field is a function of
     float4x4 world_to_model;
 };
@@ -138,6 +142,93 @@ float foam_share(float2 surface, float depth) {
     return clamp((pattern - (1.0 - edge) * 0.8) * 2.5, 0.0, 1.0) * edge * water.foam.y;
 }
 
+// The surface's films: oil, litter and the foam a current gathers.  Each is a function of the point of the sheet and the time, moves with the
+// surface's drift and fades where a pixel is wider than its pattern.
+static const float OIL_SCALE = 5.0;
+static const float LITTER_CELL = 0.16;
+static const float WINDROW_SPACING = 1.3;
+
+float2 film_point(float2 surface) {
+    return surface - water.wave1.yz * water.wave1.w;
+}
+
+// Where the water has an oil slick, 0 to 1: long patches, drawn out along the wind, with a soft edge.
+float oil_share(float2 surface) {
+    if (water.film.x <= 0.0) return 0.0;
+    float2 at = film_point(surface) / OIL_SCALE;
+    float2 warp = float2(value_noise(at * 1.7 + 11.0), value_noise(at * 1.7 + 47.0)) - 0.5;
+    float patch = 0.6 * value_noise(at * float2(1.0, 2.4) + warp * 2.0) + 0.4 * value_noise(at * float2(2.3, 5.7) + warp * 3.0 + 5.0);
+    return smoothstep(0.68 - 0.3 * water.film.x, 0.84 - 0.3 * water.film.x, patch);
+}
+
+// The colour of a thin film seen at `cosine` from the normal, `thickness` 0 to 1: bands that cycle through the spectrum.
+float3 film_colour(float thickness, float cosine) {
+    float phase = thickness * 2.2 + (1.0 - cosine) * 0.9;
+    return 0.5 + 0.5 * cos(6.28318 * (phase + float3(0.0, 0.33, 0.67)));
+}
+
+struct Litter {
+    float3 colour;
+    float cover;
+};
+
+// Floating litter: leaves, flecks of paper and foam, one to a cell of the sheet's world-anchored grid, in patches where the surface's current has gathered them.
+Litter litter_at(float2 surface, float footprint) {
+    Litter none;
+    none.colour = float3(0.0);
+    none.cover = 0.0;
+    if (water.film.y <= 0.0 || footprint > LITTER_CELL * 0.7) return none;
+    float2 at = film_point(surface);
+    float gathered = 0.6 * value_noise(at * 0.13 + 3.0) + 0.4 * value_noise(at * 0.37 + 21.0);
+    float density = smoothstep(0.62 - 0.3 * water.film.y, 0.85 - 0.25 * water.film.y, gathered);
+    if (density <= 0.0) return none;
+    float2 grid = at / LITTER_CELL;
+    float2 cell = floor(grid);
+    float seed = hash21(cell);
+    if (seed > density * 0.45) return none;
+    float2 centre = 0.3 + 0.4 * float2(hash21(cell + 17.0), hash21(cell + 31.0));
+    float angle = 6.28318 * hash21(cell + 5.0);
+    float2 d = (frac(grid) - centre) * LITTER_CELL;
+    float2 axis = float2(cos(angle), sin(angle));
+    float along = dot(d, axis);
+    float across = dot(d, float2(-axis.y, axis.x));
+    float length_m = LITTER_CELL * (0.15 + 0.17 * hash21(cell + 9.0));
+    float width_m = length_m * (0.35 + 0.3 * hash21(cell + 13.0));
+    float shape = along * along / (length_m * length_m) + across * across / (width_m * width_m);
+    float fade = 1.0 - smoothstep(0.35 * LITTER_CELL, 0.7 * LITTER_CELL, footprint);
+    Litter result;
+    float pick = hash21(cell + 23.0);
+    // leaves: brown, olive and a dull yellow; and a few pale flecks of paper and foam
+    float3 leaf = lerp(float3(0.07, 0.04, 0.015), float3(0.14, 0.11, 0.03), hash21(cell + 29.0));
+    float3 pale = float3(0.22, 0.2, 0.17);
+    float3 dark = float3(0.03, 0.045, 0.02);
+    result.colour = pick < 0.7 ? leaf : (pick < 0.85 ? pale : dark);
+    result.cover = (1.0 - smoothstep(0.7, 1.0, shape)) * fade;
+    return result;
+}
+
+// Foam in lines along the wind: bands of bubbles a current has gathered, broken into stretches and flecked.
+float scum_share(float2 surface, float footprint) {
+    if (water.film.z <= 0.0 || footprint >= 0.12) return 0.0;
+    float2 at = film_point(surface);
+    float2 wind = water.wave1.yz;
+    float speed = length(wind);
+    float2 heading = speed > 1e-3 ? wind / speed : float2(1.0, 0.0);
+    float along = dot(at, heading);
+    float across = dot(at, float2(-heading.y, heading.x));
+    float bend = value_noise(float2(along * 0.09, across * 0.25)) - 0.5 + 0.5 * (value_noise(float2(along * 0.4, across * 0.6)) - 0.5);
+    float line_at = across / WINDROW_SPACING + bend * 3.5;
+    float distance_to_line = abs(frac(line_at) - 0.5);
+    float band_width = 0.02 + 0.07 * value_noise(float2(along * 0.31, floor(line_at) * 7.0));
+    float band = 1.0 - smoothstep(band_width * 0.4, band_width, distance_to_line);
+    if (band <= 0.0) return 0.0;
+    float stretch = smoothstep(0.55, 0.7, value_noise(float2(along * 0.5 + floor(line_at) * 5.0, floor(line_at))));
+    if (stretch <= 0.0) return 0.0;
+    float flecks = smoothstep(0.35, 0.75, value_noise(at * 9.0) * 0.6 + value_noise(at * 21.0) * 0.4);
+    float fade = 1.0 - smoothstep(0.03, 0.12, footprint);
+    return band * stretch * flecks * water.film.z * fade * 0.8;
+}
+
 // The folds the foam of a crest starts at and is whole at: a crest's fold is 0.4 at the most for the predefined styles, where one about to break
 // is 1.
 static const float CREST_FOLD_FROM = 0.12;
@@ -213,6 +304,9 @@ float4 water_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Targe
     float footprint = length(fwidth(input.surface));
     float3 n = n_geom;
     float2 ripple = wave_ripple(input.surface, footprint, water.wave0, water.wave1, water.wave2);
+    // An oil slick calms the ripple it lies on.
+    float slick = oil_share(input.surface);
+    ripple = ripple * (1.0 - 0.7 * slick);
     if (ripple.x != 0.0 || ripple.y != 0.0) {
         float3 surface_x = mul(water.normal_matrix, float4(1.0, 0.0, 0.0, 0.0)).xyz;
         float3 surface_z = mul(water.normal_matrix, float4(0.0, 0.0, 1.0, 0.0)).xyz;
@@ -252,7 +346,7 @@ float4 water_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Targe
     // Beer-Lambert absorption in the medium: the visibility is the distance over which green is taken to a fiftieth, and red goes
     // sooner.  What is not transmitted is the medium's own light.
     float visibility = max(water.medium.w, 0.05);
-    float3 transmitted = exp(-(3.912 * depth_of_water / visibility) * float3(1.0, 0.55, 0.4));
+    float3 transmitted = exp(-(3.912 * depth_of_water / visibility) * water.absorb.xyz);
 
     // The light arriving at the water from the environment and the lights, as a multiple of what a white diffuse surface would give back.
     float3 arriving = env_irradiance(float3(0.0, 1.0, 0.0));
@@ -315,12 +409,24 @@ float4 water_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Targe
         reflected = env_radiance(ray.Direction, roughness) * exposure;
     }
 
-    float3 body_light = water.medium.rgb * water.foam.z * arriving * exposure;
+    // The body and the films are lit by the sky and by what the surroundings give back, which is some light even where the sun is not.
+    float3 body_light = water.medium.rgb * water.foam.z * max(arriving, float3(0.25)) * exposure;
     float3 under = bed * transmitted + body_light * (float3(1.0) - transmitted);
     float fresnel = f0.r + (1.0 - f0.r) * pow(clamp(1.0 - n_dot_v, 0.0, 1.0), 5.0);
+    // A film of oil reflects more, in the colours of its thickness.
+    if (slick > 0.0) {
+        float3 sheen = lerp(float3(1.0), film_colour(value_noise(film_point(input.surface) * 0.9), n_dot_v), 0.3);
+        reflected = lerp(reflected, reflected * sheen * 1.25, 0.6 * slick);
+        fresnel = lerp(fresnel, max(fresnel, 0.06) * 1.3, slick);
+    }
     float3 colour = under * (1.0 - fresnel) + reflected * fresnel + specular * exposure;
 
     float foam = max(foam_share(input.surface, vertical), crest_foam(input.surface, input.fold));
     colour = lerp(colour, float3(0.9) * arriving * exposure, foam);
+    // Floating litter and the foam in lines lie on the surface, lit by what arrives at it.
+    Litter litter = litter_at(input.surface, footprint);
+    float3 film_light = max(arriving, float3(0.5)) * exposure;
+    colour = lerp(colour, litter.colour * film_light, litter.cover);
+    colour = lerp(colour, float3(0.78, 0.74, 0.62) * film_light, 0.85 * scum_share(input.surface, footprint));
     return float4(scene_fogged(colour, length(p)), 1.0);
 }
