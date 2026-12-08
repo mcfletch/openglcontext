@@ -45,6 +45,9 @@ DUMP_VARIABLE = 'OPENGLCONTEXT_VULKAN_AUDIT_FILE'
 
 #: How many submissions the journal holds, and how many released allocations the address table remembers.
 JOURNAL_LENGTH = 256
+#: The last submissions whose dump lists what their commands read, and how many of those each lists.
+READS_ENTRIES = 16
+READS_LISTED = 200
 RELEASED_LENGTH = 4096
 
 #: The source files whose frames are skipped when a resource names the place that made it.
@@ -386,6 +389,7 @@ class DeviceAudit:
         path = path or renderoptions.env_text(DUMP_VARIABLE) or os.path.join(tempfile.gettempdir(), 'vulkan-audit-{pid}.json')
         path = path.replace('{pid}', str(os.getpid()))
         numbers = {handle: number for number, handle in enumerate(self.blocks)}
+        last = self.device.timeline.submitted
         document = {
             'blocks': [{'block': numbers[handle], 'address': block.address, 'size': block.size, 'key': str(block.key), 'live': block.live}
                        for handle, block in self.blocks.items()],
@@ -394,7 +398,9 @@ class DeviceAudit:
                  'released': each.released, 'block': numbers.get(each.place[0], -1) if each.place else -1,
                  'offset': each.place[1] if each.place else 0}
                 for each in self._everything() if each.place is not None],
-            'journal': [{'number': each.number, 'label': each.label, 'counted': each.counted, 'site': each.site} for each in self.journal],
+            'journal': [{'number': each.number, 'label': each.label, 'counted': each.counted, 'site': each.site,
+                         'reads': sorted(str(found) for found in each.reads)[:READS_LISTED] if each.number > last - READS_ENTRIES else []}
+                        for each in self.journal],
         }
         return atomicfiles.write_text(path, json.dumps(document))
 

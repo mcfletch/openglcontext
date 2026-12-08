@@ -162,6 +162,17 @@ class TestTheReport:
         assert any('buffer of 4096 bytes' in each or 'buffer' in each and '4096' in each for each in lines), lines
         assert 'no block holds' in auditing.locate_in(document, 8)[0]
 
+    def test_the_dump_lists_what_the_last_submissions_read(self, device, tmp_path):
+        buffer = device.create_buffer(BufferUsage.VERTEX, 64)
+        frame = device.begin_frame()
+        bind(frame, buffer)
+        frame.kept[buffer] = None
+        device.submit(frame, counted=False)
+        device.wait_idle()
+        with open(device.audit.dump(str(tmp_path / 'audit.json')), encoding='utf-8') as source:
+            document = json.load(source)
+        assert any('buffer 64 bytes' in line for line in document['journal'][-1]['reads'])
+
     def test_the_report_lists_the_submissions(self, device):
         frame = device.begin_frame()
         device.submit(frame, counted=False)
