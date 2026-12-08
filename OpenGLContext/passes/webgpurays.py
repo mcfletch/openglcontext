@@ -544,8 +544,8 @@ class FrameRays:
         #: Whether a masked mesh is placed beside a copy of it that keeps the share of its triangles the picture's alpha keeps, which the rays that are
         #: samples of an estimate meet in place of it (:data:`THINNED_SEEN`).
         self.alpha_thinned = alpha_thinned
-        #: The share of its picture a masked geometry's material keeps, and its thinned copies by the share they keep in 64ths.
-        self._coverage: weakref.WeakKeyDictionary[RayGeometry, float] = weakref.WeakKeyDictionary()
+        #: The material block, resources and share of its picture a masked geometry's material keeps, and its thinned copies by the share they keep in 64ths.
+        self._coverage: weakref.WeakKeyDictionary[RayGeometry, tuple[bytes, Any, float]] = weakref.WeakKeyDictionary()
         self._thinned: weakref.WeakKeyDictionary[RayGeometry, dict[int, RayGeometry]] = weakref.WeakKeyDictionary()
         webgpuprepare.hit_rows_wanted = True
         self.scene = device.create_ray_scene()
@@ -718,8 +718,9 @@ class FrameRays:
         matrix = np.frombuffer(world, np.float32).reshape(4, 4)
         estimate = (THINNED_SEEN if mask & SEEN else 0) | (THINNED_CASTS if mask & CASTS else 0)
         if mask & TESTED and self.alpha_thinned:
-            share = self._coverage.get(geometry)
-            if share is not None:
+            held = self._coverage.get(geometry)
+            if held is not None:
+                share = held[2]
                 found = [RayPlacement(geometry, matrix, data=data, mask=mask, masked=True)]
                 if share > _WHOLE_ABOVE:
                     found.append(RayPlacement(geometry, matrix, data=data, mask=estimate))
@@ -797,10 +798,16 @@ class FrameRays:
 
     def _note_coverage(self, geometry: RayGeometry, material: HitMaterial) -> None:
         """Remember the share of the picture of ``material`` that the geometry's alpha test keeps, which a thinned copy of it keeps of its triangles."""
-        if self.alpha_thinned and geometry not in self._coverage:
-            share = coverage_of(material)
-            if share is not None:
-                self._coverage[geometry] = share
+        if not self.alpha_thinned:
+            return
+        held = self._coverage.get(geometry)
+        if held is not None and held[0] == material.tail and held[1] is material.resources:
+            return
+        share = coverage_of(material)
+        if share is None:
+            self._coverage.pop(geometry, None)
+        else:
+            self._coverage[geometry] = (material.tail, material.resources, share)
 
     def _admitted(self, mesh: Any, geometry: RayGeometry) -> bool:
         """Whether reflections may show ``mesh`` this frame: it is in the hit buffers, or the frame has taken in few enough new vertices."""
