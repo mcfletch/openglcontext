@@ -532,3 +532,132 @@ def test_a_masked_caster_is_placed_as_opaque_where_the_alpha_test_is_off(device)
     rays.update([(mesh, place(0), shown)], [(mesh, place(1), shown)])
     assert sorted(mask for mask, _data in rays._placed.values()) == [webgpurays.CASTS, webgpurays.SEEN]
     assert not any(each.masked for each in rays._placements.values())
+
+
+def card_mesh(cards):
+    """A mesh of ``cards`` squares of two triangles each, side by side."""
+    triangles = []
+    corners = np.zeros((4 * cards, 3), np.float32)
+    for card in range(cards):
+        corners[4 * card:4 * card + 4] = [(card, 0, 0), (card + 0.5, 0, 0), (card + 0.5, 1, 0), (card, 1, 0)]
+        triangles += [(4 * card, 4 * card + 1, 4 * card + 2), (4 * card, 4 * card + 2, 4 * card + 3)]
+    return webgpurays.RayGeometry(corners, np.array(triangles, np.uint32))
+
+
+def test_a_thinned_geometry_keeps_a_share_of_its_cards_and_numbers_its_triangles_as_before():
+    geometry = card_mesh(2000)
+    thin = webgpurays.thinned(geometry, 0.25)
+    assert len(thin.indices) == len(geometry.indices)
+    alive = thin.indices[:, 0] != thin.indices[:, 1]
+    assert alive.mean() == pytest.approx(0.25, abs=0.03)
+    # both triangles of a card are kept or dropped together, and a kept one is as it was
+    assert (alive[0::2] == alive[1::2]).all()
+    assert (thin.indices[alive] == geometry.indices[alive]).all()
+    assert (thin.indices[~alive][:, 1] == thin.indices[~alive][:, 0]).all() and (thin.indices[~alive][:, 2] == thin.indices[~alive][:, 0]).all()
+
+
+def test_the_cards_a_smaller_share_keeps_are_among_those_a_larger_one_keeps():
+    geometry = card_mesh(500)
+    small = webgpurays.thinned(geometry, 0.2).indices[:, 0] != webgpurays.thinned(geometry, 0.2).indices[:, 1]
+    large = webgpurays.thinned(geometry, 0.6).indices[:, 0] != webgpurays.thinned(geometry, 0.6).indices[:, 1]
+    assert (small <= large).all()
+
+
+def alpha_picture(opaque_share, size=32):
+    """RGBA texels, the first rows of the picture opaque for the share, the rest clear."""
+    rows = np.zeros((size, size, 4), np.uint8)
+    rows[: int(round(size * opaque_share)), :, 3] = 255
+    return rows
+
+
+def test_the_coverage_of_a_masked_material_is_the_share_of_its_texels_its_cutoff_keeps(device):
+    from OpenGLContext.passes.webgpupass import picture_texture
+
+    kept = picture_texture(device, [alpha_picture(0.25)], False)
+    soft = alpha_picture(0.0)
+    soft[..., 3] = 100
+    dim = picture_texture(device, [soft], False)
+    assert webgpurays.coverage_of(masked(0.5, textures=(kept,) + (None,) * 5)) == pytest.approx(0.25)
+    assert webgpurays.coverage_of(masked(0.2, textures=(dim,) + (None,) * 5)) == pytest.approx(1.0)
+    assert webgpurays.coverage_of(masked(0.5, textures=(dim,) + (None,) * 5)) == pytest.approx(0.0)
+
+
+def test_the_coverage_of_a_picture_that_is_opaque_everywhere_is_not_counted(device):
+    from OpenGLContext.passes.webgpupass import picture_texture
+
+    solid = picture_texture(device, [alpha_picture(1.0)], False)
+    assert webgpurays.coverage_of(masked(0.5, textures=(solid,) + (None,) * 5)) is None
+
+
+@pytest.fixture
+def thinning(device):
+    return webgpurays.FrameRays(device, white=texture(device), alpha_thinned=True)
+
+
+def masks_of(rays):
+    return sorted((each.mask, each.masked, len(each.geometry.indices)) for each in rays._placements.values())
+
+
+def test_a_masked_caster_is_placed_beside_a_thinned_copy_that_the_estimate_rays_meet(thinning, device):
+    from OpenGLContext.passes.webgpupass import picture_texture
+
+    leaf = picture_texture(device, [alpha_picture(0.5)], False)
+    cards = card_mesh(40)
+    mesh = Mesh()
+    mesh.arrays = SimpleNamespace(attributes={'POSITION': cards.positions, 'NORMAL': np.zeros_like(cards.positions), 'TEXCOORD_0': cards.positions[:, :2]},
+                                  indices=cards.indices)
+    thinning.update([(mesh, place(0), masked(0.5, textures=(leaf,) + (None,) * 5)), (Mesh(), place(1))])
+    found = masks_of(thinning)
+    assert found == sorted([
+        (webgpurays.CASTS | webgpurays.TESTED, True, 80), (webgpurays.THINNED_CASTS, False, 80),
+        (webgpurays.CASTS | webgpurays.THINNED_CASTS, False, 1)]), found
+
+
+def test_a_masked_caster_whose_picture_is_nearly_all_opaque_is_placed_again_whole_and_opaque(thinning, device):
+    from OpenGLContext.passes.webgpupass import picture_texture
+
+    leaf = picture_texture(device, [alpha_picture(63 / 64, size=64)], False)
+    thinning.update([(Mesh(), place(0), masked(0.5, textures=(leaf,) + (None,) * 5))])
+    again = sorted((each.mask, each.masked) for each in thinning._placements.values())
+    assert again == sorted([(webgpurays.CASTS | webgpurays.TESTED, True), (webgpurays.THINNED_CASTS, False)])
+    assert len({id(each.geometry) for each in thinning._placements.values()}) == 1
+
+
+def test_a_masked_caster_whose_picture_is_nearly_all_clear_has_no_copy_for_the_estimate_rays(thinning, device):
+    from OpenGLContext.passes.webgpupass import picture_texture
+
+    leaf = picture_texture(device, [alpha_picture(0.0)], False)
+    thinning.update([(Mesh(), place(0), masked(0.5, textures=(leaf,) + (None,) * 5))])
+    assert masks_of(thinning) == [(webgpurays.CASTS | webgpurays.TESTED, True, 1)]
+
+
+def test_masked_placements_are_not_thinned_where_the_mode_is_exact(rays, device):
+    from OpenGLContext.passes.webgpupass import picture_texture
+
+    leaf = picture_texture(device, [alpha_picture(0.5)], False)
+    rays.update([(Mesh(), place(0), masked(0.5, textures=(leaf,) + (None,) * 5))])
+    assert masks_of(rays) == [(webgpurays.CASTS | webgpurays.TESTED | webgpurays.THINNED_CASTS, True, 1)]
+
+
+def kept_cards(rays):
+    """The triangles of the thinned copy the scene places that still have area, in ``rays``'s placements."""
+    copies = [each for each in rays._placements.values() if not each.masked and each.mask == webgpurays.THINNED_CASTS]
+    assert len(copies) == 1
+    indices = copies[0].geometry.indices
+    return int((indices[:, 0] != indices[:, 1]).sum())
+
+
+def test_the_copy_of_a_masked_mesh_follows_its_material_texture_and_cutoff(thinning, device):
+    from OpenGLContext.passes.webgpupass import picture_texture
+
+    cards = card_mesh(400)
+    mesh = Mesh()
+    mesh.arrays = SimpleNamespace(attributes={'POSITION': cards.positions, 'NORMAL': np.zeros_like(cards.positions), 'TEXCOORD_0': cards.positions[:, :2]},
+                                  indices=cards.indices)
+    half = picture_texture(device, [alpha_picture(0.5)], False)
+    quarter = picture_texture(device, [alpha_picture(0.25)], False)
+    thinning.update([(mesh, place(0), masked(0.5, textures=(half,) + (None,) * 5))])
+    wide = kept_cards(thinning)
+    assert wide == pytest.approx(0.5 * 800, abs=60)
+    thinning.update([(mesh, place(0), masked(0.5, textures=(quarter,) + (None,) * 5))])
+    assert kept_cards(thinning) == pytest.approx(0.25 * 800, abs=60)
