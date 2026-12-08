@@ -212,7 +212,7 @@ option changes. The garden's walk (:ref:`showcase-garden`), in ms with ``exact``
      - 14.2
 
 The whole frame is 27.8 and 20.6 ms. The hero path of ``oglc-showcase`` with the bounce light off is 9.5 and 7.8 ms in the ray passes (reflections 4.8 and 3.9, sampled
-shadows 1.9 and 1.2, occlusion 0.6 and 0.4) and the frame 18.6 and 16.8 ms; with the bounce light on the ray passes are 14.0 and 11.1 ms. The bridge's quay is 14.6 and 11.4 ms
+shadows 1.9 and 1.2, occlusion 0.6 and 0.4) and the frame 18.6 and 16.8 ms, 15.3 ms where the sampled lights light the hits of reflections whole (the reflections 2.2 ms); with the bounce light on the ray passes are 14.0 and 11.1 ms. The bridge's quay is 14.6 and 11.4 ms
 in the ray passes and its underpass 13.5 and 12.3.
 A ray through a canopy meets many cards, and each one a ray query offers is a return to the shader from the traversal, so the cost
 of a ray follows the cards it meets and not what the shader reads for each: reading the picture's texture coordinates and alpha at a candidate in place of a fixed value
@@ -485,7 +485,8 @@ is what a ray finds.
 * Any other hit is shaded where the ray meets it: the material's base colour,
   metalness, roughness and emission with their maps and texture transforms,
   vertex colours, the environment light with the zones that reach the surface,
-  and the lights that reach it, with a traced shadow where shadows are on. A frame with 8 lights or fewer lights a hit by all of them; a frame with more
+  and the lights that reach it, with a traced shadow for each light that has a ray of its own (:ref:`vulkan-ray-shadows`) and the sampled lights
+  (:ref:`vulkan-sampled-shadows`) lighting it whole. A frame with 8 lights or fewer lights a hit by all of them; a frame with more
   lights it by the 3 that give it the most light and 2 chosen among the others by the light each gives it, each chosen light standing for its share of the
   others and lit with the chance that the others are of the whole light (2 and 2 for the bounce light of :ref:`vulkan-ray-gi`).
 * A ray that leaves the scene keeps the environment the reflecting surface was
