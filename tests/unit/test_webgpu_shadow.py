@@ -574,3 +574,14 @@ class TestTheArraysOfTheStaticStoresEntries:
 
         none = SimpleNamespace(static=SimpleNamespace(volume=SimpleNamespace(getPoints=lambda: None), caster_points=None), world=np.eye(4))
         assert webgpushadow.entry_arrays([none]) is None
+
+
+def test_a_volume_whose_points_are_a_list_or_a_tuple_is_kept_as_its_points_are():
+    from types import SimpleNamespace
+
+    for kind in (list, tuple):
+        volume = SimpleNamespace(getPoints=lambda kind=kind: kind([(0.0, 0.0, 0.0, 1.0), (1.0, 1.0, 1.0, 1.0)]))
+        owner = type('Owner', (), {})()
+        held = webgpushadow.points_of(owner, volume)
+        assert len(held.getPoints()) == 2
+        assert webgpushadow.points_of(owner, volume) is held

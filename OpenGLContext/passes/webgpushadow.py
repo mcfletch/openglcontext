@@ -294,6 +294,14 @@ def caster_records(shapes: Sequence[tuple[Any, Any]], mode: Any) -> list[tuple]:
     return records
 
 
+def _held(value: Any) -> Callable[[], Any]:
+    """A call that answers ``value`` while it is alive: a weak reference, or for a tuple or list, which has none, the value."""
+    try:
+        return weakref.ref(value)
+    except TypeError:
+        return lambda: value
+
+
 class _Points:
     """A bounding volume's points as the caster arrays read them, made once for the volume and the array its points were."""
 
@@ -301,8 +309,8 @@ class _Points:
 
     def __init__(self, volume: Any, source: Any) -> None:
         # Neither is held: a volume that is let go ends what its node cached of it, which happens when the volume is another's.
-        self.volume = weakref.ref(volume)
-        self.source = weakref.ref(source)
+        self.volume = _held(volume)
+        self.source = _held(source)
         self.points = shadowmath.caster_local_points(volume)
 
     def getPoints(self) -> Optional[np.ndarray]:
