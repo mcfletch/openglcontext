@@ -1277,9 +1277,11 @@ frames drawn back to back, the same scenes: 2.0, 77, 4.5 and 1.5 ms on
 What the lit pass costs
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-A view that draws a prepass shades each visible pixel once, in a pass that writes the frame's colour and the G-buffer. The pass takes the time of
-its fragment stage, which grows with the vector registers the stage needs, since the registers decide how many pixels a SIMD keeps in flight
-while their textures, lights and shadows are read. Three things set the registers and the instructions of the stage.
+A view that draws a prepass shades each visible pixel once, in a pass that writes the frame's colour and the G-buffer. The pass tests against the
+prepass's depth and does not write it: a pass that may write depth is shaded for fragments behind the surface that shows, and in the crane shot of
+``oglc-showcase`` shaded 1.9 fragments for each pixel of the frame. The pass takes the time of its fragment stage, which grows with the vector
+registers the stage needs, since the registers decide how many pixels a SIMD keeps in flight while their textures, lights and shadows are read.
+Three things set the registers and the instructions of the stage.
 
 * The material's parts. A pipeline leaves out the code for a clearcoat, sheen, anisotropy, iridescence, diffuse transmission with the scattering
   volume, the transmission of glass, the extension maps and a document's lighting (X3D's Phong equation, its texture chain, hatches and unfilled
@@ -1305,13 +1307,18 @@ The passes of a frame
 ~~~~~~~~~~~~~~~~~~~~~
 
 Each render or compute pass costs the thread about 45 microseconds to record whatever it draws: its barriers, its attachments and
-its bind groups.  The crane shot of ``oglc-showcase`` at 3840 by 2160 from 1080p with every ray option on records 41 passes
-(57 with the bounce light traced): the prepass and the lit pass that writes the G-buffer as it shades, six passes of the traced
+its bind groups.  The crane shot of ``oglc-showcase`` at 3840 by 2160 from 1080p with every ray option on records 33 passes
+(49 with the bounce light traced): the prepass and the lit pass that writes the G-buffer as it shades, six passes of the traced
 shadow mask and the filters of the sampled shadows, the passes of the screen-space options (the trace of the traced reflections, the
-resolves and the corrections), the fog's grid, the temporal resolve, and the bloom, which is a bright pass, ten blurs and a composite.  The
+resolves and the corrections), the fog's grid, the temporal resolve, and the bloom, which is a bright pass, two blurs and a composite.  The
 lit pass clears the G-buffer's attachments as it begins.  The pyramid of the depth, which the trace through the depth buffer and
 the traced bounce light read, is made to its last level (nine passes) for those and to its first level (one pass) where the
 reflections are traced by ray query and nothing else reads the levels above it.
+
+The bloom blurs its glow, at half the size of the output, along each axis in one pass: the nine tap blur it is defined by, applied five
+times, is one convolution with a kernel that reaches 20 texels either side of the centre, which a pass reads in 11 linearly filtered taps
+(``passes/bloomkernel.py``).  A glow target under 160 texels across or high takes the five applications one by one, since the clamp of each at
+the target's edge shows in a target that small.
 
 Choosing the device
 -------------------
