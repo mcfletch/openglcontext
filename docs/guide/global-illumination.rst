@@ -666,9 +666,9 @@ noise that remains (``docs/vulkan.rst``).
    traced one takes light from the sunlit paving and lawn beside the underpass, which the screen-space gather cannot see where they are off screen.
 
 .. figure:: ../images/frame/compare-gi-crop.jpg
-   :alt: A 100 per cent crop of the three pictures at the deck's underside
+   :alt: A crop, enlarged twice, of the three pictures at the deck's underside
 
-   ``compare-gi-crop``: a 100 per cent crop of the same three pictures.
+   ``compare-gi-crop``: a crop, enlarged twice, of the same three pictures.
 
 .. figure:: ../images/frame/compare-gi-diff.jpg
    :alt: Amplified difference between the pictures

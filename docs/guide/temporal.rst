@@ -543,7 +543,7 @@ A texture of black and white squares two texels wide at a slant has 7.2, against
    the half-size frame stretched bilinearly. All are of the settled still camera. Look at the roof edges and the foliage: ``taau`` from half size is as sharp as ``taa`` and close to the reference, and the bilinear panel is soft.
 
 .. figure:: ../images/frame/compare-taa-crop.jpg
-   :alt: A 100 per cent crop of the five panels of the temporal comparison.
+   :alt: A crop, enlarged twice, of the five panels of the temporal comparison.
 
    ``compare-taa-crop.jpg``: the same five panels cropped at 100 per cent. The staircase of the first panel, the converged edge of the second and third, and the soft edge of the last.
 

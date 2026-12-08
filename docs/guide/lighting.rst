@@ -631,9 +631,9 @@ surfaces) trace one choice for each pixel as they are shaded, with no filter, an
    ``compare-sampled-shadows.jpg``: raw samples (left) and the filtered shares (right), one camera, settled. Look at the grain in the penumbras.
 
 .. figure:: ../images/frame/compare-sampled-shadows-crop.jpg
-   :alt: A 100 per cent crop of the raw and filtered sampled shadows.
+   :alt: A crop, enlarged twice, of the raw and filtered sampled shadows.
 
-   ``compare-sampled-shadows-crop.jpg``: the 100 per cent crop of the same pair.
+   ``compare-sampled-shadows-crop.jpg``: a crop, enlarged twice, of the same pair.
 
 .. figure:: ../images/frame/compare-sampled-shadows-diff.jpg
    :alt: The amplified difference between the raw and the filtered sampled shadows.
