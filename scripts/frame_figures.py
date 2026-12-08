@@ -103,7 +103,7 @@ class Output:
         with atomicfiles.staged_file(self.legends_path, 'w') as handle:
             json.dump(dict(sorted(self.legends.items())), handle, indent=1)
 
-    def sheet(self, topic: str, panels: Sequence[tuple[str, Image.Image]], crop: Optional[tuple[int, int, int, int]] = None,
+    def sheet(self, topic: str, panels: Sequence[tuple[str, Image.Image]], crop: Optional[tuple[float, float, float, float]] = None,
               columns: int = 2, gain: float = 4.0) -> None:
         """``compare-<topic>``: the panels side by side, their crops of ``crop`` (x, y, width, height of the first panel) and their differences from the first.
 
@@ -126,11 +126,12 @@ class Output:
             panels = [(label, Image.open(os.path.join(root, topic, '%d.png' % number)).convert('RGB')) for number, label in enumerate(meta['labels'])]
             self.compose(topic, panels, tuple(meta['crop']) if meta['crop'] else None, meta['columns'], meta['gain'])
 
-    def compose(self, topic: str, panels: Sequence[tuple[str, Image.Image]], crop: Optional[tuple[int, int, int, int]], columns: int, gain: float) -> None:
+    def compose(self, topic: str, panels: Sequence[tuple[str, Image.Image]], crop: Optional[tuple[float, float, float, float]], columns: int, gain: float) -> None:
         sheet = labelled(panels, columns)
         self.save('compare-' + topic, sheet, width=sheet.width)
         if crop is not None:
-            x, y, w, h = crop
+            width, height = panels[0][1].size
+            x, y, w, h = (round(crop[0] * width), round(crop[1] * height), round(crop[2] * width), round(crop[3] * height))
             cut = [(label, image.resize(panels[0][1].size, Image.Resampling.LANCZOS).crop((x, y, x + w, y + h))) for label, image in panels]
             sheet = labelled([(label, im.resize((w * 2, h * 2), Image.Resampling.NEAREST)) for label, im in cut], columns)
             self.save('compare-%s-crop' % topic, sheet, width=sheet.width)
@@ -531,11 +532,12 @@ def cull_plot(module: Any) -> Image.Image:
 
 JOBS = {'hero': job_hero, 'sampled': job_sampled, 'bridge': job_bridge, 'garden': job_garden, 'glass': job_glass, 'motion': job_motion, 'plots': job_plots}
 
-#: The regions (x, y, width, height of the output frame) the sheets crop, set by looking at the stills.
-CROPS: dict[str, tuple[int, int, int, int]] = {
-    'shadows': (400, 380, 320, 180), 'sampled': (200, 190, 160, 90), 'reflections': (400, 380, 320, 180), 'occlusion': (400, 380, 320, 180),
-    'fog': (700, 100, 320, 180), 'bloom': (400, 200, 320, 180), 'weather': (400, 380, 320, 180), 'lights': (400, 300, 320, 180),
-    'taa': (500, 300, 320, 180), 'gi': (500, 300, 320, 180), 'water': (400, 380, 320, 180), 'foliage': (400, 300, 320, 180), 'glass': (400, 300, 320, 180),
+#: The regions (x, y, width, height as fractions of the frame) the sheets crop, set by looking at the stills.
+CROPS: dict[str, tuple[float, float, float, float]] = {
+    'shadows': (0.31, 0.53, 0.25, 0.25), 'sampled': (0.16, 0.26, 0.125, 0.125), 'reflections': (0.31, 0.53, 0.25, 0.25), 'occlusion': (0.31, 0.53, 0.25, 0.25),
+    'fog': (0.55, 0.14, 0.25, 0.25), 'bloom': (0.31, 0.28, 0.25, 0.25), 'weather': (0.31, 0.53, 0.25, 0.25), 'lights': (0.31, 0.42, 0.25, 0.25),
+    'taa': (0.39, 0.42, 0.25, 0.25), 'gi': (0.39, 0.42, 0.25, 0.25), 'water': (0.31, 0.53, 0.25, 0.25), 'foliage': (0.31, 0.42, 0.25, 0.25),
+    'glass': (0.31, 0.42, 0.25, 0.25),
 }
 
 

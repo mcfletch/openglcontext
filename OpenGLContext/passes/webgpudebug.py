@@ -37,8 +37,8 @@ class Target:
     name: str
     #: What the texels hold, with the units.
     holds: str
-    #: The size of the texture against the rendered frame: ``render``, ``half``, ``output`` (the size the window shows), ``cache``
-    #: (its own size) or ``depth``.
+    #: The size of the texture against the rendered frame: ``render``, ``half``, ``half-output``, ``output`` (the size the window shows)
+    #: or ``cache`` and ``own`` (a size of its own).
     size: str
     #: How :func:`picture` draws it: ``colour``, ``depth``, ``normal``, ``surface``, ``unit``, ``alpha``, ``motion``, ``signed``, ``cache``.
     view: str
@@ -54,6 +54,8 @@ def _t(name: str, holds: str, size: str, view: str, owner: str) -> tuple[str, Ta
 TARGETS: dict[str, Target] = dict([
     _t('scene', 'the HDR colour the frame was drawn into, lit and jittered, before the screen-space passes', 'render', 'colour', 'lit pass'),
     _t('scene-depth', 'the depth the prepass wrote and the lit pass tested against; 0 at the near plane, 1 at the far plane', 'render', 'depth', 'depth prepass'),
+    _t('shadow-maps', 'the depth of the shadow maps, one array layer for each cascade or spot light (the layer argument of read); 0 near the light, 1 far', 'own',
+       'depth', 'shadow maps'),
     _t('shadow-mask', 'for each of the first four casting lights, the share of its light that reaches the surface: red to alpha', 'render', 'unit',
        'shadow mask'),
     _t('sampled-shadows.filtered', 'the share of the light of the sampled lights that reaches the surface, in each colour channel; alpha is the eye distance',
