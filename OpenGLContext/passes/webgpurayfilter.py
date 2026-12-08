@@ -8,7 +8,9 @@ weigh :data:`NEW_FRAME`.  Traced occlusion (:mod:`~OpenGLContext.passes.webgpura
 """
 from __future__ import annotations
 
-from typing import Optional
+import weakref
+from collections.abc import Callable
+from typing import NamedTuple, Optional
 
 import numpy as np
 
@@ -17,7 +19,7 @@ from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
 from OpenGLContext.render.device import Device, Frame, Texture, TextureFormat, TextureUsage
 
-__all__ = ['NEW_FRAME', 'RESOLVE_BYTES', 'SETTLE', 'RayFilter', 'resolve_block']
+__all__ = ['NEW_FRAME', 'RESOLVE_BYTES', 'SETTLE', 'Guides', 'RayFilter', 'RayGuide', 'guide_of', 'resolve_block']
 
 #: The bytes of the filter's uniform block: two matrices and two vectors.
 RESOLVE_BYTES = 2 * 64 + 2 * 16
@@ -42,10 +44,73 @@ def resolve_block(drawn: np.ndarray, eye_to_previous: Optional[np.ndarray], size
                         (0.0 if eye_to_previous is None else 1.0, weight, float(stride), 1.0 if accumulate else 0.0)], dtype=np.float32).tobytes())
 
 
+class Guides(NamedTuple):
+    """The textures of :class:`RayGuide`, each half the frame's size."""
+
+    #: The shading normal in xyz and the distance in front of the eye in w, 0 where the pixel is not a surface the rays are traced for.
+    shading: Texture
+    #: The normal of the triangle the pixel shows in xyz and the distance in front of the eye in w, 0 where the pixel is the sky.
+    flat: Texture
+    #: The roughness in x and the surface class in y, 0 where the shading guide is.
+    surface: Texture
+
+
+class RayGuide:
+    """What the filters and upsamples of a frame weigh neighbours by, read once for a target half the frame's size.
+
+    ``shaders/slang/rt_gi_guide.slang`` writes the :class:`Guides`, so that a pass reads one texel of them for each neighbour where it would
+    read the depth, the normal and the surface class of the G-buffer and rebuild the position and the triangle's normal.  The passes of a view that
+    ask for the guides of a frame share one drawing of them: :func:`guide_of` answers the view's :class:`RayGuide`.
+    """
+
+    def __init__(self, device: Device) -> None:
+        self._device = device
+        formats = (TextureFormat.RGBA16_FLOAT,) * 3
+        self._pass = ScreenPass(device, 'rt_gi_guide', 'guides_fragment', formats, (DEPTH, COLOUR, COLOUR), RESOLVE_BYTES)
+        self._textures: Optional[Guides] = None
+        self._drawn: tuple[Callable[[], Optional[Frame]], Optional[Texture], int] = (_NO_FRAME, None, -1)
+
+    def run(self, frame: Frame, depth: Texture, gbuffer: GBufferTextures, drawn: np.ndarray) -> Guides:
+        """Record the pass over the frame's ``depth`` and ``gbuffer``, drawn with the row-vector projection ``drawn``, unless it is recorded in ``frame`` already."""
+        half = (max(1, (depth.width + 1) // 2), max(1, (depth.height + 1) // 2))
+        if self._textures is None or (self._textures.shading.width, self._textures.shading.height) != half:
+            self._textures = Guides(*(self._device.create_texture(*half, TextureFormat.RGBA16_FLOAT, _USAGE) for _ in range(3)))
+            self._pass.release()
+            self._drawn = (_NO_FRAME, None, -1)
+        if self._drawn[0]() is frame and self._drawn[1] is depth and self._drawn[2] == gbuffer.written:
+            return self._textures
+        self._pass.run(frame, tuple(self._textures), resolve_block(drawn, None, (depth.width, depth.height), 1.0),
+                       (depth, gbuffer.normal, gbuffer.surface), clear=(0.0,) * 4)
+        self._drawn = (weakref.ref(frame), depth, gbuffer.written)
+        return self._textures
+
+    def release(self) -> None:
+        """Give back the targets; the next call makes them again."""
+        self._pass.release()
+        self._textures = None
+        self._drawn = (_NO_FRAME, None, -1)
+
+
+def _NO_FRAME() -> None:
+    """The frame of a guide that has not been drawn."""
+    return None
+
+
+_GUIDES: weakref.WeakKeyDictionary[GBufferTextures, RayGuide] = weakref.WeakKeyDictionary()
+
+
+def guide_of(device: Device, gbuffer: GBufferTextures) -> RayGuide:
+    """The guides of the view whose G-buffer is ``gbuffer``, which its passes share."""
+    found = _GUIDES.get(gbuffer)
+    if found is None:
+        found = _GUIDES[gbuffer] = RayGuide(device)
+    return found
+
+
 class RayFilter:
     """One view's samples filtered, and what has accumulated of them."""
 
-    def __init__(self, device: Device, module: str = 'ao_resolve', strides: tuple[int, ...] = (1,), guided: bool = False) -> None:
+    def __init__(self, device: Device, module: str = 'ao_resolve', strides: tuple[int, ...] = (1,), guided: bool = True) -> None:
         self._device = device
         self._strides = strides
         self._guided = guided

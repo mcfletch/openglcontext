@@ -30,4 +30,15 @@ float upsample_weight(UpsampleCentre centre, float4x4 inverse_projection, float2
     return exp(-off_plane / (0.01 * centre.distance + 0.01)) * pow(max(dot(centre.flat_normal, other_flat), 0.0), 8.0);
 }
 
+// The same weight from the flat guide's texel of the target (rt_gi_guide.slang's `guides_fragment`): `flat_guide` holds the triangle's normal of the texel's
+// first pixel and its distance in front of the eye, and `at` is the texel.  `texel` is one pixel of the frame, as above.
+float upsample_weight_guided(UpsampleCentre centre, float4x4 inverse_projection, float2 texel, int2 at, float4 flat_guide) {
+    if (flat_guide.w <= 0.0) return 0.0;
+    float4 near = mul(inverse_projection, float4((float2(at * 2) + 0.5) * texel * 2.0 - 1.0, 0.0, 1.0));
+    float3 on_ray = near.xyz / near.w;
+    float3 position = on_ray * (flat_guide.w / max(-on_ray.z, 1e-6));
+    float off_plane = abs(dot(position - centre.position, centre.flat_normal));
+    return exp(-off_plane / (0.01 * centre.distance + 0.01)) * pow(max(dot(centre.flat_normal, flat_guide.xyz), 0.0), 8.0);
+}
+
 #endif
