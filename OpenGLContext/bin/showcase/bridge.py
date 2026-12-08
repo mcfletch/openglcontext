@@ -277,8 +277,11 @@ class Bridge:
         mean = field.picture.reshape(-1, 3).mean(axis=0)
         material = surfaces.pbr_material(tile, relief=6.0, roughness=1.0, metallic=0.0, baseColor=tuple(float(v) for v in mean / float(tile.base.mean())))
 
+        shade = bridgeplanting.shade_span()
+
         def colour(x: np.ndarray, z: np.ndarray) -> np.ndarray:
-            return field.at(x, np.interp(z, knots, runs))
+            lit: np.ndarray = field.at(x, np.interp(z, knots, runs)) * bridgeplanting.shade_lift(x, shade)
+            return lit
 
         self.lawn_colour = colour
         nodes = []

@@ -194,3 +194,20 @@ class TestLawnField:
         assert 0.1 < grey.mean() < 0.4 and grey.std() > 0.05
         seam = np.abs(grey[:, 0] - grey[:, -1]).mean()
         assert seam < 2.0 * np.abs(grey[:, 100] - grey[:, 101]).mean() + 0.05
+
+
+class TestShadeLift:
+
+    def test_the_lawn_in_the_decks_shade_is_lifted_and_greener_than_the_turf_in_sun(self):
+        span = planting.shade_span()
+        inside = np.array([(span[0] + span[1]) / 2.0])
+        outside = np.array([span[1] + 10.0])
+        lifted = planting.shade_lift(inside, span)[0]
+        assert lifted[1] > 2.0 and lifted[1] > lifted[0] and lifted[1] > lifted[2]
+        assert np.allclose(planting.shade_lift(outside, span)[0], 1.0)
+
+    def test_the_lift_eases_in_across_the_edge_of_the_shade_with_no_step(self):
+        span = (0.0, 10.0)
+        x = np.linspace(-3.0, 3.0, 61)
+        green = planting.shade_lift(x, span)[:, 1]
+        assert np.all(np.diff(green) >= -1e-9) and np.abs(np.diff(green)).max() < 0.15
