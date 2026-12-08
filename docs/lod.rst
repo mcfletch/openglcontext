@@ -443,8 +443,8 @@ structure is built. Two things hold a ray scene still while the levels change:
   shades it and a shape that casts casts for traced shadows.
 
 ``CellLevels.nodes(..., in_rays=False)`` marks the chains' shapes not visible to rays, and ``CellLevels.ray_proxy(make_shape)`` makes the
-``RayProxy`` of one level (the coarsest by default) of every cell, merged by key. The showcase's skyline is 259,900 triangles in 76
-placements in the ray scene without them and 45,400 in 13 with them.
+``RayProxy`` of one level (the coarsest by default) of every cell, merged by key. The showcase's blocks are 254,120 triangles in 13 placements of the
+ray scene when it holds the shapes that are drawn, and 47,498 triangles in 11 placements when it holds the proxy.
 
 .. _lod-authoring:
 
