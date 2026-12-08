@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 
 import operator
+import weakref
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Optional
@@ -30,7 +31,7 @@ from OpenGLContext.scenegraph import light as light_module
 __all__ = [
     'DEFAULT_CASCADES', 'DEFAULT_RESOLUTION', 'KIND_DIRECTIONAL', 'KIND_POINT', 'KIND_SPOT', 'MAX_CASCADES',
     'MAX_SHADOW_LIGHTS', 'NORMAL_OFFSET', 'SHADOWS_BYTES', 'CasterSet', 'KeptShadows', 'MapInputs', 'ShadowLayer', 'ShadowMemory', 'ShadowPlan', 'ShadowSlot',
-    'caster_records', 'inside_frustum', 'light_reaches_view', 'light_token', 'lights_generation', 'pack_shadows', 'plan_shadows', 'unshadowed', 'watch_light',
+    'caster_records', 'entry_arrays', 'inside_frustum', 'points_of', 'light_reaches_view', 'light_token', 'lights_generation', 'pack_shadows', 'plan_shadows', 'unshadowed', 'watch_light',
 ]
 
 #: Lights that cast shadows in one frame, and the cascades of a directional one.
@@ -289,8 +290,51 @@ def caster_records(shapes: Sequence[tuple[Any, Any]], mode: Any) -> list[tuple]:
             volume = shape.boundingVolume(mode)
             reach = webgpustate.wave_reach(getattr(shape, 'geometry', None))
             records.append((None, None, np.asarray(path.transformMatrix(), dtype='d'),
-                            _Raised(volume, reach) if reach else volume, path, shape))
+                            _Raised(volume, reach) if reach else points_of(shape, volume), path, shape))
     return records
+
+
+def _held(value: Any) -> Callable[[], Any]:
+    """A call that answers ``value`` while it is alive: a weak reference, or for a tuple or list, which has none, the value."""
+    try:
+        return weakref.ref(value)
+    except TypeError:
+        return lambda: value
+
+
+class _Points:
+    """A bounding volume's points as the caster arrays read them, made once for the volume and the array its points were."""
+
+    __slots__ = ('points', 'source', 'volume', '__weakref__')
+
+    def __init__(self, volume: Any, source: Any) -> None:
+        # Neither is held: a volume that is let go ends what its node cached of it, which happens when the volume is another's.
+        self.volume = _held(volume)
+        self.source = _held(source)
+        self.points = shadowmath.caster_local_points(volume)
+
+    def getPoints(self) -> Optional[np.ndarray]:
+        """The points of the volume, as double precision rows."""
+        return self.points
+
+
+_POINTS: 'weakref.WeakKeyDictionary[Any, _Points]' = weakref.WeakKeyDictionary()
+
+
+def points_of(owner: Any, volume: Any) -> Any:
+    """``volume``, the bounding volume of ``owner``, as something the caster arrays read the points of at the cost of a lookup.
+
+    The points are converted to double precision where ``volume`` is another object than the one they were made from, or its
+    points are another array: a volume whose size changes makes a new array.
+    """
+    try:
+        source = volume.getPoints()
+    except Exception:  # noqa: BLE001 a volume that cannot say its points contributes none, as in caster_local_points
+        return volume
+    held = _POINTS.get(owner)
+    if held is None or held.volume() is not volume or held.source() is not source:
+        held = _POINTS[owner] = _Points(volume, source)
+    return held
 
 
 class _Raised:
@@ -360,6 +404,34 @@ def caster_arrays(casters: Sequence[tuple], bounded: Sequence[np.ndarray] = ()) 
     if not points:
         return None
     return np.concatenate(points, axis=0), np.concatenate(corners, axis=0)
+
+
+def entry_arrays(entries: Sequence[Any]) -> Optional[tuple[np.ndarray, np.ndarray]]:
+    """:func:`caster_arrays` of the static store's ``entries``: each one's world points and box, from the volume of its static and its ``world``.
+
+    The points of a static's volume are made double precision once and kept on the static (``caster_points``), and the entries whose volumes have
+    as many points are placed together, so the cost of a call in Python is a few array operations and one attribute read for each entry.  The arrays hold
+    the entries grouped by the number of their volume's points, as :func:`~OpenGLContext.passes.shadowmath.caster_geometry_batch` makes them.
+    """
+    groups: dict[int, list[tuple[np.ndarray, Any]]] = {}
+    for entry in entries:
+        static = entry.static
+        points = static.caster_points
+        if points is None:
+            found = shadowmath.caster_local_points(static.volume)
+            points = static.caster_points = False if found is None else found
+        if points is not False:
+            groups.setdefault(len(points), []).append((points, entry.world))
+    if not groups:
+        return None
+    world_points = []
+    boxes = []
+    for members in groups.values():
+        world, corners = shadowmath.world_bounds(np.stack([points for points, _world in members]),
+                                                 np.stack([np.asarray(world, dtype='d') for _points, world in members]))
+        world_points.append(world.reshape(-1, 3))
+        boxes.append(np.asarray(corners, dtype='d').reshape(-1, 8, 3))
+    return np.concatenate(world_points, axis=0), np.concatenate(boxes, axis=0)
 
 
 def join_arrays(*parts: Optional[tuple[np.ndarray, np.ndarray]]) -> Optional[tuple[np.ndarray, np.ndarray]]:

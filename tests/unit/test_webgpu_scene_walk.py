@@ -98,6 +98,33 @@ class TestTheWalkIsKept:
         check_scaling(prepare, n=10, most=1.0, measure='count')
 
 
+class TestAFrameAsksOnlyWhatChooses:
+    def test_a_still_scene_asks_the_nodes_that_choose_whether_their_choice_stands_and_no_other_part_at_any_size(self, monkeypatch):
+        asked = [0]
+        original = webgpuscene._Structure.current
+
+        def counting(self):
+            asked[0] += 1
+            return original(self)
+
+        monkeypatch.setattr(webgpuscene._Structure, 'current', counting)
+
+        def prepare(n):
+            nodes = [*_figures(n), LOD(range=[10.0], level=[_box(), _box()])]
+            walk = webgpuscene.SceneWalk()
+            walk.walked(nodes)
+
+            def work():
+                asked[0] = 0
+                walk.walked(nodes)
+                return asked[0]
+            return work
+
+        found = check_scaling(prepare, n=10, most=1.0, measure='count')
+        assert found.ratio == 1.0
+        assert prepare(3)() == 1
+
+
 class TestAChoiceWalksOnlyWhatHoldsIt:
     def test_a_level_changing_visits_the_nodes_of_its_own_top_level_node_and_no_others(self, visits):
         chain = LOD(level=[basenodes.Group(children=[_box()]), basenodes.Group(children=[_box(), _box()])], range=[10.0])

@@ -39,7 +39,7 @@ __all__ = [
     'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'ColorOps', 'CompareFunction',
     'ComputePassEncoder', 'ComputePipelineDescription', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
     'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'GpuTimer', 'IndexFormat', 'LoadOp',
-    'MeshDraw', 'MeshPlan', 'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PrimitiveTopology', 'Program',
+    'MeshDraw', 'MeshPlan', 'MeshSet', 'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PrimitiveTopology', 'Program',
     'ProgramDescription', 'RayBlock', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages', 'SourceProgram',
     'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Swizzle', 'TargetIncomplete', 'Texture', 'TextureBinding',
@@ -1463,6 +1463,19 @@ class RenderPassEncoder(abc.ABC):
             self.set_index_buffer(plan.indices)
             self.draw_indexed(draw.index_count, draw.instances, draw.first_instance, first_index=draw.first_index, base_vertex=draw.base_vertex)
 
+    def draw_mesh_set(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], meshes: 'MeshSet', members: np.ndarray,
+                      first_offset: int, stride: int) -> None:
+        """Draw the templates of ``meshes`` named by ``members``, one indexed draw each, in order, as :meth:`draw_meshes` draws.
+
+        The draw at position ``i`` reads the object block of its group at the dynamic offset ``first_offset + i * stride``.
+        ``shared[k]`` are the groups the templates whose ``shared`` is ``k`` read.  A device records them in one command where it can.
+        """
+        args = meshes.args
+        draws = [MeshDraw(meshes.plans[member], int(meshes.shared[member]), (first_offset + position * stride,),
+                          int(args[member, 0]), 1, int(args[member, 1]), int(args[member, 2]), 0)
+                 for position, member in enumerate(members.tolist())]
+        self.draw_meshes(shared, draws)
+
     def begin_occlusion(self, queries: 'OcclusionQueries', index: int) -> None:
         """Count into query ``index`` of ``queries`` the samples the draws from here pass the depth test with."""
         raise DeviceUnavailable('this device has no occlusion queries')
@@ -1584,6 +1597,8 @@ class MeshPlan:
     used: int = 0
     #: What a device keeps of the plan, made for itself.
     prepared: Any = None
+    #: The number a device that records sets of meshes natively registered the plan under.
+    registered: Optional[int] = None
 
 
 class MeshDraw(NamedTuple):
@@ -1597,6 +1612,24 @@ class MeshDraw(NamedTuple):
     first_index: int
     base_vertex: int
     first_instance: int
+
+
+@dataclass(eq=False)
+class MeshSet:
+    """The meshes a pass draws once each from a table of templates, for :meth:`RenderPassEncoder.draw_mesh_set`.
+
+    Template ``t`` is drawn with ``plans[t]``, reads the shared groups listed at ``shared[t]``, and draws ``args[t]`` = index count, first
+    index and base vertex.  A set is made once for the casters of a frame and drawn by each shadow map that sees some of them.
+    """
+
+    plans: tuple[MeshPlan, ...]
+    #: For each template, the index of the list of shared groups it reads.
+    shared: np.ndarray
+    #: ``(n, 3)`` int32: index count, first index and base vertex of each template.
+    args: np.ndarray
+    #: What a device keeps of the set, made for itself, and a weak reference to the frame whose resources the set has been given to keep alive.
+    prepared: Any = None
+    kept_in: Any = None
 
 
 class OcclusionQueries(abc.ABC):

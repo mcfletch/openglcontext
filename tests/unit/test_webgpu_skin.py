@@ -424,7 +424,7 @@ class TestOnTheDevice:
             drawn_image(context)
             scenes.shadows_every_frame(context)
             planned = webgpu_pass(context).prepare(context)
-        posed = [d for layer in planned.layer_draws for d in layer if d.skin is not None]
+        posed = [d for layer in planned.map_draws() for d in layer if d.skin is not None]
         assert posed and len(posed) == len(planned.layer_draws)
         assert all(not d.instanced and d.kind == 'shadow' for d in posed)
         bar = next(d for d in planned.draws if d.skin is not None)

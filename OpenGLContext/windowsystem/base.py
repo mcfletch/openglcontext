@@ -326,17 +326,24 @@ class WindowSystem(abc.ABC):
         # A bounded run (OPENGLCONTEXT_AUTO_EXIT_FRAMES) draws the frames it asks for, the last of which it captures
         frames = max(1, int(context.frameCount), int(getattr(context, '_autoExitFrames', None) or 0))
         drawn = 0
-        while self.running():
-            driven = bool(context.wantsMoreFrames())
-            if drawn >= frames and not driven:
-                break
-            with trace.iteration():
-                if driven:
-                    self.idlePhases(trace)
-                with trace.phase('draw'):
-                    # OnDraw takes and releases the context itself.
-                    context.OnDraw(force=1)
-            drawn += 1
+        # As in mainLoop, a request for a redraw sets the flag and the loop draws: otherwise each ``triggerRedraw(True)`` of an idle phase
+        # (the camera, the animations) draws a frame there and then, before the rest of the frame's idle phases have run.
+        deferred = context.deferRedraw
+        context.deferRedraw = True
+        try:
+            while self.running():
+                driven = bool(context.wantsMoreFrames())
+                if drawn >= frames and not driven:
+                    break
+                with trace.iteration():
+                    if driven:
+                        self.idlePhases(trace)
+                    with trace.phase('draw'):
+                        # OnDraw takes and releases the context itself.
+                        context.OnDraw(force=1)
+                drawn += 1
+        finally:
+            context.deferRedraw = deferred
 
     def loopIteration(self, trace: Optional[LoopTrace] = None) -> bool:
         """One pass of the loop, timed phase by phase; False once it is over.

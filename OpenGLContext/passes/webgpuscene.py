@@ -1393,6 +1393,8 @@ class SceneWalk:
         self._paths: dict = {}
         self._structure: Optional[_Structure] = None
         self._parts: list[_Structure] = []
+        #: The numbers of the parts that hold a node that chooses its children, which are the only ones a frame asks whether they are current.
+        self._choosing: list[int] = []
         self._nodes: tuple = ()
         self._generation = -1
         self._rebuilds = 0
@@ -1417,16 +1419,18 @@ class SceneWalk:
             self._generation = self._watch.generation
             self._rebuilds += 1
             self._parts = _structure_parts(held, self._paths)
+            self._choosing = [number for number, part in enumerate(self._parts) if part.dynamic]
             structure = self._structure = _merge(self._parts)
             self._nodes = held
         else:
-            stale = [number for number, part in enumerate(self._parts) if not part.current()]
+            stale = [number for number in self._choosing if not self._parts[number].current()]
             if stale:
                 self._rebuilds += 1
                 fresh: dict = {}
                 for number in stale:
                     self._parts[number] = _walk_part(held[number], self._paths['root'], self._paths, fresh)
                 self._paths.update(fresh)
+                self._choosing = [number for number, part in enumerate(self._parts) if part.dynamic]
                 structure = self._structure = _merge(self._parts)
         return _resolve(structure)
 
