@@ -11,6 +11,7 @@ the shader is ``v @ M`` here.
 """
 from __future__ import annotations
 
+import itertools
 import weakref
 from collections.abc import Callable, Iterable, Iterator, Sequence, Sized
 from dataclasses import dataclass, field, fields
@@ -1266,6 +1267,8 @@ class _Structure:
     dynamic: list[tuple[Any, tuple]]
     #: The nodes that are bound to the context that draws them (a TimeSensor, a KeySensor), in walk order.
     bindable: list[Any] = field(default_factory=list)
+    #: What :func:`_resolve` made of the candidates and what it read of them to make it: which have a geometry, which lights are on, and the lists.
+    resolved: Optional[tuple[list[bool], list[Any], Walked]] = None
 
     def current(self) -> bool:
         """Whether every node that chooses its children still chooses the ones it had."""
@@ -1330,11 +1333,23 @@ def _structure(nodes: Iterable[Any], paths: dict) -> _Structure:
 
 
 def _resolve(structure: _Structure) -> Walked:
-    """The :class:`Walked` of a frame: the structure's lists, and the shapes and lights as the nodes say they are now."""
+    """The :class:`Walked` of a frame: the structure's lists, and the shapes and lights as the nodes say they are now.
+
+    What the nodes say is which have a geometry and which lights are on, which a frame reads of every candidate in two passes of C calls: the lists made of
+    them are those of the frame before while both are what they were.
+    """
+    candidates = structure.candidates
+    nodes = [node for node, _path, _name in candidates]
+    shown = list(map(bool, map(getattr, nodes, itertools.repeat('geometry'), itertools.repeat(None))))
+    lit = [getattr(node, 'on', False) for node, _path, name in candidates if name == 'lights']
+    held = structure.resolved
+    if held is not None and held[0] == shown and held[1] == lit:
+        template = held[2]
+        return Walked(**{each.name: list(getattr(template, each.name)) for each in fields(Walked)})
     fixed = structure.fixed
     found = Walked(**{each.name: list(getattr(fixed, each.name)) for each in fields(Walked)})
-    for node, path, name in structure.candidates:
-        if getattr(node, 'geometry', None):    # an empty field is NULL, which is false
+    for (node, path, name), has_geometry in zip(candidates, shown, strict=True):
+        if has_geometry:    # an empty field is NULL, which is false
             found.shapes.append((node, path))
             continue
         if name is None:
@@ -1349,6 +1364,7 @@ def _resolve(structure: _Structure) -> Walked:
                 found.projectors.append((node, path))
         elif getattr(node, 'on', False):
             found.lights.append((node, path))
+    structure.resolved = (shown, lit, Walked(**{each.name: list(getattr(found, each.name)) for each in fields(Walked)}))
     return found
 
 
