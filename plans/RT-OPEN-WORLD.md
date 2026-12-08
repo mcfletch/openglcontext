@@ -1,6 +1,6 @@
 # A walkable ray-traced world of tiles
 
-**Status:** planned 2026-12-07 on branch `vk-world`. Phase 1 (this plan and the tile prototype in `OpenGLContext/world/`) is built. The work packages below are the rest.
+**Status:** planned 2026-12-07 on branch `vk-world`. Phase 1 (this plan and the tile prototype in `OpenGLContext/world/`) is built. The work packages below are the rest. The state of the branch, the commands and what to measure first on the 3060 Ti are in [RT-OPEN-WORLD-HANDOFF.md](RT-OPEN-WORLD-HANDOFF.md).
 
 ## Goal
 
