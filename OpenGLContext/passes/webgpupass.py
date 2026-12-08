@@ -3558,7 +3558,13 @@ class WebGPUPass:
             batches.append((mesh, worlds, np.repeat([webgpuskin.scope_joint(d.tail) for d in members], counts),
                             webgpuscene.world_corners(np.repeat(self.posed_boxes([d.skin for d in members]), counts, axis=0), worlds),
                             members[0].skin))
-        batches.extend((each.mesh, each.worlds, each.joints, box, each.skin) for each, box in zip(planned.map_crowd_casters, crowd_boxes, strict=True))
+        # A posed figure that is a crowd of one is a single caster: one draw of a map's set of them records it with the others, where a batch is a draw of its own.
+        lone: list[tuple[_CasterBatch, np.ndarray]] = []
+        for each, box in zip(planned.map_crowd_casters, crowd_boxes, strict=True):
+            if each.skin is not None and each.joints is not None and len(each.worlds) == 1:
+                lone.append((each, box[0]))
+            else:
+                batches.append((each.mesh, each.worlds, each.joints, box, each.skin))
         single_worlds = np.asarray([world for _each, world in placed]).reshape(-1, 4, 4)
         single_boxes = webgpuscene.world_corners(
             np.asarray([webgpustate.raised(d.mesh.corners(), d.reach) if d.reach else d.mesh.corners() if d.skin is None
@@ -3576,6 +3582,15 @@ class WebGPUPass:
             if template is None:
                 template = templates[key] = _shadow_draw(d, b'')
             rows.append((template, key, world, box, d.tail if d.skin is not None or d.clipped or d.waved else b''))
+        for each, box in lone:
+            key = (each.mesh, True, False, False)
+            tail = bytes(webgpucasters.TAIL_BYTES - 4) + struct.pack('<f', float(each.joints[0]))
+            template = templates.get(key)
+            if template is None:
+                posed = _Draw(each.mesh, b'', None, 'none', 'ccw', False, 0.0, kind='mesh')
+                posed.skin = each.skin
+                template = templates[key] = _shadow_draw(posed, b'')
+            rows.append((template, key, each.worlds[0], box, tail))
         return streams, webgpucasters.CasterColumns.of(rows, batches), stream_boxes
 
     def environment(self, context: Any, document: bool, scene_lit: bool, camera: np.ndarray, walked: Any

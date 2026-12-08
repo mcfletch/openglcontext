@@ -423,7 +423,7 @@ class TestOnTheDevice:
             (draw,) = [d for d in webgpu_pass(context).prepare(context).draws if d.skin is not None]
         assert first_joints(draw) == [0.0]
 
-    def test_a_skinned_caster_is_drawn_by_its_own_pipeline_in_every_map(self):
+    def test_a_skinned_caster_is_drawn_alone_by_its_own_pipeline_in_every_map(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
 
         children = scenes.the_shadow_of_a_skinned_bar()
@@ -433,13 +433,10 @@ class TestOnTheDevice:
             planned = webgpu_pass(context).prepare(context)
         posed = [d for layer in planned.map_draws() for d in layer if d.skin is not None]
         assert posed and len(posed) == len(planned.layer_draws)
-        assert all(d.kind == 'shadow' and (d.instances if d.instanced else 1) == 1 for d in posed), 'the one bar, once in each map'
+        assert all(d.kind == 'shadow' and not d.instanced for d in posed), 'the one bar is a single caster of each map'
         bar = next(d for d in planned.draws if d.skin is not None)
         (joint,) = first_joints(bar)
-        for each in posed:
-            # A map's record of a caster ends in its first joint, as an object block does.
-            found = np.frombuffer(each.instance_blocks, dtype=np.float32)[16] if each.instanced else np.frombuffer(each.block[-4:], dtype=np.float32)[0]
-            assert found == joint, 'each map poses the bar from its range'
+        assert all(np.frombuffer(each.block[-4:], dtype=np.float32)[0] == joint for each in posed), 'each map poses the bar from its range'
 
     def test_a_pose_that_leaves_the_rest_boxs_shadow_is_still_cast(self):
         """The caster's box in the shadow maps is the posed bar's, so a bar bent out of its rest box is not culled from a map."""
