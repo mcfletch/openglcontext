@@ -403,7 +403,8 @@ What is in it
   camera path comes within 11 m of the lawn, blades stand on it (``bridgeflora.blades``): tufts of 11 blades, each a tapered strip of two quads and a tip, 10 to 25 cm tall, leaning and curving, with a colour
   at every vertex that runs from a dark foot to a yellower tip with some straw-coloured blades, all taken from the lawn's colour under them; farther from the path the tufts are shorter, their tips take the lawn's colour and
   their blades are one triangle each. A filler of short blades covers the ground within 2.5 m. Blades are opaque and two-sided with ``diffuseTransmission``, so rays meet real triangles, they cast their own shadow and
-  they let the sun through. Beside them are clipped hedges with a leaf-clump surface, and drifts of shrubs (laurel, olive, white and pink hydrangea, lavender): stems that fork, under cards of sprigs of leaves with veins, in five
+  they let the sun through. In the deck's shade (``bridgeplanting.shade_span``) the lawn's colour is lifted to 2.2 times on green and 1.65 on red and blue, easing out over 1.5 m,
+  because grass grown in shade is a deeper green and skylight alone would draw it black. Beside them are clipped hedges with a leaf-clump surface, and drifts of shrubs (laurel, olive, white and pink hydrangea, lavender): stems that fork, under cards of sprigs of leaves with veins, in five
   tints, whose vertex normals bend away from the shrub's centre so that it shades as a rounded mass (``bridgeflora``, ``bridgeplanting``).
 * The buildings that front the street and the canal are built, not textured (``daytown.py``, ``bridgefacade.py``): each wall is the wall itself in strips around
   every opening, with the reveal of the opening, a pane wearing a picture of a room (curtains, a blind, a lamp, shelves), frames, sills and lintels, shutters,
@@ -515,7 +516,9 @@ At 3840 by 2160 drawn from 1920 by 1080 (``temporalAA='taau'``, ``renderScale=0.
 the command (traced shadows, reflections, occlusion, water and bounce light, volumetric fog, bloom), each of the five camera paths played for 450 frames with
 the camera moving at the path's pace along it, in one process that held the card (``flock``). The frame is the time between two
 frames; the last column is the card's time by pass, measured with timestamps around each pass over 30 frames spread along the path, which
-serialise the passes, in milliseconds, medians.
+serialise the passes, in milliseconds, medians. The card and the processor were shared with other work during these runs (a load average of 5 to 10),
+which lengthens every frame time: the figures are a ceiling, and the second table sets each path beside the earlier scene of boxes
+measured in the same interval on the same engine.
 
 .. list-table::
    :widths: auto
@@ -529,66 +532,66 @@ serialise the passes, in milliseconds, medians.
      - Passes' sum (ms)
    * - ``underpass``
      - all
-     - 24.8
-     - 40.3
-     - 41.4
-     - 24.3
+     - 34.8
+     - 28.7
+     - 49.9
+     - 31.1
    * - ``underpass``
      - no bounce light
-     - 17.4
-     - 57.3
-     - 27.5
-     - 16.5
+     - 25.6
+     - 39.0
+     - 32.3
+     - 20.9
    * - ``quay``
      - all
-     - 32.8
-     - 30.5
-     - 45.1
-     - 29.0
+     - 44.5
+     - 22.5
+     - 56.6
+     - 35.4
    * - ``quay``
      - no bounce light
-     - 26.6
-     - 37.6
-     - 39.4
-     - 22.0
-   * - ``rise``
-     - all
-     - 25.8
-     - 38.8
-     - 41.5
-     - 24.8
-   * - ``rise``
-     - no bounce light
-     - 20.1
-     - 49.8
-     - 29.0
-     - 16.2
-   * - ``canal``
-     - all
-     - 33.2
-     - 30.1
-     - 46.3
-     - 29.8
-   * - ``canal``
-     - no bounce light
-     - 26.5
-     - 37.7
-     - 39.3
-     - 22.1
-   * - ``lawn``
-     - all
-     - 30.2
-     - 33.1
-     - 43.5
-     - 25.2
-   * - ``lawn``
-     - no bounce light
-     - 24.1
-     - 41.5
      - 33.7
-     - 17.3
+     - 29.7
+     - 45.6
+     - 25.8
+   * - ``rise``
+     - all
+     - 35.6
+     - 28.1
+     - 49.6
+     - 26.7
+   * - ``rise``
+     - no bounce light
+     - 27.3
+     - 36.6
+     - 35.7
+     - 18.9
+   * - ``canal``
+     - all
+     - 46.2
+     - 21.6
+     - 56.0
+     - 37.7
+   * - ``canal``
+     - no bounce light
+     - 34.2
+     - 29.2
+     - 49.1
+     - 28.8
+   * - ``lawn``
+     - all
+     - 40.2
+     - 24.9
+     - 56.1
+     - 30.5
+   * - ``lawn``
+     - no bounce light
+     - 28.5
+     - 35.1
+     - 35.9
+     - 21.3
 
-The same paths drawn by the first version of ``oglc-bridge`` (a scene of boxes with flat textures, with the same lights and options), measured in the same interval:
+The same paths drawn by the earlier scene of boxes with flat textures (the same lights and options), measured in the same interval:
 
 .. list-table::
    :widths: auto
@@ -600,45 +603,44 @@ The same paths drawn by the first version of ``oglc-bridge`` (a scene of boxes w
      - ``rise``
      - ``canal``
      - ``lawn``
-   * - the scene of the first version of ``oglc-bridge``, all features
-     - 22.4
-     - 27.2
-     - 24.1
-     - 28.8
-     - 25.7
    * - this scene, all features
-     - 24.8
-     - 32.8
-     - 25.8
-     - 33.2
-     - 30.2
-   * - the first version, no bounce light
-     - 16.2
-     - 22.4
-     - 17.3
-     - 22.8
-     - 19.3
+     - 34.8
+     - 44.5
+     - 35.6
+     - 46.2
+     - 40.2
+   * - the earlier scene of boxes, all features
+     - 33.3
+     - 34.9
+     - 30.8
+     - 35.6
+     - 32.1
    * - this scene, no bounce light
-     - 17.4
-     - 26.6
-     - 20.1
-     - 26.5
-     - 24.1
+     - 25.6
+     - 33.7
+     - 27.3
+     - 34.2
+     - 28.5
+   * - the earlier scene of boxes, no bounce light
+     - 26.1
+     - 28.1
+     - 24.7
+     - 29.8
+     - 26.3
 
-The scene is 2 to 6 ms (14 per cent on average) slower than the first version's with every feature on and 1 to 4 ms with the bounce light off,
-and none of the paths reaches 60 frames a second at this size or a 99th percentile of 33 ms. The bounce light costs 6 to 7 ms of the frame in both scenes. The card's
-passes that grow with the scene's content are the bounce light's rays (1.4 to 2.1 ms), the traced reflections (0.5 to 1.4 ms), the lit surfaces (0.5 to 1.1 ms) and, where the canal
-fills the lower third of the frame (``quay``, ``canal``), the traced water (1.7 to 2.0 ms), whose reflections meet a richer scene and whose surface carries the films.
+The scene's frame is 1.5 to 10.6 ms longer than the earlier scene's with the bounce light on and 0.5 less to 5.6 ms longer with it off, and none of the paths reaches 60 frames a second
+at this size. The card's passes sum to 1 to 8 ms more with the bounce light on (the longest on ``quay`` and ``canal``) and 0 to 5 ms more with it off. Where the extra goes, in the
+card's time by pass on ``quay`` and ``canal`` with the bounce light on, the boxes' scene then this one: the traced water 6.7 to 10.8 ms and 8.7 to 11.9 ms (the canal fills the lower third of the frame there, and the surface carries
+the body colour and the films), the bounce light's rays 5.4 to 7.2 ms and 5.6 to 7.4 ms, the lit surfaces 3.0 to 3.8 ms and 2.8 to 3.8 ms and the traced reflections 2.0 to 2.4 ms and 2.2 to 3.0 ms.
+The shrubs, hedges and blades (``flora``) are 2 to 6 ms of the card's time, following the number of blades in view (about 175,000 triangles of shrubs and hedges
+in 280 shapes, and blades within 11 m of a camera path). Rays that hit a blade or a leaf alpha test the leaf cards (:ref:`vulkan-foliage-rays`), so the bounce light and the reflections cost more
+with the planting present than without it. ``facades`` (the built walls of the front rows, about 440,000 triangles in 470 shapes), ``dress`` (girders, trays, decals, steps, boats, a barge
+and rafts) and ``films`` (the water's oil, litter and foam) are left out with ``--omit facades``, ``--omit dress`` and ``--omit films``; the runs that left them out fell in load averages of 11 to 19 and
+their differences from a complete run are inside the noise of the frame time, so no figure is given for them. The films are cut early where a pixel is wider than their pattern and where they are absent,
+and the ``films`` runs and ``--omit`` show where the traced water's time goes on a quieter machine.
 
-The shapes that were added, each left out with ``--omit``, change the card's time by about this much, as the median of the passes' sum on the paths where the runs stayed steady
-(``underpass``, ``rise``, ``lawn``): ``flora`` (shrubs, hedges and tufts; 175,000 triangles in 280 shapes) 0 to 4 ms, following the number of tufts in view; ``dress`` (girders, trays, decals,
-steps, boats, a barge and rafts) 2 to 3 ms; ``facades`` (the built walls of the front rows, about 440,000 triangles in 470 shapes) 2 to 3 ms; and ``films`` (the water's oil, litter and foam)
-0.3 to 0.5 ms of the water pass where the canal is small in the frame and 2.8 ms where it fills a third of it. Other processes shared the card and the processor in these runs
-(a load average of 11 to 17), which moves the frame time of a run by 10 to 25 ms and the card's by 1 to 3 ms, so the frame means above are from a run in a quiet interval (a load average under 2)
-and the per-shape figures are the card's, to within 2 ms.
-
-The levers that cost the least in how the scene looks are the number of tufts (within 11 m of a camera path, two crossed cards each), the share of facades built with frames, sills, shutters
-and balconies (``DayTown.near``) and the cell the shapes are merged within (``Flora.cell``). On the shortest paths the frame is 3 to 6 ms longer than the card's passes, so the processor binds it.
+The levers that cost the least in how the scene looks are the number of blades (``bridgeplanting.plant`` places them within 11 m of a camera path, with ``near`` and ``far`` spacing), the share of facades built with frames, sills,
+shutters and balconies (``DayTown.near``) and the cell the shapes are merged within (``Flora.cell``). On the shortest paths the frame is within 1 ms of the processor's time, so the processor binds it.
 
 Limits
 ------
