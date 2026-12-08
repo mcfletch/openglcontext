@@ -212,6 +212,42 @@ what ``gpu_ms`` holds that no listed pass does (``unattributed``): the gaps betw
 The plan counts 3.87 million invocations for the lit pass in a frame of 2.07 million pixels, a rate of 1.87, before the pass held the prepass depth read-only. It counts 1.95 million after, a rate of 0.94.
 A rate above 1 is overdraw. ``encode_lit_gbuffer`` has a count because ``GPU_PROFILE_DETAIL`` names it. The test of the example (``tests/unit/test_guide_performance.py``) runs it on a small report with these numbers.
 
+.. _guide-performance-hero:
+
+A profile made for this guide
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The two reports below were made with ``scripts/gpu_pass_profile.py`` on 2026-12-08, on a Radeon 8060S through Mesa, at 3840 by 2160 drawn from 1920 by 1080
+(``OPENGLCONTEXT_TAA=taau``, ``OPENGLCONTEXT_RENDER_SCALE=0.5``) with the ray shadows, reflections and occlusion on, over the looping camera path ``hero``, 12 seconds
+after 12 seconds of settling, each pass's time being the mean over the frames that drew the view. The second adds ``--gi``, the traced bounce light. The reports are
+``docs/guide/profiles/hero-off.json`` and ``hero-gi.json``. The camera moves along the path, so a pass's time is a mean over positions, and the two runs are not a paired
+comparison: the lit pass takes 7.6 ms in one and 6.1 ms in the other because the frames each measured were at different places on the path. The figures also differ from
+the plan's above, which are medians of three runs. The first report has 344 frames at 26.8 ms of GPU time and the second 304 frames at 27.4 ms.
+
+.. code-block:: console
+
+   $ python docs/guide/examples/performance_profile.py docs/guide/profiles/hero-off.json --top 8 | head -10
+   frame 26.83 ms of GPU time over 344 frames
+     7.611 ms  28.4%  28.4%  webgpupass.encode_lit_gbuffer | (none) 1920x1080 rgba16float +6 load d
+     4.276 ms  15.9%  44.3%  webgpuscreenpass.run | :trace_fragment z- vs=screen_vertex 960x540 rgba16float +0 clear
+     3.184 ms  11.9%  56.2%  webgpuscreenpass.run | :sample_fragment z- vs=screen_vertex 960x540 rgba16float +1 clear
+     2.065 ms   7.7%  63.9%  webgpuscreenpass.run | :resolve_fragment z- vs=screen_vertex 960x540 rgba16float +0 clear
+     1.399 ms   5.2%  69.1%  webgpulightselect.run | compute +0 clear
+     1.195 ms   4.5%  73.5%  webgputemporal.resolve | :resolve_fragment z- vs=resolve_vertex 3840x2160 rgba16float +0 clear
+     1.079 ms   4.0%  77.6%  webgpuscreenpass.run | :apply_fragment z- vs=screen_vertex 1920x1080 rgba16float +0 clear
+     0.822 ms   3.1%  80.6%  webgpuscreenpass.run | :trace_fragment z- vs=screen_vertex 960x540 rgba8unorm +0 clear
+     0.471 ms   1.8%  between the passes and in the passes left out
+
+A profile names a pass by its recording function and its first pipeline, so passes of different modules share a name. The size and format tell them apart: the
+``rgba16float`` trace at 960 by 540 is the reflections' (the bounce light's is the same size and format, which is why the report with ``--gi`` lists two of them,
+6.5 ms together), the ``rgba8unorm`` trace is the occlusion's, the ``960x540 +1`` pass is the sampled shadows, and the two ``resolve`` passes are the reflections' filter
+and the occlusion's. With the bounce light on, the same report lists four resolves (2.0 ms): the reflections', the occlusion's and the bounce light's two strides.
+The cache's passes are small: the cache 0.89 ms, its lights 0.16 ms and its links 0.005 ms, the last because it runs only while the window or the scene changes.
+
+The lit pass is the largest pass in both reports (7.6 and 6.1 ms, 28 and 22 per cent), and the screen-space and ray passes are most of the rest. The second report
+lists 31 distinct pass names and 59.5 recorded passes a frame on average, which counts the shadow-map passes of the posed figures and the nine reduce passes of the
+depth pyramid; :doc:`simplifications` weighs a pass's recording cost beside its GPU time for that reason.
+
 .. _guide-performance-cpu:
 
 Recording cost
@@ -557,9 +593,9 @@ The size column is ``render`` (the size the frame is drawn at), ``half`` (half t
      - whether each face of each probe sees the probe next to it
    * - ``ray-gi.cache-lights``
      - cache
-     - colour
+     - index
      - traced bounce light
-     - the lights each cell of the cache counts
+     - for each cell of the cache, the indices in the frame's lights of the four that count most there, the strongest first, and -1 where fewer
    * - ``fog.corrected``
      - render
      - colour
@@ -615,6 +651,9 @@ The ``view`` column says how ``picture`` draws a texel. The legend returned with
    * - ``vector``
      - The first three channels times 0.5 plus 0.5, so a unit vector component of -1 to 1 is drawn 0 to 1.
      - ``view-space unit vector: red is +x (right), green is +y (up), blue is +z (toward the eye); alpha is not drawn``.
+   * - ``index``
+     - The first channel as an index into a list: each index has a colour found by stepping the hue by the golden ratio, and -1 is black.
+     - ``the strongest light of each cell as a colour, one colour for each index in the frame's lights; black is a cell with no light``.
    * - ``surface``
      - Roughness, metallic and surface class over 8 as red, green and blue.
      - ``red is roughness, green is metallic, blue is surface class / 8 (0 no surface, 1 a lit surface, 5 a mirror)``.
