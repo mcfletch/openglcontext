@@ -815,6 +815,8 @@ class _Static:
         self.device = device
         self.kind = kind
         self.token = next(_Static._TOKENS)
+        #: The points of the shape's bounding volume as the shadow plan reads them (``webgpushadow.entry_arrays``): None until asked, False where it offers none.
+        self.caster_points: Any = None
         self.mesh: Optional[_Mesh] = None
         self.tail = b''
         self.resources: Optional[_Resources] = None
@@ -3358,9 +3360,8 @@ class WebGPUPass:
             records = [(None, None, entry.world, entry.static.volume, None, None)
                        for entry in stored if not entry.dynamic and entry.static.casts and entry.static.volume is not None]
             held = self._stored_arrays = (token, webgpushadow.caster_arrays(records))
-        moving = [(None, None, entry.world, webgpushadow.points_of(entry.static, entry.static.volume), None, None)
-                  for entry in stored if entry.dynamic and entry.static.casts and entry.static.volume is not None]
-        return webgpushadow.join_arrays(held[1], webgpushadow.caster_arrays(moving) if moving else None)
+        moving = [entry for entry in stored if entry.dynamic and entry.static.casts and entry.static.volume is not None]
+        return webgpushadow.join_arrays(held[1], webgpushadow.entry_arrays(moving) if moving else None)
 
     def shadow_cascades(self, context: Any) -> int:
         """The cascades of a directional light this frame: the definition's ``shadowCascades`` where it names a count, else the frame rate's (:class:`~OpenGLContext.passes.shadowcascades.CascadeCount`).
