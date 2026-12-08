@@ -121,7 +121,8 @@ class PoseSchedule:
     """Which figures are due for a pose in a frame, from the rate each asks for.
 
     A figure at a rate is due that many times a second.  A figure that is live in the first frame it is asked about begins at a phase
-    drawn from the seeded stream ``stream``, and one that was frozen and is not now begins at once, so figures at one rate do not all pose in one frame.  With a
+    drawn from the seeded stream ``stream``, and one that was frozen and is not now begins at once, so figures at one rate do not all pose in one frame.  A figure
+    a long frame has left behind is due again a quarter of a period to a period on, by its phase, so a long frame does not bring the figures into step.  With a
     ``budget`` a frame poses at most that many figures: those nearest the eye among the due, and each figure that is left out is
     nearer to being chosen in every frame after.
     """
@@ -179,5 +180,7 @@ class PoseSchedule:
             self._owed[:] = 0.0
         stepped = due & (rates > 0.0)
         period = 1.0 / np.where(rates > 0.0, rates, 1.0)
-        self._next = np.where(stepped, np.maximum(self._next + period, clock + 0.5 * period), self._next)
+        # A figure that a long frame left behind is due again between a quarter of a period and a period on, at its own phase of that, so that
+        # the figures a long frame left behind are not all due in the one frame after it, and in every frame that is a period after that one.
+        self._next = np.where(stepped, np.maximum(self._next + period, clock + (0.25 + 0.75 * self._phase) * period), self._next)
         return np.asarray(due)

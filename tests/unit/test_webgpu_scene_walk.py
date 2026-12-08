@@ -98,6 +98,39 @@ class TestTheWalkIsKept:
         check_scaling(prepare, n=10, most=1.0, measure='count')
 
 
+class TestAChoiceWalksOnlyWhatHoldsIt:
+    def test_a_level_changing_visits_the_nodes_of_its_own_top_level_node_and_no_others(self, visits):
+        chain = LOD(level=[basenodes.Group(children=[_box()]), basenodes.Group(children=[_box(), _box()])], range=[10.0])
+        nodes = [*_figures(20), chain]
+        walk = webgpuscene.SceneWalk()
+        walk.walked(nodes)
+        visits[0] = 0
+        chain.show(1)
+        walked = walk.walked(nodes)
+        assert 0 < visits[0] <= 6
+        fresh = webgpuscene.walk(nodes)
+        assert len(_shapes(walked)) == 22 and _shapes(walked) == _shapes(fresh)
+        assert all(len(a[1]) == len(b[1]) and all(x is y for x, y in zip(a[1], b[1], strict=True)) for a, b in zip(walked.shapes, fresh.shapes, strict=True))
+        visits[0] = 0
+        walk.walked(nodes)
+        assert visits[0] == 0
+
+    def test_the_walk_after_several_choices_is_the_walk_made_afresh(self):
+        switches = [basenodes.Switch(choice=[_box(), _box(), basenodes.Group(children=[_box(), basenodes.PointLight(location=(0, 1, 0))])], whichChoice=0)
+                    for _ in range(6)]
+        chains = [LOD(level=[_box(), _box()], range=[10.0]) for _ in range(6)]
+        nodes = [*_figures(4), *switches, *chains]
+        walk = webgpuscene.SceneWalk()
+        walk.walked(nodes)
+        for step in range(12):
+            switches[step % 6].whichChoice = (step % 3)
+            chains[(step * 5) % 6].show(step % 2)
+            walked, fresh = walk.walked(nodes), webgpuscene.walk(nodes)
+            assert [n for n, _p in walked.shapes] == [n for n, _p in fresh.shapes]
+            assert [n for n, _p in walked.lights] == [n for n, _p in fresh.lights]
+            assert [p[-1] for p in walked.levelled] == [p[-1] for p in fresh.levelled]
+
+
 class TestTheWalkFollowsTheScene:
     def test_every_edit_that_changes_the_walk_changes_the_answer(self):
         box = _box()

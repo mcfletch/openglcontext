@@ -15,8 +15,8 @@ from OpenGLContext.bin.showcase import bridgeplan
 from OpenGLContext.scenegraph import surfaces
 from OpenGLContext.scenegraph.surfaces import Geometry
 
-__all__ = ['BEARING_HEIGHT', 'JOINT_WIDTH', 'PierBent', 'deck_outline', 'down_pipe', 'expansion_joint', 'guard_rail', 'in_deck_shadow', 'pier_bent',
-           'prism_along_z']
+__all__ = ['BEARING_HEIGHT', 'JOINT_WIDTH', 'PierBent', 'Underside', 'cable_tray', 'deck_outline', 'down_pipe', 'expansion_joint', 'guard_rail', 'in_deck_shadow',
+           'pier_bent', 'prism_along_z', 'underside']
 
 #: The height of an elastomeric bearing pad between a cap beam and the deck.
 BEARING_HEIGHT = 0.14
@@ -165,3 +165,86 @@ def expansion_joint(x0: float, x1: float, y: float, z: float) -> Geometry:
 def down_pipe(x: float, y0: float, y1: float, z: float, radius: float = 0.08, sides: int = 10) -> Geometry:
     """A vertical pipe at ``(x, z)`` from height ``y0`` to ``y1``."""
     return surfaces.moved(surfaces.cylinder(radius, y1 - y0, sides, repeat=0.5), (x, 0.5 * (y0 + y1), z))
+
+
+#: The girders under a carriageway: how many, how wide and how deep, in metres.
+GIRDERS, GIRDER_WIDTH, GIRDER_DEPTH = 3, 0.5, 0.62
+#: The cross beams between the girders: their spacing along z, their width along z and their depth.
+DIAPHRAGM_SPACING, DIAPHRAGM_WIDTH, DIAPHRAGM_DEPTH = 7.5, 0.32, 0.42
+
+
+@dataclass
+class Underside:
+    """What hangs under the deck of one carriageway: ``girders`` along z, ``diaphragms`` across between them, the ``trays`` that carry cable
+    along a girder with their ``cables``, and ``lamps`` (a cage over a bulkhead light) hung from the trays."""
+
+    girders: list[Geometry]
+    diaphragms: list[Geometry]
+    trays: list[Geometry]
+    cables: list[Geometry]
+    lamps: list[Geometry]
+    cages: list[Geometry]
+
+
+def cable_tray(x: float, y: float, z0: float, z1: float, width: float = 0.3, lip: float = 0.05) -> list[Geometry]:
+    """A steel cable tray along z from ``z0`` to ``z1`` centred on ``x`` with its floor at ``y``: a flat bed and two lips, as boxes."""
+    length = z1 - z0
+    zc = 0.5 * (z0 + z1)
+    bed = surfaces.moved(surfaces.block((width, 0.025, length), repeat=1.0), (x, y, zc))
+    sides = [surfaces.moved(surfaces.block((0.025, lip, length), repeat=1.0), (x + side * 0.5 * width, y + 0.5 * lip, zc)) for side in (-1.0, 1.0)]
+    return [bed, *sides]
+
+
+def underside(plan: bridgeplan.Viaduct, x0: float, x1: float, z0: float, z1: float, *, lamp_spacing: float = 9.0) -> Underside:
+    """The underside of the carriageway from ``x0`` to ``x1`` between ``z0`` and ``z1``, under its flat soffit: three girders along z, cross beams
+    between them every :data:`DIAPHRAGM_SPACING` metres, a cable tray beside the middle girder with a bundle of cables in it, and a caged lamp every
+    ``lamp_spacing`` metres.  The cross beams and lamps keep clear of the cap beams at the plan's bents."""
+    soffit = plan.soffit
+    flat = (x0 + plan.wing, x1 - plan.wing)
+    span = flat[1] - flat[0]
+    xs = [flat[0] + span * (k + 0.5) / GIRDERS for k in range(GIRDERS)]
+    length = z1 - z0
+    zc = 0.5 * (z0 + z1)
+    girders = [surfaces.moved(surfaces.block((GIRDER_WIDTH, GIRDER_DEPTH, length), repeat=2.0), (x, soffit - 0.5 * GIRDER_DEPTH, zc)) for x in xs]
+    diaphragms: list[Geometry] = []
+    z = z0 + DIAPHRAGM_SPACING * 0.5
+    while z < z1 - 1.0:
+        if all(abs(z - bent) > 2.0 for bent in plan.bents):
+            for left, right in zip(xs, xs[1:]):
+                width = right - left - GIRDER_WIDTH
+                diaphragms.append(surfaces.moved(surfaces.block((width, DIAPHRAGM_DEPTH, DIAPHRAGM_WIDTH), repeat=2.0),
+                                                 (0.5 * (left + right), soffit - 0.5 * DIAPHRAGM_DEPTH, z)))
+        z += DIAPHRAGM_SPACING
+    tray_x = xs[1] + 0.5 * GIRDER_WIDTH + 0.3
+    tray_y = soffit - 0.3
+    trays: list[Geometry] = []
+    cables: list[Geometry] = []
+    lamps: list[Geometry] = []
+    cages: list[Geometry] = []
+    for a, b in _runs(z0, z1, plan.bents, 1.2):
+        trays += cable_tray(tray_x, tray_y, a, b)
+        for k, dx in enumerate((-0.07, 0.0, 0.07)):
+            cables.append(_along_z(surfaces.cylinder(0.022, b - a, 8, repeat=0.2), (tray_x + dx, tray_y + 0.04 + 0.02 * (k % 2), 0.5 * (a + b))))
+        # brackets that hang the tray from the soffit, every 2.4 m
+        for zb in np.arange(a + 0.6, b - 0.3, 2.4):
+            for side in (-1.0, 1.0):
+                trays.append(surfaces.moved(surfaces.block((0.02, 0.3, 0.04)), (tray_x + side * 0.15, soffit - 0.15, float(zb))))
+    z = z0 + lamp_spacing * 0.5
+    while z < z1:
+        if all(abs(z - bent) > 2.5 for bent in plan.bents):
+            lamps.append(surfaces.moved(surfaces.block((0.34, 0.12, 0.2)), (tray_x + 0.5, soffit - 0.06, z)))
+            cages.append(surfaces.moved(surfaces.block((0.4, 0.16, 0.26)), (tray_x + 0.5, soffit - 0.08, z)))
+        z += lamp_spacing
+    return Underside(girders, diaphragms, trays, cables, lamps, cages)
+
+
+def _runs(z0: float, z1: float, bents: Sequence[float], clear: float) -> list[tuple[float, float]]:
+    """The stretches of ``z0`` to ``z1`` between the cap beams at ``bents``, each ``clear`` metres short of a beam."""
+    marks = sorted(bent for bent in bents if z0 < bent < z1)
+    edges = [z0 + 0.3] + [m for bent in marks for m in (bent - CAP_DEPTH / 2.0 - clear, bent + CAP_DEPTH / 2.0 + clear)] + [z1 - 0.3]
+    return [(a, b) for a, b in zip(edges[0::2], edges[1::2]) if b - a > 1.0]
+
+
+def _along_z(geometry: Geometry, at: Sequence[float]) -> Geometry:
+    """An upright cylinder laid along z, centred on ``at``."""
+    return surfaces.placed(geometry, tuple(float(v) for v in at), (1.0, 0.0, 0.0, 1.5707963267948966))

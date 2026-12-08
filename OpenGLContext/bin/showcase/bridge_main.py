@@ -6,7 +6,7 @@ from typing import Any, Optional
 __all__ = ['PATHS', 'arguments', 'definition_fields', 'main']
 
 #: The camera paths, by the key that plays each.
-PATHS: dict[str, str] = {'1': 'underpass', '2': 'quay', '3': 'rise'}
+PATHS: dict[str, str] = {'1': 'underpass', '2': 'quay', '3': 'rise', '4': 'canal', '5': 'lawn'}
 
 
 def build_parser() -> Any:
@@ -34,7 +34,7 @@ def build_parser() -> Any:
     parser.add_argument('--fog-density', type=float, default=1.0, help="a scale on the haze's extinction")
     parser.add_argument('--exposure', type=float, default=0.7, help='the exposure the frame is tone mapped at')
     parser.add_argument('--time', type=int, choices=range(len(TIMES)), default=0, help='the time of day to start at: ' + ', '.join('%d %s' % (k, n) for k, (n, _) in enumerate(TIMES)))
-    parser.add_argument('--omit', default='', metavar='PARTS', help='leave out parts of the scene, to measure them: a comma list of people, skyline, palms, highway')
+    parser.add_argument('--omit', default='', metavar='PARTS', help='leave out parts of the scene, to measure them: a comma list of people, skyline, palms, highway, flora, dress, facades, films')
     parser.add_argument('--no-traffic', action='store_true', help='leave out the cars and bicycles that move')
     apioption.add_api_argument(parser)
     return parser

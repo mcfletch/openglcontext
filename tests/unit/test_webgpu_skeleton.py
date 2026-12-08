@@ -89,6 +89,32 @@ class TestComposingSkeletonsOnTheDevice:
         assert checked >= 57 * 4
         assert worst < 1e-5
 
+    def test_the_poses_are_submitted_outside_the_frames_in_flight(self, tmp_path):
+        models = models_of(skinned_bar_glb(), tmp_path, 3)
+        crowd = Crowd()
+        for index, model in enumerate(models):
+            model.play(sorted(model.clips)[0])
+            model.mixer.layers[0].tracks[0].time = 0.17 * index
+            crowd.add(model)
+        with scene_context(scene_of(models), size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            device = context.windowsystem.device
+            submit = device.submit
+            counted = []
+
+            def spy(frame, **named):
+                counted.append(named.get('counted', True))
+                return submit(frame, **named)
+
+            device.submit = spy
+            try:
+                for _ in range(3):
+                    crowd.update(1 / 60.0, mode=context)
+            finally:
+                del device.submit
+            assert counted, 'the crowd made no submission'
+            assert not any(counted), 'a pose is compute work for the frame that draws it, and holds no place among the frames in flight'
+
     def test_a_shallow_rig_agrees_too(self, tmp_path):
         worst, checked = self.drive(skinned_bar_glb(), tmp_path)
         assert checked > 0

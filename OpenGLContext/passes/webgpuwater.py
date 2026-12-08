@@ -38,7 +38,7 @@ from OpenGLContext.render.state import PipelineState
 from OpenGLContext.scenegraph.water import medium as water_medium
 from OpenGLContext.scenegraph.water.surface import WATER_IOR, WATER_ROUGHNESS
 
-__all__ = ['DEPTH_FORMAT', 'FOAM_DEPTH', 'FOAM_SCALE', 'FOAM_STRENGTH', 'SCATTER', 'SHEET_BYTES', 'Sheet', 'TracedWater', 'eligible',
+__all__ = ['CLEAR_ABSORPTION', 'DEPTH_FORMAT', 'FOAM_DEPTH', 'FOAM_SCALE', 'FOAM_STRENGTH', 'SCATTER', 'SHEET_BYTES', 'Sheet', 'TracedWater', 'eligible',
            'sheet_of', 'supported']
 
 #: What the previous frame's depth is kept as: its rows run from the bottom, as the reflection pyramid's do.
@@ -48,10 +48,12 @@ DEPTH_FORMAT = TextureFormat.R32_FLOAT
 FOAM_DEPTH = 0.3
 FOAM_SCALE = 0.4
 FOAM_STRENGTH = 0.8
+#: The multiple of the medium's attenuation each of red, green and blue suffers in clear water.
+CLEAR_ABSORPTION = (1.0, 0.55, 0.4)
 #: The medium's own light as a multiple of the light that arrives at the surface.
 SCATTER = 3.0
-#: The bytes of one sheet's block, the shader's ``WaterDraw``: two matrices, seven vectors and the world to the sheet's own space.
-SHEET_BYTES = 2 * 64 + 7 * 16 + 64
+#: The bytes of one sheet's block, the shader's ``WaterDraw``: two matrices, nine vectors and the world to the sheet's own space.
+SHEET_BYTES = 2 * 64 + 9 * 16 + 64
 
 _OBJECT_ROUGHNESS = 2 * 64 + 2 * 16 + 4
 _OBJECT_SCOPE = 2 * 64 + 4 * 16
@@ -82,18 +84,26 @@ def sheet_of(draw: Any, medium: Optional[Any] = None) -> Sheet:
 
     Its matrices and the roughness and light scope of its material are those of the draw's object block; the wave is its geometry's at
     its ``wave_time``; the medium (``water`` of :data:`~OpenGLContext.scenegraph.water.medium.MEDIA` where None) gives the colour that
-    deep water takes and the distance it takes it over.
+    deep water takes and the distance it takes it over, unless the style has a ``bodyVisibility``, which replaces the medium's visibility
+    and the style's ``bodyColor`` its colour.  The style's ``bodyAbsorption`` and its films (``oil``, ``litter``, ``scum``) are the last two rows.
     """
     wave = webgpustate.wave_rows(draw.wave)
     assert wave is not None
     held = medium if medium is not None else water_medium.MEDIA[water_medium.WATER]
+    style = draw.wave.waveStyle
     rough = struct.unpack_from('<f', draw.block, _OBJECT_ROUGHNESS)[0] if len(draw.block) > _OBJECT_ROUGHNESS + 4 else WATER_ROUGHNESS
     scope = struct.unpack_from('<f', draw.block, _OBJECT_SCOPE)[0] if len(draw.block) > _OBJECT_SCOPE + 4 else 0.0
-    rows = np.zeros((7, 4), np.float32)
+    rows = np.zeros((9, 4), np.float32)
     rows[0:4] = wave
-    rows[4] = (*(float(each) for each in held.color), float(held.visibility))
+    body_visibility = float(getattr(style, 'bodyVisibility', 0.0))
+    if body_visibility > 0.0:
+        rows[4] = (*(float(each) for each in style.bodyColor), body_visibility)
+    else:
+        rows[4] = (*(float(each) for each in held.color), float(held.visibility))
     rows[5] = (WATER_IOR, rough, FOAM_DEPTH, scope)
-    rows[6] = (FOAM_SCALE, FOAM_STRENGTH, SCATTER, float(getattr(draw.wave.waveStyle, 'caustics', 0.0)))
+    rows[6] = (FOAM_SCALE, FOAM_STRENGTH, SCATTER, float(getattr(style, 'caustics', 0.0)))
+    rows[7] = (*(float(each) for each in getattr(style, 'bodyAbsorption', CLEAR_ABSORPTION)), 0.0)
+    rows[8] = (float(getattr(style, 'oil', 0.0)), float(getattr(style, 'litter', 0.0)), float(getattr(style, 'scum', 0.0)), 0.0)
     world = np.asarray(draw.world if draw.world is not None else _IDENTITY, dtype=np.float64)
     return Sheet(draw.mesh, draw.cull, draw.front_face,
                  draw.block[:2 * 64] + rows.tobytes() + webgpuscene.matrix_bytes(np.linalg.inv(world)))

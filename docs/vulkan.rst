@@ -126,6 +126,10 @@ Layer nodes receive no shadows on this renderer.
 * Cut-out (alpha-masked) surfaces cast the shadow of the pixels their texture keeps (:ref:`vulkan-foliage-rays`).
 * A shape with ``shadowOnly`` (:ref:`OGLC_shadowOnly <shadowonly>`) casts into the shadow maps and the shadow rays. It is not drawn in
   the frame, the G-buffer or a pick, and reflection and occlusion rays do not hit it.
+* A shape with ``visibleToRays`` false is not in the ray scene: no ray meets it, and its shadow comes from the shadow maps where it
+  casts one. The shapes of a ``RayProxy`` are in the ray scene and not in the frame, the shadow maps or the bounds of the scene, and they cast
+  traced shadows as they would drawn. The two stand a coarse, unchanging model in the ray scene for shapes drawn at levels of detail
+  that change with the camera (:ref:`lod-rays`).
 
 On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
 camera, with maps and traced: four shapes and a floor 1.7 and 0.6, 2,000
@@ -825,7 +829,8 @@ With ``rayTracedWater`` on (``Context(api='vulkan', rayTracedWater=True)``, or `
 ray queries and a table of 1,024 textures, a frame shades each sheet of :doc:`water <water>` once the opaque surfaces are lit, from the lit
 picture under it, a ray along its reflection and the frame's lights (:ref:`water-traced`). The sheet is not blended and is no planar
 mirror, so a frame draws no mirror view for it. Its waves are the spectrum of :ref:`water-wave-field`: the swell in the vertex stage, the ripple per pixel, foam on
-pinched crests, and caustics from the waves' curvature. Elsewhere the sheet is drawn as with the option off, and the log says why once.
+pinched crests, and caustics from the waves' curvature. A style can give its sheet its own body of water (:ref:`water-body`) and films of oil, litter and
+foam on the surface (:ref:`water-films`). Elsewhere the sheet is drawn as with the option off, and the log says why once.
 
 At 3840 by 2160 drawn from 1920 by 1080 on a Radeon 8060S, a canal of a sheet 120 m by 12 m adds about 1.2 to 1.8 ms to a frame of 10.9 ms
 (:ref:`water-traced`). The sheet walks the lights of its tile, as the lit surfaces do, so a scene of hundreds of lights costs a sheet the
@@ -1342,7 +1347,9 @@ Using the device and the tracer directly
 engine's :py:class:`~OpenGLContext.render.device.Device` interface: buffers,
 textures, samplers, render and compute pipelines, bind groups, frames,
 readback, GPU timers and surfaces. ``submit`` does not wait: up to two frames
-run while the next is recorded. Its programs are SPIR-V, WGSL, or Vulkan GLSL
+run while the next is recorded. ``submit(frame, counted=False)`` leaves a submission out of that
+count, for compute poses and uploads that are not a picture: it takes no place among the frames in
+flight, and the host does not wait for the previous picture because of it. Its programs are SPIR-V, WGSL, or Vulkan GLSL
 (``layout(set = group, binding = slot)``, separate textures and samplers).
 Clip space is y up with depth 0 to 1.
 

@@ -8,6 +8,7 @@ from OpenGLContext.bin.showcase import main as showcase_main
 from OpenGLContext.bin.showcase import skyline, textures
 from OpenGLContext.bin.showcase.scene import TIMES, Showcase
 from OpenGLContext.contextdefinition import ContextDefinition
+from OpenGLContext.scenegraph import lod, rayproxy
 from OpenGLContext.viewer.camerapath import CameraPath
 from tests.helpers.tomlreader import tomllib
 
@@ -204,23 +205,59 @@ class TestTheSkyline:
         assert len(skyline.Skyline.tiers(skyline.Tower(0, 0, 40, 30, 150, 11, 37, 1, None, 0))) == 2
 
     def test_blocks_are_built_as_geometry_with_rooms_behind_their_lit_windows(self, scene):
-        kits = scene.skyline.facades
-        assert {'brick', 'concrete'} <= set(kits)
-        quads = {role: sum(kit.quads(role) for kit in kits.values()) for role in ('wall', 'reveal', 'frame', 'glass', 'room', 'roof', 'plant', 'metal')}
-        assert quads['reveal'] > 1000 and quads['room'] > 1000 and quads['glass'] > 100 and quads['frame'] > 1000 and quads['roof'] > 100
+        cells = scene.skyline.cells
+        rooms = [cells.geometry(cell, 0, 'room') for cell in cells.occupied]
+        assert sum(len(g.positions) for g in rooms if g is not None) > 4 * 1000
         assert all(look.wall in skyline.WALL_MATERIALS for look in skyline.BLOCK_LOOKS.values())
+        walls = {key for cell in cells.occupied for key in ('wall:brick', 'wall:concrete') if cells.geometry(cell, 0, key) is not None}
+        assert walls == {'wall:brick', 'wall:concrete'}
 
-    def test_a_block_is_built_in_less_detail_the_further_it_is(self, scene):
+    def test_a_block_takes_its_decor_from_the_stream_only_near_the_site(self, scene):
         sky = scene.skyline
-        assert [sky._detail_at(0.0, -distance) for distance in (100.0, 200.0, 320.0)] == [2, 1, 0]
+        assert [sky._near_site(0.0, -distance) for distance in (100.0, 200.0, 320.0)] == [True, True, False]
+
+    def test_each_cell_is_a_chain_of_the_blocks_levels_that_the_pass_culls_and_chooses_among(self, scene):
+        sky = scene.skyline
+        assert len(sky.chains) == len(sky.cells.occupied) > 20
+        assert all(chain in sky.nodes and len(chain.level) == len(skyline.LEVEL_DETAILS) for chain in sky.chains)
+        near, mid, far = sky.cells.triangles()
+        assert near > mid > 4 * far > 0
+        for chain in sky.chains:
+            assert chain.radius < 2.5 * sky.CELL and chain.screenCoverage[-1] == 0.0
+            assert chain.levelAt(sky.HANDOVER[0] - 5.0, 1.0, lod.viewer_tangent()) == 0
+            assert chain.levelAt(sky.HANDOVER[1] + 5.0, 1.0, lod.viewer_tangent()) == 2
+
+    def test_the_ray_scene_holds_the_blocks_flat_and_not_the_chains(self, scene):
+        sky = scene.skyline
+        proxies = [node for node in sky.nodes if isinstance(node, rayproxy.RayProxy)]
+        assert len(proxies) == 1
+        assert sum(len(shape.geometry.indices) // 3 for shape in proxies[0].children) == sky.cells.triangles()[-1]
+        assert all(shape.visibleToRays is False for chain in sky.chains for level in chain.level for shape in level.children)
+
+    def test_the_levels_light_the_same_windows(self, scene):
+        cells = scene.skyline.cells
+        checked = 0
+        for cell in cells.occupied:
+            fine, recess, flat = (cells.geometry(cell, level, 'room') for level in range(3))
+            if fine is None or recess is None or flat is None:
+                continue
+            # a lit window is a quad at the two coarser levels, and a room of five at the finest, on the faces that look toward the site
+            assert len(recess.positions) == len(flat.positions) <= len(fine.positions) <= 5 * len(flat.positions)
+            checked += 1
+        assert checked > 10
 
     def test_the_same_seed_makes_the_same_blocks(self, scene):
         again = Showcase(detail=0.25, towers=8).skyline
-        assert {wall: [len(b) for b in kit.batches.values()] for wall, kit in again.facades.items()} == {wall: [len(b) for b in kit.batches.values()] for wall, kit in scene.skyline.facades.items()}
+        assert again.cells.triangles() == scene.skyline.cells.triangles()
 
     def test_the_shops_of_the_mid_rise_row_are_lit_rooms_four_metres_up(self, scene):
-        rooms = scene.skyline.facades['brick'].geometries()['room']
-        front = rooms.positions[np.abs(rooms.positions[:, 2] - (-84.0 - 0.3)) < 0.5]
+        cells = scene.skyline.cells
+        shops = []
+        for cell in cells.occupied:
+            rooms = cells.geometry(cell, 0, 'room')
+            if rooms is not None:
+                shops.append(rooms.positions[np.abs(rooms.positions[:, 2] - (-84.0 - 0.3)) < 0.5])
+        front = np.concatenate(shops)
         assert len(front) > 0 and front[:, 1].min() < 1.0
 
     def test_a_facade_has_metal_mullions_between_columns_and_glass_between_them(self):

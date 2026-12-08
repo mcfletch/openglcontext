@@ -145,6 +145,7 @@ from OpenGLContext.scenegraph.pointset import PointSet as PointSet
 from OpenGLContext.scenegraph.quadrics import Cone as Cone
 from OpenGLContext.scenegraph.quadrics import Cylinder as Cylinder
 from OpenGLContext.scenegraph.quadrics import Sphere as Sphere
+from OpenGLContext.scenegraph.rayproxy import RayProxy as RayProxy
 from OpenGLContext.scenegraph.reflector import PlanarReflector as PlanarReflector
 from OpenGLContext.scenegraph.renderedtexture import RenderedTexture as RenderedTexture
 from OpenGLContext.scenegraph.rendermodes import BlendMode as BlendMode
@@ -613,6 +614,7 @@ __all__ = [
     'QuadSet',
     'ROUTE',
     'Ragdoll',
+    'RayProxy',
     'Rectangle2D',
     'RenderedTexture',
     'RetroreflectionMaterialExtension',
