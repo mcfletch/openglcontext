@@ -148,24 +148,24 @@ smooth at a distance and sharp up close. The tests of every kind of ray that mee
 * reflection rays, the rays of the water, and the rays of the bounce light and the reference path trace;
 * occlusion rays and the shadow rays of volumetric fog, so that light shafts come through a canopy.
 
-A ray tests at most 8 candidates, and the ninth masked triangle it meets stops it, as the depth of a thicket of leaves does. A material
+A shadow ray tests at most 6 candidates and any other ray 3, and the next masked triangle it meets stops it, as the depth of a thicket of leaves does. A material
 with a cutoff and no base colour map is all one alpha and is opaque to rays, as is a mesh whose map found no place in the table of 1,024
 textures (``HIT_TEXTURES``). The alpha tested is that of the base colour map; the base colour's alpha factor and the vertex colour's alpha are not.
-``OPENGLCONTEXT_RAY_ALPHA`` names how rays meet masked meshes (``renderoptions.ray_alpha_mode``):
+``OPENGLCONTEXT_RAY_ALPHA`` names how rays meet masked meshes (``renderoptions.ray_alpha_mode``), ``thinned`` where it names none:
 
 * ``exact`` tests the picture at every candidate, for every kind of ray.
 * ``thinned`` tests it for the shadow rays of the lit pass and the shadow mask and the reflections of surfaces smoother than 0.25,
   and gives the rays that are samples of an estimate that the filters and the frames average a copy of each masked mesh in place of it:
   the bounce light (and its irradiance cache), traced occlusion, the reflections of surfaces of roughness 0.25 and over, the rays of the shadows of sampled
   lights, the shadow rays of volumetric fog, and the shadow rays of the hits those find. The copy keeps the cards of the mesh (a pair of triangles each) by a number hashed from the card's place, as many of
-  them as the share of the base colour map's texels that the cutoff keeps, and has them whole and opaque, so that a ray that meets one stops there and is
+  them as the share of the base colour map's texels that the cutoff keeps, and has them whole and opaque: a ray that meets one stops there and is
   not offered the triangles one at a time. A mesh whose picture is opaque over 0.97 or more of it is placed again, opaque, as it is, and one whose picture
   is clear over all but 0.02 of it has no copy and is not met by those rays. The copy shares the mesh's record, so a hit on it is shaded from the picture's
   colour as a hit on the mesh is.
 * ``off`` places every masked mesh as opaque, which is what stops a ray as a whole triangle.
 
-The share is counted when the picture is uploaded, over at most 256 by 256 of its texels, so a texture that did not come through
-``webgpupass.picture_texture`` and a map with no alpha below 1 has no copy and the rays that would have met it meet the mesh.
+The share is counted when the picture is uploaded (``webgpupass.picture_texture``), over at most 256 by 256 of its texels. A texture that did not come
+through it has no count, and a map with no alpha below 1 is opaque; neither has a copy, and the rays that would have met one meet the mesh.
 The hit record of a caster is made where the frame has none, which costs the lit pass, the shadow passes, the occlusion pass and the fog five bindings
 each (the hit records, vertices, indices, the table of textures and its sampler).
 
@@ -179,14 +179,46 @@ A leaf lets light through when its material has ``diffuseTransmission`` (KHR_mat
   material's transmission colour times its factor (``light_term`` of ``_rt_scene_hit.slang``), with a shadow ray from the lit side.
   The hit record holds the factor and the colour in a word, one byte each.
 
-Cost, on a Radeon 8060S at 3840 by 2160 from 1920 by 1080 with every ray feature on, walking ``oglc-garden``'s promenade (:ref:`showcase-garden`): the walk takes 41.2 ms a frame (24.3 frames a second, the slowest 1% 47.9 ms), and 27.2 ms (36.7 frames a second) with ``OPENGLCONTEXT_RAY_ALPHA=0``,
-so the alpha test is 14.0 ms of the frame. The card's time by pass, from timestamps around each pass, with the alpha test and without it: the bounce light's
-rays 11.3 and 4.8 ms, the traced reflections 7.1 and 2.8, the shadow mask 4.5 and 1.3, the bounce light's cache 2.4 and 1.2, the traced occlusion 1.8 and 1.0, and the
-lit surfaces 4.4 and 4.3 (the whole frame 42.5 and 24.6). A ray through a canopy meets many cards, and every candidate is a read of the record, three indices and
-three vertices' coordinates and a sample of a texture picked out of the table; the lit pass spends little because a pixel reads the shadow mask. Scenes with no masked mesh
-pay 0.1 ms of the card for the passes' extra bindings (the town walk, 3840 by 2160 from 1920 by 1080 with every ray option on: 73.9 and 73.9 frames a second against 73.8 and 74.3
-before, the slowest 1% 36.0 and 35.2 ms against 35.3 and 33.9). A frame with a translucent surface has the shadow mask trace the light's side of surfaces that face away
-from it, which is most of its 3.2 ms here.
+Cost, on a Radeon 8060S at 3840 by 2160 from 1920 by 1080 with every ray feature on: the card's time by pass (timestamps around each pass, two runs of 15
+seconds for the garden and the hero, one for the bridge), each run's passes scaled to the clock of the run it is compared with by the time of the passes that no ray
+option changes. The garden's walk (:ref:`showcase-garden`), in ms with ``exact`` and ``thinned``:
+
+.. list-table::
+   :header-rows: 1
+
+   * - pass
+     - exact
+     - thinned
+   * - bounce light, rays
+     - 7.8
+     - 4.6
+   * - bounce light, cache
+     - 1.7
+     - 1.1
+   * - traced reflections
+     - 4.9
+     - 2.9
+   * - shadow mask
+     - 3.3
+     - 3.8
+   * - traced occlusion
+     - 1.3
+     - 0.6
+   * - volumetric fog (with the lights' selection)
+     - 1.9
+     - 1.0
+   * - the passes above and the filters
+     - 22.4
+     - 15.6
+
+The whole frame is 28.9 and 22.1 ms. The hero path of ``oglc-showcase`` with the bounce light off is 11.4 and 9.2 ms in the ray passes (reflections 5.2 and 4.2, sampled
+shadows 2.8 and 1.8, occlusion 0.7 and 0.4) and 14.0 and 11.1 with it on; the bridge's quay is 14.6 and 11.4 and its underpass 13.5 and 12.3.
+A ray through a canopy meets many cards, and each one a ray query offers is a return to the shader from the traversal, so the cost
+of a ray follows the cards it meets and not what the shader reads for each: reading the picture's texture coordinates and alpha at a candidate in place of a fixed value
+changes no pass by more than the run-to-run difference. The shadow mask and the lit pass trace the unthinned meshes, and each thinned copy is a second instance that the rays which do not meet it pass in the top level
+structure: the shadow mask takes 0.5 ms more in the garden's walk and 0.4 ms less on the quay. Scenes with no masked mesh
+pay 0.1 ms of the card for the passes' extra bindings. A frame with a translucent surface has the shadow mask trace the light's side of surfaces that face away
+from it, which is most of its 3.2 ms in the town walk.
 
 Limits:
 

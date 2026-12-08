@@ -414,7 +414,7 @@ def env_choice_once(name: str, allowed: Sequence[str], synonyms: dict[str, str],
 #: places masked surfaces as opaque.
 RAY_ALPHA_MODES = ('off', 'exact', 'thinned')
 #: The mode a ray scene has where the variable names none.
-DEFAULT_RAY_ALPHA = 'exact'
+DEFAULT_RAY_ALPHA = 'thinned'
 
 
 def ray_alpha_mode() -> str:
