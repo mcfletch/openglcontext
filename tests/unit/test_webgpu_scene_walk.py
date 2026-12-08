@@ -65,6 +65,25 @@ class TestTheWalkIsKept:
         assert _shapes(again) == _shapes(first) and len(_shapes(again)) == 5
         assert _lights(again) == _lights(first)
 
+    def test_the_candidates_are_sorted_into_lists_again_only_where_a_geometry_or_a_light_changed(self, monkeypatch):
+        sorted_lights = []
+        original = webgpuscene.is_projector
+        monkeypatch.setattr(webgpuscene, 'is_projector', lambda node: sorted_lights.append(node) or original(node))
+        light = basenodes.PointLight(location=(0, 3, 0))
+        shape = basenodes.Shape()
+        nodes = [*_figures(3)[:-1], light, shape]
+        walk = webgpuscene.SceneWalk()
+        walk.walked(nodes)
+        assert len(sorted_lights) == 1
+        sorted_lights.clear()
+        walk.walked(nodes)
+        assert sorted_lights == []
+        light.on = False
+        assert _lights(walk.walked(nodes)) == [] and len(sorted_lights) == 1
+        sorted_lights.clear()
+        shape.geometry = basenodes.Sphere()
+        assert shape in _shapes(walk.walked(nodes)) and len(sorted_lights) == 1
+
     def test_a_shape_at_the_end_of_a_joint_hierarchy_is_found_with_its_path(self):
         deep = _box()
         walked = webgpuscene.SceneWalk().walked([_joints(30, deep)])
