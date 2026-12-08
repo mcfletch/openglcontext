@@ -3342,7 +3342,7 @@ class WebGPUPass:
             records = [(None, None, entry.world, entry.static.volume, None, None)
                        for entry in stored if not entry.dynamic and entry.static.casts and entry.static.volume is not None]
             held = self._stored_arrays = (token, webgpushadow.caster_arrays(records))
-        moving = [(None, None, entry.world, entry.static.volume, None, None)
+        moving = [(None, None, entry.world, webgpushadow.points_of(entry.static, entry.static.volume), None, None)
                   for entry in stored if entry.dynamic and entry.static.casts and entry.static.volume is not None]
         return webgpushadow.join_arrays(held[1], webgpushadow.caster_arrays(moving) if moving else None)
 
