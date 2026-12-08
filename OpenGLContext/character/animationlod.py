@@ -121,7 +121,8 @@ class PoseSchedule:
     """Which figures are due for a pose in a frame, from the rate each asks for.
 
     A figure at a rate is due that many times a second.  A figure that is live in the first frame it is asked about begins at a phase
-    drawn from the seeded stream ``stream``, and one that was frozen and is not now begins at once, so figures at one rate do not all pose in one frame.  A figure
+    drawn from the seeded stream ``stream``.  One that was frozen and is not now begins at once and is due again a quarter of a period to a period on, by its phase,
+    so that the figures that come into view in one frame are not posed together from then on.  A figure
     a long frame has left behind is due again a quarter of a period to a period on, by its phase, so a long frame does not bring the figures into step.  With a
     ``budget`` a frame poses at most that many figures: those nearest the eye among the due, and each figure that is left out is
     nearer to being chosen in every frame after.
@@ -138,6 +139,7 @@ class PoseSchedule:
         self._new = np.zeros(0, dtype=bool)
         self._armed = np.zeros(0, dtype=bool)
         self._owed = np.zeros(0)
+        self._begun = np.zeros(0, dtype=bool)
 
     def __len__(self) -> int:
         return len(self._phase)
@@ -150,6 +152,7 @@ class PoseSchedule:
         self._new = np.concatenate([self._new, np.ones(count, dtype=bool)])
         self._armed = np.concatenate([self._armed, np.zeros(count, dtype=bool)])
         self._owed = np.concatenate([self._owed, np.zeros(count)])
+        self._begun = np.concatenate([self._begun, np.zeros(count, dtype=bool)])
 
     def due(self, clock: float, rates: np.ndarray, distance: Optional[np.ndarray] = None) -> np.ndarray:
         """``(N,)`` whether each figure is posed in the frame at ``clock`` seconds, given the ``rates`` the level of detail chose.
@@ -163,6 +166,8 @@ class PoseSchedule:
             staggered = self._new & fresh & (rates > 0.0)
             period = 1.0 / np.where(rates > 0.0, rates, 1.0)
             self._next = np.where(fresh, clock + np.where(staggered, self._phase * period, 0.0), self._next)
+            # A figure that begins at once is posed at once; the pose after it is spread by its phase.
+            self._begun = np.where(fresh, ~staggered, self._begun)
         self._new[:] = False
         self._armed = live
         due = live & (clock >= self._next - 1e-9)
@@ -182,5 +187,7 @@ class PoseSchedule:
         period = 1.0 / np.where(rates > 0.0, rates, 1.0)
         # A figure that a long frame left behind is due again between a quarter of a period and a period on, at its own phase of that, so that
         # the figures a long frame left behind are not all due in the one frame after it, and in every frame that is a period after that one.
-        self._next = np.where(stepped, np.maximum(self._next + period, clock + (0.25 + 0.75 * self._phase) * period), self._next)
+        later = clock + (0.25 + 0.75 * self._phase) * period
+        self._next = np.where(stepped, np.where(self._begun, later, np.maximum(self._next + period, later)), self._next)
+        self._begun = self._begun & ~stepped
         return np.asarray(due)
