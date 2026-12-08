@@ -102,6 +102,7 @@ class PartState:
         found.light_grids = of(walked.light_grids) if by_layer else walked.light_grids
         found.zones = of(walked.zones) if by_layer else walked.zones
         found.levelled = of(walked.levelled) if by_layer else walked.levelled
+        found.ray_proxies = of(walked.ray_proxies) if by_layer else walked.ray_proxies
         found.layers = of(walked.layers) if by_layer else walked.layers
         return found
 

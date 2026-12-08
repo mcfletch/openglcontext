@@ -695,7 +695,7 @@ void main() {
 class TestFramesInFlight:
     """``submit`` does not wait, and what the host writes after it belongs to the next frame."""
 
-    def painted(self, device, pipeline, group, target):
+    def painted(self, device, pipeline, group, target, counted=True):
         frame = device.begin_frame()
         with frame.render_pass(target) as pass_:
             pass_.set_pipeline(pipeline)
@@ -703,7 +703,7 @@ class TestFramesInFlight:
             pass_.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=quad(0.5, (1, 1, 1, 1))))
             pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=INDICES))
             pass_.draw_indexed(6)
-        device.submit(frame)
+        device.submit(frame, counted=counted)
 
     def slow(self, device):
         pipeline = device.create_pipeline(PipelineDescription(
@@ -725,6 +725,19 @@ class TestFramesInFlight:
         for number in range(6):
             self.painted(device, pipeline, group, targets[number % 3])
             assert device.frames_pending <= device.frames_in_flight
+
+    def test_a_submission_that_is_not_counted_is_never_waited_for(self, device, monkeypatch):
+        pipeline, _buffer, group, targets = self.slow(device)
+        device.wait_idle()
+        for number in range(device.frames_in_flight):
+            self.painted(device, pipeline, group, targets[number])
+        waits = []
+        wait_for = device.timeline.wait_for
+        monkeypatch.setattr(device.timeline, 'wait_for', lambda number: waits.append(number) or wait_for(number))
+        for number in range(4):
+            self.painted(device, pipeline, group, targets[number % 3], counted=False)
+        assert waits == []
+        assert device.frames_pending == device.frames_in_flight
 
     def test_a_buffer_written_after_a_submit_belongs_to_the_next_frame(self, device):
         pipeline, buffer, group, targets = self.slow(device)

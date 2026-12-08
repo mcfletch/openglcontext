@@ -11,9 +11,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
-__all__ = ['BANK_TOP', 'BED', 'NORTH_FRONT', 'PROMENADE', 'QUAY', 'QUAY_EDGE', 'SOUTH_FRONT', 'STREET', 'VIADUCT', 'WATER_LEVEL', 'Viaduct', 'bed_height',
-           'ground_height', 'sun_toward']
+__all__ = ['BENCH_SEAT_TOP', 'Bench', 'SIT_HIP', 'SIT_PELVIS_SHARE', 'PATH_NAMES', 'BANK_TOP', 'BED', 'NORTH_FRONT', 'PROMENADE', 'QUAY', 'QUAY_EDGE', 'SOUTH_FRONT', 'STREET', 'VIADUCT', 'WATER_LEVEL', 'Viaduct', 'bed_height',
+           'benches', 'ground_height', 'seated_origin', 'sun_toward']
 
+#: The camera paths of the scene, in the order of the keys that play them.
+PATH_NAMES = ('underpass', 'quay', 'rise', 'canal', 'lawn')
 #: The z of the street's two kerb faces.
 STREET = (-24.0, -13.0)
 #: The promenade between the street and the grass: z from, z to.
@@ -81,3 +83,38 @@ class Viaduct:
 
 
 VIADUCT = Viaduct(carriageways=((-11.5, -1.0), (1.0, 11.5)), soffit=5.6, top=7.6, length=(-64.0, 74.0), bents=(-35.0, -9.5, 18.5, 44.0))
+
+
+#: The height of a park bench's seat (``assets.furniture.bench``): the top of its slats.
+BENCH_SEAT_TOP = 0.4575
+#: Where a bench's seat is in the bench's own frame, along z (the slats run from -0.24 to 0.14, and a person faces -z).
+BENCH_SEAT_Z = -0.05
+#: The hip joint of a seated figure in the figure's own frame (the sit clip of ``assets.people``; a figure's own is ``model.humanoid.position('hips')`` with z turned
+#: about, since the figure is turned half a turn in its holder), and the share of its height that the pelvis reaches under the joint.
+SIT_HIP = (0.0, 0.488, -0.025)
+SIT_PELVIS_SHARE = 0.18
+
+
+@dataclass(frozen=True)
+class Bench:
+    """A park bench standing at ``x``, ``z`` on the ground at ``y`` and turned ``yaw`` radians about the vertical, with its seat toward the way it faces."""
+
+    x: float
+    y: float
+    z: float
+    yaw: float
+
+
+def benches() -> list[Bench]:
+    """The park benches of the scene: five on the promenade facing the canal and five on the quay facing it, the quay's nine metres along from the promenade's."""
+    promenade = [Bench(x, KERB, PROMENADE[1] - 0.6, 0.0) for x in (-30.0, -8.0, 14.0, 36.0, 60.0)]
+    quay = [Bench(x + 9.0, KERB, QUAY[0] + 1.0, math.pi) for x in (-30.0, -8.0, 14.0, 36.0, 60.0)]
+    return promenade + quay
+
+
+def seated_origin(bench: Bench, hips: tuple[float, float, float] = SIT_HIP) -> tuple[float, float, float]:
+    """Where the origin of a seated figure whose hip joint is at ``hips`` (in its own frame, as placed) goes (x, y, z) for its hips to rest on ``bench``'s seat:
+    the hip joint over the seat's middle and the pelvis, a share :data:`SIT_PELVIS_SHARE` of the joint's height under it, on the slats."""
+    lz = BENCH_SEAT_Z - hips[2]
+    rise = BENCH_SEAT_TOP - hips[1] * (1.0 - SIT_PELVIS_SHARE)
+    return (bench.x + lz * math.sin(bench.yaw), bench.y + rise, bench.z + lz * math.cos(bench.yaw))

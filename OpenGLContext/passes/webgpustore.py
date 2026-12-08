@@ -120,8 +120,8 @@ class StaticStore:
         #: The entries under each transforming node of their paths.
         self._under: weakref.WeakKeyDictionary[Any, weakref.WeakSet[Entry]] = weakref.WeakKeyDictionary()
         #: The lights of the glowing shapes, with the generation and threshold they were made for.
-        self._emitters: Optional[tuple[tuple[int, float], Optional[webgpuemitters.Emitters]]] = None
-        self._moving_emitters: Optional[tuple[tuple[int, tuple[int, float]], Optional[webgpuemitters.Emitters]]] = None
+        self._emitters: Optional[tuple[tuple[int, float, Optional[tuple[int, Hashable]]], Optional[webgpuemitters.Emitters]]] = None
+        self._moving_emitters: Optional[tuple[tuple[int, tuple[int, float, Optional[tuple[int, Hashable]]]], Optional[webgpuemitters.Emitters]]] = None
         self._grow(_START)
 
     def __len__(self) -> int:
@@ -298,18 +298,22 @@ class StaticStore:
             self._regroup(entry, False)
         return len(tired)
 
-    def emitters(self, threshold: float) -> Optional[webgpuemitters.Emitters]:
+    def emitters(self, threshold: float, live: Optional[Sequence[Entry]] = None, token: Hashable = None) -> Optional[webgpuemitters.Emitters]:
         """The lights of the held shapes whose emissive colour has a channel of at least ``threshold`` (:func:`~OpenGLContext.passes.webgpuemitters.emitters_of`).
 
-        The lights of the shapes that stand still are made again only when the set of shapes or one's material changes, those of the
-        shapes that moved lately when any of them is placed again.
+        ``live`` are the entries the frame draws, and a held shape that is not among them (one level of a LOD node that is not the level drawn)
+        gives no light; with None every held shape does.  ``token`` names the set ``live`` is, which the caller knows without looking at each entry: the lights
+        are made again where it, the number of entries or the set of held shapes changes.  The lights of the shapes that stand still are made again only
+        then or when one's material changes, those of the shapes that moved lately when any of them is placed again.
         """
-        key = (self.generation, float(threshold))
+        key = (self.generation, float(threshold), None if live is None else (len(live), token))
         if self._emitters is None or self._emitters[0] != key:
-            self._emitters = (key, self._emitters_of([entry for entry in self._entries.values() if not entry.dynamic], threshold))
+            held = self._entries.values() if live is None else live
+            self._emitters = (key, self._emitters_of([entry for entry in held if not entry.dynamic], threshold))
             self._moving_emitters = None
         if self._moving_emitters is None or self._moving_emitters[0] != (self.placed, key):
-            self._moving_emitters = ((self.placed, key), self._emitters_of(self.dynamic_entries(), threshold))
+            moving = self.dynamic_entries() if live is None else [entry for entry in live if entry.dynamic]
+            self._moving_emitters = ((self.placed, key), self._emitters_of(moving, threshold))
         return webgpuemitters.joined(self._emitters[1], self._moving_emitters[1])
 
     def _emitters_of(self, entries: Sequence[Entry], threshold: float) -> Optional[webgpuemitters.Emitters]:
