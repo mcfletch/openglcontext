@@ -369,3 +369,72 @@ NodePerformanceTest (10,000 nodes, meshes, materials and textures), `oglc-gltf-r
 device's memory pool searched its free ranges in Python (46 of 62 s of building at the first measure); a scene's first frames build
 in slices of 250 ms.
 
+
+## CPU of the showcase frame, second pass, 2026-12-08
+
+`oglc-showcase`, hero path, 3840x2160 from 1920x1080, every ray option, Radeon 8060S.  The scene is 778 shapes, 642 of them held by the static
+store, 54 skinned figures (101 single draws) and 5 crowd groups.  The machine was shared with other jobs, so each figure is from two processes
+drawing the same path side by side (`base` is the tree before this pass with the native build it had, `head` this pass); the GPU of both was
+the limit and the frame intervals are alike, so the CPU time of the draw call's thread is the figure: median ms.
+
+| | base | head |
+|---|---|---|
+| CPU, every ray option, no bounce light | 39.6 | 29.4 |
+| CPU, bounce light traced | 38.1 | 29.5 |
+| CPU, `oglc-bridge` underpass, 4K from 1080p | 46.0 | 40.3 |
+
+Stages (thread ms, inclusive, same runs):
+
+| stage | base | head |
+|---|---|---|
+| `shape_draws` | 10.8 | 6.3 |
+| `encode` (7 calls: prepass, lit, motion, sight, shadow maps) | 8.0 | 3.6 |
+| `pipeline` (228 calls) | 2.3 | 0.0 |
+| `encode_prepass` | 4.8 | 2.5 |
+| `encode_lit_gbuffer` | 3.7 | 1.8 |
+| `crowds_from_columns` | 1.5 | 0.6 |
+| `encode_screen_space` | 1.5 | 1.0 |
+| `stored_casters` | 0.5 | 0.0 |
+| unchanged: `upload_rays` 2.2, `plan_shadows` 2.2, `DoEventCascade` 1.7, `SceneWalk.walked` 0.9, `ScreenPass.run` 1.1 (13 passes), `place_moved` 0.9, `collapse` 0.9, `encode_bloom` 0.6, `StaticStore.runs` 0.6, `emissive_lights` 0.5, `plan_motion` 0.5, `WebGPUFog.apply` 0.5 | | |
+
+What the profile found, in the order of its size:
+
+- The settled walk of the store (`_Settled`) was off in any frame that drew a crowd from columns, so the 778 shapes were each asked for a path
+  matrix and a store entry every frame (905 `transformMatrix` calls a frame, 12 microseconds a shape).  A walk is now kept with the crowd's
+  members it was made with.  `shape_draws` 10.8 to 6.3 ms.
+- The 101 single draws of skinned figures and blended shapes went through the Python recorder, 228 times a frame (pipeline key, bind group key,
+  four vertex binds, a draw), 25 microseconds each.  `MeshPlan` keeps what a draw binds for the static it is made from and the state of the pass, and
+  `record_meshes` in `native/render_core` records the draws of a pass in one call.  `encode` 8.0 to 3.6 ms; the 228 pipeline keys are 227
+  dictionary lookups on a tuple of the pass's state.
+- `webgpumaterial.omissions` read a 400-byte block with NumPy for each of those draws (86,000 calls in a 380 frame run, 8 microseconds each);
+  its answer is kept by the block.
+- The crowd table and the settled walk compared the 1556 shapes and paths by building two tuples and by a generator; they compare them with
+  `operator.is_` over `itertools.chain`.
+- The lit pass was drawn after a pass that only cleared the G-buffer; it clears as it begins.  The depth pyramid is made to its first level where
+  the reflections are traced by ray query: 8 passes a frame less, 0.35 ms of CPU.  A frame is 41 passes at 1080p where it was 51.
+- `native/render_core` was found built before `tile_lists`: the lights of a view were listed in NumPy, 6 ms where the native list takes 0.3.
+
+Long frames.  A frame that meets shapes it has not drawn before made sixteen of them whatever they cost (`STATIC_FREE`) and only then
+looked at the clock, and a shape of the showcase takes 20 to 27 ms to make: its mesh, and maps of 1 to 2 megapixels that are decoded, hashed
+and uploaded.  Sixteen of them are 320 to 430 ms in one frame, the length of the stalls seen after the first frames.  `_BuildBudget` now makes
+the first, then up to sixteen while the frame has spent under `STATIC_FREE_SECONDS` (16 ms), then to the 4 ms budget.  A test makes shapes of
+10 ms each arrive after the first frames and finds at most 3 in a frame (16 with the old rule).  A picture's hash was a third of the cost of
+a map; it is made in eight parts on threads (7 ms for a 4096 by 4096 picture where 48 was).  Those stalls did not come back in the runs of one process:
+the slowest of 821 frames of the hero path was 51 ms, all of 3686 frames over 150 s of the bridge's underpass were
+under 59 ms, and the town walk's 4445 frames were under 66 ms (its stalls of 200 to 900 ms are in the first seconds, which are the loading
+frames, slices of 250 ms by design).  Garbage collection (paced and frozen), the walk asked again every 600 frames, pipeline creation and the
+ray scene's builds were looked for with `OPENGLCONTEXT_STALL_TRACE` in those runs and were not in a frame over 100 ms after the first frames.
+With two processes drawing at once, frames of 450 ms appear in both trees: the card is shared.
+
+A core dump found on the way.  The native loop kept the function pointers of a device by its raw handles.  A device made after another was
+destroyed can be given the first one's handles by the allocator (122 times in 400 cycles of devices made and destroyed in random order), and
+a table that still named the first called its driver's functions with the second's command buffers: that run crashed in `record_runs` at its
+394th device, and three workers of a 4,800 test run crashed in the native recorders.  The table forgets a device when it closes and checks the
+driver's address for a command at each call; 900 cycles with 76 reused handles ran clean, and 4,051 tests ran without a crash.
+
+Left, for 60 frames a second (16.6 ms of CPU from 29.4 here, and a GPU that is 25 ms with the bounce light off): the CPU is now a long list of
+things of 0.5 to 2 ms: the ray scene's per-frame placement of the moving cars' and figures' shapes (`upload_rays` 2.2), the shadow maps of the
+posed figures (`plan_shadows` 2.2, a cascade fit and the cars' cube maps each frame), X3D event routing for the animated figures (1.7), the
+scene walk's list (0.9), `mesh_draw` for 116 single draws (1.2), and 41 passes at 45 microseconds.  A native recorder of whole passes (pipeline,
+groups and the draws of a plan as data, one call a pass), figures in the ray scene so that their shadows stop being maps, and the single draws
+of figures as runs of the store are the changes that move more than a millisecond each.

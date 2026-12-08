@@ -1111,6 +1111,10 @@ number of meshes, materials and textures a scene may have is not limited by this
 drawn once its draw is made, and a scene of several hundred shapes is whole after a few dozen
 frames.
 
+The pictures of a shape's maps are read, named and uploaded in the frame that makes it, unless a loader made them ready
+(``passes/webgpuprepare.py``).  A picture's name is a hash of its texels, which is made in eight parts on threads for a picture of
+4 MiB or more: a 4096 by 4096 picture of four channels takes 7 ms to name where one hash takes 48.
+
 ``Context.shapesPreparing()`` is the number of shapes still to be made, and a bounded run asks for
 frames until it is 0 (``Context.wantsMoreFrames()``; a settled capture waits for it).  A program
 that draws a fixed number of frames and reads the last has the shapes made by then: sixteen or a few more after one frame.  ``OpenGLContext.testing.scenes.settled_image`` draws until the
@@ -1246,6 +1250,18 @@ in the crane shot of ``oglc-showcase`` where it took 4.9 ms when every pixel tra
 Measured on a Radeon 8060S through Mesa 25.2 over the camera path of the crane shot of ``oglc-showcase`` played in a loop, at 3840 by 2160 from
 1080p with ``temporalAA='taau'``, every ray option and the global illumination on, the lit pass takes 23.5 ms before and 13.0 ms after. The
 frame's GPU time falls from 50.4 ms to 35.6 ms, and the interval between frames from 50.9 ms to 36.4 ms.
+
+The passes of a frame
+~~~~~~~~~~~~~~~~~~~~~
+
+Each render or compute pass costs the thread about 45 microseconds to record whatever it draws: its barriers, its attachments and
+its bind groups.  The crane shot of ``oglc-showcase`` at 3840 by 2160 from 1080p with every ray option on records 41 passes
+(57 with the bounce light traced): the prepass and the lit pass that writes the G-buffer as it shades, six passes of the traced
+shadow mask and the filters of the sampled shadows, the passes of the screen-space options (the trace of the traced reflections, the
+resolves and the corrections), the fog's grid, the temporal resolve, and the bloom, which is a bright pass, ten blurs and a composite.  The
+lit pass clears the G-buffer's attachments as it begins.  The pyramid of the depth, which the trace through the depth buffer and
+the traced bounce light read, is made to its last level (nine passes) for those and to its first level (one pass) where the
+reflections are traced by ray query and nothing else reads the levels above it.
 
 Choosing the device
 -------------------
