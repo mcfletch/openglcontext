@@ -532,3 +532,37 @@ moving cars' ray placements (`FrameRays._gather`, `_placements_of`, `scene.set`:
 instanced in `collapse` each frame (they have a content key and so no place in the mesh pool; as entries of the static store they would cost the Python of no frame), event routing of the
 TimeSensors (1.8 ms, in pyvrml97's field sets and the dispatcher), 67 render passes a frame (1.8 ms), `scene_mirrors` and `level_walk` (1 ms each).
 
+### Frames over 33 ms, second pass
+
+The three-frame period of the CPU is the driver of an offscreen run.  `WindowSystem.drawRequestedFrames`, which the offscreen `vulkan` window system runs, makes the
+idle phases of a loop iteration (the camera path, `Cast.update` and the people's poses, event routing of the frame hooks) only while `wantsMoreFrames()`, which is the
+frames a temporal resolve still wants and the shapes still to be prepared.  Counting `Population.update` calls against `OnDraw` calls over 150 draws of the garden gave one
+call to every three draws, each with the step clamped to 100 ms.  Every benchmark of this tree and of the earlier passes therefore advanced the world at a third of the
+frame rate: two draws in three show the same camera and the same poses, which is why the thread CPU by phase of the frame number is 41, 16 and 31 ms and why
+the figures were posed in lockstep.  A window runs the idle phases every iteration (`WindowSystem.loopIteration`).  `oglc-showcase`, `oglc-bridge` and `oglc-garden` now keep the
+offscreen loop in its idle phases every frame while a camera path plays (`wantsMoreFrames` is true while `playing`), so the run is the frames of a window; the
+frame-time series of this plan before this point are of the offscreen cadence, and the CPU a window pays each frame is that of the frame that advances the world (41 ms of the
+stage-timed hero at 4K from 1080p, against the 31 median).
+
+With the poses spread (`PoseSchedule`: a figure that begins at once is due again by its phase) and the collections made at the frame boundary
+(`gcpacing.Pacing(between_frames=True)`, `OPENGLCONTEXT_GC_BETWEEN_FRAMES=1`), measured as the frame-time series without stamps at 4K from 1080p on the offscreen cadence (intervals in ms,
+stage timers on):
+
+| series | median | mean | p95 | p99 | max | over 33 ms | gc ms in 60 s |
+|---|---|---|---|---|---|---|---|
+| hero GI off, before | 32.3 | 32.5 | 53.8 | 58.7 | 68.5 | 43.6% | 2337 |
+| hero GI off, poses spread | 31.7 | 33.3 | 52.8 | 57.2 | 73.7 | 39.7% | 2202 |
+| hero GI off, and boundary collections | 31.0 | 32.8 | 54.5 | 62.0 | 72.2 | 37.4% | 1518 |
+| hero GI on, poses spread | 33.6 | 38.3 | 56.8 | 62.4 | 74.9 | 52.6% | 1995 |
+| hero GI on, and boundary collections | 33.2 | 38.7 | 57.6 | 68.2 | 75.5 | 45.3% | 1622 |
+| garden, before | 24.1 | 32.1 | 57.0 | 59.7 | 64.5 | 33.3% | 14 |
+| garden, poses spread | 22.2 | 29.5 | 48.8 | 53.8 | 59.8 | 33.3% | 13 |
+| garden, and boundary collections | 22.2 | 30.1 | 48.5 | 58.8 | 65.0 | 34.0% | 505 |
+| bridge underpass, before | 39.4 | 36.6 | 46.9 | 48.7 | 54.3 | 70.1% | 33 |
+| bridge underpass, poses spread | 38.7 | 37.2 | 46.4 | 49.2 | 52.5 | 73.3% | 33 |
+| bridge underpass, and boundary collections | 38.8 | 37.7 | 46.6 | 50.3 | 55.2 | 75.3% | 319 |
+
+Neither change moves the tail on that cadence: the figures are posed once in three draws by the driver whatever their phases, and the collection at the boundary lowers what
+the hero's collector spends (1.5 s against 2.2 s) and raises the garden's (a young collection every third frame where the program made few objects), so it is off unless asked for.
+The bridge has no collector's time to speak of (33 ms in 60 s) and no periodic spike: its p99 is 49 ms against a median of 39 (CPU and GPU together).
+
