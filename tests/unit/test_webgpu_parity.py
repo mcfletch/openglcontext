@@ -103,7 +103,7 @@ class _Errors(logging.Handler):
 
 
 def render(api, children, size=scenes.SIZE, base=None, software=False, **definition):
-    """The last of three frames as ints, and the errors the engine logged drawing them.
+    """The frame after three, and after the frames more that the pass has shapes to prepare for (the levels of a LOD node are each drawn once first), as ints, and the errors the engine logged drawing them.
 
     ``software`` draws on a CPU rasteriser (``scene_context``'s), which every picture a parity test compares is made on."""
     errors = _Errors()
@@ -114,6 +114,8 @@ def render(api, children, size=scenes.SIZE, base=None, software=False, **definit
         with scene_context(children, size=size, api=api, base=base, software=software, **definition) as context:
             image = None
             for _ in range(3):
+                image = drawn_image(context)
+            while context.shapesPreparing():
                 image = drawn_image(context)
     finally:
         root.removeHandler(errors)
