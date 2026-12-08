@@ -77,6 +77,7 @@ from OpenGLContext.passes import (
     shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightbin, webgpulightstore, webgpuemitters, webgpuweather)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes import webgpufog
+from OpenGLContext.passes import bloomkernel
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.common.passdraws import PassDraws
@@ -245,8 +246,16 @@ POST_IMAGE_GROUP = (
     BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
     BindingLayout(2, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
 )
-#: Bytes of one post-process block: settings, direction and bounds, four floats each.
-POST_BYTES = 48
+#: Bytes of one post-process block: settings, direction and bounds, four floats each, and the blur's rows of taps.
+POST_BYTES = 48 + 16 * bloomkernel.MAX_ROWS
+
+
+def post_block(settings: Sequence[float], direction: Sequence[float], bounds: Sequence[float],
+               taps: Optional[np.ndarray] = None) -> np.ndarray:
+    """The floats of one post-process block (``Post`` of ``bloom.slang``): its settings, direction and bounds, and the blur's rows of taps."""
+    reads = np.zeros((bloomkernel.MAX_ROWS, 4), dtype=np.float32) if taps is None else taps
+    return np.concatenate([np.array([settings, direction, bounds], dtype=np.float32), reads])
+
 
 class _Bloom:
     """The scene's HDR target and the two half-size targets the glow is blurred between.
@@ -5807,7 +5816,7 @@ class WebGPUPass:
                 constants['WEATHER'] = 1.0
             if self._masking and draw.prepassed:
                 # At the depth the prepass left, reading the shadows traced for it.
-                depth = DepthState(write=True, compare=CompareFunction.LESS_EQUAL)
+                depth = DepthState(write=not self._lit_gbuffer, compare=CompareFunction.LESS_EQUAL)
                 constants['SHADOW_MASK'] = 1.0
                 if self._selecting:
                     constants['SELECTION'] = 1.0
@@ -6202,12 +6211,15 @@ class WebGPUPass:
                            maps: Texture, cubes: Texture, rect: Optional[tuple[int, int, int, int]], backwards: bool) -> None:
         """Draw the opaque lit surfaces ``draws`` into ``target`` and the G-buffer at once, at the depth the prepass left.
 
-        The G-buffer's attachments start the pass cleared: a pixel no opaque lit draw owns keeps surface class 0.
+        The G-buffer's attachments start the pass cleared: a pixel no opaque lit draw owns keeps surface class 0.  The depth is read-only:
+        the prepass left the depth the pass tests against, and a draw that may write depth is shaded for fragments behind the surface that
+        shows, where one that may not shades each visible pixel once.
         """
         gbuffer = self.gbuffer_for(device, (depth.width, depth.height))
         self._lit_gbuffer, self._weighing = True, plan.traced_reflections
         try:
             with begin_pass(frame, target, depth, clear=None, keep_depth=True, extra_colors=gbuffer.attachments, rect=rect,
+                            depth_read_only=True,
                             extra_clears=[(0.0, 0.0, 0.0, 0.0)] * len(gbuffer.attachments)) as encoder:
                 self.encode(device, encoder, draws, plan.frame_slot, maps, cubes, backwards=backwards)
         finally:
@@ -6403,18 +6415,22 @@ class WebGPUPass:
 
         image = source if source is not None else chain.scene
         assert image is not None, 'the composite reads an HDR image'
-        steps = BloomPass.BLUR_ITERATIONS * 2 if planned.glow else 0
+        iterations, passes = bloomkernel.blur_plan(chain.half, BloomPass.BLUR_ITERATIONS)
+        steps = passes if planned.glow else 0
         align = device.uniform_alignment
         stride = -(-POST_BYTES // align) * align
         full, half = texel_bounds((image.width, image.height)), texel_bounds(chain.half)
         settings = (BloomPass.THRESHOLD, BloomPass.STRENGTH if planned.glow else 0.0, float(planned.tone), 1.0 if planned.linear else 0.0)
+        blur_rows = bloomkernel.taps(iterations)
+        taps = np.zeros((bloomkernel.MAX_ROWS, 4), dtype=np.float32)
+        taps[:len(blur_rows), :2] = blur_rows
         blocks = []
         if planned.glow:
-            blocks.append(np.array([(settings[0], 0, 0, 0), (0, 0, 0, 0), full], dtype=np.float32))
+            blocks.append(post_block((settings[0], 0, 0, 0), (0, 0, 0, 0), full))
             for index in range(steps):
                 direction = (1.0 / chain.half[0], 0.0) if index % 2 == 0 else (0.0, 1.0 / chain.half[1])
-                blocks.append(np.array([settings, (*direction, 0, 0), half], dtype=np.float32))
-        blocks.append(np.array([settings, (0, 0, 0, 0), half], dtype=np.float32))
+                blocks.append(post_block(settings, (*direction, len(blur_rows), 0), half, taps))
+        blocks.append(post_block(settings, (0, 0, 0, 0), half))
         composite_block = len(blocks) - 1
         packed = bytearray(stride * len(blocks))
         for index, block in enumerate(blocks):

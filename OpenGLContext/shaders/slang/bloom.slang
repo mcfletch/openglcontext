@@ -8,10 +8,12 @@
 struct Post {
     // x: the bright-pass threshold, y: the composite's strength, z: the tone curve code, w: 1 where the frame is encoded to sRGB
     float4 settings;
-    // the texel step of a blur, along one axis
+    // xy: the texel step of a blur, along one axis, z: the rows of taps it reads
     float4 direction;
     // the texel centres a sample may reach: min.xy, max.xy
     float4 bounds;
+    // the blur's reads: bloomkernel.MAX_ROWS rows of an offset in texels and a weight
+    float4 taps[16];
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Post> post;
@@ -45,15 +47,15 @@ float4 bright_fragment(Screen input) : SV_Target {
     return float4(c * k, 1.0);
 }
 
-static const float WEIGHTS[5] = { 0.227027, 0.194594, 0.121621, 0.054054, 0.016216 };
-
+// One pass along an axis reads the glow at the offsets of `post.taps` (passes/bloomkernel.py): row 0 is the centre's weight, and each later
+// row an offset in texels and the weight of the read on each side of the centre.  `post.direction.z` is the number of rows.
 [shader("fragment")]
 float4 blur_fragment(Screen input) : SV_Target {
-    float3 c = tap(image, input.uv) * WEIGHTS[0];
-    for (int i = 1; i < 5; i++) {
-        float2 step = post.direction.xy * float(i);
-        c += tap(image, input.uv + step) * WEIGHTS[i];
-        c += tap(image, input.uv - step) * WEIGHTS[i];
+    float3 c = tap(image, input.uv) * post.taps[0].y;
+    int rows = int(post.direction.z + 0.5);
+    for (int i = 1; i < rows; i++) {
+        float2 step = post.direction.xy * post.taps[i].x;
+        c += (tap(image, input.uv + step) + tap(image, input.uv - step)) * post.taps[i].y;
     }
     return float4(c, 1.0);
 }

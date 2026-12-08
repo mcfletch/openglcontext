@@ -1,0 +1,324 @@
+"""GPU time of each pass of a showcase frame on the Vulkan device, and of each draw call of the prepass and the lit pass.
+
+    python scripts/gpu_pass_profile.py OUT.json [showcase arguments]
+
+Runs ``oglc-showcase`` (or the command named by ``GPU_PROFILE_MAIN``: ``main``, ``garden_main`` or ``bridge_main`` of
+``OpenGLContext.bin.showcase``) with a timestamp written around every render and compute pass of the frame and after every draw call of
+the passes named by ``GPU_PROFILE_DETAIL``.  The fragment shader invocations, vertices and triangles of those passes are counted
+with a pipeline statistics query.  After ``GPU_PROFILE_SETTLE`` seconds of frames (20 by default) it measures ``GPU_PROFILE_SECONDS``
+of them (20), prints the table and writes ``OUT.json``.  The milliseconds are those of one frame that draws the view; the frames a
+context makes for other work (uploads, read-backs) are left out of the divisor.
+
+A run takes the GPU for its length: hold the benchmark lock around it, and read a number beside another of the same session, since
+what else the machine is doing moves them by tens of per cent.
+
+    flock /tmp/gpu.lock env OPENGLCONTEXT_API=vulkan OPENGLCONTEXT_RAY_SHADOWS=1 OPENGLCONTEXT_RAY_REFLECTIONS=1 \\
+        OPENGLCONTEXT_RAY_OCCLUSION=1 OPENGLCONTEXT_TAA=taau OPENGLCONTEXT_RENDER_SCALE=0.5 \\
+        python scripts/gpu_pass_profile.py hero.json --size 3840x2160 --render-scale 0.5 --path hero --loop
+"""
+from __future__ import annotations
+
+import collections
+import contextlib
+import importlib
+import json
+import os
+import sys
+import time
+from typing import Any, Optional
+
+import numpy as np
+from OpenGL import vk
+
+from OpenGLContext.backends.vulkan import device as vulkan_device
+from OpenGLContext.context import Context
+from OpenGLContext.processexit import flush_and_exit
+
+#: The timestamps a frame may take, and the pipeline statistics queries of its detailed passes.
+STAMPS = 4096
+STATISTICS_SLOTS = 8
+#: Frames in flight, each with its own pools.
+RING = 4
+#: Input assembly vertices, vertex shader invocations, clipping primitives and fragment shader invocations.
+STATISTICS = 0x1 | 0x4 | 0x40 | 0x80
+
+
+def number(name: str, default: float) -> float:
+    return float(os.environ.get(name, default))
+
+
+SETTLE = number('GPU_PROFILE_SETTLE', 20)
+SECONDS = number('GPU_PROFILE_SECONDS', 20)
+DETAIL = set(os.environ.get('GPU_PROFILE_DETAIL', 'encode_lit_gbuffer,encode_prepass').split(','))
+
+
+class Pools:
+    """The query pools of one frame, and what was recorded into them."""
+
+    def __init__(self, device: Any) -> None:
+        self.stamps = vk.vkCreateQueryPool(device.handle, vk.VkQueryPoolCreateInfo(queryType=vk.VK_QUERY_TYPE_TIMESTAMP, queryCount=STAMPS))
+        self.statistics = vk.vkCreateQueryPool(device.handle, vk.VkQueryPoolCreateInfo(
+            queryType=vk.VK_QUERY_TYPE_PIPELINE_STATISTICS, queryCount=STATISTICS_SLOTS, pipelineStatistics=STATISTICS))
+        self.reset()
+        self.used = False
+
+    def reset(self) -> None:
+        #: A label for each stamp that starts a pass: ``(first stamp, last stamp, name)``; the others are None.
+        self.labels: list[Optional[tuple[int, int, str]]] = []
+        #: For each detailed pass, its first stamp and the ``(stamp, name)`` after each of its draw calls.
+        self.draws: list[tuple[int, list[tuple[int, str]]]] = []
+        self.counted: list[str] = []
+        self.measuring = False
+
+
+class Profile:
+    """What the frames measured add up to."""
+
+    def __init__(self) -> None:
+        self.pools: list[Pools] = []
+        self.turn = 0
+        self.measuring = False
+        self.passes: dict[str, float] = collections.defaultdict(float)
+        self.calls: dict[str, float] = collections.defaultdict(float)
+        self.call_counts: collections.Counter[str] = collections.Counter()
+        self.pass_counts: collections.Counter[str] = collections.Counter()
+        self.counts: dict[str, np.ndarray] = collections.defaultdict(lambda: np.zeros(4))
+        self.counted_frames: collections.Counter[str] = collections.Counter()
+        self.frames: list[float] = []
+
+    def stamp(self, frame: Any) -> Optional[int]:
+        pools = frame.profile_pools
+        at = len(pools.labels)
+        if at >= STAMPS - 2:
+            return None
+        vk.vkCmdWriteTimestamp(frame.commands, vk.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pools.stamps, at)
+        pools.labels.append(None)
+        return at
+
+    def collect(self, device: Any, pools: Pools) -> None:
+        """Read the frame the pools were recorded in, which has run."""
+        used = len(pools.labels)
+        times = np.zeros(used, np.uint64)
+        flags = vk.VK_QUERY_RESULT_64_BIT | vk.VK_QUERY_RESULT_WAIT_BIT
+        vk.vkGetQueryPoolResults(device.handle, pools.stamps, 0, used, 8 * used, times, 8, flags)
+        counts = np.zeros((len(pools.counted), 4), np.uint64)
+        if pools.counted:
+            vk.vkGetQueryPoolResults(device.handle, pools.statistics, 0, len(pools.counted), counts.nbytes, counts, 32, flags)
+        if not pools.measuring:
+            return
+        period = device.timestamp_period * 1e-6
+        for label in pools.labels:
+            if label is not None:
+                first, last, name = label
+                self.passes[name] += (int(times[last]) - int(times[first])) * period
+                self.pass_counts[name] += 1
+        for first, ends in pools.draws:
+            previous = first
+            for stamp, name in ends:
+                self.calls[name] += (int(times[stamp]) - int(times[previous])) * period
+                self.call_counts[name] += 1
+                previous = stamp
+        for index, name in enumerate(pools.counted):
+            self.counts[name] += counts[index].astype(np.float64)
+            self.counted_frames[name] += 1
+        if pools.counted:
+            self.frames.append((int(times[used - 1]) - int(times[0])) * period)
+
+    def report(self) -> dict[str, Any]:
+        frames = max(len(self.frames), 1)
+        return {
+            'frames': len(self.frames),
+            'gpu_ms': round(sum(self.frames) / frames, 2),
+            'gpu_p99_ms': round(float(np.percentile(self.frames, 99)), 2) if self.frames else None,
+            'passes': {name: [round(self.passes[name] / frames, 3), round(self.pass_counts[name] / frames, 2)]
+                       for name in sorted(self.passes, key=lambda each: -self.passes[each])[:70]},
+            'calls': {name: [round(self.calls[name] / frames, 3), round(self.call_counts[name] / frames, 2)]
+                      for name in sorted(self.calls, key=lambda each: -self.calls[each])[:60]},
+            'counts': {name: [round(float(each / max(self.counted_frames[name], 1))) for each in total]
+                       for name, total in self.counts.items()},
+        }
+
+
+PROFILE = Profile()
+
+
+def install_frames() -> None:
+    """Every frame is given a pool, and the pool it replaces is read."""
+    made = vulkan_device._VulkanFrame.__init__
+
+    def init(self: Any, device: Any) -> None:
+        made(self, device)
+        if len(PROFILE.pools) < RING:
+            PROFILE.pools.append(Pools(device))
+        pools = PROFILE.pools[PROFILE.turn % len(PROFILE.pools)]
+        PROFILE.turn += 1
+        if pools.used:
+            PROFILE.collect(device, pools)
+        pools.reset()
+        pools.used = True
+        pools.measuring = PROFILE.measuring
+        vk.vkCmdResetQueryPool(self.commands, pools.stamps, 0, STAMPS)
+        vk.vkCmdResetQueryPool(self.commands, pools.statistics, 0, STATISTICS_SLOTS)
+        vk.vkCmdWriteTimestamp(self.commands, vk.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pools.stamps, 0)
+        pools.labels.append(None)
+        self.profile_pools = pools
+
+    vulkan_device._VulkanFrame.__init__ = init
+
+
+def install_passes() -> None:
+    """A stamp before and after each pass, named for the caller and the first pipeline the pass sets."""
+    for name in ('render_pass', 'compute_pass'):
+        install_pass(name)
+    made = vulkan_device._Encoder.set_pipeline
+
+    def set_pipeline(self: Any, pipeline: Any) -> Any:
+        names = getattr(self, 'profile_names', None)
+        if names is not None and not names:
+            names.append(getattr(pipeline, 'profile_label', 'compute'))
+        return made(self, pipeline)
+
+    vulkan_device._Encoder.set_pipeline = set_pipeline
+
+
+def install_pass(method: str) -> None:
+    original = getattr(vulkan_device._VulkanFrame, method)
+
+    @contextlib.contextmanager
+    def patched(self: Any, *args: Any, **named: Any) -> Any:
+        caller = sys._getframe(2).f_code
+        who = '%s.%s' % (os.path.basename(caller.co_filename)[:-3], caller.co_name)
+        pools = self.profile_pools
+        first = PROFILE.stamp(self)
+        detailed = method == 'render_pass' and caller.co_name in DETAIL and len(pools.counted) < STATISTICS_SLOTS
+        with original(self, *args, **named) as encoder:
+            encoder.profile_names = []
+            encoder.profile_ends = None
+            if detailed:
+                slot = len(pools.counted)
+                pools.counted.append(caller.co_name)
+                vk.vkCmdBeginQuery(self.commands, pools.statistics, slot, 0)
+                start = PROFILE.stamp(self)
+                encoder.profile_ends = []
+                if start is not None:
+                    pools.draws.append((start, encoder.profile_ends))
+            yield encoder
+            if detailed:
+                vk.vkCmdEndQuery(self.commands, pools.statistics, slot)
+        last = PROFILE.stamp(self)
+        if first is not None and last is not None:
+            pools.labels[first] = (first, last, '%s | %s%s' % (who, (encoder.profile_names or ['(none)'])[0], target_of(args, named)))
+
+    setattr(vulkan_device._VulkanFrame, method, patched)
+
+
+def target_of(args: tuple[Any, ...], named: dict[str, Any]) -> str:
+    """The size and format of the pass's first target, its attachments' count and whether it clears or loads."""
+    color = args[0] if args else named.get('color')
+    depth = args[1] if len(args) > 1 else named.get('depth')
+    shown = color if color is not None else depth
+    text = ' %dx%d %s' % (shown.width, shown.height, shown.format.value) if shown is not None else ''
+    clear = named.get('clear', args[2] if len(args) > 2 else (0.0, 0.0, 0.0, 1.0))
+    return '%s +%d %s%s' % (text, len(named.get('extra_colors', ())), 'clear' if clear is not None else 'load', ' d' if depth is not None else '')
+
+
+def install_pipelines() -> None:
+    """Each pipeline is named by its fragment entry, its specialisation constants, its depth test and its vertex entry."""
+    made = vulkan_device.VulkanDevice.create_pipeline
+
+    def create_pipeline(self: Any, description: Any) -> Any:
+        pipeline = made(self, description)
+        try:
+            stages = description.program.description.stages
+            constants = dict(description.constants)
+            label = '%s:%s' % (getattr(description.program, 'name', ''), getattr(stages[-1], 'entry', '?'))
+            if 'FEATURES' in constants:
+                label += ' F%d' % int(constants.pop('FEATURES'))
+            label += ''.join(' %s=%g' % each for each in sorted(constants.items()))
+            label += ' z%s' % (description.depth.compare.value if description.depth is not None else '-')
+            label += ' vs=%s' % (getattr(stages[0], 'entry', '?'),)
+        except (AttributeError, IndexError):
+            label = 'pipeline'
+        pipeline.profile_label = label
+        return pipeline
+
+    vulkan_device.VulkanDevice.create_pipeline = create_pipeline
+
+
+def install_calls() -> None:
+    """A stamp after each draw call of a detailed pass, named for the pipelines the call drew with."""
+    encoder = vulkan_device._VulkanRenderEncoder
+
+    def hook(method: str, name_of: Any) -> None:
+        original = getattr(encoder, method)
+
+        def patched(self: Any, *args: Any, **named: Any) -> Any:
+            ends = getattr(self, 'profile_ends', None)
+            label = name_of(self, *args, **named) if ends is not None else None
+            result = original(self, *args, **named)
+            if ends is not None:
+                at = PROFILE.stamp(self.frame)
+                if at is not None:
+                    ends.append((at, label))
+            return result
+
+        setattr(encoder, method, patched)
+
+    def label(pipeline: Any) -> str:
+        return getattr(pipeline, 'profile_label', 'pipeline')
+
+    hook('draw_runs', lambda self, shared, runs: ' + '.join(sorted({label(each[0].pipeline) for each in runs})))
+    hook('draw_meshes', lambda self, shared, draws: ' + '.join(sorted({label(each.plan.pipeline) for each in draws})))
+    for method in ('draw', 'draw_indexed', 'draw_indirect', 'draw_indexed_indirect_many'):
+        hook(method, lambda self, *args, **named: label(self.pipeline))
+
+
+def install_clock(output: str) -> None:
+    """Start measuring after the settle time, and write the report after the measuring time."""
+    started: list[float] = []
+    drawn: list[float] = []
+    original = Context.OnDraw
+
+    def on_draw(self: Any, *args: Any, **named: Any) -> Any:
+        result = original(self, *args, **named)
+        now = time.perf_counter()
+        if not started:
+            started.append(now)
+        if result and now - started[0] > SETTLE:
+            PROFILE.measuring = True
+            drawn.append(now)
+            if now - drawn[0] > SECONDS:
+                finish(output, np.diff(np.array(drawn)) * 1000.0)
+        return result
+
+    Context.OnDraw = on_draw
+
+
+def finish(output: str, intervals: np.ndarray) -> None:
+    report = PROFILE.report()
+    report['mean_ms'] = round(float(intervals.mean()), 2)
+    report['p99_ms'] = round(float(np.percentile(intervals, 99)), 2)
+    print('frame %.2f ms (p99 %.2f), GPU %.2f ms of a frame that draws the view' % (report['mean_ms'], report['p99_ms'], report['gpu_ms']))
+    for name, (milliseconds, count) in report['passes'].items():
+        print('  %7.3f ms  x%5.2f  %s' % (milliseconds, count, name))
+    for name, (milliseconds, count) in report['calls'].items():
+        print('  call %7.3f ms  x%5.1f  %s' % (milliseconds, count, name))
+    print('  assembled vertices, vertex shader invocations, clipped primitives, fragment shader invocations:', report['counts'])
+    with open(output, 'w') as written:
+        json.dump(report, written, indent=1)
+    flush_and_exit(0)
+
+
+def main() -> int:
+    output = sys.argv[1]
+    install_frames()
+    install_passes()
+    install_pipelines()
+    install_calls()
+    install_clock(output)
+    showcase = importlib.import_module('OpenGLContext.bin.showcase.' + os.environ.get('GPU_PROFILE_MAIN', 'main'))
+    return int(showcase.main(sys.argv[2:]) or 0)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

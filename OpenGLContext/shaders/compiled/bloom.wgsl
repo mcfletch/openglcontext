@@ -3,6 +3,7 @@ struct Post_std140_0
     @align(16) settings_0 : vec4<f32>,
     @align(16) direction_0 : vec4<f32>,
     @align(16) bounds_0 : vec4<f32>,
+    @align(16) taps_0 : array<vec4<f32>, i32(16)>,
 };
 
 @binding(0) @group(0) var<uniform> post_0 : Post_std140_0;
@@ -12,7 +13,6 @@ struct Post_std140_0
 
 @binding(2) @group(1) var glow_0 : texture_2d<f32>;
 
-var<private> WEIGHTS_0 : array<f32, i32(5)> = array<f32, i32(5)>( 0.22702699899673462f, 0.19459399580955505f, 0.12162099778652191f, 0.05405399948358536f, 0.01621600054204464f );
 struct Screen_0
 {
     @builtin(position) clip_0 : vec4<f32>,
@@ -67,21 +67,21 @@ struct pixelInput_1
 @fragment
 fn blur_fragment( _S5 : pixelInput_1, @builtin(position) clip_2 : vec4<f32>) -> pixelOutput_1
 {
-    var _S6 : vec3<f32> = tap_0(image_0, _S5.uv_2) * vec3<f32>(0.22702699899673462f);
+    var _S6 : vec3<f32> = tap_0(image_0, _S5.uv_2) * vec3<f32>(post_0.taps_0[i32(0)].y);
+    var _S7 : i32 = i32(post_0.direction_0.z + 0.5f);
     var i_0 : i32 = i32(1);
     var c_1 : vec3<f32> = _S6;
     for(;;)
     {
-        if(i_0 < i32(5))
+        if(i_0 < _S7)
         {
         }
         else
         {
             break;
         }
-        var step_0 : vec2<f32> = post_0.direction_0.xy * vec2<f32>(f32(i_0));
-        var _S7 : vec3<f32> = vec3<f32>(WEIGHTS_0[i_0]);
-        var c_2 : vec3<f32> = c_1 + tap_0(image_0, _S5.uv_2 + step_0) * _S7 + tap_0(image_0, _S5.uv_2 - step_0) * _S7;
+        var step_0 : vec2<f32> = post_0.direction_0.xy * vec2<f32>(post_0.taps_0[i_0].x);
+        var c_2 : vec3<f32> = c_1 + (tap_0(image_0, _S5.uv_2 + step_0) + tap_0(image_0, _S5.uv_2 - step_0)) * vec3<f32>(post_0.taps_0[i_0].y);
         i_0 = i_0 + i32(1);
         c_1 = c_2;
     }
