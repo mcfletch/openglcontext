@@ -157,5 +157,6 @@ What changed, by the complaint:
 - Grass and shrubs: `bridgeflora.py` and `bridgeplanting.py`: a lawn map 144 m long that does not repeat, tufts near the camera paths, shrubs of cards of leaves with bent normals, clipped hedges.
 - Dressing: girders, cross beams, cable trays and lamp cages under the deck, tags and posters on the piers, a waterline of stained stone, steps, rings, boats and a barge (`viaduct.underside`, `bridgedress.py`).
 
-Hooks the foliage wants from the engine (the branch vk-garden supplies the alpha test in rays): the tufts cast no shadow because a ray does not test a card's alpha; with alpha-tested rays they can cast and be seen by
-the bounce light as blades. Vertex colours on lit triangle meshes would let the lawn's large-scale variation come from the mesh and its fine detail from a small tiled map.
+Landed on the merged engine (2026-12-08): the lawn is a vertex-coloured mesh wearing a 1.6 m tile, and the blades over it are opaque tapered strips (one to three triangles a blade, a colour gradient foot to tip,
+`diffuseTransmission`) that cast shadows and are seen by the bounce light. The deck's shade lifts the lawn's colour (`bridgeplanting.shade_lift`) so the shaded bank is dark green. Seated people take their hips
+from the bench plan (`bridgeplan.seated_origin`) and cloth and skin are held to a linear albedo of 0.4 (`bridge.CLOTH_ALBEDO`). Open: the water pass is the largest cost on `quay` and `canal`, and the people are not in the ray scene.
