@@ -189,8 +189,8 @@ Each scene places its people with ``pedestrian`` and hands them to a :class:`~Op
    * - ``'sit'``
      - ``Sitting_Idle_Loop``, and ``Sitting_Talking_Loop`` for every third seat
    * - ``'walk'``
-     - ``Idle_Loop`` and ``Walk_Loop`` mixed by the walker's weight, along the nearest route within 4 m, at a pace of 1.1 to 1.45 m/s and 0.3 to
-       0.55 m from the line, on the right of its way; a walker with no route in reach stands
+     - ``Idle_Loop`` and ``Walk_Loop`` mixed by the walker's weight, along the nearest route within 4 m, at a pace of 1.1 to 1.45 m/s and 0.25 to
+       0.45 m from the line, on the right of its way; a walker with no route in reach stands
    * - ``'cycle'``
      - ``Sitting_Idle_Loop`` with a swing of the legs (``cast.PEDALLING``) added; rides the nearest road at 3.8 to 5 m/s with its wheels turning, or
        pedals at the speed its node is moved at
