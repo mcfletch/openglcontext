@@ -1541,6 +1541,8 @@ class WebGPUPass:
         #: The frame the store was last told began, and the settled walk the last view's entries were found by.
         self._store_frame = -1
         self._stored_snapshot: Optional[_Settled] = None
+        #: The mirror cache and water state the last frame's mirrors were found under, its shapes and paths end to end, and the mirrors.
+        self._mirrors_found: Optional[tuple[Any, bool, tuple[Any, ...], tuple[Any, ...]]] = None
         #: The meshes, worlds and columns of the shadow casters that stand still, and what the columns were made under.
         self._steady_casters: Optional[tuple[tuple[bool, int], list[Any], list[Any], webgpucasters.CasterColumns]] = None
         #: The columns of the entries that moved lately, with what they were made for.
@@ -4526,6 +4528,12 @@ class WebGPUPass:
         held = self._mirror_cache
         if held is None or held[0] != generation:
             held = self._mirror_cache = (generation, weakref.WeakKeyDictionary())
+        # The shapes and paths of a frame that are the objects of the frame before it, and the water's state, have its mirrors.
+        flat = tuple(itertools.chain.from_iterable(shapes))
+        asked = self._mirrors_found
+        if (asked is not None and asked[0] is held and asked[1] == self._water_traced and len(asked[2]) == len(flat)
+                and all(map(operator.is_, asked[2], flat))):
+            return list(asked[3])
         known = held[1]
         mirrors = []
         for pair in shapes:
@@ -4537,6 +4545,7 @@ class WebGPUPass:
         if self._water_traced:
             # Water shaded by ray query reflects the ray scene: it is no mirror view.
             mirrors = [pair for pair in mirrors if not getattr(getattr(pair[0], 'geometry', None), 'waveStyle', None)]
+        self._mirrors_found = (held, self._water_traced, flat, tuple(mirrors))
         return mirrors
 
     def plan_mirror_views(self, context: Any, scene: Any, walked: Any, parts: Optional[list[webgpuparts.Part]],
