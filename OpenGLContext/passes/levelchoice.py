@@ -7,8 +7,9 @@ when the scene's paths do.  A frame drawn through several cameras draws the fine
 
 A pass makes what a level draws (its meshes' objects on the device) the first frame the level is drawn, and a level that arrives later than the
 frame that asked for it leaves a hole where its node is.  With ``warm`` a node shows each of its levels once, in turn, as the pass says what the level
-drew has been made, before the node chooses by distance, so that every later change of level draws something made already.  The pass sets ``warm`` while
-it makes the scene it was first given, and a node that arrives after that chooses by distance from its first frame: its levels are made when first drawn.
+drew has been made, before the node chooses by distance, so that every later change of level draws something made already.  Only the nodes of the
+first choice are shown so: a node that arrives after it (a tile of a streamed world) chooses by distance from its first frame, and its levels are made
+when first drawn.
 """
 from __future__ import annotations
 
@@ -40,8 +41,9 @@ class LevelChoice:
         self._warming: 'weakref.WeakKeyDictionary[Any, int]' = weakref.WeakKeyDictionary()
         self._rounds = 0
         self._waited = 0
-        #: The generation the nodes were last looked at for ones new to the warm-up.
+        #: The generation the nodes were last looked at for ones new to the warm-up, and the nodes of the first choice, the only ones warmed.
         self._seen_generation: Optional[int] = None
+        self._scope: 'Optional[weakref.WeakSet[Any]]' = None
 
     @property
     def warming(self) -> int:
@@ -104,6 +106,8 @@ class LevelChoice:
         A node new to the choice shows its first level; one whose last level was made (``ready``, or :data:`WARM_PATIENCE` calls waited) shows the next;
         a node past its last level chooses by distance.
         """
+        if self._scope is None:
+            self._scope = weakref.WeakSet(nodes)
         showing = []
         rounds = 0
         self._waited = 0 if ready else self._waited + 1
@@ -113,7 +117,7 @@ class LevelChoice:
             levels = len(node.levelNodes())
             step = self._warming.get(node)
             if step is None:
-                step = 0
+                step = 0 if node in self._scope else levels
             elif ready:
                 step += 1
             if step >= levels:

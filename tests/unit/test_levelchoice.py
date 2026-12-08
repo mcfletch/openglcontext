@@ -112,14 +112,14 @@ class TestWarming:
             choice.choose([Path(a), Path(b)], [viewer(5.0)], 1)
         assert choice.warming == 0
 
-    def test_a_node_that_arrives_later_is_warmed_when_it_does(self):
+    def test_a_node_that_arrives_after_the_first_choice_is_not_warmed(self):
         first, later = node(), node()
         choice = LevelChoice(warm=True)
         for _ in range(4):
             choice.choose([Path(first)], [viewer(5.0)], 1)
         assert choice.warming == 0
-        choice.choose([Path(first), Path(later)], [viewer(5.0)], 2)
-        assert choice.warming == 3 and first.whichLevel == 0 and later.whichLevel == 0
+        choice.choose([Path(first), Path(later, _moved(25.0))], [viewer(5.0)], 2)
+        assert choice.warming == 0 and first.whichLevel == 0 and later.whichLevel == 2, 'it chooses by distance from its first frame'
 
     def test_a_node_that_arrives_after_warm_is_switched_off_chooses_by_distance(self):
         first, later = node(), node()
