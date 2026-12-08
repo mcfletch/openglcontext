@@ -900,7 +900,7 @@ The bands are ``AnimationLOD(bands=((metres, rate), ...), radius=, margin=)``. A
 ``ViewCone.from_camera`` (or ``from_platform`` for a ``ViewPlatform``) makes the six planes of the camera's view, a figure is tested by
 a sphere of ``radius`` metres at its middle, and ``margin`` metres (3 by default) let it out of the view before it freezes, so a
 figure walking into the picture is already moving. The figures that are due are spread over the frames by a phase each, so figures at
-one rate do not pose in one frame, and ``PoseSchedule(budget=n)`` caps the poses of a frame at ``n``, nearest first, with the figures it
+one rate do not pose in one frame, and figures a long frame left behind are due again a quarter of a period to a period later by that phase, so they stay spread.  ``PoseSchedule(budget=n)`` caps the poses of a frame at ``n``, nearest first, with the figures it
 leaves out nearer to the next frame's choice.
 
 A figure that is not due costs nothing in Python: its clock, its place and its heading are rows of arrays, and only the figures that are

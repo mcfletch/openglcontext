@@ -128,7 +128,7 @@ class _Batch:
 
     def flush(self) -> None:
         if self.frame is not None:
-            self.device.submit(self.frame)
+            self.device.submit(self.frame, counted=False)
         self.frame = None
         self._skeletons = []
 
@@ -290,7 +290,7 @@ class WebGPUSkeleton(SkeletonCompute):
                 encoder.set_bind_group(0, self._group(name, palette), [record * self._stride])
                 encoder.dispatch(groups)
         if batch is None:
-            self.device.submit(frame)
+            self.device.submit(frame, counted=False)
 
     def _group(self, name: str, palette: Any) -> BindGroup:
         """The bind group of pipeline ``name``, made again where a table has been replaced by a larger one."""

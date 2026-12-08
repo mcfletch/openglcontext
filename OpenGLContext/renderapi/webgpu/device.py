@@ -1128,7 +1128,7 @@ class WebGPUDevice(Device):
             self._noting_loss(err)
             raise
 
-    def submit(self, frame: Frame) -> None:
+    def submit(self, frame: Frame, *, counted: bool = True) -> None:
         self._alive()
         assert isinstance(frame, _Frame)
         try:

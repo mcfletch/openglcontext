@@ -1852,8 +1852,13 @@ class Device(abc.ABC):
         """Start recording commands."""
 
     @abc.abstractmethod
-    def submit(self, frame: Frame) -> None:
-        """Run what ``frame`` recorded."""
+    def submit(self, frame: Frame, *, counted: bool = True) -> None:
+        """Run what ``frame`` recorded.
+
+        A device that limits how far the host runs ahead of it counts each submission among the frames in flight and makes the host wait for
+        the oldest when there are too many.  ``counted`` False leaves a submission out of that count, for work that is not a frame of the
+        picture (compute poses, uploads), so that it does not make the host wait for a picture the host has not started.
+        """
 
     @abc.abstractmethod
     def read_texture(self, texture: Texture, layer: int = 0, level: int = 0,
