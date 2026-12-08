@@ -197,8 +197,8 @@ simulation packages update.
        file, to read back or replay.
      - :doc:`Session telemetry <telemetry>`
    * - ``debug``
-     - Developer aids: buffer dumps, GL state, leak counts.
-     - none
+     - Developer aids: buffer dumps, GL state, leak counts, and the log of a device frame's passes.
+     - :doc:`Performance and debugging <guide/performance>`
    * - ``packaging``, ``__pyinstaller``
      - Shipping an application: a PyInstaller bundle, or a Debian package
        carrying its own interpreter; ``__pyinstaller`` holds the hooks
@@ -213,7 +213,7 @@ simulation packages update.
        :doc:`Shadows <shadows>`, :doc:`Reflections <reflections>`,
        :doc:`Temporal rendering <lighting-pipeline>`, :doc:`Lightmaps <lightmaps>`, :doc:`Zones <zones>`,
        :doc:`Light-probe grids <probegrid>`, :doc:`Weather <weather>`, :doc:`Level of detail <lod>`,
-       :doc:`Instancing <instancing>`
+       :doc:`Instancing <instancing>`; the device pass's frame, pass by pass: :doc:`Rendering guide <guide/index>`
    * - ``render``, ``backends``
      - The render device interface, what a device can do, the shader text
        step and the calls the APIs spell differently, with no graphics
