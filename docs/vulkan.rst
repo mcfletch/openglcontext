@@ -1142,7 +1142,7 @@ that cover each tile of a view with many lights (``native/render_core/src/lights
 arithmetic of ``bin_rows`` in ``passes/webgpulights.py``: 395 lights over 8160 tiles take
 0.3 ms where NumPy takes 6.4).
 
-The draws that are not runs of the store, a skinned figure's, a shape that blends, a car's shapes, are recorded
+The draws that are not runs of the store, a skinned figure's, a shape that blends, a car's shapes, and those of the shadow maps, are recorded
 together too (``RenderPassEncoder.draw_meshes``, ``record_meshes`` in ``native/render_core/src/record.rs``): what a
 draw binds that does not change from frame to frame (its pipeline, its group at index 1, its vertex and index buffers) is a
 ``MeshPlan``, made once for the draw's static and the state of the pass and kept with the bind groups, so a frame

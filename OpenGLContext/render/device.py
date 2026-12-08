@@ -1575,6 +1575,8 @@ class MeshPlan:
     indices: Buffer
     #: What the bind groups every draw of the plan shares are kept by in a pass.
     shared_key: Any = None
+    #: Whether the group at index 1 has the draw's maps and its mapping block, whose offset follows the object block's.
+    mapped: bool = True
     #: The frame of the pass that last drew the plan.
     used: int = 0
     #: What a device keeps of the plan, made for itself.

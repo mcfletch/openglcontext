@@ -299,6 +299,8 @@ class _Mesh:
     pooled: Optional[webgpumeshpool.Range] = None
     #: What is added to each index of a draw, and the first index drawn: the mesh's place on its page.
     base_vertex = first_index = 0
+    #: The numbers of the meshes made, one each: a shadow map's draw names its mesh by it, which holds no reference to the mesh.
+    _TOKENS = itertools.count(1)
     #: The vertices as a ray hit reads them, made ahead of the frame, which the ray scene takes once.
     hit_rows: Optional[np.ndarray] = None
     #: The normals of a lit line or point stream's vertices, a second vertex buffer; None for any other mesh.
@@ -307,6 +309,7 @@ class _Mesh:
     def __init__(self, device: Device, arrays: Any, packed: Optional[tuple] = None, skin: Optional[bytes] = None,
                  fog: Optional[np.ndarray] = None, estimate: bool = True, pooled: Optional[webgpumeshpool.Range] = None) -> None:
         self.arrays = arrays
+        self.token = next(_Mesh._TOKENS)
         #: Whether a mesh with no tangents is given estimated ones, as GL's procedural meshes are; a ``PBRMesh`` is not.
         self.estimate = estimate
         #: A FogCoordinate's depth for each vertex, which is part of the second vertex buffer; None for a mesh with none.
@@ -508,7 +511,8 @@ class _Draw:
     run_key: Optional[tuple] = None
     #: Whether the draw is what a shape of the static store casts, which the ray scene takes from the store's entries.
     stored_caster = False
-    #: The :attr:`_Static.token` of the static the draw is made from, which its :class:`~OpenGLContext.render.device.MeshPlan` is kept by; None for a draw with no static.
+    #: The :attr:`_Static.token` of the static a draw of a shape is made from, or the token of the mesh a shadow map's draw draws, which its
+    #: :class:`~OpenGLContext.render.device.MeshPlan` is kept by; None for a draw with neither.
     #: A token and not the static: a draw kept by a pass does not keep the shape's mesh alive.
     token: Optional[int] = None
     #: Whether the draw is of a shape that is in the shadow maps and out of the frame: it is a caster and nothing else.
@@ -1139,6 +1143,7 @@ def _shadow_draw(caster: _Draw, block: bytes) -> _Draw:
     if caster.skin is not None or caster.clipped or caster.waved:
         block = block[:-12] + caster.tail[-12:]
     draw = _Draw(caster.mesh, block, None, 'none', 'ccw', False, 0.0, kind='shadow')
+    draw.token = caster.mesh.token
     draw.skin = caster.skin
     draw.clipped = caster.clipped
     draw.waved = caster.waved
@@ -1162,6 +1167,7 @@ def _shadow_instances(mesh: _Mesh, records: bytes, count: int, skin: Any = None)
     ``skin`` is a geometry of the mesh where its casters are posed by the joint palette.
     """
     draw = _Draw(mesh, b'', None, 'none', 'ccw', False, 0.0, kind='shadow')
+    draw.token = mesh.token
     draw.instanced, draw.instances, draw.instance_blocks = True, count, records
     draw.skin = skin
     return draw
@@ -6330,8 +6336,8 @@ class WebGPUPass:
                 assert shared is not None
                 encoder.draw_runs(shared, pending)
                 pending, current, bound = [], None, None
-            if meshing and draw.token is not None and draw.kind == 'mesh' and draw.wire is None and draw.parts is None and draw.stream is None \
-                    and draw.resources is not None:
+            if meshing and draw.token is not None and draw.wire is None and draw.parts is None and draw.stream is None \
+                    and (draw.resources is not None if draw.kind == 'mesh' else draw.kind == 'shadow' and draw.resources is None):
                 made = self.mesh_plan(device, system, draw, state)
                 if made is not None:
                     found = common.get(made.shared_key)
@@ -6343,9 +6349,12 @@ class WebGPUPass:
                         lists.append(found)
                     made.used = self._frames
                     mesh = draw.mesh
+                    if made.mapped:
+                        offsets = (draw.mapping_offset,) if draw.instanced else (draw.offset, draw.mapping_offset)
+                    else:
+                        offsets = () if draw.instanced else (draw.offset,)
                     meshes.append(MeshDraw(
-                        made, at, (draw.mapping_offset,) if draw.instanced else (draw.offset, draw.mapping_offset),
-                        mesh.index_count, draw.instances, mesh.first_index, mesh.base_vertex, draw.first_instance))
+                        made, at, offsets, mesh.index_count, draw.instances, mesh.first_index, mesh.base_vertex, draw.first_instance))
                     continue
             if meshes:
                 encoder.draw_meshes(lists, meshes)
@@ -6423,7 +6432,8 @@ class WebGPUPass:
 
         The plans go with the bind groups, so a group made again makes them again.
         """
-        key = ('mesh', draw.token, draw.front_face, draw.features, draw.clipped, draw.prepassed, draw.pick, draw.instanced, draw.glass, draw.weighted, state)
+        key = ('mesh', draw.kind, draw.token, draw.front_face, draw.features, draw.clipped, draw.waved, draw.skin is not None, draw.prepassed, draw.pick,
+               draw.instanced, draw.glass, draw.weighted, state)
         found = self._groups.plans.get(key)
         if isinstance(found, MeshPlan):
             return found
@@ -6439,9 +6449,9 @@ class WebGPUPass:
             return None
         pipeline = self.pipeline(device, system, draw)
         kind = self.draw_kind(draw)
-        group = self.object_group(device, pipeline, draw, kind, palette)
+        group = self.object_group(device, pipeline, draw, kind, palette) if draw.resources is not None else self.bare_group(device, pipeline, draw, kind, palette)
         assert group is not None
-        made = MeshPlan(pipeline, group, tuple(buffer for _slot, buffer in buffers), draw.mesh.index_buffer)
+        made = MeshPlan(pipeline, group, tuple(buffer for _slot, buffer in buffers), draw.mesh.index_buffer, mapped=draw.resources is not None)
         made.shared_key = (pipeline, kind, draw.blended, draw.pick)
         return made
 
@@ -6582,36 +6592,37 @@ class WebGPUPass:
             lambda: self.map_bindings(resources, self.skin_bindings(
                 [BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette)))
 
+    def bare_group(self, device: Device, pipeline: Pipeline, draw: _Draw, kind: tuple, palette: Optional[Buffer]) -> BindGroup:
+        """The group at index 1 of a draw that has no maps (a shadow map's, a line's or a point's): its object block or the table of its instances.
+
+        Its dynamic offset is its object block's, and an instanced draw has none.
+        """
+        if draw.instanced:
+            held = self._caster_views if draw.kind == 'shadow' else self._instances
+            assert held is not None
+            table: Buffer = held
+            return self.group_for(
+                device, pipeline, 1, ('instances', kind, palette),
+                lambda: self.skin_bindings([BufferBinding(15, table)], palette))
+        objects = self._objects
+        assert objects is not None
+        states = (self._state_buffer if (draw.clipped or draw.waved) and draw.kind == 'shadow'
+                  or draw.kind in ('line', 'point') and not draw.pick else None)
+        return self.group_for(
+            device, pipeline, 1, ('object', kind, palette, states),
+            lambda: self.skin_bindings([BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette, states))
+
     def bind_object(self, device: Device, encoder: RenderPassEncoder, pipeline: Pipeline,
                     draw: _Draw, kind: tuple) -> None:
         """Bind group 1 for ``draw``: its object block, its maps and mapping, or the table of its instances."""
         resources = draw.resources
-        if draw.instanced:
-            if resources is None:
-                held = self._caster_views if draw.kind == 'shadow' else self._instances
-                assert held is not None
-                table: Buffer = held
-                palette = None if draw.skin is None else self.skin_palette().buffer
-                encoder.set_bind_group(1, self.group_for(
-                    device, pipeline, 1, ('instances', kind, palette),
-                    lambda: self.skin_bindings([BufferBinding(15, table)], palette)))
-                return
-            group = self.object_group(device, pipeline, draw, kind, None if draw.skin is None else self.skin_palette().buffer)
-            assert group is not None
-            encoder.set_bind_group(1, group, offsets=(draw.mapping_offset,))
-            return
-        objects = self._objects
-        assert objects is not None
         palette = None if draw.skin is None else self.skin_palette().buffer
         if resources is None:
-            states = (self._state_buffer if (draw.clipped or draw.waved) and draw.kind == 'shadow'
-                      or draw.kind in ('line', 'point') and not draw.pick else None)
-            encoder.set_bind_group(1, self.group_for(
-                device, pipeline, 1, ('object', kind, palette, states),
-                lambda: self.skin_bindings([BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette, states)),
-                offsets=(draw.offset,))
+            encoder.set_bind_group(1, self.bare_group(device, pipeline, draw, kind, palette), offsets=() if draw.instanced else (draw.offset,))
             return
         if draw.wire is not None:
+            objects = self._objects
+            assert objects is not None
             mesh = draw.mesh
             vertices, corners = mesh.line_buffers()
             encoder.set_bind_group(1, self.group_for(
@@ -6624,7 +6635,7 @@ class WebGPUPass:
             return
         group = self.object_group(device, pipeline, draw, kind, palette)
         assert group is not None
-        encoder.set_bind_group(1, group, offsets=(draw.offset, draw.mapping_offset))
+        encoder.set_bind_group(1, group, offsets=(draw.mapping_offset,) if draw.instanced else (draw.offset, draw.mapping_offset))
 
     @staticmethod
     def skin_bindings(bindings: list[Any], palette: Optional[Buffer], states: Optional[Buffer] = None,
