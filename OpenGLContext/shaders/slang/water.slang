@@ -209,7 +209,7 @@ Litter litter_at(float2 surface, float footprint) {
 
 // Foam in lines along the wind: bands of bubbles a current has gathered, broken into stretches and flecked.
 float scum_share(float2 surface, float footprint) {
-    if (water.film.z <= 0.0) return 0.0;
+    if (water.film.z <= 0.0 || footprint >= 0.12) return 0.0;
     float2 at = film_point(surface);
     float2 wind = water.wave1.yz;
     float speed = length(wind);
@@ -221,7 +221,9 @@ float scum_share(float2 surface, float footprint) {
     float distance_to_line = abs(frac(line_at) - 0.5);
     float band_width = 0.02 + 0.07 * value_noise(float2(along * 0.31, floor(line_at) * 7.0));
     float band = 1.0 - smoothstep(band_width * 0.4, band_width, distance_to_line);
+    if (band <= 0.0) return 0.0;
     float stretch = smoothstep(0.55, 0.7, value_noise(float2(along * 0.5 + floor(line_at) * 5.0, floor(line_at))));
+    if (stretch <= 0.0) return 0.0;
     float flecks = smoothstep(0.35, 0.75, value_noise(at * 9.0) * 0.6 + value_noise(at * 21.0) * 0.4);
     float fade = 1.0 - smoothstep(0.03, 0.12, footprint);
     return band * stretch * flecks * water.film.z * fade * 0.8;
@@ -412,9 +414,11 @@ float4 water_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Targe
     float3 under = bed * transmitted + body_light * (float3(1.0) - transmitted);
     float fresnel = f0.r + (1.0 - f0.r) * pow(clamp(1.0 - n_dot_v, 0.0, 1.0), 5.0);
     // A film of oil reflects more, in the colours of its thickness.
-    float3 sheen = lerp(float3(1.0), film_colour(value_noise(film_point(input.surface) * 0.9), n_dot_v), 0.3);
-    reflected = lerp(reflected, reflected * sheen * 1.25, 0.6 * slick);
-    fresnel = lerp(fresnel, max(fresnel, 0.06) * 1.3, slick);
+    if (slick > 0.0) {
+        float3 sheen = lerp(float3(1.0), film_colour(value_noise(film_point(input.surface) * 0.9), n_dot_v), 0.3);
+        reflected = lerp(reflected, reflected * sheen * 1.25, 0.6 * slick);
+        fresnel = lerp(fresnel, max(fresnel, 0.06) * 1.3, slick);
+    }
     float3 colour = under * (1.0 - fresnel) + reflected * fresnel + specular * exposure;
 
     float foam = max(foam_share(input.surface, vertical), crest_foam(input.surface, input.fold));
