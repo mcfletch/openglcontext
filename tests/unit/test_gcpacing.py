@@ -114,3 +114,41 @@ def test_a_world_made_in_a_loading_block_has_no_collection_in_it_and_is_frozen_a
         gc.unfreeze()
         gc.set_threshold(*before)
         sys.setswitchinterval(interval)
+
+
+def test_a_program_that_collects_between_frames_has_none_but_those_and_the_older_generation_after_every_few_young_ones(monkeypatch):
+    import sys
+
+    interval = sys.getswitchinterval()
+    before = gc.get_threshold()
+    collected = []
+    real = gc.collect
+    monkeypatch.setattr(gc, 'collect', lambda generation=2: collected.append(generation) or real(generation))
+    pacing = gcpacing.Pacing(settle=1, between_frames=True, young=2, older=3)
+    try:
+        assert gcpacing.collect_between_frames() == 0.0 and collected == [], 'nothing is collected before the program has paced'
+        pacing.frame()
+        collected.clear()
+        assert gc.get_threshold() == gcpacing.BETWEEN_FRAMES
+        spent = [gcpacing.collect_between_frames() for _ in range(12)]
+        assert collected == [0, 0, 1, 0, 0, 1], 'a young collection every second frame, an older after every third young one: %r' % (collected,)
+        assert [bool(each) for each in spent] == [False, True] * 6
+    finally:
+        gcpacing.Pacing(settle=1, between_frames=False).frame()
+        gc.unfreeze()
+        gc.set_threshold(*before)
+        sys.setswitchinterval(interval)
+    assert gcpacing.collect_between_frames() == 0.0, 'a program that paces without it collects no more at the boundaries'
+
+
+def test_the_boundary_collection_is_off_unless_the_environment_asks(monkeypatch):
+    from OpenGLContext import renderoptions
+
+    monkeypatch.delenv('OPENGLCONTEXT_GC_BETWEEN_FRAMES', raising=False)
+    renderoptions.reset_env_cache()
+    assert gcpacing.Pacing().between_frames is False
+    monkeypatch.setenv('OPENGLCONTEXT_GC_BETWEEN_FRAMES', '1')
+    renderoptions.reset_env_cache()
+    assert gcpacing.Pacing().between_frames is True
+    monkeypatch.delenv('OPENGLCONTEXT_GC_BETWEEN_FRAMES')
+    renderoptions.reset_env_cache()

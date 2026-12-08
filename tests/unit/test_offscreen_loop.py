@@ -16,6 +16,8 @@ from OpenGLContext.windowsystem.wgl import WGLWindowSystem
 class _Context:
     """The calls the loop makes of a context, in order"""
 
+    deferRedraw = False
+
     def __init__(self, frame_count=1, driven_frames=0):
         self.frameCount = frame_count
         self.loopTrace = None
@@ -40,6 +42,7 @@ class _Context:
 
     def OnDraw(self, force=0):
         self.calls.append('draw')
+        self.deferred_in_draw = self.deferRedraw
 
     def closeJournals(self, reason):
         self.calls.append('closed:' + reason)
@@ -75,3 +78,12 @@ def test_the_floor_is_drawn_whether_or_not_anything_drives_the_loop(loop):
     windowsystem.mainLoop()
     assert context.calls.count('draw') == 3
     assert context.calls.count('idle') == 1
+
+
+def test_a_redraw_an_idle_phase_asks_for_is_drawn_by_the_loop_and_not_where_it_is_asked(loop):
+    """With a redraw deferred a ``triggerRedraw`` of an idle phase sets a flag, so a frame is one draw however many idle phases ask for one."""
+    windowsystem, context = loop(frame_count=1, driven_frames=2)
+    assert context.deferRedraw is False
+    windowsystem.mainLoop()
+    assert context.deferred_in_draw is True
+    assert context.deferRedraw is False, 'a context that was not deferring draws as it asks again once the loop is over'

@@ -170,3 +170,40 @@ def test_the_draws_of_a_shadow_map_have_plans_of_their_own(monkeypatch):
         drawn_image(context)
         assert webgpu_pass(context).shadow_passes_drawn > 0
     assert 'shadow' in kinds and 'mesh' in kinds
+
+
+def moving_scene():
+    """A sphere and a skinned bar on transforms the test moves, in front of a dark scene."""
+    mover = basenodes.Transform(translation=(0.0, 0.0, 0.0), children=[
+        scenes.lit(basenodes.Sphere(radius=0.6), (1.0, 1.0, 1.0), emissiveColor=(1.0, 1.0, 1.0))])
+    return mover, [scenes.sun(), mover, *scenes.two_skinned_bars_in_two_poses()]
+
+
+def moved_picture():
+    """The picture of a frame after the sphere moved."""
+    mover, children = moving_scene()
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='taa') as context:
+        for _ in range(3):
+            drawn_image(context)
+        mover.translation = (0.4, 0.0, 0.0)
+        image = drawn_image(context).astype(int)
+        assert not context.windowsystem.device.messages
+    return image
+
+
+def test_the_draws_of_shapes_that_moved_are_recorded_with_the_plans_of_their_statics(monkeypatch):
+    """A moving shape's draw of the motion pass names its static's token, so that it is recorded together with the others and not by a call of its own."""
+    seen = []
+    original = WebGPUPass.plan_motion
+
+    def spy(self, planned, draws, model_view, projection):
+        original(self, planned, draws, model_view, projection)
+        seen.extend(planned.motion_draws)
+
+    monkeypatch.setattr(WebGPUPass, 'plan_motion', spy)
+    together = moved_picture()
+    singles = [draw for draw in seen if not draw.instanced and draw.run_key is None and draw.wire is None]
+    assert singles and all(draw.token is not None for draw in singles)
+    monkeypatch.setattr(WebGPUPass, 'MESH_PLANS', False)
+    alone = moved_picture()
+    assert np.abs(together - alone).max() == 0
