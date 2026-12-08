@@ -67,7 +67,7 @@ def _e(id: str, title: str, group: str, chapter: str, names: Iterable[str], read
 #: Every pass the device pass records, in the order a frame draws them.  The resources are the names of :data:`RAILS` and ``lit colour``.
 CATALOGUE: tuple[Entry, ...] = (
     _e('light-bin', 'Light bin', 'prepare', 'guide/lighting', ['webgpulightbin.run'], ['lights'], ['light lists'], 'two compute dispatches a view'),
-    _e('shadow-maps', 'Shadow maps', 'shadows', 'guide/lighting', ['webgpupass.draw_frame:depth'], ['draws'], ['shadow maps'], 'a frame that traces its shadows draws none'),
+    _e('shadow-maps', 'Shadow maps', 'shadows', 'guide/lighting', ['webgpupass.draw_frame:depth'], ['draws'], ['shadow maps'], 'a frame that traces its shadows draws maps for the casters its rays do not meet'),
     _e('mirror-view', 'Mirror view', 'colour', 'guide/reflections', ['webgpupass.encode_mirror_view'], ['draws', 'lights'], ['mirror atlas'], 'one for each mirror drawn this frame'),
     _e('prepass', 'Depth prepass', 'visibility', 'guide/geometry', ['webgpupass.encode_prepass'], ['draws'], ['depth']),
     _e('shadow-mask', 'Shadow mask', 'shadows', 'guide/lighting', ['rt_shadow_mask:mask_fragment'], ['depth', 'ray scene', 'lights'], ['shadow terms']),
