@@ -350,6 +350,27 @@ Documentation
 
 .. toctree::
    :maxdepth: 2
+   :caption: Rendering guide
+
+   guide/index
+   guide/frame
+   guide/geometry
+   guide/lighting
+   guide/reflections
+   guide/global-illumination
+   guide/media
+   guide/ray-scene
+   guide/temporal
+   guide/post
+   guide/animation
+   guide/performance
+   guide/new-pass
+   guide/simplifications
+   guide/glossary
+   guide/bibliography
+
+.. toctree::
+   :maxdepth: 2
    :caption: Geometry and text
 
    extrusions
