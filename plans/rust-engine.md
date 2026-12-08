@@ -373,29 +373,28 @@ in slices of 250 ms.
 ## CPU of the showcase frame, second pass, 2026-12-08
 
 `oglc-showcase`, hero path, 3840x2160 from 1920x1080, every ray option, Radeon 8060S.  The scene is 778 shapes, 642 of them held by the static
-store, 54 skinned figures (101 single draws) and 5 crowd groups.  The machine was shared with other jobs, so each figure is from two processes
-drawing the same path side by side (`base` is the tree before this pass with the native build it had, `head` this pass); the GPU of both was
-the limit and the frame intervals are alike, so the CPU time of the draw call's thread is the figure: median ms.
+store, 54 skinned figures (101 single draws) and 5 crowd groups.  `base` is the tree before this pass with the native build it had, `head` this
+pass.  The machine and its GPU are shared with other jobs, so the figure to compare is the CPU time of the draw call's thread (median ms).
+The runs were made one after the other under `/tmp/gpu.lock`; the first four of them (the GI off pairs) overlapped other runs of mine, so the GI off
+figures are those of the stage-timed pair, which carry the cost of the timers, and of three runs of the head alone.
 
-| | base | head |
+| run | base | head |
 |---|---|---|
-| CPU, every ray option, no bounce light | 39.6 | 29.4 |
-| CPU, bounce light traced | 38.1 | 29.5 |
-| CPU, `oglc-bridge` underpass, 4K from 1080p | 46.0 | 40.3 |
+| hero, GI off, CPU (stage-timed pair) | 39.3 | 29.9 |
+| hero, GI off, CPU, head alone (three runs) | | 27.8, 29.1, 29.9 |
+| hero, GI off, frame ms (median / p99 / slowest) | 40.1 / 60.0 / | 36.3 / 55.7 / |
+| hero, GI off, frame ms, head alone (mean / p99 / slowest) | | 49.9 / 98.6 / 102, 40.2 / 53.1 / 54.9, 37.0 / 41.4 / 51.6 |
+| hero, GI on, CPU (two runs each) | 38.9, 41.3 | 31.2, 26.5 |
+| hero, GI on, frame ms (mean / p99 / slowest; two runs each) | 41.5 / 50.5 / 67.8, 42.2 / 51.2 / 56.0 | 41.4 / 46.5 / 77.0, 41.3 / 43.5 / 44.1 |
+| `oglc-bridge` underpass, CPU / fps / p99 | 29.5 / 34.1 / 36.5 | 29.2 / 33.5 / 41.9 |
+| town walk, CPU / fps / p99 | 11.25 / 75.2 / 35.5 | 10.75 / 73.3 / 37.8 |
 
-Stages (thread ms, inclusive, same runs):
+The same walks drawn by the two trees side by side, which puts the same load on both, gave CPU medians 39.6 to 29.4 (hero, GI off), 38.1 to 29.5
+(GI on) and 46.0 to 40.3 (bridge underpass).
 
-| stage | base | head |
-|---|---|---|
-| `shape_draws` | 10.8 | 6.3 |
-| `encode` (7 calls: prepass, lit, motion, sight, shadow maps) | 8.0 | 3.6 |
-| `pipeline` (228 calls) | 2.3 | 0.0 |
-| `encode_prepass` | 4.8 | 2.5 |
-| `encode_lit_gbuffer` | 3.7 | 1.8 |
-| `crowds_from_columns` | 1.5 | 0.6 |
-| `encode_screen_space` | 1.5 | 1.0 |
-| `stored_casters` | 0.5 | 0.0 |
-| unchanged: `upload_rays` 2.2, `plan_shadows` 2.2, `DoEventCascade` 1.7, `SceneWalk.walked` 0.9, `ScreenPass.run` 1.1 (13 passes), `place_moved` 0.9, `collapse` 0.9, `encode_bloom` 0.6, `StaticStore.runs` 0.6, `emissive_lights` 0.5, `plan_motion` 0.5, `WebGPUFog.apply` 0.5 | | |
+The frame is the GPU's from here on this machine: the GPU time of the hero path with the GI off is 35.9 ms now (lit pass 15.5, reflection trace
+7.2, sampled shadows 2.5) and 41 ms with it on, against a CPU of 28 to 30 ms; the frames are 37 to 41 ms.  The town's CPU is the store's runs
+and did not change.  The bridge's CPU at rest is shadow maps and loose draws (below).
 
 What the profile found, in the order of its size:
 

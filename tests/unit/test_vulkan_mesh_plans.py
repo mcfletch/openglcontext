@@ -160,3 +160,13 @@ def test_the_draws_of_a_crowd_name_their_static_and_do_not_hold_it():
             groups = [each for each in planned.draws if each.instanced and each.run_key is None]
             assert groups and all(each.token is not None for each in groups)
             assert not [value for each in groups for value in vars(each).values() if isinstance(value, _Static)]
+
+
+def test_the_draws_of_a_shadow_map_have_plans_of_their_own(monkeypatch):
+    kinds = []
+    real = WebGPUPass.make_mesh_plan
+    monkeypatch.setattr(WebGPUPass, 'make_mesh_plan', lambda self, device, system, draw, palette: kinds.append(draw.kind) or real(self, device, system, draw, palette))
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True) as context:
+        drawn_image(context)
+        assert webgpu_pass(context).shadow_passes_drawn > 0
+    assert 'shadow' in kinds and 'mesh' in kinds
