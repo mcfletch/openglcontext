@@ -39,7 +39,7 @@ from OpenGLContext.character.wander import Gait
 __all__ = ['Population']
 
 #: What a figure is.
-IDLE, WALKER = 0, 1
+IDLE, WALKER, RIDER = 0, 1, 2
 
 
 def build_key(mixer: Any) -> bytes:
@@ -56,6 +56,15 @@ def build_key(mixer: Any) -> bytes:
         digest.update(np.ascontiguousarray(slots).tobytes())
         digest.update(np.ascontiguousarray(bind).tobytes())
     return digest.digest()
+
+
+class _Rider:
+    """What a rider's pose is made of besides its base clip: the pedal track, the metres of a turn of the pedals, and the wheels."""
+
+    __slots__ = ('pedalling', 'period', 'metres', 'wheels', 'radius')
+
+    def __init__(self, pedalling: Any, period: float, metres: float, wheels: list[Any], radius: float) -> None:
+        self.pedalling, self.period, self.metres, self.wheels, self.radius = pedalling, period, metres, wheels, radius
 
 
 class Population:
@@ -103,6 +112,13 @@ class Population:
         self.duration = np.ones(0)
         self.stride = np.ones(0)
         self.walk_clock = np.zeros(0)
+        #: Metres each figure has travelled, which a rider's pedals and wheels turn by.
+        self.travel = np.zeros(0)
+        self._driven = np.zeros(0, dtype=bool)
+        self._fixed = np.zeros(0, dtype=bool)
+        self._riders: dict[int, _Rider] = {}
+        self._pedalled: dict[int, float] = {}
+        self._carried: list[int] = []
         self._forced = True
         self._written = np.zeros((0, 4))
         self.bounds_interval = float(bounds_interval)
@@ -138,6 +154,9 @@ class Population:
         self.duration = np.append(self.duration, max(duration, 1e-6))
         self.stride = np.append(self.stride, stride)
         self.walk_clock = np.append(self.walk_clock, offset)
+        self.travel = np.append(self.travel, 0.0)
+        self._driven = np.append(self._driven, False)
+        self._fixed = np.append(self._fixed, False)
         self._written = np.vstack([self._written, np.full((1, 4), np.nan)])
         self._refreshed = np.append(self._refreshed, -np.inf)
         self.schedule.grow(1)
@@ -158,6 +177,7 @@ class Population:
         at full weight, such as a hand held to the ear over an idle.
         """
         mixer = model.mixer
+        mixer.layer('base').tracks.clear()
         track = mixer.layer('base').play(clip)
         for name, (overlay, bones) in (overlays or {}).items():
             mixer.layer(name, mask=model.mask(*bones)).play(overlay)
@@ -167,12 +187,11 @@ class Population:
                            float(offset), float(rate), float(track.duration), 1.0)
 
     def add_walker(self, model: Any, node: Any, route: int, *, walk: str, idle: str, stride: float, pace: float = 1.3,
-                   lane: float = 0.0, offset: float = 0.0, rate: float = 1.0, near: Optional[Sequence[float]] = None,
+                   lane: Optional[float] = 0.0, offset: float = 0.0, rate: float = 1.0, near: Optional[Sequence[float]] = None,
                    heading: Optional[float] = None, station: float = 0.0, direction: int = 1) -> int:
         """Put a figure on ``route`` walking at ``pace`` metres a second, its feet the clip ``walk`` carries at ``stride`` metres a second; its row.
 
-        With ``near``, an x and z, the figure starts at the point of the route nearest it, going the way ``heading`` faces and keeping
-        to the side it stood on; otherwise at ``station`` going ``direction``.  Standing, it plays ``idle`` from ``offset`` seconds at
+        With ``near``, an x and z, the figure starts at the point of the route nearest it, going the way ``heading`` faces; otherwise at ``station`` going ``direction``.  Standing, it plays ``idle`` from ``offset`` seconds at
         ``rate`` times its speed.
         """
         if stride <= 0.0:
@@ -180,15 +199,50 @@ class Population:
         model.mixer.layer('base').tracks.clear()
         gait = Gait(model, walk=walk, idle=idle, walk_stride=stride)
         if near is not None:
-            walker = self.walkers.add_near(route, near, heading, pace=pace)
+            walker = self.walkers.add_near(route, near, heading, pace=pace, lane=lane)
         else:
-            walker = self.walkers.add(route, station, direction, lane=lane, pace=pace)
+            walker = self.walkers.add(route, station, direction, lane=0.0 if lane is None else lane, pace=pace)
         self.walkers.step(0.0)
         place = (float(self.walkers.position[walker, 0]), float(self.walkers.position[walker, 1]))
         row = self._admit(model, node, WALKER, place, self._height_at(place, node), float(self.walkers.heading[walker]), gait.idle.tracks[0], gait, float(offset), float(rate),
                           float(gait.idle.tracks[0].duration), float(stride))
         self._walker_of[row] = walker
         self._figure_of.append(row)
+        self._driven[row] = True
+        return row
+
+    def add_rider(self, model: Any, node: Any, *, base: str, pedal: str, legs: Sequence[str], wheels: Sequence[Any] = (), wheel_radius: float = 0.34,
+                  period: float = 1.0, metres_a_turn: float = 4.2, offset: float = 0.0, rate: float = 1.0, route: Optional[int] = None,
+                  near: Optional[Sequence[float]] = None, heading: Optional[float] = None, pace: float = 4.5, lane: float = 0.0) -> int:
+        """Seat a figure on a vehicle whose ``node`` it moves with: ``base`` plays on the whole body and the clip ``pedal`` (of ``period`` seconds) is added over ``legs``; its row.
+
+        The pedals turn once for each ``metres_a_turn`` of travel and stop when the vehicle does, and each of ``wheels`` (nodes that turn about x)
+        rolls ``wheel_radius`` metres of tyre to the metre.  With a ``route`` the vehicle rides it at ``pace`` metres a second, starting at the
+        point nearest ``near`` and facing ``heading``, at the height its node has; without one something else moves the node and the speed is
+        taken from where the node goes.
+        """
+        mixer = model.mixer
+        mixer.layer('base').tracks.clear()
+        track = mixer.layer('base').play(base)
+        pedalling = mixer.layer('pedal', mask=model.mask(*legs), additive=True).play(pedal, reference=0.0)
+        translation = node.translation
+        angle = float(node.rotation[1]) * float(node.rotation[3]) - self.facing
+        place = (float(translation[0]), float(translation[2]))
+        walker = -1
+        if route is not None:
+            walker = self.walkers.add_near(route, place if near is None else near, angle if heading is None else heading, pace=pace, lane=lane)
+            self.walkers.step(0.0)
+            place = (float(self.walkers.position[walker, 0]), float(self.walkers.position[walker, 1]))
+            angle = float(self.walkers.heading[walker])
+        row = self._admit(model, node, RIDER, place, float(translation[1]), angle, track, None, float(offset), float(rate), float(track.duration), 1.0)
+        self._fixed[row] = True
+        if walker >= 0:
+            self._walker_of[row] = walker
+            self._figure_of.append(row)
+            self._driven[row] = True
+        else:
+            self._carried.append(row)
+        self._riders[row] = _Rider(pedalling, float(period), float(metres_a_turn), list(wheels), float(wheel_radius))
         return row
 
     # -- the frame ---------------------------------------------------------
@@ -223,7 +277,13 @@ class Population:
         return self.posed
 
     def _move_walkers(self, dt: float) -> None:
-        """Step every walker and copy where they are into the columns, in a few array operations."""
+        """Step every walker and rider, and copy where they are into the columns, in a few array operations."""
+        for row in self._carried:
+            here = self.nodes[row].translation
+            at = np.array([here[0], here[2]])
+            if dt > 0.0:
+                self.travel[row] += float(np.hypot(*(at - self.places[row])))
+            self.places[row] = at
         walkers = self.walkers
         if not len(walkers):
             return
@@ -232,8 +292,10 @@ class Population:
         self.places[figures] = walkers.position
         self.headings[figures] = walkers.heading
         self.walk_clock[figures] += dt * walkers.pace / self.stride[figures]
+        self.travel[figures] += walkers.speed * dt
         if self.ground is not None:
-            self.heights[figures] = self.ground(walkers.position[:, 0], walkers.position[:, 1])
+            free = ~self._fixed[figures]
+            self.heights[figures[free]] = self.ground(walkers.position[free, 0], walkers.position[free, 1])
 
     def _pose_rows(self, rows: np.ndarray, mode: Any) -> None:
         """Give each figure of ``rows`` its time, weights and place, and have its crowd pose it."""
@@ -246,6 +308,9 @@ class Population:
             gait = self._gaits[row]
             if gait is None:
                 self._tracks[row].time = times[at]
+                rider = self._riders.get(row)
+                if rider is not None:
+                    self._ride(rider, row)
             else:
                 gait.idle.tracks[0].time = times[at]
                 gait.walk.weight = float(walkers.moving[self._walker_of[row]])
@@ -266,12 +331,25 @@ class Population:
                 if refresh:
                     self._refreshed[chosen] = clock
 
+    def _ride(self, rider: _Rider, row: int) -> None:
+        """Turn a rider's pedals and wheels to the distance its vehicle has gone, and still the pedals where it has not moved."""
+        travelled = float(self.travel[row])
+        rider.pedalling.time = (travelled / rider.metres * rider.period) % rider.period
+        stopped = travelled == self._pedalled.get(row)
+        self._pedalled[row] = travelled
+        layer = self.models[row].mixer.layer('pedal')
+        layer.weight = 0.0 if stopped else 1.0
+        if rider.wheels:
+            roll = (-travelled / rider.radius) % (2.0 * math.pi)
+            for wheel in rider.wheels:
+                wheel.rotation = (1.0, 0.0, 0.0, roll)
+
     def _moved(self, rows: np.ndarray) -> list[tuple[int, float, float, float, float]]:
         """``(row, x, y, z, angle)`` of the figures of ``rows`` whose node is not where the columns put it, which the nodes are then written to."""
         angle = self.headings + self.facing
         found = np.empty((len(self.nodes), 4))
         found[:, 0:2], found[:, 2], found[:, 3] = self.places, self.heights, angle
-        rows = rows[self.kind[rows] == WALKER]
+        rows = rows[self._driven[rows]]
         differs = np.any(found[rows] != self._written[rows], axis=1)
         chosen = rows[differs]
         self._written[chosen] = found[chosen]
