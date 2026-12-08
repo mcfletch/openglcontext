@@ -85,12 +85,26 @@ before it.  Two stills of one tree match to a mean of 0.02 to 0.08 levels, the c
 - A rough dielectric (roughness 0.5 or more, F0 up to 0.1) left no specular light from the chosen lights and from the strongest past the fourth made no
   difference to the pass's time (6.3 to 6.5 ms against 6.5) and none to the first view's picture: the hero's surfaces are rarely of that kind.
 
+## The other passes, and the mirror views
+
+- The pass of a mirror view that draws the surfaces its depth prepass drew holds the depth read-only, as the lit pass does, with the draws ahead of
+  the last of them in a pass before it and the rest in a pass after (`encode_mirror_view`).  It is covered by `tests/unit/test_vulkan_mirror_depth.py`
+  and the mirror and reflection suites; its time on the town's mirror frames is not measured.
+- Left as they were: making the bloom's glow from the picture the frame is drawn as, where it is upscaled, takes the bright pass from 0.34 to 0.11 ms and
+  adds 0.1 ms to the composite, which then reads the 4K picture cold (30.4 and 30.0 ms of passes against 30.3).  A rough-dielectric rule for the specular light of the
+  chosen lights, above.
+- Not made, for want of a measurement: a pixel of `ssr_apply.slang` whose roughness is past the reflections' (`ssrMaxRoughness`, 0.6) is passed through before its
+  four-texel upsample, which gives the pixel the colour and the specular light it has; the pass takes 1.1 ms.
+- Hero path, GI off, ms a frame, those that take 0.1 ms or more outside the ray passes: lit pass 6.4, temporal resolve 1.05, light selection 1.0, the reflections'
+  apply 1.1 and the occlusion's 0.26, fog 0.55, blended surfaces 0.52, prepass 0.5, sampled shadows' filter 0.35, bloom bright 0.34 and blur 0.28 and composite 0.26, motion 0.2,
+  skeleton 0.12; 13 ms with the rest.
+
 ## Left for 16.6 ms
 
 On this machine the hero's frame with the global illumination off is 30 ms of GPU time.  Of it 17 ms are the passes of the ray queries (the
 traces of the reflections and of the occlusion, the sampled shadows, the shadow mask and the resolves), which this plan does not change; the passes
 here are 13 ms, the lit pass 6.4 and everything else 1.0 or less.  A frame of 16.6 ms needs the two halves together at 16.6: the ray passes cut by
-half and the lit pass to about 4.  The levers the lit pass has are the number of lights with a ray of their own (`OWN_RAYS`, 8: 1.2 ms for 4 fewer),
+half and the lit pass to about 4, which the ladder above does not reach without changing the picture.  The levers the lit pass has are the number of lights with a ray of their own (`OWN_RAYS`, 8: 1.2 ms for 4 fewer),
 `SELECT_TOP` and `SELECT_PICKS` (8 and 4: the lights shaded in full for each pixel, about 0.3 ms a light) and `sampleLightsFrom` (24), each at a cost
 in the picture; and the fragments: the hero's 685,000 triangles cover 2.07 million pixels, 3 each, so most quads of 4 invocations are shared
 by two triangles or leave lanes idle, which the geometry's levels of detail shrink.
