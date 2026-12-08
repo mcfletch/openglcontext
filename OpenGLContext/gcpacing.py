@@ -20,7 +20,7 @@ import contextlib
 import gc
 from collections.abc import Iterator
 
-__all__ = ['PACED', 'SWITCH_SECONDS', 'Pacing', 'freeze_loaded', 'freeze_settled', 'frozen', 'pace', 'switch_often']
+__all__ = ['PACED', 'SWITCH_SECONDS', 'Pacing', 'freeze_loaded', 'frozen', 'pace', 'switch_often']
 
 #: The collector's thresholds once paced: a young collection after 2000 objects more were made than freed, an older generation after
 #: ten young ones, and a full collection after a thousand of those.
@@ -35,19 +35,6 @@ def frozen() -> int:
 def freeze_loaded() -> int:
     """Collect, then keep what survives out of later collections; how many objects were frozen by this call"""
     gc.collect()
-    before = gc.get_freeze_count()
-    gc.freeze()
-    return gc.get_freeze_count() - before
-
-
-def freeze_settled() -> int:
-    """Collect the young generations, then keep what survives out of later collections; how many objects were frozen by this call.
-
-    A program in its frames freezes what its first frames made this way.  :func:`freeze_loaded` scans every object made since the last freeze, and
-    for a scene of some thousand shapes with their statics and pictures that is a second in one frame; the younger generations are a few
-    thousand objects.  The garbage cycles that are older than they are stay in what is frozen.
-    """
-    gc.collect(1)
     before = gc.get_freeze_count()
     gc.freeze()
     return gc.get_freeze_count() - before
@@ -83,9 +70,8 @@ class Pacing:
     :meth:`loaded` collects and freezes what the program holds when its world has just been made (:func:`freeze_loaded`), paces
     collections (:func:`pace`) and hands the interpreter between threads more often (:func:`switch_often`).  What the first frames
     make from that world (the device pass's statics, textures and pictures, which a frame builds a few at a time) is made after it,
-    so :meth:`frame` freezes it as well on frame ``settle`` of frames the program says were ready, ``True`` by default, which is a frame
-    that has no time for a full collection (:func:`freeze_settled`).  A program that knows when its world is loaded and that its frames have
-    converged does the two itself.
+    so :meth:`frame` freezes it as well on frame ``settle`` of frames the program says were ready, ``True`` by default.  A program
+    that knows when its world is loaded and that its frames have converged does the two itself.
     """
 
     def __init__(self, settle: int = 120) -> None:
@@ -127,7 +113,7 @@ class Pacing:
         self.frames = self.frames + 1 if ready else 0
         if self.frames < self.settle:
             return False
-        self.frozen = freeze_settled()
+        self.frozen = freeze_loaded()
         pace()
         switch_often()
         return True
