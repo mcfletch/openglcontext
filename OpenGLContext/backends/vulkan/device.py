@@ -1446,10 +1446,10 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
             if held is None:
                 assert isinstance(plan.pipeline, _VulkanPipeline) and isinstance(plan.group, _VulkanBindGroup) and isinstance(plan.indices, VulkanBuffer)
                 buffers = plan.buffers
-                assert all(isinstance(each, VulkanBuffer) for each in buffers)
+                vertex_handles = [int(each.handle) for each in buffers if isinstance(each, VulkanBuffer)]
+                assert len(vertex_handles) == len(buffers)
                 held = plan.prepared = (
-                    (int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), [int(each.handle) for each in buffers],
-                     int(plan.indices.handle)),
+                    (int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), vertex_handles, int(plan.indices.handle)),
                     dict.fromkeys((plan.pipeline, plan.group, plan.indices, *buffers)))
             handles = held[0]
             made.append((handles[0], handles[1], handles[2], draw.offsets, handles[3], handles[4], draw.index_count, draw.instances,
