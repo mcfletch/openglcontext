@@ -13,6 +13,7 @@ pytest.importorskip('OpenGL.vk')
 from OpenGL import vk  # noqa: E402 after the skip
 from OpenGL.vk import debug  # noqa: E402 after the skip
 
+from OpenGLContext.backends.vulkan import acceleration  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import audit as auditing  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.device import VALIDATION_FEATURES_VARIABLE, VulkanDevice  # noqa: E402 after the skip
 from OpenGLContext.render.device import BufferUsage  # noqa: E402 after the skip
@@ -260,6 +261,36 @@ class TestHostWrites:
         device.wait_idle()
         buffer.fill(memoryview(bytes(8)), 0)
         assert not device.audit.violations
+
+
+class TestAccelerationStructureInputs:
+    """The instances a top level structure is built from are read by a build that runs with the next submission."""
+
+    @staticmethod
+    def structures(device):
+        positions = np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0)], np.float32)
+        below = acceleration.bottom_level(device, positions, np.array([(0, 1, 2)], np.uint32))[0]
+        top = acceleration.TopLevel(device, 64)
+        transform = np.eye(4, dtype=np.float32)
+        return below, top, transform
+
+    def test_the_instance_buffer_is_in_use_by_the_submission_its_build_is_in(self, device):
+        below, top, transform = self.structures(device)
+        top.build(acceleration.instance_records([(below.address, transform, 0, 255)]), [below])
+        assert top.inputs.used == device.timeline.next_number
+
+    def test_the_instances_are_written_again_behind_the_build_that_has_yet_to_run(self, device, monkeypatch):
+        below, top, transform = self.structures(device)
+        records = acceleration.instance_records([(below.address, transform, 0, 255)])
+        top.build(records, [below])
+        frame = device.begin_frame()
+        device.submit(frame, counted=False)
+        not_yet_run(device, monkeypatch)
+        moved = transform.copy()
+        moved[3, 0] = 2.0
+        top.build(acceleration.instance_records([(below.address, moved, 0, 255)]), [below])
+        assert not device.audit.violations
+
 
 
 class TestWhatUsingAResourceReads:

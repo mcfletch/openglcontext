@@ -1456,6 +1456,11 @@ flight, and the host does not wait for the previous picture because of it. Its p
 (``layout(set = group, binding = slot)``, separate textures and samplers).
 Clip space is y up with depth 0 to 1.
 
+``Buffer.write`` puts the bytes in place where every submission that uses the buffer has run, and otherwise records
+a copy that runs ahead of the next submission, after those that use the buffer. A buffer a frame's commands name,
+a buffer a bind group of the frame shows, and a buffer the uploads read (the instances and the vertices of an
+acceleration structure's build, the source of a copy) are in use by the submission they are recorded into.
+
 :py:class:`~OpenGLContext.backends.vulkan.raytracing.RayTracer` traces meshes
 of your own into a storage texture:
 

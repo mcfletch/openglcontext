@@ -100,8 +100,9 @@ class Timeline:
         return self._uploads
 
     def keep(self, resource: object) -> None:
-        """Hold ``resource`` until the uploads being recorded have run."""
+        """Hold ``resource`` until the uploads being recorded have run, which use it: a write to it waits for them."""
         self._upload_kept.append(resource)
+        self.device.mark_used(resource, self.next_number)
 
     def stage(self, data: memoryview, alignment: int = 16) -> tuple[Any, int]:
         """``(buffer, offset)`` of staging memory holding ``data``, for the uploads being recorded."""
