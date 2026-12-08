@@ -5693,7 +5693,7 @@ class WebGPUPass:
                 constants['WEATHER'] = 1.0
             if self._masking and draw.prepassed:
                 # At the depth the prepass left, reading the shadows traced for it.
-                depth = DepthState(write=True, compare=CompareFunction.LESS_EQUAL)
+                depth = DepthState(write=not self._lit_gbuffer, compare=CompareFunction.LESS_EQUAL)
                 constants['SHADOW_MASK'] = 1.0
                 if self._selecting:
                     constants['SELECTION'] = 1.0
@@ -6088,12 +6088,15 @@ class WebGPUPass:
                            maps: Texture, cubes: Texture, rect: Optional[tuple[int, int, int, int]], backwards: bool) -> None:
         """Draw the opaque lit surfaces ``draws`` into ``target`` and the G-buffer at once, at the depth the prepass left.
 
-        The G-buffer's attachments start the pass cleared: a pixel no opaque lit draw owns keeps surface class 0.
+        The G-buffer's attachments start the pass cleared: a pixel no opaque lit draw owns keeps surface class 0.  The depth is read-only:
+        the prepass left the depth the pass tests against, and a draw that may write depth is shaded for fragments behind the surface that
+        shows, where one that may not shades each visible pixel once.
         """
         gbuffer = self.gbuffer_for(device, (depth.width, depth.height))
         self._lit_gbuffer, self._weighing = True, plan.traced_reflections
         try:
             with begin_pass(frame, target, depth, clear=None, keep_depth=True, extra_colors=gbuffer.attachments, rect=rect,
+                            depth_read_only=True,
                             extra_clears=[(0.0, 0.0, 0.0, 0.0)] * len(gbuffer.attachments)) as encoder:
                 self.encode(device, encoder, draws, plan.frame_slot, maps, cubes, backwards=backwards)
         finally:
