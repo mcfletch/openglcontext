@@ -124,7 +124,7 @@ def test_the_screen_space_passes_of_a_device_share_one_pyramid_of_each_frames_de
         built = []
         for each in pair._hizs:
             original = each.build
-            each.build = lambda frame, drawn, _original=original: built.append(1) or _original(frame, drawn)
+            each.build = lambda frame, drawn, *levels, _original=original: built.append(1) or _original(frame, drawn, *levels)
         first = device.begin_frame()
         pyramid, earlier, levels = pair.step(first, depth)
         assert pair.step(first, depth)[0] is pyramid and earlier is None and levels == pyramid.mip_levels and built == [1]

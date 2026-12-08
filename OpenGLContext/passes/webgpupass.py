@@ -6375,6 +6375,7 @@ class WebGPUPass:
                 plan = self._groups.plans.get((draw.run_key, self.run_flags(), draw.prepassed))
                 if plan is None:
                     plan = self.run_plan(device, system, draw)
+                assert isinstance(plan, RunPlan)
                 plan.used = self._frames
                 if shared is None:
                     shared = self.shared_groups(device, plan.pipeline, draw, frames, shadows, maps, cubes, frame_index)
@@ -6399,6 +6400,7 @@ class WebGPUPass:
                         lists.append(found)
                     made.used = self._frames
                     mesh = draw.mesh
+                    offsets: tuple[int, ...]
                     if made.mapped:
                         offsets = (draw.mapping_offset,) if draw.instanced else (draw.offset, draw.mapping_offset)
                     else:
@@ -6422,8 +6424,8 @@ class WebGPUPass:
                 if found is None:
                     found = common[(pipeline, kind, draw.blended, draw.pick)] = self.shared_groups(
                         device, pipeline, draw, frames, shadows, maps, cubes, frame_index)
-                for index, group, offsets in found:
-                    encoder.set_bind_group(index, group, offsets)
+                for index, group, group_offsets in found:
+                    encoder.set_bind_group(index, group, group_offsets)
                 current = pipeline
                 bound = None
             self.bind_object(device, encoder, pipeline, draw, kind)
