@@ -71,7 +71,7 @@ from typing import Any, NamedTuple, Optional, Union, cast
 
 import numpy as np
 
-from OpenGLContext import frustum, lighting, renderoptions
+from OpenGLContext import frustum, gcpacing, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
     shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightbin, webgpulightstore, webgpuemitters, webgpuweather, webgpucasters)
@@ -2040,6 +2040,7 @@ class WebGPUPass:
         if self._frames % GROUP_FRAMES == 0:
             self.let_go_groups()
         device.submit(frame)
+        gcpacing.collect_between_frames()
         self.remember_shadows(planned)
         if reading is not None and picks is not None:
             self.queue_picks(context, reading, planned, picks.size)
