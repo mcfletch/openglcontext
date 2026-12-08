@@ -903,8 +903,9 @@ def _placed_worlds(draw: _Draw) -> Iterable[np.ndarray]:
     return list(np.matmul(np.asarray(draw.placements, dtype=np.float64).reshape(-1, 4, 4), world))
 
 
-#: Whether an entry of the static store is in the ray scene, asked of each entry of a frame in C.
+#: Whether an entry of the static store is in the ray scene, and whether it casts a shadow, asked of each entry of a frame in C.
 _IN_RAYS = operator.attrgetter('static.rays')
+_CASTS = operator.attrgetter('static.casts')
 
 
 def _rays_meet(draw: _Draw) -> bool:
@@ -1494,7 +1495,7 @@ class WebGPUPass:
         self._incomplete: set[Any] = set()
         self._mirror_states = webgpustate.StateTable(webgpumirrors.MIRROR_BYTES)
         self._mirror_buffer: Optional[Buffer] = None
-        self._mirror_cache: Optional[tuple[int, list[tuple[Any, Any]], list[bool]]] = None
+        self._mirror_cache: Optional[tuple[int, 'weakref.WeakKeyDictionary[Any, bool]']] = None
         self._stack_mirrors: list[_Planned] = []
         self._no_atlas: Optional[Texture] = None
         self._reading_atlas: Optional[Texture] = None
@@ -3195,7 +3196,7 @@ class WebGPUPass:
 
         The entries that stand still are made again only where the set of entries changes, the entries that moved lately each time.
         """
-        token = (self._store.generation, tuple(map(id, stored)))
+        token = (self._store.generation, tuple(itertools.compress(map(id, stored), map(_CASTS, stored))))
         held = self._stored_arrays
         if held is None or held[0] != token:
             records = [(None, None, entry.world, entry.static.volume, None, None)
@@ -4212,9 +4213,16 @@ class WebGPUPass:
         shapes = walked.shapes
         generation = reflection.mirror_generation()
         held = self._mirror_cache
-        if held is None or held[0] != generation or held[1] != shapes:
-            held = self._mirror_cache = (generation, list(shapes), [reflection.shape_reflector(shape) is not None for shape, _path in shapes])
-        mirrors = [pair for pair, flag in zip(shapes, held[2], strict=True) if flag]
+        if held is None or held[0] != generation:
+            held = self._mirror_cache = (generation, weakref.WeakKeyDictionary())
+        known = held[1]
+        mirrors = []
+        for pair in shapes:
+            flag = known.get(pair[0])
+            if flag is None:
+                flag = known[pair[0]] = reflection.shape_reflector(pair[0]) is not None
+            if flag:
+                mirrors.append(pair)
         if self._water_traced:
             # Water shaded by ray query reflects the ray scene: it is no mirror view.
             mirrors = [pair for pair in mirrors if not getattr(getattr(pair[0], 'geometry', None), 'waveStyle', None)]
