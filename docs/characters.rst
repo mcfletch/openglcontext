@@ -913,6 +913,62 @@ On a device the crowds of one ``update`` dispatch their skeleton passes into one
 (``gpuskeleton.skeleton_batch``). ``Crowd.update(dt, mode=, members=, bounds=)`` takes the figures to pose, so that a caller that has
 chosen them pays for those and no others.
 
+Cost
+^^^^
+
+Measured on a Radeon 8060S through Mesa, offscreen at 960 by 540 drawn from half that with temporal upscaling, traced shadows, reflections and
+occlusion, two shadow cascades and bloom: figures of the roster's twelve builds (10,000 triangles each, 57 or 58 joints, 5 or 6 skinned
+meshes), half of them walkers on routes and half playing idle or sitting clips, 90 frames after warm-up, the best of three runs (the card
+was shared, and a run that met another process's work is several times slower). *Update* is ``Population.update`` through the wait for its
+dispatches; *draw* is the CPU time of the frame's draw call, which holds the pass's work for the figures.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Figures
+     - Posed each frame
+     - Update (ms)
+     - Draw, still (ms)
+     - Draw, animated (ms)
+   * - 12, level of detail
+     - 2.9
+     - 1.1
+     - 5.1
+     - 6.3
+   * - 12, all every frame
+     - 12
+     - 2.0
+     - 5.1
+     - 6.9
+   * - 54, level of detail
+     - 11.5
+     - 2.3
+     - 5.5
+     - 11.4
+   * - 54, all every frame
+     - 54
+     - 4.5
+     - 5.5
+     - 12.9
+   * - 150, level of detail
+     - 27.5
+     - 3.6
+     - 5.3
+     - 14.2
+   * - 150, all every frame
+     - 150
+     - 9.3
+     - 5.3
+     - 17.9
+
+The camera looks along a line of figures 4 to 100 metres off. The device's compute passes take 0.05 to 0.3 ms from the last write to the end of the
+frame at every count, so the update is the processor's cost of choosing the figures, setting their tracks and recording their dispatches.
+The level of detail halves the update at 12 figures, and takes a 150-figure crowd's from 9.3 ms to 3.6. The draw column is the pass's: a still
+scene's walk is kept from frame to frame and the frame's draws are recorded once, and a frame in which any palette changes is planned
+again, for the shadow maps that hold the skinned figures and the instanced groups they are drawn in (a group for each mesh of each build: 66 for 54
+figures). That work follows the number of groups and figures, and is the same whether one figure is posed or all of them.
+
 Clips made in code
 ^^^^^^^^^^^^^^^^^^
 
