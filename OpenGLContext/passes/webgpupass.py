@@ -289,6 +289,8 @@ def picture_texture(device: Device, pictures: Sequence[np.ndarray], mips: bool, 
             made.write(picture, layer=layer)
     if levels > 1 and device.generates_mipmaps:
         device.generate_mipmaps(made)
+    if not layers and not cube:
+        webgpurays.note_alpha(made, pictures[0])
     return made
 
 
@@ -1655,7 +1657,8 @@ class WebGPUPass:
     def scene_rays(self, device: Device) -> webgpurays.FrameRays:
         """What the rays of a frame meet, made when a frame first traces any."""
         if self._scene_rays is None:
-            self._scene_rays = webgpurays.FrameRays(device, white=self.white(device), alpha_tests=renderoptions.env_flag_once('OPENGLCONTEXT_RAY_ALPHA', True))
+            alpha = renderoptions.ray_alpha_mode()
+            self._scene_rays = webgpurays.FrameRays(device, white=self.white(device), alpha_tests=alpha != 'off', alpha_thinned=alpha == 'thinned')
         return self._scene_rays
 
     def upload_rays(self, device: Device, planned: '_Planned') -> None:

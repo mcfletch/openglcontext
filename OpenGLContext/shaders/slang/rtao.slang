@@ -33,8 +33,8 @@ struct OcclusionRays {
 #include "_ray_alpha.slang"
 
 static const int RAYS = 1;
-// The surfaces that occlude (webgpurays.SEEN).
-static const uint SEEN = 2u;
+// The surfaces that occlude: those the rays that are samples of an estimate meet (_ray_alpha.slang, webgpurays.THINNED_SEEN).
+static const uint SEEN = THINNED_SEEN;
 static const float GOLDEN = 0.618034;
 
 [shader("fragment")]

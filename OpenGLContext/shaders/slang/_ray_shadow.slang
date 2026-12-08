@@ -1,3 +1,5 @@
+// A module whose shadows are samples of a soft shadow that the filter and the frames average (rt_shadow_sampled.slang) defines THINNED_SHADOWS before it
+// includes this, and its rays meet what the rays that are samples of an estimate do (_ray_alpha.slang).
 // What traced shadows are traced with (passes/webgpurayshadows.py) and the ray toward a light, for the lit surface
 // (_lit_rays.slang) and the shadow pass ahead of it (rt_shadow_mask.slang).  A module includes this after _frame.slang and
 // after declaring `RaytracingAccelerationStructure ray_scene` and defining RAY_ALPHA_GROUP and RAY_ALPHA_BASE (_ray_alpha.slang).
@@ -51,7 +53,11 @@ float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal
     ray.TMin = 0.0;
     ray.TMax = max(distance - 2.0 * lift, 0.0);
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | ALPHA_RAY_FLAGS> query;
+#ifdef THINNED_SHADOWS
+    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, THINNED_CASTS, ray);
+#else
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, 1u, ray);
+#endif
     proceed_masked(query);
     return query.CommittedStatus() == COMMITTED_NOTHING ? 1.0 : 0.0;
 }

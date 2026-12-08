@@ -36,7 +36,8 @@ float light_visibility(uint index, Light light, float3 eye, float3 toward, float
     ray.TMin = 0.0;
     ray.TMax = max(away - fog.reach.x, 0.0);
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | ALPHA_RAY_FLAGS> query;
-    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, 1u, ray);
+    // The rays are jittered samples of a cell that the history averages: they meet what the rays that are samples of an estimate do (_ray_alpha.slang).
+    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, THINNED_CASTS, ray);
     proceed_masked(query);
     return query.CommittedStatus() == COMMITTED_NOTHING ? 1.0 : 0.0;
 }
