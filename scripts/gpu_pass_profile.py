@@ -30,6 +30,7 @@ from typing import Any, Optional
 import numpy as np
 from OpenGL import vk
 
+from OpenGLContext.atomicfiles import staged_file
 from OpenGLContext.backends.vulkan import device as vulkan_device
 from OpenGLContext.context import Context
 from OpenGLContext.processexit import flush_and_exit
@@ -304,7 +305,7 @@ def finish(output: str, intervals: np.ndarray) -> None:
     for name, (milliseconds, count) in report['calls'].items():
         print('  call %7.3f ms  x%5.1f  %s' % (milliseconds, count, name))
     print('  assembled vertices, vertex shader invocations, clipped primitives, fragment shader invocations:', report['counts'])
-    with open(output, 'w') as written:
+    with staged_file(output, 'w') as written:
         json.dump(report, written, indent=1)
     flush_and_exit(0)
 
