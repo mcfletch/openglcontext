@@ -188,3 +188,92 @@ class TestTheScenesRoutes:
         scene.cast.settle(3.0)
         times = [round(float(track.time), 3) for track in scene.cast.population._tracks]
         assert len(set(times)) > 0.8 * len(times)
+
+
+class TestTheDog:
+
+    def test_a_dog_has_legs_and_a_tail_that_turn(self):
+        dog = people.dog(1)
+        assert [f'leg.{k}' in dog.named for k in range(4)] == [True] * 4 and 'tail' in dog.named
+        assert dog.activity == 'dog' and dog.triangles > 1000
+
+    def test_a_dog_near_a_walk_trots_along_it_with_its_diagonal_legs_together_and_its_tail_wagging(self):
+        cast = Cast(ROUTES)
+        dog = placed(people.dog(1), 1.5, -20.0, math.pi)
+        cast.adopt([dog])
+        assert dog in cast.moving
+        z0 = dog.translation[2]
+        swings = []
+        for _ in range(180):
+            cast.update(1 / 60.0)
+            swings.append([dog.named['leg.%d' % k].rotation[3] for k in range(4)])
+        swings = np.array(swings)
+        assert abs(dog.translation[2] - z0) > 1.5, 'it went along the walk'
+        assert swings.std() > 0.1, 'its legs swing'
+        assert np.allclose(swings[:, 0], swings[:, 3]) and np.allclose(swings[:, 1], swings[:, 2]), 'the diagonal pairs go together'
+        assert not np.allclose(swings[:, 0], swings[:, 1])
+        assert abs(dog.named['tail'].rotation[3]) > 0.0
+
+    def test_a_dog_travels_as_far_as_its_legs_carry_it(self):
+        """A leg's swing is a cycle for each ``STRIDE`` metres of ground."""
+        cast = Cast(ROUTES)
+        dog = placed(people.dog(0), 0.5, -20.0, math.pi)
+        cast.adopt([dog])
+        for _ in range(60):
+            cast.update(1 / 60.0)
+        part = cast._dog_parts[0]
+        start_z, start_travel = dog.translation[2], part.travel
+        for _ in range(120):
+            cast.update(1 / 60.0)
+        assert abs(dog.translation[2] - start_z) == pytest.approx(part.travel - start_travel, abs=0.02)
+
+    def test_a_dog_with_no_walk_in_reach_stands_with_its_legs_straight_and_its_tail_wagging(self):
+        cast = Cast(ROUTES)
+        dog = placed(people.dog(2), 30.0, -30.0)
+        cast.adopt([dog])
+        for _ in range(30):
+            cast.update(1 / 60.0)
+        assert all(dog.named['leg.%d' % k].rotation[3] == 0.0 for k in range(4)) and dog.named['tail'].rotation[3] != 0.0
+        assert tuple(dog.translation) == (30.0, 0.0, -30.0)
+
+
+class _Context:
+    """The part of a context a cast reads: ``animate``, ``held`` and a view platform."""
+
+    def __init__(self, held=None):
+        from OpenGLContext.move.viewplatform import ViewPlatform
+        self.held, self.callbacks, self.platform = held, [], ViewPlatform(position=(0.0, 1.5, 5.0))
+
+    def animate(self, function):
+        self.callbacks.append(function)
+
+    def getViewPlatform(self):
+        return self.platform
+
+
+class TestStartingTheCast:
+
+    def _walker(self):
+        cast = Cast(ROUTES)
+        asset = placed(people.pedestrian(3, 'walk'), 1.0, -30.0, math.pi)
+        cast.adopt([asset])
+        return cast, asset
+
+    def test_a_cast_started_on_a_context_walks_with_the_steps_it_is_given(self):
+        cast, asset = self._walker()
+        context = _Context()
+        cast.start(context)
+        for _ in range(120):
+            context.callbacks[0](1 / 60.0)
+        assert asset.translation[2] != -30.0
+
+    def test_a_cast_started_on_a_context_that_holds_its_camera_poses_once_and_stands_still(self):
+        cast, asset = self._walker()
+        context = _Context(held=('hero', 3.0))
+        cast.start(context)
+        context.callbacks[0](1 / 60.0)
+        assert cast.population.posed == 1, 'the figure is posed once'
+        placed_at = tuple(asset.translation)
+        for _ in range(120):
+            context.callbacks[0](1 / 60.0)
+        assert cast.population.clock == 0.0 and tuple(asset.translation) == placed_at
