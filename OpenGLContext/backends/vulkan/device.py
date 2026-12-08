@@ -823,7 +823,7 @@ class VulkanDevice(Device):
         self.alive()
         return _VulkanOcclusion(self, count)
 
-    def submit(self, frame: Frame) -> None:
+    def submit(self, frame: Frame, *, counted: bool = True) -> None:
         self.alive()
         assert isinstance(frame, _VulkanFrame)
         commands, frame.commands = frame.commands, None
@@ -834,7 +834,7 @@ class VulkanDevice(Device):
         for each in kept:
             _mark_used(each, number)
         try:
-            self.timeline.submit([commands], kept, frame=True)
+            self.timeline.submit([commands], kept, frame=counted)
         except BaseException:
             for timer in frame.timers:
                 timer.cancel()
@@ -843,7 +843,8 @@ class VulkanDevice(Device):
             readback.number = number
         for timer in frame.timers:
             timer.submitted(number)
-        self.timeline.wait_for_frames(self.frames_in_flight)
+        if counted:
+            self.timeline.wait_for_frames(self.frames_in_flight)
 
     def read_texture(self, texture: Texture, layer: int = 0, level: int = 0,
                      region: Optional[tuple[int, int, int, int]] = None) -> np.ndarray:
