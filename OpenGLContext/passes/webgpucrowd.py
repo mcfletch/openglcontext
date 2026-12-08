@@ -30,6 +30,7 @@ _HEAD_BYTES = 2 * 64
 _JOINT_FLOAT = OBJECT_BYTES // 4 - 1
 
 _VERSION = operator.attrgetter('skin_version')
+_COMPUTED = operator.attrgetter('skin_is_computed')
 
 #: Where vrml's node paths keep the matrix ``transformMatrix()`` answers.
 _MATRIX_KEY = ('matrix', True, True, True)
@@ -130,7 +131,11 @@ class CrowdGroup:
         A pose is as it was while its geometry's ``skin_version`` is.  The poses that moved are stacked once, for the palette and for the boxes.
         """
         self._fresh = None
-        if self.ranges is None or self.geometries is None:
+        if self.geometries is None:
+            return True
+        if not (all(map(_COMPUTED, self.geometries)) if self.ranges is None else not any(map(_COMPUTED, self.geometries))):
+            return False        # a figure that left the compute pass's crowd, or joined it, since the columns were made is posed the other way now
+        if self.ranges is None:
             return True
         versions = list(map(_VERSION, self.geometries))
         placed = self._placed
