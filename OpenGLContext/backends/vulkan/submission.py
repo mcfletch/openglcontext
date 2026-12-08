@@ -125,11 +125,11 @@ class Timeline:
         self._waits.append((semaphore, release))
 
     def submit(self, commands: Sequence[Any], kept: Optional[list[object]] = None, frame: bool = False,
-               signal: Sequence[Any] = ()) -> int:
+               signal: Sequence[Any] = (), waited: bool = False) -> int:
         """Submit the uploads and then ``commands``; the submission's number.
 
         ``kept`` is held until it has run, ``frame`` counts it among :attr:`frames_pending`, and the
-        semaphores of ``signal`` are signalled by it.
+        semaphores of ``signal`` are signalled by it.  ``waited`` says that the caller waits for it at once, so that it holds nothing.
         """
         device = self.device
         batch = list(commands)
@@ -142,6 +142,9 @@ class Timeline:
             vk.vkEndCommandBuffer(each)
         fence = self._fences.pop() if self._fences else vk.vkCreateFence(device.handle, vk.VkFenceCreateInfo())
         waits, self._waits = self._waits, []
+        audit = device.audit
+        if audit is not None:
+            audit.submitted(self.submitted + 1, batch, [*(kept or []), *self._upload_kept, *self._staging], frame, waited)
         info = vk.VkSubmitInfo(pCommandBuffers=batch)
         if waits:
             info.pWaitSemaphores = [semaphore for semaphore, _release in waits]
@@ -158,6 +161,8 @@ class Timeline:
             self.submitted, fence, batch, (kept or []) + self._upload_kept,
             device.take_retired() + [release for _semaphore, release in waits], self._staging, frame))
         self._uploads, self._upload_kept, self._staging, self._offset = None, [], [], 0
+        if audit is not None and audit.serial:
+            self.wait_for(self.submitted)
         return self.submitted
 
     def finished(self, number: int) -> bool:
@@ -196,6 +201,8 @@ class Timeline:
         device = self.device
         done = self._pending.popleft()
         self.completed = done.number
+        if self.device.audit is not None:
+            self.device.audit.completed(done.number)
         vk.vkResetFences(device.handle, 1, [done.fence])
         self._fences.append(done.fence)
         if done.commands:
