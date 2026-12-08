@@ -48,7 +48,9 @@ base = embed([os.path.join(B, s + '.png') for s in slugs])
 rows = []
 for k, s in enumerate(slugs):
     rows.append(dict(slug=s, vk_up=float(mine[k] @ up[k]), base_up=float(base[k] @ up[k]), vk_base=float(mine[k] @ base[k])))
-json.dump(rows, open(sys.argv[3], 'w'))
+from OpenGLContext.atomicfiles import staged_file
+with staged_file(sys.argv[3], 'w') as handle:
+    json.dump(rows, handle)
 a = np.array([r['vk_up'] for r in rows])
 b = np.array([r['base_up'] for r in rows])
 c = np.array([r['vk_base'] for r in rows])
