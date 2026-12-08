@@ -580,7 +580,8 @@ def test_a_volume_whose_points_are_a_list_or_a_tuple_is_kept_as_its_points_are()
     from types import SimpleNamespace
 
     for kind in (list, tuple):
-        volume = SimpleNamespace(getPoints=lambda kind=kind: kind([(0.0, 0.0, 0.0, 1.0), (1.0, 1.0, 1.0, 1.0)]))
+        points = kind([(0.0, 0.0, 0.0, 1.0), (1.0, 1.0, 1.0, 1.0)])
+        volume = SimpleNamespace(getPoints=lambda points=points: points)
         owner = type('Owner', (), {})()
         held = webgpushadow.points_of(owner, volume)
         assert len(held.getPoints()) == 2
