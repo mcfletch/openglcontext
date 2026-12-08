@@ -38,8 +38,9 @@ from OpenGLContext.processexit import flush_and_exit
 #: The timestamps a frame may take, and the pipeline statistics queries of its detailed passes.
 STAMPS = 4096
 STATISTICS_SLOTS = 8
-#: Frames in flight, each with its own pools.
-RING = 4
+#: Frames given pools before the oldest is read.  Every frame takes one, the compute poses (``submit(counted=False)``) among them, and reading a pool waits for
+#: the frame that wrote it: a ring shorter than the frames in flight and the poses between them makes the host wait for the frame before.
+RING = 24
 #: Input assembly vertices, vertex shader invocations, clipping primitives and fragment shader invocations.
 STATISTICS = 0x1 | 0x4 | 0x40 | 0x80
 
