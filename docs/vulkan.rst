@@ -1439,7 +1439,9 @@ submission that created it and the submission that destroyed it. An address in n
 freed.
 
 ``OPENGLCONTEXT_VULKAN_AUDIT=serial`` also waits for each submission to finish before the next is made, so that a lost
-device is reported by the submission that lost it. The audit makes every memory block allocate with device addresses
+device is reported by the submission that lost it. ``OPENGLCONTEXT_VULKAN_AUDIT=log`` logs
+a violation and runs on, so that the work that breaks a rule can be run to the fault it causes; with the dump of
+the lost device, the fault's address names the allocation the work read. The audit makes every memory block allocate with device addresses
 (and puts a 256 byte buffer at the start of each to read the block's address), which takes a little more
 address space.
 

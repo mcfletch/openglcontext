@@ -182,7 +182,7 @@ class VulkanDevice(Device):
         self.timeline = Timeline(self)
         mode = auditing.audit_mode(audit)
         if mode:
-            self.audit = auditing.DeviceAudit(self, serial=mode == 'serial')
+            self.audit = auditing.DeviceAudit(self, serial=mode == 'serial', raising=mode != 'log')
             auditing.install_command_hooks()
 
     # -- making the device ----------------------------------------------------------

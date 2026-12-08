@@ -14,7 +14,8 @@ and the submissions that have used it, and it checks three rules:
 When the driver reports the device lost, the audit writes the last submissions and the table of memory blocks to the log,
 with the address of each block, so that the address of a GPU page fault falls in a named allocation or in a block with
 nothing in it.  ``OPENGLCONTEXT_VULKAN_AUDIT=serial`` also waits for each submission before the next is made, which
-reports a device lost at the submission that lost it.
+reports a device lost at the submission that lost it.  ``log`` logs a violation and carries on, so that the work
+that breaks a rule can be run to the fault it causes.
 
 Nothing here runs unless the audit is on.
 """
@@ -60,11 +61,11 @@ class LifetimeError(RuntimeError):
 
 
 def audit_mode(value: Optional[str] = None) -> str:
-    """``''`` for no audit, ``'on'`` or ``'serial'``, from ``value`` or from :data:`AUDIT_VARIABLE`."""
+    """``''`` for no audit, ``'on'``, ``'serial'`` or ``'log'``, from ``value`` or from :data:`AUDIT_VARIABLE`."""
     text = (renderoptions.env_text(AUDIT_VARIABLE) if value is None else value).strip().lower()
     if text in ('', '0', 'off', 'false', 'no'):
         return ''
-    return 'serial' if text == 'serial' else 'on'
+    return text if text in ('serial', 'log') else 'on'
 
 
 def caller() -> str:
@@ -142,9 +143,11 @@ class _Block:
 class DeviceAudit:
     """The records of one device, its journal of submissions and the address table of its memory."""
 
-    def __init__(self, device: Any, serial: bool = False) -> None:
+    def __init__(self, device: Any, serial: bool = False, raising: bool = True) -> None:
         self.device = device
         self.serial = serial
+        #: Whether a violation raises :class:`LifetimeError`; where not it is logged and the work goes on, as it does without the audit.
+        self.raising = raising
         self._objects: weakref.WeakKeyDictionary[object, Record] = weakref.WeakKeyDictionary()
         self._handles: dict[int, Record] = {}
         #: The records each command buffer being recorded uses: all it needs alive, and the part of them it reads or writes.
@@ -157,6 +160,12 @@ class DeviceAudit:
         self._released: collections.deque[Record] = collections.deque(maxlen=RELEASED_LENGTH)
         #: The violations found, each as the message of the error raised for it.
         self.violations: list[str] = []
+
+    def _violation(self, message: str) -> None:
+        self.violations.append(message)
+        if self.raising:
+            raise LifetimeError(message)
+        log.error('%s', message)
 
     # -- what exists -------------------------------------------------------------------
 
@@ -262,8 +271,7 @@ class DeviceAudit:
             if each.released is not None:
                 message = 'used after it was released (through %s): %s' % (
                     ', '.join('0x%x' % (handle,) for handle in (record.handle, *record.aliases) if handle) or 'what it holds', each)
-                self.violations.append(message)
-                raise LifetimeError(message)
+                self._violation(message)
             into[0].add(each)
         into[1].update(self.closure([record], reads=True))
 
@@ -299,8 +307,7 @@ class DeviceAudit:
         if unheld:
             message = 'submission %d uses what it does not hold: %s' % (
                 number, '; '.join(str(each) for each in sorted(unheld, key=lambda found: found.created)[:8]))
-            self.violations.append(message)
-            raise LifetimeError(message)
+            self._violation(message)
 
     def completed(self, number: int) -> None:
         """Say that submission ``number`` and every one before it have run."""
@@ -330,8 +337,7 @@ class DeviceAudit:
         if users or recording:
             message = 'released while %s uses it: %s' % (
                 'submissions %s' % (users,) if users else 'a command buffer being recorded', record)
-            self.violations.append(message)
-            raise LifetimeError(message)
+            self._violation(message)
 
     def host_write(self, resource: object) -> None:
         """Check that no submission that has yet to run uses ``resource``, which the host is about to write.
@@ -345,8 +351,7 @@ class DeviceAudit:
         if not timeline.finished(record.used):
             message = 'written by the host while submission %d, which has yet to run, uses it (the buffer is marked used by %s): %s' % (
                 record.used, getattr(resource, 'used', '?'), record)
-            self.violations.append(message)
-            raise LifetimeError(message)
+            self._violation(message)
 
     def checked(self, resource: object, destroy: Callable[[], None]) -> Callable[[], None]:
         """``destroy`` preceded by the release check of ``resource``, which has a record from here on."""
