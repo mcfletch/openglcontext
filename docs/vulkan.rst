@@ -1298,6 +1298,18 @@ casters' arrays) is not made again for each move; it returns to the runs of the 
 matrices of those fifty shapes and the writes of their columns.  A set that is not a transform's field
 (a ``children`` change, a material, a geometry) is a change, and the next frame asks every shape.
 
+The ray scene places the shapes that moved lately from columns as well (``RayColumns`` in ``render/device.py``, ``webgpurays.Moved``,
+``RayScene.set(placements, fixed, moving)``): each one's mesh, mask and hit record are made once for as long as the set of those shapes is the
+same, and a frame writes their places from the store's world matrices with one array assignment into the scene's instance records.  No object is
+made for a moving shape in a frame that moves it.  What a frame asks of every held shape (whether it casts, whether it is in the ray scene, which
+moved lately, its column) is asked of the entries of a kept walk once while the walk is kept (``_Settled.token``, ``moving`` and ``slots`` in
+``passes/webgpupass.py``).
+
+A shape posed by a skeleton is drawn from the crowds' columns however few shapes draw as it does (``WebGPUPass.crowd_minimum``): a figure whose mesh and
+textures are its own is a group of one, whose records, pose and shadow caster are rows of columns and not a draw, a caster record and a motion draw made
+each frame.  Any other shape is a crowd from ``OPENGLCONTEXT_INSTANCE_MIN`` (4) shapes that draw alike.  The records of every group that needs them are
+worked out together (``webgpucrowd.blocks_of``): the model-views, normal matrices and windings of all the groups' figures are one stack.
+
 The nodes a route runs through are polled and bound as the GL pass does it: a ``TimeSensor`` or a ``KeySensor`` in the
 scene is bound to the context when the walk of the scene finds it, so a ``TimeSensor`` routed through a
 ``PositionInterpolator`` into a transform's ``set_translation`` drives the shapes under that transform.
