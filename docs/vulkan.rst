@@ -1206,6 +1206,15 @@ adds a tuple of offsets and draw arguments for each draw and one call records th
 a mirror's sight, a wireframe, a line or point set and a layer node's draw are recorded one at a time.  ``MeshPlan``
 and the call are on the device interface: a device with no native recorder binds each draw itself.
 
+The single casters of a shadow map are one draw of the map, not one each (``RenderPassEncoder.draw_mesh_set``, ``record_mesh_set`` in
+``native/render_core/src/record.rs``).  A frame's casters that are not drawn instanced with others are held as columns
+(``passes/webgpucasters.py``): each one's world matrix, box and the end of its object block, and the template draw it is drawn as, a template
+being one mesh drawn posed, clipped or waved or not.  A map takes the casters whose boxes are in its light's frustum, writes their object blocks
+(the model-view in the light's view) with one matrix product, and records the draws of their templates with one call whose cost in
+Python does not depend on how many there are.  A template's ``MeshPlan`` is made once, kept with the columns while the casters are the same
+and the pass's bind groups are the ones it was made from, and registered with the native loop as a number
+(``register_plan``, ``release_plans``) that the call names.
+
 A view's walk of its shapes is kept while nothing the store's shapes are drawn from changes
 (:ref:`vulkan-build-pace`), crowds drawn from their columns among them: a frame asks the shapes that are not in the store or a
 crowd and no others.

@@ -224,7 +224,7 @@ class TestWhatTheDrawsCarry:
 
     def test_a_clipped_caster_is_drawn_alone_by_its_own_pipeline_in_every_map(self):
         planned, _pass = self.draws_of(scenes.a_clipped_shadow(), shadowCascades=2)
-        clipped = [d for layer in planned.layer_draws for d in layer if d.clipped]
+        clipped = [d for layer in planned.map_draws() for d in layer if d.clipped]
         assert clipped and len(clipped) == len(planned.layer_draws)
         assert all(d.kind == 'shadow' and not d.instanced for d in clipped)
         assert all(self.index_of(d) == 1 for d in clipped), 'each map reads the planes of the ball'

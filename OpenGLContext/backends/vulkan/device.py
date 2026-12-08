@@ -34,7 +34,7 @@ import logging
 import weakref
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, cast
 
 import numpy as np
 from OpenGL import vk
@@ -48,7 +48,7 @@ from OpenGLContext.backends.vulkan.submission import Timeline
 from OpenGLContext.render.device import (
     AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction,
     ComputePassEncoder, ComputePipelineDescription, Device, DeviceClosed, DeviceUnavailable, FilterMode, Frame,
-    GpuTimer, MeshDraw, OcclusionQueries, RunPlan, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, RayScene, Readback,
+    GpuTimer, MeshDraw, MeshSet, OcclusionQueries, RunPlan, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, RayScene, Readback,
     RenderPassEncoder, Sampler, SamplerBinding, ShaderStage, Texture, TextureBinding, TextureFormat,
     TextureTableBinding, TextureUsage, WrapMode,
 )
@@ -1346,6 +1346,12 @@ except ImportError:
 NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
 
 
+def _release_plan(number: int) -> None:
+    """Give the native recorder back the plan registered as ``number``, as the plan is let go."""
+    if NATIVE is not None:
+        NATIVE.release_plans([number])
+
+
 class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
     def set_area(self, x: int, y: int, width: int, height: int) -> None:
         self.set_viewport(x, y, width, height)
@@ -1465,6 +1471,57 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
                 kept[group] = None
             common.append(listed)
         record(int(self.frame.device.instance), int(self.frame.device.handle), int(self.commands), common, made)
+        self.pipeline, self.groups, self.unbound = None, {}, set()
+        self.vertex_buffers, self.index_buffer = {}, None
+
+    def _prepared_set(self, meshes: MeshSet) -> tuple[tuple[np.ndarray, np.ndarray, np.ndarray], dict[Any, None]]:
+        """What the native recorder is given of ``meshes``: the number of each template's plan, its list of shared groups and its arguments, and what the plans keep alive.
+
+        Made once for the set; the plans' numbers are given back when the set is let go.
+        """
+        held: Any = meshes.prepared
+        if held is not None:
+            return cast(tuple[tuple[np.ndarray, np.ndarray, np.ndarray], dict[Any, None]], held)
+        numbers = []
+        alive: dict[Any, None] = {}
+        for plan in meshes.plans:
+            assert isinstance(plan.pipeline, _VulkanPipeline) and isinstance(plan.group, _VulkanBindGroup) and isinstance(plan.indices, VulkanBuffer)
+            buffers = plan.buffers
+            handles = [int(each.handle) for each in buffers if isinstance(each, VulkanBuffer)]
+            assert len(handles) == len(buffers) <= 4
+            found = plan.registered
+            if found is None:
+                found = plan.registered = NATIVE.register_plan(
+                    int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), handles, int(plan.indices.handle))
+                weakref.finalize(plan, _release_plan, found).atexit = False
+            numbers.append(found)
+            alive.update(dict.fromkeys((plan.pipeline, plan.group, plan.indices, *buffers)))
+        made = ((np.asarray(numbers, dtype=np.uint32), np.ascontiguousarray(meshes.shared, dtype=np.uint32),
+                 np.ascontiguousarray(meshes.args, dtype=np.int32)), alive)
+        meshes.prepared = made
+        return made
+
+    def draw_mesh_set(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], meshes: MeshSet, members: np.ndarray,
+                      first_offset: int, stride: int) -> None:
+        record = getattr(NATIVE, 'record_mesh_set', None)
+        if record is None or not len(members):
+            super().draw_mesh_set(shared, meshes, members, first_offset, stride)
+            return
+        (plan, lists, args), alive = self._prepared_set(meshes)
+        kept = self.frame.kept
+        if meshes.kept_in is None or meshes.kept_in() is not self.frame:
+            kept.update(alive)
+            meshes.kept_in = weakref.ref(self.frame)
+        common = []
+        for each in shared:
+            listed = []
+            for index, group, offsets in each:
+                assert isinstance(group, _VulkanBindGroup)
+                listed.append((index, int(group.set), list(offsets)))
+                kept[group] = None
+            common.append(listed)
+        record(int(self.frame.device.instance), int(self.frame.device.handle), int(self.commands), common, plan, lists, args,
+               np.ascontiguousarray(members, dtype=np.uint32), first_offset, stride)
         self.pipeline, self.groups, self.unbound = None, {}, set()
         self.vertex_buffers, self.index_buffer = {}, None
 
