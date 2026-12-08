@@ -16,7 +16,8 @@ How the savings are estimated
 - A saving in milliseconds of GPU time is the measured time of the pass or passes concerned, from ``plans/VULKAN-GPU-TIME.md`` (the hero path at
   3840 by 2160 drawn from 1920 by 1080, a Radeon 8060S, 2026-12-08), where the change removes the pass, or a bandwidth figure where it removes
   a read or a write: a texture of RGBA16F at 1920 by 1080 is 16.6 MB, and the card moves about 250 GB/s, so one such read or write takes
-  about 0.07 ms.
+  about 0.07 ms. The profile of :ref:`guide-performance-hero` gives the same passes on a moving camera: the prepass 0.49 ms, the sampled shadows' filter
+  0.43 ms, the motion pass 0.20 ms, the fog 0.58 ms and the blended surfaces 0.57 ms.
 - A saving in CPU time is the 45 microseconds a pass costs the thread to record (``docs/vulkan.rst``, :ref:`vulkan-speed`).
 - "Exact" says the picture does not change, bit for bit or to the rounding of the format. "Cheap" says the change is a few lines in one file.
 
