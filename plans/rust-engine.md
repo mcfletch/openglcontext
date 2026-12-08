@@ -471,6 +471,10 @@ not what the frame waits for; the stage timers, which are wall times of the Pyth
 | bridge quay | 25.15 | 23.82 | 25.1 | 24.3 |
 | garden (3 pairs) | 11.20, 13.76, 11.69 | 11.15, 12.19, 11.42 | 13.2, 16.1, 13.9 | 14.0, 14.8, 14.6 |
 
+A later pair of pairs on the final head (the machine was at a load of 3 to 5 from other jobs, and the bridge's base ran 31.3 and 17.3 ms in two runs of one build,
+so only the hero and garden rows are read): hero GI off 17.16 and 18.32 ms against 17.50 and 15.44 (means 19.2 and 21.2 against 18.7 and 16.1, p99 41.5 and 42.6
+against 32.7 and 29.8), garden 11.25 and 9.29 against 10.43 and 8.86.
+
 The first stage-timed profile of the base (4K from 1080p, self time of each stage, ms) ranked the hero by `encode` 4.2, `shape_draws` 5.1, `upload_rays` 4.0,
 `plan_shadows` 2.9, `shadow_layer_draws` 3.2; the bridge by `encode` 7.4, `shape_draws` 6.9, `plan_shadows` 6.1, `upload_rays` 3.5, `shadow_layer_draws` 3.2.  cProfile
 over the hero put the scene walk (`SceneWalk.walked`, `_resolve`) at 4% of the frame, the three TimeSensors' event routing (`DoEventCascade`: field sets,
@@ -495,7 +499,7 @@ shadow inputs differ once more, which `test_webgpu_shadow_reuse` found; the cach
 
 ### Frames over 33 ms
 
-`scripts` used: `tail.py` of the session scratchpad (a row for each frame: the interval, the draw call's wall and thread time, the self time of 45 stages, the
+Method: `tail.py` of the session scratchpad (a row for each frame: the interval, the draw call's wall and thread time, the self time of 45 stages, the
 collector's pauses by generation, the GPU time from two timestamps, and the number of casters whose world or pose changed), and an analysis that names for each
 frame over 33.4 ms the stage whose time exceeds its median by the most.
 
@@ -512,6 +516,8 @@ frame over 33.4 ms the stage whose time exceeds its median by the most.
    garden).  Thread CPU by phase of the frame number modulo 3: 36.9, 16.9, 28.8 ms (hero), 43.3, 21.4, 22.8 ms (garden).  The figures of one rate are due together
    because a figure that is frozen and then live begins at once and `PoseSchedule` then keeps its period, so they stay in step.  Spreading them over the frames
    without more would make every frame pay the whole rebuild, which is a cost of all the casters and not of the ones that changed.
+   On the final head, without the stamps: intervals median 32.3, mean 32.5, p95 53.8, p99 58.7, maximum 68.5 ms (stage timers on, CPU median 31.3); thread CPU by
+   phase of the frame number modulo 3: 41.0, 16.3, 31.3 ms.  `stored_caster_arrays` fell from 2.4 to 1.55 ms in the pose frames.
 3. The collector: 718 young collections of 2.1 ms (one for every 2.7 frames, 1.5 s in 60 s) and a collection of the first generation every 27 frames of 10 to
    18 ms (66 of them, 0.9 s).  The objects they scan are those made since the last and still held, some 700 containers a frame.
 4. Single frames over 40 ms: `shadow_casting` 14 to 15 ms and `plan_motion` 18 to 28 ms and `shape_draws` 10 to 17 ms in frames in which the collector ran (the pause is in
