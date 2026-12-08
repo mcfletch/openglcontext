@@ -144,10 +144,12 @@ Choosing the renderer
      - The default of the definition's ``rayTracedOcclusion``: an ``api='vulkan'``
        context traces ambient occlusion in its raster pass. See :ref:`vulkan-ray-occlusion`.
    * - ``OPENGLCONTEXT_RAY_ALPHA``
-     - ``1`` or ``0``
-     - ``1``
-     - Whether rays alpha test the surfaces whose material is alpha masked: a leaf card then casts the shadow of the pixels its texture keeps, and
-       reflections, bounce light, occlusion and fog shadows meet only those. With ``0`` such a surface stops a ray as a whole triangle does.
+     - ``off``, ``exact``, ``thinned``; ``1`` and ``0`` name ``thinned`` and ``off``
+     - ``thinned``
+     - How rays meet the surfaces whose material is alpha masked: a leaf card then casts the shadow of the pixels its texture keeps, and
+       reflections, bounce light, occlusion and fog shadows meet only those. ``exact`` tests the picture at every candidate. ``thinned`` does so for shadow rays and the rays of smooth reflections, and gives the rays that are samples of an
+       estimate (bounce light, occlusion, rough reflections, soft shadows of sampled lights) a copy of each masked mesh that keeps the share of its triangles the
+       picture keeps, as opaque triangles. ``off`` places such surfaces as opaque.
        See :ref:`vulkan-foliage-rays`.
    * - ``OPENGLCONTEXT_EMISSIVE_LIGHTS``
      - ``1`` or ``0``

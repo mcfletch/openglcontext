@@ -3,4 +3,146 @@
 How to add a pass
 =================
 
-Placeholder.
+.. rst-class:: introduction
+
+A pass of the device frame is a Slang entry point, a Python object that owns its pipeline and its targets and records one draw or dispatch
+into a ``Frame``, a place in ``WebGPUPass.draw_frame`` that calls it, an option that switches it, and a test. This chapter takes them in that
+order. The first part builds a pass on a device of its own, which shows the pieces with nothing else around them; the second part says where
+each piece goes in the frame.
+
+A pass on a device of its own
+-----------------------------
+
+``docs/guide/examples/newpass_tint.py`` multiplies a texture by a colour. It is the smallest pass that has what every pass of the frame has.
+
+The shader
+~~~~~~~~~~
+
+A module is a file ``<name>.slang`` with its entry points marked ``[shader(...)]``. Bindings are numbered by group: the engine's screen
+passes put their uniform block in group 0 and the textures they read in group 1, in the order the pass lists them.
+
+.. literalinclude:: examples/newpass_tint.slang
+   :language: hlsl
+   :caption: docs/guide/examples/newpass_tint.slang
+
+``screen_vertex`` is one triangle that covers the target. A module in the engine's directory includes ``shaders/slang/_fullscreen.slang`` for it
+instead of repeating it; the compiler looks for an include beside the module, so the example carries a copy.
+
+The engine's modules are translated by ``slangc`` into SPIR-V for Vulkan and WGSL for WebGPU and built into ``OpenGLContext/shaders/compiled``,
+with each module's constants recorded in ``manifest.json``. The files are committed, so drawing needs no compiler:
+
+.. code-block:: bash
+
+   python -m OpenGLContext.render.slang        # builds every module whose sources changed; OPENGLCONTEXT_SLANGC names slangc
+
+A module whose sources are newer than its built files is compiled when it is asked for, where ``slangc`` is found. The conventions of the
+modules (column-major matrices, ``SV_VulkanVertexID``, a constant set by name with ``[[vk::constant_id(n)]]``, ``// variants:`` lines for
+preprocessor combinations, ``// spirv only`` for what WGSL lacks) are in the docstring of ``OpenGLContext/render/slang.py``.
+``tests/unit/test_slang_modules.py`` holds the translation and the manifest.
+
+The pass
+~~~~~~~~
+
+.. literalinclude:: examples/newpass_tint.py
+   :language: python
+   :pyobject: TintPass
+   :caption: docs/guide/examples/newpass_tint.py, TintPass
+
+``slang.module_program`` makes the program from the module and the entry points. ``pipelines.description`` turns a ``PipelineState`` and the
+program into the description of a pipeline, with the layouts of its bind groups and the format of its colour target. A ``ScreenPass``
+(``OpenGLContext/passes/webgpuscreenpass.py``) does these steps and the three that follow for a module in the engine's directory: it makes
+three uniform buffers that its runs take turns writing, binds the textures it is given, and records the render pass.
+``run`` writes the block, binds the textures and draws three vertices into the target:
+
+.. literalinclude:: ../../OpenGLContext/passes/webgpuscreenpass.py
+   :language: python
+   :pyobject: ScreenPass.run
+   :lineno-match:
+   :caption: OpenGLContext/passes/webgpuscreenpass.py, ScreenPass.run
+
+A pass made from a ``ScreenPass`` is run once a frame, because the block is written when it is run. A pass that runs several times in a frame
+(the shadow filter's four steps) holds one ``ScreenPass`` for each; the bloom writes a block for each of its draws into one buffer and binds each at
+its own offset (``encode_bloom`` and ``post_block`` in ``webgpupass.py``).
+
+The example runs on a software Vulkan device and prints what it draws:
+
+.. code-block:: bash
+
+   python docs/guide/examples/newpass_tint.py
+
+A pass in the frame
+-------------------
+
+A pass of the frame has the same parts, held by ``WebGPUPass`` and recorded in ``draw_frame``. The steps, with the code each one touches:
+
+1. The holder. A class in ``OpenGLContext/passes/webgpu<name>.py`` that owns the ``ScreenPass``es, the textures they write and the state kept from
+   frame to frame (a history, a counter of frames since the scene changed). ``WebGPUReflections`` is the model of a pass with a trace, a filter and an
+   apply. The holder makes its textures for a size on the first frame and again when the size changes, and gives them back in ``release()``.
+2. A place in the frame. A correction of the lit colour is called from ``encode_screen_space``, which makes the holder when its option is first on,
+   passes it the colour the pass before wrote, and gives it back when the option is off:
+
+   .. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+      :language: python
+      :pyobject: WebGPUPass.encode_screen_space
+      :lines: 1-24
+      :lineno-match:
+      :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.encode_screen_space
+
+   A pass that reads the G-buffer takes the six textures of ``GBufferTextures``; one that reads the depth takes the scene target's depth; one that reads
+   the frame before takes the ``WebGPUFrameHistory``. A pass elsewhere in the frame is called from ``draw_frame`` itself.
+3. The option. A field of ``ContextDefinition`` (``OpenGLContext/contextdefinition.py``) with an environment variable for its default. A lighting option is also an
+   entry of ``renderoptions.LIGHTING_OPTIONS`` (variable, kind, default and range), read with ``renderoptions.option_flag``, ``option_choice`` and
+   ``option_number``. ``screen_space_options`` turns the options into the three booleans ``encode_screen_space`` takes.
+   The variable goes into ``renderoptions.ENVIRONMENT`` where a capture that compares frames must not inherit it, and into
+   ``docs/environment.rst``; ``tests/unit/test_documentation_references.py`` fails for a variable of the first list that the second lacks and for one the
+   page names that no module does.
+4. Frames that settle. A pass that accumulates over frames reports how many more a still camera wants in ``converging``, and
+   ``ask_for_convergence`` takes the largest. ``OpenGLContext.testing.scenes.settled_image`` then draws until nothing wants more.
+5. Its targets, readable. ``debug_textures()`` on the holder names the textures; ``WebGPUPass.debug_targets`` adds them under a prefix; an entry of
+   ``webgpudebug.TARGETS`` says what each holds and how ``picture`` draws it (:ref:`frame-debug-targets`).
+6. Its entry in the catalogue of passes. ``docbuild/framegraph.py`` names each pass the frame records; a pass it does not name stops
+   ``tests/unit/test_frame_graph.py``. Add an ``Entry`` with the program name the pass log shows (``module:entry``), the group, the resources it reads and writes
+   and the chapter that describes it, then record the frame again and make the diagram:
+
+   .. code-block:: bash
+
+      python -m docbuild.framegraph --record docs/guide/frame-passes.json
+      python -m docbuild.framegraph --write
+
+7. A test. Draw a tiny scene with the option on, on the software device, and assert what the pass changes. The pattern is
+   ``tests/unit/test_vulkan_ray_occlusion.py`` for a traced pass and ``tests/unit/test_frame_debug_targets.py`` for reading targets:
+
+   .. literalinclude:: ../../tests/unit/test_frame_debug_targets.py
+      :language: python
+      :pyobject: frame
+      :caption: tests/unit/test_frame_debug_targets.py, the fixture that draws frames and logs their passes
+
+   A pass of a ray option skips where ``context.windowsystem.device.ray_queries`` is false. Write the test to fail first: remove the option's effect and
+   watch it fail, then restore it. ``OPENGLCONTEXT_VULKAN_VALIDATION=1`` makes a layer's errors collect in ``device.messages``, which a test can assert empty.
+8. Documentation. The chapter of the guide for its family, the glossary for each new term, and ``docs/environment.rst`` for each new variable.
+
+Where a pass goes
+~~~~~~~~~~~~~~~~~
+
+The order of the passes in the frame follows what each reads:
+
+- A pass that needs the opaque depth runs after the prepass; one that needs the G-buffer runs after the lit pass.
+- A pass that changes the lit colour (a correction, the fog, the water) runs before the temporal resolve, so the resolve blends the corrected frame.
+- A pass at the window's size (the bloom, the overlay) runs after the resolve.
+- A pass that reads the lit colour of the frame before reads ``WebGPUFrameHistory``, which ``remember_frame`` fills after the resolve.
+
+Try it
+------
+
+- Change the tint in ``newpass_tint.py`` and run it; the green and the red of the first row change as the block says.
+- Add a second texture to ``newpass_tint.slang`` (binding 1 of group 1) and mix it with the first by the tint's alpha. The bind group in ``TintPass.run``
+  takes a ``TextureBinding(1, other)``.
+- Copy ``TintPass`` into a ``ScreenPass`` by putting the module in ``OpenGLContext/shaders/slang``, building it with ``python -m OpenGLContext.render.slang``
+  and making ``ScreenPass(device, 'newpass_tint', 'tint_fragment', (FORMAT,), (COLOUR,), BLOCK_BYTES)``.
+
+References
+----------
+
+The Slang user guide (``https://shader-slang.com/slang/user-guide/``) documents the language, the ``[shader(...)]`` attributes and the ``-target spirv`` and
+``-target wgsl`` outputs the engine builds. The Vulkan specification's chapters on render passes with dynamic rendering and on descriptor sets describe what
+``render_pass`` and the bind groups map to. The bibliography (:doc:`bibliography`) lists both with their versions.

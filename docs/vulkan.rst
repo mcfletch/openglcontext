@@ -889,6 +889,7 @@ At 3840 by 2160 drawn from 1920 by 1080 on a Radeon 8060S, a canal of a sheet 12
 (:ref:`water-traced`). The sheet walks the lights of its tile, as the lit surfaces do, so a scene of hundreds of lights costs a sheet the
 lights that reach each of its tiles; this changes no draw's cost where the frame has 8 lights or fewer. The reflection rays share the frame's ray scene with the traced shadows, reflections and occlusion, and the frame's colour of a
 frame before is kept for them whether or not ``rayTracedReflections`` is on. A frame with water is drawn as linear HDR.
+
 .. _vulkan-ray-gi:
 
 Traced global illumination
@@ -1505,7 +1506,7 @@ object is; the top level structure is rebuilt when an instance, its place or
 its material changes.
 
 The glTF roster on Vulkan
-------------------------
+-------------------------
 
 The glTF conformance roster is drawn on Vulkan against the baselines desktop GL
 blessed, which were checked against Khronos' own pictures of each sample. A view

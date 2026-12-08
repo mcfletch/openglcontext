@@ -156,7 +156,7 @@ field of ``PhysicalMaterial``; X3D Phong materials and unlit materials are not w
 Rain
 ----
 
-The streaks are one instanced draw of twice ``rainIntensity`` times 16,384 quads (``shaders/slang/rain.slang``,
+The streaks are one instanced draw of four times ``rainIntensity`` times 16,384 quads (the near box's and three times as many in the far box) (``shaders/slang/rain.slang``,
 ``passes/webgpurain.py``). Each drop's place in the world is a function of its number and the clock, so the draw has no vertex
 buffer and the cost does not depend on the scene. The drops fall through two boxes about the camera: the near box of ``2 * rainRadius``
 metres a side, and a far box 3.2 times as wide with three times as many drops, whose drops fade in over the outer third of the near box as
