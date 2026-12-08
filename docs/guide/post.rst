@@ -233,9 +233,9 @@ The Python that records the four passes is short:
    ``compare-bloom``: ``bloom`` off, ``bloom`` on. Look at the glow around the lamps and the lit windows, and at highlights that clipped to white with the bloom off.
 
 .. figure:: ../images/frame/compare-bloom-crop.jpg
-   :alt: A 100 per cent crop of the two bloom pictures.
+   :alt: A crop, enlarged twice, of the two bloom pictures.
 
-   The 100% crop of the same two pictures.
+   A crop, enlarged twice, of the same two pictures.
 
 .. figure:: ../images/frame/compare-bloom-diff.jpg
    :alt: The amplified difference between the bloom-off and bloom-on pictures.

@@ -33,6 +33,7 @@ careless about which ones we host:
 
 | Picture | Terms |
 |---|---|
+| `frame/*.jpg` | Frames and intermediate targets of `oglc-showcase`, `oglc-bridge` and `oglc-garden`, drawn by `scripts/frame_figures.py`: the engine's generated scenes (CC0 generated assets) and, for the people, the CC0 MakeHuman and Quaternius data and the CC-BY garments described in `docs/showcase.rst` |
 | `gallery/showcase/glisteel-*.jpg` | [GLinting Steel](https://github.com/mcfletch/glisteel), BSD-3-Clause, on CC0 generated assets |
 | `gallery/showcase/forest-walk.jpg` | the forest demo, BSD-3-Clause; assets per its own `ASSET-LICENSES.md` |
 | `gallery/showcase/marble-board.jpg` | the marble demo, MIT, on CC0 generated assets |

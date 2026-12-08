@@ -385,9 +385,9 @@ the filter and the history.
    out of view or hidden behind others: the screen-space picture has the environment there.
 
 .. figure:: ../images/frame/compare-reflections-crop.jpg
-   :alt: A 100 per cent crop of the three reflection pictures
+   :alt: A crop, enlarged twice, of the three reflection pictures
 
-   The 100% crop of the same three pictures.
+   A crop, enlarged twice, of the same three pictures.
 
 .. figure:: ../images/frame/compare-reflections-diff.jpg
    :alt: The difference between the three reflection pictures, amplified
@@ -828,9 +828,9 @@ A metal surface in a fold stops reflecting the open sky because its cone no long
    ``compare-occlusion``: none, ``ambientOcclusion='gtao'``, ``rayTracedOcclusion``. The traced picture darkens what stands out of view or behind other geometry too.
 
 .. figure:: ../images/frame/compare-occlusion-crop.jpg
-   :alt: A 100 per cent crop of the three occlusion pictures
+   :alt: A crop, enlarged twice, of the three occlusion pictures
 
-   The 100% crop of the same three pictures.
+   A crop, enlarged twice, of the same three pictures.
 
 .. figure:: ../images/frame/compare-occlusion-diff.jpg
    :alt: The difference between the three occlusion pictures, amplified

@@ -546,9 +546,9 @@ layer node (``RainDrawer``), drawn in the colour pass, and the fog then hazes it
    ``compare-weather``: the hero with ``weather`` on and a ``Weather`` node of wetness 0, then a wet state, then rain. Look at the road: the albedo darkens, the lamps' reflections sharpen, and the puddles mirror the neon.
 
 .. figure:: ../images/frame/compare-weather-crop.jpg
-   :alt: A 100 per cent crop of the weather pictures.
+   :alt: A crop, enlarged twice, of the weather pictures.
 
-   The 100% crop of the same pictures.
+   A crop, enlarged twice, of the same pictures.
 
 .. figure:: ../images/frame/compare-weather-diff.jpg
    :alt: The difference between the weather pictures, amplified.
@@ -923,9 +923,9 @@ spread, and the buffer gives the light that entered nearby. The buffer is drawn 
    ``compare-fog``: the hero with ``volumetricFog`` off and on. Look at the lit air about the lamps and the lighter, bluer towers in the distance.
 
 .. figure:: ../images/frame/compare-fog-crop.jpg
-   :alt: A 100 per cent crop of the fog pictures.
+   :alt: A crop, enlarged twice, of the fog pictures.
 
-   The 100% crop of the same pictures.
+   A crop, enlarged twice, of the same pictures.
 
 .. figure:: ../images/frame/compare-fog-diff.jpg
    :alt: The difference between the fog pictures, amplified.

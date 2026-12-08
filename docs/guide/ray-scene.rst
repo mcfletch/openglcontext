@@ -613,9 +613,9 @@ bit where it has a copy.
    ``compare-foliage-rays.jpg``: ``OPENGLCONTEXT_RAY_ALPHA`` at ``off`` (left), ``thinned`` (middle) and ``exact`` (right), one camera, settled. Look at the shadow under the canopy and the bounce light on the grass.
 
 .. figure:: ../images/frame/compare-foliage-rays-crop.jpg
-   :alt: A 100 per cent crop of the foliage under the three ray alpha modes.
+   :alt: A crop, enlarged twice, of the foliage under the three ray alpha modes.
 
-   ``compare-foliage-rays-crop.jpg``: the 100 per cent crop of the same three. Look at the edges of the leaf shadows.
+   ``compare-foliage-rays-crop.jpg``: a crop, enlarged twice, of the same three. Look at the edges of the leaf shadows.
 
 .. figure:: ../images/frame/compare-foliage-rays-diff.jpg
    :alt: The amplified difference between the ray alpha modes.
