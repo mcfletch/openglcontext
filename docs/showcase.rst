@@ -284,8 +284,11 @@ What is in it
 * 150 blocks lie between the towers and the site, and a row of mid-rise buildings with lit shopfronts stands behind the station. They are built as geometry
   (:ref:`facades`): five kinds (tenement and warehouse in brick, office in concrete, flats in render, glazed in curtain wall), each with its own windows,
   walls of brick or concrete or glass, reveals, sills and frames, a lit room behind each lit window (a lamp, a television, curtains, a blind, shelves, an office), balconies,
-  fire escapes, a set-back above six storeys and roof plant. Within 140 m of the site a face has rooms behind its windows, to 230 m a back wall behind each lit window, and beyond that flat pictures; a face that looks away from the site is flat at any distance.
-  The rooms glow under the emissive threshold and light nothing.
+  fire escapes, a set-back above six storeys and roof plant. The blocks are gathered into 40 m cells, each a chain of three levels
+  (:ref:`lod-cells`) that the pass culls with the view and draws by the cell's distance from the camera: within 140 m of its middle a
+  face has rooms behind its windows, to 230 m a back wall behind each lit window, and beyond that one wall with a quad for each window in front
+  of it. A face that looks away from the site is flat at any distance. The ray scene holds the flat level of every cell in one ``RayProxy``
+  (:ref:`lod-rays`). The rooms glow under the emissive threshold and light nothing.
 * Cars, people, palms, lamps, poles with wires, traffic lights, a shelter and the rest are the assets above, placed by
   ``Showcase._populate``; two cars drive the road on ``TimeSensor`` and ``PositionInterpolator`` routes.
 
@@ -351,12 +354,13 @@ the sampled shadows 3.1, the selection of the lights each 2 by 2 pixels are lit 
 the frame is bound by the graphics card, with 25 ms of CPU. The scene does not reach 60 frames a second at this size. With the emissive lights, fog, rays,
 weather and global illumination off the frame is CPU-bound: the pass records about 200 draws in 80 render passes a frame.
 
-The skyline of :ref:`facades` and the wet film that takes the surface's roughness (:ref:`weather-wet`) change the frame on the crane path with
-global illumination on (``--gi``), at 3840 by 2160 from 1920 by 1080 on the same card. The mean frame is 37.0 ms (27.0 frames a second) with the skyline as
-textured boxes and 40.4 ms (24.8) with the built skyline; the card's time for the frame is 35.9 and 39.7 ms. A skyline built with one quad for each window
-and no depth is 38.0 ms, so the 260,000 triangles of the rooms, reveals and frames cost 1.7 ms, in the depth and lit passes. The other 2.1 ms is
-the lit pass over the windows' and the film's shading (13.1 to 14.3 ms) and the traced reflections, whose rays spread as the film's roughness rises
-(8.2 to 9.8 ms). ``Skyline.NEAR`` and ``Skyline.FAR`` (140 and 230 m) set how far from the site a face has rooms and back walls.
+The skyline is built in three levels (:ref:`lod-cells`) and the ray scene holds its flat level (:ref:`lod-rays`). On the crane path with global
+illumination on (``--gi``), at 3840 by 2160 from 1920 by 1080 on the same card, a frame draws 82,000 to 108,000 of the skyline's 830,000 triangles on
+the three paths and the ray scene holds 65,000, where the skyline built as one mesh for each material draws 259,000 on every view and has 260,000 in the
+ray scene. The graphics card's time for the crane path's frame is 38 ms against 41: the bounce light's trace is 8.7 ms against 10.5 and the lit pass
+14.8 against 15.2. The pass spends more CPU, about 5 ms a frame, on choosing the levels of 107 cells and on a walk of 1,600 shapes in place of 640, so the
+mean frame at this size is the same within the run-to-run spread (43 ms against 42). A frame that changes a cell's level costs about 40 ms more CPU: its
+shapes are asked of the store again and the shadow casters, the mirrors and the lights are made again.
 
 What each part costs
 ~~~~~~~~~~~~~~~~~~~~

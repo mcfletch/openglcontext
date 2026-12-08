@@ -126,6 +126,10 @@ Layer nodes receive no shadows on this renderer.
 * Cut-out (alpha-masked) surfaces cast the shadow of the pixels their texture keeps (:ref:`vulkan-foliage-rays`).
 * A shape with ``shadowOnly`` (:ref:`OGLC_shadowOnly <shadowonly>`) casts into the shadow maps and the shadow rays. It is not drawn in
   the frame, the G-buffer or a pick, and reflection and occlusion rays do not hit it.
+* A shape with ``visibleToRays`` false is not in the ray scene: no ray meets it, and its shadow comes from the shadow maps where it
+  casts one. The shapes of a ``RayProxy`` are in the ray scene and not in the frame, the shadow maps or the bounds of the scene, and they cast
+  traced shadows as they would drawn. The two stand a coarse, unchanging model in the ray scene for shapes drawn at levels of detail
+  that change with the camera (:ref:`lod-rays`).
 
 On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
 camera, with maps and traced: four shapes and a floor 1.7 and 0.6, 2,000
