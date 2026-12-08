@@ -336,6 +336,13 @@ class VulkanDevice(Device):
         weakref.finalize(resource, self._retired.append, serial)
         return serial
 
+    def mark_used(self, resource: object, number: int) -> None:
+        """Say that submission ``number`` uses ``resource``: the buffer, or the buffers a bind group shows.
+
+        A write to a buffer goes behind the submission that uses it until that submission has run.
+        """
+        _mark_used(resource, number)
+
     def take_retired(self) -> list[Callable[[], None]]:
         """The destructions of what Python has collected since the last submission, for the next to run."""
         taken = []

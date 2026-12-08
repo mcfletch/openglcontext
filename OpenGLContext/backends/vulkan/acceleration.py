@@ -92,6 +92,9 @@ class Structure:
         device.barrier(commands)
         device.timeline.keep(self)
         device.timeline.keep(self.scratch)
+        # The build reads its inputs when the uploads run, which is after the host has written the next ones unless they are in use.
+        for each in self.inputs:
+            device.timeline.keep(each)
         if device.audit is not None:
             device.audit.uses_resources(commands, [self, self.scratch, *self.inputs])
 
