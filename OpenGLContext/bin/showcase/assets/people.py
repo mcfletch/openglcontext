@@ -3,11 +3,11 @@
 A pedestrian is one of the twelve figures of :mod:`~OpenGLContext.bin.showcase.assets.figures` (skinned glTF made by ``opengl_people``),
 loaded as a :class:`~OpenGLContext.character.CharacterModel` and held in a frozen pose of one of its clips: ``Idle_Loop`` to stand,
 ``Walk_Loop`` mid-stride to walk, ``Sitting_Idle_Loop`` to sit, ``Idle_Talking_Loop`` to wait and ``Idle_Loop`` with the right hand brought
-up to the ear for a phone call.  The model stays on the asset as ``asset.model``, so a scene that wants a figure to move calls
-``context.animate(asset.model)`` and plays a clip.  Where the roster has not been generated the pedestrian is a low-poly mannequin with the
-same pose, built from boxes and spheres, so the library works without the content.
+up to the ear for a phone call.  The model stays on the asset as ``asset.model`` and what the figure is doing as ``asset.activity``; a scene gives its people to a
+:class:`~OpenGLContext.bin.showcase.cast.Cast`, which plays their clips and walks the ones that walk.  Where the roster has not been generated the pedestrian is a
+low-poly mannequin with the same pose, built from boxes and spheres, so the library works without the content.
 
-The dog is built here from tubes and lofts, because the roster has no animals; its coat is a seeded pattern of colour and fur.
+The dog is built here from tubes and lofts, because the roster has no animals; its coat is a seeded pattern of colour and fur, and its legs and tail are parts that turn.
 """
 from __future__ import annotations
 
@@ -345,24 +345,26 @@ def _dog_template(seed: int) -> kit.Builder:
         ear = spine[ear_at] + (side * rx[ear_at] * 0.9, ry[ear_at] * 0.55 - 0.03 * droop, 0.03)
         flap = kit.sphere((0.012, 0.045, 0.08 + 0.03 * length_fur), 8)
         builder.add(back_name, flap, matrix=kit.trs(ear + (side * 0.02, -0.035, 0.0), (0, 0, 1, side * (0.25 + 0.5 * droop))) @ kit.trs(rotation=(1, 0, 0, 0.2)))
-    # tail, set high at the haunch and carried in a curve
+    # tail, set high at the haunch and carried in a curve; a part of its own that turns about its root
     tail = kit.bezier([(0, 0.42, 0.48), (0, 0.5 + 0.1 * curl, 0.62), (0, 0.52 + 0.28 * curl, 0.7 + 0.1 * curl), (0, 0.45 + 0.35 * curl, 0.78)], 10)
-    builder.add(back_name, kit.tube(tail, np.linspace(0.045 + 0.02 * length_fur, 0.014, len(tail)), 7, 0.3))
-    # legs: shoulder and thigh masses, then tapered tubes to the paws with the weight straight down them
-    for z, hind in ((-0.2, False), (0.33, True)):
-        for sx in (-1, 1):
-            top = np.array([sx * 0.085, 0.4, z])
-            joints: list[Any]
-            if hind:
-                joints = [top + (0, 0.0, 0.03), top + (0.0, -0.14, 0.07), top + (0.0, -0.26, 0.1), (top[0], 0.04, top[2] + 0.1)]
-                radii = [0.075, 0.05, 0.03, 0.024]
-            else:
-                joints = [top, top + (0.0, -0.16, 0.0), top + (0.0, -0.3, 0.0), (top[0], 0.04, z)]
-                radii = [0.06, 0.04, 0.03, 0.025]
-            builder.add(back_name, kit.tube(np.array(joints), radii, 8, 0.3))
-            builder.add(back_name, kit.sphere((0.07, 0.11, 0.1) if hind else (0.06, 0.1, 0.09), 10), matrix=kit.trs(top + (sx * 0.0, -0.02, 0.0)))
-            builder.add(belly_name, kit.sphere((0.035, 0.02, 0.05), 8), matrix=kit.trs((joints[-1][0], 0.02, joints[-1][2] - 0.02)))
-            builder.add('rubber', kit.sphere((0.012, 0.008, 0.012), 4), matrix=kit.trs((joints[-1][0], 0.012, joints[-1][2] - 0.07)))
+    root = np.asarray(tail[0])
+    builder.child('tail', tuple(root)).add(back_name, kit.tube(tail - root, np.linspace(0.045 + 0.02 * length_fur, 0.014, len(tail)), 7, 0.3))
+    # legs: shoulder and thigh masses, then tapered tubes to the paws with the weight straight down them; each leg is a part that swings about its top
+    for index, (z, hind) in enumerate(((-0.2, False), (-0.2, False), (0.33, True), (0.33, True))):
+        sx = -1 if index % 2 == 0 else 1
+        top = np.array([sx * 0.085, 0.4, z])
+        joints: list[Any]
+        if hind:
+            joints = [top + (0, 0.0, 0.03), top + (0.0, -0.14, 0.07), top + (0.0, -0.26, 0.1), (top[0], 0.04, top[2] + 0.1)]
+            radii = [0.075, 0.05, 0.03, 0.024]
+        else:
+            joints = [top, top + (0.0, -0.16, 0.0), top + (0.0, -0.3, 0.0), (top[0], 0.04, z)]
+            radii = [0.06, 0.04, 0.03, 0.025]
+        leg = builder.child('leg.%d' % index, tuple(top))
+        leg.add(back_name, kit.tube(np.array(joints) - top, radii, 8, 0.3))
+        builder.add(back_name, kit.sphere((0.07, 0.11, 0.1) if hind else (0.06, 0.1, 0.09), 10), matrix=kit.trs(top + (sx * 0.0, -0.02, 0.0)))
+        leg.add(belly_name, kit.sphere((0.035, 0.02, 0.05), 8), matrix=kit.trs(np.array((joints[-1][0], 0.02, joints[-1][2] - 0.02)) - top))
+        leg.add('rubber', kit.sphere((0.012, 0.008, 0.012), 4), matrix=kit.trs(np.array((joints[-1][0], 0.012, joints[-1][2] - 0.07)) - top))
     builder.add('plastic:#8a1c1c', kit.tube(kit.bezier([(-0.075, 0.5, -0.38), (0.0, 0.47, -0.4), (0.075, 0.5, -0.38)], 6), 0.012, 5, 0.2))
     return builder
 
@@ -373,8 +375,12 @@ def dog(seed: int = 0) -> kit.Asset:
     ``seed`` chooses one of three: a short-haired tan dog, a black one with a tan belly and a shaggy one.  The body, neck and head are
     one lofted tube along the spine with a chest, a waist and a haunch; ears hang, the tail is carried in a curve, the legs take the weight
     straight down, and the coat is a fur material with a darker back and lighter belly, a fine strand normal map and a soft sheen.
+    The four legs (``named['leg.0']`` to ``'leg.3'``, the front pair then the hind pair, left then right) and the tail (``named['tail']``)
+    are parts that turn about x and about their roots.
     """
-    return kit.cached(('dog', seed % 3, seed), lambda: _dog_template(seed)).instance()
+    asset = kit.cached(('dog', seed % 3, seed), lambda: _dog_template(seed)).instance()
+    asset.activity = 'dog'
+    return asset
 
 
 # --- a person on a vehicle -------------------------------------------------------------------------------------

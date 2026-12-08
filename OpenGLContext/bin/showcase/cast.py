@@ -28,7 +28,7 @@ from OpenGLContext.character import gaitmeasure
 from OpenGLContext.character.animationlod import AnimationLOD, PoseSchedule, ViewCone
 from OpenGLContext.character.population import Population
 from OpenGLContext.character.proclips import constant_pose, swing
-from OpenGLContext.character.routes import Route
+from OpenGLContext.character.routes import Route, Walkers
 
 log = logging.getLogger(__name__)
 
@@ -96,6 +96,10 @@ class Cast:
         self.assets: list[Any] = []
         #: The assets whose nodes the cast moves or turns the wheels of, which a scene leaves out of what it merges into static meshes.
         self.moving: list[Any] = []
+        #: The dogs: their own walkers, since a dog has no skeleton for a crowd to pose, and the parts that swing.
+        self._dogs = Walkers(list(self.routes.values()), stream='showcase-dogs', pause=(2.0, 6.0))
+        self._dog_parts: list[_Dog] = []
+        self._ground = ground
         self._strides: dict[str, float] = {}
         self._seated = 0
 
@@ -107,6 +111,10 @@ class Cast:
         """Take the figures among ``children`` (assets tagged with an ``activity`` and carrying a model) into the cast; how many."""
         taken = 0
         for asset in children:
+            if getattr(asset, 'activity', '') == 'dog':
+                self.add_dog(asset)
+                taken += 1
+                continue
             if getattr(asset, 'model', None) is not None and (getattr(asset, 'activity', '') in CLIPS or getattr(asset, 'activity', '') in ('walk', 'cycle')):
                 self.add(asset)
                 taken += 1
@@ -133,6 +141,18 @@ class Cast:
         length = float(model.mixer.clips[clip].duration)
         return self.population.add_idle(model, asset, clip, offset=float(self._rng.uniform(0.0, length)), rate=float(self._rng.uniform(0.92, 1.08)),
                                         overlays=None if overlay is None else {'phone': overlay})
+
+    def add_dog(self, asset: Any) -> None:
+        """Have ``asset``, a dog, trot along the nearest walk, waiting and turning at its ends, with its legs swinging in diagonal pairs and its tail wagging; a dog with no walk in reach stands and wags."""
+        self.moving.append(asset)
+        self.assets.append(asset)
+        name = self._nearest(asset, roads=False)
+        spot = (float(asset.translation[0]), float(asset.translation[2]))
+        row = -1
+        if name is not None:
+            heading = float(asset.rotation[1]) * float(asset.rotation[3]) - np.pi
+            row = self._dogs.add_near(self._numbers[name], spot, heading, pace=float(self._rng.uniform(1.4, 1.9)), lane=float(self._rng.uniform(0.2, 0.4)))
+        self._dog_parts.append(_Dog(asset, row, float(self._rng.uniform(0.0, 6.28))))
 
     def _nearest(self, asset: Any, roads: bool) -> Optional[str]:
         """The name of the route nearest ``asset`` within :data:`REACH` metres, among the roads for a cyclist and the walks for anyone else; None where there is none."""
@@ -189,6 +209,8 @@ class Cast:
         found: list[tuple[float, float, float, float, float]] = []
         for asset in assets:
             x, _y, z = (float(v) for v in asset.translation)
+            if getattr(asset, 'activity', '') == 'dog':
+                continue
             if getattr(asset, 'model', None) is not None:
                 if asset.activity not in ('walk', 'cycle'):
                     found.append((x, z, standing, standing, 0.0))
@@ -229,9 +251,22 @@ class Cast:
 
     # -- the frame ---------------------------------------------------------
     def start(self, context: Any) -> None:
-        """Step the cast each frame on ``context``'s clock."""
-        self._context = context
-        context.animate(lambda step: self.update(step, context))
+        """Step the cast each frame on ``context``'s clock.
+
+        A context holding its camera still (``context.held``, for a still capture) has the cast posed once where it is and left, so that a settled
+        picture is of a scene that stands still.
+        """
+        self._posed = False
+
+        def step(seconds: float) -> None:
+            if getattr(context, 'held', None) is not None:
+                if not self._posed:
+                    self.update(0.0, context)
+                    self._posed = True
+                return
+            self.update(seconds, context)
+
+        context.animate(step)
 
     def update(self, dt: float, context: Any = None) -> int:
         """Advance the cast ``dt`` seconds, with the camera and the device of ``context``; how many figures were posed."""
@@ -240,7 +275,26 @@ class Cast:
             platform = context.getViewPlatform()
             eye = tuple(float(v) for v in platform.position[:3])
             view = ViewCone.from_platform(platform)
+        if self._dog_parts:
+            self._move_dogs(dt)
         return self.population.update(dt, eye, view, mode=context)
+
+    def _move_dogs(self, dt: float) -> None:
+        """Step the dogs along their routes and swing their legs by the distance they have gone."""
+        walkers = self._dogs
+        walkers.step(dt)
+        for dog in self._dog_parts:
+            dog.clock += dt
+            if dog.row >= 0:
+                x, z = (float(v) for v in walkers.position[dog.row])
+                y = float(self._ground(np.array([x]), np.array([z]))[0]) if self._ground is not None else float(dog.asset.translation[1])
+                dog.asset.translation = (x, y, z)
+                dog.asset.rotation = (0.0, 1.0, 0.0, float(walkers.heading[dog.row]) + np.pi)
+                dog.travel += float(walkers.speed[dog.row]) * dt
+                weight = float(walkers.moving[dog.row])
+            else:
+                weight = 0.0
+            dog.swing(weight)
 
     def settle(self, seconds: float, eye: Any = None, context: Any = None) -> int:
         """Bring the cast to ``seconds`` of its own clock and pose every figure where it has got to, for a still or a test; how many were posed.
@@ -248,6 +302,28 @@ class Cast:
         A call with a time the cast has already passed poses the figures again where they are.
         """
         return self.population.advance(max(0.0, seconds - self.population.clock), eye=eye, mode=context)
+
+
+class _Dog:
+    """A dog's moving parts: the four legs, swung in diagonal pairs a stride of ``STRIDE`` metres long, and a tail that wags about its root."""
+
+    #: Metres a dog goes in one swing of its legs, and the swing's reach and the tail's wag, in radians.
+    STRIDE = 0.9
+    REACH = 0.55
+    WAG = 0.5
+
+    def __init__(self, asset: Any, row: int, phase: float) -> None:
+        self.asset, self.row, self.clock, self.travel = asset, row, phase, 0.0
+        self.legs = [asset.named['leg.%d' % index] for index in range(4)]
+        self.tail = asset.named['tail']
+
+    def swing(self, weight: float) -> None:
+        """Put the legs where ``travel`` has them, scaled by ``weight`` (0 for a dog that stands), and the tail where the clock has it."""
+        cycle = 2.0 * np.pi * self.travel / self.STRIDE
+        for index, leg in enumerate(self.legs):
+            # a trot moves the diagonal pairs together: front left with hind right
+            leg.rotation = (1.0, 0.0, 0.0, float(weight * self.REACH * np.sin(cycle + (0.0 if index in (0, 3) else np.pi))))
+        self.tail.rotation = (0.0, 1.0, 0.0, float(self.WAG * np.sin(5.0 * self.clock)))
 
 
 def _distance_to_boxes(points: np.ndarray, boxes: np.ndarray) -> float:
