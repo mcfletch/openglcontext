@@ -96,16 +96,18 @@ class CasterColumns:
         """
         templates: list[Any] = []
         known: dict[Hashable, int] = {}
-        template_of = np.empty(len(casters), dtype=np.uint32)
-        tails = np.zeros((len(casters), TAIL_BYTES), dtype=np.uint8)
-        for row, (template, key, _world, _box, tail) in enumerate(casters):
+        of: list[int] = []
+        ends: list[bytes] = []
+        nothing = bytes(TAIL_BYTES)
+        for template, key, _world, _box, tail in casters:
             at = known.get(key)
             if at is None:
                 at = known[key] = len(templates)
                 templates.append(template)
-            template_of[row] = at
-            if tail:
-                tails[row] = np.frombuffer(tail[-TAIL_BYTES:], dtype=np.uint8)
+            of.append(at)
+            ends.append(tail[-TAIL_BYTES:] if tail else nothing)
+        template_of = np.asarray(of, dtype=np.uint32)
+        tails = np.frombuffer(b''.join(ends), dtype=np.uint8).reshape(-1, TAIL_BYTES)
         worlds = [np.asarray([each[2] for each in casters], dtype=np.float64).reshape(-1, 4, 4)]
         boxes = [np.asarray([each[3] for each in casters], dtype=np.float64).reshape(-1, 8, 3)]
         joints = [np.zeros(len(casters), dtype=np.float32)]
