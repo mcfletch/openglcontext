@@ -393,6 +393,11 @@ The same walks drawn by the two trees side by side, which puts the same load on 
 (GI on), 37.9 to 33.2 (bridge underpass) and 54.5 to 44.1 (bridge quay); the bridge's CPU with the stage timers on is 46.8 to 37.5.  The shadow
 maps' plans are in the last of these and the first of the table is without them.
 
+The thread's CPU time includes the time the driver spends waiting for the GPU, so a walk the GPU limits shows a CPU about equal to its frame (the
+bridge at 29.5 and 29.2 ms in the quiet runs, a frame of 29.4 ms), and the CPU saved is hidden; the runs side by side, where both trees are
+slowed by the load, show it (bridge underpass drawn one after the other with the machine at a load of 4 to 8: 54.0 and 53.2 ms of CPU for the
+base, 40.6 and 28.7 for the head).
+
 The frame is the GPU's from here on this machine: the GPU time of the hero path with the GI off is 35.9 ms now (lit pass 15.5, reflection trace
 7.2, sampled shadows 2.5) and 41 ms with it on, against a CPU of 28 to 30 ms; the frames are 37 to 41 ms.  The town's CPU is the store's runs
 and did not change.  The bridge's CPU at rest is shadow maps and loose draws (below).
