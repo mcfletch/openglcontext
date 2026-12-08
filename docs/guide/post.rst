@@ -58,14 +58,14 @@ in linear light is 0.5, which sRGB encodes as the 8-bit code 188. The mean of th
 When the frame is HDR
 ~~~~~~~~~~~~~~~~~~~~~
 
-The colour passes draw into the window's 8-bit colour target unless a later pass reads radiance. ``prepare`` decides:
+The colour passes draw into the window's 8-bit colour target unless a later pass reads radiance. ``_prepare_part`` decides:
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
    :language: python
    :start-at: bloom = self._capture_hdr or glow
    :end-at: target_size = window if resolved_at is None else resolved_at
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.prepare
+   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass._prepare_part
 
 The flag is stored as ``planned.bloom`` and means "linear HDR", whatever caused it. The causes are the ``bloom`` option (``glow``), a capture of an environment
 probe, a temporal resolve (``resolved_at``), the screen-space passes, the volumetric fog and traced water. A frame with none of them skips this chapter's
@@ -139,7 +139,7 @@ from 0 at the threshold :math:`t` to 1 at :math:`2t`:
 
    k = \mathrm{clamp}\!\left(\frac{l - t}{\max(t, 10^{-3})},\,0,\,1\right)
 
-At :math:`t = 1`, a grey of 0.9 contributes nothing, 1.5 contributes 0.75 of itself and 2 or more contributes all of itself. The ramp is a soft knee: a hard cut at the
+At :math:`t = 1`, a grey of 0.9 contributes nothing, 1.5 contributes half of itself and 2 or more contributes all of itself. The ramp is a soft knee: a hard cut at the
 threshold would make a glow that switches on at one pixel value. The target is half the size, and the bright pass reads the full-size image with a linear filter. A half-size
 texel centre lies at the corner of four full-size texels, where a linear read is their mean (for an even size). The threshold therefore applies to a 2 by 2 average, which keeps a single hot pixel from
 carrying the glow. ``post_blur.half_size`` and ``post_blur.bright_pass`` are the two steps in NumPy.
@@ -298,7 +298,7 @@ What the engine has
    :start-at: planned.tone = tonemapping.operator_code(shown.operator)
    :end-at: planned.linear = tonemapping.color_space_code(shown.color_space) != 0
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.prepare
+   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass._prepare_part
 
 ``planned.tone`` is the index of the curve in ``tonemapping.OPERATORS`` (0 to 4, the order of the shader's codes) and ``planned.linear`` is True for ``linear_when_physical_material`` and ``linear``. In
 ``encode_bloom`` they become ``post.settings.z`` and ``w``. ``w`` of 1 makes the composite end in ``srgb_encode``. ``w`` of 0 writes the curve's output clamped to 0 to 1 as it is, for a scene authored in sRGB
@@ -376,7 +376,7 @@ radiance 0.18, 1, 4 and 16 is shown at, and the number of distinct 8-bit sRGB co
      - 15
 
 ``none`` clips: every grey from 1 to 16 shows as white. Narkowicz's curve lifts mid grey from 0.18 to 0.27, which brightens the picture and gives 24 distinct codes to the highlights. Hill's curve puts mid grey at 0.106
-and white at 0.62, so a scene tuned for Narkowicz's curve looks darker through it, and it keeps the most highlight steps, 39. The neutral curve leaves mid grey at 0.14 and keeps the fewest of the three curves that compress, 15. The levels measure highlight separation only. They say nothing about hue.
+and white at 0.62, so a scene tuned for Narkowicz's curve looks darker through it, and it keeps the most highlight steps, 39. The neutral curve leaves mid grey at 0.14 and keeps the fewest of the four curves that compress, 15. The levels measure highlight separation only. They say nothing about hue.
 
 Linear and sRGB output
 ~~~~~~~~~~~~~~~~~~~~~~

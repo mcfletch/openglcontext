@@ -833,9 +833,9 @@ Where alpha is 1 the history lies at the negative of the stored shift, and the c
 used. :doc:`temporal` describes the rest of the resolve, the clipping of the history and the upscaling.
 
 .. figure:: ../images/frame/motion.jpg
-   :alt: The motion texture of the hero frame; hue is the direction of the shift, brightness its length, black is camera motion only.
+   :alt: The motion texture of a frame with a box sliding to the right; hue is the direction of the shift, brightness its length, black is camera motion only.
 
-   ``motion.jpg``: hue is the direction of the shift and brightness its length, full at the longest shift of the frame. Black is a surface that only the camera moves.
+   ``motion.jpg``: a box sliding over a floor, 0.12 m a frame to the right. Hue is the direction of the shift and brightness its length, full at the longest shift of the frame. Black is a surface that only the camera moves.
    Only the shapes that moved on their own appear.
 
 Running ``python docs/guide/examples/geometry_gbuffer.py`` moves a box 0.15 m a frame and reads ``motion`` back. The 68 texels written (lavapipe,

@@ -422,9 +422,9 @@ The size column is ``render`` (the size the frame is drawn at), ``half`` (half t
      - the share of the light of the sampled lights that reaches the surface, in each colour channel; alpha is the eye distance
    * - ``sampled-shadows.normals``
      - half
-     - colour
+     - vector
      - sampled shadows
-     - the normals the filter weights by
+     - the geometric view-space normal in red to blue, which the filter weights by, and half the root of the shadow's amplitude in alpha
    * - ``gbuffer.diffuse``
      - render
      - colour
@@ -464,7 +464,7 @@ The size column is ``render`` (the size the frame is drawn at), ``half`` (half t
      - half
      - depth
      - depth pyramid
-     - the nearest depth of each 2 by 2 block of the depth, the first level of the pyramid
+     - the nearest depth of each 2 by 2 block of the depth, the first level of the pyramid, its rows counted from the bottom
    * - ``reflections.traced``
      - half
      - colour
@@ -612,6 +612,9 @@ The ``view`` column says how ``picture`` draws a texel. The legend returned with
    * - ``normal``
      - The octahedral code decoded to a unit vector, each component halved and shifted by a half.
      - ``view-space normal: red is +x (right), green is +y (up), blue is +z (toward the eye); black is no surface``. The pixels no surface covers come from ``gbuffer.surface``.
+   * - ``vector``
+     - The first three channels times 0.5 plus 0.5, so a unit vector component of -1 to 1 is drawn 0 to 1.
+     - ``view-space unit vector: red is +x (right), green is +y (up), blue is +z (toward the eye); alpha is not drawn``.
    * - ``surface``
      - Roughness, metallic and surface class over 8 as red, green and blue.
      - ``red is roughness, green is metallic, blue is surface class / 8 (0 no surface, 1 a lit surface, 5 a mirror)``.
@@ -628,7 +631,7 @@ The ``view`` column says how ``picture`` draws a texel. The legend returned with
      - Irradiance of each face of each probe, scaled so the 99.5th percentile is white.
      - ``irradiance of each face of each probe, scaled so the 99.5th percentile is white``.
 
-The module's ``Target`` comment also lists a view named ``signed``. No target uses it, and ``draw`` has no branch for it: a name that is in no view draws as ``colour``.
+A name that is not in ``TARGETS`` draws as ``colour``.
 
 .. figure:: ../images/frame/gbuffer.normal.jpg
    :alt: The view-space normals of the hero frame, drawn as colours.

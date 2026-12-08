@@ -127,13 +127,15 @@ class Output:
             self.compose(topic, panels, tuple(meta['crop']) if meta['crop'] else None, meta['columns'], meta['gain'])
 
     def compose(self, topic: str, panels: Sequence[tuple[str, Image.Image]], crop: Optional[tuple[float, float, float, float]], columns: int, gain: float) -> None:
-        sheet = labelled(panels, columns)
+        if len(panels) == 3:
+            columns = 3     # three panels are one row, each narrower, rather than two rows with a hole
+        sheet = labelled(panels, columns, width=480 if columns == 3 else 640)
         self.save('compare-' + topic, sheet, width=sheet.width)
         if crop is not None:
             width, height = panels[0][1].size
             x, y, w, h = (round(crop[0] * width), round(crop[1] * height), round(crop[2] * width), round(crop[3] * height))
             cut = [(label, image.resize(panels[0][1].size, Image.Resampling.LANCZOS).crop((x, y, x + w, y + h))) for label, image in panels]
-            sheet = labelled([(label, im.resize((w * 2, h * 2), Image.Resampling.NEAREST)) for label, im in cut], columns)
+            sheet = labelled([(label, im.resize((w * 2, h * 2), Image.Resampling.NEAREST)) for label, im in cut], columns, width=480 if columns == 3 else 640)
             self.save('compare-%s-crop' % topic, sheet, width=sheet.width)
         base = np.asarray(panels[0][1].convert('RGB'), dtype=np.float32)
         differences = []
@@ -143,7 +145,7 @@ class Output:
             shown = np.clip(levels * gain, 0.0, 255.0).astype(np.uint8)
             differences.append(('%s minus %s, x%g' % (label, panels[0][0], gain), Image.fromarray(shown, 'L').convert('RGB')))
         if differences:
-            sheet = labelled(differences, columns)
+            sheet = labelled(differences, min(columns, len(differences)), width=480 if columns == 3 else 640)
             self.save('compare-%s-diff' % topic, sheet, width=sheet.width)
 
 
@@ -199,7 +201,7 @@ class Rig:
             print('the context still wanted frames after %d' % LIMIT, flush=True)
         return to_image(image)
 
-    def targets(self, out: Output, only: Optional[Sequence[str]] = None, exposure: float = 1.0) -> None:
+    def targets(self, out: Output, only: Optional[Sequence[str]] = None, exposure: float = 1.0, suffix: str = '') -> None:
         """Every target the last frame left, written as ``<name>.jpg`` with its legend."""
         from OpenGLContext.passes import webgpudebug  # noqa: PLC0415 kept with its use
         for name in webgpudebug.names(self.context):
@@ -210,19 +212,28 @@ class Rig:
             except (ValueError, KeyError) as error:
                 print('no picture of %s: %s' % (name, error), flush=True)
                 continue
-            out.save(name, to_image(picture))
-            out.legend(name, legend)
+            out.save(name + suffix, to_image(picture))
+            out.legend(name + suffix, legend)
 
 
 @contextlib.contextmanager
-def rig(scene: Any, fields: dict[str, Any], size: tuple[int, int], software: bool, environment: Optional[dict[str, str]] = None) -> Iterator[Rig]:
+def rig(scene: Any, fields: dict[str, Any], size: tuple[int, int], software: bool, environment: Optional[dict[str, str]] = None,
+        frozen: bool = True) -> Iterator[Rig]:
     from OpenGLContext.testing.scenes import scene_context  # noqa: PLC0415 kept with its use
     settings = {'OPENGLCONTEXT_DEBUG_TARGETS': '1'}
     settings.update(environment or {})
+    from OpenGLContext.events import systemtime  # noqa: PLC0415 kept with its use
+
     with gpu_lock(software), scene_context(scene.children, size=size, api='vulkan', software=software, environment=settings, **fields) as context:
         if hasattr(scene, 'start'):
             scene.start(context)
-        yield Rig(context)
+        # The clock stands still so that what differs between two stills is the option and not the rain, the waves and the sway.
+        held = systemtime.systemTime()
+        previous = systemtime.setTimeSource(lambda: held) if frozen else systemtime.timeSource()
+        try:
+            yield Rig(context)
+        finally:
+            systemtime.setTimeSource(previous)
 
 
 def showcase_fields(module: Any, args: Sequence[str]) -> dict[str, Any]:
@@ -402,6 +413,16 @@ def job_bridge(out: Output, options: argparse.Namespace) -> None:
             r.set(rayTracedWater=state)
             panels.append(('rayTracedWater=%s' % ('on' if state else 'off'), r.settle()))
         out.sheet('water', panels, crop=options.crops['water'], columns=2)
+        r.set(rayTracedWater=True)
+        panels = []
+        reflections: list[tuple[str, dict[str, Any]]] = [
+            ('environment only', dict(rayTracedReflections=False, screenSpaceReflections=False)),
+            ('screen-space (screenSpaceReflections)', dict(rayTracedReflections=False, screenSpaceReflections=True)),
+            ('traced (rayTracedReflections)', dict(rayTracedReflections=True, screenSpaceReflections=False))]
+        for label, change in reflections:
+            r.set(**change)
+            panels.append((label, r.settle()))
+        out.sheet('reflections-canal', panels, crop=options.crops['water'])
 
 
 def job_garden(out: Output, options: argparse.Namespace) -> None:
@@ -480,6 +501,17 @@ def job_motion(out: Output, options: argparse.Namespace) -> None:
             mover.translation = (-1.5 + 0.12 * frame, 0.5, 0.0)
             r.draw(1)
         r.targets(out, only=('motion',))
+    # the showcase's own people and traffic, on the clock that moves them
+    from OpenGLContext.bin.showcase import main as showcase_main  # noqa: PLC0415 kept with its use
+    from OpenGLContext.bin.showcase.scene import Showcase  # noqa: PLC0415 kept with its use
+
+    showcase = Showcase(detail=options.detail, towers=options.towers)
+    showcase.children[1] = Showcase.viewpoint('hero', options.at)
+    fields = showcase_fields(showcase_main, ['--taa', 'taau', '--render-scale', '0.5'])
+    with rig(showcase, fields, options.size, options.software, frozen=False) as r:
+        r.settle()
+        r.draw(8)
+        r.targets(out, only=('motion',), suffix='-hero')
 
 
 def job_plots(out: Output, options: argparse.Namespace) -> None:
@@ -534,10 +566,10 @@ JOBS = {'hero': job_hero, 'sampled': job_sampled, 'bridge': job_bridge, 'garden'
 
 #: The regions (x, y, width, height as fractions of the frame) the sheets crop, set by looking at the stills.
 CROPS: dict[str, tuple[float, float, float, float]] = {
-    'shadows': (0.31, 0.53, 0.25, 0.25), 'sampled': (0.16, 0.26, 0.125, 0.125), 'reflections': (0.31, 0.53, 0.25, 0.25), 'occlusion': (0.31, 0.53, 0.25, 0.25),
-    'fog': (0.55, 0.14, 0.25, 0.25), 'bloom': (0.31, 0.28, 0.25, 0.25), 'weather': (0.31, 0.53, 0.25, 0.25), 'lights': (0.31, 0.42, 0.25, 0.25),
-    'taa': (0.39, 0.42, 0.25, 0.25), 'gi': (0.39, 0.42, 0.25, 0.25), 'water': (0.31, 0.53, 0.25, 0.25), 'foliage': (0.31, 0.42, 0.25, 0.25),
-    'glass': (0.31, 0.42, 0.25, 0.25),
+    'shadows': (0.62, 0.55, 0.25, 0.25), 'sampled': (0.20, 0.40, 0.25, 0.25), 'reflections': (0.35, 0.62, 0.25, 0.25), 'occlusion': (0.28, 0.45, 0.25, 0.25),
+    'fog': (0.30, 0.08, 0.25, 0.25), 'bloom': (0.0, 0.40, 0.25, 0.25), 'weather': (0.30, 0.62, 0.25, 0.25), 'lights': (0.30, 0.50, 0.25, 0.25),
+    'taa': (0.05, 0.20, 0.25, 0.25), 'gi': (0.30, 0.0, 0.25, 0.25), 'water': (0.45, 0.55, 0.25, 0.25), 'foliage': (0.30, 0.20, 0.25, 0.25),
+    'glass': (0.35, 0.25, 0.30, 0.30),
 }
 
 
