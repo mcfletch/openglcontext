@@ -6310,6 +6310,7 @@ class WebGPUPass:
         shows, where one that may not shades each visible pixel once.
         """
         gbuffer = self.gbuffer_for(device, (depth.width, depth.height))
+        gbuffer.written += 1
         self._lit_gbuffer, self._weighing = True, plan.traced_reflections
         try:
             with begin_pass(frame, target, depth, clear=None, keep_depth=True, extra_colors=gbuffer.attachments, rect=rect,
@@ -6333,6 +6334,7 @@ class WebGPUPass:
         Where the frame was ``prepassed`` its meshes are there already, and the layer nodes' surfaces are added to them.
         """
         gbuffer = self.gbuffer_for(device, (depth.width, depth.height))
+        gbuffer.written += 1
         # Testing EQUAL, every surface at the depth the colour passes left writes: in reverse order the last is the one
         # they drew first, which is the one they show.
         draws = [each for each in plan.gbuffer_draws if each.kind == 'node'] if prepassed else plan.gbuffer_draws[::-1]

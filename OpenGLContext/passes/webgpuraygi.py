@@ -32,7 +32,7 @@ from OpenGLContext.passes.webgpuframehistory import WebGPUFrameHistory
 from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpugi import BLOCK_BYTES as APPLY_BYTES
 from OpenGLContext.passes.webgpugi import block as apply_block
-from OpenGLContext.passes.webgpurayfilter import RESOLVE_BYTES, RayFilter, resolve_block
+from OpenGLContext.passes.webgpurayfilter import RayFilter, guide_of
 from OpenGLContext.passes.webgpureflections import BLOCK_BYTES, hiz_of
 from OpenGLContext.passes.webgpureflections import block as trace_block
 from OpenGLContext.passes.webgpurayreflections import LAYOUT, VIEW_BYTES, TracedFrame, hit_bindings, view_block
@@ -142,7 +142,6 @@ class WebGPURayGI:
         self._lights_pass = ScreenPass(device, 'rt_gi', 'lights_fragment', (rgba,), inputs, BLOCK_BYTES, filter='linear', further=_GI_LAYOUT)
         self._links_pass = ScreenPass(device, 'rt_gi_links', 'links_fragment', (TextureFormat.R8_UNORM,), (), LINKS_BLOCK_BYTES, further=_GI_LAYOUT)
         self._filter = RayFilter(device, 'rt_gi_resolve', STRIDES, guided=True)
-        self._guide_pass = ScreenPass(device, 'rt_gi_guide', 'guide_fragment', (rgba,), (DEPTH, COLOUR, COLOUR), RESOLVE_BYTES)
         self._apply = ScreenPass(device, 'ssgi_apply', 'apply_fragment', (rgba, rgba),
                                  (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), APPLY_BYTES)
         self._camera = device.create_buffer(BufferUsage.UNIFORM, VIEW_BYTES)
@@ -181,9 +180,9 @@ class WebGPURayGI:
             return
         width, height = size
         half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
-        sizes = {'traced': half, 'guide': half, 'corrected': size, 'diffuse': size}
+        sizes = {'traced': half, 'corrected': size, 'diffuse': size}
         self._textures = {name: self._device.create_texture(*extent, TextureFormat.RGBA16_FLOAT, _USAGE) for name, extent in sizes.items()}
-        for each in (self._trace, self._apply, self._guide_pass):
+        for each in (self._trace, self._apply):
             each.release()
         self._group = None
         self._size = size
@@ -267,8 +266,7 @@ class WebGPURayGI:
         self._trace.run(frame, (target,), packed, (*common, written, self._links, self._light_cells), clear=(0.0,) * 4, further=self._group[1])
         self._window, self._cell = window, cell
         self._atlas_write = 1 - self._atlas_write
-        guide = self._textures['guide']
-        self._guide_pass.run(frame, (guide,), resolve_block(projection, None, size, 1.0), (depth, gbuffer.normal, gbuffer.surface), clear=(0.0,) * 4)
+        guide = guide_of(self._device, gbuffer).run(frame, depth, gbuffer, projection).shading
         filtered = self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, traced.rays.version, guide=guide)
         probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
         corrected, diffuse = self._textures['corrected'], self._textures['diffuse']
@@ -279,7 +277,7 @@ class WebGPURayGI:
 
     def release(self) -> None:
         """Give back the targets; the next call makes them again."""
-        for each in (self._trace, self._cache_pass, self._lights_pass, self._links_pass, self._guide_pass, self._filter, self._apply):
+        for each in (self._trace, self._cache_pass, self._lights_pass, self._links_pass, self._filter, self._apply):
             each.release()
         self._textures = {}
         self._atlas = []

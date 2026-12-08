@@ -32,6 +32,7 @@ from OpenGLContext.passes.hiz import level_count
 from OpenGLContext.passes.screenspacereflections import DEFAULT_REACH, DEFAULT_THICKNESS, ITERATIONS, NEW_FRAME
 from OpenGLContext.passes.webgpuframehistory import WebGPUFrameHistory
 from OpenGLContext.passes.webgpugbuffer import GBufferTextures
+from OpenGLContext.passes.webgpurayfilter import guide_of
 from OpenGLContext.passes.webgpurayreflections import RayReflections, TracedFrame
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
 from OpenGLContext.render import slang
@@ -212,9 +213,9 @@ class WebGPUReflections:
         self._trace = ScreenPass(device, 'ssr_trace', 'trace_fragment', (rgba,),
                                  (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR), BLOCK_BYTES, filter='linear')
         self._resolve = ScreenPass(device, 'ssr_resolve', 'resolve_fragment', (rgba,),
-                                   (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED), BLOCK_BYTES, filter='linear')
+                                   (COLOUR, COLOUR, COLOUR, SAMPLED), BLOCK_BYTES, filter='linear')
         self._apply = ScreenPass(device, 'ssr_apply', 'apply_fragment', (rgba, rgba),
-                                 (COLOUR, COLOUR, COLOUR, COLOUR, COLOUR, DEPTH, COLOUR), BLOCK_BYTES)
+                                 (COLOUR, COLOUR, COLOUR, COLOUR, COLOUR, DEPTH, COLOUR, COLOUR), BLOCK_BYTES)
         #: The rays traced by ray query, made when a frame first asks for them.
         self._rays: Optional[RayReflections] = None
         self._size: Optional[tuple[int, int]] = None
@@ -268,11 +269,13 @@ class WebGPUReflections:
                 self._rays = RayReflections(self._device, BLOCK_BYTES)
             self._rays.run(frame, traced, packed, (depth, gbuffer.normal, gbuffer.surface, history, history_depth),
                            model_view, projection, traced_frame)
-        self._resolve.run(frame, (written,), packed, (depth, gbuffer.normal, gbuffer.surface, traced, previous), clear=(0.0,) * 4)
+        guides = guide_of(self._device, gbuffer).run(frame, depth, gbuffer, projection)
+        self._resolve.run(frame, (written,), packed, (guides.shading, guides.surface, traced, previous), clear=(0.0,) * 4)
         probe = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
         corrected, specular = self._textures['corrected'], self._textures['specular']
         self._apply.run(frame, (corrected, specular), packed,
-                        (scene, gbuffer.surface, probe, gbuffer.specular_weight, written, depth, gbuffer.normal), clear=(0.0,) * 4)
+                        (scene, gbuffer.surface, probe, gbuffer.specular_weight, written, depth, gbuffer.normal,
+                         guides.flat), clear=(0.0,) * 4)
         self._write = 1 - self._write
         return corrected, specular
 

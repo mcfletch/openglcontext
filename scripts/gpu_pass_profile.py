@@ -233,7 +233,7 @@ def install_pipelines() -> None:
         try:
             stages = description.program.description.stages
             constants = dict(description.constants)
-            label = '%s:%s' % (getattr(description.program, 'name', ''), getattr(stages[-1], 'entry', '?'))
+            label = '%s:%s' % (description.program.description.label, getattr(stages[-1], 'entry', '?'))
             if 'FEATURES' in constants:
                 label += ' F%d' % int(constants.pop('FEATURES'))
             label += ''.join(' %s=%g' % each for each in sorted(constants.items()))

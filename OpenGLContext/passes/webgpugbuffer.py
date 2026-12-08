@@ -108,6 +108,9 @@ class GBufferTextures:
         if writable:
             usage |= TextureUsage.COPY_DST
         self.size = size
+        #: How many times a pass has written the attachments: what is derived from them (:class:`~OpenGLContext.passes.webgpurayfilter.RayGuide`) is
+        #: current while this is the number it was derived at.
+        self.written = 0
         textures = [device.create_texture(width, height, format, usage) for format in FORMATS]
         (self.diffuse_colour, self.normal, self.surface, self.ambient_diffuse, self.ambient_specular,
          self.specular_weight) = textures

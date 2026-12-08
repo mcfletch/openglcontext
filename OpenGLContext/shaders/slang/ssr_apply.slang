@@ -12,6 +12,8 @@
 [[vk::binding(4, 1)]] Texture2D<float4> reflection;
 [[vk::binding(5, 1)]] DepthTexture2D scene_depth;
 [[vk::binding(6, 1)]] Texture2D<float4> g_normal;
+// The triangle's normal and the distance of each texel's surface (rt_gi_guide.slang), which the upsample weighs the texels by.
+[[vk::binding(7, 1)]] Texture2D<float4> flat_guide;
 
 #include "_fullscreen.slang"
 #include "_gbuffer_view.slang"
@@ -61,7 +63,7 @@ Applied apply_fragment(Screen input) {
             // How alike the texel's surface is (the plane and the triangle's normal), and its roughness, which a rougher lobe's
             // reflection does not borrow a sharper one's by.
             float rough_weight = exp(-abs(g_surface.Load(int3(flip_row(other), 0)).r - surface.r) * 8.0);
-            float w = bilinear * upsample_weight(centre, ssr.inverse_projection, ssr.sizes.xy, other) * rough_weight + 1e-5;
+            float w = bilinear * upsample_weight_guided(centre, ssr.inverse_projection, ssr.sizes.xy, at, flat_guide.Load(int3(at.x, limit.y - at.y, 0))) * rough_weight + 1e-5;
             found = found + w * reflection.Load(int3(at.x, limit.y - at.y, 0));
             total = total + w;
         }

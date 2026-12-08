@@ -16,9 +16,11 @@ struct Ssr {
 
 [[vk::binding(0, 0)]] ConstantBuffer<Ssr> ssr;
 
+#ifdef OGLC_GBUFFER_VIEW
 // The distance in front of the eye of a depth.
 float eye_distance(float depth) {
     return -view_position(ssr.inverse_projection, float2(0.5), depth).z;
 }
+#endif
 
 #endif
