@@ -804,16 +804,16 @@ References
   Reprojection of shading samples across frames at sub-pixel precision.
 * Herzog, Eisemann, Myszkowski and Seidel, `Spatio-Temporal Upsampling on the GPU <https://doi.org/10.1145/1730804.1730819>`_, I3D 2010, pp. 91-98. Motion-compensated filtering over time with
   geometry-aware upsampling, the ancestor of temporal upscaling.
-* Karis, `High Quality Temporal Supersampling <https://advances.realtimerendering.com/s2014/index.html>`_, SIGGRAPH 2014, Advances in Real-Time Rendering in Games course.
+* Karis, `High-Quality Temporal Supersampling <https://advances.realtimerendering.com/s2014/index.html>`_, SIGGRAPH 2014, Advances in Real-Time Rendering in Games course.
   The neighbourhood clamp and the structure of a game's TAA.
 * Salvi, `slides on temporal supersampling <https://developer.download.nvidia.com/gameworks/events/GDC2016/msalvi_temporal_supersampling.pdf>`_, NVIDIA, GDC 2016.
   Variance clipping: the box from the first two moments of the neighbourhood.
-* Pedersen, `Temporal Reprojection Anti-Aliasing in INSIDE <https://www.gdcvault.com/play/1022970>`_, GDC 2016. The stages of a shipped resolve, with disocclusion and trailing artefacts.
-* Yang, Liu and Salvi, `A Survey of Temporal Antialiasing Techniques <https://diglib.eg.org/handle/10.1111/cgf14018>`_, Computer Graphics Forum, 2020. A survey of the methods of this chapter.
-* Lottes, FXAA, NVIDIA white paper, 2009 (`FXAA sample documentation <https://docs.nvidia.com/gameworks/content/gameworkslibrary/graphicssamples/opengl_samples/fxaa.htm>`_). The one-pass luminance filter.
+* Lasse Jon Fuglsang Pedersen, `Temporal Reprojection Anti-Aliasing in INSIDE <https://www.gdcvault.com/play/1022970>`_, GDC 2016. The stages of a shipped resolve, with disocclusion and trailing artefacts.
+* Yang, Liu and Salvi, `A Survey of Temporal Antialiasing Techniques <https://diglib.eg.org/handle/10.1111/cgf14018>`_, Computer Graphics Forum 39(2), 2020, pp. 607-621. A survey of the methods of this chapter.
+* Lottes, FXAA, NVIDIA white paper, 2009 (`PDF <https://developer.download.nvidia.com/assets/gamedev/files/sdk/11/FXAA_WhitePaper.pdf>`_). The one-pass luminance filter.
 * Reshetov, `Morphological Antialiasing <https://diglib.eg.org/handle/10.2312/EGGH.HPG09.109-116>`_, High Performance Graphics 2009, pp. 109-116. Edge shapes found in the image.
 * Jimenez, Echevarria, Sousa and Gutierrez, `SMAA: Enhanced Subpixel Morphological Antialiasing <https://www.iryoku.com/smaa/>`_, Computer Graphics Forum 31(2), Eurographics 2012, pp. 355-364.
-  Morphological anti-aliasing with temporal and multisample modes; the project page gives costs on a GeForce GTX 470 at 1080p of 1.3 ms for the temporal mode and 2.6 ms for 4x.
+  Morphological anti-aliasing with temporal and multisample modes; the paper's abstract gives 1.3 ms for SMAA T2x and 2.6 ms for SMAA 4x on a GeForce GTX 470 at 1080p.
 * AMD, `FidelityFX Super Resolution 2 <https://gpuopen.com/manuals/fsr_sdk/techniques/super-resolution-temporal/>`_, GPUOpen manual. The inputs a temporal upscaler asks of an engine.
 * Intel, `XeSS Super Resolution (XeSS-SR) Developer Guide 2.0 <https://www.intel.com/content/www/us/en/developer/articles/technical/xess-sr-developer-guide.html>`_. Inputs, the jitter length rule
   and the responsive mask.
@@ -821,6 +821,6 @@ References
 * Epic Games, `Temporal Super Resolution in Unreal Engine <https://dev.epicgames.com/documentation/en-us/unreal-engine/temporal-super-resolution-in-unreal-engine>`_. A platform-agnostic temporal upscaler, with its FAQ.
 * Xiao, Nouri, Chapman, Fix, Lanman and Kaplanyan, `Neural Supersampling for Real-time Rendering <https://doi.org/10.1145/3386569.3392376>`_, ACM Transactions on Graphics 39(4), article 142, SIGGRAPH 2020.
   A network that upsamples 4 by 4 from colour, depth and motion.
-* El Mansouri, `Rendering Rainbow Six Siege <https://gdcvault.com/play/1023287/Rendering-Rainbow-Six-Siege>`_, GDC 2016. Checkerboard-style temporal reconstruction in a shipped game.
-* Wihlidal, `4K Checkerboard in Battlefield 1 and Mass Effect Andromeda <https://www.ea.com/en-us/news/4k-checkerboard-in-battlefield-1-and-mass-effect-andromeda>`_, GDC 2017.
+* Jalal Eddine El Mansouri, `Rendering Rainbow Six Siege <https://gdcvault.com/play/1023287/Rendering-Rainbow-Six-Siege>`_, GDC 2016. Checkerboard rendering in a shipped game.
+* Wihlidal, `4K Checkerboard in Battlefield 1 and Mass Effect Andromeda <https://www.slideshare.net/slideshow/4k-checkerboard-in-battlefield-1-and-mass-effect-andromeda/>`_, GDC 2017.
   Checkerboard rendering integrated with TAA and dynamic resolution.

@@ -58,8 +58,16 @@ class PassRecord:
         return self.program or self.recorder
 
 
+#: Functions that only open a pass for their caller, which the log names in their place.
+OPENERS = frozenset({'begin_pass'})
+
+
 def _caller(depth: int) -> str:
-    code = sys._getframe(depth).f_code
+    """The module and function ``depth`` frames up, past the helpers that only open a pass."""
+    frame = sys._getframe(depth)
+    while frame.f_back is not None and frame.f_code.co_name in OPENERS:
+        frame = frame.f_back
+    code = frame.f_code
     return '%s.%s' % (os.path.basename(code.co_filename)[:-3], code.co_name)
 
 
