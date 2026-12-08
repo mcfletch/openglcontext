@@ -34,11 +34,12 @@ from typing import Any, Optional
 
 from OpenGLContext import atomicfiles, renderoptions
 
-__all__ = ['AUDIT_VARIABLE', 'caller', 'DeviceAudit', 'LifetimeError', 'audit_mode', 'install_command_hooks', 'locate_in', 'uninstall_command_hooks']
+__all__ = ['AUDIT_VARIABLE', 'DUMP_VARIABLE', 'DeviceAudit', 'LifetimeError', 'audit_mode', 'caller', 'install_command_hooks', 'locate_in',
+           'uninstall_command_hooks']
 
 log = logging.getLogger(__name__)
 
-#: ``1`` turns the audit on; ``serial`` also waits for every submission.
+#: ``1`` turns the audit on; ``serial`` also waits for every submission; ``log`` logs a violation where ``1`` raises.
 AUDIT_VARIABLE = 'OPENGLCONTEXT_VULKAN_AUDIT'
 
 #: Where the report of a lost device is written, ``{pid}`` standing for the process; the system temporary directory by default.
@@ -46,10 +47,10 @@ DUMP_VARIABLE = 'OPENGLCONTEXT_VULKAN_AUDIT_FILE'
 
 #: How many submissions the journal holds, and how many released allocations the address table remembers.
 JOURNAL_LENGTH = 256
+RELEASED_LENGTH = 4096
 #: The last submissions whose dump lists what their commands read, and how many of those each lists.
 READS_ENTRIES = 16
 READS_LISTED = 200
-RELEASED_LENGTH = 4096
 
 #: The source files whose frames are skipped when a resource names the place that made it.
 _OWN_FILES = ('backends/vulkan/audit.py', 'backends/vulkan/device.py', 'backends/vulkan/acceleration.py',
