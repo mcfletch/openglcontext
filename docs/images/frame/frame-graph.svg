@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 828" role="img" aria-label="The passes of one frame of the Vulkan device pass, in order, grouped by stage, with the resources that cross stages drawn as rails.">
+<style>text{font-family:system-ui,sans-serif;fill:#222}.t{font-size:12px;font-weight:600}.s{font-size:10px;fill:#555}.g{font-size:13px;font-weight:700}.band{fill:#f4f6f8;stroke:#c9d1d9}.box{fill:#fff;stroke:#7a8794}.cpu{fill:#fff;stroke:#7a8794;stroke-dasharray:4 3}@media (prefers-color-scheme:dark){text{fill:#e6e6e6}.s{fill:#aaa}.band{fill:#1f242a;stroke:#3b444d}.box,.cpu{fill:#14181c;stroke:#8795a1}}</style>
+<text x="10" y="26" class="g">One frame of the showcase hero: 47 passes in 7 groups (render size 320x180)</text>
+<text x="10" y="44" class="s">Boxes are passes in the order they are recorded; x2 is two passes of one kind in a row. A rail on the right joins the first and last pass that touch a resource,</text>
+<text x="10" y="58" class="s">with a dot at each. The lit colour is not a rail: it runs down the page through the lit pass, the corrections, the fog and the resolve.</text>
+<rect class="band" x="4" y="128" width="1032" height="60" rx="6"/>
+<text class="g" x="12" y="150"><tspan x="12" dy="0">Preparation</tspan></text>
+<rect class="band" x="4" y="196" width="1032" height="60" rx="6"/>
+<text class="g" x="12" y="218"><tspan x="12" dy="0">Visibility</tspan></text>
+<rect class="band" x="4" y="264" width="1032" height="60" rx="6"/>
+<text class="g" x="12" y="286"><tspan x="12" dy="0">Shadows</tspan></text>
+<rect class="band" x="4" y="332" width="1032" height="110" rx="6"/>
+<text class="g" x="12" y="354"><tspan x="12" dy="0">Colour and</tspan><tspan x="12" dy="16">G-buffer</tspan></text>
+<rect class="band" x="4" y="450" width="1032" height="210" rx="6"/>
+<text class="g" x="12" y="472"><tspan x="12" dy="0">Reflections,</tspan><tspan x="12" dy="16">bounce light</tspan><tspan x="12" dy="16">and occlusion</tspan></text>
+<rect class="band" x="4" y="668" width="1032" height="60" rx="6"/>
+<text class="g" x="12" y="690"><tspan x="12" dy="0">Fog and water</tspan></text>
+<rect class="band" x="4" y="736" width="1032" height="60" rx="6"/>
+<text class="g" x="12" y="758"><tspan x="12" dy="0">Resolve, bloom</tspan><tspan x="12" dy="16">and display</tspan></text>
+<g><title>Light bin: reads lights; writes light lists</title><rect class="box" x="160" y="138" width="126" height="40" rx="4"/>
+<text class="t" x="166" y="155">Light bin x2</text>
+<text class="s" x="166" y="169">compute</text></g>
+<g><title>Depth prepass: reads draws; writes depth</title><rect class="box" x="160" y="206" width="126" height="40" rx="4"/>
+<text class="t" x="166" y="223">Depth prepass</text>
+<text class="s" x="166" y="237">render size</text></g>
+<g><title>Shadow mask: reads depth, ray scene, lights; writes shadow terms</title><rect class="box" x="160" y="274" width="126" height="40" rx="4"/>
+<text class="t" x="166" y="291">Shadow mask</text>
+<text class="s" x="166" y="305">render size</text></g>
+<g><title>Light select: reads depth, light lists; writes light choices</title><rect class="box" x="296" y="274" width="126" height="40" rx="4"/>
+<text class="t" x="302" y="291">Light select</text>
+<text class="s" x="302" y="305">compute</text></g>
+<g><title>Sampled shadows: reads depth, ray scene, light choices; writes shadow terms</title><rect class="box" x="432" y="274" width="126" height="40" rx="4"/>
+<text class="t" x="438" y="291">Sampled shadows</text>
+<text class="s" x="438" y="305">half render size</text></g>
+<g><title>Shadow filter: reads depth, shadow terms; writes shadow terms</title><rect class="box" x="568" y="274" width="126" height="40" rx="4"/>
+<text class="t" x="574" y="291">Shadow filter x4</text>
+<text class="s" x="574" y="305">half render size</text></g>
+<g><title>Sky: reads environment; writes lit colour</title><rect class="box" x="160" y="342" width="126" height="40" rx="4"/>
+<text class="t" x="166" y="359">Sky</text>
+<text class="s" x="166" y="373">render size</text></g>
+<g><title>Lit pass: reads depth, shadow terms, light lists, ray scene, environment; writes lit colour, gbuffer</title><rect class="box" x="296" y="342" width="126" height="40" rx="4"/>
+<text class="t" x="302" y="359">Lit pass</text>
+<text class="s" x="302" y="373">render size</text></g>
+<g><title>Blended surfaces: reads depth, light lists, environment; writes oit targets</title><rect class="box" x="432" y="342" width="126" height="40" rx="4"/>
+<text class="t" x="438" y="359">Blended surfaces</text>
+<text class="s" x="438" y="373">render size</text></g>
+<g><title>OIT composite: reads oit targets; writes lit colour</title><rect class="box" x="568" y="342" width="126" height="40" rx="4"/>
+<text class="t" x="574" y="359">OIT composite</text>
+<text class="s" x="574" y="373">render size</text></g>
+<g><title>Rain: reads depth, light lists; writes lit colour</title><rect class="box" x="160" y="392" width="126" height="40" rx="4"/>
+<text class="t" x="166" y="409">Rain</text>
+<text class="s" x="166" y="423">render size</text></g>
+<g><title>Blended surfaces: reads depth, light lists, environment; writes oit targets</title><rect class="box" x="296" y="392" width="126" height="40" rx="4"/>
+<text class="t" x="302" y="409">Blended surfaces</text>
+<text class="s" x="302" y="423">render size</text></g>
+<g><title>OIT composite: reads oit targets; writes lit colour</title><rect class="box" x="432" y="392" width="126" height="40" rx="4"/>
+<text class="t" x="438" y="409">OIT composite</text>
+<text class="s" x="438" y="423">render size</text></g>
+<g><title>Depth pyramid: reads depth; writes pyramid</title><rect class="box" x="160" y="460" width="126" height="40" rx="4"/>
+<text class="t" x="166" y="477">Depth pyramid</text>
+<text class="s" x="166" y="491">half render size</text></g>
+<g><title>Reflection trace: reads depth, gbuffer, pyramid, history, ray scene, light lists; writes reflection samples</title><rect class="box" x="296" y="460" width="126" height="40" rx="4"/>
+<text class="t" x="302" y="477">Reflection trace</text>
+<text class="s" x="302" y="491">half render size</text></g>
+<g><title>Reflection filter: reads depth, gbuffer, reflection samples; writes reflections</title><rect class="box" x="432" y="460" width="126" height="40" rx="4"/>
+<text class="t" x="438" y="477">Reflection filter</text>
+<text class="s" x="438" y="491">half render size</text></g>
+<g><title>Reflection apply: reads lit colour, gbuffer, reflections; writes lit colour</title><rect class="box" x="568" y="460" width="126" height="40" rx="4"/>
+<text class="t" x="574" y="477">Reflection apply</text>
+<text class="s" x="574" y="491">render size</text></g>
+<g><title>Depth pyramid: reads depth; writes pyramid</title><rect class="box" x="160" y="510" width="126" height="40" rx="4"/>
+<text class="t" x="166" y="527">Depth pyramid x7</text>
+<text class="s" x="166" y="541">half render size</text></g>
+<g><title>Cache links: reads ray scene; writes irradiance cache</title><rect class="box" x="296" y="510" width="126" height="40" rx="4"/>
+<text class="t" x="302" y="527">Cache links</text>
+<text class="s" x="302" y="541">192x512</text></g>
+<g><title>Cache lights: reads light lists, irradiance cache; writes irradiance cache</title><rect class="box" x="432" y="510" width="126" height="40" rx="4"/>
+<text class="t" x="438" y="527">Cache lights</text>
+<text class="s" x="438" y="541">32x512</text></g>
+<g><title>Irradiance cache: reads ray scene, irradiance cache, history; writes irradiance cache</title><rect class="box" x="568" y="510" width="126" height="40" rx="4"/>
+<text class="t" x="574" y="527">Irradiance cache</text>
+<text class="s" x="574" y="541">192x512</text></g>
+<g><title>Bounce trace: reads depth, gbuffer, pyramid, irradiance cache, history, ray scene; writes bounce samples</title><rect class="box" x="160" y="560" width="126" height="40" rx="4"/>
+<text class="t" x="166" y="577">Bounce trace</text>
+<text class="s" x="166" y="591">half render size</text></g>
+<g><title>Bounce guide: reads depth, gbuffer; writes bounce guide</title><rect class="box" x="296" y="560" width="126" height="40" rx="4"/>
+<text class="t" x="302" y="577">Bounce guide</text>
+<text class="s" x="302" y="591">half render size</text></g>
+<g><title>Bounce filter: reads bounce samples, bounce guide, gbuffer; writes bounce light</title><rect class="box" x="432" y="560" width="126" height="40" rx="4"/>
+<text class="t" x="438" y="577">Bounce filter x2</text>
+<text class="s" x="438" y="591">half render size</text></g>
+<g><title>Bounce apply: reads lit colour, gbuffer, bounce light; writes lit colour</title><rect class="box" x="568" y="560" width="126" height="40" rx="4"/>
+<text class="t" x="574" y="577">Bounce apply</text>
+<text class="s" x="574" y="591">render size</text></g>
+<g><title>Occlusion trace: reads depth, gbuffer, ray scene; writes occlusion samples</title><rect class="box" x="160" y="610" width="126" height="40" rx="4"/>
+<text class="t" x="166" y="627">Occlusion trace</text>
+<text class="s" x="166" y="641">half render size</text></g>
+<g><title>Occlusion filter: reads depth, gbuffer, occlusion samples; writes occlusion</title><rect class="box" x="296" y="610" width="126" height="40" rx="4"/>
+<text class="t" x="302" y="627">Occlusion filter</text>
+<text class="s" x="302" y="641">half render size</text></g>
+<g><title>Occlusion apply: reads lit colour, gbuffer, occlusion; writes lit colour</title><rect class="box" x="432" y="610" width="126" height="40" rx="4"/>
+<text class="t" x="438" y="627">Occlusion apply</text>
+<text class="s" x="438" y="641">render size</text></g>
+<g><title>Fog grid: reads depth, lights, ray scene, environment; writes fog cells</title><rect class="box" x="160" y="678" width="126" height="40" rx="4"/>
+<text class="t" x="166" y="695">Fog grid x2</text>
+<text class="s" x="166" y="709">compute</text></g>
+<g><title>Fog apply: reads lit colour, depth, fog cells; writes lit colour</title><rect class="box" x="296" y="678" width="126" height="40" rx="4"/>
+<text class="t" x="302" y="695">Fog apply</text>
+<text class="s" x="302" y="709">render size</text></g>
+<g><title>Temporal resolve: reads lit colour, depth, motion, history; writes history, resolved</title><rect class="box" x="160" y="746" width="126" height="40" rx="4"/>
+<text class="t" x="166" y="763">Temporal resolve</text>
+<text class="s" x="166" y="777">output size</text></g>
+<g><title>Bloom bright pass: reads resolved; writes glow</title><rect class="box" x="296" y="746" width="126" height="40" rx="4"/>
+<text class="t" x="302" y="763">Bloom bright pass</text>
+<text class="s" x="302" y="777">render size</text></g>
+<g><title>Bloom blur: reads glow; writes glow</title><rect class="box" x="432" y="746" width="126" height="40" rx="4"/>
+<text class="t" x="438" y="763">Bloom blur x2</text>
+<text class="s" x="438" y="777">render size</text></g>
+<g><title>Composite and tone map: reads resolved, glow; writes output</title><rect class="box" x="568" y="746" width="126" height="40" rx="4"/>
+<text class="t" x="574" y="763">Composite and tone map</text>
+<text class="s" x="574" y="777">output size</text></g>
+<line x1="840" y1="226" x2="840" y2="766" stroke="#3b6fb6" stroke-width="3" stroke-linecap="round"/>
+<circle cx="840" cy="226" r="3.5" fill="#3b6fb6"/>
+<circle cx="840" cy="294" r="3.5" fill="#3b6fb6"/>
+<circle cx="840" cy="362" r="3.5" fill="#3b6fb6"/>
+<circle cx="840" cy="412" r="3.5" fill="#3b6fb6"/>
+<circle cx="840" cy="480" r="3.5" fill="#3b6fb6"/>
+<circle cx="840" cy="530" r="3.5" fill="#3b6fb6"/>
+<circle cx="840" cy="580" r="3.5" fill="#3b6fb6"/>
+<circle cx="840" cy="630" r="3.5" fill="#3b6fb6"/>
+<circle cx="840" cy="698" r="3.5" fill="#3b6fb6"/>
+<circle cx="840" cy="766" r="3.5" fill="#3b6fb6"/>
+<text class="s" transform="translate(838 120) rotate(-60)" fill="#3b6fb6" style="fill:#3b6fb6">depth</text>
+<line x1="859" y1="362" x2="859" y2="630" stroke="#b5651d" stroke-width="3" stroke-linecap="round"/>
+<circle cx="859" cy="362" r="3.5" fill="#b5651d"/>
+<circle cx="859" cy="480" r="3.5" fill="#b5651d"/>
+<circle cx="859" cy="580" r="3.5" fill="#b5651d"/>
+<circle cx="859" cy="630" r="3.5" fill="#b5651d"/>
+<text class="s" transform="translate(857 120) rotate(-60)" fill="#b5651d" style="fill:#b5651d">gbuffer</text>
+<line x1="878" y1="158" x2="878" y2="530" stroke="#8a6d00" stroke-width="3" stroke-linecap="round"/>
+<circle cx="878" cy="158" r="3.5" fill="#8a6d00"/>
+<circle cx="878" cy="294" r="3.5" fill="#8a6d00"/>
+<circle cx="878" cy="362" r="3.5" fill="#8a6d00"/>
+<circle cx="878" cy="412" r="3.5" fill="#8a6d00"/>
+<circle cx="878" cy="480" r="3.5" fill="#8a6d00"/>
+<circle cx="878" cy="530" r="3.5" fill="#8a6d00"/>
+<text class="s" transform="translate(876 120) rotate(-60)" fill="#8a6d00" style="fill:#8a6d00">light lists</text>
+<line x1="897" y1="294" x2="897" y2="362" stroke="#5a5a5a" stroke-width="3" stroke-linecap="round"/>
+<circle cx="897" cy="294" r="3.5" fill="#5a5a5a"/>
+<circle cx="897" cy="362" r="3.5" fill="#5a5a5a"/>
+<text class="s" transform="translate(895 120) rotate(-60)" fill="#5a5a5a" style="fill:#5a5a5a">shadow terms</text>
+<line x1="916" y1="294" x2="916" y2="698" stroke="#7b3fa0" stroke-width="3" stroke-linecap="round"/>
+<circle cx="916" cy="294" r="3.5" fill="#7b3fa0"/>
+<circle cx="916" cy="362" r="3.5" fill="#7b3fa0"/>
+<circle cx="916" cy="480" r="3.5" fill="#7b3fa0"/>
+<circle cx="916" cy="530" r="3.5" fill="#7b3fa0"/>
+<circle cx="916" cy="580" r="3.5" fill="#7b3fa0"/>
+<circle cx="916" cy="630" r="3.5" fill="#7b3fa0"/>
+<circle cx="916" cy="698" r="3.5" fill="#7b3fa0"/>
+<text class="s" transform="translate(914 120) rotate(-60)" fill="#7b3fa0" style="fill:#7b3fa0">ray scene</text>
+<line x1="935" y1="480" x2="935" y2="580" stroke="#1f8a70" stroke-width="3" stroke-linecap="round"/>
+<circle cx="935" cy="480" r="3.5" fill="#1f8a70"/>
+<circle cx="935" cy="530" r="3.5" fill="#1f8a70"/>
+<circle cx="935" cy="580" r="3.5" fill="#1f8a70"/>
+<text class="s" transform="translate(933 120) rotate(-60)" fill="#1f8a70" style="fill:#1f8a70">pyramid</text>
+<line x1="954" y1="480" x2="954" y2="766" stroke="#c0392b" stroke-width="3" stroke-linecap="round"/>
+<circle cx="954" cy="480" r="3.5" fill="#c0392b"/>
+<circle cx="954" cy="530" r="3.5" fill="#c0392b"/>
+<circle cx="954" cy="580" r="3.5" fill="#c0392b"/>
+<circle cx="954" cy="766" r="3.5" fill="#c0392b"/>
+<text class="s" transform="translate(952 120) rotate(-60)" fill="#c0392b" style="fill:#c0392b">history</text>
+<line x1="973" y1="766" x2="973" y2="766" stroke="#d4568a" stroke-width="3" stroke-linecap="round"/>
+<circle cx="973" cy="766" r="3.5" fill="#d4568a"/>
+<text class="s" transform="translate(971 120) rotate(-60)" fill="#d4568a" style="fill:#d4568a">motion</text>
+<line x1="992" y1="530" x2="992" y2="580" stroke="#3a8f3a" stroke-width="3" stroke-linecap="round"/>
+<circle cx="992" cy="530" r="3.5" fill="#3a8f3a"/>
+<circle cx="992" cy="580" r="3.5" fill="#3a8f3a"/>
+<text class="s" transform="translate(990 120) rotate(-60)" fill="#3a8f3a" style="fill:#3a8f3a">irradiance cache</text>
+</svg>

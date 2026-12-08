@@ -203,9 +203,11 @@ def draw(name: str, texels: np.ndarray, exposure: float = 1.0, covered: Optional
         length = np.hypot(pixels[..., 0], pixels[..., 1])
         angle = (np.arctan2(pixels[..., 1], pixels[..., 0]) / (2 * math.pi)) % 1.0
         hue = np.stack([0.5 + 0.5 * np.cos(2 * math.pi * (angle + off)) for off in (0.0, -1 / 3, 1 / 3)], axis=-1)
-        image = hue * np.clip(length / 8.0, 0.0, 1.0)[..., None]
+        peak = float(length[drawn].max()) if drawn.any() else 0.0
+        image = hue * np.clip(length / max(peak, 1e-9), 0.0, 1.0)[..., None]
         image[~drawn] = 0.0
-        return _bytes(image), 'hue is the direction of the shift, brightness its length up to 8 pixels; black is a surface the camera moves alone'
+        return _bytes(image), ('hue is the direction of the shift (red right, cyan left), brightness its length, full at %.2f pixels; black is a surface '
+                               'the camera moves alone' % peak)
     if view == 'cache':
         peak = float(np.percentile(values[..., :3], 99.5)) or 1.0
         return _bytes(_srgb(values[..., :3] / peak)), 'irradiance of each face of each probe, scaled so the 99.5th percentile is white'

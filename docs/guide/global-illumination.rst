@@ -995,7 +995,7 @@ References
 
 - Kajiya, J. T. "The Rendering Equation." SIGGRAPH 1986, pp. 143 to 150, doi:10.1145/15922.15902.
   `PDF <https://www.cs.princeton.edu/courses/archive/fall14/cos526/papers/kajiya86.pdf>`__. The recursive integral this chapter estimates.
-- Pharr, M., Jakob, W., Humphreys, G. "Physically Based Rendering: From Theory to Implementation", 3rd ed., 2018, section 13.6, "2D Sampling
+- Pharr, M., Jakob, W., Humphreys, G. "Physically Based Rendering: From Theory to Implementation", 3rd ed., Morgan Kaufmann, 2016, section 13.6, "2D Sampling
   with Multidimensional Transformations" (`online <https://pbr-book.org/3ed-2018/Monte_Carlo_Integration/2D_Sampling_with_Multidimensional_Transformations>`__).
   Derives the cosine-weighted hemisphere from the unit disk.
 - Ramamoorthi, R., Hanrahan, P. "An Efficient Representation for Irradiance Environment Maps." SIGGRAPH 2001, pp. 497 to 500,
@@ -1019,7 +1019,7 @@ References
 - Wright, D., Narkowicz, K., Kelly, P. "Lumen: Real-time Global Illumination in Unreal Engine 5." SIGGRAPH 2022, Advances in Real-Time
   Rendering in Games (`course page <https://advances.realtimerendering.com/s2022/index.html>`__). Screen probes, a world radiance cache and
   tracing against signed distance fields.
-- Halen, H., Brinck, A., Hayward, K., Bei, X. "Global Illumination Based on Surfels." SIGGRAPH 2021, Advances in Real-Time Rendering in Games
+- Halén, H., Brinck, A., Hayward, K., Bei, X. "Global Illumination Based on Surfels." SIGGRAPH 2021, Advances in Real-Time Rendering in Games
   (`slides <https://www.advances.realtimerendering.com/s2021/SIGGRAPH%20Advances%202021%20-%20Surfel%20GI.pdf>`__). Irradiance cached on
   surfels placed where geometry is visible.
 - Ouyang, Y., Liu, S., Kettunen, M., Pharr, M., Pantaleoni, J. "ReSTIR GI: Path Resampling for Real-Time Path Tracing." Computer Graphics Forum

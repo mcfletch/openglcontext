@@ -1,0 +1,179 @@
+.. list-table::
+   :header-rows: 1
+   :widths: 17 15 25 18 25
+
+   * - Pass
+     - Target
+     - Reads
+     - Writes
+     - Chapter
+   * - Light bin (2)
+     - compute
+     - lights
+     - light lists
+     - :doc:`Lighting and shadows </guide/lighting>`
+   * - Depth prepass
+     - render size
+     - draws
+     - depth
+     - :doc:`Geometry and visibility </guide/geometry>`
+   * - Shadow mask
+     - render size
+     - depth, ray scene, lights
+     - shadow terms
+     - :doc:`Lighting and shadows </guide/lighting>`
+   * - Light select
+     - compute
+     - depth, light lists
+     - light choices
+     - :doc:`Lighting and shadows </guide/lighting>`
+   * - Sampled shadows
+     - half render size
+     - depth, ray scene, light choices
+     - shadow terms
+     - :doc:`Lighting and shadows </guide/lighting>`
+   * - Shadow filter (4)
+     - half render size
+     - depth, shadow terms
+     - shadow terms
+     - :doc:`Lighting and shadows </guide/lighting>`
+   * - Sky
+     - render size
+     - environment
+     - lit colour
+     - :doc:`Post-processing and display </guide/post>`
+   * - Lit pass
+     - render size
+     - depth, shadow terms, light lists, ray scene, environment
+     - lit colour, gbuffer
+     - :doc:`Geometry and visibility </guide/geometry>`
+   * - Blended surfaces
+     - render size
+     - depth, light lists, environment
+     - oit targets
+     - :doc:`Fog, water, weather and transparency </guide/media>`
+   * - OIT composite
+     - render size
+     - oit targets
+     - lit colour
+     - :doc:`Fog, water, weather and transparency </guide/media>`
+   * - Rain
+     - render size
+     - depth, light lists
+     - lit colour
+     - :doc:`Fog, water, weather and transparency </guide/media>`
+   * - Blended surfaces
+     - render size
+     - depth, light lists, environment
+     - oit targets
+     - :doc:`Fog, water, weather and transparency </guide/media>`
+   * - OIT composite
+     - render size
+     - oit targets
+     - lit colour
+     - :doc:`Fog, water, weather and transparency </guide/media>`
+   * - Depth pyramid
+     - half render size
+     - depth
+     - pyramid
+     - :doc:`Reflections and occlusion </guide/reflections>`
+   * - Reflection trace
+     - half render size
+     - depth, gbuffer, pyramid, history, ray scene, light lists
+     - reflection samples
+     - :doc:`Reflections and occlusion </guide/reflections>`
+   * - Reflection filter
+     - half render size
+     - depth, gbuffer, reflection samples
+     - reflections
+     - :doc:`Reflections and occlusion </guide/reflections>`
+   * - Reflection apply
+     - render size
+     - lit colour, gbuffer, reflections
+     - lit colour
+     - :doc:`Reflections and occlusion </guide/reflections>`
+   * - Depth pyramid (7)
+     - half render size
+     - depth
+     - pyramid
+     - :doc:`Reflections and occlusion </guide/reflections>`
+   * - Cache links
+     - 192x512
+     - ray scene
+     - irradiance cache
+     - :doc:`Global illumination </guide/global-illumination>`
+   * - Cache lights
+     - 32x512
+     - light lists, irradiance cache
+     - irradiance cache
+     - :doc:`Global illumination </guide/global-illumination>`
+   * - Irradiance cache
+     - 192x512
+     - ray scene, irradiance cache, history
+     - irradiance cache
+     - :doc:`Global illumination </guide/global-illumination>`
+   * - Bounce trace
+     - half render size
+     - depth, gbuffer, pyramid, irradiance cache, history, ray scene
+     - bounce samples
+     - :doc:`Global illumination </guide/global-illumination>`
+   * - Bounce guide
+     - half render size
+     - depth, gbuffer
+     - bounce guide
+     - :doc:`Global illumination </guide/global-illumination>`
+   * - Bounce filter (2)
+     - half render size
+     - bounce samples, bounce guide, gbuffer
+     - bounce light
+     - :doc:`Global illumination </guide/global-illumination>`
+   * - Bounce apply
+     - render size
+     - lit colour, gbuffer, bounce light
+     - lit colour
+     - :doc:`Global illumination </guide/global-illumination>`
+   * - Occlusion trace
+     - half render size
+     - depth, gbuffer, ray scene
+     - occlusion samples
+     - :doc:`Reflections and occlusion </guide/reflections>`
+   * - Occlusion filter
+     - half render size
+     - depth, gbuffer, occlusion samples
+     - occlusion
+     - :doc:`Reflections and occlusion </guide/reflections>`
+   * - Occlusion apply
+     - render size
+     - lit colour, gbuffer, occlusion
+     - lit colour
+     - :doc:`Reflections and occlusion </guide/reflections>`
+   * - Fog grid (2)
+     - compute
+     - depth, lights, ray scene, environment
+     - fog cells
+     - :doc:`Fog, water, weather and transparency </guide/media>`
+   * - Fog apply
+     - render size
+     - lit colour, depth, fog cells
+     - lit colour
+     - :doc:`Fog, water, weather and transparency </guide/media>`
+   * - Temporal resolve
+     - output size
+     - lit colour, depth, motion, history
+     - history, resolved
+     - :doc:`Temporal anti-aliasing and upscaling </guide/temporal>`
+   * - Bloom bright pass
+     - render size
+     - resolved
+     - glow
+     - :doc:`Post-processing and display </guide/post>`
+   * - Bloom blur (2)
+     - render size
+     - glow
+     - glow
+     - :doc:`Post-processing and display </guide/post>`
+   * - Composite and tone map
+     - output size
+     - resolved, glow
+     - output
+     - :doc:`Post-processing and display </guide/post>`

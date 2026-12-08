@@ -929,19 +929,19 @@ References
 * Heitz, `Sampling the GGX Distribution of Visible Normals <https://jcgt.org/published/0007/04/01/paper.pdf>`_, Journal of Computer Graphics Techniques 7(4), 2018.
   The sampler the reflection rays use.
 * Uludag, *Hi-Z Screen-Space Cone-Traced Reflections*, in Engel (ed.), *GPU Pro 5*, A K Peters/CRC Press, 2014. The pyramid and its traversal.
-* Stachowiak and Uludag, `Stochastic Screen-Space Reflections <https://www.ea.com/frostbite/news/stochastic-screen-space-reflections>`_, SIGGRAPH 2015, Advances in Real-Time Rendering course.
+* Stachowiak and Uludag, `Stochastic Screen-Space Reflections <https://advances.realtimerendering.com/s2015/index.html>`_, SIGGRAPH 2015, Advances in Real-Time Rendering course.
   Half-size rays, importance sampling and filtering of neighbours' rays.
 * McGuire and Mara, `Efficient GPU Screen-Space Ray Tracing <https://jcgt.org/published/0003/04/04/paper.pdf>`_, Journal of Computer Graphics Techniques 3(4), 2014. The linear
   screen-space march that a pyramid march replaces.
-* Barre-Brisebois, Halen, Wihlidal, Lauritzen, Bekkers, Stachowiak and Andersson, `Hybrid Rendering for Real-Time Ray Tracing
-  <https://media.contentapi.ea.com/content/dam/ea/seed/presentations/2019-ray-tracing-gems-chapter-25-barre-brisebois-et-al.pdf>`_, in Haines and Akenine-Moller (eds.),
+* Barré-Brisebois, Halén, Wihlidal, Lauritzen, Bekkers, Stachowiak and Andersson, `Hybrid Rendering for Real-Time Ray Tracing
+  <https://media.contentapi.ea.com/content/dam/ea/seed/presentations/2019-ray-tracing-gems-chapter-25-barre-brisebois-et-al.pdf>`_, in Haines and Akenine-Möller (eds.),
   *Ray Tracing Gems*, Apress, 2019, chapter 25. Traced shadows, occlusion and reflections combined with raster passes.
-* Schied et al., `Spatiotemporal Variance-Guided Filtering <https://research.nvidia.com/publication/2017-07_spatiotemporal-variance-guided-filtering-real-time-reconstruction-path-traced>`_,
+* Schied et al., `Spatiotemporal Variance-Guided Filtering <https://research.nvidia.com/labs/rtr/publication/schied2017spatiotemporal>`_,
   High Performance Graphics 2017. A denoiser for one sample a pixel, with variance estimated over space and time.
 * Lagarde and Zanuttini, `Local Image-based Lighting with Parallax-corrected Cubemaps <https://history.siggraph.org/?p=140207>`_, SIGGRAPH 2012 Talks. Box-projected cube maps.
 * Jimenez, Wu, Pesce and Jarabo, `Practical Real-Time Strategies for Accurate Indirect Occlusion
   <https://www.activision.com/cdn/research/Practical_Real_Time_Strategies_for_Accurate_Indirect_Occlusion_NEW%20VERSION_COLOR.pdf>`_, SIGGRAPH 2016 course Physically Based Shading in Theory
-  and Practice. GTAO, the multi-bounce fit and specular occlusion.
+  and Practice, Activision technical memo ATVI-TR-19-01. GTAO, the multi-bounce fit and specular occlusion.
 * Oat and Sander, `Ambient Aperture Lighting <https://cse.hkust.edu.hk/~psander/docs/aperture.pdf>`_, Symposium on Interactive 3D Graphics and Games (I3D) 2007, pp. 61-64.
   The overlap of a visibility cone and a lobe.
 * Bavoil, Sainz and Dimitrov, `Image-Space Horizon-Based Ambient Occlusion <https://developer.download.nvidia.cn/presentations/2008/SIGGRAPH/HBAO_SIG08b.pdf>`_,

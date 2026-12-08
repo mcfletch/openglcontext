@@ -672,10 +672,10 @@ References
 * Lewis, Cordner and Fong, *Pose Space Deformation: A Unified Approach to Shape Interpolation and Skeleton-Driven Deformation*, SIGGRAPH 2000, pp. 165-172, doi:10.1145/344779.344862.
   The example-based correction of skinning's artefacts.
 * Shoemake, `Animating Rotation with Quaternion Curves <https://doi.org/10.1145/325165.325242>`_, SIGGRAPH 1985 (Computer Graphics 19(3), pp. 245-254). Spherical interpolation, which the clip blend applies to rotations.
-* Dudash, `Animated Crowd Rendering <https://developer.nvidia.com/gpugems/GPUGems3/gpugems3_ch02.html>`_, in Nguyen (ed.), *GPU Gems 3*, Addison-Wesley, 2008, chapter 2, pp. 39-52. Instanced crowds of figures
+* Dudash, `Animated Crowd Rendering <https://developer.nvidia.com/gpugems/gpugems3/part-i-geometry/chapter-2-animated-crowd-rendering>`_, in Nguyen (ed.), *GPU Gems 3*, Addison-Wesley, 2008, chapter 2, pp. 39-52. Instanced crowds of figures
   skinned from a table of joint matrices.
 * Haar and Aaltonen, `GPU-Driven Rendering Pipelines <https://advances.realtimerendering.com/s2015/index.html>`_, SIGGRAPH 2015, Advances in Real-Time Rendering in Games course. Culling and drawing from compute passes,
   with the crowds of Assassin's Creed Unity as the motivation.
-* Assarsson and Moeller, *Optimized View Frustum Culling Algorithms for Bounding Boxes*, Journal of Graphics Tools 5(1), 2000, pp. 9-22, doi:10.1080/10867651.2000.10487517. The plane-box test of the cull.
+* Assarsson and Möller, *Optimized View Frustum Culling Algorithms for Bounding Boxes*, Journal of Graphics Tools 5(1), 2000, pp. 9-22, doi:10.1080/10867651.2000.10487517. The plane-box test of the cull.
 * Kubisch, `Introduction to Turing Mesh Shaders <https://developer.nvidia.com/blog/introduction-turing-mesh-shaders>`_, NVIDIA Developer Blog, 2018. Task and mesh stages, the alternative to a cull by compute and an indirect draw.
 * Roberts, `The Unreasonable Effectiveness of Quasirandom Sequences <https://extremelearning.com.au/unreasonable-effectiveness-of-quasirandom-sequences/>`_, 2018. The R2 sequence the dither is made of.
