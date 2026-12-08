@@ -24,7 +24,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
 from tests.unit import webgpu_mirror_scenes as mirror_scenes
 from tests.unit import webgpu_lod_scenes as lod_scenes
 from tests.unit import webgpu_scenes as scenes
@@ -103,7 +103,7 @@ class _Errors(logging.Handler):
 
 
 def render(api, children, size=scenes.SIZE, base=None, software=False, **definition):
-    """The last of three frames as ints, and the errors the engine logged drawing them.
+    """The frame after three and any more the pass wants (the levels of a LOD node are each drawn once first), as ints, and the errors the engine logged drawing them.
 
     ``software`` draws on a CPU rasteriser (``scene_context``'s), which every picture a parity test compares is made on."""
     errors = _Errors()
@@ -115,6 +115,7 @@ def render(api, children, size=scenes.SIZE, base=None, software=False, **definit
             image = None
             for _ in range(3):
                 image = drawn_image(context)
+            image = settled_image(context)
     finally:
         root.removeHandler(errors)
     return image.astype(int), errors.messages
