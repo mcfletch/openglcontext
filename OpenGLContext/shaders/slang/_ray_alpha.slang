@@ -10,6 +10,13 @@
 
 #define HIT_TEXTURES 1024
 
+// The masks of rays that are samples of an estimate the filters and the frames average (the bounce light, occlusion, the reflections of rough surfaces
+// and the soft shadows of sampled lights), by the placements they meet (webgpurays.THINNED_SEEN and THINNED_CASTS).  A scene whose masked meshes
+// are placed beside thinned copies of them gives those rays the copies, which are opaque, and the others the meshes; a scene without them gives these
+// rays the same as the others.
+static const uint THINNED_SEEN = 8u;
+static const uint THINNED_CASTS = 16u;
+
 // The flags of a query that meets masked placements: none, which leaves the triangles of a placement flagged not opaque to be offered as candidates.
 #ifndef ALPHA_RAY_FLAGS
 #define ALPHA_RAY_FLAGS RAY_FLAG_NONE

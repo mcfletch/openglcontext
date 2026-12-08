@@ -224,3 +224,52 @@ def webgpuscene_mapping():
     from OpenGLContext.scenegraph.texturemapping import texture_mapping
 
     return webgpuscene.mapping_bytes(texture_mapping(None, None))
+
+
+def holed_card_floor(mode, monkeypatch):
+    """The brightness of the floor under a wide card, ambient light alone and traced occlusion, where the card is opaque but for a hole over the floor the eye sees.
+
+    The picture is three quarters opaque, so the card is kept whole by a thinned copy of it, which has no hole, and is met by every ray of the occlusion pass that
+    crosses it, where a ray that reads the picture meets it only outside the hole.
+    """
+    monkeypatch.setenv('OPENGLCONTEXT_RAY_ALPHA', mode)
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    rows = np.zeros((16, 16, 4), np.uint8)
+    rows[..., :3] = (40, 160, 40)
+    rows[..., 3] = 255
+    rows[4:12, 4:12, 3] = 0
+    face = basenodes.IndexedFaceSet(
+        coord=basenodes.Coordinate(point=[(-1, 2, -1), (1, 2, -1), (1, 2, 1), (-1, 2, 1)]),
+        coordIndex=[0, 1, 2, 3, -1], solid=False,
+        texCoord=basenodes.TextureCoordinate(point=[(0, 0), (1, 0), (1, 1), (0, 1)]))
+    card = scenes.mapped(face, {'alphaMode': 'MASK', 'alphaCutoff': 0.5}, baseTexture=scenes.picture_texture(rows), metallic=0.0, roughness=0.9)
+    wide = basenodes.Transform(scale=(10.0, 1.0, 10.0), children=[card])
+    children = [Viewpoint(position=(0.0, 1.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2)), NavigationInfo(headlight=False), floor(), wide]
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='analytic', rayTracedOcclusion=True, ambientOcclusionRadius=12.0) as context:
+        device = context.windowsystem.device
+        if not (device.ray_queries and device.texture_table_size):
+            pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
+        for _ in range(8):
+            picture = drawn_image(context)
+    return picture[24:40, 24:40].astype(float).mean()
+
+
+def test_occlusion_rays_meet_the_thinned_copy_of_a_mask_card_where_asked(monkeypatch):
+    exact = holed_card_floor('exact', monkeypatch)
+    thinned = holed_card_floor('thinned', monkeypatch)
+    assert thinned < 0.9 * exact, (exact, thinned)
+
+
+def test_a_smooth_reflection_of_a_mask_card_is_read_from_its_picture_where_rays_meet_thinned_copies(monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_RAY_ALPHA', 'thinned')
+    row = reflected_card('MASK')
+    assert row[27:31, 0].mean() > 100, row[27:31]
+    assert row[34:38, 0].mean() < 40, row[34:38]
+
+
+def test_a_shadow_of_a_mask_card_is_read_from_its_picture_where_rays_meet_thinned_copies(monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_RAY_ALPHA', 'thinned')
+    shaded, clear, _picture = drawn(leaf_card(), rayTracedShadows=True)
+    assert shaded < 0.6 * clear, (shaded, clear)

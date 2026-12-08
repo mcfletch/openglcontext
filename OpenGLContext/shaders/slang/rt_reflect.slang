@@ -36,6 +36,9 @@ static const float INV_PI = 0.31830988618379;
 #define SELECT_PICKS 2
 #include "_rt_scene_hit.slang"
 
+// The roughness from which a reflection is a sample of an estimate: the rays of a lobe that wide are filtered over 5 or more rays.
+static const float THINNED_ROUGHNESS = 0.25;
+
 [shader("fragment")]
 float4 trace_fragment(Screen input) : SV_Target {
     int2 extent = depth_size();
@@ -51,6 +54,11 @@ float4 trace_fragment(Screen input) : SV_Target {
     float3 incident = normalize(p);
     float2 frag_pos = float2(input.clip.x, float(half_height) - input.clip.y);
     hit_pixel = uint2(input.clip.xy);
+    // A lobe too wide to show the shape of a leaf meets the thinned copies of the masked meshes, which have none.
+    if (roughness >= THINNED_ROUGHNESS) {
+        hit_seen = THINNED_SEEN;
+        hit_casts = THINNED_CASTS;
+    }
     float3 r = sample_reflection(incident, n, roughness, frag_pos, ssr.params.z);
     if (dot(r, n) <= 0.0) return float4(0.0);
 
@@ -65,7 +73,7 @@ float4 trace_fragment(Screen input) : SV_Target {
     ray.TMin = 0.0;
     ray.TMax = ray_view.reach.z;
     RayQuery<ALPHA_RAY_FLAGS> query;
-    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, SEEN, ray);
+    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, hit_seen, ray);
     proceed_masked(query, ALPHA_BUDGET_SECONDARY);
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return float4(0.0);
 

@@ -35,8 +35,9 @@ from OpenGLContext.scenegraph.meshpool import RangeAllocator
 log = logging.getLogger(__name__)
 
 __all__ = [
-    'CASTS', 'HIT_TEXTURES', 'INDEX_ROOM', 'RECORD_BYTES', 'RECORD_ROOM', 'SEEN', 'TESTED', 'VERTEX_FLOATS', 'VERTEX_ROOM',
-    'Fixed', 'FrameRays', 'HitMaterial', 'alpha_layout', 'cutoff_of', 'hit_record', 'hit_vertices', 'maps_of', 'transmission_word',
+    'CASTS', 'HIT_TEXTURES', 'INDEX_ROOM', 'RECORD_BYTES', 'RECORD_ROOM', 'SEEN', 'TESTED', 'THINNED_CASTS', 'THINNED_SEEN', 'VERTEX_FLOATS', 'VERTEX_ROOM',
+    'Fixed', 'FrameRays', 'HitMaterial', 'alpha_layout', 'coverage_of', 'cutoff_of', 'hit_record', 'hit_vertices', 'maps_of', 'note_alpha', 'thinned',
+    'transmission_word',
 ]
 
 #: The bit of a placement's mask, and of a ray's, for meshes that cast shadows.
@@ -46,6 +47,15 @@ SEEN = 2
 #: The bit of a placement whose material is alpha-masked: its triangles are candidates for a ray, which commits those its texture's alpha keeps.
 #: No ray's mask has it.
 TESTED = 4
+#: The bits that the rays which are samples of an estimate (the bounce light, occlusion, the reflections of rough surfaces and the soft shadows of sampled
+#: lights) are traced with, for what they see and what casts: every placement has them where it has :data:`SEEN` and :data:`CASTS`, except a masked mesh that is
+#: placed beside a thinned copy of itself (:func:`thinned`), whose copy alone has them.
+THINNED_SEEN = 8
+THINNED_CASTS = 16
+#: The share of its triangles a thinned copy keeps from, to and under which a mesh is placed whole and opaque, and is left out.
+_WHOLE_ABOVE, _GONE_BELOW = 0.97, 0.02
+#: The texels of a picture a coverage is counted over at most, along each side.
+_COVERAGE_SIDE = 256
 #: The seconds a frame spends making the structures of new geometry: the rest are made in the frames after it, and rays miss them until then.
 BUILD_SECONDS = 0.003
 
@@ -136,6 +146,43 @@ def _flags_of(mapping: Optional[bytes]) -> int:
     if mapping is None:
         return 0
     return int(np.frombuffer(mapping, np.float32, 1, _FLAGS_AT)[0] + 0.5)
+
+
+_ALPHAS: weakref.WeakKeyDictionary[Texture, np.ndarray] = weakref.WeakKeyDictionary()
+
+
+def note_alpha(texture: Texture, picture: np.ndarray) -> None:
+    """Remember how many texels of the RGBA ``picture`` uploaded as ``texture`` have each alpha (counted over at most 256 by 256 of them), where any is not opaque."""
+    if picture.ndim != 3 or picture.shape[2] != 4 or picture.dtype != np.uint8:
+        return
+    step = max(1, min(picture.shape[0], picture.shape[1]) // _COVERAGE_SIDE)
+    alpha = picture[::step, ::step, 3]
+    if int(alpha.min()) < 255:
+        _ALPHAS[texture] = np.bincount(alpha.ravel(), minlength=256)
+
+
+def coverage_of(material: HitMaterial) -> Optional[float]:
+    """The share of the texels of ``material``'s base colour map that its alpha cutoff keeps, None where the map's alpha was not counted (:func:`note_alpha`)."""
+    texture = maps_of(material)[0]
+    counts = None if texture is None else _ALPHAS.get(texture)
+    if counts is None:
+        return None
+    # a texel keeps where its alpha, in 255ths, is at least the cutoff, in 254ths (_ray_alpha.slang)
+    first = int(np.ceil(int(round(min(cutoff_of(material), 1.0) * 254.0)) * 255.0 / 254.0 - 1e-9))
+    return float(counts[first:].sum()) / float(counts.sum())
+
+
+def thinned(geometry: RayGeometry, share: float) -> RayGeometry:
+    """``geometry`` with the triangles of a share ``share`` of its cards kept: a card is a pair of triangles, kept or dropped together by a number hashed from its place.
+
+    A dropped triangle is left in place with all its corners at one vertex, which no ray meets, so that the triangles are numbered as they were
+    and a hit reads the same record and vertices.
+    """
+    cards = np.arange(len(geometry.indices), dtype=np.uint64) // 2
+    chance = ((cards * np.uint64(2654435761)) & np.uint64(0xFFFFFFFF)).astype(np.float64) / 4294967296.0
+    kept = chance < share
+    indices = np.where(kept[:, None], geometry.indices, geometry.indices[:, :1])
+    return RayGeometry(geometry.positions, indices)
 
 
 def hit_record(material: HitMaterial, first_vertex: int, first_index: int, places: Mapping[int, int]) -> bytes:
@@ -490,10 +537,16 @@ class Fixed:
 class FrameRays:
     """The ray scene of one device's frames, and the records and buffers a hit is shaded from."""
 
-    def __init__(self, device: Device, white: Optional[Texture] = None, alpha_tests: bool = True) -> None:
+    def __init__(self, device: Device, white: Optional[Texture] = None, alpha_tests: bool = True, alpha_thinned: bool = False) -> None:
         self.device = device
         #: Whether a mesh whose material is alpha masked is alpha tested by the rays that meet it (:data:`TESTED`); False places it as an opaque mesh.
         self.alpha_tests = alpha_tests
+        #: Whether a masked mesh is placed beside a copy of it that keeps the share of its triangles the picture's alpha keeps, which the rays that are
+        #: samples of an estimate meet in place of it (:data:`THINNED_SEEN`).
+        self.alpha_thinned = alpha_thinned
+        #: The material block, resources and share of its picture a masked geometry's material keeps, and its thinned copies by the share they keep in 64ths.
+        self._coverage: weakref.WeakKeyDictionary[RayGeometry, tuple[bytes, Any, float]] = weakref.WeakKeyDictionary()
+        self._thinned: weakref.WeakKeyDictionary[RayGeometry, dict[int, RayGeometry]] = weakref.WeakKeyDictionary()
         webgpuprepare.hit_rows_wanted = True
         self.scene = device.create_ray_scene()
         self.scene.build_seconds = BUILD_SECONDS
@@ -651,10 +704,39 @@ class FrameRays:
         """The placements of ``now``, made again only where the geometry, place, mask or data is not one the last call made."""
         made = {}
         for (geometry, world), (mask, data) in now.items():
-            name = (geometry, world, mask, data)
-            made[name] = self._placements.get(name) or RayPlacement(
-                geometry, np.frombuffer(world, np.float32).reshape(4, 4), data=data, mask=mask, masked=bool(mask & TESTED))
+            for each in self._placements_at(geometry, world, mask, data):
+                name = (each.geometry, world, each.mask, data)
+                made[name] = self._placements.get(name) or each
         return made
+
+    def _placements_at(self, geometry: RayGeometry, world: bytes, mask: int, data: int) -> list[RayPlacement]:
+        """What the scene places for ``geometry`` at ``world`` with ``mask`` and ``data``: the placement itself, and where it is masked and thinned its thinned copy.
+
+        The rays that are samples of an estimate meet what has :data:`THINNED_SEEN` and :data:`THINNED_CASTS`: what has :data:`SEEN` and :data:`CASTS`, but a masked
+        mesh that has a copy, which has them alone, and is opaque.
+        """
+        matrix = np.frombuffer(world, np.float32).reshape(4, 4)
+        estimate = (THINNED_SEEN if mask & SEEN else 0) | (THINNED_CASTS if mask & CASTS else 0)
+        if mask & TESTED and self.alpha_thinned:
+            held = self._coverage.get(geometry)
+            if held is not None:
+                share = held[2]
+                found = [RayPlacement(geometry, matrix, data=data, mask=mask, masked=True)]
+                if share > _WHOLE_ABOVE:
+                    found.append(RayPlacement(geometry, matrix, data=data, mask=estimate))
+                elif share >= _GONE_BELOW:
+                    found.append(RayPlacement(self._thin(geometry, share), matrix, data=data, mask=estimate))
+                return found
+        return [RayPlacement(geometry, matrix, data=data, mask=mask | estimate, masked=bool(mask & TESTED))]
+
+    def _thin(self, geometry: RayGeometry, share: float) -> RayGeometry:
+        """The copy of ``geometry`` that keeps ``share`` of it, to 64ths, which is made once and lives while ``geometry`` does."""
+        copies = self._thinned.setdefault(geometry, {})
+        kept = int(round(share * 64.0))
+        found = copies.get(kept)
+        if found is None:
+            found = copies[kept] = thinned(geometry, kept / 64.0)
+        return found
 
     def _block_of(self, fixed_placed: dict, slot: Optional[Callable[[tuple[Any, ...]], int]]) -> tuple[RayBlock, dict]:
         """The block of the fixed placements and what each is placed as, made again where they or the records they name are not those it was made of."""
@@ -662,14 +744,9 @@ class FrameRays:
         if held is not None and held[0] is fixed_placed and held[1] == self._state():
             return held[2], held[3]
         now = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in fixed_placed.items()}
-        made = RayBlock(list(self._placements_of_block(now)))
+        made = RayBlock([each for (geometry, world), (mask, data) in now.items() for each in self._placements_at(geometry, world, mask, data)])
         self._block = (fixed_placed, self._state(), made, now)
         return made, now
-
-    @staticmethod
-    def _placements_of_block(now: dict[tuple[RayGeometry, bytes], tuple[int, int]]) -> Iterable[RayPlacement]:
-        for (geometry, world), (mask, data) in now.items():
-            yield RayPlacement(geometry, np.frombuffer(world, np.float32).reshape(4, 4), data=data, mask=mask, masked=bool(mask & TESTED))
 
     def _state(self) -> tuple[int, int]:
         """What counts the changes of the records and of the meshes in the buffers, which a frame's placements are made from."""
@@ -691,6 +768,7 @@ class FrameRays:
             material = caster[2] if len(caster) > 2 else None
             if self.alpha_tests and material is not None and cutoff_of(material) > 0.0 and self._admitted(mesh, geometry):
                 tested[key] = entry = (mesh, *material)
+                self._note_coverage(geometry, material)
                 placed.setdefault(key, (CASTS | TESTED, entry))
             else:
                 placed.setdefault(key, (CASTS, None))
@@ -712,10 +790,24 @@ class FrameRays:
                 else:
                     tested.pop(key, None)
                     if self.alpha_tests and material is not None and cutoff_of(material) > 0.0:
+                        self._note_coverage(geometry, material)
                         mask |= TESTED
                 placed[key] = (mask | SEEN, record)
         for entry in tested.values():
             wanted[entry] = None
+
+    def _note_coverage(self, geometry: RayGeometry, material: HitMaterial) -> None:
+        """Remember the share of the picture of ``material`` that the geometry's alpha test keeps, which a thinned copy of it keeps of its triangles."""
+        if not self.alpha_thinned:
+            return
+        held = self._coverage.get(geometry)
+        if held is not None and held[0] == material.tail and held[1] is material.resources:
+            return
+        share = coverage_of(material)
+        if share is None:
+            self._coverage.pop(geometry, None)
+        else:
+            self._coverage[geometry] = (material.tail, material.resources, share)
 
     def _admitted(self, mesh: Any, geometry: RayGeometry) -> bool:
         """Whether reflections may show ``mesh`` this frame: it is in the hit buffers, or the frame has taken in few enough new vertices."""

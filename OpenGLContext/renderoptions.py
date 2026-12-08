@@ -408,6 +408,22 @@ def env_choice_once(name: str, allowed: Sequence[str], synonyms: dict[str, str],
     return str(_ENV_CACHE[name])
 
 
+#: How rays meet alpha-masked surfaces (``OPENGLCONTEXT_RAY_ALPHA``): ``exact`` tests the picture at every candidate, ``thinned`` does so for shadow rays
+#: and the rays of smooth reflections and gives the rays that are samples of an estimate (the bounce light, occlusion, the reflections of rough surfaces and the
+#: soft shadows of sampled lights) a copy of each masked mesh that keeps the share of its triangles the picture keeps, as opaque triangles, and ``off``
+#: places masked surfaces as opaque.
+RAY_ALPHA_MODES = ('off', 'exact', 'thinned')
+#: The mode a ray scene has where the variable names none.
+DEFAULT_RAY_ALPHA = 'thinned'
+
+
+def ray_alpha_mode() -> str:
+    """The ray alpha mode (:data:`RAY_ALPHA_MODES`): ``OPENGLCONTEXT_RAY_ALPHA`` read once, where ``1`` and the other spellings of yes name the default."""
+    synonyms = {'0': 'off', 'false': 'off', 'no': 'off', '1': DEFAULT_RAY_ALPHA, 'true': DEFAULT_RAY_ALPHA, 'yes': DEFAULT_RAY_ALPHA,
+                'on': DEFAULT_RAY_ALPHA}
+    return env_choice_once('OPENGLCONTEXT_RAY_ALPHA', RAY_ALPHA_MODES, synonyms, DEFAULT_RAY_ALPHA)
+
+
 def default_lighting() -> str:
     """The rules a scene is lit by where its definition names none:
     ``OPENGLCONTEXT_LIGHTING``, one of :data:`CHOICES` ``['lighting']``, else ``auto``"""
