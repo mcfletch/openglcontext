@@ -2927,6 +2927,7 @@ class WebGPUPass:
 
     def screen_space_options(self, context: Any) -> tuple[bool, bool, bool]:
         """Whether the frame being planned applies ``ambientOcclusion``, ``screenSpaceReflections`` and ``screenSpaceGI``: the option is on and the device can.
+            made.token = draw.token
 
         An option the device cannot apply says why once and is drawn as off.
         """
