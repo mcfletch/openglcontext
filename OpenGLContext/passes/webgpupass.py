@@ -6308,6 +6308,8 @@ class WebGPUPass:
         lists: list[list[tuple[int, BindGroup, tuple[int, ...]]]] = []
         listed: dict[tuple, int] = {}
         meshing = self.MESH_PLANS and device.multi_draw and not self._sighting
+        # What the pass being encoded adds to the key of a draw's plan: the state it is in, and the palette its skinned draws are bound to.
+        state = (self.run_flags(), self._weathered, None if self._skin is None else self._skin.buffer)
         for draw in draws:
             if draw.run_key is not None and not self._sighting:
                 # A run of the static store: its plan is made once, and each frame adds one record to the call that makes them.
@@ -6330,7 +6332,7 @@ class WebGPUPass:
                 pending, current, bound = [], None, None
             if meshing and draw.token is not None and draw.kind == 'mesh' and draw.wire is None and draw.parts is None and draw.stream is None \
                     and draw.resources is not None:
-                made = self.mesh_plan(device, system, draw)
+                made = self.mesh_plan(device, system, draw, state)
                 if made is not None:
                     found = common.get(made.shared_key)
                     if found is None:
@@ -6416,18 +6418,16 @@ class WebGPUPass:
             found.append((2 if draw.extras else 1, draw.mesh.skin_buffer()))
         return found
 
-    def mesh_plan(self, device: Device, system: Any, draw: _Draw) -> Optional[MeshPlan]:
-        """What the pass being encoded binds for ``draw``, made once for the static it is made from and the state of the pass; None where the draw is bound by itself.
+    def mesh_plan(self, device: Device, system: Any, draw: _Draw, state: tuple) -> Optional[MeshPlan]:
+        """What the pass being encoded binds for ``draw``, made once for the static it is made from and the ``state`` of the pass; None where the draw is bound by itself.
 
         The plans go with the bind groups, so a group made again makes them again.
         """
-        palette = None if draw.skin is None else self.skin_palette().buffer
-        key = ('mesh', draw.token, draw.front_face, draw.features, draw.clipped, draw.prepassed, draw.pick, draw.instanced, draw.glass, draw.weighted,
-               self.run_flags(), self._weathered, palette)
+        key = ('mesh', draw.token, draw.front_face, draw.features, draw.clipped, draw.prepassed, draw.pick, draw.instanced, draw.glass, draw.weighted, state)
         found = self._groups.plans.get(key)
         if isinstance(found, MeshPlan):
             return found
-        made = self.make_mesh_plan(device, system, draw, palette)
+        made = self.make_mesh_plan(device, system, draw, None if draw.skin is None else self.skin_palette().buffer)
         if made is not None:
             self._groups.plans[key] = made
         return made
