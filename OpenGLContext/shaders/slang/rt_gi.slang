@@ -294,7 +294,9 @@ float3 radiance_along(float3 origin, float3 direction, float width_base, float w
     ray.TMin = 0.0;
     ray.TMax = ssr.params.w;
     RayQuery<ALPHA_RAY_FLAGS> query;
-    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, SEEN, ray);
+    hit_seen = THINNED_SEEN;
+    hit_casts = THINNED_CASTS;
+    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, hit_seen, ray);
     proceed_masked(query, ALPHA_BUDGET_SECONDARY);
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return float3(0.0);
     escaped = false;

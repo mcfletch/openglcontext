@@ -37,9 +37,12 @@ struct RayView {
 #include "_environment.slang"
 #include "_ray_shadow.slang"
 
-// The rays' masks (webgpurays.CASTS, SEEN).
+// The rays' masks (webgpurays.CASTS, SEEN), and the masks the shadow rays of a hit and the rays that find it are traced with: a module whose rays are
+// samples of an estimate sets them to THINNED_CASTS and THINNED_SEEN (_ray_alpha.slang).
 static const uint CASTS = 1u;
 static const uint SEEN = 2u;
+static uint hit_casts = CASTS;
+static uint hit_seen = SEEN;
 
 // What a ray met, in the world.
 struct Hit {
@@ -84,7 +87,7 @@ bool lit_from(float3 origin, float3 toward, float distance) {
     ray.TMin = 0.0;
     ray.TMax = max(distance, 0.0);
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | ALPHA_RAY_FLAGS> query;
-    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, CASTS, ray);
+    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, hit_casts, ray);
     proceed_masked(query);
     return query.CommittedStatus() == COMMITTED_NOTHING;
 }
