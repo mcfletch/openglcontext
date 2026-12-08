@@ -3,7 +3,7 @@
 A view whose lights are binned here is a :class:`~OpenGLContext.passes.webgpulights.ViewLights` with ``on_device`` set: its rows carry each
 light's reach, and its place in the tile buffer (:class:`~OpenGLContext.passes.webgpulightstore.LightStore`) is reserved and left empty.
 :class:`LightBin` records two dispatches of ``shaders/slang/light_bin.slang`` for each such view, one that clears the view's counter and one
-with a thread for each tile, which counts the lights that reach it, takes that many words of the lists from the counter and writes them.  The
+with a work group for each tile, whose 64 lanes test 64 lights at a time, count the lights that reach it, take that many words of the lists from the counter and write them.  The
 host's cost is the lights' reaches, which is the number of lights, and not their number times the number of tiles.  A light is listed in the tiles of
 the rectangle its eye-space box covers, as the host's lists have it, and the lights of a tile are in the order of the light buffer.
 """
@@ -21,12 +21,10 @@ from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, ComputePipelineDescription, Device, Frame, Pipeline, ShaderStages,
 )
 
-__all__ = ['BLOCK_BYTES', 'GROUP_SIZE', 'LightBin', 'block_of', 'supported']
+__all__ = ['BLOCK_BYTES', 'LightBin', 'block_of', 'supported']
 
 #: The bytes of the shader's ``BinView`` block: five vectors.
 BLOCK_BYTES = 5 * 16
-#: The tiles across and down a work group covers.
-GROUP_SIZE = 8
 _COMPUTE = ShaderStages.COMPUTE
 _GROUP = (BindingLayout(0, BindingKind.UNIFORM, _COMPUTE), BindingLayout(1, BindingKind.STORAGE, _COMPUTE),
           BindingLayout(2, BindingKind.STORAGE_READ_WRITE, _COMPUTE))
@@ -86,7 +84,7 @@ class LightBin:
             with frame.compute_pass() as encoder:
                 encoder.set_pipeline(bin_lights)
                 encoder.set_bind_group(0, group)
-                encoder.dispatch((shape.grid[0] + GROUP_SIZE - 1) // GROUP_SIZE, (shape.grid[1] + GROUP_SIZE - 1) // GROUP_SIZE, 1)
+                encoder.dispatch(shape.grid[0], shape.grid[1], 1)
 
     def release(self) -> None:
         """Forget the bind groups, which hold the buffers they were made for."""
