@@ -207,3 +207,21 @@ def test_a_device_with_no_ray_queries_draws_without_them_and_says_so_once(caplog
     found = drawn(scene(panel()), api='webgpu')[MIRRORED]
     assert np.all(found < 30), found
     assert caplog.text.count('rayTracedReflections is off') == 1
+
+
+def test_traced_reflections_make_the_first_level_of_the_depth_pyramid_alone(monkeypatch):
+    """No pass of a frame with traced reflections reads a level above the first; one that traces through the pyramid asks for the rest."""
+    from OpenGLContext.passes import webgpureflections
+
+    recorded = []
+    original = webgpureflections.WebGPUHiZ._record
+    monkeypatch.setattr(webgpureflections.WebGPUHiZ, '_record', lambda self, frame, depth, texture, until: recorded.append(until) or original(self, frame, depth, texture, until))
+    with opened(scene(panel()), screenSpaceReflections=True, ambientOcclusion='off') as context:
+        for _ in range(3):
+            drawn_image(context)
+        assert recorded and set(recorded) == {1}
+    recorded.clear()
+    with opened(scene(panel()), rayTracedReflections=False, screenSpaceReflections=True, ambientOcclusion='off') as context:
+        for _ in range(3):
+            drawn_image(context)
+        assert recorded and max(recorded) > 1

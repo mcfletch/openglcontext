@@ -117,6 +117,12 @@ _LAYER_COUNT = LAYERS_OFFSET // 4
 _PHONG_BIT, _SCATTER_BIT = 128, 256
 
 
+#: :func:`omissions` of the blocks asked about, by the block's bytes; a frame asks it of every draw, and the blocks of a scene are a few.
+_OMITTED: dict[bytes, int] = {}
+#: Blocks kept before the table starts again.
+_OMITTED_KEPT = 4096
+
+
 def omissions(mapping: bytes) -> int:
     """The ``OMISSIONS`` bits of the parts of the lit surface that a draw with the ``Mapping`` block ``mapping`` makes nothing of.
 
@@ -124,6 +130,17 @@ def omissions(mapping: bytes) -> int:
     (and retroreflection), sheen, anisotropy, iridescence, diffuse transmission with the scattering volume, the transmission of glass, the
     extension maps, and what a document's draw has (X3D's lighting, its texture chain, hatches and unfilled polygons).
     """
+    if not isinstance(mapping, bytes):
+        return _omissions(mapping)
+    found = _OMITTED.get(mapping)
+    if found is None:
+        if len(_OMITTED) >= _OMITTED_KEPT:
+            _OMITTED.clear()
+        found = _OMITTED[mapping] = _omissions(mapping)
+    return found
+
+
+def _omissions(mapping: bytes) -> int:
     reals = np.frombuffer(mapping, np.float32)
     words = np.frombuffer(mapping, np.uint32)
     flags = int(reals[_X3D])

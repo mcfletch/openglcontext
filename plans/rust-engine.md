@@ -369,3 +369,80 @@ NodePerformanceTest (10,000 nodes, meshes, materials and textures), `oglc-gltf-r
 device's memory pool searched its free ranges in Python (46 of 62 s of building at the first measure); a scene's first frames build
 in slices of 250 ms.
 
+
+## CPU of the showcase frame, second pass, 2026-12-08
+
+`oglc-showcase`, hero path, 3840x2160 from 1920x1080, every ray option, Radeon 8060S.  The scene is 778 shapes, 642 of them held by the static
+store, 54 skinned figures (101 single draws) and 5 crowd groups.  `base` is the tree before this pass with the native build it had, `head` this
+pass.  The machine and its GPU are shared with other jobs, so the figure to compare is the CPU time of the draw call's thread (median ms).
+The runs were made one after the other under `/tmp/gpu.lock`; the first four of them (the GI off pairs) overlapped other runs of mine, so the GI off
+figures are those of the stage-timed pair, which carry the cost of the timers, and of three runs of the head alone.
+
+| run | base | head |
+|---|---|---|
+| hero, GI off, CPU (stage-timed pair) | 39.3 | 29.9 |
+| hero, GI off, CPU, head alone (three runs) | | 27.8, 29.1, 29.9 |
+| hero, GI off, frame ms (median / p99 / slowest) | 40.1 / 60.0 / | 36.3 / 55.7 / |
+| hero, GI off, frame ms, head alone (mean / p99 / slowest) | | 49.9 / 98.6 / 102, 40.2 / 53.1 / 54.9, 37.0 / 41.4 / 51.6 |
+| hero, GI on, CPU (two runs each) | 38.9, 41.3 | 31.2, 26.5 |
+| hero, GI on, frame ms (mean / p99 / slowest; two runs each) | 41.5 / 50.5 / 67.8, 42.2 / 51.2 / 56.0 | 41.4 / 46.5 / 77.0, 41.3 / 43.5 / 44.1 |
+| `oglc-bridge` underpass, CPU / fps / p99 (no shadow plans in head) | 29.5 / 34.1 / 36.5 | 29.2 / 33.5 / 41.9 |
+| town walk, CPU / fps / p99 | 11.25 / 75.2 / 35.5 | 10.75 / 73.3 / 37.8 |
+
+The same walks drawn by the two trees side by side, which puts the same load on both, gave CPU medians 34.9 to 26.2 (hero, GI off), 41.6 to 31.5
+(GI on), 37.9 to 33.2 (bridge underpass) and 54.5 to 44.1 (bridge quay); the bridge's CPU with the stage timers on is 46.8 to 37.5.  The shadow
+maps' plans are in the last of these and the first of the table is without them.
+
+The thread's CPU time includes the time the driver spends waiting for the GPU, so a walk the GPU limits shows a CPU about equal to its frame (the
+bridge at 29.5 and 29.2 ms in the quiet runs, a frame of 29.4 ms), and the CPU saved is hidden; the runs side by side, where both trees are
+slowed by the load, show it (bridge underpass drawn one after the other with the machine at a load of 4 to 8: 54.0 and 53.2 ms of CPU for the
+base, 40.6 and 28.7 for the head).
+
+The frame is the GPU's from here on this machine: the GPU time of the hero path with the GI off is 35.9 ms now (lit pass 15.5, reflection trace
+7.2, sampled shadows 2.5) and 41 ms with it on, against a CPU of 28 to 30 ms; the frames are 37 to 41 ms.  The town's CPU is the store's runs
+and did not change.  The bridge's CPU at rest is shadow maps and loose draws (below).
+
+What the profile found, in the order of its size:
+
+- The settled walk of the store (`_Settled`) was off in any frame that drew a crowd from columns, so the 778 shapes were each asked for a path
+  matrix and a store entry every frame (905 `transformMatrix` calls a frame, 12 microseconds a shape).  A walk is now kept with the crowd's
+  members it was made with.  `shape_draws` 10.8 to 6.3 ms.
+- The 101 single draws of skinned figures and blended shapes, and the draws of the shadow maps, went through the Python recorder (pipeline key, bind
+  group key, four vertex binds, a draw), 25 microseconds each; 228 draws a frame in the showcase and 990 in the bridge.  `MeshPlan` keeps what a draw
+  binds for the static it is made from (a shadow map's draw, for its mesh) and the state of the pass, and `record_meshes` in `native/render_core`
+  records the draws of a pass in one call.  `encode` 8.0 to 3.6 ms in the showcase and 16.4 to 7.8 in the bridge; the pipeline keys are 876 lookups
+  of a tuple of the pass's state in the bridge, 114 pipelines made by the draws that stay with the Python recorder.
+- `webgpumaterial.omissions` read a 400-byte block with NumPy for each of those draws (86,000 calls in a 380 frame run, 8 microseconds each);
+  its answer is kept by the block.
+- The crowd table and the settled walk compared the 1556 shapes and paths by building two tuples and by a generator; they compare them with
+  `operator.is_` over `itertools.chain`.
+- The lit pass was drawn after a pass that only cleared the G-buffer; it clears as it begins.  The depth pyramid is made to its first level where
+  the reflections are traced by ray query: 8 passes a frame less, 0.35 ms of CPU.  A frame is 41 passes at 1080p where it was 51.
+- `native/render_core` was found built before `tile_lists`: the lights of a view were listed in NumPy, 6 ms where the native list takes 0.3.
+
+Long frames.  A frame that meets shapes it has not drawn before made sixteen of them whatever they cost (`STATIC_FREE`) and only then
+looked at the clock, and a shape of the showcase takes 20 to 27 ms to make: its mesh, and maps of 1 to 2 megapixels that are decoded, hashed
+and uploaded.  Sixteen of them are 320 to 430 ms in one frame, the length of the stalls seen after the first frames.  `_BuildBudget` now makes
+the first, then up to sixteen while the frame has spent under `STATIC_FREE_SECONDS` (16 ms), then to the 4 ms budget.  A test makes shapes of
+10 ms each arrive after the first frames and finds at most 3 in a frame (16 with the old rule).  A picture's hash was a third of the cost of
+a map; it is made in eight parts on threads (7 ms for a 4096 by 4096 picture where 48 was).  Those stalls did not come back in the runs of one process:
+the slowest of 821 frames of the hero path was 51 ms, all of 3686 frames over 150 s of the bridge's underpass were
+under 59 ms, and the town walk's 4445 frames were under 66 ms (its stalls of 200 to 900 ms are in the first seconds, which are the loading
+frames, slices of 250 ms by design).  Garbage collection (paced and frozen), the walk asked again every 600 frames, pipeline creation and the
+ray scene's builds were looked for with `OPENGLCONTEXT_STALL_TRACE` in those runs and were not in a frame over 100 ms after the first frames.
+With two processes drawing at once, frames of 450 ms appear in both trees: the card is shared.
+
+A core dump found on the way.  The native loop kept the function pointers of a device by its raw handles.  A device made after another was
+destroyed can be given the first one's handles by the allocator (122 times in 400 cycles of devices made and destroyed in random order), and
+a table that still named the first called its driver's functions with the second's command buffers: that run crashed in `record_runs` at its
+394th device, and three workers of a 4,800 test run crashed in the native recorders.  The table forgets a device when it closes and checks the
+driver's address for a command at each call; 900 cycles with 76 reused handles ran clean, and 4,051 tests ran without a crash.
+
+Left, for 60 frames a second (16.6 ms of CPU from the 28 to 30 here in the showcase, 37 in the bridge, and a GPU of 36 ms in the showcase's
+hero path with the GI off on this machine): the CPU is a long list of items of 0.5 to 2 ms.  The showcase: the ray scene's per-frame placement of
+the moving cars' and figures' shapes (`upload_rays` 2.2), the shadow maps of the posed figures (`plan_shadows` 2.2: a cascade fit and the cars'
+cube maps each frame), X3D event routing for the animated figures (1.7), the scene walk's list (0.9), `mesh_draw` for 116 single draws (1.2), and
+41 passes at 45 microseconds.  The bridge, after the plans: `plan_shadows` 7.7 (5.1 of it in the pass's own code, over the 253 loose casters; not read line by line yet),
+`encode` 7.8, `shape_draws` 7.1 (253 single draws), `shadow_layer_draws` 2.6.  A native recorder of whole passes (pipeline, groups and the draws of
+a plan as data, one call a pass), figures in the ray scene so that their shadows stop being maps, the single draws of figures as runs of the
+store, and the caster comparison made from columns kept between frames are the changes that move more than a millisecond each.

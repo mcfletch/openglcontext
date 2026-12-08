@@ -30,7 +30,7 @@ import re
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from typing import Any, Optional, Protocol, Union
+from typing import Any, NamedTuple, Optional, Protocol, Union
 
 import numpy as np
 
@@ -39,7 +39,7 @@ __all__ = [
     'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'ColorOps', 'CompareFunction',
     'ComputePassEncoder', 'ComputePipelineDescription', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
     'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'GpuTimer', 'IndexFormat', 'LoadOp',
-    'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PrimitiveTopology', 'Program',
+    'MeshDraw', 'MeshPlan', 'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PrimitiveTopology', 'Program',
     'ProgramDescription', 'RayBlock', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages', 'SourceProgram',
     'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Swizzle', 'TargetIncomplete', 'Texture', 'TextureBinding',
@@ -1439,6 +1439,30 @@ class RenderPassEncoder(abc.ABC):
             self.set_index_buffer(plan.indices)
             self.draw_indexed_indirect_many(indirect, at, count)
 
+    def draw_meshes(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], draws: Sequence['MeshDraw']) -> None:
+        """Bind and draw each of ``draws``, one indexed draw of a mesh each, in order.
+
+        ``shared[draw.shared]`` are the bind groups the draw reads besides its own, ``(index, group, dynamic offsets)``, bound each time the
+        pipeline or the list changes.  Each draw binds the group of its plan at index 1 with its offsets, the plan's vertex buffers from slot 0
+        and its index buffer.  A device records them in one command where it can.
+        """
+        current: Optional[Pipeline] = None
+        listed = -1
+        for draw in draws:
+            plan = draw.plan
+            if plan.pipeline is not current or draw.shared != listed:
+                if plan.pipeline is not current:
+                    current = plan.pipeline
+                    self.set_pipeline(current)
+                listed = draw.shared
+                for index, group, offsets in shared[listed]:
+                    self.set_bind_group(index, group, offsets)
+            self.set_bind_group(1, plan.group, draw.offsets)
+            for slot, buffer in enumerate(plan.buffers):
+                self.set_vertex_buffer(slot, buffer)
+            self.set_index_buffer(plan.indices)
+            self.draw_indexed(draw.index_count, draw.instances, draw.first_instance, first_index=draw.first_index, base_vertex=draw.base_vertex)
+
     def begin_occlusion(self, queries: 'OcclusionQueries', index: int) -> None:
         """Count into query ``index`` of ``queries`` the samples the draws from here pass the depth test with."""
         raise DeviceUnavailable('this device has no occlusion queries')
@@ -1540,6 +1564,39 @@ class RunPlan:
     used: int = 0
     #: What a device keeps of the plan, made for itself.
     prepared: Any = None
+
+
+@dataclass(eq=False)
+class MeshPlan:
+    """What a draw of a mesh binds that does not change from frame to frame: see :meth:`RenderPassEncoder.draw_meshes`."""
+
+    pipeline: Pipeline
+    #: The group at index 1.
+    group: BindGroup
+    #: The vertex buffers, from slot 0.
+    buffers: tuple[Buffer, ...]
+    indices: Buffer
+    #: What the bind groups every draw of the plan shares are kept by in a pass.
+    shared_key: Any = None
+    #: Whether the group at index 1 has the draw's maps and its mapping block, whose offset follows the object block's.
+    mapped: bool = True
+    #: The frame of the pass that last drew the plan.
+    used: int = 0
+    #: What a device keeps of the plan, made for itself.
+    prepared: Any = None
+
+
+class MeshDraw(NamedTuple):
+    """One draw of :meth:`RenderPassEncoder.draw_meshes`: the plan, which list of shared groups it reads, the dynamic offsets of its group and its arguments."""
+
+    plan: MeshPlan
+    shared: int
+    offsets: tuple[int, ...]
+    index_count: int
+    instances: int
+    first_index: int
+    base_vertex: int
+    first_instance: int
 
 
 class OcclusionQueries(abc.ABC):

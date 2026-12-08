@@ -44,21 +44,60 @@ type Shared = (u32, u64, Vec<u32>);
 
 struct Loaded {
     device: ash::Device,
+    instance: ash::Instance,
+    /// What the driver answered for `vkCmdDrawIndexed` when the device was loaded: a device made later at the same handle
+    /// by another driver answers another address.
+    canary: usize,
 }
 
+/// The address `device`'s driver answers for the command a recording ends in.
+fn canary_of(instance: &ash::Instance, device: u64) -> usize {
+    let found = unsafe {
+        (instance.fp_v1_0().get_device_proc_addr)(vk::Device::from_raw(device), c"vkCmdDrawIndexed".as_ptr())
+    };
+    found.map_or(0, |each| each as usize)
+}
+
+type Table = Mutex<HashMap<(u64, u64), Arc<Loaded>>>;
+
+fn table() -> &'static Table {
+    static TABLE: OnceLock<Table> = OnceLock::new();
+    TABLE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The function pointers of the device with the raw handles `instance` and `device`, loaded once while the device lives.
+///
+/// A handle is an address, and a device made after another was destroyed may have the address of the first, from another driver:
+/// an entry whose driver answers a different address for a command is loaded again.
 fn loaded(instance: u64, device: u64) -> PyResult<Arc<Loaded>> {
-    static TABLE: OnceLock<Mutex<HashMap<(u64, u64), Arc<Loaded>>>> = OnceLock::new();
-    let table = TABLE.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut held = table.lock().map_err(|_| PyRuntimeError::new_err("the loaded devices are poisoned"))?;
+    let mut held = table().lock().map_err(|_| PyRuntimeError::new_err("the loaded devices are poisoned"))?;
     if let Some(found) = held.get(&(instance, device)) {
-        return Ok(found.clone());
+        if canary_of(&found.instance, device) == found.canary {
+            return Ok(found.clone());
+        }
+        held.remove(&(instance, device));
     }
     let entry = unsafe { ash::Entry::load() }.map_err(|error| PyRuntimeError::new_err(format!("no Vulkan loader: {error}")))?;
     let instance_loaded = unsafe { ash::Instance::load(entry.static_fn(), vk::Instance::from_raw(instance)) };
     let made = unsafe { ash::Device::load(instance_loaded.fp_v1_0(), vk::Device::from_raw(device)) };
-    let found = Arc::new(Loaded { device: made });
+    let canary = canary_of(&instance_loaded, device);
+    let found = Arc::new(Loaded { device: made, instance: instance_loaded, canary });
     held.insert((instance, device), found.clone());
     Ok(found)
+}
+
+/// Forget the device with the raw handles `instance` and `device`, which is being destroyed.
+#[pyfunction]
+pub fn forget_device(instance: u64, device: u64) -> PyResult<()> {
+    let mut held = table().lock().map_err(|_| PyRuntimeError::new_err("the loaded devices are poisoned"))?;
+    held.remove(&(instance, device));
+    Ok(())
+}
+
+/// How many devices are loaded.
+#[pyfunction]
+pub fn loaded_devices() -> PyResult<usize> {
+    Ok(table().lock().map_err(|_| PyRuntimeError::new_err("the loaded devices are poisoned"))?.len())
 }
 
 /// Record `runs` into the command buffer `commands`, which a render pass is open in.
@@ -115,6 +154,79 @@ pub fn record_runs(
                     commands, vk::Buffer::from_raw(run.indirect()), run.indirect_offset() + 20 * u64::from(done), take, 20);
                 done += take;
             }
+        }
+    });
+    Ok(())
+}
+
+/// One draw of a mesh as Python gives it: the pipeline and its layout, the group at index 1 with its dynamic offsets,
+/// the vertex buffers from slot 0 and the index buffer, the arguments of the indexed draw, and which of the lists of
+/// shared sets the draw reads.
+#[derive(FromPyObject, Clone)]
+pub struct MeshDraw(
+    u64,      // pipeline
+    u64,      // layout
+    u64,      // set
+    Vec<u32>, // dynamic offsets of the set
+    Vec<u64>, // vertex buffers, slot 0 upward
+    u64,      // indices
+    u32,      // index count
+    u32,      // instance count
+    u32,      // first index
+    i32,      // base vertex
+    u32,      // first instance
+    usize,    // the list of shared sets
+);
+
+/// Record `draws` into the command buffer `commands`, which a render pass is open in, each with its own group, vertex
+/// and index buffers, leaving out the binds the draw before it already made.
+///
+/// `shared` are lists of the sets a draw reads besides its own, bound under its layout whenever its pipeline or its
+/// list changes.
+#[pyfunction]
+#[pyo3(signature = (instance, device, commands, shared, draws))]
+pub fn record_meshes(
+    py: Python<'_>,
+    instance: u64,
+    device: u64,
+    commands: u64,
+    shared: Vec<Vec<Shared>>,
+    draws: Vec<MeshDraw>,
+) -> PyResult<()> {
+    let table = loaded(instance, device)?;
+    py.allow_threads(|| unsafe {
+        let device = &table.device;
+        let commands = vk::CommandBuffer::from_raw(commands);
+        let (mut pipeline, mut list, mut indices) = (0u64, usize::MAX, 0u64);
+        let mut vertices: &[u64] = &[];
+        for draw in &draws {
+            let layout = vk::PipelineLayout::from_raw(draw.1);
+            if draw.0 != pipeline || draw.11 != list {
+                if draw.0 != pipeline {
+                    pipeline = draw.0;
+                    device.cmd_bind_pipeline(commands, vk::PipelineBindPoint::GRAPHICS, vk::Pipeline::from_raw(pipeline));
+                }
+                list = draw.11;
+                if let Some(sets) = shared.get(list) {
+                    for (index, set, offsets) in sets {
+                        device.cmd_bind_descriptor_sets(
+                            commands, vk::PipelineBindPoint::GRAPHICS, layout, *index, &[vk::DescriptorSet::from_raw(*set)], offsets);
+                    }
+                }
+            }
+            device.cmd_bind_descriptor_sets(
+                commands, vk::PipelineBindPoint::GRAPHICS, layout, 1, &[vk::DescriptorSet::from_raw(draw.2)], &draw.3);
+            if draw.4.as_slice() != vertices {
+                vertices = draw.4.as_slice();
+                let buffers: Vec<vk::Buffer> = vertices.iter().map(|each| vk::Buffer::from_raw(*each)).collect();
+                let offsets = vec![0u64; buffers.len()];
+                device.cmd_bind_vertex_buffers(commands, 0, &buffers, &offsets);
+            }
+            if draw.5 != indices {
+                indices = draw.5;
+                device.cmd_bind_index_buffer(commands, vk::Buffer::from_raw(indices), 0, vk::IndexType::UINT32);
+            }
+            device.cmd_draw_indexed(commands, draw.6, draw.7, draw.8, draw.9, draw.10);
         }
     });
     Ok(())
