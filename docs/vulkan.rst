@@ -1301,7 +1301,9 @@ Using the device and the tracer directly
 engine's :py:class:`~OpenGLContext.render.device.Device` interface: buffers,
 textures, samplers, render and compute pipelines, bind groups, frames,
 readback, GPU timers and surfaces. ``submit`` does not wait: up to two frames
-run while the next is recorded. Its programs are SPIR-V, WGSL, or Vulkan GLSL
+run while the next is recorded. ``submit(frame, counted=False)`` leaves a submission out of that
+count, for compute poses and uploads that are not a picture: it takes no place among the frames in
+flight, and the host does not wait for the previous picture because of it. Its programs are SPIR-V, WGSL, or Vulkan GLSL
 (``layout(set = group, binding = slot)``, separate textures and samplers).
 Clip space is y up with depth 0 to 1.
 
