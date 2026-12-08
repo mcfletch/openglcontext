@@ -453,3 +453,59 @@ class TestLayerFrames:
         assert len(block) * 4 == webgpuscene.FRAME_BYTES
         extras = block[16 + 12:16 + 16]
         assert extras.tolist() == [0.0, 128.0, 128.0, 0.0]
+
+
+class TestTheBoundingPointsOfCasters:
+    """The points a shape's volume offers are made double precision once for as long as the volume and its points are the same."""
+
+    @staticmethod
+    def arrays(box):
+        walked = webgpuscene.walk([scenes.lit(box)])
+        return webgpushadow.caster_arrays(webgpushadow.caster_records(walked.shapes, Mode()))
+
+    def test_the_arrays_are_those_of_the_points_asked_afresh_each_time(self):
+        box = basenodes.Box(size=(2, 2, 2))
+        shape = scenes.lit(box)
+        walked = webgpuscene.walk([shape])
+        for _ in range(3):
+            found = webgpushadow.caster_arrays(webgpushadow.caster_records(walked.shapes, Mode()))
+            fresh = shadowmath.caster_geometry_batch([(None, None, np.eye(4), shape.boundingVolume(Mode()), None, None)])[0]
+            assert np.array_equal(found[0], fresh[0]) and np.array_equal(found[1], fresh[1].reshape(-1, 8, 3))
+
+    def test_a_size_that_changes_is_the_size_of_the_points(self):
+        box = basenodes.Box(size=(2, 2, 2))
+        shape = scenes.lit(box)
+        walked = webgpuscene.walk([shape])
+        before = webgpushadow.caster_arrays(webgpushadow.caster_records(walked.shapes, Mode()))[0]
+        box.size = (4, 2, 2)
+        after = webgpushadow.caster_arrays(webgpushadow.caster_records(walked.shapes, Mode()))[0]
+        assert np.ptp(before[:, 0]) == pytest.approx(2.0) and np.ptp(after[:, 0]) == pytest.approx(4.0)
+
+    def test_a_geometry_that_is_replaced_has_the_points_of_the_new_one(self):
+        shape = scenes.lit(basenodes.Box(size=(2, 2, 2)))
+        walked = webgpuscene.walk([shape])
+        webgpushadow.caster_records(walked.shapes, Mode())
+        shape.geometry = basenodes.Box(size=(6, 2, 2))
+        found = webgpushadow.caster_arrays(webgpushadow.caster_records(walked.shapes, Mode()))[0]
+        assert np.ptp(found[:, 0]) == pytest.approx(6.0)
+
+    def test_a_shape_that_moves_has_its_world_and_the_points_it_had(self):
+        mover = basenodes.Transform(translation=(0, 0, 0), children=[scenes.lit(basenodes.Box(size=(2, 2, 2)))])
+        walked = webgpuscene.walk([mover])
+        before = webgpushadow.caster_arrays(webgpushadow.caster_records(walked.shapes, Mode()))[0]
+        mover.translation = (5, 0, 0)
+        after = webgpushadow.caster_arrays(webgpushadow.caster_records(walked.shapes, Mode()))[0]
+        assert np.allclose(after[:, 0] - before[:, 0], 5.0)
+
+    def test_the_points_are_made_again_only_where_the_volume_or_its_points_are_another_object(self, monkeypatch):
+        made = []
+        original = shadowmath.caster_local_points
+        monkeypatch.setattr(shadowmath, 'caster_local_points', lambda volume: made.append(volume) or original(volume))
+        box = basenodes.Box(size=(2, 2, 2))
+        walked = webgpuscene.walk([scenes.lit(box)])
+        for _ in range(4):
+            webgpushadow.caster_records(walked.shapes, Mode())
+        assert len(made) == 1
+        box.size = (3, 2, 2)
+        webgpushadow.caster_records(walked.shapes, Mode())
+        assert len(made) == 2
