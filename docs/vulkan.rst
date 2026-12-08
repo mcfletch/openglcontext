@@ -1403,12 +1403,16 @@ Auditing a device
 :py:class:`~OpenGLContext.backends.vulkan.audit.DeviceAudit`. The audit records, for each buffer, texture, bind
 group, pipeline and acceleration structure, the place in the program that made it (the first frame outside
 ``backends/vulkan``), the range of device memory it holds, what it names (a bind group names its buffers, textures
-and samplers, a top level structure its bottom levels) and the last submission that used it. It checks two rules:
+and samplers, a top level structure its bottom levels) and the last submission that read or wrote it. It checks three rules:
 
 * A resource is destroyed only when no submission that uses it is still to run and no command buffer being
   recorded uses it. A destruction that breaks the rule raises
   :py:class:`~OpenGLContext.backends.vulkan.audit.LifetimeError`, naming the resource and its maker, and the
   resource is left undestroyed.
+* The host writes a buffer in place only where every submission that reads or writes it has run. A write that
+  breaks the rule raises ``LifetimeError`` where the write is made. The bytes a buffer's instances, vertices or
+  records hold are read by the commands that name the buffer, by the shaders of a bind group that shows it and by
+  an acceleration structure's build.
 * A submission holds what its commands name. A command that binds a buffer, image, pipeline or descriptor set that the
   frame's ``kept`` list (or what a kept bind group names) does not hold raises ``LifetimeError`` at the submit.
   A submission the caller waits for at once (``read_texture``, the tracer's ``render``) holds nothing and is not
@@ -1436,8 +1440,8 @@ freed.
 
 ``OPENGLCONTEXT_VULKAN_AUDIT=serial`` also waits for each submission to finish before the next is made, so that a lost
 device is reported by the submission that lost it. The audit makes every memory block allocate with device addresses
-(and puts a 256 byte buffer at the start of each to read the block's address), which costs address space and
-nothing else.
+(and puts a 256 byte buffer at the start of each to read the block's address), which takes a little more
+address space.
 
 ``OPENGLCONTEXT_VULKAN_VALIDATION_FEATURES=sync`` enables the validation layer with its synchronization checks, which
 report a write that follows a read or write of the same memory with no barrier between. The messages collect in
