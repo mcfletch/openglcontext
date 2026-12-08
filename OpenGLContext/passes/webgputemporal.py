@@ -107,11 +107,12 @@ def resolve_settings(frame: temporalaa.FramePlan, current: np.ndarray, previous:
 class SceneTarget:
     """The colour and depth targets a resolved frame is drawn into, ``size`` pixels across and high."""
 
-    def __init__(self, device: Device, size: tuple[int, int], depth_format: TextureFormat) -> None:
+    def __init__(self, device: Device, size: tuple[int, int], depth_format: TextureFormat, readable: bool = False) -> None:
         width, height = size
         self.size = size
-        self.color = device.create_texture(width, height, HDR_FORMAT, TextureUsage.RENDER | TextureUsage.SAMPLED)
-        self.depth = device.create_texture(width, height, depth_format, TextureUsage.RENDER | TextureUsage.SAMPLED)
+        usage = TextureUsage.RENDER | TextureUsage.SAMPLED | (TextureUsage.COPY_SRC if readable else TextureUsage(0))
+        self.color = device.create_texture(width, height, HDR_FORMAT, usage)
+        self.depth = device.create_texture(width, height, depth_format, usage)
 
 
 class WebGPUResolve:
@@ -204,6 +205,12 @@ class WebGPUResolve:
         self._write = 1 - self._write
         return write
 
+    def debug_textures(self) -> dict[str, Texture]:
+        """The history the last resolve wrote, as ``history``, for :mod:`~OpenGLContext.passes.webgpudebug`."""
+        if not self._history or self._previous is None:
+            return {}
+        return {'history': self._history[1 - self._write]}
+
     def release(self) -> None:
         """Give back the history; the next :meth:`resolve` makes it again."""
         self._history = []
@@ -224,6 +231,8 @@ class WebGPUTemporal:
         self._resolve = WebGPUResolve(device)
         self.driver = TemporalDriver(make_resolve=lambda: self._resolve)
         self._scene: Optional[SceneTarget] = None
+        #: Whether the scene target's textures are copy sources, which the debug targets of the frame read them through.
+        self.readable = False
         self._reason = unsupported_reason(device)
         #: Whether the frame being drawn was planned to be resolved.
         self._planned = False
@@ -270,7 +279,7 @@ class WebGPUTemporal:
     def targets(self, size: tuple[int, int], depth_format: TextureFormat) -> SceneTarget:
         """The scene target of ``size``, made again where the size changed."""
         if self._scene is None or self._scene.size != size:
-            self._scene = SceneTarget(self._device, size, depth_format)
+            self._scene = SceneTarget(self._device, size, depth_format, self.readable)
         return self._scene
 
     def resolve(self, commands: Frame, scene: SceneTarget, color: Optional[Texture] = None, motion: Optional[Texture] = None) -> Optional[Texture]:
@@ -322,6 +331,16 @@ class WebGPUTemporal:
     def converging(self) -> int:
         """The frames a camera that stays where it is still has to be drawn for."""
         return self.driver.frames_to_converge() if self._planned else 0
+
+    def debug_textures(self) -> dict[str, Texture]:
+        """The resolved history and, where the targets were made readable, the frame as it was drawn (``scene``) and its depth.
+
+        For :mod:`~OpenGLContext.passes.webgpudebug`.
+        """
+        found = dict(self._resolve.debug_textures())
+        if self._scene is not None and self.readable:
+            found.update({'scene': self._scene.color, 'scene-depth': self._scene.depth})
+        return found
 
     def release(self) -> None:
         """Give back what the history holds."""
