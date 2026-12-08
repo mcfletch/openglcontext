@@ -379,8 +379,8 @@ class TestThePeople:
             assert 0.0 <= hip_y - bench.y - bridgeplan.BENCH_SEAT_TOP <= 0.14
             assert bridgeplan.seated_origin(bench, (0.0, 0.6, 0.0))[1] < y
 
-    def test_no_figure_wears_cloth_paler_than_the_limit_and_none_glows(self, scene):
-        from OpenGLContext.bin.showcase.bridge import CLOTH_ALBEDO
+    def test_no_figure_wears_cloth_or_skin_whose_brightest_places_pass_the_limit_and_none_glows(self, scene):
+        from OpenGLContext.bin.showcase.bridge import CLOTH_ALBEDO, texture_peak
 
         def shapes(node):
             for child in node.children:
@@ -396,7 +396,7 @@ class TestThePeople:
                 assert float(max(material.emissiveColor)) * float(material.emissiveStrength) == 0.0, 'nothing glows'
                 image = getattr(getattr(material, 'baseTexture', None), 'image', None)
                 if image is not None and float(material.roughness) > 0.3:
-                    albedo = float(np.mean((np.asarray(image.convert('RGB'), 'f4') / 255.0) ** 2.2)) * float(np.mean(material.baseColor))
+                    albedo = texture_peak(image) * float(np.mean(material.baseColor))
                     assert albedo <= CLOTH_ALBEDO + 1e-3, (albedo, material.roughness)
 
     def test_no_figure_stands_in_the_canal_on_the_bank_in_a_column_or_a_prop_or_another_figure_except_the_bench_it_sits_on(self, scene):

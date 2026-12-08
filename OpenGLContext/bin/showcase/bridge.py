@@ -21,7 +21,7 @@ from OpenGLContext.scenegraph.fog import Fog
 from OpenGLContext.scenegraph.water import BREEZE, water_surface
 from OpenGLContext.scenegraph.weather import Weather
 
-__all__ = ['Bridge', 'SKY_WIDTH', 'SUN_AZIMUTH', 'TIMES']
+__all__ = ['Bridge', 'CLOTH_ALBEDO', 'SITTERS', 'SKY_WIDTH', 'SUN_AZIMUTH', 'TIMES', 'texture_peak']
 
 #: The sun's height in degrees for each time of day the ``n`` key steps through.
 TIMES: tuple[tuple[str, float], ...] = (('noon', 54.0), ('afternoon', 40.0), ('late afternoon', 24.0))
@@ -35,8 +35,9 @@ EXTENT = 150.0
 REACH = 900.0
 #: The benches that have someone sitting on them: the index in :func:`~OpenGLContext.bin.showcase.bridgeplan.benches` and the roster figure.
 SITTERS = ((5, 8), (7, 14))
-#: The brightest a figure's cloth may be: a texture of a mean above this wears a factor that brings it down, since the full sun on a pale coat is white.
-CLOTH_ALBEDO = 0.22
+#: The brightest a figure's cloth and skin may be, as the 95th percentile of the linear colour of the material's texture: a texture whose brightest places are above this wears a
+#: factor that brings them to it, since the full sun on a white shirt or a pale coat is white on the screen, with a halo of bloom.
+CLOTH_ALBEDO = 0.4
 #: The sun's radiance as a directional light, linear, and its colour.
 #: The width of a carriageway's surface, between the parapets' feet.
 HIGHWAY_WIDTH = 9.9
@@ -51,6 +52,12 @@ _UP = (0.0, 1.0, 0.0)
 #: what is under it within a metre or two, and slicks, floating litter and lines of foam that drift with a slow current along the canal.
 CANAL = BREEZE.varied(name='canal', amplitude=0.035, wavelength=1.3, speed=0.8, steepness=BREEZE.steepness * 1.5, ripple=0.3, flow=(0.12, 0.0), caustics=0.6,
                       bodyVisibility=1.2, bodyColor=(0.017, 0.018, 0.007), bodyAbsorption=(0.75, 0.5, 1.15), oil=0.2, litter=0.8, scum=0.8)
+
+
+def texture_peak(image: Any) -> float:
+    """The 95th percentile of the linear colour (the mean of red, green and blue) of ``image``, a measure of how bright its bright places are."""
+    small = image.convert('RGB').resize((128, 128))
+    return float(np.percentile(np.mean((np.asarray(small, 'f4') / 255.0) ** 2.2, axis=2), 95))
 
 
 def _yaw(angle: float) -> tuple[float, float, float, float]:
@@ -426,13 +433,13 @@ class Bridge:
                 self._daylight(child)
 
     def _tone(self, node: Any) -> None:
-        """Bring down the cloth of a figure whose texture's mean linear colour is above :data:`CLOTH_ALBEDO`, with a copy of the material that wears a factor."""
+        """Bring down the cloth of a figure whose texture's brightest places (:func:`texture_peak`) are above :data:`CLOTH_ALBEDO`, with a copy of the material that wears a factor."""
         for child in node.children:
             if isinstance(child, basenodes.Shape):
                 material = getattr(child.appearance, 'material', None)
                 image = getattr(getattr(material, 'baseTexture', None), 'image', None)
                 if material is not None and image is not None and float(getattr(material, 'roughness', 0.0)) > 0.3:
-                    mean = float(np.mean((np.asarray(image.convert('RGB'), 'f4') / 255.0) ** 2.2))
+                    mean = texture_peak(image)
                     if mean > CLOTH_ALBEDO:
                         key = id(child.appearance)
                         if key not in self._toned:
