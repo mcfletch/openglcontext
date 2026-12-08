@@ -23,7 +23,7 @@ from OpenGLContext.passes import shapestate, webgpumotion, webgpuscene, webgpusk
 from OpenGLContext.passes.webgpuscene import OBJECT_BYTES
 from vrml import cache
 
-__all__ = ['CrowdGroup', 'CrowdRows', 'matrix_holder']
+__all__ = ['CrowdGroup', 'CrowdRows', 'blocks_of', 'matrix_holder']
 
 #: Bytes of an object block before its material half, and the index of the float that holds a figure's first joint.
 _HEAD_BYTES = 2 * 64
@@ -196,6 +196,53 @@ class CrowdGroup:
                 self._boxes[row] = box
             self._versions = versions
         return self._boxes if bool(casting.all()) else self._boxes[casting]
+
+
+def blocks_of(groups: Sequence[CrowdGroup], camera: np.ndarray, moved: Sequence[bool]) -> list[Optional[bytes]]:
+    """What each of ``groups`` answers to :meth:`CrowdGroup.blocks` for ``camera``, the groups that need their records made again made together.
+
+    ``moved`` says for each group whether a figure of it moved.  A group that did not move under the camera it was last made for answers what it made; the
+    others have their model-views, normal matrices and winding worked out in one stack, which is the work of a call to NumPy for all of them and not for each.
+    """
+    found: list[Optional[bytes]] = [None] * len(groups)
+    todo: list[int] = []
+    #: Each camera the groups were made for that has been compared with this one, and whether it is the same: groups made together share the one.
+    compared: list[tuple[np.ndarray, bool]] = []
+    for at, (group, flag) in enumerate(zip(groups, moved, strict=True)):
+        held = group._camera  # noqa: SLF001 the table's own record of the camera
+        same = False
+        if not flag and held is not None:
+            known = next((answer for each, answer in compared if each is held), None)
+            if known is None:
+                known = np.array_equal(camera, held)
+                compared.append((held, known))
+            same = known
+        if same:
+            found[at] = group._blocks  # noqa: SLF001 the table's own record of what it made
+        else:
+            todo.append(at)
+    if not todo:
+        return found
+    stack = np.matmul(np.concatenate([groups[at].worlds for at in todo]), camera)
+    mirrors = webgpuscene.mirrored(stack)
+    heads = webgpuscene.object_head_rows(stack)
+    seen = np.array(camera)
+    first = 0
+    for at in todo:
+        group = groups[at]
+        count = len(group)
+        rows = slice(first, first + count)
+        first += count
+        if (mirrors[rows] != group.flipped).any():
+            continue
+        records = np.empty((count, OBJECT_BYTES // 4), np.float32)
+        records[:, :_HEAD_BYTES // 4] = heads[rows]
+        records.view(np.uint8)[:, _HEAD_BYTES:] = group.tails
+        if group.scope is not None:
+            records[:, _JOINT_FLOAT] = group.scope
+        group._camera, group._blocks = seen, records.tobytes()  # noqa: SLF001 the table's own record of what it made
+        found[at] = group._blocks  # noqa: SLF001 the table's own record of what it made
+    return found
 
 
 class _Table:

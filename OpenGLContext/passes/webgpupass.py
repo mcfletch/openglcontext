@@ -4204,15 +4204,16 @@ class WebGPUPass:
         for index, (_shape, static, _matrix, _path) in enumerate(entries):
             if static.crowd_key is not None and static.kind == 'mesh':
                 wanted.setdefault((static.crowd_key, bool(mirrors[index])), []).append(index)
-        minimum = self.instance_minimum()
         taken: set[int] = set()
-        if not any(len(each) >= minimum for each in wanted.values()):
+        fewest = {key: self.crowd_minimum(entries[indices[0]][1]) for key, indices in wanted.items()}
+        if not any(len(indices) >= fewest[key] for key, indices in wanted.items()):
             return taken
         capacity = max(1, self._device.storage_limit // webgpuscene.OBJECT_BYTES) if self._device is not None else 0
         used = self._crowd_used
         made: list[tuple[list[int], bool]] = []
-        for (_key, flipped), indices in wanted.items():
-            if len(indices) < minimum or used + len(indices) > capacity:
+        for key, indices in wanted.items():
+            flipped = key[1]
+            if len(indices) < fewest[key] or used + len(indices) > capacity:
                 continue
             used += len(indices)
             self.crowd_batch(entries, indices, heads, flipped)
@@ -4221,6 +4222,10 @@ class WebGPUPass:
         self._crowd_used = used
         self._made_crowds = (entries, made, used)
         return taken
+
+    def crowd_minimum(self, static: _Static) -> int:
+        """The fewest shapes like ``static`` that are drawn as a crowd: one for a figure posed by a skeleton, whose draw alone costs the frame more than a row of the crowd's columns does, else the instance minimum."""
+        return 1 if static.skin is not None else self.instance_minimum()
 
     def crowds_allowed(self) -> bool:
         """Whether this frame may draw its crowds from a table: none of what makes a draw carry state of its own."""
@@ -4247,7 +4252,7 @@ class WebGPUPass:
         if not all(group.pose(palette) for group in rows.groups):
             rows.forget()
             return frozenset()
-        blocks = [group.blocks(camera, flag) for group, flag in zip(rows.groups, moved, strict=True)]
+        blocks = webgpucrowd.blocks_of(rows.groups, camera, moved)
         if any(each is None for each in blocks):
             rows.forget()
             return frozenset()
