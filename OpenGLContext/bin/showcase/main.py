@@ -144,8 +144,13 @@ def play(options: Any, fields: dict[str, Any], make_scene: Callable[[], Any], pa
                     print(said)
             self.triggerRedraw(True)
 
+        def wantsMoreFrames(self) -> bool:
+            # An offscreen loop runs a frame's idle phases (the camera path, the people) only while the context wants more frames, so a camera
+            # path that plays asks for them: a window runs them every frame, and a run with no window measures what a window shows.
+            return bool(BaseContext.wantsMoreFrames(self) or getattr(self, 'playing', None) is not None)
+
         def OnIdle(self, *_arguments: Any) -> int:
-            self.pacing.frame(not self.wantsMoreFrames())
+            self.pacing.frame(not BaseContext.wantsMoreFrames(self))
             if self.held is not None:
                 name, seconds = self.held
                 self._pose(self.paths[name], seconds)

@@ -362,3 +362,23 @@ def test_one_frame_is_drawn_lit_by_its_neon_on_a_vulkan_device():
     assert picture.mean() > 12, 'the frame is not black'
     red = (picture[..., 0] > 140) & (picture[..., 0] > 1.5 * picture[..., 1]) & (picture[..., 0] > 1.5 * picture[..., 2])
     assert red.sum() > 20, 'the red neon of the canopy shows'
+
+
+def test_a_camera_path_that_plays_keeps_an_offscreen_loop_running_its_idle_phases_every_frame(monkeypatch):
+    """The offscreen loop runs a frame's idle phases (the camera path, the people) while the context wants more frames; a window runs them every frame."""
+    from types import SimpleNamespace
+
+    from OpenGLContext.bin.showcase import main as showcase
+    from OpenGLContext.context import Context
+
+    found = []
+    monkeypatch.setattr(Context, 'ContextMainLoop', classmethod(lambda cls, **named: found.append(cls)))
+    showcase.main(['--size', '64x64', '--path', 'hero'])
+    (context,) = found
+
+    def idle(playing, converge=0):
+        return SimpleNamespace(playing=playing, framesToConverge=lambda: converge, shapesPreparing=lambda: 0, _autoExitFrames=None)
+
+    assert context.wantsMoreFrames(idle('hero')) is True
+    assert context.wantsMoreFrames(idle(None)) is False
+    assert context.wantsMoreFrames(idle(None, converge=2)) is True
