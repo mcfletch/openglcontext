@@ -180,17 +180,20 @@ class TracedWater:
             self._sheets = self._device.create_buffer(BufferUsage.UNIFORM, self._capacity * self.stride)
             self._groups.clear()
 
-    def _pipeline(self, colour: Texture, depth: Texture, sheet: Sheet, flags: int) -> Pipeline:
-        key = (colour.format, depth.format, sheet.cull, sheet.front_face, flags)
+    def _pipeline(self, colour: Texture, depth: Texture, sheet: Sheet, flags: int, surface: Optional[Texture] = None) -> Pipeline:
+        classes = None if surface is None else surface.format
+        key = (colour.format, depth.format, sheet.cull, sheet.front_face, flags, classes)
         found = self._pipelines.get(key)
         if found is None:
             state = PipelineState(
                 cull=CullMode(sheet.cull), front_face=FrontFace(sheet.front_face),
                 depth=DepthState(write=True, compare=CompareFunction.LESS))
+            entry = 'water_fragment' if classes is None else 'water_gbuffer_fragment'
             found = self._pipelines[key] = self._device.create_pipeline(pipelines.description(
-                state, program=slang.stage_modules(self._device, ('water_vertex', 'water_vertex'), ('water', 'water_fragment')),
+                state, program=slang.stage_modules(self._device, ('water_vertex', 'water_vertex'), ('water', entry)),
                 vertex_layouts=(webgpuscene.VERTEX_LAYOUT,), bind_groups=(_BLOCK_GROUP, _IMAGE_GROUP, _TRACE_GROUP),
-                color_format=colour.format, depth_format=depth.format, constants={'SHEET_FLAGS': flags}))
+                color_format=colour.format, depth_format=depth.format, extra_color_formats=() if classes is None else (classes,),
+                constants={'SHEET_FLAGS': flags}))
         return found
 
     def _group(self, pipeline: Pipeline, index: int, key: tuple, entries: Sequence[Any]) -> BindGroup:
@@ -204,13 +207,15 @@ class TracedWater:
 
     def run(self, frame: Frame, colour: Texture, depth: Texture, sheets: Sequence[Sheet], traced: TracedFrame,
             model_view: np.ndarray, clip_projection: np.ndarray, mask: Optional[Texture] = None,
-            share: int = 1) -> None:
+            share: int = 1, surface: Optional[Texture] = None) -> None:
         """Record the water over ``colour``, the lit opaque picture of a frame whose depth is ``depth``.
 
         ``model_view`` is the camera's world-to-eye matrix and ``clip_projection`` the projection the frame was drawn with, the
         temporal jitter included, both in the row-vector convention.  ``traced`` is what the reflection rays are traced with.  ``mask`` is
         the shadow mask the frame's prepass traced for ``depth``, whose rays toward the sun the caustics on the bed read in place of tracing
-        them again; with None the sheet traces them.  With ``share`` over 1 the pixels of a 2 by 2 quad share one reflection ray.
+        them again; with None the sheet traces them.  With ``share`` over 1 the pixels of a 2 by 2 quad share one reflection ray.  ``surface`` is the
+        surface attachment of the frame's G-buffer (:mod:`~OpenGLContext.passes.webgpugbuffer`), where the frame has one: the pixels the sheet covers
+        are given surface class 0 there, so the screen-space passes that follow trace nothing for them and leave their colour as the sheet made it.
         """
         if not sheets:
             return
@@ -238,11 +243,11 @@ class TracedWater:
         assert rays.records is not None and rays.vertices is not None and rays.indices is not None
         assert traced.tiles is not None, 'the water trace reads the tile lists of the frame\'s lights'
         trace_key = (rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones, traced.lights, traced.tiles)
-        with begin_pass(frame, colour, self._depth, clear=None) as encoder:
+        with begin_pass(frame, colour, self._depth, clear=None, extra_colors=() if surface is None else (surface,)) as encoder:
             current: Optional[Pipeline] = None
             verbs = PassDraws(encoder)
             for number, sheet in enumerate(sheets):
-                pipeline = self._pipeline(colour, depth, sheet, flags)
+                pipeline = self._pipeline(colour, depth, sheet, flags, surface)
                 if pipeline is not current:
                     current = pipeline
                     encoder.set_pipeline(pipeline)

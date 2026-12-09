@@ -456,6 +456,9 @@ With the option on:
   :doc:`reflections <reflections>` make for a sheet in view, and the copy of its result into the atlas, are not made. Mirrors that are
   not water are drawn as before. Water that a mirror view or a zone probe sees is drawn blended and reflects the environment.
 - The sheet casts no shadow. The light that reaches what is under it is what the opaque surfaces were lit with.
+- The screen-space passes that follow the water (ambient occlusion, bounce light, screen-space and traced reflections) trace nothing for the
+  pixels the sheet covers and leave their colour as the sheet made it: the sheet writes surface class 0 into the G-buffer there, which holds
+  the bed under the water. The bed seen through the water is the lit picture before those passes.
 - The frame is drawn as linear HDR (``bloom``'s target), since the pass reads and writes that picture.
 
 Its cost, on a Radeon 8060S through Mesa at 3840 by 2160 drawn from 1920 by 1080 (``temporalAA='taau'``, ``renderScale=0.5``) with

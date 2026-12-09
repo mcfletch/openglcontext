@@ -369,8 +369,8 @@ float3 shared_reflection(bool covered, int2 pixel, float3 p, float3 n_geom, floa
     return QuadReadLaneAt(reflected, leader);
 }
 
-[shader("fragment")]
-float4 water_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Target {
+// The colour of a fragment of the sheet, which ends the fragment where the sheet does not cover the pixel.
+float4 sheet_colour(WaterVertex input, bool front) {
     int2 extent = depth_size();
     int2 pixel = int2(input.clip.xy);
     hit_pixel = uint2(pixel);
@@ -494,4 +494,24 @@ float4 water_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Targe
     }
     discard;
     return float4(0.0);
+}
+
+[shader("fragment")]
+float4 water_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Target {
+    return sheet_colour(input, front);
+}
+
+// The sheet's colour and, in the G-buffer's surface attachment (passes/webgpugbuffer.py), surface class 0 over the pixels it covers: the
+// G-buffer there holds the bed under the water, which the screen-space passes would otherwise trace for and correct the water's colour with.
+struct SheetTargets {
+    float4 colour : SV_Target0;
+    float4 surface : SV_Target1;
+};
+
+[shader("fragment")]
+SheetTargets water_gbuffer_fragment(WaterVertex input, bool front : SV_IsFrontFace) {
+    SheetTargets targets;
+    targets.colour = sheet_colour(input, front);
+    targets.surface = float4(0.0);
+    return targets;
 }

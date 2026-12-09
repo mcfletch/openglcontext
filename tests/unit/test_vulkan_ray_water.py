@@ -248,7 +248,7 @@ def flags_of(children, **definition):
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
         settled(context)
-        return {key[-1] for key in webgpu_pass(context)._water._pipelines}
+        return {key[4] for key in webgpu_pass(context)._water._pipelines}
 
 
 def covered_bed(caustics):
@@ -414,3 +414,45 @@ def test_an_oil_slick_changes_what_the_water_reflects_and_the_picture_stays_vali
     def difference(at):
         return np.abs(close_over(BREEZE.varied(name='clean', oil=0.0, caustics=0.0), at, 3.0) - close_over(BREEZE.varied(name='slick', oil=1.0, caustics=0.0), at, 3.0)).mean()
     assert max(difference(at) for at in STRETCH) > 0.3
+
+
+def posts(depth=1.5):
+    """A field of white posts 0.2 m apart on a bed ``depth`` metres down, reaching to 0.1 m under the sheet: corners that occlude each other."""
+    return [placed(Shape(geometry=Box(size=(0.6, depth - 0.1, 0.6)), appearance=lit((0.9, 0.9, 0.9))), (x, -0.5 * (depth + 0.1), z))
+            for x in np.arange(-4.0, 4.5, 0.8) for z in np.arange(-6.0, 3.5, 0.8)]
+
+
+def occluding_bed(**definition):
+    """The frame of :func:`posts` under a sheet in a bright environment, and its G-buffer's surface classes."""
+    return corrected_frame(scene(*posts(), depth=1.5, bed=(0.9, 0.9, 0.9)), ibl='analytic', iblIntensity=4.0, **definition)
+
+
+def corrected_frame(children, **definition):
+    """The picture of a drawn frame, top row first, and the surface classes of its G-buffer (``webgpugbuffer``), top row first, or None where it has none."""
+    with opened(children, **definition) as context:
+        device = context.windowsystem.device
+        if not (device.ray_queries and device.texture_table_size):
+            pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
+        picture = settled(context)
+        textures = webgpu_pass(context).gbuffer_textures
+        if textures is None:
+            return picture, None
+        return picture, np.rint(device.read_texture(textures.surface)[..., 2].astype(float)).astype(int)
+
+
+#: Rows of the picture of :func:`scene` that the sheet covers from side to side.
+UNDER_THE_SHEET = (slice(44, 64), slice(0, 64))
+
+
+def test_the_pixels_of_the_water_are_a_surface_the_screen_space_passes_leave_alone():
+    """The G-buffer holds the bed under a sheet; over the sheet's pixels its class is 0, which no screen-space pass corrects."""
+    _picture, classes = occluding_bed(ambientOcclusion='gtao')
+    assert classes is not None and (classes[UNDER_THE_SHEET] == 0).all(), np.unique(classes[UNDER_THE_SHEET], return_counts=True)
+
+
+def test_ambient_occlusion_does_not_darken_the_water_with_the_bed_under_it():
+    """Posts under the sheet make a bed that occludes itself; the water over it is the same picture with the occlusion on and off."""
+    occluded, _classes = occluding_bed(ambientOcclusion='gtao')
+    open_, _classes = occluding_bed(ambientOcclusion='off')
+    difference = np.abs(occluded - open_)[UNDER_THE_SHEET]
+    assert difference.mean() < 0.1, (difference.mean(), difference.max())
