@@ -87,7 +87,7 @@ class TestLinearBlendSkinning:
         vertex = (SHADERS / '_lit_vertex.slang').read_text()
         assert 'return weights.x * joint_palette[first + uint(joints.x)] + weights.y * joint_palette[first + uint(joints.y)]' in vertex
         assert 'weights.z * joint_palette[first + uint(joints.z)] + weights.w * joint_palette[first + uint(joints.w)];' in vertex
-        assert 'posed.normal = normalize(mul(rotation, input.normal));' in vertex
+        assert 'posed.normal = skin_normal(skin, input.normal);' in vertex
         palette = (SHADERS / 'skeleton_palette.slang').read_text()
         assert 'palette[entry.w + joint] = mul(mul(node_inverse, joint_world), inverse_bind[entry.y + joint]);' in palette
         world = (SHADERS / 'skeleton_world.slang').read_text()
