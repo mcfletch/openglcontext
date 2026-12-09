@@ -67,3 +67,24 @@ def test_the_compact_checkerboard_traces_what_the_whole_one_does(monkeypatch):
     # Pixels that send rays, pixels the cache lights and pixels with nothing behind them are all in the view.
     assert 0.2 < traced.mean() < 0.9
     np.testing.assert_array_equal(compact, whole)
+
+
+def test_the_bounce_light_builds_the_first_level_of_the_depth_pyramid_alone():
+    """The bounce light reads the pyramid of the frame before at its first level, and the traced reflections read none above it."""
+    from OpenGLContext.debug.passlog import PassLog
+
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True, toneMapping='none', rayTracedGI=True, rayTracedReflections=True,
+                       rayTracedShadows=True, ibl='off') as context:
+        device = context.windowsystem.device
+        if not device.ray_queries:
+            pytest.skip('no ray queries')
+        log = PassLog.attach(device)
+        for _ in range(3):
+            drawn_image(context)
+        programs = [each.program for each in log.last_frame()]
+    assert programs.count('hiz:hiz_base') == 1
+    assert 'hiz:hiz_reduce' not in programs
+
