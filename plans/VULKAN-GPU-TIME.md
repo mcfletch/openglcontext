@@ -1,6 +1,6 @@
 # GPU time of the Vulkan frame
 
-**Status:** in progress on branches `vk-gpu-lit`, `vk-gpu-rays` and `vk-gpu3`, started 2026-12-08.
+**Status:** in progress on branches `vk-gpu-lit`, `vk-gpu-rays`, `vk-gpu3` and `vk-water`, started 2026-12-08.
 
 ## Goal
 
@@ -178,7 +178,8 @@ A light that gives the water's pixel less than 1/512 of a unit (in place of 1e-4
 its shadow rays are traced from.  The quay's water pass took 14.5 ms with it and 15.8 without (scaled to one clock): no ray is saved by it, since the lights
 in the tile that give 1e-4 give more than 1/512.  The pass is 17 ms of the quay's 40 and 5.4 ms of the underpass's 32.  It walks the tile's whole list with
 the sheet's lobe and the light's term for each, a ray for each light that has a ray of its own or is sampled, and one reflection ray whose hit is
-shaded with the lights of the hit.  What it needs is the light selection the lit pass has (the strongest few and a chosen few, traced) in place of the walk.
+shaded with the lights of the hit.  A choice of the lights as the lit pass makes it (the strongest few and a chosen few, traced) was tried on `vk-water` and saved no time: the walk is 1.8 ms of the pass and
+its rays 1.45 ("The water pass" below).
 
 ## The passes after this branch
 
@@ -224,8 +225,91 @@ trace 6 to 7, the shadow mask 4 to 5.6, the reflections' trace 3 to 4, the cache
   makes for cascades and no longer draws where shadows are traced), which is the largest exact item left in the garden, about 2 ms.
 - Rungs of a ladder, each with its picture: `OPENGLCONTEXT_RAY_ALPHA=coarse` (-2.5 ms in the garden, a mean of 8.8 levels), reflections traced at half the pixels a frame
   (-1.0 ms in the hero), the irradiance cache updated at half its texels (-0.4 ms), `OWN_RAYS` of 4 (-1.2 ms) and the lights shaded in the lit pass.
-- The water pass of the bridge paths wants the lit pass's selection of lights: 5 to 17 ms.
+- The water pass of the bridge paths is 4 to 17 ms, and its time is the reflection ray ("The water pass" below).
 - The lit pass's helper lanes (37.5%) are 2.3 ms at most, and shrink with the levels of detail, not with a change to the pass.
+
+## The water pass (branch vk-water)
+
+Measured on the Radeon 8060S with `scripts/gpu_pass_profile.py` at 3840 by 2160 drawn from 1920 by 1080, on the bridge's quay and underpass paths, the machine
+at a load of 5 to 12 from the other work on it.  A pair of trees is alternated in one hold of the benchmark lock, three rounds each, and the clock of the card
+differs by 5% between two rounds, so a figure is the median of the rounds and a change smaller than 0.5 ms is not claimed.  The water pass is one pass of
+1920 by 1080 (`webgpuwater.run`); the quay's frame is 32 to 34 ms of GPU time and the underpass's 25 to 28.
+
+Where the time goes on the quay: each part left out of the shader in turn, the change in the pass and the pass of the run it is compared with (the clock scaled by the
+passes that did not change; the sessions differ by their clocks, so each row is read against its own).
+
+| left out | change, ms | the pass before it |
+|---|---|---|
+| the reflection ray, the shading of its hit and the frame before's colour | -12.2 | 13.3 |
+| the shading of the hit (material, environment, lights, shadow rays), the ray still traced | -4.5 | 13.3 |
+| the ripple's slope in the reflected direction (the ray follows the swell's normal) | -5.6 | 15.1 |
+| the alpha test of the masked meshes' candidates (`RAY_FLAG_FORCE_OPAQUE`) | -3.6 | 15.1 |
+| the reflection ray's length cut from 10 km to 60 m | -2.5 | 15.1 |
+| the caustics | -1.6 | 13.3 |
+| the sun's shadow ray of the caustics | -2.0 | 18.0 |
+| the walk over the tile's lights, their rays 1.45 of it | -1.8 | 13.3 |
+| the shadow rays of the lights of the hit | -1.7 | 13.3 |
+| the maps of the hit's material | -0.9 | 13.3 |
+| the films (foam, litter, oil, scum) | -0.8 | 13.3 |
+| the weights of all 454 lights of a hit (a 57th of them kept) | -0.1 | 13.3 |
+| 3 of every 4 reflection rays (the other pixels read the environment) | -8.1 | 16.7 |
+
+The pass runs 360,000 fragment shader invocations a frame.  Of the pixels that show the water's reflection on the quay, 52% meet nothing and read the environment, 29% meet
+something the frame before showed and read it, and 18% meet something that is shaded; on the underpass 54% of them are shaded.  The reflection is one ray a pixel and its traversal is the cost, which the
+ripple's divergence makes so: a ray along the smooth swell's normal takes 5.6 ms less.  The walk over the lights is 1.8 ms.
+
+What changed:
+
+- Not made: the sheet's lights chosen as the lit pass's are (the 4 strongest and 4 chosen among the rest past `sampleLightsFrom` lights in a tile).  The walk over the tile's
+  lights is 1.8 ms of the quay's 13.3 and their rays 1.45 of that, and the choice took the pass from 12.3 and 12.5 to 12.4 and 12.6 (the old shader and the choice, alternated), which is no time
+  saved.  Stills with the time frozen (240 frames, TAA on) differ over the water's pixels from two stills of the tree before, which differ from each other by a mean of 0.38 levels
+  and 0.01% of the pixels over 8, by a mean of 2.3 to 3.6 and 5.7 to 14.8% of them: the choice is noise that buys nothing.
+- The caustics read the sun's shadow on the bed from the frame's shadow mask (`SHEET_FLAGS` bit 0) in place of a ray from each pixel.
+- With `OPENGLCONTEXT_RAY_ALPHA=coarse` the sheet's rays meet the opaque copies of the masked meshes (bit 1).
+- `waterReflectionShare` 4 (`OPENGLCONTEXT_WATER_REFLECTION_SHARE=4`, bit 2) traces one reflection ray for each 2 by 2 pixels (`shared_reflection`).  Of the quad's pixels the one
+  the frame's number names traces (the next that is covered where it is not), and the others take its reflection with a quad read, so that the four rays of a quad are traced over four frames.  Pixels that are discarded wait for the exchange only where rays are shared; the lane of a quad that is discarded stays alive for the
+  others and would run the rest of the shader.
+- The three are constants of the sheet's pipeline.  As flags of a block read at run time they cost 0.6, 0.8 and 2.4 ms on the quay (11.4 and 11.7 without them, with the mask 12.0
+  and 12.2, with the coarse flag 12.2 and 12.5, with the branch structure the shared rays need 13.6 and 14.5), since the pipeline then holds the code of what it does not ask for.
+- The vertex stage is a module of its own (`water_vertex.slang`, `render.slang.stage_modules`): the fragment stage uses the operations of a quad, which a device may not have in its
+  vertex stage (the validation layer says so of lavapipe).
+
+The water pass in ms, the median of three alternated rounds each, with the frame's GPU time, every pass, in brackets (the final tree, at a load of 8 to 12):
+
+| path | tree before | this tree | `waterReflectionShare` 4 |
+|---|---|---|---|
+| quay | 12.4 (32.0) | 12.5 (32.4) | 8.6 (28.0) |
+| underpass | 4.0 (24.7) | 3.6 (24.7) | 3.0 (23.9) |
+| garden's walk (a pond) | 0.21 (26.1) | 0.15 (26.2) | 0.14 (26.3) |
+
+The hero path has no water.  The clock of the card was 7% faster for these rounds than for the first measurements above (13.4 ms and 34.0 on the quay for the tree before in an
+earlier set of rounds, 9.7 and 30.3 for the shared rays), and the figures of a row are read against its own tree before.  The default tree takes what the tree before does on the quay and
+0.4 ms less on the underpass, where the caustics read the shadow mask; the shared rays take the quay's pass to 69% and the underpass's to 75%.  The pass takes 69% and not a quarter of its time, as the 8.1 ms for a quarter of
+the rays says too; probably a wave of 64 lanes with one lane in four tracing takes about as long as a wave with all of them.
+
+Stills of the settled paths (the time frozen with `OPENGLCONTEXT_AUTO_EXIT_FRAMES` and `OPENGLCONTEXT_CAPTURE_FPS`, 1920 by 1080 drawn from 960 by 540, TAA on, 600 frames on the quay and
+240 on the underpass), the difference over the pixels the water covers (852,524 of the quay's, 41% of its picture, and 135,092 of the underpass's), as the mean of the absolute
+difference in levels of 255 and the share of the pixels with a channel over 8 levels:
+
+| compared | quay | underpass |
+|---|---|---|
+| the tree before, two stills (the noise floor) | 0.06, 0.00% | 0.07, 0.00% |
+| this tree against the tree before | 0.02 to 0.06, 0.00% | 0.10 to 0.15, 0.00 to 0.01% |
+| `waterReflectionShare` 4 against the tree before | 1.8, 8.8% | 2.2 to 2.3, 12.1% |
+| `waterReflectionShare` 4, two stills | 0.04, 0.00% | 0.26, 0.01% |
+
+The mean level of the water's pixels is 65.0 for the tree before and 64.8 with the shared rays on the quay, and 41.3 and 41.2 to 41.4 on the underpass.  The worst 160 by 160 window
+of the quay (row 760, column 1040, a reflected facade and steps) has a mean difference of 12.9 levels: at 100% the reflection is made of 2 by 2 blocks of the quad's one ray where the tree
+before has a ray for each pixel, which a settled still shows although the traced pixel rotates over four frames.
+
+Left, with the cost of each:
+
+- A reflection pass at 960 by 540 that fills its waves with traced pixels, read by the water pass with a filter that weighs the texels the sheet covers: 3 of every 4 rays left out
+  took 8.1 ms of 16.7 with waves of one lane in four tracing, so four full waves in place of one should take at least that, a day's work and a second target.
+- The ripple's divergence is 5.6 ms: the reflected direction follows the ripple of every pixel.  A direction taken from the ripple at half its detail changes the picture.
+- The alpha test of the leaves the reflection ray meets is 3.6 ms on the quay; with `coarse` the sheet meets the copies.  `thinned` gives smooth reflections the meshes, and the water is smooth.
+- The reflection ray's length: 60 m takes 2.5 ms and puts the environment in place of what lies past it.
+- The 16.6 ms of the goal are not reachable by the water alone: the quay's 32 ms are 12.4 of the water pass and 19.6 of the others.
 
 ## The shadow maps
 

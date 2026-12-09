@@ -13,8 +13,8 @@ Each finding carries a `- Resolution:` line whose first word is its status: `ope
 |---|---|
 | open | 55 |
 | in-progress | 3 |
-| fixed | 25 |
-| deferred | 20 |
+| fixed | 26 |
+| deferred | 19 |
 | not-reproduced | 1 |
 | declined | 0 |
 | total | 104 |
@@ -258,20 +258,20 @@ V-25. Coverage of thinned copies keyed by geometry. Bug, by reading. Cheap and e
 ### Shading and sampling
 
 V-26. Water specular. Likely bug, by reading; first candidate for the far-water shimmer with V-27.
-- Resolution: deferred until vk-gpu3 merges (water.slang, picture quality); would widen alpha by the ripple normal variance over the pixel footprint and clamp the specular as rt_reflect.slang clamps reflections
+- Resolution: deferred, widening alpha by the variance of the ripples a pixel leaves out (`ripple_slope_variance`, the energy of the waves faded below 4 pixels) takes the mean level of a low sun's path on a breeze-rippled sheet from 41.5 to 114.6 of 255 (grazing sun, 128 by 96 on lavapipe), which is a picture of its own and wants a rung of the quality ladder before it is a default; a clamp of the lights' highlight at a luminance of 64 changes no pixel of that view (the red flecks in it are the litter's leaves)
 - Evidence: `water.slang:318, 368`: roughness down to 0.02, no specular anti-aliasing, no clamp on the lights' lobe. A sun glint on rippled normals peaks near `1/(pi * alpha^2)`, about 2e6 times the light.
 - Fix: widen alpha by the ripple normal variance over the pixel footprint (the `footprint` already computed), and clamp specular as reflections are clamped (`rt_reflect.slang:91`, 12).
 - Effort: half a day.
 
 V-27. Water and temporal reprojection. Likely bug, by reading.
-- Resolution: deferred until vk-gpu3 merges (water depth, taa_resolve.slang and the motion pass); would write the water's depth into the frame depth after the opaque passes or give it its own depth and motion target, with a reactive mask (V-85) lowering the history weight there
+- Resolution: deferred, the screen-space passes after the water (occlusion, reflections, bounce light, fog) read the depth and G-buffer the opaque surfaces wrote, so a water depth in the frame depth changes the input of each of them; it wants a surface class for water in the G-buffer and the motion pass's water entry (V-85) together
 - Evidence: water writes a private depth (`webgpuwater.py:228`), not the frame depth. `taa_resolve.slang:174-194` reprojects water pixels with the bed's or the far plane's depth, misaligning the history whenever the camera translates. Wave motion is not in the motion pass.
 - Fix: write water depth into the frame depth after the opaque passes, or give water its own depth and motion target read by the resolve. A reactive mask (V-85) for water lowers the history weight there.
 - Test: a translating camera over open water; per-pixel temporal variance before and after.
 - Effort: 1 day.
 
 V-28. Sampled shadows, ray lift. Likely bug. Cheap and exact.
-- Resolution: deferred until vk-gpu3 merges (rt_shadow_sampled.slang, _sampled_choice.slang); would pass the distance-scaled lift max(reach.x, 0.001 * -p.z) that rt_shadow_mask.slang uses
+- Resolution: fixed 4236ff73 (branch vk-water); `ray_lift` in `_sampled_choice.slang`, held by `test_vulkan_sampled_lift.py`: a ground 300 m and more from the eye under a lamp with no ray of its own has a mean level of 16 before and 112 after (96 by 96 on lavapipe)
 - Evidence: `rt_shadow_sampled.slang:91, 97` via `_sampled_choice.slang:59` lifts by the constant `reach.x` (5 mm). The mask uses `max(reach.x, 0.001 * -p.z)` (`rt_shadow_mask.slang:192`).
 - Why: distant surfaces shadow themselves (speckle).
 - Fix: pass the distance-scaled lift.

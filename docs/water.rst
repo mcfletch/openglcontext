@@ -428,8 +428,8 @@ of it in front of the opaque depth takes its colour from:
   the ripple breaks it up as it does a real one.
 
   With the definition's ``waterReflectionShare`` (``OPENGLCONTEXT_WATER_REFLECTION_SHARE``) at 4, one pixel of each 2 by 2 quad traces the ray and
-  the other three take its reflection: the pixel is the one the frame's number names, so the temporal resolve averages the four rays of a quad over
-  four frames, and a quad whose named pixel is not covered by the sheet takes the next that is. The reflection then has the detail of every second
+  the other three take its reflection: the pixel is the one the frame's number names, so the four pixels of a quad take turns, and a quad whose
+  named pixel is not covered by the sheet takes the next that is. The reflection then has the detail of every second
   pixel along each axis. 1, the default, traces a ray for each pixel.
 - Fresnel's equation weighs the two: about 2 per cent of the light is reflected looking straight down and most of it across the
   surface at a glance.
