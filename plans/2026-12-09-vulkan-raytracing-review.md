@@ -120,7 +120,7 @@ V-08. Frame lifetime. Likely bug.
 - Effort: half a day.
 
 V-09. Skin palette growth. Likely bug, by reading.
-- Resolution: open
+- Resolution: fixed d20a8a8d (branch vk-review-fixes); held by an order test, the pose of a crowd after a growth is not compared with the CPU palette
 - Evidence: `passes/webgpuskin.py:346-366` with `character/population.py:324`, `crowd.py:423, 583`. Inside one `skeleton_batch`, crowd A records compute writes to the palette buffer, then crowd B's `reserve` calls `_grow`, which makes a new buffer and submits its own copy frame (old to new) at once. The batch frame is submitted later, so the copy runs before A's compute. A's figures read last frame's pose from the new buffer; a range reserved in this update reads zeros for a frame. `_grow` submits with the default `counted=True`.
 - Fix: `_grow` flushes the open batch (`_OPEN.get(device)`) before it copies, or every crowd reserves before any dispatch. Submit the copy uncounted.
 - Test: two crowds whose second reservation crosses `INITIAL_JOINTS`; read A's range from the new buffer and compare with the CPU palette.
