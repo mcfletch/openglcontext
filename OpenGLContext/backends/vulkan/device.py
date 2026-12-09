@@ -175,6 +175,8 @@ class VulkanDevice(Device):
         self.audit: Optional[auditing.DeviceAudit] = None
         self._programs: dict[ProgramDescription, _VulkanProgram] = {}
         self._descriptor_pools: list[Any] = []
+        #: The positions in :attr:`_descriptor_pools` of the pools that refused the last set asked of them, until a set of theirs is freed.
+        self._full_pools: set[int] = set()
         self._set_layouts: dict[tuple[BindingLayout, ...], Any] = {}
         self.texture_table_size = _texture_table_size(physical, limits)
         #: The most records one multi-draw command takes.
@@ -419,6 +421,7 @@ class VulkanDevice(Device):
         for pool in self._descriptor_pools:
             vk.vkDestroyDescriptorPool(self.handle, pool)
         self._descriptor_pools = []
+        self._full_pools.clear()
         for layout in self._set_layouts.values():
             vk.vkDestroyDescriptorSetLayout(self.handle, layout)
         self._set_layouts.clear()
@@ -780,11 +783,13 @@ class VulkanDevice(Device):
 
     def descriptor_set(self, layout: Any, owner: object) -> Any:
         """A descriptor set of ``layout``, freed with ``owner``."""
-        for pool in reversed(self._descriptor_pools):
-            try:
-                return self._descriptor_set(pool, layout, owner)
-            except (vk.VkErrorOutOfPoolMemory, vk.VkErrorFragmentedPool):
+        for position in range(len(self._descriptor_pools) - 1, -1, -1):
+            if position in self._full_pools:
                 continue
+            try:
+                return self._descriptor_set(position, layout, owner)
+            except (vk.VkErrorOutOfPoolMemory, vk.VkErrorFragmentedPool):
+                self._full_pools.add(position)
         kinds = set(formats.BINDINGS.values()) | {
             vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC,
             vk.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}
@@ -798,15 +803,17 @@ class VulkanDevice(Device):
                                                    if kind == vk.VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE else 0))
                 for kind in types]))
         self._descriptor_pools.append(pool)
-        return self._descriptor_set(pool, layout, owner)
+        return self._descriptor_set(len(self._descriptor_pools) - 1, layout, owner)
 
-    def _descriptor_set(self, pool: Any, layout: Any, owner: object) -> Any:
+    def _descriptor_set(self, position: int, layout: Any, owner: object) -> Any:
+        pool = self._descriptor_pools[position]
         [made] = vk.vkAllocateDescriptorSets(self.handle, vk.VkDescriptorSetAllocateInfo(
             descriptorPool=pool, pSetLayouts=[layout]))
-        handle = self.handle
+        handle, full = self.handle, self._full_pools
 
         def free() -> None:
             vk.vkFreeDescriptorSets(handle, pool, 1, [made])
+            full.discard(position)
 
         self.own(owner, free)
         return made

@@ -984,6 +984,19 @@ class TestTextureTables:
         assert tuple(device.read_texture(color)[4, 4]) == (255, 0, 0, 255)
         assert device.update_texture_table(changed, 0, {0: red}) is changed
 
+    def test_a_pool_that_is_full_is_not_asked_again_until_a_set_of_its_is_freed(self, device, monkeypatch):
+        pipeline = pipeline_of(device, PICKED, table_groups(4))
+        held = [tint(device, pipeline) for _ in range(600)]
+        asked = []
+        real = device._descriptor_set
+        monkeypatch.setattr(device, '_descriptor_set', lambda position, *rest: asked.append(position) or real(position, *rest))
+        more = [tint(device, pipeline) for _ in range(40)]
+        assert len(more) == 40 and len(asked) <= 40 + len(device._descriptor_pools)
+        del held, more
+        gc.collect()
+        device.wait_idle()
+        assert not device._full_pools
+
     def test_a_table_given_more_than_its_slot_holds(self, device):
         pipeline = pipeline_of(device, PICKED, table_groups(4))
         textures = (solid(device, (255, 0, 0, 255)),) * 5
