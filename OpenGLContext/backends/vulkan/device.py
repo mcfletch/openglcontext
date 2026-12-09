@@ -43,6 +43,7 @@ from OpenGL.vk import debug
 from OpenGLContext import renderoptions
 from OpenGLContext.backends.vulkan import formats, shaders
 from OpenGLContext.backends.vulkan import audit as auditing
+from OpenGLContext.backends.vulkan import quirks as driver_quirks
 from OpenGLContext.backends.vulkan.audit import ints_of as ints_of_native
 from OpenGLContext.backends.vulkan.acceleration import VulkanRayScene, scratch_alignment
 from OpenGLContext.backends.vulkan.memory import Allocation, MemoryPool
@@ -209,6 +210,10 @@ class VulkanDevice(Device):
         self.timestamps = families[self.family].timestampValidBits > 0
         #: How many of the 64 bits of a timestamp the queue writes; :func:`timestamp_ticks` reads two of them.
         self.timestamp_bits = int(families[self.family].timestampValidBits)
+        #: The names of the rows of :data:`~OpenGLContext.backends.vulkan.quirks.QUIRKS` that hold for this driver, as ``OPENGLCONTEXT_VULKAN_QUIRKS`` leaves them.
+        self.quirks = self._driver_quirks(physical, properties)
+        #: The colour image a pass with no colour attachment is given where the device has :data:`~OpenGLContext.backends.vulkan.quirks.COLOUR_AFTER_COLOURLESS`.
+        self._dummy_colour: Optional[VulkanTexture] = None
         self.timestamp_period = float(limits.timestampPeriod)
         self.command_pool = vk.vkCreateCommandPool(self.handle, vk.VkCommandPoolCreateInfo(
             queueFamilyIndex=self.family, flags=vk.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT))
@@ -294,6 +299,26 @@ class VulkanDevice(Device):
                 messenger.close()
             vk.vkDestroyInstance(instance)
             raise
+
+    def _driver_quirks(self, physical: Any, properties: Any) -> frozenset[str]:
+        """The quirks of the driver ``physical`` runs on, and of ``OPENGLCONTEXT_VULKAN_QUIRKS``, logged as they are found."""
+        driver = vk.VkPhysicalDeviceDriverProperties()
+        vk.vkGetPhysicalDeviceProperties2(physical, vk.VkPhysicalDeviceProperties2(pNext=driver))
+        identity = driver_quirks.Identity(int(driver.driverID), int(properties.driverVersion))
+        found = driver_quirks.override(driver_quirks.quirks_for(identity), renderoptions.env_text(driver_quirks.QUIRKS_VARIABLE))
+        for row in driver_quirks.QUIRKS:
+            if row.name in found:
+                log.info('%s: the %s quirk is on: %s', self.description, row.name, row.reason)
+        return found
+
+    def dummy_colour(self, width: int, height: int) -> VulkanTexture:
+        """The colour image of at least ``width`` by ``height`` that a pass with no colour attachment is given; the one kept is replaced by a larger one when it is outgrown."""
+        held = self._dummy_colour
+        wanted = (width, height)
+        extent = driver_quirks.grown_extent(None if held is None else (held.width, held.height), wanted)
+        if held is None or (held.width, held.height) != extent:
+            held = self._dummy_colour = self.create_texture(*extent, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
+        return held
 
     def _queue_family(self, physical: Any) -> int:
         wanted = vk.VK_QUEUE_GRAPHICS_BIT | vk.VK_QUEUE_COMPUTE_BIT
@@ -769,6 +794,7 @@ class VulkanDevice(Device):
                 offset=attribute.offset) for attribute in layout.attributes)
         depth = description.depth
         depth_format = description.depth_format
+        color_formats = description.color_formats
         blend = vk.VkPipelineColorBlendAttachmentState(colorWriteMask=0xF)
         if description.blend is not None:
             state = description.blend
@@ -780,8 +806,12 @@ class VulkanDevice(Device):
                 srcAlphaBlendFactor=formats.BLEND_FACTORS[state.alpha_source],
                 dstAlphaBlendFactor=formats.BLEND_FACTORS[state.alpha_destination],
                 alphaBlendOp=formats.BLEND_OPERATIONS[state.alpha_operation])
+        if driver_quirks.needs_dummy_colour(self.quirks, len(color_formats)):
+            # The pass this pipeline draws in has the dummy colour attachment (see ``render_pass``), which it names and does not write.
+            color_formats = (TextureFormat.RGBA8_UNORM,)
+            blend = vk.VkPipelineColorBlendAttachmentState(colorWriteMask=0)
         rendering = vk.VkPipelineRenderingCreateInfo(
-            pColorAttachmentFormats=[formats.TEXTURES[each] for each in description.color_formats],
+            pColorAttachmentFormats=[formats.TEXTURES[each] for each in color_formats],
             depthAttachmentFormat=formats.TEXTURES[depth_format] if depth_format is not None else 0,
             stencilAttachmentFormat=formats.TEXTURES[depth_format]
             if depth_format is not None and depth_format.has_stencil else 0)
@@ -803,7 +833,7 @@ class VulkanDevice(Device):
                 depthTestEnable=depth is not None, depthWriteEnable=depth is not None and depth.write,
                 depthCompareOp=formats.COMPARE[depth.compare] if depth is not None else vk.VK_COMPARE_OP_ALWAYS),
             pColorBlendState=vk.VkPipelineColorBlendStateCreateInfo(
-                pAttachments=[blend] * len(description.color_formats)),
+                pAttachments=[blend] * len(color_formats)),
             pDynamicState=vk.VkPipelineDynamicStateCreateInfo(
                 pDynamicStates=[vk.VK_DYNAMIC_STATE_VIEWPORT, vk.VK_DYNAMIC_STATE_SCISSOR]),
             layout=pipeline.layout)
@@ -2093,6 +2123,19 @@ class _VulkanFrame(Frame):
         drawn = vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
         attachments = []
         moves: list[tuple[VulkanTexture, int, int, Optional[int], Optional[int]]] = []
+        dummy: Optional[VulkanTexture] = None
+        if driver_quirks.needs_dummy_colour(device.quirks, len(colours)):
+            # A pass with no colour attachment is followed by a crash of the Intel Windows driver in the next colour-only pass; this one
+            # has a colour attachment that nothing loads, stores or writes (the pipelines of the pass name it with a write mask of 0).
+            dummy = device.dummy_colour(width, height)
+            moves.append((dummy, dummy.resting, drawn, 0, 0))
+            held = dummy.attachments.get(('dummy',))
+            if held is None:
+                held = dummy.attachments[('dummy',)] = vk.VkRenderingAttachmentInfo(
+                    imageView=dummy.view(vk.VK_IMAGE_VIEW_TYPE_2D, 0, 1, 0, 1), imageLayout=drawn,
+                    loadOp=vk.VK_ATTACHMENT_LOAD_OP_DONT_CARE, storeOp=vk.VK_ATTACHMENT_STORE_OP_DONT_CARE)
+            attachments.append(held)
+            self.kept[dummy] = None
         for texture, layer, level, value in colours:
             texture.check_layer(level, layer)
             moves.append((texture, texture.resting, drawn, level, layer))
@@ -2133,7 +2176,7 @@ class _VulkanFrame(Frame):
                 info.pStencilAttachment = attached
             self.kept[depth] = None
         if device.audit is not None:
-            device.audit.uses_resources(commands, [each[0] for each in colours] + ([depth] if depth is not None else []))
+            device.audit.uses_resources(commands, [each[0] for each in colours] + ([depth] if depth is not None else []) + ([dummy] if dummy is not None else []))
         # Every earlier write is visible, and the attachments are in the layouts they are drawn in, with one call.
         device.transitions(commands, moves, memory=True)
         encoder = _VulkanRenderEncoder(self)
@@ -2149,6 +2192,8 @@ class _VulkanFrame(Frame):
                 self.kept[texture] = None
             if deep is not None:
                 back.append((deep[0], deep[1], deep[0].resting, 0, depth_layer))
+            if dummy is not None:
+                back.append((dummy, drawn, dummy.resting, 0, 0))
             device.transitions(commands, back)
 
 

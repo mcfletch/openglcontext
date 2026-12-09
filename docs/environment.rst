@@ -103,6 +103,10 @@ Choosing the renderer
      - a GPU before a CPU rasteriser
      - The device an ``api='vulkan'`` context draws on. With it unset,
        ``LIBGL_ALWAYS_SOFTWARE`` selects software. See :doc:`vulkan`.
+   * - ``OPENGLCONTEXT_VULKAN_QUIRKS``
+     - names of driver workarounds, joined by ``,``; ``-name`` forces one off
+     - the rows of the quirk table that hold for the driver
+     - Forces a Vulkan driver workaround on or off. See :ref:`vulkan-empty-depth-pass`.
    * - ``OPENGLCONTEXT_VULKAN_VALIDATION``
      - ``1`` or ``0``
      - ``0``
