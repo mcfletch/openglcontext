@@ -129,12 +129,23 @@ class MotionBuffers:
         self._table.write(data)
 
     def write_instances(self, spans: Sequence[tuple[int, bytes]]) -> None:
-        """Write each ``(first instance, matrices)`` span of :func:`instance_bytes` at its place in the table, which is large enough for the last."""
+        """Write each ``(first instance, matrices)`` span of :func:`instance_bytes` at its place in the table, which is large enough for the last.
+
+        A span that starts where the one before it ends is written with it: a write is a staged copy.
+        """
         if not spans:
             return
         self._instances = self._grown(self._instances, max(first * MATRIX_BYTES + len(data) for first, data in spans))
-        for first, data in spans:
-            self._instances.write(data, first * MATRIX_BYTES)
+        at, joined = spans[0][0], [spans[0][1]]
+        end = at * MATRIX_BYTES + len(spans[0][1])
+        for first, data in spans[1:]:
+            if first * MATRIX_BYTES == end:
+                joined.append(data)
+            else:
+                self._instances.write(b''.join(joined) if len(joined) > 1 else joined[0], at * MATRIX_BYTES)
+                at, joined = first, [data]
+            end = first * MATRIX_BYTES + len(data)
+        self._instances.write(b''.join(joined) if len(joined) > 1 else joined[0], at * MATRIX_BYTES)
 
     def prepare(self, frame: Frame, palette: Any) -> None:
         """Make the previous palette hold the joints of the figures about to be drawn: copy ``palette`` where the copy held is not of these ranges."""
