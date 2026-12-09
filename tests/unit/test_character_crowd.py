@@ -11,7 +11,7 @@ import pytest
 
 import pygltflib
 
-from OpenGLContext.character.crowd import Crowd
+from OpenGLContext.character.crowd import Crowd, Member
 from OpenGLContext.character.model import CharacterModel
 from OpenGLContext.loaders.gltf import load_gltf, parse_gltf
 from tests.unit._character_assets import character_glb, skinned_bar_glb
@@ -272,3 +272,55 @@ class TestTheSkeletonComputedOnTheGPU:
         layout._any_baked = False  # noqa: SLF001 the rig's own flag
         crowd._compute_skeleton()  # noqa: SLF001 the call under test
         assert len(made) == 1
+
+
+class TestFiguresBlendedTogether:
+    """Figures doing different things are one blend on the device, and a crowd that cannot be blended so is not asked again for a while."""
+
+    @staticmethod
+    def figures(count):
+        from types import SimpleNamespace
+
+        def mixer(tracks):
+            layer = SimpleNamespace(tracks=[SimpleNamespace(weight=1.0) for _ in range(tracks)], weight=1.0, mask=None, additive=False,
+                                    _settle=lambda dt: None)
+            return SimpleNamespace(layers=[layer], writable_slots=lambda: [])
+
+        crowd = Crowd()
+        for number in range(count):
+            crowd.members.append(Member(mixer(1 + number % 2)))
+        return crowd
+
+    def test_figures_of_different_signatures_are_blended_in_one_call_where_the_device_can(self, monkeypatch):
+        crowd = self.figures(6)
+        blended, posed = [], []
+        monkeypatch.setattr(Crowd, '_blend_on_gpu', lambda self, group, read_joints=True: blended.append((len(group), read_joints)) or True)
+        monkeypatch.setattr(Crowd, '_pose_group', lambda self, group: posed.append(len(group)))
+        assert crowd.update(0.0, bounds=False) == 6
+        assert blended == [(6, False)] and not posed and crowd.groups == 1
+
+    def test_a_refreshed_bounds_pose_is_made_set_by_set(self, monkeypatch):
+        crowd = self.figures(6)
+        posed = []
+        monkeypatch.setattr(Crowd, '_blend_on_gpu', lambda self, group, read_joints=True: pytest.fail('blended together'))
+        monkeypatch.setattr(Crowd, '_pose_group', lambda self, group: posed.append(len(group)))
+        crowd.update(0.0, bounds=True)
+        assert sorted(posed) == [3, 3] and crowd.groups == 2
+
+    def test_a_crowd_the_device_could_not_blend_together_is_posed_set_by_set_and_asked_again_after_a_pause(self, monkeypatch):
+        crowd = self.figures(6)
+        asked, posed = [], []
+        monkeypatch.setattr(Crowd, '_blend_on_gpu', lambda self, group, read_joints=True: asked.append(len(group)) or False)
+        monkeypatch.setattr(Crowd, '_pose_group', lambda self, group: posed.append(len(group)))
+        for _ in range(Crowd.TOGETHER_PAUSE + 2):
+            crowd.update(0.0, bounds=False)
+        assert asked == [6, 6] and len(posed) == 2 * (Crowd.TOGETHER_PAUSE + 2)
+
+    def test_a_figure_whose_joints_are_read_keeps_the_sets_apart(self, monkeypatch):
+        crowd = self.figures(4)
+        crowd.members[0].mixer.writable_slots = lambda: [3]
+        posed = []
+        monkeypatch.setattr(Crowd, '_blend_on_gpu', lambda self, group, read_joints=True: pytest.fail('blended together'))
+        monkeypatch.setattr(Crowd, '_pose_group', lambda self, group: posed.append(len(group)))
+        crowd.update(0.0, bounds=False)
+        assert sorted(posed) == [2, 2]

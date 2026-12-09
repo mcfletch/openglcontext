@@ -135,7 +135,7 @@ class TestComposingSkeletonsOnTheDevice:
 
 
 class TestBlendingClipsOnTheDevice:
-    def drive(self, tmp_path, tracks=2, interpolation='LINEAR', equipped=0, masked=0, figures=5):
+    def drive(self, tmp_path, tracks=2, interpolation='LINEAR', equipped=0, masked=0, figures=5, alternate=False, blends=None):
         models = models_of(crowd_character_glb(joints=57, vertices=256, clips=6, interpolation=interpolation),
                            tmp_path, figures)
         crowd = Crowd()
@@ -148,7 +148,7 @@ class TestBlendingClipsOnTheDevice:
                 model.mixer.layers[0].tracks[-1].weight = 0.65 - 0.1 * index
             for position, track in enumerate(model.mixer.layers[0].tracks):
                 track.time = 0.13 * index + 0.07 * position
-            if masked:
+            if masked and (index % 2 or not alternate):
                 upper = frozenset(range(masked, model.mixer.rig.n))
                 layer = model.mixer.layer('upper', mask=upper, weight=0.8 if index % 2 else 1.0)
                 layer.play(names[(index + 2) % len(names)])
@@ -163,6 +163,11 @@ class TestBlendingClipsOnTheDevice:
                 drawn_image(context)
             skeleton = crowd._skeleton  # noqa: SLF001 Crowd offers no public view of its compute skeleton
             assert skeleton is not None and skeleton.clip_index, 'the crowd did not blend on the device'
+            if blends is not None:
+                held = skeleton.blend
+                skeleton.blend = lambda *given: blends.append(len(given[2])) or held(*given)
+                crowd.update(0.0, mode=context, bounds=False)
+                skeleton.blend = held
             joints = skeleton.joints_per_figure
             pose_size = len(models) * joints * 3 * 16
             raw = read(context.windowsystem.device, skeleton._tables['pose'].buffer, pose_size)  # noqa: SLF001 the compute skeleton offers no public view of its pose buffer
@@ -200,6 +205,13 @@ class TestBlendingClipsOnTheDevice:
     @pytest.mark.parametrize('tracks', [1, 2])
     def test_a_layer_masked_to_part_of_the_body_matches_too(self, tracks, tmp_path):
         models, read = self.drive(tmp_path, tracks, masked=30)
+        for name, value in self.worst(models, read).items():
+            assert value < 1e-5, name
+
+    def test_figures_doing_different_things_are_blended_in_one_pass_and_match_the_numpy_pose(self, tmp_path):
+        blends = []
+        models, read = self.drive(tmp_path, 2, masked=30, alternate=True, figures=6, blends=blends)
+        assert blends == [6], 'one blend for the six figures, whatever each is playing'
         for name, value in self.worst(models, read).items():
             assert value < 1e-5, name
 
