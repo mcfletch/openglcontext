@@ -2742,7 +2742,7 @@ class WebGPUPass:
         ) + projector_scopes)
         sky = self.environment(context, shown.document, bool(lamps), model_view, walked)
         self._environment_scope = self.environment_scopes(walked)
-        glow = renderoptions.flag(context, 'bloom', renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False))
+        glow = renderoptions.flag(context, 'bloom', renderoptions.env_flag_once('OPENGLCONTEXT_BLOOM', False))
         main, self._main_part = self._main_part, False
         fog = webgpuscene.fog_parameters(binding.current_path([p for _n, p in walked.fogs]))
         fill = None if part is None or not (part.layer is None or part.layer.bottom) else part.view.style.clear_colour()
@@ -3387,7 +3387,7 @@ class WebGPUPass:
 
         The frame rate may add a second cascade; the GL pass adds a third and a fourth where the device says it has the memory, which a WebGPU device does not say.
         """
-        pinned = int(renderoptions.number(context, 'shadowCascades', renderoptions.env_number('OPENGLCONTEXT_SHADOW_CASCADES', 0, integer=True)))
+        pinned = int(renderoptions.number(context, 'shadowCascades', renderoptions.env_number_once('OPENGLCONTEXT_SHADOW_CASCADES', 0, integer=True)))
         if pinned:
             return max(1, min(pinned, webgpushadow.MAX_CASCADES))
         counter = getattr(context, 'frameCounter', None)
@@ -3548,9 +3548,9 @@ class WebGPUPass:
                 mode = ibl.scene_mode('analytic', None, document)
         self._lit_by = probe
         intensity = float(renderoptions.number(
-            context, 'iblIntensity', renderoptions.env_number('OPENGLCONTEXT_IBL_INTENSITY', 1.0)))
+            context, 'iblIntensity', renderoptions.env_number_once('OPENGLCONTEXT_IBL_INTENSITY', 1.0)))
         studio = float(renderoptions.number(
-            context, 'iblStudioFill', renderoptions.env_number('OPENGLCONTEXT_IBL_STUDIO_FILL', ibl.STUDIO_FILL)))
+            context, 'iblStudioFill', renderoptions.env_number_once('OPENGLCONTEXT_IBL_STUDIO_FILL', ibl.STUDIO_FILL)))
         return ((ibl.MODE_CODE[mode], intensity, ibl.fill_scale(mode, probe, scene_lit, studio),
                  0.0 if probe is None else probe.max_lod),
                 np.linalg.inv(camera))
@@ -5000,7 +5000,7 @@ class WebGPUPass:
 
     def instancing_enabled(self) -> bool:
         """Whether shapes that draw alike are collapsed: the definition's ``instancing``, else ``OPENGLCONTEXT_INSTANCING``."""
-        return renderoptions.flag(self.context, 'instancing', renderoptions.env_flag('OPENGLCONTEXT_INSTANCING', True))
+        return renderoptions.flag(self.context, 'instancing', renderoptions.env_flag_once('OPENGLCONTEXT_INSTANCING', True))
 
     @staticmethod
     def instance_minimum() -> int:
