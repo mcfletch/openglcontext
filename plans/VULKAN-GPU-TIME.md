@@ -122,7 +122,9 @@ the run it is compared with (`scaled.py`: the passes the change does not touch, 
 The filters of the reflections, the occlusion and the bounce light read the depth, the normal and the surface class of the G-buffer for each of 9 to 49
 neighbours and worked the position out for each.  One pass now writes what they weigh by as two half-size textures (`RayGuide`), and each neighbour
 is a texel of them.  Hero path, GI off, ms a frame: the reflections' filter 1.03 to 0.49, the occlusion's 0.80 to 0.17, the guides 0.05, the
-frame 21.8 to 20.6 (two pairs: -1.23 and -1.18).  The guide for the upsample of the reflections' and the occlusion's corrections (the flat normal of each
+frame 21.8 to 20.6 (two pairs: -1.23 and -1.18).  Settled stills of the hero path at 6 s (300 frames, 960 by 540 drawn into 1920 by 1080) differ from the tree before by a mean of 0.67 and 1.24 levels
+(mean level 84.5 and 84.6), and two stills of the tree before by 1.19 (mean level 84.5 and 84.1): the difference is the grain of the rays.
+The guide for the upsample of the reflections' and the occlusion's corrections (the flat normal of each
 texel in place of the five depth reads of `upsample_weight`) was tried: those two passes took 0.27 and 0.22 ms with and without it, and it was left out.
 
 The guides of the frame before are kept.  The filters of the occlusion and the bounce light take the frame before only where the distance in front of the
@@ -151,7 +153,21 @@ The figures are the hero path (GI off) or the garden's walk (GI on), the pass in
 | the walk over every light of a hit cut by each light's reach | reflection trace | 3.48 | 3.38 | none; 0.1 ms, left out |
 | no shading of a reflection's hit | reflection trace | 3.87 | 2.30 | the traversal and the hit's vertices are 2.3 ms of it, the shading 1.6 |
 | reflections traced at half the pixels a frame (checkerboard) | reflection trace | 3.87 | 2.90 | the filter takes half the rays: 1.0 ms, grain on rough surfaces; not made |
-| no shadow ray from a bounce ray's hit | bounce trace | 5.97 | 3.87 | the sun's visibility at the hit is a third of the bounce trace |
+| no shadow ray from a bounce ray's hit | bounce trace | 6.73 | 4.37 | the picture without the hits' shadows is not the picture; the rays that find whether the sun reaches a hit are a third of the bounce trace (2 pairs: -2.1 and -2.4 ms) |
 | the irradiance cache updated at half its texels a frame | cache | 1.21 | 0.84 | the light follows a change at half the rate; not made |
+| `RAY_FLAG_FORCE_OPAQUE` on the bounce, occlusion and sampled-shadow rays, which meet only thinned copies | bounce trace | 9.00 | 8.76 | none; 0.2 ms is within the noise of the run; not made |
+| the hero's reflection resolve and the occlusion's with the guides | resolves | 1.8 | 0.65 | the same picture to the filters' tolerance (see above) |
 | a quarter of the shadow mask's tiles traced a frame | shadow mask | 4.25 | 2.33 | what the most a reuse of the sun's mask over frames can save; the canopy's leaves move every frame, and a mask is stale where they do |
 
+
+### The shadow mask with the copies of the masked meshes (`OPENGLCONTEXT_RAY_ALPHA=coarse`)
+
+The garden's shadow mask (the sun's rays through the canopy, 1920 by 1080, each ray offered up to 6 leaf cards) takes 4.0 and 5.0 ms in two pairs of
+runs and 1.5 and 2.1 ms where its rays meet the thinned copies of the masked meshes, which are whole opaque cards and are not offered one at a time:
+-2.5 and -2.9 ms of the walk's 24 to 28.  The picture is the shadow of the whole card in place of the shadow of its leaf, and a settled still of the
+walk (`garden_walk` at 6 s, 500 frames) differs from the exact one by a mean of 8.8 levels, 14% of the pixels by more than 8, against 0.17 levels and 0.3% for two
+exact stills (mean level 94.9 and 94.4).  The mode is a rung of the ladder and not the default.
+
+A reuse of the mask over frames (a quarter of the mask's 8 by 8 tiles traced each frame, the rest left lit) takes the pass from 4.25 to 2.33 ms at
+most, and the canopy that costs most is the part that moves every frame: a shadow of a leaf is stale where the leaf has moved, and the
+tiles under the canopy are the ones whose rays cost most.  Not made.
