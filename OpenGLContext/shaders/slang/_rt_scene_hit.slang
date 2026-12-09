@@ -38,11 +38,32 @@ struct RayView {
 #include "_ray_shadow.slang"
 
 // The rays' masks (webgpurays.CASTS, SEEN), and the masks the shadow rays of a hit and the rays that find it are traced with: a module whose rays are
-// samples of an estimate sets them to THINNED_CASTS and THINNED_SEEN (_ray_alpha.slang).
+// samples of an estimate uses THINNED_CASTS and THINNED_SEEN (_ray_alpha.slang).
 static const uint CASTS = 1u;
 static const uint SEEN = 2u;
-static uint hit_casts = CASTS;
-static uint hit_seen = SEEN;
+
+// What the shading of a hit depends on besides the hit: the pixel whose ray this is, which the choice among the hit's lights is made for, the masks
+// the shadow rays of the hit and the rays that find it are traced with, how much of the environment's light reaches the surface, which a caller
+// that knows the surface to be enclosed lowers, and the share of its emission that is counted as the light it gives (0 where lamps give it, since
+// they light what is near it directly).
+struct HitContext {
+    uint2 pixel;
+    uint casts;
+    uint seen;
+    float ambient_share;
+    float emitted_share;
+};
+
+// The context of a ray of `pixel` that meets the placements every ray meets, with the whole environment and emission counted.
+HitContext hit_context(uint2 pixel) {
+    HitContext context;
+    context.pixel = pixel;
+    context.casts = CASTS;
+    context.seen = SEEN;
+    context.ambient_share = 1.0;
+    context.emitted_share = 1.0;
+    return context;
+}
 
 // What a ray met, in the world.
 struct Hit {
@@ -79,17 +100,22 @@ float3 linear_texel(float3 texel) {
     return frame.display.z > 0.5 ? srgb_to_linear(texel) : texel;
 }
 
-// Whether nothing that casts a shadow is between `origin` and a light `distance` away along `toward`, in the world.
-bool lit_from(float3 origin, float3 toward, float distance) {
+// Whether nothing that casts a shadow, of the placements `casts` selects, is between `origin` and a light `distance` away along `toward`, in the world.
+bool lit_from(float3 origin, float3 toward, float distance, uint casts) {
     RayDesc ray;
     ray.Origin = origin;
     ray.Direction = toward;
     ray.TMin = 0.0;
     ray.TMax = max(distance, 0.0);
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | ALPHA_RAY_FLAGS> query;
-    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, hit_casts, ray);
+    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, casts, ray);
     proceed_masked(query);
     return query.CommittedStatus() == COMMITTED_NOTHING;
+}
+
+// The same for the shadow rays that every ray meets.
+bool lit_from(float3 origin, float3 toward, float distance) {
+    return lit_from(origin, toward, distance, CASTS);
 }
 
 // A surface point a hit's lights are summed over.
@@ -106,6 +132,9 @@ struct LitPoint {
     uint scope;
     // the share of the light on the far side of the surface that passes through it, in each colour channel (diffuse transmission)
     float3 transmit;
+    // the pixel whose ray this is and the mask the shadow rays of the point are traced with (HitContext)
+    uint2 pixel;
+    uint casts;
 };
 
 // A hit with at most this many lights is lit by all of them; one with more by a selection of them (sampled_light_terms).
@@ -135,7 +164,7 @@ float3 light_term(Light light, uint index, LitPoint p) {
     // A sampled light lights a hit whole: its shadow is a ray more for each hit, and the shape of a reflected or bounced light's shadow does not show.
     if (own_ray) {
         float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - SOURCE_CLEARANCE * light.spot.w - 2.0 * ray_view.reach.x;
-        if (!lit_from(p.position + (through ? -p.n : p.n) * ray_view.reach.x, l, distance)) return float3(0.0);
+        if (!lit_from(p.position + (through ? -p.n : p.n) * ray_view.reach.x, l, distance, p.casts)) return float3(0.0);
     }
     if (through) return p.transmit * INV_PI * light.color.rgb * light.kind.y * attenuation * n_dot_l;
     float3 h = normalize(l + p.v);
@@ -159,7 +188,7 @@ float light_weight(Light light, uint index, LitPoint p, float3 n_eye) {
     return dot(light.color.rgb, float3(0.3, 0.59, 0.11)) * light.kind.y * attenuation * n_dot_l;
 }
 
-// The pixel whose ray this is, which the lights of a hit are chosen for.
+// The pixel of the water pass's thread, which `shade_hit` without a context takes for the pixel whose ray this is.
 static uint2 hit_pixel = uint2(0u, 0u);
 
 // A traced sample made fit to accumulate: one that is not a number is none, and one past what a half float of the frame's colour holds
@@ -172,21 +201,12 @@ float3 limited_sample(float3 radiance, float limit) {
     return radiance * min(1.0, limit / max(luminance, 1e-4));
 }
 
-// How much of the environment's light reaches the surface being shaded, which a caller that knows the surface to be enclosed lowers.
-static float ambient_share = 1.0;
-
-// The share of a surface's emission that `shade_hit` counts as the light it gives: 0 where lamps give it, since they light what is near it directly.
-static float emitted_share = 1.0;
-
-// What `shade_hit` leaves of the surface it shaded: its diffuse colour, which the light the surface receives from others multiplies.
-static float3 hit_diffuse = float3(0.0);
-
 // The point lit by the strongest SELECT_TOP of the `count` lights and SELECT_PICKS chosen among the rest by their weights, each standing for its
 // share of the rest (_light_select.slang): where the lights that matter are few the sum is the lights' own, and where they are many it is
 // a sample of them whose error the filter and the frames average out.
 float3 sampled_light_terms(uint count, LitPoint p) {
     float3 n_eye = normalize(mul(ray_view.world_to_eye, float4(p.n, 0.0)).xyz);
-    LightSelection selection = begin_selection(hit_pixel, ray_view.casting.y);
+    LightSelection selection = begin_selection(p.pixel, ray_view.casting.y);
     for (uint i = 0u; i < count; i++) offer_to_selection(selection, i, light_weight(light_list[frame.light_info.x + i], i, p, n_eye));
     // The chosen lights stand for the rest, which is a small part of the light where a few lights dominate: a chosen light is then lit with
     // the chance that the rest is of the whole and its share is raised to match, so that the expected light is the same.
@@ -205,9 +225,11 @@ float3 sampled_light_terms(uint count, LitPoint p) {
     return sum;
 }
 
-// The light the surface met at `position` sends back along `-direction`, a world ray whose footprint is `width` wide there.
-float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
+// The light the surface met at `position` sends back along `-direction`, a world ray whose footprint is `width` wide there.  `diffuse` is left as the
+// surface's diffuse colour, which the light the surface receives from others multiplies, and none for a surface that is unlit.
+float3 shade_hit(Hit hit, float3 position, float3 direction, float width, HitContext context, out float3 diffuse) {
     HitRecord record = hit.record;
+    diffuse = float3(0.0);
     bool document = frame.ambient.w > 0.5;
     float exposure = frame.display.x;
     float3 albedo = record.base.rgb;
@@ -236,28 +258,36 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
     }
     float3 v = -direction;
     float n_dot_v = max(dot(n, v), 1e-4);
-    hit_diffuse = albedo * (1.0 - metallic);
+    diffuse = albedo * (1.0 - metallic);
     float3 f0 = lerp(float3(0.04), albedo, metallic);
     float2 table = env_brdf_approx(n_dot_v, roughness);
     // The environment as the surface's own draw reads it: its zones, and whether the environment light reaches it.
     environment_scoped_out = record.surface.w > 0.5;
     zone_slot = record.geometry.z;
     if (zone_slot > 0u) zone_shares(position, frame.ibl.x > 1.5);
-    float3 colour = emitted * emitted_share + ambient_share * (env_irradiance(n) * albedo * (1.0 - metallic)
+    float3 colour = emitted * context.emitted_share + context.ambient_share * (env_irradiance(n) * albedo * (1.0 - metallic)
                     + env_radiance(reflect(direction, n), roughness) * lerp(frame.ibl.z, 1.0, metallic) * (f0 * table.x + float3(table.y)));
 
     // The frame's lights are in eye space, so the surface is taken there to be lit.
     float3 eye = mul(ray_view.world_to_eye, float4(position, 1.0)).xyz;
     uint passes = record.maps.w;
     float3 transmit = float3(float((passes >> 16u) & 255u), float((passes >> 8u) & 255u), float(passes & 255u)) * (float(passes >> 24u) / (255.0 * 255.0));
-    LitPoint lit = { position, eye, n, v, albedo, f0, metallic, roughness, n_dot_v, record.geometry.w, transmit };
+    LitPoint lit = { position, eye, n, v, albedo, f0, metallic, roughness, n_dot_v, record.geometry.w, transmit, context.pixel, context.casts };
     uint count = uint(frame.display.w + 0.5);
     if (count <= EXACT_LIGHTS) {
         for (uint i = 0u; i < count; i++) colour = colour + light_term(light_list[frame.light_info.x + i], i, lit);
     } else {
         colour = colour + sampled_light_terms(count, lit);
     }
+    // The next surface to be shaded sets its own zones, and the pixel's environment is read as no zone's.
+    clear_zone();
     return colour * exposure;
+}
+
+// The same for a ray of the pixel `hit_pixel`, which every ray meets the placements of and which counts all the environment and the emission.
+float3 shade_hit(Hit hit, float3 position, float3 direction, float width) {
+    float3 diffuse;
+    return shade_hit(hit, position, direction, width, hit_context(hit_pixel), diffuse);
 }
 
 // The colour the frame before gave the world point `position`, where that point was on the screen and is what was there.

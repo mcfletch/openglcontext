@@ -170,6 +170,9 @@ struct GiPoint {
     float3 n;
     float3 diffuse;
     uint scope;
+    // the pixel whose ray this is and the mask the shadow rays of the point are traced with (HitContext)
+    uint2 pixel;
+    uint casts;
 };
 
 // What light `index` gives the point's diffuse surface, with a ray toward it where it casts.
@@ -184,7 +187,7 @@ float3 gi_light_term(Light light, uint index, GiPoint p) {
     bool own_ray = index < 32u && (ray_view.casting.x & (1u << index)) != 0u;
     if (own_ray || light.spot.z > 0.5) {
         float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - SOURCE_CLEARANCE * light.spot.w - 2.0 * ray_view.reach.x;
-        if (!lit_from(p.position + p.n * ray_view.reach.x, l, distance)) return float3(0.0);
+        if (!lit_from(p.position + p.n * ray_view.reach.x, l, distance, p.casts)) return float3(0.0);
     }
     return p.diffuse * INV_PI * light.color.rgb * light.kind.y * attenuation * n_dot_l;
 }
@@ -235,7 +238,7 @@ float3 gi_light_terms(uint count, GiPoint p) {
         total += weights[entry];
     }
     if (total <= 0.0) return sum;
-    float start = sample_noise(hit_pixel, ray_view.casting.y, 0u).x;
+    float start = sample_noise(p.pixel, ray_view.casting.y, 0u).x;
     float step = total / float(GI_LIGHT_SAMPLES);
     float run = 0.0;
     uint placed = 0u;
@@ -252,15 +255,15 @@ float3 gi_light_terms(uint count, GiPoint p) {
     return sum;
 }
 
-// The light the surface met at `position` sends back: its emission, which `emitted_share` counts, and what the frame's lights give its
-// diffuse colour, which `hit_diffuse` is left as.  The light it receives from the surfaces about it is the cache's.
-float3 gi_shade_hit(Hit hit, float3 position, float width) {
+// The light the surface met at `position` sends back: its emission, which the context's `emitted_share` counts, and what the frame's lights give its
+// diffuse colour, which `diffuse` is left as.  The light it receives from the surfaces about it is the cache's.
+float3 gi_shade_hit(Hit hit, float3 position, float width, HitContext context, out float3 diffuse) {
     HitRecord record = hit.record;
     float exposure = frame.display.x;
     float3 albedo = record.base.rgb;
     if (record.maps.x != 0u) albedo = albedo * linear_texel(map_texel(hit, 0u, width).rgb);
     if (record.surface.z > 0.5) albedo = albedo * hit.colour.rgb;
-    hit_diffuse = float3(0.0);
+    diffuse = float3(0.0);
     if (record.surface.y > 0.5) return frame.ambient.w > 0.5 ? albedo * exposure : albedo;
     float metallic = record.emissive.w;
     if (record.maps.y != 0u) metallic = metallic * map_texel(hit, 1u, width).b;
@@ -272,18 +275,18 @@ float3 gi_shade_hit(Hit hit, float3 position, float width) {
         albedo = wet.albedo;
         n = wet.normal;
     }
-    hit_diffuse = albedo * (1.0 - metallic);
-    GiPoint point = { position, mul(ray_view.world_to_eye, float4(position, 1.0)).xyz, n, hit_diffuse, record.geometry.w };
-    return emitted * emitted_share * exposure + gi_light_terms(uint(frame.display.w + 0.5), point) * exposure;
+    diffuse = albedo * (1.0 - metallic);
+    GiPoint point = { position, mul(ray_view.world_to_eye, float4(position, 1.0)).xyz, n, diffuse, record.geometry.w, context.pixel, context.casts };
+    return emitted * context.emitted_share * exposure + gi_light_terms(uint(frame.display.w + 0.5), point) * exposure;
 }
 
-// The light that arrives along the world ray from `origin` along `direction`, the light of what it meets: the colour the frame before
+// The light that arrives along the world ray of `pixel` from `origin` along `direction`, the light of what it meets: the colour the frame before
 // gave it where `use_history` and it was on the screen, else what it is shaded as here (its emission, the frame's lights with a ray
 // toward each that casts, and the light the cache holds for what it receives from the surfaces about it).  `escaped` says the ray met
 // nothing within the range, and the light is then none: the sky's is `sky_radiance`.  The footprint a hit's textures are read at is
 // `width_base` and `width_slope` a metre of the ray.  `distance` is how far the ray went and `from_back` whether it met the back of a
 // surface first.
-float3 radiance_along(float3 origin, float3 direction, float width_base, float width_slope, bool use_history, out float distance,
+float3 radiance_along(uint2 pixel, float3 origin, float3 direction, float width_base, float width_slope, bool use_history, out float distance,
                       out bool from_back, out bool escaped) {
     distance = ssr.params.w;
     from_back = false;
@@ -294,9 +297,11 @@ float3 radiance_along(float3 origin, float3 direction, float width_base, float w
     ray.TMin = 0.0;
     ray.TMax = ssr.params.w;
     RayQuery<ALPHA_RAY_FLAGS> query;
-    hit_seen = THINNED_SEEN;
-    hit_casts = THINNED_CASTS;
-    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, hit_seen, ray);
+    // The rays are samples of an estimate that the cache and the frames average: they meet the thinned copies of the masked meshes.
+    HitContext context = hit_context(pixel);
+    context.seen = THINNED_SEEN;
+    context.casts = THINNED_CASTS;
+    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, context.seen, ray);
     proceed_masked(query, ALPHA_BUDGET_SECONDARY);
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return float3(0.0);
     escaped = false;
@@ -311,10 +316,11 @@ float3 radiance_along(float3 origin, float3 direction, float width_base, float w
     if (use_history && counted && drawn_before(position, colour)) return colour;
     Hit hit = build_hit(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
                         query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), direction);
-    emitted_share = counted ? 1.0 : 0.0;
-    float3 direct = gi_shade_hit(hit, position, width_base + distance * width_slope);
+    context.emitted_share = counted ? 1.0 : 0.0;
+    float3 diffuse;
+    float3 direct = gi_shade_hit(hit, position, width_base + distance * width_slope, context, diffuse);
     // The probes are read a little off the surface, as a surface is lit a little off its own.
-    return direct + hit_diffuse * cache_irradiance(position + hit.normal * (0.3 * gi_view.params.z), hit.normal).rgb;
+    return direct + diffuse * cache_irradiance(position + hit.normal * (0.3 * gi_view.params.z), hit.normal).rgb;
 }
 
 // The radiance the environment sends along the world `direction`, in the units of the lit colour: the diffuse light of a surface is its
@@ -377,7 +383,7 @@ float2 hash_square(uint2 pixel, uint seed, uint salt) {
 // ray cosine-weighted about the hit's normal, the reference the cache and the screen's light are measured against: it has no cache, no screen
 // march and no history.  The light after the last hit is not counted.  `escaped` says the first ray left the scene, and the light is then
 // none; the sky's light on a later segment is its radiance.
-float3 path_radiance(float3 origin, float3 direction, int bounces, float width_base, float width_slope, uint seed, out bool escaped) {
+float3 path_radiance(uint2 pixel, float3 origin, float3 direction, int bounces, float width_base, float width_slope, uint seed, out bool escaped) {
     float3 weight = float3(1.0);
     float3 sum = float3(0.0);
     float travelled = 0.0;
@@ -402,12 +408,14 @@ float3 path_radiance(float3 origin, float3 direction, int bounces, float width_b
         bool counted = gi_view.params.w <= 0.0 || max(glow.r, max(glow.g, glow.b)) < gi_view.params.w;
         Hit hit = build_hit(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
                             query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), direction);
-        ambient_share = 0.0;
-        emitted_share = counted ? 1.0 : 0.0;
-        sum += weight * shade_hit(hit, position, direction, width_base + travelled * width_slope);
+        HitContext context = hit_context(pixel);
+        context.ambient_share = 0.0;
+        context.emitted_share = counted ? 1.0 : 0.0;
+        float3 diffuse;
+        sum += weight * shade_hit(hit, position, direction, width_base + travelled * width_slope, context, diffuse);
         if (bounce == bounces) break;
-        weight *= hit_diffuse;
-        float2 u = hash_square(hit_pixel, seed, uint(bounce));
+        weight *= diffuse;
+        float2 u = hash_square(pixel, seed, uint(bounce));
         origin = position + hit.normal * max(ray_view.reach.x, 0.001 * travelled);
         float3 next = cosine_direction(hit.normal, u);
         if (dot(next, hit.flat_normal) <= 0.0) next = reflect(next, hit.flat_normal);
@@ -446,7 +454,7 @@ float4 trace_fragment(Screen input) : SV_Target {
     }
     // The pixels are traced in a checkerboard that swaps each frame, which the filter fills in; the reference traces them all.
     if (gi_view.dims.w < 0.5 && ((uint(input.clip.x) + uint(input.clip.y) + uint(ssr.params.z)) & 1u) != 0u) return float4(0.0);
-    hit_pixel = uint2(input.clip.xy);
+    uint2 traced_pixel = uint2(input.clip.xy);
     float2 at = float2(input.clip.x, float(half_height) - input.clip.y);
     float2 spread = float2(gradient_noise(at), gradient_noise(at.yx * 1.7 + 11.0));
     int rays = max(int(gi_view.params.x + 0.5), 1);
@@ -462,11 +470,11 @@ float4 trace_fragment(Screen input) : SV_Target {
         bool escaped = false;
         // The footprint widens with the distance from the camera, by the angle of a pixel.
         if (reference > 0) {
-            light = path_radiance(origin, world, reference - 1, -p.z * ray_view.reach.w, ray_view.reach.w, uint(ssr.params.z) * 16u + uint(number), escaped);
+            light = path_radiance(traced_pixel, origin, world, reference - 1, -p.z * ray_view.reach.w, ray_view.reach.w, uint(ssr.params.z) * 16u + uint(number), escaped);
         } else {
             float distance;
             bool from_back;
-            light = radiance_along(origin, world, -p.z * ray_view.reach.w, ray_view.reach.w, true, distance, from_back, escaped);
+            light = radiance_along(traced_pixel, origin, world, -p.z * ray_view.reach.w, ray_view.reach.w, true, distance, from_back, escaped);
         }
         gather(gathered, world, light, escaped);
     }
@@ -480,7 +488,6 @@ float4 trace_fragment(Screen input) : SV_Target {
 [shader("fragment")]
 float4 cache_fragment(Screen input) : SV_Target {
     int2 texel = int2(input.clip.xy);
-    hit_pixel = uint2(texel);
     int face;
     float3 cell_at = cell_of_texel(texel, face);
     float3 inside_before = cell_at - gi_view.before.xyz;
@@ -498,7 +505,7 @@ float4 cache_fragment(Screen input) : SV_Target {
     bool from_back;
     bool escaped;
     float3 direction = cosine_direction(axis, u);
-    float3 light = radiance_along(centre, direction, 0.0, 0.5, false, distance, from_back, escaped);
+    float3 light = radiance_along(uint2(texel), centre, direction, 0.0, 0.5, false, distance, from_back, escaped);
     Gathered gathered = start_gathering();
     gather(gathered, direction, light, escaped);
     float4 sample = float4(gathered_light(gathered, axis), from_back ? 0.0 : 1.0);
@@ -516,7 +523,7 @@ float4 lights_fragment(Screen input) : SV_Target {
     float3 first = gi_view.window.xyz;
     float3 cell_at = first + positive_modulo(wrapped - first, dims);
     float3 world = (cell_at + 0.5) * gi_view.params.z;
-    GiPoint centre = { world, mul(ray_view.world_to_eye, float4(world, 1.0)).xyz, float3(0.0, 1.0, 0.0), float3(0.0), 0u };
+    GiPoint centre = { world, mul(ray_view.world_to_eye, float4(world, 1.0)).xyz, float3(0.0, 1.0, 0.0), float3(0.0), 0u, uint2(0u, 0u), CASTS };
     uint count = uint(frame.display.w + 0.5);
     float best_weight[4] = { 0.0, 0.0, 0.0, 0.0 };
     int best_light[4] = { -1, -1, -1, -1 };
