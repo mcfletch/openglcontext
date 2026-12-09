@@ -201,6 +201,11 @@ Choosing the renderer
      - ``traced``
      - The default of the definition's ``waterReflectionRipple``: ``shaded`` traces a water sheet's reflection rays along the swell's
        normal and applies the ripple where the reflection is read. See :ref:`water-traced`.
+   * - ``OPENGLCONTEXT_WATER_REFLECTION_SCALE``
+     - ``1`` or ``0.5``
+     - ``1``
+     - The default of the definition's ``waterReflectionScale``: ``0.5`` traces a water sheet's reflection at half the size in a pass of
+       its own. See :ref:`water-traced`.
    * - ``OPENGLCONTEXT_RAY_GI``
      - ``1`` or ``0``
      - ``0``

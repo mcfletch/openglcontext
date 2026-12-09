@@ -206,6 +206,10 @@ Each option below is a field of the ``ContextDefinition`` with an environment va
      - ``OPENGLCONTEXT_WATER_REFLECTION_RIPPLE``
      - traced
      - ``shaded`` traces the water's reflection rays along the swell's normal.
+   * - ``waterReflectionScale``
+     - ``OPENGLCONTEXT_WATER_REFLECTION_SCALE``
+     - 1
+     - 0.5 traces the water's reflection at half the size, in a pass before the water's.
    * - ``volumetricFog``
      - ``OPENGLCONTEXT_VOLUMETRIC_FOG``
      - off

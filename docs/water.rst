@@ -441,6 +441,13 @@ of it in front of the opaque depth takes its colour from:
   together; the ripple then moves where a hit that was on the screen a frame ago is read, to the point at the hit's distance along the
   rippled direction, and a ray that meets nothing reads the environment along the rippled direction. A hit shaded where the ray meets it
   shows the swell's distortion and not the ripple's.
+
+  ``waterReflectionScale`` (``OPENGLCONTEXT_WATER_REFLECTION_SCALE``) at 0.5 traces the reflection in a pass of its own at half the water
+  pass's width and height, one ray for each 2 by 2 pixels, before the sheet is shaded. Each pixel of the sheet then reads the four nearest
+  texels of that pass, weighed by their distance from it and only where the sheet covered them, so that what stands beside the sheet does
+  not bleed into its reflection. The reflection has the detail of every second pixel along each axis, blurred where the bilinear
+  weights spread it and not in blocks, and the temporal resolve gathers the jitter of the frames. ``waterReflectionShare`` does not apply
+  then. 1, the default, traces a ray for each pixel.
 - Fresnel's equation weighs the two: about 2 per cent of the light is reflected looking straight down and most of it across the
   surface at a glance.
 - The highlights of the frame's lights on the rippled surface, each with a ray toward it where the light casts a traced shadow, and

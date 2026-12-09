@@ -935,7 +935,8 @@ lights that reach each of its tiles; this changes no draw's cost where the frame
 frame before is kept for them whether or not ``rayTracedReflections`` is on. A frame with water is drawn as linear HDR.
 ``waterReflectionShare`` 4 (``OPENGLCONTEXT_WATER_REFLECTION_SHARE``) traces one reflection ray for each 2 by 2 pixels of a sheet, and
 ``waterReflectionReach`` (``OPENGLCONTEXT_WATER_REFLECTION_REACH``) ends its reflection rays at a distance in metres, and
-``waterReflectionRipple`` ``shaded`` (``OPENGLCONTEXT_WATER_REFLECTION_RIPPLE``) traces them along the swell's normal (:ref:`water-traced`).
+``waterReflectionRipple`` ``shaded`` (``OPENGLCONTEXT_WATER_REFLECTION_RIPPLE``) traces them along the swell's normal, and
+``waterReflectionScale`` 0.5 (``OPENGLCONTEXT_WATER_REFLECTION_SCALE``) traces them at half the size (:ref:`water-traced`).
 The screen-space passes after the water trace no ray for the pixels a sheet covers and leave their colour as the sheet made it.
 
 .. _vulkan-ray-gi:

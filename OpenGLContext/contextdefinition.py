@@ -354,6 +354,11 @@ class ContextDefinition( node.Node ):
     #: See docs/water.rst#water-traced. env: OPENGLCONTEXT_WATER_REFLECTION_RIPPLE
     waterReflectionRipple = field.newField( "waterReflectionRipple", "SFString", 1,
                                             lambda: renderoptions.env_choice('OPENGLCONTEXT_WATER_REFLECTION_RIPPLE', ('traced', 'shaded'), {}, 'traced'))
+    #: The size a sheet of traced water's reflection is traced at, as a share of the water pass's width and height: 1, a ray for each pixel, or
+    #: 0.5, a ray for each 2 by 2 pixels in a pass of its own, read by each pixel from the four nearest it covers. See docs/water.rst#water-traced
+    #: env: OPENGLCONTEXT_WATER_REFLECTION_SCALE
+    waterReflectionScale = field.newField( "waterReflectionScale", "SFFloat", 1,
+                                           lambda: renderoptions.env_number('OPENGLCONTEXT_WATER_REFLECTION_SCALE', 1.0))
     #: Shadow maps (env: OPENGLCONTEXT_SHADOWS). The single most expensive
     #: feature, and the first thing to turn off on a weak GPU.
     shadows = field.newField( "shadows", "SFBool", 1,

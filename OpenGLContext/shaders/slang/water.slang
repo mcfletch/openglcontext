@@ -23,16 +23,21 @@
 [[vk::binding(4, 1)]] SamplerState linear_sampler;
 // The shadow mask of the frame (rt_shadow_mask.slang), read where the sheet's pipeline says the frame has one (MASK_READ).
 [[vk::binding(5, 1)]] Texture2D<float4> shadow_mask;
+// The reflection traced at half the pass's size (water_reflection_fragment), read where the sheet's pipeline says so (HALF_READ): the colour, and in
+// alpha 1 where the sheet covered the texel.
+[[vk::binding(6, 1)]] Texture2D<float4> half_reflection;
 
 // What the frame asks of the sheet's pipeline, set when the pipeline is made (webgpuwater.pipeline_flags) so that the code of what it does not ask
 // for is not in it: bit 0 the sheet reads the shadow mask, bit 1 its rays meet the opaque copies of the masked meshes
 // (OPENGLCONTEXT_RAY_ALPHA=coarse), bit 2 the pixels of a 2 x 2 quad share one reflection ray and bit 3 the reflection ray follows the swell's
-// normal, the ripple applied where its hit is read from the frame before and where it meets nothing (waterReflectionRipple "shaded").
+// normal, the ripple applied where its hit is read from the frame before and where it meets nothing (waterReflectionRipple "shaded"), bit 4
+// the reflection is read from the pass at half the size (waterReflectionScale 0.5).
 [[vk::constant_id(0)]] const uint SHEET_FLAGS = 0u;
 static const bool MASK_READ = (SHEET_FLAGS & 1u) != 0u;
 static const bool THINNED = (SHEET_FLAGS & 2u) != 0u;
 static const bool QUAD_SHARE = (SHEET_FLAGS & 4u) != 0u;
 static const bool SHADED_RIPPLE = (SHEET_FLAGS & 8u) != 0u;
+static const bool HALF_READ = (SHEET_FLAGS & 16u) != 0u;
 
 #define OGLC_NO_G_NORMAL
 #include "_gbuffer_view.slang"
@@ -394,6 +399,51 @@ float3 shared_reflection(bool covered, int2 pixel, float3 p, float3 n_geom, floa
     return QuadReadLaneAt(reflected, leader);
 }
 
+// The normals of the sheet at `input` seen along `v`: the swell's `n_geom`, turned to face the eye, and `n`, the swell's with the ripple on it
+// where `rippled`, calmed by an oil slick whose share is `slick`.
+void sheet_normals(WaterVertex input, float3 v, bool rippled, out float3 n_geom, out float3 n, out float slick) {
+    // A swell's interpolated normal can face away from a camera that is low over the water, on the far side of a crest the triangle is still
+    // front-facing on: the shading normal is turned to face it.
+    n_geom = normalize(input.normal);
+    float facing = dot(n_geom, v);
+    if (facing < 0.02) n_geom = normalize(n_geom + v * (0.02 - facing));
+    float footprint = length(fwidth(input.surface));
+    n = n_geom;
+    slick = 0.0;
+    if (rippled) {
+        float2 ripple = wave_ripple(input.surface, footprint, water.wave0, water.wave1, water.wave2);
+        // An oil slick calms the ripple it lies on.
+        slick = oil_share(input.surface);
+        ripple = ripple * (1.0 - 0.7 * slick);
+        if (ripple.x != 0.0 || ripple.y != 0.0) {
+            float3 surface_x = mul(water.normal_matrix, float4(1.0, 0.0, 0.0, 0.0)).xyz;
+            float3 surface_z = mul(water.normal_matrix, float4(0.0, 0.0, 1.0, 0.0)).xyz;
+            n = normalize(n - ripple.x * surface_x - ripple.y * surface_z);
+        }
+    }
+}
+
+// The reflection at the pixel whose centre is `at` (framebuffer pixels) from the pass at half the size: the four nearest texels weighed
+// bilinearly, each only where the sheet covered it, so that what lies beside the sheet does not bleed into it.  None covered, the environment
+// along `direction`.
+float3 half_reflection_at(float2 at, float3 direction, float roughness, float exposure) {
+    uint width, height;
+    half_reflection.GetDimensions(width, height);
+    int2 limit = int2(int(width), int(height)) - int2(1);
+    float2 texel = at * 0.5 - 0.5;
+    int2 corner = int2(floor(texel));
+    float2 f = texel - float2(corner);
+    float4 sum = float4(0.0);
+    for (int k = 0; k < 4; k++) {
+        int2 offset = int2(k & 1, k >> 1);
+        float4 found = half_reflection.Load(int3(clamp(corner + offset, int2(0), limit), 0));
+        float weight = (offset.x == 1 ? f.x : 1.0 - f.x) * (offset.y == 1 ? f.y : 1.0 - f.y) * found.a;
+        sum += float4(found.rgb * weight, weight);
+    }
+    if (sum.a > 1e-4) return sum.rgb / sum.a;
+    return env_radiance(direction, roughness) * exposure;
+}
+
 // The colour of a fragment of the sheet, which ends the fragment where the sheet does not cover the pixel.
 float4 sheet_colour(WaterVertex input, bool front) {
     int2 extent = depth_size();
@@ -409,26 +459,10 @@ float4 sheet_colour(WaterVertex input, bool front) {
 
     float3 p = input.eye;
     float3 v = normalize(-p);
-    // A swell's interpolated normal can face away from a camera that is low over the water, on the far side of a crest the triangle is still
-    // front-facing on: the shading normal is turned to face it.
-    float3 n_geom = normalize(input.normal);
-    float facing = dot(n_geom, v);
-    if (facing < 0.02) n_geom = normalize(n_geom + v * (0.02 - facing));
-
+    float3 n_geom, n;
+    float slick;
+    sheet_normals(input, v, alive, n_geom, n, slick);
     float footprint = length(fwidth(input.surface));
-    float3 n = n_geom;
-    float slick = 0.0;
-    if (alive) {
-        float2 ripple = wave_ripple(input.surface, footprint, water.wave0, water.wave1, water.wave2);
-        // An oil slick calms the ripple it lies on.
-        slick = oil_share(input.surface);
-        ripple = ripple * (1.0 - 0.7 * slick);
-        if (ripple.x != 0.0 || ripple.y != 0.0) {
-            float3 surface_x = mul(water.normal_matrix, float4(1.0, 0.0, 0.0, 0.0)).xyz;
-            float3 surface_z = mul(water.normal_matrix, float4(0.0, 0.0, 1.0, 0.0)).xyz;
-            n = normalize(n - ripple.x * surface_x - ripple.y * surface_z);
-        }
-    }
     float n_dot_v = max(dot(n, v), 1e-3);
     float exposure = frame.display.x;
     float ior = max(water.surface.x, 1.0001);
@@ -494,7 +528,8 @@ float4 sheet_colour(WaterVertex input, bool front) {
         specular = sum.specular;
         arriving = arriving + sum.body;
 
-        if (!QUAD_SHARE) reflected = reflection_along(p, n_geom, n, v, roughness, exposure);
+        if (HALF_READ) reflected = half_reflection_at(input.clip.xy, mirrored(v, n), roughness, exposure);
+        else if (!QUAD_SHARE) reflected = reflection_along(p, n_geom, n, v, roughness, exposure);
 
         // The body and the films are lit by the sky and by what the surroundings give back, which is some light even where the sun is not.
         float3 body_light = water.medium.rgb * water.foam.z * max(arriving, float3(0.25)) * exposure;
@@ -539,4 +574,24 @@ SheetTargets water_gbuffer_fragment(WaterVertex input, bool front : SV_IsFrontFa
     targets.colour = sheet_colour(input, front);
     targets.surface = float4(0.0);
     return targets;
+}
+
+// The reflection of the sheet at half the size of the water pass (waterReflectionScale 0.5), which the pass reads with half_reflection_at: one
+// ray for each 2 x 2 pixels, in waves of pixels that all trace.  A texel is covered where the sheet is in front of the opaque surface at any of
+// the four pixels it stands for; alpha is 1 there and the texel keeps the clear of 0 elsewhere.
+[shader("fragment")]
+float4 water_reflection_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Target {
+    int2 pixel = int2(input.clip.xy) * 2;
+    hit_pixel = uint2(pixel);
+    int2 limit = depth_size() - int2(1);
+    float nearest = 0.0;
+    for (int k = 0; k < 4; k++) nearest = max(nearest, scene_depth.Load(int3(min(pixel + int2(k & 1, k >> 1), limit), 0)));
+    if (!front || input.clip.z >= nearest) discard;
+    float3 p = input.eye;
+    float3 v = normalize(-p);
+    float3 n_geom, n;
+    float slick;
+    sheet_normals(input, v, true, n_geom, n, slick);
+    float roughness = clamp(water.surface.y, 0.02, 1.0);
+    return float4(reflection_along(p, n_geom, n, v, roughness, frame.display.x), 1.0);
 }

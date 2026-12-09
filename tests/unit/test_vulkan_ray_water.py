@@ -506,3 +506,29 @@ def test_a_shaded_ripple_keeps_the_colour_and_the_ripple_of_what_the_water_refle
     assert np.abs(shaded - traced)[sheet].mean() < 6.0, np.abs(shaded - traced)[sheet].mean()
     ripple = np.abs(traced - flat)[sheet].mean()
     assert np.abs(shaded - flat)[sheet].mean() > 0.5 * ripple, (np.abs(shaded - flat)[sheet].mean(), ripple)
+
+
+def test_a_sheet_reads_its_reflection_from_a_pass_at_half_the_size(monkeypatch):
+    assert flags_of(scene(depth=1.0), waterReflectionScale=0.5) == {pipeline_flags(False, False, False, False, True), pipeline_flags(False, False, False)}
+    monkeypatch.setenv('OPENGLCONTEXT_WATER_REFLECTION_SCALE', '0.5')
+    renderoptions.reset_env_cache()
+    assert pipeline_flags(False, False, False, False, True) in flags_of(scene(depth=1.0))
+
+
+def test_a_reflection_at_half_the_size_shows_what_a_ray_for_each_pixel_shows():
+    """A flat sheet over a panel: the reflection of the four nearest texels the sheet covers is the reflection of the pixel."""
+    each = drawn(scene(depth=3.0))
+    half = drawn(scene(depth=3.0), waterReflectionScale=0.5)
+    reflecting = (slice(39, 44), slice(20, 44))
+    assert half[reflecting][..., 0].mean() > 0.9 * each[reflecting][..., 0].mean()
+    assert np.abs(half - each).mean() < 1.0, np.abs(half - each).mean()
+
+
+def test_a_reflection_at_half_the_size_takes_nothing_from_beside_the_sheet():
+    """A green wall in front of the sheet: the water's pixels beside it read the texels the sheet covers, and the wall stays green."""
+    wall = placed(Shape(geometry=Box(size=(12.0, 3.0, 0.2)), appearance=lit((0.0, 0.9, 0.0), roughness=1.0)), (0.0, 1.5, 3.0))
+    each = drawn(scene(wall, depth=3.0))
+    half = drawn(scene(wall, depth=3.0), waterReflectionScale=0.5)
+    assert np.abs(half - each).mean() < 1.0, np.abs(half - each).mean()
+    greens = each[..., 1] > 100
+    assert np.abs(half - each)[greens].max() < 3, np.abs(half - each)[greens].max()
