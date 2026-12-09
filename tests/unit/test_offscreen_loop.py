@@ -9,8 +9,12 @@ import types
 
 import pytest
 
-from OpenGLContext.windowsystem.egl import EGLWindowSystem
 from OpenGLContext.windowsystem.wgl import WGLWindowSystem
+
+try:
+    from OpenGLContext.windowsystem.egl import EGLWindowSystem
+except ImportError:  # the EGL bindings are absent on this platform; the WGL loop is still run
+    EGLWindowSystem = None
 
 
 class _Context:
@@ -50,6 +54,8 @@ class _Context:
 
 @pytest.fixture(params=[EGLWindowSystem, WGLWindowSystem], ids=['egl', 'wgl'])
 def loop(request, monkeypatch):
+    if request.param is None:
+        pytest.skip('PyOpenGL has no EGL binding on this platform')
     def make(**named):
         context = _Context(**named)
         windowsystem = request.param(context)
