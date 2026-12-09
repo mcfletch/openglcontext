@@ -29,15 +29,21 @@ def card_texture(size=16):
     return scenes.picture_texture(rows)
 
 
-def leaf_card(alpha_mode='MASK', cutoff=0.5, transmission=0.0):
-    """A horizontal card, x from -1 to 1 at 2 units' height, two-sided, the texture's left half at its negative x."""
+def leaf_card(alpha_mode='MASK', cutoff=0.5, transmission=0.0, textured=True, transparency=0.0, vertex_alpha=None):
+    """A horizontal card, x from -1 to 1 at 2 units' height, two-sided, the texture's left half at its negative x.
+
+    ``transparency`` is 1 less the base colour's alpha factor, and ``vertex_alpha`` the alpha of the colours of the corners, from the first (x -1, z -1) on.
+    """
+    colours = {} if vertex_alpha is None else {'color': basenodes.ColorRGBA(color=[(0.2, 0.7, 0.2, a) for a in vertex_alpha])}
     face = basenodes.IndexedFaceSet(
         coord=basenodes.Coordinate(point=[(-1, 2, -1), (1, 2, -1), (1, 2, 1), (-1, 2, 1)]),
         coordIndex=[0, 1, 2, 3, -1], solid=False,
-        texCoord=basenodes.TextureCoordinate(point=[(0, 0), (1, 0), (1, 1), (0, 1)]))
+        texCoord=basenodes.TextureCoordinate(point=[(0, 0), (1, 0), (1, 1), (0, 1)]), **colours)
     fields = {'alphaMode': alpha_mode, 'alphaCutoff': cutoff}
     material = {'diffuseTransmission': transmission, 'diffuseTransmissionColor': (0.3, 0.8, 0.2)} if transmission else {}
-    return scenes.mapped(face, fields, baseTexture=card_texture(), metallic=0.0, roughness=0.9, **material)
+    if textured:
+        material['baseTexture'] = card_texture()
+    return scenes.mapped(face, fields, metallic=0.0, roughness=0.9, transparency=transparency, **material)
 
 
 def floor():
@@ -73,6 +79,31 @@ def validating(monkeypatch):
 def test_a_mask_card_casts_the_shadow_of_its_opaque_pixels_only():
     shaded, clear, _picture = drawn(leaf_card(), rayTracedShadows=True)
     assert shaded < 0.6 * clear, (shaded, clear)
+
+
+@pytest.mark.parametrize('textured', [True, False], ids=['textured', 'plain'])
+def test_a_mask_card_whose_alpha_factor_is_under_the_cutoff_casts_no_shadow(textured):
+    """The raster pass discards every pixel of it: base colour alpha 0.3 against a cutoff of 0.5."""
+    shaded, clear, _picture = drawn(leaf_card(textured=textured, transparency=0.7), rayTracedShadows=True)
+    assert shaded > 0.9 * clear and shaded > 60, (shaded, clear)
+
+
+@pytest.mark.parametrize('textured', [True, False], ids=['textured', 'plain'])
+def test_a_mask_card_whose_alpha_factor_is_over_the_cutoff_keeps_its_shadow(textured):
+    shaded, clear, _picture = drawn(leaf_card(textured=textured, transparency=0.2), rayTracedShadows=True)
+    assert shaded < 0.6 * clear if textured else max(shaded, clear) < 0.6 * 80, (shaded, clear)
+
+
+def test_a_plain_mask_card_casts_the_shadow_of_the_pixels_its_vertex_alpha_keeps():
+    """Alpha 1 at the corners of x -1 and 0 at those of x 1: the raster pass keeps the half of the card at the left of its middle."""
+    shaded, clear, _picture = drawn(leaf_card(textured=False, vertex_alpha=[1.0, 0.0, 0.0, 1.0]), rayTracedShadows=True)
+    assert shaded < 0.6 * clear, (shaded, clear)
+
+
+def test_the_vertex_alpha_multiplies_the_texture_s():
+    """The texture keeps the left half of the card and the vertex alpha the right: no pixel is kept."""
+    shaded, clear, _picture = drawn(leaf_card(vertex_alpha=[0.0, 1.0, 1.0, 0.0]), rayTracedShadows=True)
+    assert shaded > 0.9 * clear and shaded > 60, (shaded, clear)
 
 
 def test_an_opaque_card_casts_the_shadow_of_its_whole_triangles():
