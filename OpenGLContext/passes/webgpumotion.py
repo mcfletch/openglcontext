@@ -34,7 +34,7 @@ from OpenGLContext.passes import webgpugbuffer, webgpuscene
 from OpenGLContext.render.device import (
     BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Frame, ShaderStages, Texture, TextureFormat, TextureUsage)
 
-__all__ = ['FORMAT', 'ENTRY', 'INSTANCED_ENTRY', 'CONSTANTS', 'DEPTH', 'FRAME_BINDINGS', 'MATRIX_BYTES', 'MotionBuffers', 'MotionTexture', 'Moved', 'Movers',
+__all__ = ['FORMAT', 'ENTRY', 'INSTANCED_ENTRY', 'SHIFT_ENTRY', 'CONSTANTS', 'DEPTH', 'FRAME_BINDINGS', 'MATRIX_BYTES', 'MotionBuffers', 'MotionTexture', 'Moved', 'Movers',
            'ShapeHistory',
            'entries', 'instance_bytes', 'instance_matrices', 'table', 'token_of', 'unsupported_reason']
 
@@ -44,6 +44,8 @@ FORMAT = TextureFormat.RGBA16_FLOAT
 #: The fragment entries of ``pbr_lit.slang`` the pass draws with, and the pipeline constant that skips the lights in its pipelines.
 ENTRY = 'fragment_motion'
 INSTANCED_ENTRY = 'fragment_instanced_motion'
+#: The fragment entry of a draw none of whose fragments is discarded, which writes the shift and does not shade.
+SHIFT_ENTRY = 'fragment_motion_shift'
 CONSTANTS = dict(webgpugbuffer.CONSTANTS)
 
 #: The pass's depth state: equal to what the colour passes left.
@@ -58,16 +60,17 @@ FRAME_BINDINGS = (
 )
 
 
-def entries(instanced: bool, skinned: bool, mapped: bool, wire: Optional[str] = None) -> tuple[str, str]:
+def entries(instanced: bool, skinned: bool, mapped: bool, wire: Optional[str] = None, discards: bool = True) -> tuple[str, str]:
     """The vertex and fragment entries of ``pbr_lit.slang`` the pass draws a draw with.
 
     An instanced draw reads its records, a skinned one is posed, a mapped one has tangents and a second coordinate set, and a draw of the
-    triangles' edges or corners (``wire`` is ``'line'`` or ``'point'``) fetches its vertices from the mesh's storage.
+    triangles' edges or corners (``wire`` is ``'line'`` or ``'point'``) fetches its vertices from the mesh's storage.  A draw that may discard
+    a fragment shades it as the lit draw does, to discard where that does; one that ``discards`` nothing writes the shift alone.
     """
     if wire is not None:
         return 'vertex_motion_wire_' + ('skinned_' if skinned else '') + wire + 's', ENTRY
     vertex = 'vertex_motion' + ('_skinned' if skinned else '') + ('_instanced' if instanced else '') + ('_mapped' if mapped and not skinned else '')
-    return vertex, INSTANCED_ENTRY if instanced else ENTRY
+    return vertex, SHIFT_ENTRY if not discards else INSTANCED_ENTRY if instanced else ENTRY
 
 
 def unsupported_reason(device: Device) -> Optional[str]:

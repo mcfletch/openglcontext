@@ -112,8 +112,9 @@ many times traces once. The pass reads the depth alone: a surface's normal is
 its triangle's, from the depth about the pixel, turned toward the eye. The
 surfaces are then shaded in one pass that writes the frame's colour and the
 G-buffer together, at the depth the first pass left, so a pixel is shaded once.
-A surface that may discard is shaded in the depth pass too, without its lights,
-to discard where the colour pass does. Blended and transmissive surfaces,
+A surface that may discard (an alpha mask, an unfilled fill, a clip plane) is
+shaded in the depth pass too, without its lights, to discard where the colour
+pass does; any other surface's depth pass has no fragment stage. Blended and transmissive surfaces,
 further lights, mirror views, generated textures and frames of several views
 trace as each surface is shaded.
 
