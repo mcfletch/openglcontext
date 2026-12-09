@@ -52,7 +52,8 @@ float4 mask_fragment(Screen input) : SV_Target {
         float3 toward;
         float3 nearer = light.position.xyz + (p - light.position.xyz) * 0.9;
         if (int(light.kind.x + 0.5) == 1 || light_attenuation(light, nearer, toward) > 0.0) {
-            lit[channel] = ray_to_light(light, frame.eye_to_world, p, n, lift, ray_shadows.reach.y, ray_shadows.casting.z != 0u);
+            lit[channel] = ray_to_light(light, frame.eye_to_world, p, n, lift, ray_shadows.reach.y, ray_shadows.casting.z != 0u,
+                                  shadow_casts(ray_shadows.casting));
         }
         channel += 1u;
     }

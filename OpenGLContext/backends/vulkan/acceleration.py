@@ -111,7 +111,7 @@ def bottom_level(device: Any, positions: np.ndarray, indices: np.ndarray) -> tup
                 vertexData=vk.VkDeviceOrHostAddressConstKHR(deviceAddress=vertices.address),
                 vertexStride=12, maxVertex=len(positions) - 1, indexType=vk.VK_INDEX_TYPE_UINT32,
                 indexData=vk.VkDeviceOrHostAddressConstKHR(deviceAddress=corners.address))),
-        flags=vk.VK_GEOMETRY_OPAQUE_BIT_KHR)
+        flags=vk.VK_GEOMETRY_OPAQUE_BIT_KHR | vk.VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR)
     made = Structure(device, vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, geometry, len(indices),
                      (vertices, corners))
     return made, vertices, corners
