@@ -706,7 +706,7 @@ V-91. Environment read at import, four copies. Workspace rule. Cheap and exact.
 - Effort: 2 hours.
 
 V-92. Options re-read from the environment per call. Workspace rule. Cheap and exact.
-- Resolution: open
+- Resolution: fixed 1a1829a9 (branch vk-review-fixes)
 - Evidence: `env_flag`/`env_number` (not `_once`) for `bloom` (`webgpupass.py:2743`), `shadowCascades` (`:3372`), `iblIntensity` and `iblStudioFill` (`:3533, 3535`), `instancing` (`:4985`, about 8 calls a view).
 - Fix: `_once`. Effort: 30 minutes.
 
