@@ -73,6 +73,8 @@ class CrowdGroup:
         self.tails = tails
         self.casting = np.array([each.casts for each in statics], dtype=bool)
         self.casts = bool(self.casting.any())
+        #: Whether every figure casts, which a frame asks of each group (a call to NumPy each) and a figure's casting does not change.
+        self.all_cast = bool(self.casting.all())
         self.geometries = [each.skin for each in statics] if self.first.skin is not None else None
         #: The palette ranges of figures the processor poses, which each frame writes the poses that moved to; None for figures posed by a compute pass or not at all.
         self.ranges = list(ranges) if ranges is not None else None
@@ -172,11 +174,11 @@ class CrowdGroup:
         if self.geometries is None:
             return None
         versions = tuple(map(_VERSION, self.geometries))
-        return versions if bool(self.casting.all()) else tuple(compress(versions, self.casting))
+        return versions if self.all_cast else tuple(compress(versions, self.casting))
 
     def casters(self) -> tuple[np.ndarray, Optional[np.ndarray]]:
         """The worlds of the figures that cast shadows, ``(n, 4, 4)``, and the scope value of each one's first joint (None where they are not posed)."""
-        if bool(self.casting.all()):
+        if self.all_cast:
             return self.worlds.copy(), None if self.scope is None else self.scope.copy()
         return self.worlds[self.casting], None if self.scope is None else self.scope[self.casting]
 
@@ -200,7 +202,7 @@ class CrowdGroup:
             for row, box in zip(stale, made, strict=True):
                 self._boxes[row] = box
             self._versions = versions
-        return self._boxes if bool(casting.all()) else self._boxes[casting]
+        return self._boxes if self.all_cast else self._boxes[casting]
 
 
 def blocks_of(groups: Sequence[CrowdGroup], camera: np.ndarray, moved: Sequence[bool]) -> list[Optional[bytes]]:
