@@ -56,6 +56,8 @@ class WebGPUAmbientOcclusion:
         self._size: Optional[tuple[int, int]] = None
         self._occlusion: Optional[Texture] = None
         self._corrected: Optional[Texture] = None
+        #: The occlusion the last frame's correction read: the search's, or the traced rays' once filtered.
+        self._found: Optional[Texture] = None
 
     def _fit(self, size: tuple[int, int]) -> tuple[Texture, Texture]:
         if self._size != size or self._occlusion is None or self._corrected is None:
@@ -100,12 +102,25 @@ class WebGPUAmbientOcclusion:
         once reflections and bounce light have replaced part.
         """
         occlusion = self.search(frame, depth, gbuffer, projection, radius, number, traced)
+        self._found = occlusion
         _occlusion, corrected = self._fit(gbuffer.size)
         self._correct.run(
             frame, (corrected,), block(projection, gbuffer.size, (occlusion.width, occlusion.height), radius, intensity, number),
             (scene, depth, gbuffer.normal, gbuffer.surface, ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse,
              ambient_specular if ambient_specular is not None else gbuffer.ambient_specular, occlusion))
         return corrected
+
+    def debug_textures(self) -> dict[str, Texture]:
+        """The occlusion the last frame read, the corrected colour and, where the rays are traced, their samples, by name.
+
+        For :mod:`~OpenGLContext.passes.webgpudebug`.
+        """
+        if self._found is None or self._corrected is None:
+            return {}
+        found = {'occlusion': self._found, 'corrected': self._corrected}
+        if self._rays is not None and 'rays' in self._rays.debug_textures():
+            found['rays'] = self._rays.debug_textures()['rays']
+        return found
 
     def release(self) -> None:
         """Give back the targets; the next call makes them again."""
@@ -114,5 +129,5 @@ class WebGPUAmbientOcclusion:
         if self._rays is not None:
             self._rays.release()
             self._rays = None
-        self._occlusion = self._corrected = None
+        self._occlusion = self._corrected = self._found = None
         self._size = None

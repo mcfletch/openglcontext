@@ -298,6 +298,21 @@ class WebGPURayGI:
                         (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, filtered), clear=(0.0,) * 4)
         return corrected, diffuse
 
+    def debug_textures(self) -> dict[str, Texture]:
+        """The rays' samples, the guide, the filtered light, the corrected colour, the diffuse light left uncovered and the irradiance cache, by name.
+
+        For :mod:`~OpenGLContext.passes.webgpudebug`.  The cache is the atlas the frame wrote (a texel for each face of each probe), the links
+        between probes and the lights each cell counts.
+        """
+        if not self._textures:
+            return {}
+        found = {'traced': self._textures['traced'], 'guide': self._textures['guide'], 'corrected': self._textures['corrected'],
+                 'diffuse': self._textures['diffuse']}
+        found.update(self._filter.debug_textures())
+        if self._atlas and self._links is not None and self._light_cells is not None:
+            found.update({'cache': self._atlas[1 - self._atlas_write], 'cache-links': self._links, 'cache-lights': self._light_cells})
+        return found
+
     def release(self) -> None:
         """Give back the targets; the next call makes them again."""
         for each in (self._trace, self._cache_pass, self._lights_pass, self._links_pass, self._filter, self._apply):

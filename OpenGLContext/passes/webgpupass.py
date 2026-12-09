@@ -270,6 +270,8 @@ class _Bloom:
         self.scene = device.create_texture(width, height, HDR_FORMAT, usage) if with_scene else None
         self.ping = (device.create_texture(*self.half, HDR_FORMAT, usage),
                      device.create_texture(*self.half, HDR_FORMAT, usage))
+        #: The half-size target the last composite read the glow from, None before one has.
+        self.glow: Optional[Texture] = None
 
 
 def picture_texture(device: Device, pictures: Sequence[np.ndarray], mips: bool, layers: int = 0, cube: bool = False) -> Texture:
@@ -1507,6 +1509,10 @@ class WebGPUPass:
         #: The shadow maps' depth array, a one-texel one for a frame with none, and the ``Shadows`` block.
         self._maps: Optional[Texture] = None
         self._bloom: Optional[_Bloom] = None
+        #: The colour and depth targets the last frame's colour passes drew into, and whether they are the temporal scene target's.
+        self._drawn_into: Optional[tuple[Texture, Texture, bool]] = None
+        #: The lights, their projection and the rectangle of the last frame's first view, which :func:`~OpenGLContext.passes.webgpudebug.light_counts` bins again.
+        self._view_lights: Optional[tuple[np.ndarray, np.ndarray, tuple[float, float, float, float]]] = None
         #: Temporal anti-aliasing (``temporalAA``), made when the option is first on, and whether the plan being made is the frame's own.
         self._temporal: Optional[webgputemporal.WebGPUTemporal] = None
         self._main_part = False
@@ -1993,6 +1999,7 @@ class WebGPUPass:
                 assert chain.scene is not None
                 target = chain.scene
         prepassed = self.prepasses(device, stack)
+        self._drawn_into = (target, depth, scene is not None)
         mask = self.encode_prepass(device, frame, stack[0], depth, maps, cubes) if prepassed else None
         first = True
         for plan in stack:
@@ -3134,6 +3141,7 @@ class WebGPUPass:
             if not self.temporal_wanted(context):
                 return None
             self._temporal = webgputemporal.WebGPUTemporal(device, self.note)
+            self._temporal.readable = self.keeps_targets
         if self._picking:
             if self.temporal_wanted(context):
                 self.note('temporal-picks', 'a frame with pointer events is drawn without temporalAA')
@@ -6204,6 +6212,12 @@ class WebGPUPass:
             self._groups.clear()
         for plan, place in zip(stack, places, strict=True):
             plan.frame_block = webgpuscene.with_light_info(plan.frame_block, *place, seed=self._frames, select_from=plan.view_lights.select_from)
+        first = stack[0]
+        lit = first.view_lights
+        shape = lit.on_device.area if lit.on_device is not None else None
+        if shape is None and lit.tiles is not None:
+            shape = (0.0, 0.0, float(lit.tiles.grid[0] * webgpulights.TILE), float(lit.tiles.grid[1] * webgpulights.TILE))
+        self._view_lights = None if shape is None else (lit.rows, np.asarray(first.clip_projection, dtype=np.float64), shape)
 
     def bin_lights(self, device: Device, frame: Frame, planned: '_Planned') -> None:
         """Record the passes that make the tile lists of the views whose lights are binned on the device (:mod:`~OpenGLContext.passes.webgpulightbin`)."""
@@ -6398,6 +6412,8 @@ class WebGPUPass:
         again and every map with it.
         """
         usage = TextureUsage.RENDER | TextureUsage.SAMPLED
+        if self.keeps_targets:
+            usage |= TextureUsage.COPY_SRC
         if plan is None or not plan.layers:
             if self._no_maps is None:
                 self._no_maps = device.create_texture(1, 1, SHADOW_FORMAT, usage, layers=1)
@@ -6444,6 +6460,55 @@ class WebGPUPass:
                 PipelineState(), program=slang.module_program(device, 'bloom', vertex='screen_vertex', fragment=entry),
                 bind_groups=(POST_UNIFORM_GROUP, POST_IMAGE_GROUP), color_format=target))
         return self._pipelines[key]
+
+    @property
+    def keeps_targets(self) -> bool:
+        """Whether the targets the frame is drawn into are copy sources, which :meth:`debug_targets` reads them through: ``OPENGLCONTEXT_DEBUG_TARGETS``."""
+        return renderoptions.env_flag_once('OPENGLCONTEXT_DEBUG_TARGETS', False)
+
+    def debug_targets(self) -> dict[str, Texture]:
+        """The intermediate targets the last frame left, by the names of :data:`~OpenGLContext.passes.webgpudebug.TARGETS`.
+
+        A target is present where its pass ran in the last frame.  ``scene`` and ``scene-depth`` need ``OPENGLCONTEXT_DEBUG_TARGETS=1`` and
+        a frame drawn into the temporal scene target (``temporalAA`` on), where the textures are made copy sources.
+        """
+        found: dict[str, Texture] = {}
+
+        def add(prefix: str, textures: dict[str, Texture]) -> None:
+            found.update({prefix + name: texture for name, texture in textures.items()})
+
+        device = self._device
+        if self._drawn_into is not None and self.keeps_targets and self._drawn_into[2]:
+            found['scene'], found['scene-depth'] = self._drawn_into[0], self._drawn_into[1]
+        if self._maps is not None and self.keeps_targets:
+            found['shadow-maps'] = self._maps
+        if self._shadow_mask is not None:
+            add('shadow-', self._shadow_mask.debug_textures())
+        if self._sampled_shadows is not None:
+            add('sampled-shadows.', self._sampled_shadows.debug_textures())
+        if self._gbuffer is not None:
+            add('gbuffer.', self._gbuffer.debug_textures())
+        if self._motion is not None:
+            found['motion'] = self._motion.texture
+        if device is not None and webgpureflections.has_pair(device):
+            add('hiz.', webgpureflections.hiz_of(device).debug_textures())
+        for prefix, held in (('reflections.', self._reflections), ('occlusion.', self._occlusion), ('gi.', self._bounce),
+                             ('ray-gi.', self._traced_bounce), ('fog.', self._fog)):
+            if held is not None:
+                add(prefix, held.debug_textures())
+        if self._oit is not None:
+            found.update({'oit.accumulated': self._oit.accumulated, 'oit.weights': self._oit.weights})
+        if self._temporal is not None:
+            add('temporal.', {name: texture for name, texture in self._temporal.debug_textures().items() if name == 'history'})
+        if self._bloom is not None and self._bloom.glow is not None:
+            found['bloom.glow'] = self._bloom.glow
+        if self._device is not None and self.context.windowsystem.color is not None:
+            found['output'] = self.context.windowsystem.color
+        return found
+
+    def debug_view_lights(self) -> Optional[tuple[np.ndarray, np.ndarray, tuple[float, float, float, float]]]:
+        """The light rows, the projection and the rectangle of the last frame's first view, or None where it had no tiled lights."""
+        return self._view_lights
 
     @property
     def gbuffer_textures(self) -> Optional[webgpugbuffer.GBufferTextures]:
@@ -6750,6 +6815,7 @@ class WebGPUPass:
                 draw(blur, chain.ping[1 - read], chain.ping[read], chain.ping[read], 1 + index)
                 read = 1 - read
         draw(composite, color, image, chain.ping[read], composite_block)
+        chain.glow = chain.ping[read] if planned.glow else None
 
     def encode(self, device: Device, encoder: RenderPassEncoder, draws: list[_Draw],
                frame_index: int, maps: Texture, cubes: Texture, backwards: bool = False) -> None:

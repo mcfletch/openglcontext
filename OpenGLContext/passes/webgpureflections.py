@@ -41,7 +41,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.state import PipelineState
 
-__all__ = ['BLOCK_BYTES', 'FILTER', 'FORMATS', 'HiZPair', 'WebGPUHiZ', 'WebGPUReflections', 'block', 'unsupported_reason']
+__all__ = ['BLOCK_BYTES', 'FILTER', 'FORMATS', 'HiZPair', 'WebGPUHiZ', 'WebGPUReflections', 'block', 'has_pair', 'hiz_of', 'unsupported_reason']
 
 #: The bytes of the uniform block the draws read: three matrices and four vectors.
 BLOCK_BYTES = 3 * 64 + 4 * 16
@@ -165,6 +165,11 @@ class HiZPair:
         self._depth: Optional[Texture] = None
         self._result: tuple[Texture, Optional[Texture], int] = (cast(Texture, None), None, 0)
 
+    def debug_textures(self) -> dict[str, Texture]:
+        """The pyramid of the newest frame, by name, for :mod:`~OpenGLContext.passes.webgpudebug`; empty before one is built."""
+        texture = self._result[0]
+        return {} if texture is None else {'pyramid': texture}
+
     def step(self, frame: Frame, depth: Texture, full: bool = True) -> tuple[Texture, Optional[Texture], int]:
         """The pyramid of ``depth``, built in ``frame`` where it was not yet, the pyramid of the frame before (None where there was none), and the levels of the first.
 
@@ -189,6 +194,11 @@ def _NO_FRAME() -> None:
 
 
 _PAIRS: 'weakref.WeakKeyDictionary[Device, HiZPair]' = weakref.WeakKeyDictionary()
+
+
+def has_pair(device: Device) -> bool:
+    """Whether ``device`` has had its pyramids made."""
+    return device in _PAIRS
 
 
 def hiz_of(device: Device) -> HiZPair:
@@ -277,6 +287,13 @@ class WebGPUReflections:
                         (scene, gbuffer.surface, probe, gbuffer.specular_weight, written, depth, gbuffer.normal), clear=(0.0,) * 4)
         self._write = 1 - self._write
         return corrected, specular
+
+    def debug_textures(self) -> dict[str, Texture]:
+        """The trace, the filtered result and the corrected colour by name, for :mod:`~OpenGLContext.passes.webgpudebug`."""
+        if not self._textures:
+            return {}
+        return {'traced': self._textures['traced'], 'filtered': self._textures['filtered%d' % (1 - self._write)],
+                'corrected': self._textures['corrected'], 'specular': self._textures['specular']}
 
     def remember(self, frame: Frame, shown: Texture, model_projection: np.ndarray) -> None:
         """Record the copy of ``shown``, the finished colour of the frame, for the next frame's rays to read.

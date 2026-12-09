@@ -418,6 +418,11 @@ Rendering
   and the ray tracer draw, measured frame times, ``oglc-raytrace``, and the
   Vulkan device and ray tracer used directly.
 
+- :doc:`Rendering guide <guide/index>` - how the Vulkan device pass draws a frame: a chapter for each family of passes (geometry and
+  visibility, lighting and shadows, reflections and occlusion, global illumination, fog and water, the ray scene, temporal upscaling,
+  post-processing, animation on the GPU), with the pass list as a diagram, the targets each pass writes as figures, what each costs, the
+  alternatives, and guides to adding a pass and debugging a frame.
+
 - :doc:`Showcase assets <showcase>` - the library of cars, vegetation, people, street furniture and signs
   the Vulkan showcase scene is built from, their lights, materials and contact sheets.
 

@@ -149,6 +149,10 @@ class ShadowMask:
         """The mask the last frame traced, None before one has."""
         return self._texture
 
+    def debug_textures(self) -> dict[str, Texture]:
+        """The mask by name, for :mod:`~OpenGLContext.passes.webgpudebug`; empty before a frame has traced one."""
+        return {} if self._texture is None else {'mask': self._texture}
+
     def run(self, frame: Frame, depth: Texture, projection: np.ndarray, frame_block: bytes, shadows: RayShadows,
             lights: Buffer) -> Texture:
         """Record the pass over the prepass's ``depth``; the mask, the size of the view's targets.
@@ -208,7 +212,14 @@ class SampledShadows:
         self._frame = device.create_buffer(BufferUsage.UNIFORM, webgpuscene.FRAME_BYTES)
         self._select = LightSelect(device)
         self._textures: Optional[tuple[Texture, Texture, Texture]] = None
+        self._result: Optional[Texture] = None
         self._group: Optional[tuple[tuple[object, ...], BindGroup]] = None
+
+    def debug_textures(self) -> dict[str, Texture]:
+        """The filtered shares and the normals the samples were taken with, by name, for :mod:`~OpenGLContext.passes.webgpudebug`."""
+        if self._result is None or self._textures is None:
+            return {}
+        return {'filtered': self._result, 'normals': self._textures[2]}
 
     def run(self, frame: Frame, depth: Texture, projection: np.ndarray, frame_block: bytes, shadows: RayShadows,
             lights: Buffer, tiles: Buffer, sampled: bool = True) -> Optional[Texture]:
@@ -244,6 +255,7 @@ class SampledShadows:
             block = inverse + texel + np.array([step, 0.0, 0.0, 0.0], np.float32).tobytes()
             each.run(frame, (target,), block, (depth, source, normals))
             source, target = target, source
+        self._result = source
         return source
 
     def release(self) -> None:
