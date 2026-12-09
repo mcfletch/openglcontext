@@ -250,7 +250,7 @@ V-24. Ray alpha test ignores the factor and vertex alpha. Likely bug, by reading
 - Effort: half a day.
 
 V-25. Coverage of thinned copies keyed by geometry. Bug, by reading. Cheap and exact.
-- Resolution: deferred until vk-cpu4 merges (webgpurays.py placements are being rewritten); would key _coverage by (geometry, tail, resources) and carry the entry's share in the placed tuple that _placements_at reads, instead of looking it up by geometry
+- Resolution: fixed on branch vk-cpu5 (commit "Thinned copies take the share of their own material"); `_coverage` holds each geometry's materials by tail and resources, and `_placements_at` reads the share of the placement's own record
 - Evidence: `webgpurays.py:548, 799-810`: `_coverage` is keyed by geometry. One geometry with two masked materials keeps whichever share was noted last.
 - Fix: key by `(geometry, tail, resources)`.
 - Effort: 1 hour.
