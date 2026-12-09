@@ -23,8 +23,10 @@ uint shadow_casts(uint4 casting) {
     return casting.w != 0u ? THINNED_CASTS : 1u;
 }
 
-// The lights a shadow mask holds, a channel each in the order of their bits.
-static const uint MASKED_LIGHTS = 4u;
+// The lights a shadow mask holds, a channel each in the order of their bits: the first MASK_CHANNELS in its first texture and the rest in its
+// second.  Every light with a ray of its own is one of them (webgpurayshadows.OWN_RAYS).
+static const uint MASKED_LIGHTS = 8u;
+static const uint MASK_CHANNELS = 4u;
 
 // The channel of a mask light `index` has, MASKED_LIGHTS or more where the mask holds none of it.
 uint mask_channel(uint casting, uint index) {

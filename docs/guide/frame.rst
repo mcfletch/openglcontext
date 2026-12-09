@@ -106,7 +106,7 @@ A pass writes a texture or buffer that a later pass reads. The textures that mat
    * - ``shadow-mask``
      - RGBA8
      - render
-     - the share of each of the first four casting lights that reaches the surface
+     - the share of each of the first four lights with a ray of their own that reaches the surface; ``shadow-mask-second`` holds the next four
      - shadow mask
    * - ``sampled-shadows.filtered``
      - RGBA16F

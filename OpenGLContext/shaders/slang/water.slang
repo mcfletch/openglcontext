@@ -235,7 +235,7 @@ float caustic_share(float2 pixel, float3 p, float3 v, float depth_of_water, floa
         if (i < 32u && (ray_view.casting.x & (1u << i)) != 0u) {
             // The bed is the opaque surface the pixel shows, which the shadow mask has traced the light's ray for.
             uint channel = mask_channel(ray_view.casting.x, i);
-            if (MASK_READ && channel < MASKED_LIGHTS) {
+            if (MASK_READ && channel < MASK_CHANNELS) {
                 if (shadow_mask.Load(int3(int2(pixel), 0))[channel] < 0.5) return 1.0;
             } else if (!lit_from(bed + toward * 0.05, toward, ray_view.reach.y)) {
                 return 1.0;

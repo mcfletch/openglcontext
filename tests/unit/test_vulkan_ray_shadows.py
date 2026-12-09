@@ -10,6 +10,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.passes import webgpurayshadows  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, NavigationInfo, PixelTexture, PointLight, Shape, Transform, Viewpoint,
 )
@@ -261,7 +262,7 @@ def test_what_a_layer_node_casts_falls_on_the_surfaces_that_trace():
 
 
 def lamps(count):
-    """``count`` shadow casting lamps in a ring above the occluder, past the four a shadow mask holds where more."""
+    """``count`` shadow casting lamps in a ring above the occluder."""
     found = []
     for number in range(count):
         turn = 2.0 * math.pi * number / count
@@ -270,7 +271,7 @@ def lamps(count):
 
 
 def traced_pictures(children, monkeypatch):
-    """The traced picture of ``children`` with the shadow pass, and with each surface tracing for itself, and the pass's mask."""
+    """The traced picture of ``children`` with the shadow pass, and with each surface tracing for itself, and the two textures of the pass's mask."""
     from OpenGLContext.passes.renderpass import webgpu_pass
     from OpenGLContext.passes.webgpupass import WebGPUPass
 
@@ -289,23 +290,28 @@ def traced_pictures(children, monkeypatch):
                 pytest.skip('no ray queries')
             passed = webgpu_pass(context)
             if ahead:
-                assert passed._shadow_mask is not None and passed._shadow_mask.texture is not None
-                mask = device.read_texture(passed._shadow_mask.texture)
+                assert passed._shadow_mask is not None and passed._shadow_mask.texture is not None and passed._shadow_mask.second is not None
+                mask = device.read_texture(passed._shadow_mask.texture), device.read_texture(passed._shadow_mask.second)
             assert not device.messages
         found.append(picture.astype(int))
     return found[0], found[1], mask
 
 
 def test_the_shadow_pass_draws_what_each_surface_tracing_draws(monkeypatch):
-    ahead, inline, mask = traced_pictures(lambda: scene(sun()), monkeypatch)
+    ahead, inline, (first, second) = traced_pictures(lambda: scene(sun()), monkeypatch)
     assert (np.abs(ahead - inline).max(axis=2) > 24).mean() < 0.01
-    assert (mask[..., 0] == 0).any() and (mask[..., 0] == 255).any()
+    assert (first[..., 0] == 0).any() and (first[..., 0] == 255).any()
+    # A light the frame does not have is lit everywhere.
+    assert (second == 255).all()
 
 
-def test_lights_past_those_the_mask_holds_are_traced_by_the_surface(monkeypatch):
-    ahead, inline, mask = traced_pictures(lambda: [*scene(sun()), *lamps(5)], monkeypatch)
+def test_the_lights_past_the_first_four_are_in_the_second_texture_of_the_mask(monkeypatch):
+    """Every light with a ray of its own (``OWN_RAYS``) has a channel of the mask, so that the surfaces that read it trace none."""
+    assert webgpurayshadows.OWN_RAYS <= webgpurayshadows.MASKED_LIGHTS
+    ahead, inline, (first, second) = traced_pictures(lambda: [*scene(sun()), *lamps(7)], monkeypatch)
     assert (np.abs(ahead - inline).max(axis=2) > 24).mean() < 0.01
-    assert (mask[..., 3] == 0).any()
+    assert (first[..., 3] == 0).any()
+    assert all((second[..., channel] == 0).any() for channel in range(4))
 
 
 def two_materials():
