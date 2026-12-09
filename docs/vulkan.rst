@@ -1026,7 +1026,7 @@ the option off the rays count all of it. Either way a surface near a glowing sha
 
 An emissive material lights what is near it through its hits: a glowing strip, sign or window needs no light node, and a
 surface it cannot be seen from is dark. A small bright emitter is hit by few rays, and the light it casts by them is grain that the filter
-and the frames only partly remove. With ``emissiveLights`` on, the emitter is a lamp, sampled by a ray toward it, and the surfaces
+and the frames only partly remove: the filter spreads it into a mottle, which changes from frame to frame. With ``emissiveLights`` on, the emitter is a lamp, sampled by a ray toward it, and the surfaces
 about it are lit without grain; ``oglc-gi-demo`` turns it on and ``e`` switches it to show the difference.
 
 ``oglc-gi-demo`` is an alley lit by neon alone (:ref:`gi-demo`); ``oglc-bridge`` is a street and a canal in full sun under a highway, whose underside is
@@ -1126,11 +1126,13 @@ Limits:
   settle: a closed box of glowing walls of albedo 0.6 is within 10 per cent of the radiance every bounce adds up to after 150 frames and
   within 4 per cent after 400. The light of a wall that is removed fades over a few tens of frames.
   ``framesToConverge()`` asks for the 400. A scene whose surfaces reflect more than that takes longer, and a picture drawn with fewer
-  frames is darker than the one it settles to. In a box of 8 m lit through a hole, with the cache's cells of 1 m, the picture 400 frames after
-  the ray scene was whole is between 1.04 and 1.15 of the box's radiosity, according to how many frames the ray scene took to build, and every build gives 1.13 after
-  1,200 frames; cells of 2 m give 1.25.
+  frames is darker than the one it settles to. In a box of 8 m lit through a hole, with the cache's cells of 1 m, the light of the walls
+  the sun does not reach settles at 1.16 of the box's radiosity, and the reference trace at 0.95; cells of 2 m give 1.25.
+* Light that comes from a small bright patch, such as the sunlit square of that box's floor, is met by few rays. The mean of the settled
+  picture then varies by about 5 per cent from frame to frame, over tens of frames: 1.08 to 1.24 of the radiosity in that box.
 * ``tests/unit/test_vulkan_ray_gi.py`` solves the radiosity of boxes of diffuse patches (an open top under a flat sky, a hole the sun comes through, a glowing patch) and compares the
-  picture of the context once it wants no more frames with it to within 12 per cent.
+  light of the context once it wants no more frames with it: the open top to within 12 per cent, and the boxes lit by a small patch, averaged
+  over 64 frames, to within 20 per cent above and 12 below.
 
 .. _gi-demo:
 
