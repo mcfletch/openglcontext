@@ -1,4 +1,4 @@
-"""The GGX specular terms of the lit pass in NumPy, and the integrals that check them.
+"""The GGX specular terms of the lit pass in NumPy, with the integrals that check them.
 
 ``d_ggx``, ``v_smith_ggx_correlated`` and ``f_schlick`` are the functions of ``shaders/slang/_brdf_terms.slang`` written for
 arrays.  ``alpha`` is the squared perceptual roughness, as it is in the shader.  The checks are the two properties the terms are

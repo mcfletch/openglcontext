@@ -1,4 +1,4 @@
-"""One ray a pixel, filtered by the two draws of the traced bounce light's filter and accumulated over frames, on a flat patch of light.
+"""One ray a pixel on a flat patch of light, filtered by the two draws of the traced bounce light's filter and accumulated over frames.
 
 A surface whose light is a fixed share ``light`` of a wall of radiance 1 gives each traced pixel one sample: 1 where the ray finds the wall and 0
 where it leaves (the estimate of ``gi_bounce_estimate``). The pixels are traced in a checkerboard that swaps each frame, as ``trace_fragment``

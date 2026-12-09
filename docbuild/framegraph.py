@@ -1,4 +1,4 @@
-"""The passes of a Vulkan frame as the engine records them, the catalogue that names and groups them, and the diagram and table made from both.
+"""Records the passes of a Vulkan frame, catalogues and groups them, and draws a diagram and a table from the recording.
 
 ``docs/guide/frame-passes.json`` holds the passes one frame of the showcase hero recorded (``--record``).  :data:`CATALOGUE` says what
 each recorded pass is: its name, its group, the resources it reads and writes and the chapter of the rendering guide that describes it.

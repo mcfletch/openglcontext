@@ -6,10 +6,8 @@ Fog, water, weather and transparency
 .. rst-class:: introduction
 
 Some of what a frame shows is not a surface. Air scatters light into shafts and hazes the distance, rain falls and wets the ground,
-water bends the picture under it, and glass lets a surface behind it through. This chapter follows the passes that draw these: the
-volumetric fog and aerial perspective, the weather, the traced water, and the transparency passes. It starts from one equation, the transport
-of light through a participating medium, and shows how each pass estimates a part of it. Each section ends with the alternatives and with what the
-engine does not have. Terms such as ray scene and tile lists are defined in the :ref:`glossary <guide-glossary>`.
+water bends the picture under it, and glass lets a surface behind it through. The passes that draw these are volumetric fog with aerial perspective,
+weather, traced water and the transparency passes. Each estimates a part of one equation, the transport of light through a participating medium.
 
 .. figure:: ../images/frame/hero.jpg
    :alt: The finished frame of the showcase hero view.
@@ -263,7 +261,7 @@ The jitter is the Halton sequence of bases 2, 3 and 5, repeating every 16 frames
    :lineno-match:
    :caption: OpenGLContext/passes/fogvolume.py, jitter
 
-The blend is an exponential moving average with a weight of 0.1, whose effective window is :math:`2/0.1 - 1 = 19` frames. The jitter repeats every 16, so a still camera sees all 16 positions inside that window and the cell converges to its average. The
+The blend is an exponential moving average with a weight of 0.1, whose effective window is :math:`2/0.1 - 1 = 19` frames. The jitter repeats every 16, so a still camera has all 16 positions inside that window and the cell converges to its average. The
 example below blends a cell that is lit across the first 0.3 of it. A sample at the middle of the cell is never lit and the cell stays 0.30 from its average. The jittered sample is within 0.09 of the average over the
 last 16 of 64 frames. The price is lag: a cell keeps :math:`0.9^n` of its old light after :math:`n` frames, 0.098 after 22. ``test_a_light_that_moves_is_followed`` switches a sun off and draws 60 frames.
 
@@ -875,7 +873,7 @@ A weighted step is two passes: a render pass into the two targets, which clears 
 A frame that draws into a captured view (a mirror, a zone's probe, each face of a cube) or into each part of an X3D layer stack has its own runs there, and composites into that view's colour target (``draw_frame``, where ``targets.compose(frame, held.color, face or 0)`` follows the pass of each weighted step).
 The targets are made once for each size and kept; a frame with no blended draw makes none.
 
-Because the weighted passes test against the opaque depth and write none, the passes after them see the opaque depth: the fog (:ref:`above <guide-media-fog>`) hazes a blended surface as the opaque surface behind it, and the screen-space reflections and occlusion do not see the surface, which writes no G-buffer.
+Because the weighted passes test against the opaque depth and write none, the passes after them read the opaque depth: the fog (:ref:`above <guide-media-fog>`) hazes a blended surface as the opaque surface behind it, and the screen-space reflections and occlusion do not meet the surface, which writes no G-buffer.
 The measured time of the blended surfaces in the hero frame is 0.52 ms (``plans/VULKAN-GPU-TIME.md``, 3840 by 2160 from 1080p, Radeon 8060S, 2026-12-08).
 
 .. _guide-media-glass:

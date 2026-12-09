@@ -1,8 +1,8 @@
-"""The render and compute passes a device records for each frame, in order.
+"""A log of the render and compute passes a device records for each frame.
 
 A frame of the Vulkan and WebGPU device pass is a sequence of render and compute passes, each a ``with`` block on a
-:class:`~OpenGLContext.render.device.Frame`.  :class:`PassLog` watches a device and keeps, for each frame it begins, one
-:class:`PassRecord` per pass: the function that opened the pass, the program of the first pipeline the pass set and the
+:class:`~OpenGLContext.render.device.Frame`.  :class:`PassLog` keeps one :class:`PassRecord` for each pass of each frame the
+device begins. A record holds the function that opened the pass, the program of the first pipeline the pass set and the
 size and format of its target::
 
     from OpenGLContext.debug.passlog import PassLog
@@ -12,8 +12,8 @@ size and format of its target::
     for record in log.last_frame():
         print(record.name, record.size, record.format)
 
-The log needs nothing of the passes: it replaces ``begin_frame`` on the device it is given, and the frames that returns carry the
-recording versions of ``render_pass`` and ``compute_pass``.  :meth:`PassLog.detach` puts the device back as it was.
+:meth:`PassLog.attach` replaces ``begin_frame`` on the device it is given, and the frames that returns carry recording versions of
+``render_pass`` and ``compute_pass``.  The passes are not changed.  :meth:`PassLog.detach` puts the device back as it was.
 """
 from __future__ import annotations
 

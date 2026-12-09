@@ -1,4 +1,4 @@
-"""A report of ``scripts/gpu_pass_profile.py`` read as a table: the passes by time, each one's share of the frame, and the shading rate.
+"""Reads a report of ``scripts/gpu_pass_profile.py`` as a table of the passes by time, each one's share of the frame and the shading rate.
 
 The report is the JSON the script writes.  Its ``passes`` map a pass's name (``caller | first pipeline and target``) to the milliseconds
 of a frame that draws the view and the passes of that name each frame; ``gpu_ms`` is the time from the first timestamp of the frame to

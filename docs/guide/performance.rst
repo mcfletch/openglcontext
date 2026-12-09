@@ -5,11 +5,10 @@ Performance and debugging
 
 .. rst-class:: introduction
 
-A frame of the Vulkan device pass is 33 to 49 passes that read each other's textures. A defect in it shows as a wrong pixel, a slow frame or a lost device, and this chapter
-gives the tools for each. It measures a frame with timestamp queries and the pass profile. It names the passes with the pass log and reads the
-textures between them through the debug targets. It settles a still, checks a frame against the software device and the validation layer, and
-says what to do when the driver takes the device away. It ends with a checklist for a wrong frame and a comparison with the tools outside the engine.
-Terms such as ray scene, tile lists and static store are defined in the :ref:`glossary <guide-glossary>`.
+A frame of the Vulkan device pass is 33 to 49 passes that read each other's textures. A defect in it shows as a wrong pixel, a slow frame or a lost device.
+Timestamp queries and the pass profile measure a frame. The pass log names its passes and the debug targets read the textures between them. The software device
+and the validation layer check it, and the audit's dump says what was happening when the driver takes the device away. The
+:ref:`glossary <guide-glossary>` defines ray scene, tile lists and static store.
 
 .. figure:: ../images/frame/hero.jpg
    :alt: The finished frame of the showcase hero view.
@@ -590,7 +589,7 @@ The size column is ``render`` (the size the frame is drawn at), ``half`` (half t
      - cache
      - unit
      - traced bounce light
-     - whether each face of each probe sees the probe next to it
+     - whether each face of each probe has a clear line to the probe next to it
    * - ``ray-gi.cache-lights``
      - cache
      - index
@@ -716,7 +715,7 @@ name is absent with the option off.
 How the figures were made
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-``scripts/frame_figures.py`` makes the pictures of this guide. Each job opens one context on a showcase scene and draws frames until the context wants no more (a settled still, :ref:`below <guide-performance-settled>`). It writes
+``scripts/frame_figures.py`` makes the pictures of this guide. Each job opens one context on a showcase scene and draws frames until the context needs no more (a settled still, :ref:`below <guide-performance-settled>`). It writes
 JPEGs of four kinds:
 
 * a picture of every target ``webgpudebug`` names, ``<target>.jpg``, with its legend in ``legends.json``;
@@ -739,7 +738,7 @@ Settled stills
 --------------
 
 A still of a frame that accumulates over time shows the first frame of the accumulation unless it waits. Three parts of the frame accumulate: the temporal history, the ray filters and the bounce light.
-The context counts the frames they still want (``Context.framesToConverge()``), and a capture draws until the count is 0. ``ask_for_convergence`` takes the largest of three counts at the end of each frame:
+The context counts the frames they still need (``Context.framesToConverge()``), and a capture draws until the count is 0. ``ask_for_convergence`` takes the largest of three counts at the end of each frame:
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
    :language: python
@@ -747,10 +746,10 @@ The context counts the frames they still want (``Context.framesToConverge()``), 
    :lineno-match:
    :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.ask_for_convergence
 
-* The temporal resolve wants ``accumulation - 1 - still`` frames. ``accumulation`` is the history length of 16 (``temporalaa.HISTORY_LENGTH``), or the jitter cycle where that is longer. A ``taau`` frame at ``renderScale`` 0.5 has a cycle of 32 phases,
+* The temporal resolve needs ``accumulation - 1 - still`` frames. ``accumulation`` is the history length of 16 (``temporalaa.HISTORY_LENGTH``), or the jitter cycle where that is longer. A ``taau`` frame at ``renderScale`` 0.5 has a cycle of 32 phases,
   because an output pixel takes each of the cycle's offsets once and a shorter history never holds them all (:doc:`temporal <temporal>`). A still with ``temporalAA`` on and fewer frames shows the staircase of one jittered sample for each pixel.
-* The ray filters (the occlusion's and the bounce light's) want ``SETTLE`` frames, 24 (``webgpurayfilter.SETTLE``), with the camera and the scene where they are, before the grain of the one ray a pixel is gone. A camera that moves restarts the count.
-* The traced bounce light wants ``BOUNCE_FRAMES``, 400 (``webgpuraygi``), frames after the ray scene last changed. Each bounce reads the frame and the irradiance cache of the frame before it, so the light builds up over frames:
+* The ray filters (the occlusion's and the bounce light's) need ``SETTLE`` frames, 24 (``webgpurayfilter.SETTLE``), with the camera and the scene where they are, before the grain of the one ray a pixel is gone. A camera that moves restarts the count.
+* The traced bounce light needs ``BOUNCE_FRAMES``, 400 (``webgpuraygi``), frames after the ray scene last changed. Each bounce reads the frame and the irradiance cache of the frame before it, so the light builds up over frames:
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpuraygi.py
    :language: python
@@ -899,7 +898,7 @@ The command prints the block that holds the address and each allocation that has
 
 What to do on ``VK_ERROR_DEVICE_LOST``:
 
-#. Keep the first message. The error that reaches the application is the first call that noticed, and ``device.lost`` and the log have the reason.
+#. Keep the first message. The error that reaches the application is the first call that failed, and ``device.lost`` and the log have the reason.
 #. Look for the fault in the kernel log. On Linux, ``dmesg`` reports a GPU page fault with the address it read. The address goes to the command above.
 #. Run again with ``OPENGLCONTEXT_VULKAN_AUDIT=serial``, so the device is lost at the submission that lost it and the dump names that submission and the place that began its frame.
 #. Run with ``OPENGLCONTEXT_VULKAN_AUDIT=log`` where a rule is broken: the run goes on to the fault, and the log lists each rule that was broken before it.

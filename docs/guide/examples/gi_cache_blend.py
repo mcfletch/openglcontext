@@ -1,4 +1,4 @@
-"""The irradiance cache's blend of one texel over frames, and the bounces it carries.
+"""The irradiance cache's blend of one texel over frames, with the bounces it carries.
 
 Each frame a probe face receives one ray's light and blends it into what the texel held with the weight ``max(CACHE_BLEND, 1 / (age + 1))``
 (``WebGPURayGI.apply`` computes it, ``cache_fragment`` of ``rt_gi.slang`` applies it). The first frames of a cache are an even average, and

@@ -1,4 +1,4 @@
-"""The passes of one frame of a small scene, listed by a ``PassLog`` attached to a Vulkan device.
+"""Lists the passes of one frame of a small scene with a ``PassLog`` attached to a Vulkan device.
 
 The scene is a floor and a plate under a directional light, seen from above.  The context draws it with traced shadows, traced
 ambient occlusion, ``temporalAA='taau'`` at half the render scale and ``bloom``, so the frame records the prepass, the shadow mask, the

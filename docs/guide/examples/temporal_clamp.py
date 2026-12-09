@@ -1,4 +1,4 @@
-"""The neighbourhood clamp of the temporal resolve on a row of pixels: what it removes from a moving edge and what it costs a thin line.
+"""The neighbourhood clamp of the temporal resolve on a row of pixels. It removes the trail of a moving edge and costs a thin line some of its light.
 
 A bar 8 pixels wide moves right across a dark row.  The camera is still, so reprojection by the camera leaves each pixel's history where
 it is, and the history of a pixel the bar has left still holds the bar: a trail, the ghost.  Three resolves run on it:

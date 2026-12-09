@@ -1,4 +1,4 @@
-"""A new full-screen pass, built from the pieces the engine's screen-space passes are built from, on a device of its own.
+"""A new full-screen pass on a device of its own, made from the pieces the engine's screen-space passes are made from.
 
 The pass multiplies a texture by a colour. It has what every pass of the frame has: a Slang module with a fragment entry, a pipeline made
 from it, a uniform block the host writes, a bind group of the textures it reads, and a render pass into the texture it writes.
@@ -58,7 +58,7 @@ class TintPass:
 
 
 def main(adapter: str = 'software') -> np.ndarray:
-    """Tint a gradient on a Vulkan device, print what came back and return it."""
+    """Tint a gradient on a Vulkan device and print the result; the picture is the return value."""
     from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: PLC0415 kept with its use
 
     device = VulkanDevice.create(adapter)

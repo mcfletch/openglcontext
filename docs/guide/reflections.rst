@@ -7,8 +7,7 @@ Reflections and occlusion
 
 Two corrections follow the lit pass of a Vulkan frame: one puts what a glossy surface reflects into its specular light, the other
 takes out of the ambient light what the surroundings hide from it. Both read the G-buffer the lit pass writes and both estimate their term at half the
-frame's size. Each has a screen-space form that reads the depth buffer and a traced form that asks the ray scene. This chapter covers
-the theory of the two terms, the passes that estimate them, the order they run in, and the alternatives.
+frame's size. Each has a screen-space form that reads the depth buffer and a traced form that asks the ray scene.
 
 The specular term and the visibility integral are both estimated by sampling. The passes spend one ray for each 2 by 2 pixels of the
 frame, so their output is noisy, and the filters and the frame history turn it into a picture. Read :doc:`frame` first for the order of the
@@ -780,7 +779,7 @@ fraction of the rays.
    :caption: OpenGLContext/shaders/slang/rtao.slang, the sample and its test
 
 The pixel's own noise picks :math:`u_1` and :math:`u_2` (gradient noise offset by the frame number, and a golden-ratio step for each ray). A ray hits at distance :math:`t` and takes
-away :math:`\operatorname{clamp}((R - t) / (R - R_0))`, with :math:`R_0` = 40% of the radius, the same falloff as ``gtao.slang``. The rays see the thinned copies of masked meshes (``THINNED_SEEN``).
+away :math:`\operatorname{clamp}((R - t) / (R - R_0))`, with :math:`R_0` = 40% of the radius, the same falloff as ``gtao.slang``. The rays meet the thinned copies of masked meshes (``THINNED_SEEN``).
 A ray whose direction is below the triangle's own normal counts as open, because it would start inside the surface.
 
 One ray has the variance of a coin. With :math:`V = 0.8536` (a wall as high as it is near), the standard deviation of one ray's estimate is 0.357 by ``ray_spread``, of 4 rays 0.177
@@ -903,12 +902,12 @@ Alternatives for occlusion
      - no
    * - HBAO (Bavoil et al. 2008)
      - a horizon search in the depth along several directions
-     - sees only the depth buffer
+     - reads only the depth buffer
      - a march along each direction
      - no
    * - GTAO (Jimenez et al. 2016)
      - the same search with the exact cosine-weighted arc, a bent normal, multi-bounce and specular occlusion
-     - sees only the depth buffer: no off-screen or hidden occluder, and thin occluders are as thick as the radius
+     - reads only the depth buffer: no off-screen or hidden occluder, and thin occluders are as thick as the radius
      - 2 slices of 6 taps a side, half size
      - yes (``ambientOcclusion='gtao'``)
    * - ray-traced AO (Barre-Brisebois et al. 2019)

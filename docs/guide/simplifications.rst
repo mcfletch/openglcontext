@@ -5,10 +5,9 @@ Simplifications
 
 .. rst-class:: introduction
 
-The pass graph of :doc:`frame` has places where a pass looks unneeded, two passes look mergeable, or a resource is written and not read. This page
-lists them, with where each is, why it looks unneeded, what it would save and what the change risks. They are notes: none is made, and a
-saving marked "not measured" is an upper bound read off the cost tables or arithmetic on the sizes, not a result. The same notes are in
-``plans/FRAME-SIMPLIFICATION.md`` with their status.
+Some passes of the frame look unneeded, two look mergeable, and some write a resource that nothing reads. This page lists them with where each is, why it
+looks unneeded, what it would save and what the change would risk. None of the changes is made. A saving marked "not measured" is an upper bound read off the
+cost tables or worked out from the sizes. The same notes are in ``plans/FRAME-SIMPLIFICATION.md`` with their status.
 
 How the savings are estimated
 -----------------------------

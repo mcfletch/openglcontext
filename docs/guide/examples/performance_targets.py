@@ -1,4 +1,4 @@
-"""Every intermediate target a Vulkan frame left, written as a PNG with its legend.
+"""Writes every intermediate target a Vulkan frame left as a PNG with its legend.
 
 The scene is that of ``performance_passes``: a floor and a plate under a directional light, drawn with traced shadows, traced
 ambient occlusion, ``temporalAA='taau'`` at half the render scale and ``bloom``.  The context is made with

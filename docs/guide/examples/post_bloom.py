@@ -1,4 +1,4 @@
-"""A very bright emissive box on a dark floor, drawn by a Vulkan context with ``bloom`` on and off, with the bloom's targets read back.
+"""Draws a very bright emissive box on a dark floor with ``bloom`` on and off and reads back the bloom's targets.
 
 The box's emissive colour times ``emissiveStrength`` is 30 in the red channel, 24 in green and 15 in blue: linear radiance far above the 1.0
 of white.  With ``bloom`` on the frame is drawn as RGBA16F linear light (the chain's scene target), the bright pass and the blur make the glow

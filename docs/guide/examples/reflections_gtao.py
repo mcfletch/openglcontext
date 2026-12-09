@@ -1,4 +1,4 @@
-"""The visibility integral of ambient occlusion on a known configuration: a floor point beside a wall, by horizon slices and by rays.
+"""The visibility integral of ambient occlusion for a floor point beside a wall, by horizon slices and by rays.
 
 ``arc`` is the closed form ``gtao.slang`` integrates a slice with (Jimenez et al. 2016).  :func:`slice_visibility_of_wall` sums it over the
 slices through a point looking straight at a floor, with the horizon of each slice worked out from the wall's geometry in place of a

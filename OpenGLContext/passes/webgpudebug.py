@@ -1,9 +1,9 @@
-"""The intermediate targets of a device frame, named, read back and drawn as pictures.
+"""Names the intermediate targets of a device frame and reads them back as arrays or draws them as pictures.
 
 A frame of the Vulkan and WebGPU device pass writes a G-buffer, a mask of shadows, traced samples, filtered light and more into
 textures that the next pass reads and that the next frame overwrites.  :meth:`WebGPUPass.debug_targets
-<OpenGLContext.passes.webgpupass.WebGPUPass.debug_targets>` names the ones the last frame left, :func:`read` copies one to the host and
-:func:`picture` turns it into an 8-bit image with a legend that says what the colours mean::
+<OpenGLContext.passes.webgpupass.WebGPUPass.debug_targets>` names the ones the last frame left.  :func:`read` copies one to the host, and
+:func:`picture` turns it into an 8-bit image with a legend that says what its colours mean::
 
     from OpenGLContext.passes import webgpudebug
 
@@ -12,10 +12,10 @@ textures that the next pass reads and that the next frame overwrites.  :meth:`We
     values = webgpudebug.read(context, 'gbuffer.normal')          # (height, width, 2) float32
     image, legend = webgpudebug.picture(context, 'gbuffer.normal')  # (height, width, 3) uint8
 
-:data:`TARGETS` is the catalogue: each name with what its texels hold, the size of the texture against the rendered frame, and how
-:func:`picture` draws it.  The scene colour and depth the frame was drawn into, and the shadow maps, are copy sources only where the
-pass is told to keep them (``OPENGLCONTEXT_DEBUG_TARGETS=1``); every other target is readable always.  A target the last frame did not
-write (an option that is off) is absent from :func:`names`.
+:data:`TARGETS` is the catalogue. It gives each name, what its texels hold, the size of the texture against the rendered frame and how
+:func:`picture` draws it.  The scene colour and depth the frame was drawn into, and the shadow maps, are copy sources only with
+``OPENGLCONTEXT_DEBUG_TARGETS=1``; every other target is always readable.  A target the last frame did not write (its option is off)
+is absent from :func:`names`.
 """
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ TARGETS: dict[str, Target] = dict([
     _t('ray-gi.diffuse', 'the image-based diffuse light the bounce light left uncovered', 'render', 'colour', 'traced bounce light'),
     _t('ray-gi.cache', 'the irradiance cache: a texel for each face of each probe of the window, probes of a row side by side', 'cache', 'cache',
        'traced bounce light'),
-    _t('ray-gi.cache-links', 'whether each face of each probe sees the probe next to it', 'cache', 'unit', 'traced bounce light'),
+    _t('ray-gi.cache-links', 'whether each face of each probe has a clear line to the probe next to it', 'cache', 'unit', 'traced bounce light'),
     _t('ray-gi.cache-lights', 'for each cell of the cache, the indices in the frame\'s lights of the four that count most there, the strongest first, and -1 where fewer', 'cache',
        'index', 'traced bounce light'),
     _t('fog.corrected', 'the frame with the medium applied: its light added and the surface behind it attenuated', 'render', 'colour', 'fog'),

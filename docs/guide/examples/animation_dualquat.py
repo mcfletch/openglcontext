@@ -1,4 +1,4 @@
-"""The candy-wrapper artefact of linear blend skinning, and dual-quaternion skinning of the same twisted tube.
+"""Linear blend skinning pinches a twisted tube into a candy wrapper. This module twists the same tube with dual-quaternion skinning.
 
 A tube of radius 1 m stands on the y axis between y = -1 and y = 1.  Joint 0 holds the lower end still and joint 1 turns the upper end about the
 tube's own axis.  A vertex at height ``y`` follows both joints with the weight ``(y + 1) / 2`` on joint 1.  Linear blend skinning averages the two

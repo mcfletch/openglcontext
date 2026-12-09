@@ -8,8 +8,7 @@ Post-processing and display
 The last passes of a frame turn the lit picture into the pixels a display shows. The colour passes draw linear radiance into a
 16-bit float target. The bloom blurs the bright pixels into a glow. The composite adds the glow, applies a tone curve that
 takes radiance above 1 into the range 0 to 1, and encodes the result to sRGB. The overlay draws the HUD over the finished colour, and the window
-system copies the colour into the swapchain. This chapter follows that order, with two shorter sections on the passes that run beside it: the pick
-pass and the sky. Terms such as ray scene and static store are defined in the :ref:`glossary <guide-glossary>`.
+system copies the colour into the swapchain.
 
 .. figure:: ../images/frame/hero.jpg
    :alt: The finished frame of the showcase hero view.
@@ -388,7 +387,7 @@ The composite's result is display-referred: 0 to 1. A display's response to a co
    E(c) = \begin{cases} 12.92\,c & c \le 0.0031308 \\ 1.055\,c^{1/2.4} - 0.055 & c > 0.0031308 \end{cases}
 
 which gives middle grey of 0.18 the code 118, and gives dark values more codes than light ones, which matches the eye. The engine's window colour target is ``RGBA8_UNORM`` and not an sRGB format
-(``devicewindow.COLOR_FORMAT``), so the hardware does not encode on write. The composite does, in ``srgb_encode``. Every later reader of the target, the overlay and the readback among them, sees encoded values.
+(``devicewindow.COLOR_FORMAT``), so the hardware does not encode on write. The composite does, in ``srgb_encode``. Every later reader of the target, the overlay and the readback among them, reads encoded values.
 That is why the overlay's colours are authored as display values and why a capture needs no conversion.
 
 Checking the tone mapping

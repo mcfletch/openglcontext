@@ -5,10 +5,9 @@ The frame
 
 .. rst-class:: introduction
 
-A frame of ``api='vulkan'`` is a sequence of render and compute passes recorded into one command buffer by ``WebGPUPass.draw_frame``
-(``OpenGLContext/passes/webgpupass.py``) and submitted once. This chapter lists the passes in the order they run, names what each reads and
-writes, and says which chapter of the guide describes it. The diagram and the table below are made from a frame the engine recorded, so
-they name the passes the code runs.
+A frame of ``api='vulkan'`` is a sequence of render and compute passes that ``WebGPUPass.draw_frame``
+(``OpenGLContext/passes/webgpupass.py``) records into one command buffer and submits once. The diagram and the table below list the passes of
+one recorded frame in the order they run, with what each reads and writes and the chapter that describes it.
 
 The frame in one diagram
 ------------------------

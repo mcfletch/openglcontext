@@ -1,4 +1,4 @@
-"""Choosing among many lights with a chance proportional to their strength, and weighting what is chosen by the inverse of the chance.
+"""Chooses among many lights with a chance proportional to their strength and weights each choice by the inverse of its chance.
 
 ``shaders/slang/_light_select.slang`` shades the ``SELECT_TOP`` strongest lights of a pixel as they are and stands ``SELECT_PICKS`` lights chosen
 among the rest for all of them.  A light ``i`` of weight ``w_i`` is chosen with the chance ``p_i = w_i / R`` of its weight in the sum ``R`` of the

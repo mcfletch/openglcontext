@@ -7,9 +7,7 @@ Animation and crowds on the GPU
 
 A figure's pose changes every frame and its mesh does not. The engine keeps the mesh on the device, computes the pose there, and sends the vertex stage a
 table of joint matrices to deform the mesh with. A crowd shares one mesh, one rig and one table. Vegetation follows the same plan: the instances stay on the
-device and a compute pass chooses the ones in view. This chapter covers the mathematics of skinning, the three compute passes that build the joint
-palette, the skinned vertex entries, the crowds kept as columns, the cull and the levels of detail of vegetation, and the particles. It ends with what
-each costs and with the alternatives. Terms such as columns, ray scene and cells are in the :ref:`glossary <guide-glossary>`. :doc:`frame` has the
+device and a compute pass chooses the ones in view. The :ref:`glossary <guide-glossary>` defines columns, ray scene and cells. :doc:`frame` has the
 order of the whole frame and :doc:`geometry` the passes that draw the figures.
 
 .. figure:: ../images/frame/hero.jpg

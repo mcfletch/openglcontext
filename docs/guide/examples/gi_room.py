@@ -1,7 +1,7 @@
-"""A small room drawn with the traced bounce light (``rayTracedGI``), on a Vulkan device with ray queries.
+"""Draws a small room with the traced bounce light (``rayTracedGI``) on a Vulkan device with ray queries.
 
 The room has a white floor, a red wall at the left that a sun lights, and a white wall at the back that the sun only grazes. The script
-draws a few frames, prints how many frames the bounce light still wants (``Context.framesToConverge``), the targets the pass wrote
+draws a few frames, prints how many frames the bounce light still needs (``Context.framesToConverge``), the targets the pass wrote
 (``webgpudebug.names``) and the mean colour of the back wall with the bounce light off and on. The back wall receives light from
 the lit floor and the lit red wall through the bounce light alone, so it takes red with the option on.
 
@@ -33,7 +33,7 @@ BUILD_LIMIT = 300
 
 
 class Drawn(NamedTuple):
-    """What a drawn room holds: the frames the bounce light still wants, the targets of the pass and the picture.
+    """What a drawn room holds: the frames the bounce light still needs, the targets of the pass and the picture.
 
     ``skipped`` says why nothing was drawn, where the device has no ray queries.
     """
@@ -63,7 +63,7 @@ def room() -> list[Any]:
 
 
 def draw(size: int = 64, frames: int = 6, software: bool = True, **options: Any) -> Drawn:
-    """Draw the room with ``options`` and return what the context wants, the pass's targets and the last picture.
+    """The frames the context needs, the pass's targets and the last picture of the room drawn with ``options``.
 
     Frames are drawn until the context has made its shapes and the ray scene, and ``frames`` more after that.  A device without ray
     queries draws nothing and answers ``skipped`` with the reason.

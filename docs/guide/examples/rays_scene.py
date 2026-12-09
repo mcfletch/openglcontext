@@ -1,4 +1,4 @@
-"""Two triangles in a ray scene on a Vulkan device: how the scene is built, kept and changed, and the two ways a shader traces it.
+"""Builds a ray scene of two triangles on a Vulkan device, changes it, and traces it in the two ways a shader can.
 
 The script uses the device interface directly, with no scenegraph and no frame passes:
 

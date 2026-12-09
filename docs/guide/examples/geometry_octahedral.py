@@ -1,4 +1,4 @@
-"""Octahedral coding of unit normals in NumPy, and the angular error of the formats a G-buffer can store them in.
+"""Octahedral coding of unit normals in NumPy. The angular error of each format a G-buffer can store them in is measured.
 
 The G-buffer's normal attachment holds two numbers in -1 to 1 for each surface normal.  ``encode`` and ``decode`` here are the arithmetic of
 ``shaders/slang/_octahedral.slang`` written out for a page; ``OpenGLContext.passes.normalcoding`` is the engine's NumPy reference, which a test
