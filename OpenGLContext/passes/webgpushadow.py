@@ -313,7 +313,7 @@ def map_keys(plan: ShadowPlan, casters: Any, size: Any, steady: Any = None, movi
     sees = np.zeros(len(every), dtype=bool)
     if steady is not None and moving is not None and len(moving) and drawn:
         sees[drawn] = inside_frusta(moving, [every[at][1].view for at in drawn], [every[at][1].projection for at in drawn]).any(axis=1)
-    keys = []
+    keys: list[tuple] = []
     for (faces, layer), moves in zip(every, sees, strict=True):
         resolution = plan.cube_resolution if faces else plan.resolution
         if layer.empty:
@@ -350,7 +350,7 @@ def boxes_in_reach(light: Any, position: Any, boxes: Any) -> np.ndarray:
     low, high = corners.min(axis=1), corners.max(axis=1)
     here = np.asarray(position, dtype=np.float64)
     gap = np.maximum(low - here, 0.0) + np.maximum(here - high, 0.0)
-    return corners[np.einsum('ij,ij->i', gap, gap) <= float(radius) * float(radius)]
+    return np.asarray(corners[np.einsum('ij,ij->i', gap, gap) <= float(radius) * float(radius)])
 
 
 def light_reaches_casters(light: Any, position: Any, boxes: Any) -> bool:
@@ -444,7 +444,7 @@ def inside_frustum(corners: Any, view: Any, projection: Any) -> np.ndarray:
     one); the near and far planes are not tested, since a shadow map's depth range is fitted to its casters.
     A box that straddles the frustum, or is outside it with no one side that holds every corner, is kept.
     """
-    return inside_frusta(corners, [view], [projection])[0]
+    return np.asarray(inside_frusta(corners, [view], [projection])[0])
 
 
 #: Takes clip-space ``(x, y, z, w)`` to the five margins by which a corner is inside a frustum: ``w + x``, ``w - x``, ``w + y``, ``w - y`` and ``w``.
@@ -586,7 +586,7 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
         tmatrix = np.asarray(path.transformMatrix(), dtype='d')
         intensity = shadowmath.shadow_intensity(node)
         before = (len(plan.slots), len(plan.layers), len(plan.faces))
-        casters, fitted = needed, occluders
+        boxes, fitted = needed, occluders
         if isinstance(node, (light_module.SpotLight, light_module.PointLight)):
             if planes_of is not None and not planes_held:
                 planes_held.append(planes_of())
@@ -594,10 +594,10 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
             if not light_reaches_view(node, at, planes_held[0] if planes_held else view_planes):
                 continue
             if needed is not None:
-                casters = boxes_in_reach(node, at, needed)
-                if not len(casters):
+                boxes = boxes_in_reach(node, at, needed)
+                if not len(boxes):
                     continue
-                fitted = casters.reshape(-1, 3)
+                fitted = boxes.reshape(-1, 3)
         if isinstance(node, light_module.SpotLight):
             cutoff = float(getattr(node, 'cutOffAngle', 0.785))
             position = shadowmath.world_point(node.location, tmatrix)
@@ -628,8 +628,8 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
         elif isinstance(node, light_module.PointLight):
             _cube(plan, node, index, shadowmath.world_point(node.location, tmatrix), intensity, fitted, needed is not None,
                   before_planes.get((index, KIND_POINT)), previous)
-        if casters is not None:
-            _drop_empty(plan, before, casters)
+        if boxes is not None:
+            _drop_empty(plan, before, boxes)
     return plan
 
 
