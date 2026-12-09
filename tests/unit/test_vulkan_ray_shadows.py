@@ -125,6 +125,45 @@ def test_a_shadow_follows_the_occluder_that_moves():
     assert after[32, SHADED].mean() > 1.5 * before[32, SHADED].mean()
 
 
+def static_card(size=1.0):
+    """A square in the xz plane as a tile loader leaves a mesh: static, so the pass holds it in the static store."""
+    from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+
+    corners = np.array([(-size, 0, -size), (size, 0, -size), (size, 0, size), (-size, 0, size)], np.float32)
+    mesh = PBRMesh(positions=corners, normals=np.tile((0.0, 1.0, 0.0), (4, 1)).astype(np.float32), texcoords=corners[:, [0, 2]],
+                   indices=np.array((0, 2, 1, 0, 3, 2), np.uint32), unique=True)
+    mesh.static = True
+    return mesh
+
+
+def test_a_held_shape_that_moves_every_frame_is_placed_from_columns_and_makes_no_placement_object(monkeypatch):
+    from OpenGLContext.passes import webgpurays
+
+    mover = Transform(translation=(0.0, 2.0, 0.0), children=[Shape(geometry=static_card(), appearance=white())])
+    children = [*scene(sun())[:-1], mover]
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+        for _ in range(3):
+            before = drawn_image(context).astype(float)
+        if not context.windowsystem.device.ray_queries:
+            pytest.skip('no ray queries')
+        mover.translation = (0.0, 2.0, 1.0)
+        for _ in range(2):
+            drawn_image(context)
+        made = []
+        real = webgpurays.RayPlacement
+        monkeypatch.setattr(webgpurays, 'RayPlacement', lambda *given, **named: made.append(len(given[0].positions)) or real(*given, **named))
+        pictures = []
+        for z in (2.0, 3.0, 4.0):
+            mover.translation = (0.0, 2.0, z)
+            pictures.append(drawn_image(context).astype(float))
+        assert not context.windowsystem.device.messages
+    assert 4 not in made, 'a frame that moves the held card makes no placement for it'
+    assert pictures[-1][32, SHADED].mean() > 1.5 * before[32, SHADED].mean(), 'its shadow follows it'
+
+
 def test_a_device_with_no_ray_queries_draws_the_shadow_maps():
     shaded, lit, _picture = drawn(api='webgpu', rayTracedShadows=True)
     assert shaded < 0.6 * lit, (shaded, lit)

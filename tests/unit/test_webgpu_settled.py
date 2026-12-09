@@ -1,4 +1,6 @@
 """A walk of the scene's shapes the pass kept, and what a walk that changed a few of them shares with it (no GL)."""
+import operator
+
 from OpenGLContext.passes.webgpupass import _Settled
 
 
@@ -87,3 +89,81 @@ def test_a_walk_with_crowds_is_kept_while_the_same_shapes_are_drawn_from_the_col
     assert base.holds(base.shapes, None, 3, (1, 1), frozenset({base.shapes[1][0]})) is False, 'another crowd is'
     assert base.patched([*base.shapes[1:], (Thing('t'), Thing('q'))], None, 3, crowd) is not None
     assert base.patched([*base.shapes[1:], (Thing('t'), Thing('q'))], None, 3, frozenset()) is None
+
+
+class Counted:
+    """A static whose ``casts`` and ``rays`` count how often they are read."""
+
+    def __init__(self, casts=True, rays=True):
+        self._casts, self._rays, self.reads = casts, rays, 0
+        self.bounded = True
+
+    @property
+    def casts(self):
+        self.reads += 1
+        return self._casts
+
+    @property
+    def rays(self):
+        self.reads += 1
+        return self._rays
+
+    @staticmethod
+    def current():
+        return True
+
+
+class Held(Thing):
+    """An entry of the store: a column, a static and whether it moved lately."""
+
+    def __init__(self, name, slot, casts=True, dynamic=False):
+        super().__init__(name)
+        self.slot, self.dynamic, self.static = slot, dynamic, Counted(casts)
+
+
+def held_walk(count=50):
+    shapes = [(Thing('s%d' % n), Thing('p%d' % n)) for n in range(count)]
+    entries = [Held('e%d' % n, 10 + n, casts=n % 3 != 0, dynamic=n % 10 == 0) for n in range(count)]
+    known = {shape: entry for (shape, _path), entry in zip(shapes, entries, strict=True)}
+    return _Settled(shapes, None, 1, (1, 1), list(entries), known, [], [], True, lambda: []), entries
+
+
+def test_which_entries_cast_is_asked_of_each_entry_once_while_the_walk_is_kept():
+    base, entries = held_walk()
+    wanted = operator.attrgetter('static.casts')
+    first = base.token('casts', 7, wanted)
+    reads = sum(entry.static.reads for entry in entries)
+    assert reads == len(entries)
+    assert base.token('casts', 7, wanted) == first
+    assert sum(entry.static.reads for entry in entries) == reads, 'a frame over the same walk asks nothing of the entries'
+    assert first == tuple(id(entry) for entry in entries if entry.static._casts)
+
+
+def test_the_entries_that_cast_are_asked_again_where_the_store_changed():
+    base, entries = held_walk()
+    wanted = operator.attrgetter('static.casts')
+    base.token('casts', 7, wanted)
+    before = sum(entry.static.reads for entry in entries)
+    base.token('casts', 8, wanted)
+    assert sum(entry.static.reads for entry in entries) == 2 * before
+
+
+def test_two_questions_of_one_walk_are_kept_apart():
+    base, entries = held_walk()
+    casting = base.token('casts', 7, operator.attrgetter('static.casts'))
+    entries[1].static._rays = False
+    assert base.token('rays', 7, operator.attrgetter('static.rays')) != casting
+
+
+def test_the_moving_entries_are_those_the_walk_holds_that_moved_lately():
+    base, entries = held_walk()
+    elsewhere = Held('elsewhere', 99, dynamic=True)
+    moving = base.moving([elsewhere, *[entry for entry in entries if entry.dynamic]])
+    assert moving == [entry for entry in entries if entry.dynamic], 'in the order the store gives them, without the one the walk does not hold'
+
+
+def test_the_columns_of_the_entries_are_read_once_while_the_walk_is_kept():
+    base, entries = held_walk()
+    found = base.slots()
+    assert list(found) == [entry.slot for entry in entries]
+    assert base.slots() is found

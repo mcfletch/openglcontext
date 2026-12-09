@@ -661,3 +661,97 @@ def test_the_copy_of_a_masked_mesh_follows_its_material_texture_and_cutoff(thinn
     assert wide == pytest.approx(0.5 * 800, abs=60)
     thinning.update([(mesh, place(0), masked(0.5, textures=(quarter,) + (None,) * 5))])
     assert kept_cards(thinning) == pytest.approx(0.25 * 800, abs=60)
+
+
+def moved_of(token, entries, spots, calls=None):
+    """``entries`` are ``(mesh, casts, cast material, seen material)``, ``spots`` their x now; the places are asked of ``spots``."""
+    def made():
+        if calls is not None:
+            calls.append('entries')
+        return [webgpurays.MovedEntry(*each) for each in entries]
+
+    def where():
+        if calls is not None:
+            calls.append('places')
+        return np.stack([place(x) for x in spots])
+
+    return webgpurays.Moved(token, made, where)
+
+
+def instances(rays):
+    return np.frombuffer(rays.scene._signature, webgpurays_instance())
+
+
+def webgpurays_instance():
+    from OpenGLContext.backends.vulkan import acceleration
+    return acceleration.INSTANCE
+
+
+def test_placements_that_move_are_placed_from_columns_and_make_the_scene_the_placements_they_stand_for_make(rays, monkeypatch):
+    monkeypatch.setattr(rays.scene, 'build_seconds', 1e9)
+    mesh, other, shown = Mesh(), Mesh(triangles=2), material()
+    entries = [(mesh, True, None, shown), (other, True, None, shown), (mesh, False, None, shown)]
+    spots = [1.0, 2.0, 3.0]
+    rays.update([], [], moving=moved_of(1, entries, spots))
+    rays.update([], [], moving=moved_of(1, entries, spots))
+    columns = instances(rays)
+    assert len(columns) == 3
+    assert [float(each[3]) for each in columns['transform'][:, 0]] == spots
+    alone = webgpurays.FrameRays(rays.device, white=texture(rays.device))
+    alone.scene.build_seconds = 1e9
+    wanted = [(mesh, place(1.0)), (other, place(2.0))]
+    seen = [(mesh, place(1.0), shown), (other, place(2.0), shown), (mesh, place(3.0), shown)]
+    alone.update(wanted, seen)
+    alone.update(wanted, seen)
+    flat = instances(alone)
+    assert sorted(flat['index_mask'] >> 24) == sorted(columns['index_mask'] >> 24), 'the masks are the placements\''
+    assert sorted(float(each[3]) for each in flat['transform'][:, 0]) == spots
+
+
+def test_a_frame_whose_moving_set_is_the_same_asks_for_its_entries_once_and_for_its_places_each_frame(rays, monkeypatch):
+    monkeypatch.setattr(rays.scene, 'build_seconds', 1e9)
+    mesh, shown, calls = Mesh(), material(), []
+    entries = [(mesh, True, None, shown)] * 4
+    for step in range(5):
+        rays.update([], [], moving=moved_of(7, entries, [step + each for each in range(4)], calls))
+    assert calls.count('entries') == 1 and calls.count('places') == 5
+    assert [float(each[3]) for each in instances(rays)['transform'][:, 0]] == [4.0, 5.0, 6.0, 7.0]
+    rays.update([], [], moving=moved_of(8, entries[:2], [0.0, 1.0], calls))
+    assert calls.count('entries') == 2 and len(instances(rays)) == 2
+
+
+def test_a_frame_that_moves_placements_of_columns_makes_no_object_for_any_of_them(rays, monkeypatch):
+    monkeypatch.setattr(rays.scene, 'build_seconds', 1e9)
+    mesh, shown = Mesh(), material()
+    entries = [(mesh, True, None, shown)] * 40
+    rays.update([], [], moving=moved_of(1, entries, range(40)))
+    rays.update([], [], moving=moved_of(1, entries, range(40)))
+    made, looked = [], []
+    real = webgpurays.RayPlacement
+    monkeypatch.setattr(webgpurays, 'RayPlacement', lambda *given, **named: made.append(1) or real(*given, **named))
+    geometry = rays.geometry
+    monkeypatch.setattr(rays, 'geometry', lambda each: looked.append(each) or geometry(each))
+    version = rays.version
+    for step in range(1, 4):
+        rays.update([], [], moving=moved_of(1, entries, [x + 0.5 * step for x in range(40)]))
+    assert made == [] and looked == [], 'each frame writes the places from an array'
+    assert rays.version == version + 3
+
+
+def test_columns_of_moving_placements_are_not_made_again_while_nothing_moves(rays, monkeypatch):
+    monkeypatch.setattr(rays.scene, 'build_seconds', 1e9)
+    mesh, shown = Mesh(), material()
+    entries = [(mesh, True, None, shown)] * 4
+    rays.update([], [], moving=moved_of(1, entries, range(4)))
+    version, serial = rays.version, rays.serial
+    rays.update([], [], moving=moved_of(1, entries, range(4)))
+    assert (rays.version, rays.serial) == (version, serial)
+
+
+def test_the_moving_set_that_loses_its_last_entry_leaves_the_scene(rays, monkeypatch):
+    monkeypatch.setattr(rays.scene, 'build_seconds', 1e9)
+    mesh, shown = Mesh(), material()
+    rays.update([], [], moving=moved_of(1, [(mesh, True, None, shown)], [0.0]))
+    assert len(instances(rays)) == 1
+    rays.update([], [], moving=None)
+    assert len(instances(rays)) == 0

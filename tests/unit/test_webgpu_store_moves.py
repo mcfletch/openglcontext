@@ -225,3 +225,28 @@ def test_a_level_a_node_chooses_is_not_a_change_to_what_the_shapes_are_drawn_fro
     assert changes.generation == count, 'the shapes of the level that stays are drawn from what they were'
     chain.range = [20.0]
     assert changes.generation == count + 1
+
+
+class Watched:
+    """An entry whose column is counted as it is read."""
+
+    def __init__(self, entry, reads):
+        self._entry, self._reads = entry, reads
+
+    @property
+    def slot(self):
+        self._reads.append(1)
+        return self._entry.slot
+
+
+def test_runs_are_given_the_columns_of_the_entries_where_the_caller_holds_them():
+    store, found = held()
+    entries = [entry for _shape, entry in found]
+    reads = []
+    watched = [Watched(entry, reads) for entry in entries]
+    columns = np.array([entry.slot for entry in entries], dtype=np.int64)
+    made = store.runs(watched, view(), False, None, columns)
+    assert reads == [] and made
+    assert [run.blocks for run, _turned in made] == [run.blocks for run, _turned in store.runs(entries, view(), False)]
+    store.runs(watched, view(), False)
+    assert len(reads) == len(entries)

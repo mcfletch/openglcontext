@@ -12,7 +12,7 @@ from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 afte
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.render.device import (  # noqa: E402 after the skip
     AccelerationBinding, BindingKind, BindingLayout, BufferUsage, DeviceUnavailable, PipelineDescription,
-    RayBlock, RayGeometry, RayPlacement, ShaderStages, SourceProgram, TextureFormat, TextureUsage, VertexAttribute,
+    RayBlock, RayColumns, RayGeometry, RayPlacement, ShaderStages, SourceProgram, TextureFormat, TextureUsage, VertexAttribute,
     VertexFormat, VertexLayout,
 )
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
@@ -192,3 +192,49 @@ def test_a_scene_is_bound_after_it_is_set(device):
     scene = device.create_ray_scene()
     with pytest.raises(ValueError, match='after set'):
         looked(device, scene)
+
+
+def test_columns_of_placements_are_one_scene_with_the_rest_and_move_by_writing_their_places(device):
+    columns = RayColumns([SQUARE, SQUARE], masks=[0xff, 0xff], data=[7, 8])
+    columns.place(np.stack([moved(-0.5, 0.5), moved(0.5, 0.5)]))
+    scene = device.create_ray_scene()
+    assert scene.set([RayPlacement(SQUARE, moved(0.5, -0.5), data=200)], moving=columns)
+    picture = looked(device, scene)
+    assert (tuple(picture[1, 1]), tuple(picture[1, 6]), tuple(picture[6, 6])) == ((255, 7, 0, 255), (255, 8, 0, 255), (255, 200, 0, 255))
+    version = scene.version
+    assert not scene.set([RayPlacement(SQUARE, moved(0.5, -0.5), data=200)], moving=columns) and scene.version == version
+    assert columns.place(np.stack([moved(-0.5, -0.5), moved(0.5, 0.5)]))
+    assert not scene.set([RayPlacement(SQUARE, moved(0.5, -0.5), data=200)], moving=columns), 'a move within the room is built in place'
+    assert scene.version == version + 1
+    picture = looked(device, scene)
+    assert (tuple(picture[1, 1]), tuple(picture[6, 1]), tuple(picture[1, 6])) == ((0, 0, 0, 255), (255, 7, 0, 255), (255, 8, 0, 255))
+
+
+def test_a_scene_set_from_columns_is_the_scene_set_from_the_placements_they_stand_for(device):
+    placements = [RayPlacement(SQUARE, moved(0.1 * number, -0.2 * number), data=number, mask=1 + number % 3, masked=bool(number % 2)) for number in range(5)]
+    columns = RayColumns([each.geometry for each in placements], [each.mask for each in placements], [each.data for each in placements],
+                         [each.masked for each in placements])
+    columns.place(np.stack([each.transform for each in placements]))
+    one, other = device.create_ray_scene(), device.create_ray_scene()
+    one.set(placements)
+    other.set([], moving=columns)
+    a, b = (np.frombuffer(each._signature, acceleration.INSTANCE) for each in (one, other))
+    assert np.array_equal(a['transform'], b['transform']) and np.array_equal(a['index_mask'], b['index_mask'])
+    assert np.array_equal(a['binding_flags'], b['binding_flags'])
+
+
+def test_columns_that_are_not_placed_yet_hold_every_placement_at_the_origin():
+    columns = RayColumns([SQUARE], masks=[1], data=[2])
+    assert np.array_equal(columns.transforms, np.eye(4, dtype=np.float32)[None])
+    assert len(columns) == 1 and columns.version == 0
+    assert not columns.place(np.eye(4)[None]), 'the places written are the places held'
+    assert columns.place(moved(1, 2)[None]) and columns.version == 1
+
+
+def test_the_data_and_mask_of_a_column_are_as_wide_as_a_placement_allows():
+    with pytest.raises(ValueError, match='24 bits'):
+        RayColumns([SQUARE], masks=[1], data=[1 << 24])
+    with pytest.raises(ValueError, match='8 bits'):
+        RayColumns([SQUARE], masks=[0x100], data=[0])
+    with pytest.raises(ValueError, match='one mask, one datum'):
+        RayColumns([SQUARE, SQUARE], masks=[1], data=[0, 0])
