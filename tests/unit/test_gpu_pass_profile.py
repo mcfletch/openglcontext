@@ -82,7 +82,7 @@ def test_the_printed_summary_says_how_many_frames_it_divided_by_and_gives_the_me
     first = tool.summary(report)[0]
     assert 'frame 16.00 ms (median 15.00, p99 40.00)' in first
     assert 'GPU 30.00 ms (median 20.00, p99 59.20)' in first
-    assert 'over 3 frames' in first
+    assert 'frames: 3 (every frame collected)' in first
 
 
 def test_a_pass_is_named_by_its_first_target_its_attachments_and_whether_it_clears(tool):
@@ -133,3 +133,73 @@ def test_a_device_with_36_valid_bits_is_read_through_the_undefined_bits_above_th
     junk = 0xBEEF << 40
     profile = collected(tool, monkeypatch, [junk | 1_000_000, (junk >> 4) | 9_000_000], bits=36)
     assert profile.report()['gpu_ms'] == 8.0
+
+
+class Device:
+    """A device by identity: its handle is the number of the query pools it made."""
+
+    def __init__(self, handle, bits=64):
+        self.handle, self.timestamp_period, self.timestamp_bits = handle, 1.0, bits
+
+
+def fake_pools(tool, device):
+    pools = object.__new__(tool.Pools)
+    pools.reset()
+    pools.used = False
+    pools.stamps = ('stamps', device.handle)
+    pools.statistics = ('statistics', device.handle)
+    return pools
+
+
+def begin(tool, profiles, device):
+    """A frame of ``device`` begun: its pools, with the two stamps a frame that did nothing has written."""
+    pools = profiles.next_pools(device, lambda each: fake_pools(tool, each))
+    pools.labels = [None, None]
+    return pools
+
+
+def reads_of(tool, monkeypatch):
+    """The ``(device handle, handle of the device that made the pool)`` of every timestamp read, as the calls are made."""
+    reads = []
+
+    def results(handle, pool, first, count, size, data, stride, flags):
+        if pool[0] == 'stamps':
+            reads.append((handle, pool[1]))
+            data[:] = [0, 2_000_000][:count]
+    monkeypatch.setattr(tool.vk, 'vkGetQueryPoolResults', results)
+    return reads
+
+
+def test_a_frame_of_one_device_reads_only_the_pools_that_device_made(tool, monkeypatch):
+    reads = reads_of(tool, monkeypatch)
+    profiles = tool.Profiles()
+    profiles.measuring = True
+    main, probe = Device(1), Device(2)
+    for _ in range(tool.RING):
+        begin(tool, profiles, main)
+    begin(tool, profiles, probe)
+    begin(tool, profiles, main)
+    begin(tool, profiles, probe)
+    assert reads == [(1, 1)]
+
+
+def test_each_device_has_its_own_frame_counts_and_the_report_is_of_the_one_that_drew_most(tool, monkeypatch):
+    reads_of(tool, monkeypatch)
+    profiles = tool.Profiles()
+    profiles.measuring = True
+    main, probe = Device(1), Device(2)
+    for _ in range(tool.RING + 5):
+        begin(tool, profiles, main)
+    for _ in range(tool.RING + 2):
+        begin(tool, profiles, probe)
+    assert len(profiles.of(main).collected) == 5
+    assert len(profiles.of(probe).collected) == 2
+    assert profiles.busiest() is profiles.of(main)
+    assert profiles.busiest().report()['frames'] == 5
+
+
+def test_the_report_of_a_run_that_collected_nothing_says_so(tool):
+    report = tool.Profiles().busiest().report()
+    assert report['frames'] == 0
+    assert report['frames_are'] == 'no frame collected'
+    assert 'frames: 0 (no frame collected)' in tool.summary({**report, 'mean_ms': 1.0, 'median_ms': 1.0, 'p99_ms': 1.0})[0]
