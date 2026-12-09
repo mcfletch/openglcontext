@@ -233,8 +233,8 @@ pub fn record_meshes(
 }
 
 /// What a mesh plan binds, kept by number so that a draw of the plan names it with one integer: the pipeline and its layout, the
-/// group at index 1, the vertex buffers from slot 0 and the index buffer.
-#[derive(Clone)]
+/// group at index 1, the vertex buffers from slot 0 and the index buffer.  A recording holds the plans it draws by `Arc`, so that
+/// it does not hold the table's lock while the GIL is released.
 struct Plan {
     pipeline: u64,
     layout: u64,
@@ -245,7 +245,7 @@ struct Plan {
 
 #[derive(Default)]
 struct Plans {
-    held: Vec<Option<Plan>>,
+    held: Vec<Option<Arc<Plan>>>,
     free: Vec<u32>,
 }
 
@@ -258,7 +258,7 @@ fn plans() -> &'static Mutex<Plans> {
 #[pyfunction]
 pub fn register_plan(pipeline: u64, layout: u64, set: u64, vertices: Vec<u64>, indices: u64) -> PyResult<u32> {
     let mut held = plans().lock().map_err(|_| PyRuntimeError::new_err("the plans are poisoned"))?;
-    let plan = Plan { pipeline, layout, set, vertices, indices };
+    let plan = Arc::new(Plan { pipeline, layout, set, vertices, indices });
     if let Some(at) = held.free.pop() {
         held.held[at as usize] = Some(plan);
         return Ok(at);
@@ -313,15 +313,20 @@ pub fn record_mesh_set(
     let list = list.as_slice()?;
     let args = args.as_slice()?;
     let members = members.as_slice()?;
-    let held = plans().lock().map_err(|_| PyRuntimeError::new_err("the plans are poisoned"))?;
-    for &member in members {
-        let at = member as usize;
-        if at >= plan.len() || at >= list.len() || args.len() < 3 * (at + 1) {
-            return Err(pyo3::exceptions::PyIndexError::new_err("a member names a template the set does not have"));
-        }
-        match held.held.get(plan[at] as usize) {
-            Some(Some(_)) => {}
-            _ => return Err(PyRuntimeError::new_err("a template's plan was released")),
+    // The plans the members draw are taken under the lock and the lock is let go before the GIL is: `release_plans` runs on
+    // whichever thread drops a plan, holding the GIL while it waits for the lock.
+    let mut chosen: Vec<Arc<Plan>> = Vec::with_capacity(members.len());
+    {
+        let held = plans().lock().map_err(|_| PyRuntimeError::new_err("the plans are poisoned"))?;
+        for &member in members {
+            let at = member as usize;
+            if at >= plan.len() || at >= list.len() || args.len() < 3 * (at + 1) {
+                return Err(pyo3::exceptions::PyIndexError::new_err("a member names a template the set does not have"));
+            }
+            match held.held.get(plan[at] as usize) {
+                Some(Some(found)) => chosen.push(found.clone()),
+                _ => return Err(PyRuntimeError::new_err("a template's plan was released")),
+            }
         }
     }
     let table = loaded(instance, device)?;
@@ -332,7 +337,7 @@ pub fn record_mesh_set(
         let mut vertices: &[u64] = &[];
         for (position, &member) in members.iter().enumerate() {
             let at = member as usize;
-            let Some(Some(each)) = held.held.get(plan[at] as usize) else { continue };
+            let each = &chosen[position];
             let wanted = list[at] as usize;
             let layout = vk::PipelineLayout::from_raw(each.layout);
             if each.pipeline != pipeline || wanted != current {
