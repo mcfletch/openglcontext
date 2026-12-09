@@ -446,16 +446,23 @@ def inside_frustum(corners: Any, view: Any, projection: Any) -> np.ndarray:
     return inside_frusta(corners, [view], [projection])[0]
 
 
+#: Takes clip-space ``(x, y, z, w)`` to the five margins by which a corner is inside a frustum: ``w + x``, ``w - x``, ``w + y``, ``w - y`` and ``w``.
+_MARGINS = np.array([[1, -1, 0, 0, 0], [0, 0, 1, -1, 0], [0, 0, 0, 0, 0], [1, 1, 1, 1, 1]], dtype=np.float64)
+
+
 def inside_frusta(corners: Any, views: Sequence[Any], projections: Sequence[Any]) -> np.ndarray:
-    """:func:`inside_frustum` for each of several maps at once: an ``(m, n)`` array, a row for each ``view`` and ``projection`` pair."""
-    boxes = np.asarray(corners, dtype=np.float64).reshape(-1, 8, 3)
-    homogeneous = np.concatenate([boxes, np.ones((len(boxes), 8, 1))], axis=2)
-    matrices = np.asarray([np.asarray(view, dtype=np.float64) @ np.asarray(projection, dtype=np.float64)
-                           for view, projection in zip(views, projections, strict=True)]).reshape(-1, 4, 4)
-    clip = np.matmul(homogeneous[None], matrices[:, None])
-    x, y, w = clip[..., 0], clip[..., 1], clip[..., 3]
-    out = ((x < -w).all(axis=2) | (x > w).all(axis=2) | (y < -w).all(axis=2) | (y > w).all(axis=2) | (w <= 0.0).all(axis=2))
-    return np.asarray(~out)
+    """:func:`inside_frustum` for each of several maps at once: an ``(m, n)`` array, a row for each ``view`` and ``projection`` pair.
+
+    A box is out of a side when the greatest margin of its corners is negative, so each map is one product of the corners with its matrix and one maximum over them.
+    """
+    boxes = np.asarray(corners, dtype=np.float64).reshape(-1, 3)
+    count = len(views)
+    matrices = np.stack([np.asarray(view, dtype=np.float64) @ np.asarray(projection, dtype=np.float64) @ _MARGINS
+                         for view, projection in zip(views, projections, strict=True)]).reshape(count, 4, 5)
+    linear = np.transpose(matrices[:, :3, :], (1, 0, 2)).reshape(3, count * 5)
+    margins = (boxes @ linear + matrices[:, 3, :].reshape(count * 5)).reshape(-1, 8, count, 5).max(axis=1)
+    out = (margins[..., :4] < 0.0).any(axis=2) | (margins[..., 4] <= 0.0)
+    return np.asarray(~out.T)
 
 
 def _casts(light: Any) -> bool:
