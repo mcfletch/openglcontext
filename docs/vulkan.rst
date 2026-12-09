@@ -161,8 +161,8 @@ reaches. The frame's planning (``webgpushadow.map_policy``, ``plan_shadows``, ``
 
 In the showcase's hero at 3840 by 2160 from 1920 by 1080 on a Radeon 8060S (19 maps planned, 61 batches of posed figures in them), the frame draws 4 maps in the median in place of 19, the CPU of the
 shadow stages of a frame takes 4.9 ms in place of 7.3, and the GPU's shadow passes 0.11 ms in place of 0.36. The bridge and the garden draw the sun's three cascades of figures in every frame, 0.15 to 0.2 ms of the GPU, and
-their shadow stages take 2.4 to 3.7 ms in place of 4.4 to 5.0. The pictures differ from those of the maps of every caster by no more than two runs of one build differ from each other, except that a figure's shadow reaches
-the ground where the larger fit missed it.
+their shadow stages take 2.4 to 3.7 ms in place of 4.4 to 5.0. The pictures differ from those of the maps of every caster by no more than two runs of one build differ from each other, except for a figure's shadow on the ground, which the maps now
+resolve in more texels.
 
 A frame in which layer nodes (terrain, vegetation) cast keeps every map of every light that casts, as a frame whose shadows are maps does, since a layer node's casters have no
 boxes to test against a light's range. A frame with ``shadows`` off has no maps and no traced shadows. ``shadowCascades`` and ``shadowsSoft`` apply to the maps and so
