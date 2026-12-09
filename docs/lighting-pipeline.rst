@@ -380,6 +380,10 @@ before, as the reflections do.
   estimates are filtered with their coverage and blended with the frame before.
 - Where they cover a pixel, they replace that share of its image-based diffuse light, by the colour seen times the
   surface's diffuse colour. The rest of the environment's light stays, and ambient occlusion scales it when that is on.
+  On the Vulkan and WebGPU passes the diffuse colour is the factor that multiplies the environment's irradiance in the
+  surface's ambient light: the base colour less the metal share, the occlusion map, the clear coat's attenuation and
+  less the share of the surface's diffuse light that comes from behind it (``diffuseTransmission``). The light a translucent
+  surface takes from behind is not replaced.
 - The estimate is a gather over what is on screen and not an integral over the hemisphere, so the light it adds is
   smaller than a lightmap's or a ray tracer's for the same room.
 
