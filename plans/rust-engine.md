@@ -817,3 +817,79 @@ a kernel does not reach them without the objects being columns.  What would take
 - Events: the `TimeSensor`s of the showcase as one column of clocks and their interpolators evaluated together (1 ms).  1 day.
 
 None of these is a Python-level saving of the kind the passes so far made; each moves a loop over objects into arrays.  The sum is about 15 ms, which leaves the hero's CPU frame at 12 to 14 ms.
+
+
+## CPU of the showcase frame, sixth pass, 2026-12-09
+
+Branch `vk-cpu6`, from `vk-combined` ed44d106.  The method is the fifth pass's: stage self times of the world-advancing frame at 4K from 1080p with the three ray
+options, base and head run one after the other under one hold of the GPU lock, the order alternated from pair to pair, and the collector's time a frame
+(`gc.callbacks`) beside them.  The machine was shared with other agents' suites and benchmarks at loads of 10 to 28 throughout, which moved stages the changes do
+not touch by 15 to 20% between the two runs of a pair; the stages a change touches are read from the pairs, and the frame's medians are given for each pair.
+
+### What changed
+
+- Skinned figures are held by the static store (`webgpustore.Entry.posed`): their meshes are on pages of skinned meshes with a third buffer of joints and weights
+  (`webgpumeshpool.Page.skin`), each record names its figure's first joint, and the figures of a page and a set of tabled maps are one run, drawn by one
+  indirect multi-draw in each pass.  The native loop binds the third buffer (`RUN_BUFFERS = 3` in `record.rs`).  The hero's 121 figures are 11 runs where they
+  were 61 crowd groups; the bridge's 155 are 7.
+- `WebGPUPass.pose_stored`: a frame asks a figure nothing where the palette's ranges stand and a compute pass poses it.
+- `WebGPUPass.figure_casters`: the stored figures' shadow casters are one set of columns, their worlds and pose boxes written in place each frame.
+- A crowd keeps the palette ranges of its group, their packing and its layers' mask bits while the group and the palette's ranges stand.
+- `webgpustore.Entry.place`: a moved shape is placed from the path to the last transform of its path, asked once for every shape under it.
+- Smaller: the traced maps' store casters are kept with the walk's list, posed entries are apart from the entries that come to rest, `begin_frame` copies without sorting.
+- The fox test of `test_character_tutorials` draws its next goal from a pinned seed: one session seed in 25 drew a cell within a second's walk of where it stood.
+- The crowds of one rig layout are posed by one set of dispatches in a `dispatch_batch` (`webgpuskeleton._Merged`): each crowd's blend and palettes are put off
+  to the end of the batch, one skeleton holds every crowd's clips, rest poses and skins end to end, and `pose_blend.slang` reads each figure's rest from the
+  joint its `figure_layers` row names.  60 figures of 12 builds made 12 sets of dispatches a frame and make one (`crowdbench`, 2.2 dispatches a frame with the bounds refreshes).
+- A crowd's kept palette targets answer to its skins' meshes, so a level of a figure made later is given its range.
+
+### Measurements away from the frame
+
+Each on the software Vulkan device (thread time, the machine loaded) and alternated with the tree before the change:
+
+| what | before | after |
+|---|---|---|
+| `Population.update`, 60 figures of 12 builds, every figure due (`crowdbench`), the crowd caches | 3.41, 2.49, 3.35 ms | 2.10, 2.23, 2.62 ms |
+| the same, the crowds posed together | 2.88, 1.77, 2.01, 2.08, 3.30, 4.30, 4.41, 3.28, 2.90 ms | 2.58, 1.38, 3.00, 1.33, 2.11, 2.47, 1.79, 1.95, 1.75 ms |
+| the same, sets of skeleton dispatches a frame | 12.2 | 2.2 (one, and the bounds refreshes) |
+| the same 60 figures of one build | 0.82 ms | |
+| `place_moved`, 200 shapes each under a transform of its own that moves (`movebench`) | 5.09, 4.00, 3.90 ms | 4.11, 3.54, 3.51 ms |
+| `place_moved`, 200 shapes ten under each of 20 transforms that move | 1.69, 1.59 ms | 0.76, 0.78 ms |
+| `webgpushadow.plan_shadows`, a spot and three cubes over 121 moving figure boxes (`planbench`) | 0.85 ms | |
+
+The twelve builds cost 2.45 ms where one build of the same 60 figures cost 0.82: 0.15 ms a crowd, most of it the crowd's own tables and dispatches, which the
+batch now makes once.  What is left of a crowd is Python for each figure: `_blend_tables`, `_signature`, `writable_slots` and the layers' `_settle`, about
+14 microseconds a figure.
+
+### What did not pay, and the decisions
+
+- The shadow planner (`webgpushadow.plan_shadows`) takes 0.85 ms for the hero's four lights over 121 figure boxes away from the frame, half of it
+  `inside_frusta` in `_drop_empty`; in the frame it is 2 to 3 ms of `plan_shadows`.  Planning the lights together saves a few calls of 30 microseconds;
+  what ends the cost is figures in the ray scene (V-83), after which the hero has no map.  Not changed.
+- A crowd's per-figure Python (`_blend_tables`, `_signature`, `writable_slots`, the layers' `_settle`) is about 14 microseconds a figure; a crowd
+  whose tables the `Population` writes as columns, with no mixer walked per figure, is what removes it.  Not changed.
+- The showcase's three `TimeSensor`s set 21 fields a frame, which reach 94 receivers (software profile); a sensor's `time` and `elapsedTime` are
+  sent whether or not anything is routed from them.  Not changed.
+
+### Pairs of the hero (GI off), 4K from 1080p, stage self times in ms a frame
+
+Base is `vk-combined` ed44d106; A the figures held by the store (ec34b318); B A with the figures' casters as columns (2655c57c).  Each pair ran under one hold of the
+GPU lock, in the order given, and each cell is the base's number to the head's.  The frame interval of these runs is the GPU's (its busy share 97 to 100%), so the draw call's thread CPU median is the number to read.
+
+| pair | draw call CPU median | stage self sum | collector a frame | `crowds_from_columns` | `encode` | `plan_motion` | `shadow_layer_draws` | `shadow_casting` | `shape_draws` | `pose_stored` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| base, then B | 24.51 to 23.63 | 29.35 to 26.51 | | 2.30 to 0.02 | 2.65 to 1.30 | 0.77 to 0.38 | 1.20 to 0.68 | 0.29 to 0.30 | 1.67 to 2.08 | 0.23 |
+| B, then base | 23.21 to 22.55 | 27.03 to 26.50 | | 2.17 to 0.02 | 2.40 to 1.28 | 0.76 to 0.36 | 1.03 to 0.63 | 0.24 to 0.30 | 1.56 to 2.12 | 0.22 |
+| base, then A | 22.41 to 23.92 | 26.49 to 28.26 | | 2.09 to 0.03 | 2.35 to 1.58 | 0.73 to 0.33 | 1.02 to 0.74 | 0.21 to 0.97 | 1.60 to 2.25 | 0.27 |
+| A, then base | 30.01 to 25.65 | 35.27 to 30.28 | 2.07 to 0.83 | 2.97 to 0.02 | 3.30 to 1.75 | 1.01 to 0.31 | 1.42 to 0.68 | 0.31 to 1.04 | 2.15 to 2.51 | 0.32 |
+
+The stages the change does not touch (the events, `Population.update`, `LevelChoice.choose`) ran 15 to 25% slower in the head's run of the first three pairs and the same in the
+fourth, which is the machine; the stages it touches move by the same amounts in all four.  The store takes 2.2 to 3.0 ms of `crowds_from_columns`, 1.1 to 1.6 of
+`encode`, 0.4 to 0.7 of `plan_motion` and 0.3 to 0.7 of `shadow_layer_draws`, and the collector's time halves (397 young collections in 30 s to 174); it adds 0.4 to 0.7 ms to
+`shape_draws` (the posed entries in the moving lists, which the later changes take out) and 0.3 of `pose_stored`.  A's casters drawn one by one cost 0.7 ms of
+`shadow_casting`, which B's columns take back.
+- The town walk raised `KeyError` in `ReflectionPlanner._pack` on base and head alike (a mirror that `hidden` says shows nothing held a tile, and had no
+  weight to sort by), which the layer guard answered by switching the mirrors off for the walk; the kept tile of such a mirror now weighs nothing.
+
+The town walk (`worldbench.py town`, 4K from 1080p, 40 s), base then F under one hold of the lock: 66.9 fps (13.96 ms median, CPU 11.78) and 67.6 fps
+(14.11 ms, CPU 12.03).  It has no figures, and the changes leave it as it was.
