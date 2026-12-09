@@ -281,10 +281,13 @@ class WebGPUSkeleton(SkeletonCompute):
     def _dispatch(self, *passes: tuple[str, int, tuple[int, ...], int], palette: Any = None) -> None:
         """Run ``passes``, each ``(pipeline, record, values, groups)``, in one compute pass of a frame of their own."""
         assert self._records is not None
+        # The records of the passes are in a row of the buffer, written together.
+        first = min(record for _name, record, _values, _groups in passes)
+        last = max(record for _name, record, _values, _groups in passes)
+        blocks = np.zeros((last - first + 1, self._stride // 4), dtype=np.int32)
         for _name, record, values, _groups in passes:
-            block = np.zeros(RECORD_BYTES // 4, dtype=np.int32)
-            block[:len(values)] = values
-            self._records.write(block, record * self._stride)
+            blocks[record - first, :len(values)] = values
+        self._records.write(blocks, first * self._stride)
         batch = _OPEN.get(self.device)
         frame = self.device.begin_frame() if batch is None else batch.frame_for(self)
         with frame.compute_pass() as encoder:
