@@ -57,7 +57,8 @@ class Entry:
         self.caster: Any = None
         self.seen: Any = None
         #: Whether the shape is a skinned figure, posed from a range of the joint palette whose first joint its record names; such an entry
-        #: is among the entries that moved lately for as long as it is held, since its pose is new in any frame.
+        #: is drawn in the runs of the entries that move for as long as it is held, since its pose is new in any frame, and is not one of
+        #: :meth:`StaticStore.dynamic_entries`.
         self.posed = False
         #: The record's material half as the column holds it: the first joint of a posed entry is in its last float.
         self.tail = b''
@@ -172,7 +173,7 @@ class StaticStore:
         held anew.  ``path`` is the path ``matrix`` is the transform of: the entries under a transforming node of it are
         found by :meth:`under`, and :meth:`move` is given the matrices of the paths they are placed by.  ``tail`` is the
         material half of the shape's record where it is not the static's, and ``posed`` says the shape is a skinned figure:
-        it is then among the entries that moved lately while it is held (:attr:`Entry.posed`), and its bounding sphere is
+        it is then drawn in the runs of the entries that move while it is held (:attr:`Entry.posed`), and its bounding sphere is
         :data:`POSED_REACH` times its mesh's, so a pose that reaches past the rest pose is not left out of a view.
         """
         self.generation += 1
@@ -201,13 +202,15 @@ class StaticStore:
         sphere = mesh.sphere(static.volume)
         self._spheres[slot] = (*sphere[:3], sphere[3] * POSED_REACH) if posed else sphere
         self._boxes[slot] = mesh.box(static.volume)
-        entry.posed, entry.pose_version = posed, None
         if posed:
+            # Drawn in the runs of the entries that move, and kept apart from the entries that moved lately, which come to rest.
             self._posed.add(entry)
+            self._moving.discard(entry)
             entry.dynamic = True
-            self._moving.add(entry)
-        else:
+        elif entry.posed:
             self._posed.discard(entry)
+            entry.dynamic = False
+        entry.posed, entry.pose_version = posed, None
         self._join(slot, key, entry.dynamic)
         self._turned[slot] = np.linalg.det(entry.world[:3, :3]) < 0.0
         return entry
@@ -305,7 +308,7 @@ class StaticStore:
 
     def begin_frame(self) -> None:
         """Say that the frame about to be planned begins: the entries that moved lately are where they were a frame ago until :meth:`move` moves them."""
-        moving = list(self._moving)
+        moving = [*self._moving, *self._posed]
         if moving:
             slots = np.fromiter(map(_SLOT, moving), np.int64, len(moving))
             self._before[slots] = self._worlds[slots]
@@ -339,10 +342,8 @@ class StaticStore:
             entry.caster.tail = tail
 
     def rest(self, frame: int) -> int:
-        """Return the entries that have not moved for :data:`REST_FRAMES` frames to the runs of the entries that stand still; how many.
-
-        A posed entry stays among the entries that move."""
-        tired = [entry for entry in self._moving if frame - entry.moved_at > REST_FRAMES and not entry.posed]
+        """Return the entries that have not moved for :data:`REST_FRAMES` frames to the runs of the entries that stand still; how many."""
+        tired = [entry for entry in self._moving if frame - entry.moved_at > REST_FRAMES]
         for entry in tired:
             self._regroup(entry, False)
         return len(tired)
