@@ -642,6 +642,9 @@ A frame with screen-space passes draws its G-buffer before the water, and the pa
 screen-space pass skips a pixel of class 0: the traces cast no ray for it and the corrections leave its colour as the sheet made it, so the bed's occlusion, bounce light and
 reflection are not applied over the water.
 
+With ``waterReflectionScale`` 0.5 the pass first draws the sheets into an ``rgba16float`` target of half its width and height (``water_reflection_fragment``), which
+traces one reflection ray for each texel and writes 1 in alpha where the sheet covers it. The sheet's pass then reads the reflection there (``half_reflection_at``) in place of tracing it.
+
 The vertex stage moves each vertex by the swell of the wave field. The fragment stage adds the ripple per pixel (``wave_ripple``).
 
 What is under the sheet
