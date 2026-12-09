@@ -13,8 +13,8 @@ Each finding carries a `- Resolution:` line whose first word is its status: `ope
 |---|---|
 | open | 55 |
 | in-progress | 3 |
-| fixed | 25 |
-| deferred | 20 |
+| fixed | 27 |
+| deferred | 18 |
 | not-reproduced | 1 |
 | declined | 0 |
 | total | 104 |
@@ -215,7 +215,7 @@ V-12. GI while the ray scene is incomplete. Correctness bug, by reading. Overlap
 - Effort: 2 hours.
 
 V-13. Frame history used as bounce radiance includes fog. Correctness bug, by reading.
-- Resolution: deferred, the history is the temporal resolve of the frame, 4K and fogged; an unfogged copy needs a second resolve or a fog transmittance and in-scatter texture to take the fog out again, neither cheap (plans/VULKAN-GPU-TIME.md)
+- Resolution: fixed ae0490a6 (branch vk-review2); a frame with a medium remembers the lit colour before the fog, at the render size and with the jitter of the temporal resolve, not the resolved frame, so reflections and bounce light read a hit unfogged and fog it once; the water's own remembered frame (webgpuwater.remember) is not changed
 - Evidence: `webgpupass.py:2003` applies fog, `:2036` `remember_frame(frame, planned, image)` saves the post-fog, post-TAA image. `_rt_scene_hit.slang:264-282` (`drawn_before`) returns that colour as surface radiance; it is multiplied by albedo and fogged again.
 - Why: in fog, the bounce light carries fog colour twice, which shifts the underpass hue toward the fog and lifts dark surfaces.
 - Fix: remember the frame before `encode_fog` (`corrected` from `encode_screen_space`), at the cost of one copy, and reproject with the unjittered camera as now.
@@ -223,7 +223,7 @@ V-13. Frame history used as bounce radiance includes fog. Correctness bug, by re
 - Effort: half a day.
 
 V-21. GI removes one term and adds another. Likely bug, by reading.
-- Resolution: deferred until vk-gpu3 merges (ssgi_apply.slang and _lit_shade.slang); would write g_colour as the exact factor that multiplies irradiance in ambient (albedo, 1 - metallic, occlusion, coat attenuation, 1 - translucency) and keep the back-lit term out of g_diffuse
+- Resolution: fixed 06cb2255 (branch vk-review2); g_colour is albedo * (1 - metallic) * occlusion * coat attenuation * (1 - translucency) and g_diffuse the front ambient light times that share, so the back-lit term is not replaced; baked-light and grid ambient light are in both as they were
 - Evidence: `ssgi_apply.slang:62` against `_lit_shade.slang:605-691`. The removed `g_diffuse` includes the occlusion map, the translucent back-light and the coat attenuation; the added `g_colour * found` has none of them.
 - Why: foliage loses its back light (darker); crevices lose their occlusion map (brighter). Both read as mud.
 - Fix: write `g_colour` as the exact factor that multiplies irradiance in `ambient` (`albedo * (1 - metallic) * occlusion * coat_attenuation * (1 - translucency)`), and keep the back-lit term out of `g_diffuse`.
