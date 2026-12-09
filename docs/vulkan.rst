@@ -767,6 +767,9 @@ Each frame is three passes between the lit colour and the temporal resolve
   light that reaches it from behind, at the end of every slice.
 * The lit colour is multiplied by the share at each pixel's depth and the light is added to it. The frame is then drawn as
   linear light, as it is with ``bloom``, and tone-mapped after the fog.
+* The frame before that reflections and bounce light read is the lit colour the medium was applied to, at the size the frame was drawn
+  at and with the jitter of the temporal resolve, so that a reflected or bounced surface is fogged once, by the distance of the pixel it
+  reaches. A frame with no medium keeps the finished colour of the temporal resolve.
 
 Beyond ``volumetricFogRange`` the medium is integrated in closed form (:ref:`vulkan-aerial-perspective`), to the surface, and to eight
 times the range for a pixel that shows the sky. The point and spot lights that nothing shadows are not in the grid: the apply pass

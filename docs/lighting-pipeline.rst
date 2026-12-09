@@ -283,7 +283,7 @@ G-buffer as ambient occlusion, and the colour of the frame before.
   steps and takes single steps near a surface. A hit behind a surface by more than 0.5 m is the ray passing under
   it. A ray that comes back towards the camera or leaves the screen is a miss.
 - The colour is the previous frame's, finished and before bloom and tone mapping, taken where the hit was a
-  frame ago. A mirror facing a mirror gains a bounce a frame. Each sample's luminance is clamped at 32, so a
+  frame ago (on a device with volumetric fog, the lit colour before the medium is applied). A mirror facing a mirror gains a bounce a frame. Each sample's luminance is clamped at 32, so a
   bright sample does not grow through the frame to frame loop.
 - The rays are filtered with their coverage, radiance and coverage together, over a radius that grows with
   roughness and is bounded by depth, normal and roughness, and blended with the frame before within the range
