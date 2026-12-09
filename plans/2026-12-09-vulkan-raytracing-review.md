@@ -83,7 +83,7 @@ V-03. Texture table. Correctness bug in the device, latent at today's caller; co
 - Effort: 2 hours.
 
 V-04. Texture formats. Correctness bug, confirmed by the validation layer. Cheap and exact.
-- Resolution: open
+- Resolution: fixed 444ef373 (branch vk-review-fixes); refused as WebGPU refuses them, nothing in the engine makes a Vulkan texture of them
 - Evidence: `formats.py:24, 31`, `device.py:1253`, `submission.py:107`. RGB8 and RGB16F are created with no format-support query. lavapipe reports `VUID-VkImageCreateInfo-imageCreateMaxMipLevels-02251`, `VUID-vkCmdClearColorImage-image-01993` and `VUID-vkCmdCopyBufferToImage-dstImage-07975` (staging offset 16 is not a multiple of the texel size 3). The WebGPU device refuses both (`renderapi/webgpu/device.py:64`).
 - Fix: refuse 3-channel formats in `create_texture` with the same error WebGPU gives, or widen them to 4 channels at upload. Staging alignment `lcm(16, texel_bytes)`.
 - Test: create each format in `formats.py` under validation.
