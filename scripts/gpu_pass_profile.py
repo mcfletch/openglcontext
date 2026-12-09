@@ -6,8 +6,10 @@ Runs ``oglc-showcase`` (or the command named by ``GPU_PROFILE_MAIN``: ``main``, 
 ``OpenGLContext.bin.showcase``) with a timestamp written around every render and compute pass of the frame and after every draw call of
 the passes named by ``GPU_PROFILE_DETAIL``.  The fragment shader invocations, vertices and triangles of those passes are counted
 with a pipeline statistics query.  After ``GPU_PROFILE_SETTLE`` seconds of frames (20 by default) it measures ``GPU_PROFILE_SECONDS``
-of them (20), prints the table and writes ``OUT.json``.  The milliseconds are those of one frame that draws the view; the frames a
-context makes for other work (uploads, read-backs) are left out of the divisor.
+of them (20), prints the table and writes ``OUT.json``.  The milliseconds are those of one frame that draws the view: the frames that drew one
+of the named passes, so that the frames a context makes for other work (uploads, read-backs) are left out of the divisor.  Where no pass matched
+the names, every frame read is counted.  The report says how many frames it divided by (``frames``) and what they are (``frames_are``), and gives
+the median and the 99th percentile of the frame and GPU times beside the mean.
 
 A run takes the GPU for its length: hold the benchmark lock around it, and read a number beside another of the same session, since
 what else the machine is doing moves them by tens of per cent.
@@ -25,6 +27,7 @@ import json
 import os
 import sys
 import time
+import weakref
 from typing import Any, Optional
 
 import numpy as np
@@ -74,28 +77,27 @@ class Pools:
 
 
 class Profile:
-    """What the frames measured add up to."""
+    """What the frames of one device measured add up to, and the pools of that device's frames."""
 
     def __init__(self) -> None:
         self.pools: list[Pools] = []
         self.turn = 0
-        self.measuring = False
         self.passes: dict[str, float] = collections.defaultdict(float)
         self.calls: dict[str, float] = collections.defaultdict(float)
         self.call_counts: collections.Counter[str] = collections.Counter()
         self.pass_counts: collections.Counter[str] = collections.Counter()
         self.counts: dict[str, np.ndarray] = collections.defaultdict(lambda: np.zeros(4))
         self.counted_frames: collections.Counter[str] = collections.Counter()
+        #: The milliseconds from the first stamp to the last of each frame that drew one of the passes ``GPU_PROFILE_DETAIL`` names.
         self.frames: list[float] = []
+        #: The same for every frame pool read while measuring, whatever it drew.
+        self.collected: list[float] = []
 
-    def stamp(self, frame: Any) -> Optional[int]:
-        pools = frame.profile_pools
-        at = len(pools.labels)
-        if at >= STAMPS - 2:
-            return None
-        vk.vkCmdWriteTimestamp(frame.commands, vk.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pools.stamps, at)
-        pools.labels.append(None)
-        return at
+    def add_frame(self, milliseconds: float, counted: bool) -> None:
+        """Record a frame read while measuring; ``counted`` where it drew one of the detailed passes."""
+        self.collected.append(milliseconds)
+        if counted:
+            self.frames.append(milliseconds)
 
     def collect(self, device: Any, pools: Pools) -> None:
         """Read the frame the pools were recorded in, which has run."""
@@ -108,30 +110,41 @@ class Profile:
             vk.vkGetQueryPoolResults(device.handle, pools.statistics, 0, len(pools.counted), counts.nbytes, counts, 32, flags)
         if not pools.measuring:
             return
-        period = device.timestamp_period * 1e-6
+        def milliseconds(first: int, last: int) -> float:
+            ticks = vulkan_device.timestamp_ticks(times[first], times[last], device.timestamp_bits)
+            return (ticks or 0) * device.timestamp_period * 1e-6
+
         for label in pools.labels:
             if label is not None:
                 first, last, name = label
-                self.passes[name] += (int(times[last]) - int(times[first])) * period
+                self.passes[name] += milliseconds(first, last)
                 self.pass_counts[name] += 1
         for first, ends in pools.draws:
             previous = first
             for stamp, name in ends:
-                self.calls[name] += (int(times[stamp]) - int(times[previous])) * period
+                self.calls[name] += milliseconds(previous, stamp)
                 self.call_counts[name] += 1
                 previous = stamp
         for index, name in enumerate(pools.counted):
             self.counts[name] += counts[index].astype(np.float64)
             self.counted_frames[name] += 1
-        if pools.counted:
-            self.frames.append((int(times[used - 1]) - int(times[0])) * period)
+        self.add_frame(milliseconds(0, used - 1), bool(pools.counted))
 
     def report(self) -> dict[str, Any]:
-        frames = max(len(self.frames), 1)
+        """The times of one frame that draws the view.
+
+        Those are the frames that drew a detailed pass; where no pass matched the names, every frame read is one, so the
+        divisor is never the 1 of an empty list.  ``frames`` is the divisor and ``frames_are`` says what it counts.
+        """
+        drawn = self.frames or self.collected
+        frames = max(len(drawn), 1)
         return {
-            'frames': len(self.frames),
-            'gpu_ms': round(sum(self.frames) / frames, 2),
-            'gpu_p99_ms': round(float(np.percentile(self.frames, 99)), 2) if self.frames else None,
+            'frames': len(drawn),
+            'frames_are': ('frames that drew a pass named by GPU_PROFILE_DETAIL' if self.frames
+                           else 'every frame collected' if self.collected else 'no frame collected'),
+            'gpu_ms': round(sum(drawn) / frames, 2),
+            'gpu_median_ms': round(float(np.median(drawn)), 2) if drawn else None,
+            'gpu_p99_ms': round(float(np.percentile(drawn, 99)), 2) if drawn else None,
             'passes': {name: [round(self.passes[name] / frames, 3), round(self.pass_counts[name] / frames, 2)]
                        for name in sorted(self.passes, key=lambda each: -self.passes[each])[:70]},
             'calls': {name: [round(self.calls[name] / frames, 3), round(self.call_counts[name] / frames, 2)]
@@ -141,24 +154,65 @@ class Profile:
         }
 
 
-PROFILE = Profile()
+class Profiles:
+    """The profile of each device of the process: a frame reads the query pools of its own device and no other's.
+
+    A process can make more than one device (the image-based-light probe makes one of its own), and a query pool belongs to the device
+    that made it.
+    """
+
+    def __init__(self) -> None:
+        #: Set by the clock once the settle time has passed; the pools of the frames begun after it are read into the report.
+        self.measuring = False
+        self._devices: weakref.WeakKeyDictionary[Any, Profile] = weakref.WeakKeyDictionary()
+
+    def of(self, device: Any) -> Profile:
+        """The profile of ``device``, made on first asking."""
+        if device not in self._devices:
+            self._devices[device] = Profile()
+        return self._devices[device]
+
+    def next_pools(self, device: Any, make: Any = Pools) -> Pools:
+        """The pools a frame of ``device`` records into: a new one while the ring is short, else the oldest, whose frame is read first."""
+        profile = self.of(device)
+        if len(profile.pools) < RING:
+            profile.pools.append(make(device))
+        pools = profile.pools[profile.turn % len(profile.pools)]
+        profile.turn += 1
+        if pools.used:
+            profile.collect(device, pools)
+        pools.reset()
+        pools.used = True
+        pools.measuring = self.measuring
+        return pools
+
+    def busiest(self) -> Profile:
+        """The profile of the device that collected the most frames, which is the one that draws the view; an empty one where there is none."""
+        return max(self._devices.values(), key=lambda each: len(each.collected), default=Profile())
+
+
+PROFILES = Profiles()
+
+
+def stamp(frame: Any) -> Optional[int]:
+    """Write a timestamp into the pool of ``frame``; the stamp's index, or None where the pool is full."""
+    pools = frame.profile_pools
+    at = len(pools.labels)
+    if at >= STAMPS - 2:
+        return None
+    vk.vkCmdWriteTimestamp(frame.commands, vk.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pools.stamps, at)
+    pools.labels.append(None)
+    return at
+
 
 
 def install_frames() -> None:
-    """Every frame is given a pool, and the pool it replaces is read."""
+    """Every frame is given a pool of its device, and the pool it replaces is read."""
     made = vulkan_device._VulkanFrame.__init__
 
     def init(self: Any, device: Any) -> None:
         made(self, device)
-        if len(PROFILE.pools) < RING:
-            PROFILE.pools.append(Pools(device))
-        pools = PROFILE.pools[PROFILE.turn % len(PROFILE.pools)]
-        PROFILE.turn += 1
-        if pools.used:
-            PROFILE.collect(device, pools)
-        pools.reset()
-        pools.used = True
-        pools.measuring = PROFILE.measuring
+        pools = PROFILES.next_pools(device)
         vk.vkCmdResetQueryPool(self.commands, pools.stamps, 0, STAMPS)
         vk.vkCmdResetQueryPool(self.commands, pools.statistics, 0, STATISTICS_SLOTS)
         vk.vkCmdWriteTimestamp(self.commands, vk.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pools.stamps, 0)
@@ -191,7 +245,7 @@ def install_pass(method: str) -> None:
         caller = sys._getframe(2).f_code
         who = '%s.%s' % (os.path.basename(caller.co_filename)[:-3], caller.co_name)
         pools = self.profile_pools
-        first = PROFILE.stamp(self)
+        first = stamp(self)
         detailed = method == 'render_pass' and caller.co_name in DETAIL and len(pools.counted) < STATISTICS_SLOTS
         with original(self, *args, **named) as encoder:
             encoder.profile_names = []
@@ -200,14 +254,14 @@ def install_pass(method: str) -> None:
                 slot = len(pools.counted)
                 pools.counted.append(caller.co_name)
                 vk.vkCmdBeginQuery(self.commands, pools.statistics, slot, 0)
-                start = PROFILE.stamp(self)
+                start = stamp(self)
                 encoder.profile_ends = []
                 if start is not None:
                     pools.draws.append((start, encoder.profile_ends))
             yield encoder
             if detailed:
                 vk.vkCmdEndQuery(self.commands, pools.statistics, slot)
-        last = PROFILE.stamp(self)
+        last = stamp(self)
         if first is not None and last is not None:
             pools.labels[first] = (first, last, '%s | %s%s' % (who, (encoder.profile_names or ['(none)'])[0], target_of(args, named)))
 
@@ -259,7 +313,7 @@ def install_calls() -> None:
             label = name_of(self, *args, **named) if ends is not None else None
             result = original(self, *args, **named)
             if ends is not None:
-                at = PROFILE.stamp(self.frame)
+                at = stamp(self.frame)
                 if at is not None:
                     ends.append((at, label))
             return result
@@ -292,7 +346,7 @@ def install_clock(output: str) -> None:
         if not started and (path_started is not None or not hasattr(self, 'started')):
             started.append(now)
         if result and started and now - started[0] > SETTLE:
-            PROFILE.measuring = True
+            PROFILES.measuring = True
             drawn.append(now)
             if now - drawn[0] > SECONDS:
                 finish(output, np.diff(np.array(drawn)) * 1000.0)
@@ -301,16 +355,23 @@ def install_clock(output: str) -> None:
     Context.OnDraw = on_draw
 
 
+def summary(report: dict[str, Any]) -> list[str]:
+    """The lines ``finish`` prints for a report: the frame and GPU times, then the passes, the calls and the counts."""
+    lines = ['frame %.2f ms (median %.2f, p99 %.2f), GPU %.2f ms (median %.2f, p99 %.2f) of a frame that draws the view, frames: %d (%s)' % (
+        report['mean_ms'], report['median_ms'], report['p99_ms'], report['gpu_ms'], report['gpu_median_ms'] or 0.0, report['gpu_p99_ms'] or 0.0,
+        report['frames'], report['frames_are'])]
+    lines.extend('  %7.3f ms  x%5.2f  %s' % (milliseconds, count, name) for name, (milliseconds, count) in report['passes'].items())
+    lines.extend('  call %7.3f ms  x%5.1f  %s' % (milliseconds, count, name) for name, (milliseconds, count) in report['calls'].items())
+    lines.append('  assembled vertices, vertex shader invocations, clipped primitives, fragment shader invocations: %s' % (report['counts'],))
+    return lines
+
+
 def finish(output: str, intervals: np.ndarray) -> None:
-    report = PROFILE.report()
+    report = PROFILES.busiest().report()
     report['mean_ms'] = round(float(intervals.mean()), 2)
+    report['median_ms'] = round(float(np.median(intervals)), 2)
     report['p99_ms'] = round(float(np.percentile(intervals, 99)), 2)
-    print('frame %.2f ms (p99 %.2f), GPU %.2f ms of a frame that draws the view' % (report['mean_ms'], report['p99_ms'], report['gpu_ms']))
-    for name, (milliseconds, count) in report['passes'].items():
-        print('  %7.3f ms  x%5.2f  %s' % (milliseconds, count, name))
-    for name, (milliseconds, count) in report['calls'].items():
-        print('  call %7.3f ms  x%5.1f  %s' % (milliseconds, count, name))
-    print('  assembled vertices, vertex shader invocations, clipped primitives, fragment shader invocations:', report['counts'])
+    print('\n'.join(summary(report)))
     with staged_file(output, 'w') as written:
         json.dump(report, written, indent=1)
     flush_and_exit(0)

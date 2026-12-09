@@ -1539,6 +1539,72 @@ address space.
 report a write that follows a read or write of the same memory with no barrier between. The messages collect in
 ``device.messages`` as the layer's other errors do.
 
+.. _vulkan-empty-depth-pass:
+
+A colour-only pass after a pass with depth
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A depth-only pass (``Frame.render_pass(None, depth)``), with or without draws in it, records for a depth image that rests in
+``DEPTH_STENCIL_READ_ONLY_OPTIMAL``:
+
+#. one ``vkCmdPipelineBarrier`` with a global memory barrier and the image barrier from the resting layout to
+   ``DEPTH_STENCIL_ATTACHMENT_OPTIMAL`` (both stages ``ALL_COMMANDS``);
+#. ``vkCmdBeginRendering`` with no colour attachment and a depth attachment that is cleared to ``depth_clear`` and stored
+   (loaded where ``keep_depth`` is set);
+#. ``vkCmdEndRendering``;
+#. the image barrier back to the resting layout.
+
+The validation layer, with its core and synchronization checks, reports nothing for this sequence followed by a colour pass that
+samples the depth (``tests/unit/test_vulkan_resolve_finite.py``), and the pass, the barriers and the ``VkRenderingInfo`` follow the
+specification.  The sequence runs on lavapipe, a Radeon 8060S (RADV) and an NVIDIA GPU.
+
+Intel's Windows driver 31.0.101.2114 (Vulkan 1.3.215, ``driverID`` ``INTEL_PROPRIETARY_WINDOWS``) takes an access violation, reading
+address 0x68 inside the driver, at the ``vkCmdBeginRendering`` of a pass that has one colour attachment and no depth attachment when an earlier
+pass of the command buffer had a depth attachment and a number of colour attachments other than one, and no pass with one colour attachment and a
+depth attachment came between.  Three fresh processes of each recording on an Intel UHD 630:
+
+.. list-table::
+   :header-rows: 1
+
+   * - recording
+     - crashes
+   * - a depth-only pass, then a colour-only pass
+     - 5 of 5 (also with every optional member of the ``VkRenderingInfo`` null)
+   * - two colours and depth, then a colour-only pass
+     - 3 of 3
+   * - three colours and depth, then a colour-only pass
+     - 3 of 3
+   * - two colours and depth, two colours without depth, then a colour-only pass
+     - 3 of 3
+   * - one colour and depth, then a colour-only pass
+     - 0 of 3
+   * - two colours and depth, one colour and depth, then a colour-only pass
+     - 0 of 3
+   * - two colours without depth, then a colour-only pass
+     - 0 of 3
+   * - a colour-only pass alone, or after another
+     - 0
+   * - a depth-only pass, a submit, then a colour-only pass in a new frame
+     - 0 of 5
+   * - any of the first four, with a pass of no draws, one colour and one depth attachment (``DONT_CARE`` loads and stores) before the colour-only pass
+     - 0 of 3
+
+The same fault ends 14 of 145 scenes of ``python -m OpenGLContext.bin.gltf_regression --api vulkan`` there with the rays off, among them
+``ClearCoatTest`` at the composite of the order-independent transparency and the ambient occlusion passes after the G-buffer's.
+
+:mod:`OpenGLContext.backends.vulkan.quirks` holds each such driver as a row of a table: the ``driverID``, the name the device tests, the
+reason with this evidence, and ``fixed_in``, the first ``driverVersion`` without the fault (empty until a driver is known to be
+fixed).  A device with the ``colour-only-after-depth`` row keeps one state for each command buffer, *tainted*: set by a pass with a depth attachment and
+a colour count other than one, cleared by a pass with one colour attachment and a depth attachment and by the submit, and unchanged by any other
+pass.  A pass with one colour attachment and no depth attachment that begins while the buffer is tainted is preceded by a reset pass: no draws, one
+colour attachment (``RGBA8_UNORM``) and one depth attachment (``DEPTH32_FLOAT``), no load or store, over the render area of the pass that follows.
+The images are one pair for the device, replaced by a larger pair when a pass outgrows them.  ``RESET_RULE`` (the colour counts) and
+``RESET_SIZE`` (``None`` for the area of the pass that follows, or a size) are the two constants that change it.  Other drivers record
+what they always did.  ``VulkanDevice.quirks`` lists the rows that apply, and the device logs each at ``INFO`` when it is made.
+
+``OPENGLCONTEXT_VULKAN_QUIRKS`` forces a row on (``colour-only-after-depth``) or off (``-colour-only-after-depth``), joined by ``,``, so that the
+recording is run and validated on any device (``tests/unit/test_vulkan_quirk_recording.py``).
+
 Using the device and the tracer directly
 ----------------------------------------
 
@@ -1548,9 +1614,11 @@ textures, samplers, render and compute pipelines, bind groups, frames,
 readback, GPU timers and surfaces. ``submit`` does not wait: up to two frames
 run while the next is recorded. ``submit(frame, counted=False)`` leaves a submission out of that
 count, for compute poses and uploads that are not a picture: it takes no place among the frames in
-flight, and the host does not wait for the previous picture because of it. A window's present copy is
-submitted so: the picture is the scene's submission, and a window has the same
-two pictures in flight as an offscreen context. A frame that is dropped without being submitted (the recording of a
+flight, and the host does not wait for the previous picture because of it. The scene's frame is the counted
+submission. The submissions of the skin palette (the poses of a frame, and the copy that fills a buffer
+grown to hold more joints), those of a crowd's skeleton compute passes and a window's present copy are
+not counted: the picture is the scene's submission, a pose is paced by the frame that draws it, and a window has the same
+two pictures in flight as an offscreen context. Uploads made by the device itself are not frames either. A frame that is dropped without being submitted (the recording of a
 layer raised) is given up at the next ``begin_frame``: its command buffer is freed and a timer or occlusion query it was
 to measure is free for the next frame; ``Frame.abandon()`` does the same at once. Its programs are SPIR-V, WGSL, or Vulkan GLSL
 (``layout(set = group, binding = slot)``, separate textures and samplers).

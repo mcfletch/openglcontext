@@ -1020,7 +1020,14 @@ own) and draw both pictures with ``software=True``; ``test_webgpu_backends.py`` 
 with the desktop GL that draws as it does.
 
 ``glcontext.software_unavailable(api)`` answers why a machine cannot, or ``None``, and
-``api_unavailable(api, software=True)`` asks it before the profile; a skip says so.  Desktop GL has a
+``api_unavailable(api, software=True)`` asks it before the profile; a skip says so.  The Vulkan and WebGPU
+adapter variables outrank the adapter a call asks for, so ``vulkan_unavailable(prefer='software')`` under
+``OPENGLCONTEXT_VULKAN_ADAPTER=nvidia`` finds the GPU and answers ``None``.  A test that needs a CPU device
+asks ``software_unavailable``, which asks under the environment ``software_settings`` gives the scene, and
+skips on a machine whose only devices are GPUs; a test that prefers the CPU rasteriser and can run on any
+device asks ``vulkan_unavailable(prefer='software')`` or ``webgpu_unavailable('software')`` and runs on the
+GPU the variable names.  The probes remember an answer for each adapter asked for and each value of the adapter
+variable and ``LIBGL_ALWAYS_SOFTWARE``, so a test that sets the variable gets the answer for it.  Desktop GL has a
 CPU device only on an EGL display, so Windows and macOS skip these comparisons when their desktop GL is a GPU,
 with that reason.  ``glcontext.software_settings(api)`` is the definition fields and
 environment the keyword adds, for a test that makes its context another way.
