@@ -33,7 +33,7 @@ def resolved(device, bad):
     resolve = WebGPUResolve(device)
     matrix = shadowmath.perspective_matrix(1.0, 1.0, 0.1, 50.0).astype('d')
     shown = None
-    for number in range(4):
+    for _ in range(4):
         texels = np.full((SIZE, SIZE, 4), 0.5, np.float16)
         texels[8, 8, :3] = bad
         scene.write(texels)
