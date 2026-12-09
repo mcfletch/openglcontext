@@ -324,3 +324,17 @@ class TestFiguresBlendedTogether:
         monkeypatch.setattr(Crowd, '_pose_group', lambda self, group: posed.append(len(group)))
         crowd.update(0.0, bounds=False)
         assert sorted(posed) == [2, 2]
+
+
+def test_a_mesh_given_the_palette_reserves_its_range_without_asking_for_the_context_s(monkeypatch):
+    from types import SimpleNamespace
+
+    from OpenGLContext.scenegraph import skinning
+    from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+
+    monkeypatch.setattr(skinning, 'ranges_for', lambda mode: pytest.fail('the palette was asked for'))
+    mesh = SimpleNamespace(skin_on_gpu=True, _skin_from_gpu=False)
+    palette = SimpleNamespace(reserve=lambda owner, joints: (owner, joints) == (mesh, 5) and 7)
+    assert PBRMesh.skin_from_gpu(mesh, object(), 5, palette) == 7
+    assert mesh._skin_from_gpu is True
+    assert PBRMesh.skin_from_gpu(SimpleNamespace(skin_on_gpu=False), object(), 5, palette) is None

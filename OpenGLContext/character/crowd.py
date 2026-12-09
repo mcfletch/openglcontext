@@ -603,14 +603,16 @@ class Crowd:
         # Figures of one build have the same slots and inverse binds, and the crowd's first is the same object in every frame.
         plans = self.members[0].mixer._skin_plans
         skeleton.describe_skins([(slots, bind) for _s, slots, bind, _m in plans])
+        joints = [self.skeleton_joints(index) for index in range(len(plans))]
         mode = self._mode
+        palette = self._palette
         targets: list[tuple] = []
         for figure, member in enumerate(group):
             for index, (skin, _slots, _bind, mesh_slot) in enumerate(
                     member.mixer._skin_plans):
                 written = set()
                 for mesh in skin.meshes:
-                    base = mesh.skin_from_gpu(mode, self.skeleton_joints(index))
+                    base = mesh.skin_from_gpu(mode, joints[index], palette)
                     if base is None:
                         return None
                     # A figure's levels share one range between them; writing
