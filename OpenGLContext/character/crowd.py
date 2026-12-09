@@ -618,8 +618,8 @@ class Crowd:
         One entry per mesh, since a mesh is what holds a range of the palette;
         two meshes of one skin are two entries carrying the same joints.  The
         entries are kept while the group is the same figures, the palette is the
-        same one with the ranges it gave out (its ``stamp``), and every mesh's
-        range is still the one a compute pass fills.
+        same one with the ranges it gave out (its ``stamp``), and every skin's
+        meshes are the ones they were, each with the range a compute pass fills.
         """
         skeleton = self._skeleton
         # Figures of one build have the same slots and inverse binds, and the crowd's first is the same object in every frame.
@@ -630,8 +630,11 @@ class Crowd:
         # A palette that counts the ranges it gives out and back (a WebGPU device's) says when the ranges found are still the ranges.
         stamp = getattr(palette, 'stamp', None)
         if (held is not None and stamp is not None and held.palette is palette and held.stamp == stamp and len(held.group) == len(group)
-                and all(map(operator.is_, held.group, group)) and all(map(_COMPUTED, held.meshes))):
-            return held.targets
+                and all(map(operator.is_, held.group, group))):
+            # A skin given another mesh (a level of the figure made later) is a mesh to find the range of.
+            meshes = [mesh for member in group for skin, _slots, _bind, _slot in member.mixer._skin_plans for mesh in skin.meshes]
+            if len(meshes) == len(held.meshes) and all(map(operator.is_, meshes, held.meshes)) and all(map(_COMPUTED, meshes)):
+                return held.targets
         joints = [self.skeleton_joints(index) for index in range(len(plans))]
         mode = self._mode
         targets: list[tuple] = []
