@@ -591,8 +591,8 @@ class FrameRays:
         #: Whether a masked mesh is placed beside a copy of it that keeps the share of its triangles the picture's alpha keeps, which the rays that are
         #: samples of an estimate meet in place of it (:data:`THINNED_SEEN`).
         self.alpha_thinned = alpha_thinned
-        #: The material block, resources and share of its picture a masked geometry's material keeps, and its thinned copies by the share they keep in 64ths.
-        self._coverage: weakref.WeakKeyDictionary[RayGeometry, tuple[bytes, Any, float]] = weakref.WeakKeyDictionary()
+        #: The material block, resources and share of its picture each masked material of a geometry keeps, and its thinned copies by the share they keep in 64ths.
+        self._coverage: weakref.WeakKeyDictionary[RayGeometry, list[tuple[bytes, Any, float]]] = weakref.WeakKeyDictionary()
         self._thinned: weakref.WeakKeyDictionary[RayGeometry, dict[int, RayGeometry]] = weakref.WeakKeyDictionary()
         webgpuprepare.hit_rows_wanted = True
         self.scene = device.create_ray_scene()
@@ -738,7 +738,7 @@ class FrameRays:
             block, now_fixed = found
             now_own = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in own_placed.items()}
             if now_own != self._placed_own or self.scene.pending or self._placed_block is not block or moving_changed:
-                self._placements = self._placements_of(now_own)
+                self._placements = self._placements_of(now_own, own_placed)
                 changed = self._set(list(self._placements.values()), block, columns) or changed
                 self._placed, self._placed_own, self._placed_block, self._placed_moving = {**now_fixed, **now_own}, now_own, block, stamp
         else:
@@ -754,7 +754,7 @@ class FrameRays:
                         placed[key] = (held_mask | SEEN | (mask & TESTED), entry)
             now = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in placed.items()}
             if now != self._placed or self.scene.pending or moving_changed:
-                self._placements = self._placements_of(now)
+                self._placements = self._placements_of(now, placed)
                 changed = self._set(list(self._placements.values()), None, columns) or changed
                 self._placed, self._placed_moving = now, stamp
         if changed:
@@ -814,7 +814,7 @@ class FrameRays:
             owners: list[int] = []
             for index, geometry, mask, record in made.items:
                 number = 0 if record is None or slot is None else slot(record)
-                for each in self._placements_at(geometry, _UNPLACED_BYTES, mask, number):
+                for each in self._placements_at(geometry, _UNPLACED_BYTES, mask, number, record):
                     geometries.append(each.geometry)
                     masks.append(each.mask)
                     data.append(number)
@@ -828,17 +828,20 @@ class FrameRays:
         columns.place(places[made.owners])
         return columns, self._placed_moving != (columns, columns.version)
 
-    def _placements_of(self, now: dict[tuple[RayGeometry, bytes], tuple[int, int]]) -> dict[tuple[RayGeometry, bytes, int, int], RayPlacement]:
-        """The placements of ``now``, made again only where the geometry, place, mask or data is not one the last call made."""
+    def _placements_of(self, now: dict[tuple[RayGeometry, bytes], tuple[int, int]], placed: dict
+                       ) -> dict[tuple[RayGeometry, bytes, int, int], RayPlacement]:
+        """The placements of ``now``, whose records are the entries of ``placed``, made again only where the geometry, place, mask or data is not one the last call made."""
         made = {}
         for (geometry, world), (mask, data) in now.items():
-            for each in self._placements_at(geometry, world, mask, data):
+            for each in self._placements_at(geometry, world, mask, data, placed[geometry, world][1]):
                 name = (each.geometry, world, each.mask, data)
                 made[name] = self._placements.get(name) or each
         return made
 
-    def _placements_at(self, geometry: RayGeometry, world: bytes, mask: int, data: int) -> list[RayPlacement]:
+    def _placements_at(self, geometry: RayGeometry, world: bytes, mask: int, data: int, entry: Optional[tuple[Any, ...]] = None) -> list[RayPlacement]:
         """What the scene places for ``geometry`` at ``world`` with ``mask`` and ``data``: the placement itself, and where it is masked and thinned its thinned copy.
+
+        ``entry`` is the record of the material the placement is shaded with, ``(mesh, *material)``, whose share of the picture the copy keeps.
 
         The rays that are samples of an estimate meet what has :data:`THINNED_SEEN` and :data:`THINNED_CASTS`: what has :data:`SEEN` and :data:`CASTS`, but a masked
         mesh that has a copy, which has them alone, and is opaque.
@@ -846,9 +849,8 @@ class FrameRays:
         matrix = np.frombuffer(world, np.float32).reshape(4, 4)
         estimate = (THINNED_SEEN if mask & SEEN else 0) | (THINNED_CASTS if mask & CASTS else 0)
         if mask & TESTED and self.alpha_thinned:
-            held = self._coverage.get(geometry)
-            if held is not None:
-                share = held[2]
+            share = self._coverage_of(geometry, entry)
+            if share is not None:
                 found = [RayPlacement(geometry, matrix, data=data, mask=mask, masked=True)]
                 if share > _WHOLE_ABOVE:
                     found.append(RayPlacement(geometry, matrix, data=data, mask=estimate))
@@ -872,7 +874,7 @@ class FrameRays:
         if held is not None and held[0] is fixed_placed and held[1] == self._state():
             return held[2], held[3]
         now = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in fixed_placed.items()}
-        made = RayBlock([each for (geometry, world), (mask, data) in now.items() for each in self._placements_at(geometry, world, mask, data)])
+        made = RayBlock([each for (geometry, world), (mask, data) in now.items() for each in self._placements_at(geometry, world, mask, data, fixed_placed[geometry, world][1])])
         self._block = (fixed_placed, self._state(), made, now)
         return made, now
 
@@ -928,14 +930,23 @@ class FrameRays:
         """Remember the share of the picture of ``material`` that the geometry's alpha test keeps, which a thinned copy of it keeps of its triangles."""
         if not self.alpha_thinned:
             return
-        held = self._coverage.get(geometry)
-        if held is not None and held[0] == material.tail and held[1] is material.resources:
+        found = self._coverage.get(geometry)
+        if found is not None and any(tail == material.tail and resources is material.resources for tail, resources, _share in found):
             return
         share = coverage_of(material)
         if share is None:
-            self._coverage.pop(geometry, None)
-        else:
-            self._coverage[geometry] = (material.tail, material.resources, share)
+            return
+        self._coverage.setdefault(geometry, []).append((material.tail, material.resources, share))
+
+    def _coverage_of(self, geometry: RayGeometry, entry: Optional[tuple[Any, ...]]) -> Optional[float]:
+        """The share of its picture that the masked material of ``entry`` keeps, noted for ``geometry``; None where none was."""
+        if entry is None:
+            return None
+        material = HitMaterial(*entry[1:])
+        for tail, resources, share in self._coverage.get(geometry, ()):
+            if tail == material.tail and resources is material.resources:
+                return share
+        return None
 
     def _admitted(self, mesh: Any, geometry: RayGeometry) -> bool:
         """Whether reflections may show ``mesh`` this frame: it is in the hit buffers, or the frame has taken in few enough new vertices."""
