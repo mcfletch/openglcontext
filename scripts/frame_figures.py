@@ -12,6 +12,7 @@ region that changes (``-crop``) and the amplified difference of each panel from 
 ``sampled``  the sampled shadows before and after their filter
 ``bridge``   the bridge underpass: the bounce light's targets and sheets, and the canal's water and reflections
 ``underpass`` the occlusion under the bridge's deck
+``lab``      the lighting lab's polished floor and metal spheres: the reflections and the occlusion
 ``garden``   the garden: the foliage rays
 ``glass``    overlapping translucent panes with and without order-independent transparency
 ``motion``   a box sliding over a floor, for the motion target
@@ -446,7 +447,18 @@ def job_canal(out: Output, options: argparse.Namespace) -> None:
             r.set(rayTracedWater=state)
             panels.append(('rayTracedWater=%s' % ('on' if state else 'off'), r.settle()))
         out.sheet('water', panels, crop=options.crops['water'], columns=2)
-        r.set(rayTracedWater=True)
+
+
+def job_lab(out: Output, options: argparse.Namespace) -> None:
+    """The lighting lab's hall: a polished floor and metal spheres, which show reflections and occlusion plainly."""
+    from OpenGLContext.bin.lighting_lab import LightingLab  # noqa: PLC0415 kept with its use
+
+    class Scene:
+        children = LightingLab().children
+
+    fields: dict[str, Any] = dict(temporalAA='taau', renderScale=0.5, rayTracedShadows=True, rayTracedReflections=False, rayTracedOcclusion=False,
+                                  screenSpaceReflections=False, ambientOcclusion='off')
+    with rig(Scene, fields, options.size, options.software) as r:
         panels = []
         reflections: list[tuple[str, dict[str, Any]]] = [
             ('environment only', dict(rayTracedReflections=False, screenSpaceReflections=False)),
@@ -455,7 +467,17 @@ def job_canal(out: Output, options: argparse.Namespace) -> None:
         for label, change in reflections:
             r.set(**change)
             panels.append((label, r.settle()))
-        out.sheet('reflections-canal', panels, crop=options.crops['water'])
+        out.sheet('reflections-lab', panels, crop=options.crops['lab'])
+        r.set(rayTracedReflections=False, screenSpaceReflections=False)
+        panels = []
+        occlusions: list[tuple[str, dict[str, Any]]] = [
+            ('no occlusion', dict(ambientOcclusion='off', rayTracedOcclusion=False)),
+            ('GTAO (ambientOcclusion=gtao)', dict(ambientOcclusion='gtao', rayTracedOcclusion=False)),
+            ('traced (rayTracedOcclusion)', dict(ambientOcclusion='gtao', rayTracedOcclusion=True))]
+        for label, change in occlusions:
+            r.set(**change)
+            panels.append((label, r.settle()))
+        out.sheet('occlusion-lab', panels, crop=options.crops['lab'])
 
 
 def job_underpass(out: Output, options: argparse.Namespace) -> None:
@@ -622,14 +644,14 @@ def cull_plot(module: Any) -> Image.Image:
     return image
 
 
-JOBS = {'hero': job_hero, 'reference': job_reference, 'sampled': job_sampled, 'bridge': job_bridge, 'canal': job_canal, 'underpass': job_underpass, 'garden': job_garden, 'glass': job_glass, 'motion': job_motion, 'plots': job_plots}
+JOBS = {'hero': job_hero, 'reference': job_reference, 'sampled': job_sampled, 'bridge': job_bridge, 'canal': job_canal, 'lab': job_lab, 'underpass': job_underpass, 'garden': job_garden, 'glass': job_glass, 'motion': job_motion, 'plots': job_plots}
 
 #: The regions (x, y, width, height as fractions of the frame) the sheets crop, set by looking at the stills.
 CROPS: dict[str, tuple[float, float, float, float]] = {
     'shadows': (0.68, 0.66, 0.28, 0.28), 'sampled': (0.20, 0.40, 0.25, 0.25), 'reflections': (0.35, 0.62, 0.25, 0.25), 'occlusion': (0.28, 0.45, 0.25, 0.25),
     'fog': (0.30, 0.08, 0.25, 0.25), 'bloom': (0.0, 0.40, 0.25, 0.25), 'weather': (0.30, 0.62, 0.25, 0.25), 'lights': (0.30, 0.50, 0.25, 0.25),
     'taa': (0.05, 0.20, 0.25, 0.25), 'gi': (0.30, 0.0, 0.25, 0.25), 'water': (0.45, 0.55, 0.25, 0.25), 'foliage': (0.30, 0.20, 0.25, 0.25),
-    'glass': (0.35, 0.25, 0.30, 0.30),
+    'glass': (0.35, 0.25, 0.30, 0.30), 'lab': (0.25, 0.45, 0.30, 0.30),
 }
 
 
