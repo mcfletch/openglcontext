@@ -79,11 +79,11 @@ float4 trace_fragment(Screen input) : SV_Target {
 
     float distance = query.CommittedRayT();
     float3 position = ray.Origin + ray.Direction * distance;
-    Hit hit = build_hit(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
-                        query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), ray.Direction);
 
     float3 radiance;
     if (!drawn_before(position, radiance)) {
+        Hit hit = build_hit(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
+                            query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), ray.Direction);
         // The footprint widens with the distance from the camera, by the angle of a pixel and by the lobe of the roughness.
         float width = (-p.z + distance) * ray_view.reach.w + distance * roughness * roughness;
         float3 diffuse;
