@@ -761,8 +761,8 @@ showcase's five paths at 4K from 1080p with the three ray options, and the softw
   163 writes a frame in the hero, each a staged copy and a command.
 - `_GroupTable` was replaced every 16 frames by a pruned copy, which made every caster set's plans and `MeshSet` again (V-50).
 - `LevelChoice.choose` asked each of the hero's 107 `ScreenCoverageLOD` nodes for its centre, radius and thresholds and called `selectAt`: 487 microseconds a frame for 107 nodes, 161 as columns.
-- Sampling profilers (a sampling thread, `cProfile`) misplaced the cost by a factor of two to ten on this machine (the sampling thread is scheduled where the interpreter releases the GIL, which
-  is in the native calls), so the stage timers and a line profile of the software adapter's frame were what the changes were chosen by.
+- A sampling thread reading the main thread's frame every 2 ms put 70% of the software frame in one native call, and `cProfile` put 0.66 ms in `_Draw.__init__`, which takes 0.32 microseconds
+  a call; the stage timers and a line profile of the software adapter's frame were what the changes were chosen by.
 
 ### What changed
 
