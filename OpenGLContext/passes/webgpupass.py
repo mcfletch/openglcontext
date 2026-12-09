@@ -991,6 +991,7 @@ def _placed_worlds(draw: _Draw) -> Iterable[np.ndarray]:
 #: Whether an entry of the static store is in the ray scene, and whether it casts a shadow, asked of each entry of a frame in C.
 _IN_RAYS = operator.attrgetter('static.rays')
 _SKIN_VERSION = operator.attrgetter('skin.skin_version')
+_COMPUTED = operator.attrgetter('skin_is_computed')
 _CASTS = operator.attrgetter('static.casts')
 _MESH = operator.attrgetter('mesh')
 _WORLD = operator.attrgetter('world')
@@ -4313,17 +4314,17 @@ class WebGPUPass:
 
         A pose a compute pass writes is in its range already, and a frame in which the ranges are as they were asks nothing of its figure.
         """
-        posed = self._store.posed_entries()
+        posed = self._store.posed_entries(ordered=False)
         if not posed:
             return
         palette = self.skin_palette()
         stamp = palette.stamp
         renew, self._posed_stamp = stamp != self._posed_stamp, stamp
-        for entry in posed:
-            skin = entry.static.skin
+        skins = [entry.static.skin for entry in posed]
+        # Where the ranges are as they were, the figures a compute pass poses ask nothing, and those the CPU poses are looked at for a new pose.
+        chosen = zip(posed, skins) if renew else itertools.compress(zip(posed, skins), map(operator.not_, map(_COMPUTED, skins)))
+        for entry, skin in chosen:
             if skin.skin_is_computed:
-                if not renew and entry.pose_version is not None:
-                    continue
                 entry.pose_version = self._frames
                 base = palette.reserved_base(skin)
             else:
