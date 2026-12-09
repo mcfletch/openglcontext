@@ -289,7 +289,8 @@ the lists itself on a device with none). The pass is a work group for each tile,
 (``tests/unit/test_vulkan_light_bin.py``). A pixel shades by the lights of its tile. A light reaches as far as its colour, intensity and
 attenuation leave 1/512 of a unit of radiance, or as far as its ``radius`` or range if that is nearer, so a tiled view differs from the loop
 over all the lights by less than half a level of an 8-bit channel. A directional light and a light that attenuation does not end are in every
-tile. A tile's list is as long as the number of lights that reach it, in the order of the light buffer. The lists of a view take at most 4 million
+tile. A tile's list is as long as the number of lights that reach it, in the order of the light buffer. A view that draws a depth prepass is
+binned after it, and a light whose reach is wholly behind the farthest surface of a tile is left out of that tile's list. The lists of a view take at most 4 million
 words (16 MB). A view whose lists would take more than nine tenths of that room (``webgpulights.listed_words`` counts them from the lights' reaches)
 is listed by the host, which leaves the weakest lights out of every tile, in place of by the pass: the work groups take their words in no fixed
 order, so the tiles that found no room would change from frame to frame.
