@@ -1,5 +1,5 @@
 {
- "digest": "cb332e3384beb915c985e610c17f75621be16390cf58d5e36604013129b053c4",
+ "digest": "cf1234c6130774b450fdaaab9705f0c42ff91fe88b0193d4400774c1c4064438",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -83,6 +83,11 @@
      "uint"
     ],
     [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -114,6 +119,11 @@
     [
      "SELECTION",
      5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
      "uint"
     ],
     [
@@ -151,6 +161,11 @@
      "uint"
     ],
     [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -182,6 +197,11 @@
     [
      "SELECTION",
      5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
      "uint"
     ],
     [
@@ -219,6 +239,11 @@
      "uint"
     ],
     [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -250,6 +275,11 @@
     [
      "SELECTION",
      5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
      "uint"
     ],
     [
@@ -287,6 +317,11 @@
      "uint"
     ],
     [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -318,6 +353,11 @@
     [
      "SELECTION",
      5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
      "uint"
     ],
     [
@@ -355,6 +395,11 @@
      "uint"
     ],
     [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -386,6 +431,11 @@
     [
      "SELECTION",
      5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
      "uint"
     ],
     [
@@ -423,6 +473,11 @@
      "uint"
     ],
     [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -454,6 +509,11 @@
     [
      "SELECTION",
      5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
      "uint"
     ],
     [
@@ -491,6 +551,11 @@
      "uint"
     ],
     [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -522,6 +587,11 @@
     [
      "SELECTION",
      5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
      "uint"
     ],
     [
@@ -559,6 +629,11 @@
      "uint"
     ],
     [
+     "PAST_MASK",
+     6,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -590,6 +665,11 @@
     [
      "SELECTION",
      5,
+     "uint"
+    ],
+    [
+     "PAST_MASK",
+     6,
      "uint"
     ],
     [

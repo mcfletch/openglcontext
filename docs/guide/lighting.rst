@@ -526,7 +526,9 @@ Which lights have rays
    :caption: OpenGLContext/passes/webgpurayshadows.py, casting_mask
 
 At most ``OWN_RAYS`` = 8 lights that cast get a bit, directional lights first and then in the lamps' order, and only a light among the first 32 slots can. Each has a channel of the mask
-(``MASKED_LIGHTS`` = 8), so a lit pipeline that reads the mask holds no ray query. Every other point or spot light that casts is a sampled light.
+(``MASKED_LIGHTS`` = 8), so a lit pipeline that reads the mask holds no ray query. An application that raises ``OWN_RAYS`` past 8 has the lights past the
+mask's traced by each surface, ahead of the arithmetic of its material, in pipelines made for such a frame (``PAST_MASK``). Every other point or spot light
+that casts is a sampled light.
 
 Try it: ``python docs/guide/examples/lighting_shadow_mask.py`` draws a sun over a plate on a floor at 64 by 64 on the software rasteriser, traces one ray a pixel, and reads the ``shadow-mask`` target back.
 

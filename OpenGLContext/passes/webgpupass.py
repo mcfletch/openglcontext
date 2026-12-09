@@ -6020,7 +6020,7 @@ class WebGPUPass:
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
                getattr(draw.mesh, 'stream_normals', None) is not None,
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
-               self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed, self._sighting, draw.tabled,
+               self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed and (1 + self.traced_past_mask), self._sighting, draw.tabled,
                (self._depth_only or self._moving) and draw.discards, self._depth_only, self._primed * draw.prepassed, self._lit_gbuffer,
                self._weathered, self._selecting and draw.prepassed, omitted)
         if key not in self._pipelines:
@@ -6130,6 +6130,8 @@ class WebGPUPass:
                 constants['SHADOW_MASK'] = 1.0
                 if self._selecting:
                     constants['SELECTION'] = 1.0
+                if self.traced_past_mask:
+                    constants['PAST_MASK'] = 1.0
             if self._gbuffering:
                 # The surface into the G-buffer's targets: at the depth the colour passes left it, or ahead of them in a prepass.
                 entries = (entries[0], webgpugbuffer.INSTANCED_ENTRY if draw.instanced else webgpugbuffer.ENTRY)
@@ -6553,6 +6555,11 @@ class WebGPUPass:
     def gbuffer_textures(self) -> Optional[webgpugbuffer.GBufferTextures]:
         """The G-buffer the last frame wrote, or None where it wrote none."""
         return self._gbuffer
+
+    @property
+    def traced_past_mask(self) -> bool:
+        """Whether the frame has more lights with a ray of their own than the shadow mask holds, whose rays the surfaces trace themselves."""
+        return bin(self._ray_mask).count('1') > webgpurayshadows.MASKED_LIGHTS
 
     def prepasses(self, device: Device, stack: list[_Planned]) -> bool:
         """Whether the frame of the parts ``stack`` draws its opaque surfaces into the G-buffer first, for the shadows
