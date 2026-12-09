@@ -244,7 +244,7 @@ V-23. Off-screen hits of reflections and water. Likely bug, by reading.
 - Effort: half a day.
 
 V-24. Ray alpha test ignores the factor and vertex alpha. Likely bug, by reading.
-- Resolution: fixed f7f33ba9 (branch vk-review2); the cutoff a ray applies is the material's over the base colour factor's alpha (webgpurays.cutoff_of), the map's alpha is multiplied by the vertex alpha of a material with vertex colours, and a material with a cutoff and no map is tested too; no new field in the hit record
+- Resolution: fixed f7f33ba9 and 2772ff16 (branch vk-review2); the cutoff a ray applies is the material's over the base colour factor's alpha (webgpurays.cutoff_of), the map's alpha is multiplied by the vertex alpha of a material with vertex colours, a material with a cutoff and no map is tested too, and a map with no place in the table is read as opaque where the rest of the alpha is; no new field in the hit record
 - Evidence: `_ray_alpha.slang:96-114` reads the base map's alpha only; the raster test multiplies by `base_color.a` and vertex alpha (`_lit_shade.slang:76-81`). `HitRecord.base.w` holds the weather flag, so the factor is not stored.
 - Fix: store the alpha factor and a vertex-alpha flag in the hit record and multiply.
 - Effort: half a day.
