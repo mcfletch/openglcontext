@@ -394,14 +394,16 @@ the filter and the history.
 
    The amplified difference between the pictures.
 
-.. figure:: ../images/frame/compare-reflections-canal.jpg
-   :alt: The canal of the bridge scene with the environment alone, with screen-space reflections and with traced reflections
+.. figure:: ../images/frame/compare-reflections-lab.jpg
+   :alt: The lighting lab's polished floor and metal spheres with the environment alone, with screen-space reflections and with traced reflections
 
-   ``compare-reflections-canal``: the bridge scene's canal (camera path ``canal``) with ``rayTracedWater`` on and the reflections as above. The
-   water reflects the quay and the bridge; the environment alone has only the sky to show in it, and the traced picture has the buildings.
+   ``compare-reflections-lab``: the hall of ``oglc-lighting-lab``, a polished floor (roughness 0.12) and four metal spheres, with the shadows traced and the reflections
+   as above. The environment alone puts one smooth picture of the room's light in every sphere and in the floor. The screen-space trace finds the spheres and the floor
+   where they are on screen and fades its answer at the picture's edge. The traced picture also finds the brick walls behind the camera, which are not on screen: they
+   are in the spheres and in the pillars' polish.
 
-.. figure:: ../images/frame/compare-reflections-canal-crop.jpg
-   :alt: A crop, enlarged twice, of the canal pictures
+.. figure:: ../images/frame/compare-reflections-lab-crop.jpg
+   :alt: A crop, enlarged twice, of the three lighting lab pictures
 
    A crop, enlarged twice, of the same three pictures.
 
@@ -843,11 +845,17 @@ A metal surface in a fold stops reflecting the open sky because its cone no long
 
    A crop, enlarged twice, of the same three pictures.
 
+.. figure:: ../images/frame/compare-occlusion-lab.jpg
+   :alt: The lighting lab with no occlusion, with GTAO and with traced occlusion
+
+   ``compare-occlusion-lab``: the lighting lab with ``ambientOcclusion='off'``, ``'gtao'`` and ``rayTracedOcclusion``. Look at the contact of each sphere with the floor
+   and at the corners of the hall, where the ambient light is shut out.
+
 .. figure:: ../images/frame/compare-occlusion-underpass.jpg
    :alt: The underside of the bridge deck with no occlusion, with GTAO and with traced occlusion
 
-   ``compare-occlusion-underpass``: the bridge underpass (camera path ``underpass``) with the bounce light off, where the deck shuts out most of the sky,
-   so the ambient light has the most occlusion to lose: no occlusion, ``ambientOcclusion='gtao'``, and ``rayTracedOcclusion``.
+   ``compare-occlusion-underpass``: the bridge underpass (camera path ``underpass``) with the bounce light off, where the deck shuts out most of the sky: no occlusion,
+   ``ambientOcclusion='gtao'``, and ``rayTracedOcclusion``.
 
 .. figure:: ../images/frame/compare-occlusion-diff.jpg
    :alt: The difference between the three occlusion pictures, amplified

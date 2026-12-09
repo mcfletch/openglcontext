@@ -8,6 +8,7 @@
  "gbuffer.specular-weight": "each channel in 0 (none of the light) to 1 (all of it); alpha is not drawn",
  "gbuffer.surface": "red is roughness, green is metallic, blue is surface class / 8 (0 no surface, 1 a lit surface, 5 a mirror)",
  "hiz.pyramid": "depth 0.98287 (blue, near) to 0.99973 (white, far) on a ramp; black is the far plane",
+ "motion": "hue is the direction of the shift (red right, cyan left), brightness its length, full at 6.51 pixels; black is a surface the camera moves alone",
  "occlusion.corrected": "linear radiance times 1, tone mapped as x / (1 + x) and shown in sRGB",
  "occlusion.occlusion": "the alpha channel in 0 (black) to 1 (white); the other channels are not drawn",
  "occlusion.rays": "the alpha channel in 0 (black) to 1 (white); the other channels are not drawn",

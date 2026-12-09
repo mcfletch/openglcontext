@@ -313,11 +313,12 @@ Which draws are drawn is decided by a *pose stamp*. ``ShapeHistory.step`` compar
 its ``skin_version``, which changes only when the pose does. For a mesh a compute pass poses the CPU cannot tell, so ``pose_stamp`` of ``WebGPUPass`` answers the frame's number and the figure is drawn into the motion
 texture in every frame. A crowd paused at one pose is therefore drawn with a shift of zero, which the example below shows.
 
-.. figure:: ../images/frame/motion-hero.jpg
-   :alt: The motion target of the showcase hero frame with the crowd walking.
+.. figure:: ../images/frame/motion.jpg
+   :alt: The motion target of a frame in which a box slides to the right.
 
-   ``motion-hero.jpg``: the ``motion`` target of the showcase hero frame, with the clock running. The figures that moved on their own are drawn with their shift in x and y, in normalised device coordinates, and alpha 1.
-   Everything else is carried by the camera and is blank. Look for the walking figures and for the cars.
+   ``motion.jpg``: the ``motion`` target of a frame in which one shape, a box, moves on its own. A shape that moved is drawn with its shift in x and y, in normalised
+   device coordinates, and alpha 1; everything else is carried by the camera and is blank. A figure of a crowd is drawn into the same target with the shift of
+   each of its vertices, so a walking crowd shows as the outlines of the figures.
 
 Source files: ``OpenGLContext/passes/webgpumotion.py``, ``OpenGLContext/shaders/slang/_lit_motion.slang``, ``_lit_vertex.slang``, ``_lit_shadows.slang``. Tests: ``tests/unit/test_webgpu_motion.py``, ``tests/unit/test_motion_history.py``,
 ``tests/unit/test_webgpu_skin.py``, ``tests/unit/test_vulkan_settled_with_crowds.py``. Debug: the ``motion`` target.
