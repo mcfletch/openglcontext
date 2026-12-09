@@ -243,7 +243,9 @@ The lists are words in a storage buffer: a counter, then a first word and a leng
    :lineno-match:
    :caption: OpenGLContext/passes/webgpulights.py, _words_of
 
-A view's lists take at most ``TILE_WORDS`` = 4,194,304 words (16 MiB). Past that, the weakest lights are left out of every tile.
+A view's lists take at most ``TILE_WORDS`` = 4,194,304 words (16 MiB). Past that, the weakest lights are left out of every tile. The host counts the
+words a view's lists need (``webgpulights.listed_words``) before it leaves the lists to the device, and lists a view that would use more than nine
+tenths of the room itself, so the lights that are left out are the same in every frame.
 
 Two implementations make the same lists. ``bin_rows`` in NumPy (with a native loop where ``opengl_render_core`` is installed) is the path for a device with no compute
 shaders. The Vulkan device runs a compute pass, ``light_bin.slang``, recorded by ``passes/webgpulightbin.py``. The work group is one tile, and its 64 lanes test 64 lights
