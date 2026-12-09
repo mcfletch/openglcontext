@@ -1469,7 +1469,9 @@ run while the next is recorded. ``submit(frame, counted=False)`` leaves a submis
 count, for compute poses and uploads that are not a picture: it takes no place among the frames in
 flight, and the host does not wait for the previous picture because of it. A window's present copy is
 submitted so: the picture is the scene's submission, and a window has the same
-two pictures in flight as an offscreen context. Its programs are SPIR-V, WGSL, or Vulkan GLSL
+two pictures in flight as an offscreen context. A frame that is dropped without being submitted (the recording of a
+layer raised) is given up at the next ``begin_frame``: its command buffer is freed and a timer or occlusion query it was
+to measure is free for the next frame; ``Frame.abandon()`` does the same at once. Its programs are SPIR-V, WGSL, or Vulkan GLSL
 (``layout(set = group, binding = slot)``, separate textures and samplers).
 Clip space is y up with depth 0 to 1.
 

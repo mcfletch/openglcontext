@@ -169,6 +169,8 @@ class VulkanDevice(Device):
         self._retired: collections.deque[int] = collections.deque()
         self._lost: Optional[str] = None
         self._closed = False
+        #: What frames collected without being submitted had recorded, put here as they are collected, which may be on any thread.
+        self._abandoned: collections.deque[_OpenFrame] = collections.deque()
         #: The record of what the device's resources are and which submissions use them, None unless ``OPENGLCONTEXT_VULKAN_AUDIT`` is on.
         self.audit: Optional[auditing.DeviceAudit] = None
         self._programs: dict[ProgramDescription, _VulkanProgram] = {}
@@ -355,6 +357,26 @@ class VulkanDevice(Device):
         A write to a buffer goes behind the submission that uses it until that submission has run.
         """
         _mark_used(resource, number)
+
+    def abandon(self, recorded: _OpenFrame) -> None:
+        """Give up what a frame that was not submitted had recorded: its command buffer, and the timers and read-backs it was to resolve."""
+        commands, recorded.commands = recorded.commands, None
+        if commands is None:
+            return
+        for timer in recorded.timers:
+            timer.cancel()
+        for readback in recorded.readbacks:
+            readback.release()
+        if self._closed or self._lost is not None:
+            return
+        if self.audit is not None:
+            self.audit.abandon(commands)
+        vk.vkFreeCommandBuffers(self.handle, self.command_pool, 1, [commands])
+
+    def reap_abandoned(self) -> None:
+        """Give up the frames that were collected without being submitted; called on the thread that records."""
+        while self._abandoned:
+            self.abandon(self._abandoned.popleft())
 
     def take_retired(self) -> list[Callable[[], None]]:
         """The destructions of what Python has collected since the last submission, for the next to run."""
@@ -915,6 +937,7 @@ class VulkanDevice(Device):
 
     def begin_frame(self) -> Frame:
         self.alive()
+        self.reap_abandoned()
         return _VulkanFrame(self)
 
     def create_ray_scene(self) -> RayScene:
@@ -935,6 +958,7 @@ class VulkanDevice(Device):
         commands, frame.commands = frame.commands, None
         if commands is None:
             raise ValueError('the frame has been submitted already')
+        frame.recorded.commands = None
         kept, frame.kept = list(frame.kept), {}
         number = self.timeline.next_number
         for each in kept:
@@ -1856,6 +1880,17 @@ class _VulkanOcclusion(OcclusionQueries):
         self.tag = self._tag
 
 
+class _OpenFrame:
+    """What a frame has recorded and not submitted, which the device gives up when the frame is collected without being submitted."""
+
+    __slots__ = ('commands', 'readbacks', 'timers')
+
+    def __init__(self, commands: Any, readbacks: list[Any], timers: list[Any]) -> None:
+        self.commands = commands
+        self.readbacks = readbacks
+        self.timers = timers
+
+
 class _VulkanFrame(Frame):
     def __init__(self, device: VulkanDevice) -> None:
         self.device = device
@@ -1864,8 +1899,14 @@ class _VulkanFrame(Frame):
         self.kept: dict[object, None] = {}
         self.readbacks: list[_VulkanReadback] = []
         self.timers: list[Any] = []
+        self.recorded = _OpenFrame(self.commands, self.readbacks, self.timers)
+        weakref.finalize(self, device._abandoned.append, self.recorded).atexit = False
         #: Where the frame was begun, for the device's audit.
         self.site = auditing.caller() if device.audit is not None else ''
+
+    def abandon(self) -> None:
+        self.commands = None
+        self.device.abandon(self.recorded)
 
     def hold_group(self, group: _VulkanBindGroup) -> None:
         """Hold ``group`` until the frame has run, which uses it from here on.
