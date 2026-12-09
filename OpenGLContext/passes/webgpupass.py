@@ -3594,6 +3594,7 @@ class WebGPUPass:
             rows.append((template, key, world, box, d.tail if d.skin is not None or d.clipped or d.waved else b''))
         for each, box in lone:
             key = (each.mesh, True, False, False)
+            assert each.joints is not None, 'a lone figure is made of a batch that has its first joint'
             tail = bytes(webgpucasters.TAIL_BYTES - 4) + struct.pack('<f', float(each.joints[0]))
             template = templates.get(key)
             if template is None:
