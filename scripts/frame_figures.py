@@ -430,6 +430,15 @@ def job_bridge(out: Output, options: argparse.Namespace) -> None:
         reference = r.settle()
         out.sheet('gi-reference', [('traced with the cache (default)', traced), ('reference path trace, 16 hits, 4 rays', reference)], crop=options.crops['gi'], columns=2)
         r.set(rayTracedGIReference=0, rayTracedGIRays=1, rayTracedGIRange=60.0)
+
+
+def job_canal(out: Output, options: argparse.Namespace) -> None:
+    """The bridge scene's canal: the water traced or not, and the reflections of the quay in it."""
+    from OpenGLContext.bin.showcase import bridge_main  # noqa: PLC0415 kept with its use
+    from OpenGLContext.bin.showcase.bridge import Bridge  # noqa: PLC0415 kept with its use
+
+    scene = Bridge(options.detail, towers=options.towers)
+    fields = showcase_fields(bridge_main, ['--taa', 'taau', '--render-scale', '0.5'])
     scene.children[1] = Bridge.viewpoint('canal', 4.0)
     with rig(scene, fields, options.size, options.software) as r:
         panels = []
@@ -613,7 +622,7 @@ def cull_plot(module: Any) -> Image.Image:
     return image
 
 
-JOBS = {'hero': job_hero, 'reference': job_reference, 'sampled': job_sampled, 'bridge': job_bridge, 'underpass': job_underpass, 'garden': job_garden, 'glass': job_glass, 'motion': job_motion, 'plots': job_plots}
+JOBS = {'hero': job_hero, 'reference': job_reference, 'sampled': job_sampled, 'bridge': job_bridge, 'canal': job_canal, 'underpass': job_underpass, 'garden': job_garden, 'glass': job_glass, 'motion': job_motion, 'plots': job_plots}
 
 #: The regions (x, y, width, height as fractions of the frame) the sheets crop, set by looking at the stills.
 CROPS: dict[str, tuple[float, float, float, float]] = {
