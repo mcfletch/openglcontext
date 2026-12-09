@@ -1366,9 +1366,9 @@ A skinned figure is held by the static store on a device that makes multi-draws 
 on a page of skinned meshes, whose third vertex buffer holds each vertex's joints and weights (``webgpumeshpool.Page.skin``), and its record names the
 first joint of its range of the joint palette in the last float of its material half.  The figures of one page and one set of maps (the table's, where it
 holds their textures) are one run, drawn by one indirect multi-draw in each pass that draws them, the native loop binding the three vertex buffers
-(``RUN_BUFFERS`` in ``native/render_core/src/record.rs``).  A held figure is drawn in the runs of the shapes that move while it is held, and is not one of the shapes
-that moved lately (which come to rest after ``REST_FRAMES``), so the motion pass draws its run with the palette of the frame before, and its bounding sphere is ``webgpustore.POSED_REACH`` (2) times its mesh's, which holds a pose that
-reaches past the rest pose.  A frame asks a held figure nothing unless its pose is one the CPU holds and it changed, or the palette's ranges did
+(``RUN_BUFFERS`` in ``native/render_core/src/record.rs``).  A held figure is drawn in the runs of the shapes that move while it is held, so the motion pass draws its run with
+the palette of the frame before; it is not one of the shapes that moved lately, which come to rest after ``REST_FRAMES``.  Its bounding sphere is
+``webgpustore.POSED_REACH`` (2) times its mesh's, which holds a pose that reaches past the rest pose.  A frame asks a held figure nothing unless its pose is one the CPU holds and it changed, or the palette's ranges did
 (``WebGPUPass.pose_stored``); a pose a compute pass writes is in the palette already.  It casts into the shadow maps in its pose, from its record's
 first joint and the box of its pose, and it is in no ray scene.  A figure not yet posed, and one that arrives on a frame that holds no new shapes
 (``HOLD_EVERY``), is drawn alone until it is held.  ``OPENGLCONTEXT_STORED_FIGURES=0`` draws figures from the crowds' columns instead.
