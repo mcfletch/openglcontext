@@ -305,9 +305,9 @@ class StaticStore:
 
     def begin_frame(self) -> None:
         """Say that the frame about to be planned begins: the entries that moved lately are where they were a frame ago until :meth:`move` moves them."""
-        moving = self.dynamic_entries()
+        moving = list(self._moving)
         if moving:
-            slots = np.fromiter((entry.slot for entry in moving), np.int64, len(moving))
+            slots = np.fromiter(map(_SLOT, moving), np.int64, len(moving))
             self._before[slots] = self._worlds[slots]
 
     def worlds_at(self, slots: np.ndarray) -> np.ndarray:
