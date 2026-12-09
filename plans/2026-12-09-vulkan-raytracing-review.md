@@ -11,15 +11,15 @@ Each finding carries a `- Resolution:` line whose first word is its status: `ope
 <!-- status-board:start -->
 | status | findings |
 |---|---|
-| open | 53 |
-| in-progress | 4 |
-| fixed | 26 |
+| open | 50 |
+| in-progress | 5 |
+| fixed | 28 |
 | deferred | 20 |
 | not-reproduced | 1 |
 | declined | 0 |
 | total | 104 |
 
-Not yet fixed or settled: V-22, V-32, V-37, V-38, V-40, V-41, V-42, V-43, V-44, V-45, V-46, V-47, V-48, V-49, V-50, V-51, V-52, V-53, V-54, V-56, V-58, V-59, V-60, V-61, V-62, V-63, V-65, V-66, V-68, V-71, V-73, V-75, V-77, V-78, V-79, V-80, V-81, V-82, V-83, V-84, V-85, V-86, V-87, V-88, V-89, V-90, V-91, V-93, V-94, V-95, V-97, V-98, V-99, V-100, V-101, V-102, V-104.
+Not yet fixed or settled: V-22, V-32, V-37, V-38, V-40, V-41, V-42, V-43, V-44, V-45, V-46, V-47, V-48, V-49, V-51, V-52, V-54, V-56, V-58, V-59, V-60, V-61, V-62, V-63, V-65, V-66, V-68, V-71, V-73, V-75, V-77, V-78, V-79, V-80, V-81, V-82, V-83, V-84, V-85, V-86, V-87, V-88, V-89, V-90, V-91, V-93, V-94, V-95, V-97, V-98, V-99, V-100, V-101, V-102, V-104.
 <!-- status-board:end -->
 
 ## Method
@@ -454,7 +454,7 @@ V-52. Resized targets held by bind groups. Likely memory spike, unverified magni
 - Effort: 2 hours.
 
 V-53. Per-block writes in `UniformRing`. Efficiency. Cheap and exact.
-- Resolution: open
+- Resolution: deferred (vk-cpu5): the showcase's frame makes 1.9 ring writes of 163 buffer writes, so the saving is a flush point before every submit that no path of the showcase pays for; the writes of the motion pass (61 a frame) and of the skeleton's records (36) were the ones joined
 - Evidence: `webgpunodes.py:285`: one buffer write per block; on Vulkan each is a staging copy and a `vkCmdCopyBuffer`.
 - Fix: accumulate in a `bytearray` and flush once before encoding.
 - Effort: 2 hours.
