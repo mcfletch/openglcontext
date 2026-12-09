@@ -24,7 +24,7 @@ from OpenGLContext.render.device import (
     Texture, TextureBinding, TextureFormat, TextureUsage,
 )
 
-__all__ = ['BIAS', 'FILTER_STEPS', 'GROUP', 'MASKED_LIGHTS', 'OWN_RAYS', 'REACH', 'RayShadows', 'SampledShadows', 'ShadowMask', 'casting_mask', 'mark_sampled']
+__all__ = ['BIAS', 'FILTER_STEPS', 'GROUP', 'MASK_LIGHTS', 'MASKED_LIGHTS', 'OWN_RAYS', 'REACH', 'RayShadows', 'SampledShadows', 'ShadowMask', 'casting_mask', 'mark_sampled']
 
 #: The bind group of the lit pipelines that trace, group 4: the ray scene, the block, the first texture of the mask the shadow pass traced, the
 #: sampled shadows, the light selection, the mask's second texture and the alpha test's records and textures.
@@ -49,10 +49,13 @@ _MASK_GROUP = (
 _VIEW_BYTES = 64 + 16
 #: How far a ray starts off its surface, in world units.
 BIAS = 0.005
-#: The lights a shadow mask holds, a channel each of its two textures of four (``MASKED_LIGHTS`` of ``_ray_shadow.slang``).
+#: The lights a shadow mask can hold, a channel each of its two textures of four (``MASKED_LIGHTS`` of ``_ray_shadow.slang``).
 MASKED_LIGHTS = 8
-#: The lights that are given a ray of their own, in the order of the lamps: the shadow mask's channels.  A frame with more than
-#: :data:`MASKED_LIGHTS` of them has its surfaces trace the others themselves, in pipelines made for it.
+#: The lights a frame's shadow mask holds where the definition's ``rayTracedMaskLights`` names none: the lit surface traces the rays of the
+#: lights with a ray of their own past them.
+MASK_LIGHTS = 4
+#: The lights that are given a ray of their own, in the order of the lamps: the shadow mask's channels.  A frame with more of them than its mask
+#: holds has its surfaces trace the others themselves, in pipelines made for it.
 OWN_RAYS = 8
 _DIRECTIONAL = 1
 _KIND, _SAMPLED = 0, 22
@@ -121,15 +124,16 @@ class RayShadows:
             self._selection = records
             self._selected += 1
 
-    def update(self, mask: int, seed: int = 0, through: bool = False, coarse: bool = False) -> None:
+    def update(self, mask: int, seed: int = 0, through: bool = False, coarse: bool = False, masked: int = MASK_LIGHTS) -> None:
         """The ``mask`` of the lights that trace toward the casters, the frame's number ``seed`` the sampled shadows' choices are made with, and
         whether the frame has translucent surfaces, whose far side the shadow mask then traces from the light.
 
         With ``coarse`` the rays toward the lights meet the copies of the masked meshes (``OPENGLCONTEXT_RAY_ALPHA=coarse``) in place of the meshes.
+        ``masked`` is the lights the shadow mask holds, 1 to :data:`MASKED_LIGHTS`.
         """
         block = np.zeros(8, np.float32)
         block[:4] = np.array([mask, seed & 0xFFFFFFFF, int(through), int(coarse)], np.uint32).view(np.float32)
-        block[4:6] = (BIAS, REACH)
+        block[4:7] = (BIAS, REACH, min(max(int(masked), 1), MASKED_LIGHTS))
         self.block.write(block)
 
     def bindings(self, mask: Texture, sampled: Texture, second: Texture) -> list[Any]:

@@ -13,7 +13,8 @@ struct RayShadows {
     // of the light a pixel traces its sampled shadow toward is made with, z: 1 where the frame has translucent surfaces, whose far side the
     // shadow mask traces from where the light is
     uint4 casting;
-    // x: how far a ray starts off the surface, y: how far a ray toward a directional light goes, in world units
+    // x: how far a ray starts off the surface, y: how far a ray toward a directional light goes, in world units, z: the lights the shadow mask
+    // holds this frame, 4 or MASKED_LIGHTS (webgpurayshadows.mask_lights)
     float4 reach;
 };
 
@@ -23,10 +24,15 @@ uint shadow_casts(uint4 casting) {
     return casting.w != 0u ? THINNED_CASTS : 1u;
 }
 
-// The lights a shadow mask holds, a channel each in the order of their bits: the first MASK_CHANNELS in its first texture and the rest in its
-// second.  Every light with a ray of its own is one of them (webgpurayshadows.OWN_RAYS).
+// The lights a shadow mask can hold, a channel each in the order of their bits: the first MASK_CHANNELS in its first texture and the rest in its
+// second.  A frame's mask holds the first masked_lights() of them.
 static const uint MASKED_LIGHTS = 8u;
 static const uint MASK_CHANNELS = 4u;
+
+// The lights the shadow mask holds this frame, at most MASKED_LIGHTS.
+uint masked_lights(RayShadows shadows) {
+    return min(uint(shadows.reach.z + 0.5), MASKED_LIGHTS);
+}
 
 // The channel of a mask light `index` has, MASKED_LIGHTS or more where the mask holds none of it.
 uint mask_channel(uint casting, uint index) {

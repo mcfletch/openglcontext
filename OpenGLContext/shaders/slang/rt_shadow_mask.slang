@@ -51,7 +51,7 @@ Masks mask_fragment(Screen input) {
     // The surface is found from the depth buffer, whose precision falls with distance, so the rays start further off it there.
     float lift = max(ray_shadows.reach.x, 0.001 * -p.z);
     uint channel = 0u;
-    for (uint index = 0u; index < 32u && channel < MASKED_LIGHTS; index++) {
+    for (uint index = 0u; index < 32u && channel < masked_lights(ray_shadows); index++) {
         if ((ray_shadows.casting.x & (1u << index)) == 0u) continue;
         Light light = light_list[frame.light_info.x + index];
         // A light whose attenuation at the surface is zero is not traced, since the lit surface weighs its shadow by that attenuation.  The
