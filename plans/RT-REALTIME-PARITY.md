@@ -114,7 +114,7 @@ Open after this merge:
 Merged 2026-12-07 as the fifth.  Its hit shading, which it had moved into `_rt_hit.slang`, is in `_rt_scene_hit.slang` with the
 light buffer, the sampled light choice and the wet surface; `_rt_hit.slang` is gone.
 
-- `_rt_scene_hit.slang` holds `build_hit` (`trace_hit` calls it), `limited_sample(radiance, limit)`, `ambient_share` and
+- `_rt_scene_hit.slang` holds `build_hit` (its callers call it after `trace_hit` for a hit they shade), `limited_sample(radiance, limit)`, `ambient_share` and
   `hit_diffuse`.  The reflections limit a sample to 12 and the bounce light to 32.
 - `rt_gi.slang` sets the shared `hit_pixel` for the choice of lights, and its own constant buffer is binding 13 of the trace group,
   after the light buffer.  `webgpuraygi.py` passes `traced.seed` and keys its group by `traced.lights`.
