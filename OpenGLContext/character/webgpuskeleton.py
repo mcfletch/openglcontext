@@ -285,10 +285,11 @@ def _run_together(batch: _Batch, put: list[_Put]) -> None:
     for (joints, parents, _palette), members in kinds.items():
         if len(members) > 1:
             held = _MERGED.setdefault(batch.device, {})
-            merged = held.get(parents)
-            if merged is None:
+            if parents not in held:
+                # None where the device could not build it, which is not tried again.
                 made = WebGPUSkeleton(batch.device, members[0].skeleton.parents, joints)
-                merged = held[parents] = _Merged(made) if made.ok else None
+                held[parents] = _Merged(made) if made.ok else None
+            merged = held[parents]
             if merged is not None and merged.run(batch, members):
                 continue
         for each in members:
