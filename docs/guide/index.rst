@@ -5,14 +5,12 @@ Rendering guide
 
 .. rst-class:: introduction
 
-How the Vulkan device pass draws a frame: what each pass computes, what it reads and writes, why it is built the way it is, and how
-to see, measure and change it. ``api='vulkan'`` and ``api='webgpu'`` share one pass, ``WebGPUPass`` in
-``OpenGLContext/passes/webgpupass.py``; the chapters describe what is merged in it.
+This guide describes how the engine draws a frame with ``api='vulkan'``. ``api='webgpu'`` draws with the same pass,
+``WebGPUPass`` in ``OpenGLContext/passes/webgpupass.py``.
 
-Each chapter takes one family of passes. It states the problem the passes solve and the mathematics behind it, follows the data through
-the engine's textures, buffers and shaders with excerpts of the real source, gives the reasons for the design with measurements, compares
-it with the alternatives (the engine's OpenGL passes and the techniques the engine does not use), and ends with commands to try and
-references. The figures of each pass are captures of the engine's own targets, read through
+Each chapter covers one family of passes: the problem they solve and the mathematics behind it, the textures, buffers and shaders they
+use, with excerpts from the source, the measured cost, the alternatives (the engine's OpenGL passes and techniques the engine does not
+use), commands to try, and references. The figures are captures of the engine's own targets, read through
 :doc:`the debug targets <performance>`.
 
 .. toctree::
