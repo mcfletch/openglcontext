@@ -1104,7 +1104,7 @@ class GLTFWriter:
         channels: list[dict] = []
         samplers: list[dict] = []
         for channel in animation.channels:
-            sampler = {'input': self._animation_accessor('times', channel.times, 'SCALAR'),
+            sampler: dict[str, Any] = {'input': self._animation_accessor('times', channel.times, 'SCALAR'),
                        'output': self._animation_accessor(
                            'values', channel.values, _VECTOR_KIND[channel.values.shape[1]])}
             if channel.interpolation != 'LINEAR':
