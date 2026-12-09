@@ -196,6 +196,11 @@ Choosing the renderer
      - ``0``
      - The default of the definition's ``waterReflectionReach``: the length of a traced water sheet's reflection rays, past which they read
        the environment; ``0`` is the 10 km of the frame's other rays. See :ref:`water-traced`.
+   * - ``OPENGLCONTEXT_WATER_REFLECTION_RIPPLE``
+     - ``traced`` or ``shaded``
+     - ``traced``
+     - The default of the definition's ``waterReflectionRipple``: ``shaded`` traces a water sheet's reflection rays along the swell's
+       normal and applies the ripple where the reflection is read. See :ref:`water-traced`.
    * - ``OPENGLCONTEXT_RAY_GI``
      - ``1`` or ``0``
      - ``0``

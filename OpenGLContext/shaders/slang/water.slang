@@ -26,11 +26,13 @@
 
 // What the frame asks of the sheet's pipeline, set when the pipeline is made (webgpuwater.pipeline_flags) so that the code of what it does not ask
 // for is not in it: bit 0 the sheet reads the shadow mask, bit 1 its rays meet the opaque copies of the masked meshes
-// (OPENGLCONTEXT_RAY_ALPHA=coarse) and bit 2 the pixels of a 2 x 2 quad share one reflection ray.
+// (OPENGLCONTEXT_RAY_ALPHA=coarse), bit 2 the pixels of a 2 x 2 quad share one reflection ray and bit 3 the reflection ray follows the swell's
+// normal, the ripple applied where its hit is read from the frame before and where it meets nothing (waterReflectionRipple "shaded").
 [[vk::constant_id(0)]] const uint SHEET_FLAGS = 0u;
 static const bool MASK_READ = (SHEET_FLAGS & 1u) != 0u;
 static const bool THINNED = (SHEET_FLAGS & 2u) != 0u;
 static const bool QUAD_SHARE = (SHEET_FLAGS & 4u) != 0u;
+static const bool SHADED_RIPPLE = (SHEET_FLAGS & 8u) != 0u;
 
 #define OGLC_NO_G_NORMAL
 #include "_gbuffer_view.slang"
@@ -313,17 +315,37 @@ void light_sum_all(LightWalk walk, SheetPoint point, inout LightSum sum) {
     }
 }
 
-// What the sheet reflects at a point `p` (eye space) of the sheet with the shading normal `n`: the ray scene along the rippled normal's mirror
-// direction, kept above the sheet's plane.  The ray scene does not hold the water, so a ray that dips below the plane, which the far side of a
-// wave does to a low view, would meet the bed and show it.
-float3 reflection_along(float3 p, float3 n_geom, float3 n, float3 v, float roughness, float exposure) {
+// The mirror of the view direction `v` in the normal `n` (eye space), kept above the sheet's plane, as a direction in the world.  The ray scene
+// does not hold the water, so a ray that dips below the plane, which the far side of a wave does to a low view, would meet the bed and show it.
+float3 mirrored(float3 v, float3 n) {
     float3 r = reflect(-v, n);
     float3 sheet_up = normalize(mul(water.normal_matrix, float4(0.0, 1.0, 0.0, 0.0)).xyz);
     float lift = dot(r, sheet_up);
     if (lift < 0.02) r = normalize(r + sheet_up * (0.02 - lift));
+    return normalize(mul(ray_view.eye_to_world, float4(r, 0.0)).xyz);
+}
+
+// The colour of the frame before where `position` (world) was on its screen, with no test of what was there: false off its screen.
+bool colour_before(float3 position, out float3 colour) {
+    colour = float3(0.0);
+    float3 eye = mul(ray_view.world_to_eye, float4(position, 1.0)).xyz;
+    float4 before = mul(ssr.eye_to_previous, float4(eye, 1.0));
+    if (before.w <= 0.0) return false;
+    float2 previous_uv = before.xy / before.w * 0.5 + 0.5;
+    if (any(previous_uv < float2(0.0)) || any(previous_uv > float2(1.0))) return false;
+    colour = previous_colour.SampleLevel(linear_sampler, float2(previous_uv.x, 1.0 - previous_uv.y), 0.0).rgb;
+    return true;
+}
+
+// What the sheet reflects at a point `p` (eye space) of the sheet with the shading normal `n`: the ray scene along the mirror direction of the
+// rippled normal.  With SHADED_RIPPLE the ray follows the swell's normal `n_geom`, which the rays of neighbouring pixels share and so traverse the
+// scene together; the ripple then moves where a hit the frame before showed is read, to the point at the hit's distance along the rippled
+// direction, and a ray that meets nothing reads the environment along the rippled direction.
+float3 reflection_along(float3 p, float3 n_geom, float3 n, float3 v, float roughness, float exposure) {
+    float3 rippled = mirrored(v, n);
     RayDesc ray;
     ray.Origin = mul(ray_view.eye_to_world, float4(p + n_geom * ray_view.reach.x, 1.0)).xyz;
-    ray.Direction = normalize(mul(ray_view.eye_to_world, float4(r, 0.0)).xyz);
+    ray.Direction = SHADED_RIPPLE ? mirrored(v, n_geom) : rippled;
     ray.TMin = 0.0;
     ray.TMax = ray_view.reach.z;
     Hit hit;
@@ -337,7 +359,10 @@ float3 reflection_along(float3 p, float3 n_geom, float3 n, float3 v, float rough
         context.casts = THINNED_CASTS;
     }
     if (trace_hit(ray, context.seen, hit, position, distance)) {
-        if (!drawn_before(position, reflected)) {
+        if (drawn_before(position, reflected)) {
+            float3 moved;
+            if (SHADED_RIPPLE && colour_before(ray.Origin + rippled * distance, moved)) reflected = moved;
+        } else {
             float width = (-p.z + distance) * ray_view.reach.w + distance * roughness * roughness;
             float3 diffuse;
             reflected = shade_hit(hit, position, ray.Direction, width, context, diffuse);
@@ -345,7 +370,7 @@ float3 reflection_along(float3 p, float3 n_geom, float3 n, float3 v, float rough
         float luminance = dot(reflected, float3(0.2126, 0.7152, 0.0722));
         reflected = reflected * min(1.0, 64.0 / max(luminance, 1e-4));
     } else {
-        reflected = env_radiance(ray.Direction, roughness) * exposure;
+        reflected = env_radiance(rippled, roughness) * exposure;
     }
     return reflected;
 }

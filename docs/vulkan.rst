@@ -934,7 +934,8 @@ At 3840 by 2160 drawn from 1920 by 1080 on a Radeon 8060S, a canal of a sheet 12
 lights that reach each of its tiles; this changes no draw's cost where the frame has 8 lights or fewer. The reflection rays share the frame's ray scene with the traced shadows, reflections and occlusion, and the frame's colour of a
 frame before is kept for them whether or not ``rayTracedReflections`` is on. A frame with water is drawn as linear HDR.
 ``waterReflectionShare`` 4 (``OPENGLCONTEXT_WATER_REFLECTION_SHARE``) traces one reflection ray for each 2 by 2 pixels of a sheet, and
-``waterReflectionReach`` (``OPENGLCONTEXT_WATER_REFLECTION_REACH``) ends its reflection rays at a distance in metres (:ref:`water-traced`).
+``waterReflectionReach`` (``OPENGLCONTEXT_WATER_REFLECTION_REACH``) ends its reflection rays at a distance in metres, and
+``waterReflectionRipple`` ``shaded`` (``OPENGLCONTEXT_WATER_REFLECTION_RIPPLE``) traces them along the swell's normal (:ref:`water-traced`).
 The screen-space passes after the water trace no ray for the pixels a sheet covers and leave their colour as the sheet made it.
 
 .. _vulkan-ray-gi:

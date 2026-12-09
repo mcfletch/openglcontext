@@ -202,6 +202,10 @@ Each option below is a field of the ``ContextDefinition`` with an environment va
      - ``OPENGLCONTEXT_WATER_REFLECTION_REACH``
      - 0 (10 km)
      - The length of the water's reflection rays in metres.
+   * - ``waterReflectionRipple``
+     - ``OPENGLCONTEXT_WATER_REFLECTION_RIPPLE``
+     - traced
+     - ``shaded`` traces the water's reflection rays along the swell's normal.
    * - ``volumetricFog``
      - ``OPENGLCONTEXT_VOLUMETRIC_FOG``
      - off

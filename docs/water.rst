@@ -435,6 +435,12 @@ of it in front of the opaque depth takes its colour from:
   ``waterReflectionReach`` (``OPENGLCONTEXT_WATER_REFLECTION_REACH``) is the length of the reflection ray in metres. What lies further
   is not met, and the ray reads the environment as a ray that leaves the scene does. 0, the default, is the reach of the frame's other
   rays, 10 km.
+
+  ``waterReflectionRipple`` (``OPENGLCONTEXT_WATER_REFLECTION_RIPPLE``) is the normal the ray follows. ``traced``, the default, is the
+  normal the ripple gives each pixel. ``shaded`` is the swell's normal, which neighbouring pixels share, so their rays cross the scene
+  together; the ripple then moves where a hit that was on the screen a frame ago is read, to the point at the hit's distance along the
+  rippled direction, and a ray that meets nothing reads the environment along the rippled direction. A hit shaded where the ray meets it
+  shows the swell's distortion and not the ripple's.
 - Fresnel's equation weighs the two: about 2 per cent of the light is reflected looking straight down and most of it across the
   surface at a glance.
 - The highlights of the frame's lights on the rippled surface, each with a ray toward it where the light casts a traced shadow, and

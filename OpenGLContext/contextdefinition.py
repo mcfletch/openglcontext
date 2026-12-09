@@ -349,6 +349,11 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_WATER_REFLECTION_REACH
     waterReflectionReach = field.newField( "waterReflectionReach", "SFFloat", 1,
                                            lambda: renderoptions.env_number('OPENGLCONTEXT_WATER_REFLECTION_REACH', 0.0))
+    #: The normal a reflection ray of a sheet of traced water follows: "traced", the normal the ripple gives each pixel, or "shaded", the swell's,
+    #: which neighbouring pixels share, with the ripple applied where the hit is read from the frame before and where the ray meets nothing.
+    #: See docs/water.rst#water-traced. env: OPENGLCONTEXT_WATER_REFLECTION_RIPPLE
+    waterReflectionRipple = field.newField( "waterReflectionRipple", "SFString", 1,
+                                            lambda: renderoptions.env_choice('OPENGLCONTEXT_WATER_REFLECTION_RIPPLE', ('traced', 'shaded'), {}, 'traced'))
     #: Shadow maps (env: OPENGLCONTEXT_SHADOWS). The single most expensive
     #: feature, and the first thing to turn off on a weak GPU.
     shadows = field.newField( "shadows", "SFBool", 1,
