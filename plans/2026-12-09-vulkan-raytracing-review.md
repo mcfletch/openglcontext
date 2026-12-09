@@ -136,7 +136,7 @@ V-10. GPU skeleton. Likely bug, by reading.
 V-11 to V-13 are in the GI section below.
 
 V-14. Present path, frames in flight. Likely bug against the docs.
-- Resolution: fixed 91842326 (branch vk-review-fixes); measurement in the branch report
+- Resolution: fixed 91842326 (branch vk-review-fixes); measured on the Radeon 8060S: a loop of GPU-heavy scene submissions each followed by a small copy submission, with the host spinning 2 or 14 ms at random (mean 8) against about 7.5 ms of GPU, takes 10.8 ms a frame with the copy counted (4 valid runs, host blocked 2.8 ms a frame) and 9.1 ms with it not counted (host blocked 1.2 ms), 16% less; a GPU-bound loop (12 ms) and a CPU-bound loop (12 ms of host against 4 ms of GPU) are the same either way, and the showcase hero frame at 1920x1080 is CPU-bound (the host blocks on the GPU 0.00 to 0.02 ms a frame in the window and offscreen, base and fix alike), so the gain is the absorption of a slow host frame and one frame more latency, not throughput
 - Evidence: `windowsystem/webgpupresent.py:196` submits the present copy counted; `device.py:938-939` then calls `wait_for_frames(2)`, and `submission.py:192-195` waits while more than 2 counted submissions pend. Each picture is two counted submissions (the scene at `webgpupass.py:2042` and the copy), so the host never records more than one picture ahead. `docs/vulkan.rst:1471` says two frames run while the next is recorded.
 - Fix: submit the copy with `counted=False`, or count pictures.
 - Test: a fake timeline asserting pending pictures after scene plus present.
