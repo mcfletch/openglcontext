@@ -611,6 +611,11 @@ would alone. Cross-fades, masked layers and additive layers all batch. A
 crowd's result is not an approximation of ``model.update(dt)``: it is the same
 arithmetic with an extra figure axis, and the tests check that the two agree.
 
+A crowd blended on a WebGPU or Vulkan device keeps, from one frame to the next,
+the palette range each mesh of its figures reads and the bits of each layer's
+mask: a frame whose figures and palette ranges are those of the frame before
+asks no mesh for its range and works out no mask again.
+
 On a WebGPU context the figures of a crowd are one instanced draw (and one instanced draw into each shadow map), made from columns the pass keeps:
 each figure's world matrix, material record, first joint of its range of the joint palette, and the box its shadow is culled by. A frame whose figures
 are the shapes of the frame before, in the same state, reads each moved path's matrix, writes the poses that changed as one block of the palette and
