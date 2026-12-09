@@ -632,8 +632,8 @@ class Crowd:
         if (held is not None and stamp is not None and held.palette is palette and held.stamp == stamp and len(held.group) == len(group)
                 and all(map(operator.is_, held.group, group))):
             # A skin given another mesh (a level of the figure made later) is a mesh to find the range of.
-            meshes = [mesh for member in group for skin, _slots, _bind, _slot in member.mixer._skin_plans for mesh in skin.meshes]
-            if len(meshes) == len(held.meshes) and all(map(operator.is_, meshes, held.meshes)) and all(map(_COMPUTED, meshes)):
+            now = [mesh for member in group for skin, _slots, _bind, _slot in member.mixer._skin_plans for mesh in skin.meshes]
+            if len(now) == len(held.meshes) and all(map(operator.is_, now, held.meshes)) and all(map(_COMPUTED, now)):
                 return held.targets
         joints = [self.skeleton_joints(index) for index in range(len(plans))]
         mode = self._mode
