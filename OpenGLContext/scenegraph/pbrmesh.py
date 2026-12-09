@@ -1367,22 +1367,25 @@ class PBRMesh(x3d.X3DGeometryNode):
                 palette.write(base, matrices)
         return int(base)
 
-    def skin_from_gpu(self, mode: Any, joints: int) -> Optional[int]:
+    def skin_from_gpu(self, mode: Any, joints: int, palette: Any = None) -> Optional[int]:
         """Reserve this mesh's palette range for a compute shader to fill.
 
         The joint matrices then live only on the GPU: nothing is uploaded for
         this mesh and nothing is read back. Returns where its range starts, or
         None where there is no palette to reserve from. ``mode`` is the context
-        or a render mode of it, on any API.
+        or a render mode of it, on any API; ``palette`` is its palette
+        (:func:`~OpenGLContext.scenegraph.skinning.ranges_for`) where the caller has
+        asked for it once for many meshes.
         """
         if not self.skin_on_gpu:
             return None
-        from OpenGLContext.scenegraph.skinning import ranges_for
-        palette = ranges_for(mode)
         if palette is None:
-            return None
+            from OpenGLContext.scenegraph.skinning import ranges_for
+            palette = ranges_for(mode)
+            if palette is None:
+                return None
         self._skin_from_gpu = True
-        return palette.reserve(self, joints)
+        return int(palette.reserve(self, joints))
 
     @property
     def skin_is_computed(self) -> bool:

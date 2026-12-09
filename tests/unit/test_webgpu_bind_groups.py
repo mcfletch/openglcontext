@@ -90,3 +90,22 @@ def test_a_group_nothing_asks_for_is_let_go_after_a_while():
         for _ in range(3 * webgpupass.GROUP_FRAMES):
             drawn_image(context)
         assert len(context._webgpuPass._groups) < held
+
+
+def test_letting_groups_go_keeps_the_table_and_its_plans_of_what_is_still_drawn():
+    """Pruning the table does not replace it: what a pass made of its groups (the casters' sets) stays valid while the groups it read are still in the table."""
+    from OpenGLContext.passes import webgpupass
+
+    table = webgpupass._GroupTable()
+    asked = {}
+    table[('old',)], table[('new',)] = object(), object()
+    asked[('old',)], asked[('new',)] = 3, 20
+    table.plans[('old',)] = webgpupass.MeshPlan(None, None, (), None)
+    table.plans[('new',)] = webgpupass.MeshPlan(None, None, (), None)
+    table.plans[('old',)].used, table.plans[('new',)].used = 3, 20
+    epoch = table.epoch
+    table.let_go(asked, oldest=10)
+    assert list(table) == [('new',)]
+    assert list(table.plans) == [('new',)]
+    assert asked == {('new',): 20}
+    assert table.epoch == epoch

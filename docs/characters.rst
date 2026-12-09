@@ -814,7 +814,8 @@ near changes as they walk:
                    (float('inf'), 4.0)))  # beyond that, four
 
 ``crowd.groups`` is the number of runs of arithmetic the last update took, one
-for each set of figures doing the same kind of work. It shows whether the
+for each set of figures doing the same kind of work, or 1 where the device blended
+every figure in one pass. It shows whether the
 crowd is batching: 150 figures in 3 runs pay the setup cost 3 times, and in
 150 runs they pay it 150 times.
 
@@ -1265,6 +1266,11 @@ figure doing more than plain clips (a masked or additive layer, morph weights,
 or an attachment whose transform is read) is blended in numpy instead, with
 the same result, more slowly. ``OPENGLCONTEXT_GPU_BLEND=0`` blends every
 figure in numpy.
+
+A device blends the figures of an update in one pass whatever each is playing, since the blend reads each figure's layers and tracks from tables: the
+figures of a crowd that walk, stand and play a layer of their own are one set of tables, one compute pass and one submission, not one of each for every
+kind of work.  A figure whose joints the scene reads is posed in a set of its own, a crowd that cannot be blended together is asked again after
+``Crowd.TOGETHER_PAUSE`` (30) updates, and an update that refreshes the joint matrices the bounds are made from is posed set by set.
 
 On a WebGPU context (``api='webgpu'``) and a Vulkan one (``api='vulkan'``) the
 same work runs in the device's compute passes (``shaders/slang/pose_blend.slang``,

@@ -281,13 +281,15 @@ def test_the_plans_of_a_set_are_given_back_to_the_native_loop_as_they_are_let_go
     native = vulkan_device.NATIVE
     if native is None or not hasattr(native, 'held_plans'):
         pytest.skip('the native loop has no table of plans')
+    import gc
+
+    gc.collect()    # the plans of passes that earlier tests left to be let go
     before = native.held_plans()
     with scene_context(casters(), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2) as context:
         for _ in range(3):
             drawn_image(context)
         assert native.held_plans() > before
-    import gc
-
+    del context     # the pass, with every plan of its groups, is let go with its context
     gc.collect()
     assert native.held_plans() == before
 

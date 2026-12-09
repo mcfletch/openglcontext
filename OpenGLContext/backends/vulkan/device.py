@@ -52,7 +52,7 @@ from OpenGLContext.backends.vulkan.submission import Timeline
 from OpenGLContext.render.device import (
     AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferHint, BufferUsage, CompareFunction,
     ComputePassEncoder, ComputePipelineDescription, Device, DeviceClosed, DeviceUnavailable, FilterMode, Frame,
-    GpuTimer, MeshDraw, MeshSet, OcclusionQueries, RunPlan, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, RayScene, Readback,
+    GpuTimer, MeshDraw, MeshPlan, MeshSet, OcclusionQueries, RunPlan, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, RayScene, Readback,
     RenderPassEncoder, Sampler, SamplerBinding, ShaderStage, Texture, TextureBinding, TextureFormat,
     TextureTableBinding, TextureUsage, WrapMode,
 )
@@ -198,6 +198,8 @@ class VulkanDevice(Device):
         self._set_layouts: dict[tuple[BindingLayout, ...], Any] = {}
         #: Whether the device offers each depth format as an attachment, asked once.
         self._depth_formats: dict[TextureFormat, bool] = {}
+        #: The rendering infos of the passes drawn, by what they draw to (:meth:`rendering_info`).
+        self._rendering_infos: dict[tuple[Any, ...], Any] = {}
         self.texture_table_size = _texture_table_size(physical, limits)
         #: The most records one multi-draw command takes.
         self.most_draws = max(1, int(limits.maxDrawIndirectCount))
@@ -593,6 +595,27 @@ class VulkanDevice(Device):
         vk.vkCmdPipelineBarrier(
             commands, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
             0, None, 0, None, 1, [VulkanDevice._image_barrier(texture, old, new, level, layer)])
+
+    #: The most rendering infos kept: the passes of a program name a few dozen sets of attachments, and a target made again names new ones.
+    RENDERING_INFOS = 512
+
+    def rendering_info(self, key: tuple[Any, ...], width: int, height: int, attachments: list[Any], depth: Any, stencil: bool) -> Any:
+        """The ``VkRenderingInfo`` of a pass over ``attachments`` and the ``depth`` attachment (also the stencil's where ``stencil``), made once for each ``key``.
+
+        ``key`` names the targets of the pass by weak references, so that the table does not hold a texture a program has let go of.
+        """
+        info = self._rendering_infos.get(key)
+        if info is None:
+            if len(self._rendering_infos) >= self.RENDERING_INFOS:
+                self._rendering_infos.clear()
+            info = vk.VkRenderingInfo(
+                renderArea=vk.VkRect2D(extent=vk.VkExtent2D(width, height)), layerCount=1, pColorAttachments=attachments or None)
+            if depth is not None:
+                info.pDepthAttachment = depth
+                if stencil:
+                    info.pStencilAttachment = depth
+            self._rendering_infos[key] = info
+        return info
 
     @staticmethod
     def transitions(commands: Any, moves: Sequence[tuple[VulkanTexture, int, int, Optional[int], Optional[int]]],
@@ -1030,6 +1053,7 @@ class VulkanDevice(Device):
             raise ValueError('the frame has been submitted already')
         frame.recorded.commands = None
         kept, frame.kept = list(frame.kept), {}
+        frame.planned = set()
         number = self.timeline.next_number
         for each in kept:
             _mark_used(each, number)
@@ -1610,6 +1634,29 @@ def _release_plan(number: int) -> None:
         NATIVE.release_plans([number])
 
 
+def _registered(plan: MeshPlan) -> int:
+    """The number the native recorder keeps ``plan`` under, registered the first time it is asked and given back when the plan is let go."""
+    found = plan.registered
+    if found is None:
+        assert NATIVE is not None
+        assert isinstance(plan.pipeline, _VulkanPipeline) and isinstance(plan.group, _VulkanBindGroup) and isinstance(plan.indices, VulkanBuffer)
+        buffers = plan.buffers
+        handles = [int(each.handle) for each in buffers if isinstance(each, VulkanBuffer)]
+        assert len(handles) == len(buffers) <= 4
+        found = plan.registered = NATIVE.register_plan(
+            int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), handles, int(plan.indices.handle))
+        weakref.finalize(plan, _release_plan, found).atexit = False
+    return found
+
+
+def _resources_of(plan: MeshPlan) -> dict[Any, None]:
+    """What a frame that draws ``plan`` keeps until it has run: the pipeline, the group, the buffers."""
+    found: dict[Any, None] = plan.resources
+    if found is None:
+        found = plan.resources = dict.fromkeys((plan.pipeline, plan.group, plan.indices, *plan.buffers))
+    return found
+
+
 class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
     def set_area(self, x: int, y: int, width: int, height: int) -> None:
         self.set_viewport(x, y, width, height)
@@ -1747,21 +1794,38 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         numbers = []
         alive: dict[Any, None] = {}
         for plan in meshes.plans:
-            assert isinstance(plan.pipeline, _VulkanPipeline) and isinstance(plan.group, _VulkanBindGroup) and isinstance(plan.indices, VulkanBuffer)
-            buffers = plan.buffers
-            handles = [int(each.handle) for each in buffers if isinstance(each, VulkanBuffer)]
-            assert len(handles) == len(buffers) <= 4
-            found = plan.registered
-            if found is None:
-                found = plan.registered = NATIVE.register_plan(
-                    int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), handles, int(plan.indices.handle))
-                weakref.finalize(plan, _release_plan, found).atexit = False
-            numbers.append(found)
-            alive.update(dict.fromkeys((plan.pipeline, plan.group, plan.indices, *buffers)))
+            numbers.append(_registered(plan))
+            alive.update(_resources_of(plan))
         made = ((np.asarray(numbers, dtype=np.uint32), np.ascontiguousarray(meshes.shared, dtype=np.uint32),
                  np.ascontiguousarray(meshes.args, dtype=np.int32)), alive)
         meshes.prepared = made
         return made
+
+    def draw_mesh_rows(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], plans: Sequence[MeshPlan], rows: np.ndarray) -> None:
+        record = getattr(NATIVE, 'record_mesh_rows', None)
+        if record is None or not len(rows) or self.frame.device.audit is not None:
+            super().draw_mesh_rows(shared, plans, rows)
+            return
+        frame = self.frame
+        kept, planned = frame.kept, frame.planned
+        numbers = []
+        for plan in plans:
+            numbers.append(_registered(plan))
+            if plan not in planned:
+                planned.add(plan)
+                kept.update(_resources_of(plan))
+        common = []
+        for each in shared:
+            listed = []
+            for index, group, offsets in each:
+                assert isinstance(group, _VulkanBindGroup)
+                listed.append((index, int(group.set), list(offsets)))
+                frame.hold_group(group)
+            common.append(listed)
+        record(int(frame.device.instance), int(frame.device.handle), int(self.commands), common, np.asarray(numbers, dtype=np.uint32),
+               np.ascontiguousarray(rows, dtype=np.int64))
+        self.pipeline, self.groups, self.unbound = None, {}, set()
+        self.vertex_buffers, self.index_buffer = {}, None
 
     def draw_mesh_set(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], meshes: MeshSet, members: np.ndarray,
                       first_offset: int, stride: int) -> None:
@@ -1972,6 +2036,8 @@ class _VulkanFrame(Frame):
         self.commands: Any = device.begin_commands()
         #: What the recorded commands name, each once, held until they have run.
         self.kept: dict[object, None] = {}
+        #: The mesh plans whose resources are in :attr:`kept`.
+        self.planned: set[MeshPlan] = set()
         self.readbacks: list[_VulkanReadback] = []
         self.timers: list[Any] = []
         #: The passes begun in this command buffer, for the quirk that a pass after a certain one is preceded by a reset pass.
@@ -2155,6 +2221,7 @@ class _VulkanFrame(Frame):
             width, height = colours[0][0].level_size(colours[0][2])
         drawn = vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
         attachments = []
+        named: list[tuple[Any, ...]] = []
         moves: list[tuple[VulkanTexture, int, int, Optional[int], Optional[int]]] = []
         for texture, layer, level, value in colours:
             texture.check_layer(level, layer)
@@ -2167,10 +2234,9 @@ class _VulkanFrame(Frame):
                     loadOp=vk.VK_ATTACHMENT_LOAD_OP_LOAD if value is None else vk.VK_ATTACHMENT_LOAD_OP_CLEAR,
                     storeOp=vk.VK_ATTACHMENT_STORE_OP_STORE, clearValue=_clear_colour(texture.format, value))
             attachments.append(attached)
-        info = vk.VkRenderingInfo(
-            renderArea=vk.VkRect2D(extent=vk.VkExtent2D(width, height)), layerCount=1,
-            pColorAttachments=attachments or None)
+            named.append((weakref.ref(texture), key))
         deep: Optional[tuple[VulkanTexture, int]] = None
+        deepest: Any = None
         if depth is not None:
             assert isinstance(depth, VulkanTexture)
             if depth_read_only:
@@ -2191,10 +2257,10 @@ class _VulkanFrame(Frame):
                     imageView=depth.view(vk.VK_IMAGE_VIEW_TYPE_2D, 0, 1, depth_layer, 1), imageLayout=layout,
                     loadOp=load, storeOp=store,
                     clearValue=vk.VkClearValue(depthStencil=vk.VkClearDepthStencilValue(depth_clear, 0)))
-            info.pDepthAttachment = attached
-            if depth.format.has_stencil:
-                info.pStencilAttachment = attached
+            deepest = attached
+            named.append((weakref.ref(depth), depth_key))
             self.kept[depth] = None
+        info = device.rendering_info((width, height, *named), width, height, attachments, deepest, depth is not None and depth.format.has_stencil)
         if device.audit is not None:
             device.audit.uses_resources(commands, [each[0] for each in colours] + ([depth] if depth is not None else []))
         if self.passes.begin(driver_quirks.PassSignature(len(colours), depth is not None)):
