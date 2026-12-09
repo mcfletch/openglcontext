@@ -378,7 +378,7 @@ class TestTheRangesOfAGroupKeptFromFrameToFrame:
         assert crowd._palette_targets(list(crowd.members)) is first
         assert len(palette.asked) == 3
 
-    @pytest.mark.parametrize('change', ['group', 'stamp', 'palette', 'claim'])
+    @pytest.mark.parametrize('change', ['group', 'stamp', 'palette', 'claim', 'mesh'])
     def test_each_input_changed_finds_the_ranges_again(self, change):
         from types import SimpleNamespace
 
@@ -391,12 +391,16 @@ class TestTheRangesOfAGroupKeptFromFrameToFrame:
             palette.stamp += 1
         elif change == 'palette':
             crowd._palette = SimpleNamespace(stamp=palette.stamp, reserve=palette.reserve, asked=palette.asked)
-        else:
+        elif change == 'claim':
             meshes[1].skin_is_computed = False          # the mesh's claim was let go
+        else:
+            later = SimpleNamespace(number=9, skin_on_gpu=True, _skin_from_gpu=False, skin_is_computed=False)
+            later.skin_from_gpu = lambda mode, joints, given: given.reserve(later, joints)
+            crowd.members[2].mixer._skin_plans[0][0].meshes.append(later)     # a level of the figure made later
         asked = len(palette.asked)
         found = crowd._palette_targets(group)
-        assert len(palette.asked) == asked + len(group)
-        assert len(found) == len(group)
+        assert len(palette.asked) == asked + len(group) + (change == 'mesh')
+        assert len(found) == len(group) + (change == 'mesh')
 
     def test_a_palette_with_no_stamp_is_asked_every_frame(self):
         crowd, palette, _meshes = self.crowd()
