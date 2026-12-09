@@ -38,15 +38,13 @@ def eye_distance(world):
     return -eye[..., 2]
 
 
-def test_a_texel_holds_the_distance_and_normals_of_the_surface_at_its_first_pixel(device, view):
+def test_a_texel_holds_the_distance_and_normal_of_the_surface_at_its_first_pixel(device, view):
     depth_tex, buffers, _depth, normal, hit, world = view
     guides = drawn(device, depth_tex, buffers)
-    shading, flat_guide = read(device, guides.shading), read(device, guides.flat)
+    shading = read(device, guides.shading)
     covered = hit[::2, ::2]
-    # the surfaces' own planes are flat, so the shading normal and the triangle's are the plane's
     assert covered.sum() > 0.5 * covered.size
     assert shading[..., 3][covered] == pytest.approx(eye_distance(world)[::2, ::2][covered], rel=2e-3)
-    assert flat_guide[..., 3][covered] == pytest.approx(eye_distance(world)[::2, ::2][covered], rel=2e-3)
     # away from the crease of the floor and the wall, and the sky, where the depth about a pixel is of one plane
     planar = normal[::2, ::2]
     inside = covered.copy()
@@ -55,7 +53,6 @@ def test_a_texel_holds_the_distance_and_normals_of_the_surface_at_its_first_pixe
             inside &= np.einsum('ijk,ijk->ij', planar, np.roll(planar, step, axis)) > 0.999
     inside[[0, -1], :] = inside[:, [0, -1]] = False
     assert np.einsum('ijk,ijk->ij', shading[..., :3], normal[::2, ::2])[inside].min() > 0.999
-    assert np.einsum('ijk,ijk->ij', flat_guide[..., :3], normal[::2, ::2])[inside].min() > 0.99
 
 
 def test_the_sky_has_no_guide(device):
@@ -67,7 +64,7 @@ def test_the_sky_has_no_guide(device):
     guides = drawn(device, depth_texture(device, depth), buffers)
     sky = ~hit[::2, ::2]
     assert sky.any() and not sky.all()
-    for texture in (guides.shading, guides.flat, guides.surface):
+    for texture in (guides.shading, guides.surface):
         assert np.abs(read(device, texture)[sky]).max() == 0.0
 
 

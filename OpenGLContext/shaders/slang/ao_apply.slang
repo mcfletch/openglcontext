@@ -13,8 +13,6 @@
 [[vk::binding(4, 1)]] Texture2D<float4> g_diffuse;
 [[vk::binding(5, 1)]] Texture2D<float4> g_specular;
 [[vk::binding(6, 1)]] Texture2D<float4> occlusion;
-// The triangle's normal and the distance of each texel's surface (rt_gi_guide.slang), which the upsample weighs the texels by.
-[[vk::binding(7, 1)]] Texture2D<float4> flat_guide;
 
 #include "_fullscreen.slang"
 #include "_gbuffer_view.slang"
@@ -71,8 +69,9 @@ float4 apply_fragment(Screen input) : SV_Target {
     for (int dy = 0; dy < 2; dy++) {
         for (int dx = 0; dx < 2; dx++) {
             int2 at = clamp(base + int2(dx, dy), int2(0), limit);
+            int2 source = at * 2;
             float bilinear = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y);
-            float w = bilinear * upsample_weight_guided(here, ao.inverse_projection, ao.sizes.xy, at, flat_guide.Load(int3(at.x, limit.y - at.y, 0))) + 1e-5;
+            float w = bilinear * upsample_weight(here, ao.inverse_projection, ao.sizes.xy, source) + 1e-5;
             float4 taken = occlusion.Load(int3(at.x, limit.y - at.y, 0));
             visibility = visibility + w * taken.a;
             bent = bent + w * (taken.rgb * 2.0 - 1.0);

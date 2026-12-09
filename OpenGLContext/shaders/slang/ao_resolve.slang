@@ -9,7 +9,9 @@
 [[vk::binding(0, 1)]] Texture2D<float4> guide;
 [[vk::binding(1, 1)]] Texture2D<float4> traced;
 [[vk::binding(2, 1)]] Texture2D<float4> previous;
-[[vk::binding(3, 1)]] SamplerState linear_sampler;
+// The guide of the frame before, which says whether the surface the frame before shows where a pixel was is the pixel's own.
+[[vk::binding(3, 1)]] Texture2D<float4> previous_guide;
+[[vk::binding(4, 1)]] SamplerState linear_sampler;
 
 #include "_fullscreen.slang"
 
@@ -32,6 +34,18 @@ float3 eye_point(int2 pixel, float distance) {
     float4 near = mul(resolve.inverse_projection, float4(uv * 2.0 - 1.0, 0.0, 1.0));
     float3 on_ray = near.xyz / near.w;
     return on_ray * (distance / max(-on_ray.z, 1e-6));
+}
+
+// Whether the surface the guide of the frame before holds at `uv` (texture coordinates) is at the distance `expected` in front of the eye the frame
+// before, which reprojecting the pixel's point gives, to within a share of it.  A pixel the frame before saw nothing of has no distance there.
+bool same_surface(float2 uv, float expected) {
+    // An orthographic projection has 1 for every w, which says nothing of the distance.
+    if (abs(expected - 1.0) < 1e-5) return true;
+    uint width, height;
+    previous_guide.GetDimensions(width, height);
+    int2 texel = clamp(int2(uv * float2(width, height)), int2(0), int2(int(width), int(height)) - int2(1));
+    float then = previous_guide.Load(int3(texel, 0)).w;
+    return then > 0.0 && abs(then - expected) <= 0.03 * expected + 0.05;
 }
 
 [shader("fragment")]
@@ -76,7 +90,8 @@ float4 resolve_fragment(Screen input) : SV_Target {
 
     float4 before = mul(resolve.eye_to_previous, float4(p, 1.0));
     float2 previous_uv = before.xy / before.w * 0.5 + 0.5;
-    if (resolve.history.x > 0.5 && before.w > 0.0 && all(previous_uv >= float2(0.0)) && all(previous_uv <= float2(1.0))) {
+    if (resolve.history.x > 0.5 && before.w > 0.0 && all(previous_uv >= float2(0.0)) && all(previous_uv <= float2(1.0))
+        && same_surface(float2(previous_uv.x, 1.0 - previous_uv.y), before.w)) {
         float4 earlier = previous.SampleLevel(linear_sampler, float2(previous_uv.x, 1.0 - previous_uv.y), 0.0);
         // The frame before is held to the mean and spread of the 3 x 3 rays about the pixel: what the surface has changed to is what they say.
         float4 spread = HISTORY_SIGMAS * sqrt(max(moment / max(near, 1.0) - mean * mean, float4(0.0))) + 0.02;

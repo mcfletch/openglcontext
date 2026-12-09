@@ -81,8 +81,10 @@ class RayOcclusion:
             self._group = (traced.rays.serial, self._trace.group([
                 AccelerationBinding(0, traced.rays.scene), BufferBinding(1, self._view, size=_VIEW_BYTES), *traced.rays.alpha_bindings(2)]))
         self._trace.run(frame, (rays_found,), block, (depth, gbuffer.normal, gbuffer.surface), further=self._group[1])
-        guide = guide_of(self._device, gbuffer).run(frame, depth, gbuffer, drawn).shading
-        return self._filter.run(frame, depth, gbuffer, rays_found, drawn, model_view, traced.projection, traced.rays.version, guide=guide)
+        guides = guide_of(self._device, gbuffer)
+        guide = guides.run(frame, depth, gbuffer, drawn).shading
+        return self._filter.run(frame, depth, gbuffer, rays_found, drawn, model_view, traced.projection, traced.rays.version, guide=guide,
+                                previous_guide=guides.previous.shading if guides.previous is not None else None)
 
     def release(self) -> None:
         """Give back the targets; the next call makes them again, with no frame before."""
