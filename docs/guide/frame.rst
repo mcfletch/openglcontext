@@ -198,6 +198,10 @@ Each option below is a field of the ``ContextDefinition`` with an environment va
      - ``OPENGLCONTEXT_WATER_REFLECTION_SHARE``
      - 1
      - 4 traces a quarter of the water's reflection rays.
+   * - ``waterReflectionReach``
+     - ``OPENGLCONTEXT_WATER_REFLECTION_REACH``
+     - 0 (10 km)
+     - The length of the water's reflection rays in metres.
    * - ``volumetricFog``
      - ``OPENGLCONTEXT_VOLUMETRIC_FOG``
      - off

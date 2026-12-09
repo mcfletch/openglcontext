@@ -456,3 +456,27 @@ def test_ambient_occlusion_does_not_darken_the_water_with_the_bed_under_it():
     open_, _classes = occluding_bed(ambientOcclusion='off')
     difference = np.abs(occluded - open_)[UNDER_THE_SHEET]
     assert difference.mean() < 0.1, (difference.mean(), difference.max())
+
+
+def far_wall(**definition):
+    """The red of the sheet's pixels where it reflects a red wall 120 m behind it, the near panel taken away."""
+    children = scene(depth=3.0)
+    children[4] = placed(Shape(geometry=Box(size=(400.0, 400.0, 1.0)), appearance=red()), (0.0, 0.0, -120.0))
+    return drawn(children, **definition)[16:40, 20:44, 0].mean()
+
+
+def test_the_water_reflects_a_wall_120_metres_away_by_default():
+    assert far_wall() > 60, far_wall()
+
+
+def test_a_reflection_reach_leaves_what_is_further_to_the_environment():
+    """``waterReflectionReach`` ends the sheet's reflection rays: a wall past it is not met, and the ray reads the environment."""
+    reflected, ended = far_wall(), far_wall(waterReflectionReach=60.0)
+    assert ended < 0.2 * reflected, (reflected, ended)
+    assert far_wall(waterReflectionReach=200.0) > 0.9 * reflected
+
+
+def test_the_environment_names_the_reflection_reach_where_the_definition_does_not(monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_WATER_REFLECTION_REACH', '60')
+    renderoptions.reset_env_cache()
+    assert far_wall() < 0.2 * far_wall(waterReflectionReach=0.0)

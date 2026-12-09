@@ -431,6 +431,10 @@ of it in front of the opaque depth takes its colour from:
   the other three take its reflection: the pixel is the one the frame's number names, so the four pixels of a quad take turns, and a quad whose
   named pixel is not covered by the sheet takes the next that is. The reflection then has the detail of every second
   pixel along each axis. 1, the default, traces a ray for each pixel.
+
+  ``waterReflectionReach`` (``OPENGLCONTEXT_WATER_REFLECTION_REACH``) is the length of the reflection ray in metres. What lies further
+  is not met, and the ray reads the environment as a ray that leaves the scene does. 0, the default, is the reach of the frame's other
+  rays, 10 km.
 - Fresnel's equation weighs the two: about 2 per cent of the light is reflected looking straight down and most of it across the
   surface at a glance.
 - The highlights of the frame's lights on the rippled surface, each with a ray toward it where the light casts a traced shadow, and

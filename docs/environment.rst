@@ -191,6 +191,11 @@ Choosing the renderer
      - ``1``
      - The default of the definition's ``waterReflectionShare``: with ``4`` the pixels of each 2 by 2 quad of a traced water sheet share one
        reflection ray. See :ref:`water-traced`.
+   * - ``OPENGLCONTEXT_WATER_REFLECTION_REACH``
+     - metres
+     - ``0``
+     - The default of the definition's ``waterReflectionReach``: the length of a traced water sheet's reflection rays, past which they read
+       the environment; ``0`` is the 10 km of the frame's other rays. See :ref:`water-traced`.
    * - ``OPENGLCONTEXT_RAY_GI``
      - ``1`` or ``0``
      - ``0``
