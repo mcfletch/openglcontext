@@ -424,7 +424,8 @@ What a ray brings
 A ray that leaves the scene has escaped. The pixel's light is then the environment's, in the share the escaped rays carry. A hit that was on
 screen a frame ago takes the colour it had, which holds that surface's own indirect light. ``drawn_before`` checks the depth of the frame
 before at the hit's reprojected position. Any other hit is shaded where it is met. It sends back its emission and the light of the frame's lights that reach it, each with a
-shadow ray where the light casts. It also sends its diffuse colour times the cache's light at the hit. The lights come from
+shadow ray where the light casts. A translucent hit (``diffuseTransmission``) lit from its far side sends back the light that passes through it, so the shaded
+side of a sunlit leaf lights what is under it. It also sends its diffuse colour times the cache's light at the hit. The lights come from
 ``_rt_scene_hit.slang`` (``build_hit`` reads the material and vertices of the hit) and from ``gi_light_terms`` in ``rt_gi.slang``.
 
 A directional light is lit exactly at every hit. Point and spot lights are sampled. ``GI_LIGHT_SAMPLES`` (1) of the cell's lights is chosen by its strength over the distance, and the chosen
