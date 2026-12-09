@@ -158,3 +158,55 @@ def test_a_runs_records_are_nearest_first(native):
     for _kind, members, blocks, _parts in found:
         records = np.frombuffer(blocks, np.float32).reshape(len(members), 32 + TAIL_FLOATS)
         assert np.all(np.diff(-records[:, 14]) >= -1e-5), -records[:, 14]
+
+
+def native_runs(store, slots, planes=NO_PLANES):
+    return store.runs_native(np.asarray(slots, np.int64), view(), False, planes)
+
+
+@pytest.mark.parametrize('slot', [-1, 4000, 1 << 40])
+def test_a_slot_that_is_not_a_shape_is_an_index_error_and_not_a_panic(slot):
+    store, entries = held(8)
+    with pytest.raises(IndexError, match='slot'):
+        native_runs(store, [entries[0][1].slot, slot])
+
+
+def test_columns_shorter_than_the_shapes_are_a_value_error_and_not_a_panic():
+    store, entries = held(8)
+    slots = np.array([entry.slot for _shape, entry in entries], np.int64)
+    for column in ('_ranges', '_group', '_turned', '_spheres', '_tails'):
+        kept = getattr(store, column)
+        setattr(store, column, kept[:2])
+        try:
+            with pytest.raises(ValueError, match='rows'):
+                native_runs(store, slots)
+        finally:
+            setattr(store, column, kept)
+
+
+def test_a_view_that_is_not_a_matrix_is_a_value_error():
+    store, entries = held(4)
+    with pytest.raises(ValueError, match='view'):
+        core.view_runs(store._worlds, store._tails, store._ranges, store._group, store._turned,
+                       np.array([entries[0][1].slot], np.int64), np.zeros((2, 2)), False, store._spheres, NO_PLANES)
+
+
+@pytest.mark.parametrize('native', [False, True])
+def test_a_shape_with_no_number_for_its_place_is_left_out_by_a_view_with_planes_in_both_loops(native):
+    store, entries = held(8)
+    slots = np.array([entry.slot for _shape, entry in entries], np.int64)
+    store._spheres[slots[3], 3] = np.nan
+    make = store.runs_native if native else store.runs_numpy
+    found = make(slots, np.eye(4), False, sees(0.0))
+    kept = {int(each) for _kind, members, _blocks, _parts in found for each in members}
+    assert 3 not in kept and kept
+
+
+def test_distances_that_are_not_numbers_sort_after_the_rest_in_both_loops():
+    store, entries = held(8)
+    slots = np.array([entry.slot for _shape, entry in entries], np.int64)
+    store._worlds[slots[2], 3, 0] = np.nan
+    wanted = store.runs_numpy(slots, view(), False, NO_PLANES)
+    found = store.runs_native(slots, view(), False, NO_PLANES)
+    assert [(k, list(m)) for k, m, _b, _p in found] == [(k, list(m)) for k, m, _b, _p in wanted]
+

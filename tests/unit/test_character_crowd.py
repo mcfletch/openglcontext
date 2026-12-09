@@ -252,3 +252,23 @@ class TestNotPosingEveryone:
             crowd.update(1 / 30.0)
 
         assert track.time == pytest.approx(1.0, abs=1e-6)
+
+
+class TestTheSkeletonComputedOnTheGPU:
+    def test_a_rig_with_a_joint_that_is_a_matrix_is_posed_on_the_processor(self, document, monkeypatch):
+        """The compute shader composes joints from translation, rotation and scale, so a sheared or mirrored joint it cannot take is left to the processor."""
+        from OpenGLContext.character import gpuskeleton
+
+        made = []
+        monkeypatch.setattr(gpuskeleton, 'skeleton_for', lambda *arguments: made.append(arguments))
+        crowd = Crowd()
+        crowd.add(_figure(document))
+        crowd._mode = object()  # noqa: SLF001 what a pass hands the crowd with the frame
+        layout = crowd._layout  # noqa: SLF001 the rig the crowd poses
+        assert layout is not None and not layout._any_baked  # noqa: SLF001 the rig's own flag
+        layout._any_baked = True  # noqa: SLF001 one joint is a matrix
+        assert crowd._compute_skeleton() is None  # noqa: SLF001 the call under test
+        assert made == []
+        layout._any_baked = False  # noqa: SLF001 the rig's own flag
+        crowd._compute_skeleton()  # noqa: SLF001 the call under test
+        assert len(made) == 1

@@ -210,8 +210,14 @@ class Timeline:
             vk.vkFreeCommandBuffers(device.handle, device.command_pool, len(done.commands), done.commands)
         self._free.extend(done.staging)
         done.kept.clear()
+        failed: Optional[BaseException] = None
         for destroy in done.retired:
-            destroy()
+            try:
+                destroy()
+            except Exception as err:  # every destroyer runs, or the ones after it leak
+                failed = failed or err
+        if failed is not None:
+            raise failed
 
     def close(self) -> None:
         """Forget what is pending and destroy the fences; the caller has waited for the device."""

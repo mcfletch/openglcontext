@@ -21,6 +21,7 @@ import numpy as np
 
 from OpenGLContext.character import gpuskeleton
 from OpenGLContext.character.gpuskeleton import GROUP, SkeletonCompute
+from OpenGLContext.passes import webgpuskin
 from OpenGLContext.passes.webgpuskin import SkinPalette
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
@@ -150,9 +151,11 @@ def dispatch_batch(mode: Any) -> Iterator[None]:
         yield
         return
     batch = _OPEN[device] = _Batch(device)
+    webgpuskin.OPEN_BATCHES[device] = batch.flush
     try:
         yield
     finally:
+        del webgpuskin.OPEN_BATCHES[device]
         del _OPEN[device]
         batch.flush()
 

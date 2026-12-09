@@ -332,6 +332,7 @@ class WebGPUTemporal:
 class _Camera:
     def __init__(self, platform: Any) -> None:
         self.frustum = getattr(platform, 'frustum', None)
+        self.cuts = int(getattr(platform, 'cuts', 0))
 
 
 class _View:

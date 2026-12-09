@@ -33,6 +33,15 @@ def test_a_shape_whose_transform_changed_has_moved_and_one_that_did_not_has_not(
     assert found.rows == [1]
 
 
+def test_a_shape_put_far_from_where_it_was_has_no_motion_and_one_that_walked_has():
+    history = webgpumotion.ShapeHistory()
+    placed, walker = object(), object()
+    history.step([placed, walker], [place(0.0), place(0.0)], CAMERA, PROJECTION)
+    found = history.step([placed, walker], [place(100.0), place(1.5)], CAMERA, PROJECTION)
+    assert found.rows == [1]
+    assert np.allclose(found.then[0], place(100.0))
+
+
 def test_the_previous_model_view_is_the_old_transform_through_the_old_camera():
     history = webgpumotion.ShapeHistory()
     mover = object()

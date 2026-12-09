@@ -85,6 +85,8 @@ def table(clip: Any, clip_before: Any, model_views: Any) -> bytes:
 
 #: Bytes of one matrix in the tables the pass reads: 4 by 4 floats.
 MATRIX_BYTES = 64
+#: How many times its own size, at least one unit, a shape may move in a frame and still be moving; farther than that it was placed there.
+TELEPORT_SIZES = 16.0
 
 
 class MotionBuffers:
@@ -287,6 +289,13 @@ class ShapeHistory:
             changed[now] = (np.any(then[now] != current[now], axis=(1, 2))
                             | np.fromiter((stamps[a] != held_stamps[b] for a, b in zip(now.tolist(), then_rows.tolist(), strict=True)),
                                           dtype=bool, count=len(now)))
+        # A shape put farther from where it was than it ever travels in a frame was placed, not moved: it has no motion to blur or resolve along.
+        jump = np.linalg.norm(current[:, 3, :3] - then[:, 3, :3], axis=1)
+        reach = TELEPORT_SIZES * np.maximum(np.linalg.norm(current[:, :3, :3], axis=2).max(axis=1), 1.0)
+        placed = jump > reach
+        if placed.any():
+            changed = changed & ~placed
+            then = np.where(placed[:, None, None], current, then)
         rows = np.flatnonzero(changed)
         return Moved([int(row) for row in rows], np.matmul(then[rows], camera[0]), camera[1], changed, then, camera[0])
 

@@ -57,7 +57,8 @@ class Structure:
         sizes = vk.vkGetAccelerationStructureBuildSizesKHR(
             handle, vk.VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, info, [count])
         self.device = device
-        self.inputs = tuple(inputs)
+        #: What the build reads, which the structure keeps while it can be built again: its instances and the bottom levels they name.
+        self.inputs: tuple[Any, ...] = tuple(inputs)
         self.storage = device.create_buffer(
             BufferUsage.STORAGE, sizes.accelerationStructureSize, device_address=True,
             extra_usage=vk.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, clear=False)
@@ -65,8 +66,8 @@ class Structure:
             buffer=self.storage.handle, size=sizes.accelerationStructureSize, type=kind))
         device.own(self, lambda: vk.vkDestroyAccelerationStructureKHR(handle, structure))
         self.handle = structure
-        #: The structure's own scratch memory, which each build of it uses in turn.
-        self.scratch = device.create_buffer(
+        #: The structure's own scratch memory, which each build of it uses in turn; None once a structure built once has been built.
+        self.scratch: Any = device.create_buffer(
             BufferUsage.STORAGE, sizes.buildScratchSize + alignment, device_address=True, clear=False)
         info.dstAccelerationStructure = structure
         info.scratchData = vk.VkDeviceOrHostAddressKHR(deviceAddress=_aligned(self.scratch.address, alignment))
@@ -78,12 +79,16 @@ class Structure:
             self.hold()
         if build:
             self.rebuild(count)
+            if kind == vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR:
+                # A bottom level is built once.  The device holds its scratch and vertices until that build has run, and nothing reads them after.
+                self.scratch, self.inputs = None, ()
+                self.hold()
 
     def hold(self, below: Sequence[Any] = ()) -> None:
         """Tell the device's audit that the structure is made of its buffers and the bottom levels ``below`` that its instances name."""
         audit = self.device.audit
         if audit is not None:
-            audit.hold(self, [self.storage], [self.scratch, *self.inputs, *below])
+            audit.hold(self, [self.storage], [*([] if self.scratch is None else [self.scratch]), *self.inputs, *below])
 
     def rebuild(self, count: int) -> None:
         """Record the build of the structure from its inputs, ``count`` primitives of them, with the device's uploads, which run ahead of the next submission."""
@@ -123,13 +128,17 @@ def bottom_level(device: Any, positions: np.ndarray, indices: np.ndarray) -> tup
 def instance_records(placed: Sequence[tuple[int, np.ndarray, int, int] | tuple[int, np.ndarray, int, int, bool]]) -> np.ndarray:
     """``(bottom level address, row-vector 4x4 transform, 24-bit data, 8-bit mask[, masked])`` placements as :data:`INSTANCE` records.
 
-    A ``masked`` placement is flagged not opaque, so that a ray query offers its triangles as candidates.
+    A ``masked`` placement is flagged not opaque, so that a ray query offers its triangles as candidates.  ``ValueError`` where the data or
+    the mask does not fit its bits, which would overflow into the field above.
     """
     records = np.zeros(len(placed), INSTANCE)
     if placed:
         addresses, transforms, data, masks, *masked = zip(*placed, strict=False)
+        indices, bits = np.asarray(data, np.int64), np.asarray(masks, np.int64)
+        if ((indices >> 24) != 0).any() or ((bits >> 8) != 0).any():
+            raise ValueError('an instance has a custom index of 24 bits and a mask of 8, not %d and %d' % (indices.max(), bits.max()))
         records['transform'] = np.asarray(transforms, np.float32).reshape(-1, 4, 4).transpose(0, 2, 1)[:, :3]
-        records['index_mask'] = np.asarray(data, np.uint32) | (np.asarray(masks, np.uint32) << 24)
+        records['index_mask'] = indices.astype(np.uint32) | (bits.astype(np.uint32) << 24)
         flags = np.full(len(placed), int(vk.VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR), np.uint32)
         if masked:
             flags |= np.where(np.asarray(masked[0], bool), int(vk.VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR), 0).astype(np.uint32)

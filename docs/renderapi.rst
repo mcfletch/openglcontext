@@ -927,7 +927,7 @@ its binding module (``OpenGL.GL`` or ``OpenGL.GLES3``) from the backend that bui
 backend imports no desktop binding. A WebGPU device makes its buffers, textures and samplers through
 ``Device.create_buffer``, ``create_texture`` and ``create_sampler``, which are not these calls. WebGPU has no
 3-channel formats, clamp-to-border, or buffer usages for pixel transfers and texel views; a device call that
-needs one raises ``DeviceUnavailable``.
+needs one raises ``DeviceUnavailable``. The Vulkan device refuses the 3-channel formats the same way.
 
 ``OpenGLContext.texture`` keeps one backend texture in ``Texture.gpu`` (``Texture.texture`` is its
 GL name, ``Texture.kind`` its ``TextureKind``) and describes a source image as an ``ImageLayout``
