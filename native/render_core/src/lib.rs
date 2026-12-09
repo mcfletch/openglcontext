@@ -222,6 +222,7 @@ fn opengl_render_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(version, m)?)?;
     m.add_function(wrap_pyfunction!(view_runs, m)?)?;
     m.add_function(wrap_pyfunction!(record::record_runs, m)?)?;
+    m.add("RUN_BUFFERS", record::RUN_BUFFERS)?;
     m.add_function(wrap_pyfunction!(record::record_meshes, m)?)?;
     m.add_function(wrap_pyfunction!(record::record_mesh_set, m)?)?;
     m.add_function(wrap_pyfunction!(record::record_mesh_rows, m)?)?;

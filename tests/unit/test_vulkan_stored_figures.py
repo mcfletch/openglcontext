@@ -1,0 +1,94 @@
+"""Skinned figures held by the static store (``webgpustore.Entry.posed``): drawn in runs of the store, posed from the palette, as they are drawn one by one."""
+import numpy as np
+import pytest
+
+from OpenGLContext import renderoptions
+from OpenGLContext.character.animationlod import AnimationLOD, PoseSchedule, ViewCone
+from OpenGLContext.character.population import Population
+from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.testing.glcontext import vulkan_unavailable
+from OpenGLContext.testing.scenes import drawn_image, scene_context
+from tests.unit.test_population_render import EYE, SIZE, _two_figures, figures
+
+pytestmark = pytest.mark.skipif(not figures.present(), reason='the roster of figures is not generated')
+
+
+@pytest.fixture(autouse=True)
+def available(monkeypatch):
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    # Each drawing sets OPENGLCONTEXT_STORED_FIGURES, which is put back afterwards.
+    monkeypatch.setenv('OPENGLCONTEXT_STORED_FIGURES', '1')
+
+
+def _drawn(stored, steps=(0.0,) * 6, **definition):
+    """The pictures of two posed figures drawn with the store holding figures or not, one after each of ``steps`` seconds, and the pass."""
+    renderoptions.set_env('OPENGLCONTEXT_STORED_FIGURES', '1' if stored else '0')
+    children, nodes, models = _two_figures()
+    population = Population(lod=AnimationLOD(bands=((40.0, 0.0),), margin=0.0), schedule=PoseSchedule(seed=1))
+    for model, node in zip(models, nodes, strict=True):
+        population.add_idle(model, node, 'Idle_Loop')
+    view = ViewCone.from_camera(EYE, (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), 0.9, SIZE[0] / SIZE[1])
+    pictures = []
+    definition = {'temporalAA': 'off', **definition}
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
+        for step in steps:
+            population.update(step, EYE, view, mode=context)
+            pictures.append(drawn_image(context).astype(int))
+        passed = webgpu_pass(context)
+        planned = passed.prepare(context)
+        assert not context.windowsystem.device.messages
+        return pictures, planned, passed
+
+
+def test_posed_figures_are_held_by_the_store_and_drawn_in_its_runs():
+    _pictures, planned, passed = _drawn(True)
+    posed = passed._store.posed_entries()
+    assert len(posed) >= 2 and all(entry.static.skin is not None for entry in posed)
+    runs = [each for each in planned.draws if each.run_key is not None and each.skin is not None]
+    assert runs and sum(len(each.parts) for each in runs) == len(posed)
+    assert not passed._crowd_rows.groups
+    cast = [each for each in planned.map_casters if each.skin is not None]
+    assert len(cast) == len(posed) and all(each.stored_caster for each in cast), 'each figure casts in its pose'
+
+
+@pytest.mark.parametrize('definition', [{}, {'rayTracedShadows': True}], ids=['maps', 'traced'])
+def test_figures_from_the_store_are_drawn_as_figures_drawn_one_by_one(definition):
+    steps = (0.0, 0.0, 0.0, 0.1, 0.1, 0.1)
+    stored, _planned, _passed = _drawn(True, steps=steps, **definition)
+    alone, _planned, passed = _drawn(False, steps=steps, **definition)
+    assert not passed._store.posed_entries()
+    for held, single in zip(stored[3:], alone[3:], strict=True):
+        assert np.abs(held - single).max() <= 2
+    assert np.abs(stored[3] - stored[5]).max() > 30, 'the figures move'
+
+
+def test_the_motion_of_stored_figures_is_drawn_as_that_of_figures_drawn_one_by_one():
+    steps = (0.0, 0.0, 0.0, 0.1, 0.1, 0.1, 0.1)
+    stored, planned, passed = _drawn(True, steps=steps, temporalAA='taa')
+    alone, _planned, _passed = _drawn(False, steps=steps, temporalAA='taa')
+    assert any(each.run_key is not None and each.skin is not None for each in planned.motion_draws)
+    for held, single in zip(stored[3:], alone[3:], strict=True):
+        assert np.abs(held - single).max() <= 2
+
+
+def test_a_native_loop_that_binds_two_vertex_buffers_leaves_the_runs_of_figures_to_the_device(monkeypatch):
+    from OpenGLContext.backends.vulkan import device as vulkan_device
+
+    real = vulkan_device.NATIVE
+    if real is None:
+        pytest.skip('the native loop is not installed')
+    steps = (0.0, 0.0, 0.0, 0.1)
+    native, _planned, _passed = _drawn(True, steps=steps)
+
+    class Older:
+        def __getattr__(self, name):
+            if name == 'RUN_BUFFERS':
+                raise AttributeError(name)
+            return getattr(real, name)
+
+    monkeypatch.setattr(vulkan_device, 'NATIVE', Older())
+    older, _planned, _passed = _drawn(True, steps=steps)
+    assert np.abs(native[-1] - older[-1]).max() == 0
+
