@@ -547,6 +547,12 @@ is what a ray finds.
   so a ray that meets a surface and a ray that leaves the scene give the surface the same reflectance, and ``ssrMaxRoughness`` limits
   the lobe and not the base alone.
 
+``rayTracedReflectionShare`` 2 (``OPENGLCONTEXT_RAY_REFLECTION_SHARE=2``) traces half the pixels of the half-size target a frame, in a
+checkerboard that swaps each frame: the traced pixels of a row are drawn side by side into a target half as wide, so that every lane of a wave
+traces, and then put in their places, and a pixel the frame does not trace is filled by the filter from the pixels about it and the frames before.
+A traced pixel takes the ray it takes with the default of 1 (``tests/unit/test_vulkan_reflection_share.py``). The picture has more grain on
+rough surfaces, where the filter takes half the rays; ``plans/VULKAN-GPU-TIME.md`` measures the time and the picture.
+
 Limits of a hit that is shaded where the ray meets it:
 
 * A ray from a surface of roughness 0.25 or more, and the shadow rays of what it hits, meet the thinned copies of alpha-masked meshes

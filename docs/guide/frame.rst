@@ -179,6 +179,10 @@ Each option below is a field of the ``ContextDefinition`` with an environment va
      - ``OPENGLCONTEXT_RAY_REFLECTIONS``
      - off
      - The traced trace in place of the march through the depth pyramid; the filter and the apply.
+   * - ``rayTracedReflectionShare``
+     - ``OPENGLCONTEXT_RAY_REFLECTION_SHARE``
+     - 1
+     - 2 traces half the reflections' pixels a frame: the trace is two passes, the traced pixels side by side and them put in place.
    * - ``screenSpaceReflections``
      - ``OPENGLCONTEXT_SSR``
      - off
