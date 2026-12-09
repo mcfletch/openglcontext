@@ -26,7 +26,7 @@ fn tile_lists<'py>(
         let mut counts = vec![0u32; tiles];
         for rect in rects.chunks_exact(4) {
             let (x0, x1, y0, y1) = (rect[0], rect[1], rect[2], rect[3]);
-            if x0 < 0 || y0 < 0 || x1 < x0 || y1 < y0 || (y1 as usize) * grid_width + (x1 as usize) >= tiles {
+            if x0 < 0 || y0 < 0 || x1 < x0 || y1 < y0 || (x1 as usize) >= grid_width || (y1 as usize) * grid_width + (x1 as usize) >= tiles {
                 return Err("a light covers tiles outside the grid".to_string());
             }
             for y in y0 as usize..=y1 as usize {
