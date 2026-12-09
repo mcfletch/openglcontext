@@ -265,10 +265,10 @@ class TestTheSkeletonComputedOnTheGPU:
         crowd.add(_figure(document))
         crowd._mode = object()  # noqa: SLF001 what a pass hands the crowd with the frame
         layout = crowd._layout  # noqa: SLF001 the rig the crowd poses
-        assert layout is not None and not layout._any_baked  # noqa: SLF001
+        assert layout is not None and not layout._any_baked  # noqa: SLF001 the rig's own flag
         layout._any_baked = True  # noqa: SLF001 one joint is a matrix
-        assert crowd._compute_skeleton() is None  # noqa: SLF001
+        assert crowd._compute_skeleton() is None  # noqa: SLF001 the call under test
         assert made == []
-        layout._any_baked = False  # noqa: SLF001
-        crowd._compute_skeleton()  # noqa: SLF001
+        layout._any_baked = False  # noqa: SLF001 the rig's own flag
+        crowd._compute_skeleton()  # noqa: SLF001 the call under test
         assert len(made) == 1
