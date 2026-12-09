@@ -436,6 +436,8 @@ class VulkanDevice(Device):
         if self._messenger is not None:
             self._messenger.close()
         vk.vkDestroyInstance(self.instance)
+        if self.audit is not None:
+            auditing.release_command_hooks()
 
     # -- memory and commands ------------------------------------------------------------
 
@@ -1718,7 +1720,11 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
                 assert isinstance(group, _VulkanBindGroup)
                 listed.append((index, int(group.set), list(offsets)))
                 self.frame.hold_group(group)
+                if self.frame.device.audit is not None:
+                    self.frame.device.audit.uses_resources(self.commands, [group])
             common.append(listed)
+        if self.frame.device.audit is not None:
+            self.frame.device.audit.uses_resources(self.commands, alive)
         record(int(self.frame.device.instance), int(self.frame.device.handle), int(self.commands), common, plan, lists, args,
                np.ascontiguousarray(members, dtype=np.uint32), first_offset, stride)
         self.pipeline, self.groups, self.unbound = None, {}, set()
