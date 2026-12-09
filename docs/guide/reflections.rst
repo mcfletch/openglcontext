@@ -394,6 +394,17 @@ the filter and the history.
 
    The amplified difference between the pictures.
 
+.. figure:: ../images/frame/compare-reflections-canal.jpg
+   :alt: The canal of the bridge scene with the environment alone, with screen-space reflections and with traced reflections
+
+   ``compare-reflections-canal``: the bridge scene's canal (camera path ``canal``) with ``rayTracedWater`` on and the reflections as above. The
+   water reflects the quay and the bridge; the environment alone has only the sky to show in it, and the traced picture has the buildings.
+
+.. figure:: ../images/frame/compare-reflections-canal-crop.jpg
+   :alt: A crop, enlarged twice, of the canal pictures
+
+   A crop, enlarged twice, of the same three pictures.
+
 .. _guide-reflections-filter:
 
 The filter and the accumulation
@@ -831,6 +842,12 @@ A metal surface in a fold stops reflecting the open sky because its cone no long
    :alt: A crop, enlarged twice, of the three occlusion pictures
 
    A crop, enlarged twice, of the same three pictures.
+
+.. figure:: ../images/frame/compare-occlusion-underpass.jpg
+   :alt: The underside of the bridge deck with no occlusion, with GTAO and with traced occlusion
+
+   ``compare-occlusion-underpass``: the bridge underpass (camera path ``underpass``) with the bounce light off, where the deck shuts out most of the sky,
+   so the ambient light has the most occlusion to lose: no occlusion, ``ambientOcclusion='gtao'``, and ``rayTracedOcclusion``.
 
 .. figure:: ../images/frame/compare-occlusion-diff.jpg
    :alt: The difference between the three occlusion pictures, amplified

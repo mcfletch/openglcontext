@@ -10,7 +10,8 @@ region that changes (``-crop``) and the amplified difference of each panel from 
 ``hero``     the showcase hero: every target but the bounce light's, and the sheets for shadows, reflections, occlusion, fog, weather,
              bloom, temporal anti-aliasing and the lights
 ``sampled``  the sampled shadows before and after their filter
-``bridge``   the bridge underpass: the bounce light's targets and sheets, and the canal's water
+``bridge``   the bridge underpass: the bounce light's targets and sheets, and the canal's water and reflections
+``underpass`` the occlusion under the bridge's deck
 ``garden``   the garden: the foliage rays
 ``glass``    overlapping translucent panes with and without order-independent transparency
 ``motion``   a box sliding over a floor, for the motion target
@@ -76,7 +77,7 @@ def fit(image: Image.Image, width: int = WIDTH) -> Image.Image:
     if image.width == width:
         return image
     if image.width < width:
-        step = max(1, round(width / image.width))
+        step = max(1, min(round(width / image.width), 1200 // image.height))
         return image.resize((image.width * step, image.height * step), Image.Resampling.NEAREST)
     return image.resize((width, round(image.height * width / image.width)), Image.Resampling.LANCZOS)
 
@@ -425,6 +426,26 @@ def job_bridge(out: Output, options: argparse.Namespace) -> None:
         out.sheet('reflections-canal', panels, crop=options.crops['water'])
 
 
+def job_underpass(out: Output, options: argparse.Namespace) -> None:
+    """The occlusion under the bridge, where the deck shuts out most of the sky."""
+    from OpenGLContext.bin.showcase import bridge_main  # noqa: PLC0415 kept with its use
+    from OpenGLContext.bin.showcase.bridge import Bridge  # noqa: PLC0415 kept with its use
+
+    scene = Bridge(options.detail, towers=options.towers)
+    scene.children[1] = Bridge.viewpoint('underpass', options.bridge_at)
+    fields = showcase_fields(bridge_main, ['--taa', 'taau', '--render-scale', '0.5', '--no-gi'])
+    with rig(scene, fields, options.size, options.software) as r:
+        occlusions: list[tuple[str, dict[str, Any]]] = [
+            ('no occlusion', dict(ambientOcclusion='off', rayTracedOcclusion=False)),
+            ('GTAO (ambientOcclusion=gtao)', dict(ambientOcclusion='gtao', rayTracedOcclusion=False)),
+            ('traced (rayTracedOcclusion)', dict(ambientOcclusion='gtao', rayTracedOcclusion=True))]
+        panels = []
+        for label, change in occlusions:
+            r.set(**change)
+            panels.append((label, r.settle()))
+        out.sheet('occlusion-underpass', panels, crop=options.crops['gi'])
+
+
 def job_garden(out: Output, options: argparse.Namespace) -> None:
     from OpenGLContext.bin.showcase import garden_main  # noqa: PLC0415 kept with its use
     from OpenGLContext.bin.showcase.garden import Garden  # noqa: PLC0415 kept with its use
@@ -517,8 +538,8 @@ def job_motion(out: Output, options: argparse.Namespace) -> None:
 def job_plots(out: Output, options: argparse.Namespace) -> None:
     """The NumPy figures of the animation chapter, drawn with Pillow from the chapter's examples."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'docs', 'guide', 'examples'))
-    import animation_cull  # type: ignore[import-not-found]  # the examples are not a package, so mypy has no module of this name  # noqa: PLC0415 imported once the path is set
-    import animation_dualquat  # type: ignore[import-not-found]  # the examples are not a package, so mypy has no module of this name  # noqa: PLC0415 imported once the path is set
+    import animation_cull  # noqa: PLC0415 imported once the path is set
+    import animation_dualquat  # noqa: PLC0415 imported once the path is set
 
     out.save('compare-skinning', skinning_plot(animation_dualquat))
     out.save('animation-cull-map', cull_plot(animation_cull))
@@ -562,7 +583,7 @@ def cull_plot(module: Any) -> Image.Image:
     return image
 
 
-JOBS = {'hero': job_hero, 'sampled': job_sampled, 'bridge': job_bridge, 'garden': job_garden, 'glass': job_glass, 'motion': job_motion, 'plots': job_plots}
+JOBS = {'hero': job_hero, 'sampled': job_sampled, 'bridge': job_bridge, 'underpass': job_underpass, 'garden': job_garden, 'glass': job_glass, 'motion': job_motion, 'plots': job_plots}
 
 #: The regions (x, y, width, height as fractions of the frame) the sheets crop, set by looking at the stills.
 CROPS: dict[str, tuple[float, float, float, float]] = {
