@@ -376,8 +376,9 @@ class TestTheArithmeticOfAPose:
 
 
 class TestTheCrowdLeavesTheDevice:
-    def test_a_figure_taken_out_of_the_crowd_is_posed_from_its_own_matrices_again(self, tmp_path):
-        models = models_of(crowd_character_glb(joints=12, vertices=256, clips=3), tmp_path, 2)
+    @pytest.mark.parametrize('figures', [2, 5])
+    def test_a_figure_taken_out_of_the_crowd_is_posed_from_its_own_matrices_again(self, tmp_path, figures):
+        models = models_of(crowd_character_glb(joints=12, vertices=256, clips=3), tmp_path, figures)
         crowd = Crowd()
         for model in models:
             model.play(sorted(model.clips)[0])

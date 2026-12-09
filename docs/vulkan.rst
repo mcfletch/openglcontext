@@ -1269,6 +1269,13 @@ one call whose cost in Python does not depend on how many there are.  A template
 and the pass's bind groups are the ones it was made from, and registered with the native loop as a number
 (``register_plan``, ``release_plans``) that the call names.
 
+The casters that are one draw of a mesh at a place are columns of their own (``WebGPUPass.steady_casters``), made once for as long as the same meshes are at the same places
+(each caster's world is the one array its path's matrix is while the transform has not moved) and read by every map beside the columns of the frame's other casters (the posed
+figures, the casters of placements and the clipped and waved).  A frame in which a figure moved asks nothing of the casters that stand still.  A posed figure that is a crowd
+of one is a single caster of a map, recorded with the other single casters, and a crowd of two or more is an instanced batch.  The scene walk
+(``webgpuscene._resolve``) reads which shapes have a geometry and which lights are on in two passes of C calls and keeps the lists of the frame before while both are as they were;
+the mirrors among the shapes (``scene_mirrors``) are kept while the shapes and paths are the objects of the frame before.
+
 A view's walk of its shapes is kept while nothing the store's shapes are drawn from changes
 (:ref:`vulkan-build-pace`), crowds drawn from their columns among them: a frame asks the shapes that are not in the store or a
 crowd and no others.
@@ -1297,6 +1304,18 @@ casters' arrays) is not made again for each move; it returns to the runs of the 
 ``webgpustore.REST_FRAMES`` (120) frames without moving.  A frame in which fifty shapes move costs the paths'
 matrices of those fifty shapes and the writes of their columns.  A set that is not a transform's field
 (a ``children`` change, a material, a geometry) is a change, and the next frame asks every shape.
+
+The ray scene places the shapes that moved lately from columns as well (``RayColumns`` in ``render/device.py``, ``webgpurays.Moved``,
+``RayScene.set(placements, fixed, moving)``): each one's mesh, mask and hit record are made once for as long as the set of those shapes is the
+same, and a frame writes their places from the store's world matrices with one array assignment into the scene's instance records.  No object is
+made for a moving shape in a frame that moves it.  What a frame asks of every held shape (whether it casts, whether it is in the ray scene, which
+moved lately, its column) is asked of the entries of a kept walk once while the walk is kept (``_Settled.token``, ``moving`` and ``slots`` in
+``passes/webgpupass.py``).
+
+A shape posed by a skeleton is drawn from the crowds' columns however few shapes draw as it does (``WebGPUPass.crowd_minimum``): a figure whose mesh and
+textures are its own is a group of one, whose records, pose and shadow caster are rows of columns and not a draw, a caster record and a motion draw made
+each frame.  Any other shape is a crowd from ``OPENGLCONTEXT_INSTANCE_MIN`` (4) shapes that draw alike.  The records of every group that needs them are
+worked out together (``webgpucrowd.blocks_of``): the model-views, normal matrices and windings of all the groups' figures are one stack.
 
 The nodes a route runs through are polled and bound as the GL pass does it: a ``TimeSensor`` or a ``KeySensor`` in the
 scene is bound to the context when the walk of the scene finds it, so a ``TimeSensor`` routed through a
