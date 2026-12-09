@@ -212,6 +212,13 @@ class SceneNode:
     #: An ``OGLC_zone`` this node is: the node's own transform places the
     #: zone's shape, and a zone under a hidden node is not in force.
     zone: Optional["ZoneNode"] = None
+    #: The coarser levels of this node's mesh, in decreasing detail, as ``MSFT_lod``
+    #: names them: the nodes are written as this node's alternatives, not as
+    #: children, and are drawn where this node is. ``lod_coverage`` is
+    #: ``MSFT_screencoverage``, one figure for this node and one for each level,
+    #: decreasing; None writes :func:`~OpenGLContext.loaders.gltf.lod.halving_coverage`.
+    lod: Sequence["SceneNode"] = dataclass_field(default_factory=list)
+    lod_coverage: Optional[Sequence[float]] = None
 
 
 @dataclass(frozen=True)
@@ -1265,6 +1272,18 @@ class GLTFWriter:
                 'light': self._add_light(node.light)}
         if node.zone is not None:
             entry.setdefault('extensions', {})['OGLC_zone'] = self._zone_block(node.zone)
+        coverage_entry: Optional[list] = None
+        if node.lod:
+            from OpenGLContext.loaders.gltf import lod as _lod
+            stated = (_lod.halving_coverage(len(node.lod) + 1) if node.lod_coverage is None
+                      else [float(value) for value in node.lod_coverage])
+            if len(stated) != len(node.lod) + 1:
+                raise ValueError("%d levels need %d coverage figures, not %d"
+                                 % (len(node.lod) + 1, len(node.lod) + 1, len(stated)))
+            ids = [self.add_node(level, root=False) for level in node.lod]
+            entry.setdefault('extensions', {})[_lod.EXTENSION] = {'ids': ids}
+            self._extensions_used.add(_lod.EXTENSION)
+            coverage_entry = stated
         if node.instances is not None:
             entry.setdefault('extensions', {})['EXT_mesh_gpu_instancing'] = \
                 self._instancing(node.instances)
@@ -1274,6 +1293,9 @@ class GLTFWriter:
             entry.setdefault('extensions', {}).update(hook)
             self._extensions_used.update(hook)
         self._carry_extras(entry, node.extras)
+        if coverage_entry is not None:
+            from OpenGLContext.loaders.gltf import lod as _lod
+            entry.setdefault('extras', {})[_lod.COVERAGE] = coverage_entry
         if node.children:
             entry['children'] = [self.add_node(child, root=False)
                                  for child in node.children]

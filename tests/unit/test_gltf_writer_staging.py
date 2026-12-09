@@ -130,3 +130,42 @@ class TestSharedMeshGroups:
         writer.add_node(SceneNode(mesh=[_triangle(), _triangle(1.0)]))
         writer.add_node(SceneNode(mesh=[_triangle(), _triangle(1.0)]))
         assert len(writer.document()['meshes']) == 2
+
+
+class TestLevelsOnANode:
+    def _chain(self, coverage=None):
+        finest = SceneNode(mesh=_triangle(), name='table', translation=(1, 0, 2),
+                           lod=[SceneNode(mesh=_triangle(0.5), name='table-1'), SceneNode(mesh=_triangle(1.0), name='table-2')],
+                           lod_coverage=coverage)
+        writer = GLTFWriter()
+        writer.add_node(SceneNode(name='room', children=[finest]))
+        return writer
+
+    def test_the_levels_are_named_and_scheduled(self):
+        document = self._chain([0.3, 0.1, 0.0]).document()
+        node = next(n for n in document['nodes'] if n.get('name') == 'table')
+        assert len(node['extensions']['MSFT_lod']['ids']) == 2
+        assert node['extras']['MSFT_screencoverage'] == [0.3, 0.1, 0.0]
+        assert 'MSFT_lod' in document['extensionsUsed']
+
+    def test_the_levels_are_not_children_of_the_room(self):
+        document = self._chain().document()
+        room = next(n for n in document['nodes'] if n.get('name') == 'room')
+        assert len(room['children']) == 1
+
+    def test_the_loader_builds_a_switch_for_the_node(self):
+        scene = _load(self._chain([0.3, 0.1, 0.0]))
+        from OpenGLContext.scenegraph.lod import ScreenCoverageLOD
+        found = []
+        pending = [scene.group]
+        while pending:
+            node = pending.pop()
+            if isinstance(node, ScreenCoverageLOD):
+                found.append(node)
+            pending.extend(getattr(node, 'children', None) or ())
+            pending.extend(getattr(node, 'level', None) or ())
+        assert len(found) == 1 and len(found[0].level) == 3
+
+    def test_the_wrong_number_of_figures_is_refused(self):
+        with pytest.raises(ValueError, match='coverage figures'):
+            self._chain([0.3, 0.1]).document()

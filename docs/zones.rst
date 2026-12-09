@@ -430,6 +430,11 @@ as children of the door-open node:
    writer = GLTFWriter()
    writer.add_node(SceneNode(name='tavern', children=[interior, hearth, door_open]))
 
+``SceneNode.lod`` lists a node's coarser levels as ``MSFT_lod`` alternatives, with
+``lod_coverage`` giving the share of the window's height at which each level (the
+node's own first) takes over, so a node inside a hierarchy can carry a chain of
+levels as ``GLTFWriter.add_lod`` writes one at the top.
+
 Showing ``door-open`` (``KHR_animation_pointer`` on its ``visible``, or the
 application) puts the street-view zone in force; the interior is drawn for a
 camera standing in the zone and for no other. Meshes of several primitives
