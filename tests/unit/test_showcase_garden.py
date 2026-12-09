@@ -216,7 +216,9 @@ def _frame(view, extra, size=(256, 144), **overrides):
     local.settle(0.0, CameraPath.read(showcase_main.path_file(view[0])).eye_at(view[1]))
     fields = _definition(extra)
     fields.update(overrides)
-    limit = BOUNCE_FRAMES + 200 if fields.get('rayTracedGI') else 80
+    # The frames a view needs to settle depend on how many structures the ray scene's wall-clock build budget makes a frame (a busy machine takes
+    # between 70 and 85 for the view without traced bounce light), so the bound is well past them.
+    limit = BOUNCE_FRAMES + 200 if fields.get('rayTracedGI') else 240
     with scene_context(local.children, size=size, api='vulkan', environment={'OPENGLCONTEXT_VULKAN_ADAPTER': 'hardware'}, **fields) as context:
         picture = np.asarray(settled_image(context, limit=limit), 'f8')
         assert not context.windowsystem.device.messages
