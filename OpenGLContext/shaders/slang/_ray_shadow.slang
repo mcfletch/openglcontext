@@ -17,6 +17,12 @@ struct RayShadows {
     float4 reach;
 };
 
+// The placements a ray toward a light meets: those that cast, or where the block's casting.w is 1 the copies of the masked meshes in their place (webgpurays.THINNED_CASTS),
+// which are whole opaque cards and are not tested one at a time.
+uint shadow_casts(uint4 casting) {
+    return casting.w != 0u ? THINNED_CASTS : 1u;
+}
+
 // The lights a shadow mask holds, a channel each in the order of their bits.
 static const uint MASKED_LIGHTS = 4u;
 
@@ -30,7 +36,7 @@ uint mask_channel(uint casting, uint index) {
 // an emissive shape does not shadow its own light.
 // A surface facing away from the light is in the shadow of itself, unless `through` says the light reaches the far side of such a surface (it is
 // translucent): the ray then starts on that side.
-float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal, float lift, float reach, bool through = false) {
+float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal, float lift, float reach, bool through = false, uint casts = 1u) {
     float3 toward;
     float distance;
     if (int(light.kind.x + 0.5) == 1) {
@@ -56,7 +62,7 @@ float ray_to_light(Light light, float4x4 eye_to_world, float3 eye, float3 normal
 #ifdef THINNED_SHADOWS
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, THINNED_CASTS, ray);
 #else
-    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, 1u, ray);
+    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, casts, ray);
 #endif
     proceed_masked(query);
     return query.CommittedStatus() == COMMITTED_NOTHING ? 1.0 : 0.0;

@@ -116,11 +116,14 @@ class RayShadows:
             self._selection = records
             self._selected += 1
 
-    def update(self, mask: int, seed: int = 0, through: bool = False) -> None:
+    def update(self, mask: int, seed: int = 0, through: bool = False, coarse: bool = False) -> None:
         """The ``mask`` of the lights that trace toward the casters, the frame's number ``seed`` the sampled shadows' choices are made with, and
-        whether the frame has translucent surfaces, whose far side the shadow mask then traces from the light."""
+        whether the frame has translucent surfaces, whose far side the shadow mask then traces from the light.
+
+        With ``coarse`` the rays toward the lights meet the copies of the masked meshes (``OPENGLCONTEXT_RAY_ALPHA=coarse``) in place of the meshes.
+        """
         block = np.zeros(8, np.float32)
-        block[:3] = np.array([mask, seed & 0xFFFFFFFF, int(through)], np.uint32).view(np.float32)
+        block[:4] = np.array([mask, seed & 0xFFFFFFFF, int(through), int(coarse)], np.uint32).view(np.float32)
         block[4:6] = (BIAS, REACH)
         self.block.write(block)
 

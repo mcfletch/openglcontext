@@ -1,0 +1,98 @@
+"""The frame before in the filters of the traced bounce light and occlusion (``RayFilter`` with ``rt_gi_resolve`` and ``ao_resolve``).
+
+A pixel takes the frame before only where the surface the frame before shows at the point the pixel reprojects to is at the distance the
+pixel's own surface was.  A pixel that shows what was uncovered starts again, so that the light of the surface that was there does not trail.
+"""
+import numpy as np
+import pytest
+
+pytest.importorskip('OpenGL.vk')
+
+from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
+from OpenGLContext.passes import shadowmath  # noqa: E402 after the skip
+from OpenGLContext.passes.webgpurayfilter import RayFilter  # noqa: E402 after the skip
+from OpenGLContext.render.device import TextureFormat, TextureUsage  # noqa: E402 after the skip
+from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
+
+HALF = 16
+PROJECTION = shadowmath.perspective_matrix(1.0, 1.0, 0.1, 100.0).astype('d')
+USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
+
+
+@pytest.fixture(scope='module')
+def device():
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    found = VulkanDevice.create('software')
+    yield found
+    found.close()
+
+
+def texture(device, image, size=HALF):
+    made = device.create_texture(size, size, TextureFormat.RGBA16_FLOAT, USAGE)
+    made.write(np.broadcast_to(np.asarray(image, 'f2'), (size, size, 4)).copy())
+    return made
+
+
+def samples_texture(device, samples):
+    return texture(device, samples)
+
+
+def guide(device, distances):
+    """A guide of surfaces facing the eye at ``distances`` (an array of the target's size)."""
+    image = np.zeros((HALF, HALF, 4), 'f2')
+    image[..., 2] = 1.0
+    image[..., 3] = distances
+    return texture(device, image)
+
+
+def grain():
+    """Samples of 0 and 1 side by side, whose mean 0.5 is what a pixel with no history is filtered to."""
+    image = np.zeros((HALF, HALF, 4), 'f2')
+    image[..., 3] = 1.0
+    image[..., :3] = ((np.arange(HALF)[:, None] + np.arange(HALF)[None, :]) % 2)[..., None]
+    return image
+
+
+def filtered(device, module, strides, uncovered):
+    """The left and right halves of the second frame's filtered result, the frame before being 1 everywhere and this frame's rays 0 and 1 by turns.
+
+    The second frame's surface on the left half is ``uncovered`` metres away where the first frame's was 5.
+    """
+    stand_in = device.create_texture(2 * HALF, 2 * HALF, TextureFormat.RGBA16_FLOAT, USAGE)
+    identity = np.identity(4)
+    filter = RayFilter(device, module, strides, guided=True)
+    try:
+        before = guide(device, np.full((HALF, HALF), 5.0))
+        distances = np.full((HALF, HALF), 5.0)
+        distances[:, : HALF // 2] = uncovered
+        after = guide(device, distances)
+        results = []
+        for samples, now, then in ((np.array([1.0, 1.0, 1.0, 1.0]), before, None), (grain(), after, before)):
+            frame = device.begin_frame()
+            results.append(filter.run(frame, stand_in, None, samples_texture(device, samples), PROJECTION, identity, PROJECTION, 1,
+                                      guide=now, previous_guide=then))
+            device.submit(frame)
+        picture = device.read_texture(results[-1]).astype('d')
+    finally:
+        filter.release()
+    return picture[:, 1: HALF // 2 - 1, :3].mean(), picture[:, HALF // 2 + 1: -1, :3].mean()
+
+
+MODULES = pytest.mark.parametrize('module, strides', [('rt_gi_resolve', (1, 3)), ('ao_resolve', (1,))], ids=['bounce light', 'occlusion'])
+
+
+@MODULES
+def test_a_surface_that_was_uncovered_starts_again(device, module, strides):
+    left, right = filtered(device, module, strides, uncovered=2.0)
+    # on the right the frame before is blended in, and on the left what the pixel shows now was not there
+    assert right > left + 0.15, (left, right)
+    assert left == pytest.approx(0.5, abs=0.1)
+
+
+@MODULES
+def test_a_surface_that_stayed_where_it_was_keeps_its_history(device, module, strides):
+    left, right = filtered(device, module, strides, uncovered=5.0)
+    assert abs(left - right) < 0.03, (left, right)
+    assert right > 0.6

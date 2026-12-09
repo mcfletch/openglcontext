@@ -410,9 +410,9 @@ def env_choice_once(name: str, allowed: Sequence[str], synonyms: dict[str, str],
 
 #: How rays meet alpha-masked surfaces (``OPENGLCONTEXT_RAY_ALPHA``): ``exact`` tests the picture at every candidate, ``thinned`` does so for shadow rays
 #: and the rays of smooth reflections and gives the rays that are samples of an estimate (the bounce light, occlusion, the reflections of rough surfaces and the
-#: soft shadows of sampled lights) a copy of each masked mesh that keeps the share of its triangles the picture keeps, as opaque triangles, and ``off``
-#: places masked surfaces as opaque.
-RAY_ALPHA_MODES = ('off', 'exact', 'thinned')
+#: soft shadows of sampled lights) a copy of each masked mesh that keeps the share of its triangles the picture keeps, as opaque triangles, ``coarse`` gives the
+#: shadow rays the copies too, so that a leaf's shadow is the shadow of a whole card, and ``off`` places masked surfaces as opaque.
+RAY_ALPHA_MODES = ('off', 'exact', 'thinned', 'coarse')
 #: The mode a ray scene has where the variable names none.
 DEFAULT_RAY_ALPHA = 'thinned'
 

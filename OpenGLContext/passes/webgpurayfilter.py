@@ -8,7 +8,9 @@ weigh :data:`NEW_FRAME`.  Traced occlusion (:mod:`~OpenGLContext.passes.webgpura
 """
 from __future__ import annotations
 
-from typing import Optional
+import weakref
+from collections.abc import Callable
+from typing import NamedTuple, Optional
 
 import numpy as np
 
@@ -17,7 +19,7 @@ from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
 from OpenGLContext.render.device import Device, Frame, Texture, TextureFormat, TextureUsage
 
-__all__ = ['NEW_FRAME', 'RESOLVE_BYTES', 'SETTLE', 'RayFilter', 'resolve_block']
+__all__ = ['NEW_FRAME', 'RESOLVE_BYTES', 'SETTLE', 'Guides', 'RayFilter', 'RayGuide', 'guide_of', 'resolve_block']
 
 #: The bytes of the filter's uniform block: two matrices and two vectors.
 RESOLVE_BYTES = 2 * 64 + 2 * 16
@@ -42,15 +44,89 @@ def resolve_block(drawn: np.ndarray, eye_to_previous: Optional[np.ndarray], size
                         (0.0 if eye_to_previous is None else 1.0, weight, float(stride), 1.0 if accumulate else 0.0)], dtype=np.float32).tobytes())
 
 
+class Guides(NamedTuple):
+    """The textures of :class:`RayGuide`, each half the frame's size."""
+
+    #: The shading normal in xyz and the distance in front of the eye in w, 0 where the pixel is not a surface the rays are traced for.
+    shading: Texture
+    #: The roughness in x and the surface class in y, 0 where the shading guide is.
+    surface: Texture
+
+
+class RayGuide:
+    """What the filters of a frame weigh neighbours by, read once for a target half the frame's size.
+
+    ``shaders/slang/rt_gi_guide.slang`` writes the :class:`Guides`, so that a pass reads one texel of them for each neighbour where it would
+    read the depth, the normal and the surface class of the G-buffer and rebuild the position.  The passes of a view that
+    ask for the guides of a frame share one drawing of them: :func:`guide_of` answers the view's :class:`RayGuide`.  The guides of the drawing before
+    are kept (:attr:`previous`), which a filter checks the frame before against.
+    """
+
+    def __init__(self, device: Device) -> None:
+        self._device = device
+        formats = (TextureFormat.RGBA16_FLOAT,) * 2
+        self._pass = ScreenPass(device, 'rt_gi_guide', 'guides_fragment', formats, (DEPTH, COLOUR, COLOUR), RESOLVE_BYTES)
+        self._sets: list[Guides] = []
+        self._turn = 0
+        self._drawings = 0
+        self._drawn: tuple[Callable[[], Optional[Frame]], Optional[Texture], int] = (_NO_FRAME, None, -1)
+
+    @property
+    def previous(self) -> Optional[Guides]:
+        """The guides of the drawing before the last, None where there was none at this size."""
+        return self._sets[1 - self._turn] if self._drawings > 1 else None
+
+    def run(self, frame: Frame, depth: Texture, gbuffer: GBufferTextures, drawn: np.ndarray) -> Guides:
+        """Record the pass over the frame's ``depth`` and ``gbuffer``, drawn with the row-vector projection ``drawn``, unless it is recorded in ``frame`` already."""
+        half = (max(1, (depth.width + 1) // 2), max(1, (depth.height + 1) // 2))
+        if not self._sets or (self._sets[0].shading.width, self._sets[0].shading.height) != half:
+            self._sets = [Guides(*(self._device.create_texture(*half, TextureFormat.RGBA16_FLOAT, _USAGE) for _ in range(2))) for _ in range(2)]
+            self._pass.release()
+            self._drawn = (_NO_FRAME, None, -1)
+            self._drawings = 0
+        if self._drawn[0]() is frame and self._drawn[1] is depth and self._drawn[2] == gbuffer.written:
+            return self._sets[self._turn]
+        self._turn = 1 - self._turn
+        self._drawings += 1
+        current = self._sets[self._turn]
+        self._pass.run(frame, tuple(current), resolve_block(drawn, None, (depth.width, depth.height), 1.0),
+                       (depth, gbuffer.normal, gbuffer.surface), clear=(0.0,) * 4)
+        self._drawn = (weakref.ref(frame), depth, gbuffer.written)
+        return current
+
+    def release(self) -> None:
+        """Give back the targets; the next call makes them again."""
+        self._pass.release()
+        self._sets = []
+        self._drawings = 0
+        self._drawn = (_NO_FRAME, None, -1)
+
+
+def _NO_FRAME() -> None:
+    """The frame of a guide that has not been drawn."""
+    return None
+
+
+_GUIDES: weakref.WeakKeyDictionary[GBufferTextures, RayGuide] = weakref.WeakKeyDictionary()
+
+
+def guide_of(device: Device, gbuffer: GBufferTextures) -> RayGuide:
+    """The guides of the view whose G-buffer is ``gbuffer``, which its passes share."""
+    found = _GUIDES.get(gbuffer)
+    if found is None:
+        found = _GUIDES[gbuffer] = RayGuide(device)
+    return found
+
+
 class RayFilter:
     """One view's samples filtered, and what has accumulated of them."""
 
-    def __init__(self, device: Device, module: str = 'ao_resolve', strides: tuple[int, ...] = (1,), guided: bool = False) -> None:
+    def __init__(self, device: Device, module: str = 'ao_resolve', strides: tuple[int, ...] = (1,), guided: bool = True) -> None:
         self._device = device
         self._strides = strides
         self._guided = guided
         #: The module reads a texture of normals and distances (``run``'s ``guide``) in place of the G-buffer where it is guided.
-        inputs = (COLOUR, COLOUR, SAMPLED) if guided else (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED)
+        inputs = (COLOUR, COLOUR, SAMPLED, COLOUR) if guided else (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED)
         self._resolve = ScreenPass(device, module, 'resolve_fragment', (TextureFormat.RGBA16_FLOAT,), inputs, RESOLVE_BYTES, filter='linear')
         self._textures: Optional[tuple[Texture, Texture]] = None
         #: Where the draws before the last leave their result, which the next takes in place of the samples.
@@ -78,12 +154,13 @@ class RayFilter:
             self._camera, self._age, self._write = None, 0, 0
 
     def run(self, frame: Frame, depth: Texture, gbuffer: GBufferTextures, samples: Texture, drawn: np.ndarray, model_view: np.ndarray,
-            projection: np.ndarray, serial: int, guide: Optional[Texture] = None) -> Texture:
+            projection: np.ndarray, serial: int, guide: Optional[Texture] = None, previous_guide: Optional[Texture] = None) -> Texture:
         """Record the filter over ``samples``; the filtered and accumulated texture, valid until the next call.
 
         ``drawn`` is the row-vector projection the frame was drawn with, ``model_view`` and ``projection`` the camera's
         without jitter, and ``serial`` counts the changes of the scene the samples were traced against.  A guided filter
-        reads ``guide`` (the size of ``samples``) in place of ``depth`` and the G-buffer.
+        reads ``guide`` (the size of ``samples``) in place of ``depth`` and the G-buffer, and takes the frame before only where ``previous_guide``, the guide of that frame,
+        says the surface is where it was: a pixel whose distance there differs from its own has been uncovered, and starts again.
         """
         self.fit(samples)
         assert self._textures is not None
@@ -104,7 +181,7 @@ class RayFilter:
             target = written if last else self._between
             assert target is not None
             # A draw before the last leaves the pixels' own light to the frame before, which only the last reads.
-            inputs = (guide, source, previous) if self._guided and guide is not None else (depth, gbuffer.normal, gbuffer.surface, source, previous)
+            inputs = (guide, source, previous, previous_guide if previous_guide is not None else guide) if self._guided and guide is not None else (depth, gbuffer.normal, gbuffer.surface, source, previous)
             self._resolve.run(frame, (target,), resolve_block(drawn, eye_to_previous, size, weight, stride, last), inputs)
             source = target
         self._camera, self._serial = camera, serial
