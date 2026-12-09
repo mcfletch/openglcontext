@@ -62,12 +62,22 @@ float3 from_ycocg(float3 c) {
     return float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
 }
 
+// A colour that is not finite (a glint from a surface lit far past the range of a half float) is black: a NaN or an infinity
+// in the scene would enter the history and the filters that read it, and stay there.
+float3 finite_colour(float3 c) {
+    return select(isfinite(c), clamp(c, 0.0, 65000.0), float3(0.0));
+}
+
+float4 finite_colour(float4 c) {
+    return float4(finite_colour(c.rgb), isfinite(c.a) ? c.a : 0.0);
+}
+
 float3 scene_colour(int2 pixel, int2 last) {
-    return scene.Load(int3(clamp(pixel, int2(0), last), 0)).rgb;
+    return finite_colour(scene.Load(int3(clamp(pixel, int2(0), last), 0)).rgb);
 }
 
 float4 history_sample(float u, float v) {
-    return history.SampleLevel(history_sampler, float2(u, v), 0.0);
+    return finite_colour(history.SampleLevel(history_sampler, float2(u, v), 0.0));
 }
 
 // The history at uvp by a Catmull-Rom filter in five taps, which blurs less each frame than the bilinear one the
@@ -174,7 +184,7 @@ float4 resolve_fragment(Screen input) : SV_Target {
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
             int2 pixel_at = clamp(centre + int2(x, y), int2(0), last);
-            float3 c = to_ycocg(compress(scene.Load(int3(pixel_at, 0)).rgb));
+            float3 c = to_ycocg(compress(scene_colour(pixel_at, last)));
             m1 = m1 + c;
             m2 = m2 + c * c;
             float z = scene_depth.Load(int3(pixel_at, 0));
