@@ -16,6 +16,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
+from OpenGLContext.backends.vulkan import formats as vulkan_formats  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.device import VulkanDevice, choose_adapter  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
@@ -300,6 +301,101 @@ class TestRefusals:
         with pytest.raises(DeviceClosed):
             made.create_buffer(BufferUsage.VERTEX, 16)
 
+    def test_a_device_without_ray_tracing_makes_valid_descriptor_pools(self):
+        if not (shutil.which('glslangValidator') or shutil.which('glslang')):
+            pytest.skip('no GLSL to SPIR-V compiler')
+        required()
+        made = VulkanDevice.create(prefer='software', validation=True, ray_tracing=False)
+        try:
+            assert not made.ray_tracing and not made.ray_queries
+            pipeline = pipeline_of(made)
+            tint(made, pipeline)
+            assert not made.messages
+        finally:
+            made.close()
+
+    @pytest.mark.parametrize('held', ['buffer', 'readback', 'timer', 'occlusion'])
+    def test_what_is_held_across_a_close_raises_instead_of_reading_freed_memory(self, held):
+        required()
+        made = VulkanDevice.create(prefer='software')
+        buffer = made.create_buffer(BufferUsage.COPY_SRC, 16, data=np.arange(4, dtype=np.uint32))
+        color = made.create_texture(4, 4, TextureFormat.R32_UINT, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+        timer, queries = made.create_timer(), made.create_occlusion_queries(2)
+        frame = made.begin_frame()
+        readback = frame.read_texels([(color, [(0, 0)])])
+        if timer is not None:
+            frame.stamp(timer, 0)
+            frame.stamp(timer, 1)
+            frame.resolve(timer)
+        frame.reset_occlusion(queries)
+        with frame.render_pass(color):
+            pass
+        frame.resolve_occlusion(queries, 0)
+        made.submit(frame)
+        made.close()
+        calls = {'buffer': lambda: buffer.read(16), 'readback': readback.result,
+                 'timer': (timer.wait if timer is not None else queries.wait), 'occlusion': queries.poll}
+        with pytest.raises(DeviceClosed):
+            calls[held]()
+
+    def test_a_destruction_that_fails_leaves_the_others_of_its_submission_to_run(self):
+        required()
+        made = VulkanDevice.create(prefer='software')
+        try:
+            ran = []
+
+            def refuses():
+                ran.append('refuses')
+                raise RuntimeError('refused')
+
+            made.submit(made.begin_frame())
+            made.timeline._pending[-1].retired.extend([refuses, lambda: ran.append('after')])
+            with pytest.raises(RuntimeError, match='refused'):
+                made.timeline.wait_all()
+            assert ran == ['refuses', 'after']
+            made.timeline.wait_all()
+        finally:
+            made.close()
+
+    @pytest.mark.parametrize('how', ['collected', 'abandoned'])
+    def test_a_frame_that_is_not_submitted_frees_its_timer_and_its_commands(self, how):
+        if not (shutil.which('glslangValidator') or shutil.which('glslang')):
+            pytest.skip('no GLSL to SPIR-V compiler')
+        required()
+        made = VulkanDevice.create(prefer='software', validation=True, audit='on')
+        try:
+            timer = made.create_timer()
+            if timer is None:
+                pytest.skip('no timestamp queries')
+            color = made.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
+            frame = made.begin_frame()
+            commands = frame.commands
+            frame.stamp(timer, 0)
+            with frame.render_pass(color):
+                pass
+            frame.stamp(timer, 1)
+            frame.resolve(timer, 'lost')
+            assert not timer.idle and int(commands) in made.audit._recording
+            if how == 'abandoned':
+                frame.abandon()
+            del frame
+            gc.collect()
+            made.begin_frame().abandon()
+            assert timer.idle
+            assert int(commands) not in made.audit._recording
+            later = made.begin_frame()
+            later.stamp(timer, 0)
+            with later.render_pass(color):
+                pass
+            later.stamp(timer, 1)
+            later.resolve(timer, 'kept')
+            made.submit(later)
+            timer.wait()
+            assert timer.tag == 'kept'
+            assert not made.messages and not made.audit.violations
+        finally:
+            made.close()
+
     def test_an_adapter_that_is_not_there(self):
         class Properties:
             deviceType, deviceName = 1, b'A GPU'
@@ -502,6 +598,25 @@ class TestWhatTheRasterPassesNeed:
         timer.wait()
         assert timer.idle and timer.reading == 1 and timer.tag == 'first'
         assert 0.0 <= timer.milliseconds < 1000.0
+
+
+class TestFormats:
+    @pytest.mark.parametrize('format', list(TextureFormat), ids=lambda format: format.value)
+    def test_each_texture_format_is_made_and_written_under_validation_or_refused(self, device, format):
+        if format.is_depth:
+            texture = device.create_texture(4, 4, format, TextureUsage.RENDER | TextureUsage.SAMPLED)
+            assert texture.format is format
+            return
+        usage = TextureUsage.SAMPLED | TextureUsage.COPY_DST | TextureUsage.COPY_SRC | TextureUsage.RENDER
+        if format in (TextureFormat.RGB8_UNORM, TextureFormat.RGB16_FLOAT):
+            with pytest.raises(DeviceUnavailable, match=format.value):
+                device.create_texture(4, 4, format, usage)
+            return
+        kind, channels = vulkan_formats.texel_layout(format)
+        texture = device.create_texture(3, 2, format, usage)
+        texels = np.zeros((2, 3, channels), kind)
+        texture.write(texels)
+        assert device.read_texture(texture).shape == (2, 3, channels)
 
 
 def blocks(width, height, layer=0):
@@ -849,6 +964,38 @@ class TestTextureTables:
                 for _ in range(48)]
         held += [tint(device, pipeline) for _ in range(700)]
         assert len(held) == 748
+
+    def test_a_table_updated_after_a_frame_being_recorded_bound_it_is_a_copy_the_frame_does_not_see(self, device):
+        pipeline = pipeline_of(device, PICKED, table_groups(4))
+        red, green = solid(device, (255, 0, 0, 255)), solid(device, (0, 255, 0, 255))
+        table = device.create_bind_group(pipeline, 1, [TextureTableBinding(0, (red,)), SamplerBinding(1, device.create_sampler())])
+        color = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+        frame = device.begin_frame()
+        with frame.render_pass(color, clear=(0.0, 0.0, 0.0, 1.0)) as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_bind_group(0, tint(device, pipeline, (0, 0, 0, 0)))
+            pass_.set_bind_group(1, table)
+            pass_.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=quad(0.5, (1, 1, 1, 1))))
+            pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=INDICES))
+            pass_.draw_indexed(len(INDICES))
+        changed = device.update_texture_table(table, 0, {0: green})
+        assert changed is not table
+        device.submit(frame)
+        assert tuple(device.read_texture(color)[4, 4]) == (255, 0, 0, 255)
+        assert device.update_texture_table(changed, 0, {0: red}) is changed
+
+    def test_a_pool_that_is_full_is_not_asked_again_until_a_set_of_its_is_freed(self, device, monkeypatch):
+        pipeline = pipeline_of(device, PICKED, table_groups(4))
+        held = [tint(device, pipeline) for _ in range(600)]
+        asked = []
+        real = device._descriptor_set
+        monkeypatch.setattr(device, '_descriptor_set', lambda position, *rest: asked.append(position) or real(position, *rest))
+        more = [tint(device, pipeline) for _ in range(40)]
+        assert len(more) == 40 and len(asked) <= 40 + len(device._descriptor_pools)
+        del held, more
+        gc.collect()
+        device.wait_idle()
+        assert not device._full_pools
 
     def test_a_table_given_more_than_its_slot_holds(self, device):
         pipeline = pipeline_of(device, PICKED, table_groups(4))

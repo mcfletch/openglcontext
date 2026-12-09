@@ -54,6 +54,8 @@ class TemporalDriver:
         #: Whether the last frame begun was one that is resolved, which the count of frames still wanted describes.
         self._resolved = False
         self._view_projection: Optional[np.ndarray] = None
+        #: The camera's :attr:`~OpenGLContext.move.viewplatform.ViewPlatform.cuts` as the frame before saw it.
+        self._cuts = 0
         self._jittering = False
         self._drawn: Optional[np.ndarray] = None
         self._warned: set[str] = set()
@@ -126,7 +128,9 @@ class TemporalDriver:
         current = np.asarray(view.modelproj, dtype='d')
         previous = self._view_projection
         moved = previous is None or previous.shape != current.shape or not np.allclose(previous, current, rtol=0, atol=1e-9)
-        planned = self.plan.begin_frame(size, fov, 'one', self._scene_number(scene), moved=moved)
+        cuts = int(getattr(view.camera, 'cuts', 0))
+        cut, self._cuts = cuts != self._cuts, cuts
+        planned = self.plan.begin_frame(size, fov, 'one', self._scene_number(scene), cut=cut, moved=moved)
         self._frame = planned
         self._view_projection = current
         self._jittering = True

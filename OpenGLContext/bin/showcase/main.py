@@ -171,6 +171,7 @@ def play(options: Any, fields: dict[str, Any], make_scene: Callable[[], Any], pa
                 if now - self.started > path.duration:
                     if options.loop:
                         self.started = now
+                        self.getViewPlatform().cut()
                     else:
                         self.playing = None
                 self.triggerRedraw(True)

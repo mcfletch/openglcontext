@@ -87,6 +87,32 @@ def test_a_surface_configured_again_at_another_size(device, surface):
         surface.present()
 
 
+def test_a_surface_configured_again_waits_for_the_queue_before_it_destroys_what_a_present_waited_on(device, surface, monkeypatch):
+    """A present waits on a semaphore the device's fences do not report; only the queue being idle says it has been consumed."""
+    from OpenGL import vk
+
+    form = webgpupresent.choose_format(surface.capabilities().formats)
+    surface.configure(form, (32, 16), 'fifo')
+    for _ in range(3):
+        target = surface.acquire()
+        frame = device.begin_frame()
+        with frame.render_pass(target, None, clear=(0.0, 0.0, 1.0, 1.0)):
+            pass
+        device.submit(frame)
+        surface.present()
+    order = []
+
+    def noting(name):
+        real = getattr(vk, name)
+        return lambda *arguments: order.append(name) or real(*arguments)
+
+    for name in ('vkQueueWaitIdle', 'vkDestroySemaphore', 'vkDestroySwapchainKHR'):
+        monkeypatch.setattr(vk, name, noting(name))
+    surface.configure(form, (48, 40), 'fifo')
+    assert 'vkQueueWaitIdle' in order
+    assert order.index('vkQueueWaitIdle') < min(order.index(name) for name in order if name.startswith('vkDestroy'))
+
+
 def test_a_surface_not_configured_gives_no_texture(surface):
     with pytest.raises(SurfaceLost):
         surface.acquire()
@@ -110,6 +136,31 @@ def test_a_presenter_puts_frames_on_the_surface(device, surface):
         device.submit(frame)
         assert presenter.present(source)
     assert presenter.presented == 8
+
+
+def test_the_copy_into_the_surface_is_not_a_frame_in_flight(device, surface, monkeypatch):
+    """A picture is the scene's submission; counting its copy too lets the host run only one picture ahead of the GPU."""
+    presenter = webgpupresent.Presenter(device, surface)
+    presenter.configure((16, 16))
+    source = device.create_texture(16, 16, TextureFormat.RGBA8_UNORM,
+                                   TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC)
+    counted = []
+    submit = device.timeline.submit
+
+    def spy(commands, kept=None, frame=False, **keywords):
+        counted.append((bool(commands), frame))
+        return submit(commands, kept, frame=frame, **keywords)
+
+    monkeypatch.setattr(device.timeline, 'submit', spy)
+    pictures = 6
+    for _ in range(pictures):
+        frame = device.begin_frame()
+        with frame.render_pass(source, None, clear=(0.0, 0.5, 1.0, 1.0)):
+            pass
+        device.submit(frame)
+        assert presenter.present(source)
+    assert sum(1 for _recorded, frame in counted if frame) == pictures
+    assert device.timeline.frames_pending <= device.frames_in_flight
 
 
 def test_a_surface_for_a_platform_there_is_none_for(device):

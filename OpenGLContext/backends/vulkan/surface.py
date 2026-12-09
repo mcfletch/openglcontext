@@ -110,6 +110,8 @@ class VulkanSurface(Surface):
         if present_mode not in _MODES:
             raise ValueError('a surface presents in %s, not %r' % (', '.join(_MODES), present_mode))
         device.wait_idle()
+        # A present waits on a semaphore the fences do not report: the queue is idle once it has consumed them.
+        vk.vkQueueWaitIdle(device.queue)
         limits = vk.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device.physical, self.handle)
         extent = limits.currentExtent
         if extent.width == _ANY_EXTENT:

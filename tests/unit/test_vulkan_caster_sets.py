@@ -308,3 +308,38 @@ def test_the_native_loop_refuses_a_member_that_is_not_a_template_and_a_plan_that
     with pytest.raises(RuntimeError):
         native.record_mesh_set(0, 0, 0, [], np.array([number], dtype=np.uint32), np.zeros(1, dtype=np.uint32), np.zeros((1, 3), dtype=np.int32),
                                np.array([0], dtype=np.uint32), 0, 256)
+
+
+def test_the_native_loop_refuses_offsets_that_do_not_fit_32_bits_and_templates_with_a_negative_count():
+    native = vulkan_device.NATIVE
+    if native is None or not hasattr(native, 'record_mesh_set'):
+        pytest.skip('the native loop has no call for sets')
+    number = native.register_plan(1, 2, 3, [4], 5)
+    try:
+        take, lists = np.array([number], dtype=np.uint32), np.zeros(1, dtype=np.uint32)
+        members = np.zeros(3, dtype=np.uint32)
+        with pytest.raises(ValueError, match='32 bits'):
+            native.record_mesh_set(0, 0, 0, [], take, lists, np.zeros((1, 3), dtype=np.int32), members, 0, 1 << 31)
+        with pytest.raises(ValueError, match='32 bits'):
+            native.record_mesh_set(0, 0, 0, [], take, lists, np.zeros((1, 3), dtype=np.int32), members, (1 << 32) - 2, 1)
+        for negative in ([-6, 0, 0], [6, -1, 0]):
+            with pytest.raises(ValueError, match='negative'):
+                native.record_mesh_set(0, 0, 0, [], take, lists, np.array([negative], dtype=np.int32), members, 0, 256)
+    finally:
+        native.release_plans([number])
+
+
+def test_the_native_loop_refuses_a_null_device_and_does_not_abort():
+    native = vulkan_device.NATIVE
+    if native is None or not hasattr(native, 'record_mesh_set'):
+        pytest.skip('the native loop has no call for sets')
+    number = native.register_plan(1, 2, 3, [4], 5)
+    try:
+        with pytest.raises(ValueError, match='null'):
+            native.record_mesh_set(0, 0, 0, [], np.array([number], dtype=np.uint32), np.zeros(1, dtype=np.uint32),
+                                   np.array([[6, 0, 0]], dtype=np.int32), np.zeros(1, dtype=np.uint32), 0, 256)
+        with pytest.raises(ValueError, match='null'):
+            native.record_runs(0, 0, 0, [], [], 16)
+    finally:
+        native.release_plans([number])
+

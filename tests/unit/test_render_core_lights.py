@@ -48,3 +48,9 @@ def test_a_budget_that_leaves_lights_out_leaves_the_same_ones_out(monkeypatch):
 def test_a_rectangle_outside_the_grid_is_refused():
     with pytest.raises(ValueError):
         core.tile_lists(np.array([[0, 5, 0, 5]], np.int64), np.array([0], np.uint32), 4, 16)
+
+
+def test_a_rectangle_that_runs_past_the_width_of_a_row_is_refused_and_does_not_wrap_into_the_next():
+    with pytest.raises(ValueError):
+        core.tile_lists(np.array([[0, 5, 0, 0]], np.int64), np.array([0], np.uint32), 4, 16)
+

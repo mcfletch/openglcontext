@@ -11,15 +11,15 @@ Each finding carries a `- Resolution:` line whose first word is its status: `ope
 <!-- status-board:start -->
 | status | findings |
 |---|---|
-| open | 101 |
+| open | 63 |
 | in-progress | 3 |
-| fixed | 0 |
-| deferred | 0 |
-| not-reproduced | 0 |
+| fixed | 21 |
+| deferred | 16 |
+| not-reproduced | 1 |
 | declined | 0 |
 | total | 104 |
 
-Not yet fixed or settled: V-01, V-02, V-03, V-04, V-05, V-06, V-07, V-08, V-09, V-10, V-14, V-15, V-16, V-17, V-18, V-19, V-20, V-11, V-12, V-13, V-21, V-22, V-23, V-24, V-25, V-26, V-27, V-28, V-29, V-30, V-31, V-32, V-33, V-34, V-35, V-36, V-37, V-38, V-39, V-40, V-41, V-42, V-43, V-44, V-45, V-46, V-47, V-48, V-49, V-50, V-51, V-52, V-53, V-54, V-55, V-56, V-57, V-58, V-59, V-60, V-61, V-62, V-63, V-64, V-65, V-66, V-67, V-68, V-69, V-70, V-71, V-72, V-73, V-74, V-75, V-76, V-77, V-78, V-79, V-80, V-81, V-82, V-83, V-84, V-85, V-86, V-87, V-88, V-89, V-90, V-91, V-92, V-93, V-94, V-95, V-96, V-97, V-98, V-99, V-100, V-101, V-102, V-103, V-104.
+Not yet fixed or settled: V-22, V-32, V-37, V-38, V-40, V-41, V-42, V-43, V-44, V-45, V-46, V-47, V-48, V-49, V-50, V-51, V-52, V-53, V-54, V-55, V-56, V-57, V-58, V-59, V-60, V-61, V-62, V-63, V-65, V-66, V-67, V-68, V-69, V-70, V-71, V-72, V-73, V-74, V-75, V-76, V-77, V-78, V-79, V-80, V-81, V-82, V-83, V-84, V-85, V-86, V-87, V-88, V-89, V-90, V-91, V-93, V-94, V-95, V-97, V-98, V-99, V-100, V-101, V-102, V-103, V-104.
 <!-- status-board:end -->
 
 ## Method
@@ -60,7 +60,7 @@ The order matters for V-11: the history GI shades its hits with is taken after f
 ### Crashes, hangs and validation errors
 
 V-01. Vulkan device, lifetimes. Correctness bug, confirmed by a run. Cheap and exact.
-- Resolution: open
+- Resolution: fixed cd7fd8ab (branch vk-review-fixes)
 - Evidence: `backends/vulkan/device.py:1099-1103`. `VulkanBuffer.read` does not check `self.device.alive()`. After `device.close()` it reads the unmapped view. Run on lavapipe: create, write, close, `buffer.read(4)` gives "Fatal Python error: Segmentation fault ... device.py, line 1103 in read", exit 139. `_VulkanReadback.result` (`:1667-1675`) reaches it too, and `_VulkanTimer` and `_VulkanOcclusion` `poll`, `wait`, `_collect` (`:1711-1784`) call `vkGetQueryPoolResults` on a destroyed pool.
 - Why: a readback or timer held across a context teardown takes the process down. The workspace rule treats a core dump as stop-and-fix.
 - Fix: `self.device.alive()` at the top of `read`, `Readback.result` and the query `poll`, `wait`, `_collect`; it raises `DeviceClosed`.
@@ -68,7 +68,7 @@ V-01. Vulkan device, lifetimes. Correctness bug, confirmed by a run. Cheap and e
 - Effort: 1 hour.
 
 V-02. Descriptor pools. Correctness bug, confirmed by the validation layer. Cheap and exact.
-- Resolution: open
+- Resolution: fixed 18e5b281 (branch vk-review-fixes)
 - Evidence: `device.py:751-755`. `set(BINDINGS.values()) | {...} - ({AS} if not ray else set())` parses as `A | (B - C)`, so the acceleration-structure type stays in the pool sizes. With `ray_tracing=False` lavapipe reports `VUID-VkDescriptorPoolSize-type-parameter ... pPoolSizes[7].type (1000150000)`.
 - Why: every device without ray queries makes an invalid pool; a strict driver may refuse it.
 - Fix: `(set(BINDINGS.values()) | {...}) - {...}`.
@@ -76,21 +76,21 @@ V-02. Descriptor pools. Correctness bug, confirmed by the validation layer. Chea
 - Effort: 15 minutes.
 
 V-03. Texture table. Correctness bug in the device, latent at today's caller; confirmed by the validation layer.
-- Resolution: open
+- Resolution: fixed 6643ebf6 (branch vk-review-fixes); per-run groups of the native paths are not marked, only the shared ones and those set_bind_group takes
 - Evidence: `device.py:872-875`. `update_texture_table` writes the set in place when `timeline.finished(group.used)`. `used` is set only at submit, so a set bound in the frame being recorded counts as finished. Probe: bind, update, submit gives `VUID-vkEndCommandBuffer-commandBuffer-00059`. The only caller (`webgpupass.py:6047`) runs before recording; the rule is a docstring (`render/device.py:1878`).
 - Fix: when an encoder binds a group (`set_bind_group`, and the native paths at `device.py:1535, 1570, 1622`) set `group.used = timeline.next_number`, so the copy branch is taken.
 - Test: the probe above under validation.
 - Effort: 2 hours.
 
 V-04. Texture formats. Correctness bug, confirmed by the validation layer. Cheap and exact.
-- Resolution: open
+- Resolution: fixed 444ef373 (branch vk-review-fixes); refused as WebGPU refuses them, nothing in the engine makes a Vulkan texture of them
 - Evidence: `formats.py:24, 31`, `device.py:1253`, `submission.py:107`. RGB8 and RGB16F are created with no format-support query. lavapipe reports `VUID-VkImageCreateInfo-imageCreateMaxMipLevels-02251`, `VUID-vkCmdClearColorImage-image-01993` and `VUID-vkCmdCopyBufferToImage-dstImage-07975` (staging offset 16 is not a multiple of the texel size 3). The WebGPU device refuses both (`renderapi/webgpu/device.py:64`).
 - Fix: refuse 3-channel formats in `create_texture` with the same error WebGPU gives, or widen them to 4 channels at upload. Staging alignment `lcm(16, texel_bytes)`.
 - Test: create each format in `formats.py` under validation.
 - Effort: 2 hours.
 
 V-05. Native recorder, threading. Correctness bug (deadlock), by reading; the code shape is certain, the trigger needs a second thread.
-- Resolution: open
+- Resolution: fixed 326f08e9 (branch vk-review-fixes); needs a rebuilt opengl_render_core
 - Evidence: `native/render_core/src/record.rs:316` takes `plans().lock()` and holds the guard across `py.allow_threads` (`:328`). When the closure returns, the thread waits for the GIL while holding the mutex. `release_plans` (`:272-273`) locks the same mutex while holding the GIL, and it runs from `weakref.finalize(plan, _release_plan, ...)` (`device.py:1597`), which runs on whichever thread drops the plan (a tile loader, a collection on a worker).
 - Why: the process hangs with no error.
 - Fix: copy the plan entries the set uses (pipeline, layout, set, buffers, counts) into a local `Vec` under the lock, drop the guard, then `allow_threads`. Alternatively, make `release_plans` push to a lock-free queue drained by the recorder, as `SkinPalette` does.
@@ -98,7 +98,7 @@ V-05. Native recorder, threading. Correctness bug (deadlock), by reading; the co
 - Effort: 2 hours.
 
 V-06. Native boundary, bounds. Correctness (panic, not memory unsafety), confirmed by runs.
-- Resolution: open
+- Resolution: fixed 8441dea0 (branch vk-review-fixes); needs a rebuilt opengl_render_core; an offset plus the block's size is not checked against the buffer, which the recorder is not told the size of
 - Evidence: `lib.rs:131-160`: an out-of-range slot gives `PanicException: range start index 80 out of range for slice of length 16`; slot -1 wraps to 18446744073709551600; a short `group` panics. `PanicException` is not an `Exception`, so it escapes the layer guards. `lights.rs:29-38`: `tile_lists` accepts `x1 >= grid_width` and wraps into the next row (`[9 10 11 12 13 14 15 15 15 7 ...]` for [0, 5] on width 4). `record.rs:351, 367`: `first_offset + position as u32 * stride` wraps silently, `args[...] as u32` turns a negative count into a huge one, nothing checks offset plus block size against the buffer. `lib.rs:135-140`: `partial_cmp(...).unwrap_or(Equal)` is not a total order for NaN and Rust 1.81+ `sort_by` may panic; native keeps a NaN sphere (`< -reach`) while NumPy drops it (`webgpustore.py:384-386`, `>= -reach`).
 - Why: an index error from Python becomes an uncatchable panic or an out-of-bounds GPU read.
 - Fix: validate shapes and ranges before `allow_threads` and raise `IndexError` or `ValueError`; checked arithmetic; `f64::total_cmp` and non-finite treated as outside in both implementations.
@@ -106,13 +106,13 @@ V-06. Native boundary, bounds. Correctness (panic, not memory unsafety), confirm
 - Effort: half a day.
 
 V-07. Native recorder, device identity. Likely bug (use after free in the case it guards).
-- Resolution: open
+- Resolution: not-reproduced, VulkanDevice.close() calls forget_device before vkDestroyDevice on every path that destroys the device, so no entry names a destroyed device; the serial key is not made
 - Evidence: `record.rs:53-87`. The cache canary calls `get_device_proc_addr` on the cached `(instance, device)` to detect a reused handle. If a device was destroyed without `forget_device`, that call dereferences a freed `VkDevice`. The plan registry is process-global (`record.rs:235-289`), so a dead device's plans stay until collection.
 - Fix: Python passes a never-reused device serial (a counter on `VulkanDevice`) as the table key; drop the canary; key plans by serial and drop them in `forget_device`.
 - Effort: 2 hours.
 
 V-08. Frame lifetime. Likely bug.
-- Resolution: open
+- Resolution: fixed 6e552486 (branch vk-review-fixes); draw_frame is not wrapped, a collected frame is abandoned by the device, and WebGPU has the explicit abandon() only
 - Evidence: `webgpupass.py:1849-2042` has no try/finally around recording and `Frame` has no cancel. On Vulkan `_VulkanFrame.__init__` allocates a command buffer (`device.py:1787-1801`). `frame.resolve(timer)` sets `timer._outstanding` (`:1699-1701`) and only `submit` clears it (`:932`). `audit.abandon` exists (`audit.py:279`) and nothing calls it.
 - Why: after one frame raises inside a layer guard, `GpuTimer.idle` is false for the session, so the mirror budget (`webgpupass.py:1876`) and `dynamicResolution` (`webgputemporal.py:305`) stop measuring. With the audit on, every resource that frame named raises `LifetimeError` later.
 - Fix: `Frame.abandon()` in `render/device.py`, implemented by both backends (end and free the command buffer, cancel timers and occlusion, release readbacks, `audit.abandon`). `draw_frame` uses `with device.frame() as frame:`.
@@ -120,14 +120,14 @@ V-08. Frame lifetime. Likely bug.
 - Effort: half a day.
 
 V-09. Skin palette growth. Likely bug, by reading.
-- Resolution: open
+- Resolution: fixed d20a8a8d (branch vk-review-fixes); held by an order test, the pose of a crowd after a growth is not compared with the CPU palette
 - Evidence: `passes/webgpuskin.py:346-366` with `character/population.py:324`, `crowd.py:423, 583`. Inside one `skeleton_batch`, crowd A records compute writes to the palette buffer, then crowd B's `reserve` calls `_grow`, which makes a new buffer and submits its own copy frame (old to new) at once. The batch frame is submitted later, so the copy runs before A's compute. A's figures read last frame's pose from the new buffer; a range reserved in this update reads zeros for a frame. `_grow` submits with the default `counted=True`.
 - Fix: `_grow` flushes the open batch (`_OPEN.get(device)`) before it copies, or every crowd reserves before any dispatch. Submit the copy uncounted.
 - Test: two crowds whose second reservation crosses `INITIAL_JOINTS`; read A's range from the new buffer and compare with the CPU palette.
 - Effort: 2 hours.
 
 V-10. GPU skeleton. Likely bug, by reading.
-- Resolution: open
+- Resolution: fixed af25c83f (branch vk-review-fixes); the baked-matrix table in the shader is not made
 - Evidence: `shaders/slang/skeleton_world.slang:124-151`, `character/crowd.py:543-560, 639-642`. The CPU path substitutes `layout.baked_matrices` for `MatrixTransform` joints; the GPU path packs TRS only (`gpuskeleton.py:541`) and `_compute_skeleton` never checks `layout._any_baked`.
 - Why: a rig with a sheared or mirrored joint is posed differently on the GPU.
 - Fix: `_compute_skeleton` returns None when `layout._any_baked` (30 minutes); later, a baked-matrix table read by `local_of`.
@@ -136,7 +136,7 @@ V-10. GPU skeleton. Likely bug, by reading.
 V-11 to V-13 are in the GI section below.
 
 V-14. Present path, frames in flight. Likely bug against the docs.
-- Resolution: open
+- Resolution: fixed 91842326 (branch vk-review-fixes); measurement in the branch report
 - Evidence: `windowsystem/webgpupresent.py:196` submits the present copy counted; `device.py:938-939` then calls `wait_for_frames(2)`, and `submission.py:192-195` waits while more than 2 counted submissions pend. Each picture is two counted submissions (the scene at `webgpupass.py:2042` and the copy), so the host never records more than one picture ahead. `docs/vulkan.rst:1471` says two frames run while the next is recorded.
 - Fix: submit the copy with `counted=False`, or count pictures.
 - Test: a fake timeline asserting pending pictures after scene plus present.
@@ -144,26 +144,26 @@ V-14. Present path, frames in flight. Likely bug against the docs.
 - Effort: 1 hour.
 
 V-15. Swapchain reconfigure. Likely bug, unverified.
-- Resolution: open
+- Resolution: fixed a89fb6c1 (branch vk-review-fixes); not reproduced as a validation error on lavapipe, the queue wait is held by an ordering test
 - Evidence: `backends/vulkan/surface.py:112, 125-138`. `configure` waits with `device.wait_idle()` (fences only) and then destroys the present semaphores (`:187-188`) and the old swapchain (`:134`). A `vkQueuePresentKHR` may still wait on them. `close()` adds `vkQueueWaitIdle` (`:198`) for this reason; `configure` does not.
 - Fix: `vkQueueWaitIdle` in `configure`, or `VK_EXT_swapchain_maintenance1` present fences.
 - Test: a resize loop under validation.
 - Effort: 1 hour.
 
 V-16. Deferred destruction. Quality, by reading. Cheap and exact.
-- Resolution: open
+- Resolution: fixed edacfe8e (branch vk-review-fixes)
 - Evidence: `submission.py:201-214`. An exception from one `destroy` in `_retire` skips the rest of `done.retired` after the fence was reset, and they leak. `docs/vulkan.rst:1416-1419` says only the offending resource is kept.
 - Fix: run every destroyer, collect errors, raise the first afterwards.
 - Effort: 1 hour.
 
 V-17. Occlusion queries. Possible hang, unverified.
-- Resolution: open
+- Resolution: fixed c3b0ce66 (branch vk-review-fixes); on lavapipe the wait returned NOT_READY and the queries stayed outstanding, a driver that waits would hang
 - Evidence: `device.py:1776-1778`. `_collect` uses `VK_QUERY_RESULT_WAIT_BIT` over `[0, used)`. A query reset but never begun never becomes available.
 - Fix: the fence has signalled when `_collect` runs, so drop `WAIT_BIT` and read `NOT_READY` as "not drawn".
 - Effort: 1 hour.
 
 V-18. Instance storage binding. Likely bug, unverified at scale.
-- Resolution: open
+- Resolution: deferred until vk-cpu4 merges (upload and the instance block in webgpupass.py); would give each part a base offset and a bounded binding size, or count the capacity across the stack and the mirror views, with a fake device of storage_limit 4 * OBJECT_BYTES and two parts as the test
 - Evidence: `collapse` and `crowd_batches` check capacity per part (`webgpupass.py:5015, 4134`); `upload` concatenates all parts' instances into one buffer (`:6078-6080`) bound whole (`:6913`); size `max(storage_limit, len(data))` (`:6156`) admits overflow.
 - Why: main view plus mirror views plus generated textures can pass `maxStorageBufferBindingSize`, a validation error.
 - Fix: per-plan base offsets with a bounded binding size, or a capacity counted across the stack.
@@ -173,7 +173,7 @@ V-18. Instance storage binding. Likely bug, unverified at scale.
 ### Temporal history and camera cuts
 
 V-19. Temporal AA, camera cuts. Correctness bug, confirmed by search. Overlap: vk-gpu3.
-- Resolution: open
+- Resolution: fixed 535cc670 (branch vk-review-fixes); the GL pass's screen-space histories are not given up on a cut, only its temporal resolve
 - Evidence: `temporalaa.py:185-186` `begin_frame(..., cut=False, moved=False)` resets on a cut. No caller in `passes/` passes `cut=` (`temporaldriver.py:129` passes only `moved`). `ShapeHistory.step` (`webgpumotion.py:257-291`) treats a teleported figure or a recycled crowd member as motion the length of the jump.
 - Why: a viewpoint bind or teleport blends up to `HISTORY_LENGTH = 16` frames of the old view, held back only by the colour clip. GL and device passes both.
 - Fix: a cut from the view platform (bound viewpoint changed, or a translation or rotation past a threshold) passed by `TemporalDriver.begin_draw`, forwarded to the reflection, GI and occlusion filters. In `ShapeHistory`, a translation over k times the bounding radius counts as not seen before.
@@ -181,7 +181,7 @@ V-19. Temporal AA, camera cuts. Correctness bug, confirmed by search. Overlap: v
 - Effort: half a day.
 
 V-20. TAA NaN and Inf. Correctness (numerical), by reading. Cheap and exact.
-- Resolution: open
+- Resolution: fixed 5fbe3527 (branch vk-review-fixes); the GL resolve's shader is not changed
 - Evidence: `taa_resolve.slang:49-55, 177, 211`: no `isfinite` guard. `compress(Inf) = Inf/Inf = NaN`; the Catmull-Rom history filter spreads it; `max(sum, 0)` (`:98`) does not reliably remove NaN under SPIR-V `FMax`.
 - Why: one bad pixel (a water glint, V-26) stays in the history and grows.
 - Fix: `select(isfinite(c), c, 0)` and a clamp to 65000 on the scene and history samples.
@@ -198,7 +198,7 @@ The brief asked why the bridge underpass with GI on is darker and muddier than w
 - Muddier has five causes, V-11 to V-13 below and V-21, V-22. Water missing from the ray scene (`RT-REALTIME-PARITY.md:164`) is a sixth: rays toward the canal reach the bed.
 
 V-11. GI history. Correctness bug, by reading. Overlap: vk-gpu3.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (GI shader rt_gi_resolve.slang); would compare the previous guide's depth and normal at before_uv with the plane-distance and normal terms of the spatial weights, drop history past the tolerance, add a 3x3 moment clamp, and reset on the camera cut that V-19 now signals (ViewPlatform.cuts; WebGPUPass.note_camera_cut releases the filters)
 - Evidence: `rt_gi_resolve.slang:71-80`. History is accepted when the reprojected point is on screen (`all(previous_uv >= 0) && all(previous_uv <= 1)`), with no depth, normal or neighbourhood test; new-frame weight 0.08 (`webgpurayfilter.NEW_FRAME`). `RayFilter` never resets its age on a cut (V-19) and does not read the motion buffer. `ao_resolve.slang` and `ssr_resolve.slang:100` do clamp.
 - Why: at disocclusions (behind a pier, a moving car, a walker) the old surface's bounce light persists at 92% a frame, about 30 frames to fade: the dark trails beside the piers.
 - Fix: in `resolve_fragment`, compare the previous guide's depth (its `w`) and normal at `before_uv` with the same plane-distance and normal terms the spatial weights use at `:62-64`; drop history past the tolerance; add a 3x3 moment clamp as `ssr_resolve.slang` does. Read motion vectors for moving shapes. Reset on the cut of V-19.
@@ -207,7 +207,7 @@ V-11. GI history. Correctness bug, by reading. Overlap: vk-gpu3.
 - Effort: 1 day.
 
 V-12. GI while the ray scene is incomplete. Correctness bug, by reading. Overlap: vk-gpu3.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (webgpuraygi.py, GI history); would trace against the incomplete scene and keep the filter's age, counting the frame toward settling only when nothing is pending
 - Evidence: `webgpupass.py:6421` passes `not (rays.scene.pending or rays.waiting)`; `webgpuraygi.py:220-224` then releases the filter, clears the window, resets settling and returns the unlit scene.
 - Why: while streaming, a frame with any pending bottom level drops GI to image-based light and discards the history, so the bounce light pops and its grain restarts. With a 3 ms build budget a walk has pending builds on many frames (inference; count them with the pass log).
 - Fix: trace against the incomplete scene and keep the history; only skip counting the frame toward settling. Or treat as incomplete only pending placements within `reach` of the eye.
@@ -215,7 +215,7 @@ V-12. GI while the ray scene is incomplete. Correctness bug, by reading. Overlap
 - Effort: 2 hours.
 
 V-13. Frame history used as bounce radiance includes fog. Correctness bug, by reading.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (GI, remember_frame in webgpupass); would remember the frame before encode_fog (corrected from encode_screen_space) at the cost of one copy
 - Evidence: `webgpupass.py:2003` applies fog, `:2036` `remember_frame(frame, planned, image)` saves the post-fog, post-TAA image. `_rt_scene_hit.slang:264-282` (`drawn_before`) returns that colour as surface radiance; it is multiplied by albedo and fogged again.
 - Why: in fog, the bounce light carries fog colour twice, which shifts the underpass hue toward the fog and lifts dark surfaces.
 - Fix: remember the frame before `encode_fog` (`corrected` from `encode_screen_space`), at the cost of one copy, and reproject with the unjittered camera as now.
@@ -223,7 +223,7 @@ V-13. Frame history used as bounce radiance includes fog. Correctness bug, by re
 - Effort: half a day.
 
 V-21. GI removes one term and adds another. Likely bug, by reading.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (ssgi_apply.slang and _lit_shade.slang); would write g_colour as the exact factor that multiplies irradiance in ambient (albedo, 1 - metallic, occlusion, coat attenuation, 1 - translucency) and keep the back-lit term out of g_diffuse
 - Evidence: `ssgi_apply.slang:62` against `_lit_shade.slang:605-691`. The removed `g_diffuse` includes the occlusion map, the translucent back-light and the coat attenuation; the added `g_colour * found` has none of them.
 - Why: foliage loses its back light (darker); crevices lose their occlusion map (brighter). Both read as mud.
 - Fix: write `g_colour` as the exact factor that multiplies irradiance in `ambient` (`albedo * (1 - metallic) * occlusion * coat_attenuation * (1 - translucency)`), and keep the back-lit term out of `g_diffuse`.
@@ -237,20 +237,20 @@ V-22. Irradiance cache far field. Quality, by reading.
 - Effort: 1 to 3 days.
 
 V-23. Off-screen hits of reflections and water. Likely bug, by reading.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (_rt_scene_hit.slang); would take cache_irradiance at an off-screen hit when traced GI is on
 - Evidence: `_rt_scene_hit.slang:246-247`: an off-screen hit gets `ambient_share * env_irradiance(n)` with `ambient_share = 1`, the full unoccluded sky.
 - Why: the bridge underside reflected in the canal is brighter than the underside seen directly, and disagrees with GI.
 - Fix: when traced GI is on, use `cache_irradiance` at the hit.
 - Effort: half a day.
 
 V-24. Ray alpha test ignores the factor and vertex alpha. Likely bug, by reading.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (_ray_alpha.slang and the hit record); would store the alpha factor and a vertex-alpha flag in the hit record and multiply them into the alpha test
 - Evidence: `_ray_alpha.slang:96-114` reads the base map's alpha only; the raster test multiplies by `base_color.a` and vertex alpha (`_lit_shade.slang:76-81`). `HitRecord.base.w` holds the weather flag, so the factor is not stored.
 - Fix: store the alpha factor and a vertex-alpha flag in the hit record and multiply.
 - Effort: half a day.
 
 V-25. Coverage of thinned copies keyed by geometry. Bug, by reading. Cheap and exact.
-- Resolution: open
+- Resolution: deferred until vk-cpu4 merges (webgpurays.py placements are being rewritten); would key _coverage by (geometry, tail, resources) and carry the entry's share in the placed tuple that _placements_at reads, instead of looking it up by geometry
 - Evidence: `webgpurays.py:548, 799-810`: `_coverage` is keyed by geometry. One geometry with two masked materials keeps whichever share was noted last.
 - Fix: key by `(geometry, tail, resources)`.
 - Effort: 1 hour.
@@ -258,41 +258,41 @@ V-25. Coverage of thinned copies keyed by geometry. Bug, by reading. Cheap and e
 ### Shading and sampling
 
 V-26. Water specular. Likely bug, by reading; first candidate for the far-water shimmer with V-27.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (water.slang, picture quality); would widen alpha by the ripple normal variance over the pixel footprint and clamp the specular as rt_reflect.slang clamps reflections
 - Evidence: `water.slang:318, 368`: roughness down to 0.02, no specular anti-aliasing, no clamp on the lights' lobe. A sun glint on rippled normals peaks near `1/(pi * alpha^2)`, about 2e6 times the light.
 - Fix: widen alpha by the ripple normal variance over the pixel footprint (the `footprint` already computed), and clamp specular as reflections are clamped (`rt_reflect.slang:91`, 12).
 - Effort: half a day.
 
 V-27. Water and temporal reprojection. Likely bug, by reading.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (water depth, taa_resolve.slang and the motion pass); would write the water's depth into the frame depth after the opaque passes or give it its own depth and motion target, with a reactive mask (V-85) lowering the history weight there
 - Evidence: water writes a private depth (`webgpuwater.py:228`), not the frame depth. `taa_resolve.slang:174-194` reprojects water pixels with the bed's or the far plane's depth, misaligning the history whenever the camera translates. Wave motion is not in the motion pass.
 - Fix: write water depth into the frame depth after the opaque passes, or give water its own depth and motion target read by the resolve. A reactive mask (V-85) for water lowers the history weight there.
 - Test: a translating camera over open water; per-pixel temporal variance before and after.
 - Effort: 1 day.
 
 V-28. Sampled shadows, ray lift. Likely bug. Cheap and exact.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (rt_shadow_sampled.slang, _sampled_choice.slang); would pass the distance-scaled lift max(reach.x, 0.001 * -p.z) that rt_shadow_mask.slang uses
 - Evidence: `rt_shadow_sampled.slang:91, 97` via `_sampled_choice.slang:59` lifts by the constant `reach.x` (5 mm). The mask uses `max(reach.x, 0.001 * -p.z)` (`rt_shadow_mask.slang:192`).
 - Why: distant surfaces shadow themselves (speckle).
 - Fix: pass the distance-scaled lift.
 - Effort: 1 hour.
 
 V-29. Light selection blocks. Likely bug, by reading, not seen on a frame. Overlap: vk-gpu3.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (light selection, _lit_rays.slang, V-70 removes the scheme); would take the rest and the selection from one block, or subtract the chosen block's top lights from the blended rest
 - Evidence: `_lit_rays.slang:109-151` with `_lit_shade.slang:456-458, 472`: the rest irradiance is blended from 4 neighbouring blocks; the top and picked lights come from the block of best weight (`result.at`). A light in the top set of one block and in the rest of another is counted twice or dropped.
 - Why: 2-pixel seams at block edges with many lights.
 - Fix: take rest and selection from one block, or subtract the chosen block's top lights from the blended rest. V-70 removes the scheme.
 - Effort: half a day.
 
 V-30. Light tile lists overflow. Likely bug, by reading.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (light_bin.slang); would write an overflow flag the host reads a frame later and grows the buffer by, keeping the strongest lights
 - Evidence: `light_bin.slang:136`: `count = min(count, room - start)` truncates silently. Tiles claim space with `InterlockedAdd`, so which tiles lose lights changes between frames.
 - Why: light flicker in dense scenes.
 - Fix: write an overflow flag the host reads a frame later and grows the buffer by; keep the strongest lights.
 - Effort: half a day.
 
 V-31. Tangent normalisation. Correctness (numerical). Cheap and exact.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (_lit_shade.slang, lit pass); would add the length guard the normal-map path has (:232) to the coat and anisotropy tangent normalisations (:242, :352)
 - Evidence: `_lit_shade.slang:242, 352`: `normalize(tangent - n * dot(...))` on the coat and anisotropy paths has no length guard; the normal-map path guards it (`:232`).
 - Fix: the same guard. Effort: 30 minutes.
 
@@ -303,20 +303,20 @@ V-32. Bounds on indices from the host. Quality. Cheap and exact.
 - Effort: 2 hours.
 
 V-33. Hidden statics in hit shading. Likely bug, by reading.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (_rt_scene_hit.slang); would pass a HitContext struct in place of the module statics and set the zone in every caller, gi_shade_hit included
 - Evidence: `_rt_scene_hit.slang:163-182`: `hit_pixel`, `ambient_share`, `emitted_share`, `hit_diffuse`, `hit_seen`, `hit_casts`, `zone_slot` are module statics used as parameters. `gi_shade_hit` never sets `zone_slot`, so a GI hit takes the zone of the last hit shaded.
 - Fix: pass a `HitContext` struct; set the zone in every caller.
 - Effort: 1 day.
 
 V-34. Skinned normals. Likely bug for non-uniform scale.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (_lit_vertex.slang, _lit_motion.slang, lit pass); would use the cofactor of the blended 3x3 (three cross products, as normal_matrix in lib.rs) with a joint scaled (2, 1, 1) as the test against the CPU-skinned normals
 - Evidence: `_lit_vertex.slang:214-217, 304-307` and `_lit_motion.slang`: `normalize(mul((float3x3)skin, normal))` uses the blended matrix, not its inverse transpose.
 - Fix: the cofactor of the blended 3x3 (three cross products, as `normal_matrix` in `lib.rs`).
 - Test: a joint scaled (2, 1, 1), shader normals against the CPU-skinned path.
 - Effort: 2 hours.
 
 V-35. Instance custom index. Quality. Cheap and exact.
-- Resolution: open
+- Resolution: fixed b74e6f76 (branch vk-review-fixes) for the custom index; RayTracer on VulkanRayScene is not done
 - Evidence: `acceleration.py:129` `instance_records` does not mask the custom index to 24 bits; above 16.7M it overflows into the mask byte. `raytracing.py:210-236` (`RayTracer.set_scene`) makes a new top level and records buffer on every change with no budget, beside `VulkanRayScene`.
 - Fix: validate the index; build `RayTracer` on `VulkanRayScene`.
 - Effort: 2 hours for the check.
@@ -326,7 +326,7 @@ V-35. Instance custom index. Quality. Cheap and exact.
 ### Memory and the acceleration structures
 
 V-36. Buffer memory placement. Efficiency, the largest item. Confirmed by reading.
-- Resolution: open
+- Resolution: fixed 325a1c07 (branch vk-review-fixes); the placement table and the staged paths are held on lavapipe and by fake layouts, the speed on a discrete card is not measured; per-frame blocks are V-37 (vk-cpu4)
 - Evidence: `device.py:1035-1037`: every `VulkanBuffer` (vertex, index, storage, acceleration-structure storage, scratch, staging) reserves `HOST_VISIBLE | HOST_COHERENT`; `memory_type` (`:404-409`) takes the first type with those flags. Only images ask for `DEVICE_LOCAL` (`:1153`). `BufferHint` (`render/device.py:490`) is never read. The sub-reader's `vulkaninfo` on this machine (RADV, Radeon 8060S, unified memory) listed a host-visible type of the non-device-local heap first. On the usual NVIDIA layout without resizable BAR, the first host-visible coherent type is system memory (layout unverified on an RTX 3060 Ti).
 - Why: on a discrete card, BVH traversal, vertex fetch, hit records and scratch would read over PCIe. This is the probable first-order cost for the 3060 Ti target in `RT-REALTIME-PARITY.md`, and on this unified-memory machine it is invisible.
 - Fix, in order:
@@ -354,7 +354,7 @@ V-38. Barriers and render pass layouts. Efficiency.
 - Effort: 3 days without the frame graph, part of it with.
 
 V-39. Bottom-level scratch and inputs held for life. Efficiency (memory), measured on lavapipe. Cheap and exact.
-- Resolution: open
+- Resolution: fixed b8d7f437 (branch vk-review-fixes); the shared scratch arena is not made
 - Evidence: `acceleration.py:57-70, 104-117`. Each bottom-level `Structure` keeps `scratch` and `inputs` for its life. Per triangle on lavapipe: structure 104 B, scratch 129 to 153 B, inputs 48 B. With no update mode both are dead after the build; `timeline.keep` already holds them until it runs.
 - Fix: do not store them on the structure after the build is submitted; a shared scratch arena per `set()` call sized to the largest build of the batch.
 - Test: after a submission, weak references to scratch and inputs are dead and the audit reports nothing.
@@ -521,7 +521,7 @@ V-63. No pipeline cache on disk. Efficiency (start-up).
 - Effort: 1 day.
 
 V-64. Descriptor pool search. Efficiency, minor. Cheap and exact.
-- Resolution: open
+- Resolution: fixed ce9bdb18 (branch vk-review-fixes)
 - Evidence: `device.py:746-750`: once pools fill, each new set tries every pool in reverse, one Python exception per full pool.
 - Fix: track full pools and skip them. Effort: 1 hour.
 
@@ -706,7 +706,7 @@ V-91. Environment read at import, four copies. Workspace rule. Cheap and exact.
 - Effort: 2 hours.
 
 V-92. Options re-read from the environment per call. Workspace rule. Cheap and exact.
-- Resolution: open
+- Resolution: fixed 1a1829a9 and 900db1e6 (branch vk-review-fixes) for bloom, shadowCascades and instancing; the two IBL variables stay as they were because the viewer reads the same names as text through the same memo
 - Evidence: `env_flag`/`env_number` (not `_once`) for `bloom` (`webgpupass.py:2743`), `shadowCascades` (`:3372`), `iblIntensity` and `iblStudioFill` (`:3533, 3535`), `instancing` (`:4985`, about 8 calls a view).
 - Fix: `_once`. Effort: 30 minutes.
 
@@ -729,7 +729,7 @@ V-95. Single-thread rule not stated or asserted. Maintainability.
 - Effort: 2 hours.
 
 V-96. Audit gaps. Maintainability. Cheap and exact.
-- Resolution: open
+- Resolution: fixed 68eff141 (branch vk-review-fixes)
 - Evidence: `draw_mesh_set` (`device.py:1605-1627`) never calls `audit.uses`; `draw_runs` (`:1536`) and `draw_meshes` (`:1572`) do. The command hooks patch `OpenGL.vk` process-wide and are never removed at `close()` (`audit.py:479-487`, `device.py:186`).
 - Fix: `audit.uses` with the plans' handles and shared sets; remove the hooks when the last auditing device closes.
 - Effort: 2 hours.

@@ -2,8 +2,10 @@
 
 Runs on lavapipe or a GPU, as ``test_vulkan_device.py`` does.
 """
+import gc
 import json
 import shutil
+import weakref
 
 import numpy as np
 import pytest
@@ -16,7 +18,7 @@ from OpenGL.vk import debug  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import acceleration  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import audit as auditing  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.device import VALIDATION_FEATURES_VARIABLE, VulkanDevice  # noqa: E402 after the skip
-from OpenGLContext.render.device import BufferUsage  # noqa: E402 after the skip
+from OpenGLContext.render.device import BufferHint, BufferUsage  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 
 
@@ -56,6 +58,22 @@ class TestTheModes:
             plain.close()
 
 
+class TestTheCommandHooks:
+    def test_the_hooks_are_taken_off_when_the_last_audited_device_closes(self):
+        reason = vulkan_unavailable()
+        if reason:
+            pytest.skip(reason)
+        plain = vk.vkCmdBindVertexBuffers
+        first, second = VulkanDevice.create(audit='on'), VulkanDevice.create(audit='on')
+        hooked = vk.vkCmdBindVertexBuffers
+        assert hooked is not plain
+        first.close()
+        assert vk.vkCmdBindVertexBuffers is hooked
+        second.close()
+        assert vk.vkCmdBindVertexBuffers is plain
+        assert not auditing._ORIGINALS  # noqa: SLF001 what the hooks keep to put the commands back
+
+
 class TestWhatASubmissionHolds:
     def test_a_command_that_names_what_its_frame_keeps_is_accepted(self, device):
         buffer = device.create_buffer(BufferUsage.VERTEX, 64)
@@ -67,7 +85,7 @@ class TestWhatASubmissionHolds:
         assert not device.audit.violations
 
     def test_a_command_that_names_what_its_frame_does_not_keep_is_refused(self, device):
-        buffer = device.create_buffer(BufferUsage.VERTEX, 64)
+        buffer = device.create_buffer(BufferUsage.VERTEX, 64, hint=BufferHint.STREAM)
         frame = device.begin_frame()
         bind(frame, buffer)
         with pytest.raises(auditing.LifetimeError, match=r'uses what it does not hold: buffer 64 bytes'):
@@ -254,7 +272,7 @@ def not_yet_run(device, monkeypatch):
 
 class TestHostWrites:
     def test_a_buffer_a_submission_that_has_yet_to_run_uses_is_not_written_in_place(self, device, monkeypatch):
-        buffer = device.create_buffer(BufferUsage.VERTEX, 64)
+        buffer = device.create_buffer(BufferUsage.VERTEX, 64, hint=BufferHint.STREAM)
         frame = device.begin_frame()
         bind(frame, buffer)
         frame.kept[buffer] = None
@@ -264,7 +282,7 @@ class TestHostWrites:
             buffer.fill(memoryview(bytes(8)), 0)
 
     def test_a_buffer_the_finished_submissions_used_is_written_in_place(self, device):
-        buffer = device.create_buffer(BufferUsage.VERTEX, 64)
+        buffer = device.create_buffer(BufferUsage.VERTEX, 64, hint=BufferHint.STREAM)
         frame = device.begin_frame()
         bind(frame, buffer)
         frame.kept[buffer] = None
@@ -284,6 +302,27 @@ class TestAccelerationStructureInputs:
         top = acceleration.TopLevel(device, 64)
         transform = np.eye(4, dtype=np.float32)
         return below, top, transform
+
+    def test_a_bottom_level_keeps_neither_its_scratch_nor_its_vertices_once_they_are_built_from(self, device, monkeypatch):
+        made = []
+        create = device.create_buffer
+
+        def noting(usage, *arguments, **keywords):
+            buffer = create(usage, *arguments, **keywords)
+            if usage != BufferUsage.COPY_SRC:
+                made.append(weakref.ref(buffer))
+            return buffer
+
+        monkeypatch.setattr(device, 'create_buffer', noting)
+        positions = np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0)], np.float32)
+        below = acceleration.bottom_level(device, positions, np.array([(0, 1, 2)], np.uint32))[0]
+        assert len(made) == 4
+        assert below.scratch is None and below.inputs == ()
+        device.timeline.wait_all()
+        gc.collect()
+        # The structure's own storage is the one buffer left.
+        assert sorted(each() is not None for each in made) == [False, False, False, True]
+        assert not device.audit.violations
 
     def test_the_instance_buffer_is_in_use_by_the_submission_its_build_is_in(self, device):
         below, top, transform = self.structures(device)
@@ -328,7 +367,7 @@ class TestLogMode:
             pytest.skip(reason)
         logging_device = VulkanDevice.create(ray_tracing=False, audit='log')
         try:
-            buffer = logging_device.create_buffer(BufferUsage.VERTEX, 64)
+            buffer = logging_device.create_buffer(BufferUsage.VERTEX, 64, hint=BufferHint.STREAM)
             frame = logging_device.begin_frame()
             bind(frame, buffer)
             frame.kept[buffer] = None

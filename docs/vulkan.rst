@@ -1355,9 +1355,9 @@ the end of the GPU's work:
      - 1.4
      - 1.3
 
-A program that draws frames one after another gets less from ``vulkan`` than
-those figures suggest, because :py:meth:`submit` waits for the GPU and so the
-next frame's Python work does not overlap it. Mean time per frame over 120
+:py:meth:`submit` does not wait for the GPU, so the Python work of a frame
+overlaps the GPU work of the two before it; a program that reads each frame back
+waits for the GPU at the read. Mean time per frame over 120
 frames drawn back to back, the same scenes: 2.0, 77, 4.5 and 1.5 ms on
 ``vulkan``; 1.3, 90, 2.7 and 1.1 ms on ``webgpu``; 1.7, 73, 3.2 and 2.8 ms on
 ``gl``.
@@ -1486,7 +1486,11 @@ textures, samplers, render and compute pipelines, bind groups, frames,
 readback, GPU timers and surfaces. ``submit`` does not wait: up to two frames
 run while the next is recorded. ``submit(frame, counted=False)`` leaves a submission out of that
 count, for compute poses and uploads that are not a picture: it takes no place among the frames in
-flight, and the host does not wait for the previous picture because of it. Its programs are SPIR-V, WGSL, or Vulkan GLSL
+flight, and the host does not wait for the previous picture because of it. A window's present copy is
+submitted so: the picture is the scene's submission, and a window has the same
+two pictures in flight as an offscreen context. A frame that is dropped without being submitted (the recording of a
+layer raised) is given up at the next ``begin_frame``: its command buffer is freed and a timer or occlusion query it was
+to measure is free for the next frame; ``Frame.abandon()`` does the same at once. Its programs are SPIR-V, WGSL, or Vulkan GLSL
 (``layout(set = group, binding = slot)``, separate textures and samplers).
 Clip space is y up with depth 0 to 1.
 
@@ -1494,6 +1498,51 @@ Clip space is y up with depth 0 to 1.
 a copy that runs ahead of the next submission, after those that use the buffer. A buffer a frame's commands name,
 a buffer a bind group of the frame shows, and a buffer the uploads read (the instances and the vertices of an
 acceleration structure's build, the source of a copy) are in use by the submission they are recorded into.
+
+.. _vulkan-destruction:
+
+Destroying what Python lets go of
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A buffer, texture, pipeline, bind group or acceleration structure is destroyed once Python has collected it and every
+submission that was recorded before the next one has run: the collector queues the destruction and the next submission
+carries it, so nothing the GPU may still read is freed. The destructions of one submission all run: a destruction that
+raises does not stop the ones after it, and the first error is raised once they have run. ``VulkanDevice.close()``
+waits for the device and destroys what is left in the reverse of the order it was made.
+
+.. _vulkan-memory-placement:
+
+Where buffers are placed
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+A device whose memory is shared with the host (an integrated GPU, a software rasteriser) places every buffer in its first
+host-visible, coherent memory type, which the host reads and writes in place. A discrete GPU
+(``VkPhysicalDeviceType`` ``DISCRETE_GPU``) reads device-local memory at the speed of its VRAM and host-visible memory across
+the bus, so its buffers are placed by use (:mod:`~OpenGLContext.backends.vulkan.placement`):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 35 40
+
+   * - Use
+     - Memory
+     - How the host reaches it
+   * - vertex, index, storage and indirect buffers, acceleration structures and their scratch
+     - device-local
+     - ``Buffer.write`` is a copy from staging memory that runs ahead of the next submission; ``Buffer.read`` copies the bytes out and waits
+   * - uniform buffers, and any buffer made with ``hint=BufferHint.STREAM`` or ``DYNAMIC``
+     - device-local and host-visible where the window of the host onto the VRAM is at least 1 GiB (resizable BAR), device-local otherwise
+     - in place while no submission uses it, by a copy otherwise
+   * - the source of a copy (staging)
+     - host-visible, coherent, not device-local
+     - in place
+   * - the target of a copy (read-back, ``hint=BufferHint.READBACK``)
+     - host-visible, coherent and cached where the device has it, not device-local
+     - in place
+
+``OPENGLCONTEXT_VULKAN_PLACEMENT`` (or ``VulkanDevice.create(placement=...)``) is ``auto`` (the device's type decides),
+``discrete`` or ``unified``. ``discrete`` on a device that shares its memory runs the copies a discrete GPU needs, with the
+validation layer to watch them, whatever the memory types are.
 
 :py:class:`~OpenGLContext.backends.vulkan.raytracing.RayTracer` traces meshes
 of your own into a storage texture:

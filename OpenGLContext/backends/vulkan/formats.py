@@ -14,7 +14,7 @@ from OpenGLContext.render.device import (
 
 __all__ = [
     'BINDINGS', 'BLEND_FACTORS', 'BLEND_OPERATIONS', 'COMPARE', 'CULL', 'FILTERS', 'FRONT_FACE', 'INDEX',
-    'LOAD', 'MIPMAP', 'SHADER_STAGES', 'STORE', 'TEXTURES', 'TOPOLOGY', 'VERTEX', 'VIEWS', 'WRAP', 'dynamic_binding',
+    'LOAD', 'MIPMAP', 'SHADER_STAGES', 'STORE', 'TEXTURES', 'TOPOLOGY', 'UNSUPPORTED', 'VERTEX', 'VIEWS', 'WRAP', 'dynamic_binding',
     'stage_flags', 'texel_layout',
 ]
 
@@ -22,14 +22,12 @@ __all__ = [
 TEXTURES: dict[TextureFormat, int] = {
     TextureFormat.R8_UNORM: vk.VK_FORMAT_R8_UNORM,
     TextureFormat.RG8_UNORM: vk.VK_FORMAT_R8G8_UNORM,
-    TextureFormat.RGB8_UNORM: vk.VK_FORMAT_R8G8B8_UNORM,
     TextureFormat.RGBA8_UNORM: vk.VK_FORMAT_R8G8B8A8_UNORM,
     TextureFormat.RGBA8_SRGB: vk.VK_FORMAT_R8G8B8A8_SRGB,
     TextureFormat.BGRA8_UNORM: vk.VK_FORMAT_B8G8R8A8_UNORM,
     TextureFormat.BGRA8_SRGB: vk.VK_FORMAT_B8G8R8A8_SRGB,
     TextureFormat.R16_FLOAT: vk.VK_FORMAT_R16_SFLOAT,
     TextureFormat.RG16_FLOAT: vk.VK_FORMAT_R16G16_SFLOAT,
-    TextureFormat.RGB16_FLOAT: vk.VK_FORMAT_R16G16B16_SFLOAT,
     TextureFormat.RGBA16_FLOAT: vk.VK_FORMAT_R16G16B16A16_SFLOAT,
     TextureFormat.R32_FLOAT: vk.VK_FORMAT_R32_SFLOAT,
     TextureFormat.RG32_FLOAT: vk.VK_FORMAT_R32G32_SFLOAT,
@@ -40,6 +38,9 @@ TEXTURES: dict[TextureFormat, int] = {
     TextureFormat.DEPTH32_FLOAT: vk.VK_FORMAT_D32_SFLOAT,
     TextureFormat.DEPTH24_STENCIL8: vk.VK_FORMAT_D24_UNORM_S8_UINT,
 }
+
+#: The texture formats of the interface that Vulkan implementations offer no sampled or attachment use of: three channels of 8 or 16 bits.
+UNSUPPORTED = (TextureFormat.RGB8_UNORM, TextureFormat.RGB16_FLOAT)
 
 _LAYOUTS: dict[TextureFormat, tuple[type, int]] = {
     TextureFormat.R8_UNORM: (np.uint8, 1),

@@ -9,7 +9,8 @@ mod lights;
 mod record;
 mod shadow;
 
-use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3, PyArrayMethods};
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3, PyUntypedArrayMethods};
+use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use std::collections::BTreeMap;
@@ -81,7 +82,45 @@ fn outside(world: &[f64], sphere: &[f64], planes: &[f64]) -> bool {
     ];
     let length = |at: usize| (world[at] * world[at] + world[at + 1] * world[at + 1] + world[at + 2] * world[at + 2]).sqrt();
     let reach = sphere[3] * length(0).max(length(4)).max(length(8));
-    planes.chunks_exact(4).any(|plane| plane[0] * centre[0] + plane[1] * centre[1] + plane[2] * centre[2] + plane[3] < -reach)
+    // A sphere that is not wholly inside every plane is outside: one with no number for its place or its reach is outside too.
+    planes.chunks_exact(4).any(|plane| !(plane[0] * centre[0] + plane[1] * centre[1] + plane[2] * centre[2] + plane[3] >= -reach))
+}
+
+/// The order of distances along the view's axis, nearest first, with a distance that is not a number after every other.
+fn nearer(a: f64, b: f64) -> std::cmp::Ordering {
+    match (a.is_nan(), b.is_nan()) {
+        (true, true) => std::cmp::Ordering::Equal,
+        (true, false) => std::cmp::Ordering::Greater,
+        (false, true) => std::cmp::Ordering::Less,
+        (false, false) => a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal),
+    }
+}
+
+/// The columns of `view_runs` have a row for each of `count` shapes, and a slot is one of them.
+fn check_columns(
+    count: usize, tails: usize, ranges: usize, group: usize, turned: usize, spheres: usize, view: usize, planes: usize, slots: &[i64],
+) -> PyResult<()> {
+    let short = |name: &str, held: usize, wanted: usize| -> PyResult<()> {
+        if held < wanted {
+            return Err(PyValueError::new_err(format!("{name} has {held} rows for {count} shapes")));
+        }
+        Ok(())
+    };
+    short("tails", tails, count)?;
+    short("ranges", ranges / 3, count)?;
+    short("group", group, count)?;
+    short("turned", turned, count)?;
+    short("spheres", spheres / 4, count)?;
+    if view != 16 {
+        return Err(PyValueError::new_err("the view is a 4 by 4 matrix"));
+    }
+    if planes % 4 != 0 {
+        return Err(PyValueError::new_err("the planes are four numbers each"));
+    }
+    if let Some(slot) = slots.iter().find(|slot| **slot < 0 || **slot as usize >= count) {
+        return Err(PyIndexError::new_err(format!("slot {slot} is not one of the {count} shapes")));
+    }
+    Ok(())
 }
 
 /// How far in front of the eye the sphere of the shape placed by `world` is along `view`'s z axis: the nearer, the smaller.
@@ -115,6 +154,7 @@ fn view_runs<'py>(
     spheres: PyReadonlyArray2<'py, f64>,
     planes: PyReadonlyArray2<'py, f64>,
 ) -> PyResult<Vec<(i64, Bound<'py, PyArray1<u32>>, Bound<'py, PyBytes>, Bound<'py, PyArray2<u32>>)>> {
+    let worlds_shape = [worlds.shape()[0], worlds.shape()[1], worlds.shape()[2]];
     let worlds = worlds.as_slice()?;
     let tails_all = tails.as_slice()?;
     let tail = tails.as_array().shape()[1];
@@ -125,6 +165,12 @@ fn view_runs<'py>(
     let view = view.as_slice()?;
     let spheres = spheres.as_slice()?;
     let planes = planes.as_slice()?;
+    let shape = worlds_shape;
+    if shape[1] != 4 || shape[2] != 4 {
+        return Err(PyValueError::new_err("each world is a 4 by 4 matrix"));
+    }
+    check_columns(
+        shape[0], tails_all.len() / tail.max(1), ranges.len(), group.len(), turned.len(), spheres.len(), view.len(), planes.len(), slots)?;
     let made: BTreeMap<i64, Run> = py.allow_threads(|| {
         let mut runs: BTreeMap<i64, Run> = BTreeMap::new();
         let mut order: Vec<(f64, usize, usize)> = Vec::with_capacity(slots.len());
@@ -137,7 +183,7 @@ fn view_runs<'py>(
             }
             order.push((depth(world, sphere, view), position, slot));
         }
-        order.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
+        order.sort_by(|a, b| nearer(a.0, b.0).then(a.1.cmp(&b.1)));
         for &(_, position, slot) in &order {
             let kind = 2 * group[slot] + i64::from(turned[slot] != flipped);
             let run = runs.entry(kind).or_default();
