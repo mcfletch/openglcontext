@@ -1482,7 +1482,7 @@ class _Encoder:
 
     def set_bind_group(self, index: int, group: BindGroup, offsets: Sequence[int] = ()) -> None:
         assert isinstance(group, _VulkanBindGroup)
-        self.frame.kept[group] = None
+        self.frame.hold_group(group)
         self.groups[index] = (group, tuple(offsets))
         self.unbound.add(index)
 
@@ -1599,7 +1599,7 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         for index, group, offsets in shared:
             assert isinstance(group, _VulkanBindGroup)
             common.append((index, int(group.set), list(offsets)))
-            kept[group] = None
+            self.frame.hold_group(group)
         if device.audit is not None:
             device.audit.uses(self.commands, ints_of_native(made, common))
         NATIVE.record_runs(int(device.instance), int(device.handle), int(self.commands), common, made, device.most_draws)
@@ -1634,7 +1634,7 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
             for index, group, offsets in each:
                 assert isinstance(group, _VulkanBindGroup)
                 listed.append((index, int(group.set), list(offsets)))
-                kept[group] = None
+                self.frame.hold_group(group)
             common.append(listed)
         if self.frame.device.audit is not None:
             self.frame.device.audit.uses(self.commands, ints_of_native(made, common))
@@ -1686,7 +1686,7 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
             for index, group, offsets in each:
                 assert isinstance(group, _VulkanBindGroup)
                 listed.append((index, int(group.set), list(offsets)))
-                kept[group] = None
+                self.frame.hold_group(group)
             common.append(listed)
         record(int(self.frame.device.instance), int(self.frame.device.handle), int(self.commands), common, plan, lists, args,
                np.ascontiguousarray(members, dtype=np.uint32), first_offset, stride)
@@ -1866,6 +1866,15 @@ class _VulkanFrame(Frame):
         self.timers: list[Any] = []
         #: Where the frame was begun, for the device's audit.
         self.site = auditing.caller() if device.audit is not None else ''
+
+    def hold_group(self, group: _VulkanBindGroup) -> None:
+        """Hold ``group`` until the frame has run, which uses it from here on.
+
+        The commands being recorded name its descriptor set, which a write to the set in place would make invalid, so the group counts as
+        in use by the submission this frame is (``used``) from the first time the frame binds it.
+        """
+        self.kept[group] = None
+        group.used = max(group.used, self.device.timeline.next_number)
 
     def recording(self) -> Any:
         if self.commands is None:

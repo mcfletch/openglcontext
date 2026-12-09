@@ -926,6 +926,25 @@ class TestTextureTables:
         held += [tint(device, pipeline) for _ in range(700)]
         assert len(held) == 748
 
+    def test_a_table_updated_after_a_frame_being_recorded_bound_it_is_a_copy_the_frame_does_not_see(self, device):
+        pipeline = pipeline_of(device, PICKED, table_groups(4))
+        red, green = solid(device, (255, 0, 0, 255)), solid(device, (0, 255, 0, 255))
+        table = device.create_bind_group(pipeline, 1, [TextureTableBinding(0, (red,)), SamplerBinding(1, device.create_sampler())])
+        color = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+        frame = device.begin_frame()
+        with frame.render_pass(color, clear=(0.0, 0.0, 0.0, 1.0)) as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_bind_group(0, tint(device, pipeline, (0, 0, 0, 0)))
+            pass_.set_bind_group(1, table)
+            pass_.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=quad(0.5, (1, 1, 1, 1))))
+            pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=INDICES))
+            pass_.draw_indexed(len(INDICES))
+        changed = device.update_texture_table(table, 0, {0: green})
+        assert changed is not table
+        device.submit(frame)
+        assert tuple(device.read_texture(color)[4, 4]) == (255, 0, 0, 255)
+        assert device.update_texture_table(changed, 0, {0: red}) is changed
+
     def test_a_table_given_more_than_its_slot_holds(self, device):
         pipeline = pipeline_of(device, PICKED, table_groups(4))
         textures = (solid(device, (255, 0, 0, 255)),) * 5
