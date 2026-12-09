@@ -18,7 +18,7 @@ from OpenGL.vk import debug  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import acceleration  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import audit as auditing  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.device import VALIDATION_FEATURES_VARIABLE, VulkanDevice  # noqa: E402 after the skip
-from OpenGLContext.render.device import BufferUsage  # noqa: E402 after the skip
+from OpenGLContext.render.device import BufferHint, BufferUsage  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 
 
@@ -69,7 +69,7 @@ class TestWhatASubmissionHolds:
         assert not device.audit.violations
 
     def test_a_command_that_names_what_its_frame_does_not_keep_is_refused(self, device):
-        buffer = device.create_buffer(BufferUsage.VERTEX, 64)
+        buffer = device.create_buffer(BufferUsage.VERTEX, 64, hint=BufferHint.STREAM)
         frame = device.begin_frame()
         bind(frame, buffer)
         with pytest.raises(auditing.LifetimeError, match=r'uses what it does not hold: buffer 64 bytes'):
@@ -256,7 +256,7 @@ def not_yet_run(device, monkeypatch):
 
 class TestHostWrites:
     def test_a_buffer_a_submission_that_has_yet_to_run_uses_is_not_written_in_place(self, device, monkeypatch):
-        buffer = device.create_buffer(BufferUsage.VERTEX, 64)
+        buffer = device.create_buffer(BufferUsage.VERTEX, 64, hint=BufferHint.STREAM)
         frame = device.begin_frame()
         bind(frame, buffer)
         frame.kept[buffer] = None
@@ -266,7 +266,7 @@ class TestHostWrites:
             buffer.fill(memoryview(bytes(8)), 0)
 
     def test_a_buffer_the_finished_submissions_used_is_written_in_place(self, device):
-        buffer = device.create_buffer(BufferUsage.VERTEX, 64)
+        buffer = device.create_buffer(BufferUsage.VERTEX, 64, hint=BufferHint.STREAM)
         frame = device.begin_frame()
         bind(frame, buffer)
         frame.kept[buffer] = None
@@ -291,9 +291,10 @@ class TestAccelerationStructureInputs:
         made = []
         create = device.create_buffer
 
-        def noting(*arguments, **keywords):
-            buffer = create(*arguments, **keywords)
-            made.append(weakref.ref(buffer))
+        def noting(usage, *arguments, **keywords):
+            buffer = create(usage, *arguments, **keywords)
+            if usage != BufferUsage.COPY_SRC:
+                made.append(weakref.ref(buffer))
             return buffer
 
         monkeypatch.setattr(device, 'create_buffer', noting)
@@ -350,7 +351,7 @@ class TestLogMode:
             pytest.skip(reason)
         logging_device = VulkanDevice.create(ray_tracing=False, audit='log')
         try:
-            buffer = logging_device.create_buffer(BufferUsage.VERTEX, 64)
+            buffer = logging_device.create_buffer(BufferUsage.VERTEX, 64, hint=BufferHint.STREAM)
             frame = logging_device.begin_frame()
             bind(frame, buffer)
             frame.kept[buffer] = None

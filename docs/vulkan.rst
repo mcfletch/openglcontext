@@ -1478,6 +1478,40 @@ a copy that runs ahead of the next submission, after those that use the buffer. 
 a buffer a bind group of the frame shows, and a buffer the uploads read (the instances and the vertices of an
 acceleration structure's build, the source of a copy) are in use by the submission they are recorded into.
 
+.. _vulkan-memory-placement:
+
+Where buffers are placed
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+A device whose memory is shared with the host (an integrated GPU, a software rasteriser) places every buffer in its first
+host-visible, coherent memory type, which the host reads and writes in place. A discrete GPU
+(``VkPhysicalDeviceType`` ``DISCRETE_GPU``) reads device-local memory at the speed of its VRAM and host-visible memory across
+the bus, so its buffers are placed by use (:mod:`~OpenGLContext.backends.vulkan.placement`):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 35 40
+
+   * - Use
+     - Memory
+     - How the host reaches it
+   * - vertex, index, storage and indirect buffers, acceleration structures and their scratch
+     - device-local
+     - ``Buffer.write`` is a copy from staging memory that runs ahead of the next submission; ``Buffer.read`` copies the bytes out and waits
+   * - uniform buffers, and any buffer made with ``hint=BufferHint.STREAM`` or ``DYNAMIC``
+     - device-local and host-visible where the window of the host onto the VRAM is at least 1 GiB (resizable BAR), device-local otherwise
+     - in place while no submission uses it, by a copy otherwise
+   * - the source of a copy (staging)
+     - host-visible, coherent, not device-local
+     - in place
+   * - the target of a copy (read-back, ``hint=BufferHint.READBACK``)
+     - host-visible, coherent and cached where the device has it, not device-local
+     - in place
+
+``OPENGLCONTEXT_VULKAN_PLACEMENT`` (or ``VulkanDevice.create(placement=...)``) is ``auto`` (the device's type decides),
+``discrete`` or ``unified``. ``discrete`` on a device that shares its memory runs the copies a discrete GPU needs, with the
+validation layer to watch them, whatever the memory types are.
+
 :py:class:`~OpenGLContext.backends.vulkan.raytracing.RayTracer` traces meshes
 of your own into a storage texture:
 
