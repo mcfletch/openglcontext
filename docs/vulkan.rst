@@ -1356,6 +1356,12 @@ textures are its own is a group of one, whose records, pose and shadow caster ar
 each frame.  Any other shape is a crowd from ``OPENGLCONTEXT_INSTANCE_MIN`` (4) shapes that draw alike.  The records of every group that needs them are
 worked out together (``webgpucrowd.blocks_of``): the model-views, normal matrices and windings of all the groups' figures are one stack.
 
+The motion pass writes the instance records of the groups that moved with one copy for each run of groups that follow one another in the table
+(``MotionBuffers.write_instances``), and a skeleton's compute passes read their three records from one buffer that one write fills
+(``WebGPUSkeleton._dispatch``): a write to a buffer the device reads is a staged copy and a command.  The bind groups and plans a pass keeps are
+pruned every ``GROUP_FRAMES`` (16) frames in place (``_GroupTable.let_go``), so the plans of the casters' sets stay the same objects, and a set no frame
+drew for that long is made again.
+
 The nodes a route runs through are polled and bound as the GL pass does it: a ``TimeSensor`` or a ``KeySensor`` in the
 scene is bound to the context when the walk of the scene finds it, so a ``TimeSensor`` routed through a
 ``PositionInterpolator`` into a transform's ``set_translation`` drives the shapes under that transform.
