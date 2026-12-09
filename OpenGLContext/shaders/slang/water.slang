@@ -282,8 +282,6 @@ float caustic_share(float2 pixel, float3 p, float3 v, float depth_of_water, floa
     return 1.0;
 }
 
-static const float LIGHT_CUTOFF = 1.0 / 512.0;
-
 [shader("fragment")]
 float4 water_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Target {
     int2 extent = depth_size();
@@ -375,8 +373,7 @@ float4 water_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Targe
         float3 lobe = d_ggx(max(dot(n, h), 0.0), alpha) * v_smith_ggx_correlated(n_dot_v, n_dot_l, alpha) * f * radiance * n_dot_l;
         float3 body = radiance * max(dot(n_geom, toward_eye), 0.0) * INV_PI;
         float strength = max(max(lobe.r, max(lobe.g, lobe.b)), max(body.r, max(body.g, body.b)));
-        // A light that gives the water less than half a level of an 8-bit channel is left out, as the tile lists leave a light out past its reach (webgpulights.CUTOFF).
-        if (strength < LIGHT_CUTOFF) continue;
+        if (strength < 1e-4) continue;
         if ((i < 32u && (ray_view.casting.x & (1u << i)) != 0u) || light.spot.z > 0.5) {
             float3 l = normalize(mul(ray_view.eye_to_world, float4(toward_eye, 0.0)).xyz);
             float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p) - SOURCE_CLEARANCE * light.spot.w - 2.0 * ray_view.reach.x;
