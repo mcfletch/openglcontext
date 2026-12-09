@@ -300,6 +300,19 @@ class TestRefusals:
         with pytest.raises(DeviceClosed):
             made.create_buffer(BufferUsage.VERTEX, 16)
 
+    def test_a_device_without_ray_tracing_makes_valid_descriptor_pools(self):
+        if not (shutil.which('glslangValidator') or shutil.which('glslang')):
+            pytest.skip('no GLSL to SPIR-V compiler')
+        required()
+        made = VulkanDevice.create(prefer='software', validation=True, ray_tracing=False)
+        try:
+            assert not made.ray_tracing and not made.ray_queries
+            pipeline = pipeline_of(made)
+            tint(made, pipeline)
+            assert not made.messages
+        finally:
+            made.close()
+
     @pytest.mark.parametrize('held', ['buffer', 'readback', 'timer', 'occlusion'])
     def test_what_is_held_across_a_close_raises_instead_of_reading_freed_memory(self, held):
         required()

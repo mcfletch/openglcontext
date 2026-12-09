@@ -748,11 +748,12 @@ class VulkanDevice(Device):
                 return self._descriptor_set(pool, layout, owner)
             except (vk.VkErrorOutOfPoolMemory, vk.VkErrorFragmentedPool):
                 continue
-        types = sorted(set(formats.BINDINGS.values()) | {
+        kinds = set(formats.BINDINGS.values()) | {
             vk.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, vk.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC,
             vk.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}
-            - ({vk.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR} if not (self.ray_tracing or self.ray_queries)
-               else set()))
+        if not (self.ray_tracing or self.ray_queries):
+            kinds.discard(vk.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR)
+        types = sorted(kinds)
         pool = vk.vkCreateDescriptorPool(self.handle, vk.VkDescriptorPoolCreateInfo(
             flags=vk.VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, maxSets=256,
             pPoolSizes=[vk.VkDescriptorPoolSize(
