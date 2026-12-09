@@ -3046,11 +3046,15 @@ class WebGPUPass:
             planned.motion_draws.append(made)
             place += 1
         first = len(singles)
+        # What each group's instances had a frame ago is worked out for all of them together: one product and one conversion.
+        before = np.ascontiguousarray(np.matmul(found.then, np.asarray(found.camera, dtype=np.float64)), dtype=np.float32) if groups else None
         for group in groups:
             assert group.movers is not None
             end = first + len(group.movers.tokens)
             if found.changed[first:end].any():
-                planned.motion_draws.append(self.instanced_motion_draw(group, found.then[first:end], found.camera))
+                assert before is not None
+                planned.motion_draws.append(self.instanced_motion_draw(
+                    group, found.then[first:end], found.camera, before[first:end].tobytes() if group.movers.placements is None else None))
             first = end
         for run in runs:
             planned.motion_draws.append(self.stored_motion_draw(run, found.camera))
@@ -3069,10 +3073,11 @@ class WebGPUPass:
         return made
 
     @staticmethod
-    def instanced_motion_draw(group: _Draw, then: np.ndarray, camera: np.ndarray) -> _Draw:
+    def instanced_motion_draw(group: _Draw, then: np.ndarray, camera: np.ndarray, before: Optional[bytes] = None) -> _Draw:
         """The motion pass's draw of the instanced draw ``group``: its records are the ones the colour pass reads, and each instance has the model-view it had a frame ago.
 
-        ``then`` is the world transform each shape ``group`` stands for had a frame ago and ``camera`` the model-view of that frame.
+        ``then`` is the world transform each shape ``group`` stands for had a frame ago and ``camera`` the model-view of that frame.  ``before`` is
+        the model-views as the records are, where the caller has worked them out with those of other groups.
         """
         assert group.movers is not None
         made = _Draw(group.mesh, b'', group.resources, group.cull, group.front_face, False, group.depth,
@@ -3081,7 +3086,7 @@ class WebGPUPass:
         made.skin, made.features = group.skin, group.features
         made.token = group.token
         made.source = group
-        made.before = webgpumotion.instance_bytes(group.movers, then, camera)
+        made.before = before if before is not None else webgpumotion.instance_bytes(group.movers, then, camera)
         return made
 
     def pose_stamp(self, skin: Any) -> object:

@@ -51,3 +51,19 @@ def test_the_motion_draw_of_an_instanced_draw_names_the_static_its_colour_draw_d
     group.movers = webgpumotion.Movers([object(), object()], np.tile(np.eye(4), (2, 1, 1)), [None, None])
     made = WebGPUPass.instanced_motion_draw(group, np.tile(np.eye(4), (2, 1, 1)), np.eye(4))
     assert made.token is group.token
+
+
+def test_the_records_of_a_motion_draw_worked_out_with_those_of_other_groups_are_those_it_works_out_alone():
+    import numpy as np
+
+    from OpenGLContext.passes.webgpupass import WebGPUPass, _Draw
+
+    random = np.random.default_rng(3)
+    then = random.normal(size=(5, 4, 4))
+    camera = random.normal(size=(4, 4))
+    group = _Draw(None, b'', None, 'none', 'ccw', False, 0.0)
+    group.instanced, group.instances, group.token = True, 3, object()
+    group.movers = webgpumotion.Movers([object()] * 3, np.eye(4)[None].repeat(3, 0), [None] * 3)
+    alone = WebGPUPass.instanced_motion_draw(group, then[1:4], camera)
+    together = np.ascontiguousarray(np.matmul(then, camera), dtype=np.float32)
+    assert WebGPUPass.instanced_motion_draw(group, then[1:4], camera, together[1:4].tobytes()).before == alone.before
