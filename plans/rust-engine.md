@@ -641,3 +641,38 @@ Changes that move more than a millisecond each: figures whose pose columns the `
 and kept maps whose casters in their frustum did not (19 maps are drawn each frame), a `WindSway` that writes the matrices of its groups where a transform is not read by anything else,
 and skinned figures in the ray scene so that their shadow maps are not drawn.
 
+### Later changes of the fourth pass, and the numbers on `vk-combined` 8b151a16
+
+- Shadow casters that are one draw of a mesh at a place are kept columns (`WebGPUPass.steady_casters`); a map reads them and the frame's own columns, so a frame in which a figure moved asks nothing of the casters that stand still.
+- A posed figure that is a crowd of one is a single caster of each map, recorded with the other single casters (one-figure instanced batches were a draw each: `encode` +1.5 ms in the garden, 2.97 to 2.33 and
+  `shadow_layer_draws` 0.59 to 0.23 on the software adapter after).
+- `scene_mirrors` keeps the mirrors of the frame before where the frame's shapes and paths are its objects; `_resolve` reads which shapes have a geometry and which lights are on in two passes of C calls.
+- The bridge's cars and launch are static unique meshes held by the store like the hero's (their `_pool(moving=True)` made them content-keyed loose shapes, instanced in `collapse` each frame).
+- `test_showcase_garden`: the settled frame of the garden without traced bounce light waited 80 frames, and a loaded machine needs more to make every shape (400 now); the test failed on the base under load the same way.
+- The device losses (`VK_ERROR_DEVICE_LOST`, a GPUVM fault reported as innocent) of the first head runs, 7 of 9 on one build, are the instance-buffer write behind the build that reads it, which vk-fault's fix (6af54d3f) answers: three runs of the head after the merge (cc2) and three of the base lost no device.
+  Frames that rebuild the top level structure every frame made it frequent.
+
+Stage times at 4K from 1080p, `vk-combined` 8b151a16 against `vk-cpu4` after the merge (`finH`; one run each, the machine at a load of 3), self time in milliseconds a frame:
+
+| stage | hero GI off | hero GI on |
+|---|---|---|
+| draw call, thread CPU median | 32.1 to 29.8 | 39.2 to 39.0 |
+| Python stages, sum of self times | 33.6 to 31.7 | 39.2 to 37.7 |
+| `plan_shadows` | 4.81 to 3.02 | 5.45 to 3.86 |
+| `shape_draws` | 4.00 to 2.35 | 3.91 to 2.52 |
+| `upload_rays` | 3.81 to 1.03 | 4.08 to 1.18 |
+| `encode` | 3.29 to 3.89 | 4.16 to 4.82 |
+| `shadow_layer_draws` | 1.84 to 2.67 | 3.00 to 3.84 |
+| `crowds_from_columns` | 0.65 to 2.07 | 0.74 to 2.23 |
+
+Frame interval of the hero (60 s, no GPU stamps): GI off 35.6 to 33.6 ms median (`finH`), GI on 42.2 to 42.4 median, 41.4 to 40.3 mean, p99 59.5 to 57.2, share over 33 ms 82.3% to 75.4%.
+A group of one costs 20 microseconds a frame in `crowds_from_columns`, 0.8 ms in the maps' draws and 0.7 ms in `encode` for the hero's figures at 4K, which is most of what the
+other stages save; at 640x360 the figures are fewer and the same change saved 5.8 ms.  At 4K the hero's CPU stays at 29 to 39 ms and the GPU's 23 to 28 ms, so the frame is the CPU's.
+
+The town walk (`worldbench.py town`, 4K from 1080p, 40 s): `e6a96443` without the loop fix 75.1 and 75.6 fps (12.1 ms median, CPU 10.8); with it 66.2 and 65.6 (13.9, CPU 11.4);
+`8b151a16` 65.7 and 66.0; `vk-cpu3` 65.5 and 65.6; this branch 66.1.  The drop from 76 fps is the loop fix, which makes the town's world advance in every frame it draws; the cpu3 changes cost it nothing.
+
+What stops 12 ms: the sum of the Python stages is 30 to 38 ms in the showcase at 4K, in about thirty stages of 0.5 to 4 ms.  The largest are `encode` (4 to 5, one `MeshDraw` and a plan lookup for each
+draw of each pass: about 660 a frame in the hero), `plan_shadows` with the maps' draws (6 to 7, 19 maps a frame), `Crowd.update` (1.5 to 2.4, a loop over figures and layers) and the loop outside the draw (3 to 4).  Each needs the
+objects it walks to be columns (draws as one array a pass, the poses as columns the `Population` writes, maps kept where their casters did not move) and not the Python of one more stage.
+
