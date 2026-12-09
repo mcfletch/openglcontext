@@ -4357,16 +4357,25 @@ class WebGPUPass:
                     self._store.retail(entry, tail)
 
     def place_moved(self, nodes: list[Any]) -> None:
-        """Place the shapes the static store holds under the transforming ``nodes`` that were moved where their paths put them now."""
+        """Place the shapes the static store holds under the transforming ``nodes`` that were moved where their paths put them now.
+
+        A shape's matrix is that of the path to the last transforming node of its path (:meth:`~OpenGLContext.passes.webgpustore.Entry.place`), which
+        is asked once for all the shapes under that node.
+        """
         if not nodes:
             return
         entries: list[webgpustore.Entry] = []
         matrices: list[Any] = []
+        # Each place's path with its matrix, by the path's identity: the value holds the path.
+        asked: dict[int, tuple[Any, Any]] = {}
         for entry in self._store.under(nodes):
-            path = entry.path()
-            if path is None:
+            place = entry.place()
+            if place is None:
                 continue
-            matrix = path.transformMatrix()
+            found = asked.get(id(place))  # noqa: OGC131 the value holds the path
+            if found is None:
+                found = asked[id(place)] = (place, place.transformMatrix())  # noqa: OGC131 the value holds the path
+            matrix = found[1]
             if matrix is not entry.matrix:
                 entries.append(entry)
                 matrices.append(matrix)

@@ -268,3 +268,21 @@ def test_a_posed_entry_is_drawn_with_the_moving_runs_and_is_not_an_entry_that_co
     assert store.rest(10_000) == 0 and figure.dynamic
     again = store.hold(shape, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), place(0.0), ('page', 0))
     assert again is figure and not figure.dynamic and not figure.posed and store.posed_entries() == []
+
+
+def test_the_place_of_an_entry_is_the_path_to_the_last_transform_of_its_path_and_answers_the_same_matrix():
+    shape = basenodes.Shape()
+    inner = basenodes.Group(children=[shape])
+    turned = basenodes.Transform(rotation=(0.0, 1.0, 0.0, 0.5), children=[inner])
+    outer = basenodes.Transform(translation=(1.0, 2.0, 3.0), children=[turned])
+    root = basenodes.Group(children=[outer])
+    path = NodePath([root]) + outer + turned + inner + shape     # each path made from its parent, as a walk makes them
+    store = webgpustore.StaticStore()
+    entry = store.hold(Shape(), Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), path.transformMatrix(), ('page', 0), path)
+    place = entry.place()
+    assert list(place) == [root, outer, turned]
+    assert place.transformMatrix() is path.transformMatrix()
+    assert entry.place() is place
+    other = NodePath([root]) + outer + turned + inner + shape
+    store.attach(entry, other)
+    assert entry.place() is not place and list(entry.place()) == [root, outer, turned]
