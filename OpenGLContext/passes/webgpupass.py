@@ -1600,6 +1600,8 @@ class WebGPUPass:
         self._steady_casters: Optional[tuple[tuple[bool, int], list[Any], list[Any], webgpucasters.CasterColumns]] = None
         #: The casters of the static store's figures as columns, with the casters and the palette stamp they were made from, and each figure's pose version and box.
         self._figure_casters: Optional[_FigureCasters] = None
+        #: The store's casters a traced frame's maps hold, with the list of casters they were chosen from (:meth:`stored_map_casters`).
+        self._stored_map_casters: Optional[tuple[list[_Draw], list[_Draw]]] = None
         #: The columns of the entries that moved lately, with what they were made for.
         self._moving_slots: Optional[tuple[tuple, np.ndarray]] = None
         self._stored: list[webgpustore.Entry] = []
@@ -3441,7 +3443,7 @@ class WebGPUPass:
             # Surfaces trace the casters rays meet, and read maps of the rest; no layer node's draw samples a map.  The shapes the
             # static store holds are triangles where their arrays put them, which rays meet unless they say they are not in the ray scene.
             planned.map_casters = ([draw for draw in planned.loose_casters if not _rays_meet(draw) and not draw.proxied]
-                                   + [draw for draw in planned.stored_casters if not draw.rays and not draw.proxied])
+                                   + self.stored_map_casters(planned.stored_casters))
             planned.map_crowd_casters = [batch for batch in planned.crowd_casters if batch.skin is not None]
         casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
         if not casting or not (planned.map_casters or planned.node_casters or planned.map_crowd_casters):
@@ -3508,6 +3510,16 @@ class WebGPUPass:
         planned.layer_kept = memory.kept('maps', maps, keys[:mapped]) + memory.kept('cubes', cubes, keys[mapped:])
         self.shadow_layer_draws(planned, plan, crowd_boxes, made)
         planned.shadow_pending = (lit_by, made_of, made, plan, planned.shadow_block, planned.layer_blocks, keys, maps, cubes)
+
+    def stored_map_casters(self, casters: list[_Draw]) -> list[_Draw]:
+        """The casters of the static store, ``casters``, that rays do not meet and no proxy stands for: what a traced frame's maps hold of them.
+
+        A caster's ``rays`` and ``proxied`` are those of its entry's static, so the answer is kept while the list is the one a kept walk holds.
+        """
+        held = self._stored_map_casters
+        if held is None or held[0] is not casters:
+            held = self._stored_map_casters = (casters, [draw for draw in casters if not draw.rays and not draw.proxied])
+        return held[1]
 
     def stored_token(self, plan: '_Planned', name: str, wanted: Callable[[Any], Any]) -> tuple[int, ...]:
         """The identities of the entries of ``plan`` that ``wanted`` is true of: kept with the walk the entries were found by while it answers frames, else made."""
