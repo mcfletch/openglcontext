@@ -1539,9 +1539,11 @@ textures, samplers, render and compute pipelines, bind groups, frames,
 readback, GPU timers and surfaces. ``submit`` does not wait: up to two frames
 run while the next is recorded. ``submit(frame, counted=False)`` leaves a submission out of that
 count, for compute poses and uploads that are not a picture: it takes no place among the frames in
-flight, and the host does not wait for the previous picture because of it. A window's present copy is
-submitted so: the picture is the scene's submission, and a window has the same
-two pictures in flight as an offscreen context. A frame that is dropped without being submitted (the recording of a
+flight, and the host does not wait for the previous picture because of it. The scene's frame is the counted
+submission. The submissions of the skin palette (the poses of a frame, and the copy that fills a buffer
+grown to hold more joints), those of a crowd's skeleton compute passes and a window's present copy are
+not counted: the picture is the scene's submission, a pose is paced by the frame that draws it, and a window has the same
+two pictures in flight as an offscreen context. Uploads made by the device itself are not frames either. A frame that is dropped without being submitted (the recording of a
 layer raised) is given up at the next ``begin_frame``: its command buffer is freed and a timer or occlusion query it was
 to measure is free for the next frame; ``Frame.abandon()`` does the same at once. Its programs are SPIR-V, WGSL, or Vulkan GLSL
 (``layout(set = group, binding = slot)``, separate textures and samplers).
