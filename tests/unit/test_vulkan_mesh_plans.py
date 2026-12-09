@@ -1,5 +1,7 @@
 """The draws of meshes a pass records together, each with the plan made for its static, are the draws it records one at a time
 (``WebGPUPass.mesh_plan``, ``RenderPassEncoder.draw_meshes``)."""
+import types
+
 import numpy as np
 import pytest
 
@@ -58,8 +60,8 @@ def test_meshes_recorded_together_are_the_picture_of_meshes_recorded_one_at_a_ti
 
 def test_meshes_are_recorded_by_the_calls_that_record_them_together(monkeypatch):
     calls = []
-    original = vulkan_device._VulkanRenderEncoder.draw_meshes
-    monkeypatch.setattr(vulkan_device._VulkanRenderEncoder, 'draw_meshes', lambda self, shared, draws: calls.append(len(draws)) or original(self, shared, draws))
+    original = vulkan_device._VulkanRenderEncoder.draw_mesh_rows
+    monkeypatch.setattr(vulkan_device._VulkanRenderEncoder, 'draw_mesh_rows', lambda self, shared, plans, rows: calls.append(len(rows)) or original(self, shared, plans, rows))
     with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off') as context:
         for _ in range(3):
             drawn_image(context)
@@ -225,3 +227,86 @@ def test_the_plans_of_a_still_scene_are_the_same_objects_after_the_bind_groups_a
         assert pool._groups is table
         assert all(table.plans.get(key) is plan for key, plan in held.items())
         assert [pool._steady_casters[3].resolved] == sets if sets else True
+
+
+def test_a_native_loop_with_no_call_for_rows_leaves_them_to_the_draws_it_records_one_at_a_time(monkeypatch):
+    """A build of ``native/render_core`` from before ``record_mesh_rows`` records the same rows through ``record_meshes``."""
+    real = vulkan_device.NATIVE
+    if real is None:
+        pytest.skip('the native loop is not installed')
+
+    class Older:
+        def __getattr__(self, name):
+            if name == 'record_mesh_rows':
+                raise AttributeError(name)
+            return getattr(real, name)
+
+    native = picture()
+    monkeypatch.setattr(vulkan_device, 'NATIVE', Older())
+    assert np.abs(native - picture()).max() == 0
+
+
+def test_the_rows_of_a_device_with_no_native_loop_are_the_draws_of_meshes_in_order():
+    from OpenGLContext.render.device import MESH_ROW_WIDTH, MeshDraw, RenderPassEncoder
+
+    drawn = []
+    encoder = types.SimpleNamespace(draw_meshes=lambda shared, draws: drawn.append((shared, list(draws))))
+    plans = ['first', 'second']
+    rows = np.array([[1, 0, 2, 256, 512, 36, 1, 6, -4, 0],
+                     [0, 1, 1, 768, 0, 12, 7, 0, 0, 3],
+                     [0, 1, 0, 0, 0, 3, 1, 0, 0, 0]], dtype=np.int64)
+    assert rows.shape[1] == MESH_ROW_WIDTH
+    RenderPassEncoder.draw_mesh_rows(encoder, ['lists'], plans, rows)
+    assert drawn == [(['lists'], [MeshDraw('second', 0, (256, 512), 36, 1, 6, -4, 0), MeshDraw('first', 1, (768,), 12, 7, 0, 0, 3),
+                                          MeshDraw('first', 1, (), 3, 1, 0, 0, 0)])]
+
+
+def test_the_native_loop_refuses_a_row_that_names_no_plan_a_plan_let_go_and_values_out_of_range():
+    native = vulkan_device.NATIVE
+    if native is None or not hasattr(native, 'record_mesh_rows'):
+        pytest.skip('the native loop has no call for rows')
+    number = native.register_plan(1, 2, 3, [4], 5)
+    try:
+        take = np.array([number], dtype=np.uint32)
+        row = [0, 0, 1, 256, 0, 6, 1, 0, 0, 0]
+        with pytest.raises(IndexError):
+            native.record_mesh_rows(0, 0, 0, [], take, np.array([[1, *row[1:]]], dtype=np.int64))
+        for bad in ([0, 0, 3, 256, 0, 6, 1, 0, 0, 0], [0, 0, 1, -1, 0, 6, 1, 0, 0, 0], [0, 0, 1, 256, 0, -6, 1, 0, 0, 0], [0, 0, 1, 256, 0, 6, 1, 0, 0, -1]):
+            with pytest.raises(ValueError, match='range'):
+                native.record_mesh_rows(0, 0, 0, [], take, np.array([bad], dtype=np.int64))
+    finally:
+        native.release_plans([number])
+    with pytest.raises(RuntimeError):
+        native.record_mesh_rows(0, 0, 0, [], take, np.array([[0, 0, 1, 256, 0, 6, 1, 0, 0, 0]], dtype=np.int64))
+
+
+def moving_picture():
+    """Figures that walk across the picture while temporal anti-aliasing resolves it: the motion pass draws them each frame."""
+    nodes = scene()
+    walkers = [node for node in nodes if isinstance(node, basenodes.Transform)][:2]
+    with scene_context(nodes, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='taa') as context:
+        for step in range(8):
+            for number, node in enumerate(walkers):
+                node.translation = (node.translation[0] + 0.05 * (number + 1), node.translation[1], node.translation[2])
+            drawn_image(context)
+        image = drawn_image(context).astype(int)
+        assert not context.windowsystem.device.messages
+        pool = webgpu_pass(context)
+        assert pool._motion is not None
+    return image
+
+
+def test_the_motion_pass_is_the_same_picture_with_its_draws_recorded_together_and_one_at_a_time(monkeypatch):
+    together = moving_picture()
+    monkeypatch.setattr(WebGPUPass, 'MESH_PLANS', False)
+    alone = moving_picture()
+    assert together.max() > 60
+    assert np.abs(together - alone).max() == 0
+
+
+def test_the_draws_of_the_motion_pass_are_recorded_with_plans_and_bind_nothing_alone(monkeypatch):
+    bound = []
+    original = WebGPUPass.bind_object
+    monkeypatch.setattr(WebGPUPass, 'bind_object', lambda self, *given: bound.append(self._moving) or original(self, *given))
+    moving_picture()
+    assert not any(bound)
