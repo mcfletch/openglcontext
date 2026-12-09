@@ -287,7 +287,9 @@ the lists itself on a device with none). The pass is a work group for each tile,
 attenuation leave 1/512 of a unit of radiance, or as far as its ``radius`` or range if that is nearer, so a tiled view differs from the loop
 over all the lights by less than half a level of an 8-bit channel. A directional light and a light that attenuation does not end are in every
 tile. A tile's list is as long as the number of lights that reach it, in the order of the light buffer. The lists of a view take at most 4 million
-words (16 MB); where more would be listed, a tile lists fewer lights than reach it.
+words (16 MB). A view whose lists would take more than nine tenths of that room (``webgpulights.listed_words`` counts them from the lights' reaches)
+is listed by the host, which leaves the weakest lights out of every tile, in place of by the pass: the work groups take their words in no fixed
+order, so the tiles that found no room would change from frame to frame.
 
 Shading by the loop over every light costs the GPU in proportion to the lights of the scene, and shading by tiles in proportion to the lights
 that reach a pixel. On the Radeon 8060S at 1920 by 1080, with 200 boxes and a floor under point lights, one to each 8.4 square metres of
