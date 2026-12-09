@@ -104,3 +104,29 @@ def test_the_casters_of_stored_figures_are_one_set_of_columns_kept_while_the_fig
     assert passed.figure_casters(figures) is columns
     assert np.allclose(columns.boxes[0] - before[0], (5.0, 0.0, 0.0))
     assert np.array_equal(columns.boxes[1:], before[1:])
+
+
+def test_a_pose_the_cpu_holds_is_drawn_by_the_store_when_it_changes(monkeypatch):
+    """The skinned bars are posed by matrices set on their meshes, which the store's figures place in the palette when their version moves."""
+    from tests.unit import webgpu_scenes as scenes
+
+    def pictures(stored):
+        renderoptions.set_env('OPENGLCONTEXT_STORED_FIGURES', '1' if stored else '0')
+        children = scenes.two_skinned_bars_in_two_poses()
+        bar = children[2].children[0].geometry
+        made = []
+        with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
+            for _ in range(4):
+                drawn_image(context)
+            made.append(drawn_image(context).astype(int))
+            bar.set_skin_matrices([np.eye(4), scenes.bend(-0.7)])
+            made.append(drawn_image(context).astype(int))
+            posed = webgpu_pass(context)._store.posed_entries()
+        return made, posed
+
+    held, posed = pictures(True)
+    alone, _posed = pictures(False)
+    assert len(posed) == 2 and not _posed
+    assert np.abs(held[0] - held[1]).max() > 30, 'the bar bent the other way'
+    for stored, single in zip(held, alone, strict=True):
+        assert np.abs(stored - single).max() <= 2

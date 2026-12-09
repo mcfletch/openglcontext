@@ -9,6 +9,7 @@ names no graphics API.
 """
 from __future__ import annotations
 
+import operator
 import weakref
 from collections.abc import Hashable, Iterable, Sequence
 from typing import Any, NamedTuple, Optional
@@ -62,6 +63,9 @@ class Entry:
         self.tail = b''
         #: What the pass last placed of the figure's pose, which it compares with the pose now.
         self.pose_version: Any = None
+
+
+_SLOT = operator.attrgetter('slot')
 
 
 def _NO_PATH() -> None:
@@ -318,11 +322,14 @@ class StaticStore:
 
     def dynamic_entries(self) -> list[Entry]:
         """The entries that moved lately, in the order of their columns."""
-        return sorted(self._moving, key=lambda entry: entry.slot)
+        return sorted(self._moving, key=_SLOT)
 
-    def posed_entries(self) -> list[Entry]:
-        """The entries of skinned figures, in the order of their columns."""
-        return sorted(self._posed, key=lambda entry: entry.slot)
+    def posed_entries(self, ordered: bool = True) -> list[Entry]:
+        """The entries of skinned figures, in the order of their columns where ``ordered``."""
+        found = list(self._posed)
+        if ordered:
+            found.sort(key=_SLOT)
+        return found
 
     def retail(self, entry: Entry, tail: bytes) -> None:
         """Give ``entry``'s record the material half ``tail``: a posed entry's when the first joint of its range is another."""
