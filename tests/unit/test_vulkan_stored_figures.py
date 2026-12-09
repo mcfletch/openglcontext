@@ -92,3 +92,15 @@ def test_a_native_loop_that_binds_two_vertex_buffers_leaves_the_runs_of_figures_
     older, _planned, _passed = _drawn(True, steps=steps)
     assert np.abs(native[-1] - older[-1]).max() == 0
 
+
+def test_the_casters_of_stored_figures_are_one_set_of_columns_kept_while_the_figures_are_and_placed_each_frame():
+    _pictures, planned, passed = _drawn(True)
+    figures = [each for each in planned.map_casters if each.stored_caster and each.skin is not None]
+    columns = passed.figure_casters(figures)
+    assert len(columns) == len(figures) and len(columns.templates) == len({each.mesh for each in figures})
+    assert np.allclose(columns.worlds[0], figures[0].world)
+    before = columns.boxes.copy()
+    figures[0].world = figures[0].world @ np.diag([1.0, 1.0, 1.0, 1.0]) + np.array([[0, 0, 0, 0]] * 3 + [[5.0, 0.0, 0.0, 0.0]])
+    assert passed.figure_casters(figures) is columns
+    assert np.allclose(columns.boxes[0] - before[0], (5.0, 0.0, 0.0))
+    assert np.array_equal(columns.boxes[1:], before[1:])

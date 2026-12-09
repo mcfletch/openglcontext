@@ -990,9 +990,18 @@ def _placed_worlds(draw: _Draw) -> Iterable[np.ndarray]:
 
 #: Whether an entry of the static store is in the ray scene, and whether it casts a shadow, asked of each entry of a frame in C.
 _IN_RAYS = operator.attrgetter('static.rays')
+_SKIN_VERSION = operator.attrgetter('skin.skin_version')
 _CASTS = operator.attrgetter('static.casts')
 _MESH = operator.attrgetter('mesh')
 _WORLD = operator.attrgetter('world')
+
+
+def _split_figures(casters: list[_Draw]) -> tuple[list[_Draw], list[_Draw]]:
+    """The casters of the static store's posed figures among ``casters``, and the others, each in their order."""
+    figures = [each for each in casters if each.stored_caster and each.skin is not None]
+    if not figures:
+        return figures, casters
+    return figures, [each for each in casters if not (each.stored_caster and each.skin is not None)]
 
 
 def _rays_meet(draw: _Draw) -> bool:
@@ -1156,6 +1165,20 @@ class _CasterBatch(NamedTuple):
 def _box_of(centre: np.ndarray, half: np.ndarray) -> tuple[float, float, float, float, float, float]:
     """A box's centre and half-extents as the six floats :meth:`_Mesh.box` answers."""
     return (float(centre[0]), float(centre[1]), float(centre[2]), float(half[0]), float(half[1]), float(half[2]))
+
+
+class _FigureCasters(NamedTuple):
+    """The shadow casters of the static store's posed figures as one set of columns (:meth:`WebGPUPass.figure_casters`).
+
+    ``casters`` are the draws the columns were made from and ``stamp`` the palette stamp their first joints are of; ``versions`` are the
+    ``skin_version`` of each figure's pose its box ``local`` (``(n, 8, 3)``, in its own space) was made for.
+    """
+
+    casters: list[Any]
+    stamp: int
+    columns: webgpucasters.CasterColumns
+    versions: list[Any]
+    local: np.ndarray
 
 
 class _Planned:
@@ -1574,6 +1597,8 @@ class WebGPUPass:
         self._mirrors_found: Optional[tuple[Any, bool, tuple[Any, ...], tuple[Any, ...]]] = None
         #: The meshes, worlds and columns of the shadow casters that stand still, and what the columns were made under.
         self._steady_casters: Optional[tuple[tuple[bool, int], list[Any], list[Any], webgpucasters.CasterColumns]] = None
+        #: The casters of the static store's figures as columns, with the casters and the palette stamp they were made from, and each figure's pose version and box.
+        self._figure_casters: Optional[_FigureCasters] = None
         #: The columns of the entries that moved lately, with what they were made for.
         self._moving_slots: Optional[tuple[tuple, np.ndarray]] = None
         self._stored: list[webgpustore.Entry] = []
@@ -3475,8 +3500,8 @@ class WebGPUPass:
         steady = moving = None
         if policy.reach_only:
             # The first set of columns is the casters that are one draw each of a mesh at a place; the others, and the lines and points, are what moves.
-            steady, others, streams = made.drawn[1][0], made.drawn[1][1], made.drawn[2]
-            moving = np.concatenate([others.boxes, streams])
+            steady, streams = made.drawn[1][0], made.drawn[2]
+            moving = np.concatenate([*(each.boxes for each in made.drawn[1][1:]), streams])
         keys = webgpushadow.map_keys(plan, made, size, steady, moving)
         mapped = len(plan.layers)
         planned.layer_kept = memory.kept('maps', maps, keys[:mapped]) + memory.kept('cubes', cubes, keys[mapped:])
@@ -3550,7 +3575,12 @@ class WebGPUPass:
         objects: list[Any] = []
         values: list[Any] = [shapestate.generation(), self.instancing_enabled(), self.instance_minimum(), self._traced]
         dynamic = False
-        for draw in planned.map_casters:
+        figures, others = _split_figures(planned.map_casters)
+        if figures:
+            # The store's figures by the world each one's entry holds, which a move replaces, and the version of each pose.
+            objects.extend(map(_WORLD, figures))
+            values += (self._posed_stamp, tuple(map(_SKIN_VERSION, figures)))
+        for draw in others:
             objects += (draw.mesh, draw.world)
             if draw.skin is not None:
                 objects.append(draw.skin)
@@ -3615,8 +3645,9 @@ class WebGPUPass:
         the instanced batches (mesh, worlds, first joints, boxes and the geometry that poses them) as columns
         (:class:`~OpenGLContext.passes.webgpucasters.CasterColumns`), and the line and point casters' boxes."""
         # Lines and points cast too, as vertices drawn singly; triangles may be drawn instanced.
-        streams = [d for d in planned.map_casters if d.kind != 'mesh']
-        casters = [d for d in planned.map_casters if d.kind == 'mesh']
+        figures, cast_by_others = _split_figures(planned.map_casters)
+        streams = [d for d in cast_by_others if d.kind != 'mesh']
+        casters = [d for d in cast_by_others if d.kind == 'mesh']
         # A clipped caster reads its planes and a waved one its wave, so each is drawn alone.
         alone = [d for d in casters if d.clipped or d.waved]
         casters = [d for d in casters if not d.clipped and not d.waved]
@@ -3676,7 +3707,42 @@ class WebGPUPass:
                 posed.skin = each.skin
                 template = templates[key] = _shadow_draw(posed, b'')
             rows.append((template, key, each.worlds[0], box, tail))
-        return streams, [steady, webgpucasters.CasterColumns.of(rows, batches)], stream_boxes
+        column_sets = [steady, webgpucasters.CasterColumns.of(rows, batches)]
+        if figures:
+            column_sets.append(self.figure_casters(figures))
+        return streams, column_sets, stream_boxes
+
+    def figure_casters(self, figures: list[_Draw]) -> webgpucasters.CasterColumns:
+        """The casters of the static store's posed ``figures`` as columns: one template for each mesh, the first joint of each figure's range, its world and the box of
+        its pose.
+
+        The columns are made again where the figures or the palette's ranges change (:meth:`pose_stored` gives each caster its first joint then), and a frame
+        writes their worlds and boxes into them in place: the box of a figure in its own space is made again where its pose's ``skin_version`` changed.
+        """
+        held = self._figure_casters
+        if (held is None or held.stamp != self._posed_stamp or len(held.casters) != len(figures)
+                or not all(map(operator.is_, held.casters, figures))):
+            templates: dict[Any, _Draw] = {}
+            rows = []
+            for d in figures:
+                key = (d.mesh, True, False, False)
+                template = templates.get(key)
+                if template is None:
+                    template = templates[key] = _shadow_draw(d, b'')
+                rows.append((template, key, d.world, np.zeros((8, 3)), d.tail))
+            held = _FigureCasters(list(figures), self._posed_stamp, webgpucasters.CasterColumns.of(rows), [None] * len(figures),
+                                  np.zeros((len(figures), 8, 3)))
+        columns = held.columns
+        worlds = np.stack(list(map(_WORLD, figures)))
+        versions = list(map(_SKIN_VERSION, figures))
+        if versions != held.versions:
+            stale = list(itertools.compress(range(len(versions)), map(operator.ne, versions, held.versions)))
+            held.local[stale] = webgpuskin.posed_corners_of([figures[row].skin for row in stale])
+            held.versions[:] = versions
+        columns.worlds[:] = worlds
+        columns.boxes[:] = webgpuscene.world_corners(held.local, worlds)
+        self._figure_casters = held
+        return columns
 
     def steady_casters(self, plain: list[_Draw]) -> webgpucasters.CasterColumns:
         """The columns of the casters ``plain``, which are one draw each of a mesh at a place: kept while the same meshes are at the same places and instancing is as it was.
