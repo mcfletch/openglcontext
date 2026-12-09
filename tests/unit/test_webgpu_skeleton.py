@@ -32,7 +32,9 @@ def webgpu_is_available():
 
 
 def read(device, buffer, size):
-    """The first ``size`` bytes of a device buffer."""
+    """The first ``size`` bytes of a device buffer: through the wgpu queue, or the buffer's own read on a Vulkan device."""
+    if getattr(device, 'wgpu', None) is None:
+        return bytes(buffer.read(size))
     return bytes(device.wgpu.queue.read_buffer(buffer.wgpu, 0, size))
 
 
@@ -490,9 +492,13 @@ class TestCrowdsOfOneLayoutPosedTogether:
             crowds.append(crowd)
         return crowds, models
 
-    def test_two_crowds_are_one_set_of_dispatches_and_each_figure_is_posed_from_its_own_rest(self, tmp_path):
+    @pytest.mark.parametrize('api', ['webgpu', 'vulkan'])
+    def test_two_crowds_are_one_set_of_dispatches_and_each_figure_is_posed_from_its_own_rest(self, tmp_path, api):
         from OpenGLContext.character import webgpuskeleton
+        from OpenGLContext.testing.glcontext import vulkan_unavailable
 
+        if api == 'vulkan' and vulkan_unavailable(prefer='software'):
+            pytest.skip(vulkan_unavailable(prefer='software'))
         crowds, models = self.crowds(tmp_path)
         dispatched = []
         real = webgpuskeleton.WebGPUSkeleton._dispatch
@@ -501,7 +507,8 @@ class TestCrowdsOfOneLayoutPosedTogether:
             dispatched.append((self, [each[0] for each in passes]))
             return real(self, *passes, **named)
 
-        with scene_context(scene_of(models), size=SIZE, api='webgpu', ibl='off') as context:
+        software = {'software': True} if api == 'vulkan' else {}
+        with scene_context(scene_of(models), size=SIZE, api=api, ibl='off', **software) as context:
             for _ in range(8):
                 with webgpuskeleton.dispatch_batch(context):
                     for crowd in crowds:
