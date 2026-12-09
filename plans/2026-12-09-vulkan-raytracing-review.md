@@ -163,7 +163,7 @@ V-17. Occlusion queries. Possible hang, unverified.
 - Effort: 1 hour.
 
 V-18. Instance storage binding. Likely bug, unverified at scale.
-- Resolution: open
+- Resolution: deferred until vk-cpu4 merges (upload and the instance block in webgpupass.py); would give each part a base offset and a bounded binding size, or count the capacity across the stack and the mirror views, with a fake device of storage_limit 4 * OBJECT_BYTES and two parts as the test
 - Evidence: `collapse` and `crowd_batches` check capacity per part (`webgpupass.py:5015, 4134`); `upload` concatenates all parts' instances into one buffer (`:6078-6080`) bound whole (`:6913`); size `max(storage_limit, len(data))` (`:6156`) admits overflow.
 - Why: main view plus mirror views plus generated textures can pass `maxStorageBufferBindingSize`, a validation error.
 - Fix: per-plan base offsets with a bounded binding size, or a capacity counted across the stack.
@@ -207,7 +207,7 @@ V-11. GI history. Correctness bug, by reading. Overlap: vk-gpu3.
 - Effort: 1 day.
 
 V-12. GI while the ray scene is incomplete. Correctness bug, by reading. Overlap: vk-gpu3.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (webgpuraygi.py, GI history); would trace against the incomplete scene and keep the filter's age, counting the frame toward settling only when nothing is pending
 - Evidence: `webgpupass.py:6421` passes `not (rays.scene.pending or rays.waiting)`; `webgpuraygi.py:220-224` then releases the filter, clears the window, resets settling and returns the unlit scene.
 - Why: while streaming, a frame with any pending bottom level drops GI to image-based light and discards the history, so the bounce light pops and its grain restarts. With a 3 ms build budget a walk has pending builds on many frames (inference; count them with the pass log).
 - Fix: trace against the incomplete scene and keep the history; only skip counting the frame toward settling. Or treat as incomplete only pending placements within `reach` of the eye.
@@ -215,7 +215,7 @@ V-12. GI while the ray scene is incomplete. Correctness bug, by reading. Overlap
 - Effort: 2 hours.
 
 V-13. Frame history used as bounce radiance includes fog. Correctness bug, by reading.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (GI, remember_frame in webgpupass); would remember the frame before encode_fog (corrected from encode_screen_space) at the cost of one copy
 - Evidence: `webgpupass.py:2003` applies fog, `:2036` `remember_frame(frame, planned, image)` saves the post-fog, post-TAA image. `_rt_scene_hit.slang:264-282` (`drawn_before`) returns that colour as surface radiance; it is multiplied by albedo and fogged again.
 - Why: in fog, the bounce light carries fog colour twice, which shifts the underpass hue toward the fog and lifts dark surfaces.
 - Fix: remember the frame before `encode_fog` (`corrected` from `encode_screen_space`), at the cost of one copy, and reproject with the unjittered camera as now.
@@ -223,7 +223,7 @@ V-13. Frame history used as bounce radiance includes fog. Correctness bug, by re
 - Effort: half a day.
 
 V-21. GI removes one term and adds another. Likely bug, by reading.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (ssgi_apply.slang and _lit_shade.slang); would write g_colour as the exact factor that multiplies irradiance in ambient (albedo, 1 - metallic, occlusion, coat attenuation, 1 - translucency) and keep the back-lit term out of g_diffuse
 - Evidence: `ssgi_apply.slang:62` against `_lit_shade.slang:605-691`. The removed `g_diffuse` includes the occlusion map, the translucent back-light and the coat attenuation; the added `g_colour * found` has none of them.
 - Why: foliage loses its back light (darker); crevices lose their occlusion map (brighter). Both read as mud.
 - Fix: write `g_colour` as the exact factor that multiplies irradiance in `ambient` (`albedo * (1 - metallic) * occlusion * coat_attenuation * (1 - translucency)`), and keep the back-lit term out of `g_diffuse`.
@@ -237,20 +237,20 @@ V-22. Irradiance cache far field. Quality, by reading.
 - Effort: 1 to 3 days.
 
 V-23. Off-screen hits of reflections and water. Likely bug, by reading.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (_rt_scene_hit.slang); would take cache_irradiance at an off-screen hit when traced GI is on
 - Evidence: `_rt_scene_hit.slang:246-247`: an off-screen hit gets `ambient_share * env_irradiance(n)` with `ambient_share = 1`, the full unoccluded sky.
 - Why: the bridge underside reflected in the canal is brighter than the underside seen directly, and disagrees with GI.
 - Fix: when traced GI is on, use `cache_irradiance` at the hit.
 - Effort: half a day.
 
 V-24. Ray alpha test ignores the factor and vertex alpha. Likely bug, by reading.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (_ray_alpha.slang and the hit record); would store the alpha factor and a vertex-alpha flag in the hit record and multiply them into the alpha test
 - Evidence: `_ray_alpha.slang:96-114` reads the base map's alpha only; the raster test multiplies by `base_color.a` and vertex alpha (`_lit_shade.slang:76-81`). `HitRecord.base.w` holds the weather flag, so the factor is not stored.
 - Fix: store the alpha factor and a vertex-alpha flag in the hit record and multiply.
 - Effort: half a day.
 
 V-25. Coverage of thinned copies keyed by geometry. Bug, by reading. Cheap and exact.
-- Resolution: open
+- Resolution: deferred until vk-cpu4 merges (webgpurays.py placements are being rewritten); would key _coverage by (geometry, tail, resources) and carry the entry's share in the placed tuple that _placements_at reads, instead of looking it up by geometry
 - Evidence: `webgpurays.py:548, 799-810`: `_coverage` is keyed by geometry. One geometry with two masked materials keeps whichever share was noted last.
 - Fix: key by `(geometry, tail, resources)`.
 - Effort: 1 hour.
@@ -258,41 +258,41 @@ V-25. Coverage of thinned copies keyed by geometry. Bug, by reading. Cheap and e
 ### Shading and sampling
 
 V-26. Water specular. Likely bug, by reading; first candidate for the far-water shimmer with V-27.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (water.slang, picture quality); would widen alpha by the ripple normal variance over the pixel footprint and clamp the specular as rt_reflect.slang clamps reflections
 - Evidence: `water.slang:318, 368`: roughness down to 0.02, no specular anti-aliasing, no clamp on the lights' lobe. A sun glint on rippled normals peaks near `1/(pi * alpha^2)`, about 2e6 times the light.
 - Fix: widen alpha by the ripple normal variance over the pixel footprint (the `footprint` already computed), and clamp specular as reflections are clamped (`rt_reflect.slang:91`, 12).
 - Effort: half a day.
 
 V-27. Water and temporal reprojection. Likely bug, by reading.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (water depth, taa_resolve.slang and the motion pass); would write the water's depth into the frame depth after the opaque passes or give it its own depth and motion target, with a reactive mask (V-85) lowering the history weight there
 - Evidence: water writes a private depth (`webgpuwater.py:228`), not the frame depth. `taa_resolve.slang:174-194` reprojects water pixels with the bed's or the far plane's depth, misaligning the history whenever the camera translates. Wave motion is not in the motion pass.
 - Fix: write water depth into the frame depth after the opaque passes, or give water its own depth and motion target read by the resolve. A reactive mask (V-85) for water lowers the history weight there.
 - Test: a translating camera over open water; per-pixel temporal variance before and after.
 - Effort: 1 day.
 
 V-28. Sampled shadows, ray lift. Likely bug. Cheap and exact.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (rt_shadow_sampled.slang, _sampled_choice.slang); would pass the distance-scaled lift max(reach.x, 0.001 * -p.z) that rt_shadow_mask.slang uses
 - Evidence: `rt_shadow_sampled.slang:91, 97` via `_sampled_choice.slang:59` lifts by the constant `reach.x` (5 mm). The mask uses `max(reach.x, 0.001 * -p.z)` (`rt_shadow_mask.slang:192`).
 - Why: distant surfaces shadow themselves (speckle).
 - Fix: pass the distance-scaled lift.
 - Effort: 1 hour.
 
 V-29. Light selection blocks. Likely bug, by reading, not seen on a frame. Overlap: vk-gpu3.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (light selection, _lit_rays.slang, V-70 removes the scheme); would take the rest and the selection from one block, or subtract the chosen block's top lights from the blended rest
 - Evidence: `_lit_rays.slang:109-151` with `_lit_shade.slang:456-458, 472`: the rest irradiance is blended from 4 neighbouring blocks; the top and picked lights come from the block of best weight (`result.at`). A light in the top set of one block and in the rest of another is counted twice or dropped.
 - Why: 2-pixel seams at block edges with many lights.
 - Fix: take rest and selection from one block, or subtract the chosen block's top lights from the blended rest. V-70 removes the scheme.
 - Effort: half a day.
 
 V-30. Light tile lists overflow. Likely bug, by reading.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (light_bin.slang); would write an overflow flag the host reads a frame later and grows the buffer by, keeping the strongest lights
 - Evidence: `light_bin.slang:136`: `count = min(count, room - start)` truncates silently. Tiles claim space with `InterlockedAdd`, so which tiles lose lights changes between frames.
 - Why: light flicker in dense scenes.
 - Fix: write an overflow flag the host reads a frame later and grows the buffer by; keep the strongest lights.
 - Effort: half a day.
 
 V-31. Tangent normalisation. Correctness (numerical). Cheap and exact.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (_lit_shade.slang, lit pass); would add the length guard the normal-map path has (:232) to the coat and anisotropy tangent normalisations (:242, :352)
 - Evidence: `_lit_shade.slang:242, 352`: `normalize(tangent - n * dot(...))` on the coat and anisotropy paths has no length guard; the normal-map path guards it (`:232`).
 - Fix: the same guard. Effort: 30 minutes.
 
@@ -303,13 +303,13 @@ V-32. Bounds on indices from the host. Quality. Cheap and exact.
 - Effort: 2 hours.
 
 V-33. Hidden statics in hit shading. Likely bug, by reading.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (_rt_scene_hit.slang); would pass a HitContext struct in place of the module statics and set the zone in every caller, gi_shade_hit included
 - Evidence: `_rt_scene_hit.slang:163-182`: `hit_pixel`, `ambient_share`, `emitted_share`, `hit_diffuse`, `hit_seen`, `hit_casts`, `zone_slot` are module statics used as parameters. `gi_shade_hit` never sets `zone_slot`, so a GI hit takes the zone of the last hit shaded.
 - Fix: pass a `HitContext` struct; set the zone in every caller.
 - Effort: 1 day.
 
 V-34. Skinned normals. Likely bug for non-uniform scale.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (_lit_vertex.slang, _lit_motion.slang, lit pass); would use the cofactor of the blended 3x3 (three cross products, as normal_matrix in lib.rs) with a joint scaled (2, 1, 1) as the test against the CPU-skinned normals
 - Evidence: `_lit_vertex.slang:214-217, 304-307` and `_lit_motion.slang`: `normalize(mul((float3x3)skin, normal))` uses the blended matrix, not its inverse transpose.
 - Fix: the cofactor of the blended 3x3 (three cross products, as `normal_matrix` in `lib.rs`).
 - Test: a joint scaled (2, 1, 1), shader normals against the CPU-skinned path.
