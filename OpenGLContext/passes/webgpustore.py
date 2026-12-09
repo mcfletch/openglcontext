@@ -332,7 +332,7 @@ class StaticStore:
         self._join(entry.slot, entry.key, dynamic)
 
     def begin_frame(self) -> None:
-        """Say that the frame about to be planned begins: the entries that moved lately are where they were a frame ago until :meth:`move` moves them."""
+        """Say that the frame about to be planned begins: the entries that moved lately and the posed ones are where they were a frame ago until :meth:`move` moves them."""
         moving = [*self._moving, *self._posed]
         if moving:
             slots = np.fromiter(map(_SLOT, moving), np.int64, len(moving))
