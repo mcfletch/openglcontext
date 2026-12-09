@@ -1845,10 +1845,10 @@ class _VulkanOcclusion(OcclusionQueries):
     def _collect(self) -> None:
         counts = np.zeros(max(self._used, 1), np.uint64)
         if self._used:
+            # The submission has run, so every query it began is available.  One it did not begin never is, and is left at the zero it was given.
             found = vk.vkGetQueryPoolResults(
-                self.device.handle, self.queries, 0, self._used, counts.nbytes, counts, 8,
-                vk.VK_QUERY_RESULT_64_BIT | vk.VK_QUERY_RESULT_WAIT_BIT)
-            if found != vk.VK_SUCCESS:
+                self.device.handle, self.queries, 0, self._used, counts.nbytes, counts, 8, vk.VK_QUERY_RESULT_64_BIT)
+            if found not in (vk.VK_SUCCESS, vk.VK_NOT_READY):
                 return
         self._outstanding, self._number = False, None
         self.seen = tuple(bool(count) for count in counts[:self._used])
