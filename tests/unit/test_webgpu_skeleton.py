@@ -548,10 +548,13 @@ class TestCrowdsOfOneLayoutPosedTogether:
             real = merged.skeleton._upload
             merged.skeleton._upload = lambda name, data: uploads.append(name) or real(name, data)
             assert merged.holding(skeletons) and not uploads
-            assert merged.holding(skeletons[::-1]) and uploads, 'another order is another join'
-            uploads.clear()
-            assert merged.holding(skeletons[::-1]) and not uploads
+            assert merged.holding(skeletons[::-1]) and not uploads, 'the same skeletons in another order'
+            assert merged.holding(skeletons[:1]) and not uploads, 'a frame that poses one of the crowds joins nothing'
             skeletons[0]._upload('rest', skeletons[0].host['rest'])                  # described again
-            assert merged.holding(skeletons[::-1]) and uploads
+            assert merged.holding(skeletons[1:]) and not uploads, 'a frame that does not pose it asks nothing of it'
+            assert merged.holding(skeletons[:1]) and uploads, 'a skeleton held is joined again where it was described again'
             uploads.clear()
+            assert merged.holding(skeletons) and not uploads
+            skeletons[1].ok = False                                                   # released
             assert merged.holding(skeletons[:1]) and uploads
+            assert [ref() for ref, _described in merged.sources] == skeletons[:1]
