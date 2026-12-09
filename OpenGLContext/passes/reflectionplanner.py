@@ -702,7 +702,8 @@ class ReflectionPlanner:
         heaviest first: a drawn tile without room is tried at half scale, and
         one still without room is left out, drawn or kept. Weighing by what a
         mirror shows, and not by how long it has gone without, lets a scene
-        with more mirrors than room settle on the ones it keeps. ``decisions``
+        with more mirrors than room settle on the ones it keeps; a mirror that
+        is no candidate weighs nothing. ``decisions``
         is updated with the scale each drawn tile ends up at, and loses any
         that found no room; those are recorded in ``_crowded``.
         """
@@ -723,7 +724,8 @@ class ReflectionPlanner:
         def fits(key: Hashable, size: tuple[int, int]) -> bool:
             return not self.packer.place({**placed, key: size}).unplaced
 
-        for key in sorted({**kept, **drawn}, key=lambda key: -weights[key]):
+        # A kept tile of a mirror that is no candidate (one nothing shows) weighs nothing, and is placed after the others.
+        for key in sorted({**kept, **drawn}, key=lambda key: -weights.get(key, 0.0)):
             size = drawn.get(key) or kept[key]
             if not fits(key, size) and key in drawn:
                 decisions[key] *= 0.5
