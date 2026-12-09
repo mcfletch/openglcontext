@@ -1289,12 +1289,15 @@ arithmetic of ``bin_rows`` in ``passes/webgpulights.py``: 395 lights over 8160 t
 0.3 ms where NumPy takes 6.4).
 
 The draws that are not runs of the store, a skinned figure's, a shape that blends, a car's shapes, and those of the shadow maps, are recorded
-together too (``RenderPassEncoder.draw_meshes``, ``record_meshes`` in ``native/render_core/src/record.rs``): what a
+together too (``RenderPassEncoder.draw_mesh_rows``, ``record_mesh_rows`` in ``native/render_core/src/record.rs``): what a
 draw binds that does not change from frame to frame (its pipeline, its group at index 1, its vertex and index buffers) is a
 ``MeshPlan``, made once for the draw's static and the state of the pass and kept with the bind groups, so a frame
-adds a tuple of offsets and draw arguments for each draw and one call records the lot.  A draw that counts samples for
+adds a row of ten integers for each draw (the plan's place in the pass's table of plans, the list of shared groups it reads, its
+dynamic offsets and its draw arguments) and one call records the lot.  A plan is registered with the native loop as a number the first time
+a frame records it, and a frame keeps the resources of each plan it drew until it has run.  A draw that counts samples for
 a mirror's sight, a wireframe, a line or point set and a layer node's draw are recorded one at a time.  ``MeshPlan``
-and the call are on the device interface: a device with no native recorder binds each draw itself.
+and the call are on the device interface: a device with no native recorder, and a device whose audit is on, bind each draw itself
+(``draw_meshes``, the same draws as one ``MeshDraw`` each).
 
 The casters of a shadow map are held as columns (``passes/webgpucasters.py``): each one's world matrix, box and first joint, and for a caster
 drawn alone the end of its object block and the template draw it is drawn as, a template being one mesh drawn posed, clipped or waved or not.
@@ -1502,7 +1505,7 @@ and samplers, a top level structure its bottom levels) and the last submission t
 The commands are seen where they are recorded: the audit wraps ``vkCmdBindPipeline``,
 ``vkCmdBindDescriptorSets``, ``vkCmdBindVertexBuffers``, ``vkCmdBindIndexBuffer``, the indirect draws and
 dispatches, and the copies, blits and clears, and reads the handles in the arguments of the native recorder
-(``record_runs``, ``record_meshes``). A resource used by a command the audit does not see (an image barrier, a
+(``record_runs``, ``record_meshes``, ``record_mesh_set``). A resource used by a command the audit does not see (an image barrier, a
 buffer address inside another buffer's data) is not checked.
 
 When the driver reports the device lost, the audit writes to the log the last 256 submissions (number, counted or not,

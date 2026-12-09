@@ -51,7 +51,7 @@ from OpenGLContext.backends.vulkan.submission import Timeline
 from OpenGLContext.render.device import (
     AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferHint, BufferUsage, CompareFunction,
     ComputePassEncoder, ComputePipelineDescription, Device, DeviceClosed, DeviceUnavailable, FilterMode, Frame,
-    GpuTimer, MeshDraw, MeshSet, OcclusionQueries, RunPlan, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, RayScene, Readback,
+    GpuTimer, MeshDraw, MeshPlan, MeshSet, OcclusionQueries, RunPlan, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, RayScene, Readback,
     RenderPassEncoder, Sampler, SamplerBinding, ShaderStage, Texture, TextureBinding, TextureFormat,
     TextureTableBinding, TextureUsage, WrapMode,
 )
@@ -981,6 +981,7 @@ class VulkanDevice(Device):
             raise ValueError('the frame has been submitted already')
         frame.recorded.commands = None
         kept, frame.kept = list(frame.kept), {}
+        frame.planned = set()
         number = self.timeline.next_number
         for each in kept:
             _mark_used(each, number)
@@ -1561,6 +1562,29 @@ def _release_plan(number: int) -> None:
         NATIVE.release_plans([number])
 
 
+def _registered(plan: MeshPlan) -> int:
+    """The number the native recorder keeps ``plan`` under, registered the first time it is asked and given back when the plan is let go."""
+    found = plan.registered
+    if found is None:
+        assert NATIVE is not None
+        assert isinstance(plan.pipeline, _VulkanPipeline) and isinstance(plan.group, _VulkanBindGroup) and isinstance(plan.indices, VulkanBuffer)
+        buffers = plan.buffers
+        handles = [int(each.handle) for each in buffers if isinstance(each, VulkanBuffer)]
+        assert len(handles) == len(buffers) <= 4
+        found = plan.registered = NATIVE.register_plan(
+            int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), handles, int(plan.indices.handle))
+        weakref.finalize(plan, _release_plan, found).atexit = False
+    return found
+
+
+def _resources_of(plan: MeshPlan) -> dict[Any, None]:
+    """What a frame that draws ``plan`` keeps until it has run: the pipeline, the group, the buffers."""
+    found: dict[Any, None] = plan.resources
+    if found is None:
+        found = plan.resources = dict.fromkeys((plan.pipeline, plan.group, plan.indices, *plan.buffers))
+    return found
+
+
 class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
     def set_area(self, x: int, y: int, width: int, height: int) -> None:
         self.set_viewport(x, y, width, height)
@@ -1698,21 +1722,38 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         numbers = []
         alive: dict[Any, None] = {}
         for plan in meshes.plans:
-            assert isinstance(plan.pipeline, _VulkanPipeline) and isinstance(plan.group, _VulkanBindGroup) and isinstance(plan.indices, VulkanBuffer)
-            buffers = plan.buffers
-            handles = [int(each.handle) for each in buffers if isinstance(each, VulkanBuffer)]
-            assert len(handles) == len(buffers) <= 4
-            found = plan.registered
-            if found is None:
-                found = plan.registered = NATIVE.register_plan(
-                    int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), handles, int(plan.indices.handle))
-                weakref.finalize(plan, _release_plan, found).atexit = False
-            numbers.append(found)
-            alive.update(dict.fromkeys((plan.pipeline, plan.group, plan.indices, *buffers)))
+            numbers.append(_registered(plan))
+            alive.update(_resources_of(plan))
         made = ((np.asarray(numbers, dtype=np.uint32), np.ascontiguousarray(meshes.shared, dtype=np.uint32),
                  np.ascontiguousarray(meshes.args, dtype=np.int32)), alive)
         meshes.prepared = made
         return made
+
+    def draw_mesh_rows(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], plans: Sequence[MeshPlan], rows: np.ndarray) -> None:
+        record = getattr(NATIVE, 'record_mesh_rows', None)
+        if record is None or not len(rows) or self.frame.device.audit is not None:
+            super().draw_mesh_rows(shared, plans, rows)
+            return
+        frame = self.frame
+        kept, planned = frame.kept, frame.planned
+        numbers = []
+        for plan in plans:
+            numbers.append(_registered(plan))
+            if plan not in planned:
+                planned.add(plan)
+                kept.update(_resources_of(plan))
+        common = []
+        for each in shared:
+            listed = []
+            for index, group, offsets in each:
+                assert isinstance(group, _VulkanBindGroup)
+                listed.append((index, int(group.set), list(offsets)))
+                frame.hold_group(group)
+            common.append(listed)
+        record(int(frame.device.instance), int(frame.device.handle), int(self.commands), common, np.asarray(numbers, dtype=np.uint32),
+               np.ascontiguousarray(rows, dtype=np.int64))
+        self.pipeline, self.groups, self.unbound = None, {}, set()
+        self.vertex_buffers, self.index_buffer = {}, None
 
     def draw_mesh_set(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], meshes: MeshSet, members: np.ndarray,
                       first_offset: int, stride: int) -> None:
@@ -1922,6 +1963,8 @@ class _VulkanFrame(Frame):
         self.commands: Any = device.begin_commands()
         #: What the recorded commands name, each once, held until they have run.
         self.kept: dict[object, None] = {}
+        #: The mesh plans whose resources are in :attr:`kept`.
+        self.planned: set[MeshPlan] = set()
         self.readbacks: list[_VulkanReadback] = []
         self.timers: list[Any] = []
         self.recorded = _OpenFrame(self.commands, self.readbacks, self.timers)

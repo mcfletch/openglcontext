@@ -38,3 +38,16 @@ def test_spans_out_of_order_are_written_where_they_are():
     buffers = webgpumotion.MotionBuffers(_Device())
     buffers.write_instances([(2, matrices(1, 2)), (0, matrices(1, 1))])
     assert sorted(buffers._instances.writes) == [(0, matrices(1, 1)), (2 * webgpumotion.MATRIX_BYTES, matrices(1, 2))]
+
+
+def test_the_motion_draw_of_an_instanced_draw_names_the_static_its_colour_draw_does():
+    """A draw with a token is recorded with the plan made for its static; one with none is bound by itself."""
+    import numpy as np
+
+    from OpenGLContext.passes.webgpupass import WebGPUPass, _Draw
+
+    group = _Draw(None, b'', None, 'none', 'ccw', False, 0.0)
+    group.instanced, group.instances, group.token = True, 2, object()
+    group.movers = webgpumotion.Movers([object(), object()], np.tile(np.eye(4), (2, 1, 1)), [None, None])
+    made = WebGPUPass.instanced_motion_draw(group, np.tile(np.eye(4), (2, 1, 1)), np.eye(4))
+    assert made.token is group.token
