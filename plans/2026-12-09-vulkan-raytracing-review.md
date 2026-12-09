@@ -157,7 +157,7 @@ V-16. Deferred destruction. Quality, by reading. Cheap and exact.
 - Effort: 1 hour.
 
 V-17. Occlusion queries. Possible hang, unverified.
-- Resolution: open
+- Resolution: fixed c3b0ce66 (branch vk-review-fixes); on lavapipe the wait returned NOT_READY and the queries stayed outstanding, a driver that waits would hang
 - Evidence: `device.py:1776-1778`. `_collect` uses `VK_QUERY_RESULT_WAIT_BIT` over `[0, used)`. A query reset but never begun never becomes available.
 - Fix: the fence has signalled when `_collect` runs, so drop `WAIT_BIT` and read `NOT_READY` as "not drawn".
 - Effort: 1 hour.
