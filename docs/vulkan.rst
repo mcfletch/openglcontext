@@ -1480,6 +1480,17 @@ a copy that runs ahead of the next submission, after those that use the buffer. 
 a buffer a bind group of the frame shows, and a buffer the uploads read (the instances and the vertices of an
 acceleration structure's build, the source of a copy) are in use by the submission they are recorded into.
 
+.. _vulkan-destruction:
+
+Destroying what Python lets go of
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A buffer, texture, pipeline, bind group or acceleration structure is destroyed once Python has collected it and every
+submission that was recorded before the next one has run: the collector queues the destruction and the next submission
+carries it, so nothing the GPU may still read is freed. The destructions of one submission all run: a destruction that
+raises does not stop the ones after it, and the first error is raised once they have run. ``VulkanDevice.close()``
+waits for the device and destroys what is left in the reverse of the order it was made.
+
 .. _vulkan-memory-placement:
 
 Where buffers are placed
