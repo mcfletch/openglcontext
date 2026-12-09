@@ -188,7 +188,7 @@ class TracedWater:
         return found
 
     def _group(self, pipeline: Pipeline, index: int, key: tuple, entries: Sequence[Any]) -> BindGroup:
-        full = (id(pipeline), index, *key)
+        full = (pipeline, index, *key)
         found = self._groups.get(full)
         if found is None:
             if len(self._groups) > 64:
