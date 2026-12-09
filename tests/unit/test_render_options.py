@@ -437,10 +437,6 @@ class TestACleanRenderingEnvironment:
             # Whether garbage is collected at the boundary of a frame.  It moves
             # when a collection happens and not what any frame holds.
             'OPENGLCONTEXT_GC_BETWEEN_FRAMES',
-            # Whether the targets a frame is drawn into are kept readable for
-            # webgpudebug.  A diagnostic: it adds copy-source usage to targets
-            # and draws the same pixels.
-            'OPENGLCONTEXT_DEBUG_TARGETS',
             # How a *test* is given a GL context -- a hidden window or a
             # windowless surface.  It decides nothing about the frame: the same
             # profile, the same size, the same pixels either way.  And a run
