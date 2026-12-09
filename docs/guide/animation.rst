@@ -105,9 +105,7 @@ number of joints in the skeleton.
    :caption: docs/guide/examples/animation_skinning.py
    :pyobject: skin_vectorised
 
-``skin_loop`` of the same file does that for one vertex and one influence at a time, and the test holds the two to 1e-12. The normal is turned by the upper 3 by 3 block of the
-blended matrix and normalised. A correct normal matrix is the inverse transpose of that block. The two agree while every joint rotates and moves and none scales, which
-is the case of most rigs. A joint that scales one axis more than another skews the normals of the vertices it moves.
+``skin_loop`` of the same file does that for one vertex and one influence at a time, and the test holds the two to 1e-12. The normal is turned by the cofactor matrix of the upper 3 by 3 block of the blended matrix and normalised, which is the inverse transpose up to a scale, so that a joint scaled unevenly turns a normal as it turns the surface; the sign of the block's determinant keeps the normal of a mirrored joint on the side of its surface.
 
 .. _guide-animation-candy:
 
@@ -286,7 +284,7 @@ pose the vertex first and then run the stage that a plain mesh runs:
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/_lit_vertex.slang, skin_of and pose_of
 
-The draw's first joint is in ``scope.w``, one more than the joint's index. 0 there is a mesh that has no pose yet, which is drawn in its rest pose. The tangent is turned by the same block as the normal.
+The draw's first joint is in ``scope.w``, one more than the joint's index. 0 there is a mesh that has no pose yet, which is drawn in its rest pose. The tangent is turned by the upper 3 by 3 block itself.
 The shadow maps pose a caster by its own entries, ``shadow_skinned_vertex`` and ``shadow_skinned_instanced_vertex`` of ``_lit_shadows.slang``, so a figure casts the shadow of its pose.
 
 .. _guide-animation-motion:

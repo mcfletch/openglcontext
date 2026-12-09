@@ -131,7 +131,9 @@ class RayFilter:
         self._guided = guided
         #: The module reads a texture of normals and distances (``run``'s ``guide``) in place of the G-buffer where it is guided.
         inputs = (COLOUR, COLOUR, SAMPLED, COLOUR) if guided else (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED)
-        self._resolve = ScreenPass(device, module, 'resolve_fragment', (TextureFormat.RGBA16_FLOAT,), inputs, RESOLVE_BYTES, filter='linear')
+        #: A pass writes one uniform block for the draws of a frame, so each draw of the frame (one for each stride) is a pass of its own.
+        self._resolves = [ScreenPass(device, module, 'resolve_fragment', (TextureFormat.RGBA16_FLOAT,), inputs, RESOLVE_BYTES, filter='linear')
+                          for _ in strides]
         self._textures: Optional[tuple[Texture, Texture]] = None
         #: Where the draws before the last leave their result, which the next takes in place of the samples.
         self._between: Optional[Texture] = None
@@ -160,7 +162,8 @@ class RayFilter:
             self._textures = (self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE),
                               self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE))
             self._between = (self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE) if len(self._strides) > 1 else None)
-            self._resolve.release()
+            for each in self._resolves:
+                each.release()
             self._camera, self._age, self._write = None, 0, 0
 
     def run(self, frame: Frame, depth: Texture, gbuffer: GBufferTextures, samples: Texture, drawn: np.ndarray, model_view: np.ndarray,
@@ -192,7 +195,7 @@ class RayFilter:
             assert target is not None
             # A draw before the last leaves the pixels' own light to the frame before, which only the last reads.
             inputs = (guide, source, previous, previous_guide if previous_guide is not None else guide) if self._guided and guide is not None else (depth, gbuffer.normal, gbuffer.surface, source, previous)
-            self._resolve.run(frame, (target,), resolve_block(drawn, eye_to_previous, size, weight, stride, last), inputs)
+            self._resolves[number].run(frame, (target,), resolve_block(drawn, eye_to_previous, size, weight, stride, last), inputs)
             source = target
         self._camera, self._serial = camera, serial
         self._age += 1
@@ -201,6 +204,7 @@ class RayFilter:
 
     def release(self) -> None:
         """Give back the targets; the next call makes them again, with no frame before."""
-        self._resolve.release()
+        for each in self._resolves:
+            each.release()
         self._textures = self._between = self._camera = None
         self._age = self._still = self._write = 0
