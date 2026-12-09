@@ -72,7 +72,7 @@ class _Targets(NamedTuple):
 
     group: list[Member]
     palette: Any
-    stamp: int
+    stamp: Optional[int]
     meshes: list[Any]
     targets: list[tuple]
 
