@@ -15,7 +15,7 @@ from OpenGLContext.render.device import (
     BindingKind, BindingLayout, BufferBinding, BufferUsage, DeviceUnavailable, PipelineDescription,
     ShaderStages, TextureFormat, TextureUsage,
 )
-from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable
+from OpenGLContext.testing.glcontext import software_unavailable
 
 # A full-screen triangle; each pixel's column picks what is written: a matrix
 # from a uniform block times a vector, one from a storage buffer, an override
@@ -62,14 +62,14 @@ def item_bytes():
 
 def device_of(api):
     if api == 'webgpu':
-        reason = webgpu_unavailable('software')
+        reason = software_unavailable('webgpu')
         if reason:
             pytest.skip(reason)
         from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 
         return WebGPUDevice.create('software')
     pytest.importorskip('OpenGL.vk')
-    reason = vulkan_unavailable(prefer='software')
+    reason = software_unavailable('vulkan')
     if reason:
         pytest.skip(reason)
     from OpenGLContext.backends.vulkan.device import VulkanDevice
