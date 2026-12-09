@@ -133,6 +133,10 @@ float cube_shadow(uint cube, float3 receiver) {
     float depth = 0.5 * ndc + 0.5;
     float reference = depth - (range.y * (range.z - depth) + range.w);
     if (reference < 0.0) return 1.0;
+#if RAY_SHADOWS
+    // A traced frame fits a cube's far plane to the casters its map holds, so a receiver beyond it is beyond every one of them.
+    if (depth > 1.0) return 1.0;
+#endif
     return shadow_cubes.SampleCmpLevelZero(shadow_sampler, float4(direction, float(cube)), reference);
 }
 
