@@ -1247,7 +1247,8 @@ Where the driver has compute shaders (``ARB_compute_shader``, which many GL
 the GPU. Each frame it uploads the pose, 48 bytes per joint, and two
 dispatches write the palettes into the buffer the skinning shader reads.
 Nothing is read back. ``OPENGLCONTEXT_GPU_SKELETON=0`` keeps this work in
-numpy, as happens on a driver without compute shaders. The two results agree
+numpy, as happens on a driver without compute shaders, and for a rig with a joint that is a matrix (a sheared or
+mirrored ``MatrixTransform``), which the pose of translation, rotation and scale cannot carry. The two results agree
 to single precision, which is the precision the palette is stored in.
 
 The **clips** can be sampled on the GPU as well. For a figure playing plain

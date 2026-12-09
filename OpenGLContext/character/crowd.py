@@ -546,6 +546,9 @@ class Crowd:
         layout = self._layout
         if mode is None or layout is None or not self.compute:
             return None
+        if layout._any_baked:
+            # The compute shader composes joints from translation, rotation and scale; a joint that is a matrix (sheared, mirrored) is posed on the processor.
+            return None
         from OpenGLContext.character import gpuskeleton
         from OpenGLContext.scenegraph.skinning import ranges_for
         if self._skeleton is not None:
