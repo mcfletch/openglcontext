@@ -226,3 +226,9 @@ trace 6 to 7, the shadow mask 4 to 5.6, the reflections' trace 3 to 4, the cache
   (-1.0 ms in the hero), the irradiance cache updated at half its texels (-0.4 ms), `OWN_RAYS` of 4 (-1.2 ms) and the lights shaded in the lit pass.
 - The water pass of the bridge paths wants the lit pass's selection of lights: 5 to 17 ms.
 - The lit pass's helper lanes (37.5%) are 2.3 ms at most, and shrink with the levels of detail, not with a change to the pass.
+
+## The shadow maps
+
+With the shadows traced the maps hold the shapes rays do not meet (posed figures, and shapes with `visibleToRays` false that no `RayProxy` casts for).  Their passes take 0.30 to 0.36 ms of the hero's frame
+before `vk-shadows` (10.3 passes of 1024 by 1024) and 0.11 ms after (1.7), and 0.15 to 0.22 ms of the garden's and the bridge's (three cascades of 2048 by 2048, drawn every frame, unchanged), so the maps are
+not where the GPU's frame goes; the CPU's cost of planning and recording them was 7 to 11 ms in the hero and is 5 to 7 (`rust-engine.md`, "Shadow maps of a traced frame").

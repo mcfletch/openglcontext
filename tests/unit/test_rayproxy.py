@@ -17,6 +17,13 @@ def test_a_shape_is_in_the_ray_scene_unless_it_says_it_is_not():
     assert found.visibleToRays is False
 
 
+def test_a_shape_casts_its_own_shadow_unless_a_proxy_casts_it():
+    found = shape()
+    assert found.shadowByProxy is False
+    found.shadowByProxy = True
+    assert found.shadowByProxy is True
+
+
 def test_a_proxy_draws_nothing_and_has_no_extent():
     proxy = rayproxy.RayProxy(children=[Transform(translation=(100.0, 0.0, 0.0), children=[shape()])])
     assert proxy.renderedChildren() == []

@@ -127,7 +127,7 @@ Layer nodes receive no shadows on this renderer.
 * A shape with ``shadowOnly`` (:ref:`OGLC_shadowOnly <shadowonly>`) casts into the shadow maps and the shadow rays. It is not drawn in
   the frame, the G-buffer or a pick, and reflection and occlusion rays do not hit it.
 * A shape with ``visibleToRays`` false is not in the ray scene: no ray meets it, and its shadow comes from the shadow maps where it
-  casts one. The shapes of a ``RayProxy`` are in the ray scene and not in the frame, the shadow maps or the bounds of the scene, and they cast
+  casts one, unless ``shadowByProxy`` is true, which says that a ``RayProxy`` casts it (:ref:`lod-rays`) and leaves it out of the maps of a traced frame. The shapes of a ``RayProxy`` are in the ray scene and not in the frame, the shadow maps or the bounds of the scene, and they cast
   traced shadows as they would drawn. The two stand a coarse, unchanging model in the ray scene for shapes drawn at levels of detail
   that change with the camera (:ref:`lod-rays`).
 
@@ -135,6 +135,38 @@ On a Radeon 8060S at 1920 by 1080, median frame times in ms with a moving
 camera, with maps and traced: four shapes and a floor 1.7 and 0.6, 2,000
 distinct boxes 51 and 24, ``tests/gallery/gallery.glb`` 2.6 and 1.8,
 ``tests/wrls/pyopenglchapel.wrl`` 1.0 and 1.0.
+
+.. _vulkan-traced-maps:
+
+Shadow maps of a traced frame
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The surfaces of a traced frame read a shadow map beside their rays for each of the (up to four) lights that have one, and take the darker of the two.
+The maps hold only the shapes the rays do not meet, so a frame draws a map for a light only where such a shape can shadow what the light
+reaches. The frame's planning (``webgpushadow.map_policy``, ``plan_shadows``, ``map_keys``; no device) decides this:
+
+* A point or spot light has a map where one of those shapes is within its range, the distance at which its contribution falls to 1/255 of a
+  unit of radiance. A shape farther from the light than that blocks no light that reaches a surface. A light with no such shape has no map, and the next light
+  that casts has its place; a light with no range (``attenuation`` constant) is shadowed by all of them.
+* The planes of a spot or cube map, and a directional light's cascades, are fitted to those shapes and not to every shape of the scene, so a skyline
+  far away does not stretch the depth range of a map of the street.
+* A map whose frustum holds none of those shapes is a cleared depth. It is cleared once and is not drawn again while that holds, whatever the light does.
+  A cube of a lamp among figures draws the faces that see a figure and no others.
+* The near and far planes of a spot or cube map are on steps of a quarter of an octave, and a light keeps the planes it had while the shapes stay between them, so that
+  a figure that walks does not change a map it stays within.
+* A map that sees none of the shapes that move (posed figures, water, lines and points, and shapes a vertex stage places) is kept while the shapes that stand
+  still are the ones it was drawn from. A map that sees one is drawn again when any shape in the frame's maps changes.
+* A shape with ``shadowByProxy`` true is in no map of a traced frame: a ``RayProxy`` casts its shadow (:ref:`lod-rays`).
+* A receiver beyond a cube map's far plane, which is fitted to the shapes the map holds, is lit by the light as far as that map is concerned.
+
+In the showcase's hero at 3840 by 2160 from 1920 by 1080 on a Radeon 8060S (19 maps planned, 61 batches of posed figures in them), the frame draws 4 maps in the median in place of 19, the CPU of the
+shadow stages of a frame takes 4.9 ms in place of 7.3, and the GPU's shadow passes 0.11 ms in place of 0.36. The bridge and the garden draw the sun's three cascades of figures in every frame, 0.15 to 0.2 ms of the GPU, and
+their shadow stages take 2.4 to 3.7 ms in place of 4.4 to 5.0. The pictures differ from those of the maps of every caster by no more than two runs of one build differ from each other, except for a figure's shadow on the ground, which the maps now
+resolve in more texels.
+
+A frame in which layer nodes (terrain, vegetation) cast keeps every map of every light that casts, as a frame whose shadows are maps does, since a layer node's casters have no
+boxes to test against a light's range. A frame with ``shadows`` off has no maps and no traced shadows. ``shadowCascades`` and ``shadowsSoft`` apply to the maps and so
+to the shapes in them; the rays have neither. A device with no ray queries draws the maps of every caster (:ref:`vulkan-ray-shadows`).
 
 .. _vulkan-foliage-rays:
 
@@ -331,7 +363,7 @@ Limits:
   lights first. Rain is the exception: a streak is lit by the first 16 lights of the list of the tile it is in, which holds the lights of
   the lit surfaces, the glowing shapes' among them. Traced water walks its tile's list too, so a sheet under hundreds of lights costs
   what its tile's lights cost.
-* Shadow maps are made for the first 4 lights that cast, directional lights first.
+* Shadow maps are made for the first 4 lights that cast, directional lights first; a traced frame skips a light that no shape its maps hold is within reach of (:ref:`vulkan-traced-maps`).
 * The definition's ``maximumLights`` limits the OpenGL passes; this pass does not read it.
 
 .. _vulkan-light-selection:
