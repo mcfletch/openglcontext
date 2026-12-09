@@ -215,7 +215,7 @@ class WebGPUReflections:
         self._resolve = ScreenPass(device, 'ssr_resolve', 'resolve_fragment', (rgba,),
                                    (COLOUR, COLOUR, COLOUR, SAMPLED), BLOCK_BYTES, filter='linear')
         self._apply = ScreenPass(device, 'ssr_apply', 'apply_fragment', (rgba, rgba),
-                                 (COLOUR, COLOUR, COLOUR, COLOUR, COLOUR, DEPTH, COLOUR, COLOUR), BLOCK_BYTES)
+                                 (COLOUR, COLOUR, COLOUR, COLOUR, COLOUR, DEPTH, COLOUR), BLOCK_BYTES)
         #: The rays traced by ray query, made when a frame first asks for them.
         self._rays: Optional[RayReflections] = None
         self._size: Optional[tuple[int, int]] = None
@@ -274,8 +274,7 @@ class WebGPUReflections:
         probe = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
         corrected, specular = self._textures['corrected'], self._textures['specular']
         self._apply.run(frame, (corrected, specular), packed,
-                        (scene, gbuffer.surface, probe, gbuffer.specular_weight, written, depth, gbuffer.normal,
-                         guides.flat), clear=(0.0,) * 4)
+                        (scene, gbuffer.surface, probe, gbuffer.specular_weight, written, depth, gbuffer.normal), clear=(0.0,) * 4)
         self._write = 1 - self._write
         return corrected, specular
 

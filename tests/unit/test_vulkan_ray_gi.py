@@ -240,6 +240,16 @@ def test_the_light_follows_what_moves():
     assert after[0] / after[1] < 0.9 * before[0] / before[1], (before, after)
 
 
+def test_a_frame_drawn_while_the_ray_scene_is_incomplete_is_lit_by_the_light_gathered_before(monkeypatch):
+    with opened(corner()) as context:
+        lit = back_wall(settled(context), FAR).mean()
+        original = webgpuraygi.WebGPURayGI.apply
+        # the pass says the ray scene is incomplete, as it does while a build is pending: `complete` is its ninth argument
+        monkeypatch.setattr(webgpuraygi.WebGPURayGI, 'apply', lambda self, *args, **named: original(self, *args[:8], False, *args[9:], **named))
+        held = [back_wall(drawn_image(context).astype(float), FAR).mean() for _ in range(3)]
+    assert min(held) > 0.8 * lit, (lit, held)
+
+
 def test_switching_it_off_leaves_the_surface_dark():
     with opened(corner()) as context:
         lit = back_wall(settled(context), FAR).mean()

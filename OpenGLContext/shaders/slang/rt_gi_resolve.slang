@@ -11,7 +11,9 @@
 [[vk::binding(0, 1)]] Texture2D<float4> guide;
 [[vk::binding(1, 1)]] Texture2D<float4> traced;
 [[vk::binding(2, 1)]] Texture2D<float4> previous;
-[[vk::binding(3, 1)]] SamplerState linear_sampler;
+// The guide of the frame before, which says whether the surface the frame before shows where a pixel was is the pixel's own.
+[[vk::binding(3, 1)]] Texture2D<float4> previous_guide;
+[[vk::binding(4, 1)]] SamplerState linear_sampler;
 
 #include "_fullscreen.slang"
 
@@ -34,6 +36,18 @@ float3 eye_point(int2 pixel, float distance) {
     float4 near = mul(resolve.inverse_projection, float4(uv * 2.0 - 1.0, 0.0, 1.0));
     float3 on_ray = near.xyz / near.w;
     return on_ray * (distance / max(-on_ray.z, 1e-6));
+}
+
+// Whether the surface the guide of the frame before holds at `uv` (texture coordinates) is at the distance `expected` in front of the eye the frame
+// before, which reprojecting the pixel's point gives, to within a share of it.  A pixel the frame before saw nothing of has no distance there.
+bool same_surface(float2 uv, float expected) {
+    // An orthographic projection has 1 for every w, which says nothing of the distance.
+    if (abs(expected - 1.0) < 1e-5) return true;
+    uint width, height;
+    previous_guide.GetDimensions(width, height);
+    int2 texel = clamp(int2(uv * float2(width, height)), int2(0), int2(int(width), int(height)) - int2(1));
+    float then = previous_guide.Load(int3(texel, 0)).w;
+    return then > 0.0 && abs(then - expected) <= 0.03 * expected + 0.05;
 }
 
 [shader("fragment")]
@@ -75,8 +89,11 @@ float4 resolve_fragment(Screen input) : SV_Target {
         // A pixel of this target is the sample of the first pixel of its 2 x 2 block in this order, which is the second row of the block from the top,
         // so a point is looked for in the frame before half a pixel to the right of, and half a pixel above, where the surface is.
         float2 before_uv = float2(previous_uv.x + 0.5 * resolve.sizes.x, 1.0 - previous_uv.y - 0.5 * resolve.sizes.y);
-        float4 earlier = previous.SampleLevel(linear_sampler, before_uv, 0.0);
-        filtered = filtered.a > 0.5 ? lerp(earlier, filtered, resolve.history.y) : earlier;
+        // A pixel that shows what was out of sight a frame ago has no history: the frame before holds another surface there.
+        if (same_surface(before_uv, before.w)) {
+            float4 earlier = previous.SampleLevel(linear_sampler, before_uv, 0.0);
+            filtered = filtered.a > 0.5 ? lerp(earlier, filtered, resolve.history.y) : earlier;
+        }
     }
     return filtered;
 }

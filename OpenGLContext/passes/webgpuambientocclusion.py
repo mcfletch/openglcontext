@@ -16,7 +16,6 @@ import numpy as np
 from OpenGLContext.passes import webgpuscene
 from OpenGLContext.passes.ambientocclusion import DEFAULT_RADIUS, FALLOFF
 from OpenGLContext.passes.webgpugbuffer import GBufferTextures
-from OpenGLContext.passes.webgpurayfilter import guide_of
 from OpenGLContext.passes.webgpurayocclusion import RayOcclusion, TracedOcclusion
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, ScreenPass
 from OpenGLContext.render.device import Device, Frame, Texture, TextureFormat, TextureUsage
@@ -51,7 +50,7 @@ class WebGPUAmbientOcclusion:
             device, 'gtao', 'search_fragment', (TextureFormat.RGBA8_UNORM,), (DEPTH, COLOUR, COLOUR), BLOCK_BYTES)
         self._correct = ScreenPass(
             device, 'ao_apply', 'apply_fragment', (TextureFormat.RGBA16_FLOAT,),
-            (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), BLOCK_BYTES)
+            (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), BLOCK_BYTES)
         #: The rays traced by ray query, made when a frame first asks for them.
         self._rays: Optional[RayOcclusion] = None
         self._size: Optional[tuple[int, int]] = None
@@ -102,11 +101,10 @@ class WebGPUAmbientOcclusion:
         """
         occlusion = self.search(frame, depth, gbuffer, projection, radius, number, traced)
         _occlusion, corrected = self._fit(gbuffer.size)
-        guides = guide_of(self._device, gbuffer).run(frame, depth, gbuffer, projection)
         self._correct.run(
             frame, (corrected,), block(projection, gbuffer.size, (occlusion.width, occlusion.height), radius, intensity, number),
             (scene, depth, gbuffer.normal, gbuffer.surface, ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse,
-             ambient_specular if ambient_specular is not None else gbuffer.ambient_specular, occlusion, guides.flat))
+             ambient_specular if ambient_specular is not None else gbuffer.ambient_specular, occlusion))
         return corrected
 
     def release(self) -> None:
