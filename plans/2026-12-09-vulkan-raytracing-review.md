@@ -13,8 +13,8 @@ Each finding carries a `- Resolution:` line whose first word is its status: `ope
 |---|---|
 | open | 55 |
 | in-progress | 3 |
-| fixed | 24 |
-| deferred | 21 |
+| fixed | 25 |
+| deferred | 20 |
 | not-reproduced | 1 |
 | declined | 0 |
 | total | 104 |
@@ -558,7 +558,7 @@ V-69. Cut-out depth prepass runs the whole shade. Efficiency, unverified.
 - Effort: 2 hours, plus a SPIR-V size comparison.
 
 V-70. Shadows paid twice. Efficiency and quality.
-- Resolution: deferred, a lit pass with the shadow maps left out took the same time (plans/VULKAN-GPU-TIME.md)
+- Resolution: fixed 1e1badf1 (branch vk-shadows): the maps of a traced frame hold the casters rays do not meet, fitted to those, and a light has one where such a caster is within its range; a map that holds none is cleared once; the lit pass still takes the darker of the two for a light that has a map. The cube's far plane fitted to those casters is ccf62632; the skyline's walls, cast by their proxy, are left out by 9b435028
 - Evidence: `_lit_shadows.slang:191-195`: with ray shadows on, a light that also has a map takes `min(traced, mapped)`, paying for both and bringing map acne into traced shadows.
 - Fix: skip the maps for lights with a ray; keep maps only for skinned figures until V-83 lands.
 - Effort: half a day.

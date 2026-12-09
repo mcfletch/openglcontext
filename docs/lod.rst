@@ -434,10 +434,13 @@ In the ray scene
 
 A frame that traces shadows, reflections, occlusion or bounce light places the shapes it draws in its ray scene, so a node that draws
 different levels from different cameras changes the ray scene as it does, and a level that enters it is placed after its acceleration
-structure is built. Two things hold a ray scene still while the levels change:
+structure is built. Three things hold a ray scene still while the levels change:
 
 - ``Shape.visibleToRays`` false leaves a shape out of the ray scene (an OGLC extension, true by default). A pass without ray queries
   ignores it. A shape that casts shadows (``castShadow``) and is not visible to rays is drawn into the shadow maps, as a skinned mesh is.
+- ``Shape.shadowByProxy`` true (an OGLC extension, false by default) says that a ``RayProxy`` casts the shape's shadow where the frame traces its
+  shadows, so the shape is left out of that frame's shadow maps. A frame whose shadows are maps draws it into them as it draws any shape that
+  casts. ``CellLevels.nodes(in_rays=False)`` sets it with ``visibleToRays`` false.
 - ``OpenGLContext.scenegraph.rayproxy.RayProxy`` is a group whose shapes are in the ray scene and not in the frame, the shadow maps or the
   bounds of the scene. A pass without ray queries draws nothing of it. Its shapes keep their materials, so a ray that hits one
   shades it and a shape that casts casts for traced shadows.

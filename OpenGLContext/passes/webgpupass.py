@@ -531,6 +531,8 @@ class _Draw:
     shadow_only = False
     #: Whether the draw's shape is in the ray scene (``Shape.visibleToRays``).
     rays = True
+    #: Whether a ``RayProxy`` casts the draw's shadow where shadows are traced (``Shape.shadowByProxy``): the shape is then in no map of such a frame.
+    proxied = False
     #: For a run of the static store: whether its shapes are alpha-masked, which keeps them out of a depth pass.
     cutout = False
     #: Whether the draw reads its maps from the table of textures (:class:`~OpenGLContext.passes.webgpumaptable.MapTable`).
@@ -878,6 +880,8 @@ class _Static:
         self.shadow_only = False
         #: Whether the shape is in the ray scene (``Shape.visibleToRays``).
         self.rays = True
+        #: Whether a ``RayProxy`` casts the shape's shadow where shadows are traced (``Shape.shadowByProxy``): it is then in no map of such a frame.
+        self.proxied = False
         #: The geometry, where it is water: its ``waveStyle`` and ``wave_time`` move it in the vertex stage.
         self.wave: Any = None
         #: The vector that draws the shape as an octahedral impostor's card (``webgpustate.card_row``), None for a shape that is not one.
@@ -2138,7 +2142,7 @@ class WebGPUPass:
         pending = planned.shadow_pending
         if pending is None:
             return
-        lit_by, made_of, plan, block, blocks, keys, maps, cubes = pending
+        lit_by, made_of, made, plan, block, blocks, keys, maps, cubes = pending
         memory = self._shadow_memory
         memory.shadowed()
         mapped = len(plan.layers)
@@ -2147,7 +2151,7 @@ class WebGPUPass:
         if plan.faces:
             memory.commit('cubes', cubes, keys[mapped:])
         memory.last = webgpushadow.KeptShadows(lit_by, made_of, plan, block, blocks, keys)
-        memory.casters = keys[0][0]
+        memory.casters = made
 
     @staticmethod
     def part_rect(plan: '_Planned', target: Texture) -> Optional[tuple[int, int, int, int]]:
@@ -3376,7 +3380,8 @@ class WebGPUPass:
         if self._traced:
             # Surfaces trace the casters rays meet, and read maps of the rest; no layer node's draw samples a map.  The shapes the
             # static store holds are triangles where their arrays put them, which rays meet unless they say they are not in the ray scene.
-            planned.map_casters = [draw for draw in planned.loose_casters if not _rays_meet(draw)] + [draw for draw in planned.stored_casters if not draw.rays]
+            planned.map_casters = ([draw for draw in planned.loose_casters if not _rays_meet(draw) and not draw.proxied]
+                                   + [draw for draw in planned.stored_casters if not draw.rays and not draw.proxied])
             planned.map_crowd_casters = [batch for batch in planned.crowd_casters if batch.skin is not None]
         casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
         if not casting or not (planned.map_casters or planned.node_casters or planned.map_crowd_casters):
@@ -3397,7 +3402,7 @@ class WebGPUPass:
             planned.layer_kept = [True] * len(keys)
             planned.layer_draws = [[] for _ in keys]
             planned.layer_blocks = list(kept.layer_blocks)
-            planned.shadow_pending = (lit_by, made_of, plan, kept.block, kept.layer_blocks, keys, *self.shadow_textures(plan))
+            planned.shadow_pending = (lit_by, made_of, memory.casters, plan, kept.block, kept.layer_blocks, keys, *self.shadow_textures(plan))
             return
         made = memory.casters if unchanged and memory.casters is not None else webgpushadow.CasterSet(made_of)
         boxes: list[list[np.ndarray]] = []
@@ -3408,14 +3413,22 @@ class WebGPUPass:
                 boxes.append(webgpuscene.world_corners_of([(each.local(), each.worlds) for each in planned.map_crowd_casters]))
             return boxes[0]
 
+        policy = webgpushadow.map_policy(traced=self._traced, node_casters=bool(planned.node_casters))
         if made.arrays is webgpushadow._UNSET:
-            known = planned.stored_by_shape
-            loose = [each for each in walked.shapes if each[0] not in planned.crowd_shapes and each[0] not in known]
-            made.arrays = webgpushadow.join_arrays(
-                self.stored_caster_arrays(planned),
-                webgpushadow.caster_arrays(webgpushadow.caster_records([*loose, *planned.layer_casters], _TextMode(context)), crowd_boxes()))
+            if policy.reach_only:
+                # The maps hold these casters and no others, so they are what the maps are fitted to and what a light's reach is tested against.
+                if made.drawn is webgpushadow._UNSET:
+                    made.drawn = self.shadow_casting(planned, crowd_boxes())
+                made.arrays = webgpushadow.box_arrays([made.drawn[2], *(columns.boxes for columns in made.drawn[1])])
+            else:
+                known = planned.stored_by_shape
+                loose = [each for each in walked.shapes if each[0] not in planned.crowd_shapes and each[0] not in known]
+                made.arrays = webgpushadow.join_arrays(
+                    self.stored_caster_arrays(planned),
+                    webgpushadow.caster_arrays(webgpushadow.caster_records([*loose, *planned.layer_casters], _TextMode(context)), crowd_boxes()))
         plan = webgpushadow.plan_shadows(
-            lamps, (), model_view, projection, arrays=made.arrays,
+            lamps, (), model_view, projection, arrays=made.arrays, needed=made.arrays[1] if policy.reach_only and made.arrays is not None else None,
+            previous=None if kept is None else kept.plan,
             resolution=resolution, cascades=settings[1], soft=soft, distance=distance,
             view_planes=lambda: frustum.Frustum.fromViewingMatrix(np.dot(model_view, projection).astype('f'), normalize=1).planes)
         if not plan.layers and not plan.faces:
@@ -3425,13 +3438,16 @@ class WebGPUPass:
         planned.shadow_block = webgpushadow.pack_shadows(plan, model_view)
         maps, cubes = self.shadow_textures(plan)
         size = self._part_size
-        keys = [(made, np.asarray(layer.view, dtype=np.float64).tobytes(), np.asarray(layer.projection, dtype=np.float64).tobytes(), size,
-                 faces, plan.cube_resolution if faces else plan.resolution)
-                for faces, layers in ((False, plan.layers), (True, plan.faces)) for layer in layers]
+        steady = moving = None
+        if policy.reach_only:
+            # The first set of columns is the casters that are one draw each of a mesh at a place; the others, and the lines and points, are what moves.
+            steady, others, streams = made.drawn[1][0], made.drawn[1][1], made.drawn[2]
+            moving = np.concatenate([others.boxes, streams])
+        keys = webgpushadow.map_keys(plan, made, size, steady, moving)
         mapped = len(plan.layers)
         planned.layer_kept = memory.kept('maps', maps, keys[:mapped]) + memory.kept('cubes', cubes, keys[mapped:])
         self.shadow_layer_draws(planned, plan, crowd_boxes, made)
-        planned.shadow_pending = (lit_by, made_of, plan, planned.shadow_block, planned.layer_blocks, keys, maps, cubes)
+        planned.shadow_pending = (lit_by, made_of, made, plan, planned.shadow_block, planned.layer_blocks, keys, maps, cubes)
 
     def stored_token(self, plan: '_Planned', name: str, wanted: Callable[[Any], Any]) -> tuple[int, ...]:
         """The identities of the entries of ``plan`` that ``wanted`` is true of: kept with the walk the entries were found by while it answers frames, else made."""
@@ -3493,7 +3509,7 @@ class WebGPUPass:
     def shadow_casters(self, planned: '_Planned') -> webgpushadow.MapInputs:
         """What the frame's shadows are cast from: each caster's mesh, world and pose, the crowds, and each layer node's own key."""
         objects: list[Any] = []
-        values: list[Any] = [shapestate.generation(), self.instancing_enabled(), self.instance_minimum()]
+        values: list[Any] = [shapestate.generation(), self.instancing_enabled(), self.instance_minimum(), self._traced]
         dynamic = False
         for draw in planned.map_casters:
             objects += (draw.mesh, draw.world)
@@ -3526,8 +3542,9 @@ class WebGPUPass:
     def shadow_layer_draws(self, planned: '_Planned', plan: webgpushadow.ShadowPlan, crowd_boxes: Callable[[], list[np.ndarray]],
                            made: webgpushadow.CasterSet) -> None:
         """The draws of each of the plan's maps that is to be drawn, and the block each map's draws read."""
-        kept = planned.layer_kept
         maps = self.shadow_layer_list(plan)
+        # A map that holds no caster has no draws: it is the clear of its depth.
+        kept = [holds or layer.empty for holds, (_faces, layer, _clip) in zip(planned.layer_kept, maps, strict=True)]
         for faces, _layer, clip in maps:
             planned.layer_blocks.append(webgpuscene.pack_layer_frame(clip, plan.cube_resolution if faces else plan.resolution))
         planned.layer_draws = [[] for _ in maps]
@@ -4263,6 +4280,7 @@ class WebGPUPass:
             made = _Draw(static.mesh, b'', static.resources, static.cull, webgpuscene.turned_front_face(static.front_face, turned),
                          False, 0.0, kind='mesh', mapping=static.mapping, extras=static.extras)
             made.world, made.caster, made.stored_caster, made.rays = entry.world, True, True, static.rays
+            made.proxied = static.proxied
             entry.caster = made
         return cast(_Draw, entry.caster)
 
@@ -4476,6 +4494,7 @@ class WebGPUPass:
         made.model_view = model_view
         made.shadow_only = static.shadow_only
         made.rays = static.rays
+        made.proxied = static.proxied
         made.skin = static.skin
         made.clipped = planes is not None and len(planes) > 0
         made.mirror = mirror > 0
@@ -5277,7 +5296,7 @@ class WebGPUPass:
         made.volume = self.volume_of(shape)
         made.bounded = made.volume is not None
         state = shapestate.state_of(shape)
-        made.casts, made.shadow_only, made.rays = state.casts, state.shadow_only, state.rays
+        made.casts, made.shadow_only, made.rays, made.proxied = state.casts, state.shadow_only, state.rays, state.proxied
         self._last_statics[shape] = made
         holder = webgpuwatch.StaticHolder(shape, made, _STATIC_KEY, self._changes, cache)
         shapestate.watch(holder, shape)

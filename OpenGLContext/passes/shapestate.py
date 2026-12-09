@@ -427,12 +427,13 @@ class ShapeState:
     transmits light, which the transmission pass draws, and ``scatters``
     whether it scatters light beneath its surface, and ``casts`` whether the
     shape is drawn into the shadow maps, ``shadow_only`` whether it is in them
-    and out of the frame (``Shape.shadowOnly``), and ``rays`` whether it is in a
-    ray scene (``Shape.visibleToRays``). ``look`` is what its appearance
+    and out of the frame (``Shape.shadowOnly``), ``rays`` whether it is in a
+    ray scene (``Shape.visibleToRays``) and ``proxied`` whether a ``RayProxy`` casts its
+    traced shadow (``Shape.shadowByProxy``). ``look`` is what its appearance
     answers for every shape that holds it (:class:`Look`).
     """
 
-    __slots__ = ('batch', 'by_view', 'casts', 'drawing', 'environment', 'look', 'origin', 'probes', 'rays', 'scatters',
+    __slots__ = ('batch', 'by_view', 'casts', 'drawing', 'environment', 'look', 'origin', 'probes', 'proxied', 'rays', 'scatters',
                  'shadow_only', 'sort_fixed', 'transmissive')
 
     def __init__(self, shape: Any) -> None:
@@ -458,6 +459,7 @@ class ShapeState:
         self.casts = _casts(shape)
         self.shadow_only = bool(getattr(shape, 'shadowOnly', False))
         self.rays = bool(getattr(shape, 'visibleToRays', True))
+        self.proxied = bool(getattr(shape, 'shadowByProxy', False))
 
     def batched(self, kind: Hashable, shape: Any, compute: Callable[[Any], tuple[Any, bool]]) -> tuple[Any, bool]:
         """The ``(key, instanceable)`` ``compute`` answers for ``shape``, kept under ``kind``

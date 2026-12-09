@@ -229,6 +229,11 @@ climbing for the next 600 frames, and no more than two, since a WebGPU device do
 or waving caster, and a layer node that does not say what its draws are made from (``NodeDrawer.shadow_key``), are drawn
 in every frame. ``WebGPUPass.shadow_passes_drawn`` is the number of depth passes the last frame encoded.
 
+A Vulkan frame whose shadows are traced (``rayTracedShadows``, :ref:`vulkan-ray-shadows`) draws maps for the shapes rays do not meet and for no others,
+and keeps them by a narrower key: a point or spot light has maps where one of those shapes is within its range, a map whose frustum holds none is a cleared
+depth that is drawn once, and a map that sees none of the shapes that move is kept while the ones that stand still do not change
+(:ref:`vulkan-traced-maps`).
+
 With :doc:`several views <multiview>` in one window, the slices are fitted to
 the active view's camera, and every view reads the same maps. Where the active
 view shows nothing that casts a shadow, they are fitted to the first view that

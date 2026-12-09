@@ -76,6 +76,13 @@ class Shape(basenodes.Shape):
     # without ray queries ignores it. OGLC extension, not X3D's.
     visibleToRays = field.newField('visibleToRays', 'SFBool', 1, True)
 
+    # Whether a ``RayProxy`` casts the shape's shadow where the frame traces its
+    # shadows, so that the shape is left out of the shadow maps of such a frame.
+    # A frame whose shadows are maps draws it into them as any shape that casts.
+    # Set it with ``visibleToRays`` clear, for a shape drawn at a level of detail
+    # that a proxy stands for. OGLC extension, not X3D's.
+    shadowByProxy = field.newField('shadowByProxy', 'SFBool', 1, False)
+
     # Whether the shape is solid to physics. A shape that is drawn and walked
     # through -- the cards of grass and weeds, a banner -- leaves a scene's
     # collision mesh without it. OGLC extension, not X3D's.

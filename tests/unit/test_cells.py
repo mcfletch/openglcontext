@@ -124,6 +124,12 @@ def test_the_shapes_of_the_chains_can_be_taken_out_of_the_ray_scene():
     assert all(shape.visibleToRays is True for node in gathered().nodes(shape_of, (60.0, 120.0)) for level in node.level for shape in level.children)
 
 
+def test_the_shapes_taken_out_of_the_ray_scene_leave_their_traced_shadow_to_the_proxy():
+    nodes = gathered().nodes(shape_of, (60.0, 120.0), in_rays=False)
+    assert all(shape.shadowByProxy is True for node in nodes for level in node.level for shape in level.children)
+    assert all(shape.shadowByProxy is False for node in gathered().nodes(shape_of, (60.0, 120.0)) for level in node.level for shape in level.children)
+
+
 def test_a_proxy_holds_one_shape_of_each_key_of_the_coarsest_level_across_all_cells():
     proxy = gathered().ray_proxy(shape_of)
     assert isinstance(proxy, rayproxy.RayProxy)
