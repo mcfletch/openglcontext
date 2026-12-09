@@ -22,6 +22,71 @@ struct Taa_std140_0
 
 @binding(3) @group(1) var history_sampler_0 : sampler;
 
+fn isnan_0( x_0 : f32) -> bool
+{
+    var _S1 : u32 = (bitcast<u32>((x_0)));
+    var _S2 : u32 = (_S1 & (u32(8388607)));
+    var _S3 : bool;
+    if(((((_S1 >> (u32(23)))) & (u32(255)))) == u32(255))
+    {
+        _S3 = _S2 != u32(0);
+    }
+    else
+    {
+        _S3 = false;
+    }
+    return _S3;
+}
+
+fn isinf_0( x_1 : f32) -> bool
+{
+    var _S4 : u32 = (bitcast<u32>((x_1)));
+    var _S5 : u32 = (_S4 & (u32(8388607)));
+    var _S6 : bool;
+    if(((((_S4 >> (u32(23)))) & (u32(255)))) == u32(255))
+    {
+        _S6 = _S5 == u32(0);
+    }
+    else
+    {
+        _S6 = false;
+    }
+    return _S6;
+}
+
+fn isfinite_0( x_2 : f32) -> bool
+{
+    var _S7 : bool;
+    if(isinf_0(x_2))
+    {
+        _S7 = true;
+    }
+    else
+    {
+        _S7 = isnan_0(x_2);
+    }
+    return !_S7;
+}
+
+fn isfinite_1( x_3 : vec3<f32>) -> vec3<bool>
+{
+    var result_0 : vec3<bool>;
+    var i_0 : i32 = i32(0);
+    for(;;)
+    {
+        if(i_0 < i32(3))
+        {
+        }
+        else
+        {
+            break;
+        }
+        result_0[i_0] = isfinite_0(x_3[i_0]);
+        i_0 = i_0 + i32(1);
+    }
+    return result_0;
+}
+
 struct Screen_0
 {
     @builtin(position) clip_1 : vec4<f32>,
@@ -31,13 +96,13 @@ struct Screen_0
 @vertex
 fn resolve_vertex(@builtin(vertex_index) index_0 : u32) -> Screen_0
 {
-    var _S1 : f32 = f32((((index_0 << (u32(1)))) & (u32(2))));
-    var _S2 : f32 = f32((index_0 & (u32(2))));
-    var p_0 : vec2<f32> = vec2<f32>(_S1, _S2);
-    var result_0 : Screen_0;
-    result_0.uv_0 = vec2<f32>(_S1, 1.0f - _S2);
-    result_0.clip_1 = vec4<f32>(p_0 * vec2<f32>(2.0f) - vec2<f32>(1.0f), 0.0f, 1.0f);
-    return result_0;
+    var _S8 : f32 = f32((((index_0 << (u32(1)))) & (u32(2))));
+    var _S9 : f32 = f32((index_0 & (u32(2))));
+    var p_0 : vec2<f32> = vec2<f32>(_S8, _S9);
+    var result_1 : Screen_0;
+    result_1.uv_0 = vec2<f32>(_S8, 1.0f - _S9);
+    result_1.clip_1 = vec4<f32>(p_0 * vec2<f32>(2.0f) - vec2<f32>(1.0f), 0.0f, 1.0f);
+    return result_1;
 }
 
 fn jitter_pixels_0() -> vec2<f32>
@@ -45,15 +110,21 @@ fn jitter_pixels_0() -> vec2<f32>
     return vec2<f32>(taa_0.jitter_0.x, - taa_0.jitter_0.y) * vec2<f32>(0.5f) / taa_0.texel_0.zw;
 }
 
-fn scene_colour_0( pixel_0 : vec2<i32>,  last_0 : vec2<i32>) -> vec3<f32>
+fn finite_colour_0( c_0 : vec3<f32>) -> vec3<f32>
 {
-    var _S3 : vec3<i32> = vec3<i32>(clamp(pixel_0, vec2<i32>(i32(0)), last_0), i32(0));
-    return (textureLoad((scene_0), ((_S3)).xy, ((_S3)).z)).xyz;
+    var _S10 : vec3<f32> = vec3<f32>(0.0f);
+    return select(_S10, clamp(c_0, _S10, vec3<f32>(65000.0f)), isfinite_1(c_0));
 }
 
-fn compress_0( c_0 : vec3<f32>) -> vec3<f32>
+fn scene_colour_0( pixel_0 : vec2<i32>,  last_0 : vec2<i32>) -> vec3<f32>
 {
-    return c_0 / vec3<f32>((1.0f + dot(c_0, vec3<f32>(0.25f, 0.5f, 0.25f))));
+    var _S11 : vec3<i32> = vec3<i32>(clamp(pixel_0, vec2<i32>(i32(0)), last_0), i32(0));
+    return finite_colour_0((textureLoad((scene_0), ((_S11)).xy, ((_S11)).z)).xyz);
+}
+
+fn compress_0( c_1 : vec3<f32>) -> vec3<f32>
+{
+    return c_1 / vec3<f32>((1.0f + dot(c_1, vec3<f32>(0.25f, 0.5f, 0.25f))));
 }
 
 struct Gathered_0
@@ -64,10 +135,10 @@ struct Gathered_0
 
 fn gather_0( base_0 : vec2<i32>,  at_0 : vec2<f32>,  last_1 : vec2<i32>) -> Gathered_0
 {
-    var x_0 : i32;
+    var x_4 : i32;
     var colours_0 : array<vec3<f32>, i32(16)>;
     var distances_0 : array<f32, i32(16)>;
-    var _S4 : vec2<f32> = jitter_pixels_0();
+    var _S12 : vec2<f32> = jitter_pixels_0();
     var nearest_distance_0 : f32 = 1.0e+09f;
     var y_0 : i32 = i32(0);
     for(;;)
@@ -79,51 +150,51 @@ fn gather_0( base_0 : vec2<i32>,  at_0 : vec2<f32>,  last_1 : vec2<i32>) -> Gath
         {
             break;
         }
-        x_0 = i32(0);
+        x_4 = i32(0);
         for(;;)
         {
-            if(x_0 < i32(4))
+            if(x_4 < i32(4))
             {
             }
             else
             {
                 break;
             }
-            var pixel_1 : vec2<i32> = base_0 + vec2<i32>(x_0 - i32(1), y_0 - i32(1));
-            var d_0 : vec2<f32> = vec2<f32>(pixel_1) + vec2<f32>(0.5f) - _S4 - at_0;
-            var _S5 : i32 = y_0 * i32(4) + x_0;
-            colours_0[_S5] = compress_0(scene_colour_0(pixel_1, last_1));
-            var _S6 : f32 = dot(d_0, d_0);
-            distances_0[_S5] = _S6;
-            var _S7 : f32 = min(nearest_distance_0, _S6);
-            var _S8 : i32 = x_0 + i32(1);
-            nearest_distance_0 = _S7;
-            x_0 = _S8;
+            var pixel_1 : vec2<i32> = base_0 + vec2<i32>(x_4 - i32(1), y_0 - i32(1));
+            var d_0 : vec2<f32> = vec2<f32>(pixel_1) + vec2<f32>(0.5f) - _S12 - at_0;
+            var _S13 : i32 = y_0 * i32(4) + x_4;
+            colours_0[_S13] = compress_0(scene_colour_0(pixel_1, last_1));
+            var _S14 : f32 = dot(d_0, d_0);
+            distances_0[_S13] = _S14;
+            var _S15 : f32 = min(nearest_distance_0, _S14);
+            var _S16 : i32 = x_4 + i32(1);
+            nearest_distance_0 = _S15;
+            x_4 = _S16;
         }
         y_0 = y_0 + i32(1);
     }
     var sum_0 : vec3<f32> = vec3<f32>(0.0f);
     var relative_0 : f32 = 0.0f;
     var total_1 : f32 = 0.0f;
-    x_0 = i32(0);
+    x_4 = i32(0);
     for(;;)
     {
-        if(x_0 < i32(16))
+        if(x_4 < i32(16))
         {
         }
         else
         {
             break;
         }
-        var w_0 : f32 = exp(- (distances_0[x_0] - nearest_distance_0) * taa_0.clip_0.y);
-        var _S9 : vec3<f32> = sum_0 + colours_0[x_0] * vec3<f32>(w_0);
-        var _S10 : f32 = relative_0 + w_0;
-        var _S11 : f32 = total_1 + exp(- distances_0[x_0] * taa_0.clip_0.y);
-        var _S12 : i32 = x_0 + i32(1);
-        sum_0 = _S9;
-        relative_0 = _S10;
-        total_1 = _S11;
-        x_0 = _S12;
+        var w_0 : f32 = exp(- (distances_0[x_4] - nearest_distance_0) * taa_0.clip_0.y);
+        var _S17 : vec3<f32> = sum_0 + colours_0[x_4] * vec3<f32>(w_0);
+        var _S18 : f32 = relative_0 + w_0;
+        var _S19 : f32 = total_1 + exp(- distances_0[x_4] * taa_0.clip_0.y);
+        var _S20 : i32 = x_4 + i32(1);
+        sum_0 = _S17;
+        relative_0 = _S18;
+        total_1 = _S19;
+        x_4 = _S20;
     }
     var gathered_0 : Gathered_0;
     gathered_0.colour_0 = sum_0 / vec3<f32>(relative_0);
@@ -131,59 +202,75 @@ fn gather_0( base_0 : vec2<i32>,  at_0 : vec2<f32>,  last_1 : vec2<i32>) -> Gath
     return gathered_0;
 }
 
-fn to_ycocg_0( c_1 : vec3<f32>) -> vec3<f32>
+fn to_ycocg_0( c_2 : vec3<f32>) -> vec3<f32>
 {
-    return vec3<f32>(dot(c_1, vec3<f32>(0.25f, 0.5f, 0.25f)), dot(c_1, vec3<f32>(0.5f, 0.0f, -0.5f)), dot(c_1, vec3<f32>(-0.25f, 0.5f, -0.25f)));
+    return vec3<f32>(dot(c_2, vec3<f32>(0.25f, 0.5f, 0.25f)), dot(c_2, vec3<f32>(0.5f, 0.0f, -0.5f)), dot(c_2, vec3<f32>(-0.25f, 0.5f, -0.25f)));
 }
 
-fn from_ycocg_0( c_2 : vec3<f32>) -> vec3<f32>
+fn from_ycocg_0( c_3 : vec3<f32>) -> vec3<f32>
 {
-    var _S13 : f32 = c_2.x;
-    var _S14 : f32 = c_2.y;
-    var _S15 : f32 = c_2.z;
-    return vec3<f32>(_S13 + _S14 - _S15, _S13 + _S15, _S13 - _S14 - _S15);
+    var _S21 : f32 = c_3.x;
+    var _S22 : f32 = c_3.y;
+    var _S23 : f32 = c_3.z;
+    return vec3<f32>(_S21 + _S22 - _S23, _S21 + _S23, _S21 - _S22 - _S23);
 }
 
-fn expand_0( c_3 : vec3<f32>) -> vec3<f32>
+fn expand_0( c_4 : vec3<f32>) -> vec3<f32>
 {
-    return c_3 / vec3<f32>(max(1.0f - dot(c_3, vec3<f32>(0.25f, 0.5f, 0.25f)), 0.00009999999747379f));
+    return c_4 / vec3<f32>(max(1.0f - dot(c_4, vec3<f32>(0.25f, 0.5f, 0.25f)), 0.00009999999747379f));
+}
+
+fn finite_colour_1( c_5 : vec4<f32>) -> vec4<f32>
+{
+    var _S24 : vec3<f32> = finite_colour_0(c_5.xyz);
+    var _S25 : f32 = c_5.w;
+    var _S26 : f32;
+    if(isfinite_0(_S25))
+    {
+        _S26 = _S25;
+    }
+    else
+    {
+        _S26 = 0.0f;
+    }
+    return vec4<f32>(_S24, _S26);
 }
 
 fn history_sample_0( u_0 : f32,  v_0 : f32) -> vec4<f32>
 {
-    return (textureSampleLevel((history_0), (history_sampler_0), (vec2<f32>(u_0, v_0)), (0.0f)));
+    return finite_colour_1((textureSampleLevel((history_0), (history_sampler_0), (vec2<f32>(u_0, v_0)), (0.0f))));
 }
 
 fn history_at_0( uvp_0 : vec2<f32>) -> vec4<f32>
 {
-    var _S16 : vec2<f32> = vec2<f32>(1.0f);
-    var size_0 : vec2<f32> = _S16 / taa_0.texel_0.xy;
+    var _S27 : vec2<f32> = vec2<f32>(1.0f);
+    var size_0 : vec2<f32> = _S27 / taa_0.texel_0.xy;
     var position_0 : vec2<f32> = uvp_0 * size_0;
-    var _S17 : vec2<f32> = vec2<f32>(0.5f);
-    var centre_0 : vec2<f32> = floor(position_0 - _S17) + _S17;
+    var _S28 : vec2<f32> = vec2<f32>(0.5f);
+    var centre_0 : vec2<f32> = floor(position_0 - _S28) + _S28;
     var f_0 : vec2<f32> = position_0 - centre_0;
-    var _S18 : vec2<f32> = _S17 * f_0;
-    var _S19 : vec2<f32> = vec2<f32>(-0.5f);
-    var w0_0 : vec2<f32> = f_0 * (_S19 + f_0 * (_S16 - _S18));
-    var _S20 : vec2<f32> = f_0 * f_0;
-    var _S21 : vec2<f32> = vec2<f32>(1.5f) * f_0;
-    var _S22 : vec2<f32> = vec2<f32>(2.0f);
-    var w2_0 : vec2<f32> = f_0 * (_S17 + f_0 * (_S22 - _S21));
-    var w3_0 : vec2<f32> = _S20 * (_S19 + _S18);
-    var w12_0 : vec2<f32> = _S16 + _S20 * (vec2<f32>(-2.5f) + _S21) + w2_0;
+    var _S29 : vec2<f32> = _S28 * f_0;
+    var _S30 : vec2<f32> = vec2<f32>(-0.5f);
+    var w0_0 : vec2<f32> = f_0 * (_S30 + f_0 * (_S27 - _S29));
+    var _S31 : vec2<f32> = f_0 * f_0;
+    var _S32 : vec2<f32> = vec2<f32>(1.5f) * f_0;
+    var _S33 : vec2<f32> = vec2<f32>(2.0f);
+    var w2_0 : vec2<f32> = f_0 * (_S28 + f_0 * (_S33 - _S32));
+    var w3_0 : vec2<f32> = _S31 * (_S30 + _S29);
+    var w12_0 : vec2<f32> = _S27 + _S31 * (vec2<f32>(-2.5f) + _S32) + w2_0;
     var t12_0 : vec2<f32> = (centre_0 + w2_0 / w12_0) / size_0;
-    var t0_0 : vec2<f32> = (centre_0 - _S16) / size_0;
-    var t3_0 : vec2<f32> = (centre_0 + _S22) / size_0;
-    var _S23 : f32 = w12_0.x;
-    var a_0 : f32 = _S23 * w0_0.y;
-    var _S24 : f32 = w12_0.y;
-    var b_0 : f32 = w0_0.x * _S24;
-    var c_4 : f32 = _S23 * _S24;
-    var d_1 : f32 = w3_0.x * _S24;
-    var e_0 : f32 = _S23 * w3_0.y;
-    var _S25 : f32 = t12_0.x;
-    var _S26 : f32 = t12_0.y;
-    return max((history_sample_0(_S25, t0_0.y) * vec4<f32>(a_0) + history_sample_0(t0_0.x, _S26) * vec4<f32>(b_0) + history_sample_0(_S25, _S26) * vec4<f32>(c_4) + history_sample_0(t3_0.x, _S26) * vec4<f32>(d_1) + history_sample_0(_S25, t3_0.y) * vec4<f32>(e_0)) / vec4<f32>((a_0 + b_0 + c_4 + d_1 + e_0)), vec4<f32>(0.0f));
+    var t0_0 : vec2<f32> = (centre_0 - _S27) / size_0;
+    var t3_0 : vec2<f32> = (centre_0 + _S33) / size_0;
+    var _S34 : f32 = w12_0.x;
+    var a_0 : f32 = _S34 * w0_0.y;
+    var _S35 : f32 = w12_0.y;
+    var b_0 : f32 = w0_0.x * _S35;
+    var c_6 : f32 = _S34 * _S35;
+    var d_1 : f32 = w3_0.x * _S35;
+    var e_0 : f32 = _S34 * w3_0.y;
+    var _S36 : f32 = t12_0.x;
+    var _S37 : f32 = t12_0.y;
+    return max((history_sample_0(_S36, t0_0.y) * vec4<f32>(a_0) + history_sample_0(t0_0.x, _S37) * vec4<f32>(b_0) + history_sample_0(_S36, _S37) * vec4<f32>(c_6) + history_sample_0(t3_0.x, _S37) * vec4<f32>(d_1) + history_sample_0(_S36, t3_0.y) * vec4<f32>(e_0)) / vec4<f32>((a_0 + b_0 + c_6 + d_1 + e_0)), vec4<f32>(0.0f));
 }
 
 struct pixelOutput_0
@@ -197,20 +284,20 @@ struct pixelInput_0
 };
 
 @fragment
-fn resolve_fragment( _S27 : pixelInput_0, @builtin(position) clip_2 : vec4<f32>) -> pixelOutput_0
+fn resolve_fragment( _S38 : pixelInput_0, @builtin(position) clip_2 : vec4<f32>) -> pixelOutput_0
 {
     var nearest_0 : f32;
-    var _S28 : vec2<i32> = vec2<i32>(floor(clip_2.xy));
+    var _S39 : vec2<i32> = vec2<i32>(floor(clip_2.xy));
     var width_0 : u32;
     var height_0 : u32;
     {var dim = textureDimensions((scene_0));((width_0)) = dim.x;((height_0)) = dim.y;};
     var scene_size_0 : vec2<i32> = vec2<i32>(i32(width_0), i32(height_0));
     var last_2 : vec2<i32> = scene_size_0 - vec2<i32>(i32(1));
-    var _S29 : vec2<f32> = vec2<f32>(0.5f);
-    var uv_out_0 : vec2<f32> = (vec2<f32>(_S28) + _S29) * taa_0.texel_0.xy;
+    var _S40 : vec2<f32> = vec2<f32>(0.5f);
+    var uv_out_0 : vec2<f32> = (vec2<f32>(_S39) + _S40) * taa_0.texel_0.xy;
     var at_1 : vec2<f32> = uv_out_0 * vec2<f32>(scene_size_0);
-    var _S30 : vec2<i32> = vec2<i32>(i32(0));
-    var centre_1 : vec2<i32> = clamp(vec2<i32>(floor(at_1)), _S30, last_2);
+    var _S41 : vec2<i32> = vec2<i32>(i32(0));
+    var centre_1 : vec2<i32> = clamp(vec2<i32>(floor(at_1)), _S41, last_2);
     var upscaling_0 : bool;
     if((taa_0.texel_0.z) != (taa_0.texel_0.x))
     {
@@ -225,15 +312,15 @@ fn resolve_fragment( _S27 : pixelInput_0, @builtin(position) clip_2 : vec4<f32>)
     if(upscaling_0)
     {
         var gathered_1 : Gathered_0 = gather_0(vec2<i32>(floor(at_1 + jitter_pixels_0())), at_1, last_2);
-        var _S31 : vec3<f32> = to_ycocg_0(gathered_1.colour_0);
+        var _S42 : vec3<f32> = to_ycocg_0(gathered_1.colour_0);
         weights_0 = gathered_1.total_0;
-        current_0 = _S31;
+        current_0 = _S42;
     }
     else
     {
-        var _S32 : vec3<f32> = to_ycocg_0(compress_0(scene_colour_0(centre_1, last_2)));
+        var _S43 : vec3<f32> = to_ycocg_0(compress_0(scene_colour_0(centre_1, last_2)));
         weights_0 = 1.0f;
-        current_0 = _S32;
+        current_0 = _S43;
     }
     var fresh_alpha_0 : f32;
     if(upscaling_0)
@@ -246,12 +333,12 @@ fn resolve_fragment( _S27 : pixelInput_0, @builtin(position) clip_2 : vec4<f32>)
     }
     if((taa_0.jitter_0.z) < 0.5f)
     {
-        var _S33 : pixelOutput_0 = pixelOutput_0( vec4<f32>(expand_0(from_ycocg_0(current_0)), fresh_alpha_0) );
-        return _S33;
+        var _S44 : pixelOutput_0 = pixelOutput_0( vec4<f32>(expand_0(from_ycocg_0(current_0)), fresh_alpha_0) );
+        return _S44;
     }
-    var _S34 : vec3<f32> = vec3<f32>(0.0f);
-    var m1_0 : vec3<f32> = _S34;
-    var m2_0 : vec3<f32> = _S34;
+    var _S45 : vec3<f32> = vec3<f32>(0.0f);
+    var m1_0 : vec3<f32> = _S45;
+    var m2_0 : vec3<f32> = _S45;
     var nearest_1 : f32 = 2.0f;
     var nearest_pixel_0 : vec2<i32> = centre_1;
     var y_1 : i32 = i32(-1);
@@ -266,50 +353,50 @@ fn resolve_fragment( _S27 : pixelInput_0, @builtin(position) clip_2 : vec4<f32>)
         }
         nearest_0 = nearest_1;
         var nearest_pixel_1 : vec2<i32> = nearest_pixel_0;
-        var x_1 : i32 = i32(-1);
+        var x_5 : i32 = i32(-1);
         for(;;)
         {
-            if(x_1 <= i32(1))
+            if(x_5 <= i32(1))
             {
             }
             else
             {
                 break;
             }
-            var pixel_at_0 : vec2<i32> = clamp(centre_1 + vec2<i32>(x_1, y_1), _S30, last_2);
-            var _S35 : vec3<i32> = vec3<i32>(pixel_at_0, i32(0));
-            var c_5 : vec3<f32> = to_ycocg_0(compress_0((textureLoad((scene_0), ((_S35)).xy, ((_S35)).z)).xyz));
-            var _S36 : vec3<f32> = m1_0 + c_5;
-            var _S37 : vec3<f32> = m2_0 + c_5 * c_5;
-            var z_0 : f32 = (textureLoad((scene_depth_0), ((_S35)).xy, ((_S35)).z));
+            var pixel_at_0 : vec2<i32> = clamp(centre_1 + vec2<i32>(x_5, y_1), _S41, last_2);
+            var c_7 : vec3<f32> = to_ycocg_0(compress_0(scene_colour_0(pixel_at_0, last_2)));
+            var _S46 : vec3<f32> = m1_0 + c_7;
+            var _S47 : vec3<f32> = m2_0 + c_7 * c_7;
+            var _S48 : vec3<i32> = vec3<i32>(pixel_at_0, i32(0));
+            var z_0 : f32 = (textureLoad((scene_depth_0), ((_S48)).xy, ((_S48)).z));
             if(z_0 < nearest_0)
             {
                 nearest_0 = z_0;
                 nearest_pixel_1 = pixel_at_0;
             }
-            var _S38 : i32 = x_1 + i32(1);
-            m1_0 = _S36;
-            m2_0 = _S37;
-            x_1 = _S38;
+            var _S49 : i32 = x_5 + i32(1);
+            m1_0 = _S46;
+            m2_0 = _S47;
+            x_5 = _S49;
         }
-        var _S39 : i32 = y_1 + i32(1);
+        var _S50 : i32 = y_1 + i32(1);
         nearest_1 = nearest_0;
         nearest_pixel_0 = nearest_pixel_1;
-        y_1 = _S39;
+        y_1 = _S50;
     }
-    var _S40 : vec3<f32> = vec3<f32>(9.0f);
-    var m1_1 : vec3<f32> = m1_0 / _S40;
-    var sigma_0 : vec3<f32> = sqrt(max(m2_0 / _S40 - m1_1 * m1_1, _S34));
-    var p_1 : vec2<f32> = (vec2<f32>(nearest_pixel_0) + _S29) * taa_0.texel_0.zw;
+    var _S51 : vec3<f32> = vec3<f32>(9.0f);
+    var m1_1 : vec3<f32> = m1_0 / _S51;
+    var sigma_0 : vec3<f32> = sqrt(max(m2_0 / _S51 - m1_1 * m1_1, _S45));
+    var p_1 : vec2<f32> = (vec2<f32>(nearest_pixel_0) + _S40) * taa_0.texel_0.zw;
     var ndc_0 : vec2<f32> = vec2<f32>(p_1.x * 2.0f - 1.0f, 1.0f - p_1.y * 2.0f) - taa_0.jitter_0.xy;
     var before_0 : vec4<f32> = (((vec4<f32>(ndc_0, nearest_1 * 2.0f - 1.0f, 1.0f)) * (mat4x4<f32>(taa_0.reproject_0.data_0[i32(0)][i32(0)], taa_0.reproject_0.data_0[i32(1)][i32(0)], taa_0.reproject_0.data_0[i32(2)][i32(0)], taa_0.reproject_0.data_0[i32(3)][i32(0)], taa_0.reproject_0.data_0[i32(0)][i32(1)], taa_0.reproject_0.data_0[i32(1)][i32(1)], taa_0.reproject_0.data_0[i32(2)][i32(1)], taa_0.reproject_0.data_0[i32(3)][i32(1)], taa_0.reproject_0.data_0[i32(0)][i32(2)], taa_0.reproject_0.data_0[i32(1)][i32(2)], taa_0.reproject_0.data_0[i32(2)][i32(2)], taa_0.reproject_0.data_0[i32(3)][i32(2)], taa_0.reproject_0.data_0[i32(0)][i32(3)], taa_0.reproject_0.data_0[i32(1)][i32(3)], taa_0.reproject_0.data_0[i32(2)][i32(3)], taa_0.reproject_0.data_0[i32(3)][i32(3)]))));
-    var _S41 : f32 = before_0.w;
-    var _S42 : vec2<f32> = before_0.xy / vec2<f32>(_S41) - ndc_0;
+    var _S52 : f32 = before_0.w;
+    var _S53 : vec2<f32> = before_0.xy / vec2<f32>(_S52) - ndc_0;
     var moved_0 : vec2<f32>;
     if((taa_0.clip_0.w) > 0.5f)
     {
-        var _S43 : vec3<i32> = vec3<i32>(nearest_pixel_0, i32(0));
-        var own_0 : vec4<f32> = (textureLoad((motion_0), ((_S43)).xy, ((_S43)).z));
+        var _S54 : vec3<i32> = vec3<i32>(nearest_pixel_0, i32(0));
+        var own_0 : vec4<f32> = (textureLoad((motion_0), ((_S54)).xy, ((_S54)).z));
         if((own_0.w) > 0.5f)
         {
             moved_0 = (vec2<f32>(0) - (own_0.xy));
@@ -317,50 +404,50 @@ fn resolve_fragment( _S27 : pixelInput_0, @builtin(position) clip_2 : vec4<f32>)
         }
         else
         {
-            moved_0 = _S42;
-            nearest_0 = _S41;
+            moved_0 = _S53;
+            nearest_0 = _S52;
         }
     }
     else
     {
-        moved_0 = _S42;
-        nearest_0 = _S41;
+        moved_0 = _S53;
+        nearest_0 = _S52;
     }
-    var uv_previous_0 : vec2<f32> = uv_out_0 + vec2<f32>(moved_0.x, - moved_0.y) * _S29;
-    var _S44 : bool;
+    var uv_previous_0 : vec2<f32> = uv_out_0 + vec2<f32>(moved_0.x, - moved_0.y) * _S40;
+    var _S55 : bool;
     if(nearest_0 <= 0.0f)
     {
-        _S44 = true;
+        _S55 = true;
     }
     else
     {
-        _S44 = (any((uv_previous_0 < vec2<f32>(0.0f))));
+        _S55 = (any((uv_previous_0 < vec2<f32>(0.0f))));
     }
-    if(_S44)
+    if(_S55)
     {
-        _S44 = true;
+        _S55 = true;
     }
     else
     {
-        _S44 = (any((uv_previous_0 > vec2<f32>(1.0f))));
+        _S55 = (any((uv_previous_0 > vec2<f32>(1.0f))));
     }
-    if(_S44)
+    if(_S55)
     {
-        var _S45 : pixelOutput_0 = pixelOutput_0( vec4<f32>(expand_0(from_ycocg_0(current_0)), fresh_alpha_0) );
-        return _S45;
+        var _S56 : pixelOutput_0 = pixelOutput_0( vec4<f32>(expand_0(from_ycocg_0(current_0)), fresh_alpha_0) );
+        return _S56;
     }
     var stored_0 : vec4<f32> = history_at_0(uv_previous_0);
     var h_0 : vec3<f32> = to_ycocg_0(compress_0(stored_0.xyz));
     var offset_0 : vec3<f32> = h_0 - m1_1;
     var scaled_0 : vec3<f32> = abs(offset_0) / max(sigma_0 * vec3<f32>(taa_0.clip_0.x), vec3<f32>(0.00009999999747379f));
-    var _S46 : f32 = max(scaled_0.x, max(scaled_0.y, scaled_0.z));
+    var _S57 : f32 = max(scaled_0.x, max(scaled_0.y, scaled_0.z));
     var trust_0 : f32;
     var h_1 : vec3<f32>;
-    if(_S46 > 1.0f)
+    if(_S57 > 1.0f)
     {
-        var _S47 : f32 = 1.0f / _S46;
-        h_1 = m1_1 + offset_0 / vec3<f32>(_S46);
-        trust_0 = _S47;
+        var _S58 : f32 = 1.0f / _S57;
+        h_1 = m1_1 + offset_0 / vec3<f32>(_S57);
+        trust_0 = _S58;
     }
     else
     {
@@ -369,11 +456,11 @@ fn resolve_fragment( _S27 : pixelInput_0, @builtin(position) clip_2 : vec4<f32>)
     }
     if(!upscaling_0)
     {
-        var _S48 : pixelOutput_0 = pixelOutput_0( vec4<f32>(expand_0(from_ycocg_0(mix(h_1, current_0, vec3<f32>(taa_0.jitter_0.w)))), 1.0f) );
-        return _S48;
+        var _S59 : pixelOutput_0 = pixelOutput_0( vec4<f32>(expand_0(from_ycocg_0(mix(h_1, current_0, vec3<f32>(taa_0.jitter_0.w)))), 1.0f) );
+        return _S59;
     }
-    var _S49 : f32 = min(stored_0.w, taa_0.clip_0.z) * trust_0 + weights_0;
-    var _S50 : pixelOutput_0 = pixelOutput_0( vec4<f32>(expand_0(from_ycocg_0(mix(h_1, current_0, vec3<f32>((weights_0 / (_S49 + 9.99999997475242708e-07f)))))), _S49) );
-    return _S50;
+    var _S60 : f32 = min(stored_0.w, taa_0.clip_0.z) * trust_0 + weights_0;
+    var _S61 : pixelOutput_0 = pixelOutput_0( vec4<f32>(expand_0(from_ycocg_0(mix(h_1, current_0, vec3<f32>((weights_0 / (_S60 + 9.99999997475242708e-07f)))))), _S60) );
+    return _S61;
 }
 
