@@ -231,6 +231,15 @@ def test_the_caustics_fade_with_the_depth_of_the_water():
     assert near > 1.0 and far < 0.4 * near, (near, far)
 
 
+def test_the_bind_groups_of_the_sheet_are_kept_by_the_pipeline_they_were_made_for_and_not_by_its_address():
+    """An address is reused once its object is collected, so a group made for a pipeline that is gone must not answer for the next."""
+    with opened(scene(depth=1.0)) as context:
+        settled(context)
+        water = webgpu_pass(context)._water
+        pipelines = list(water._pipelines.values())
+        assert pipelines and all(any(key[0] is each for key in water._groups) for each in pipelines)
+
+
 def viewing(monkeypatch, index):
     """The list that the ``index``th argument of each ``view_block`` call of the water pass is appended to."""
     seen = []
