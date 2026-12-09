@@ -676,3 +676,71 @@ What stops 12 ms: the sum of the Python stages is 30 to 38 ms in the showcase at
 draw of each pass: about 660 a frame in the hero), `plan_shadows` with the maps' draws (6 to 7, 19 maps a frame), `Crowd.update` (1.5 to 2.4, a loop over figures and layers) and the loop outside the draw (3 to 4).  Each needs the
 objects it walks to be columns (draws as one array a pass, the poses as columns the `Population` writes, maps kept where their casters did not move) and not the Python of one more stage.
 
+
+
+## Shadow maps of a traced frame, 2026-12-09
+
+Branch `vk-shadows`, from `vk-combined` 066f0f0d.  Method: a stage-timer probe (self time of `plan_shadows`, `shadow_layer_draws`, `shadow_casting`, `shadow_casters`, `shadow_lamps`,
+`stored_caster_arrays`, `steady_casters`) and `scripts/gpu_pass_profile.py` over the showcase paths at 3840x2160 from 1920x1080 with the three ray options, the base and the head run one after the
+other, three pairs for the hero with GI off and one for each other path.  The GPU lock was held for hours by an idle process (`frame_figures.py --hold`), so these runs did not take it, at loads of 4 to
+20 from other jobs; the machine's speed drifted by 40% between two sessions (the hero's base sum of the shadow stages was 11.4 ms in one and 7.3 in the other), so only the pairs run together are compared.
+
+What the maps held before (hero, settled): 19 maps a frame, drawn in 12 to 19 passes a frame.  The first 4 lights that cast take the maps: a spot (the neon sign, 2048 by 2048) and three
+street lamps 12 m apart at 84, 72 and 60 m from the forecourt, each a cube of six faces at 1024 by 1024 (a spot of 1.2 radians is wider than one perspective map).  With the shadows traced the maps hold
+only what rays do not meet: 61 batches of posed figures and 147 walls of the skyline's levels of detail (`visibleToRays` false, in the ray scene by the `RayProxy` that stands for them, so cast twice).
+The planes were fitted to every caster of the scene, 0.15 to 1,100 m, and the faces of a cube drew 109, 29, 0, 0, 40 and 43 casters.  The maps were drawn again in 78% of frames: the figures move,
+and the cars' lamps (in the lights' own list) move, so the plan was made again, and every layer's key held the one set of casters.
+
+Findings, each read from the stage timers or the pass counts:
+
+- GPU: the shadow passes are 0.30 to 0.36 ms of the hero's frame (10.3 passes of 1024 by 1024 at 0.025 ms) and 0.15 to 0.22 ms of the garden's and the bridge's (three cascades of 2048 by 2048).  Dropping
+  maps does not move the GPU's frame.  The cost is the CPU's: 7.3 to 11.4 ms a frame in the hero's shadow stages.
+- Every light class with a ray (the first 8 that cast: the sun, the first lamps) or a sampled shadow has traced shadows, so no light class has map shadows alone where the device has ray queries.
+  What the maps add are the shapes rays do not meet: posed figures, water, lines and points, shapes with `visibleToRays` false, and the casters of layer nodes.
+- The sun's cascades of a traced frame hold figures only.  The garden and the bridge draw their three cascades in every frame (the camera moves, and the figures); the cascades are fitted to the figures'
+  depth range, and a figure is in one of them, so fewer cascades would draw the same figures once each at a lower resolution.  Not changed.
+- In the garden the base's maps differed from the frame with no maps over the whole picture (mean 0.59 levels, the foliage's fine detail, against a repeat's 0.21 and 0.25 for the new maps): a map fitted to every caster of the scene
+  gives a receiver far from every figure a bias in a deep depth range.  The new maps' picture equals the frame with no maps except where a figure shadows the ground.
+- A receiver beyond a cube map's far plane was shadowed by it (the compare against a depth of 1 failed).  The old far plane was past every caster of the scene; a plane fitted to the figures is not, so
+  `cube_shadow` returns lit past depth 1 in the traced variants of `pbr_lit`.
+
+Changes (`passes/webgpushadow.py`, `passes/webgpupass.py`, `_lit_shadows.slang`; the policy is `map_policy`, `plan_shadows(needed=, previous=)`, `map_keys`, `snap_planes` and `boxes_in_reach`, with no device):
+
+- A traced frame fits its maps to the boxes of the casters they hold (`made.drawn`), and a light takes a slot where one is within its range (the distance at which it falls to 1/255).
+- The planes of a spot or cube are on steps of a quarter octave and are kept while the casters stay between them.
+- A map whose frustum holds no caster is a cleared depth with one key (`EMPTY`), drawn once.
+- A map that sees no moving caster (posed, instanced, clipped or waved shapes, lines and points) is kept by the steady casters' columns, so a figure walking elsewhere does not draw it again.
+- `Shape.shadowByProxy` (set by `CellLevels.nodes(in_rays=False)`) leaves the skyline's walls out of the maps of a traced frame: a `RayProxy` casts their shadow.
+- A cube keeps its face views while its light stays; `inside_frusta` tests all the maps of a light in one product.
+
+Stage times, ms a frame (median of the run; the pair run together, base then head):
+
+| path | shadow stages, base to head | `plan_shadows` | `shadow_layer_draws` | `stored_caster_arrays` | passes a frame, median |
+|---|---|---|---|---|---|
+| hero, GI off (3 pairs) | 7.3 to 4.9 (6.7 to 4.4 least) | 2.7 to 3.1 | 3.2 to 1.2 | 0.56 to 0 | 19 to 4 |
+| hero, GI on | 8.0 to 6.7 | 2.9 to 4.2 | 3.8 to 1.8 | 0.63 to 0 | 19 to 4 |
+| garden | 4.4 to 2.4 | 1.6 to 1.4 | 0.39 to 0.39 | 1.75 to 0 | 3 to 3 |
+| bridge underpass | 4.8 to 3.7 | 2.7 to 2.1 | 0.81 to 0.91 | 0.68 to 0 | 3 to 3 |
+| bridge quay | 5.0 to 3.4 | 2.8 to 1.9 | 0.83 to 0.85 | 0.73 to 0 | 3 to 3 |
+
+An earlier session on the head before the last two commits (hero GI off, three pairs) gave 11.4 to 7.3 ms, `shadow_layer_draws` 5.9 to 1.8.  `plan_shadows` rose in the hero because it now holds the planning that
+`stored_caster_arrays` and the layers' culls did: the planner (`webgpushadow.plan_shadows`) takes 1.2 to 2.4 ms for four lights (a few numpy calls each), the crowd boxes 0.7, the keys 0.5.
+
+GPU of the shadow passes, ms: hero 0.36 to 0.11, garden 0.147 to 0.146, underpass 0.217 to 0.201, quay 0.223 to 0.209.
+
+Pictures (stills at 960 by 540, time frozen, temporal anti-aliasing on, settled; mean absolute difference in levels of 255 of the head against the base, and of the base against a second run of itself, which is the
+floor; the figures' poses differ from run to run and make most of both):
+
+| still | head against base | base against base |
+|---|---|---|
+| hero 2 s (no weather) | 0.43 | 0.41 |
+| hero 8 s (no weather) | 0.73 | 0.59 |
+| garden walk 8 s | 0.61 | 0.67 |
+| bridge underpass 6 s (GI on) | 3.63 | 3.14 |
+| bridge quay 6 s (GI on) | 0.38 | 0.43 |
+
+The 100% crops of the largest differences beyond the floor are figures' outlines and edge pixels, and no edge of a shadow.  The same frame with the maps taken out (`none`) and with the maps differ by 0.25 in the garden, which
+the floor (0.21) explains but for the figure's own shadow on the ground, which the maps cast; the base's maps differ from `none` by 0.59 over the foliage.
+
+Left: the 4 slots go to the first 4 lights that cast and have a caster in reach, which are the street lamps at the far end of the road, not the lamps nearest the figures; choosing them by what they light of the
+figures in view changes the picture.  Figures in the ray scene (V-83) end the maps of the hero.  The directional fit's cascades are the camera's and move with it.
