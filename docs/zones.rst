@@ -402,6 +402,39 @@ A mirror drawn for a camera in no zone that names it reflects the environment
 probe instead, so a river in a trench draws the town a second time only where
 a viewer can see its surface.
 
+``shows`` and ``hides`` on a ``ZoneNode`` name nodes (``KHR_node_visibility``
+in the zone's block) that are drawn only for a camera inside the zone, or drawn
+except for one; ``lights`` names nodes carrying a ``PunctualLight`` that light
+what is inside the zone. The nodes are named by identity and given their
+indices when the document is made, so they may be written after the zone. A
+zone shows or hides, not both.
+
+A zone can be placed inside a hierarchy: a ``SceneNode`` with ``zone`` set is
+that zone, placed by the node's own transform and its parents'. A
+``SceneNode`` with ``visible=False`` starts hidden, and a zone under it is not
+in force until the node is shown. A building whose door opens writes its
+interior as nodes the zones show, and the zones that show it from the street
+as children of the door-open node:
+
+.. code-block:: python
+
+   from OpenGLContext.loaders.gltf.writer import (
+       GLTFWriter, PunctualLight, SceneNode, ZoneNode, zone_box)
+
+   interior = SceneNode(mesh=rooms, name='interior')
+   street_view = SceneNode(name='street-view', translation=(0, 1.5, 9), zone=ZoneNode(
+       'street-view', zone_box((6, 3, 16)), priority=2, shows=(interior,)))
+   door_open = SceneNode(name='door-open', visible=False, children=[street_view])
+   hearth = SceneNode(name='hearth', translation=(0, 1, 0), light=PunctualLight(
+       'point', (1.0, 0.6, 0.3), 60.0, range=12.0))
+   writer = GLTFWriter()
+   writer.add_node(SceneNode(name='tavern', children=[interior, hearth, door_open]))
+
+Showing ``door-open`` (``KHR_animation_pointer`` on its ``visible``, or the
+application) puts the street-view zone in force; the interior is drawn for a
+camera standing in the zone and for no other. Meshes of several primitives
+that two nodes share are written once.
+
 Limits
 ------
 

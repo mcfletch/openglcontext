@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import struct
 from dataclasses import dataclass, field as dataclass_field
@@ -202,6 +203,35 @@ class SceneNode:
     #: A perspective camera this node carries: ``{'yfov': radians, 'znear': m, 'zfar': m}``, the
     #: far plane optional. A document with a camera is shown where it was authored.
     camera: Optional[dict] = None
+    #: False writes ``KHR_node_visibility`` with ``visible`` false: the node and
+    #: everything under it start hidden, and a zone's visibility block, an
+    #: animation or the application shows it.
+    visible: bool = True
+    #: A ``KHR_lights_punctual`` light this node carries.
+    light: Optional["PunctualLight"] = None
+    #: An ``OGLC_zone`` this node is: the node's own transform places the
+    #: zone's shape, and a zone under a hidden node is not in force.
+    zone: Optional["ZoneNode"] = None
+
+
+@dataclass(frozen=True)
+class PunctualLight:
+    """A ``KHR_lights_punctual`` light for :attr:`SceneNode.light`.
+
+    ``kind`` is ``point``, ``spot`` or ``directional``. ``intensity`` is in
+    candela for a point or spot light and lux for a directional one, as the
+    extension defines it; ``range`` is the distance in metres past which the
+    light is zero, None for no limit. The angles are those of a spot light's
+    cone, in radians.
+    """
+
+    kind: str = 'point'
+    color: Sequence[float] = (1.0, 1.0, 1.0)
+    intensity: float = 1.0
+    range: Optional[float] = None
+    inner_cone: float = 0.0
+    outer_cone: float = math.pi / 4
+    name: Optional[str] = None
 
 
 def camera_node(name: str, eye: Sequence[float], target: Sequence[float], yfov: float = 0.96,
@@ -290,6 +320,15 @@ class ZoneNode:
     reverb: Optional[dict] = None
     sounds: Sequence[GlobalSound] = ()
     mirrors: Sequence[SceneNode] = ()
+    #: Nodes drawn only for a camera inside the zone (``KHR_node_visibility``
+    #: with ``visible`` true), and nodes hidden from one (``visible`` false).
+    #: They are named by identity and resolved when the document is made, so
+    #: they may be written after the zone.
+    shows: Sequence[SceneNode] = ()
+    hides: Sequence[SceneNode] = ()
+    #: Nodes carrying a :class:`PunctualLight` that light what is inside the zone
+    #: and nothing outside it (``KHR_lights_punctual``).
+    lights: Sequence[SceneNode] = ()
 
 
 # --- accessors and buffer layout ----------------------------------------------
@@ -568,6 +607,14 @@ class GLTFWriter:
         self._directory: Optional[str] = None
         #: KHR_materials_variants names, in the order the meshes first map them.
         self._variant_names: list[str] = []
+        #: KHR_lights_punctual lights, in the order the nodes first carry them.
+        self._lights: list[dict] = []
+        #: Meshes of several primitives, by the identity of each primitive; the
+        #: primitives are held so that an identity is not reused.
+        self._group_index: dict[tuple[int, ...], tuple[list, int]] = {}
+        #: Zone blocks that name nodes, filled in by :meth:`document` once every
+        #: node has an index.
+        self._zone_links: list[tuple[dict, ZoneNode]] = []
 
     # -- meshes ----------------------------------------------------------------
 
@@ -589,6 +636,10 @@ class GLTFWriter:
             cached = self._mesh_index.get(primitives_source[0])
             if cached is not None:
                 return cached
+        else:
+            held = self._group_index.get(tuple(id(m) for m in primitives_source))
+            if held is not None and name is None:
+                return held[1]
         entry: dict[str, Any] = {
             'primitives': [self._primitive(m, buffer) for m in primitives_source]}
         if name:
@@ -597,6 +648,8 @@ class GLTFWriter:
         index = len(self._meshes) - 1
         if len(primitives_source) == 1:
             self._mesh_index.set(primitives_source[0], index)
+        elif name is None:
+            self._group_index[tuple(id(m) for m in primitives_source)] = (primitives_source, index)
         return index
 
     def _primitive(self, mesh: Primitive, buffer: Optional[str] = None) -> dict:
@@ -1019,7 +1072,7 @@ class GLTFWriter:
         for written, index in self._written:
             if written is node:
                 return index
-        raise ValueError("a zone's mirror %r is not a node of this document; write it first"
+        raise ValueError("a zone names %r, a mirror, light or node to show, which is not a node of this document; write it first"
                          % (node.name,))
 
     def add_lod(self, levels: Sequence[SceneNode],
@@ -1073,8 +1126,22 @@ class GLTFWriter:
 
         The zone's shape joins the document's ``KHR_implicit_shapes`` table and
         each sound it plays the ``KHR_audio_emitter`` arrays, a sound several
-        zones play once.
+        zones play once. A zone inside a hierarchy is a :class:`SceneNode` with
+        ``zone`` set, which this method does not write.
         """
+        block = self._zone_block(zone)
+        self._nodes.append({
+            'name': zone.name,
+            'translation': [float(v) for v in zone.translation],
+            'rotation': [float(v) for v in zone.rotation],
+            'extensions': {'OGLC_zone': block}})
+        index = len(self._nodes) - 1
+        if root:
+            self._roots.append(index)
+        return index
+
+    def _zone_block(self, zone: ZoneNode) -> dict:
+        """The ``OGLC_zone`` block of ``zone``, its shape and sounds written to the document."""
         block: dict[str, Any] = {'shape': len(self._shapes),
                                  'priority': int(zone.priority),
                                  'blend': float(zone.blend)}
@@ -1096,15 +1163,45 @@ class GLTFWriter:
                 emitters.append(self._sounds.index(sound))
             block.setdefault('extensions', {})['KHR_audio_emitter'] = {'emitters': emitters}
             self._extensions_used.add('KHR_audio_emitter')
-        self._nodes.append({
-            'name': zone.name,
-            'translation': [float(v) for v in zone.translation],
-            'rotation': [float(v) for v in zone.rotation],
-            'extensions': {'OGLC_zone': block}})
-        index = len(self._nodes) - 1
-        if root:
-            self._roots.append(index)
-        return index
+        if zone.shows and zone.hides:
+            raise ValueError("zone %r shows and hides nodes: a zone has one "
+                             "KHR_node_visibility block, so make two zones" % (zone.name,))
+        if zone.shows or zone.hides or zone.lights:
+            self._zone_links.append((block, zone))
+            if zone.shows or zone.hides:
+                self._extensions_used.add('KHR_node_visibility')
+            if zone.lights:
+                self._extensions_used.add('KHR_lights_punctual')
+        return block
+
+    def _link_zones(self) -> None:
+        """Name the nodes zones show, hide and light, now every node has its index."""
+        for block, zone in self._zone_links:
+            extensions = block.setdefault('extensions', {})
+            if zone.shows or zone.hides:
+                extensions['KHR_node_visibility'] = {
+                    'nodes': [self._index_of(node) for node in (zone.shows or zone.hides)],
+                    'visible': bool(zone.shows)}
+            if zone.lights:
+                extensions['KHR_lights_punctual'] = {
+                    'nodes': [self._index_of(node) for node in zone.lights]}
+
+    def _add_light(self, light: PunctualLight) -> int:
+        """The index of ``light`` in the document's ``KHR_lights_punctual`` array."""
+        entry: dict[str, Any] = {'type': light.kind,
+                                 'color': [float(v) for v in light.color],
+                                 'intensity': float(light.intensity)}
+        if light.name:
+            entry['name'] = light.name
+        if light.range is not None:
+            entry['range'] = float(light.range)
+        if light.kind == 'spot':
+            entry['spot'] = {'innerConeAngle': float(light.inner_cone),
+                             'outerConeAngle': float(light.outer_cone)}
+        if entry not in self._lights:
+            self._lights.append(entry)
+        self._extensions_used.add('KHR_lights_punctual')
+        return self._lights.index(entry)
 
     def _document_extensions(self) -> dict:
         """The document-level blocks: material variant names, and what the zones
@@ -1118,6 +1215,8 @@ class GLTFWriter:
                 'variants': [{'name': name} for name in self._variant_names]}
         if self._shapes:
             extensions['KHR_implicit_shapes'] = {'shapes': self._shapes}
+        if self._lights:
+            extensions['KHR_lights_punctual'] = {'lights': self._lights}
         if self._sounds:
             extensions['KHR_audio_emitter'] = {
                 'audio': [{'uri': sound.uri, 'mimeType': sound.mime_type}
@@ -1158,6 +1257,14 @@ class GLTFWriter:
             entry['camera'] = len(self._cameras)
             self._cameras.append({'type': 'perspective', 'perspective': perspective,
                                   **({'name': node.name} if node.name else {})})
+        if not node.visible:
+            entry.setdefault('extensions', {})['KHR_node_visibility'] = {'visible': False}
+            self._extensions_used.add('KHR_node_visibility')
+        if node.light is not None:
+            entry.setdefault('extensions', {})['KHR_lights_punctual'] = {
+                'light': self._add_light(node.light)}
+        if node.zone is not None:
+            entry.setdefault('extensions', {})['OGLC_zone'] = self._zone_block(node.zone)
         if node.instances is not None:
             entry.setdefault('extensions', {})['EXT_mesh_gpu_instancing'] = \
                 self._instancing(node.instances)
@@ -1189,6 +1296,7 @@ class GLTFWriter:
 
     def document(self) -> dict:
         """The glTF JSON document, with the binary chunk left implicit."""
+        self._link_zones()
         doc: dict[str, Any] = {
             'asset': {'version': '2.0', 'generator': self._generator},
             'scene': 0,
