@@ -1,6 +1,6 @@
 # GPU time of the Vulkan frame
 
-**Status:** in progress on branch `vk-gpu-lit`, started 2026-12-08.
+**Status:** in progress on branches `vk-gpu-lit`, `vk-gpu-rays` and `vk-gpu3`, started 2026-12-08.
 
 ## Goal
 
@@ -108,3 +108,50 @@ half and the lit pass to about 4, which the ladder above does not reach without 
 `SELECT_TOP` and `SELECT_PICKS` (8 and 4: the lights shaded in full for each pixel, about 0.3 ms a light) and `sampleLightsFrom` (24), each at a cost
 in the picture; and the fragments: the hero's 685,000 triangles cover 2.07 million pixels, 3 each, so most quads of 4 invocations are shared
 by two triangles or leave lanes idle, which the geometry's levels of detail shrink.
+
+
+## Ray reuse, the half-size passes and the lit pass's quads (branch vk-gpu3)
+
+Measured on the Radeon 8060S with `scripts/gpu_pass_profile.py`, whose measured stretch is counted from the start of the camera path (the
+passes of one stretch of a path are compared, whatever time the scene took to build), each pair of trees alternated in one hold of the benchmark
+lock.  The clock of the card drifts by 5 to 25% between runs, so a changed pass is read after scaling the other passes of the run to the clock of
+the run it is compared with (`scaled.py`: the passes the change does not touch, summed).
+
+### The guides of the half-size filters
+
+The filters of the reflections, the occlusion and the bounce light read the depth, the normal and the surface class of the G-buffer for each of 9 to 49
+neighbours and worked the position out for each.  One pass now writes what they weigh by as two half-size textures (`RayGuide`), and each neighbour
+is a texel of them.  Hero path, GI off, ms a frame: the reflections' filter 1.03 to 0.49, the occlusion's 0.80 to 0.17, the guides 0.05, the
+frame 21.8 to 20.6 (two pairs: -1.23 and -1.18).  The guide for the upsample of the reflections' and the occlusion's corrections (the flat normal of each
+texel in place of the five depth reads of `upsample_weight`) was tried: those two passes took 0.27 and 0.22 ms with and without it, and it was left out.
+
+The guides of the frame before are kept.  The filters of the occlusion and the bounce light take the frame before only where the distance in front of the
+eye it shows at the reprojected point is within 3% (and 5 cm) of the distance the pixel's own surface was (`test_ray_filter_history.py`), which stops the
+trails the light of a surface leaves where it uncovers another (the review's V-11).  A frame drawn while the ray scene is incomplete traces nothing and
+applies the history of the frames before in place of the image-based light and a restart of the filter (V-12).
+
+### Helper lanes of the lit pass
+
+A debug variant of the lit pass (`IsHelperLane` and the quad reads) wrote, for each pixel it shaded, how many lanes of its 2 x 2 quad were
+live.  Over four views of the hero path 5.24 million pixels were shaded in 2.18 million quads, 8.38 million lanes: 37.5% of the lanes were helpers
+(33.7 to 39.4% a view; 30% of the quads had one live lane, 31% two, 7% three, 32% four).  The lit pass takes 6.0 ms, and its cost follows the quads.
+A visibility buffer that shaded each pixel once would take away at most 2.3 ms, and costs an id pass, a full-screen shading pass that rebuilds the
+attributes of the triangle and its derivatives for every material and every pipeline the pass has (the 20 or so lit variants, skinning, instancing,
+wind, weather), and a second pass over every consumer of the lit pass's outputs.  What is gained is under what the extra passes and the loss of the
+early depth rejection cost, and the change is the largest in the renderer: it is not made.  What shrinks the quads is fewer, larger triangles at
+a distance, which the levels of detail do (`docs/lod.rst`).
+
+### Measured and left as it was
+
+The figures are the hero path (GI off) or the garden's walk (GI on), the pass in question taking this many ms before and after; the clock is that of the pair.
+
+| change | pass | before | after | the picture |
+|---|---|---|---|---|
+| lights of a reflection's hit left out | reflection trace | 3.48 | 2.62 | not a change to keep: the hits' lights are the light of the reflection |
+| the walk over every light of a hit cut by each light's reach | reflection trace | 3.48 | 3.38 | none; 0.1 ms, left out |
+| no shading of a reflection's hit | reflection trace | 3.87 | 2.30 | the traversal and the hit's vertices are 2.3 ms of it, the shading 1.6 |
+| reflections traced at half the pixels a frame (checkerboard) | reflection trace | 3.87 | 2.90 | the filter takes half the rays: 1.0 ms, grain on rough surfaces; not made |
+| no shadow ray from a bounce ray's hit | bounce trace | 5.97 | 3.87 | the sun's visibility at the hit is a third of the bounce trace |
+| the irradiance cache updated at half its texels a frame | cache | 1.21 | 0.84 | the light follows a change at half the rate; not made |
+| a quarter of the shadow mask's tiles traced a frame | shadow mask | 4.25 | 2.33 | what the most a reuse of the sun's mask over frames can save; the canopy's leaves move every frame, and a mask is stale where they do |
+
