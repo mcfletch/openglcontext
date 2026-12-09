@@ -17,7 +17,7 @@ import operator
 import queue
 import struct
 import weakref
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, Optional
 
 import numpy as np
@@ -152,6 +152,11 @@ class _Range:
         self.computed = False
         #: False once the range has been given back.
         self.live = True
+
+
+#: What submits the compute passes recorded so far on a device, for a device that has a batch of them open
+#: (``character.webgpuskeleton.dispatch_batch``): a palette that is made again waits for them, which write the buffer it replaces.
+OPEN_BATCHES: dict[Any, Callable[[], None]] = {}
 
 
 def _give_back(palette: 'weakref.ref[SkinPalette]', held: _Range) -> None:
@@ -347,6 +352,10 @@ class SkinPalette:
         """Make the buffer hold ``wanted`` joints, doubling, and fill it from the CPU copy and from the ranges a compute pass fills."""
         while self.capacity < wanted:
             self.capacity *= 2
+        flush = OPEN_BATCHES.get(self._device)
+        if flush is not None:
+            # The passes recorded for this frame write the buffer being replaced; the ranges they fill are copied from it once they have run.
+            flush()
         grown = np.zeros((self.capacity, 16), dtype=np.float32)
         grown[:len(self._copy)] = self._copy
         self._copy = grown
@@ -363,4 +372,4 @@ class SkinPalette:
             for held in computed:
                 frame.copy_buffer(previous, self.buffer, held.count * MATRIX_BYTES, held.base * MATRIX_BYTES,
                                   held.base * MATRIX_BYTES)
-            self._device.submit(frame)
+            self._device.submit(frame, counted=False)
