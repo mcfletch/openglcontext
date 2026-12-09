@@ -37,6 +37,9 @@ resolves with the same history rules:
   the frames before it. The history itself is linear HDR.
 - Each frame enters at the weight 1 / (frames of history, to 16), so an edge pixel of a still image
   moves by up to about one twelfth of its range from frame to frame.
+- A scene or history sample that is not finite is black, and colours are clamped to 65000, so a NaN or an
+  infinity in one frame (a glint lit past the range of a half float) is one pixel and not a pixel that stays.
+  This is the Slang resolve of the WebGPU and Vulkan devices.
 
 The image shown is the resolve's, tone-mapped as the frame is; the resolve turns on the same linear
 HDR target bloom uses, so the lit passes write linear light whenever either option is on.
