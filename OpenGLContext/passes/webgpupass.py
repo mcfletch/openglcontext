@@ -3548,9 +3548,9 @@ class WebGPUPass:
                 mode = ibl.scene_mode('analytic', None, document)
         self._lit_by = probe
         intensity = float(renderoptions.number(
-            context, 'iblIntensity', renderoptions.env_number_once('OPENGLCONTEXT_IBL_INTENSITY', 1.0)))
+            context, 'iblIntensity', renderoptions.env_number('OPENGLCONTEXT_IBL_INTENSITY', 1.0)))
         studio = float(renderoptions.number(
-            context, 'iblStudioFill', renderoptions.env_number_once('OPENGLCONTEXT_IBL_STUDIO_FILL', ibl.STUDIO_FILL)))
+            context, 'iblStudioFill', renderoptions.env_number('OPENGLCONTEXT_IBL_STUDIO_FILL', ibl.STUDIO_FILL)))
         return ((ibl.MODE_CODE[mode], intensity, ibl.fill_scale(mode, probe, scene_lit, studio),
                  0.0 if probe is None else probe.max_lod),
                 np.linalg.inv(camera))
