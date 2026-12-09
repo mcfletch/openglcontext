@@ -357,6 +357,45 @@ class TestRefusals:
         finally:
             made.close()
 
+    @pytest.mark.parametrize('how', ['collected', 'abandoned'])
+    def test_a_frame_that_is_not_submitted_frees_its_timer_and_its_commands(self, how):
+        if not (shutil.which('glslangValidator') or shutil.which('glslang')):
+            pytest.skip('no GLSL to SPIR-V compiler')
+        required()
+        made = VulkanDevice.create(prefer='software', validation=True, audit='on')
+        try:
+            timer = made.create_timer()
+            if timer is None:
+                pytest.skip('no timestamp queries')
+            color = made.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
+            frame = made.begin_frame()
+            commands = frame.commands
+            frame.stamp(timer, 0)
+            with frame.render_pass(color):
+                pass
+            frame.stamp(timer, 1)
+            frame.resolve(timer, 'lost')
+            assert not timer.idle and int(commands) in made.audit._recording
+            if how == 'abandoned':
+                frame.abandon()
+            del frame
+            gc.collect()
+            made.begin_frame().abandon()
+            assert timer.idle
+            assert int(commands) not in made.audit._recording
+            later = made.begin_frame()
+            later.stamp(timer, 0)
+            with later.render_pass(color):
+                pass
+            later.stamp(timer, 1)
+            later.resolve(timer, 'kept')
+            made.submit(later)
+            timer.wait()
+            assert timer.tag == 'kept'
+            assert not made.messages and not made.audit.violations
+        finally:
+            made.close()
+
     def test_an_adapter_that_is_not_there(self):
         class Properties:
             deviceType, deviceName = 1, b'A GPU'

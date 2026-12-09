@@ -549,6 +549,13 @@ class _Frame(Frame):
         #: The timers this frame resolves, whose mapping the device starts once it is submitted.
         self.timers: list[_Timer] = []
 
+    def abandon(self) -> None:
+        for timer in self.timers:
+            timer.cancel()
+        for readback in self.readbacks:
+            readback.release()
+        self.timers, self.readbacks = [], []
+
     @contextmanager
     def compute_pass(self) -> Iterator[ComputePassEncoder]:
         encoder = self.encoder.begin_compute_pass()
