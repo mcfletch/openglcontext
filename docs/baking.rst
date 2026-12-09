@@ -83,6 +83,8 @@ the parts of glTF that the PBR renderer reads:
 - embedded images with their samplers;
 - a mesh's material variants (``mesh.materialVariants``, which the loader
   fills from ``KHR_materials_variants``) as that extension's mappings;
+- keyframe animation of node transforms and, through ``KHR_animation_pointer``,
+  of light and material properties (:ref:`below <writing-animation>`);
 - perspective cameras: ``camera_node(name, eye, target)`` is a ``SceneNode``
   holding one, aimed at the target. A document with a camera is shown by
   ``oglc-view`` where it was authored; one without is centred and turned
@@ -91,7 +93,7 @@ the parts of glTF that the PBR renderer reads:
 
 Index buffers are written as 16-bit values when the vertex count allows.
 Buffers are written uncompressed, whatever compression the source document
-used. Skinning, animation and morph targets are not written.
+used. Skinning and morph targets are not written.
 
 A material's ``DEF`` is written as its glTF material name, so an application
 that finds a material by name in one document finds it by the same name in a
@@ -114,6 +116,90 @@ load as one instanced draw:
        rotations=quaternions,         # (N,4) xyzw, optional
        scales=scales)),               # (N,3), optional
        path='trees.glb')
+
+.. _writing-animation:
+
+Animation
+~~~~~~~~~
+
+``GLTFWriter.add_animation`` (and ``write_glb(..., animations=[...])``) writes
+an ``Animation``: a name and a list of ``AnimationChannel``. A channel is a
+``target``, the ``path`` of the property it drives, and keys: ``times`` in
+seconds and a value for each, interpolated ``'LINEAR'`` (rotations by slerp),
+``'STEP'`` or ``'CUBICSPLINE'``. Write the nodes first; a channel names the
+``SceneNode`` objects, lights and materials the document already holds, and the
+writer finds their indices.
+
+====================================  ===========================================================
+target and path                       written as
+====================================  ===========================================================
+node, ``translation``                 the node's own animation channel
+``rotation`` or ``scale``
+node with a ``PunctualLight``,        ``KHR_animation_pointer`` on the light
+``intensity``, ``color``, ``range``
+material, ``emissiveFactor``, or      ``KHR_animation_pointer`` on each glTF material written
+any property under ``/materials/N/``  from it (one per alpha mode and sidedness)
+``None``, ``/nodes/3/scale``          a JSON pointer, as given
+====================================  ===========================================================
+
+A pointer channel puts ``KHR_animation_pointer`` in ``extensionsUsed``. It is
+not listed as required: a reader without it shows the scene still. Two nodes
+that carry equal ``PunctualLight`` values share one glTF light, and the writer
+refuses to animate the light of one of them; name each animated light
+(``PunctualLight(name=...)``). A material's ``emissiveFactor`` is 0 to 1, so a
+channel over it that goes past 1 is refused; scale
+``extensions/KHR_materials_emissive_strength/emissiveStrength`` to go brighter.
+
+Helpers write the usual motions as keys:
+
+.. code-block:: python
+
+   from OpenGLContext.loaders.gltf import (
+       Animation, GLTFWriter, SceneNode, PunctualLight, bob, flicker, pulse, scroll, spin, swing)
+
+   sign = SceneNode(mesh=board, translation=(0, 4, 0))        # its origin is the pivot
+   lamp = SceneNode(light=PunctualLight('point', (1, .7, .4), 30.0, name='lamp'))
+   writer = GLTFWriter()
+   writer.add_node(sign)
+   writer.add_node(lamp)
+   writer.add_animation(Animation('shop', [
+       swing(sign, (0, 0, 1), math.radians(4), period=7.5, duration=60.0),
+       flicker(lamp, 'intensity', 30.0, depth=0.3, seed=1, duration=60.0),
+   ]))
+   writer.write('shop.glb')
+
+- ``spin(node, axis, period, duration=, phase=, keys_per_turn=)`` - a uniform
+  turn about ``axis`` in the node's own frame; slerp between the keys is exact.
+- ``swing(node, axis, amplitude, period, ...)`` - a pendulum, ``amplitude``
+  radians each side of the node's placed rotation.
+- ``bob(node, axis, amplitude, period, ...)`` - the same along a direction,
+  ``amplitude`` metres each side of the placed translation.
+- ``pulse(target, path, base, depth, period, ...)`` - ``base * (1 + depth *
+  sin(...))`` of a light's or material's property.
+- ``flicker(target, path, base, depth, seed, duration, rate=(3, 6))`` - random
+  values at keys ``rate`` times a second apart, the same for the same seed.
+- ``scroll(material, texture, velocity, duration)`` - the texture's
+  ``KHR_texture_transform`` offset moves by ``velocity`` texture widths a second.
+
+Every helper starts from the node's placed translation and rotation, so
+a node is written where it stands and moves about that.
+
+An animation loops: ``Player`` and so ``oglc-view`` and ``GLTFScene.player()``
+wrap time by the animation's duration, which is the last key of its longest
+channel, and a channel that ends sooner holds its last value until the wrap.
+There is no loop flag in the file. The channels of a looping animation all end
+at the same time, which ``Animation(loop=True)`` (the default) checks, and each
+returns to its first value, which the helpers do. They take the animation's
+``duration`` and write whole periods up to it, refusing a period that does not
+divide it, so a swing of 7.5 s and a pendulum of 2 s share an animation of 60 s.
+``scroll`` repeats where the texture moves a whole number of widths over the
+duration. ``Animation(loop=False)`` allows channels of any length for a clip that
+plays once.
+
+``oglc-view`` plays one animation at a time (``--animation``), so a document
+that moves many things writes them as the channels of one animation. A channel
+costs the player one sampler evaluation a frame. ``oglc-view --anim-time T``
+pins the pose at ``T`` seconds for a capture.
 
 .. _writing-lod:
 

@@ -245,6 +245,9 @@ OpenGLContext/
 │   ├── objimages.py  # The picture arithmetic a material's maps need:
 │   │                 # channel packing, bump to normal map, alpha merge
 │   ├── gltf/         # glTF 2.0 / GLB
+│   │   ├── animationwriter.py  # Animation and AnimationChannel for the
+│   │   │             # writer, and spin, swing, bob, pulse, flicker, scroll
+│   │   │             # -- docs/baking.rst#writing-animation
 │   │   ├── lod.py    # MSFT_lod: a node's coarser levels, and when each is
 │   │   │             # worth drawing -- docs/gltf.rst#lod. Making them is
 │   │   │             # openglcontext-editor's job, not the engine's
