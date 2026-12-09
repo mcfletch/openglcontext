@@ -144,14 +144,14 @@ V-14. Present path, frames in flight. Likely bug against the docs.
 - Effort: 1 hour.
 
 V-15. Swapchain reconfigure. Likely bug, unverified.
-- Resolution: open
+- Resolution: fixed a89fb6c1 (branch vk-review-fixes); not reproduced as a validation error on lavapipe, the queue wait is held by an ordering test
 - Evidence: `backends/vulkan/surface.py:112, 125-138`. `configure` waits with `device.wait_idle()` (fences only) and then destroys the present semaphores (`:187-188`) and the old swapchain (`:134`). A `vkQueuePresentKHR` may still wait on them. `close()` adds `vkQueueWaitIdle` (`:198`) for this reason; `configure` does not.
 - Fix: `vkQueueWaitIdle` in `configure`, or `VK_EXT_swapchain_maintenance1` present fences.
 - Test: a resize loop under validation.
 - Effort: 1 hour.
 
 V-16. Deferred destruction. Quality, by reading. Cheap and exact.
-- Resolution: open
+- Resolution: fixed edacfe8e (branch vk-review-fixes)
 - Evidence: `submission.py:201-214`. An exception from one `destroy` in `_retire` skips the rest of `done.retired` after the fence was reset, and they leak. `docs/vulkan.rst:1416-1419` says only the offending resource is kept.
 - Fix: run every destroyer, collect errors, raise the first afterwards.
 - Effort: 1 hour.
@@ -173,7 +173,7 @@ V-18. Instance storage binding. Likely bug, unverified at scale.
 ### Temporal history and camera cuts
 
 V-19. Temporal AA, camera cuts. Correctness bug, confirmed by search. Overlap: vk-gpu3.
-- Resolution: open
+- Resolution: fixed 535cc670 (branch vk-review-fixes); the GL pass's screen-space histories are not given up on a cut, only its temporal resolve
 - Evidence: `temporalaa.py:185-186` `begin_frame(..., cut=False, moved=False)` resets on a cut. No caller in `passes/` passes `cut=` (`temporaldriver.py:129` passes only `moved`). `ShapeHistory.step` (`webgpumotion.py:257-291`) treats a teleported figure or a recycled crowd member as motion the length of the jump.
 - Why: a viewpoint bind or teleport blends up to `HISTORY_LENGTH = 16` frames of the old view, held back only by the colour clip. GL and device passes both.
 - Fix: a cut from the view platform (bound viewpoint changed, or a translation or rotation past a threshold) passed by `TemporalDriver.begin_draw`, forwarded to the reflection, GI and occlusion filters. In `ShapeHistory`, a translation over k times the bounding radius counts as not seen before.
