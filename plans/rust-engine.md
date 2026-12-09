@@ -784,14 +784,14 @@ The draw call's thread CPU median and the frame interval's median are the whole 
 
 | path | draw call CPU median | frame interval median | `encode` | `LevelChoice.choose` | `ScreenPass.run` | `plan_motion` |
 |---|---|---|---|---|---|---|
-| hero GI off | 29.0 to 28.0 | 32.7 to 32.0 | 4.10 to 2.84 | 0.92 to 0.51 (0.5 head) | 1.10 to 0.78 | 1.05 to 0.95 |
+| hero GI off | 29.0 to 28.0 | 32.7 to 32.0 | 4.10 to 2.84 | 0.92 to 0.51 | 1.10 to 0.78 | 1.05 to 0.95 |
 | bridge underpass | 30.5 to 26.7 | 34.5 to 31.0 | 5.63 to 3.74 | | 1.26 to 0.94 | 1.28 to 1.02 |
 | bridge quay | 32.9 to 29.5 | 39.1 to 35.7 | 5.87 to 3.95 | | 1.28 to 0.97 | 1.29 to 1.05 |
 | garden | 20.6 to 19.5 | 29.9 to 31.0 (GPU-bound) | 2.98 to 2.20 | | 0.90 to 0.74 | 0.87 to 0.82 |
 
 The hero with GI on (two pairs, `stC` and `stD`, base and head alternated in order) gave a frame interval median of 33.5 to 34.6 and 33.6 to 35.0 ms, with `encode` 3.78 to 2.99 and `LevelChoice.choose` 1.01 to 0.58 and the stages the
 changes did not touch (`Population.update`, `DoEventCascade`, `plan_shadows`, `crowds_from_columns`) 5 to 25% slower in the head's runs: the pairs differ by the machine's state, not by what was changed, and the frame interval of the
-hero is the same within it.  The hero with GI off, in the same two sets, gave 31.0 to 28.4 ms and a draw call CPU of 27.4 to 24.8.  The software adapter at 640x360 (thread CPU time, the Python stages and not the GPU), `swC` and `swG`:
+hero is the same within it.  The hero with GI off gave a frame interval median of 32.7 to 32.0 (`stB`), 29.2 to 30.4 (`stC`) and 31.0 to 28.4 ms (`stD`), and a draw call CPU of 29.0 to 28.0, 25.4 to 26.3 and 27.4 to 24.8.  The software adapter at 640x360 (thread CPU time, the Python stages and not the GPU), `swC` and `swG`:
 hero 22.1 and 22.2 to 20.5 and 21.8 ms (`swC`), 18.2 to 16.8 (`swG`); quay 18.2 and 15.9 to 14.2 and 14.3 (`swD`).  The sum of the stage self times is 1 to 3 ms lower in every pair
 (`encode` 3.2 to 2.6, `encode_motion` 1.4 to 0.5, `level_walk` 0.87 to 0.47 on the software hero).
 
@@ -803,7 +803,7 @@ What is left is the flat tail the fourth pass named.  Hero GI off at 4K, head: `
 in six passes: the prepass, the lit pass, the motion pass and three maps), `_prepare_part` 2.4 and `prepare` 1.3 (the sum of about a hundred lines of 20 to 50 microseconds), `crowds_from_columns` 2.2 and `Crowd.update` 1.7
 (a group of columns and a `_Draw` for each of 61 figures, and the tables of 10 crowds, each its own set of tables, one compute pass and one submission), `shape_draws` 1.6, `shadow_layer_draws` 1.5, `upload_rays` 1.2, the loop's events 1.1
 (three `TimeSensor`s of the showcase, each three field sets with a dispatcher send), `place_moved` 1.0 (a path matrix for each of 127 shapes under a transform that moved), `plan_motion` 0.95.  Each is Python walking objects, and
-a kernel does not reach them without the objects being columns.  What would take the CPU frame to 12 ms, in the order of what it saves:
+a kernel does not reach them without the objects being columns.  What would take the CPU frame to 12 ms, in the order of what it saves (the savings and the days are estimates from the stage tables above and from the size of each change, not measurements):
 
 - Skinned figures drawn as one run of the static store (a table of materials, the palette's first joint in each instance record), so that 61 figures are one draw in each pass and not a draw, a plan, a record row and a motion draw
   each: about 6 ms on the hero and 10 on the bridge.  The store's runs are made over pooled meshes in one vertex page and the figures' joints and weights are in vertex buffers of their own, so the vertex page gains the skin attributes
