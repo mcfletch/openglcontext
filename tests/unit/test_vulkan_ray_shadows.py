@@ -270,7 +270,7 @@ def lamps(count):
     return found
 
 
-def traced_pictures(children, monkeypatch):
+def traced_pictures(children, monkeypatch, **definition):
     """The traced picture of ``children`` with the shadow pass, and with each surface tracing for itself, and the two textures of the pass's mask."""
     from OpenGLContext.passes.renderpass import webgpu_pass
     from OpenGLContext.passes.webgpupass import WebGPUPass
@@ -282,7 +282,7 @@ def traced_pictures(children, monkeypatch):
     for ahead in (True, False):
         if not ahead:
             monkeypatch.setattr(WebGPUPass, 'prepasses', lambda *given: False)
-        with scene_context(children(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+        with scene_context(children(), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True, **definition) as context:
             for _ in range(3):
                 picture = drawn_image(context)
             device = context.windowsystem.device
@@ -305,13 +305,22 @@ def test_the_shadow_pass_draws_what_each_surface_tracing_draws(monkeypatch):
     assert (second == 255).all()
 
 
-def test_the_lights_past_the_first_four_are_in_the_second_texture_of_the_mask(monkeypatch):
-    """Every light with a ray of its own (``OWN_RAYS``) has a channel of the mask, so that the surfaces that read it trace none."""
+def test_the_lights_past_the_first_four_are_in_the_second_texture_of_a_mask_of_eight(monkeypatch):
+    """With ``rayTracedMaskLights`` 8 every light with a ray of its own (``OWN_RAYS``) has a channel of the mask, so that the surfaces that read it trace none."""
     assert webgpurayshadows.OWN_RAYS <= webgpurayshadows.MASKED_LIGHTS
-    ahead, inline, (first, second) = traced_pictures(lambda: [*scene(sun()), *lamps(7)], monkeypatch)
+    ahead, inline, (first, second) = traced_pictures(lambda: [*scene(sun()), *lamps(7)], monkeypatch, rayTracedMaskLights=8)
     assert (np.abs(ahead - inline).max(axis=2) > 24).mean() < 0.01
     assert (first[..., 3] == 0).any()
     assert all((second[..., channel] == 0).any() for channel in range(4))
+
+
+def test_a_mask_of_four_leaves_the_lights_past_them_to_the_surfaces(monkeypatch):
+    """By default the mask holds four lights, and the lit surface traces the rest, as it does with no shadow pass."""
+    assert webgpurayshadows.MASK_LIGHTS == 4
+    ahead, inline, (first, second) = traced_pictures(lambda: [*scene(sun()), *lamps(7)], monkeypatch)
+    assert (np.abs(ahead - inline).max(axis=2) > 24).mean() < 0.01
+    assert (first[..., 3] == 0).any()
+    assert (second == 255).all()
 
 
 def two_materials():

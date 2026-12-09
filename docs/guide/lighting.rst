@@ -525,9 +525,11 @@ Which lights have rays
    :lineno-match:
    :caption: OpenGLContext/passes/webgpurayshadows.py, casting_mask
 
-At most ``OWN_RAYS`` = 8 lights that cast get a bit, directional lights first and then in the lamps' order, and only a light among the first 32 slots can. Each has a channel of the mask
-(``MASKED_LIGHTS`` = 8), so a lit pipeline that reads the mask holds no ray query. An application that raises ``OWN_RAYS`` past 8 has the lights past the
-mask's traced by each surface, ahead of the arithmetic of its material, in pipelines made for such a frame (``PAST_MASK``). Every other point or spot light
+At most ``OWN_RAYS`` = 8 lights that cast get a bit, directional lights first and then in the lamps' order, and only a light among the first 32 slots can. The mask holds the
+first four of them by default and all eight with the definition's ``rayTracedMaskLights`` 8 (``OPENGLCONTEXT_RAY_MASK_LIGHTS``, up to ``MASKED_LIGHTS`` = 8).
+The lights past the mask's are traced by each surface, ahead of the arithmetic of its material, in pipelines made for such a frame (``PAST_MASK``); with eight
+in the mask a lit pipeline holds no ray query. The mask finds a surface from the depth and its normal from the depth about it, so the lights it holds
+shadow a surface a little differently from the surface's own rays (``plans/VULKAN-GPU-TIME.md``), and eight is not the default. Every other point or spot light
 that casts is a sampled light.
 
 Try it: ``python docs/guide/examples/lighting_shadow_mask.py`` draws a sun over a plate on a floor at 64 by 64 on the software rasteriser, traces one ray a pixel, and reads the ``shadow-mask`` target back.

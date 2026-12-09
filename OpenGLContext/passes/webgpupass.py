@@ -1545,6 +1545,8 @@ class WebGPUPass:
         #: Whether the pass being encoded draws the lit surfaces into the frame's colour and the G-buffer at once.
         self._lit_gbuffer = False
         self._shadow_mask: Optional[webgpurayshadows.ShadowMask] = None
+        #: The lights the frame's shadow mask holds (``rayTracedMaskLights``).
+        self._masked_lights = webgpurayshadows.MASK_LIGHTS
         self._sampled_prepass: Optional[Texture] = None
         self._sampled_shadows: Optional[webgpurayshadows.SampledShadows] = None
         #: The compute passes that bin the lights of a frame's views into tiles.
@@ -1824,7 +1826,9 @@ class WebGPUPass:
         if self._traced:
             if self._rays is None:
                 self._rays = webgpurayshadows.RayShadows(rays)
-            self._rays.update(self._ray_mask, self._frames, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse')
+            self._masked_lights = min(max(int(renderoptions.number(self.context, 'rayTracedMaskLights', renderoptions.env_number_once(
+                'OPENGLCONTEXT_RAY_MASK_LIGHTS', webgpurayshadows.MASK_LIGHTS))), 1), webgpurayshadows.MASKED_LIGHTS)
+            self._rays.update(self._ray_mask, self._frames, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse', self._masked_lights)
 
     def moved_rays(self, main: '_Planned', materials: bool, shown: bool) -> Optional[webgpurays.Moved]:
         """The shapes of the static store that moved lately, as the ray scene places them: each one's mesh and material are the same while the set of them is, and its place is a row of the store's column.
@@ -6559,7 +6563,7 @@ class WebGPUPass:
     @property
     def traced_past_mask(self) -> bool:
         """Whether the frame has more lights with a ray of their own than the shadow mask holds, whose rays the surfaces trace themselves."""
-        return bin(self._ray_mask).count('1') > webgpurayshadows.MASKED_LIGHTS
+        return bin(self._ray_mask).count('1') > self._masked_lights
 
     def prepasses(self, device: Device, stack: list[_Planned]) -> bool:
         """Whether the frame of the parts ``stack`` draws its opaque surfaces into the G-buffer first, for the shadows
