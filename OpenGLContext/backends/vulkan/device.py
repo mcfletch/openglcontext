@@ -565,6 +565,8 @@ class VulkanDevice(Device):
                        layers: int = 0, mip_levels: int = 1, cube: bool = False, depth: int = 0,
                        samples: int = 1) -> VulkanTexture:
         self.alive()
+        if format in formats.UNSUPPORTED:
+            raise DeviceUnavailable('Vulkan has no %s texture format' % (format.value,))
         if cube and (layers < 6 or layers % 6):
             raise ValueError('a texture of cubes has a multiple of 6 layers, not %d' % (layers,))
         if depth and (layers or cube or mip_levels != 1):

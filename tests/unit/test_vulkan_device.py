@@ -16,6 +16,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
+from OpenGLContext.backends.vulkan import formats as vulkan_formats  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.device import VulkanDevice, choose_adapter  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
@@ -558,6 +559,25 @@ class TestWhatTheRasterPassesNeed:
         timer.wait()
         assert timer.idle and timer.reading == 1 and timer.tag == 'first'
         assert 0.0 <= timer.milliseconds < 1000.0
+
+
+class TestFormats:
+    @pytest.mark.parametrize('format', list(TextureFormat), ids=lambda format: format.value)
+    def test_each_texture_format_is_made_and_written_under_validation_or_refused(self, device, format):
+        if format.is_depth:
+            texture = device.create_texture(4, 4, format, TextureUsage.RENDER | TextureUsage.SAMPLED)
+            assert texture.format is format
+            return
+        usage = TextureUsage.SAMPLED | TextureUsage.COPY_DST | TextureUsage.COPY_SRC | TextureUsage.RENDER
+        if format in (TextureFormat.RGB8_UNORM, TextureFormat.RGB16_FLOAT):
+            with pytest.raises(DeviceUnavailable, match=format.value):
+                device.create_texture(4, 4, format, usage)
+            return
+        kind, channels = vulkan_formats.texel_layout(format)
+        texture = device.create_texture(3, 2, format, usage)
+        texels = np.zeros((2, 3, channels), kind)
+        texture.write(texels)
+        assert device.read_texture(texture).shape == (2, 3, channels)
 
 
 def blocks(width, height, layer=0):
