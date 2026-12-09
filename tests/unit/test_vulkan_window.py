@@ -87,6 +87,27 @@ def test_a_surface_configured_again_at_another_size(device, surface):
         surface.present()
 
 
+def test_a_surface_configured_again_waits_for_the_queue_before_it_destroys_what_a_present_waited_on(device, surface, monkeypatch):
+    """A present waits on a semaphore the device's fences do not report; only the queue being idle says it has been consumed."""
+    from OpenGL import vk
+
+    form = webgpupresent.choose_format(surface.capabilities().formats)
+    surface.configure(form, (32, 16), 'fifo')
+    for _ in range(3):
+        target = surface.acquire()
+        frame = device.begin_frame()
+        with frame.render_pass(target, None, clear=(0.0, 0.0, 1.0, 1.0)):
+            pass
+        device.submit(frame)
+        surface.present()
+    order = []
+    for name in ('vkQueueWaitIdle', 'vkDestroySemaphore', 'vkDestroySwapchainKHR'):
+        monkeypatch.setattr(vk, name, (lambda real, name: lambda *arguments: order.append(name) or real(*arguments))(getattr(vk, name), name))
+    surface.configure(form, (48, 40), 'fifo')
+    assert 'vkQueueWaitIdle' in order
+    assert order.index('vkQueueWaitIdle') < min(order.index(name) for name in order if name.startswith('vkDestroy'))
+
+
 def test_a_surface_not_configured_gives_no_texture(surface):
     with pytest.raises(SurfaceLost):
         surface.acquire()
