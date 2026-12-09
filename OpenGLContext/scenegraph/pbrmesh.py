@@ -1385,7 +1385,7 @@ class PBRMesh(x3d.X3DGeometryNode):
             if palette is None:
                 return None
         self._skin_from_gpu = True
-        return palette.reserve(self, joints)
+        return int(palette.reserve(self, joints))
 
     @property
     def skin_is_computed(self) -> bool:
