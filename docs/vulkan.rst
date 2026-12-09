@@ -989,7 +989,8 @@ The rays, those of the irradiance cache and the shadow rays of what they hit mee
 How it is drawn, each frame of one view:
 
 * Rays leave each pixel of a target half the frame's size over the cosine-weighted hemisphere of its normal. The pixels are
-  traced in a checkerboard that swaps each frame, and the filter fills in the others.
+  traced in a checkerboard that swaps each frame, and the filter fills in the others. The traced pixels of a row are drawn side by side
+  into a target half as wide and then put in their places, so that every lane of a wave of the trace sends rays.
 * A ray that meets a surface the screen showed a frame ago takes the colour it had then, which holds that surface's own
   bounce light: the light of further bounces gathers over the frames. Any other hit is shaded where the ray meets it, as a traced
   reflection's hit is (:ref:`vulkan-ray-reflections`) without its specular term: its emission, with the maps of its material, and each
