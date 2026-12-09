@@ -282,6 +282,11 @@ class StaticStore:
             slots = np.fromiter((entry.slot for entry in moving), np.int64, len(moving))
             self._before[slots] = self._worlds[slots]
 
+    def worlds_at(self, slots: np.ndarray) -> np.ndarray:
+        """The places of the columns ``slots`` now, ``(n, 4, 4)``."""
+        places: np.ndarray = self._worlds[slots]
+        return places
+
     def before(self, slots: np.ndarray) -> np.ndarray:
         """The places the columns ``slots`` had a frame ago, ``(n, 4, 4)``."""
         places: np.ndarray = self._before[slots]
@@ -342,7 +347,7 @@ class StaticStore:
             self._spare.append(group)
 
     def runs(self, entries: Sequence[Entry], view: np.ndarray, flipped: bool,
-             planes: Optional[np.ndarray] = None) -> list[tuple[Run, bool]]:
+             planes: Optional[np.ndarray] = None, slots: Optional[np.ndarray] = None) -> list[tuple[Run, bool]]:
         """The runs of ``entries`` seen through the row-vector ``view``, with whether each run's triangles are wound the
         other way from their meshes: mirrored by their places, or by the view where ``flipped``.  A run's records are
         in order of their distance from the eye, the nearest first.
@@ -350,12 +355,13 @@ class StaticStore:
         ``planes`` are the ``(n, 4)`` world-space planes of the view's frustum, ``a, b, c, d`` with ``a x + b y + c z + d`` positive
         inside; a shape whose bounding sphere is wholly outside one is left out.
 
-        The runs are in the order their keys were first held.  The native loop makes them where it is installed
-        (:data:`NATIVE`), and NumPy where it is not.
+        ``slots`` are the columns of ``entries`` where the caller holds them.  The runs are in the order their keys were first held.  The native
+        loop makes them where it is installed (:data:`NATIVE`), and NumPy where it is not.
         """
         if not entries:
             return []
-        slots = np.fromiter((entry.slot for entry in entries), np.int64, len(entries))
+        if slots is None:
+            slots = np.fromiter((entry.slot for entry in entries), np.int64, len(entries))
         make = self.runs_native if NATIVE is not None else self.runs_numpy
         return [(Run(self._keys[kind >> 1], entries[int(members[0])], blocks, parts, self._moving_runs[kind >> 1], members), bool(kind & 1))
                 for kind, members, blocks, parts in make(

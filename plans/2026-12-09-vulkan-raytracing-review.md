@@ -11,8 +11,8 @@ Each finding carries a `- Resolution:` line whose first word is its status: `ope
 <!-- status-board:start -->
 | status | findings |
 |---|---|
-| open | 66 |
-| in-progress | 0 |
+| open | 63 |
+| in-progress | 3 |
 | fixed | 21 |
 | deferred | 16 |
 | not-reproduced | 1 |
@@ -404,7 +404,7 @@ V-45. Ray block rebuilt on every arrival. Efficiency, measured with a fake devic
 - Effort: 1 day.
 
 V-46. `id()` tokens rebuilt every frame. Efficiency and a workspace rule. Overlap: vk-cpu4.
-- Resolution: open
+- Resolution: in-progress vk-cpu4: the two scans a frame are answered once per kept walk (e929a30d), the ids remain inside that one pass; the serial per Entry and the OGC131 extension are left
 - Evidence: `webgpupass.py:1738` `tuple(itertools.compress(map(id, stored), ...))`, then `:1742, 1750` two more passes over the stored entries; the same at `:3358`. `webgpuwater.py:189` `(id(pipeline), index, *key)`. Measured: 0.2 ms at 2k, 1.6 ms at 10k, 5.0 ms at 40k entries a frame. `oglc-check` passes all three: OGC131 misses `map(id, ...)` and `id()` inside a tuple.
 - Why: an address can be reused within one store generation, so a key can match a different entry.
 - Fix: a serial per `Entry` from `itertools.count`, and the token from `store.generation` plus the settled snapshot held as an object; `store.dynamic_entries()` for the movers; the pipeline object in the water key. Extend OGC131.
@@ -412,7 +412,7 @@ V-46. `id()` tokens rebuilt every frame. Efficiency and a workspace rule. Overla
 - Effort: 1 day.
 
 V-47. O(stored) Python per frame with nothing moving. Efficiency, measured on stand-ins. Overlap: vk-cpu4.
-- Resolution: open
+- Resolution: in-progress vk-cpu4: the slots array, the ray token, the casting token and the moving entries are cached on the kept walk (e929a30d); the stored part of MapInputs in shadow_casters and list(settled.worlds) are left
 - Evidence at 20k entries: `shadow_casters` loop (`webgpupass.py:3399-3407`) 0.9 ms; `runs()` `np.fromiter(entry.slot ...)` (`webgpustore.py:358`) 0.42 ms per view; the ray token (V-46) 0.74 ms; `list(settled.worlds)` (`:3869`).
 - Fix: cache on `_Settled` by snapshot and age: the slots array, the stored part of `MapInputs`, the ray token. Leave only movers per frame.
 - Gain: about 2 ms at 20k entries.
@@ -460,7 +460,7 @@ V-53. Per-block writes in `UniformRing`. Efficiency. Cheap and exact.
 - Effort: 2 hours.
 
 V-54. Per-draw allocation and per-placement work. Efficiency. Overlap: vk-cpu4.
-- Resolution: open
+- Resolution: in-progress vk-cpu4: moving shapes are ray columns (e929a30d), posed figures are crowd columns of one (bcd411e2), steady shadow casters are kept columns (317f8eca); the per-draw keys, RayProxy shapes and rigid crowd casters are left
 - Evidence: each unplanned draw in `encode` makes a lambda (`webgpupass.py:6913, 6918, 6956`), a 32-field pipeline key, a 21-field `draw_kind` (0.22 us measured), a 14-field mesh-plan key, a `MeshDraw` and a dict write (`:5984`). Rigid crowd figures are own placements re-placed each moving frame (`:1746`, `webgpurays.py:675-679`), about 3 to 4 ms per 1000 moving figures; `RayProxy` shapes are walked every frame (`webgpupass.py:1748, 1781-1793, 2863`); each own placement costs `np.asarray(world).tobytes()` and a hash, 6.6 ms per 10k (`webgpurays.py:767, 785`). `draw_meshes` builds a 12-tuple per draw and PyO3 extracts two `Vec`s per draw (`device.py:1547-1566`, `record.rs:165-179`).
 - Fix: compute `kind` once per pass with `PassMode` (V-86); a columnar crowd path writing instance records from `batch.worlds` in one NumPy step; `RayProxy` shapes into `Fixed` with a token of the proxy paths; float32 world bytes carried on the draw; draws to `draw_meshes` as one `int32 (n, 8)` array.
 - Gain: 1 to 2 us a draw; crowd ray records to about 0.2 ms.

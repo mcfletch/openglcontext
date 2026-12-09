@@ -10,6 +10,7 @@ import pytest
 
 from OpenGLContext.character.crowd import Crowd
 from OpenGLContext.passes import webgpucrowd
+from OpenGLContext.passes.webgpupass import WebGPUPass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -197,6 +198,57 @@ def a_crowd(figures, compute, joints=9, vertices=64):
     return crowd, roots
 
 
+def two_crowds(count=6):
+    """``count`` spheres and ``count`` boxes, each with a place and a colour of its own: two groups of columns."""
+    spheres, movers, _shapes = field_of_spheres(count)
+    boxes = [basenodes.Transform(translation=(index * 1.1 - 6.0, 2.0, 0.0), children=[scenes.lit(basenodes.Box(size=(0.6, 0.6, 0.6)), scenes.tint(index, count))])
+             for index in range(count)]
+    return [*spheres, *boxes], movers
+
+
+class TestTheRecordsOfAllTheGroupsAreMadeTogether:
+    def groups(self, context):
+        figures = Figures(context)
+        figures.columns()
+        return list(figures.pass_._crowd_rows.groups)
+
+    def camera(self, x=0.0):
+        camera = np.eye(4)
+        camera[3, :3] = (x, -0.5, -9.0)
+        return camera
+
+    def test_they_are_the_records_each_group_makes_alone(self):
+        children, _movers = two_crowds()
+        with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
+            groups = self.groups(context)
+            assert len(groups) == 2
+            camera = self.camera(0.25)
+            together = webgpucrowd.blocks_of(groups, camera, [True, True])
+            alone = [group.blocks(camera, True) for group in groups]
+            assert together == alone and all(made for made in together)
+
+    def test_a_group_that_stood_still_under_the_camera_it_was_made_for_answers_what_it_made(self):
+        children, _movers = two_crowds()
+        with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
+            groups = self.groups(context)
+            camera = self.camera()
+            first = webgpucrowd.blocks_of(groups, camera, [True, True])
+            again = webgpucrowd.blocks_of(groups, self.camera(), [False, False])
+            assert all(a is b for a, b in zip(first, again, strict=True))
+            moved = webgpucrowd.blocks_of(groups, self.camera(), [True, False])
+            assert moved[0] == first[0] and moved[1] is first[1]
+            turned = webgpucrowd.blocks_of(groups, self.camera(1.0), [False, False])
+            assert turned == [group.blocks(self.camera(1.0), True) for group in groups] and turned[0] != first[0]
+
+    def test_a_group_with_a_figure_wound_the_other_way_answers_none(self):
+        children, _movers = two_crowds()
+        with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
+            groups = self.groups(context)
+            mirror = self.camera()
+            mirror[0, 0] = -1.0
+            assert webgpucrowd.blocks_of(groups, mirror, [True, True]) == [None, None]
+
+
 class TestAPosedCrowd:
     def frames(self, context, crowd, count=3):
         for _ in range(count):
@@ -266,6 +318,58 @@ class TestAPosedCrowd:
                     image = drawn_image(context).astype(int)
                 pictures.append(image)
         assert np.abs(pictures[0] - pictures[1]).max() == 0
+
+    def test_a_few_posed_figures_are_drawn_from_columns_though_they_are_too_few_to_instance(self):
+        figures = 3
+        crowd, roots = a_crowd(figures, True)
+        with scene_context(roots, size=SIZE, api='webgpu', ibl='off') as context:
+            context.platform.setPosition((0, 2, 14))
+            self.frames(context, crowd)
+            pass_ = context._webgpuPass
+            assert figures < pass_.instance_minimum()
+            crowd.update(1 / 60.0, mode=context)
+            kept = records_of(pass_.prepare(context))
+            assert pass_._crowd_rows.groups and len(kept) == 1
+            pass_._crowd_rows.forget()
+            assert records_of(pass_.prepare(context)) == kept
+
+    def test_the_picture_of_a_few_posed_figures_is_the_one_each_drawn_on_its_own_makes(self, monkeypatch):
+        pictures = []
+        for columns in (True, False):
+            crowd, roots = a_crowd(3, True)
+            with scene_context(roots, size=SIZE, api='webgpu', ibl='off') as context:
+                context.platform.setPosition((0, 2, 14))
+                if not columns:
+                    monkeypatch.setattr(WebGPUPass, 'crowds_allowed', lambda self: False)
+                self.frames(context, crowd, 2)
+                for _ in range(2):
+                    crowd.update(1 / 60.0, mode=context)
+                    image = drawn_image(context).astype(int)
+                assert bool(context._webgpuPass._crowd_rows.groups) == columns
+                pictures.append(image)
+            monkeypatch.undo()
+        assert np.abs(pictures[0] - pictures[1]).max() == 0
+
+    @pytest.mark.parametrize(('figures', 'instanced'), [(1, False), (3, True)])
+    def test_a_lone_posed_figure_is_a_single_caster_of_each_map_and_a_few_are_an_instanced_batch(self, figures, instanced):
+        crowd, roots = a_crowd(figures, True)
+        with scene_context(roots, size=SIZE, api='webgpu', ibl='off', shadowCascades=2) as context:
+            context.platform.setPosition((0, 2, 14))
+            self.frames(context, crowd)
+            scenes.shadows_every_frame(context)
+            crowd.update(1 / 60.0, mode=context)
+            planned = context._webgpuPass.prepare(context)
+            posed = [draw for layer in planned.map_draws() for draw in layer if draw.skin is not None]
+        assert posed, 'the figures cast into a map'
+        assert {draw.instanced for draw in posed} == {instanced}
+        assert all(draw.instances == figures for draw in posed if draw.instanced)
+
+    def test_a_few_shapes_that_are_not_posed_are_not_drawn_from_columns(self):
+        children, _movers, _shapes = field_of_spheres(3)
+        with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            drawn_image(context)
+            assert not context._webgpuPass._crowd_rows.groups
 
     def test_the_shadow_boxes_of_figures_posed_on_the_processor_follow_their_poses(self):
         crowd, roots = a_crowd(6, False)

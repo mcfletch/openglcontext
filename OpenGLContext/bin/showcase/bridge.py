@@ -406,7 +406,7 @@ class Bridge:
         launch.translation = (90.0, 0.0, 6.5)
         clock = basenodes.TimeSensor(cycleInterval=30.0, loop=True)
         mover = basenodes.PositionInterpolator(key=[0.0, 1.0], keyValue=[(90.0, 0.0, 6.5), (-90.0, 0.0, 6.5)])
-        self._pool(launch, moving=True)
+        self._pool(launch)
         self.routes += [(clock, 'fraction_changed', mover, 'set_fraction'), (mover, 'value_changed', launch, 'set_translation')]
         self.children += [launch, clock, mover]
         self.moving.append(launch)
@@ -574,22 +574,19 @@ class Bridge:
         car.translation = (x_from, y, lane_z)
         clock = basenodes.TimeSensor(cycleInterval=seconds, loop=True)
         mover = basenodes.PositionInterpolator(key=[0.0, 1.0], keyValue=[(x_from, y, lane_z), (x_to, y, lane_z)])
-        self._pool(car, moving=True)
+        self._pool(car)
         self.routes += [(clock, 'fraction_changed', mover, 'set_fraction'), (mover, 'value_changed', car, 'set_translation')]
         self.children += [car, clock, mover]
         self.moving.append(car)
 
     @staticmethod
-    def _pool(node: Any, *, moving: bool = False) -> None:
-        """Mark the static meshes under ``node`` as unique, which the Vulkan pass keeps in its pooled store; those of a ``moving`` asset are not static."""
+    def _pool(node: Any) -> None:
+        """Mark the static meshes under ``node`` as unique, which the Vulkan pass keeps in its pooled store: a shape of a moving asset is held there too, and placed by writing its column."""
         for child in getattr(node, 'children', ()) or ():
             mesh = getattr(child, 'geometry', None)
-            if mesh is not None and hasattr(mesh, 'static'):
-                if moving:
-                    mesh.static = False
-                elif mesh.static:
-                    mesh.unique = True
-            Bridge._pool(child, moving=moving)
+            if mesh is not None and hasattr(mesh, 'static') and mesh.static:
+                mesh.unique = True
+            Bridge._pool(child)
 
     def light_counts(self, threshold: float = LIGHT_THRESHOLD) -> dict[str, int]:
         """How many lights the scene has: its light nodes, the assets' included, and its shapes whose emissive radiance reaches ``threshold`` (which ``emissiveLights`` would make lamps of)."""

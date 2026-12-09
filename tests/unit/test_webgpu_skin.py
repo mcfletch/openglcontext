@@ -265,6 +265,13 @@ def frames(children, count=3, **definition):
 
 
 @pytest.mark.usefixtures('webgpu_is_available')
+def first_joints(draw):
+    """The first joint (plus one, 0 where the mesh is not posed) of each figure a draw stands for: the end of its block or of each instance's record."""
+    if draw.instanced:
+        return [float(joint) for joint in np.frombuffer(draw.instance_blocks, dtype=np.float32).reshape(draw.instances, -1)[:, -1]]
+    return [float(np.frombuffer(draw.block[-4:], dtype=np.float32)[0])]
+
+
 class TestOnTheDevice:
     def test_a_posed_bar_is_drawn_bent_and_an_unposed_one_at_rest(self):
         _, bent = frames(scenes.a_skinned_bar_bent_at_the_middle())
@@ -297,7 +304,7 @@ class TestOnTheDevice:
         with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
             drawn_image(context)
             draws = [d for d in webgpu_pass(context).prepare(context).draws if d.skin is not None]
-        bases = [np.frombuffer(d.block[-4:], dtype=np.float32)[0] - 1.0 for d in draws]
+        bases = [joint - 1.0 for d in draws for joint in first_joints(d)]
         assert sorted(bases) == [0.0, 2.0], 'two bars of two joints, side by side in the palette'
         assert all(d.extras for d in draws), 'a posed tangent needs the second buffer'
 
@@ -414,7 +421,7 @@ class TestOnTheDevice:
         with scene_context(scenes.a_skinned_bar_before_it_is_posed(), size=SIZE, api='webgpu', ibl='off') as context:
             drawn_image(context)
             (draw,) = [d for d in webgpu_pass(context).prepare(context).draws if d.skin is not None]
-        assert np.frombuffer(draw.block[-4:], dtype=np.float32)[0] == 0.0
+        assert first_joints(draw) == [0.0]
 
     def test_a_skinned_caster_is_drawn_alone_by_its_own_pipeline_in_every_map(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
@@ -426,9 +433,10 @@ class TestOnTheDevice:
             planned = webgpu_pass(context).prepare(context)
         posed = [d for layer in planned.map_draws() for d in layer if d.skin is not None]
         assert posed and len(posed) == len(planned.layer_draws)
-        assert all(not d.instanced and d.kind == 'shadow' for d in posed)
+        assert all(d.kind == 'shadow' and not d.instanced for d in posed), 'the one bar is a single caster of each map'
         bar = next(d for d in planned.draws if d.skin is not None)
-        assert all(d.block[-4:] == bar.tail[-4:] for d in posed), 'each map poses the bar from its range'
+        (joint,) = first_joints(bar)
+        assert all(np.frombuffer(each.block[-4:], dtype=np.float32)[0] == joint for each in posed), 'each map poses the bar from its range'
 
     def test_a_pose_that_leaves_the_rest_boxs_shadow_is_still_cast(self):
         """The caster's box in the shadow maps is the posed bar's, so a bar bent out of its rest box is not culled from a map."""
