@@ -1389,6 +1389,13 @@ times, is one convolution with a kernel that reaches 20 texels either side of th
 (``passes/bloomkernel.py``).  A glow target under 160 texels across or high takes the five applications one by one, since the clamp of each at
 the target's edge shows in a target that small.
 
+The filters of the half-size passes (the traced reflections, occlusion and bounce light) and the upsamples of the reflections and the occlusion weigh each
+neighbouring texel by how near its surface is to the pixel's plane and how alike its normal is.  One pass at the start of the post-lit passes writes what they
+need to know of each texel as three half-size textures, the guides (``RayGuide`` of ``passes/webgpurayfilter.py``, ``shaders/slang/rt_gi_guide.slang``): the shading
+normal and the distance in front of the eye, the normal of the triangle and the distance, and the roughness and surface class.  Every pass of the view that
+weighs neighbours reads a texel of a guide for each in place of the depth, the normal and the surface class of the G-buffer and the position the depth gives, and
+the guides are drawn once for a view's frame however many passes read them.  The guides are 16-bit floats; a distance is held to 0.05 per cent.
+
 ``scripts/gpu_pass_profile.py`` runs ``oglc-showcase`` and prints the GPU time of each pass of its frame, of each draw call of the prepass and the lit pass,
 and the fragment shader invocations of those two passes, which a pass that shades fragments behind the surface that shows counts more of than the
 frame has pixels.
