@@ -39,7 +39,7 @@ __all__ = [
     'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'ColorOps', 'CompareFunction',
     'ComputePassEncoder', 'ComputePipelineDescription', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
     'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'GpuTimer', 'IndexFormat', 'LoadOp',
-    'MeshDraw', 'MeshPlan', 'MeshSet', 'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PrimitiveTopology', 'Program',
+    'MESH_ROW_WIDTH', 'MeshDraw', 'MeshPlan', 'MeshSet', 'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PrimitiveTopology', 'Program',
     'ProgramDescription', 'RayBlock', 'RayColumns', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages', 'SourceProgram',
     'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Swizzle', 'TargetIncomplete', 'Texture', 'TextureBinding',
@@ -1505,6 +1505,15 @@ class RenderPassEncoder(abc.ABC):
             self.set_index_buffer(plan.indices)
             self.draw_indexed(draw.index_count, draw.instances, draw.first_instance, first_index=draw.first_index, base_vertex=draw.base_vertex)
 
+    def draw_mesh_rows(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], plans: Sequence['MeshPlan'], rows: np.ndarray) -> None:
+        """Draw the rows of ``rows`` (``(n, MESH_ROW_WIDTH)`` integers), one indexed draw each, in order, as :meth:`draw_meshes` draws.
+
+        A row is the position of the draw's plan in ``plans``, the list of ``shared`` groups it reads, how many dynamic offsets its group has (0 to 2) and the
+        two offsets, then its index count, instance count, first index, base vertex and first instance.  A device records them in one command where it can.
+        """
+        draws = [MeshDraw(plans[row[0]], row[1], tuple(row[3:3 + row[2]]), row[5], row[6], row[7], row[8], row[9]) for row in rows.tolist()]
+        self.draw_meshes(shared, draws)
+
     def draw_mesh_set(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], meshes: 'MeshSet', members: np.ndarray,
                       first_offset: int, stride: int) -> None:
         """Draw the templates of ``meshes`` named by ``members``, one indexed draw each, in order, as :meth:`draw_meshes` draws.
@@ -1641,6 +1650,12 @@ class MeshPlan:
     prepared: Any = None
     #: The number a device that records sets of meshes natively registered the plan under.
     registered: Optional[int] = None
+    #: What a frame that draws the plan keeps alive, which a device that records natively has made once.
+    resources: Any = None
+
+
+#: The columns of a row of :meth:`RenderPassEncoder.draw_mesh_rows`.
+MESH_ROW_WIDTH = 10
 
 
 class MeshDraw(NamedTuple):

@@ -89,7 +89,8 @@ class Crowd:
         self._by_mixer: dict[AnimationMixer, Member] = {}
         self._layout: Optional[Rig] = None
         #: Runs of arithmetic the last :meth:`update` took -- one per set of
-        #: figures doing the same kind of thing. It is what says whether a
+        #: figures doing the same kind of thing, or one where a compute shader
+        #: blended every figure together. It is what says whether a
         #: crowd is gathering: a hundred and fifty figures in three runs costs
         #: three set-ups, and in a hundred and fifty runs costs a hundred and
         #: fifty of them.
@@ -101,6 +102,7 @@ class Crowd:
         self._samplers: dict[str, ClipSampler] = {}
         self._turn = 0
         self._bounds = True
+        self._together_pause = 0
 
     # -- membership --------------------------------------------------------
     def add(self, figure: Any, rate: float = 0.0) -> Member:
@@ -186,9 +188,33 @@ class Crowd:
                 due = self._take_turns(due, budget)
         groups = self._groups(due)
         self.groups = len(groups)
+        if len(groups) > 1 and self._blend_together(due):
+            self.groups = 1
+            return len(due)
         for group in groups.values():
             self._pose_group(group)
         return len(due)
+
+    #: Updates a crowd that could not be blended in one pass goes on before it tries again.
+    TOGETHER_PAUSE = 30
+
+    def _blend_together(self, due: list[Member]) -> bool:
+        """Blend and skin every figure of ``due`` on the device in one pass, whatever each is playing; False where that is not so.
+
+        The blend shader reads each figure's layers and tracks from tables, so figures doing different things (a walker and a figure that is
+        standing, a figure with a layer of its own) need not be posed in sets that do the same: a set costs the tables' writes, a
+        compute pass and a submission.  A figure whose joints the scenegraph reads is posed in a set of its own, where those joints are
+        written for the figures that do the same.
+        """
+        if self._bounds:
+            return False
+        if self._together_pause > 0:
+            self._together_pause -= 1
+            return False
+        if any(len(member.mixer.writable_slots()) for member in due) or not self._blend_on_gpu(due, read_joints=False):
+            self._together_pause = self.TOGETHER_PAUSE
+            return False
+        return True
 
     def _is_due(self, member: Member, dt: float) -> bool:
         if member.rate <= 0:
@@ -426,7 +452,7 @@ class Crowd:
             self._skin_group(group, pose)
         return True
 
-    def _blend_on_gpu(self, group: list[Member]) -> bool:
+    def _blend_on_gpu(self, group: list[Member], read_joints: bool = True) -> bool:
         """Sample, blend, compose and skin this group entirely on the GPU.
 
         False -- and the caller does it all in numpy -- unless every figure of
@@ -451,7 +477,8 @@ class Crowd:
                 and skeleton.run(None, targets, self._palette.buffer,
                                  count=len(group))):
             return False
-        self._write_read_joints(group)
+        if read_joints:
+            self._write_read_joints(group)
         return True
 
     def _write_read_joints(self, group: list[Member]) -> None:
@@ -576,14 +603,16 @@ class Crowd:
         # Figures of one build have the same slots and inverse binds, and the crowd's first is the same object in every frame.
         plans = self.members[0].mixer._skin_plans
         skeleton.describe_skins([(slots, bind) for _s, slots, bind, _m in plans])
+        joints = [self.skeleton_joints(index) for index in range(len(plans))]
         mode = self._mode
+        palette = self._palette
         targets: list[tuple] = []
         for figure, member in enumerate(group):
             for index, (skin, _slots, _bind, mesh_slot) in enumerate(
                     member.mixer._skin_plans):
                 written = set()
                 for mesh in skin.meshes:
-                    base = mesh.skin_from_gpu(mode, self.skeleton_joints(index))
+                    base = mesh.skin_from_gpu(mode, joints[index], palette)
                     if base is None:
                         return None
                     # A figure's levels share one range between them; writing

@@ -744,3 +744,76 @@ the floor (0.21) explains but for the figure's own shadow on the ground, which t
 
 Left: the 4 slots go to the first 4 lights that cast and have a caster in reach, which are the street lamps at the far end of the road, not the lamps nearest the figures; choosing them by what they light of the
 figures in view changes the picture.  Figures in the ray scene (V-83) end the maps of the hero.  The directional fit's cascades are the camera's and move with it.
+
+
+## CPU of the showcase frame, fifth pass, 2026-12-09
+
+Branch `vk-cpu5`, from `vk-combined` 1fd63564, with `vk-combined` 074a4299 merged.  The method is the fourth pass's: stage self times of the world-advancing frame (the offscreen loop), the
+showcase's five paths at 4K from 1080p with the three ray options, and the software adapter at 640x360 (thread CPU time) for the changes whose cost is Python alone.
+
+### What the profile showed
+
+- The 58 instanced draws of the hero's motion pass had no token, so none had a `MeshPlan`: each was bound by itself (a pipeline key, a 21-field draw kind, bind groups, vertex buffers and a draw:
+  about 20 microseconds each), where every other draw of a mesh is one tuple of arguments.  `encode_motion` was 1.44 ms of the software hero's frame and is 0.5 now.
+- A draw of a mesh was a `MeshDraw` named tuple that the device converted again to a 12-tuple and a dictionary update of what it keeps alive: 3.3 microseconds a draw for 300 plain boxes of their own
+  meshes, 2.7 as rows (`encbench.py`, thread time, software adapter).
+- The motion pass wrote the instance records of each group that moved as a write of its own (61 a frame in the hero), and each skeleton dispatch wrote its three records as three writes (36 a frame):
+  163 writes a frame in the hero, each a staged copy and a command.
+- `_GroupTable` was replaced every 16 frames by a pruned copy, which made every caster set's plans and `MeshSet` again (V-50).
+- `LevelChoice.choose` asked each of the hero's 107 `ScreenCoverageLOD` nodes for its centre, radius and thresholds and called `selectAt`: 487 microseconds a frame for 107 nodes, 161 as columns.
+- A sampling thread reading the main thread's frame every 2 ms put 70% of the software frame in one native call, and `cProfile` put 0.66 ms in `_Draw.__init__`, which takes 0.32 microseconds
+  a call; the stage timers and a line profile of the software adapter's frame were what the changes were chosen by.
+
+### What changed
+
+- `draw_mesh_rows` and `record_mesh_rows`: the draws of meshes of an encoded pass are rows of ten integers recorded by one native call; the plans a frame draws are registered with the native loop once and kept alive
+  once a frame.
+- The motion pass's instanced draws name their static and are recorded with plans.
+- `MotionBuffers.write_instances` joins the spans that follow one another; a skeleton's records are one write (V-54).
+- `_GroupTable.let_go` prunes in place and a caster set is made again after 16 frames undrawn (V-50).
+- `LevelColumns`: the levels of ordinary `LOD` and `ScreenCoverageLOD` nodes in array expressions; the same levels as node by node over random cameras, bands and viewers.
+- `VulkanDevice.rendering_info`: the `VkRenderingInfo` of a pass is made once for its targets (17 to 8 microseconds a pass begun and ended on the software adapter).
+- `SceneWalk` reads the geometry and `on` fields of its candidates from lists kept with the structure.
+- V-25: a thinned copy takes the share of its own material (one mesh with two masked materials kept the share noted last).  V-56: hit vertices are made ready once a frame wants records.
+
+### Numbers
+
+Stage self times in milliseconds a frame at 4K from 1080p with the three ray options, `vk-combined` 074a4299 (base) against `vk-cpu5` 5adf4889 (head), stage timers on, 25 s settled and 30 s measured, the machine
+at a load of 3 to 10 from other jobs (one run of each: the GPU's clock and the others' jobs moved the same path's frame by up to 15% between two runs of one tree, which is more than the changes make).
+The draw call's thread CPU median and the frame interval's median are the whole frame.
+
+| path | draw call CPU median | frame interval median | `encode` | `LevelChoice.choose` | `ScreenPass.run` | `plan_motion` |
+|---|---|---|---|---|---|---|
+| hero GI off | 29.0 to 28.0 | 32.7 to 32.0 | 4.10 to 2.84 | 0.92 to 0.51 | 1.10 to 0.78 | 1.05 to 0.95 |
+| bridge underpass | 30.5 to 26.7 | 34.5 to 31.0 | 5.63 to 3.74 | | 1.26 to 0.94 | 1.28 to 1.02 |
+| bridge quay | 32.9 to 29.5 | 39.1 to 35.7 | 5.87 to 3.95 | | 1.28 to 0.97 | 1.29 to 1.05 |
+| garden | 20.6 to 19.5 | 29.9 to 31.0 (GPU-bound) | 2.98 to 2.20 | | 0.90 to 0.74 | 0.87 to 0.82 |
+
+The hero with GI on (two pairs, `stC` and `stD`, base and head alternated in order) gave a frame interval median of 33.5 to 34.6 and 33.6 to 35.0 ms, with `encode` 3.78 to 2.99 and `LevelChoice.choose` 1.01 to 0.58 and the stages the
+changes did not touch (`Population.update`, `DoEventCascade`, `plan_shadows`, `crowds_from_columns`) 5 to 25% slower in the head's runs: the pairs differ by the machine's state, not by what was changed, and the frame interval of the
+hero is the same within it.  The hero with GI off gave a frame interval median of 32.7 to 32.0 (`stB`), 29.2 to 30.4 (`stC`) and 31.0 to 28.4 ms (`stD`), and a draw call CPU of 29.0 to 28.0, 25.4 to 26.3 and 27.4 to 24.8.  The software adapter at 640x360 (thread CPU time, the Python stages and not the GPU), `swC` and `swG`:
+hero 22.1 and 22.2 to 20.5 and 21.8 ms (`swC`), 18.2 to 16.8 (`swG`); quay 18.2 and 15.9 to 14.2 and 14.3 (`swD`).  The sum of the stage self times is 1 to 3 ms lower in every pair
+(`encode` 3.2 to 2.6, `encode_motion` 1.4 to 0.5, `level_walk` 0.87 to 0.47 on the software hero).
+
+The changes together take 1.3 to 1.9 ms from `encode` on the three figure-heavy paths, 0.4 from the levels of the hero, 0.3 from the screen-space passes, and 0.1 to 0.9 from the motion pass: 2 to 4 ms of 27 to 33 ms of CPU, 5 to 12%.
+
+### Left for 12 ms
+
+What is left is the flat tail the fourth pass named.  Hero GI off at 4K, head: `plan_shadows` 3.6 (the planner's numpy calls for four lights and the maps' culling; 19 maps a frame are 4), `encode` 2.8 (about 450 draws of figures
+in six passes: the prepass, the lit pass, the motion pass and three maps), `_prepare_part` 2.4 and `prepare` 1.3 (the sum of about a hundred lines of 20 to 50 microseconds), `crowds_from_columns` 2.2 and `Crowd.update` 1.7
+(a group of columns and a `_Draw` for each of 61 figures, and the tables of 10 crowds, each its own set of tables, one compute pass and one submission), `shape_draws` 1.6, `shadow_layer_draws` 1.5, `upload_rays` 1.2, the loop's events 1.1
+(three `TimeSensor`s of the showcase, each three field sets with a dispatcher send), `place_moved` 1.0 (a path matrix for each of 127 shapes under a transform that moved), `plan_motion` 0.95.  Each is Python walking objects, and
+a kernel does not reach them without the objects being columns.  What would take the CPU frame to 12 ms, in the order of what it saves (the savings and the days are estimates from the stage tables above and from the size of each change, not measurements):
+
+- Skinned figures drawn as one run of the static store (a table of materials, the palette's first joint in each instance record), so that 61 figures are one draw in each pass and not a draw, a plan, a record row and a motion draw
+  each: about 6 ms on the hero and 10 on the bridge.  The store's runs are made over pooled meshes in one vertex page and the figures' joints and weights are in vertex buffers of their own, so the vertex page gains the skin attributes
+  and the lit and motion shaders a vertex format for them (a change to `pbr_lit.slang`, which `vk-review2` and `vk-water` are in): 4 to 6 days.
+- Figures as one table of columns the `Population` owns: poses, worlds, tokens and versions in arrays, the crowd's tables made once for all crowds that share a skeleton layout, no `AnimationMixer` per figure, no field set per figure:
+  about 3 ms (`Crowd.update`, `Population`, `crowds_from_columns`, the figures' part of `plan_motion` and of the shadow plan).  3 to 5 days.
+- The shadow maps' figures as columns (`CasterColumns` for every figure with a first joint and a box, the culling of all maps in one product), and figures in the ray scene (V-83) so that the hero has no map: 3 to 4 ms.  2 to 3 days, and the second needs
+  a skinned bottom-level structure built on the GPU each frame.
+- A transform column (the world matrices of the shapes under the transforms that moved, made in one product from the local matrices) for `place_moved` and the garden's `WindSway`: 1 to 3 ms (the garden's 130 sets a frame are 2.4 ms in `_frameAnimations`
+  and 3 in `place_moved`).  3 to 4 days in `pyvrml97` and the pass.
+- Events: the `TimeSensor`s of the showcase as one column of clocks and their interpolators evaluated together (1 ms).  1 day.
+
+None of these is a Python-level saving of the kind the passes so far made; each moves a loop over objects into arrays.  The sum is about 15 ms, which leaves the hero's CPU frame at 12 to 14 ms.

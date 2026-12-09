@@ -779,3 +779,32 @@ def test_the_moving_set_that_loses_its_last_entry_leaves_the_scene(rays, monkeyp
     assert len(instances(rays)) == 1
     rays.update([], [], moving=None)
     assert len(instances(rays)) == 0
+
+
+def test_one_mesh_with_two_masked_materials_has_a_thinned_copy_for_each(thinning, device):
+    """The share a thinned copy keeps is that of the material of its own placement, not of the material noted last for the mesh."""
+    from OpenGLContext.passes.webgpupass import picture_texture
+
+    cards = card_mesh(400)
+    mesh = Mesh()
+    mesh.arrays = SimpleNamespace(attributes={'POSITION': cards.positions, 'NORMAL': np.zeros_like(cards.positions), 'TEXCOORD_0': cards.positions[:, :2]},
+                                  indices=cards.indices)
+    half = picture_texture(device, [alpha_picture(0.5)], False)
+    quarter = picture_texture(device, [alpha_picture(0.25)], False)
+    thinning.update([(mesh, place(0), masked(0.5, textures=(half,) + (None,) * 5)), (mesh, place(1), masked(0.5, textures=(quarter,) + (None,) * 5))])
+    copies = [each for each in thinning._placements.values() if not each.masked and each.mask == webgpurays.THINNED_CASTS]
+    kept = sorted(int((each.geometry.indices[:, 0] != each.geometry.indices[:, 1]).sum()) for each in copies)
+    assert len(copies) == 2
+    assert kept == [pytest.approx(0.25 * 800, abs=60), pytest.approx(0.5 * 800, abs=60)]
+
+
+def test_the_vertices_a_ray_hit_reads_are_made_ready_once_a_frame_wants_records(device, monkeypatch):
+    """A frame that traces shadows alone reads no hit vertices, so a mesh made ready for it carries none."""
+    from OpenGLContext.passes import webgpuprepare
+
+    monkeypatch.setattr(webgpuprepare, 'hit_rows_wanted', False)
+    alone = webgpurays.FrameRays(device, white=texture(device))
+    alone.update([(Mesh(), place(0))])
+    assert webgpuprepare.hit_rows_wanted is False
+    alone.update([], [(Mesh(), place(1), material())])
+    assert webgpuprepare.hit_rows_wanted is True

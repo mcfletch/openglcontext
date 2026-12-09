@@ -11,6 +11,7 @@ the shader is ``v @ M`` here.
 """
 from __future__ import annotations
 
+import functools
 import itertools
 import weakref
 from collections.abc import Callable, Iterable, Iterator, Sequence, Sized
@@ -1270,6 +1271,16 @@ class _Structure:
     #: What :func:`_resolve` made of the candidates and what it read of them to make it: which have a geometry, which lights are on, and the lists.
     resolved: Optional[tuple[list[bool], list[Any], Walked]] = None
 
+    @functools.cached_property
+    def nodes(self) -> list[Any]:
+        """The node of each candidate, which a frame reads the geometry of."""
+        return [node for node, _path, _name in self.candidates]
+
+    @functools.cached_property
+    def lights(self) -> list[Any]:
+        """The candidates that are lights."""
+        return [node for node, _path, name in self.candidates if name == 'lights']
+
     def current(self) -> bool:
         """Whether every node that chooses its children still chooses the ones it had."""
         for node, held in self.dynamic:
@@ -1339,9 +1350,8 @@ def _resolve(structure: _Structure) -> Walked:
     them are those of the frame before while both are what they were.
     """
     candidates = structure.candidates
-    nodes = [node for node, _path, _name in candidates]
-    shown = list(map(bool, map(getattr, nodes, itertools.repeat('geometry'), itertools.repeat(None))))
-    lit = [getattr(node, 'on', False) for node, _path, name in candidates if name == 'lights']
+    shown = list(map(bool, map(getattr, structure.nodes, itertools.repeat('geometry'), itertools.repeat(None))))
+    lit = list(map(getattr, structure.lights, itertools.repeat('on'), itertools.repeat(False)))
     held = structure.resolved
     if held is not None and held[0] == shown and held[1] == lit:
         template = held[2]

@@ -84,7 +84,7 @@ from OpenGLContext.backends.common.passdraws import PassDraws
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, BlendState, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode,
-    DepthState, Device, DeviceUnavailable, Frame, FrontFace, GpuTimer, IndexFormat, MeshDraw, MeshPlan, MeshSet, OcclusionQueries, Pipeline, PrimitiveTopology, RunPlan,
+    DepthState, Device, DeviceUnavailable, Frame, FrontFace, GpuTimer, IndexFormat, MESH_ROW_WIDTH, MeshPlan, MeshSet, OcclusionQueries, Pipeline, PrimitiveTopology, RunPlan,
     RenderPassEncoder, Sampler, SamplerBinding, ShaderStages, SourceProgram, Texture, TextureBinding, TextureFormat, TextureUsage,
     VertexLayout,
 )
@@ -943,6 +943,17 @@ class _GroupTable(dict):
         super().clear()
         self.plans.clear()
         self.epoch += 1
+
+    def let_go(self, asked: dict[tuple, int], oldest: int) -> None:
+        """Remove the groups asked for no later than frame ``oldest`` and the plans last used no later than it, keeping the table, its epoch and the rest.
+
+        ``asked`` is each group's last frame and loses the keys removed.  What a pass made of the groups that remain stays valid, so a caster set is not made again.
+        """
+        for key in [key for key in self if asked.get(key, oldest) <= oldest]:
+            del self[key]
+            asked.pop(key, None)
+        for key in [key for key, plan in self.plans.items() if plan.used <= oldest]:
+            del self.plans[key]
 
 
 #: The mirror surfaces a frame counts the visibility of at most.
@@ -3038,11 +3049,15 @@ class WebGPUPass:
             planned.motion_draws.append(made)
             place += 1
         first = len(singles)
+        # What each group's instances had a frame ago is worked out for all of them together: one product and one conversion.
+        before = np.ascontiguousarray(np.matmul(found.then, np.asarray(found.camera, dtype=np.float64)), dtype=np.float32) if groups else None
         for group in groups:
             assert group.movers is not None
             end = first + len(group.movers.tokens)
             if found.changed[first:end].any():
-                planned.motion_draws.append(self.instanced_motion_draw(group, found.then[first:end], found.camera))
+                assert before is not None
+                planned.motion_draws.append(self.instanced_motion_draw(
+                    group, found.then[first:end], found.camera, before[first:end].tobytes() if group.movers.placements is None else None))
             first = end
         for run in runs:
             planned.motion_draws.append(self.stored_motion_draw(run, found.camera))
@@ -3061,18 +3076,20 @@ class WebGPUPass:
         return made
 
     @staticmethod
-    def instanced_motion_draw(group: _Draw, then: np.ndarray, camera: np.ndarray) -> _Draw:
+    def instanced_motion_draw(group: _Draw, then: np.ndarray, camera: np.ndarray, before: Optional[bytes] = None) -> _Draw:
         """The motion pass's draw of the instanced draw ``group``: its records are the ones the colour pass reads, and each instance has the model-view it had a frame ago.
 
-        ``then`` is the world transform each shape ``group`` stands for had a frame ago and ``camera`` the model-view of that frame.
+        ``then`` is the world transform each shape ``group`` stands for had a frame ago and ``camera`` the model-view of that frame.  ``before`` is
+        the model-views as the records are, where the caller has worked them out with those of other groups.
         """
         assert group.movers is not None
         made = _Draw(group.mesh, b'', group.resources, group.cull, group.front_face, False, group.depth,
                      kind='mesh', mapping=group.mapping, extras=group.extras)
         made.instanced, made.instances = True, group.instances
         made.skin, made.features = group.skin, group.features
+        made.token = group.token
         made.source = group
-        made.before = webgpumotion.instance_bytes(group.movers, then, camera)
+        made.before = before if before is not None else webgpumotion.instance_bytes(group.movers, then, camera)
         return made
 
     def pose_stamp(self, skin: Any) -> object:
@@ -6183,11 +6200,7 @@ class WebGPUPass:
 
     def let_go_groups(self) -> None:
         """Forget the bind groups nothing has asked for in :data:`GROUP_FRAMES` frames, so a texture that has been replaced is not held by one."""
-        oldest = self._frames - GROUP_FRAMES
-        kept = _GroupTable((key, group) for key, group in self._groups.items() if self._asked.get(key, oldest) > oldest)
-        kept.plans = {key: plan for key, plan in self._groups.plans.items() if plan.used > oldest}
-        self._groups = kept
-        self._asked = {key: self._asked[key] for key in self._groups}
+        self._groups.let_go(self._asked, self._frames - GROUP_FRAMES)
 
     @staticmethod
     def lamp_threshold(context: Any) -> float:
@@ -6847,20 +6860,34 @@ class WebGPUPass:
         shared: Optional[list[tuple[int, BindGroup, tuple[int, ...]]]] = None
         common: dict[tuple, list[tuple[int, BindGroup, tuple[int, ...]]]] = {}
         pending: list[tuple[RunPlan, int, Buffer, int, int]] = []
-        # Draws of meshes that have a plan are recorded together, each with the groups its pipeline reads: ``lists`` are those, ``listed`` where each is.
-        meshes: list[MeshDraw] = []
+        # Draws of meshes that have a plan are recorded together as rows (see ``RenderPassEncoder.draw_mesh_rows``), each with the groups its
+        # pipeline reads: ``lists`` are those, ``listed`` where each is, ``table`` the plans the rows name and ``slots`` where each is.
+        rows: list[int] = []
+        table: list[MeshPlan] = []
+        slots: dict[MeshPlan, int] = {}
         lists: list[list[tuple[int, BindGroup, tuple[int, ...]]]] = []
         listed: dict[tuple, int] = {}
+
+        def record_meshes() -> None:
+            if rows:
+                encoder.draw_mesh_rows(lists, table, np.array(rows, dtype=np.int64).reshape(-1, MESH_ROW_WIDTH))
+                rows.clear()
+                table.clear()
+                slots.clear()
+                lists.clear()
+                listed.clear()
+
         meshing = self.MESH_PLANS and device.multi_draw and not self._sighting
         # What the pass being encoded adds to the key of a draw's plan: the state it is in, and the palette its skinned draws are bound to.
-        state = (self.run_flags(), self._weathered, None if self._skin is None else self._skin.buffer)
+        flags = self.run_flags()
+        state = (flags, self._weathered, None if self._skin is None else self._skin.buffer)
         for draw in draws:
             if draw.run_key is not None and not self._sighting:
                 # A run of the static store: its plan is made once, and each frame adds one record to the call that makes them.
-                if meshes:
-                    encoder.draw_meshes(lists, meshes)
-                    meshes, current, bound = [], None, None
-                plan = self._groups.plans.get((draw.run_key, self.run_flags(), draw.prepassed))
+                if rows:
+                    record_meshes()
+                    current = bound = None
+                plan = self._groups.plans.get((draw.run_key, flags, draw.prepassed))
                 if plan is None:
                     plan = self.run_plan(device, system, draw)
                 assert isinstance(plan, RunPlan)
@@ -6877,9 +6904,7 @@ class WebGPUPass:
                 pending, current, bound = [], None, None
             if draw.kind == 'shadow_set':
                 assert isinstance(draw, _CasterRun)
-                if meshes:
-                    encoder.draw_meshes(lists, meshes)
-                    meshes = []
+                record_meshes()
                 self.encode_caster_run(device, system, encoder, draw, state if meshing else None, frames, shadows, maps, cubes, frame_index)
                 current = bound = None
                 continue
@@ -6896,17 +6921,26 @@ class WebGPUPass:
                         lists.append(found)
                     made.used = self._frames
                     mesh = draw.mesh
-                    offsets: tuple[int, ...]
+                    slot = slots.get(made)
+                    if slot is None:
+                        slot = slots[made] = len(table)
+                        table.append(made)
                     if made.mapped:
-                        offsets = (draw.mapping_offset,) if draw.instanced else (draw.offset, draw.mapping_offset)
+                        if draw.instanced:
+                            rows.extend((slot, at, 1, draw.mapping_offset, 0, mesh.index_count, draw.instances, mesh.first_index, mesh.base_vertex,
+                                         draw.first_instance))
+                        else:
+                            rows.extend((slot, at, 2, draw.offset, draw.mapping_offset, mesh.index_count, draw.instances, mesh.first_index,
+                                         mesh.base_vertex, draw.first_instance))
+                    elif draw.instanced:
+                        rows.extend((slot, at, 0, 0, 0, mesh.index_count, draw.instances, mesh.first_index, mesh.base_vertex, draw.first_instance))
                     else:
-                        offsets = () if draw.instanced else (draw.offset,)
-                    meshes.append(MeshDraw(
-                        made, at, offsets, mesh.index_count, draw.instances, mesh.first_index, mesh.base_vertex, draw.first_instance))
+                        rows.extend((slot, at, 1, draw.offset, 0, mesh.index_count, draw.instances, mesh.first_index, mesh.base_vertex,
+                                     draw.first_instance))
                     continue
-            if meshes:
-                encoder.draw_meshes(lists, meshes)
-                meshes, current, bound = [], None, None
+            if rows:
+                record_meshes()
+                current = bound = None
             if draw.kind == 'node':
                 draw.node.record(encoder, self.node_target(draw))
                 current = bound = None
@@ -6958,8 +6992,7 @@ class WebGPUPass:
         if pending:
             assert shared is not None
             encoder.draw_runs(shared, pending)
-        if meshes:
-            encoder.draw_meshes(lists, meshes)
+        record_meshes()
 
     #: Whether the draws of meshes with a plan are recorded together (:meth:`mesh_plan`); a device that records them in one call is faster for it.
     MESH_PLANS = True
@@ -6979,7 +7012,9 @@ class WebGPUPass:
         """What the pass records the templates of ``columns`` with in ``state``, kept with the columns while the pass's bind groups are those it was made from; None where a template has no plan."""
         found = columns.resolved
         table = self._groups
-        if found is None or found.table is not table or found.epoch != table.epoch or found.state != state:
+        # A set no frame drew for GROUP_FRAMES frames has had its plans let go from the table, and is made again.
+        if (found is None or found.table is not table or found.epoch != table.epoch or found.state != state
+                or (found.used >= 0 and self._frames - found.used > GROUP_FRAMES)):
             plans: list[MeshPlan] = []
             lists: dict[tuple, int] = {}
             drafts: list[_Draw] = []

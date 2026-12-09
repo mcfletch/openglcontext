@@ -1299,12 +1299,15 @@ arithmetic of ``bin_rows`` in ``passes/webgpulights.py``: 395 lights over 8160 t
 0.3 ms where NumPy takes 6.4).
 
 The draws that are not runs of the store, a skinned figure's, a shape that blends, a car's shapes, and those of the shadow maps, are recorded
-together too (``RenderPassEncoder.draw_meshes``, ``record_meshes`` in ``native/render_core/src/record.rs``): what a
+together too (``RenderPassEncoder.draw_mesh_rows``, ``record_mesh_rows`` in ``native/render_core/src/record.rs``): what a
 draw binds that does not change from frame to frame (its pipeline, its group at index 1, its vertex and index buffers) is a
 ``MeshPlan``, made once for the draw's static and the state of the pass and kept with the bind groups, so a frame
-adds a tuple of offsets and draw arguments for each draw and one call records the lot.  A draw that counts samples for
+adds a row of ten integers for each draw (the plan's place in the pass's table of plans, the list of shared groups it reads, its
+dynamic offsets and its draw arguments) and one call records the lot.  A plan is registered with the native loop as a number the first time
+a frame records it, and a frame keeps the resources of each plan it drew until it has run.  A draw that counts samples for
 a mirror's sight, a wireframe, a line or point set and a layer node's draw are recorded one at a time.  ``MeshPlan``
-and the call are on the device interface: a device with no native recorder binds each draw itself.
+and the call are on the device interface: a device with no native recorder, and a device whose audit is on, bind each draw itself
+(``draw_meshes``, the same draws as one ``MeshDraw`` each).
 
 The casters of a shadow map are held as columns (``passes/webgpucasters.py``): each one's world matrix, box and first joint, and for a caster
 drawn alone the end of its object block and the template draw it is drawn as, a template being one mesh drawn posed, clipped or waved or not.
@@ -1362,6 +1365,16 @@ A shape posed by a skeleton is drawn from the crowds' columns however few shapes
 textures are its own is a group of one, whose records, pose and shadow caster are rows of columns and not a draw, a caster record and a motion draw made
 each frame.  Any other shape is a crowd from ``OPENGLCONTEXT_INSTANCE_MIN`` (4) shapes that draw alike.  The records of every group that needs them are
 worked out together (``webgpucrowd.blocks_of``): the model-views, normal matrices and windings of all the groups' figures are one stack.
+
+A render pass begins with a ``VkRenderingInfo`` that the device keeps for the targets it draws to (``VulkanDevice.rendering_info``, by each target's weak
+reference, level, layer and clear), so a pass over the targets an earlier frame drew to makes none; a pass begun and ended with nothing recorded takes
+8 microseconds on the software adapter where it took 17.
+
+The motion pass writes the instance records of the groups that moved with one copy for each run of groups that follow one another in the table
+(``MotionBuffers.write_instances``), and a skeleton's compute passes read their three records from one buffer that one write fills
+(``WebGPUSkeleton._dispatch``): a write to a buffer the device reads is a staged copy and a command.  The bind groups and plans a pass keeps are
+pruned every ``GROUP_FRAMES`` (16) frames in place (``_GroupTable.let_go``), so the plans of the casters' sets stay the same objects, and a set no frame
+drew for that long is made again.
 
 The nodes a route runs through are polled and bound as the GL pass does it: a ``TimeSensor`` or a ``KeySensor`` in the
 scene is bound to the context when the walk of the scene finds it, so a ``TimeSensor`` routed through a

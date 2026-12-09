@@ -11,15 +11,15 @@ Each finding carries a `- Resolution:` line whose first word is its status: `ope
 <!-- status-board:start -->
 | status | findings |
 |---|---|
-| open | 53 |
-| in-progress | 4 |
-| fixed | 34 |
+| open | 50 |
+| in-progress | 5 |
+| fixed | 36 |
 | deferred | 11 |
 | not-reproduced | 1 |
 | declined | 1 |
 | total | 104 |
 
-Not yet fixed or settled: V-22, V-32, V-37, V-38, V-40, V-41, V-42, V-43, V-44, V-45, V-46, V-47, V-48, V-49, V-50, V-51, V-52, V-53, V-54, V-56, V-58, V-59, V-60, V-61, V-62, V-63, V-65, V-66, V-68, V-71, V-73, V-75, V-77, V-78, V-79, V-80, V-81, V-82, V-83, V-84, V-85, V-86, V-87, V-88, V-89, V-90, V-91, V-93, V-94, V-95, V-97, V-98, V-99, V-100, V-101, V-102, V-104.
+Not yet fixed or settled: V-22, V-32, V-37, V-38, V-40, V-41, V-42, V-43, V-44, V-45, V-46, V-47, V-48, V-49, V-51, V-52, V-54, V-56, V-58, V-59, V-60, V-61, V-62, V-63, V-65, V-66, V-68, V-71, V-73, V-75, V-77, V-78, V-79, V-80, V-81, V-82, V-83, V-84, V-85, V-86, V-87, V-88, V-89, V-90, V-91, V-93, V-94, V-95, V-97, V-98, V-99, V-100, V-101, V-102, V-104.
 <!-- status-board:end -->
 
 ## Method
@@ -250,7 +250,7 @@ V-24. Ray alpha test ignores the factor and vertex alpha. Likely bug, by reading
 - Effort: half a day.
 
 V-25. Coverage of thinned copies keyed by geometry. Bug, by reading. Cheap and exact.
-- Resolution: deferred until vk-cpu4 merges (webgpurays.py placements are being rewritten); would key _coverage by (geometry, tail, resources) and carry the entry's share in the placed tuple that _placements_at reads, instead of looking it up by geometry
+- Resolution: fixed on branch vk-cpu5 (commit "Thinned copies take the share of their own material"); `_coverage` holds each geometry's materials by tail and resources, and `_placements_at` reads the share of the placement's own record
 - Evidence: `webgpurays.py:548, 799-810`: `_coverage` is keyed by geometry. One geometry with two masked materials keeps whichever share was noted last.
 - Fix: key by `(geometry, tail, resources)`.
 - Effort: 1 hour.
@@ -434,7 +434,7 @@ V-49. WebGPU gets no static store. Efficiency.
 - Effort: 2 days.
 
 V-50. Bind-group pruning makes a new table. Likely efficiency bug, confirmed by reading. Cheap and exact.
-- Resolution: open
+- Resolution: fixed on branch vk-cpu5 (commit "Bind groups are pruned in place"); `_GroupTable.let_go` removes the old groups and plans and keeps the table and its epoch, and a caster set no frame drew for `GROUP_FRAMES` frames is made again
 - Evidence: `let_go_groups` (`webgpupass.py:5987-5993`) builds a new `_GroupTable` every 16 frames; `caster_set_plan` sees `found.table is not table` (`:6718`) and rebuilds every caster set plan and `MeshSet`. The old plan holds the old table and its textures.
 - Fix: prune in place and keep the table's identity; plans hold the epoch, not the table.
 - Test: 17 still frames; `columns.resolved` is the same object.
@@ -454,13 +454,13 @@ V-52. Resized targets held by bind groups. Likely memory spike, unverified magni
 - Effort: 2 hours.
 
 V-53. Per-block writes in `UniformRing`. Efficiency. Cheap and exact.
-- Resolution: open
+- Resolution: deferred (vk-cpu5): the showcase's frame makes 1.9 ring writes of 163 buffer writes, so the saving is a flush point before every submit that no path of the showcase pays for; the writes of the motion pass (61 a frame) and of the skeleton's records (36) were the ones joined
 - Evidence: `webgpunodes.py:285`: one buffer write per block; on Vulkan each is a staging copy and a `vkCmdCopyBuffer`.
 - Fix: accumulate in a `bytearray` and flush once before encoding.
 - Effort: 2 hours.
 
 V-54. Per-draw allocation and per-placement work. Efficiency. Overlap: vk-cpu4.
-- Resolution: in-progress vk-cpu4: moving shapes are ray columns (e929a30d), posed figures are crowd columns of one (bcd411e2), steady shadow casters are kept columns (317f8eca); the per-draw keys, RayProxy shapes and rigid crowd casters are left
+- Resolution: in-progress vk-cpu4 and vk-cpu5: moving shapes are ray columns (e929a30d), posed figures are crowd columns of one (bcd411e2), steady shadow casters are kept columns (317f8eca), and the draws of meshes are one `int64` row each recorded by one call (`draw_mesh_rows`, commit "Draws of meshes are recorded as rows of integers"), the motion pass's instanced draws included; the per-draw keys, RayProxy shapes and rigid crowd casters are left
 - Evidence: each unplanned draw in `encode` makes a lambda (`webgpupass.py:6913, 6918, 6956`), a 32-field pipeline key, a 21-field `draw_kind` (0.22 us measured), a 14-field mesh-plan key, a `MeshDraw` and a dict write (`:5984`). Rigid crowd figures are own placements re-placed each moving frame (`:1746`, `webgpurays.py:675-679`), about 3 to 4 ms per 1000 moving figures; `RayProxy` shapes are walked every frame (`webgpupass.py:1748, 1781-1793, 2863`); each own placement costs `np.asarray(world).tobytes()` and a hash, 6.6 ms per 10k (`webgpurays.py:767, 785`). `draw_meshes` builds a 12-tuple per draw and PyO3 extracts two `Vec`s per draw (`device.py:1547-1566`, `record.rs:165-179`).
 - Fix: compute `kind` once per pass with `PassMode` (V-86); a columnar crowd path writing instance records from `batch.worlds` in one NumPy step; `RayProxy` shapes into `Fixed` with a token of the proxy paths; float32 world bytes carried on the draw; draws to `draw_meshes` as one `int32 (n, 8)` array.
 - Gain: 1 to 2 us a draw; crowd ray records to about 0.2 ms.
@@ -473,7 +473,7 @@ V-55. Bounce settling never ends with anything moving. Efficiency.
 - Effort: 1 day.
 
 V-56. Hit rows wanted process-wide. Efficiency (memory).
-- Resolution: open
+- Resolution: in-progress vk-cpu5 (commit "Hit vertices are made ready once a frame wants records"): the flag is set when the ray scene first writes records, so a process that traces shadows alone makes none; once set it stays set for the process, and `FrameRays._vertices` is not dropped after `_take`
 - Evidence: `webgpurays.py:550` sets the module global `webgpuprepare.hit_rows_wanted = True` (`webgpuprepare.py:29, 90`). From then on every static mesh prepared in the process carries 56 B a vertex of hit rows, freed only when a record reads them; with shadows-only rays nothing does. `FrameRays._vertices` keeps a second CPU copy. 5M vertices is about 280 MB each.
 - Fix: a per-pass flag set only while records are wanted; drop `_vertices` after `_take`.
 - Effort: 2 hours.
