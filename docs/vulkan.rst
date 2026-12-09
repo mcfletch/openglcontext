@@ -993,7 +993,8 @@ How it is drawn, each frame of one view:
 * A ray that meets a surface the screen showed a frame ago takes the colour it had then, which holds that surface's own
   bounce light: the light of further bounces gathers over the frames. Any other hit is shaded where the ray meets it, as a traced
   reflection's hit is (:ref:`vulkan-ray-reflections`) without its specular term: its emission, with the maps of its material, and each
-  light that reaches it with a traced shadow. The light such a hit receives from the surfaces about it is read from an irradiance cache and
+  light that reaches it with a traced shadow, on a translucent surface (``diffuseTransmission``) from either side, so that the shaded side of a
+  sunlit leaf is lit through. The light such a hit receives from the surfaces about it is read from an irradiance cache and
   multiplied by the hit's diffuse colour.
 * A ray that finds nothing within ``rayTracedGIRange`` brings the environment. A pixel is lit by the environment's diffuse light
   on its surface, the term the lit colour has without the option, times the share of the environment's radiance that the rays
@@ -1016,7 +1017,10 @@ How it is drawn, each frame of one view:
   The light of the bounces takes longer to gather: ``context.framesToConverge()`` stays above 0 until 400 frames have been drawn since the
   ray scene last changed, so a settled capture and an on-demand window draw the scene lit by its bounces and not by the first of them.
 * The light replaces the image-based diffuse light of the lit colour: the surface's diffuse colour times the light the rays
-  gathered, upsampled to the frame's size with a filter guided by depth and normal.
+  gathered, upsampled to the frame's size with a filter guided by depth and normal. A translucent surface (``diffuseTransmission``)
+  takes the environment's light from behind as well, and the rays, which leave its front, stand for both: their light is multiplied by the
+  brightness of the whole over that of the light in front. A leaf in a canopy is then covered from behind as from in front; a leaf
+  covered in front and open behind is darker than the light from behind gives it.
 
 Where ``emissiveLights`` is on, the lamps of a glowing shape light what is near it directly, so the traced bounce light does not count
 the emission of a hit on a shape whose emissive colour reaches ``emissiveLightThreshold`` as light: the shape still shows its glow where
@@ -1026,7 +1030,7 @@ the option off the rays count all of it. Either way a surface near a glowing sha
 
 An emissive material lights what is near it through its hits: a glowing strip, sign or window needs no light node, and a
 surface it cannot be seen from is dark. A small bright emitter is hit by few rays, and the light it casts by them is grain that the filter
-and the frames only partly remove. With ``emissiveLights`` on, the emitter is a lamp, sampled by a ray toward it, and the surfaces
+and the frames only partly remove: the filter spreads it into a mottle, which changes from frame to frame. With ``emissiveLights`` on, the emitter is a lamp, sampled by a ray toward it, and the surfaces
 about it are lit without grain; ``oglc-gi-demo`` turns it on and ``e`` switches it to show the difference.
 
 ``oglc-gi-demo`` is an alley lit by neon alone (:ref:`gi-demo`); ``oglc-bridge`` is a street and a canal in full sun under a highway, whose underside is
@@ -1126,11 +1130,13 @@ Limits:
   settle: a closed box of glowing walls of albedo 0.6 is within 10 per cent of the radiance every bounce adds up to after 150 frames and
   within 4 per cent after 400. The light of a wall that is removed fades over a few tens of frames.
   ``framesToConverge()`` asks for the 400. A scene whose surfaces reflect more than that takes longer, and a picture drawn with fewer
-  frames is darker than the one it settles to. In a box of 8 m lit through a hole, with the cache's cells of 1 m, the picture 400 frames after
-  the ray scene was whole is between 1.04 and 1.15 of the box's radiosity, according to how many frames the ray scene took to build, and every build gives 1.13 after
-  1,200 frames; cells of 2 m give 1.25.
+  frames is darker than the one it settles to. In a box of 8 m lit through a hole, with the cache's cells of 1 m, the light of the walls
+  the sun does not reach settles at 1.16 of the box's radiosity, and the reference trace at 0.95; cells of 2 m give 1.25.
+* Light that comes from a small bright patch, such as the sunlit square of that box's floor, is met by few rays. The mean of the settled
+  picture then varies by about 5 per cent from frame to frame, over tens of frames: 1.08 to 1.24 of the radiosity in that box.
 * ``tests/unit/test_vulkan_ray_gi.py`` solves the radiosity of boxes of diffuse patches (an open top under a flat sky, a hole the sun comes through, a glowing patch) and compares the
-  picture of the context once it wants no more frames with it to within 12 per cent.
+  light of the context once it wants no more frames with it: the open top to within 12 per cent, and the boxes lit by a small patch, averaged
+  over 64 frames, to within 20 per cent above and 12 below.
 
 .. _gi-demo:
 

@@ -170,12 +170,15 @@ struct GiPoint {
     float3 n;
     float3 diffuse;
     uint scope;
+    // the share of the light on the far side of the surface that passes through it, in each colour channel (diffuse transmission)
+    float3 transmit;
     // the pixel whose ray this is and the mask the shadow rays of the point are traced with (HitContext)
     uint2 pixel;
     uint casts;
 };
 
-// What light `index` gives the point's diffuse surface, with a ray toward it where it casts.
+// What light `index` gives the point's diffuse surface, with a ray toward it where it casts.  A surface that lets light through is lit from its
+// far side as well, by the light that passes through it, as a hit of the other rays is (light_term).
 float3 gi_light_term(Light light, uint index, GiPoint p) {
     int kind = int(light.kind.x + 0.5);
     if (kind == 0 || (index < 16u && (p.scope & (1u << index)) != 0u)) return float3(0.0);
@@ -183,13 +186,15 @@ float3 gi_light_term(Light light, uint index, GiPoint p) {
     float attenuation = light_attenuation(light, p.eye, toward_eye);
     float3 l = normalize(mul(ray_view.eye_to_world, float4(toward_eye, 0.0)).xyz);
     float n_dot_l = dot(p.n, l);
+    bool through = n_dot_l < 0.0 && any(p.transmit > float3(0.0));
+    if (through) n_dot_l = -n_dot_l;
     if (attenuation <= 0.0 || n_dot_l <= 0.0) return float3(0.0);
     bool own_ray = index < 32u && (ray_view.casting.x & (1u << index)) != 0u;
     if (own_ray || light.spot.z > 0.5) {
         float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p.eye) - SOURCE_CLEARANCE * light.spot.w - 2.0 * ray_view.reach.x;
-        if (!lit_from(p.position + p.n * ray_view.reach.x, l, distance, p.casts)) return float3(0.0);
+        if (!lit_from(p.position + (through ? -p.n : p.n) * ray_view.reach.x, l, distance, p.casts)) return float3(0.0);
     }
-    return p.diffuse * INV_PI * light.color.rgb * light.kind.y * attenuation * n_dot_l;
+    return (through ? p.transmit : p.diffuse) * INV_PI * light.color.rgb * light.kind.y * attenuation * n_dot_l;
 }
 
 // How much a light that is not directional counts toward the choice among the lights for a point: its strength over the distance, with its
@@ -276,7 +281,7 @@ float3 gi_shade_hit(Hit hit, float3 position, float width, HitContext context, o
         n = wet.normal;
     }
     diffuse = albedo * (1.0 - metallic);
-    GiPoint point = { position, mul(ray_view.world_to_eye, float4(position, 1.0)).xyz, n, diffuse, record.geometry.w, context.pixel, context.casts };
+    GiPoint point = { position, mul(ray_view.world_to_eye, float4(position, 1.0)).xyz, n, diffuse, record.geometry.w, hit_transmission(record), context.pixel, context.casts };
     return emitted * context.emitted_share * exposure + gi_light_terms(uint(frame.display.w + 0.5), point) * exposure;
 }
 
@@ -523,7 +528,7 @@ float4 lights_fragment(Screen input) : SV_Target {
     float3 first = gi_view.window.xyz;
     float3 cell_at = first + positive_modulo(wrapped - first, dims);
     float3 world = (cell_at + 0.5) * gi_view.params.z;
-    GiPoint centre = { world, mul(ray_view.world_to_eye, float4(world, 1.0)).xyz, float3(0.0, 1.0, 0.0), float3(0.0), 0u, uint2(0u, 0u), CASTS };
+    GiPoint centre = { world, mul(ray_view.world_to_eye, float4(world, 1.0)).xyz, float3(0.0, 1.0, 0.0), float3(0.0), 0u, float3(0.0), uint2(0u, 0u), CASTS };
     uint count = uint(frame.display.w + 0.5);
     float best_weight[4] = { 0.0, 0.0, 0.0, 0.0 };
     int best_light[4] = { -1, -1, -1, -1 };
