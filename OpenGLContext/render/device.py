@@ -1671,7 +1671,9 @@ class Frame(abc.ABC):
         """Give up a frame that will not be submitted: its commands are dropped, and a timer or occlusion query it was to measure is free to measure the next frame.
 
         The Vulkan device does this for a frame that is collected without being submitted (a frame whose recording raised), at the next :meth:`Device.begin_frame`.
+        A device with nothing outstanding for a frame that is dropped leaves this as it is.
         """
+        return None
 
     def reset_occlusion(self, queries: OcclusionQueries) -> None:
         """Ready ``queries`` to be measured by the passes recorded after this."""
