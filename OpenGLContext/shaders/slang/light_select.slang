@@ -159,7 +159,7 @@ void select_lights(uint3 block : SV_DispatchThreadID) {
     float3 n = geometric_normal(select_view.inverse_projection, select_view.sizes.xy, pixel, p, view);
     float n_dot_v = max(dot(n, view), 1e-4);
     LightWalk walk = walk_lights(float2(pixel.x, depth_size().y - 1 - pixel.y));
-    bool selecting = selects_from(frame.light_info.w, walk.count);
+    bool selecting = selects_from(frame.light_info.w, walk.listed);
     LightSelection selection = begin_selection(block.xy, frame.light_info.w);
     SampledChoice sampled = {};
     float3 rest = float3(0.0);
@@ -172,6 +172,7 @@ void select_lights(uint3 block : SV_DispatchThreadID) {
         LightWalk shared_walk;
         shared_walk.list = first;
         shared_walk.count = WaveReadLaneFirst(walk.count);
+        shared_walk.listed = WaveReadLaneFirst(walk.listed);
         scan_lights(shared_walk, p, n, view, n_dot_v, selecting, selection, sampled, rest, rest_sampled, rest_back, rest_back_sampled);
     } else {
         scan_lights(walk, p, n, view, n_dot_v, selecting, selection, sampled, rest, rest_sampled, rest_back, rest_back_sampled);

@@ -451,7 +451,12 @@ The size column is ``render`` (the size the frame is drawn at), ``half`` (half t
      - render
      - unit
      - shadow mask
-     - for each of the first four casting lights, the share of its light that reaches the surface: red to alpha
+     - for each of the first four lights with a ray of their own, the share of its light that reaches the surface: red to alpha
+   * - ``shadow-mask-second``
+     - render
+     - unit
+     - shadow mask
+     - for each of the fifth to eighth lights with a ray of their own, the share of its light that reaches the surface: red to alpha
    * - ``sampled-shadows.filtered``
      - half
      - unit
@@ -682,7 +687,7 @@ A name that is not in ``TARGETS`` draws as ``colour``.
 .. figure:: ../images/frame/shadow-mask.jpg
    :alt: The shadow mask of the hero frame.
 
-   ``shadow-mask``: for each of the first four casting lights, the share of its light that reaches the surface, one light for each of red, green, blue and alpha. The picture draws the first three. A pixel that is white in
+   ``shadow-mask``: for each of the first four lights with a ray of their own, the share of its light that reaches the surface, one light for each of red, green, blue and alpha. The picture draws the first three. A pixel that is white in
    a channel is lit by that light and black is shadowed. Look at the edge of a shadow and at the pixels outside every light's reach.
 
 A reader writes the pictures of a frame to files with the second example:

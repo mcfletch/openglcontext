@@ -6,7 +6,8 @@ Simplifications
 .. rst-class:: introduction
 
 Some passes of the frame look unneeded, two look mergeable, and some write a resource that nothing reads. This page lists them with where each is, why it
-looks unneeded, what it would save and what the change would risk. None of the changes is made. A saving marked "not measured" is an upper bound read off the
+looks unneeded, what it would save and what the change would risk. Notes 2, 5, 8 and 10 are made and note 1 is the option ``rayTracedMaskLights`` 8;
+each of those says what it measured. The others are not made. A saving marked "not measured" is an upper bound read off the
 cost tables or worked out from the sizes. The same notes are in ``plans/FRAME-SIMPLIFICATION.md`` with their status.
 
 How the savings are estimated
@@ -23,7 +24,7 @@ How the savings are estimated
 Priority
 --------
 
-The table orders the notes by the largest saving each could give. Each figure is a bound read off a measured pass time or worked out from sizes; none is the result of making the change.
+The table orders the notes by the largest saving each could give. Each figure is a bound read off a measured pass time or worked out from sizes; the notes that are made give their measured saving in their text.
 
 .. list-table::
    :header-rows: 1
@@ -127,7 +128,9 @@ is in ``plans/VULKAN-GPU-TIME.md``: with four own-ray lights in place of eight t
 lights five to eight are then sampled. That figure includes the change in the picture, so it is not the saving of moving the four rays to a second
 mask texture, which keeps the picture. The lit pass would hold no ray query registers, and the second mask would take its rays at one pass's overhead
 plus the rays themselves. Risk: a second RGBA8 texture and a bind slot, and the rays' cost moves to the mask without leaving the frame.
-Not measured; the saving lies between the rays' register pressure and 1.2 ms.
+Made as the option ``rayTracedMaskLights`` 8: the mask's second texture holds lights five to eight and the lit pass traces none. It takes 0.33 ms from the hero's
+lit pass and mask together (``plans/VULKAN-GPU-TIME.md``), and the mask, which finds the surface from the depth, shadows those lights a little differently
+from the surface's own rays, past the noise of a still, so four stays the default.
 
 2. Tile lists with no depth range
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -137,7 +140,9 @@ A pixel of the lit pass shades its strongest lights, its chosen lights and the l
 walk a whole list do: the blended surfaces, the water and the rain (0.5 ms in the hero and 1.0 ms in the bridge, per the plan). Binning by the depth range of a
 tile as well as its rectangle gives lists of about a third of the length (the plan's estimate). The saving is two thirds of those passes' walk,
 0.3 to 0.7 ms. It is exact because a light outside a tile's depth range has zero attenuation at every pixel of the tile. The change needs a depth range for each
-tile, which is a reduction of the prepass depth before the bin, and so a pass.
+tile, which is a reduction of the prepass depth before the bin, and so a pass. Made with the far side of the range alone (a light behind a tile's farthest
+surface; one in front of its nearest may still light a blended surface or the water): 0.13 to 0.18 ms of the quay and nothing measurable on the hero,
+whose tiles reach the sky or the far street.
 
 3. Three applies of the corrections
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -162,7 +167,8 @@ a probe read for the first time holds an old value, and the update of a probe th
 The prepass runs a fragment stage for each draw that is not a run of the static store. A single draw or an instanced group of opaque surfaces uses
 ``fragment_depth_cutout`` (``fragment_instanced_depth_cutout``), which evaluates the material with the lights skipped so as to discard where the lit pass
 would. Only the store's runs know they have no cutout (``Draw.cutout``). A draw with no alpha-masked material needs the vertex stage alone. The prepass takes
-0.5 ms of the hero path (the plan), which is the bound. Exact and cheap, since the material's own record says whether it can discard.
+0.5 ms of the hero path (the plan), which is the bound. Exact and cheap, since the material's own record says whether it can discard. Made (``Draw.discards``):
+0.12 ms of the garden's prepass and motion pass, whose prepass is mostly the canopy's masked cards.
 
 6. The four filter passes of the sampled shadows
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -184,7 +190,7 @@ depth of each column into a 160 by 88 R32F texture before the grid pass makes th
 
 ``encode_motion`` draws the shapes that moved with the lit shader's fragment entries ``fragment_motion``, which call ``shade`` before ``motion_shift`` so as to
 discard where the lit draw does. A draw with no alpha-masked material needs no shading. The pass is 0.2 ms on the hero path, which is the bound.
-Exact and cheap for the same reason as note 5.
+Exact and cheap for the same reason as note 5. Made with note 5 (``fragment_motion_shift``).
 
 9. Ambient light stored with an unused alpha
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -199,7 +205,7 @@ the pair moves about 33 MB less at 1920 by 1080, 0.13 ms. An 11-bit float has no
 ``WebGPURayGI.apply`` calls ``self._hiz.step(frame, depth)``, which builds every level. ``rt_gi.slang`` declares the pyramid and does not read it:
 ``previous_depth`` is level 0 of the pyramid of the frame before. ``step(frame, depth, full=False)`` builds the first level only, which is what
 the traced reflections ask for. With the screen-space reflections off, nothing reads the upper levels, and nine reduce passes at 1080p are recorded for nothing: 0.05 ms of
-GPU time (the pyramid column of the cost table) and 0.36 ms of CPU. Exact and cheap.
+GPU time (the pyramid column of the cost table) and 0.36 ms of CPU. Exact and cheap. Made: the bounce light asks for the first level alone.
 
 11. The second outputs of the apply passes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
