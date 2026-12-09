@@ -1336,9 +1336,9 @@ the end of the GPU's work:
      - 1.4
      - 1.3
 
-A program that draws frames one after another gets less from ``vulkan`` than
-those figures suggest, because :py:meth:`submit` waits for the GPU and so the
-next frame's Python work does not overlap it. Mean time per frame over 120
+:py:meth:`submit` does not wait for the GPU, so the Python work of a frame
+overlaps the GPU work of the two before it; a program that reads each frame back
+waits for the GPU at the read. Mean time per frame over 120
 frames drawn back to back, the same scenes: 2.0, 77, 4.5 and 1.5 ms on
 ``vulkan``; 1.3, 90, 2.7 and 1.1 ms on ``webgpu``; 1.7, 73, 3.2 and 2.8 ms on
 ``gl``.
@@ -1467,7 +1467,9 @@ textures, samplers, render and compute pipelines, bind groups, frames,
 readback, GPU timers and surfaces. ``submit`` does not wait: up to two frames
 run while the next is recorded. ``submit(frame, counted=False)`` leaves a submission out of that
 count, for compute poses and uploads that are not a picture: it takes no place among the frames in
-flight, and the host does not wait for the previous picture because of it. Its programs are SPIR-V, WGSL, or Vulkan GLSL
+flight, and the host does not wait for the previous picture because of it. A window's present copy is
+submitted so: the picture is the scene's submission, and a window has the same
+two pictures in flight as an offscreen context. Its programs are SPIR-V, WGSL, or Vulkan GLSL
 (``layout(set = group, binding = slot)``, separate textures and samplers).
 Clip space is y up with depth 0 to 1.
 
