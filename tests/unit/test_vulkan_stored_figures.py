@@ -130,3 +130,44 @@ def test_a_pose_the_cpu_holds_is_drawn_by_the_store_when_it_changes(monkeypatch)
     assert np.abs(held[0] - held[1]).max() > 30, 'the bar bent the other way'
     for stored, single in zip(held, alone, strict=True):
         assert np.abs(stored - single).max() <= 2
+
+
+def test_a_figure_that_arrives_between_the_frames_that_hold_shapes_is_drawn_alone_until_one_holds_it():
+    from OpenGLContext.passes import webgpupass
+    from OpenGLContext.scenegraph import basenodes
+    from tests.unit import webgpu_scenes as scenes
+
+    children = scenes.two_skinned_bars_in_two_poses()
+    later = basenodes.Transform(translation=(0.0, 0.0, -1.0), children=[scenes.skinned_bar([np.eye(4), scenes.bend(0.3)])])
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        for _ in range(4):
+            drawn_image(context)
+        passed = webgpu_pass(context)
+        while (passed._frames + 1) % webgpupass.HOLD_EVERY == 0:
+            drawn_image(context)
+        before = drawn_image(context).astype(int)
+        context.getSceneGraph().children.append(later)
+        arrived = drawn_image(context).astype(int)
+        assert len(passed._store.posed_entries()) == 2, 'not held on a frame that holds no new shapes'
+        assert np.abs(arrived - before).max() > 30, 'and drawn all the same'
+        for _ in range(webgpupass.HOLD_EVERY):
+            drawn_image(context)
+        assert len(passed._store.posed_entries()) == 3
+
+
+def test_a_figure_not_posed_yet_is_drawn_at_rest_alone_and_held_once_it_is_posed():
+    from tests.unit import webgpu_scenes as scenes
+
+    children = scenes.a_skinned_bar_before_it_is_posed()
+    bar = children[-1].geometry
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        for _ in range(3):
+            resting = drawn_image(context).astype(int)
+        passed = webgpu_pass(context)
+        assert not passed._store.posed_entries()
+        assert resting.max() > 30, 'drawn at rest'
+        bar.set_skin_matrices([np.eye(4), scenes.bend(0.9)])
+        for _ in range(3):
+            bent = drawn_image(context).astype(int)
+        assert len(passed._store.posed_entries()) == 1
+        assert np.abs(bent - resting).max() > 30
