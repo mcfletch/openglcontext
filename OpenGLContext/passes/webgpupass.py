@@ -1759,7 +1759,7 @@ class WebGPUPass:
         """What the rays of a frame meet, made when a frame first traces any."""
         if self._scene_rays is None:
             alpha = renderoptions.ray_alpha_mode()
-            self._scene_rays = webgpurays.FrameRays(device, white=self.white(device), alpha_tests=alpha != 'off', alpha_thinned=alpha == 'thinned')
+            self._scene_rays = webgpurays.FrameRays(device, white=self.white(device), alpha_tests=alpha != 'off', alpha_thinned=alpha in ('thinned', 'coarse'))
         return self._scene_rays
 
     def upload_rays(self, device: Device, planned: '_Planned') -> None:
@@ -1797,7 +1797,7 @@ class WebGPUPass:
         if self._traced:
             if self._rays is None:
                 self._rays = webgpurayshadows.RayShadows(rays)
-            self._rays.update(self._ray_mask, self._frames, self._translucent(main))
+            self._rays.update(self._ray_mask, self._frames, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse')
 
     def moved_rays(self, main: '_Planned', materials: bool, shown: bool) -> Optional[webgpurays.Moved]:
         """The shapes of the static store that moved lately, as the ray scene places them: each one's mesh and material are the same while the set of them is, and its place is a row of the store's column.
@@ -6477,6 +6477,7 @@ class WebGPUPass:
         shows, where one that may not shades each visible pixel once.
         """
         gbuffer = self.gbuffer_for(device, (depth.width, depth.height))
+        gbuffer.written += 1
         self._lit_gbuffer, self._weighing = True, plan.traced_reflections
         try:
             with begin_pass(frame, target, depth, clear=None, keep_depth=True, extra_colors=gbuffer.attachments, rect=rect,
@@ -6500,6 +6501,7 @@ class WebGPUPass:
         Where the frame was ``prepassed`` its meshes are there already, and the layer nodes' surfaces are added to them.
         """
         gbuffer = self.gbuffer_for(device, (depth.width, depth.height))
+        gbuffer.written += 1
         # Testing EQUAL, every surface at the depth the colour passes left writes: in reverse order the last is the one
         # they drew first, which is the one they show.
         draws = [each for each in plan.gbuffer_draws if each.kind == 'node'] if prepassed else plan.gbuffer_draws[::-1]

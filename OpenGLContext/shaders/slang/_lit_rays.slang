@@ -64,7 +64,8 @@ void trace_own_rays(float3 eye, float3 normal) {
         Light light = view_light(index);
         float3 toward;
         if (light_attenuation(light, eye, toward) <= 0.0) continue;
-        if (ray_to_light(light, frame.eye_to_world, eye, normal, ray_shadows.reach.x, ray_shadows.reach.y, ray_shadows.casting.z != 0u) <= 0.0) traced_bits &= ~(1u << index);
+        if (ray_to_light(light, frame.eye_to_world, eye, normal, ray_shadows.reach.x, ray_shadows.reach.y, ray_shadows.casting.z != 0u,
+                         shadow_casts(ray_shadows.casting)) <= 0.0) traced_bits &= ~(1u << index);
     }
 }
 
@@ -85,7 +86,7 @@ float traced_shadow(uint index, float3 eye, float3 normal, bool far_side = false
         }
         return (traced_bits & (1u << index)) != 0u ? 1.0 : 0.0;
     }
-    return ray_to_light(view_light(index), frame.eye_to_world, eye, normal, ray_shadows.reach.x, ray_shadows.reach.y);
+    return ray_to_light(view_light(index), frame.eye_to_world, eye, normal, ray_shadows.reach.x, ray_shadows.reach.y, false, shadow_casts(ray_shadows.casting));
 }
 
 #include "_sampled_choice.slang"

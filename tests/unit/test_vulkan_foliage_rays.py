@@ -226,7 +226,7 @@ def webgpuscene_mapping():
     return webgpuscene.mapping_bytes(texture_mapping(None, None))
 
 
-def holed_card_floor(mode, monkeypatch):
+def holed_card_floor(mode, monkeypatch, sun=False):
     """The brightness of the floor under a wide card, ambient light alone and traced occlusion, where the card is opaque but for a hole over the floor the eye sees.
 
     The picture is three quarters opaque, so the card is kept whole by a thinned copy of it, which has no hole, and is met by every ray of the occlusion pass that
@@ -247,7 +247,10 @@ def holed_card_floor(mode, monkeypatch):
     card = scenes.mapped(face, {'alphaMode': 'MASK', 'alphaCutoff': 0.5}, baseTexture=scenes.picture_texture(rows), metallic=0.0, roughness=0.9)
     wide = basenodes.Transform(scale=(10.0, 1.0, 10.0), children=[card])
     children = [Viewpoint(position=(0.0, 1.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2)), NavigationInfo(headlight=False), floor(), wide]
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='analytic', rayTracedOcclusion=True, ambientOcclusionRadius=12.0) as context:
+    if sun:
+        children.append(DirectionalLight(direction=(0.0, -1.0, 0.0), intensity=3.0))
+    options = dict(ibl='off', rayTracedShadows=True) if sun else dict(ibl='analytic', rayTracedOcclusion=True, ambientOcclusionRadius=12.0)
+    with scene_context(children, size=SIZE, api='vulkan', software=True, **options) as context:
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
@@ -273,3 +276,12 @@ def test_a_shadow_of_a_mask_card_is_read_from_its_picture_where_rays_meet_thinne
     monkeypatch.setenv('OPENGLCONTEXT_RAY_ALPHA', 'thinned')
     shaded, clear, _picture = drawn(leaf_card(), rayTracedShadows=True)
     assert shaded < 0.6 * clear, (shaded, clear)
+
+
+def test_a_shadow_of_a_mask_card_is_the_shadow_of_the_whole_card_where_the_mode_is_coarse(monkeypatch):
+    exact = holed_card_floor('exact', monkeypatch, sun=True)
+    thinned = holed_card_floor('thinned', monkeypatch, sun=True)
+    coarse = holed_card_floor('coarse', monkeypatch, sun=True)
+    # the sun reaches the floor through the card's hole where the shadow rays read the picture, and does not where they meet the card's copy
+    assert exact > 5.0 and abs(thinned - exact) < 0.1 * exact, (exact, thinned)
+    assert coarse < 0.3 * exact, (exact, coarse)

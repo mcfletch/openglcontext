@@ -166,6 +166,9 @@ textures (``HIT_TEXTURES``). The alpha tested is that of the base colour map; th
   not offered the triangles one at a time. A mesh whose picture is opaque over 0.97 or more of it is placed again, opaque, as it is, and one whose picture
   is clear over all but 0.02 of it has no copy and is not met by those rays. The copy shares the mesh's record, so a hit on it is shaded from the picture's
   colour as a hit on the mesh is.
+* ``coarse`` places the copies as ``thinned`` does and gives the shadow rays of the lit pass and the shadow mask the copies too: a leaf casts the shadow of the
+  whole card, kept or left out by the hash, which is the average of the shadow of the picture and not its pattern.  The shadow mask of the garden's walk
+  takes about half the time (``RT-REALTIME-PARITY.md`` and ``plans/VULKAN-GPU-TIME.md`` have the figures and the difference in the picture).
 * ``off`` places every masked mesh as opaque, which is what stops a ray as a whole triangle.
 
 The share is counted when the picture is uploaded (``webgpupass.picture_texture``), over at most 256 by 256 of its texels. A texture that did not come
@@ -1408,9 +1411,26 @@ times, is one convolution with a kernel that reaches 20 texels either side of th
 (``passes/bloomkernel.py``).  A glow target under 160 texels across or high takes the five applications one by one, since the clamp of each at
 the target's edge shows in a target that small.
 
+The filters of the half-size passes (the traced reflections, occlusion and bounce light) weigh each neighbouring texel by how near its surface is to the
+pixel's plane and how alike its normal and roughness are.  One pass ahead of them writes what they need to know of each texel as two half-size textures, the
+guides (``RayGuide`` of ``passes/webgpurayfilter.py``, ``shaders/slang/rt_gi_guide.slang``): the shading normal and the distance in front of the eye, and the
+roughness and surface class.  Each filter reads a texel of a guide for each neighbour where it would read the depth, the normal and the surface class of the
+G-buffer and work out the position, and the guides are drawn once for a view's frame however many filters read them.  The guides are 16-bit floats: a
+distance is held to 0.05 per cent.  The guides of the frame before are kept, and the filters of the bounce light and the occlusion take the frame before only
+where the surface it shows at the point a pixel reprojects to is within 3 per cent (and 5 cm) of the distance the pixel's own surface was: a pixel that shows
+what was behind a pier or a car a frame ago starts again, in place of showing the light of what was there for the 30 frames the history takes to fade.  On a
+Radeon 8060S at 3840 by 2160 from 1920 by 1080 the filters of the reflections and the occlusion take 1.0 and 0.8 ms of the hero path without the guides and
+0.5 and 0.15 ms with them.
+
 ``scripts/gpu_pass_profile.py`` runs ``oglc-showcase`` and prints the GPU time of each pass of its frame, of each draw call of the prepass and the lit pass,
 and the fragment shader invocations of those two passes, which a pass that shades fragments behind the surface that shows counts more of than the
-frame has pixels.
+frame has pixels.  A camera path loops and a frame's cost follows the camera's place on it, so the settle time and the measured time are counted from
+the start of the path: two runs measure the same stretch of it.  The pass names carry the Slang module of the pipeline.
+
+The lit pass shades each pixel in a quad of 2 by 2 whose lanes all run the shader, and a triangle that covers one pixel of a quad leaves three
+helper lanes.  On the hero path 37.5% of the lanes of the lit pass are helpers (33.7 to 39.4% over four views; 30% of the quads have one live lane).
+The pass's time follows its quads, so the triangles of the hero's 685,000 cost it the lanes of the pixels they do not cover; the levels of detail
+(:doc:`lod`) are what reduce them.
 
 Choosing the device
 -------------------

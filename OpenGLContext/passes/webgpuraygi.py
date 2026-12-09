@@ -32,7 +32,7 @@ from OpenGLContext.passes.webgpuframehistory import WebGPUFrameHistory
 from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpugi import BLOCK_BYTES as APPLY_BYTES
 from OpenGLContext.passes.webgpugi import block as apply_block
-from OpenGLContext.passes.webgpurayfilter import RESOLVE_BYTES, RayFilter, resolve_block
+from OpenGLContext.passes.webgpurayfilter import RayFilter, guide_of
 from OpenGLContext.passes.webgpureflections import BLOCK_BYTES, hiz_of
 from OpenGLContext.passes.webgpureflections import block as trace_block
 from OpenGLContext.passes.webgpurayreflections import LAYOUT, VIEW_BYTES, TracedFrame, hit_bindings, view_block
@@ -118,7 +118,7 @@ class BounceSettling:
         self._version = version
 
     def reset(self) -> None:
-        """Forget what was counted, as a frame left as it was (the ray scene not complete) does."""
+        """Forget what was counted, as releasing the pass does."""
         self._version, self._still = None, 0
 
     @property
@@ -142,7 +142,6 @@ class WebGPURayGI:
         self._lights_pass = ScreenPass(device, 'rt_gi', 'lights_fragment', (rgba,), inputs, BLOCK_BYTES, filter='linear', further=_GI_LAYOUT)
         self._links_pass = ScreenPass(device, 'rt_gi_links', 'links_fragment', (TextureFormat.R8_UNORM,), (), LINKS_BLOCK_BYTES, further=_GI_LAYOUT)
         self._filter = RayFilter(device, 'rt_gi_resolve', STRIDES, guided=True)
-        self._guide_pass = ScreenPass(device, 'rt_gi_guide', 'guide_fragment', (rgba,), (DEPTH, COLOUR, COLOUR), RESOLVE_BYTES)
         self._apply = ScreenPass(device, 'ssgi_apply', 'apply_fragment', (rgba, rgba),
                                  (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), APPLY_BYTES)
         self._camera = device.create_buffer(BufferUsage.UNIFORM, VIEW_BYTES)
@@ -152,6 +151,7 @@ class WebGPURayGI:
         self._group: Optional[tuple[tuple[object, ...], BindGroup]] = None
         self._size: Optional[tuple[int, int]] = None
         self._textures: dict[str, Texture] = {}
+        self._empty: Optional[Texture] = None
         #: The cache's atlas of this frame and of the frame before, the first cell of the window the last frame wrote, and the cell's side.
         self._atlas: list[Texture] = []
         self._links: Optional[Texture] = None
@@ -181,9 +181,12 @@ class WebGPURayGI:
             return
         width, height = size
         half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
-        sizes = {'traced': half, 'guide': half, 'corrected': size, 'diffuse': size}
+        sizes = {'traced': half, 'corrected': size, 'diffuse': size}
         self._textures = {name: self._device.create_texture(*extent, TextureFormat.RGBA16_FLOAT, _USAGE) for name, extent in sizes.items()}
-        for each in (self._trace, self._apply, self._guide_pass):
+        #: Rays that found nothing, the size of the traced ones, which the filter is given in frames that trace none.
+        self._empty = self._device.create_texture(*half, TextureFormat.RGBA16_FLOAT, _USAGE)
+        self._empty.write(np.zeros((half[1], half[0], 4), np.float16))
+        for each in (self._trace, self._apply):
             each.release()
         self._group = None
         self._size = size
@@ -211,19 +214,16 @@ class WebGPURayGI:
         ``projection`` is what the frame was drawn with and ``model_view`` and ``unjittered`` the camera's world-to-eye and projection
         matrices, in the row-vector convention, without jitter.  ``traced`` is what the rays are traced with and ``complete`` whether the ray
         scene holds everything the frame places: while it does not, what a hit is lit by is wrong (a light's shadow rays pass through what is
-        yet to be built), and the frame is left as it was with nothing accumulated.  ``rays`` is the number a
+        yet to be built), so nothing is traced and the frame is lit by the history the filter holds.  ``rays`` is the number a
         traced pixel sends, ``reach`` how far in metres a ray looks for a surface, ``intensity`` multiplies the light they gather, ``cell`` is the side in metres of a cell of the cache of the light that reaches
         the surfaces they hit, ``lamps`` the emissive channel from which a shape's emission is no light for a hit (:func:`gi_block`), ``reference`` the path
         length of the reference trace in place of the cache, and ``far`` the distance in metres beyond which a pixel takes the cache's light and sends no ray.
         ``ambient_diffuse`` is the diffuse light to replace where it is not the G-buffer's.  Both textures answered are valid until the next call.
         """
-        if not complete:
-            self._filter.release()
-            self._window = None
-            self._settling.reset()
-            return scene, ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
         size = gbuffer.size
         self._fit(size)
+        if not complete:
+            return self._held(frame, scene, depth, gbuffer, projection, model_view, unjittered, traced, number, ambient_diffuse)
         self._atlases()
         pyramid, earlier, levels = self._hiz.step(frame, depth)
         found = self.history.eye_to_previous(model_view)
@@ -267,9 +267,10 @@ class WebGPURayGI:
         self._trace.run(frame, (target,), packed, (*common, written, self._links, self._light_cells), clear=(0.0,) * 4, further=self._group[1])
         self._window, self._cell = window, cell
         self._atlas_write = 1 - self._atlas_write
-        guide = self._textures['guide']
-        self._guide_pass.run(frame, (guide,), resolve_block(projection, None, size, 1.0), (depth, gbuffer.normal, gbuffer.surface), clear=(0.0,) * 4)
-        filtered = self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, traced.rays.version, guide=guide)
+        guides = guide_of(self._device, gbuffer)
+        guide = guides.run(frame, depth, gbuffer, projection).shading
+        filtered = self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, traced.rays.version, guide=guide,
+                                    previous_guide=guides.previous.shading if guides.previous is not None else None)
         probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
         corrected, diffuse = self._textures['corrected'], self._textures['diffuse']
         covered = apply_block(projection, np.identity(4), size, (target.width, target.height), DEFAULT_RADIUS, number, False)
@@ -277,11 +278,32 @@ class WebGPURayGI:
                         (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, filtered), clear=(0.0,) * 4)
         return corrected, diffuse
 
+    def _held(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray, model_view: np.ndarray,
+              unjittered: np.ndarray, traced: TracedFrame, number: int,
+              ambient_diffuse: Optional[Texture]) -> tuple[Texture, Texture]:
+        """The frame while the ray scene is incomplete: nothing is traced, what a hit is lit by would be wrong, and the light the frames before gathered is applied.
+
+        The filter reprojects its history over rays that found nothing, the cache is left as it is, and the frame is not counted toward the
+        settling of the bounce light.
+        """
+        assert self._empty is not None
+        guides = guide_of(self._device, gbuffer)
+        guide = guides.run(frame, depth, gbuffer, projection).shading
+        filtered = self._filter.run(frame, depth, gbuffer, self._empty, projection, model_view, unjittered, traced.rays.version, guide=guide,
+                                    previous_guide=guides.previous.shading if guides.previous is not None else None)
+        probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
+        corrected, diffuse = self._textures['corrected'], self._textures['diffuse']
+        covered = apply_block(projection, np.identity(4), gbuffer.size, (self._empty.width, self._empty.height), DEFAULT_RADIUS, number, False)
+        self._apply.run(frame, (corrected, diffuse), covered,
+                        (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, filtered), clear=(0.0,) * 4)
+        return corrected, diffuse
+
     def release(self) -> None:
         """Give back the targets; the next call makes them again."""
-        for each in (self._trace, self._cache_pass, self._lights_pass, self._links_pass, self._guide_pass, self._filter, self._apply):
+        for each in (self._trace, self._cache_pass, self._lights_pass, self._links_pass, self._filter, self._apply):
             each.release()
         self._textures = {}
+        self._empty = None
         self._atlas = []
         self._links = self._light_cells = self._links_group = self._lights_group = None
         self._window = self._cell = self._cache_group = self._group = self._size = None
