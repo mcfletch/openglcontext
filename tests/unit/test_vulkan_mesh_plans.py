@@ -285,7 +285,7 @@ def moving_picture():
     nodes = scene()
     walkers = [node for node in nodes if isinstance(node, basenodes.Transform)][:2]
     with scene_context(nodes, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='taa') as context:
-        for step in range(8):
+        for _ in range(8):
             for number, node in enumerate(walkers):
                 node.translation = (node.translation[0] + 0.05 * (number + 1), node.translation[1], node.translation[2])
             drawn_image(context)
