@@ -6707,7 +6707,9 @@ class WebGPUPass:
             corrected, probe_specular = self._reflections.apply(
                 frame, lit, depth, gbuffer, plan.clip_projection, plan.model_view,
                 float(renderoptions.option_number(context, 'ssrMaxRoughness')), number=number,
-                traced_frame=self.traced_frame(device, plan) if plan.traced_reflections else None)
+                traced_frame=self.traced_frame(device, plan) if plan.traced_reflections else None,
+                share=int(renderoptions.number(context, 'rayTracedReflectionShare',
+                                               renderoptions.env_number_once('OPENGLCONTEXT_RAY_REFLECTION_SHARE', 1))))
         elif self._reflections is not None:
             self._reflections.release()
             self._reflections = None

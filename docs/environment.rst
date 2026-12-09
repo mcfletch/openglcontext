@@ -142,6 +142,11 @@ Choosing the renderer
      - ``0``
      - The default of the definition's ``rayTracedReflections``: an ``api='vulkan'``
        context traces reflections in its raster pass. See :ref:`vulkan-ray-reflections`.
+   * - ``OPENGLCONTEXT_RAY_REFLECTION_SHARE``
+     - ``1`` or ``2``
+     - ``1``
+     - The default of the definition's ``rayTracedReflectionShare``: with ``2`` half the pixels of the traced reflections trace a frame, in
+       a checkerboard that swaps each frame, which the filter fills in. See :ref:`vulkan-ray-reflections`.
    * - ``OPENGLCONTEXT_RAY_OCCLUSION``
      - ``1`` or ``0``
      - ``0``
