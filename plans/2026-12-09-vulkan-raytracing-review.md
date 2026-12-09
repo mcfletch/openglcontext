@@ -11,15 +11,15 @@ Each finding carries a `- Resolution:` line whose first word is its status: `ope
 <!-- status-board:start -->
 | status | findings |
 |---|---|
-| open | 104 |
+| open | 91 |
 | in-progress | 0 |
-| fixed | 0 |
-| deferred | 0 |
+| fixed | 3 |
+| deferred | 10 |
 | not-reproduced | 0 |
 | declined | 0 |
 | total | 104 |
 
-Not yet fixed or settled: V-01, V-02, V-03, V-04, V-05, V-06, V-07, V-08, V-09, V-10, V-14, V-15, V-16, V-17, V-18, V-19, V-20, V-11, V-12, V-13, V-21, V-22, V-23, V-24, V-25, V-26, V-27, V-28, V-29, V-30, V-31, V-32, V-33, V-34, V-35, V-36, V-37, V-38, V-39, V-40, V-41, V-42, V-43, V-44, V-45, V-46, V-47, V-48, V-49, V-50, V-51, V-52, V-53, V-54, V-55, V-56, V-57, V-58, V-59, V-60, V-61, V-62, V-63, V-64, V-65, V-66, V-67, V-68, V-69, V-70, V-71, V-72, V-73, V-74, V-75, V-76, V-77, V-78, V-79, V-80, V-81, V-82, V-83, V-84, V-85, V-86, V-87, V-88, V-89, V-90, V-91, V-92, V-93, V-94, V-95, V-96, V-97, V-98, V-99, V-100, V-101, V-102, V-103, V-104.
+Not yet fixed or settled: V-01, V-02, V-03, V-04, V-05, V-06, V-07, V-08, V-09, V-10, V-14, V-15, V-16, V-17, V-18, V-20, V-21, V-22, V-23, V-24, V-25, V-26, V-27, V-28, V-30, V-31, V-32, V-33, V-34, V-35, V-36, V-37, V-38, V-39, V-40, V-41, V-42, V-43, V-44, V-45, V-46, V-47, V-48, V-49, V-50, V-51, V-52, V-53, V-54, V-56, V-58, V-59, V-60, V-61, V-62, V-63, V-64, V-65, V-66, V-68, V-71, V-73, V-75, V-77, V-78, V-79, V-80, V-81, V-82, V-83, V-84, V-85, V-86, V-87, V-88, V-89, V-90, V-91, V-92, V-93, V-94, V-95, V-96, V-97, V-98, V-99, V-100, V-101, V-102, V-103, V-104.
 <!-- status-board:end -->
 
 ## Method
@@ -173,7 +173,7 @@ V-18. Instance storage binding. Likely bug, unverified at scale.
 ### Temporal history and camera cuts
 
 V-19. Temporal AA, camera cuts. Correctness bug, confirmed by search. Overlap: vk-gpu3.
-- Resolution: open
+- Resolution: deferred, the cut signal is not made; the filters of the bounce light and the occlusion now drop history where the previous guide holds another distance, which a cut does for most pixels (V-11)
 - Evidence: `temporalaa.py:185-186` `begin_frame(..., cut=False, moved=False)` resets on a cut. No caller in `passes/` passes `cut=` (`temporaldriver.py:129` passes only `moved`). `ShapeHistory.step` (`webgpumotion.py:257-291`) treats a teleported figure or a recycled crowd member as motion the length of the jump.
 - Why: a viewpoint bind or teleport blends up to `HISTORY_LENGTH = 16` frames of the old view, held back only by the colour clip. GL and device passes both.
 - Fix: a cut from the view platform (bound viewpoint changed, or a translation or rotation past a threshold) passed by `TemporalDriver.begin_draw`, forwarded to the reflection, GI and occlusion filters. In `ShapeHistory`, a translation over k times the bounding radius counts as not seen before.
@@ -198,7 +198,7 @@ The brief asked why the bridge underpass with GI on is darker and muddier than w
 - Muddier has five causes, V-11 to V-13 below and V-21, V-22. Water missing from the ray scene (`RT-REALTIME-PARITY.md:164`) is a sixth: rays toward the canal reach the bed.
 
 V-11. GI history. Correctness bug, by reading. Overlap: vk-gpu3.
-- Resolution: open
+- Resolution: fixed af0e3a03 (branch vk-gpu3), the distance test of the previous guide in `ao_resolve` and `rt_gi_resolve`; the normal test and the 3x3 clamp are not made, and the cut of V-19 is not read
 - Evidence: `rt_gi_resolve.slang:71-80`. History is accepted when the reprojected point is on screen (`all(previous_uv >= 0) && all(previous_uv <= 1)`), with no depth, normal or neighbourhood test; new-frame weight 0.08 (`webgpurayfilter.NEW_FRAME`). `RayFilter` never resets its age on a cut (V-19) and does not read the motion buffer. `ao_resolve.slang` and `ssr_resolve.slang:100` do clamp.
 - Why: at disocclusions (behind a pier, a moving car, a walker) the old surface's bounce light persists at 92% a frame, about 30 frames to fade: the dark trails beside the piers.
 - Fix: in `resolve_fragment`, compare the previous guide's depth (its `w`) and normal at `before_uv` with the same plane-distance and normal terms the spatial weights use at `:62-64`; drop history past the tolerance; add a 3x3 moment clamp as `ssr_resolve.slang` does. Read motion vectors for moving shapes. Reset on the cut of V-19.
@@ -207,7 +207,7 @@ V-11. GI history. Correctness bug, by reading. Overlap: vk-gpu3.
 - Effort: 1 day.
 
 V-12. GI while the ray scene is incomplete. Correctness bug, by reading. Overlap: vk-gpu3.
-- Resolution: open
+- Resolution: fixed af0e3a03 (branch vk-gpu3), a frame with the ray scene incomplete traces nothing and applies the history the filter holds
 - Evidence: `webgpupass.py:6421` passes `not (rays.scene.pending or rays.waiting)`; `webgpuraygi.py:220-224` then releases the filter, clears the window, resets settling and returns the unlit scene.
 - Why: while streaming, a frame with any pending bottom level drops GI to image-based light and discards the history, so the bounce light pops and its grain restarts. With a 3 ms build budget a walk has pending builds on many frames (inference; count them with the pass log).
 - Fix: trace against the incomplete scene and keep the history; only skip counting the frame toward settling. Or treat as incomplete only pending placements within `reach` of the eye.
@@ -215,7 +215,7 @@ V-12. GI while the ray scene is incomplete. Correctness bug, by reading. Overlap
 - Effort: 2 hours.
 
 V-13. Frame history used as bounce radiance includes fog. Correctness bug, by reading.
-- Resolution: open
+- Resolution: deferred, the history is the temporal resolve of the frame, 4K and fogged; an unfogged copy needs a second resolve or a fog transmittance and in-scatter texture to take the fog out again, neither cheap (plans/VULKAN-GPU-TIME.md)
 - Evidence: `webgpupass.py:2003` applies fog, `:2036` `remember_frame(frame, planned, image)` saves the post-fog, post-TAA image. `_rt_scene_hit.slang:264-282` (`drawn_before`) returns that colour as surface radiance; it is multiplied by albedo and fogged again.
 - Why: in fog, the bounce light carries fog colour twice, which shifts the underpass hue toward the fog and lifts dark surfaces.
 - Fix: remember the frame before `encode_fog` (`corrected` from `encode_screen_space`), at the cost of one copy, and reproject with the unjittered camera as now.
@@ -278,7 +278,7 @@ V-28. Sampled shadows, ray lift. Likely bug. Cheap and exact.
 - Effort: 1 hour.
 
 V-29. Light selection blocks. Likely bug, by reading, not seen on a frame. Overlap: vk-gpu3.
-- Resolution: open
+- Resolution: deferred until the light selection is reworked (V-74)
 - Evidence: `_lit_rays.slang:109-151` with `_lit_shade.slang:456-458, 472`: the rest irradiance is blended from 4 neighbouring blocks; the top and picked lights come from the block of best weight (`result.at`). A light in the top set of one block and in the rest of another is counted twice or dropped.
 - Why: 2-pixel seams at block edges with many lights.
 - Fix: take rest and selection from one block, or subtract the chosen block's top lights from the blended rest. V-70 removes the scheme.
@@ -467,7 +467,7 @@ V-54. Per-draw allocation and per-placement work. Efficiency. Overlap: vk-cpu4.
 - Effort: 3 days in all.
 
 V-55. Bounce settling never ends with anything moving. Efficiency.
-- Resolution: open
+- Resolution: deferred, not started
 - Evidence: `webgpuraygi.py:115-118, 241` and `webgpupass.py:2055-2069`: `BounceSettling` restarts on any `rays.version` change. A car 500 m away keeps `converging` at 400, so `ask_for_convergence` triggers a redraw every frame and on-demand drawing never idles.
 - Fix: restart only for changes inside the cache window or GI range; `FrameRays` reports the bounds of what changed.
 - Effort: 1 day.
@@ -479,7 +479,7 @@ V-56. Hit rows wanted process-wide. Efficiency (memory).
 - Effort: 2 hours.
 
 V-57. Lights with a ray of their own chosen by scene order. Efficiency and quality. Overlap: vk-gpu3.
-- Resolution: open
+- Resolution: deferred, the ladder of OWN_RAYS is measured in plans/VULKAN-GPU-TIME.md and the ranking by contribution is not made
 - Evidence: `webgpurayshadows.py:63-75`: the 8 own-ray lights are the directional lights then lamps in scene order. `VULKAN-GPU-TIME.md` records the same.
 - Fix: rank by estimated contribution at the camera (intensity over squared distance, range and frustum) with hysteresis. That makes `OWN_RAYS = 4` acceptable (1.2 ms cheaper per the plan).
 - Effort: 1 day.
@@ -540,7 +540,7 @@ V-66. No memory budget. Quality.
 ### GPU work in the shaders
 
 V-67. Alpha test cost. Efficiency. Overlap: vk-gpu3.
-- Resolution: open
+- Resolution: fixed 38ad135f (branch vk-gpu3) for NO_DUPLICATE_ANY_HIT_INVOCATION; RAY_FLAG_FORCE_OPAQUE on the rays that meet only thinned copies measured 0.2 ms of 9.0 in the garden bounce trace (within the noise of the run) and is not made; the coverage atlas and micromaps are not made; OPENGLCONTEXT_RAY_ALPHA=coarse gives the shadow rays the copies, 2.5 ms of the garden walk
 - Evidence: `_ray_alpha.slang:118-127`: a divergent bindless sample per candidate; 14.0 ms of the garden walk (`RT-REALTIME-PARITY.md:181`). Thinned copies are opaque yet the queries use `RAY_FLAG_NONE`. Geometry flags lack `NO_DUPLICATE_ANY_HIT_INVOCATION` (`acceleration.py:114`), so a candidate can be offered twice and spend the budget of 6 or 3 twice (unverified per driver).
 - Fix, in order: `RAY_FLAG_FORCE_OPAQUE` for rays that only meet thinned copies (cheap); `NO_DUPLICATE_ANY_HIT_INVOCATION` (cheap); a 1-bit coverage atlas read without the texture table; opacity micromaps (`VK_EXT_opacity_micromap`, https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_opacity_micromap.html) where the driver has them.
 - Effort: 1 hour for the flags, 3 to 5 days for micromaps.
@@ -552,13 +552,13 @@ V-68. Occlusion rays to the closest hit. Efficiency.
 - Effort: half a day.
 
 V-69. Cut-out depth prepass runs the whole shade. Efficiency, unverified.
-- Resolution: open
+- Resolution: deferred, not measured
 - Evidence: `pbr_lit.slang` `fragment_depth_cutout` calls the full `shade()` (16 extension texture reads, the light loop, ray-query setup) to discard. Whether the compiler removes the dead work is unverified (no slangc here).
 - Fix: an entry point running only the alpha test.
 - Effort: 2 hours, plus a SPIR-V size comparison.
 
 V-70. Shadows paid twice. Efficiency and quality.
-- Resolution: open
+- Resolution: deferred, a lit pass with the shadow maps left out took the same time (plans/VULKAN-GPU-TIME.md)
 - Evidence: `_lit_shadows.slang:191-195`: with ray shadows on, a light that also has a map takes `min(traced, mapped)`, paying for both and bringing map acne into traced shadows.
 - Fix: skip the maps for lights with a ray; keep maps only for skinned figures until V-83 lands.
 - Effort: half a day.
@@ -570,7 +570,7 @@ V-71. Irradiance cache reads. Efficiency.
 - Effort: 2 days.
 
 V-72. Material extension reads. Efficiency. Overlap: vk-gpu3.
-- Resolution: open
+- Resolution: deferred, the pipelines of the lit pass already leave out the extension reads a material does not use (webgpumaterial.omissions); not measured again
 - Evidence: `_lit_shade.slang:151-166`: 16 extension texels read in every lit fragment whatever the material has.
 - Fix: branch by a feature bit per group (wave-uniform for most draws).
 - Effort: 1 day.
@@ -584,7 +584,7 @@ V-73. G-buffer width. Efficiency, unverified.
 ## Part D: algorithms
 
 V-74. Light sampling: ReSTIR DI in place of top-N plus picks. Quality and efficiency. Overlap: vk-gpu3.
-- Resolution: open
+- Resolution: deferred, not started; the half-size filters now read guides (RayGuide) a reservoir resampling can take its depth and normal tests from
 - Now: `light_select.slang` per 2x2 block, once a frame, no reuse: weighted reservoir sampling over the tile's lights, the 8 strongest kept (`SELECT_TOP`), 4 single-sample reservoirs for the rest, and the rest's diffuse as an unshadowed sum. Sampled shadows trace 2 top lights and 1 pick per block, then a 4-step a-trous filter.
 - Proposal (Bitterli et al. 2020, https://research.nvidia.com/publication/2020-07_spatiotemporal-reservoir-resampling-real-time-ray-tracing-dynamic-direct):
   1. Per-pixel reservoirs (light index, W, M, target p-hat) in a double-buffered storage buffer replacing the block records of `_select_records`.
@@ -604,7 +604,7 @@ V-75. Tone curve and colour. Quality; the pink and pale hypothesis.
 - Effort: 1 hour for the switch, 1 day for the measurement.
 
 V-76. Rest-of-lights diffuse from the block. Quality.
-- Resolution: open
+- Resolution: deferred until V-74
 - Evidence: `_lit_shade.slang:456, 54` and `light_select.slang:159`: the rest uses the block's geometric normal and corner position, with no normal map.
 - Fix: store the rest as an L1 SH or ambient cube per block, evaluated with the pixel's normal. V-74 replaces it.
 - Effort: 2 days.

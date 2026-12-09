@@ -166,6 +166,9 @@ textures (``HIT_TEXTURES``). The alpha tested is that of the base colour map; th
   not offered the triangles one at a time. A mesh whose picture is opaque over 0.97 or more of it is placed again, opaque, as it is, and one whose picture
   is clear over all but 0.02 of it has no copy and is not met by those rays. The copy shares the mesh's record, so a hit on it is shaded from the picture's
   colour as a hit on the mesh is.
+* ``coarse`` places the copies as ``thinned`` does and gives the shadow rays of the lit pass and the shadow mask the copies too: a leaf casts the shadow of the
+  whole card, kept or left out by the hash, which is the average of the shadow of the picture and not its pattern.  The shadow mask of the garden's walk
+  takes about half the time (``RT-REALTIME-PARITY.md`` and ``plans/VULKAN-GPU-TIME.md`` have the figures and the difference in the picture).
 * ``off`` places every masked mesh as opaque, which is what stops a ray as a whole triangle.
 
 The share is counted when the picture is uploaded (``webgpupass.picture_texture``), over at most 256 by 256 of its texels. A texture that did not come
@@ -1402,7 +1405,13 @@ Radeon 8060S at 3840 by 2160 from 1920 by 1080 the filters of the reflections an
 
 ``scripts/gpu_pass_profile.py`` runs ``oglc-showcase`` and prints the GPU time of each pass of its frame, of each draw call of the prepass and the lit pass,
 and the fragment shader invocations of those two passes, which a pass that shades fragments behind the surface that shows counts more of than the
-frame has pixels.
+frame has pixels.  A camera path loops and a frame's cost follows the camera's place on it, so the settle time and the measured time are counted from
+the start of the path: two runs measure the same stretch of it.  The pass names carry the Slang module of the pipeline.
+
+The lit pass shades each pixel in a quad of 2 by 2 whose lanes all run the shader, and a triangle that covers one pixel of a quad leaves three
+helper lanes.  On the hero path 37.5% of the lanes of the lit pass are helpers (33.7 to 39.4% over four views; 30% of the quads have one live lane).
+The pass's time follows its quads, so the triangles of the hero's 685,000 cost it the lanes of the pixels they do not cover; the levels of detail
+(:doc:`lod`) are what reduce them.
 
 Choosing the device
 -------------------
