@@ -330,10 +330,17 @@ float3 reflection_along(float3 p, float3 n_geom, float3 n, float3 v, float rough
     float3 position;
     float distance;
     float3 reflected = float3(0.0);
-    if (trace_hit(ray, hit_seen, hit, position, distance)) {
+    // A sheet that traces against the thinned copies of the masked meshes meets those, and lights what it meets by shadow rays that do.
+    HitContext context = hit_context(hit_pixel);
+    if (THINNED) {
+        context.seen = THINNED_SEEN;
+        context.casts = THINNED_CASTS;
+    }
+    if (trace_hit(ray, context.seen, hit, position, distance)) {
         if (!drawn_before(position, reflected)) {
             float width = (-p.z + distance) * ray_view.reach.w + distance * roughness * roughness;
-            reflected = shade_hit(hit, position, ray.Direction, width);
+            float3 diffuse;
+            reflected = shade_hit(hit, position, ray.Direction, width, context, diffuse);
         }
         float luminance = dot(reflected, float3(0.2126, 0.7152, 0.0722));
         reflected = reflected * min(1.0, 64.0 / max(luminance, 1e-4));
@@ -367,10 +374,6 @@ float4 water_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Targe
     int2 extent = depth_size();
     int2 pixel = int2(input.clip.xy);
     hit_pixel = uint2(pixel);
-    if (THINNED) {
-        hit_seen = THINNED_SEEN;
-        hit_casts = THINNED_CASTS;
-    }
     float scene = scene_depth.Load(int3(pixel, 0));
     // A fragment is behind an opaque surface where the sheet is not in front of it, and a camera under the surface looks up through it, which
     // this pass does not draw: the sheet's triangles wind to face up.  Pixels that share a reflection ray stay until the pixels of their quad
