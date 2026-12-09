@@ -198,7 +198,7 @@ The brief asked why the bridge underpass with GI on is darker and muddier than w
 - Muddier has five causes, V-11 to V-13 below and V-21, V-22. Water missing from the ray scene (`RT-REALTIME-PARITY.md:164`) is a sixth: rays toward the canal reach the bed.
 
 V-11. GI history. Correctness bug, by reading. Overlap: vk-gpu3.
-- Resolution: open
+- Resolution: deferred until vk-gpu3 merges (GI shader rt_gi_resolve.slang); would compare the previous guide's depth and normal at before_uv with the plane-distance and normal terms of the spatial weights, drop history past the tolerance, add a 3x3 moment clamp, and reset on the camera cut that V-19 now signals (ViewPlatform.cuts; WebGPUPass.note_camera_cut releases the filters)
 - Evidence: `rt_gi_resolve.slang:71-80`. History is accepted when the reprojected point is on screen (`all(previous_uv >= 0) && all(previous_uv <= 1)`), with no depth, normal or neighbourhood test; new-frame weight 0.08 (`webgpurayfilter.NEW_FRAME`). `RayFilter` never resets its age on a cut (V-19) and does not read the motion buffer. `ao_resolve.slang` and `ssr_resolve.slang:100` do clamp.
 - Why: at disocclusions (behind a pier, a moving car, a walker) the old surface's bounce light persists at 92% a frame, about 30 frames to fade: the dark trails beside the piers.
 - Fix: in `resolve_fragment`, compare the previous guide's depth (its `w`) and normal at `before_uv` with the same plane-distance and normal terms the spatial weights use at `:62-64`; drop history past the tolerance; add a 3x3 moment clamp as `ssr_resolve.slang` does. Read motion vectors for moving shapes. Reset on the cut of V-19.
