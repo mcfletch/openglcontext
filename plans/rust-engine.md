@@ -893,3 +893,40 @@ fourth, which is the machine; the stages it touches move by the same amounts in 
 
 The town walk (`worldbench.py town`, 4K from 1080p, 40 s), base then F under one hold of the lock: 66.9 fps (13.96 ms median, CPU 11.78) and 67.6 fps
 (14.11 ms, CPU 12.03).  It has no figures, and the changes leave it as it was.
+
+### The head against the base, 4K from 1080p, three ray options
+
+Base `vk-combined` ed44d106 against `vk-cpu6` 9f5d1753 (H), one hold of the lock a pair, base first.  The draw call's thread CPU median, the frame interval's
+median and its p99, in ms; the machine at loads of 10 to 25 and its cores at about 1950 MHz.
+
+| path | CPU median | frame interval median | p99 | stage self sum | collector a frame |
+|---|---|---|---|---|---|
+| hero, GI off (two pairs) | 27.51 to 23.89, 28.66 to 22.30 | 31.23 to 28.84, 33.44 to 27.01 | 43.5 to 37.6, 43.2 to 34.5 | 29.50 to 27.74, 31.46 to 26.20 | 1.25 to 0.53, 1.16 to 0.40 |
+| hero, GI on | 29.99 to 23.35 | 35.99 to 28.07 | 50.5 to 36.0 | 34.13 to 27.16 | 1.16 to 0.40 |
+| garden | 21.05 to 17.21 | 28.86 to 26.76 | 40.0 to 36.5 | 26.17 to 22.42 | |
+| bridge underpass | 25.22 to 18.32 | 29.18 to 25.01 | 33.5 to 29.9 | 28.30 to 21.91 | |
+| bridge quay | 26.07 to 21.87 | 33.60 to 32.54 | 39.3 to 37.5 | 30.64 to 25.17 | |
+
+Stages, hero GI off (second pair): `crowds_from_columns` 2.20 to 0.02, `encode` 2.95 to 1.19, `plan_motion` 0.91 to 0.41, `shadow_layer_draws` 1.60 to 0.80,
+`plan_shadows` 3.81 to 3.16, `shape_draws` 1.65 to 1.80, `pose_stored` 0.10, `Crowd.update` 1.95 to 1.28 and `Population.update` 1.22 to 1.97 (the batch's
+joined dispatch runs at the end of `Population.update`).  In the frame the crowds' two stages together are about where they were (3.2 to 3.3 ms); the joined
+dispatch's saving that `crowdbench` shows is taken by the joining of each frame's tables.  The bridge: `plan_shadows` 2.25 to 1.00 and `encode` 3.39 to 1.33.
+
+GPU of the hero (`gpu_pass_profile.py`, base then H): 20.76 to 21.32 ms a frame, every pass 2 to 6% slower in the second run, the lit pass 6.01 to 6.10 and the
+prepass 0.44 to 0.40; the frame interval of that pair 32.89 to 26.82.
+
+Pictures, hero stills at 2 s and 8 s of the path (4K from 1080p, stepped clock, no weather): head against base 0.003 and 0.001 levels mean, 0.001% of pixels over
+8 levels; base against a second base run 0.003 and 0.001, 0.001%.  The garden walk and the bridge underpass at frames 600 and 840 of the stepped clock, the head
+after the merge of `vk-combined` 3dec560e against 3dec560e: garden 0.016 and 0.011 (a second base run 0.016 and 0.010), underpass 0.020 and 0.023 (0.020 and
+0.023), 0.001 to 0.002% of pixels over 8 levels in each.
+
+Gates after the merge (036dc218): the Vulkan, WebGPU, character, LOD, crowd, shadow and frame-cost subset on the software device 5200 passed (the 13 `serial`
+tests alone, passed); the showcase tests on the GPU 632 passed; `test_gltf_conformance.py -k vulkan` 157 passed, 2 xfailed; `gltf_regression --api vulkan` 157
+match, 2 waived; ruff and `oglc-check` clean on the files changed.
+
+### Left for 12 ms
+
+Hero GI off at the head is 22 to 24 ms of draw call CPU.  The largest stages left: `plan_shadows` 3.2 (the figures' maps, ended by figures in the ray scene,
+V-83), `_prepare_part` and `prepare` 4 (the flat tail), `Crowd.update` with `Population.update` 3.3 (per-figure Python and the joining of a frame's crowd tables:
+the `Population` writing its figures' tables as columns), `shape_draws` 1.8, `upload_rays` 1.3, `encode` 1.2, events 1.1 (TimeSensors as clock columns), `place_moved`
+0.9 (a transform column in pyvrml97).
