@@ -106,13 +106,13 @@ V-06. Native boundary, bounds. Correctness (panic, not memory unsafety), confirm
 - Effort: half a day.
 
 V-07. Native recorder, device identity. Likely bug (use after free in the case it guards).
-- Resolution: open
+- Resolution: not-reproduced, VulkanDevice.close() calls forget_device before vkDestroyDevice on every path that destroys the device, so no entry names a destroyed device; the serial key is not made
 - Evidence: `record.rs:53-87`. The cache canary calls `get_device_proc_addr` on the cached `(instance, device)` to detect a reused handle. If a device was destroyed without `forget_device`, that call dereferences a freed `VkDevice`. The plan registry is process-global (`record.rs:235-289`), so a dead device's plans stay until collection.
 - Fix: Python passes a never-reused device serial (a counter on `VulkanDevice`) as the table key; drop the canary; key plans by serial and drop them in `forget_device`.
 - Effort: 2 hours.
 
 V-08. Frame lifetime. Likely bug.
-- Resolution: open
+- Resolution: fixed 6e552486 (branch vk-review-fixes); draw_frame is not wrapped, a collected frame is abandoned by the device, and WebGPU has the explicit abandon() only
 - Evidence: `webgpupass.py:1849-2042` has no try/finally around recording and `Frame` has no cancel. On Vulkan `_VulkanFrame.__init__` allocates a command buffer (`device.py:1787-1801`). `frame.resolve(timer)` sets `timer._outstanding` (`:1699-1701`) and only `submit` clears it (`:932`). `audit.abandon` exists (`audit.py:279`) and nothing calls it.
 - Why: after one frame raises inside a layer guard, `GpuTimer.idle` is false for the session, so the mirror budget (`webgpupass.py:1876`) and `dynamicResolution` (`webgputemporal.py:305`) stop measuring. With the audit on, every resource that frame named raises `LifetimeError` later.
 - Fix: `Frame.abandon()` in `render/device.py`, implemented by both backends (end and free the command buffer, cancel timers and occlusion, release readbacks, `audit.abandon`). `draw_frame` uses `with device.frame() as frame:`.
