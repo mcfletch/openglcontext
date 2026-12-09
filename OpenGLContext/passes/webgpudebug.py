@@ -40,7 +40,7 @@ class Target:
     #: The size of the texture against the rendered frame: ``render``, ``half``, ``half-output``, ``output`` (the size the window shows)
     #: or ``cache`` and ``own`` (a size of its own).
     size: str
-    #: How :func:`picture` draws it: ``colour``, ``depth``, ``normal`` (octahedral), ``vector``, ``surface``, ``unit``, ``alpha``, ``motion``, ``cache``.
+    #: How :func:`picture` draws it: ``colour``, ``depth``, ``normal`` (octahedral), ``vector``, ``index``, ``surface``, ``unit``, ``alpha``, ``motion``, ``cache``.
     view: str
     #: The pass whose output it is.
     owner: str
@@ -94,7 +94,8 @@ TARGETS: dict[str, Target] = dict([
     _t('ray-gi.cache', 'the irradiance cache: a texel for each face of each probe of the window, probes of a row side by side', 'cache', 'cache',
        'traced bounce light'),
     _t('ray-gi.cache-links', 'whether each face of each probe sees the probe next to it', 'cache', 'unit', 'traced bounce light'),
-    _t('ray-gi.cache-lights', 'the lights each cell of the cache counts', 'cache', 'colour', 'traced bounce light'),
+    _t('ray-gi.cache-lights', 'for each cell of the cache, the indices in the frame\'s lights of the four that count most there, the strongest first, and -1 where fewer', 'cache',
+       'index', 'traced bounce light'),
     _t('fog.corrected', 'the frame with the medium applied: its light added and the surface behind it attenuated', 'render', 'colour', 'fog'),
     _t('oit.accumulated', 'red to blue: the sum of colour, opacity and weight over the blended surfaces; alpha: the product of one minus each opacity',
        'render', 'colour', 'order-independent transparency'),
@@ -219,6 +220,12 @@ def draw(name: str, texels: np.ndarray, exposure: float = 1.0, covered: Optional
         image[~drawn] = 0.0
         return _bytes(image), ('hue is the direction of the shift (red right, cyan left), brightness its length, full at %.2f pixels; black is a surface '
                                'the camera moves alone' % peak)
+    if view == 'index':
+        first = values[..., 0]
+        turn = (first * 0.61803398875) % 1.0
+        rgb = np.stack([0.5 + 0.5 * np.cos(2 * math.pi * (turn + offset)) for offset in (0.0, 1 / 3, 2 / 3)], axis=-1)
+        rgb[first < -0.5] = 0.0
+        return _bytes(rgb), 'the strongest light of each cell as a colour, one colour for each index in the frame\'s lights; black is a cell with no light'
     if view == 'cache':
         peak = float(np.percentile(values[..., :3], 99.5)) or 1.0
         return _bytes(_srgb(values[..., :3] / peak)), 'irradiance of each face of each probe, scaled so the 99.5th percentile is white'

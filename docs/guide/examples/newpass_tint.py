@@ -54,7 +54,6 @@ class TintPass:
             encoder.set_bind_group(1, images)
             encoder.draw(3)
         self.device.submit(frame)
-        self.device.wait_idle()
         return np.asarray(self.device.read_texture(written))
 
 
