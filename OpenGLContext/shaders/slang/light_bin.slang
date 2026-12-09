@@ -195,7 +195,8 @@ void bin_lights(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
     }
     GroupMemoryBarrierWithGroupSync();
     uint start = list_start;
-    count = start >= room ? 0u : min(count, room - start);
+    // The length word holds a count in each 16-bit half.
+    count = start >= room ? 0u : min(min(count, room - start), 0xFFFFu);
     if (lane == 0u) {
         uint at = bin_view.base.x + 1u + 2u * index;
         tile_words[at] = lists + start - bin_view.base.x;
