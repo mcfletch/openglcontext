@@ -604,7 +604,11 @@ class TestFormats:
     @pytest.mark.parametrize('format', list(TextureFormat), ids=lambda format: format.value)
     def test_each_texture_format_is_made_and_written_under_validation_or_refused(self, device, format):
         if format.is_depth:
-            texture = device.create_texture(4, 4, format, TextureUsage.RENDER | TextureUsage.SAMPLED)
+            try:
+                texture = device.create_texture(4, 4, format, TextureUsage.RENDER | TextureUsage.SAMPLED)
+            except DeviceUnavailable as refused:
+                assert format.value in str(refused)
+                return
             assert texture.format is format
             return
         usage = TextureUsage.SAMPLED | TextureUsage.COPY_DST | TextureUsage.COPY_SRC | TextureUsage.RENDER

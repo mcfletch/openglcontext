@@ -178,6 +178,8 @@ class VulkanDevice(Device):
         #: The positions in :attr:`_descriptor_pools` of the pools that refused the last set asked of them, until a set of theirs is freed.
         self._full_pools: set[int] = set()
         self._set_layouts: dict[tuple[BindingLayout, ...], Any] = {}
+        #: Whether the device offers each depth format as an attachment, asked once.
+        self._depth_formats: dict[TextureFormat, bool] = {}
         self.texture_table_size = _texture_table_size(physical, limits)
         #: The most records one multi-draw command takes.
         self.most_draws = max(1, int(limits.maxDrawIndirectCount))
@@ -594,6 +596,8 @@ class VulkanDevice(Device):
         self.alive()
         if format in formats.UNSUPPORTED:
             raise DeviceUnavailable('Vulkan has no %s texture format' % (format.value,))
+        if format.is_depth and not self._offers_depth(format):
+            raise DeviceUnavailable('%s has no %s depth texture format' % (self.description, format.value))
         if cube and (layers < 6 or layers % 6):
             raise ValueError('a texture of cubes has a multiple of 6 layers, not %d' % (layers,))
         if depth and (layers or cube or mip_levels != 1):
@@ -601,6 +605,14 @@ class VulkanDevice(Device):
         if not 1 <= mip_levels <= max(width, height).bit_length():
             raise ValueError('%d mip levels do not fit a %dx%d texture' % (mip_levels, width, height))
         return VulkanTexture(self, width, height, format, usage, layers, mip_levels, cube, depth, samples)
+
+    def _offers_depth(self, format: TextureFormat) -> bool:
+        """Whether the device uses ``format`` as a depth attachment of an optimally tiled image; the answer is kept by format."""
+        known = self._depth_formats.get(format)
+        if known is None:
+            found = vk.vkGetPhysicalDeviceFormatProperties(self.physical, formats.TEXTURES[format])
+            known = self._depth_formats[format] = bool(found.optimalTilingFeatures & vk.VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)
+        return known
 
     def create_sampler(self, filter: str = 'linear', wrap: str = 'repeat',
                        compare: Optional[str] = None, *, min_filter: Optional[str] = None,
