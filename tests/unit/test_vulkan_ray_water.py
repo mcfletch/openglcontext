@@ -14,6 +14,7 @@ pytest.importorskip('OpenGL.vk')
 from OpenGLContext import renderoptions  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes import webgpuwater  # noqa: E402 after the skip
+from OpenGLContext.passes.webgpuwater import pipeline_flags  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, UnlitMaterial, Viewpoint,
 )
@@ -240,12 +241,14 @@ def test_the_bind_groups_of_the_sheet_are_kept_by_the_pipeline_they_were_made_fo
         assert pipelines and all(any(key[0] is each for key in water._groups) for each in pipelines)
 
 
-def viewing(monkeypatch, index):
-    """The list that the ``index``th argument of each ``view_block`` call of the water pass is appended to."""
-    seen = []
-    made = webgpuwater.view_block
-    monkeypatch.setattr(webgpuwater, 'view_block', lambda *args: seen.append(args[index]) or made(*args))
-    return seen
+def flags_of(children, **definition):
+    """The ``SHEET_FLAGS`` (:func:`~OpenGLContext.passes.webgpuwater.pipeline_flags`) of the pipelines the sheets of a drawn frame use."""
+    with opened(children, **definition) as context:
+        device = context.windowsystem.device
+        if not (device.ray_queries and device.texture_table_size):
+            pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
+        settled(context)
+        return {key[-1] for key in webgpu_pass(context)._water._pipelines}
 
 
 def covered_bed(caustics):
@@ -262,34 +265,16 @@ def test_the_caustics_are_on_the_bed_the_suns_shadow_leaves_lit_and_not_on_the_r
     assert sunlit > 1.0 and shadowed < 0.3 * sunlit, (shadowed, sunlit)
 
 
-def test_a_frame_with_traced_shadows_gives_the_sheet_the_shadow_mask_to_read(monkeypatch):
-    seen = viewing(monkeypatch, 5)
-    drawn(scene(depth=1.0), rayTracedShadows=True, shadows=True)
-    assert seen and all(seen), seen
-    seen.clear()
-    drawn(scene(depth=1.0))
-    assert seen and not any(seen), seen
-
-
-def test_the_view_block_names_the_shadow_mask_and_the_thinned_copies_in_the_words_after_the_casting_lights():
-    from OpenGLContext.passes.webgpurayreflections import view_block
-    words = lambda *flags: np.frombuffer(view_block(np.identity(4), np.identity(4), 64, 5, 7, *flags)[128:144], np.uint32).tolist()  # noqa: E731 a one-line reader
-    assert words() == [5, 7, 0, 0]
-    assert words(True) == [5, 7, 1, 0]
-    assert words(True, True) == [5, 7, 1, 1]
-    assert words(False, False, True) == [5, 7, 2, 0]
-    assert words(True, True, True) == [5, 7, 3, 1]
+def test_a_frame_with_traced_shadows_gives_the_sheet_the_shadow_mask_to_read():
+    assert flags_of(scene(depth=1.0), rayTracedShadows=True, shadows=True) == {pipeline_flags(True, False, False)}
+    assert flags_of(scene(depth=1.0)) == {pipeline_flags(False, False, False)}
 
 
 def test_a_sheet_traces_against_the_thinned_copies_where_the_ray_alpha_mode_is_coarse(monkeypatch):
-    seen = viewing(monkeypatch, 6)
-    drawn(scene(depth=1.0))
-    assert seen and not any(seen), seen
-    seen.clear()
+    assert flags_of(scene(depth=1.0)) == {pipeline_flags(False, False, False)}
     monkeypatch.setenv('OPENGLCONTEXT_RAY_ALPHA', 'coarse')
     renderoptions.reset_env_cache()
-    drawn(scene(depth=1.0))
-    assert seen and all(seen), seen
+    assert flags_of(scene(depth=1.0)) == {pipeline_flags(False, True, False)}
 
 
 def test_pixels_that_share_a_reflection_ray_show_the_reflection_the_rays_of_every_pixel_show():
@@ -309,13 +294,15 @@ def test_pixels_that_share_a_reflection_ray_follow_the_ripple_as_closely_as_the_
     assert np.abs(shared - each).mean() < 6.0, np.abs(shared - each).mean()
 
 
-def test_a_sheet_shares_reflection_rays_by_the_definitions_waterReflectionShare(monkeypatch):  # noqa: N802 a field's name
-    seen = viewing(monkeypatch, 7)
-    drawn(scene(depth=1.0))
-    assert seen and not any(seen), seen
-    seen.clear()
-    drawn(scene(depth=1.0), waterReflectionShare=4)
-    assert seen and all(seen), seen
+def test_a_sheet_shares_reflection_rays_by_the_definitions_waterReflectionShare():  # noqa: N802 a field's name
+    assert flags_of(scene(depth=1.0)) == {pipeline_flags(False, False, False)}
+    assert flags_of(scene(depth=1.0), waterReflectionShare=4) == {pipeline_flags(False, False, True)}
+
+
+def test_the_environment_names_the_reflection_share_where_the_definition_does_not(monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_WATER_REFLECTION_SHARE', '4')
+    renderoptions.reset_env_cache()
+    assert flags_of(scene(depth=1.0)) == {pipeline_flags(False, False, True)}
 
 
 def lamps(count, seed=11, radius=3.0):
