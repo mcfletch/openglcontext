@@ -69,7 +69,7 @@ class CellLevels:
         ``make_shape(key, geometry)`` makes the shape of a level's merged ``geometry`` of ``key``.  ``handover`` are the distances in metres, one fewer
         than there are levels and rising, at which the nearest point of a cell (its middle where ``from_centre``) stops being drawn at one level and is
         drawn at the next; ``cull`` is the distance beyond which the last level is not drawn, None to draw it however far.  ``field_of_view`` is the vertical angle in degrees the
-        distances are for (the engine's default where None).  ``in_rays`` False sets ``visibleToRays`` false on every shape, for a ray scene that holds
+        distances are for (the engine's default where None).  ``in_rays`` False sets ``visibleToRays`` false and ``shadowByProxy`` true on every shape, for a ray scene that holds
         :meth:`ray_proxy` in place of the chains.
         """
         if len(handover) != self.levels - 1:
@@ -110,6 +110,7 @@ class CellLevels:
         shape = make_shape(key, merge(geometries))
         if not in_rays:
             shape.visibleToRays = False
+            shape.shadowByProxy = True
         return shape
 
     @staticmethod

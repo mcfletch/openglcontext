@@ -3,7 +3,8 @@
 A frame that traces shadows, reflections, occlusion or bounce light places every shape it draws in the ray scene.  A building drawn at a level
 of detail chosen from the camera is then in the ray scene at that level, and the scene changes whenever a level does.  :class:`RayProxy` holds
 the shapes the rays meet instead: it draws nothing, and a pass with ray queries places the shapes under it (with their materials) in its ray scene
-whatever the camera does.  The drawn shapes say they are not in the ray scene with ``Shape.visibleToRays`` false.
+whatever the camera does.  The drawn shapes say they are not in the ray scene with ``Shape.visibleToRays`` false, and that the proxy casts their traced
+shadow with ``Shape.shadowByProxy`` true, which leaves them out of the shadow maps of a frame whose shadows are traced.
 
 A render pass without ray queries has nothing to place, and the node contributes nothing to its frame, its shadow maps or the bounds of the scene.
 """
