@@ -164,3 +164,14 @@ def test_a_device_that_cannot_run_it_draws_without():
     with_option = drawn(children, api='webgpu')
     without = drawn(children, api='webgpu', volumetricFog=False)
     assert np.array_equal(with_option, without)
+
+
+@pytest.mark.parametrize('option', [{'rayTracedGI': True}, {'screenSpaceReflections': True}], ids=['traced bounce', 'reflections'])
+def test_the_frame_the_rays_read_back_is_the_light_before_the_medium(option):
+    """What the reflections and the bounce light gather from the frame before is fogged once, by the pixel they are drawn at, and not again."""
+    from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: PLC0415 kept with its use
+    fog = Fog(extinction=0.05, ambientIntensity=0.0)
+    with opened(scene(wall(20.0), fog=fog), rayTracedShadows=True, **option) as context:
+        settled(context, 14)
+        kept = context.windowsystem.device.read_texture(webgpu_pass(context)._frame_history.texture)    # noqa: SLF001 the frame before is the pass's own
+    assert kept[28:36, 28:36, :3].mean() == pytest.approx(1.0, rel=0.1)
