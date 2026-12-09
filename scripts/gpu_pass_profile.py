@@ -119,22 +119,25 @@ class Profile:
             vk.vkGetQueryPoolResults(device.handle, pools.statistics, 0, len(pools.counted), counts.nbytes, counts, 32, flags)
         if not pools.measuring:
             return
-        period = device.timestamp_period * 1e-6
+        def milliseconds(first: int, last: int) -> float:
+            ticks = vulkan_device.timestamp_ticks(times[first], times[last], device.timestamp_bits)
+            return (ticks or 0) * device.timestamp_period * 1e-6
+
         for label in pools.labels:
             if label is not None:
                 first, last, name = label
-                self.passes[name] += (int(times[last]) - int(times[first])) * period
+                self.passes[name] += milliseconds(first, last)
                 self.pass_counts[name] += 1
         for first, ends in pools.draws:
             previous = first
             for stamp, name in ends:
-                self.calls[name] += (int(times[stamp]) - int(times[previous])) * period
+                self.calls[name] += milliseconds(previous, stamp)
                 self.call_counts[name] += 1
                 previous = stamp
         for index, name in enumerate(pools.counted):
             self.counts[name] += counts[index].astype(np.float64)
             self.counted_frames[name] += 1
-        self.add_frame((int(times[used - 1]) - int(times[0])) * period, bool(pools.counted))
+        self.add_frame(milliseconds(0, used - 1), bool(pools.counted))
 
     def report(self) -> dict[str, Any]:
         """The times of one frame that draws the view.

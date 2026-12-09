@@ -96,7 +96,7 @@ def test_a_pass_is_named_by_its_first_target_its_attachments_and_whether_it_clea
     assert text == ' 64x32 rgba16float +2 load'
 
 
-def collected(tool, monkeypatch, stamps_ns, *, counted=()):
+def collected(tool, monkeypatch, stamps_ns, *, counted=(), bits=64):
     """A profile that read one frame pool whose timestamps were ``stamps_ns``, in the nanoseconds of a 1 ns tick."""
     profile = tool.Profile()
     pools = object.__new__(tool.Pools)
@@ -111,7 +111,7 @@ def collected(tool, monkeypatch, stamps_ns, *, counted=()):
     pools.stamps = 'stamps'
     pools.statistics = 'statistics'
     monkeypatch.setattr(tool.vk, 'vkGetQueryPoolResults', results)
-    device = type('Device', (), {'handle': 0, 'timestamp_period': 1.0})()
+    device = type('Device', (), {'handle': 0, 'timestamp_period': 1.0, 'timestamp_bits': bits})()
     profile.collect(device, pools)
     return profile
 
@@ -127,3 +127,9 @@ def test_a_frame_pool_that_drew_a_named_pass_is_a_frame_that_draws_the_view(tool
     profile = collected(tool, monkeypatch, [0, 6_000_000], counted=['encode_prepass'])
     assert profile.report()['frames_are'] == 'frames that drew a pass named by GPU_PROFILE_DETAIL'
     assert profile.report()['gpu_ms'] == 6.0
+
+
+def test_a_device_with_36_valid_bits_is_read_through_the_undefined_bits_above_them(tool, monkeypatch):
+    junk = 0xBEEF << 40
+    profile = collected(tool, monkeypatch, [junk | 1_000_000, (junk >> 4) | 9_000_000], bits=36)
+    assert profile.report()['gpu_ms'] == 8.0

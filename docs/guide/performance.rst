@@ -56,7 +56,9 @@ query writes the counter into a query pool when every earlier command has reache
 
    t_{\mathrm{ms}} = (\mathrm{ticks}_1 - \mathrm{ticks}_0)\; p_{\mathrm{ns}}\; 10^{-6}
 
-where :math:`p_{\mathrm{ns}}` is the period. The engine writes each stamp at ``BOTTOM_OF_PIPE``, the stage that completes after the earlier commands have finished:
+where :math:`p_{\mathrm{ns}}` is the period. A queue family writes ``timestampValidBits`` of the 64 bits of a result, 36 on some Intel GPUs, and the bits above them are undefined.
+Both values are masked to the valid bits before they are subtracted, and the counter wraps at that width, so the ticks are the difference modulo :math:`2^{\mathrm{bits}}`
+(``timestamp_ticks`` in ``OpenGLContext/backends/vulkan/device.py``, used by the timers and by ``scripts/gpu_pass_profile.py``). The engine writes each stamp at ``BOTTOM_OF_PIPE``, the stage that completes after the earlier commands have finished:
 
 .. literalinclude:: ../../OpenGLContext/backends/vulkan/device.py
    :language: python

@@ -60,7 +60,7 @@ log = logging.getLogger(__name__)
 
 __all__ = [
     'ADAPTER_VARIABLE', 'RAY_TRACING_EXTENSIONS', 'SURFACE_EXTENSIONS', 'VALIDATION_FEATURES', 'VALIDATION_FEATURES_VARIABLE',
-    'VALIDATION_VARIABLE', 'VulkanBuffer', 'VulkanDevice', 'VulkanSwapImage', 'VulkanTexture', 'choose_adapter',
+    'VALIDATION_VARIABLE', 'VulkanBuffer', 'VulkanDevice', 'VulkanSwapImage', 'VulkanTexture', 'choose_adapter', 'timestamp_ticks',
 ]
 
 #: Names the physical device: ``software``, ``hardware`` or text in its name, joined by ``:``.
@@ -95,6 +95,23 @@ RAY_TRACING_EXTENSIONS = (
 
 _FILTER_WORDS = {'nearest': FilterMode.NEAREST, 'linear': FilterMode.LINEAR}
 _WRAP_WORDS = {'repeat': WrapMode.REPEAT, 'clamp': WrapMode.CLAMP_TO_EDGE, 'mirror': WrapMode.MIRROR_REPEAT}
+
+
+def timestamp_ticks(begin: int, end: int, valid_bits: int) -> Optional[int]:
+    """The ticks from the timestamp ``begin`` to the later ``end``; ``None`` where they are no interval.
+
+    A queue family writes ``valid_bits`` of the 64 bits of a result (``timestampValidBits``) and the bits above them are undefined, so
+    both are masked to the valid bits and the counter wraps at that width: ``end`` below ``begin`` is a wrap, and the difference is
+    taken modulo it.  A counter of 64 bits does not wrap in any run, so there an ``end`` below ``begin`` is no interval, and a queue
+    family of no valid bits writes no timestamps.
+    """
+    if not 0 < valid_bits <= 64:
+        return None
+    mask = (1 << valid_bits) - 1
+    begin, end = int(begin) & mask, int(end) & mask
+    if valid_bits == 64 and end < begin:
+        return None
+    return (end - begin) & mask
 
 
 def _is_software(properties: Any) -> bool:
@@ -190,6 +207,8 @@ class VulkanDevice(Device):
         families = vk.vkGetPhysicalDeviceQueueFamilyProperties(physical)
         #: Whether the queue writes the timestamps a GPU timer reads.
         self.timestamps = families[self.family].timestampValidBits > 0
+        #: How many of the 64 bits of a timestamp the queue writes; :func:`timestamp_ticks` reads two of them.
+        self.timestamp_bits = int(families[self.family].timestampValidBits)
         self.timestamp_period = float(limits.timestampPeriod)
         self.command_pool = vk.vkCreateCommandPool(self.handle, vk.VkCommandPoolCreateInfo(
             queueFamilyIndex=self.family, flags=vk.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT))
@@ -1844,8 +1863,9 @@ class _VulkanTimer(GpuTimer):
         if found != vk.VK_SUCCESS:
             return
         self._outstanding, self._number = False, None
-        if stamps[1] >= stamps[0]:
-            self.milliseconds = float(stamps[1] - stamps[0]) * self.device.timestamp_period * 1e-6
+        ticks = timestamp_ticks(stamps[0], stamps[1], self.device.timestamp_bits)
+        if ticks is not None:
+            self.milliseconds = float(ticks) * self.device.timestamp_period * 1e-6
             self.reading += 1
             self.tag = self._tag
 
