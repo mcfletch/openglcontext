@@ -1369,6 +1369,8 @@ class WebGPUPass:
         attribute set here is dropped with the device; ``__init__`` sets only :attr:`PERSISTENT`.
         """
         self._device: Optional[Device] = None
+        #: The camera's ``cuts`` as the frame before saw them; None before the first frame.
+        self._cuts_seen: Optional[int] = None
         #: Whether the device binds the texture layers beside the lit pipelines' other textures (:func:`layers_fit`).
         self._fitted: Optional[Device] = None
         self._layers_bound = True
@@ -2771,6 +2773,7 @@ class WebGPUPass:
         resolved_at: Optional[tuple[int, int]] = None
         clip_projection = projection
         if main and not self._capturing:
+            self.note_camera_cut(context, platform)
             resolved_at = self.begin_temporal(context, scene, platform, projection, model_view, window)
             if resolved_at is not None:
                 assert self._temporal is not None
@@ -3034,6 +3037,21 @@ class WebGPUPass:
     def temporal_wanted(context: Any) -> bool:
         """Whether the definition asks for ``temporalAA``."""
         return renderoptions.option_choice(context, 'temporalAA') in ('taa', 'taau')
+
+    def note_camera_cut(self, context: Any, platform: Any) -> None:
+        """Give up what the frames before left the screen-space passes and the water when the camera was cut (``ViewPlatform.cut``).
+
+        Their histories were drawn from another view; they are made again from this frame.
+        """
+        if platform is None:
+            platform = getattr(context, 'getViewPlatform', lambda: None)()
+        cuts = int(getattr(platform, 'cuts', 0))
+        seen, self._cuts_seen = self._cuts_seen, cuts
+        if seen is None or seen == cuts:
+            return
+        self.release_screen_space(keep_gbuffer=True)
+        if self._water is not None:
+            self._water.reset()
 
     def begin_temporal(self, context: Any, scene: Any, platform: Any, projection: np.ndarray, model_view: np.ndarray,
                        window: tuple[int, int]) -> Optional[tuple[int, int]]:
