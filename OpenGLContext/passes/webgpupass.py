@@ -1717,7 +1717,7 @@ class WebGPUPass:
         """What the rays of a frame meet, made when a frame first traces any."""
         if self._scene_rays is None:
             alpha = renderoptions.ray_alpha_mode()
-            self._scene_rays = webgpurays.FrameRays(device, white=self.white(device), alpha_tests=alpha != 'off', alpha_thinned=alpha == 'thinned')
+            self._scene_rays = webgpurays.FrameRays(device, white=self.white(device), alpha_tests=alpha != 'off', alpha_thinned=alpha in ('thinned', 'coarse'))
         return self._scene_rays
 
     def upload_rays(self, device: Device, planned: '_Planned') -> None:
@@ -1757,7 +1757,7 @@ class WebGPUPass:
         if self._traced:
             if self._rays is None:
                 self._rays = webgpurayshadows.RayShadows(rays)
-            self._rays.update(self._ray_mask, self._frames, self._translucent(main))
+            self._rays.update(self._ray_mask, self._frames, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse')
 
     def _translucent(self, main: '_Planned') -> bool:
         """Whether a surface of the frame has diffuse transmission, which the shadow mask then traces the light's side of.
