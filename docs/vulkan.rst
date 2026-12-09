@@ -1530,6 +1530,64 @@ address space.
 report a write that follows a read or write of the same memory with no barrier between. The messages collect in
 ``device.messages`` as the layer's other errors do.
 
+.. _vulkan-empty-depth-pass:
+
+A colour pass after a pass with no colour attachment
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A depth-only pass (``Frame.render_pass(None, depth)``), with or without draws in it, records for a depth image that rests in
+``DEPTH_STENCIL_READ_ONLY_OPTIMAL``:
+
+#. one ``vkCmdPipelineBarrier`` with a global memory barrier and the image barrier from the resting layout to
+   ``DEPTH_STENCIL_ATTACHMENT_OPTIMAL`` (both stages ``ALL_COMMANDS``);
+#. ``vkCmdBeginRendering`` with no colour attachment and a depth attachment that is cleared to ``depth_clear`` and stored
+   (loaded where ``keep_depth`` is set);
+#. ``vkCmdEndRendering``;
+#. the image barrier back to the resting layout.
+
+The validation layer, with its core and synchronization checks, reports nothing for this sequence followed by a colour pass that
+samples the depth (``tests/unit/test_vulkan_resolve_finite.py``), and the pass, the barriers and the ``VkRenderingInfo`` follow the
+specification.  The sequence runs on lavapipe, a Radeon 8060S (RADV) and an NVIDIA GPU.
+
+Intel's Windows driver 31.0.101.2114 (Vulkan 1.3.215, ``driverID`` ``INTEL_PROPRIETARY_WINDOWS``) takes an access violation, reading
+address 0x68 inside the driver, at the ``vkCmdBeginRendering`` of a pass that has colour attachments and no depth attachment when the
+pass before it in the command buffer had no colour attachment.  Five runs of each recording on an Intel UHD 630:
+
+.. list-table::
+   :header-rows: 1
+
+   * - recording
+     - crashes
+   * - a colour-only pass alone
+     - 0 of 5
+   * - a depth-only pass, then a colour-only pass
+     - 5 of 5 (also with every optional member of the ``VkRenderingInfo`` null)
+   * - a colour and depth pass, then a colour-only pass
+     - 0 of 5
+   * - a depth-only pass, a submit, then a colour-only pass in a new frame
+     - 0 of 5
+   * - a depth-only pass, then a colour-only pass that attaches the same depth read-only
+     - 0 of 5
+   * - a depth-only pass with a dummy colour attachment, then a colour-only pass
+     - 0 of 5
+   * - two colour-only passes
+     - 0 of 5
+   * - a depth-only pass, a colour and depth pass, a colour-only pass
+     - 0 of 5
+
+The same fault ends 14 of 145 scenes of ``python -m OpenGLContext.bin.gltf_regression --api vulkan`` there with the rays off.
+
+:mod:`OpenGLContext.backends.vulkan.quirks` holds each such driver as a row of a table: the ``driverID``, the name the device tests, the
+reason with this evidence, and ``fixed_in``, the first ``driverVersion`` without the fault (empty until a driver is known to be
+fixed).  A device with the ``colour-after-colourless`` row gives every pass with no colour attachment a dummy ``RGBA8_UNORM`` colour
+attachment that nothing loads, stores or writes: one image for the device, at least as large as the pass's render area and replaced by a larger one
+when a pass outgrows it, with ``DONT_CARE`` for both operations, so it costs no bandwidth.  The pipelines made on that device with no colour
+format name the same format with a colour write mask of 0, because dynamic rendering requires a pipeline's colour formats to match the pass's.  Other
+drivers record what they always did.  ``VulkanDevice.quirks`` lists the rows that apply, and the device logs each at ``INFO`` when it is made.
+
+``OPENGLCONTEXT_VULKAN_QUIRKS`` forces a row on (``colour-after-colourless``) or off (``-colour-after-colourless``), joined by ``,``, so that the
+recording is run and validated on any device (``tests/unit/test_vulkan_quirk_recording.py``).
+
 Using the device and the tracer directly
 ----------------------------------------
 
