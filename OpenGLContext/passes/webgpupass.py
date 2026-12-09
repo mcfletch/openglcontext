@@ -3748,7 +3748,7 @@ class WebGPUPass:
                 template = templates.get(key)
                 if template is None:
                     template = templates[key] = _shadow_draw(d, b'')
-                rows.append((template, key, d.world, np.zeros((8, 3)), d.tail))
+                rows.append((template, key, _world_of(d), np.zeros((8, 3)), d.tail))
             held = _FigureCasters(list(figures), self._posed_stamp, webgpucasters.CasterColumns.of(rows), [None] * len(figures),
                                   np.zeros((len(figures), 8, 3)))
         columns = held.columns
