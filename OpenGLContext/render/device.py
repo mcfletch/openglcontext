@@ -40,7 +40,7 @@ __all__ = [
     'ComputePassEncoder', 'ComputePipelineDescription', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
     'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'GpuTimer', 'IndexFormat', 'LoadOp',
     'MeshDraw', 'MeshPlan', 'MeshSet', 'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PrimitiveTopology', 'Program',
-    'ProgramDescription', 'RayBlock', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
+    'ProgramDescription', 'RayBlock', 'RayColumns', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages', 'SourceProgram',
     'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Swizzle', 'TargetIncomplete', 'Texture', 'TextureBinding',
     'TextureDescription', 'TextureDimension', 'TextureFormat', 'TextureKind', 'TextureTableBinding', 'TextureTarget', 'TextureUsage',
@@ -1219,6 +1219,48 @@ class RayBlock:
         return len(self.placements)
 
 
+class RayColumns:
+    """Placements whose geometry, mask and data stay while their places are written in place, one 4x4 row-vector transform each.
+
+    A caller whose scene holds placements that move every frame (a swaying tree, a car) makes one set of columns for as long as the placements
+    stay as they are and writes the places of the frame with :meth:`place`, which names whether any differs from the places it holds.  A scene
+    given the columns by :meth:`RayScene.set` writes the instance records of the placements from the arrays, with no object made for any of them.
+    """
+
+    __slots__ = ('data', 'geometries', 'masked', 'masks', 'transforms', 'version', '__weakref__')
+
+    def __init__(self, geometries: Sequence['RayGeometry'], masks: Sequence[int] | np.ndarray, data: Sequence[int] | np.ndarray,
+                 masked: Sequence[bool] | np.ndarray | None = None) -> None:
+        count = len(geometries)
+        if len(masks) != count or len(data) != count or (masked is not None and len(masked) != count):
+            raise ValueError('every placement has one geometry, one mask, one datum and one masked flag')
+        self.geometries = tuple(geometries)
+        self.masks = np.asarray(masks, dtype=np.int64)
+        self.data = np.asarray(data, dtype=np.int64)
+        if count and (self.data.min() < 0 or self.data.max() >= 1 << 24):
+            raise ValueError('the data of a placement is 24 bits')
+        if count and (self.masks.min() < 0 or self.masks.max() > 0xFF):
+            raise ValueError('the mask of a placement is 8 bits')
+        self.masked = np.zeros(count, dtype=bool) if masked is None else np.asarray(masked, dtype=bool)
+        #: The places written last, ``(n, 4, 4)`` float32 (each one the identity before it is written), and how many writes changed them.
+        self.transforms = np.tile(np.eye(4, dtype=np.float32), (count, 1, 1))
+        self.version = 0
+
+    def __len__(self) -> int:
+        return len(self.geometries)
+
+    def place(self, transforms: np.ndarray) -> bool:
+        """Write the places of the placements, ``(n, 4, 4)``; True where any differs from the places held."""
+        found = np.asarray(transforms, dtype=np.float32).reshape(-1, 4, 4)
+        if found.shape != self.transforms.shape:
+            raise ValueError('there are %d placements and %d places' % (len(self), len(found)))
+        if np.array_equal(found, self.transforms):
+            return False
+        self.transforms[...] = found
+        self.version += 1
+        return True
+
+
 class RayScene(abc.ABC):
     """Geometry placed in the world, which shaders trace rays against through an :class:`AccelerationBinding`."""
 
@@ -1231,8 +1273,8 @@ class RayScene(abc.ABC):
     version = 0
 
     @abc.abstractmethod
-    def set(self, placements: Sequence[RayPlacement], fixed: Optional[RayBlock] = None) -> bool:
-        """Place the scene's geometry: those of ``fixed`` and then ``placements``; True where the scene is another structure than it was, after which bind groups naming the scene are made again.
+    def set(self, placements: Sequence[RayPlacement], fixed: Optional[RayBlock] = None, moving: Optional[RayColumns] = None) -> bool:
+        """Place the scene's geometry: those of ``fixed``, those of ``moving`` and then ``placements``; True where the scene is another structure than it was, after which bind groups naming the scene are made again.
 
         :attr:`version` counts every change of what the scene holds.
         """

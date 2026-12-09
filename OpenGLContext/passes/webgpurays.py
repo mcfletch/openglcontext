@@ -27,7 +27,7 @@ import numpy as np
 
 from OpenGLContext.passes import webgpuprepare, webgpuscene
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, RayBlock, RayGeometry, RayPlacement, Sampler,
+    BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, RayBlock, RayColumns, RayGeometry, RayPlacement, Sampler,
     SamplerBinding, ShaderStages, Texture, TextureTableBinding,
 )
 from OpenGLContext.scenegraph.meshpool import RangeAllocator
@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 
 __all__ = [
     'CASTS', 'HIT_TEXTURES', 'INDEX_ROOM', 'RECORD_BYTES', 'RECORD_ROOM', 'SEEN', 'TESTED', 'THINNED_CASTS', 'THINNED_SEEN', 'VERTEX_FLOATS', 'VERTEX_ROOM',
-    'Fixed', 'FrameRays', 'HitMaterial', 'alpha_layout', 'coverage_of', 'cutoff_of', 'hit_record', 'hit_vertices', 'maps_of', 'note_alpha', 'thinned',
+    'Fixed', 'FrameRays', 'HitMaterial', 'Moved', 'MovedEntry', 'alpha_layout', 'coverage_of', 'cutoff_of', 'hit_record', 'hit_vertices', 'maps_of', 'note_alpha', 'thinned',
     'transmission_word',
 ]
 
@@ -534,6 +534,53 @@ class Fixed:
         self.seen = seen
 
 
+class MovedEntry(NamedTuple):
+    """A mesh whose place changes from frame to frame: whether it is a caster, the material of its alpha test where it is a caster that has one,
+    and the material reflections show it with (None where only occlusion meets it)."""
+
+    mesh: Any
+    cast: bool
+    cast_material: Optional['HitMaterial']
+    seen_material: Optional['HitMaterial']
+
+
+class Moved:
+    """Placements that move every frame while what they are stays: ``entries`` and the order they are in are the same while ``token`` is.
+
+    ``entries`` lists the :class:`MovedEntry` of each, called only where the token is not the one the scene last placed them for, and ``places``
+    answers each entry's row-vector 4x4 world matrix as an ``(n, 4, 4)`` array, once a frame.  Nothing is made for an entry in a frame that moves it.
+    """
+
+    __slots__ = ('entries', 'places', 'token')
+
+    def __init__(self, token: Any, entries: Callable[[], Sequence[MovedEntry]], places: Callable[[], np.ndarray]) -> None:
+        self.token = token
+        self.entries = entries
+        self.places = places
+
+
+class _MovedSet:
+    """What :class:`FrameRays` made of a :class:`Moved` for its token: what each entry places, the records it wants, and the columns made over the records."""
+
+    __slots__ = ('columns', 'count', 'items', 'key', 'owners', 'state', 'wanted')
+
+    def __init__(self, key: Any, items: list[tuple[int, RayGeometry, int, Optional[tuple[Any, ...]]]], wanted: dict[tuple[Any, ...], None]) -> None:
+        self.key = key
+        #: ``(entry, geometry, mask, record's entry)`` of each placement an entry makes.
+        self.items = items
+        self.wanted = wanted
+        self.count = 0
+        self.columns: Optional[RayColumns] = None
+        #: The entry each column's row is the place of, and the state of the records and meshes the columns were made at.
+        self.owners = np.zeros(0, dtype=np.intp)
+        self.state: Optional[tuple[int, int]] = None
+
+
+#: The place of a placement that is not placed yet, and as the bytes a placement is named by.
+_UNPLACED = np.eye(4, dtype=np.float32)
+_UNPLACED_BYTES = _UNPLACED.tobytes()
+
+
 class FrameRays:
     """The ray scene of one device's frames, and the records and buffers a hit is shaded from."""
 
@@ -576,6 +623,10 @@ class FrameRays:
         self._placed_own: Optional[dict] = None
         #: The placements of the last :class:`Fixed` given: its token, whether it was placed with materials, and what it placed and wanted.
         self._fixed: Optional[tuple[Any, bool, dict, dict]] = None
+        #: What the last :class:`Moved` was made into, the columns and version the scene was last set with, and the records wanted by it and the fixed placements together.
+        self._moved: Optional[_MovedSet] = None
+        self._placed_moving: Optional[tuple[RayColumns, int]] = None
+        self._base: Optional[tuple[dict, dict, dict]] = None
         #: Where the records and meshes stood when a frame last settled on its fixed placements, and what it added to them.
         self._steady: Optional[tuple[tuple[int, int], dict]] = None
         #: The hit records and the textures they read, once a frame with materials is placed.
@@ -623,7 +674,7 @@ class FrameRays:
 
     def update(self, casters: Iterable[tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]]],
                seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]] = None,
-               fixed: Optional[Fixed] = None) -> None:
+               fixed: Optional[Fixed] = None, moving: Optional[Moved] = None) -> None:
         """Place a frame's meshes: ``(mesh, world)`` ``casters``, and ``(mesh, world, material)`` that reflections show and occlude.
 
         A caster may be ``(mesh, world, material)`` too: where the material is alpha-masked (:func:`cutoff_of`), the mesh is placed
@@ -634,7 +685,9 @@ class FrameRays:
 
         A mesh that is both at one place is placed once.  ``seen`` None places the casters alone and writes no
         records.  A frame that places what the frame before placed, in whatever order, builds nothing.  ``fixed`` places
-        the same in the same way, from placements made once for as long as its token is the same.
+        the same in the same way, from placements made once for as long as its token is the same.  ``moving`` places the entries of a
+        :class:`Moved` (a caster of each, and where ``seen`` is not None what reflections show of it) from columns made once for as long as its token is the same,
+        so that a frame in which they move writes their places from an array.
         """
         self._arrived = 0
         self.waiting = 0
@@ -653,18 +706,29 @@ class FrameRays:
             else:
                 fixed_placed, fixed_wanted = held[2], held[3]
                 steady = self._steady is not None and self._steady[0] == self._state()
+        moved: Optional[_MovedSet] = None
+        if moving is not None:
+            moved, fresh = self._moved_set(moving, seen is not None)
+            if fresh:
+                # Its records are not made yet: they are written with the frame's own, as a frame with no fixed placements settled writes them.
+                steady, self._steady = False, None
+        base_wanted = fixed_wanted if moved is None or not moved.wanted else self._merged(fixed_wanted, moved.wanted)
         own_placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]] = {}
         own_wanted: dict[tuple[Any, ...], None] = {}
         self._gather(casters, seen, own_placed, own_wanted)
-        records_wanted = seen is not None or bool(own_wanted) or bool(fixed_wanted)
+        records_wanted = seen is not None or bool(own_wanted) or bool(base_wanted)
         if steady:
             # The same fixed placements with the same records where they were: only what the frame adds to them is looked at.
             assert self._steady is not None
-            changed = records_wanted and self._write_records(own_wanted, fixed_wanted)
-            if not changed and self._steady[0] == self._state() and own_placed == self._steady[1] and not self.scene.pending and not self.waiting:
+            changed = records_wanted and self._write_records(own_wanted, base_wanted)
+            columns, moving_changed = self._moved_columns(moving, moved)
+            if (not changed and self._steady[0] == self._state() and own_placed == self._steady[1] and not self.scene.pending and not self.waiting
+                    and not moving_changed):
                 return
         else:
-            changed = records_wanted and self._write_records({**fixed_wanted, **own_wanted})
+            changed = records_wanted and self._write_records({**base_wanted, **own_wanted})
+            columns, moving_changed = self._moved_columns(moving, moved)
+        stamp = None if columns is None else (columns, columns.version)
         # The records and buffers the placements are made against: a frame whose scene changes (a shape that moves) leaves them as they were.
         recorded = changed
         slot = None if self._held is None else self._held.slot
@@ -673,10 +737,10 @@ class FrameRays:
             # What the frame adds is placed beside the block the fixed placements were made into once: the cost is the frame's own.
             block, now_fixed = found
             now_own = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in own_placed.items()}
-            if now_own != self._placed_own or self.scene.pending or self._placed_block is not block:
+            if now_own != self._placed_own or self.scene.pending or self._placed_block is not block or moving_changed:
                 self._placements = self._placements_of(now_own)
-                changed = self.scene.set(list(self._placements.values()), block) or changed
-                self._placed, self._placed_own, self._placed_block = {**now_fixed, **now_own}, now_own, block
+                changed = self._set(list(self._placements.values()), block, columns) or changed
+                self._placed, self._placed_own, self._placed_block, self._placed_moving = {**now_fixed, **now_own}, now_own, block, stamp
         else:
             self._placed_block = self._placed_own = None
             # A mesh that is both at one place is placed once: a caster that is placed already is left, and what is seen adds its bit and its record.
@@ -689,16 +753,80 @@ class FrameRays:
                     if not held_mask & SEEN:
                         placed[key] = (held_mask | SEEN | (mask & TESTED), entry)
             now = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in placed.items()}
-            if now != self._placed or self.scene.pending:
+            if now != self._placed or self.scene.pending or moving_changed:
                 self._placements = self._placements_of(now)
-                changed = self.scene.set(list(self._placements.values())) or changed
-                self._placed = now
+                changed = self._set(list(self._placements.values()), None, columns) or changed
+                self._placed, self._placed_moving = now, stamp
         if changed:
             self.serial += 1
         if changed or self.scene.version != self._scene_version:
             self.version += 1
             self._scene_version = self.scene.version
         self._steady = (self._state(), own_placed) if fixed is not None and self._fixed is not None and not recorded and not self.waiting else None
+
+    def _set(self, placements: list[RayPlacement], block: Optional[RayBlock], columns: Optional[RayColumns]) -> bool:
+        """Set the scene with ``placements`` beside ``block`` and ``columns`` where there are any."""
+        if columns is not None:
+            return self.scene.set(placements, block, columns)
+        return self.scene.set(placements) if block is None else self.scene.set(placements, block)
+
+    def _merged(self, fixed_wanted: dict, moved_wanted: dict) -> dict:
+        """The records the fixed placements and the moving ones want together, made again where either is another."""
+        held = self._base
+        if held is None or held[0] is not fixed_wanted or held[1] is not moved_wanted:
+            held = self._base = (fixed_wanted, moved_wanted, {**fixed_wanted, **moved_wanted})
+        return held[2]
+
+    def _moved_set(self, moving: Moved, seen: bool) -> tuple[_MovedSet, bool]:
+        """What ``moving`` places, made again where its token is another or what was left out for want of room is asked for; and whether it was made now."""
+        key = (moving.token, seen)
+        held = self._moved
+        if held is not None and held.key == key:
+            return held, False
+        before = self.waiting
+        items: list[tuple[int, RayGeometry, int, Optional[tuple[Any, ...]]]] = []
+        wanted: dict[tuple[Any, ...], None] = {}
+        placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]] = {}
+        entries = moving.entries()
+        for index, entry in enumerate(entries):
+            placed.clear()
+            casters = [(entry.mesh, _UNPLACED, entry.cast_material)] if entry.cast else []
+            shown = [(entry.mesh, _UNPLACED, entry.seen_material)] if seen else None
+            self._gather(casters, shown, placed, wanted)
+            items.extend((index, geometry, mask, record) for (geometry, _world), (mask, record) in placed.items())
+        made = _MovedSet(key, items, wanted)
+        made.count = len(entries)
+        # What was left out is asked for again by the next frame, not kept out until the token moves.
+        self._moved = made if self.waiting == before else None
+        return made, True
+
+    def _moved_columns(self, moving: Optional[Moved], made: Optional[_MovedSet]) -> tuple[Optional[RayColumns], bool]:
+        """The columns of the moving placements with their places of this frame written, and whether the scene was last set with other columns or other places."""
+        if moving is None or made is None or not made.items:
+            return None, self._placed_moving is not None
+        state = self._state()
+        if made.columns is None or made.state != state:
+            slot = None if self._held is None else self._held.slot
+            geometries: list[RayGeometry] = []
+            masks: list[int] = []
+            data: list[int] = []
+            masked: list[bool] = []
+            owners: list[int] = []
+            for index, geometry, mask, record in made.items:
+                number = 0 if record is None or slot is None else slot(record)
+                for each in self._placements_at(geometry, _UNPLACED_BYTES, mask, number):
+                    geometries.append(each.geometry)
+                    masks.append(each.mask)
+                    data.append(number)
+                    masked.append(each.masked)
+                    owners.append(index)
+            made.columns, made.owners, made.state = RayColumns(geometries, masks, data, masked), np.asarray(owners, dtype=np.intp), state
+        places = np.asarray(moving.places(), dtype=np.float64).reshape(-1, 4, 4)
+        if len(places) != made.count:
+            raise ValueError('%d entries moving and %d places' % (made.count, len(places)))
+        columns = made.columns
+        columns.place(places[made.owners])
+        return columns, self._placed_moving != (columns, columns.version)
 
     def _placements_of(self, now: dict[tuple[RayGeometry, bytes], tuple[int, int]]) -> dict[tuple[RayGeometry, bytes, int, int], RayPlacement]:
         """The placements of ``now``, made again only where the geometry, place, mask or data is not one the last call made."""

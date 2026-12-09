@@ -728,6 +728,20 @@ class TestCasterBoxes:
         placed = scene.world_corners(boxes, [np.eye(4), np.eye(4)])
         assert placed[0].max() == 1 and placed[1].max() == 5
 
+    def test_the_boxes_of_several_groups_are_placed_in_one_stack_as_each_is_placed_alone(self):
+        rng = np.random.default_rng(5)
+        parts = []
+        for count in (1, 3, 1, 2):
+            local = rng.uniform(-2.0, 2.0, (count, 8, 3)) if count > 1 else scene.box_corners(rng.uniform(-1.0, 1.0, (4, 3)))
+            worlds = np.tile(np.eye(4), (count, 1, 1))
+            worlds[:, 3, :3] = rng.uniform(-9.0, 9.0, (count, 3))
+            parts.append((local, worlds))
+        together = scene.world_corners_of(parts)
+        assert [len(each) for each in together] == [1, 3, 1, 2]
+        for placed, (local, worlds) in zip(together, parts, strict=True):
+            assert np.array_equal(placed, scene.world_corners(local, worlds))
+        assert scene.world_corners_of([]) == []
+
     def test_a_cube_face_is_turned_over_in_y_as_well_as_taken_to_the_depth_range(self):
         projection = np.asarray(shadowmath.cube_projection(0.5, 20.0), dtype=np.float64)
         flat, turned = scene.webgpu_clip(projection), scene.cube_face_clip(projection)

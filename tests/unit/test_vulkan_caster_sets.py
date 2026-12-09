@@ -246,6 +246,37 @@ def test_the_draws_of_a_still_scene_are_not_made_again(available):
         assert pool._shadow_memory.casters is made
 
 
+def test_the_columns_of_casters_that_stand_still_are_made_once_and_again_where_one_moves(available):
+    nodes = casters()
+    mover = nodes[-1]
+    with scene_context(nodes, size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2) as context:
+        for _ in range(3):
+            drawn_image(context)
+        pool = webgpu_pass(context)
+        scenes.shadows_every_frame(context)
+        pool.prepare(context)
+        kept = pool._steady_casters
+        assert kept is not None and len(kept[3]) == 7
+        pool.prepare(context)
+        assert pool._steady_casters[3] is kept[3], 'the same meshes at the same places are not made into columns again'
+        mover.translation = (2.0, 0.6, 0.0)
+        pool.prepare(context)
+        assert pool._steady_casters[3] is not kept[3]
+        assert len(pool._steady_casters[3]) == 7
+
+
+def test_a_picture_is_the_same_with_the_columns_of_casters_that_stand_still_made_each_frame(available, monkeypatch):
+    kept = picture()
+    original = WebGPUPass.steady_casters
+
+    def always(self, plain):
+        self._steady_casters = None
+        return original(self, plain)
+
+    monkeypatch.setattr(WebGPUPass, 'steady_casters', always)
+    assert np.abs(kept - picture()).max() == 0
+
+
 def test_the_plans_of_a_set_are_given_back_to_the_native_loop_as_they_are_let_go(available):
     native = vulkan_device.NATIVE
     if native is None or not hasattr(native, 'held_plans'):
