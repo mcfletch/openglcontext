@@ -121,7 +121,8 @@ fn apply_fragment( _S7 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) ->
     var pixel_3 : vec2<i32> = flip_row_0(_S8);
     var _S9 : vec3<i32> = vec3<i32>(_S8, i32(0));
     var colour_1 : vec4<f32> = (textureLoad((scene_0), ((_S9)).xy, ((_S9)).z));
-    var ambient_0 : vec3<f32> = (textureLoad((g_diffuse_0), ((_S9)).xy, ((_S9)).z)).xyz;
+    var diffuse_light_0 : vec4<f32> = (textureLoad((g_diffuse_0), ((_S9)).xy, ((_S9)).z));
+    var ambient_0 : vec3<f32> = diffuse_light_0.xyz;
     var applied_0 : Applied_0;
     if(((textureLoad((g_surface_0), ((_S9)).xy, ((_S9)).z)).z * 255.0f) < 0.5f)
     {
@@ -193,7 +194,7 @@ fn apply_fragment( _S7 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) ->
     }
     var found_1 : vec4<f32> = found_0 / vec4<f32>(total_0);
     var coverage_0 : f32 = clamp(found_1.w, 0.0f, 1.0f);
-    applied_0.colour_0 = vec4<f32>(max(colour_1.xyz - vec3<f32>(coverage_0) * ambient_0 + (textureLoad((g_colour_0), ((_S9)).xy, ((_S9)).z)).xyz * found_1.xyz, vec3<f32>(0.0f)), colour_1.w);
+    applied_0.colour_0 = vec4<f32>(max(colour_1.xyz - vec3<f32>(coverage_0) * ambient_0 + (textureLoad((g_colour_0), ((_S9)).xy, ((_S9)).z)).xyz * vec3<f32>(diffuse_light_0.w) * found_1.xyz, vec3<f32>(0.0f)), colour_1.w);
     applied_0.diffuse_0 = vec4<f32>(vec3<f32>((1.0f - coverage_0)) * ambient_0, 1.0f);
     return applied_0;
 }
