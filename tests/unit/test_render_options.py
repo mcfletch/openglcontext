@@ -426,6 +426,14 @@ class TestACleanRenderingEnvironment:
             # are the same either way, and a child of a run that forced the
             # copies a discrete device makes should make them too.
             'OPENGLCONTEXT_VULKAN_PLACEMENT',
+            # Which workarounds for a driver's faults the Vulkan device records
+            # (forced on or off).  They change the commands a device records and
+            # not the frames it draws, and a child process runs on the driver
+            # its parent did, so it inherits the choice.
+            'OPENGLCONTEXT_VULKAN_QUIRKS',
+            # Whether the device pass keeps its scene targets readable, for the
+            # frame debugger.  A diagnostic: the frame drawn is the same with it.
+            'OPENGLCONTEXT_DEBUG_TARGETS',
             # Whether garbage is collected at the boundary of a frame.  It moves
             # when a collection happens and not what any frame holds.
             'OPENGLCONTEXT_GC_BETWEEN_FRAMES',

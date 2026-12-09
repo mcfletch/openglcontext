@@ -1955,7 +1955,9 @@ class Device(abc.ABC):
 
         A device that limits how far the host runs ahead of it counts each submission among the frames in flight and makes the host wait for
         the oldest when there are too many.  ``counted`` False leaves a submission out of that count, for work that is not a frame of the
-        picture (compute poses, uploads), so that it does not make the host wait for a picture the host has not started.
+        picture, so that it does not make the host wait for a picture the host has not started.  The scene's frame is counted.  Not counted
+        are the submissions of the skin palette (the poses of the frame and the copy that fills a grown buffer), of a crowd's skeleton
+        compute passes and of a window's present copy, which the frame they belong to paces.
         """
 
     @abc.abstractmethod

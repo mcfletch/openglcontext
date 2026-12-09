@@ -43,6 +43,7 @@ from OpenGL.vk import debug
 from OpenGLContext import renderoptions
 from OpenGLContext.backends.vulkan import formats, shaders
 from OpenGLContext.backends.vulkan import audit as auditing
+from OpenGLContext.backends.vulkan import quirks as driver_quirks
 from OpenGLContext.backends.vulkan.audit import ints_of as ints_of_native
 from OpenGLContext.backends.vulkan.acceleration import VulkanRayScene, scratch_alignment
 from OpenGLContext.backends.vulkan.memory import Allocation, MemoryPool
@@ -60,7 +61,7 @@ log = logging.getLogger(__name__)
 
 __all__ = [
     'ADAPTER_VARIABLE', 'RAY_TRACING_EXTENSIONS', 'SURFACE_EXTENSIONS', 'VALIDATION_FEATURES', 'VALIDATION_FEATURES_VARIABLE',
-    'VALIDATION_VARIABLE', 'VulkanBuffer', 'VulkanDevice', 'VulkanSwapImage', 'VulkanTexture', 'choose_adapter',
+    'VALIDATION_VARIABLE', 'VulkanBuffer', 'VulkanDevice', 'VulkanSwapImage', 'VulkanTexture', 'choose_adapter', 'timestamp_ticks',
 ]
 
 #: Names the physical device: ``software``, ``hardware`` or text in its name, joined by ``:``.
@@ -95,6 +96,23 @@ RAY_TRACING_EXTENSIONS = (
 
 _FILTER_WORDS = {'nearest': FilterMode.NEAREST, 'linear': FilterMode.LINEAR}
 _WRAP_WORDS = {'repeat': WrapMode.REPEAT, 'clamp': WrapMode.CLAMP_TO_EDGE, 'mirror': WrapMode.MIRROR_REPEAT}
+
+
+def timestamp_ticks(begin: int, end: int, valid_bits: int) -> Optional[int]:
+    """The ticks from the timestamp ``begin`` to the later ``end``; ``None`` where they are no interval.
+
+    A queue family writes ``valid_bits`` of the 64 bits of a result (``timestampValidBits``) and the bits above them are undefined, so
+    both are masked to the valid bits and the counter wraps at that width: ``end`` below ``begin`` is a wrap, and the difference is
+    taken modulo it.  A counter of 64 bits does not wrap in any run, so there an ``end`` below ``begin`` is no interval, and a queue
+    family of no valid bits writes no timestamps.
+    """
+    if not 0 < valid_bits <= 64:
+        return None
+    mask = (1 << valid_bits) - 1
+    begin, end = int(begin) & mask, int(end) & mask
+    if valid_bits == 64 and end < begin:
+        return None
+    return (end - begin) & mask
 
 
 def _is_software(properties: Any) -> bool:
@@ -190,6 +208,12 @@ class VulkanDevice(Device):
         families = vk.vkGetPhysicalDeviceQueueFamilyProperties(physical)
         #: Whether the queue writes the timestamps a GPU timer reads.
         self.timestamps = families[self.family].timestampValidBits > 0
+        #: How many of the 64 bits of a timestamp the queue writes; :func:`timestamp_ticks` reads two of them.
+        self.timestamp_bits = int(families[self.family].timestampValidBits)
+        #: The names of the rows of :data:`~OpenGLContext.backends.vulkan.quirks.QUIRKS` that hold for this driver, as ``OPENGLCONTEXT_VULKAN_QUIRKS`` leaves them.
+        self.quirks = self._driver_quirks(physical, properties)
+        #: The colour and depth images of the reset pass of :data:`~OpenGLContext.backends.vulkan.quirks.COLOUR_ONLY_AFTER_DEPTH`, made when first needed.
+        self._reset_images: Optional[tuple[VulkanTexture, VulkanTexture]] = None
         self.timestamp_period = float(limits.timestampPeriod)
         self.command_pool = vk.vkCreateCommandPool(self.handle, vk.VkCommandPoolCreateInfo(
             queueFamilyIndex=self.family, flags=vk.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT))
@@ -275,6 +299,31 @@ class VulkanDevice(Device):
                 messenger.close()
             vk.vkDestroyInstance(instance)
             raise
+
+    def _driver_quirks(self, physical: Any, properties: Any) -> frozenset[str]:
+        """The quirks of the driver ``physical`` runs on, and of ``OPENGLCONTEXT_VULKAN_QUIRKS``, logged as they are found."""
+        driver = vk.VkPhysicalDeviceDriverProperties()
+        vk.vkGetPhysicalDeviceProperties2(physical, vk.VkPhysicalDeviceProperties2(pNext=driver))
+        identity = driver_quirks.Identity(int(driver.driverID), int(properties.driverVersion))
+        found = driver_quirks.override(driver_quirks.quirks_for(identity), renderoptions.env_text(driver_quirks.QUIRKS_VARIABLE))
+        for row in driver_quirks.QUIRKS:
+            if row.name in found:
+                log.info('%s: the %s quirk is on: %s', self.description, row.name, row.reason)
+        return found
+
+    def reset_images(self, width: int, height: int) -> tuple[VulkanTexture, VulkanTexture]:
+        """The colour image and the depth image of the reset pass, at least ``width`` by ``height`` or :data:`~OpenGLContext.backends.vulkan.quirks.RESET_SIZE`.
+
+        The pair kept is replaced by a larger one when a pass outgrows it.
+        """
+        wanted = driver_quirks.RESET_SIZE or (width, height)
+        held = self._reset_images
+        extent = driver_quirks.grown_extent(None if held is None else (held[0].width, held[0].height), wanted)
+        if held is None or (held[0].width, held[0].height) != extent:
+            held = self._reset_images = (
+                self.create_texture(*extent, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER),
+                self.create_texture(*extent, TextureFormat.DEPTH32_FLOAT, TextureUsage.RENDER))
+        return held
 
     def _queue_family(self, physical: Any) -> int:
         wanted = vk.VK_QUEUE_GRAPHICS_BIT | vk.VK_QUEUE_COMPUTE_BIT
@@ -1885,8 +1934,9 @@ class _VulkanTimer(GpuTimer):
         if found != vk.VK_SUCCESS:
             return
         self._outstanding, self._number = False, None
-        if stamps[1] >= stamps[0]:
-            self.milliseconds = float(stamps[1] - stamps[0]) * self.device.timestamp_period * 1e-6
+        ticks = timestamp_ticks(stamps[0], stamps[1], self.device.timestamp_bits)
+        if ticks is not None:
+            self.milliseconds = float(ticks) * self.device.timestamp_period * 1e-6
             self.reading += 1
             self.tag = self._tag
 
@@ -1967,6 +2017,8 @@ class _VulkanFrame(Frame):
         self.planned: set[MeshPlan] = set()
         self.readbacks: list[_VulkanReadback] = []
         self.timers: list[Any] = []
+        #: The passes begun in this command buffer, for the quirk that a pass after a certain one is preceded by a reset pass.
+        self.passes = driver_quirks.PassTracker(driver_quirks.COLOUR_ONLY_AFTER_DEPTH in device.quirks)
         self.recorded = _OpenFrame(self.commands, self.readbacks, self.timers)
         weakref.finalize(self, device._abandoned.append, self.recorded).atexit = False
         #: Where the frame was begun, for the device's audit.
@@ -2087,6 +2139,37 @@ class _VulkanFrame(Frame):
         device.transition(commands, destination, vk.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, destination.resting)
         self.kept[source] = self.kept[destination] = None
 
+    def _reset_pass(self, commands: Any, width: int, height: int) -> None:
+        """A pass with no draws, one colour attachment and one depth attachment over a ``width`` by ``height`` area, none loaded or stored.
+
+        The Intel Windows driver faults at a colour-only pass after a pass with depth and other than one colour attachment
+        (:data:`~OpenGLContext.backends.vulkan.quirks.COLOUR_ONLY_AFTER_DEPTH`); this pass is the one the driver is given before it.
+        """
+        colour, depth = self.device.reset_images(width, height)
+        drawn = vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+        deep = int(vk.VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
+        made = colour.attachments.get(('reset',))
+        if made is None:
+            made = colour.attachments[('reset',)] = vk.VkRenderingAttachmentInfo(
+                imageView=colour.view(vk.VK_IMAGE_VIEW_TYPE_2D, 0, 1, 0, 1), imageLayout=drawn,
+                loadOp=vk.VK_ATTACHMENT_LOAD_OP_DONT_CARE, storeOp=vk.VK_ATTACHMENT_STORE_OP_DONT_CARE)
+        made_depth = depth.attachments.get(('reset',))
+        if made_depth is None:
+            made_depth = depth.attachments[('reset',)] = vk.VkRenderingAttachmentInfo(
+                imageView=depth.view(vk.VK_IMAGE_VIEW_TYPE_2D, 0, 1, 0, 1), imageLayout=deep,
+                loadOp=vk.VK_ATTACHMENT_LOAD_OP_DONT_CARE, storeOp=vk.VK_ATTACHMENT_STORE_OP_DONT_CARE)
+        if driver_quirks.RESET_SIZE is not None:
+            width, height = driver_quirks.RESET_SIZE
+        info = vk.VkRenderingInfo(
+            renderArea=vk.VkRect2D(extent=vk.VkExtent2D(width, height)), layerCount=1, pColorAttachments=[made])
+        info.pDepthAttachment = made_depth
+        self.device.transitions(commands, [(colour, colour.resting, drawn, 0, 0), (depth, depth.resting, deep, 0, 0)], memory=True)
+        vk.vkCmdBeginRendering(commands, info)
+        vk.vkCmdEndRendering(commands)
+        self.device.transitions(commands, [(colour, drawn, colour.resting, 0, 0), (depth, deep, depth.resting, 0, 0)])
+        self.kept[colour] = None
+        self.kept[depth] = None
+
     @contextmanager
     def render_pass(
         self, color: Optional[Texture], depth: Optional[Texture] = None,
@@ -2157,6 +2240,8 @@ class _VulkanFrame(Frame):
             self.kept[depth] = None
         if device.audit is not None:
             device.audit.uses_resources(commands, [each[0] for each in colours] + ([depth] if depth is not None else []))
+        if self.passes.begin(driver_quirks.PassSignature(len(colours), depth is not None)):
+            self._reset_pass(commands, width, height)
         # Every earlier write is visible, and the attachments are in the layouts they are drawn in, with one call.
         device.transitions(commands, moves, memory=True)
         encoder = _VulkanRenderEncoder(self)

@@ -18,7 +18,7 @@ from OpenGLContext.passes.pbrpass import PBRShaderProgram
 from OpenGLContext.render import slang
 from OpenGLContext.scenegraph.water import BREEZE, CHOPPY, FLOWING, LAKE, spectrum
 from OpenGLContext.scenegraph.water.surface import wave_normal, wave_point
-from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable
+from OpenGLContext.testing.glcontext import software_unavailable
 
 STYLES = [LAKE, CHOPPY, FLOWING, BREEZE]
 #: Metres between the vertices of the mesh: 0 draws every wave, and a mesh this coarse draws the swell's short waves faded or not at all.
@@ -204,14 +204,14 @@ struct Varying { float4 position : SV_Position; };
 
 def device_of(api):
     if api == 'webgpu':
-        reason = webgpu_unavailable('software')
+        reason = software_unavailable('webgpu')
         if reason:
             pytest.skip(reason)
         from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 
         return WebGPUDevice.create('software')
     pytest.importorskip('OpenGL.vk')
-    reason = vulkan_unavailable(prefer='software')
+    reason = software_unavailable('vulkan')
     if reason:
         pytest.skip(reason)
     from OpenGLContext.backends.vulkan.device import VulkanDevice

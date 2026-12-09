@@ -84,25 +84,24 @@ def test_a_frame_presented_to_a_surface_holds_the_frames_display_values(api, for
 def test_a_pass_writes_its_blocks_to_buffers_in_turn_a_frame_at_a_time():
     """The runs of one frame write one buffer, and the next frame the next, which a frame still running does not read."""
     from OpenGLContext.passes import webgpureflections
-    from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
+    from OpenGLContext.passes.webgpuscreenpass import COLOUR, SAMPLED, ScreenPass
 
     device = device_of('vulkan')
     try:
         rgba = TextureFormat.RGBA16_FLOAT
         usage = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
         size = webgpureflections.BLOCK_BYTES
-        screen = ScreenPass(device, 'ssr_resolve', 'resolve_fragment', (rgba,), (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED), size, filter='linear')
-        depth = device.create_texture(8, 8, TextureFormat.DEPTH24, TextureUsage.RENDER | TextureUsage.SAMPLED)
+        screen = ScreenPass(device, 'ssr_resolve', 'resolve_fragment', (rgba,), (COLOUR, COLOUR, COLOUR, SAMPLED), size, filter='linear')
         colours = [device.create_texture(8, 8, rgba, usage) for _ in range(4)]
         output = device.create_texture(8, 8, rgba, usage)
         blocks = [bytes([number]) * size for number in (7, 9, 11)]
         for each in blocks[:2]:
             frame = device.begin_frame()
-            screen.run(frame, (output,), each, (depth, *colours))
+            screen.run(frame, (output,), each, colours)
             device.submit(frame)
         frame = device.begin_frame()
-        screen.run(frame, (output,), bytes(size), (depth, *colours))
-        screen.run(frame, (output,), blocks[2], (depth, *colours))
+        screen.run(frame, (output,), bytes(size), colours)
+        screen.run(frame, (output,), blocks[2], colours)
         device.submit(frame)
         device.timeline.wait_all()
         held = [buffer.read(size) for buffer, _group in screen._blocks]
