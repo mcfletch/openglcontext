@@ -173,20 +173,21 @@ to the shapes in them; the rays have neither. A device with no ray queries draws
 Foliage in rays
 ~~~~~~~~~~~~~~~
 
-A material that is alpha masked (``Appearance.alphaMode='MASK'``, glTF's ``MASK``) with a base colour map is not opaque to a ray. Where the
-material has a cutoff, the ray scene places its meshes as not opaque (``RayPlacement.masked``) with a hit record
+A material that is alpha masked (``Appearance.alphaMode='MASK'``, glTF's ``MASK``) is not opaque to a ray unless its alpha is one number over the
+whole surface and at least the cutoff. Where the material has a cutoff, the ray scene places its meshes as not opaque (``RayPlacement.masked``) with a hit record
 (``webgpurays.TESTED``), and a ray query offers each triangle it meets as a candidate. The shader (``_ray_alpha.slang``) reads the record,
-interpolates the triangle's texture coordinates at the candidate, samples the alpha of the base colour map and commits the hit where it is at least the
-cutoff. The sample is of the level the ray's footprint covers there, 0.004 radians of the distance along it, so a leaf's edge is
+interpolates the triangle's texture coordinates at the candidate, samples the alpha of the base colour map, multiplies it by the alpha of the vertex colours
+where the material has them and commits the hit where the product is at least the cutoff. The record holds the cutoff over the base colour factor's alpha
+(``webgpurays.cutoff_of``), which is the raster pass's test of factor times map times vertex alpha, so a material whose factor is under its cutoff keeps no
+pixel and casts no shadow. The sample is of the level the ray's footprint covers there, 0.004 radians of the distance along it, so a leaf's edge is
 smooth at a distance and sharp up close. The tests of every kind of ray that meets the scene are made so:
 
 * shadow rays toward the lights, in the lit pass, the shadow mask pass and the sampled shadows;
 * reflection rays, the rays of the water, and the rays of the bounce light and the reference path trace;
 * occlusion rays and the shadow rays of volumetric fog, so that light shafts come through a canopy.
 
-A shadow ray tests at most 6 candidates and any other ray 3, and the next masked triangle it meets stops it, as the depth of a thicket of leaves does. A material
-with a cutoff and no base colour map is all one alpha and is opaque to rays, as is a mesh whose map found no place in the table of 1,024
-textures (``HIT_TEXTURES``). The alpha tested is that of the base colour map; the base colour's alpha factor and the vertex colour's alpha are not.
+A shadow ray tests at most 6 candidates and any other ray 3, and the next masked triangle it meets stops it, as the depth of a thicket of leaves does. A mesh
+whose map found no place in the table of 1,024 textures (``HIT_TEXTURES``) is tested without the map's alpha.
 ``OPENGLCONTEXT_RAY_ALPHA`` names how rays meet masked meshes (``renderoptions.ray_alpha_mode``), ``thinned`` where it names none:
 
 * ``exact`` tests the picture at every candidate, for every kind of ray.
@@ -286,7 +287,9 @@ the lists itself on a device with none). The pass is a work group for each tile,
 attenuation leave 1/512 of a unit of radiance, or as far as its ``radius`` or range if that is nearer, so a tiled view differs from the loop
 over all the lights by less than half a level of an 8-bit channel. A directional light and a light that attenuation does not end are in every
 tile. A tile's list is as long as the number of lights that reach it, in the order of the light buffer. The lists of a view take at most 4 million
-words (16 MB); where more would be listed, a tile lists fewer lights than reach it.
+words (16 MB). A view whose lists would take more than nine tenths of that room (``webgpulights.listed_words`` counts them from the lights' reaches)
+is listed by the host, which leaves the weakest lights out of every tile, in place of by the pass: the work groups take their words in no fixed
+order, so the tiles that found no room would change from frame to frame.
 
 Shading by the loop over every light costs the GPU in proportion to the lights of the scene, and shading by tiles in proportion to the lights
 that reach a pixel. On the Radeon 8060S at 1920 by 1080, with 200 boxes and a floor under point lights, one to each 8.4 square metres of
@@ -767,6 +770,9 @@ Each frame is three passes between the lit colour and the temporal resolve
   light that reaches it from behind, at the end of every slice.
 * The lit colour is multiplied by the share at each pixel's depth and the light is added to it. The frame is then drawn as
   linear light, as it is with ``bloom``, and tone-mapped after the fog.
+* The frame before that reflections and bounce light read is the lit colour the medium was applied to, at the size the frame was drawn
+  at and with the jitter of the temporal resolve, so that a reflected or bounced surface is fogged once, by the distance of the pixel it
+  reaches. A frame with no medium keeps the finished colour of the temporal resolve.
 
 Beyond ``volumetricFogRange`` the medium is integrated in closed form (:ref:`vulkan-aerial-perspective`), to the surface, and to eight
 times the range for a pixel that shows the sky. The point and spot lights that nothing shadows are not in the grid: the apply pass
@@ -1451,7 +1457,12 @@ roughness and surface class.  Each filter reads a texel of a guide for each neig
 G-buffer and work out the position, and the guides are drawn once for a view's frame however many filters read them.  The guides are 16-bit floats: a
 distance is held to 0.05 per cent.  The guides of the frame before are kept, and the filters of the bounce light and the occlusion take the frame before only
 where the surface it shows at the point a pixel reprojects to is within 3 per cent (and 5 cm) of the distance the pixel's own surface was: a pixel that shows
-what was behind a pier or a car a frame ago starts again, in place of showing the light of what was there for the 30 frames the history takes to fade.  On a
+what was behind a pier or a car a frame ago starts again, in place of showing the light of what was there for the 30 frames the history takes to fade.
+The bounce light's filter does not compare the two frames' normals and does not hold the frame before to the spread of the rays about the pixel, as the
+reflections' and occlusion's filters do. The guide holds the shading normal, which a normal map changes from one jittered frame to the next: the Sponza
+arcade floor with the normals compared (down to a cosine of 0.3) is drawn at a mean of 16.7 where the reference trace finds 13.6, as the history is dropped
+where it is wanted. A pixel traces one ray, the light of the rare bright ones (the sky seen through a gap) is part of its mean, and a spread taken from the
+rays of the 3 x 3 pixels about it cuts them from the history, which settled a box open to a flat sky at 41 and 49 per cent of the light it has.  On a
 Radeon 8060S at 3840 by 2160 from 1920 by 1080 the filters of the reflections and the occlusion take 1.0 and 0.8 ms of the hero path without the guides and
 0.5 and 0.15 ms with them.
 

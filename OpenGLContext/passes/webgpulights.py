@@ -9,7 +9,7 @@ by the lights of its tile.  A view with fewer lights has no tile lists and a pix
 A light reaches as far as its colour, intensity and attenuation leave a contribution of at least :data:`CUTOFF`, its ``range``
 or its ``radius`` where the light sets one.  A directional light, and a point or spot light that nothing attenuates, reach every
 pixel and are in every tile's list ahead of the others.  The tile lists of a view take at most :data:`TILE_WORDS` words in all;
-past that the weakest lights are left out of every tile.
+past that the weakest lights are left out of every tile, which the host decides (:func:`view_lights`) so that the lights left out do not change from frame to frame.
 
 Everything here is NumPy over arrays and names no device.
 """
@@ -32,13 +32,15 @@ except ImportError:
 #: The native loop (``native/render_core``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``tile_lists`` has none to list the lights of each tile with.
 NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
 
-__all__ = ['CUTOFF', 'REACH', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'SELECT_FROM', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'DeviceTiles', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows', 'device_tiles',
-           'importance', 'importances', 'nearest_indices', 'reach', 'reaches', 'rows_of', 'strongest', 'strongest_indices', 'strongest_rows', 'view_lights']
+__all__ = ['CUTOFF', 'DEVICE_FILL', 'REACH', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'SELECT_FROM', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'DeviceTiles', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows', 'device_tiles',
+           'importance', 'importances', 'listed_words', 'nearest_indices', 'reach', 'reaches', 'rows_of', 'strongest', 'strongest_indices', 'strongest_rows', 'view_lights']
 
 #: The side of a tile in pixels; ``TILE_SIZE`` in ``shaders/slang/_lit_frame.slang`` is the same.
 TILE = 32
 #: The words the tile lists of one view may take (a start word for each tile and a word for each light a tile lists).
 TILE_WORDS = 1 << 22
+#: The share of the room the device's lists have that the lists of a view may take for the device to make them (:func:`view_lights`).
+DEVICE_FILL = 0.9
 #: A view with more lights than this is tiled.
 TILED_FROM = 8
 #: The radiance, in the light's own units, below which a light is taken to reach nothing: under half a level of an 8-bit
@@ -296,6 +298,29 @@ def _words_of(tiles: int, counts: np.ndarray, lights: np.ndarray) -> np.ndarray:
     return words
 
 
+def _light_rects(rows: np.ndarray, clip: np.ndarray, area: tuple[float, float, float, float], grid: tuple[int, int],
+                 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The reach of each of the lights ``rows``, which reach every tile, the tiles each touches as ``(n, 4)`` first and last columns and rows, and which are seen."""
+    clip = np.asarray(clip, dtype=np.float64)
+    distances = reaches(rows)
+    everywhere = np.isinf(distances)
+    rects, seen = _screen_rects(rows[:, POSITION].astype(np.float64), np.where(everywhere, 0.0, distances), clip, area, grid)
+    rects[everywhere] = (0, grid[0] - 1, 0, grid[1] - 1)
+    seen = (seen & (distances > 0.0)) | everywhere
+    return distances, everywhere, rects, seen
+
+
+def listed_words(rows: np.ndarray, clip: np.ndarray, area: tuple[float, float, float, float]) -> int:
+    """The words the lists of a view's tiles take for the lights ``rows``: one for each light in each tile it can touch."""
+    grid = (max(1, math.ceil(area[2] / TILE)), max(1, math.ceil(area[3] / TILE)))
+    if len(rows) == 0:
+        return 0
+    _distances, _everywhere, rects, seen = _light_rects(rows, clip, area, grid)
+    wide = rects[seen, 1] - rects[seen, 0] + 1
+    high = rects[seen, 3] - rects[seen, 2] + 1
+    return int((wide * high).sum())
+
+
 def bin_rows(rows: np.ndarray, clip: np.ndarray, area: tuple[float, float, float, float], budget: int = TILE_WORDS) -> LightTiles:
     """The tile lists of the lights ``rows`` (:func:`rows_of`), of a view of ``area`` (pixels: x, y, width, height) drawn with the row-vector projection ``clip``.
 
@@ -309,12 +334,7 @@ def bin_rows(rows: np.ndarray, clip: np.ndarray, area: tuple[float, float, float
     empty = LightTiles(grid, _words_of(tiles, np.zeros(tiles, dtype=np.int64), np.zeros(0, dtype=np.uint32)))
     if len(rows) == 0:
         return empty
-    clip = np.asarray(clip, dtype=np.float64)
-    distances = reaches(rows)
-    everywhere = np.isinf(distances)
-    rects, seen = _screen_rects(rows[:, POSITION].astype(np.float64), np.where(everywhere, 0.0, distances), clip, area, grid)
-    rects[everywhere] = (0, grid[0] - 1, 0, grid[1] - 1)
-    seen = (seen & (distances > 0.0)) | everywhere
+    distances, everywhere, rects, seen = _light_rects(rows, clip, area, grid)
     ranked = np.lexsort((np.arange(len(rows)), -importances(rows), ~everywhere))
     ranked = ranked[seen[ranked]]
     if len(ranked) == 0:
@@ -357,22 +377,28 @@ def bin_lights(records: Sequence[LightRecord], clip: np.ndarray, area: tuple[flo
 
 def view_lights(lights: Union[np.ndarray, Sequence[LightRecord]], clip: np.ndarray, area: tuple[float, float, float, float],
                 tiled_from: Optional[int] = None, more: Optional[np.ndarray] = None, select_from: int = 0,
-                on_device: bool = False) -> ViewLights:
+                on_device: bool = False, budget: Optional[int] = None) -> ViewLights:
     """The buffers' contents for a view: ``lights``, records or rows (:func:`rows_of`), and the ``more`` rows after them, and tile lists where there are more than ``tiled_from`` lights (:data:`TILED_FROM`).
 
     With ``on_device`` the lists are left for the device to make (:func:`device_tiles`): each light's reach is written into the fourth float
-    of its direction, which no shader reads for another purpose.
+    of its direction, which no shader reads for another purpose.  A view whose lists would take more than ``budget`` words (:data:`TILE_WORDS`) is
+    listed by the host instead, which leaves out the weakest lights of every tile: the device's tiles take their words in no fixed order, so the
+    tiles that found no room would change from frame to frame.
     """
     rows = lights if isinstance(lights, np.ndarray) else rows_of(lights)
     if more is not None and len(more):
         rows = np.concatenate([rows, more.astype(np.float32)])
     if len(rows) <= (TILED_FROM if tiled_from is None else tiled_from):
         return ViewLights(rows, None, select_from)
+    budget = TILE_WORDS if budget is None else budget
     if on_device:
-        rows = np.array(rows, dtype=np.float32)
-        rows[:, REACH] = np.minimum(reaches(rows), _EVERYWHERE)
-        return ViewLights(rows, None, select_from, device_tiles(len(rows), clip, area))
-    return ViewLights(rows, bin_rows(rows, clip, area), select_from)
+        shape = device_tiles(len(rows), clip, area, budget)
+        # A rectangle the device finds in 32-bit floats can differ by a tile from the host's, so the lists are kept a tenth under the room.
+        if shape.capacity >= len(rows) * shape.tiles or listed_words(rows, clip, area) <= DEVICE_FILL * shape.capacity:
+            rows = np.array(rows, dtype=np.float32)
+            rows[:, REACH] = np.minimum(reaches(rows), _EVERYWHERE)
+            return ViewLights(rows, None, select_from, shape)
+    return ViewLights(rows, bin_rows(rows, clip, area, budget), select_from)
 
 
 def device_tiles(count: int, clip: np.ndarray, area: tuple[float, float, float, float], budget: int = TILE_WORDS) -> DeviceTiles:

@@ -53,11 +53,11 @@ float4 trace_fragment(Screen input) : SV_Target {
     float3 p = view_position(ssr.inverse_projection, (float2(pixel) + 0.5) * ssr.sizes.xy, depth);
     float3 incident = normalize(p);
     float2 frag_pos = float2(input.clip.x, float(half_height) - input.clip.y);
-    hit_pixel = uint2(input.clip.xy);
+    HitContext context = hit_context(uint2(input.clip.xy));
     // A lobe too wide to show the shape of a leaf meets the thinned copies of the masked meshes, which have none.
     if (roughness >= THINNED_ROUGHNESS) {
-        hit_seen = THINNED_SEEN;
-        hit_casts = THINNED_CASTS;
+        context.seen = THINNED_SEEN;
+        context.casts = THINNED_CASTS;
     }
     float3 r = sample_reflection(incident, n, roughness, frag_pos, ssr.params.z);
     if (dot(r, n) <= 0.0) return float4(0.0);
@@ -73,7 +73,7 @@ float4 trace_fragment(Screen input) : SV_Target {
     ray.TMin = 0.0;
     ray.TMax = ray_view.reach.z;
     RayQuery<ALPHA_RAY_FLAGS> query;
-    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, hit_seen, ray);
+    query.TraceRayInline(ray_scene, RAY_FLAG_NONE, context.seen, ray);
     proceed_masked(query, ALPHA_BUDGET_SECONDARY);
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return float4(0.0);
 
@@ -86,7 +86,8 @@ float4 trace_fragment(Screen input) : SV_Target {
     if (!drawn_before(position, radiance)) {
         // The footprint widens with the distance from the camera, by the angle of a pixel and by the lobe of the roughness.
         float width = (-p.z + distance) * ray_view.reach.w + distance * roughness * roughness;
-        radiance = shade_hit(hit, position, ray.Direction, width);
+        float3 diffuse;
+        radiance = shade_hit(hit, position, ray.Direction, width, context, diffuse);
     }
     radiance = limited_sample(radiance, 12.0);
     return float4(radiance, 1.0);

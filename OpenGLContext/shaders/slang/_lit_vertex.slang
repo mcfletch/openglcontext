@@ -207,13 +207,25 @@ float4x4 skin_of(float4 joints, float4 weights, uint first) {
          + weights.z * joint_palette[first + uint(joints.z)] + weights.w * joint_palette[first + uint(joints.w)];
 }
 
+// The normal `normal` carried by the blend of joints `skin`: the cofactor of its upper 3 by 3 matrix, which is the inverse transpose up to a scale, so that
+// a joint scaled unevenly turns the normal as it turns the surface.  The sign of the determinant keeps a mirrored joint's normal on the side of its surface.
+float3 skin_normal(float4x4 skin, float3 normal) {
+    float3 a = skin[0].xyz;
+    float3 b = skin[1].xyz;
+    float3 c = skin[2].xyz;
+    float3x3 cofactor = float3x3(cross(b, c), cross(c, a), cross(a, b));
+    float3 turned = mul(cofactor, normal);
+    if (dot(a, cofactor[0]) < 0.0) turned = -turned;
+    return dot(turned, turned) > 1e-20 ? normalize(turned) : normal;
+}
+
 MappedInput pose_of(SkinnedInput input, Object surface) {
     MappedInput posed = {input.position, input.normal, input.uv, input.color, input.tangent, input.uv1, input.uv3, input.fog_depth};
     if (surface.scope.w > 0.0) {
         float4x4 skin = skin_of(input.joints, input.weights, uint(surface.scope.w) - 1u);
         float3x3 rotation = (float3x3)skin;
         posed.position = mul(skin, float4(input.position, 1.0)).xyz;
-        posed.normal = normalize(mul(rotation, input.normal));
+        posed.normal = skin_normal(skin, input.normal);
         posed.tangent = float4(mul(rotation, input.tangent.xyz), input.tangent.w);
     }
     return posed;
@@ -304,7 +316,7 @@ VertexOutput wire_posed_vertex(uint face, uint corner) {
         float4 joints, weights;
         wire_joints(vertex, joints, weights);
         float4x4 skin = skin_of(joints, weights, uint(object.scope.w) - 1u);
-        turned = normalize(mul((float3x3)skin, turned));
+        turned = skin_normal(skin, turned);
     }
     VertexOutput result = place(wire_input(at, wire_posed_position(face, corner), turned), object, 0u);
     if (wire_wound_away(wire_posed_position(face, 0u), wire_posed_position(face, 1u), wire_posed_position(face, 2u))) {

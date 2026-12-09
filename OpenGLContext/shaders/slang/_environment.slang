@@ -26,6 +26,15 @@ static float zone_share[4] = {0.0, 0.0, 0.0, 0.0};
 static float zone_scene = 1.0;
 static float zone_all = 1.0;
 
+// The state of no zone reaching the surface and an environment that does: what a fragment that sets neither reads.
+void clear_zone() {
+    environment_scoped_out = false;
+    zone_slot = 0u;
+    zone_count = 0u;
+    zone_scene = 1.0;
+    zone_all = 1.0;
+}
+
 // The signed distance from the shape of layer `i` to `p`, a point in the shape's own frame.
 float zone_distance(uint i, float3 p) {
     float4 s = zone_states[zone_slot].shape[i];

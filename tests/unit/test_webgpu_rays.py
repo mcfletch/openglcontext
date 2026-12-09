@@ -461,10 +461,10 @@ def test_records_past_their_room_are_written_again_in_a_larger_buffer(rays, monk
         assert factors[3] == pytest.approx(0.1 * record)
 
 
-def masked(cutoff=0.5, maps=1, textures=('base',) + (None,) * 5):
-    """A material whose base colour map is cut out at ``cutoff``."""
+def masked(cutoff=0.5, maps=1, textures=('base',) + (None,) * 5, alpha=1.0, vertex_colours=False):
+    """A material whose base colour map is cut out at ``cutoff``, its base colour factor's alpha ``alpha``."""
     found = dict(base_color=(1.0, 1.0, 1.0), emissive=(0.0, 0.0, 0.0), metallic=0.0, roughness=0.5)
-    return webgpurays.HitMaterial(webgpuscene.object_tail(found, 1.0, maps, False, alpha_cutoff=cutoff), None, Resources(textures))
+    return webgpurays.HitMaterial(webgpuscene.object_tail(found, alpha, maps, vertex_colours, alpha_cutoff=cutoff), None, Resources(textures))
 
 
 def test_a_masked_material_names_its_cutoff_in_its_record():
@@ -484,6 +484,30 @@ def test_a_cutoff_with_no_base_colour_map_is_opaque():
     _factors, words, _rows = parts(webgpurays.hit_record(masked(0.5, maps=0), 0, 0, {}))
     assert words[2, 3] == 0
     assert webgpurays.cutoff_of(masked(0.5)) == pytest.approx(0.5)
+
+
+def test_the_cutoff_a_ray_applies_is_the_materials_over_the_alpha_factor():
+    assert webgpurays.cutoff_of(masked(0.5, alpha=0.8)) == pytest.approx(0.625)
+    _factors, words, _rows = parts(webgpurays.hit_record(masked(0.5, alpha=0.8), 0, 0, {0: 1}))
+    assert words[2, 3] == 1 + int(round(0.625 * 254.0))
+
+
+def test_a_cutoff_over_the_alpha_factor_of_a_material_with_no_map_keeps_nothing():
+    assert webgpurays.cutoff_of(masked(0.5, maps=0, alpha=0.3)) > 1.0
+    _factors, words, _rows = parts(webgpurays.hit_record(masked(0.5, maps=0, alpha=0.3), 0, 0, {}))
+    assert words[2, 3] == 256
+    assert webgpurays.cutoff_of(masked(0.5, alpha=0.0)) > 1.0
+
+
+def test_a_material_with_vertex_colours_and_no_map_is_tested_by_their_alpha():
+    assert webgpurays.cutoff_of(masked(0.5, maps=0, vertex_colours=True)) == pytest.approx(0.5)
+    _factors, words, _rows = parts(webgpurays.hit_record(masked(0.5, maps=0, vertex_colours=True), 0, 0, {}))
+    assert words[2, 3] == 128
+
+
+def test_a_map_the_table_has_no_room_for_is_read_as_opaque_where_the_rest_of_the_alpha_is():
+    assert webgpurays.cutoff_of(masked(0.5), mapped=False) == 0.0
+    assert webgpurays.cutoff_of(masked(0.5, alpha=0.3), mapped=False) > 1.0
 
 
 def test_a_map_the_table_has_no_room_for_leaves_the_material_opaque():
