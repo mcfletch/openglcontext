@@ -76,7 +76,7 @@ V-02. Descriptor pools. Correctness bug, confirmed by the validation layer. Chea
 - Effort: 15 minutes.
 
 V-03. Texture table. Correctness bug in the device, latent at today's caller; confirmed by the validation layer.
-- Resolution: open
+- Resolution: fixed 6643ebf6 (branch vk-review-fixes); per-run groups of the native paths are not marked, only the shared ones and those set_bind_group takes
 - Evidence: `device.py:872-875`. `update_texture_table` writes the set in place when `timeline.finished(group.used)`. `used` is set only at submit, so a set bound in the frame being recorded counts as finished. Probe: bind, update, submit gives `VUID-vkEndCommandBuffer-commandBuffer-00059`. The only caller (`webgpupass.py:6047`) runs before recording; the rule is a docstring (`render/device.py:1878`).
 - Fix: when an encoder binds a group (`set_bind_group`, and the native paths at `device.py:1535, 1570, 1622`) set `group.used = timeline.next_number`, so the copy branch is taken.
 - Test: the probe above under validation.
