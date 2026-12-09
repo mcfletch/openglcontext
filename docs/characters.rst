@@ -1219,6 +1219,10 @@ setting) deforms the vertices on the CPU instead. The CPU path is the
 reference the shader path is tested against, and it is used on a driver with
 no texture unit free for the palette.
 
+The Vulkan and WebGPU vertex shaders carry a normal by the cofactor of the blended joint matrix's 3 by 3 part, which is its inverse
+transpose up to a scale, so a joint scaled unevenly (stretching a limb along one axis) turns the normal as it turns the surface.
+Tangents are carried by the matrix itself.
+
 Because the shader does the skinning, the vertex arrays of a skinned mesh hold
 the **rest pose** for the life of the context. To get the posed vertices, for
 example to measure a reach or to test a pose, call:
