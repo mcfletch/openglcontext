@@ -19,7 +19,7 @@ Where the device offers Vulkan's ray tracing extensions they are enabled and
 :attr:`VulkanDevice.ray_tracing` is true; see
 :mod:`OpenGLContext.backends.vulkan.raytracing`.
 
-Resources share blocks of device memory (:mod:`~OpenGLContext.backends.vulkan.memory`).
+Resources share blocks of device memory (:mod:`~OpenGLContext.backends.vulkan.memory`), and a buffer is placed in the memory its use asks for (:mod:`~OpenGLContext.backends.vulkan.placement`).
 
 :meth:`VulkanDevice.submit` does not wait: up to :attr:`VulkanDevice.frames_in_flight`
 frames run while the host records the next.  What the host writes meanwhile is
@@ -46,9 +46,10 @@ from OpenGLContext.backends.vulkan import audit as auditing
 from OpenGLContext.backends.vulkan.audit import ints_of as ints_of_native
 from OpenGLContext.backends.vulkan.acceleration import VulkanRayScene, scratch_alignment
 from OpenGLContext.backends.vulkan.memory import Allocation, MemoryPool
+from OpenGLContext.backends.vulkan.placement import PLACEMENTS, Kind, MemoryLayout, choose, kind_of
 from OpenGLContext.backends.vulkan.submission import Timeline
 from OpenGLContext.render.device import (
-    AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction,
+    AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferHint, BufferUsage, CompareFunction,
     ComputePassEncoder, ComputePipelineDescription, Device, DeviceClosed, DeviceUnavailable, FilterMode, Frame,
     GpuTimer, MeshDraw, MeshSet, OcclusionQueries, RunPlan, IndexFormat, MipmapMode, Pipeline, PipelineDescription, Program, ProgramDescription, RayScene, Readback,
     RenderPassEncoder, Sampler, SamplerBinding, ShaderStage, Texture, TextureBinding, TextureFormat,
@@ -67,6 +68,9 @@ ADAPTER_VARIABLE = 'OPENGLCONTEXT_VULKAN_ADAPTER'
 
 #: Enables the Khronos validation layer where it is installed.
 VALIDATION_VARIABLE = 'OPENGLCONTEXT_VULKAN_VALIDATION'
+
+#: Names where the device's buffers are placed (:mod:`~OpenGLContext.backends.vulkan.placement`): ``auto``, ``discrete`` or ``unified``.
+PLACEMENT_VARIABLE = 'OPENGLCONTEXT_VULKAN_PLACEMENT'
 
 #: Names the extra checks the validation layer makes, joined by ``,``: ``sync`` for hazards between commands and submissions.
 #: Setting it enables the layer.
@@ -136,7 +140,7 @@ class VulkanDevice(Device):
 
     def __init__(self, instance: Any, messenger: Any, physical: Any, properties: Any,
                  ray_tracing: bool, surface_platforms: frozenset[str] = frozenset(),
-                 ray_queries: bool = False, audit: Optional[str] = None) -> None:
+                 ray_queries: bool = False, audit: Optional[str] = None, placement: str = 'auto') -> None:
         self.instance = instance
         #: The kinds of window surface the device presents to; empty where it was not made for one.
         self.surface_platforms = surface_platforms
@@ -154,6 +158,10 @@ class VulkanDevice(Device):
         self.ray_tracing = ray_tracing
         self.ray_queries = ray_queries
         self.memory_properties = vk.vkGetPhysicalDeviceMemoryProperties(physical)
+        self.memory_layout = MemoryLayout.of(self.memory_properties)
+        #: Whether the device has memory of its own, in which what a shader reads is placed in device-local memory and written through staging.
+        self.discrete = placement == 'discrete' or (
+            placement == 'auto' and int(properties.deviceType) == int(vk.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU))
         #: The blocks of device memory resources are placed in.
         self.memory = MemoryPool(self._allocate_block, self._free_block)
         self._serials = itertools.count()
@@ -189,14 +197,19 @@ class VulkanDevice(Device):
 
     @classmethod
     def create(cls, prefer: str = '', validation: Optional[bool] = None, ray_tracing: bool = True,
-               surface: bool = False, audit: Optional[str] = None) -> VulkanDevice:
+               surface: bool = False, audit: Optional[str] = None, placement: Optional[str] = None) -> VulkanDevice:
         """A device on the adapter ``prefer`` names; :class:`DeviceUnavailable` where there is none.
 
         ``validation`` enables the validation layer; None follows :data:`VALIDATION_VARIABLE`.
         ``ray_tracing=False`` leaves the ray tracing extensions off.  ``surface=True`` makes a device
         that presents to windows (:mod:`~OpenGLContext.backends.vulkan.surface`).  ``audit`` is ``'on'``, ``'serial'`` or
         ``'off'`` for the device's :mod:`audit <OpenGLContext.backends.vulkan.audit>`; None follows ``OPENGLCONTEXT_VULKAN_AUDIT``.
+        ``placement`` is ``'auto'``, ``'discrete'`` or ``'unified'``: whether buffers are placed as on a device with memory of its own
+        (:mod:`~OpenGLContext.backends.vulkan.placement`); None follows :data:`PLACEMENT_VARIABLE`, and ``auto`` takes it from the device's type.
         """
+        placement = (placement or renderoptions.env_text(PLACEMENT_VARIABLE) or 'auto').strip().lower()
+        if placement not in PLACEMENTS:
+            raise ValueError('the placement is one of %s, not %r' % (', '.join(PLACEMENTS), placement))
         if not vk.loader_available():
             raise DeviceUnavailable('no Vulkan loader (libvulkan) can be opened')
         features = [name.strip() for name in renderoptions.env_text(VALIDATION_FEATURES_VARIABLE).lower().split(',') if name.strip()]
@@ -250,7 +263,7 @@ class VulkanDevice(Device):
             tracing = ray_tracing and set(RAY_TRACING_EXTENSIONS) <= offered
             if platforms and 'VK_KHR_swapchain' not in offered:
                 raise DeviceUnavailable('%s has no swapchain' % (properties.deviceName.decode('utf-8', 'replace'),))
-            return cls(instance, messenger, physical, properties, tracing, platforms, queries, audit)
+            return cls(instance, messenger, physical, properties, tracing, platforms, queries, audit, placement)
         except BaseException:
             if messenger is not None:
                 messenger.close()
@@ -401,17 +414,14 @@ class VulkanDevice(Device):
 
     # -- memory and commands ------------------------------------------------------------
 
-    def memory_type(self, bits: int, flags: int) -> int:
-        """The index of a memory type among ``bits`` having ``flags``."""
-        for index in range(self.memory_properties.memoryTypeCount):
-            if bits & (1 << index) and self.memory_properties.memoryTypes[index].propertyFlags & flags == flags:
-                return index
-        raise DeviceUnavailable('no memory type with the flags 0x%x' % (flags,))
-
-    def reserve(self, requirements: Any, flags: int, content: str, device_address: bool = False) -> Allocation:
-        """Memory meeting ``requirements`` with the property ``flags``, for a ``content`` of ``buffer`` or ``image``."""
-        key = (self.memory_type(requirements.memoryTypeBits, flags), content, device_address)
-        return self.memory.allocate(key, requirements.size, requirements.alignment)
+    def reserve(self, requirements: Any, flags: int, content: str, device_address: bool = False,
+                kind: Optional[Kind] = None) -> Allocation:
+        """Memory meeting ``requirements``, for a ``content`` of ``buffer`` or ``image``: with the property ``flags``, or where ``kind`` says."""
+        try:
+            index = choose(self.memory_layout, requirements.memoryTypeBits, kind or Kind.HOST, None if kind else flags)
+        except LookupError as err:
+            raise DeviceUnavailable(str(err)) from err
+        return self.memory.allocate((index, content, device_address), requirements.size, requirements.alignment)
 
     def _allocate_block(self, key: Any, size: int) -> _Block:
         index, _content, device_address = key
@@ -523,9 +533,12 @@ class VulkanDevice(Device):
     # -- resources ------------------------------------------------------------------------
 
     def create_buffer(self, usage: BufferUsage, size: int = 0, data: Any = None,
-                      device_address: bool = False, extra_usage: int = 0, clear: bool = True) -> VulkanBuffer:
-        """A host-visible buffer of ``size`` bytes, or of ``data``'s size holding ``data``.
+                      device_address: bool = False, extra_usage: int = 0, clear: bool = True,
+                      hint: Optional[BufferHint] = None) -> VulkanBuffer:
+        """A buffer of ``size`` bytes, or of ``data``'s size holding ``data``.
 
+        Its memory is placed by ``usage`` and ``hint`` (:mod:`~OpenGLContext.backends.vulkan.placement`): host-visible where the device shares its
+        memory with the host, and on a device with memory of its own device-local, written and read through copies, for what a shader reads.
         ``device_address`` makes :attr:`VulkanBuffer.address` readable by shaders, and
         ``extra_usage`` adds ``VkBufferUsageFlags`` the interface has no name for.  The bytes
         after ``data`` are zero unless ``clear`` is false, which leaves them as the memory held,
@@ -537,14 +550,14 @@ class VulkanDevice(Device):
             size = max(size, len(payload))
         if size <= 0:
             raise ValueError('a buffer needs a size or data')
-        return VulkanBuffer(self, size, usage, device_address, extra_usage, payload, clear)
+        return VulkanBuffer(self, size, usage, device_address, extra_usage, payload, clear, hint)
 
     def enlarge_buffer(self, old: VulkanBuffer, size: int) -> VulkanBuffer:
         """A buffer of ``size`` bytes that begins with what ``old`` holds, copied on the device; the bytes after are not cleared."""
         self.alive()
         if size < old.size:
             raise ValueError('a buffer of %d bytes cannot be enlarged to %d' % (old.size, size))
-        made = VulkanBuffer(self, size, old.usage, old.device_address, old.extra_usage, None, clear=False)
+        made = VulkanBuffer(self, size, old.usage, old.device_address, old.extra_usage, None, clear=False, hint=old.hint)
         made.copy_from(old)
         return made
 
@@ -1009,13 +1022,20 @@ def _bytes_of(data: Any) -> memoryview:
 
 
 class VulkanBuffer(Buffer):
-    """A host-visible, coherent buffer, mapped for as long as it lives."""
+    """A buffer in device memory.
+
+    Where :attr:`~OpenGLContext.backends.vulkan.placement.Kind.mapped` its memory is host-visible, coherent and mapped for as long as
+    the buffer lives, and the host writes and reads it in place.  A buffer of the :attr:`~OpenGLContext.backends.vulkan.placement.Kind.DEVICE`
+    kind is device-local: every write is a copy from staging memory that runs ahead of the next submission, and a read copies it out.
+    """
 
     def __init__(self, device: VulkanDevice, size: int, usage: BufferUsage, device_address: bool,
-                 extra_usage: int, data: Optional[memoryview] = None, clear: bool = True) -> None:
+                 extra_usage: int, data: Optional[memoryview] = None, clear: bool = True, hint: Optional[BufferHint] = None) -> None:
         self.device = device
         self.size = size
         self.usage = usage
+        self.hint = hint
+        self.kind = kind_of(usage, hint, device.discrete)
         self.device_address, self.extra_usage = device_address, extra_usage
         #: The number of the last submission, or upload, that uses the buffer.
         self.used = 0
@@ -1033,17 +1053,19 @@ class VulkanBuffer(Buffer):
         handle = device.handle
         self.handle = vk.vkCreateBuffer(handle, vk.VkBufferCreateInfo(size=size, usage=flags))
         requirements = vk.vkGetBufferMemoryRequirements(handle, self.handle)
-        place = device.reserve(
-            requirements, vk.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | vk.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-            'buffer', device_address)
+        place = device.reserve(requirements, 0, 'buffer', device_address, self.kind)
         vk.vkBindBufferMemory(handle, self.handle, place.handle.memory, place.offset)
-        self._view = memoryview(place.handle.view)[place.offset:place.offset + size].cast('B')
+        #: The buffer's bytes where the host reads and writes them in place, None for a buffer reached by copies.
+        self._view: Optional[memoryview] = (
+            memoryview(place.handle.view)[place.offset:place.offset + size].cast('B')
+            if self.kind.mapped and place.handle.view is not None else None)
         # A new buffer holds its data, and zeros where it has none, as the interface's other devices give it.
         given = 0 if data is None else len(data)
-        if data is not None:
-            self._view[:given] = data
-        if clear:
-            np.frombuffer(self._view, np.uint8)[given:] = 0
+        if self._view is not None:
+            if data is not None:
+                self._view[:given] = data
+            if clear:
+                np.frombuffer(self._view, np.uint8)[given:] = 0
         self.address = int(vk.vkGetBufferDeviceAddress(
             handle, vk.VkBufferDeviceAddressInfo(buffer=self.handle))) if device_address else 0
         buffer, pool = self.handle, device.memory
@@ -1056,6 +1078,11 @@ class VulkanBuffer(Buffer):
             device.audit.track(self, 'buffer', handle=self.handle, size=size, address=self.address,
                                place=(place.handle, place.offset, size))
         device.own(self, destroy)
+        if self._view is None:
+            if data is not None:
+                self._copy_in(data, 0)
+            if clear:
+                self._zero(given, size)
 
     def write(self, data: Any, offset: int = 0) -> None:
         device = self.device
@@ -1065,17 +1092,40 @@ class VulkanBuffer(Buffer):
             raise ValueError('%d bytes at %d do not fit a buffer of %d' % (len(view), offset, self.size))
         if not len(view):
             return
-        if device.timeline.finished(self.used):
+        if self._view is not None and device.timeline.finished(self.used):
             self.fill(view, offset)
             return
-        # A submission or an upload that has not run reads the buffer: the write goes behind it.
-        timeline = device.timeline
-        staging, at = timeline.stage(view)
+        # A buffer the host cannot reach, or a submission or an upload that has not run reads the buffer: the write goes behind it.
+        self._copy_in(view, offset)
+
+    def _copy_in(self, data: memoryview, offset: int) -> None:
+        """Record a copy of ``data`` from staging memory to ``offset`` of the buffer, which runs ahead of the next submission."""
+        timeline = self.device.timeline
+        staging, at = timeline.stage(data)
         uploads = timeline.uploads_for(self)
-        vk.vkCmdCopyBuffer(uploads, staging.handle, self.handle, 1, [vk.VkBufferCopy(at, offset, len(view))])
+        vk.vkCmdCopyBuffer(uploads, staging.handle, self.handle, 1, [vk.VkBufferCopy(at, offset, len(data))])
         timeline.written(self)
         timeline.keep(self)
         self.used = timeline.next_number
+
+    def _zero(self, start: int, end: int) -> None:
+        """Record the clearing of the bytes from ``start`` to ``end``, which runs ahead of the next submission.
+
+        A fill takes whole words; the bytes of a word that ``start`` or ``end`` cuts are written by copies.
+        """
+        if end <= start:
+            return
+        first, last = min(end, -(-start // 4) * 4), max(start, end // 4 * 4)
+        if first > start:
+            self._copy_in(memoryview(bytes(first - start)), start)
+        if last > first:
+            timeline = self.device.timeline
+            vk.vkCmdFillBuffer(timeline.uploads_for(self), self.handle, first, last - first, 0)
+            timeline.written(self)
+            timeline.keep(self)
+            self.used = timeline.next_number
+        if end > max(last, first):
+            self._copy_in(memoryview(bytes(end - max(last, first))), max(last, first))
 
     def copy_from(self, source: VulkanBuffer) -> None:
         """Copy all of ``source`` to the start of this buffer, on the device, behind what has been submitted that uses either."""
@@ -1093,15 +1143,28 @@ class VulkanBuffer(Buffer):
 
     def fill(self, view: memoryview, offset: int) -> None:
         """Put ``view`` in the buffer now; nothing the GPU has yet to run reads it."""
+        assert self._view is not None, 'a buffer the host cannot reach is written by a copy'
         if self.device.audit is not None:
             self.device.audit.host_write(self)
         self._view[offset:offset + len(view)] = view
 
     def read(self, size: int, offset: int = 0) -> bytes:
         """``size`` bytes from ``offset``, once everything submitted that uses the buffer has run."""
-        self.device.alive()
-        if not self.device.timeline.finished(self.used):
-            self.device.timeline.wait_for(self.used)
+        device = self.device
+        device.alive()
+        if self._view is None:
+            if offset < 0 or size < 0 or offset + size > self.size:
+                raise ValueError('%d bytes at %d are not in a buffer of %d' % (size, offset, self.size))
+            if not size:
+                return b''
+            staging = device.create_buffer(BufferUsage.COPY_DST, size)
+            with device.immediate() as commands:
+                device.barrier(commands)
+                vk.vkCmdCopyBuffer(commands, self.handle, staging.handle, 1, [vk.VkBufferCopy(offset, 0, size)])
+                device.barrier(commands)
+            return staging.read(size)
+        if not device.timeline.finished(self.used):
+            device.timeline.wait_for(self.used)
         return bytes(self._view[offset:offset + size])
 
 
