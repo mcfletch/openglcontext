@@ -500,7 +500,7 @@ and 250 figures would cost 11 ms before any of them did arithmetic. That is the 
 each figure, and a group of 64 threads covers a little more than one figure of 57 joints. 500 figures of 57 joints are 28,500 threads, 446 groups. The GPU does the work of 500 poses as wide dispatches, and the host records one pass.
 
 The example below counts the passes of one ``crowd.update``: 6 figures and 24 figures both record one compute pass (``webgpuskeleton._dispatch``), whatever the number of clips and layers, since all of the blend,
-worlds and palette dispatches share it. On the run recorded for this page (llvmpipe, 64 by 64, 8 frames, 2026-12-08) each crowd is one instanced draw, of 6 and of 24 instances.
+worlds and palette dispatches share it. On the run recorded for this page (llvmpipe, 64 by 64, 8 frames, 2026-12-08) each crowd is one instanced draw, of 6 and of 24 instances. The example sets ``OPENGLCONTEXT_STORED_FIGURES=0``: a context holds skinned figures in the static store by default and draws them as one run (:ref:`vulkan-static-store`), which has no instanced groups to count.
 
 The vegetation cull works the same way: one compute pass for every node's cull in the frame, a dispatch for each set drawn, one thread for each row. The cull makes the CPU's work per set independent of the number of rows. The
 rows are written to the device once, when staged.
