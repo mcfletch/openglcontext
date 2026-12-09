@@ -240,12 +240,14 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     }
     // The clearcoat is a smooth layer of its own: it follows the geometry and its own normal map, not the base's.
     float3 n_coat = n_geom;
-    if (ext_layer(EXT_CLEARCOAT_NORMAL) >= 0 && has_tangent) {
-        float3 tc = normalize(input.tangent.xyz - n_geom * dot(n_geom, input.tangent.xyz));
+    float3 coat_across = input.tangent.xyz - n_geom * dot(n_geom, input.tangent.xyz);
+    if (ext_layer(EXT_CLEARCOAT_NORMAL) >= 0 && has_tangent && dot(coat_across, coat_across) > 1e-12) {
+        float3 tc = normalize(coat_across);
         float3 bc = cross(n_geom, tc) * handedness;
         float3 coat_normal = clearcoat_normal_texel.xyz * 2.0 - float3(1.0);
         coat_normal = float3(coat_normal.xy * mapping.coat.z, coat_normal.z);
-        n_coat = normalize(mul(coat_normal, float3x3(tc, bc, n_geom)));
+        float3 coat_mapped = mul(coat_normal, float3x3(tc, bc, n_geom));
+        if (dot(coat_mapped, coat_mapped) > 1e-12) n_coat = normalize(coat_mapped);
     }
     float metallic = surface.params.x;
     float roughness_factor = surface.params.y;
@@ -351,7 +353,8 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
                                direction.y * texel_direction.x + direction.x * texel_direction.y);
             anisotropy = anisotropy * anisotropy_texel.b;
         }
-        float3 t0 = normalize(input.tangent.xyz - n * dot(n, input.tangent.xyz));
+        float3 across = input.tangent.xyz - n * dot(n, input.tangent.xyz);
+        float3 t0 = dot(across, across) > 1e-12 ? normalize(across) : float3(0.0);
         float3 b0 = cross(n, t0) * handedness;
         float3 raw = direction.x * t0 + direction.y * b0;
         if (dot(raw, raw) > 1e-8 && dot(t0, t0) > 1e-8) {
