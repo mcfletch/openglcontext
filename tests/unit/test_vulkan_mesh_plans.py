@@ -129,7 +129,8 @@ def test_a_draw_names_its_static_and_does_not_hold_it():
             drawn_image(context)
         planned = webgpu_pass(context).prepare(context)
         draws = [each for each in planned.draws if each.kind == 'mesh']
-        assert draws and all(each.token is not None for each in draws)
+        # A run of the static store (the skinned bars') is kept by its key.
+        assert draws and all(each.token is not None for each in draws if each.run_key is None)
         assert not [value for each in draws for value in vars(each).values() if isinstance(value, _Static)]
 
 

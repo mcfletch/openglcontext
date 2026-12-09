@@ -618,6 +618,11 @@ makes the records as arrays, which is 5 or 6 Python calls for each figure howeve
 or a generated texture, and a frame with picking, a LocalFog, ClipPlanes or zones, is drawn as a draw of its own.
 :ref:`The WebGPU section of the render API page <webgpu-crowd-columns>` has the details.
 
+On a Vulkan device that makes multi-draws the figures are held by the pass's store of static shapes instead: each figure's mesh is on a shared page with
+its joints and weights, and every figure of a page that wears maps of the table of textures is drawn by one multi-draw in each pass, whatever its mesh
+and textures.  A frame asks a held figure nothing but where its transform moved it, since the pose is written into the joint palette by the crowd's compute
+pass.  :ref:`The Vulkan page <vulkan-static-store>` has the details, and ``OPENGLCONTEXT_STORED_FIGURES=0`` draws them as crowds.
+
 A lighter mesh at range
 ~~~~~~~~~~~~~~~~~~~~~~~
 

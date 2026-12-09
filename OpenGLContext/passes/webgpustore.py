@@ -19,7 +19,7 @@ from vrml.vrml97 import nodetypes
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import webgpuemitters, webgpuscene
 
-__all__ = ['NATIVE', 'REST_FRAMES', 'Entry', 'Run', 'StaticStore', 'frustum_planes']
+__all__ = ['NATIVE', 'POSED_REACH', 'REST_FRAMES', 'Entry', 'Run', 'StaticStore', 'frustum_planes']
 
 try:
     import opengl_render_core as _native
@@ -33,6 +33,8 @@ TAIL_FLOATS = (webgpuscene.OBJECT_BYTES - 2 * 64) // 4
 _START = 256
 #: How many frames an entry that moved is kept apart from the entries that stand still after its last move.
 REST_FRAMES = 120
+#: How many times its mesh's bounding sphere a posed figure's is: a pose (an arm raised, a figure seated) reaches past the rest pose's bounds.
+POSED_REACH = 2.0
 
 
 class Entry:
@@ -53,6 +55,13 @@ class Entry:
         #: What the pass keeps for the shape's shadow caster and for rays, made when first asked for.
         self.caster: Any = None
         self.seen: Any = None
+        #: Whether the shape is a skinned figure, posed from a range of the joint palette whose first joint its record names; such an entry
+        #: is among the entries that moved lately for as long as it is held, since its pose is new in any frame.
+        self.posed = False
+        #: The record's material half as the column holds it: the first joint of a posed entry is in its last float.
+        self.tail = b''
+        #: What the pass last placed of the figure's pose, which it compares with the pose now.
+        self.pose_version: Any = None
 
 
 def _NO_PATH() -> None:
@@ -115,6 +124,8 @@ class StaticStore:
         #: Counts the calls that placed entries, so that what was made from their places is made again.
         self.placed = 0
         self._moving: weakref.WeakSet[Entry] = weakref.WeakSet()
+        #: The entries of skinned figures (:attr:`Entry.posed`).
+        self._posed: weakref.WeakSet[Entry] = weakref.WeakSet()
         #: The entries whose statics are made of something that can arrive with no field being set, which a frame looks at (:meth:`watching`).
         self._watched: weakref.WeakSet[Entry] = weakref.WeakSet()
         #: The entries under each transforming node of their paths.
@@ -149,12 +160,16 @@ class StaticStore:
         """The entry of ``shape``, or None where it is not held."""
         return self._entries.get(shape)
 
-    def hold(self, shape: Any, static: Any, matrix: Any, key: tuple, path: Any = None) -> Entry:
+    def hold(self, shape: Any, static: Any, matrix: Any, key: tuple, path: Any = None, tail: Optional[bytes] = None,
+             posed: bool = False) -> Entry:
         """``shape`` drawn by ``static`` placed by the path matrix ``matrix``, in the run of ``key``.
 
         ``static`` has a pooled mesh; ``key`` names what a run shares, the mesh's page first.  A shape held already is
         held anew.  ``path`` is the path ``matrix`` is the transform of: the entries under a transforming node of it are
-        found by :meth:`under`, and :meth:`move` is given the matrices of the paths they are placed by.
+        found by :meth:`under`, and :meth:`move` is given the matrices of the paths they are placed by.  ``tail`` is the
+        material half of the shape's record where it is not the static's, and ``posed`` says the shape is a skinned figure:
+        it is then among the entries that moved lately while it is held (:attr:`Entry.posed`), and its bounding sphere is
+        :data:`POSED_REACH` times its mesh's, so a pose that reaches past the rest pose is not left out of a view.
         """
         self.generation += 1
         entry = self._entries.get(shape)
@@ -176,10 +191,19 @@ class StaticStore:
             self.attach(entry, path)
         slot, mesh = entry.slot, static.mesh
         self._worlds[slot] = self._before[slot] = entry.world
-        self._tails[slot] = np.frombuffer(static.tail if static.stored_tail is None else static.stored_tail, np.float32)
+        entry.tail = (static.tail if static.stored_tail is None else static.stored_tail) if tail is None else tail
+        self._tails[slot] = np.frombuffer(entry.tail, np.float32)
         self._ranges[slot] = (mesh.index_count, mesh.first_index, mesh.base_vertex)
-        self._spheres[slot] = mesh.sphere(static.volume)
+        sphere = mesh.sphere(static.volume)
+        self._spheres[slot] = (*sphere[:3], sphere[3] * POSED_REACH) if posed else sphere
         self._boxes[slot] = mesh.box(static.volume)
+        entry.posed, entry.pose_version = posed, None
+        if posed:
+            self._posed.add(entry)
+            entry.dynamic = True
+            self._moving.add(entry)
+        else:
+            self._posed.discard(entry)
         self._join(slot, key, entry.dynamic)
         self._turned[slot] = np.linalg.det(entry.world[:3, :3]) < 0.0
         return entry
@@ -296,9 +320,22 @@ class StaticStore:
         """The entries that moved lately, in the order of their columns."""
         return sorted(self._moving, key=lambda entry: entry.slot)
 
+    def posed_entries(self) -> list[Entry]:
+        """The entries of skinned figures, in the order of their columns."""
+        return sorted(self._posed, key=lambda entry: entry.slot)
+
+    def retail(self, entry: Entry, tail: bytes) -> None:
+        """Give ``entry``'s record the material half ``tail``: a posed entry's when the first joint of its range is another."""
+        entry.tail = tail
+        self._tails[entry.slot] = np.frombuffer(tail, np.float32)
+        if entry.caster is not None:
+            entry.caster.tail = tail
+
     def rest(self, frame: int) -> int:
-        """Return the entries that have not moved for :data:`REST_FRAMES` frames to the runs of the entries that stand still; how many."""
-        tired = [entry for entry in self._moving if frame - entry.moved_at > REST_FRAMES]
+        """Return the entries that have not moved for :data:`REST_FRAMES` frames to the runs of the entries that stand still; how many.
+
+        A posed entry stays among the entries that move."""
+        tired = [entry for entry in self._moving if frame - entry.moved_at > REST_FRAMES and not entry.posed]
         for entry in tired:
             self._regroup(entry, False)
         return len(tired)
