@@ -41,6 +41,17 @@ resolves with the same history rules:
 The image shown is the resolve's, tone-mapped as the frame is; the resolve turns on the same linear
 HDR target bloom uses, so the lit passes write linear light whenever either option is on.
 
+.. _temporal-camera-cut:
+
+A camera that is put somewhere rather than moved there drops the history. ``ViewPlatform.cut()`` says so and
+``ViewPlatform.cuts`` counts the calls: the engine makes one when a viewpoint is bound with no gliding transition
+(the first, and any whose ``NavigationInfo`` transition is ``TELEPORT``), when ``oglc-view --walk-route`` places the
+camera at the route's start and when a looping ``oglc-showcase`` path starts again. A program that places the camera
+itself (a teleport, a respawn, a cut to another camera) calls it after the move. The next frame resolves with no history
+(``FramePlan.reset_reason`` is ``'camera cut'``), and on WebGPU and Vulkan the screen-space passes and the water
+give up the frame before as well. On those devices a shape that moves farther in a frame than 16 times its size (at least 16 units) was placed
+and not moved, so it has no motion that frame.
+
 .. _temporal-upscaling:
 
 Temporal upscaling

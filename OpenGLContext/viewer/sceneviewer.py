@@ -1273,6 +1273,8 @@ class SceneViewerMixin( CaptionMixin,
         from OpenGLContext.viewer.walkroute import WalkRoute
         if self._walk is None:
             self._walk = WalkRoute.read(path, self.options.walk_speed)
+            # The camera goes from wherever it stood to the route's start.
+            self.getViewPlatform().cut()
         route = self._walk
         distance = 0.0
         if self._walkStart is None:
