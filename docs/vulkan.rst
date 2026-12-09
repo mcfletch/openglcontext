@@ -201,6 +201,7 @@ textures (``HIT_TEXTURES``). The alpha tested is that of the base colour map; th
 * ``coarse`` places the copies as ``thinned`` does and gives the shadow rays of the lit pass and the shadow mask the copies too: a leaf casts the shadow of the
   whole card, kept or left out by the hash, which is the average of the shadow of the picture and not its pattern.  The shadow mask of the garden's walk
   takes about half the time (``RT-REALTIME-PARITY.md`` and ``plans/VULKAN-GPU-TIME.md`` have the figures and the difference in the picture).
+  Traced water's reflection ray and its rays toward the lights meet the copies as well (:ref:`vulkan-ray-water`); in ``thinned`` and ``exact`` they meet the meshes.
 * ``off`` places every masked mesh as opaque, which is what stops a ray as a whole triangle.
 
 The share is counted when the picture is uploaded (``webgpupass.picture_texture``), over at most 256 by 256 of its texels. A texture that did not come
@@ -361,8 +362,8 @@ Limits:
 * A light's scope (X3D's ``global`` field) applies to the first 16 lights. The lights after them light everything.
 * Layer nodes (particles, terrain, vegetation, volumes) read a block of 8 lights of their own: the 8 strongest of the frame, directional
   lights first. Rain is the exception: a streak is lit by the first 16 lights of the list of the tile it is in, which holds the lights of
-  the lit surfaces, the glowing shapes' among them. Traced water walks its tile's list too, so a sheet under hundreds of lights costs
-  what its tile's lights cost.
+  the lit surfaces, the glowing shapes' among them. Traced water walks its tile's list too and, past ``sampleLightsFrom`` lights in the list, shades the 4 strongest and 4 chosen
+  among the rest, as the lit surfaces do.
 * Shadow maps are made for the first 4 lights that cast, directional lights first; a traced frame skips a light that no shape its maps hold is within reach of (:ref:`vulkan-traced-maps`).
 * The definition's ``maximumLights`` limits the OpenGL passes; this pass does not read it.
 
@@ -923,9 +924,11 @@ pinched crests, and caustics from the waves' curvature. A style can give its she
 foam on the surface (:ref:`water-films`). Elsewhere the sheet is drawn as with the option off, and the log says why once.
 
 At 3840 by 2160 drawn from 1920 by 1080 on a Radeon 8060S, a canal of a sheet 120 m by 12 m adds about 1.2 to 1.8 ms to a frame of 10.9 ms
-(:ref:`water-traced`). The sheet walks the lights of its tile, as the lit surfaces do, so a scene of hundreds of lights costs a sheet the
-lights that reach each of its tiles; this changes no draw's cost where the frame has 8 lights or fewer. The reflection rays share the frame's ray scene with the traced shadows, reflections and occlusion, and the frame's colour of a
+(:ref:`water-traced`). The sheet walks the lights of its tile, as the lit surfaces do, weighing each and shading the strongest 4 and 4 chosen among the rest
+where the tile lists more than ``sampleLightsFrom`` of them, so a scene of hundreds of lights costs a sheet the weights of the lights that reach each of its tiles and
+the rays of 8; this changes no draw's cost where the frame has 8 lights or fewer. The reflection rays share the frame's ray scene with the traced shadows, reflections and occlusion, and the frame's colour of a
 frame before is kept for them whether or not ``rayTracedReflections`` is on. A frame with water is drawn as linear HDR.
+``waterReflectionShare`` 4 (``OPENGLCONTEXT_WATER_REFLECTION_SHARE``) traces one reflection ray for each 2 by 2 pixels of a sheet (:ref:`water-traced`).
 
 .. _vulkan-ray-gi:
 

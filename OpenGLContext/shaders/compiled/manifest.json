@@ -1,5 +1,5 @@
 {
- "digest": "e6130002660dba21ad9435a4dbfd1faa8f31545b0b359070e50e1d305121c0b3",
+ "digest": "afa1043bdd7a7eb59b093ddaa53fd7c1d09553f645f56fd1796f243a41723a0e",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -681,6 +681,9 @@
    "constants": []
   },
   "water_depth": {
+   "constants": []
+  },
+  "water_vertex": {
    "constants": []
   }
  }

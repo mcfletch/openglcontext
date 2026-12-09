@@ -11,6 +11,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext import renderoptions  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes import webgpuwater  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
@@ -230,10 +231,88 @@ def test_the_caustics_fade_with_the_depth_of_the_water():
     assert near > 1.0 and far < 0.4 * near, (near, far)
 
 
-def lamps(count, seed=11):
-    """``count`` white lamps over the sheet, each reaching a few metres."""
+def viewing(monkeypatch, index):
+    """The list that the ``index``th argument of each ``view_block`` call of the water pass is appended to."""
+    seen = []
+    made = webgpuwater.view_block
+    monkeypatch.setattr(webgpuwater, 'view_block', lambda *args: seen.append(args[index]) or made(*args))
+    return seen
+
+
+def covered_bed(caustics):
+    """The picture of a bed seen from straight above, lit by a sun that traced shadows keep from its left half by a slab over it."""
+    children = overhead(BREEZE.varied(name='lit', caustics=caustics), 0.6)
+    children.append(placed(Shape(geometry=Box(size=(1.4, 0.1, 3.0)), appearance=lit((0.5, 0.5, 0.5))), (-0.9, 1.0, 0.0)))
+    return drawn(children, rayTracedShadows=True, shadows=True)[16:48, 8:56].mean(axis=2)
+
+
+def test_the_caustics_are_on_the_bed_the_suns_shadow_leaves_lit_and_not_on_the_rest():
+    gathered, plain = covered_bed(1.0), covered_bed(0.0)
+    difference = np.abs(gathered - plain)
+    shadowed, sunlit = difference[:, 4:16].mean(), difference[:, 32:44].mean()
+    assert sunlit > 1.0 and shadowed < 0.3 * sunlit, (shadowed, sunlit)
+
+
+def test_a_frame_with_traced_shadows_gives_the_sheet_the_shadow_mask_to_read(monkeypatch):
+    seen = viewing(monkeypatch, 5)
+    drawn(scene(depth=1.0), rayTracedShadows=True, shadows=True)
+    assert seen and all(seen), seen
+    seen.clear()
+    drawn(scene(depth=1.0))
+    assert seen and not any(seen), seen
+
+
+def test_the_view_block_names_the_shadow_mask_and_the_thinned_copies_in_the_words_after_the_casting_lights():
+    from OpenGLContext.passes.webgpurayreflections import view_block
+    words = lambda *flags: np.frombuffer(view_block(np.identity(4), np.identity(4), 64, 5, 7, *flags)[128:144], np.uint32).tolist()  # noqa: E731 a one-line reader
+    assert words() == [5, 7, 0, 0]
+    assert words(True) == [5, 7, 1, 0]
+    assert words(True, True) == [5, 7, 1, 1]
+    assert words(False, False, True) == [5, 7, 2, 0]
+    assert words(True, True, True) == [5, 7, 3, 1]
+
+
+def test_a_sheet_traces_against_the_thinned_copies_where_the_ray_alpha_mode_is_coarse(monkeypatch):
+    seen = viewing(monkeypatch, 6)
+    drawn(scene(depth=1.0))
+    assert seen and not any(seen), seen
+    seen.clear()
+    monkeypatch.setenv('OPENGLCONTEXT_RAY_ALPHA', 'coarse')
+    renderoptions.reset_env_cache()
+    drawn(scene(depth=1.0))
+    assert seen and all(seen), seen
+
+
+def test_pixels_that_share_a_reflection_ray_show_the_reflection_the_rays_of_every_pixel_show():
+    """A flat sheet over a panel: the pixels of a quad have the same reflected direction, so what they share is what each would trace."""
+    each = drawn(scene(depth=3.0))
+    shared = drawn(scene(depth=3.0), waterReflectionShare=4)
+    reflecting = (slice(39, 44), slice(20, 44))
+    assert shared[reflecting][..., 0].mean() > 0.9 * each[reflecting][..., 0].mean()
+    assert np.abs(shared - each).mean() < 1.0, np.abs(shared - each).mean()
+
+
+def test_pixels_that_share_a_reflection_ray_follow_the_ripple_as_closely_as_the_ripple_allows():
+    """Over rippled water the pixels of a quad differ in the direction they reflect: sharing takes some of the detail and none of the colour."""
+    each = drawn(scene(depth=3.0, style=BREEZE))
+    shared = drawn(scene(depth=3.0, style=BREEZE), waterReflectionShare=4)
+    assert abs(shared.mean() - each.mean()) < 0.03 * each.mean() + 1.0, (shared.mean(), each.mean())
+    assert np.abs(shared - each).mean() < 6.0, np.abs(shared - each).mean()
+
+
+def test_a_sheet_shares_reflection_rays_by_the_definitions_waterReflectionShare(monkeypatch):  # noqa: N802 a field's name
+    seen = viewing(monkeypatch, 7)
+    drawn(scene(depth=1.0))
+    assert seen and not any(seen), seen
+    seen.clear()
+    drawn(scene(depth=1.0), waterReflectionShare=4)
+    assert seen and all(seen), seen
+
+
+def lamps(count, seed=11, radius=3.0):
+    """``count`` white lamps over the sheet, each reaching ``radius`` metres."""
     rng = np.random.default_rng(seed)
-    return [PointLight(location=(float(x), 1.0, float(z)), intensity=4.0, color=(1.0, 1.0, 1.0), radius=3.0, attenuation=(0.0, 0.0, 1.0))
+    return [PointLight(location=(float(x), 1.0, float(z)), intensity=4.0, color=(1.0, 1.0, 1.0), radius=radius, attenuation=(0.0, 0.0, 1.0))
             for x, z in (rng.random((count, 2)) - 0.5) * 16.0]
 
 
@@ -241,9 +320,9 @@ def test_water_lit_by_many_lamps_is_what_every_lamp_gives_it(monkeypatch):
     """With more lights than ``TILED_FROM`` the sheet reads its tile's list, which holds every lamp that reaches the tile."""
     from OpenGLContext.passes import webgpulights
     children = scene(*lamps(40), depth=6.0)
-    tiled = drawn(children)
+    tiled = drawn(children, sampleLightsFrom=0)
     monkeypatch.setattr(webgpulights, 'TILED_FROM', 10 ** 6)
-    untiled = drawn(scene(*lamps(40), depth=6.0))
+    untiled = drawn(scene(*lamps(40), depth=6.0), sampleLightsFrom=0)
     assert np.abs(tiled - untiled).max() < 3.0, np.abs(tiled - untiled).max()
 
 
@@ -256,6 +335,36 @@ def test_water_is_lit_by_the_lights_of_its_tile_and_no_others(monkeypatch):
     monkeypatch.setattr(webgpulights, 'reaches', lambda rows: np.zeros(len(rows)))
     out_of_reach = drawn(scene(*lamps(40), depth=6.0))
     assert out_of_reach[24:44, 16:48].max() < none[24:44, 16:48].max() + 5, (out_of_reach[24:44, 16:48].max(), none[24:44, 16:48].max())
+
+
+def frames_of(children, count, **definition):
+    """``count`` successive pictures of the sheet's middle, the frames' choices of lights differing and the temporal resolve off."""
+    definition.setdefault('temporalAA', 'off')
+    with opened(children, **definition) as context:
+        device = context.windowsystem.device
+        if not (device.ray_queries and device.texture_table_size):
+            pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
+        settled(context, 2)
+        return [drawn_image(context).astype(float)[24:44, 16:48] for _ in range(count)]
+
+
+def test_water_under_many_lamps_is_lit_by_a_choice_of_them_that_changes_from_frame_to_frame():
+    """Past ``sampleLightsFrom`` lights in its tile the sheet is shaded by the strongest few and a few chosen among the rest."""
+    chosen = frames_of(scene(*lamps(60, radius=12.0), depth=6.0), 4)
+    assert max(np.abs(chosen[0] - each).max() for each in chosen[1:]) > 2.0
+
+
+def test_water_under_lamps_that_the_option_leaves_unselected_is_the_same_every_frame():
+    every = frames_of(scene(*lamps(60, radius=12.0), depth=6.0), 3, sampleLightsFrom=0)
+    assert all(np.abs(every[0] - each).max() == 0.0 for each in every[1:])
+
+
+def test_the_choice_of_lights_gives_the_water_what_every_lamp_gives_it_on_average():
+    """The chosen lamps stand for the rest, each scaled by its share: the mean over frames is the sum over every lamp."""
+    chosen = np.mean(frames_of(scene(*lamps(60, radius=12.0), depth=6.0), 24), axis=0)
+    every = frames_of(scene(*lamps(60, radius=12.0), depth=6.0), 1, sampleLightsFrom=0)[0]
+    assert abs(chosen.mean() - every.mean()) < 0.06 * every.mean() + 1.0, (chosen.mean(), every.mean())
+    assert np.abs(chosen - every).mean() < 0.12 * every.mean() + 2.0, (np.abs(chosen - every).mean(), every.mean())
 
 
 def crests_from_above(style):

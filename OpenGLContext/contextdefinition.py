@@ -339,6 +339,11 @@ class ContextDefinition( node.Node ):
     #: is the blended, planar-mirrored surface. env: OPENGLCONTEXT_RAY_WATER
     rayTracedWater = field.newField( "rayTracedWater", "SFBool", 1,
                                      lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_WATER', False))
+    #: How many pixels of a sheet of traced water share one reflection ray (``rayTracedWater``): 1 traces a ray for each pixel, 4 one for each 2 by 2
+    #: pixels, the pixel the frame's number names, which the other three take the colour of. See docs/water.rst#water-traced
+    #: env: OPENGLCONTEXT_WATER_REFLECTION_SHARE
+    waterReflectionShare = field.newField( "waterReflectionShare", "SFInt32", 1,
+                                           lambda: int(renderoptions.env_number('OPENGLCONTEXT_WATER_REFLECTION_SHARE', 1)))
     #: Shadow maps (env: OPENGLCONTEXT_SHADOWS). The single most expensive
     #: feature, and the first thing to turn off on a weak GPU.
     shadows = field.newField( "shadows", "SFBool", 1,
