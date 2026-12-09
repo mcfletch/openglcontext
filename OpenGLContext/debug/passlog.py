@@ -22,7 +22,6 @@ import os
 import sys
 import weakref
 from collections import deque
-from collections.abc import Callable
 from typing import Any, Optional
 
 __all__ = ['PassLog', 'PassRecord']
@@ -90,27 +89,8 @@ class _Pass:
                 self.program = self.log.labels.get(pipeline, '')
             return original(pipeline)
 
-        # Draws of plans bind their pipelines in the device's own call, which names the program of the first plan it draws.
-        def named_by(call: str, plan_of: Callable[..., Any]) -> None:
-            drawn = getattr(encoder, call, None)
-            if drawn is None:
-                return
-
-            def draw(*arguments: Any, **keywords: Any) -> Any:
-                if not self.program:
-                    try:
-                        self.program = self.log.labels.get(plan_of(*arguments, **keywords).pipeline, '')
-                    except (IndexError, AttributeError, TypeError):
-                        pass    # a call with nothing to draw names no program
-                return drawn(*arguments, **keywords)
-
-            setattr(encoder, call, draw)
-
         try:
             encoder.set_pipeline = set_pipeline
-            named_by('draw_runs', lambda shared, runs: runs[0][0])
-            named_by('draw_meshes', lambda shared, draws: draws[0].plan)
-            named_by('draw_mesh_set', lambda shared, meshes, members, *rest, **more: meshes.plans[int(members[0])])
         except AttributeError:
             pass    # an encoder with no instance dictionary names no program
         return encoder

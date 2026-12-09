@@ -864,7 +864,7 @@ Source, tests, debugging
      - ``tests/unit/test_webgpu_motion.py`` (the history, no device), ``tests/unit/test_webgpu_motion_frame.py`` (a moving ball on a device),
        ``tests/unit/test_webgpu_store_moves.py``, ``tests/unit/test_guide_geometry.py``.
    * - Debug
-     - ``webgpudebug.read(context, 'motion')``; the pass log shows ``pbr_lit:fragment_motion``.
+     - ``webgpudebug.read(context, 'motion')``; the pass log shows ``webgpupass.encode_motion``, which draws plans of its own and so names no program.
    * - Switches
      - ``temporalAA`` (``taa`` or ``taau``); the device must render to RGBA16F (``webgpumotion.unsupported_reason``).
 
@@ -976,7 +976,7 @@ Try it
 4. In a context of your own, set ``OPENGLCONTEXT_DEBUG_TARGETS=1`` and ``temporalAA='taau'``, draw a few frames, and read
    ``webgpudebug.read(context, 'scene-depth')``. Apply :math:`d(z)` from ``geometry_depth.distance_of_depth`` to a pixel and compare with where the
    shape stands.
-5. Call ``geometry_gbuffer.draw(step=0.0)``. The box stands still, ``Capture.motion`` is None and the pass log has no ``pbr_lit:fragment_motion``.
+5. Call ``geometry_gbuffer.draw(step=0.0)``. The box stands still, ``Capture.motion`` is None and the pass log has no ``webgpupass.encode_motion``.
 6. Run ``python docs/guide/examples/geometry_overdraw.py --count 200`` and compare it with the 40 of the table. The farthest-first case
    rises from 6.90 to 28.77 shaded fragments for each covered pixel (seed 0, 128 by 128), and the prepass stays at 1.00.
 
