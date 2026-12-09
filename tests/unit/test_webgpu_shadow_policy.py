@@ -312,14 +312,14 @@ SIZE = (64, 64)
 class Frames:
     """A traced scene drawn a frame at a time: the depth passes each frame encodes, and the slots of its plan."""
 
-    def __init__(self, children, **definition):
+    def __init__(self, children, traced=True, **definition):
         from OpenGLContext.testing.glcontext import vulkan_unavailable
         from OpenGLContext.testing.scenes import scene_context
 
         reason = vulkan_unavailable(prefer='software')
         if reason:
             pytest.skip(reason)
-        self.manager = scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True, shadowCascades=2, **definition)
+        self.manager = scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=traced, shadowCascades=2, **definition)
         self.context = self.manager.__enter__()
         if not self.context.windowsystem.device.ray_queries:
             self.manager.__exit__(None, None, None)
@@ -376,6 +376,12 @@ class TestInTheTracedPass:
         mover.translation = (0.5, 1.0, 0.0)
         assert frames.draw() == 1
         assert frames.draw() == 0
+
+    def test_a_shape_a_proxy_casts_for_is_in_no_map_of_a_traced_frame_and_in_the_maps_of_any_other(self, frames_of):
+        children, mover = traced_scene(basenodes.PointLight(location=(0.0, 5.0, 0.0), intensity=40.0, attenuation=(1, 0, 1), radius=30.0))
+        mover.children[0].shadowByProxy = True
+        assert [frames_of(children).draw() for _ in range(1)] == [0]
+        assert frames_of(children, traced=False).draw() == 6
 
     def test_a_light_that_reaches_no_caster_has_no_map(self, frames_of):
         children, _mover = traced_scene(basenodes.PointLight(location=(0.0, 3.0, -14.0), intensity=0.4, attenuation=(1, 0, 1)))

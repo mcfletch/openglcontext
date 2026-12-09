@@ -531,6 +531,8 @@ class _Draw:
     shadow_only = False
     #: Whether the draw's shape is in the ray scene (``Shape.visibleToRays``).
     rays = True
+    #: Whether a ``RayProxy`` casts the draw's shadow where shadows are traced (``Shape.shadowByProxy``): the shape is then in no map of such a frame.
+    proxied = False
     #: For a run of the static store: whether its shapes are alpha-masked, which keeps them out of a depth pass.
     cutout = False
     #: Whether the draw reads its maps from the table of textures (:class:`~OpenGLContext.passes.webgpumaptable.MapTable`).
@@ -878,6 +880,8 @@ class _Static:
         self.shadow_only = False
         #: Whether the shape is in the ray scene (``Shape.visibleToRays``).
         self.rays = True
+        #: Whether a ``RayProxy`` casts the shape's shadow where shadows are traced (``Shape.shadowByProxy``): it is then in no map of such a frame.
+        self.proxied = False
         #: The geometry, where it is water: its ``waveStyle`` and ``wave_time`` move it in the vertex stage.
         self.wave: Any = None
         #: The vector that draws the shape as an octahedral impostor's card (``webgpustate.card_row``), None for a shape that is not one.
@@ -3358,7 +3362,8 @@ class WebGPUPass:
         if self._traced:
             # Surfaces trace the casters rays meet, and read maps of the rest; no layer node's draw samples a map.  The shapes the
             # static store holds are triangles where their arrays put them, which rays meet unless they say they are not in the ray scene.
-            planned.map_casters = [draw for draw in planned.loose_casters if not _rays_meet(draw)] + [draw for draw in planned.stored_casters if not draw.rays]
+            planned.map_casters = ([draw for draw in planned.loose_casters if not _rays_meet(draw) and not draw.proxied]
+                                   + [draw for draw in planned.stored_casters if not draw.rays and not draw.proxied])
             planned.map_crowd_casters = [batch for batch in planned.crowd_casters if batch.skin is not None]
         casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
         if not casting or not (planned.map_casters or planned.node_casters or planned.map_crowd_casters):
@@ -4253,6 +4258,7 @@ class WebGPUPass:
             made = _Draw(static.mesh, b'', static.resources, static.cull, webgpuscene.turned_front_face(static.front_face, turned),
                          False, 0.0, kind='mesh', mapping=static.mapping, extras=static.extras)
             made.world, made.caster, made.stored_caster, made.rays = entry.world, True, True, static.rays
+            made.proxied = static.proxied
             entry.caster = made
         return cast(_Draw, entry.caster)
 
@@ -4466,6 +4472,7 @@ class WebGPUPass:
         made.model_view = model_view
         made.shadow_only = static.shadow_only
         made.rays = static.rays
+        made.proxied = static.proxied
         made.skin = static.skin
         made.clipped = planes is not None and len(planes) > 0
         made.mirror = mirror > 0
@@ -5267,7 +5274,7 @@ class WebGPUPass:
         made.volume = self.volume_of(shape)
         made.bounded = made.volume is not None
         state = shapestate.state_of(shape)
-        made.casts, made.shadow_only, made.rays = state.casts, state.shadow_only, state.rays
+        made.casts, made.shadow_only, made.rays, made.proxied = state.casts, state.shadow_only, state.rays, state.proxied
         self._last_statics[shape] = made
         holder = webgpuwatch.StaticHolder(shape, made, _STATIC_KEY, self._changes, cache)
         shapestate.watch(holder, shape)
