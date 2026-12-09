@@ -921,7 +921,11 @@ that draws it finds nothing changed (a shadow map holding it is not drawn again 
 worked out from are refreshed on the processor when a figure is first posed and then every ``bounds_interval`` seconds (4) it is posed.
 
 On a device the crowds of one ``update`` dispatch their skeleton passes into one frame that is submitted once
-(``gpuskeleton.skeleton_batch``). ``Crowd.update(dt, mode=, members=, bounds=)`` takes the figures to pose, so that a caller that has
+(``gpuskeleton.skeleton_batch``).  On a WebGPU or Vulkan device the crowds whose rigs are laid out alike (figures of
+other builds on one skeleton) are blended, composed and written to the palette by one set of dispatches: each crowd's
+blend is put off to the end of the batch, and one skeleton holding every crowd's clips, rest pose and skins end to end
+runs them together, each figure posed from its own build's rest (``webgpuskeleton._Merged``).  The hero path of
+``oglc-showcase`` poses the figures of about seven builds a frame with one set of dispatches. ``Crowd.update(dt, mode=, members=, bounds=)`` takes the figures to pose, so that a caller that has
 chosen them pays for those and no others.
 
 Cost

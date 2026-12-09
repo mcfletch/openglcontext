@@ -466,3 +466,85 @@ class TestTheInterface:
         for name in ('describe_skins', 'describe_clips', 'blend', 'run', 'mask_words', 'release'):
             assert callable(getattr(gpuskeleton.GPUSkeleton, name))
             assert callable(getattr(webgpuskeleton.WebGPUSkeleton, name))
+
+
+class TestCrowdsOfOneLayoutPosedTogether:
+    """The crowds of figures of other builds on one rig layout are blended, composed and written to the palette by one set of dispatches in a batch."""
+
+    @staticmethod
+    def crowds(tmp_path, reaches=(2.0, 3.0), figures=3):
+        crowds, models = [], []
+        for number, reach in enumerate(reaches):
+            path = tmp_path / ('build%d.glb' % number)
+            path.write_bytes(crowd_character_glb(joints=57, vertices=256, clips=4, seed=11 + number, spine=reach, still=False))
+            document = parse_gltf(str(path))
+            crowd = Crowd()
+            for index in range(figures):
+                model = CharacterModel(load_gltf(document=document))
+                model.mixer.pose_write = 'exposed'
+                names = sorted(model.clips)
+                model.play(names[(index + number) % len(names)])
+                model.mixer.layers[0].tracks[0].time = 0.11 * index + 0.05 * number
+                crowd.add(model)
+                models.append(model)
+            crowds.append(crowd)
+        return crowds, models
+
+    def test_two_crowds_are_one_set_of_dispatches_and_each_figure_is_posed_from_its_own_rest(self, tmp_path):
+        from OpenGLContext.character import webgpuskeleton
+
+        crowds, models = self.crowds(tmp_path)
+        dispatched = []
+        real = webgpuskeleton.WebGPUSkeleton._dispatch
+
+        def counting(self, *passes, **named):
+            dispatched.append((self, [each[0] for each in passes]))
+            return real(self, *passes, **named)
+
+        with scene_context(scene_of(models), size=SIZE, api='webgpu', ibl='off') as context:
+            for _ in range(8):
+                with webgpuskeleton.dispatch_batch(context):
+                    for crowd in crowds:
+                        crowd.update(0.0, mode=context, bounds=False)
+                drawn_image(context)
+            assert all(crowd._skeleton is not None for crowd in crowds)  # noqa: SLF001 Crowd offers no public view of its compute skeleton
+            webgpuskeleton.WebGPUSkeleton._dispatch = counting
+            try:
+                with webgpuskeleton.dispatch_batch(context):
+                    for crowd in crowds:
+                        crowd.update(0.0, mode=context, bounds=False)
+            finally:
+                webgpuskeleton.WebGPUSkeleton._dispatch = real
+            assert len(dispatched) == 1 and dispatched[0][1] == ['blend', 'world', 'palette'], dispatched
+            assert all(dispatched[0][0] is not crowd._skeleton for crowd in crowds)  # noqa: SLF001 Crowd offers no public view of its compute skeleton
+            for model in models:
+                model.mixer.apply()            # the pose of each figure worked out on the processor, which the palette is held to
+            worst, checked = 0.0, 0
+            for number, crowd in enumerate(crowds):
+                found = palettes_of(context, crowd, models[3 * number:3 * number + 3])
+                worst, checked = max(worst, found[0]), checked + found[1]
+            assert checked >= 57 * 6
+            assert worst < 1e-4
+
+    def test_the_joined_tables_are_kept_while_the_skeletons_and_their_descriptions_are(self, tmp_path):
+        from OpenGLContext.character import webgpuskeleton
+
+        crowds, models = self.crowds(tmp_path)
+        with scene_context(scene_of(models), size=SIZE, api='webgpu', ibl='off') as context:
+            for _ in range(3):
+                with webgpuskeleton.dispatch_batch(context):
+                    for crowd in crowds:
+                        crowd.update(0.0, mode=context, bounds=False)
+            skeletons = [crowd._skeleton for crowd in crowds]  # noqa: SLF001 Crowd offers no public view of its compute skeleton
+            merged = next(iter(webgpuskeleton._MERGED[context.windowsystem.device].values()))  # noqa: SLF001 the batch's joined skeleton
+            uploads = []
+            real = merged.skeleton._upload
+            merged.skeleton._upload = lambda name, data: uploads.append(name) or real(name, data)
+            assert merged.holding(skeletons) and not uploads
+            assert merged.holding(skeletons[::-1]) and uploads, 'another order is another join'
+            uploads.clear()
+            assert merged.holding(skeletons[::-1]) and not uploads
+            skeletons[0]._upload('rest', skeletons[0].host['rest'])                  # described again
+            assert merged.holding(skeletons[::-1]) and uploads
+            uploads.clear()
+            assert merged.holding(skeletons[:1]) and uploads
