@@ -412,6 +412,19 @@ radius for the nearest point), which is what the node is given in ``screenCovera
 Levels that a facade kit builds from the same draws light the same windows at each level
 (:ref:`facades-levels`). The showcase's skyline is built so: 107 cells of 150 blocks, three levels.
 
+.. _lod-columns:
+
+A frame's levels in array expressions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``levelchoice.LevelChoice`` chooses the levels of all of a frame's LOD nodes together where each is a ``LOD`` or a ``ScreenCoverageLOD`` (or a
+subclass that overrides none of their choosing): ``LevelColumns`` holds each node's centre, radius, thresholds, band and number of levels as arrays, made
+again when a field that decides a level is set (``lod.level_generation()``), and a frame works out every node's distance, coverage and level in
+a few array expressions and shows a level only to the nodes whose level it changes.  A frame of 107 ``ScreenCoverageLOD`` nodes asks no node for its
+centre, radius or thresholds.  The levels are those each node chooses alone, with the hysteresis band and the finest level any of several
+viewers asks for.  A set that holds a node of another kind is chosen for node by node, as is every set while ``LevelChoice.columns`` is False and
+while nodes are being warmed.
+
 .. _lod-warm:
 
 Every level made before it is used
