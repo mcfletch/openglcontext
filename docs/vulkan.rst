@@ -173,20 +173,21 @@ to the shapes in them; the rays have neither. A device with no ray queries draws
 Foliage in rays
 ~~~~~~~~~~~~~~~
 
-A material that is alpha masked (``Appearance.alphaMode='MASK'``, glTF's ``MASK``) with a base colour map is not opaque to a ray. Where the
-material has a cutoff, the ray scene places its meshes as not opaque (``RayPlacement.masked``) with a hit record
+A material that is alpha masked (``Appearance.alphaMode='MASK'``, glTF's ``MASK``) is not opaque to a ray unless its alpha is one number over the
+whole surface and at least the cutoff. Where the material has a cutoff, the ray scene places its meshes as not opaque (``RayPlacement.masked``) with a hit record
 (``webgpurays.TESTED``), and a ray query offers each triangle it meets as a candidate. The shader (``_ray_alpha.slang``) reads the record,
-interpolates the triangle's texture coordinates at the candidate, samples the alpha of the base colour map and commits the hit where it is at least the
-cutoff. The sample is of the level the ray's footprint covers there, 0.004 radians of the distance along it, so a leaf's edge is
+interpolates the triangle's texture coordinates at the candidate, samples the alpha of the base colour map, multiplies it by the alpha of the vertex colours
+where the material has them and commits the hit where the product is at least the cutoff. The record holds the cutoff over the base colour factor's alpha
+(``webgpurays.cutoff_of``), which is the raster pass's test of factor times map times vertex alpha, so a material whose factor is under its cutoff keeps no
+pixel and casts no shadow. The sample is of the level the ray's footprint covers there, 0.004 radians of the distance along it, so a leaf's edge is
 smooth at a distance and sharp up close. The tests of every kind of ray that meets the scene are made so:
 
 * shadow rays toward the lights, in the lit pass, the shadow mask pass and the sampled shadows;
 * reflection rays, the rays of the water, and the rays of the bounce light and the reference path trace;
 * occlusion rays and the shadow rays of volumetric fog, so that light shafts come through a canopy.
 
-A shadow ray tests at most 6 candidates and any other ray 3, and the next masked triangle it meets stops it, as the depth of a thicket of leaves does. A material
-with a cutoff and no base colour map is all one alpha and is opaque to rays, as is a mesh whose map found no place in the table of 1,024
-textures (``HIT_TEXTURES``). The alpha tested is that of the base colour map; the base colour's alpha factor and the vertex colour's alpha are not.
+A shadow ray tests at most 6 candidates and any other ray 3, and the next masked triangle it meets stops it, as the depth of a thicket of leaves does. A mesh
+whose map found no place in the table of 1,024 textures (``HIT_TEXTURES``) is tested without the map's alpha.
 ``OPENGLCONTEXT_RAY_ALPHA`` names how rays meet masked meshes (``renderoptions.ray_alpha_mode``), ``thinned`` where it names none:
 
 * ``exact`` tests the picture at every candidate, for every kind of ray.
