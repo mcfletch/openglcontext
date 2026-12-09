@@ -31,7 +31,8 @@ from OpenGLContext.scenegraph import light as light_module
 __all__ = [
     'DEFAULT_CASCADES', 'DEFAULT_RESOLUTION', 'KIND_DIRECTIONAL', 'KIND_POINT', 'KIND_SPOT', 'MAX_CASCADES',
     'MAX_SHADOW_LIGHTS', 'NORMAL_OFFSET', 'SHADOWS_BYTES', 'CasterSet', 'KeptShadows', 'MapInputs', 'ShadowLayer', 'ShadowMemory', 'ShadowPlan', 'ShadowSlot',
-    'caster_records', 'entry_arrays', 'inside_frustum', 'points_of', 'light_reaches_view', 'light_token', 'lights_generation', 'pack_shadows', 'plan_shadows', 'unshadowed', 'watch_light',
+    'EMPTY', 'MapPolicy', 'box_arrays', 'boxes_in_reach', 'caster_records', 'entry_arrays', 'inside_frusta', 'inside_frustum', 'points_of', 'light_reaches_casters', 'light_reaches_view', 'light_token', 'lights_generation',
+    'map_keys', 'map_policy', 'pack_shadows', 'plan_shadows', 'snap_planes', 'unshadowed', 'watch_light',
 ]
 
 #: Lights that cast shadows in one frame, and the cascades of a directional one.
@@ -61,6 +62,9 @@ KIND_POINT = 2
 #: The faces of a cube, in the order of a cube map's layers.
 CUBE_FACES = 6
 
+#: What a map that holds no caster is kept by: every such map of a size is the same cleared depth, whatever light and view it is drawn from.
+EMPTY = ('empty',)
+
 
 @dataclass
 class ShadowLayer:
@@ -72,6 +76,8 @@ class ShadowLayer:
     projection: np.ndarray
     #: ``shadowmath.depth_bias_terms``: scale, reference and constant.
     bias: tuple[float, float, float]
+    #: Whether no caster the maps hold is in the light's frustum (decided only where :func:`plan_shadows` is given the casters' boxes): the map is cleared and holds nothing.
+    empty: bool = False
 
 
 @dataclass
@@ -273,6 +279,84 @@ class ShadowMemory:
         self._drawn.clear()
 
 
+class MapPolicy(NamedTuple):
+    """Which maps a frame draws, from what the frame traces and what its maps hold.
+
+    ``reach_only`` is true where the maps hold only what rays do not meet and every caster of theirs has a box
+    (:func:`map_policy`): a light then takes a slot only where a caster is within its reach, and a map whose frustum holds no
+    caster is cleared once and not drawn again (:data:`EMPTY`).  Where it is false every light that casts and reaches the view
+    has its maps, drawn from all the casters, as the frame without traced shadows draws them.
+    """
+
+    reach_only: bool
+
+
+def map_policy(*, traced: bool, node_casters: bool, shadows: bool = True) -> MapPolicy:
+    """The policy of a frame: ``traced`` says its shadows are traced, ``node_casters`` that layer nodes (terrain, vegetation) cast into the maps.
+
+    A traced frame's maps hold the shapes rays do not meet: posed figures, water, lines and points, and shapes not in the ray scene.  A layer
+    node's casters have no box to test a light's reach and a frustum against, so a frame that has them keeps every map of every light.
+    """
+    return MapPolicy(reach_only=bool(shadows and traced and not node_casters))
+
+
+def map_keys(plan: ShadowPlan, casters: Any, size: Any, steady: Any = None, moving: Optional[np.ndarray] = None) -> list[tuple]:
+    """What each map of ``plan`` (its layers, then its cube faces) is drawn from: two maps with one key hold one picture.
+
+    A map of the frame's ``casters`` (:class:`CasterSet`) is drawn again where the set is another object.  Where the frame's casters are
+    in two parts, the ``steady`` one (an object that stays the same while the casters in it do) and the ``moving`` boxes (``(n, 8, 3)``
+    corners: every caster that is not steady), a map that sees none of the moving boxes is drawn from the steady part alone and is not drawn again
+    for a figure that moves out of its frustum.  A map that holds nothing is :data:`EMPTY`, whatever its view.  ``size`` is the size of the frame's target.
+    """
+    every = [(faces, layer) for faces, layers in ((False, plan.layers), (True, plan.faces)) for layer in layers]
+    sees = np.zeros(len(every), dtype=bool)
+    if steady is not None and moving is not None and len(moving) and every:
+        sees = inside_frusta(moving, [layer.view for _faces, layer in every], [layer.projection for _faces, layer in every]).any(axis=1)
+    keys = []
+    for (faces, layer), moves in zip(every, sees, strict=True):
+        resolution = plan.cube_resolution if faces else plan.resolution
+        if layer.empty:
+            keys.append((EMPTY, faces, resolution))
+            continue
+        held = casters if moves or steady is None or moving is None else steady
+        keys.append((held, np.asarray(layer.view, dtype=np.float64).tobytes(), np.asarray(layer.projection, dtype=np.float64).tobytes(), size, faces, resolution))
+    return keys
+
+
+def box_arrays(boxes: Sequence[np.ndarray]) -> Optional[tuple[np.ndarray, np.ndarray]]:
+    """The :func:`caster_arrays` of casters that are given by their world boxes (each ``(n, 8, 3)`` corners): the corners as points, and the boxes; None where there are none."""
+    held = [np.asarray(each, dtype=np.float64).reshape(-1, 8, 3) for each in boxes if len(each)]
+    if not held:
+        return None
+    joined = np.concatenate(held, axis=0)
+    return joined.reshape(-1, 3), joined
+
+
+def boxes_in_reach(light: Any, position: Any, boxes: Any) -> np.ndarray:
+    """The world ``boxes`` (``(n, 8, 3)`` corners) that ``light``, at the world ``position``, can be shadowed by.
+
+    A point or spot light with an ``effectiveRange`` is shadowed by what the sphere of that radius touches: a caster farther from the light than
+    the range blocks no light that reaches a receiver, since a receiver is no farther than the range itself.  A light with no range is shadowed by all of them.
+    """
+    ranged = getattr(light, 'effectiveRange', None)
+    try:
+        radius = None if ranged is None else ranged()
+    except Exception:  # noqa: BLE001 a light that cannot say how far it reaches is kept
+        radius = None
+    corners = np.asarray(boxes, dtype=np.float64).reshape(-1, 8, 3)
+    if radius is None or not len(corners):
+        return corners
+    low, high = corners.min(axis=1), corners.max(axis=1)
+    here = np.asarray(position, dtype=np.float64)
+    gap = np.maximum(low - here, 0.0) + np.maximum(here - high, 0.0)
+    return corners[np.einsum('ij,ij->i', gap, gap) <= float(radius) * float(radius)]
+
+
+def light_reaches_casters(light: Any, position: Any, boxes: Any) -> bool:
+    """Whether any of the world ``boxes`` can shadow what ``light``, at the world ``position``, lights (:func:`boxes_in_reach`)."""
+    return bool(len(boxes_in_reach(light, position, boxes)))
+
+
 def unshadowed() -> ShadowPlan:
     """A plan with no maps."""
     return ShadowPlan()
@@ -359,12 +443,18 @@ def inside_frustum(corners: Any, view: Any, projection: Any) -> np.ndarray:
     one); the near and far planes are not tested, since a shadow map's depth range is fitted to its casters.
     A box that straddles the frustum, or is outside it with no one side that holds every corner, is kept.
     """
+    return inside_frusta(corners, [view], [projection])[0]
+
+
+def inside_frusta(corners: Any, views: Sequence[Any], projections: Sequence[Any]) -> np.ndarray:
+    """:func:`inside_frustum` for each of several maps at once: an ``(m, n)`` array, a row for each ``view`` and ``projection`` pair."""
     boxes = np.asarray(corners, dtype=np.float64).reshape(-1, 8, 3)
     homogeneous = np.concatenate([boxes, np.ones((len(boxes), 8, 1))], axis=2)
-    clip = homogeneous @ (np.asarray(view, dtype=np.float64) @ np.asarray(projection, dtype=np.float64))
+    matrices = np.asarray([np.asarray(view, dtype=np.float64) @ np.asarray(projection, dtype=np.float64)
+                           for view, projection in zip(views, projections, strict=True)]).reshape(-1, 4, 4)
+    clip = np.matmul(homogeneous[None], matrices[:, None])
     x, y, w = clip[..., 0], clip[..., 1], clip[..., 3]
-    out = (np.all(x < -w, axis=1) | np.all(x > w, axis=1) | np.all(y < -w, axis=1) | np.all(y > w, axis=1)
-           | np.all(w <= 0.0, axis=1))
+    out = ((x < -w).all(axis=2) | (x > w).all(axis=2) | (y < -w).all(axis=2) | (y > w).all(axis=2) | (w <= 0.0).all(axis=2))
     return np.asarray(~out)
 
 
@@ -448,7 +538,7 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
                  camera_view: np.ndarray, camera_projection: np.ndarray,
                  resolution: int = DEFAULT_RESOLUTION, cascades: int = 1, soft: bool = False,
                  distance: float = 0.0, view_planes: Any = None, bounded: Sequence[np.ndarray] = (),
-                 arrays: Any = _UNSET) -> ShadowPlan:
+                 arrays: Any = _UNSET, needed: Optional[np.ndarray] = None, previous: Optional[ShadowPlan] = None) -> ShadowPlan:
     """The maps of a frame: ``lamps`` are ``(node, path, matrix)`` as :func:`~webgpuscene.light_records` takes them.
 
     ``casters`` are :func:`caster_records`, and ``bounded`` the world-space boxes (``(n, 8, 3)`` corners, one array for each
@@ -462,6 +552,13 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
     perspective map, have a cube.  A spot or point light whose range does not reach into the view, the planes
     of whose frustum are ``view_planes``, is given none (:func:`light_reaches_view`), so that a light which can
     light nothing in view does not take one of the :data:`MAX_SHADOW_LIGHTS` slots.
+
+    ``needed`` are the world boxes (``(n, 8, 3)`` corners) of the casters the maps must hold, where those are fewer than everything that casts
+    (a frame whose shadows are traced: :func:`map_policy`).  A point or spot light is shadowed by the ones within its range
+    (:func:`boxes_in_reach`), and its planes are fitted to those.  A light that has none, and one none of whose maps has one in its
+    frustum, takes no slot, so that the next light that casts has it; a map of a light that has others sets :attr:`ShadowLayer.empty` where its
+    frustum holds none.  A light's planes are snapped to steps (:func:`snap_planes`) where ``needed`` is given, and kept as they were in ``previous``, the plan of the frame
+    before, while they enclose its casters.
     """
     plan = ShadowPlan(resolution=resolution, soft=soft,
                       cube_resolution=max(shadowmath.SHADOW_MIN_RESOLUTION, resolution // 2))
@@ -473,33 +570,46 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
     planes_of = view_planes if callable(view_planes) else None
     planes_held: list[Any] = []
     camera_view = np.asarray(camera_view, dtype='d')
+    before_planes = {} if previous is None else {(slot.light_index, slot.kind): (slot.near, slot.far) for slot in previous.slots if slot.far > 0.0}
     for index, (node, path, _matrix) in enumerate(lamps):
         if len(plan.slots) >= MAX_SHADOW_LIGHTS or not _casts(node):
             continue
         tmatrix = np.asarray(path.transformMatrix(), dtype='d')
         intensity = shadowmath.shadow_intensity(node)
+        before = (len(plan.slots), len(plan.layers), len(plan.faces))
+        casters, fitted = needed, occluders
         if isinstance(node, (light_module.SpotLight, light_module.PointLight)):
             if planes_of is not None and not planes_held:
                 planes_held.append(planes_of())
-            if not light_reaches_view(node, shadowmath.world_point(node.location, tmatrix),
-                                      planes_held[0] if planes_held else view_planes):
+            at = shadowmath.world_point(node.location, tmatrix)
+            if not light_reaches_view(node, at, planes_held[0] if planes_held else view_planes):
                 continue
+            if needed is not None:
+                casters = boxes_in_reach(node, at, needed)
+                if not len(casters):
+                    continue
+                fitted = casters.reshape(-1, 3)
         if isinstance(node, light_module.SpotLight):
             cutoff = float(getattr(node, 'cutOffAngle', 0.785))
             position = shadowmath.world_point(node.location, tmatrix)
             if 2.0 * cutoff * shadowmath.SPOT_FOV_MARGIN > light_module.SPOT_PERSPECTIVE_LIMIT:
-                _cube(plan, node, index, position, intensity, occluders)
-                continue
-            direction = shadowmath.world_dir(node.direction, tmatrix)
-            if direction is None:
-                continue
-            view, projection = shadowmath.fitted_spot_view_projection(
-                position, direction, cutoff, occluders)
-            slot = ShadowSlot(KIND_SPOT, index, intensity, len(plan.layers))
-            plan.layers.append(ShadowLayer(
-                len(plan.slots), 0, view, projection,
-                shadowmath.depth_bias_terms(projection, shadowmath.light_depth_bias(node), resolution)))
-            plan.slots.append(slot)
+                _cube(plan, node, index, position, intensity, fitted, needed is not None, before_planes.get((index, KIND_POINT)))
+            else:
+                direction = shadowmath.world_dir(node.direction, tmatrix)
+                if direction is None:
+                    continue
+                near = far = 0.0
+                if needed is None:
+                    view, projection = shadowmath.fitted_spot_view_projection(position, direction, cutoff, fitted)
+                else:
+                    view = shadowmath.look_at_matrix(position, direction)
+                    near, far = snap_planes(*shadowmath.near_far_from_points(view, fitted), before_planes.get((index, KIND_SPOT)))
+                    projection = shadowmath.spot_light_view_projection(position, direction, cutoff, near, far)[1]
+                slot = ShadowSlot(KIND_SPOT, index, intensity, len(plan.layers), near=near, far=far)
+                plan.layers.append(ShadowLayer(
+                    len(plan.slots), 0, view, projection,
+                    shadowmath.depth_bias_terms(projection, shadowmath.light_depth_bias(node), resolution)))
+                plan.slots.append(slot)
         elif isinstance(node, light_module.DirectionalLight):
             direction = shadowmath.world_dir(node.direction, tmatrix)
             if direction is None:
@@ -507,17 +617,53 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
             _directional(plan, node, index, direction, intensity, camera_view,
                          np.asarray(camera_projection, dtype='d'), occluders, boxes, cascades, distance)
         elif isinstance(node, light_module.PointLight):
-            _cube(plan, node, index, shadowmath.world_point(node.location, tmatrix), intensity, occluders)
+            _cube(plan, node, index, shadowmath.world_point(node.location, tmatrix), intensity, fitted, needed is not None,
+                  before_planes.get((index, KIND_POINT)))
+        if casters is not None:
+            _drop_empty(plan, before, casters)
     return plan
 
 
+def _drop_empty(plan: ShadowPlan, before: tuple[int, int, int], needed: np.ndarray) -> None:
+    """Mark the maps a light added since ``before`` (its slots, layers and faces) whose frustum holds none of the boxes ``needed``, and take the light back out where every one is."""
+    added = plan.layers[before[1]:] + plan.faces[before[2]:]
+    if added:
+        seen = inside_frusta(needed, [layer.view for layer in added], [layer.projection for layer in added]).any(axis=1)
+        for layer, sees in zip(added, seen, strict=True):
+            layer.empty = not bool(sees)
+    if added and all(layer.empty for layer in added):
+        del plan.slots[before[0]:], plan.layers[before[1]:], plan.faces[before[2]:]
+
+
+#: The steps in an octave of the sizes the planes of a traced frame's maps are snapped to.
+SNAP_STEPS = 4
+
+
+def snap_planes(near: float, far: float, held: Optional[tuple[float, float]] = None) -> tuple[float, float]:
+    """``near`` and ``far`` moved out to the next of :data:`SNAP_STEPS` steps an octave, or ``held`` where those planes enclose them and waste no more than two steps.
+
+    The depth range of a map is fitted to its casters, and a figure walking changes the nearest and the farthest distance a little in every frame,
+    which would make every map of the light that holds it another picture.  The planes a light had are kept while the casters stay between them.
+    """
+    scale = float(SNAP_STEPS)
+    snapped = (2.0 ** (math.floor(math.log2(max(near, 1e-6)) * scale) / scale),
+               2.0 ** (math.ceil(math.log2(max(far, 1e-6)) * scale) / scale))
+    if held is not None:
+        waste = 2.0 ** (2.0 / scale)
+        if held[0] <= near <= held[0] * waste and far <= held[1] <= far * waste:
+            return held
+    return snapped
+
+
 def _cube(plan: ShadowPlan, node: Any, index: int, position: np.ndarray, intensity: float,
-          occluders: np.ndarray) -> None:
-    """Give ``node``, at ``position``, a cube: the planes fitted to the casters' distances, as the GL pass fits them."""
+          occluders: np.ndarray, snap: bool = False, held: Optional[tuple[float, float]] = None) -> None:
+    """Give ``node``, at ``position``, a cube: the planes fitted to the casters' distances, as the GL pass fits them; ``snap`` moves them to :func:`snap_planes`'s steps."""
     between = occluders - position
     squared = np.einsum('ij,ij->i', between, between)
     near = max(0.05, math.sqrt(float(squared.min())) * 0.5)
     far = max(near + 0.1, math.sqrt(float(squared.max())) * 1.1)
+    if snap:
+        near, far = snap_planes(near, far, held)
     projection = shadowmath.cube_projection(near, far)
     bias = shadowmath.depth_bias_terms(projection, shadowmath.light_depth_bias(node), plan.cube_resolution)
     slot = ShadowSlot(KIND_POINT, index, intensity, plan.cubes,
