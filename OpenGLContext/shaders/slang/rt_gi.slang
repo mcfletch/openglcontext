@@ -29,7 +29,9 @@
 [[vk::binding(6, 1)]] Texture2D<float4> cache;
 [[vk::binding(7, 1)]] Texture2D<float4> links;
 [[vk::binding(8, 1)]] Texture2D<float4> light_cells;
-[[vk::binding(9, 1)]] SamplerState linear_sampler;
+// The checkerboard's traced pixels side by side (compact_trace_fragment), which expand_fragment puts in their places.
+[[vk::binding(9, 1)]] Texture2D<float4> compact;
+[[vk::binding(10, 1)]] SamplerState linear_sampler;
 
 #include "_fullscreen.slang"
 #include "_gbuffer_view.slang"
@@ -424,11 +426,18 @@ float3 path_radiance(uint2 pixel, float3 origin, float3 direction, int bounces, 
     return sum;
 }
 
-[shader("fragment")]
-float4 trace_fragment(Screen input) : SV_Target {
+// Whether the pixel of the half-size target at `texel` (counted from the top left) sends rays this frame: the pixels are traced in a
+// checkerboard that swaps each frame, which the filter fills in, and the reference traces them all.
+bool checkerboard_traces(int2 texel) {
+    return gi_view.dims.w >= 0.5 || ((uint(texel.x) + uint(texel.y) + uint(ssr.params.z)) & 1u) == 0u;
+}
+
+// The light of the pixel of the half-size target whose centre is `clip`, counted from the top left: the mean of its rays where `traced`,
+// the cache's where it is far from the eye, and none where it is neither.
+float4 trace_at(float2 clip, bool traced) {
     int2 extent = depth_size();
     int half_height = (extent.y + 1) / 2;
-    int2 pixel = int2(int(input.clip.x), half_height - 1 - int(input.clip.y)) * 2;
+    int2 pixel = int2(int(clip.x), half_height - 1 - int(clip.y)) * 2;
     float kind = g_surface.Load(int3(flip_row(pixel), 0)).b * 255.0;
     float depth = depth_at(pixel);
     // Class 5 is a mirror, which shows its reflection alone.
@@ -452,10 +461,9 @@ float4 trace_fragment(Screen input) : SV_Target {
         float4 held = cache_irradiance(world_at + world_normal * (0.3 * gi_view.params.z), world_normal);
         if (held.a > 0.5) return float4(held.rgb * gi_view.params.y, 1.0);
     }
-    // The pixels are traced in a checkerboard that swaps each frame, which the filter fills in; the reference traces them all.
-    if (gi_view.dims.w < 0.5 && ((uint(input.clip.x) + uint(input.clip.y) + uint(ssr.params.z)) & 1u) != 0u) return float4(0.0);
-    uint2 traced_pixel = uint2(input.clip.xy);
-    float2 at = float2(input.clip.x, float(half_height) - input.clip.y);
+    if (!traced) return float4(0.0);
+    uint2 traced_pixel = uint2(clip);
+    float2 at = float2(clip.x, float(half_height) - clip.y);
     float2 spread = float2(gradient_noise(at), gradient_noise(at.yx * 1.7 + 11.0));
     int rays = max(int(gi_view.params.x + 0.5), 1);
     int reference = max(int(gi_view.dims.w + 0.5), 0);
@@ -480,6 +488,29 @@ float4 trace_fragment(Screen input) : SV_Target {
     }
     float3 world_normal = normalize(mul(ray_view.eye_to_world, float4(n, 0.0)).xyz);
     return float4(gathered_light(gathered, world_normal) * gi_view.params.y, 1.0);
+}
+
+[shader("fragment")]
+float4 trace_fragment(Screen input) : SV_Target {
+    return trace_at(input.clip.xy, checkerboard_traces(int2(input.clip.xy)));
+}
+
+// The pixels the checkerboard traces this frame, those of a row of the half-size target side by side, so that every pixel of this target sends
+// its rays: a draw of the full target would leave half the lanes of each wave idle while the others trace.
+[shader("fragment")]
+float4 compact_trace_fragment(Screen input) : SV_Target {
+    int2 texel = int2(input.clip.xy);
+    int x = 2 * texel.x + int((uint(texel.y) + uint(ssr.params.z)) & 1u);
+    if (x >= (depth_size().x + 1) / 2) return float4(0.0);
+    return trace_at(float2(float(x) + 0.5, input.clip.y), true);
+}
+
+// The half-size target as trace_fragment draws it, from what compact_trace_fragment traced.
+[shader("fragment")]
+float4 expand_fragment(Screen input) : SV_Target {
+    int2 texel = int2(input.clip.xy);
+    if (checkerboard_traces(texel)) return compact.Load(int3(texel.x / 2, texel.y, 0));
+    return trace_at(input.clip.xy, false);
 }
 
 // The cache, a texel of it a draw: the probe's cell from the texel, one ray over the cosine-weighted hemisphere of the face, blended
