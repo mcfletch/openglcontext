@@ -744,3 +744,34 @@ the floor (0.21) explains but for the figure's own shadow on the ground, which t
 
 Left: the 4 slots go to the first 4 lights that cast and have a caster in reach, which are the street lamps at the far end of the road, not the lamps nearest the figures; choosing them by what they light of the
 figures in view changes the picture.  Figures in the ray scene (V-83) end the maps of the hero.  The directional fit's cascades are the camera's and move with it.
+
+
+## CPU of the showcase frame, fifth pass, 2026-12-09
+
+Branch `vk-cpu5`, from `vk-combined` 1fd63564, with `vk-combined` 074a4299 merged.  The method is the fourth pass's: stage self times of the world-advancing frame (the offscreen loop), the
+showcase's five paths at 4K from 1080p with the three ray options, and the software adapter at 640x360 (thread CPU time) for the changes whose cost is Python alone.
+
+### What the profile showed
+
+- The 58 instanced draws of the hero's motion pass had no token, so none had a `MeshPlan`: each was bound by itself (a pipeline key, a 21-field draw kind, bind groups, vertex buffers and a draw:
+  about 20 microseconds each), where every other draw of a mesh is one tuple of arguments.  `encode_motion` was 1.44 ms of the software hero's frame and is 0.5 now.
+- A draw of a mesh was a `MeshDraw` named tuple that the device converted again to a 12-tuple and a dictionary update of what it keeps alive: 3.3 microseconds a draw for 300 plain boxes of their own
+  meshes, 2.7 as rows (`encbench.py`, thread time, software adapter).
+- The motion pass wrote the instance records of each group that moved as a write of its own (61 a frame in the hero), and each skeleton dispatch wrote its three records as three writes (36 a frame):
+  163 writes a frame in the hero, each a staged copy and a command.
+- `_GroupTable` was replaced every 16 frames by a pruned copy, which made every caster set's plans and `MeshSet` again (V-50).
+- `LevelChoice.choose` asked each of the hero's 107 `ScreenCoverageLOD` nodes for its centre, radius and thresholds and called `selectAt`: 487 microseconds a frame for 107 nodes, 161 as columns.
+- Sampling profilers (a sampling thread, `cProfile`) misplaced the cost by a factor of two to ten on this machine (the sampling thread is scheduled where the interpreter releases the GIL, which
+  is in the native calls), so the stage timers and a line profile of the software adapter's frame were what the changes were chosen by.
+
+### What changed
+
+- `draw_mesh_rows` and `record_mesh_rows`: the draws of meshes of an encoded pass are rows of ten integers recorded by one native call; the plans a frame draws are registered with the native loop once and kept alive
+  once a frame.
+- The motion pass's instanced draws name their static and are recorded with plans.
+- `MotionBuffers.write_instances` joins the spans that follow one another; a skeleton's records are one write (V-54).
+- `_GroupTable.let_go` prunes in place and a caster set is made again after 16 frames undrawn (V-50).
+- `LevelColumns`: the levels of ordinary `LOD` and `ScreenCoverageLOD` nodes in array expressions; the same levels as node by node over random cameras, bands and viewers.
+- `VulkanDevice.rendering_info`: the `VkRenderingInfo` of a pass is made once for its targets (17 to 8 microseconds a pass begun and ended on the software adapter).
+- `SceneWalk` reads the geometry and `on` fields of its candidates from lists kept with the structure.
+- V-25: a thinned copy takes the share of its own material (one mesh with two masked materials kept the share noted last).  V-56: hit vertices are made ready once a frame wants records.
