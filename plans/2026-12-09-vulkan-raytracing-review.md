@@ -316,7 +316,7 @@ V-34. Skinned normals. Likely bug for non-uniform scale.
 - Effort: 2 hours.
 
 V-35. Instance custom index. Quality. Cheap and exact.
-- Resolution: open
+- Resolution: fixed b74e6f76 (branch vk-review-fixes) for the custom index; RayTracer on VulkanRayScene is not done
 - Evidence: `acceleration.py:129` `instance_records` does not mask the custom index to 24 bits; above 16.7M it overflows into the mask byte. `raytracing.py:210-236` (`RayTracer.set_scene`) makes a new top level and records buffer on every change with no budget, beside `VulkanRayScene`.
 - Fix: validate the index; build `RayTracer` on `VulkanRayScene`.
 - Effort: 2 hours for the check.
