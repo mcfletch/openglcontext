@@ -881,7 +881,7 @@ timestamp queries.
      - 8.5
      - 0.54
 
-The inject pass runs one thread for each cell (901,120 at the default grid) and the apply pass one thread for each pixel of
+The inject pass runs one thread for each cell (901,120 at the default grid), the slices of a block of 8 by 8 columns in turn, and the apply pass one thread for each pixel of
 the rendered frame, so the grid's cells and the frame's size are what the cost follows.
 
 In a petrol station street at dusk with 436 lights, 16 of which scatter, at 3840 by 2160 from 1080p, the fog's passes take 0.70 ms with neither aerial perspective nor halo lights.
