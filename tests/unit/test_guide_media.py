@@ -230,7 +230,7 @@ def test_the_frame_has_the_fog_target_and_two_compute_passes_before_its_apply_pa
     found = _seen()
     assert 'fog.corrected' in found.targets
     computes = [number for number, each in enumerate(found.passes) if each == 'compute webgpufog.apply']
-    applies = [number for number, each in enumerate(found.passes) if each == 'render targets.begin_pass rgba16float']
+    applies = [number for number, each in enumerate(found.passes) if each == 'render webgpuscreenpass.run rgba16float']
     assert len(computes) == 2
     assert applies and applies[-1] > computes[-1]
 
