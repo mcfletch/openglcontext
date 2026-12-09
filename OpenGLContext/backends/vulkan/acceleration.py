@@ -54,7 +54,8 @@ class Structure:
         sizes = vk.vkGetAccelerationStructureBuildSizesKHR(
             handle, vk.VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, info, [count])
         self.device = device
-        self.inputs = tuple(inputs)
+        #: What the build reads, which the structure keeps while it can be built again: its instances and the bottom levels they name.
+        self.inputs: tuple[Any, ...] = tuple(inputs)
         self.storage = device.create_buffer(
             BufferUsage.STORAGE, sizes.accelerationStructureSize, device_address=True,
             extra_usage=vk.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, clear=False)
@@ -62,8 +63,8 @@ class Structure:
             buffer=self.storage.handle, size=sizes.accelerationStructureSize, type=kind))
         device.own(self, lambda: vk.vkDestroyAccelerationStructureKHR(handle, structure))
         self.handle = structure
-        #: The structure's own scratch memory, which each build of it uses in turn.
-        self.scratch = device.create_buffer(
+        #: The structure's own scratch memory, which each build of it uses in turn; None once a structure built once has been built.
+        self.scratch: Any = device.create_buffer(
             BufferUsage.STORAGE, sizes.buildScratchSize + alignment, device_address=True, clear=False)
         info.dstAccelerationStructure = structure
         info.scratchData = vk.VkDeviceOrHostAddressKHR(deviceAddress=_aligned(self.scratch.address, alignment))
@@ -75,6 +76,9 @@ class Structure:
             self.hold()
         if build:
             self.rebuild(count)
+            if kind == vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR:
+                # A bottom level is built once.  The device holds its scratch and vertices until that build has run, and nothing reads them after.
+                self.scratch, self.inputs = None, ()
 
     def hold(self, below: Sequence[Any] = ()) -> None:
         """Tell the device's audit that the structure is made of its buffers and the bottom levels ``below`` that its instances name."""

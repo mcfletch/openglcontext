@@ -2,8 +2,10 @@
 
 Runs on lavapipe or a GPU, as ``test_vulkan_device.py`` does.
 """
+import gc
 import json
 import shutil
+import weakref
 
 import numpy as np
 import pytest
@@ -284,6 +286,26 @@ class TestAccelerationStructureInputs:
         top = acceleration.TopLevel(device, 64)
         transform = np.eye(4, dtype=np.float32)
         return below, top, transform
+
+    def test_a_bottom_level_keeps_neither_its_scratch_nor_its_vertices_once_they_are_built_from(self, device, monkeypatch):
+        made = []
+        create = device.create_buffer
+
+        def noting(*arguments, **keywords):
+            buffer = create(*arguments, **keywords)
+            made.append(weakref.ref(buffer))
+            return buffer
+
+        monkeypatch.setattr(device, 'create_buffer', noting)
+        positions = np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0)], np.float32)
+        below = acceleration.bottom_level(device, positions, np.array([(0, 1, 2)], np.uint32))[0]
+        assert len(made) == 4
+        assert below.scratch is None and below.inputs == ()
+        device.timeline.wait_all()
+        gc.collect()
+        # The structure's own storage is the one buffer left.
+        assert sorted(each() is not None for each in made) == [False, False, False, True]
+        assert not device.audit.violations
 
     def test_the_instance_buffer_is_in_use_by_the_submission_its_build_is_in(self, device):
         below, top, transform = self.structures(device)
