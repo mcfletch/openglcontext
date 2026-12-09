@@ -90,7 +90,7 @@ V-04. Texture formats. Correctness bug, confirmed by the validation layer. Cheap
 - Effort: 2 hours.
 
 V-05. Native recorder, threading. Correctness bug (deadlock), by reading; the code shape is certain, the trigger needs a second thread.
-- Resolution: open
+- Resolution: fixed 326f08e9 (branch vk-review-fixes); needs a rebuilt opengl_render_core
 - Evidence: `native/render_core/src/record.rs:316` takes `plans().lock()` and holds the guard across `py.allow_threads` (`:328`). When the closure returns, the thread waits for the GIL while holding the mutex. `release_plans` (`:272-273`) locks the same mutex while holding the GIL, and it runs from `weakref.finalize(plan, _release_plan, ...)` (`device.py:1597`), which runs on whichever thread drops the plan (a tile loader, a collection on a worker).
 - Why: the process hangs with no error.
 - Fix: copy the plan entries the set uses (pipeline, layout, set, buffers, counts) into a local `Vec` under the lock, drop the guard, then `allow_threads`. Alternatively, make `release_plans` push to a lock-free queue drained by the recorder, as `SkinPalette` does.
