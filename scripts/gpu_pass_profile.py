@@ -276,7 +276,11 @@ def install_calls() -> None:
 
 
 def install_clock(output: str) -> None:
-    """Start measuring after the settle time, and write the report after the measuring time."""
+    """Start measuring after the settle time, and write the report after the measuring time.
+
+    A camera path loops, and a frame's cost follows where the camera is on it, so the times are counted from the moment the path starts
+    where there is one: two runs measure the same stretch of the path whatever time the scene took to build.
+    """
     started: list[float] = []
     drawn: list[float] = []
     original = Context.OnDraw
@@ -284,9 +288,10 @@ def install_clock(output: str) -> None:
     def on_draw(self: Any, *args: Any, **named: Any) -> Any:
         result = original(self, *args, **named)
         now = time.perf_counter()
-        if not started:
+        path_started = getattr(self, 'started', None)
+        if not started and (path_started is not None or not hasattr(self, 'started')):
             started.append(now)
-        if result and now - started[0] > SETTLE:
+        if result and started and now - started[0] > SETTLE:
             PROFILE.measuring = True
             drawn.append(now)
             if now - drawn[0] > SECONDS:
