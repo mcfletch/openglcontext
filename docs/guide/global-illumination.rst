@@ -5,11 +5,9 @@ Global illumination
 
 .. rst-class:: introduction
 
-Indirect diffuse light is the light a surface receives after it has bounced off other surfaces. The engine has three ways to supply it
-in a frame. The first is the flat ambient light of the environment. The second is a screen-space gather from the frame before. The third
-traces rays into the ray scene and reads an irradiance cache. This chapter derives what all three estimate and follows the data through each
-pass. It gives the measured costs and compares the routes with baked light and with the techniques the engine does not use. The terms used here (ray scene, irradiance cache) are in
-the :ref:`glossary <guide-glossary>`.
+Indirect diffuse light is the light a surface receives after it has bounced off other surfaces. The engine supplies it in one of three ways:
+the flat ambient light of the environment, a screen-space gather from the frame before, or rays traced into the ray scene that read an irradiance cache.
+The :ref:`glossary <guide-glossary>` defines ray scene and irradiance cache.
 
 .. contents::
    :local:
@@ -206,7 +204,7 @@ an irradiance cube map, and the lit pass samples it by the normal (``docs/pbr.rs
 later passes can subtract it. ``env_irradiance`` in ``_environment.slang`` picks
 between the irradiance cube map, the analytic sky and a flat colour (``ibl='off'``), and adds the zones' captures.
 
-The route is exact for a point that sees the whole sky and nothing else. A point under a roof sees less sky and some roof, and the ambient
+The route is exact for a point that has the whole sky above it and nothing else. A point under a roof has less sky above it and some roof, and the ambient
 term gives it the same light as the open point. The ambient occlusion pass (:ref:`ambient-occlusion`) scales the term by how much of the
 hemisphere is open, which darkens corners and takes no colour from the neighbours.
 
@@ -218,7 +216,7 @@ Read the term with ``debugView='ambient-diffuse'`` (``OPENGLCONTEXT_DEBUG_VIEW``
 Route 2: screen-space bounce light
 ----------------------------------
 
-``screenSpaceGI`` lets a surface take diffuse light from the coloured surfaces it sees on the screen (:ref:`screen-space-gi`). It reads the
+``screenSpaceGI`` lets a surface take diffuse light from the coloured surfaces that are on the screen (:ref:`screen-space-gi`). It reads the
 G-buffer and the colour of the frame before, so it needs no ray scene.
 
 How it works
@@ -226,7 +224,7 @@ How it works
 
 ``ssgi_trace.slang`` runs at half the frame's size. For each pixel it picks two slices through the pixel in screen space, rotated by a noise value that changes with the frame. It walks 5 steps
 along each side of each slice, as the ambient occlusion pass does. A sample above
-the horizon found so far on that side is a surface the pixel sees. The sample lends the colour it had a frame ago, found by reprojecting its
+the horizon found so far on that side is a surface in the pixel's view. The sample lends the colour it had a frame ago, found by reprojecting its
 position into the previous frame's colour.
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/ssgi_trace.slang
@@ -263,7 +261,7 @@ estimates around the pixel plus a slack.
    :caption: OpenGLContext/shaders/slang/ssgi_apply.slang, the correction
 
 The first excerpt shows a pixel no lit draw wrote (surface class 0), which keeps its colour. In the second, ``colour - coverage * ambient``
-removes the covered share of the environment's light, and ``diffuse_colour * found.rgb`` adds the light of what the pixel sees. The second
+removes the covered share of the environment's light, and ``diffuse_colour * found.rgb`` adds the light of what is in the pixel's view. The second
 target, :math:`(1 - \text{coverage}) \cdot \text{ambient}`, is what ambient occlusion goes on to scale.
 
 The Python is ``OpenGLContext/passes/webgpugi.py`` (``WebGPUGI.apply``) for Vulkan and WebGPU and ``OpenGLContext/passes/screenspacegi.py``
@@ -543,9 +541,9 @@ and nothing otherwise (table below).
    by side. The atlas is 192 texels wide for 32 probes of 6 faces. A face that looks at sunlit ground holds a bright texel.
 
 .. figure:: ../images/frame/ray-gi.cache-links.jpg
-   :alt: White where a probe's face sees the next probe, black where a surface lies between them
+   :alt: White where a probe's face has a clear line to the next probe, black where a surface lies between them
 
-   ``ray-gi.cache-links``: whether each face of each probe sees the probe next to it. Black texels are cut by a wall, a pier or the ground.
+   ``ray-gi.cache-links``: whether each face of each probe has a clear line to the probe next to it. Black texels are cut by a wall, a pier or the ground.
 
 .. figure:: ../images/frame/ray-gi.cache-lights.jpg
    :alt: The indices of the lights each cell counts, drawn as colours

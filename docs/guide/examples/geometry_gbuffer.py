@@ -1,4 +1,4 @@
-"""A tiny scene drawn on a Vulkan context, and what the frame left in its depth, G-buffer normal and motion targets.
+"""Draws a tiny scene on a Vulkan context and prints what the last frame left in its depth, G-buffer normal and motion targets.
 
 The scene is a sphere and a small box in front of a wall, seen from the front.  The box slides sideways a little each frame, so the motion pass
 draws it and nothing else.  ``draw`` returns what ``OpenGLContext.passes.webgpudebug`` reads back: the passes of the last frame, the normals

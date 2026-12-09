@@ -1,4 +1,4 @@
-"""A polished floor with a bright box standing on it, drawn by a Vulkan context with screen-space reflections or ambient occlusion on.
+"""Draws a polished floor with a bright box standing on it on a Vulkan context, with screen-space reflections or ambient occlusion on.
 
 The script draws a few frames and reads back the passes' own targets (``reflections.corrected``, ``reflections.traced``,
 ``occlusion.occlusion``, ``occlusion.corrected``) through :mod:`OpenGLContext.passes.webgpudebug`.  The options are those of the

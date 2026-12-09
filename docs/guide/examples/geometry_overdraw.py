@@ -1,4 +1,4 @@
-"""Shaded fragments with and without a depth prepass, on a toy scene of overlapping rectangles.
+"""Counts the fragments shaded with and without a depth prepass on a toy scene of overlapping rectangles.
 
 Each rectangle is an opaque surface at one depth.  A fragment is shaded when the hardware runs the (expensive) fragment stage for it.  Four
 cases are counted on a pixel grid:

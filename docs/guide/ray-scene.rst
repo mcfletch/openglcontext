@@ -6,11 +6,9 @@ The ray scene
 .. rst-class:: introduction
 
 Every traced pass of a frame asks one question: what does this ray meet first, or does it meet anything before it ends? Shadow rays, reflection rays,
-occlusion rays, bounce rays, water rays and the rays of fog light shafts all put it to the same structure, the frame's ray scene. This chapter covers
-that structure: the acceleration structure the device builds, what the pass places in it each frame and what it leaves out, the stand-ins that keep it
-still while the camera moves, the alpha test that lets a ray pass through the holes of a leaf, how a ray's hit is shaded, and what the scene costs.
-The passes that trace it are in :doc:`lighting <lighting>`, :doc:`reflections <reflections>` and :doc:`global-illumination <global-illumination>`.
-Terms such as ray scene, RayProxy, thinned copies and kept walk are defined in the :ref:`glossary <guide-glossary>`.
+occlusion rays, bounce rays, water rays and the rays of fog light shafts all put it to the same structure, the frame's ray scene. The device builds it as an
+acceleration structure from the shapes the frame places in it. The passes that trace it are in :doc:`lighting <lighting>`, :doc:`reflections <reflections>` and
+:doc:`global-illumination <global-illumination>`. The :ref:`glossary <guide-glossary>` defines ray scene, RayProxy, thinned copies and kept walk.
 
 .. figure:: ../images/frame/hero.jpg
    :alt: The finished frame of the showcase hero view.

@@ -1,4 +1,4 @@
-"""A bounding volume hierarchy in NumPy: what an acceleration structure is, built by median split and queried by closest hit and any hit.
+"""A bounding volume hierarchy in NumPy, built by median split and queried for the closest hit and for any hit.
 
 The structure is a binary tree whose nodes hold an axis-aligned box.  A leaf names a few primitives (here triangles) and an inner node
 names two children whose boxes lie inside its own.  A ray that misses a box cannot meet anything below it, so a query visits the boxes the

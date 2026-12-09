@@ -1,4 +1,4 @@
-"""The figures of the rendering guide: the intermediate targets of a Vulkan frame, and with-and-without sheets.
+"""Makes the figures of the rendering guide: a picture of each intermediate target of a Vulkan frame, and with-and-without sheets.
 
     python scripts/frame_figures.py docs/images/frame [--only JOB ...] [--size 1280x720] [--detail 0.5] [--software]
 

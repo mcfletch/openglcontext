@@ -1,4 +1,4 @@
-"""Why a frame is drawn with a sub-pixel jitter: an edge sampled at one point a pixel and at a Halton(2, 3) cycle of points.
+"""An edge sampled at one point a pixel and at a Halton(2, 3) cycle of points, which shows why a frame is drawn with a sub-pixel jitter.
 
 The scene is a straight edge across a 16 by 16 picture, slanted so that it crosses each row at another fraction of a pixel.  A frame is one
 sample a pixel, at the pixel's centre moved by the frame's offset, and a sample is 1 inside the edge and 0 outside.  The offsets are the

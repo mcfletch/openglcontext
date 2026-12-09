@@ -1,4 +1,4 @@
-"""A Monte Carlo estimate of the diffuse bounce light a floor point receives from a lit wall, against the analytic form factor.
+"""A Monte Carlo estimate of the diffuse bounce light a floor point receives from a lit wall, compared with the analytic form factor.
 
 The floor point sits at the origin with its normal along +z. A wall of constant outgoing radiance stands in the plane ``x = distance``,
 ``width`` metres across (centred on y = 0) and ``height`` metres up from the floor. Directions are drawn over the cosine-weighted

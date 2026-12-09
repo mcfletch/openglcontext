@@ -1,4 +1,4 @@
-"""Linear blend skinning with the engine's matrices: the joint palette and the weighted sum of the vertex stage, against a loop over vertices.
+"""Linear blend skinning with the engine's matrices. The joint palette and the weighted sum of the vertex stage are computed in NumPy and checked against a loop over vertices.
 
 ``shaders/slang/skeleton_world.slang`` composes the world matrix of each joint, ``skeleton_palette.slang`` turns the world matrices into the joint
 palette, and ``skin_of`` and ``pose_of`` of ``shaders/slang/_lit_vertex.slang`` blend four palette matrices for each vertex.  This module does the

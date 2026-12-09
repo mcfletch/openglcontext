@@ -5,11 +5,9 @@ Geometry and visibility
 
 .. rst-class:: introduction
 
-This chapter follows the geometry of a frame from the scene to the pixels that show it. The pass first turns the scenegraph into a list
-of draws. It then writes the depth of the opaque surfaces, shades each visible pixel once while it writes the G-buffer, and records the
-motion of the shapes that moved. Each section states the problem, shows the engine's data and source, gives the reasons and the
-measurements, and compares the design with the alternatives. Terms such as static store, mesh plan and cell are defined in the
-:ref:`glossary <guide-glossary>`.
+The scene reaches the screen in four steps. The pass turns the scenegraph into a list of draws, writes the depth of the opaque surfaces,
+shades each visible pixel once while it writes the G-buffer, and records the motion of the shapes that moved. The
+:ref:`glossary <guide-glossary>` defines static store, mesh plan and cell.
 
 The sections follow the order of a frame in ``WebGPUPass.draw_frame``:
 
@@ -511,7 +509,7 @@ The lit pass and the G-buffer
 The problem
 ~~~~~~~~~~~
 
-The screen-space passes (ambient occlusion, reflections, bounce light) and the traced ones need to know, for every pixel, what surface it
+The screen-space passes (ambient occlusion, reflections, bounce light) and the traced ones need, for every pixel, the surface it
 shows: the normal, the roughness, how metallic it is, what base colour it has, and how much ambient light it already holds. A buffer that
 holds this per pixel is a G-buffer, named for the geometry buffer of deferred shading. Deering and colleagues (1988) described hardware
 that rasterised triangles first and shaded them afterward; see the references.

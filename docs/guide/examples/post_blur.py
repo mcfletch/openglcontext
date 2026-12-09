@@ -1,4 +1,4 @@
-"""The bloom's blur in NumPy: the nine tap blur applied five times is one wide kernel, which a pass reads in 11 linearly filtered rows.
+"""The bloom's blur in NumPy. The nine tap blur applied five times is one wide kernel, which a pass reads in 11 linearly filtered rows.
 
 ``passes/bloomkernel.py`` holds the weights of the nine tap blur (``WEIGHTS``), the kernel of ``n`` applications (``kernel``) and the
 reads of one pass that stands for them (``taps``).  This script applies the blur itself, with no help from the module, and checks the module

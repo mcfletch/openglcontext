@@ -1,4 +1,4 @@
-"""The directions a rough surface sends a reflection ray in: GGX visible-normal sampling, checked against the lobe it samples.
+"""GGX visible-normal sampling of the directions a rough surface sends a reflection ray in, checked against the lobe it samples.
 
 ``sample_visible_normal`` is ``sample_visible_normal`` of ``OpenGLContext/shaders/slang/_visible_normal.slang`` over NumPy arrays (Heitz 2018).
 A ray is the view direction mirrored about a sampled normal.  :func:`histogram_error` compares a histogram of the sampled normals with the

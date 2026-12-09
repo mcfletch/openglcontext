@@ -6,10 +6,8 @@ Lighting and shadows
 .. rst-class:: introduction
 
 The lit pass shades each visible pixel once. For each light that reaches the pixel it evaluates a microfacet BRDF, multiplies
-by the light's attenuation and by a visibility from a shadow map or a traced ray, and adds the environment. This chapter follows that
-sum: the equation it estimates, the lights and their records, the tile lists that say which lights reach a pixel, the selection that limits
-how many are shaded, the shadows, and the environment probe. Each section ends with the alternatives and with what the engine
-does not have. Terms such as tile lists and light select are defined in the :ref:`glossary <guide-glossary>`.
+by the light's attenuation and by a visibility from a shadow map or a traced ray, and adds the environment. The
+:ref:`glossary <guide-glossary>` defines tile lists and light select.
 
 .. figure:: ../images/frame/hero.jpg
    :alt: The finished frame of the showcase hero view.
@@ -291,7 +289,7 @@ The tile lists therefore do not decide the cost of a pixel. The selection of the
 Why tiles and not something else
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Tiled forward shading divides the screen into tiles and lists the lights of each. Clustered shading (Olsson et al., 2012) also divides the depth range, so a tile that sees a near wall and a far
+Tiled forward shading divides the screen into tiles and lists the lights of each. Clustered shading (Olsson et al., 2012) also divides the depth range, so a tile that covers a near wall and a far
 street has separate lists for each. The engine has the first and not the second. The lists have a rectangle and no depth range, so a light behind a wall is in the list of the tiles the wall covers.
 ``plans/VULKAN-GPU-TIME.md`` estimates that binning by the depth range of a tile as well would shorten the lists to about a third, for the passes that walk a whole list (blended surfaces,
 water and rain). The lit pass does not walk a whole list, because the selection limits it.
@@ -322,7 +320,7 @@ for the block. The lit pass and the sampled shadow pass read the record.
 The estimator and why the weights are 1/p
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Let the rest be :math:`N` lights with contributions :math:`c_i` to the pixel, and let the pixel want their sum :math:`S = \sum_i c_i`. A pass that picks one light :math:`k` at random with chance :math:`p_k`
+Let the rest be :math:`N` lights with contributions :math:`c_i` to the pixel, and let the pixel need their sum :math:`S = \sum_i c_i`. A pass that picks one light :math:`k` at random with chance :math:`p_k`
 and returns :math:`c_k / p_k` has the expected value
 
 .. math::
@@ -331,7 +329,7 @@ and returns :math:`c_k / p_k` has the expected value
 
 for any :math:`p` with :math:`p_i > 0` wherever :math:`c_i \neq 0`. The estimate is unbiased because a light that is picked rarely counts for more when it is picked. With :math:`K` independent picks the
 estimate is the mean of :math:`K` of them, and its variance is :math:`\frac{1}{K}\left(\sum_i c_i^2/p_i - S^2\right)`. That is smallest when :math:`p_i` is proportional to :math:`c_i`.
-The engine does not know :math:`c_i` before it shades the light, so it chooses with :math:`p_i = w_i / W`, where :math:`w_i` is a weight that follows :math:`c_i`
+The engine has no :math:`c_i` before it shades the light, so it chooses with :math:`p_i = w_i / W`, where :math:`w_i` is a weight that follows :math:`c_i`
 (the brightness the light gives a rough surface at the block's corner pixel, with no material) and :math:`W = \sum w_i` over the rest. The share the shader gives a pick is
 :math:`1/(K p_i) = W / (K w_i)`.
 
@@ -479,8 +477,8 @@ vegetation layers. The lit pass takes the darker of the two. A scene with none o
 Traced shadows: the shadow mask
 -------------------------------
 
-Why the pass exists: a surface that traces its own rays inside the lit shader holds the ray query's registers beside the material's, and a pixel drawn over many times traces many times. The prepass
-fixes the second, and the shadow mask fixes both. After the depth prepass, one fragment pass traces a ray from every visible pixel to each of the lights that have a ray of their own and writes the result to a texture the lit pass reads.
+A lit shader that traces its own rays holds the ray query's registers beside the material's, and a pixel drawn over many times traces many times. The prepass
+removes the repeats and the shadow mask removes the registers. After the depth prepass, one fragment pass traces a ray from every visible pixel to each of the lights that have a ray of their own and writes the result to a texture the lit pass reads.
 
 ``ShadowMask.run`` (``passes/webgpurayshadows.py``) records ``rt_shadow_mask.slang`` over the prepass's depth. The texture is ``RGBA8_UNORM`` at the size of the view's targets.
 A channel holds the share of one light that reaches the pixel, 0 or 1 for a hard shadow. The channels are the first four lights with a bit in ``casting``, in order of their index.
@@ -505,7 +503,7 @@ The ray itself is ``ray_to_light``:
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/_ray_shadow.slang, ray_to_light
 
-A shadow ray needs to know whether anything is in the way, not what. ``RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH`` ends the traversal at the first hit. The instance mask ``1u`` selects the shapes that cast. A surface that
+A shadow ray needs whether anything is in the way, and not what. ``RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH`` ends the traversal at the first hit. The instance mask ``1u`` selects the shapes that cast. A surface that
 faces away from the light is in its own shadow, so the ray is not traced unless the surface is translucent. A directional light's ray is ``REACH`` = 10,000 world units long. A point light's ray stops
 ``SOURCE_CLEARANCE`` = 1.75 source radii short of the light, so that a glowing shape does not shadow its own light. A directional light has no angular size here, so its shadow has a hard edge.
 

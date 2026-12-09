@@ -8,9 +8,6 @@ Temporal anti-aliasing and upscaling
 A frame is a grid of point samples, so every edge is a staircase. The resolve at the end of the frame draws each frame with its projection moved by a
 fraction of a pixel and blends it into the frames before it. The staircase converges on the coverage each pixel has. With ``temporalAA='taau'`` the
 same resolve also builds a larger picture: the scene is drawn at 0.5 to 1.0 of the window's width and height and the history is the window's size.
-This chapter gives the sampling argument, the jitter sequence, the reprojection of the history, the resolve and its rejection rules, the upscaling
-and the dynamic render scale, how long a still camera takes to converge, what the resolve hides in the ray passes, and the alternatives.
-Terms such as static store and crowds are defined in the :ref:`glossary <guide-glossary>`.
 
 .. figure:: ../images/frame/hero.jpg
    :alt: The finished frame of the showcase hero view.
@@ -46,7 +43,7 @@ Multisampling (MSAA) takes :math:`N` coverage points a pixel in one frame and sh
 A temporal resolve takes one point a frame and a different point each frame, so :math:`N` frames give :math:`N` points. The cost of a frame stays that of one sample a pixel.
 
 For an edge that crosses a pixel, :math:`f` is 0 or 1 and :math:`c` is the share of the pixel on the lit side. With one sample at the centre the
-picture knows the edge's position to the nearest pixel. For an edge at a uniformly distributed sub-pixel position the mean error is 0.25 pixel. With
+picture holds the edge's position to the nearest pixel. For an edge at a uniformly distributed sub-pixel position the mean error is 0.25 pixel. With
 :math:`N` random points the standard deviation of :math:`c` falls as :math:`1/\sqrt{N}`. With points spread evenly over the pixel it falls faster, because each new point lands where the earlier ones are
 not.
 
@@ -596,7 +593,7 @@ A still camera makes the history converge: each frame adds one more offset, and 
    :lineno-match:
    :caption: OpenGLContext/passes/temporalaa.py, TemporalPlan.frames_to_converge
 
-``_still`` counts the frames since the last reset or move. At ``renderScale`` 0.5 (``accumulation`` 32) a still camera wants 31 frames after its first, then 30, down to 0 after the 32nd. At full size ``taa`` takes 15 more.
+``_still`` counts the frames since the last reset or move. At ``renderScale`` 0.5 (``accumulation`` 32) a still camera needs 31 more frames after its first, then 30, down to 0 after the 32nd. At full size ``taa`` takes 15 more.
 A move (``moved`` of ``begin_frame``, found by comparing the camera's matrix with the frame before's) restarts the count but keeps the history, so a picture that has begun to move is still blended.
 ``tests/unit/test_guide_temporal.py`` holds both counts.
 
@@ -623,7 +620,7 @@ The first frames are averaged evenly and then a new frame weighs ``NEW_FRAME`` (
 
 so the first 12 frames are a plain mean (ages 0 to 11) and later ones weigh 0.08. ``SETTLE`` (24) is the number of frames a still view asks for: ``converging`` is ``SETTLE`` minus the frames
 since the camera or the scene changed. The two accumulations are in series. The ray filter smooths its samples in screen space, and the resolve then blends the resulting colour with 16 or 32
-frames of history. After the camera stops, the resolve wants 31 more frames at ``renderScale`` 0.5 and 15 at full size, and the filter wants 24. At half scale the resolve is the last to settle.
+frames of history. After the camera stops, the resolve needs 31 more frames at ``renderScale`` 0.5 and 15 at full size, and the filter needs 24. At half scale the resolve is the last to settle.
 At full size with traced occlusion or bounce light the filter is.
 
 .. _guide-temporal-hides:
@@ -746,7 +743,7 @@ XeSS asks for colour, motion vectors, jitter and an exposure, with depth where i
 DLSS is NVIDIA's neural upscaler, with depth, motion vectors and jitter as inputs (NVIDIA's DLSS SDK).
 
 The engine produces the colour at the internal size, ``scene-depth``, a Halton jitter, and a motion texture that is exact for the shapes the motion pass draws and camera-only for the rest.
-It has no reactive mask. The overlay is drawn after the resolve at the window's size, which suits an upscaler that wants the interface left out of its input.
+It has no reactive mask. The overlay is drawn after the resolve at the window's size, which suits an upscaler whose input should not hold the interface.
 A vendor upscaler puts a library on the engine's critical path. In return it brings a network or a tuned kernel that handles disocclusion and thin features better than a colour box.
 Neural supersampling research (Xiao et al., 2020) takes 4 by 4 upsampling from the same inputs as TAA.
 

@@ -1,4 +1,4 @@
-"""A wall seen through volumetric fog, read back from the ``fog.corrected`` target and compared with the transfer equation.
+"""Draws a wall behind volumetric fog, reads ``fog.corrected`` back and compares it with the transfer equation.
 
 The scene is a wall across the view, ``distance`` metres from the eye, in a ``Fog`` of constant extinction (``volumetricFog=True``).  Two walls
 are drawn.  One gives its own light of 1 and reflects none, so what reaches the eye is the wall's light times the transmittance

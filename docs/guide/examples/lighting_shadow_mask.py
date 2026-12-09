@@ -1,4 +1,4 @@
-"""Traced shadows of one directional light on a plate over a floor, read back from the ``shadow-mask`` target.
+"""Traces the shadow of one directional light on a plate over a floor and reads it back from the ``shadow-mask`` target.
 
 The camera looks straight down.  A square plate hangs 2 m over a floor and the sun shines along (-1, -1, 0), so the plate's
 shadow falls on the floor to the left of the plate in the picture.  The frame is drawn with ``rayTracedShadows`` on a Vulkan

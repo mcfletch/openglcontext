@@ -1,4 +1,4 @@
-"""Weighted blended transparency in NumPy, against the sorted blend, with the engine's weight function.
+"""Weighted blended transparency in NumPy with the engine's weight function, compared with the sorted blend.
 
 A pixel is covered by a few transparent layers over an opaque background.  The sorted result lays the layers over the background from the
 farthest to the nearest with the ``over`` operator.  The engine draws the layers in any order into two targets and composites once

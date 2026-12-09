@@ -1,4 +1,4 @@
-"""The frustum cull of ``shaders/slang/vegetation_cull.slang`` as NumPy: one test for each instance, a compacted list of the survivors and the count.
+"""The frustum cull of ``shaders/slang/vegetation_cull.slang`` in NumPy. Each instance is tested once, and the survivors are compacted into a list with a count.
 
 A staged set is rows of six floats: ``x, y, z, yaw, scale, shade``.  The compute pass gives each row a thread.  The thread boxes the instance
 (``reach`` sideways of its base point, ``rise`` above it and ``drop`` below it, each times the scale), rejects it if the box is outside the layer's disc

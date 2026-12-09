@@ -1,8 +1,8 @@
-"""A tiny scene drawn at half size and resolved to the window's size on a Vulkan context, and the sizes of what the frame left.
+"""Draws a tiny scene at half size on a Vulkan context, resolves it to the window's size and prints the sizes of what the frame left.
 
 The scene is a sphere and a box on a wall, lit by one directional light.  With ``temporalAA='taau'`` and ``renderScale=0.5`` the colour
 and depth passes draw at half the window's width and height, into the target the debug target ``scene`` reads, and the resolve writes the
-window's size, which is the target ``temporal.history``.  ``draw`` draws until the context wants no more frames
+window's size, which is the target ``temporal.history``.  ``draw`` draws until the context needs no more frames
 (``Context.framesToConverge``), which is the number of frames the history takes to fill, and returns the sizes, the count of wanted
 frames after each frame, and the picture.
 
@@ -62,7 +62,7 @@ def scene() -> list[Any]:
 
 
 def draw(size: tuple[int, int] = (64, 64), software: bool = True, scale: float = 0.5, limit: int = 80) -> Capture:
-    """Draw :func:`scene` at ``size`` with ``temporalAA='taau'`` and ``renderScale=scale`` until the context wants no more frames.
+    """Draw :func:`scene` at ``size`` with ``temporalAA='taau'`` and ``renderScale=scale`` until the context needs no more frames.
 
     Raises :class:`AssertionError` where ``limit`` frames did not settle it.  ``software`` asks for the CPU rasteriser.
     """

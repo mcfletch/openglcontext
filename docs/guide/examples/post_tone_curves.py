@@ -1,4 +1,4 @@
-"""The tone curves of ``passes/tonemapping.py`` as numbers: what each does to black, to a ramp of light and to a range of highlights.
+"""The tone curves of ``passes/tonemapping.py`` as numbers. Each curve is applied to black, to a ramp of light and to a range of highlights.
 
 A tone curve takes linear radiance, which a lit surface can make brighter than 1, to the range 0 to 1 that a display shows.  The
 engine's curves are ``none`` (the colour as it is, clipped by the display), ``aces_narkowicz``, ``aces_hill``, ``aces_hill_exposure_boost``

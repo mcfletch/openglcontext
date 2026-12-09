@@ -1,4 +1,4 @@
-"""A small crowd of skinned figures posed by compute passes and drawn as one instanced group by a Vulkan context.
+"""Draws a small crowd of skinned figures on a Vulkan context. Compute passes pose the figures and one instanced group draws them.
 
 The figures are the test rig of the character tests: a bar bound to two joints that bends as its clip plays.  Each figure is built from one parsed
 document, carries its own clip time and is added to a :class:`~OpenGLContext.character.crowd.Crowd`.  Each frame ``crowd.update`` poses every figure

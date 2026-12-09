@@ -5,10 +5,9 @@ How to add a pass
 
 .. rst-class:: introduction
 
-A pass of the device frame is a Slang entry point, a Python object that owns its pipeline and its targets and records one draw or dispatch
-into a ``Frame``, a place in ``WebGPUPass.draw_frame`` that calls it, an option that switches it, and a test. This chapter takes them in that
-order. The first part builds a pass on a device of its own, which shows the pieces with nothing else around them; the second part says where
-each piece goes in the frame.
+A pass of the device frame has five parts: a Slang entry point, a Python object that owns its pipeline and its targets and records one draw or dispatch
+into a ``Frame``, a call to it in ``WebGPUPass.draw_frame``, an option that switches it, and a test. The first half of this page builds a pass on a device of
+its own, which shows the parts with nothing else around them. The second half says where each part goes in the frame.
 
 A pass on a device of its own
 -----------------------------
@@ -96,8 +95,8 @@ A pass of the frame has the same parts, held by ``WebGPUPass`` and recorded in `
    The variable goes into ``renderoptions.ENVIRONMENT`` where a capture that compares frames must not inherit it, and into
    ``docs/environment.rst``; ``tests/unit/test_documentation_references.py`` fails for a variable of the first list that the second lacks and for one the
    page names that no module does.
-4. Frames that settle. A pass that accumulates over frames reports how many more a still camera wants in ``converging``, and
-   ``ask_for_convergence`` takes the largest. ``OpenGLContext.testing.scenes.settled_image`` then draws until nothing wants more.
+4. Frames that settle. A pass that accumulates over frames reports how many more frames a still camera needs in ``converging``, and
+   ``ask_for_convergence`` takes the largest. ``OpenGLContext.testing.scenes.settled_image`` then draws until nothing needs more.
 5. Its targets, readable. ``debug_textures()`` on the holder names the textures; ``WebGPUPass.debug_targets`` adds them under a prefix; an entry of
    ``webgpudebug.TARGETS`` says what each holds and how ``picture`` draws it (:ref:`frame-debug-targets`).
 6. Its entry in the catalogue of passes. ``docbuild/framegraph.py`` names each pass the frame records; a pass it does not name stops
