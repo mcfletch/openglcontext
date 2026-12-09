@@ -94,6 +94,10 @@ class RayGuide:
         self._drawn = (weakref.ref(frame), depth, gbuffer.written)
         return current
 
+    def debug_textures(self) -> dict[str, Texture]:
+        """The shading guide of the last drawing as ``guide``, for :mod:`~OpenGLContext.passes.webgpudebug`; empty before a drawing."""
+        return {'guide': self._sets[self._turn].shading} if self._drawings else {}
+
     def release(self) -> None:
         """Give back the targets; the next call makes them again."""
         self._pass.release()

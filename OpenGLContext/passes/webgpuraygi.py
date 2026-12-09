@@ -32,7 +32,7 @@ from OpenGLContext.passes.webgpuframehistory import WebGPUFrameHistory
 from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpugi import BLOCK_BYTES as APPLY_BYTES
 from OpenGLContext.passes.webgpugi import block as apply_block
-from OpenGLContext.passes.webgpurayfilter import RayFilter, guide_of
+from OpenGLContext.passes.webgpurayfilter import RayFilter, RayGuide, guide_of
 from OpenGLContext.passes.webgpureflections import BLOCK_BYTES, hiz_of
 from OpenGLContext.passes.webgpureflections import block as trace_block
 from OpenGLContext.passes.webgpurayreflections import LAYOUT, VIEW_BYTES, TracedFrame, hit_bindings, view_block
@@ -152,6 +152,8 @@ class WebGPURayGI:
         self._size: Optional[tuple[int, int]] = None
         self._textures: dict[str, Texture] = {}
         self._empty: Optional[Texture] = None
+        #: The guides of the last view drawn, which :meth:`debug_textures` reads the shading guide of.
+        self._guides: Optional[RayGuide] = None
         #: The cache's atlas of this frame and of the frame before, the first cell of the window the last frame wrote, and the cell's side.
         self._atlas: list[Texture] = []
         self._links: Optional[Texture] = None
@@ -267,7 +269,7 @@ class WebGPURayGI:
         self._trace.run(frame, (target,), packed, (*common, written, self._links, self._light_cells), clear=(0.0,) * 4, further=self._group[1])
         self._window, self._cell = window, cell
         self._atlas_write = 1 - self._atlas_write
-        guides = guide_of(self._device, gbuffer)
+        guides = self._guides = guide_of(self._device, gbuffer)
         guide = guides.run(frame, depth, gbuffer, projection).shading
         filtered = self._filter.run(frame, depth, gbuffer, target, projection, model_view, unjittered, traced.rays.version, guide=guide,
                                     previous_guide=guides.previous.shading if guides.previous is not None else None)
@@ -287,7 +289,7 @@ class WebGPURayGI:
         settling of the bounce light.
         """
         assert self._empty is not None
-        guides = guide_of(self._device, gbuffer)
+        guides = self._guides = guide_of(self._device, gbuffer)
         guide = guides.run(frame, depth, gbuffer, projection).shading
         filtered = self._filter.run(frame, depth, gbuffer, self._empty, projection, model_view, unjittered, traced.rays.version, guide=guide,
                                     previous_guide=guides.previous.shading if guides.previous is not None else None)
@@ -306,8 +308,9 @@ class WebGPURayGI:
         """
         if not self._textures:
             return {}
-        found = {'traced': self._textures['traced'], 'guide': self._textures['guide'], 'corrected': self._textures['corrected'],
-                 'diffuse': self._textures['diffuse']}
+        found = {'traced': self._textures['traced'], 'corrected': self._textures['corrected'], 'diffuse': self._textures['diffuse']}
+        if self._guides is not None:
+            found.update(self._guides.debug_textures())
         found.update(self._filter.debug_textures())
         if self._atlas and self._links is not None and self._light_cells is not None:
             found.update({'cache': self._atlas[1 - self._atlas_write], 'cache-links': self._links, 'cache-lights': self._light_cells})
@@ -319,6 +322,7 @@ class WebGPURayGI:
             each.release()
         self._textures = {}
         self._empty = None
+        self._guides = None
         self._atlas = []
         self._links = self._light_cells = self._links_group = self._lights_group = None
         self._window = self._cell = self._cache_group = self._group = self._size = None
