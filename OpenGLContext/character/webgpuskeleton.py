@@ -176,20 +176,27 @@ _MERGED: 'weakref.WeakKeyDictionary[Any, dict[bytes, Optional[_Merged]]]' = weak
 class _Merged:
     """One skeleton holding the clips, rests and skins of several crowds' skeletons of one rig layout, end to end, which runs their poses in one set of dispatches.
 
-    Its tables are made again where the skeletons are others or one of them described its clips or skins again (:attr:`WebGPUSkeleton.described`).
+    It keeps every skeleton it has joined that is still built, so a frame that poses some of the crowds (the others not due) joins nothing; its
+    tables are made again where a skeleton joins, one is released, or one described its clips or skins again (:attr:`WebGPUSkeleton.described`).
     """
 
     def __init__(self, skeleton: 'WebGPUSkeleton') -> None:
         self.skeleton = skeleton
-        self.sources: list[tuple[WebGPUSkeleton, int]] = []
+        #: Each skeleton joined, held weakly so that a crowd that goes takes its tables with it at the next join, and its description count.
+        self.sources: list[tuple[weakref.ref[WebGPUSkeleton], int]] = []
         #: For each source skeleton: its first clip, channel row, skin joint and rest joint in the joined tables.
         self.offsets: dict[int, tuple[int, int, int, int]] = {}
 
     def holding(self, skeletons: Sequence['WebGPUSkeleton']) -> bool:
-        """Hold the tables of ``skeletons`` end to end, made again where they are not those held; whether they could be."""
-        wanted = [(each, each.described) for each in skeletons]
-        if len(wanted) == len(self.sources) and all(a is b and m == n for (a, m), (b, n) in zip(wanted, self.sources, strict=True)):
-            return True
+        """Hold the tables of ``skeletons`` end to end with those of the skeletons held before, made again where one of them is not held as it is; whether they could be."""
+        alive = [(ref(), described) for ref, described in self.sources]
+        if all(each is not None and each.ok for each, _described in alive):
+            held = {id(each): described for each, described in alive}  # noqa: OGC131 alive holds the skeletons
+            if all(held.get(id(each)) == each.described for each in skeletons):  # noqa: OGC131 alive holds the skeletons
+                return True
+        asked = {id(each) for each in skeletons}  # noqa: OGC131 skeletons holds them
+        skeletons = [*(each for each, _described in alive if each is not None and each.ok and id(each) not in asked), *skeletons]  # noqa: OGC131 skeletons holds them
+        wanted = [(weakref.ref(each), each.described) for each in skeletons]
         parts: dict[str, list[np.ndarray]] = {name: [] for name in ('channel_index', 'channels', 'times', 'values', 'rest', 'joints', 'inverse_bind')}
         offsets: dict[int, tuple[int, int, int, int]] = {}
         clips = rows = keys = values = skins = rests = 0
