@@ -181,7 +181,7 @@ V-19. Temporal AA, camera cuts. Correctness bug, confirmed by search. Overlap: v
 - Effort: half a day.
 
 V-20. TAA NaN and Inf. Correctness (numerical), by reading. Cheap and exact.
-- Resolution: open
+- Resolution: fixed 5fbe3527 (branch vk-review-fixes); the GL resolve's shader is not changed
 - Evidence: `taa_resolve.slang:49-55, 177, 211`: no `isfinite` guard. `compress(Inf) = Inf/Inf = NaN`; the Catmull-Rom history filter spreads it; `max(sum, 0)` (`:98`) does not reliably remove NaN under SPIR-V `FMax`.
 - Why: one bad pixel (a water glint, V-26) stays in the history and grows.
 - Fix: `select(isfinite(c), c, 0)` and a clamp to 65000 on the scene and history samples.
