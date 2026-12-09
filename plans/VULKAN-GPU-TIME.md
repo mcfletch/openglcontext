@@ -280,7 +280,7 @@ The water pass in ms, the median of three alternated rounds each, with the frame
 |---|---|---|---|
 | quay | 12.4 (32.0) | 12.5 (32.4) | 8.6 (28.0) |
 | underpass | 4.0 (24.7) | 3.6 (24.7) | 3.0 (23.9) |
-| garden's walk (a pond) | 0.21 (26.1) | 0.15 (26.2) | 0.14 (26.3) |
+| garden's walk (a pond) | 0.18 (23.7) | 0.13 (23.7) | 0.13 (23.2) |
 
 The hero path has no water.  The clock of the card was 7% faster for these rounds than for the first measurements above (13.4 ms and 34.0 on the quay for the tree before in an
 earlier set of rounds, 9.7 and 30.3 for the shared rays), and the figures of a row are read against its own tree before.  The default tree takes what the tree before does on the quay and
