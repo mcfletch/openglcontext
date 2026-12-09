@@ -198,6 +198,8 @@ class VulkanDevice(Device):
         self._set_layouts: dict[tuple[BindingLayout, ...], Any] = {}
         #: Whether the device offers each depth format as an attachment, asked once.
         self._depth_formats: dict[TextureFormat, bool] = {}
+        #: The rendering infos of the passes drawn, by what they draw to (:meth:`rendering_info`).
+        self._rendering_infos: dict[tuple[Any, ...], Any] = {}
         self.texture_table_size = _texture_table_size(physical, limits)
         #: The most records one multi-draw command takes.
         self.most_draws = max(1, int(limits.maxDrawIndirectCount))
@@ -593,6 +595,27 @@ class VulkanDevice(Device):
         vk.vkCmdPipelineBarrier(
             commands, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, vk.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
             0, None, 0, None, 1, [VulkanDevice._image_barrier(texture, old, new, level, layer)])
+
+    #: The most rendering infos kept: the passes of a program name a few dozen sets of attachments, and a target made again names new ones.
+    RENDERING_INFOS = 512
+
+    def rendering_info(self, key: tuple[Any, ...], width: int, height: int, attachments: list[Any], depth: Any, stencil: bool) -> Any:
+        """The ``VkRenderingInfo`` of a pass over ``attachments`` and the ``depth`` attachment (also the stencil's where ``stencil``), made once for each ``key``.
+
+        ``key`` names the targets of the pass by weak references, so that the table does not hold a texture a program has let go of.
+        """
+        info = self._rendering_infos.get(key)
+        if info is None:
+            if len(self._rendering_infos) >= self.RENDERING_INFOS:
+                self._rendering_infos.clear()
+            info = vk.VkRenderingInfo(
+                renderArea=vk.VkRect2D(extent=vk.VkExtent2D(width, height)), layerCount=1, pColorAttachments=attachments or None)
+            if depth is not None:
+                info.pDepthAttachment = depth
+                if stencil:
+                    info.pStencilAttachment = depth
+            self._rendering_infos[key] = info
+        return info
 
     @staticmethod
     def transitions(commands: Any, moves: Sequence[tuple[VulkanTexture, int, int, Optional[int], Optional[int]]],
@@ -2198,6 +2221,7 @@ class _VulkanFrame(Frame):
             width, height = colours[0][0].level_size(colours[0][2])
         drawn = vk.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
         attachments = []
+        named: list[tuple[Any, ...]] = []
         moves: list[tuple[VulkanTexture, int, int, Optional[int], Optional[int]]] = []
         for texture, layer, level, value in colours:
             texture.check_layer(level, layer)
@@ -2210,10 +2234,9 @@ class _VulkanFrame(Frame):
                     loadOp=vk.VK_ATTACHMENT_LOAD_OP_LOAD if value is None else vk.VK_ATTACHMENT_LOAD_OP_CLEAR,
                     storeOp=vk.VK_ATTACHMENT_STORE_OP_STORE, clearValue=_clear_colour(texture.format, value))
             attachments.append(attached)
-        info = vk.VkRenderingInfo(
-            renderArea=vk.VkRect2D(extent=vk.VkExtent2D(width, height)), layerCount=1,
-            pColorAttachments=attachments or None)
+            named.append((weakref.ref(texture), key))
         deep: Optional[tuple[VulkanTexture, int]] = None
+        deepest: Any = None
         if depth is not None:
             assert isinstance(depth, VulkanTexture)
             if depth_read_only:
@@ -2234,10 +2257,10 @@ class _VulkanFrame(Frame):
                     imageView=depth.view(vk.VK_IMAGE_VIEW_TYPE_2D, 0, 1, depth_layer, 1), imageLayout=layout,
                     loadOp=load, storeOp=store,
                     clearValue=vk.VkClearValue(depthStencil=vk.VkClearDepthStencilValue(depth_clear, 0)))
-            info.pDepthAttachment = attached
-            if depth.format.has_stencil:
-                info.pStencilAttachment = attached
+            deepest = attached
+            named.append((weakref.ref(depth), depth_key))
             self.kept[depth] = None
+        info = device.rendering_info((width, height, *named), width, height, attachments, deepest, depth is not None and depth.format.has_stencil)
         if device.audit is not None:
             device.audit.uses_resources(commands, [each[0] for each in colours] + ([depth] if depth is not None else []))
         if self.passes.begin(driver_quirks.PassSignature(len(colours), depth is not None)):
