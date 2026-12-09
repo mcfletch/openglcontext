@@ -105,7 +105,7 @@ class Output:
             json.dump(dict(sorted(self.legends.items())), handle, indent=1)
 
     def sheet(self, topic: str, panels: Sequence[tuple[str, Image.Image]], crop: Optional[tuple[float, float, float, float]] = None,
-              columns: int = 2, gain: float = 4.0) -> None:
+              columns: int = 2, gain: float = 4.0, base: int = 0) -> None:
         """``compare-<topic>``: the panels side by side, their crops of ``crop`` (x, y, width, height of the first panel) and their differences from the first.
 
         The panels are kept as PNG in ``_panels/<topic>`` so :meth:`recompose` can lay the sheets out again with no device.
@@ -115,8 +115,8 @@ class Output:
         for number, (_label, image) in enumerate(panels):
             image.convert('RGB').save(os.path.join(folder, '%d.png' % number))
         with atomicfiles.staged_file(os.path.join(folder, 'meta.json'), 'w') as handle:
-            json.dump({'labels': [label for label, _image in panels], 'crop': crop, 'columns': columns, 'gain': gain}, handle)
-        self.compose(topic, panels, crop, columns, gain)
+            json.dump({'labels': [label for label, _image in panels], 'crop': crop, 'columns': columns, 'gain': gain, 'base': base}, handle)
+        self.compose(topic, panels, crop, columns, gain, base)
 
     def recompose(self) -> None:
         """Every sheet again from the panels kept by :meth:`sheet`."""
@@ -125,9 +125,10 @@ class Output:
             with open(os.path.join(root, topic, 'meta.json')) as handle:
                 meta = json.load(handle)
             panels = [(label, Image.open(os.path.join(root, topic, '%d.png' % number)).convert('RGB')) for number, label in enumerate(meta['labels'])]
-            self.compose(topic, panels, tuple(meta['crop']) if meta['crop'] else None, meta['columns'], meta['gain'])
+            self.compose(topic, panels, tuple(meta['crop']) if meta['crop'] else None, meta['columns'], meta['gain'], meta.get('base', 0))
 
-    def compose(self, topic: str, panels: Sequence[tuple[str, Image.Image]], crop: Optional[tuple[float, float, float, float]], columns: int, gain: float) -> None:
+    def compose(self, topic: str, panels: Sequence[tuple[str, Image.Image]], crop: Optional[tuple[float, float, float, float]], columns: int, gain: float,
+                base: int = 0) -> None:
         if len(panels) == 3:
             columns = 3     # three panels are one row, each narrower, rather than two rows with a hole
         sheet = labelled(panels, columns, width=480 if columns == 3 else 640)
@@ -138,13 +139,15 @@ class Output:
             cut = [(label, image.resize(panels[0][1].size, Image.Resampling.LANCZOS).crop((x, y, x + w, y + h))) for label, image in panels]
             sheet = labelled([(label, im.resize((w * 2, h * 2), Image.Resampling.NEAREST)) for label, im in cut], columns, width=480 if columns == 3 else 640)
             self.save('compare-%s-crop' % topic, sheet, width=sheet.width)
-        base = np.asarray(panels[0][1].convert('RGB'), dtype=np.float32)
+        reference = np.asarray(panels[base][1].convert('RGB'), dtype=np.float32)
         differences = []
-        for label, image in panels[1:]:
-            other = np.asarray(image.resize(panels[0][1].size, Image.Resampling.LANCZOS).convert('RGB'), dtype=np.float32)
-            levels = np.abs(other - base).max(axis=-1)
+        for number, (label, image) in enumerate(panels):
+            if number == base:
+                continue
+            other = np.asarray(image.resize(panels[base][1].size, Image.Resampling.LANCZOS).convert('RGB'), dtype=np.float32)
+            levels = np.abs(other - reference).max(axis=-1)
             shown = np.clip(levels * gain, 0.0, 255.0).astype(np.uint8)
-            differences.append(('%s minus %s, x%g' % (label, panels[0][0], gain), Image.fromarray(shown, 'L').convert('RGB')))
+            differences.append(('%s minus %s, x%g' % (label, panels[base][0], gain), Image.fromarray(shown, 'L').convert('RGB')))
         if differences:
             sheet = labelled(differences, min(columns, len(differences)), width=480 if columns == 3 else 640)
             self.save('compare-%s-diff' % topic, sheet, width=sheet.width)
@@ -347,6 +350,26 @@ def tile_counts(r: Rig, final: Image.Image) -> Image.Image:
     return Image.blend(base, colours.resize(base.size), 0.45)
 
 
+def job_reference(out: Output, options: argparse.Namespace) -> None:
+    """The reference of the temporal sheet: the frame drawn at twice the window's size and averaged down, put among the panels ``hero`` kept."""
+    from OpenGLContext.bin.showcase import main as showcase_main  # noqa: PLC0415 kept with its use
+    from OpenGLContext.bin.showcase.scene import Showcase  # noqa: PLC0415 kept with its use
+
+    scene = Showcase(detail=options.detail, towers=options.towers)
+    scene.children[1] = Showcase.viewpoint('hero', options.at)
+    fields = dict(showcase_fields(showcase_main, ['--taa', 'off']), temporalAA='off', renderScale=1.0)
+    with rig(scene, fields, (options.size[0] * 2, options.size[1] * 2), options.software) as r:
+        large = r.settle()
+    reference = large.resize(options.size, Image.Resampling.LANCZOS)
+    folder = os.path.join(out.path, '_panels', 'taa')
+    with open(os.path.join(folder, 'meta.json')) as handle:
+        meta = json.load(handle)
+    panels = [(label, Image.open(os.path.join(folder, '%d.png' % number)).convert('RGB')) for number, label in enumerate(meta['labels'])]
+    panels = [panel for panel in panels if not panel[0].startswith('reference')]
+    panels.insert(3, ('reference: drawn at twice the size and averaged down', reference))
+    out.sheet('taa', panels, crop=tuple(meta['crop']) if meta['crop'] else None, columns=2, base=3)
+
+
 def job_sampled(out: Output, options: argparse.Namespace) -> None:
     from OpenGLContext.bin.showcase import main as showcase_main  # noqa: PLC0415 kept with its use
     from OpenGLContext.bin.showcase.scene import Showcase  # noqa: PLC0415 kept with its use
@@ -537,10 +560,17 @@ def job_motion(out: Output, options: argparse.Namespace) -> None:
 
 def job_plots(out: Output, options: argparse.Namespace) -> None:
     """The NumPy figures of the animation chapter, drawn with Pillow from the chapter's examples."""
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'docs', 'guide', 'examples'))
-    import animation_cull  # noqa: PLC0415 imported once the path is set
-    import animation_dualquat  # noqa: PLC0415 imported once the path is set
+    import importlib.util  # noqa: PLC0415 kept with its use
 
+    def load(name: str) -> Any:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'docs', 'guide', 'examples', name + '.py')
+        spec = importlib.util.spec_from_file_location(name, path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    animation_cull, animation_dualquat = load('animation_cull'), load('animation_dualquat')
     out.save('compare-skinning', skinning_plot(animation_dualquat))
     out.save('animation-cull-map', cull_plot(animation_cull))
 
@@ -583,11 +613,11 @@ def cull_plot(module: Any) -> Image.Image:
     return image
 
 
-JOBS = {'hero': job_hero, 'sampled': job_sampled, 'bridge': job_bridge, 'underpass': job_underpass, 'garden': job_garden, 'glass': job_glass, 'motion': job_motion, 'plots': job_plots}
+JOBS = {'hero': job_hero, 'reference': job_reference, 'sampled': job_sampled, 'bridge': job_bridge, 'underpass': job_underpass, 'garden': job_garden, 'glass': job_glass, 'motion': job_motion, 'plots': job_plots}
 
 #: The regions (x, y, width, height as fractions of the frame) the sheets crop, set by looking at the stills.
 CROPS: dict[str, tuple[float, float, float, float]] = {
-    'shadows': (0.62, 0.55, 0.25, 0.25), 'sampled': (0.20, 0.40, 0.25, 0.25), 'reflections': (0.35, 0.62, 0.25, 0.25), 'occlusion': (0.28, 0.45, 0.25, 0.25),
+    'shadows': (0.68, 0.66, 0.28, 0.28), 'sampled': (0.20, 0.40, 0.25, 0.25), 'reflections': (0.35, 0.62, 0.25, 0.25), 'occlusion': (0.28, 0.45, 0.25, 0.25),
     'fog': (0.30, 0.08, 0.25, 0.25), 'bloom': (0.0, 0.40, 0.25, 0.25), 'weather': (0.30, 0.62, 0.25, 0.25), 'lights': (0.30, 0.50, 0.25, 0.25),
     'taa': (0.05, 0.20, 0.25, 0.25), 'gi': (0.30, 0.0, 0.25, 0.25), 'water': (0.45, 0.55, 0.25, 0.25), 'foliage': (0.30, 0.20, 0.25, 0.25),
     'glass': (0.35, 0.25, 0.30, 0.30),
@@ -605,6 +635,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument('--bridge-at', type=float, default=6.0, help='the second of the underpass path')
     parser.add_argument('--garden-at', type=float, default=6.0, help='the second of the garden path')
     parser.add_argument('--software', action='store_true', help='draw on the CPU rasteriser, taking no lock')
+    parser.add_argument('--hold', action='store_true', help='take the lock once for every job, in place of once for each')
     parser.add_argument('--recompose', action='store_true', help='lay the sheets out again from the panels already written, with no device')
     options = parser.parse_args(argv)
     options.size = tuple(int(part) for part in options.size.lower().split('x'))
@@ -613,10 +644,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if options.recompose:
         out.recompose()
         return 0
-    for name in options.only or list(JOBS):
-        print('job %s' % name, flush=True)
-        with gpu_lock(options.software) if name != 'plots' else contextlib.nullcontext():
-            JOBS[name](out, options)
+    names = options.only or list(JOBS)
+    # One hold for the whole run where the lock is busy and each job would wait for it again.
+    with gpu_lock(options.software) if options.hold else contextlib.nullcontext():
+        for name in names:
+            print('job %s' % name, flush=True)
+            with gpu_lock(options.software) if name != 'plots' else contextlib.nullcontext():
+                JOBS[name](out, options)
     return 0
 
 

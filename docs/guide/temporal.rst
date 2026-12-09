@@ -539,13 +539,13 @@ A texture of black and white squares two texels wide at a slant has 7.2, against
 .. figure:: ../images/frame/compare-taa.jpg
    :alt: One view of the hero in five panels: temporal anti-aliasing off, taa, taau from 0.5, the reference drawn at twice the size, and a bilinear upscale of a half-size frame.
 
-   ``compare-taa.jpg``, left to right: ``temporalAA='off'``; ``'taa'`` at the window's size; ``'taau'`` with ``renderScale=0.5``; the scene drawn at twice the window's size and averaged down (the reference);
+   ``compare-taa.jpg``, in reading order: ``temporalAA='off'``; ``'taa'`` at the window's size; ``'taau'`` with ``renderScale=0.5``; the scene drawn at twice the window's size and averaged down (the reference);
    the half-size frame stretched bilinearly. All are of the settled still camera. Look at the roof edges and the foliage: ``taau`` from half size is as sharp as ``taa`` and close to the reference, and the bilinear panel is soft.
 
 .. figure:: ../images/frame/compare-taa-crop.jpg
    :alt: A crop, enlarged twice, of the five panels of the temporal comparison.
 
-   ``compare-taa-crop.jpg``: the same five panels cropped at 100 per cent. The staircase of the first panel, the converged edge of the second and third, and the soft edge of the last.
+   ``compare-taa-crop.jpg``: the same five panels cropped and enlarged twice. The staircase of the first panel, the converged edge of the second and third, and the soft edge of the last.
 
 .. figure:: ../images/frame/compare-taa-diff.jpg
    :alt: The amplified difference of each panel of the temporal comparison from the reference.
