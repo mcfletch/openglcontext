@@ -51,8 +51,8 @@ _VIEW_BYTES = 64 + 16
 BIAS = 0.005
 #: The lights a shadow mask holds, a channel each of its two textures of four (``MASKED_LIGHTS`` of ``_ray_shadow.slang``).
 MASKED_LIGHTS = 8
-#: The lights that are given a ray of their own, in the order of the lamps: the shadow mask's channels, at most :data:`MASKED_LIGHTS`, since a
-#: surface that reads the mask traces none.
+#: The lights that are given a ray of their own, in the order of the lamps: the shadow mask's channels.  A frame with more than
+#: :data:`MASKED_LIGHTS` of them has its surfaces trace the others themselves, in pipelines made for it.
 OWN_RAYS = 8
 _DIRECTIONAL = 1
 _KIND, _SAMPLED = 0, 22
