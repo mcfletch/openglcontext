@@ -127,7 +127,7 @@ V-09. Skin palette growth. Likely bug, by reading.
 - Effort: 2 hours.
 
 V-10. GPU skeleton. Likely bug, by reading.
-- Resolution: open
+- Resolution: fixed af25c83f (branch vk-review-fixes); the baked-matrix table in the shader is not made
 - Evidence: `shaders/slang/skeleton_world.slang:124-151`, `character/crowd.py:543-560, 639-642`. The CPU path substitutes `layout.baked_matrices` for `MatrixTransform` joints; the GPU path packs TRS only (`gpuskeleton.py:541`) and `_compute_skeleton` never checks `layout._any_baked`.
 - Why: a rig with a sheared or mirrored joint is posed differently on the GPU.
 - Fix: `_compute_skeleton` returns None when `layout._any_baked` (30 minutes); later, a baked-matrix table read by `local_of`.
