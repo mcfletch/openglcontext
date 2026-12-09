@@ -11,8 +11,8 @@ Each finding carries a `- Resolution:` line whose first word is its status: `ope
 <!-- status-board:start -->
 | status | findings |
 |---|---|
-| open | 54 |
-| in-progress | 3 |
+| open | 53 |
+| in-progress | 4 |
 | fixed | 26 |
 | deferred | 20 |
 | not-reproduced | 1 |
@@ -752,7 +752,7 @@ V-99. Small code faults in the pass. Maintainability. Cheap and exact.
 - Fix: delete; identity sets; compute once. Effort: 2 hours.
 
 V-100. Docs drift in `docs/vulkan.rst`. Documentation. Overlap: the docs agent.
-- Resolution: open
+- Resolution: in-progress, branch vk-testfix; the audited recorders list names `record_mesh_set`; the placement section exists; the sections on barrier policy, when deferred destruction runs and the single-thread rule (V-95) are not written
 - Evidence: `:1323-1330` says `submit` waits for the GPU so the next frame's Python does not overlap it, against `:1471` and the code; `:1471` says two frames run while the next records (V-14); `:1416-1419` on retirement (V-16); `:1432-1433` lists only `record_runs` and `record_meshes` as audited; no section on memory placement, barrier policy or when deferred destruction runs.
 - Fix: correct each, and add a "Memory and synchronisation" section stating placement, barriers, frames in flight and the single-thread rule.
 - Effort: half a day after V-14 and V-36.

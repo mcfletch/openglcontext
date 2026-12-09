@@ -1502,7 +1502,7 @@ and samplers, a top level structure its bottom levels) and the last submission t
 The commands are seen where they are recorded: the audit wraps ``vkCmdBindPipeline``,
 ``vkCmdBindDescriptorSets``, ``vkCmdBindVertexBuffers``, ``vkCmdBindIndexBuffer``, the indirect draws and
 dispatches, and the copies, blits and clears, and reads the handles in the arguments of the native recorder
-(``record_runs``, ``record_meshes``). A resource used by a command the audit does not see (an image barrier, a
+(``record_runs``, ``record_meshes``, ``record_mesh_set``). A resource used by a command the audit does not see (an image barrier, a
 buffer address inside another buffer's data) is not checked.
 
 When the driver reports the device lost, the audit writes to the log the last 256 submissions (number, counted or not,
