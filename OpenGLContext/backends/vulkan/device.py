@@ -1098,6 +1098,7 @@ class VulkanBuffer(Buffer):
 
     def read(self, size: int, offset: int = 0) -> bytes:
         """``size`` bytes from ``offset``, once everything submitted that uses the buffer has run."""
+        self.device.alive()
         if not self.device.timeline.finished(self.used):
             self.device.timeline.wait_for(self.used)
         return bytes(self._view[offset:offset + size])
@@ -1665,6 +1666,7 @@ class _VulkanReadback(Readback):
         return self.parts is None or (self.number is not None and self.device.timeline.finished(self.number))
 
     def result(self) -> list[np.ndarray]:
+        self.device.alive()
         if self.parts is None or self.number is None:
             raise RuntimeError('the readback has no texels: it was read or released, or its frame was not submitted')
         self.device.timeline.wait_for(self.number)
@@ -1709,10 +1711,12 @@ class _VulkanTimer(GpuTimer):
         self._number = number
 
     def poll(self) -> None:
+        self.device.alive()
         if self._number is not None and self.device.timeline.finished(self._number):
             self._collect()
 
     def wait(self) -> None:
+        self.device.alive()
         if self._number is not None:
             self.device.timeline.wait_for(self._number)
             self._collect()
@@ -1762,10 +1766,12 @@ class _VulkanOcclusion(OcclusionQueries):
         self._number = number
 
     def poll(self) -> None:
+        self.device.alive()
         if self._number is not None and self.device.timeline.finished(self._number):
             self._collect()
 
     def wait(self) -> None:
+        self.device.alive()
         if self._number is not None:
             self.device.timeline.wait_for(self._number)
             self._collect()

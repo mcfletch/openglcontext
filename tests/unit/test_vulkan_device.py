@@ -300,6 +300,30 @@ class TestRefusals:
         with pytest.raises(DeviceClosed):
             made.create_buffer(BufferUsage.VERTEX, 16)
 
+    @pytest.mark.parametrize('held', ['buffer', 'readback', 'timer', 'occlusion'])
+    def test_what_is_held_across_a_close_raises_instead_of_reading_freed_memory(self, held):
+        required()
+        made = VulkanDevice.create(prefer='software')
+        buffer = made.create_buffer(BufferUsage.COPY_SRC, 16, data=np.arange(4, dtype=np.uint32))
+        color = made.create_texture(4, 4, TextureFormat.R32_UINT, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+        timer, queries = made.create_timer(), made.create_occlusion_queries(2)
+        frame = made.begin_frame()
+        readback = frame.read_texels([(color, [(0, 0)])])
+        if timer is not None:
+            frame.stamp(timer, 0)
+            frame.stamp(timer, 1)
+            frame.resolve(timer)
+        frame.reset_occlusion(queries)
+        with frame.render_pass(color):
+            pass
+        frame.resolve_occlusion(queries, 0)
+        made.submit(frame)
+        made.close()
+        calls = {'buffer': lambda: buffer.read(16), 'readback': readback.result,
+                 'timer': (timer.wait if timer is not None else queries.wait), 'occlusion': queries.poll}
+        with pytest.raises(DeviceClosed):
+            calls[held]()
+
     def test_an_adapter_that_is_not_there(self):
         class Properties:
             deviceType, deviceName = 1, b'A GPU'
