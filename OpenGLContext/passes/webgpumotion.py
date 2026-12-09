@@ -1,7 +1,7 @@
 """The motion of the shapes that move on their own, on WebGPU.
 
 A frame resolved over time (``temporalAA``) moves each pixel's history by the camera's motion. A shape that moves on its own
-needs its own: where its surface point projected in the frame before, less where it projects now. The G-buffer has no room for it
+needs its own: where its surface point projects now, less where it projected in the frame before. The G-buffer has no room for it
 (its six attachments take the 32 bytes a sample a device guarantees, and a seventh makes 36), so the motion is a pass of its own,
 drawn after the colour passes:
 

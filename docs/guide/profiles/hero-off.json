@@ -1,0 +1,145 @@
+{
+ "frames": 344,
+ "gpu_ms": 26.83,
+ "gpu_p99_ms": 50.88,
+ "passes": {
+  "webgpupass.encode_lit_gbuffer | (none) 1920x1080 rgba16float +6 load d": [
+   7.611,
+   1.0
+  ],
+  "webgpuscreenpass.run | :trace_fragment z- vs=screen_vertex 960x540 rgba16float +0 clear": [
+   4.276,
+   1.0
+  ],
+  "webgpuscreenpass.run | :sample_fragment z- vs=screen_vertex 960x540 rgba16float +1 clear": [
+   3.184,
+   1.0
+  ],
+  "webgpuscreenpass.run | :resolve_fragment z- vs=screen_vertex 960x540 rgba16float +0 clear": [
+   2.065,
+   2.0
+  ],
+  "webgpulightselect.run | compute +0 clear": [
+   1.399,
+   1.0
+  ],
+  "webgputemporal.resolve | :resolve_fragment z- vs=resolve_vertex 3840x2160 rgba16float +0 clear": [
+   1.195,
+   1.0
+  ],
+  "webgpuscreenpass.run | :apply_fragment z- vs=screen_vertex 1920x1080 rgba16float +0 clear": [
+   1.079,
+   2.0
+  ],
+  "webgpuscreenpass.run | :trace_fragment z- vs=screen_vertex 960x540 rgba8unorm +0 clear": [
+   0.822,
+   1.0
+  ],
+  "webgpuscreenpass.run | :mask_fragment z- vs=screen_vertex 1920x1080 rgba8unorm +0 clear": [
+   0.667,
+   1.0
+  ],
+  "webgpufog.apply | compute +0 clear": [
+   0.583,
+   2.0
+  ],
+  "webgpupass.draw_frame | (none) 1920x1080 rgba16float +1 clear d": [
+   0.568,
+   2.0
+  ],
+  "webgpupass.encode_prepass | (none) 1920x1080 depth24plus +0 load d": [
+   0.488,
+   1.0
+  ],
+  "webgpuscreenpass.run | :filter_fragment z- vs=screen_vertex 960x540 rgba16float +0 clear": [
+   0.431,
+   4.0
+  ],
+  "webgpupass.draw | :bright_fragment z- vs=screen_vertex 1920x1080 rgba16float +0 clear": [
+   0.368,
+   1.0
+  ],
+  "webgpupass.draw | :blur_fragment z- vs=screen_vertex 1920x1080 rgba16float +0 clear": [
+   0.313,
+   2.0
+  ],
+  "webgpupass.draw | :composite_fragment z- vs=screen_vertex 3840x2160 rgba8unorm +0 clear": [
+   0.268,
+   1.0
+  ],
+  "webgpuscreenpass.run | :apply_fragment z- vs=screen_vertex 1920x1080 rgba16float +1 clear": [
+   0.245,
+   1.0
+  ],
+  "webgpupass.draw_frame | (none) 1024x1024 depth32float +0 clear d": [
+   0.226,
+   5.97
+  ],
+  "webgpupass.encode_motion | :fragment_motion F16320 GBUFFER_ONLY=1 WEATHER=1 zequal vs=vertex_motion_skinned 1920x1080 rgba16float +0 clear d": [
+   0.2,
+   1.0
+  ],
+  "webgpuskeleton._dispatch | compute +0 clear": [
+   0.085,
+   3.89
+  ],
+  "webgpuoit.compose | :compose_fragment z- vs=screen_vertex 1920x1080 rgba16float +0 load": [
+   0.07,
+   2.0
+  ],
+  "webgpupass.draw_frame | :panorama_fragment zalways vs=panorama_vertex 1920x1080 rgba16float +0 clear d": [
+   0.063,
+   1.0
+  ],
+  "webgpulightbin.run | compute +0 clear": [
+   0.057,
+   2.0
+  ],
+  "webgpureflections._record | :hiz_base z- vs=screen_vertex 960x540 r32float +0 clear": [
+   0.033,
+   1.0
+  ],
+  "webgpupass.draw_frame | (none) 2048x2048 depth32float +0 clear d": [
+   0.032,
+   0.33
+  ],
+  "webgpupass.draw_frame | :rain_fragment zless vs=rain_vertex 1920x1080 rgba16float +0 load d": [
+   0.031,
+   1.0
+  ]
+ },
+ "calls": {
+  ":fragment_instanced_lit_gbuffer F15296 SELECTION=1 SHADOW_MASK=1 TRACED_TERMS=1 WEATHER=1 zless-equal vs=vertex_instanced + :fragment_instanced_lit_gbuffer F16256 SELECTION=1 SHADOW_MASK=1 TRACED_TERMS=1 WEATHER=1 zless-equal vs=vertex_instanced + :fragment_instanced_lit_gbuffer F16256 SELECTION=1 SHADOW_MASK=1 TRACED_TERMS=1 WEATHER=1 zless-equal vs=vertex_instanced_mapped + :fragment_instanced_lit_gbuffer F16320 SELECTION=1 SHADOW_MASK=1 TRACED_TERMS=1 WEATHER=1 zless-equal vs=vertex_instanced + :fragment_instanced_lit_gbuffer F16320 SELECTION=1 SHADOW_MASK=1 TRACED_TERMS=1 WEATHER=1 zless-equal vs=vertex_instanced_mapped": [
+   6.997,
+   1.0
+  ],
+  ":fragment_instanced_lit_gbuffer F16320 SELECTION=1 SHADOW_MASK=1 TRACED_TERMS=1 WEATHER=1 zless-equal vs=vertex_skinned_instanced + :fragment_lit_gbuffer F16192 SELECTION=1 SHADOW_MASK=1 TRACED_TERMS=1 WEATHER=1 zless-equal vs=vertex_skinned + :fragment_lit_gbuffer F16320 SELECTION=1 SHADOW_MASK=1 TRACED_TERMS=1 WEATHER=1 zless-equal vs=vertex_skinned": [
+   0.609,
+   1.0
+  ],
+  ":fragment_instanced_depth_cutout F15296 GBUFFER_ONLY=1 WEATHER=1 zless vs=vertex_instanced + :vertex_instanced zless vs=vertex_instanced + :vertex_instanced_mapped zless vs=vertex_instanced_mapped": [
+   0.358,
+   1.0
+  ],
+  ":fragment_depth_cutout F16192 GBUFFER_ONLY=1 WEATHER=1 zless vs=vertex_skinned + :fragment_depth_cutout F16320 GBUFFER_ONLY=1 WEATHER=1 zless vs=vertex_skinned + :fragment_instanced_depth_cutout F16320 GBUFFER_ONLY=1 WEATHER=1 zless vs=vertex_skinned_instanced": [
+   0.125,
+   1.0
+  ]
+ },
+ "counts": {
+  "encode_prepass": [
+   2598334,
+   1237648,
+   600920,
+   2540467
+  ],
+  "encode_lit_gbuffer": [
+   2598334,
+   1237648,
+   600920,
+   2100175
+  ]
+ },
+ "mean_ms": 34.69,
+ "p99_ms": 91.99
+}

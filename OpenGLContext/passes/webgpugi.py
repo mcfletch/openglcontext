@@ -103,6 +103,13 @@ class WebGPUGI:
         self._write = 1 - self._write
         return corrected, diffuse
 
+    def debug_textures(self) -> dict[str, Texture]:
+        """The trace, the filtered result, the corrected colour and the diffuse light left uncovered, by name, for :mod:`~OpenGLContext.passes.webgpudebug`."""
+        if not self._textures:
+            return {}
+        return {'traced': self._textures['traced'], 'filtered': self._textures['filtered%d' % (1 - self._write)],
+                'corrected': self._textures['corrected'], 'diffuse': self._textures['diffuse']}
+
     def release(self) -> None:
         """Give back the targets; the next call makes them again."""
         for each in (self._trace, self._resolve, self._apply):

@@ -86,6 +86,12 @@ class RayOcclusion:
         return self._filter.run(frame, depth, gbuffer, rays_found, drawn, model_view, traced.projection, traced.rays.version, guide=guide,
                                 previous_guide=guides.previous.shading if guides.previous is not None else None)
 
+    def debug_textures(self) -> dict[str, Texture]:
+        """The rays' samples and the filtered occlusion, by name, for :mod:`~OpenGLContext.passes.webgpudebug`."""
+        if self._rays is None:
+            return {}
+        return {'rays': self._rays, **self._filter.debug_textures()}
+
     def release(self) -> None:
         """Give back the targets; the next call makes them again, with no frame before."""
         self._trace.release()

@@ -107,6 +107,11 @@ Choosing the renderer
      - ``1`` or ``0``
      - ``0``
      - Enables the Khronos validation layer where it is installed.
+   * - ``OPENGLCONTEXT_DEBUG_TARGETS``
+     - ``1`` or ``0``
+     - ``0``
+     - Makes the scene colour and depth the frame is drawn into, and the shadow maps, copy sources so that ``webgpudebug.read`` can
+       read them. The other intermediate targets are readable without it. See :ref:`frame-debug-targets`.
    * - ``OPENGLCONTEXT_RAY_TRACING``
      - ``1`` or ``0``
      - ``0``
@@ -139,11 +144,13 @@ Choosing the renderer
      - The default of the definition's ``rayTracedOcclusion``: an ``api='vulkan'``
        context traces ambient occlusion in its raster pass. See :ref:`vulkan-ray-occlusion`.
    * - ``OPENGLCONTEXT_RAY_ALPHA``
-     - ``1``, ``0``, ``exact``, ``thinned`` or ``coarse``
+     - ``1``, ``0``, ``off``, ``exact``, ``thinned`` or ``coarse``
      - ``1`` (``thinned``)
-     - Whether rays alpha test the surfaces whose material is alpha masked: a leaf card then casts the shadow of the pixels its texture keeps, and
-       reflections, bounce light, occlusion and fog shadows meet only those. With ``0`` such a surface stops a ray as a whole triangle does.
-       ``coarse`` also gives the shadow rays the thinned copies of the masked meshes, so that a leaf casts the shadow of a whole card.
+     - How rays meet the surfaces whose material is alpha masked: a leaf card then casts the shadow of the pixels its texture keeps, and
+       reflections, bounce light, occlusion and fog shadows meet only those. ``exact`` tests the picture at every candidate. ``thinned`` does so for
+       shadow rays and the rays of smooth reflections, and gives the rays that are estimates (bounce light, occlusion, rough reflections, soft shadows of
+       sampled lights) a copy of each masked mesh that keeps the share of its triangles the picture keeps, as opaque triangles. ``coarse`` also gives the
+       shadow rays the thinned copies, so that a leaf casts the shadow of a whole card. ``off`` (or ``0``) places such surfaces as opaque triangles.
        See :ref:`vulkan-foliage-rays`.
    * - ``OPENGLCONTEXT_EMISSIVE_LIGHTS``
      - ``1`` or ``0``

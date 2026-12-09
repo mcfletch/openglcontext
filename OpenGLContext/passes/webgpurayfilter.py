@@ -143,6 +143,12 @@ class RayFilter:
         """The frames still wanted of a view that stays as it is before its grain is gone."""
         return max(0, SETTLE - self._still)
 
+    def debug_textures(self) -> dict[str, Texture]:
+        """The texture the last :meth:`run` wrote, as ``filtered``, for :mod:`~OpenGLContext.passes.webgpudebug`."""
+        if self._textures is None or self._age == 0:
+            return {}
+        return {'filtered': self._textures[1 - self._write]}
+
     def fit(self, samples: Texture) -> None:
         """Make the targets the size of ``samples``, forgetting what had accumulated where that is another size."""
         size = (samples.width, samples.height)
