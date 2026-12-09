@@ -91,6 +91,26 @@ def test_a_surface_that_was_uncovered_starts_again(device, module, strides):
     assert left == pytest.approx(0.5, abs=0.1)
 
 
+def test_a_frame_of_the_bounce_light_is_blended_once_with_the_frame_before(device):
+    """The second frame of a view weighs a half against the first over the two draws of the bounce light's filter: each draw reads its own
+    stride, and only the last blends.  Occlusion keeps the frame before within the range of the rays about it, so a step is not its test."""
+    stand_in = device.create_texture(2 * HALF, 2 * HALF, TextureFormat.RGBA16_FLOAT, USAGE)
+    identity = np.identity(4)
+    filter = RayFilter(device, 'rt_gi_resolve', (1, 3), guided=True)
+    try:
+        surface = guide(device, np.full((HALF, HALF), 5.0))
+        result = None
+        for level, then in ((1.0, None), (0.0, surface)):
+            frame = device.begin_frame()
+            result = filter.run(frame, stand_in, None, samples_texture(device, np.array([level, level, level, 1.0])), PROJECTION, identity,
+                                PROJECTION, 1, guide=surface, previous_guide=then)
+            device.submit(frame)
+        picture = device.read_texture(result).astype('d')
+    finally:
+        filter.release()
+    assert picture[1:-1, 1:-1, :3].mean() == pytest.approx(0.5, abs=0.02)
+
+
 @MODULES
 def test_a_surface_that_stayed_where_it_was_keeps_its_history(device, module, strides):
     left, right = filtered(device, module, strides, uncovered=5.0)

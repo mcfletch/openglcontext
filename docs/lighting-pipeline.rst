@@ -241,7 +241,8 @@ Ambient occlusion
 under overhangs and at the foot of walls, where the sky and the environment cannot reach. It works from
 the frame's depth and from a G-buffer the lit pass writes beside the colour (normal, roughness,
 metallic, surface class, and the image-based diffuse and specular light each surface reflects before
-occlusion). Direct light is not occluded.
+occlusion). Direct light is not occluded. On the Vulkan and WebGPU passes the diffuse light occluded includes what a translucent
+surface takes from behind, wherever the environment lights its front.
 
 - The search is ground-truth ambient occlusion (Jimenez et al., 2016): two screen-space slices through
   each pixel, six steps each way, at half the frame's resolution. It gives the visible fraction of the
@@ -383,7 +384,9 @@ before, as the reflections do.
   On the Vulkan and WebGPU passes the diffuse colour is the factor that multiplies the environment's irradiance in the
   surface's ambient light: the base colour less the metal share, the occlusion map, the clear coat's attenuation and
   less the share of the surface's diffuse light that comes from behind it (``diffuseTransmission``). The light a translucent
-  surface takes from behind is not replaced.
+  surface takes from behind is replaced too, by the light seen in front of it times the brightness of the light from behind
+  over that from in front, so a surface covered on both sides loses both. A surface the environment lights from behind and not
+  in front keeps the light from behind, as does the light from behind over twice the light in front.
 - The estimate is a gather over what is on screen and not an integral over the hemisphere, so the light it adds is
   smaller than a lightmap's or a ray tracer's for the same room.
 

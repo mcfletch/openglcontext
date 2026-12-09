@@ -1,8 +1,9 @@
 """The G-buffer's diffuse colour of a surface lit by the environment, on an ``api='vulkan'`` context.
 
-Bounce light replaces the environment's diffuse light at a pixel by the light the rays gather, multiplied by the pixel's diffuse colour
-(``ssgi_apply.slang``).  The diffuse colour the lit pass writes is the factor that multiplies the environment's irradiance in the pixel's
-ambient light, so the ambient light of every surface is the same multiple of its diffuse colour: that of a plain surface.
+Bounce light replaces the environment's diffuse light at a pixel by the light the rays gather in front of it, multiplied by the pixel's
+diffuse colour and by the share of the diffuse light that comes from in front (``ssgi_apply.slang``).  The diffuse colour the lit pass writes
+is the factor that multiplies the irradiance in front of the surface in its ambient light, and the share is over 1 where a translucent surface
+takes light from behind, so the ambient light of every surface over its diffuse colour and its share is the same: that of a plain surface.
 """
 import numpy as np
 import pytest
@@ -27,7 +28,7 @@ def grey(level):
 
 
 def attachments(**material):
-    """The diffuse colour and the ambient light the lit pass wrote at the middle of a sphere, as 0 to 1 colours."""
+    """The diffuse colour, the ambient light and the share of it that comes from in front, which the lit pass wrote at the middle of a sphere, as 0 to 1 colours."""
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
@@ -41,23 +42,34 @@ def attachments(**material):
         gbuffer = webgpu_pass(context)._gbuffer    # noqa: SLF001 the pass's own G-buffer
         device = context.windowsystem.device
         colour = device.read_texture(gbuffer.diffuse_colour)[32, 32, :3].astype(float) / 255.0
-        ambient = device.read_texture(gbuffer.ambient_diffuse)[32, 32, :3].astype(float)
-    return colour, ambient
+        diffuse = device.read_texture(gbuffer.ambient_diffuse)[32, 32].astype(float)
+    return colour, diffuse[:3], diffuse[3]
 
+
+
+LUMINANCE = np.array([0.2126, 0.7152, 0.0722])
 
 
 def test_a_plain_surface_has_its_albedo_for_a_diffuse_colour():
-    colour, _ = attachments()
+    colour, _, share = attachments()
     assert colour == pytest.approx(ALBEDO, abs=0.01)
+    assert share == 1.0
 
 
-@pytest.mark.parametrize(('material', 'share'), [
+@pytest.mark.parametrize(('material', 'factor'), [
     pytest.param({'clearcoat': 1.0}, 0.96, id='clear coat'),
     pytest.param({'diffuseTransmission': 0.5}, 0.5, id='translucency'),
     pytest.param({'occlusionTexture': grey(128)}, 128.0 / 255.0, id='occlusion map'),
 ])
-def test_the_diffuse_colour_carries_what_the_surface_takes_from_the_irradiance(material, share):
-    plain_colour, plain_ambient = attachments()
-    colour, ambient = attachments(**material)
-    assert colour / plain_colour == pytest.approx(share, abs=0.02)
-    assert (ambient / colour) == pytest.approx(plain_ambient / plain_colour, rel=0.02)
+def test_the_diffuse_colour_carries_what_the_surface_takes_from_the_irradiance(material, factor):
+    plain_colour, plain_ambient, _ = attachments()
+    colour, ambient, share = attachments(**material)
+    assert colour / plain_colour == pytest.approx(factor, abs=0.02)
+    irradiance = plain_ambient / plain_colour
+    if 'diffuseTransmission' in material:
+        # The light from behind has the colour the surface passes, and the share is of the brightness.
+        assert share > 1.5, share
+        assert LUMINANCE @ ambient == pytest.approx(share * (LUMINANCE @ (colour * irradiance)), rel=0.03)
+    else:
+        assert share == 1.0
+        assert ambient / colour == pytest.approx(irradiance, rel=0.02)

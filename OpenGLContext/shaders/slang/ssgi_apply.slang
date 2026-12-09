@@ -1,6 +1,7 @@
 // Bounce light applied to a lit frame: ssgi_apply.frag in Slang (passes/webgpugi.py). Where the filtered estimates cover a pixel, the part of
-// its image-based diffuse light they cover is replaced by the colour of what it sees, which the surface's diffuse colour multiplies. What
-// the environment still supplies is written for ambient occlusion to scale.
+// its image-based diffuse light they cover is replaced by the colour of what it sees in front of it, which the surface's diffuse colour and
+// the share of its diffuse light that comes from in front (the G-buffer's diffuse light's alpha, over 1 where a translucent surface takes light
+// from behind) multiply. What the environment still supplies is written for ambient occlusion to scale.
 //
 // Pixels are counted from the bottom as _gbuffer_view.slang says.
 
@@ -26,7 +27,8 @@ Applied apply_fragment(Screen input) {
     int2 texel = int2(input.clip.xy);
     int2 pixel = flip_row(texel);
     float4 colour = scene.Load(int3(texel, 0));
-    float3 ambient = g_diffuse.Load(int3(texel, 0)).rgb;
+    float4 diffuse_light = g_diffuse.Load(int3(texel, 0));
+    float3 ambient = diffuse_light.rgb;
     float kind = g_surface.Load(int3(texel, 0)).b * 255.0;
     Applied applied;
     if (kind < 0.5) {
@@ -59,7 +61,7 @@ Applied apply_fragment(Screen input) {
     found = found / total;
     float coverage = clamp(found.a, 0.0, 1.0);
     float3 diffuse_colour = g_colour.Load(int3(texel, 0)).rgb;
-    float3 result = colour.rgb - coverage * ambient + diffuse_colour * found.rgb;
+    float3 result = colour.rgb - coverage * ambient + diffuse_colour * diffuse_light.a * found.rgb;
     applied.colour = float4(max(result, float3(0.0)), colour.a);
     applied.diffuse = float4((1.0 - coverage) * ambient, 1.0);
     return applied;
