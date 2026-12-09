@@ -193,7 +193,8 @@ class Presenter:
             encoder.set_pipeline(pipeline)
             encoder.set_bind_group(0, group)
             encoder.draw(3)
-        self.device.submit(render)
+        # The picture is the scene's submission; counting the copy too would make the host wait for the previous picture.
+        self.device.submit(render, counted=False)
         self.surface.present()
         self.presented += 1
         return True

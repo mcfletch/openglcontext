@@ -112,6 +112,31 @@ def test_a_presenter_puts_frames_on_the_surface(device, surface):
     assert presenter.presented == 8
 
 
+def test_the_copy_into_the_surface_is_not_a_frame_in_flight(device, surface, monkeypatch):
+    """A picture is the scene's submission; counting its copy too lets the host run only one picture ahead of the GPU."""
+    presenter = webgpupresent.Presenter(device, surface)
+    presenter.configure((16, 16))
+    source = device.create_texture(16, 16, TextureFormat.RGBA8_UNORM,
+                                   TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC)
+    counted = []
+    submit = device.timeline.submit
+
+    def spy(commands, kept=None, frame=False, **keywords):
+        counted.append((bool(commands), frame))
+        return submit(commands, kept, frame=frame, **keywords)
+
+    monkeypatch.setattr(device.timeline, 'submit', spy)
+    pictures = 6
+    for _ in range(pictures):
+        frame = device.begin_frame()
+        with frame.render_pass(source, None, clear=(0.0, 0.5, 1.0, 1.0)):
+            pass
+        device.submit(frame)
+        assert presenter.present(source)
+    assert sum(1 for _recorded, frame in counted if frame) == pictures
+    assert device.timeline.frames_pending <= device.frames_in_flight
+
+
 def test_a_surface_for_a_platform_there_is_none_for(device):
     with pytest.raises(DeviceUnavailable, match='amiga'):
         VulkanSurface(device, {'platform': 'amiga'})
