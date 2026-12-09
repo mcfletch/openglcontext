@@ -305,10 +305,10 @@ def test_the_environment_names_the_reflection_share_where_the_definition_does_no
     assert flags_of(scene(depth=1.0)) == {pipeline_flags(False, False, True)}
 
 
-def lamps(count, seed=11, radius=3.0):
-    """``count`` white lamps over the sheet, each reaching ``radius`` metres."""
+def lamps(count, seed=11):
+    """``count`` white lamps over the sheet, each reaching a few metres."""
     rng = np.random.default_rng(seed)
-    return [PointLight(location=(float(x), 1.0, float(z)), intensity=4.0, color=(1.0, 1.0, 1.0), radius=radius, attenuation=(0.0, 0.0, 1.0))
+    return [PointLight(location=(float(x), 1.0, float(z)), intensity=4.0, color=(1.0, 1.0, 1.0), radius=3.0, attenuation=(0.0, 0.0, 1.0))
             for x, z in (rng.random((count, 2)) - 0.5) * 16.0]
 
 
@@ -316,9 +316,9 @@ def test_water_lit_by_many_lamps_is_what_every_lamp_gives_it(monkeypatch):
     """With more lights than ``TILED_FROM`` the sheet reads its tile's list, which holds every lamp that reaches the tile."""
     from OpenGLContext.passes import webgpulights
     children = scene(*lamps(40), depth=6.0)
-    tiled = drawn(children, sampleLightsFrom=0)
+    tiled = drawn(children)
     monkeypatch.setattr(webgpulights, 'TILED_FROM', 10 ** 6)
-    untiled = drawn(scene(*lamps(40), depth=6.0), sampleLightsFrom=0)
+    untiled = drawn(scene(*lamps(40), depth=6.0))
     assert np.abs(tiled - untiled).max() < 3.0, np.abs(tiled - untiled).max()
 
 
@@ -331,36 +331,6 @@ def test_water_is_lit_by_the_lights_of_its_tile_and_no_others(monkeypatch):
     monkeypatch.setattr(webgpulights, 'reaches', lambda rows: np.zeros(len(rows)))
     out_of_reach = drawn(scene(*lamps(40), depth=6.0))
     assert out_of_reach[24:44, 16:48].max() < none[24:44, 16:48].max() + 5, (out_of_reach[24:44, 16:48].max(), none[24:44, 16:48].max())
-
-
-def frames_of(children, count, **definition):
-    """``count`` successive pictures of the sheet's middle, the frames' choices of lights differing and the temporal resolve off."""
-    definition.setdefault('temporalAA', 'off')
-    with opened(children, **definition) as context:
-        device = context.windowsystem.device
-        if not (device.ray_queries and device.texture_table_size):
-            pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
-        settled(context, 2)
-        return [drawn_image(context).astype(float)[24:44, 16:48] for _ in range(count)]
-
-
-def test_water_under_many_lamps_is_lit_by_a_choice_of_them_that_changes_from_frame_to_frame():
-    """Past ``sampleLightsFrom`` lights in its tile the sheet is shaded by the strongest few and a few chosen among the rest."""
-    chosen = frames_of(scene(*lamps(60, radius=12.0), depth=6.0), 4)
-    assert max(np.abs(chosen[0] - each).max() for each in chosen[1:]) > 2.0
-
-
-def test_water_under_lamps_that_the_option_leaves_unselected_is_the_same_every_frame():
-    every = frames_of(scene(*lamps(60, radius=12.0), depth=6.0), 3, sampleLightsFrom=0)
-    assert all(np.abs(every[0] - each).max() == 0.0 for each in every[1:])
-
-
-def test_the_choice_of_lights_gives_the_water_what_every_lamp_gives_it_on_average():
-    """The chosen lamps stand for the rest, each scaled by its share: the mean over frames is the sum over every lamp."""
-    chosen = np.mean(frames_of(scene(*lamps(60, radius=12.0), depth=6.0), 24), axis=0)
-    every = frames_of(scene(*lamps(60, radius=12.0), depth=6.0), 1, sampleLightsFrom=0)[0]
-    assert abs(chosen.mean() - every.mean()) < 0.06 * every.mean() + 1.0, (chosen.mean(), every.mean())
-    assert np.abs(chosen - every).mean() < 0.12 * every.mean() + 2.0, (np.abs(chosen - every).mean(), every.mean())
 
 
 def crests_from_above(style):
