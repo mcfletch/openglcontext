@@ -326,7 +326,7 @@ V-35. Instance custom index. Quality. Cheap and exact.
 ### Memory and the acceleration structures
 
 V-36. Buffer memory placement. Efficiency, the largest item. Confirmed by reading.
-- Resolution: open
+- Resolution: fixed 325a1c07 (branch vk-review-fixes); the placement table and the staged paths are held on lavapipe and by fake layouts, the speed on a discrete card is not measured; per-frame blocks are V-37 (vk-cpu4)
 - Evidence: `device.py:1035-1037`: every `VulkanBuffer` (vertex, index, storage, acceleration-structure storage, scratch, staging) reserves `HOST_VISIBLE | HOST_COHERENT`; `memory_type` (`:404-409`) takes the first type with those flags. Only images ask for `DEVICE_LOCAL` (`:1153`). `BufferHint` (`render/device.py:490`) is never read. The sub-reader's `vulkaninfo` on this machine (RADV, Radeon 8060S, unified memory) listed a host-visible type of the non-device-local heap first. On the usual NVIDIA layout without resizable BAR, the first host-visible coherent type is system memory (layout unverified on an RTX 3060 Ti).
 - Why: on a discrete card, BVH traversal, vertex fetch, hit records and scratch would read over PCIe. This is the probable first-order cost for the 3060 Ti target in `RT-REALTIME-PARITY.md`, and on this unified-memory machine it is invisible.
 - Fix, in order:
