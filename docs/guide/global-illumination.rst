@@ -376,8 +376,8 @@ Pass order in one frame
      - ``ray-gi.corrected``, ``ray-gi.diffuse``
      - frame size, RGBA16F: the lit colour with the bounce light, and the ambient light left
 
-The pass reads the frame's depth and the G-buffer (normal, surface class, ambient-diffuse, diffuse colour). It reads the depth pyramid
-(``HiZPair``), the colour of the frame before (``WebGPUFrameHistory``), the ray scene and the frame's light buffer. The cache has 32 x 16 x 32
+The pass reads the frame's depth and the G-buffer (normal, surface class, ambient-diffuse, diffuse colour). It reads the first level of the depth
+pyramid of the frame before (``HiZPair``, which it asks for no level above the first), the colour of the frame before (``WebGPUFrameHistory``), the ray scene and the frame's light buffer. The cache has 32 x 16 x 32
 probes (``CACHE_CELLS``) of 6 faces each. Its atlas is 6 x 32 = 192 texels wide and 32 x 16 = 512 high, which is 98,304 texels. A frame spends
 one ray on each. The pixels of a 1920 by 1080 frame take 259,200 rays (an eighth of its pixels).
 

@@ -26,8 +26,8 @@ corrections and the fog, and read by the temporal resolve. The numbers of passes
 - The bloom blurs its glow in one pass for each axis where the glow target is 160 texels or more across and high, and in ten passes
   where it is smaller (``bloomkernel.blur_plan``). The recording was made at a size that takes the two passes.
 - The depth pyramid has one level for each halving of the half-size depth down to one texel, so a 1080p frame has nine reduce passes where this
-  recording has seven. The pyramid is built to its last level where the trace through the depth buffer or the bounce light's cache reads the
-  levels above the first (:doc:`reflections`).
+  recording has seven. The pyramid is built to its last level where the trace through the depth buffer reads the levels above the first
+  (:doc:`reflections`); the traced reflections and the traced bounce light read the first level alone.
 - A frame that traces its shadows draws maps only for the casters its rays do not meet: skinned figures and shapes that are not in the ray scene.
   The recording has none; the hero on the GPU, with its people, has a depth pass for each map. A frame that has mirrors draws a pass for each mirror view and one that counts what
   shows of the mirror surfaces; the hero has none. The motion pass and the overlay are drawn where a shape moves on its own and where there

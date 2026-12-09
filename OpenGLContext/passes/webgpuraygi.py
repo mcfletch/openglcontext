@@ -237,7 +237,8 @@ class WebGPURayGI:
         if not complete:
             return self._held(frame, scene, depth, gbuffer, projection, model_view, unjittered, traced, number, ambient_diffuse)
         self._atlases()
-        pyramid, earlier, levels = self._hiz.step(frame, depth)
+        # The rays read the depth of the frame before at the first level of its pyramid and no level of this frame's above it.
+        pyramid, earlier, levels = self._hiz.step(frame, depth, full=False)
         found = self.history.eye_to_previous(model_view)
         usable = found is not None and self.history.texture is not None
         target = self._textures['traced']
