@@ -564,6 +564,10 @@ class _Draw:
     skin: Any = None
     #: Whether ClipPlanes clip the draw, which a shadow map's draw of the shape then is too.
     clipped = False
+    #: Whether a fragment of the draw may be discarded (an alpha mask, an unfilled fill or a clip plane), so that its depth is not its
+    #: triangles' and a pass that wants its depth or its motion runs the fragment stage of the lit surface to find out.  A draw made from
+    #: shapes whose materials say they discard nothing has it False.
+    discards = True
     #: Whether the draw is of a mirror, which reads a reflection of the atlas.
     mirror = False
     #: Whether the draw is water, which its vertex stage moves by the wave of its state, a shadow map's draw of it as well.
@@ -866,6 +870,8 @@ class _Static:
         self.back: Optional[_Static] = None
         #: Whether the material is alpha-masked: its fragments are discarded below a cut-off, so that its depth is not its triangles'.
         self.cutout = False
+        #: Whether a fragment may be discarded: an alpha mask, or a fill that is not filled.
+        self.discards = False
         #: A mesh with morph targets and the :attr:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh.deform_version` this was made at; None for any other shape.
         self.deformed: Optional[tuple[PBRMesh, int]] = None
         #: The shape's bounding volume where it has one with points, and whether it has, which lets the frame's projection be trimmed.
@@ -3045,7 +3051,7 @@ class WebGPUPass:
             made = _Draw(draw.mesh, draw.block, draw.resources, draw.cull, draw.front_face, False, draw.depth,
                          kind='mesh', mapping=draw.mapping, extras=draw.extras)
             made.skin, made.features, made.first_instance, made.wire = draw.skin, draw.features, place, draw.wire
-            made.token = draw.token
+            made.token, made.discards = draw.token, draw.discards
             planned.motion_draws.append(made)
             place += 1
         first = len(singles)
@@ -3087,7 +3093,7 @@ class WebGPUPass:
                      kind='mesh', mapping=group.mapping, extras=group.extras)
         made.instanced, made.instances = True, group.instances
         made.skin, made.features = group.skin, group.features
-        made.token = group.token
+        made.token, made.discards = group.token, group.discards
         made.source = group
         made.before = before if before is not None else webgpumotion.instance_bytes(group.movers, then, camera)
         return made
@@ -4252,7 +4258,7 @@ class WebGPUPass:
         draw.instanced, draw.instances, draw.instance_blocks, draw.parts = True, len(run.parts), run.blocks, run.parts
         draw.run_key = (*run.key, turned)
         draw.tabled = resources.tabled
-        draw.cutout = cutout
+        draw.cutout = draw.discards = cutout
         draw.dynamic, draw.members = run.dynamic, run.members
         return draw
 
@@ -4525,6 +4531,7 @@ class WebGPUPass:
         made.proxied = static.proxied
         made.skin = static.skin
         made.clipped = planes is not None and len(planes) > 0
+        made.discards = static.discards or made.clipped
         made.mirror = mirror > 0
         if static.mirror:
             made.reflecting = shape
@@ -5273,6 +5280,7 @@ class WebGPUPass:
                      kind='mesh', mapping=head.mapping, extras=head.extras)
         draw.instanced, draw.instances = True, len(members)
         draw.features = functools.reduce(operator.or_, (member.features for member in members), 0)
+        draw.discards = any(member.discards for member in members)
         draw.instance_blocks = b''.join(member.block for member in members)
         parts = np.zeros((len(members), 5), np.uint32)
         parts[:, 0] = [member.mesh.index_count for member in members]
@@ -5293,6 +5301,7 @@ class WebGPUPass:
         draw.scatters = head.scatters
         draw.skin = head.skin
         draw.features = functools.reduce(operator.or_, (member.features for member in members), 0)
+        draw.discards = any(member.discards for member in members)
         draw.instance_blocks = b''.join(
             member.block if member.placements is None
             else webgpuscene.placed_blocks(member.model_view, member.placements, member.tail)
@@ -5464,6 +5473,7 @@ class WebGPUPass:
             factors, opacity, mask, 'COLOR_0' in arrays.attributes, lightmap,
             alpha_cutoff=cutoff if alpha_mode == 'MASK' else 0.0)
         static.cutout = alpha_mode == 'MASK'
+        static.discards = static.cutout or not (fill is None or fill.filled)
         static.blended = routed.blended
         static.glass = routed.glass
         static.scatters = bool(int(factors['flags']) & pbrpass.VOLUME_SCATTER_BIT)
@@ -6011,7 +6021,7 @@ class WebGPUPass:
                getattr(draw.mesh, 'stream_normals', None) is not None,
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
                self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed, self._sighting, draw.tabled,
-               self._depth_only and draw.run_key is not None and not draw.cutout, self._depth_only, self._primed * draw.prepassed, self._lit_gbuffer,
+               (self._depth_only or self._moving) and draw.discards, self._depth_only, self._primed * draw.prepassed, self._lit_gbuffer,
                self._weathered, self._selecting and draw.prepassed, omitted)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
@@ -6134,7 +6144,7 @@ class WebGPUPass:
                     constants.update(webgpugbuffer.LIT_TRACED_CONSTANTS)
             if self._moving:
                 # How far the surface moved since the frame before, in the motion texture, against the depth the colour passes left.
-                entries = webgpumotion.entries(draw.instanced, draw.skin is not None, draw.extras, draw.wire)
+                entries = webgpumotion.entries(draw.instanced, draw.skin is not None, draw.extras, draw.wire, draw.discards)
                 blend, color, extra = None, webgpumotion.FORMAT, ()
                 depth = webgpumotion.DEPTH
                 groups = (MOTION_FRAME_GROUP, *groups[1:])
@@ -6166,7 +6176,7 @@ class WebGPUPass:
             if self._depth_only and lit:
                 # The depth of what a later pass shows over it, the nearest kept: the vertex stage alone, or for a draw that may discard
                 # the fragment stage with no colour to write.
-                if draw.run_key is not None and not draw.cutout:
+                if not draw.discards:
                     entries, color, extra, constants = (entries[0], None), None, (), {}
                 else:
                     entries = (entries[0], webgpugbuffer.CUTOUT_INSTANCED_ENTRY if draw.instanced else webgpugbuffer.CUTOUT_ENTRY)
