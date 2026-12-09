@@ -56,13 +56,19 @@ class TracedFrame(NamedTuple):
     tiles: Optional[Buffer] = None
 
 
-def view_block(model_view: np.ndarray, projection: np.ndarray, traced_height: int, casting: int, seed: int = 0) -> bytes:
-    """The ``RayView`` block of a view drawn with the row-vector ``model_view`` and ``projection``, its rays ``traced_height`` pixels high."""
+def view_block(model_view: np.ndarray, projection: np.ndarray, traced_height: int, casting: int, seed: int = 0, mask_read: bool = False,
+               thinned: bool = False, shared: bool = False) -> bytes:
+    """The ``RayView`` block of a view drawn with the row-vector ``model_view`` and ``projection``, its rays ``traced_height`` pixels high.
+
+    ``mask_read`` says the pass that reads the block is given the frame's shadow mask, which holds the traced shadow of each of the first
+    four lights that cast (:mod:`~OpenGLContext.passes.webgpurayshadows`).  ``thinned`` makes its rays meet the copies of the masked meshes
+    (``OPENGLCONTEXT_RAY_ALPHA=coarse``) in place of the meshes, and ``shared`` that the pixels of a 2 by 2 quad share a reflection ray (``water.slang``).
+    """
     matrix = np.asarray(model_view, dtype=np.float64)
     pixel = 2.0 / (abs(float(np.asarray(projection)[1][1])) * max(traced_height, 1))
     reach = np.array([BIAS, REACH, REACH, pixel], np.float32)
     return (webgpuscene.matrix_bytes(matrix) + webgpuscene.matrix_bytes(np.linalg.inv(matrix))
-            + np.array([casting, seed & 0xFFFFFFFF, 0, 0], np.uint32).tobytes() + reach.tobytes())
+            + np.array([casting, seed & 0xFFFFFFFF, int(mask_read) | 2 * int(shared), int(thinned)], np.uint32).tobytes() + reach.tobytes())
 
 
 _FRAGMENT = ShaderStages.FRAGMENT

@@ -296,3 +296,30 @@ def test_a_module_that_wgsl_cannot_say_at_all_is_built_for_vulkan_alone(tmp_path
     (tmp_path / 'traced.slang').write_text(
         '// spirv only\n[shader("compute")] [numthreads(1,1,1)] void run() {}\n', encoding='utf-8')
     assert slang.languages_of(tmp_path / 'traced.slang', {}) == ['spirv']
+
+
+def capabilities(code):
+    """The numbers of the capabilities a SPIR-V module declares."""
+    words = np.frombuffer(code, np.uint32)
+    found, at = [], 5
+    while at < len(words):
+        opcode, count = int(words[at]) & 0xFFFF, int(words[at]) >> 16
+        if opcode == 17:
+            found.append(int(words[at + 1]))
+        at += max(count, 1)
+    return found
+
+
+GROUP_NON_UNIFORM_QUAD = 68
+
+
+def test_a_draw_takes_each_stage_from_its_own_module_so_that_the_vertex_stage_carries_no_quad_operations():
+    from types import SimpleNamespace
+
+    from OpenGLContext.render.device import ShaderStage
+    device = SimpleNamespace(shader_language='spirv')
+    program = slang.stage_modules(device, ('water_vertex', 'water_vertex'), ('water', 'water_fragment'))
+    vertex, fragment = program.description.stage(ShaderStage.VERTEX), program.description.stage(ShaderStage.FRAGMENT)
+    assert (vertex.entry, fragment.entry) == ('water_vertex', 'water_fragment')
+    assert GROUP_NON_UNIFORM_QUAD not in capabilities(vertex.spirv)
+    assert GROUP_NON_UNIFORM_QUAD in capabilities(fragment.spirv)
