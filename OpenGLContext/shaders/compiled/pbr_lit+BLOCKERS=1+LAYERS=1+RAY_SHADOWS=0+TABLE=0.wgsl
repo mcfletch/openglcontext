@@ -6293,12 +6293,28 @@ fn shade_0( _S444 : VertexOutput_0,  _S445 : bool,  _S446 : bool) -> vec4<f32>
     {
         use_aniso_0 = false;
     }
+    if(use_aniso_0)
+    {
+        use_aniso_0 = (dot(tangent_across_0, tangent_across_0)) > 9.999999960041972e-13f;
+    }
+    else
+    {
+        use_aniso_0 = false;
+    }
     var n_coat_0 : vec3<f32>;
     if(use_aniso_0)
     {
         var tc_0 : vec3<f32> = normalize(tangent_across_0);
         var coat_normal_0 : vec3<f32> = clearcoat_normal_texel_0.xyz * vec3<f32>(2.0f) - _S463;
-        n_coat_0 = normalize((((mat3x3<f32>(tc_0, cross(n_4, tc_0) * vec3<f32>(handedness_1), n_4)) * (vec3<f32>(coat_normal_0.xy * vec2<f32>(mapping_0.coat_0.z), coat_normal_0.z)))));
+        var coat_mapped_0 : vec3<f32> = (((mat3x3<f32>(tc_0, cross(n_4, tc_0) * vec3<f32>(handedness_1), n_4)) * (vec3<f32>(coat_normal_0.xy * vec2<f32>(mapping_0.coat_0.z), coat_normal_0.z))));
+        if((dot(coat_mapped_0, coat_mapped_0)) > 9.999999960041972e-13f)
+        {
+            n_coat_0 = normalize(coat_mapped_0);
+        }
+        else
+        {
+            n_coat_0 = n_4;
+        }
     }
     else
     {
@@ -6592,11 +6608,19 @@ fn shade_0( _S444 : VertexOutput_0,  _S445 : bool,  _S446 : bool) -> vec4<f32>
             ab_table_0 = direction_11;
             shininess_1 = anisotropy_1;
         }
-        var t0_0 : vec3<f32> = normalize(_S476 - n_4 * vec3<f32>(dot(n_4, _S476)));
-        var raw_1 : vec3<f32> = vec3<f32>(ab_table_0.x) * t0_0 + vec3<f32>(ab_table_0.y) * (cross(n_4, t0_0) * vec3<f32>(handedness_1));
+        var across_1 : vec3<f32> = _S476 - n_4 * vec3<f32>(dot(n_4, _S476));
+        if((dot(across_1, across_1)) > 9.999999960041972e-13f)
+        {
+            untextured_0 = normalize(across_1);
+        }
+        else
+        {
+            untextured_0 = _S464;
+        }
+        var raw_1 : vec3<f32> = vec3<f32>(ab_table_0.x) * untextured_0 + vec3<f32>(ab_table_0.y) * (cross(n_4, untextured_0) * vec3<f32>(handedness_1));
         if((dot(raw_1, raw_1)) > 9.99999993922529029e-09f)
         {
-            phong_0 = (dot(t0_0, t0_0)) > 9.99999993922529029e-09f;
+            phong_0 = (dot(untextured_0, untextured_0)) > 9.99999993922529029e-09f;
         }
         else
         {
@@ -6615,22 +6639,22 @@ fn shade_0( _S444 : VertexOutput_0,  _S445 : bool,  _S446 : bool) -> vec4<f32>
                 phong_0 = false;
             }
             use_aniso_0 = phong_0;
-            untextured_0 = ani_t_0;
-            main_texture_0 = ani_b_0;
+            main_texture_0 = ani_t_0;
+            ambient_material_1 = ani_b_0;
         }
         else
         {
             use_aniso_0 = false;
-            untextured_0 = _S464;
             main_texture_0 = _S464;
+            ambient_material_1 = _S464;
         }
     }
     else
     {
         use_aniso_0 = false;
         shininess_1 = anisotropy_1;
-        untextured_0 = _S464;
         main_texture_0 = _S464;
+        ambient_material_1 = _S464;
     }
     var specular_to_linear_0 : vec3<f32> = specular_color_texel_0.xyz;
     var sheen_to_linear_0 : vec3<f32> = sheen_color_texel_0.xyz;
@@ -6639,18 +6663,18 @@ fn shade_0( _S444 : VertexOutput_0,  _S445 : bool,  _S446 : bool) -> vec4<f32>
     {
         var _S491 : vec3<f32> = srgb_to_linear_0(sheen_to_linear_0);
         var _S492 : vec3<f32> = srgb_to_linear_0(translucency_to_linear_0);
-        ambient_material_1 = srgb_to_linear_0(specular_to_linear_0);
+        untextured_0 = srgb_to_linear_0(specular_to_linear_0);
         specular_texel_colour_0 = _S491;
         lit_3 = _S492;
     }
     else
     {
-        ambient_material_1 = specular_to_linear_0;
+        untextured_0 = specular_to_linear_0;
         specular_texel_colour_0 = sheen_to_linear_0;
         lit_3 = translucency_to_linear_0;
     }
     var specular_weight_0 : f32 = mapping_0.specular_0.w * specular_texel_0.w;
-    var specular_colour_0 : vec3<f32> = mapping_0.specular_0.xyz * ambient_material_1;
+    var specular_colour_0 : vec3<f32> = mapping_0.specular_0.xyz * untextured_0;
     var sheen_colour_0 : vec3<f32>;
     if(omitted_0(u32(128)))
     {
@@ -6926,8 +6950,8 @@ fn shade_0( _S444 : VertexOutput_0,  _S445 : bool,  _S446 : bool) -> vec4<f32>
         {
             var _S509 : f32 = max(_S485 * (1.0f + shininess_1), 0.00000999999974738f);
             var _S510 : f32 = max(_S485 * (1.0f - shininess_1), 0.00000999999974738f);
-            var _S511 : f32 = v_ggx_anisotropic_0(_S501, _S480, dot(untextured_0, v_2), dot(main_texture_0, v_2), dot(untextured_0, l_4), dot(main_texture_0, l_4), _S509, _S510);
-            d_8 = d_ggx_anisotropic_0(_S507, dot(untextured_0, h_5), dot(main_texture_0, h_5), _S509, _S510);
+            var _S511 : f32 = v_ggx_anisotropic_0(_S501, _S480, dot(main_texture_0, v_2), dot(ambient_material_1, v_2), dot(main_texture_0, l_4), dot(ambient_material_1, l_4), _S509, _S510);
+            d_8 = d_ggx_anisotropic_0(_S507, dot(main_texture_0, h_5), dot(ambient_material_1, h_5), _S509, _S510);
             vis_0 = _S511;
             at_22 = _S509;
             ab_2 = _S510;
@@ -6951,7 +6975,7 @@ fn shade_0( _S444 : VertexOutput_0,  _S445 : bool,  _S446 : bool) -> vec4<f32>
             var dr_0 : f32;
             if(use_aniso_0)
             {
-                dr_0 = d_ggx_anisotropic_0(max(dot(n_4, hr_0), 0.0f), dot(untextured_0, hr_0), dot(main_texture_0, hr_0), at_22, ab_2);
+                dr_0 = d_ggx_anisotropic_0(max(dot(n_4, hr_0), 0.0f), dot(main_texture_0, hr_0), dot(ambient_material_1, hr_0), at_22, ab_2);
             }
             else
             {
@@ -7004,10 +7028,10 @@ fn shade_0( _S444 : VertexOutput_0,  _S445 : bool,  _S446 : bool) -> vec4<f32>
     }
     if(use_aniso_0)
     {
-        var ani_tangent_0 : vec3<f32> = cross(main_texture_0, v_2);
+        var ani_tangent_0 : vec3<f32> = cross(ambient_material_1, v_2);
         if((dot(ani_tangent_0, ani_tangent_0)) > 9.99999993922529029e-09f)
         {
-            reflect_n_0 = normalize(mix(normalize(cross(ani_tangent_0, main_texture_0)), n_4, vec3<f32>((1.0f - shininess_1 * (1.0f - roughness_4)))));
+            reflect_n_0 = normalize(mix(normalize(cross(ani_tangent_0, ambient_material_1)), n_4, vec3<f32>((1.0f - shininess_1 * (1.0f - roughness_4)))));
         }
         else
         {
@@ -8019,12 +8043,28 @@ fn shade_1( _S595 : VertexOutput_0,  _S596 : bool,  _S597 : u32,  _S598 : bool) 
     {
         use_aniso_1 = false;
     }
+    if(use_aniso_1)
+    {
+        use_aniso_1 = (dot(tangent_across_1, tangent_across_1)) > 9.999999960041972e-13f;
+    }
+    else
+    {
+        use_aniso_1 = false;
+    }
     var n_coat_1 : vec3<f32>;
     if(use_aniso_1)
     {
         var tc_1 : vec3<f32> = normalize(tangent_across_1);
         var coat_normal_1 : vec3<f32> = clearcoat_normal_texel_1.xyz * vec3<f32>(2.0f) - _S615;
-        n_coat_1 = normalize((((mat3x3<f32>(tc_1, cross(n_6, tc_1) * vec3<f32>(handedness_3), n_6)) * (vec3<f32>(coat_normal_1.xy * vec2<f32>(mapping_0.coat_0.z), coat_normal_1.z)))));
+        var coat_mapped_1 : vec3<f32> = (((mat3x3<f32>(tc_1, cross(n_6, tc_1) * vec3<f32>(handedness_3), n_6)) * (vec3<f32>(coat_normal_1.xy * vec2<f32>(mapping_0.coat_0.z), coat_normal_1.z))));
+        if((dot(coat_mapped_1, coat_mapped_1)) > 9.999999960041972e-13f)
+        {
+            n_coat_1 = normalize(coat_mapped_1);
+        }
+        else
+        {
+            n_coat_1 = n_6;
+        }
     }
     else
     {
@@ -8318,11 +8358,19 @@ fn shade_1( _S595 : VertexOutput_0,  _S596 : bool,  _S597 : u32,  _S598 : bool) 
             ab_table_1 = direction_12;
             shininess_3 = anisotropy_2;
         }
-        var t0_1 : vec3<f32> = normalize(_S628 - n_6 * vec3<f32>(dot(n_6, _S628)));
-        var raw_3 : vec3<f32> = vec3<f32>(ab_table_1.x) * t0_1 + vec3<f32>(ab_table_1.y) * (cross(n_6, t0_1) * vec3<f32>(handedness_3));
+        var across_2 : vec3<f32> = _S628 - n_6 * vec3<f32>(dot(n_6, _S628));
+        if((dot(across_2, across_2)) > 9.999999960041972e-13f)
+        {
+            untextured_1 = normalize(across_2);
+        }
+        else
+        {
+            untextured_1 = _S616;
+        }
+        var raw_3 : vec3<f32> = vec3<f32>(ab_table_1.x) * untextured_1 + vec3<f32>(ab_table_1.y) * (cross(n_6, untextured_1) * vec3<f32>(handedness_3));
         if((dot(raw_3, raw_3)) > 9.99999993922529029e-09f)
         {
-            phong_1 = (dot(t0_1, t0_1)) > 9.99999993922529029e-09f;
+            phong_1 = (dot(untextured_1, untextured_1)) > 9.99999993922529029e-09f;
         }
         else
         {
@@ -8341,22 +8389,22 @@ fn shade_1( _S595 : VertexOutput_0,  _S596 : bool,  _S597 : u32,  _S598 : bool) 
                 phong_1 = false;
             }
             use_aniso_1 = phong_1;
-            untextured_1 = ani_t_1;
-            main_texture_2 = ani_b_1;
+            main_texture_2 = ani_t_1;
+            ambient_material_3 = ani_b_1;
         }
         else
         {
             use_aniso_1 = false;
-            untextured_1 = _S616;
             main_texture_2 = _S616;
+            ambient_material_3 = _S616;
         }
     }
     else
     {
         use_aniso_1 = false;
         shininess_3 = anisotropy_2;
-        untextured_1 = _S616;
         main_texture_2 = _S616;
+        ambient_material_3 = _S616;
     }
     var specular_to_linear_1 : vec3<f32> = specular_color_texel_1.xyz;
     var sheen_to_linear_1 : vec3<f32> = sheen_color_texel_1.xyz;
@@ -8365,18 +8413,18 @@ fn shade_1( _S595 : VertexOutput_0,  _S596 : bool,  _S597 : u32,  _S598 : bool) 
     {
         var _S643 : vec3<f32> = srgb_to_linear_0(sheen_to_linear_1);
         var _S644 : vec3<f32> = srgb_to_linear_0(translucency_to_linear_1);
-        ambient_material_3 = srgb_to_linear_0(specular_to_linear_1);
+        untextured_1 = srgb_to_linear_0(specular_to_linear_1);
         specular_texel_colour_2 = _S643;
         lit_4 = _S644;
     }
     else
     {
-        ambient_material_3 = specular_to_linear_1;
+        untextured_1 = specular_to_linear_1;
         specular_texel_colour_2 = sheen_to_linear_1;
         lit_4 = translucency_to_linear_1;
     }
     var specular_weight_1 : f32 = mapping_0.specular_0.w * specular_texel_1.w;
-    var specular_colour_1 : vec3<f32> = mapping_0.specular_0.xyz * ambient_material_3;
+    var specular_colour_1 : vec3<f32> = mapping_0.specular_0.xyz * untextured_1;
     var sheen_colour_1 : vec3<f32>;
     if(omitted_0(u32(128)))
     {
@@ -8652,8 +8700,8 @@ fn shade_1( _S595 : VertexOutput_0,  _S596 : bool,  _S597 : u32,  _S598 : bool) 
         {
             var _S661 : f32 = max(_S637 * (1.0f + shininess_3), 0.00000999999974738f);
             var _S662 : f32 = max(_S637 * (1.0f - shininess_3), 0.00000999999974738f);
-            var _S663 : f32 = v_ggx_anisotropic_0(_S653, _S632, dot(untextured_1, v_3), dot(main_texture_2, v_3), dot(untextured_1, l_5), dot(main_texture_2, l_5), _S661, _S662);
-            d_9 = d_ggx_anisotropic_0(_S659, dot(untextured_1, h_6), dot(main_texture_2, h_6), _S661, _S662);
+            var _S663 : f32 = v_ggx_anisotropic_0(_S653, _S632, dot(main_texture_2, v_3), dot(ambient_material_3, v_3), dot(main_texture_2, l_5), dot(ambient_material_3, l_5), _S661, _S662);
+            d_9 = d_ggx_anisotropic_0(_S659, dot(main_texture_2, h_6), dot(ambient_material_3, h_6), _S661, _S662);
             vis_1 = _S663;
             at_23 = _S661;
             ab_3 = _S662;
@@ -8677,7 +8725,7 @@ fn shade_1( _S595 : VertexOutput_0,  _S596 : bool,  _S597 : u32,  _S598 : bool) 
             var dr_1 : f32;
             if(use_aniso_1)
             {
-                dr_1 = d_ggx_anisotropic_0(max(dot(n_6, hr_1), 0.0f), dot(untextured_1, hr_1), dot(main_texture_2, hr_1), at_23, ab_3);
+                dr_1 = d_ggx_anisotropic_0(max(dot(n_6, hr_1), 0.0f), dot(main_texture_2, hr_1), dot(ambient_material_3, hr_1), at_23, ab_3);
             }
             else
             {
@@ -8730,10 +8778,10 @@ fn shade_1( _S595 : VertexOutput_0,  _S596 : bool,  _S597 : u32,  _S598 : bool) 
     }
     if(use_aniso_1)
     {
-        var ani_tangent_1 : vec3<f32> = cross(main_texture_2, v_3);
+        var ani_tangent_1 : vec3<f32> = cross(ambient_material_3, v_3);
         if((dot(ani_tangent_1, ani_tangent_1)) > 9.99999993922529029e-09f)
         {
-            reflect_n_1 = normalize(mix(normalize(cross(ani_tangent_1, main_texture_2)), n_6, vec3<f32>((1.0f - shininess_3 * (1.0f - roughness_5)))));
+            reflect_n_1 = normalize(mix(normalize(cross(ani_tangent_1, ambient_material_3)), n_6, vec3<f32>((1.0f - shininess_3 * (1.0f - roughness_5)))));
         }
         else
         {
