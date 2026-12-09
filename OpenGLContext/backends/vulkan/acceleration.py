@@ -124,13 +124,17 @@ def bottom_level(device: Any, positions: np.ndarray, indices: np.ndarray) -> tup
 def instance_records(placed: Sequence[tuple[int, np.ndarray, int, int] | tuple[int, np.ndarray, int, int, bool]]) -> np.ndarray:
     """``(bottom level address, row-vector 4x4 transform, 24-bit data, 8-bit mask[, masked])`` placements as :data:`INSTANCE` records.
 
-    A ``masked`` placement is flagged not opaque, so that a ray query offers its triangles as candidates.
+    A ``masked`` placement is flagged not opaque, so that a ray query offers its triangles as candidates.  ``ValueError`` where the data or
+    the mask does not fit its bits, which would overflow into the field above.
     """
     records = np.zeros(len(placed), INSTANCE)
     if placed:
         addresses, transforms, data, masks, *masked = zip(*placed, strict=False)
+        indices, bits = np.asarray(data, np.int64), np.asarray(masks, np.int64)
+        if ((indices >> 24) != 0).any() or ((bits >> 8) != 0).any():
+            raise ValueError('an instance has a custom index of 24 bits and a mask of 8, not %d and %d' % (indices.max(), bits.max()))
         records['transform'] = np.asarray(transforms, np.float32).reshape(-1, 4, 4).transpose(0, 2, 1)[:, :3]
-        records['index_mask'] = np.asarray(data, np.uint32) | (np.asarray(masks, np.uint32) << 24)
+        records['index_mask'] = indices.astype(np.uint32) | (bits.astype(np.uint32) << 24)
         flags = np.full(len(placed), int(vk.VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR), np.uint32)
         if masked:
             flags |= np.where(np.asarray(masked[0], bool), int(vk.VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR), 0).astype(np.uint32)

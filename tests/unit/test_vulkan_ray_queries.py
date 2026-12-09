@@ -192,3 +192,16 @@ def test_a_scene_is_bound_after_it_is_set(device):
     scene = device.create_ray_scene()
     with pytest.raises(ValueError, match='after set'):
         looked(device, scene)
+
+
+@pytest.mark.parametrize(('data', 'mask'), [(1 << 24, 255), (-1, 255), (0, 256), (0, -1)])
+def test_an_instance_whose_index_or_mask_does_not_fit_its_bits_is_refused(data, mask):
+    with pytest.raises(ValueError, match='24 bits'):
+        instance_records([(0x1000, np.eye(4), data, mask)])
+
+
+def test_the_largest_index_and_mask_are_kept_apart():
+    records = instance_records([(0x1000, np.eye(4), (1 << 24) - 1, 255)])
+    assert int(records['index_mask'][0]) == 0xFFFFFFFF
+    assert int(instance_records([(0x1000, np.eye(4), 0, 1)])['index_mask'][0]) == 1 << 24
+
