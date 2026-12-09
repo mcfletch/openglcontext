@@ -207,3 +207,21 @@ def test_the_draws_of_shapes_that_moved_are_recorded_with_the_plans_of_their_sta
     monkeypatch.setattr(WebGPUPass, 'MESH_PLANS', False)
     alone = moved_picture()
     assert np.abs(together - alone).max() == 0
+
+
+def test_the_plans_of_a_still_scene_are_the_same_objects_after_the_bind_groups_are_pruned():
+    """Letting go of groups nothing asked for does not make a set of casters again while its groups are in use."""
+    from OpenGLContext.passes import webgpupass
+
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True) as context:
+        for _ in range(3):
+            drawn_image(context)
+        pool = webgpu_pass(context)
+        table = pool._groups
+        held = dict(table.plans)
+        sets = [pool._steady_casters[3].resolved] if pool._steady_casters is not None else []
+        for _ in range(webgpupass.GROUP_FRAMES + 2):
+            drawn_image(context)
+        assert pool._groups is table
+        assert all(table.plans.get(key) is plan for key, plan in held.items())
+        assert [pool._steady_casters[3].resolved] == sets if sets else True

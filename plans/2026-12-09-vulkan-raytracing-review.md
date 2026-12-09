@@ -434,7 +434,7 @@ V-49. WebGPU gets no static store. Efficiency.
 - Effort: 2 days.
 
 V-50. Bind-group pruning makes a new table. Likely efficiency bug, confirmed by reading. Cheap and exact.
-- Resolution: open
+- Resolution: fixed on branch vk-cpu5 (commit "Bind groups are pruned in place"); `_GroupTable.let_go` removes the old groups and plans and keeps the table and its epoch, and a caster set no frame drew for `GROUP_FRAMES` frames is made again
 - Evidence: `let_go_groups` (`webgpupass.py:5987-5993`) builds a new `_GroupTable` every 16 frames; `caster_set_plan` sees `found.table is not table` (`:6718`) and rebuilds every caster set plan and `MeshSet`. The old plan holds the old table and its textures.
 - Fix: prune in place and keep the table's identity; plans hold the epoch, not the table.
 - Test: 17 still frames; `columns.resolved` is the same object.

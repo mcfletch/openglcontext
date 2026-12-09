@@ -944,6 +944,17 @@ class _GroupTable(dict):
         self.plans.clear()
         self.epoch += 1
 
+    def let_go(self, asked: dict[tuple, int], oldest: int) -> None:
+        """Remove the groups asked for no later than frame ``oldest`` and the plans last used no later than it, keeping the table, its epoch and the rest.
+
+        ``asked`` is each group's last frame and loses the keys removed.  What a pass made of the groups that remain stays valid, so a caster set is not made again.
+        """
+        for key in [key for key in self if asked.get(key, oldest) <= oldest]:
+            del self[key]
+            asked.pop(key, None)
+        for key in [key for key, plan in self.plans.items() if plan.used <= oldest]:
+            del self.plans[key]
+
 
 #: The mirror surfaces a frame counts the visibility of at most.
 SIGHT_QUERIES = 16
@@ -6180,11 +6191,7 @@ class WebGPUPass:
 
     def let_go_groups(self) -> None:
         """Forget the bind groups nothing has asked for in :data:`GROUP_FRAMES` frames, so a texture that has been replaced is not held by one."""
-        oldest = self._frames - GROUP_FRAMES
-        kept = _GroupTable((key, group) for key, group in self._groups.items() if self._asked.get(key, oldest) > oldest)
-        kept.plans = {key: plan for key, plan in self._groups.plans.items() if plan.used > oldest}
-        self._groups = kept
-        self._asked = {key: self._asked[key] for key in self._groups}
+        self._groups.let_go(self._asked, self._frames - GROUP_FRAMES)
 
     @staticmethod
     def lamp_threshold(context: Any) -> float:
@@ -6969,7 +6976,9 @@ class WebGPUPass:
         """What the pass records the templates of ``columns`` with in ``state``, kept with the columns while the pass's bind groups are those it was made from; None where a template has no plan."""
         found = columns.resolved
         table = self._groups
-        if found is None or found.table is not table or found.epoch != table.epoch or found.state != state:
+        # A set no frame drew for GROUP_FRAMES frames has had its plans let go from the table, and is made again.
+        if (found is None or found.table is not table or found.epoch != table.epoch or found.state != state
+                or (found.used >= 0 and self._frames - found.used > GROUP_FRAMES)):
             plans: list[MeshPlan] = []
             lists: dict[tuple, int] = {}
             drafts: list[_Draw] = []
