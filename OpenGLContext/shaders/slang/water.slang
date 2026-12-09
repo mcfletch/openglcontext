@@ -400,14 +400,15 @@ float3 shared_reflection(bool covered, int2 pixel, float3 p, float3 n_geom, floa
 }
 
 // The normals of the sheet at `input` seen along `v`: the swell's `n_geom`, turned to face the eye, and `n`, the swell's with the ripple on it
-// where `rippled`, calmed by an oil slick whose share is `slick`.
-void sheet_normals(WaterVertex input, float3 v, bool rippled, out float3 n_geom, out float3 n, out float slick) {
+// where `rippled`, calmed by an oil slick whose share is `slick`.  The ripple keeps the waves wider than a few of the pixels of a target
+// `pixel_scale` times the size of the one drawn into.
+void sheet_normals(WaterVertex input, float3 v, bool rippled, float pixel_scale, out float3 n_geom, out float3 n, out float slick) {
     // A swell's interpolated normal can face away from a camera that is low over the water, on the far side of a crest the triangle is still
     // front-facing on: the shading normal is turned to face it.
     n_geom = normalize(input.normal);
     float facing = dot(n_geom, v);
     if (facing < 0.02) n_geom = normalize(n_geom + v * (0.02 - facing));
-    float footprint = length(fwidth(input.surface));
+    float footprint = length(fwidth(input.surface)) * pixel_scale;
     n = n_geom;
     slick = 0.0;
     if (rippled) {
@@ -461,7 +462,7 @@ float4 sheet_colour(WaterVertex input, bool front) {
     float3 v = normalize(-p);
     float3 n_geom, n;
     float slick;
-    sheet_normals(input, v, alive, n_geom, n, slick);
+    sheet_normals(input, v, alive, 1.0, n_geom, n, slick);
     float footprint = length(fwidth(input.surface));
     float n_dot_v = max(dot(n, v), 1e-3);
     float exposure = frame.display.x;
@@ -577,7 +578,7 @@ SheetTargets water_gbuffer_fragment(WaterVertex input, bool front : SV_IsFrontFa
 }
 
 // The reflection of the sheet at half the size of the water pass (waterReflectionScale 0.5), which the pass reads with half_reflection_at: one
-// ray for each 2 x 2 pixels, in waves of pixels that all trace.  A texel is covered where the sheet is in front of the opaque surface at any of
+// ray for each 2 x 2 pixels, in waves of pixels that all trace, along the ripple the pass's own pixels have.  A texel is covered where the sheet is in front of the opaque surface at any of
 // the four pixels it stands for; alpha is 1 there and the texel keeps the clear of 0 elsewhere.
 [shader("fragment")]
 float4 water_reflection_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Target {
@@ -591,7 +592,7 @@ float4 water_reflection_fragment(WaterVertex input, bool front : SV_IsFrontFace)
     float3 v = normalize(-p);
     float3 n_geom, n;
     float slick;
-    sheet_normals(input, v, true, n_geom, n, slick);
+    sheet_normals(input, v, true, 0.5, n_geom, n, slick);
     float roughness = clamp(water.surface.y, 0.02, 1.0);
     return float4(reflection_along(p, n_geom, n, v, roughness, frame.display.x), 1.0);
 }

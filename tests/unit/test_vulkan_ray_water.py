@@ -532,3 +532,16 @@ def test_a_reflection_at_half_the_size_takes_nothing_from_beside_the_sheet():
     assert np.abs(half - each).mean() < 1.0, np.abs(half - each).mean()
     greens = each[..., 1] > 100
     assert np.abs(half - each)[greens].max() < 3, np.abs(half - each)[greens].max()
+
+
+def low_over(style, **definition):
+    """A sheet of ``style`` seen from 1 m above it at a glance, 128 pixels square, where the ripple's waves are a few pixels across."""
+    children = scene(depth=3.0, style=style)
+    children[0] = Viewpoint(position=(0.0, 1.0, 6.0), orientation=(1.0, 0.0, 0.0, -math.radians(12.0)))
+    return drawn(children, size=(128, 128), ibl='analytic', **definition)[64:128]
+
+
+def test_a_reflection_at_half_the_size_follows_the_ripple_of_the_pixels():
+    """The half-size pass keeps the ripple's waves that are a few of the water pass's pixels across, which its own texels would leave out."""
+    each, half = low_over(BREEZE), low_over(BREEZE, waterReflectionScale=0.5)
+    assert np.abs(half - each).mean() < 1.55, np.abs(half - each).mean()
