@@ -354,7 +354,7 @@ V-38. Barriers and render pass layouts. Efficiency.
 - Effort: 3 days without the frame graph, part of it with.
 
 V-39. Bottom-level scratch and inputs held for life. Efficiency (memory), measured on lavapipe. Cheap and exact.
-- Resolution: open
+- Resolution: fixed b8d7f437 (branch vk-review-fixes); the shared scratch arena is not made
 - Evidence: `acceleration.py:57-70, 104-117`. Each bottom-level `Structure` keeps `scratch` and `inputs` for its life. Per triangle on lavapipe: structure 104 B, scratch 129 to 153 B, inputs 48 B. With no update mode both are dead after the build; `timeline.keep` already holds them until it runs.
 - Fix: do not store them on the structure after the build is submitted; a shared scratch arena per `set()` call sized to the largest build of the batch.
 - Test: after a submission, weak references to scratch and inputs are dead and the audit reports nothing.
