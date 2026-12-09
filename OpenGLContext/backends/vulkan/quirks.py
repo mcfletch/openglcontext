@@ -7,18 +7,17 @@ setting ``fixed_in`` on its row.  :func:`override` applies ``OPENGLCONTEXT_VULKA
 """
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import NamedTuple, Optional
 
-__all__ = ['COLOUR_AFTER_COLOURLESS', 'INTEL_PROPRIETARY_WINDOWS', 'QUIRKS', 'QUIRKS_VARIABLE', 'Identity', 'Quirk', 'grown_extent',
-           'intel_windows_version', 'needs_dummy_colour', 'override', 'quirks_for']
+__all__ = ['COLOUR_ONLY_AFTER_DEPTH', 'INTEL_PROPRIETARY_WINDOWS', 'QUIRKS', 'QUIRKS_VARIABLE', 'RESET_RULE', 'RESET_SIZE',
+           'Identity', 'PassSignature', 'PassTracker', 'Quirk', 'ResetRule', 'grown_extent', 'intel_windows_version', 'override', 'quirks_for']
 
 #: Names the quirks to force on (``name``) or off (``-name``), joined by ``,``; with it unset the table decides.
 QUIRKS_VARIABLE = 'OPENGLCONTEXT_VULKAN_QUIRKS'
 
-#: A pass with colour attachments and no depth attachment, begun after a pass of the same command buffer with no colour attachment.
-COLOUR_AFTER_COLOURLESS = 'colour-after-colourless'
+#: A pass with one colour attachment and no depth attachment, begun after a pass with a depth attachment and another number of colour attachments.
+COLOUR_ONLY_AFTER_DEPTH = 'colour-only-after-depth'
 
 #: ``VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS``.
 INTEL_PROPRIETARY_WINDOWS = 5
@@ -52,14 +51,79 @@ def intel_windows_version(build: int, revision: int) -> int:
 
 
 QUIRKS = (
-    Quirk(COLOUR_AFTER_COLOURLESS, INTEL_PROPRIETARY_WINDOWS,
-          'a pass with colour attachments and no depth attachment takes an access violation inside the driver at vkCmdBeginRendering '
-          'when the pass before it in the command buffer had no colour attachment.  Intel UHD 630, driver 31.0.101.2114 (Vulkan 1.3.215), '
-          'five runs of each: a depth-only pass then a colour-only pass crashes 5 of 5, also with every optional member of the '
-          'VkRenderingInfo null; a colour-only pass alone, a colour and depth pass then a colour-only pass, two colour-only passes, '
-          'a depth-only pass and a submit before the colour-only pass, a read-only depth attached to the colour-only pass, and a '
-          'dummy colour attachment on the depth-only pass do not crash.  The validation layer reports nothing.'),
+    Quirk(COLOUR_ONLY_AFTER_DEPTH, INTEL_PROPRIETARY_WINDOWS,
+          'a pass with one colour attachment and no depth attachment takes an access violation inside the driver at vkCmdBeginRendering '
+          'when an earlier pass of the command buffer had a depth attachment and a number of colour attachments other than one, and no pass '
+          'with one colour attachment and a depth attachment came between.  Intel UHD 630, driver 31.0.101.2114 (Vulkan 1.3.215), three fresh '
+          'processes of each: depth only, two colours and depth, and three colours and depth, then colour-only, crash 3 of 3 (ClearCoatTest at '
+          'the composite of the order-independent transparency); a pass with two colours and no depth between them does not cure it; a pass '
+          'with one colour and depth between them, a submit between them, and one colour and depth then colour-only do not crash; a pass with no '
+          'draws, one colour attachment and one depth attachment, load and store DONT_CARE, recorded before the colour-only pass, cures it at the '
+          'size of the passes (16x16 and 900x640).  The validation layer reports nothing.'),
 )
+
+
+
+class PassSignature(NamedTuple):
+    """What a render pass has: how many colour attachments and whether a depth attachment."""
+
+    colours: int
+    depth: bool
+
+
+@dataclass(frozen=True)
+class ResetRule:
+    """When :data:`COLOUR_ONLY_AFTER_DEPTH` records a reset pass.
+
+    A command buffer is *tainted* by a pass that has a depth attachment and a number of colour attachments other than ``cured_by_colours``,
+    and cured by a pass with a depth attachment and that number.  A pass with ``colours`` colour attachments and no depth attachment
+    that is begun while the buffer is tainted is preceded by a reset pass.
+    """
+
+    colours: int = 1
+    cured_by_colours: int = 1
+
+    def taints(self, signature: 'PassSignature') -> bool:
+        """Whether a pass with ``signature`` taints the command buffer."""
+        return signature.depth and signature.colours != self.cured_by_colours
+
+    def cures(self, signature: 'PassSignature') -> bool:
+        """Whether a pass with ``signature`` cures it."""
+        return signature.depth and signature.colours == self.cured_by_colours
+
+    def resets_before(self, signature: 'PassSignature') -> bool:
+        """Whether a pass with ``signature`` is the kind a reset pass precedes."""
+        return not signature.depth and signature.colours == self.colours
+
+
+#: The condition the reset pass is recorded under.
+RESET_RULE = ResetRule()
+#: The size of the reset pass's render area and of the images it draws into; ``None`` is the render area of the pass that follows it.
+RESET_SIZE: Optional[tuple[int, int]] = None
+
+
+class PassTracker:
+    """Whether the command buffer is tainted, for the render passes of one command buffer in the order they begin.
+
+    A device whose driver has :data:`COLOUR_ONLY_AFTER_DEPTH` makes one for each command buffer and asks :meth:`begin` of every render
+    pass; where ``active`` is false it answers false and keeps nothing.  A submit ends the command buffer and its tracker.
+    """
+
+    def __init__(self, active: bool, rule: ResetRule = RESET_RULE) -> None:
+        self.active = active
+        self.rule = rule
+        self.tainted = False
+
+    def begin(self, following: PassSignature) -> bool:
+        """Whether a reset pass is recorded before ``following``.  The reset pass cures the buffer, as a pass of the kind it is."""
+        if not self.active:
+            return False
+        reset = self.tainted and self.rule.resets_before(following)
+        if reset or self.rule.cures(following):
+            self.tainted = False
+        elif self.rule.taints(following):
+            self.tainted = True
+        return reset
 
 
 def quirks_for(identity: Identity, table: tuple[Quirk, ...] = QUIRKS) -> frozenset[str]:
@@ -84,16 +148,8 @@ def override(found: frozenset[str], text: str, table: tuple[Quirk, ...] = QUIRKS
     return frozenset(result)
 
 
-def needs_dummy_colour(active: Iterable[str], colour_attachments: int) -> bool:
-    """Whether a pass with ``colour_attachments`` colour attachments is given a dummy one, on a device with the quirks ``active``.
-
-    Every pass with none is, so that no pass of the command buffer is the colourless pass that precedes a colour-only one.
-    """
-    return COLOUR_AFTER_COLOURLESS in active and colour_attachments == 0
-
-
 def grown_extent(held: Optional[tuple[int, int]], wanted: tuple[int, int]) -> tuple[int, int]:
-    """The size of a dummy image that covers ``wanted``: ``held`` where it does, otherwise the larger of each side and each side doubled."""
+    """The size of a reset pass's image that covers ``wanted``: ``held`` where it does, otherwise the larger of each side and each side doubled."""
     if held is not None and held[0] >= wanted[0] and held[1] >= wanted[1]:
         return held
     if held is None:

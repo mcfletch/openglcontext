@@ -106,7 +106,7 @@ Choosing the renderer
    * - ``OPENGLCONTEXT_VULKAN_QUIRKS``
      - names of driver workarounds, joined by ``,``; ``-name`` forces one off
      - the rows of the quirk table that hold for the driver
-     - Forces a Vulkan driver workaround on or off. See :ref:`vulkan-empty-depth-pass`.
+     - Forces a Vulkan driver workaround (`colour-only-after-depth`) on or off. See :ref:`vulkan-empty-depth-pass`.
    * - ``OPENGLCONTEXT_VULKAN_VALIDATION``
      - ``1`` or ``0``
      - ``0``
