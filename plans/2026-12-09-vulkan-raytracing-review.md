@@ -521,7 +521,7 @@ V-63. No pipeline cache on disk. Efficiency (start-up).
 - Effort: 1 day.
 
 V-64. Descriptor pool search. Efficiency, minor. Cheap and exact.
-- Resolution: open
+- Resolution: fixed ce9bdb18 (branch vk-review-fixes)
 - Evidence: `device.py:746-750`: once pools fill, each new set tries every pool in reverse, one Python exception per full pool.
 - Fix: track full pools and skip them. Effort: 1 hour.
 
