@@ -2076,8 +2076,10 @@ class WebGPUPass:
             corrected = self.encode_screen_space(context, device, frame, planned, target, depth, gbuffer)
         else:
             self.release_screen_space(keep_gbuffer=prepassed)
+        unfogged = None
         if planned.fog is not None:
-            corrected = self.encode_fog(device, frame, planned, corrected if corrected is not None else target, depth, maps, cubes)
+            unfogged = corrected if corrected is not None else target
+            corrected = self.encode_fog(device, frame, planned, unfogged, depth, maps, cubes)
         elif self._fog is not None:
             self._fog.release()
             self._fog = None
@@ -2110,7 +2112,7 @@ class WebGPUPass:
             if self._temporal is not None:
                 self._temporal.stop_timing(frame)
             image = shown or corrected or (scene.color if scene is not None else chain.scene)
-            self.remember_frame(frame, planned, image)
+            self.remember_frame(frame, planned, image, unfogged)
             self.encode_bloom(device, frame, chain, system.color, planned, image)
         self.encode_overlay(context, frame, system.color)
         self.end_sight(frame, (planned.stack or [planned])[0])
@@ -6738,8 +6740,13 @@ class WebGPUPass:
             if held is not None:
                 held.release()
 
-    def remember_frame(self, frame: Frame, plan: _Planned, shown: Optional[Texture]) -> None:
-        """Keep the finished colour of the frame, ``shown`` being the HDR image before the bloom composite, for the passes of the next that read it."""
+    def remember_frame(self, frame: Frame, plan: _Planned, shown: Optional[Texture], unfogged: Optional[Texture] = None) -> None:
+        """Keep the finished colour of the frame, ``shown`` being the HDR image before the bloom composite, for the passes of the next that read it.
+
+        A frame with a medium keeps ``unfogged``, the lit colour the medium was applied to, in the place of ``shown``: what the reflections and the bounce
+        light read from the frame before is then fogged once, by the distance of the pixel they are drawn at.  It is the frame as it was drawn, at the
+        render size and with the jitter of the temporal resolve, which its camera has.
+        """
         if self._water is not None and plan.water_draws and shown is not None:
             self._water.remember(frame, shown, np.asarray(plan.model_view, dtype=np.float64) @ np.asarray(plan.projection, dtype=np.float64))
         if self._frame_history is not None and (plan.screen_space_options[1] or plan.screen_space_options[2]) and shown is not None:
@@ -6748,7 +6755,8 @@ class WebGPUPass:
                 # A frame drawn while the ray scene is built was shadowed by part of it, and the rays of the next gather its colour.
                 self._frame_history.reset()
                 return
-            self._frame_history.remember(frame, shown, np.asarray(plan.model_view, dtype=np.float64) @ np.asarray(plan.projection, dtype=np.float64))
+            kept, projection = (shown, plan.projection) if unfogged is None else (unfogged, plan.clip_projection)
+            self._frame_history.remember(frame, kept, np.asarray(plan.model_view, dtype=np.float64) @ np.asarray(projection, dtype=np.float64))
 
     def encode_bloom(self, device: Device, frame: Frame, chain: _Bloom, color: Texture,
                      planned: _Planned, source: Optional[Texture] = None) -> None:

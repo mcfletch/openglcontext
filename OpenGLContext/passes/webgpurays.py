@@ -119,15 +119,21 @@ def _coordinates(mapping: Optional[bytes], channel: int) -> tuple[int, np.ndarra
     return int(code & 3 == 1), rows
 
 
-def cutoff_of(material: HitMaterial) -> float:
-    """The alpha cutoff of a material whose base colour map is alpha-masked (glTF's ``MASK``), 0 for one that is opaque to rays.
+def cutoff_of(material: HitMaterial, mapped: bool = True) -> float:
+    """The alpha cutoff a ray applies to the texel's alpha times the vertex's, for a material that is alpha-masked (glTF's ``MASK``); 0 for one that is opaque to rays.
 
-    A material that has a cutoff and no base colour map is all one alpha, and is opaque.
+    The raster pass keeps a pixel whose alpha, the base colour factor's times the map's and the vertex colour's where the material has them, is at
+    least the cutoff.  A ray reads the map's and the vertex colour's, so the cutoff it applies is the material's over the factor's: above 1 where the
+    factor is under the cutoff and nothing is kept.  A material with a cutoff whose alpha is one number everywhere, a factor at least the cutoff with no map and no vertex colours, is opaque.
+    ``mapped`` False takes the base colour map to be one the ray cannot read (it has no place in the table of textures), so that its alpha is 1.
     """
     tail = np.frombuffer(material.tail, np.float32, 20).reshape(5, 4)
-    if maps_of(material)[0] is None:
+    cutoff, factor = float(tail[3, 3]), float(tail[0, 3])
+    if not cutoff > 0.0:
         return 0.0
-    return float(tail[3, 3])
+    if (not mapped or maps_of(material)[0] is None) and not tail[2, 3] > 0.5 and factor >= cutoff:
+        return 0.0
+    return min(cutoff / factor, 2.0) if factor > 0.0 else 2.0
 
 
 def transmission_word(mapping: Optional[bytes]) -> int:
@@ -168,7 +174,10 @@ def coverage_of(material: HitMaterial) -> Optional[float]:
     if counts is None:
         return None
     # a texel keeps where its alpha, in 255ths, is at least the cutoff, in 254ths (_ray_alpha.slang)
-    first = int(np.ceil(int(round(min(cutoff_of(material), 1.0) * 254.0)) * 255.0 / 254.0 - 1e-9))
+    cutoff = cutoff_of(material)
+    if cutoff > 1.0:
+        return 0.0
+    first = int(np.ceil(int(round(cutoff * 254.0)) * 255.0 / 254.0 - 1e-9))
     return float(counts[first:].sum()) / float(counts.sum())
 
 
@@ -208,9 +217,10 @@ def hit_record(material: HitMaterial, first_vertex: int, first_index: int, place
         words[0, number] = places[number] + 1 if number in places else 0
         words[2, number], rows[2 * number:2 * number + 2] = _coordinates(material.mapping, channel)
     words[0, 3] = transmission_word(material.mapping)
-    cutoff = cutoff_of(material)
-    if cutoff > 0.0 and 0 in places:
-        words[2, 3] = 1 + int(round(min(cutoff, 1.0) * 254.0))
+    cutoff = cutoff_of(material, 0 in places)
+    if cutoff > 0.0:
+        # a cutoff over 1 keeps nothing: 255 in 254ths is over the largest alpha
+        words[2, 3] = 1 + (255 if cutoff > 1.0 else int(round(cutoff * 254.0)))
     return factors.tobytes() + words.tobytes() + rows.tobytes()
 
 

@@ -16,7 +16,9 @@
 #include "_weather.slang"
 
 // What `shade` leaves of the surface for the G-buffer pass (passes/gbuffer.py lists the attachments): zero where the fragment returned before
-// the lit surface's own shading, which reads as surface class 0.
+// the lit surface's own shading, which reads as surface class 0.  `g_colour` is the factor that multiplies the environment's irradiance in the
+// surface's ambient light, and `g_diffuse` that light: what the screen-space bounce light replaces, which leaves out the light a translucent
+// surface takes from behind.
 static float3 g_colour = float3(0.0);
 static float2 g_normal = float2(0.0);
 static float4 g_surface = float4(0.0);
@@ -238,12 +240,14 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     }
     // The clearcoat is a smooth layer of its own: it follows the geometry and its own normal map, not the base's.
     float3 n_coat = n_geom;
-    if (ext_layer(EXT_CLEARCOAT_NORMAL) >= 0 && has_tangent) {
-        float3 tc = normalize(input.tangent.xyz - n_geom * dot(n_geom, input.tangent.xyz));
+    float3 coat_across = input.tangent.xyz - n_geom * dot(n_geom, input.tangent.xyz);
+    if (ext_layer(EXT_CLEARCOAT_NORMAL) >= 0 && has_tangent && dot(coat_across, coat_across) > 1e-12) {
+        float3 tc = normalize(coat_across);
         float3 bc = cross(n_geom, tc) * handedness;
         float3 coat_normal = clearcoat_normal_texel.xyz * 2.0 - float3(1.0);
         coat_normal = float3(coat_normal.xy * mapping.coat.z, coat_normal.z);
-        n_coat = normalize(mul(coat_normal, float3x3(tc, bc, n_geom)));
+        float3 coat_mapped = mul(coat_normal, float3x3(tc, bc, n_geom));
+        if (dot(coat_mapped, coat_mapped) > 1e-12) n_coat = normalize(coat_mapped);
     }
     float metallic = surface.params.x;
     float roughness_factor = surface.params.y;
@@ -349,7 +353,8 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
                                direction.y * texel_direction.x + direction.x * texel_direction.y);
             anisotropy = anisotropy * anisotropy_texel.b;
         }
-        float3 t0 = normalize(input.tangent.xyz - n * dot(n, input.tangent.xyz));
+        float3 across = input.tangent.xyz - n * dot(n, input.tangent.xyz);
+        float3 t0 = dot(across, across) > 1e-12 ? normalize(across) : float3(0.0);
         float3 b0 = cross(n, t0) * handedness;
         float3 raw = direction.x * t0 + direction.y * b0;
         if (dot(raw, raw) > 1e-8 && dot(t0, t0) > 1e-8) {
@@ -645,6 +650,10 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         reflection = reflection + grid_light * (f0 * grid_ab.x + f90 * grid_ab.y) * occlusion;
         irradiance_back = irradiance_back + grid_light;
     }
+    // The ambient light that the irradiance in front of the surface gives, and the share of it that the surface's layers pass: they are what
+    // the bounce light replaces and multiplies.
+    float3 ambient_front = ambient;
+    float ambient_passed = 1.0 - translucency;
     if (translucency > 0.0) {
         // The environment behind the surface comes through in place of some of the reflected diffuse light.
         ambient = ambient * (1.0 - translucency)
@@ -669,6 +678,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
         float coat_f = 0.04 + 0.96 * pow(clamp(1.0 - nc_dot_v, 0.0, 1.0), 5.0);
         float coat_attenuation = 1.0 - coat * coat_f;
         ambient = ambient * coat_attenuation;
+        ambient_passed = ambient_passed * coat_attenuation;
         reflection = reflection * coat_attenuation + coat_environment * coat_f * coat;
         // The reflection is one lobe of the two layers' light: the weight it is traced with is theirs together, and its roughness
         // and normal are theirs by the share each reflects, so that a mirror coat over a rough, bumped base is traced as the
@@ -684,11 +694,11 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     }
 
     // The terms enter the colour multiplied by the exposure, which the screen-space passes take out of it.
-    g_colour = albedo * (1.0 - metallic);
+    g_colour = albedo * (1.0 - metallic) * occlusion * ambient_passed;
     g_normal = encode_normal_octahedral(reflection_normal);
     g_surface = float4(reflection_roughness, metallic, (mirror_slot > 0u ? 5.0 : 1.0) / 255.0,
                        clamp(dot(albedo, float3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
-    g_diffuse = ambient * exposure;
+    g_diffuse = ambient_front * ambient_passed * exposure;
     g_specular = reflection * exposure;
     g_weight = ibl_weight;
 

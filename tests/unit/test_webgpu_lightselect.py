@@ -203,6 +203,36 @@ class TestTilesMadeOnTheDevice:
         host = self.lit(monkeypatch, scenes.lit_floor(scenes.lamps(30, side=2.0, radius=40.0, intensity=0.5)), False)
         assert np.abs(device - host).max() <= 1.0 and device.mean() > 10.0
 
+    @pytest.mark.usefixtures('available')
+    def test_a_view_whose_lists_overflow_the_room_has_the_same_lights_listed_each_way(self, monkeypatch):
+        """Thirty lights that reach all twenty tiles want 600 words and the lists have room for 359: the device does not make them, so which tiles find no room is not left to the order its groups run in."""
+        monkeypatch.setattr(webgpulights, 'TILE_WORDS', 400)
+        lamps = scenes.lamps(30, side=2.0, radius=40.0, intensity=0.5)
+        device = self.lit(monkeypatch, scenes.lit_floor(lamps), True, size=(160, 120))
+        host = self.lit(monkeypatch, scenes.lit_floor(scenes.lamps(30, side=2.0, radius=40.0, intensity=0.5)), False, size=(160, 120))
+        assert np.abs(device - host).max() <= 1.0 and device.mean() > 10.0
+
+    def test_a_view_whose_lists_overflow_the_room_is_listed_by_the_host_with_the_weakest_left_out(self):
+        view = webgpulights.view_lights(self.every_tile_lights(40), np.eye(4), (0.0, 0.0, 128.0, 128.0), on_device=True, budget=300)
+        assert view.on_device is None and view.tiles is not None
+        assert view.tiles.dropped > 0 and view.tiles.longest < 40
+        assert (view.rows[:, webgpulights.REACH] == 0.0).all()
+
+    def test_a_view_whose_lists_fit_the_room_is_binned_on_the_device(self):
+        view = webgpulights.view_lights(self.every_tile_lights(40), np.eye(4), (0.0, 0.0, 128.0, 128.0), on_device=True, budget=700)
+        assert view.on_device is not None and view.tiles is None
+        assert view.on_device.capacity == 40 * 16
+
+    def every_tile_lights(self, count):
+        rows = np.zeros((count, webgpulights.ROW_FLOATS), dtype=np.float32)
+        rows[:, webgpulights.KIND] = 2.0
+        rows[:, webgpulights.INTENSITY] = 4.0
+        rows[:, webgpulights.COLOUR] = 1.0
+        rows[:, webgpulights.ATTENUATION] = (0.0, 0.0, 1.0)
+        rows[:, webgpulights.FLOOR] = 1.0
+        rows[:, webgpulights.INTENSITY] = np.linspace(1.0, 2.0, count)
+        return rows
+
     def test_a_view_binned_on_the_device_has_no_host_lists_and_each_lights_reach(self):
         rows = np.zeros((12, webgpulights.ROW_FLOATS), dtype=np.float32)
         rows[:, webgpulights.KIND] = 2.0
