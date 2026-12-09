@@ -344,6 +344,11 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_WATER_REFLECTION_SHARE
     waterReflectionShare = field.newField( "waterReflectionShare", "SFInt32", 1,
                                            lambda: int(renderoptions.env_number('OPENGLCONTEXT_WATER_REFLECTION_SHARE', 1)))
+    #: How far a reflection ray of a sheet of traced water reaches, in metres; what lies further is not met, and the ray reads the
+    #: environment.  0 is the reach of the frame's other rays, 10 km.  See docs/water.rst#water-traced
+    #: env: OPENGLCONTEXT_WATER_REFLECTION_REACH
+    waterReflectionReach = field.newField( "waterReflectionReach", "SFFloat", 1,
+                                           lambda: renderoptions.env_number('OPENGLCONTEXT_WATER_REFLECTION_REACH', 0.0))
     #: Shadow maps (env: OPENGLCONTEXT_SHADOWS). The single most expensive
     #: feature, and the first thing to turn off on a weak GPU.
     shadows = field.newField( "shadows", "SFBool", 1,

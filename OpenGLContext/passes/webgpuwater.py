@@ -29,6 +29,7 @@ from OpenGLContext.passes.webgpuframehistory import WebGPUFrameHistory
 from OpenGLContext.passes.webgpureflections import BLOCK_BYTES, block
 from OpenGLContext.passes.webgpurayreflections import LAYOUT as TRACE_LAYOUT
 from OpenGLContext.passes.webgpurayreflections import VIEW_BYTES, TracedFrame, hit_bindings, supported as traces_rays, view_block
+from OpenGLContext.passes.webgpurayshadows import REACH
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode, DepthState, Device, Frame,
@@ -207,7 +208,7 @@ class TracedWater:
 
     def run(self, frame: Frame, colour: Texture, depth: Texture, sheets: Sequence[Sheet], traced: TracedFrame,
             model_view: np.ndarray, clip_projection: np.ndarray, mask: Optional[Texture] = None,
-            share: int = 1, surface: Optional[Texture] = None) -> None:
+            share: int = 1, surface: Optional[Texture] = None, reach: float = 0.0) -> None:
         """Record the water over ``colour``, the lit opaque picture of a frame whose depth is ``depth``.
 
         ``model_view`` is the camera's world-to-eye matrix and ``clip_projection`` the projection the frame was drawn with, the
@@ -216,6 +217,7 @@ class TracedWater:
         them again; with None the sheet traces them.  With ``share`` over 1 the pixels of a 2 by 2 quad share one reflection ray.  ``surface`` is the
         surface attachment of the frame's G-buffer (:mod:`~OpenGLContext.passes.webgpugbuffer`), where the frame has one: the pixels the sheet covers
         are given surface class 0 there, so the screen-space passes that follow trace nothing for them and leave their colour as the sheet made it.
+        ``reach`` over 0 is the length of a reflection ray in metres, past which the ray reads the environment; 0 is the reach of the frame's rays.
         """
         if not sheets:
             return
@@ -227,7 +229,8 @@ class TracedWater:
         size = (colour.width, colour.height)
         self._block.write(block(clip_projection, found if found is not None else _IDENTITY, size, size, 1.0, DEFAULT_THICKNESS, 0,
                                 DEFAULT_REACH, usable, 0, NEW_FRAME, True))
-        self._view.write(view_block(model_view, clip_projection, colour.height, traced.casting, traced.seed))
+        self._view.write(view_block(model_view, clip_projection, colour.height, traced.casting, traced.seed,
+                                    reflection_reach=reach if reach > 0.0 else REACH))
         flags = pipeline_flags(mask is not None, renderoptions.ray_alpha_mode() == 'coarse', share > 1)
         self._frame.write(traced.frame_block)
         stride = self.stride
