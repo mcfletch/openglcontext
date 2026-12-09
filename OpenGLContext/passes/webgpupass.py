@@ -3420,8 +3420,11 @@ class WebGPUPass:
         planned.shadow_block = webgpushadow.pack_shadows(plan, model_view)
         maps, cubes = self.shadow_textures(plan)
         size = self._part_size
-        # The steady casters are the first set of columns; the others, and the lines and points, are what moves.
-        steady, moving = (made.drawn[1][0], np.concatenate([made.drawn[1][1].boxes, made.drawn[2]])) if policy.reach_only else (None, None)
+        steady = moving = None
+        if policy.reach_only:
+            # The first set of columns is the casters that are one draw each of a mesh at a place; the others, and the lines and points, are what moves.
+            steady, others, streams = made.drawn[1][0], made.drawn[1][1], made.drawn[2]
+            moving = np.concatenate([others.boxes, streams])
         keys = webgpushadow.map_keys(plan, made, size, steady, moving)
         mapped = len(plan.layers)
         planned.layer_kept = memory.kept('maps', maps, keys[:mapped]) + memory.kept('cubes', cubes, keys[mapped:])

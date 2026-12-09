@@ -240,6 +240,24 @@ class TestThePlanesAreHeld:
         nearer = planned([box((0.0, 3.5, 0.0)), box((6.0, 0.0, 0.0))], previous=first)
         assert nearer.slots[0].near < first.slots[0].near
 
+    def test_the_views_of_a_cube_are_kept_while_its_light_stays_where_it_was(self):
+        light = lamp(0.0, 5.0, intensity=40.0)
+        walked = webgpuscene.walk([light])
+        view = view_back_by()
+        lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), view)) for node, path in walked.lights]
+        arrays = webgpushadow.box_arrays([np.stack([box((0.0, 0.0, 0.0)), box((6.0, 0.0, 0.0))])])
+
+        def planned(previous=None):
+            return webgpushadow.plan_shadows(lamps, (), view, PROJECTION, arrays=arrays, needed=arrays[1], previous=previous)
+
+        first = planned()
+        again = planned(first)
+        assert all(a.view is b.view for a, b in zip(first.faces, again.faces, strict=True))
+        light.location = (0.0, 5.5, 0.0)
+        moved = planned(first)
+        assert not any(a.view is b.view for a, b in zip(first.faces, moved.faces, strict=True))
+        assert np.array_equal(moved.faces[0].view, planned().faces[0].view)
+
     def test_planes_far_wider_than_the_casters_are_not_held(self):
         held = (0.1, 4000.0)
         assert webgpushadow.snap_planes(3.0, 40.0, held)[1] < 100.0
