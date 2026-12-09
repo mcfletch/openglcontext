@@ -392,3 +392,35 @@ class TestInTheTracedPass:
         assert [frames.draw() for _ in range(3)][-1] == 0
         figure.geometry.set_skin_matrices(np.array([np.eye(4), scenes.bend(0.0, slide=(0.0, 0.2, 0.0))], dtype=np.float64))
         assert frames.draw() == 1, 'the face that sees the figure; the one that sees the box holds what it held'
+
+
+class TestWhatAMapDoesNotShadow:
+    """A map that holds a small caster near its light leaves lit what lies beyond the caster's distance."""
+
+    @staticmethod
+    def floor_row(children, **definition):
+        from OpenGLContext.testing.glcontext import vulkan_unavailable
+        from OpenGLContext.testing.scenes import drawn_image, scene_context
+
+        reason = vulkan_unavailable(prefer='software')
+        if reason:
+            pytest.skip(reason)
+        with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True, shadowCascades=2, **definition) as context:
+            for _ in range(3):
+                picture = drawn_image(context)
+            if not context.windowsystem.device.ray_queries:
+                pytest.skip('no ray queries')
+        return picture[SIZE[1] * 3 // 4].astype(float).mean(axis=1)
+
+    @pytest.mark.parametrize('light', [
+        lambda: basenodes.PointLight(location=(0.0, 5.0, 0.0), intensity=60.0, attenuation=(1, 0, 1)),
+        lambda: basenodes.SpotLight(location=(0.0, 5.0, 0.0), direction=(0.0, -1.0, 0.0), cutOffAngle=1.2, beamWidth=1.0, intensity=60.0, attenuation=(1, 0, 1)),
+    ], ids=['point', 'wide spot'])
+    def test_a_floor_beyond_the_distance_of_every_caster_in_the_map_is_as_lit_as_without_it(self, light):
+        children, mover = traced_scene(light())
+        mover.translation = (0.0, 3.5, 0.0)
+        with_map = self.floor_row(children)
+        mover.children[0].castShadow = False
+        without = self.floor_row(children)
+        # the floor's edge columns are as far from the light as the floor goes
+        assert abs(with_map[:6] - without[:6]).max() < 0.1 * without[:6].max() + 2.0, (with_map[:6], without[:6])
