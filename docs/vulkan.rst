@@ -1345,7 +1345,8 @@ reads it, in a copy.  ``OPENGLCONTEXT_MAP_TABLE=0`` binds each material's textur
 A held shape that moves is placed by writing its columns: setting a field of a transform above it (a route
 into ``translation``, a ``rotation`` set in code) names the transform, the frame asks the shapes under that
 transform for their paths' matrices and writes them with one NumPy assignment, and nothing else of the held
-shapes is visited.  The shapes' vertices, materials and signals stay as they were, the ray scene places the
+shapes is visited.  A shape's matrix is that of the path to the last transform of its path, the same array, so the shapes
+under one transform (a car's parts, a figure's meshes) are placed from one ask of that path (``webgpustore.Entry.place``).  The shapes' vertices, materials and signals stay as they were, the ray scene places the
 moved shapes' instances again, and the motion pass draws them with the model-view they had a frame ago, so
 temporal anti-aliasing follows them.  A shape that moved is drawn in runs of its own, apart from the runs of the
 shapes that stand still, so that what is made once for those (the ray scene's fixed placements, the shadow

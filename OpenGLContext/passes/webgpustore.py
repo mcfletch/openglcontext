@@ -64,6 +64,31 @@ class Entry:
         self.tail = b''
         #: What the pass last placed of the figure's pose, which it compares with the pose now.
         self.pose_version: Any = None
+        #: The path :meth:`place` found, with the reference to the entry's path it was found for.
+        self._place: Optional[tuple[Any, Any]] = None
+
+    def place(self) -> Any:
+        """The path that ends at the last transforming node of the entry's path, or None where the entry has no path.
+
+        The nodes after it do not transform, so its matrix is the entry's, the same array: shapes under one transform with nothing below it that
+        transforms are placed by asking one path for its matrix.  Kept while the entry is drawn at the same path.
+        """
+        held = self._place
+        if held is not None and held[0] is self.path:
+            found = held[1]()
+            if found is not None:
+                return found
+        path = self.path()
+        if path is None:
+            return None
+        place = path
+        while len(place) and not isinstance(place[-1], nodetypes.Transforming):
+            parent = place.parent
+            if parent is None or len(parent) >= len(place):
+                break
+            place = parent
+        self._place = (self.path, weakref.ref(place))
+        return place
 
 
 _SLOT = operator.attrgetter('slot')
