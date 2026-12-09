@@ -141,3 +141,89 @@ def _moved(z):
     matrix = np.identity(4)
     matrix[3, 2] = -z
     return matrix
+
+
+class TestTheWholeSetAtOnce:
+    """A set of ordinary LOD and ScreenCoverageLOD nodes is chosen for in array expressions, to the levels each would choose alone."""
+
+    @staticmethod
+    def pair(random, index):
+        """Two identical nodes: one for each way of choosing."""
+        levels = int(random.integers(2, 5))
+        hysteresis = float(random.choice([0.0, 0.1, 0.5]))
+        made = []
+        centre = tuple(random.uniform(-3, 3, 3))
+        if index % 2:
+            ranges = np.sort(random.uniform(2.0, 60.0, levels - 1)).tolist()
+            for _ in range(2):
+                found = lod.LOD(level=[Transform() for _ in range(levels)], range=ranges, center=centre)
+                found.hysteresis = hysteresis
+                made.append(found)
+        else:
+            coverage = np.sort(random.uniform(0.0, 0.6, levels))[::-1].tolist()
+            if index % 4 == 0:
+                coverage[-1] = 0.0
+            radius = float(random.choice([0.0, 0.5, 2.0, 8.0]))
+            for _ in range(2):
+                found = lod.ScreenCoverageLOD(level=[Transform() for _ in range(levels)], screenCoverage=coverage, radius=radius,
+                                              center=centre)
+                found.hysteresis = hysteresis
+                made.append(found)
+        scale = float(random.choice([1.0, 1.0, 2.5]))
+        place = np.identity(4)
+        place[3, :3] = random.uniform(-40, 40, 3)
+        place[:3, :3] *= scale
+        return made, place
+
+    @staticmethod
+    def viewer_at(random, orthographic=False):
+        matrix = np.identity(4)
+        matrix[3, :3] = random.uniform(-60, 60, 3)
+        return lod.Viewer(matrix, float(random.uniform(0.3, 1.2)), orthographic)
+
+    def test_every_node_draws_the_level_it_chooses_alone_over_a_walk_of_cameras(self):
+        random = np.random.default_rng(7)
+        made = [self.pair(random, index) for index in range(48)]
+        whole, alone = LevelChoice(), LevelChoice()
+        alone.columns = False
+        paths_whole = [Path(nodes[0], place) for nodes, place in made]
+        paths_alone = [Path(nodes[1], place) for nodes, place in made]
+        for step in range(60):
+            viewers = [self.viewer_at(random, orthographic=step % 7 == 3)]
+            if step % 5 == 0:
+                viewers.append(self.viewer_at(random))
+            assert whole.choose(paths_whole, viewers, 1) == alone.choose(paths_alone, viewers, 1), step
+            assert [nodes[0].whichLevel for nodes, _place in made] == [nodes[1].whichLevel for nodes, _place in made], step
+
+    def test_a_node_that_holds_its_level_is_asked_nothing_by_a_frame(self, monkeypatch):
+        found = [lod.ScreenCoverageLOD(level=[Transform(), Transform()], screenCoverage=[0.5, 0.0], radius=1.0) for _ in range(6)]
+        choice = LevelChoice()
+        paths = [Path(each) for each in found]
+        choice.choose(paths, [viewer(10.0)], 1)
+        calls = []
+        for each in found:
+            monkeypatch.setattr(type(each), 'selectAt', lambda self, *a: calls.append(self) or False)
+            monkeypatch.setattr(type(each), 'distanceCentre', lambda self: calls.append(self) or (0.0, 0.0, 0.0))
+        choice.choose(paths, [viewer(10.5)], 1)
+        assert not calls
+
+    def test_a_field_of_a_node_set_between_frames_is_read_by_the_next(self):
+        found = lod.ScreenCoverageLOD(level=[Transform(), Transform()], screenCoverage=[0.5, 0.0], radius=1.0)
+        choice = LevelChoice()
+        choice.choose([Path(found)], [viewer(10.0)], 1)
+        assert found.whichLevel == 1
+        found.screenCoverage = [0.01, 0.0]
+        assert choice.choose([Path(found)], [viewer(10.1)], 1) is True
+        assert found.whichLevel == 0
+        found.radius = 0.001
+        choice.choose([Path(found)], [viewer(10.2)], 1)
+        assert found.whichLevel == 1
+
+    def test_a_node_of_a_kind_of_its_own_is_chosen_for_where_it_is(self):
+        class Own(lod.LOD):
+            def levelAt(self, distance, scale, tangent):
+                return 2
+
+        mine, plain = Own(level=[Transform(), Transform(), Transform()], range=[1.0, 2.0]), node()
+        LevelChoice().choose([Path(mine), Path(plain)], [viewer(1.5)], 1)
+        assert (mine.whichLevel, plain.whichLevel) == (2, 0)
