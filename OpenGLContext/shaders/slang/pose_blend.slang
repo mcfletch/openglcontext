@@ -12,7 +12,7 @@
 
 // Three float4 per joint: translation, rotation, scale.
 [[vk::binding(1, 0)]] RWStructuredBuffer<float4> pose;
-// The same three, where the model rests.
+// The same three, where the model rests, for each joint of each build the dispatch poses.
 [[vk::binding(2, 0)]] StructuredBuffer<float4> rest;
 // (clip * joints + slot) * 3 + path names a channel, or -1 for a joint this clip does not move.
 [[vk::binding(3, 0)]] StructuredBuffer<int> channel_of;
@@ -23,7 +23,8 @@
 [[vk::binding(6, 0)]] StructuredBuffer<float4> key_values;
 // Clip, time, weight and a spare, one per clip playing on a layer.
 [[vk::binding(7, 0)]] StructuredBuffer<float4> tracks;
-// First layer, how many, and two spares, one per figure.
+// First layer, how many, the first joint of the figure's rest pose in `rest` (a batch of crowds of one rig layout holds the rest
+// of each build) and a spare, one per figure.
 [[vk::binding(8, 0)]] StructuredBuffer<int4> figure_layers;
 // First track, how many, which mask (-1 for none) and the layer's weight.
 [[vk::binding(9, 0)]] StructuredBuffer<float4> layers;
@@ -142,12 +143,12 @@ void blend_pose(uint3 id : SV_DispatchThreadID) {
     if (index >= skeleton.figures * skeleton.joints_per_figure) return;
     int figure = index / skeleton.joints_per_figure;
     int slot = index - figure * skeleton.joints_per_figure;
-    uint rest_base = uint(slot * 3);
+    int4 stack = figure_layers[figure];
+    uint rest_base = uint((stack.z + slot) * 3);
 
     float4 value[3];
     for (int path = 0; path < 3; path++) value[path] = rest[rest_base + uint(path)];
 
-    int4 stack = figure_layers[figure];
     for (int layer_at = 0; layer_at < stack.y; layer_at++) {
         float4 layer = layers[stack.x + layer_at];
         // A layer that does not move the joint leaves it as it found it.
