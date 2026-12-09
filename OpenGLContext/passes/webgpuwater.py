@@ -40,7 +40,7 @@ from OpenGLContext.scenegraph.water import medium as water_medium
 from OpenGLContext.scenegraph.water.surface import WATER_IOR, WATER_ROUGHNESS
 
 __all__ = ['CLEAR_ABSORPTION', 'DEPTH_FORMAT', 'FOAM_DEPTH', 'FOAM_SCALE', 'FOAM_STRENGTH', 'SCATTER', 'SHEET_BYTES', 'Sheet', 'TracedWater', 'eligible',
-           'sheet_of', 'supported']
+           'pipeline_flags', 'sheet_of', 'supported']
 
 #: What the previous frame's depth is kept as: its rows run from the bottom, as the reflection pyramid's do.
 DEPTH_FORMAT = TextureFormat.R32_FLOAT
@@ -110,6 +110,12 @@ def sheet_of(draw: Any, medium: Optional[Any] = None) -> Sheet:
                  draw.block[:2 * 64] + rows.tobytes() + webgpuscene.matrix_bytes(np.linalg.inv(world)))
 
 
+def pipeline_flags(mask: bool, thinned: bool, shared: bool) -> int:
+    """The ``SHEET_FLAGS`` constant of the sheet's pipeline (``water.slang``): bit 0 the sheet reads the shadow mask, bit 1 its rays meet the copies of
+    the masked meshes, bit 2 the pixels of a 2 by 2 quad share one reflection ray."""
+    return int(mask) | 2 * int(thinned) | 4 * int(shared)
+
+
 _VERTEX_FRAGMENT = ShaderStages.GRAPHICS
 _FRAGMENT = ShaderStages.FRAGMENT
 #: Group 0: the screen-space block the trace reads, and the sheet's block, which each draw names an offset of.
@@ -174,8 +180,8 @@ class TracedWater:
             self._sheets = self._device.create_buffer(BufferUsage.UNIFORM, self._capacity * self.stride)
             self._groups.clear()
 
-    def _pipeline(self, colour: Texture, depth: Texture, sheet: Sheet) -> Pipeline:
-        key = (colour.format, depth.format, sheet.cull, sheet.front_face)
+    def _pipeline(self, colour: Texture, depth: Texture, sheet: Sheet, flags: int) -> Pipeline:
+        key = (colour.format, depth.format, sheet.cull, sheet.front_face, flags)
         found = self._pipelines.get(key)
         if found is None:
             state = PipelineState(
@@ -184,7 +190,7 @@ class TracedWater:
             found = self._pipelines[key] = self._device.create_pipeline(pipelines.description(
                 state, program=slang.stage_modules(self._device, ('water_vertex', 'water_vertex'), ('water', 'water_fragment')),
                 vertex_layouts=(webgpuscene.VERTEX_LAYOUT,), bind_groups=(_BLOCK_GROUP, _IMAGE_GROUP, _TRACE_GROUP),
-                color_format=colour.format, depth_format=depth.format))
+                color_format=colour.format, depth_format=depth.format, constants={'SHEET_FLAGS': flags}))
         return found
 
     def _group(self, pipeline: Pipeline, index: int, key: tuple, entries: Sequence[Any]) -> BindGroup:
@@ -216,8 +222,8 @@ class TracedWater:
         size = (colour.width, colour.height)
         self._block.write(block(clip_projection, found if found is not None else _IDENTITY, size, size, 1.0, DEFAULT_THICKNESS, 0,
                                 DEFAULT_REACH, usable, 0, NEW_FRAME, True))
-        self._view.write(view_block(model_view, clip_projection, colour.height, traced.casting, traced.seed, mask is not None,
-                                     renderoptions.ray_alpha_mode() == 'coarse', share > 1))
+        self._view.write(view_block(model_view, clip_projection, colour.height, traced.casting, traced.seed))
+        flags = pipeline_flags(mask is not None, renderoptions.ray_alpha_mode() == 'coarse', share > 1)
         self._frame.write(traced.frame_block)
         stride = self.stride
         packed = bytearray(len(sheets) * stride)
@@ -236,7 +242,7 @@ class TracedWater:
             current: Optional[Pipeline] = None
             verbs = PassDraws(encoder)
             for number, sheet in enumerate(sheets):
-                pipeline = self._pipeline(colour, depth, sheet)
+                pipeline = self._pipeline(colour, depth, sheet, flags)
                 if pipeline is not current:
                     current = pipeline
                     encoder.set_pipeline(pipeline)

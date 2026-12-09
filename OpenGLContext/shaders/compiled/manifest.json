@@ -1,5 +1,5 @@
 {
- "digest": "afa1043bdd7a7eb59b093ddaa53fd7c1d09553f645f56fd1796f243a41723a0e",
+ "digest": "a0be056b74ca300ffe1989b9f156e3083924bf13b780a4b3380e0a6340f37d6a",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -678,7 +678,13 @@
    "constants": []
   },
   "water": {
-   "constants": []
+   "constants": [
+    [
+     "SHEET_FLAGS",
+     0,
+     "uint"
+    ]
+   ]
   },
   "water_depth": {
    "constants": []

@@ -2069,7 +2069,8 @@ class WebGPUPass:
         self._reading_scatter = None
         self.encode_sight(device, frame, stack, target, depth, maps, cubes)
         self._shadow_slot = self._shadow_off_slot
-        self.encode_water(device, frame, planned, target, depth, mask, int(renderoptions.number(context, 'waterReflectionShare', 1)))
+        self.encode_water(device, frame, planned, target, depth, mask, int(renderoptions.number(
+            context, 'waterReflectionShare', renderoptions.env_number_once('OPENGLCONTEXT_WATER_REFLECTION_SHARE', 1))))
         corrected = None
         if planned.screen_space:
             gbuffer = self.encode_gbuffer(device, frame, planned, depth, maps, cubes, prepassed=prepassed)
