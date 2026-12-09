@@ -60,7 +60,7 @@ The order matters for V-11: the history GI shades its hits with is taken after f
 ### Crashes, hangs and validation errors
 
 V-01. Vulkan device, lifetimes. Correctness bug, confirmed by a run. Cheap and exact.
-- Resolution: open
+- Resolution: fixed cd7fd8ab (branch vk-review-fixes)
 - Evidence: `backends/vulkan/device.py:1099-1103`. `VulkanBuffer.read` does not check `self.device.alive()`. After `device.close()` it reads the unmapped view. Run on lavapipe: create, write, close, `buffer.read(4)` gives "Fatal Python error: Segmentation fault ... device.py, line 1103 in read", exit 139. `_VulkanReadback.result` (`:1667-1675`) reaches it too, and `_VulkanTimer` and `_VulkanOcclusion` `poll`, `wait`, `_collect` (`:1711-1784`) call `vkGetQueryPoolResults` on a destroyed pool.
 - Why: a readback or timer held across a context teardown takes the process down. The workspace rule treats a core dump as stop-and-fix.
 - Fix: `self.device.alive()` at the top of `read`, `Readback.result` and the query `poll`, `wait`, `_collect`; it raises `DeviceClosed`.
@@ -68,7 +68,7 @@ V-01. Vulkan device, lifetimes. Correctness bug, confirmed by a run. Cheap and e
 - Effort: 1 hour.
 
 V-02. Descriptor pools. Correctness bug, confirmed by the validation layer. Cheap and exact.
-- Resolution: open
+- Resolution: fixed 18e5b281 (branch vk-review-fixes)
 - Evidence: `device.py:751-755`. `set(BINDINGS.values()) | {...} - ({AS} if not ray else set())` parses as `A | (B - C)`, so the acceleration-structure type stays in the pool sizes. With `ray_tracing=False` lavapipe reports `VUID-VkDescriptorPoolSize-type-parameter ... pPoolSizes[7].type (1000150000)`.
 - Why: every device without ray queries makes an invalid pool; a strict driver may refuse it.
 - Fix: `(set(BINDINGS.values()) | {...}) - {...}`.
@@ -136,7 +136,7 @@ V-10. GPU skeleton. Likely bug, by reading.
 V-11 to V-13 are in the GI section below.
 
 V-14. Present path, frames in flight. Likely bug against the docs.
-- Resolution: open
+- Resolution: fixed 91842326 (branch vk-review-fixes); measurement in the branch report
 - Evidence: `windowsystem/webgpupresent.py:196` submits the present copy counted; `device.py:938-939` then calls `wait_for_frames(2)`, and `submission.py:192-195` waits while more than 2 counted submissions pend. Each picture is two counted submissions (the scene at `webgpupass.py:2042` and the copy), so the host never records more than one picture ahead. `docs/vulkan.rst:1471` says two frames run while the next is recorded.
 - Fix: submit the copy with `counted=False`, or count pictures.
 - Test: a fake timeline asserting pending pictures after scene plus present.
