@@ -98,7 +98,7 @@ V-05. Native recorder, threading. Correctness bug (deadlock), by reading; the co
 - Effort: 2 hours.
 
 V-06. Native boundary, bounds. Correctness (panic, not memory unsafety), confirmed by runs.
-- Resolution: open
+- Resolution: fixed 8441dea0 (branch vk-review-fixes); needs a rebuilt opengl_render_core; an offset plus the block's size is not checked against the buffer, which the recorder is not told the size of
 - Evidence: `lib.rs:131-160`: an out-of-range slot gives `PanicException: range start index 80 out of range for slice of length 16`; slot -1 wraps to 18446744073709551600; a short `group` panics. `PanicException` is not an `Exception`, so it escapes the layer guards. `lights.rs:29-38`: `tile_lists` accepts `x1 >= grid_width` and wraps into the next row (`[9 10 11 12 13 14 15 15 15 7 ...]` for [0, 5] on width 4). `record.rs:351, 367`: `first_offset + position as u32 * stride` wraps silently, `args[...] as u32` turns a negative count into a huge one, nothing checks offset plus block size against the buffer. `lib.rs:135-140`: `partial_cmp(...).unwrap_or(Equal)` is not a total order for NaN and Rust 1.81+ `sort_by` may panic; native keeps a NaN sphere (`< -reach`) while NumPy drops it (`webgpustore.py:384-386`, `>= -reach`).
 - Why: an index error from Python becomes an uncatchable panic or an out-of-bounds GPU read.
 - Fix: validate shapes and ranges before `allow_threads` and raise `IndexError` or `ValueError`; checked arithmetic; `f64::total_cmp` and non-finite treated as outside in both implementations.
