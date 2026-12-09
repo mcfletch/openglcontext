@@ -166,7 +166,7 @@ Where the fog sits in the frame
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The frame draws the lit colour, then the water, then the screen-space passes (reflections, bounce light, occlusion), then the fog, then the temporal resolve and the bloom, which tone-maps
-(``WebGPUPass.draw_frame``). The fog reads the frame's colour and depth in linear light, so the medium's light is anti-aliased and tone-mapped with the surfaces. The rain and the weighted transparency are drawn into the colour pass ahead of it. Three passes make the fog:
+(``WebGPUPass.draw_frame``). The screen-space passes leave the water's pixels alone (:ref:`guide-media-water`). The fog reads the frame's colour and depth in linear light, so the medium's light is anti-aliased and tone-mapped with the surfaces. The rain and the weighted transparency are drawn into the colour pass ahead of it. Three passes make the fog:
 
 .. list-table::
    :widths: auto
@@ -636,6 +636,11 @@ fragment is discarded where the sheet is behind the opaque surface. The inputs o
 * The frame before: its finished colour (``WebGPUFrameHistory``) and the opaque depth it was drawn with, copied to an ``r32float`` texture at the end of the pass (``water_depth.slang``). A reflection ray's hit that was on screen a frame ago reads its colour there.
 * The sheet's block: the wave field's rows, the medium's colour and visibility, the refraction index, the foam and film settings, and the world-to-sheet matrix that the wave field is a function of.
 * The ray scene, with its hit records, and the tile lists of the lights.
+
+A frame with screen-space passes draws its G-buffer before the water, and the pass draws the sheet with the G-buffer's surface attachment as a second target
+(``water_gbuffer_fragment``). Over the pixels the sheet covers it writes surface class 0, the class of a pixel with no lit surface. The G-buffer there holds the bed under the water, and every
+screen-space pass skips a pixel of class 0: the traces cast no ray for it and the corrections leave its colour as the sheet made it, so the bed's occlusion, bounce light and
+reflection are not applied over the water.
 
 The vertex stage moves each vertex by the swell of the wave field. The fragment stage adds the ripple per pixel (``wave_ripple``).
 

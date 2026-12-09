@@ -2080,11 +2080,12 @@ class WebGPUPass:
         self._reading_scatter = None
         self.encode_sight(device, frame, stack, target, depth, maps, cubes)
         self._shadow_slot = self._shadow_off_slot
+        gbuffer = self.encode_gbuffer(device, frame, planned, depth, maps, cubes, prepassed=prepassed) if planned.screen_space else None
         self.encode_water(device, frame, planned, target, depth, mask, int(renderoptions.number(
-            context, 'waterReflectionShare', renderoptions.env_number_once('OPENGLCONTEXT_WATER_REFLECTION_SHARE', 1))))
+            context, 'waterReflectionShare', renderoptions.env_number_once('OPENGLCONTEXT_WATER_REFLECTION_SHARE', 1))),
+            surface=None if gbuffer is None else gbuffer.surface)
         corrected = None
-        if planned.screen_space:
-            gbuffer = self.encode_gbuffer(device, frame, planned, depth, maps, cubes, prepassed=prepassed)
+        if gbuffer is not None:
             corrected = self.encode_screen_space(context, device, frame, planned, target, depth, gbuffer)
         else:
             self.release_screen_space(keep_gbuffer=prepassed)
@@ -6734,8 +6735,11 @@ class WebGPUPass:
         return self._fog.apply(frame, lit, depth, plan.fog, source)
 
     def encode_water(self, device: Device, frame: Frame, plan: _Planned, target: Texture, depth: Texture, mask: Optional[Texture] = None,
-                     share: int = 1) -> None:
-        """Record the water of ``plan`` over ``target``, the lit opaque colour of the frame, when it has some; ``mask`` is the frame's shadow mask and ``share`` the pixels that share a reflection ray."""
+                     share: int = 1, surface: Optional[Texture] = None) -> None:
+        """Record the water of ``plan`` over ``target``, the lit opaque colour of the frame, when it has some; ``mask`` is the frame's shadow mask and ``share`` the pixels that share a reflection ray.
+
+        ``surface`` is the G-buffer's surface attachment of a frame with screen-space passes, which the sheet marks surface class 0 where it covers the bed.
+        """
         if not plan.water_draws:
             if self._water is not None:
                 self._water.reset()
@@ -6743,7 +6747,7 @@ class WebGPUPass:
         if self._water is None:
             self._water = webgpuwater.TracedWater(device)
         self._water.run(frame, target, depth, [webgpuwater.sheet_of(each) for each in plan.water_draws], self.traced_frame(device, plan),
-                        plan.model_view, plan.clip_projection, mask, share)
+                        plan.model_view, plan.clip_projection, mask, share, surface)
 
     def release_screen_space(self, keep_gbuffer: bool = False) -> None:
         """Give back what the screen-space options hold: the passes' targets, the frame before and, unless ``keep_gbuffer``, the G-buffer, which a frame with the options off does not use."""
