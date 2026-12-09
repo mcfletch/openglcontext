@@ -1713,7 +1713,9 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
     def draw_runs(self, shared: Sequence[tuple[int, BindGroup, Sequence[int]]],
                   runs: Sequence[tuple[RunPlan, int, Buffer, int, int]]) -> None:
         device = self.frame.device
-        if NATIVE is None or not device.multi_draw or not runs:
+        # A native loop that binds two vertex buffers a run records the runs that bind no joints and weights.
+        joints = getattr(NATIVE, 'RUN_BUFFERS', 2) >= 3
+        if NATIVE is None or not device.multi_draw or not runs or (not joints and any(each[0].skin is not None for each in runs)):
             super().draw_runs(shared, runs)
             return
         kept = self.frame.kept
@@ -1723,17 +1725,17 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
             if held is None:
                 assert isinstance(plan.pipeline, _VulkanPipeline) and isinstance(plan.group, _VulkanBindGroup)
                 assert isinstance(plan.vertices, VulkanBuffer) and isinstance(plan.indices, VulkanBuffer)
-                extras = plan.extras
+                extras, skin = plan.extras, plan.skin
                 assert extras is None or isinstance(extras, VulkanBuffer)
+                assert skin is None or isinstance(skin, VulkanBuffer)
                 held = plan.prepared = (
                     (int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), int(plan.vertices.handle),
-                     0 if extras is None else int(extras.handle), int(plan.indices.handle)),
-                    dict.fromkeys((plan.pipeline, plan.group, plan.vertices, plan.indices) if extras is None
-                                  else (plan.pipeline, plan.group, plan.vertices, plan.indices, extras)))
+                     0 if extras is None else int(extras.handle), int(plan.indices.handle), 0 if skin is None else int(skin.handle)),
+                    dict.fromkeys(each for each in (plan.pipeline, plan.group, plan.vertices, plan.indices, extras, skin) if each is not None))
             assert isinstance(indirect, VulkanBuffer)
             handles = held[0]
-            made.append((handles[0], handles[1], handles[2], mapping_offset, handles[3], handles[4], handles[5],
-                         int(indirect.handle), at, count))
+            row = (handles[0], handles[1], handles[2], mapping_offset, handles[3], handles[4], handles[5], int(indirect.handle), at, count)
+            made.append((*row, handles[6]) if joints else row)
             kept.update(held[1])
             kept[indirect] = None
         common = []

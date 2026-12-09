@@ -611,12 +611,22 @@ would alone. Cross-fades, masked layers and additive layers all batch. A
 crowd's result is not an approximation of ``model.update(dt)``: it is the same
 arithmetic with an extra figure axis, and the tests check that the two agree.
 
+A crowd blended on a WebGPU or Vulkan device keeps, from one frame to the next,
+the palette range each mesh of its figures reads and the bits of each layer's
+mask: a frame whose figures and palette ranges are those of the frame before
+asks no mesh for its range and works out no mask again.
+
 On a WebGPU context the figures of a crowd are one instanced draw (and one instanced draw into each shadow map), made from columns the pass keeps:
 each figure's world matrix, material record, first joint of its range of the joint palette, and the box its shadow is culled by. A frame whose figures
 are the shapes of the frame before, in the same state, reads each moved path's matrix, writes the poses that changed as one block of the palette and
 makes the records as arrays, which is 5 or 6 Python calls for each figure however the figures are posed. A figure that is given a scoped light
 or a generated texture, and a frame with picking, a LocalFog, ClipPlanes or zones, is drawn as a draw of its own.
 :ref:`The WebGPU section of the render API page <webgpu-crowd-columns>` has the details.
+
+On a Vulkan device that makes multi-draws the figures are held by the pass's store of static shapes instead: each figure's mesh is on a shared page with
+its joints and weights, and the figures of a page whose maps are in the table of textures and whose material mappings and culling agree are one
+multi-draw in each pass, whatever their meshes and textures (the hero path's 121 figures are 11).  A frame asks a held figure nothing but where its transform moved it, since the pose is written into the joint palette by the crowd's compute
+pass.  :ref:`The Vulkan page <vulkan-static-store>` has the details, and ``OPENGLCONTEXT_STORED_FIGURES=0`` draws them as crowds.
 
 A lighter mesh at range
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -911,7 +921,11 @@ that draws it finds nothing changed (a shadow map holding it is not drawn again 
 worked out from are refreshed on the processor when a figure is first posed and then every ``bounds_interval`` seconds (4) it is posed.
 
 On a device the crowds of one ``update`` dispatch their skeleton passes into one frame that is submitted once
-(``gpuskeleton.skeleton_batch``). ``Crowd.update(dt, mode=, members=, bounds=)`` takes the figures to pose, so that a caller that has
+(``gpuskeleton.skeleton_batch``).  On a WebGPU or Vulkan device the crowds whose rigs are laid out alike (figures of
+other builds on one skeleton) are blended, composed and written to the palette by one set of dispatches: each crowd's
+blend is put off to the end of the batch, and one skeleton holding every crowd's clips, rest pose and skins end to end
+runs them together, each figure posed from its own build's rest (``webgpuskeleton._Merged``).  The hero path of
+``oglc-showcase`` poses the figures of about seven builds a frame with one set of dispatches. ``Crowd.update(dt, mode=, members=, bounds=)`` takes the figures to pose, so that a caller that has
 chosen them pays for those and no others.
 
 Cost

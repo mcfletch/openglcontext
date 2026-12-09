@@ -250,3 +250,39 @@ def test_runs_are_given_the_columns_of_the_entries_where_the_caller_holds_them()
     assert [run.blocks for run, _turned in made] == [run.blocks for run, _turned in store.runs(entries, view(), False)]
     store.runs(watched, view(), False)
     assert len(reads) == len(entries)
+
+
+def test_a_posed_entry_is_drawn_with_the_moving_runs_and_is_not_an_entry_that_comes_to_rest():
+    store = webgpustore.StaticStore()
+    shape, other = Shape(), Shape()
+    figure = store.hold(shape, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), place(0.0), ('page', 0), posed=True)
+    plain = store.hold(other, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 3, 3)), place(1.0), ('page', 0))
+    assert figure.dynamic and figure.posed and store.posed_entries() == [figure]
+    assert store.dynamic_entries() == []
+    assert store._spheres[figure.slot][3] == pytest.approx(1.5 * webgpustore.POSED_REACH)
+    runs = store.runs([figure, plain], view(), False)
+    assert sorted(run.dynamic for run, _turned in runs) == [False, True]
+    store.move([figure], [place(2.0)], frame=1)
+    store.begin_frame()
+    assert np.allclose(store.before(np.array([figure.slot]))[0], place(2.0)), 'a posed entry is where it was a frame ago'
+    assert store.rest(10_000) == 0 and figure.dynamic
+    again = store.hold(shape, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), place(0.0), ('page', 0))
+    assert again is figure and not figure.dynamic and not figure.posed and store.posed_entries() == []
+
+
+def test_the_place_of_an_entry_is_the_path_to_the_last_transform_of_its_path_and_answers_the_same_matrix():
+    shape = basenodes.Shape()
+    inner = basenodes.Group(children=[shape])
+    turned = basenodes.Transform(rotation=(0.0, 1.0, 0.0, 0.5), children=[inner])
+    outer = basenodes.Transform(translation=(1.0, 2.0, 3.0), children=[turned])
+    root = basenodes.Group(children=[outer])
+    path = NodePath([root]) + outer + turned + inner + shape     # each path made from its parent, as a walk makes them
+    store = webgpustore.StaticStore()
+    entry = store.hold(Shape(), Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), path.transformMatrix(), ('page', 0), path)
+    place = entry.place()
+    assert list(place) == [root, outer, turned]
+    assert place.transformMatrix() is path.transformMatrix()
+    assert entry.place() is place
+    other = NodePath([root]) + outer + turned + inner + shape
+    store.attach(entry, other)
+    assert entry.place() is not place and list(entry.place()) == [root, outer, turned]

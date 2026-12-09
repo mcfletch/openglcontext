@@ -6,6 +6,8 @@ The scripts are loaded and drawn on the fixed clock of
 import numpy as np
 import pytest
 
+from OpenGLContext import entropy
+
 from .test_physics_tutorials import running
 
 
@@ -74,7 +76,22 @@ def test_the_fox_plays_its_walk_while_it_goes(gl_context):
 # -- navmesh_demo: a route pulled taut, and a fox that walks it -----------------------------
 
 
-def test_the_fox_walks_the_pulled_route_rests_and_sets_off_again(gl_context):
+@pytest.fixture
+def navigation_seed():
+    """The session's randomness from one seed, put back as it was afterwards.
+
+    The fox's next goal is a random cell of the mesh, drawn from the session's
+    ``navmesh`` stream; about one seed in 25 draws a cell within a second's
+    walk of where it rests, and the fox has arrived again by the time it is
+    looked at.  Seed 4242 draws a cell 32 m away.
+    """
+    saved = entropy.capture()
+    entropy.reseed(4242)
+    yield
+    entropy.restore(saved)
+
+
+def test_the_fox_walks_the_pulled_route_rests_and_sets_off_again(gl_context, navigation_seed):
     with running('core_context', 'navmesh_demo') as run:
         hero = run.context.hero
         goal = np.asarray(run.module.GOALS[0])[[0, 2]]
@@ -83,6 +100,7 @@ def test_the_fox_walks_the_pulled_route_rests_and_sets_off_again(gl_context):
         run.seconds(run.module.REST - 1.0)
         assert hero.arrived                                     # still resting
         run.seconds(2.0)
+        assert run.module.walked(run.context._last[1]) > 2 * run.module.SPEED
         assert not hero.arrived                                 # off to a random point
         assert 'OnIdle' not in vars(run.module.TestContext)
 

@@ -127,6 +127,12 @@ Choosing the renderer
      - Whether an ``api='vulkan'`` context reads the maps of its static meshes from one
        table of textures, which makes draws that differ only in their textures one run.
        See :ref:`vulkan-static-store`.
+   * - ``OPENGLCONTEXT_STORED_FIGURES``
+     - ``1`` or ``0``
+     - ``1``
+     - Whether an ``api='vulkan'`` context holds its skinned figures in the store of
+       static meshes, which draws the figures of a page in one run, or draws them
+       as crowds. See :ref:`vulkan-static-store`.
    * - ``OPENGLCONTEXT_MIRROR_RAYS``
      - ``1`` or ``0``
      - ``1``

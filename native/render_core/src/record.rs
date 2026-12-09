@@ -11,7 +11,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// One run as Python gives it: the pipeline and its layout, the run's own descriptor set and the mapping block's
-/// dynamic offset, the two vertex buffers (0 for none) and the index buffer, and the indirect records.
+/// dynamic offset, the vertex buffers (the second and third 0 for none) and the index buffer, and the indirect records.
+/// The third vertex buffer is the joints and weights of a run of skinned meshes, bound after the second.
 #[derive(FromPyObject, Clone, Copy)]
 pub struct Run(
     u64, // pipeline
@@ -24,7 +25,11 @@ pub struct Run(
     u64, // indirect
     u64, // indirect_offset
     u32, // count
+    u64, // skin
 );
+
+/// The vertex buffers a run binds: what [`Run`] has room for.
+pub const RUN_BUFFERS: u32 = 3;
 
 impl Run {
     fn pipeline(&self) -> u64 { self.0 }
@@ -37,6 +42,7 @@ impl Run {
     fn indirect(&self) -> u64 { self.7 }
     fn indirect_offset(&self) -> u64 { self.8 }
     fn count(&self) -> u32 { self.9 }
+    fn skin(&self) -> u64 { self.10 }
 }
 
 /// A descriptor set every run reads: its place in the layout, the set and its dynamic offsets.
@@ -123,7 +129,7 @@ pub fn record_runs(
     py.allow_threads(|| unsafe {
         let device = &table.device;
         let commands = vk::CommandBuffer::from_raw(commands);
-        let (mut pipeline, mut vertices, mut extras, mut indices) = (0u64, 0u64, 0u64, 0u64);
+        let (mut pipeline, mut vertices, mut extras, mut skin, mut indices) = (0u64, 0u64, 0u64, 0u64, 0u64);
         for run in &runs {
             let layout = vk::PipelineLayout::from_raw(run.layout());
             if run.pipeline() != pipeline {
@@ -136,14 +142,23 @@ pub fn record_runs(
             }
             device.cmd_bind_descriptor_sets(
                 commands, vk::PipelineBindPoint::GRAPHICS, layout, 1, &[vk::DescriptorSet::from_raw(run.set())], &[run.mapping_offset()]);
-            if run.vertices() != vertices || run.extras() != extras {
+            if run.vertices() != vertices || run.extras() != extras || run.skin() != skin {
                 vertices = run.vertices();
                 extras = run.extras();
-                if extras != 0 {
-                    device.cmd_bind_vertex_buffers(
-                        commands, 0, &[vk::Buffer::from_raw(vertices), vk::Buffer::from_raw(extras)], &[0, 0]);
-                } else {
-                    device.cmd_bind_vertex_buffers(commands, 0, &[vk::Buffer::from_raw(vertices)], &[0]);
+                skin = run.skin();
+                let bound = [vk::Buffer::from_raw(vertices), vk::Buffer::from_raw(extras), vk::Buffer::from_raw(skin)];
+                // The joints and weights follow the second buffer where there is one, and the vertices where there is not.
+                let count = match (extras != 0, skin != 0) {
+                    (true, true) => 3,
+                    (true, false) => 2,
+                    (false, true) => {
+                        device.cmd_bind_vertex_buffers(commands, 0, &[bound[0], bound[2]], &[0, 0]);
+                        0
+                    }
+                    (false, false) => 1,
+                };
+                if count != 0 {
+                    device.cmd_bind_vertex_buffers(commands, 0, &bound[..count], &[0, 0, 0][..count]);
                 }
             }
             if run.indices() != indices {

@@ -1351,7 +1351,8 @@ reads it, in a copy.  ``OPENGLCONTEXT_MAP_TABLE=0`` binds each material's textur
 A held shape that moves is placed by writing its columns: setting a field of a transform above it (a route
 into ``translation``, a ``rotation`` set in code) names the transform, the frame asks the shapes under that
 transform for their paths' matrices and writes them with one NumPy assignment, and nothing else of the held
-shapes is visited.  The shapes' vertices, materials and signals stay as they were, the ray scene places the
+shapes is visited.  A shape's matrix is that of the path to the last transform of its path, the same array, so the shapes
+under one transform (a car's parts, a figure's meshes) are placed from one ask of that path (``webgpustore.Entry.place``).  The shapes' vertices, materials and signals stay as they were, the ray scene places the
 moved shapes' instances again, and the motion pass draws them with the model-view they had a frame ago, so
 temporal anti-aliasing follows them.  A shape that moved is drawn in runs of its own, apart from the runs of the
 shapes that stand still, so that what is made once for those (the ray scene's fixed placements, the shadow
@@ -1367,7 +1368,19 @@ made for a moving shape in a frame that moves it.  What a frame asks of every he
 moved lately, its column) is asked of the entries of a kept walk once while the walk is kept (``_Settled.token``, ``moving`` and ``slots`` in
 ``passes/webgpupass.py``).
 
-A shape posed by a skeleton is drawn from the crowds' columns however few shapes draw as it does (``WebGPUPass.crowd_minimum``): a figure whose mesh and
+A skinned figure is held by the static store on a device that makes multi-draws (``WebGPUPass.storable``, ``webgpustore.Entry.posed``).  Its mesh is
+on a page of skinned meshes, whose third vertex buffer holds each vertex's joints and weights (``webgpumeshpool.Page.skin``), and its record names the
+first joint of its range of the joint palette in the last float of its material half.  The figures of one page and one set of maps (the table's, where it
+holds their textures) are one run, drawn by one indirect multi-draw in each pass that draws them, the native loop binding the three vertex buffers
+(``RUN_BUFFERS`` in ``native/render_core/src/record.rs``).  A held figure is drawn in the runs of the shapes that move while it is held, so the motion pass draws its run with
+the palette of the frame before; it is not one of the shapes that moved lately, which come to rest after ``REST_FRAMES``.  Its bounding sphere is
+``webgpustore.POSED_REACH`` (2) times its mesh's, which holds a pose that reaches past the rest pose.  A frame asks a held figure nothing unless its pose is one the CPU holds and it changed, or the palette's ranges did
+(``WebGPUPass.pose_stored``); a pose a compute pass writes is in the palette already.  It casts into the shadow maps in its pose, from its record's
+first joint and the box of its pose, and it is in no ray scene.  A figure not yet posed, and one that arrives on a frame that holds no new shapes
+(``HOLD_EVERY``), is drawn alone until it is held.  ``OPENGLCONTEXT_STORED_FIGURES=0`` draws figures from the crowds' columns instead.
+
+Where the store does not hold them (a device without multi-draws, or a frame with picking, scoped lights or zones), a shape posed by a skeleton is
+drawn from the crowds' columns however few shapes draw as it does (``WebGPUPass.crowd_minimum``): a figure whose mesh and
 textures are its own is a group of one, whose records, pose and shadow caster are rows of columns and not a draw, a caster record and a motion draw made
 each frame.  Any other shape is a crowd from ``OPENGLCONTEXT_INSTANCE_MIN`` (4) shapes that draw alike.  The records of every group that needs them are
 worked out together (``webgpucrowd.blocks_of``): the model-views, normal matrices and windings of all the groups' figures are one stack.
