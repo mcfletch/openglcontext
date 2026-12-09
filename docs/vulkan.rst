@@ -423,6 +423,8 @@ which weighs the sampled lights of the pixel's tile by the brightness each gives
 (found from the depth about the pixel, as the shadow mask finds it). The two brightest trace a ray each. The others are one choice, made by their weights
 with a number hashed from the block, the frame's number and the light, and one ray goes to the light chosen, its share scaled up to stand for all the
 others. The pass writes, in each colour channel, the share of the light of the sampled lights that is not blocked, and the pixel's normal.
+A sampled light's ray starts off the surface by the larger of 5 mm and 0.1% of the surface's distance from the eye, as the shadow mask's rays do, since the position is
+found from a depth buffer whose error grows with the distance.
 
 The shares are filtered by four steps of an a-trous filter (``rt_shadow_filter.slang``, taps 1, 2, 4 and 8 pixels apart, 3 by 3 each),
 which weigh a neighbour by its distance from the pixel's plane, by how alike its normal is, and by how far its share is from the pixel's against
