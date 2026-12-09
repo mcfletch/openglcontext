@@ -313,32 +313,6 @@ void light_sum_all(LightWalk walk, SheetPoint point, inout LightSum sum) {
     }
 }
 
-// The strongest of the lights of the walk and a few chosen among the rest by their strength, each of the chosen standing for its share of
-// the rest (_light_select.slang): only these are asked of the ray scene.  The choice differs from pixel to pixel and from frame to frame, and
-// the temporal resolve averages it.
-void light_sum_selected(LightWalk walk, SheetPoint point, uint2 pixel, inout LightSum sum) {
-    LightSelection selection = begin_selection(pixel, ray_view.casting.y);
-    for (uint k = 0u; k < walk.count; k++) {
-        uint i = walk_index(walk, k);
-        Light light;
-        float3 lobe, body, toward_eye;
-        float strength;
-        if (sheet_light(i, point, light, lobe, body, toward_eye, strength)) offer_to_selection(selection, i, strength);
-    }
-    for (uint slot = 0u; slot < uint(SELECT_TOP + SELECT_PICKS); slot++) {
-        float share;
-        uint i = selected_light(selection, slot, share);
-        if (share <= 0.0) continue;
-        Light light;
-        float3 lobe, body, toward_eye;
-        float strength;
-        if (!sheet_light(i, point, light, lobe, body, toward_eye, strength)) continue;
-        if (!sheet_light_reaches(light, i, toward_eye, point)) continue;
-        sum.specular += lobe * share;
-        sum.body += body * share;
-    }
-}
-
 // What the sheet reflects at a point `p` (eye space) of the sheet with the shading normal `n`: the ray scene along the rippled normal's mirror
 // direction, kept above the sheet's plane.  The ray scene does not hold the water, so a ray that dips below the plane, which the far side of a
 // wave does to a low view, would meet the bed and show it.
@@ -488,11 +462,7 @@ float4 water_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Targe
         LightSum sum;
         sum.specular = float3(0.0);
         sum.body = float3(0.0);
-        if (selects_from(frame.light_info.w, walk.count)) {
-            light_sum_selected(walk, point, uint2(pixel), sum);
-        } else {
-            light_sum_all(walk, point, sum);
-        }
+        light_sum_all(walk, point, sum);
         specular = sum.specular;
         arriving = arriving + sum.body;
 
