@@ -11,8 +11,10 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext import renderoptions  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes import webgpuwater  # noqa: E402 after the skip
+from OpenGLContext.passes.webgpuwater import pipeline_flags  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, UnlitMaterial, Viewpoint,
 )
@@ -228,6 +230,79 @@ def test_the_caustics_fade_with_the_depth_of_the_water():
 
     near, far = effect(0.3), effect(12.0)
     assert near > 1.0 and far < 0.4 * near, (near, far)
+
+
+def test_the_bind_groups_of_the_sheet_are_kept_by_the_pipeline_they_were_made_for_and_not_by_its_address():
+    """An address is reused once its object is collected, so a group made for a pipeline that is gone must not answer for the next."""
+    with opened(scene(depth=1.0)) as context:
+        settled(context)
+        water = webgpu_pass(context)._water
+        pipelines = list(water._pipelines.values())
+        assert pipelines and all(any(key[0] is each for key in water._groups) for each in pipelines)
+
+
+def flags_of(children, **definition):
+    """The ``SHEET_FLAGS`` (:func:`~OpenGLContext.passes.webgpuwater.pipeline_flags`) of the pipelines the sheets of a drawn frame use."""
+    with opened(children, **definition) as context:
+        device = context.windowsystem.device
+        if not (device.ray_queries and device.texture_table_size):
+            pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
+        settled(context)
+        return {key[-1] for key in webgpu_pass(context)._water._pipelines}
+
+
+def covered_bed(caustics):
+    """The picture of a bed seen from straight above, lit by a sun that traced shadows keep from its left half by a slab over it."""
+    children = overhead(BREEZE.varied(name='lit', caustics=caustics), 0.6)
+    children.append(placed(Shape(geometry=Box(size=(1.4, 0.1, 3.0)), appearance=lit((0.5, 0.5, 0.5))), (-0.9, 1.0, 0.0)))
+    return drawn(children, rayTracedShadows=True, shadows=True)[16:48, 8:56].mean(axis=2)
+
+
+def test_the_caustics_are_on_the_bed_the_suns_shadow_leaves_lit_and_not_on_the_rest():
+    gathered, plain = covered_bed(1.0), covered_bed(0.0)
+    difference = np.abs(gathered - plain)
+    shadowed, sunlit = difference[:, 4:16].mean(), difference[:, 32:44].mean()
+    assert sunlit > 1.0 and shadowed < 0.3 * sunlit, (shadowed, sunlit)
+
+
+def test_a_frame_with_traced_shadows_gives_the_sheet_the_shadow_mask_to_read():
+    assert flags_of(scene(depth=1.0), rayTracedShadows=True, shadows=True) == {pipeline_flags(True, False, False)}
+    assert flags_of(scene(depth=1.0)) == {pipeline_flags(False, False, False)}
+
+
+def test_a_sheet_traces_against_the_thinned_copies_where_the_ray_alpha_mode_is_coarse(monkeypatch):
+    assert flags_of(scene(depth=1.0)) == {pipeline_flags(False, False, False)}
+    monkeypatch.setenv('OPENGLCONTEXT_RAY_ALPHA', 'coarse')
+    renderoptions.reset_env_cache()
+    assert flags_of(scene(depth=1.0)) == {pipeline_flags(False, True, False)}
+
+
+def test_pixels_that_share_a_reflection_ray_show_the_reflection_the_rays_of_every_pixel_show():
+    """A flat sheet over a panel: the pixels of a quad have the same reflected direction, so what they share is what each would trace."""
+    each = drawn(scene(depth=3.0))
+    shared = drawn(scene(depth=3.0), waterReflectionShare=4)
+    reflecting = (slice(39, 44), slice(20, 44))
+    assert shared[reflecting][..., 0].mean() > 0.9 * each[reflecting][..., 0].mean()
+    assert np.abs(shared - each).mean() < 1.0, np.abs(shared - each).mean()
+
+
+def test_pixels_that_share_a_reflection_ray_follow_the_ripple_as_closely_as_the_ripple_allows():
+    """Over rippled water the pixels of a quad differ in the direction they reflect: sharing takes some of the detail and none of the colour."""
+    each = drawn(scene(depth=3.0, style=BREEZE))
+    shared = drawn(scene(depth=3.0, style=BREEZE), waterReflectionShare=4)
+    assert abs(shared.mean() - each.mean()) < 0.03 * each.mean() + 1.0, (shared.mean(), each.mean())
+    assert np.abs(shared - each).mean() < 6.0, np.abs(shared - each).mean()
+
+
+def test_a_sheet_shares_reflection_rays_by_the_definitions_waterReflectionShare():  # noqa: N802 a field's name
+    assert flags_of(scene(depth=1.0)) == {pipeline_flags(False, False, False)}
+    assert flags_of(scene(depth=1.0), waterReflectionShare=4) == {pipeline_flags(False, False, True)}
+
+
+def test_the_environment_names_the_reflection_share_where_the_definition_does_not(monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_WATER_REFLECTION_SHARE', '4')
+    renderoptions.reset_env_cache()
+    assert flags_of(scene(depth=1.0)) == {pipeline_flags(False, False, True)}
 
 
 def lamps(count, seed=11):

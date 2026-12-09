@@ -21,6 +21,16 @@
 [[vk::binding(2, 1)]] Texture2D<float4> previous_colour;
 [[vk::binding(3, 1)]] Texture2D<float4> previous_depth;
 [[vk::binding(4, 1)]] SamplerState linear_sampler;
+// The shadow mask of the frame (rt_shadow_mask.slang), read where the sheet's pipeline says the frame has one (MASK_READ).
+[[vk::binding(5, 1)]] Texture2D<float4> shadow_mask;
+
+// What the frame asks of the sheet's pipeline, set when the pipeline is made (webgpuwater.pipeline_flags) so that the code of what it does not ask
+// for is not in it: bit 0 the sheet reads the shadow mask, bit 1 its rays meet the opaque copies of the masked meshes
+// (OPENGLCONTEXT_RAY_ALPHA=coarse) and bit 2 the pixels of a 2 x 2 quad share one reflection ray.
+[[vk::constant_id(0)]] const uint SHEET_FLAGS = 0u;
+static const bool MASK_READ = (SHEET_FLAGS & 1u) != 0u;
+static const bool THINNED = (SHEET_FLAGS & 2u) != 0u;
+static const bool QUAD_SHARE = (SHEET_FLAGS & 4u) != 0u;
 
 #define OGLC_NO_G_NORMAL
 #include "_gbuffer_view.slang"
@@ -38,61 +48,7 @@ static const float INV_PI = 0.31830988618379;
 [[vk::binding(13, 2)]] StructuredBuffer<uint> tile_lists;
 #include "_light_walk.slang"
 
-// One sheet of water, in the dynamic buffer of group 0.
-struct WaterDraw {
-    float4x4 model_view;
-    float4x4 normal_matrix;
-    // the wave of the sheet's style (webgpustate.wave_rows)
-    float4 wave0;
-    float4 wave1;
-    float4 wave2;
-    float4 wave3;
-    // rgb: the medium's colour in linear light, w: its visibility in metres
-    float4 medium;
-    // x: the index of refraction, y: the roughness, z: how far the water's depth takes foam to nothing, in metres, w: the lights that do
-    // not light the sheet, a bit each
-    float4 surface;
-    // x: the size of the foam's pattern in metres, y: the foam's strength, z: the medium's scattered light as a multiple of what arrives,
-    // w: the strength of the caustics on what is under the water, 0 for none
-    float4 foam;
-    // xyz: the multiple of the medium's attenuation that red, green and blue suffer
-    float4 absorb;
-    // x: how much of the surface is slick with oil, y: how much is covered in floating litter, z: how much has foam gathered in lines, 0 to 1 each
-    float4 film;
-    // the world to the sheet's own space, which the wave field is a function of
-    float4x4 world_to_model;
-};
-
-[[vk::binding(1, 0)]] ConstantBuffer<WaterDraw> water;
-
-struct WaterVertex {
-    float4 clip : SV_Position;
-    [[vk::location(0)]] float3 eye : LOCATION0;
-    [[vk::location(1)]] float3 normal : LOCATION1;
-    // where on the water this is, in the plane its sheet was meshed in
-    [[vk::location(2)]] float2 surface : LOCATION2;
-    // how pinched the swell's plan is here, from 0 to 1 (Waved.fold)
-    [[vk::location(3)]] float fold : LOCATION3;
-};
-
-struct WaterInput {
-    [[vk::location(0)]] float3 position : LOCATION0;
-    [[vk::location(1)]] float3 normal : LOCATION1;
-};
-
-[shader("vertex")]
-WaterVertex water_vertex(WaterInput input) {
-    Waved moved = waved(input.position, input.normal, water.wave0, water.wave1, water.wave2, water.wave3);
-    float4 placed = mul(water.model_view, float4(moved.position, 1.0));
-    WaterVertex result;
-    result.eye = placed.xyz;
-    float3 turned = mul(water.normal_matrix, float4(moved.normal, 0.0)).xyz;
-    result.normal = normalize(turned);
-    result.surface = input.position.xz;
-    result.fold = moved.fold;
-    result.clip = mul(frame.projection, placed);
-    return result;
-}
+#include "_water_sheet.slang"
 
 // How far the scene's fog takes `colour` toward its own at `distance` from the eye.
 float3 scene_fogged(float3 colour, float distance) {
@@ -276,129 +232,105 @@ float caustic_share(float2 pixel, float3 p, float3 v, float depth_of_water, floa
         if (fade < 0.02) return 1.0;
         float3 crossing = bed + toward * (depth / toward.y);
         float gain = caustic_gain(mul(water.world_to_model, float4(crossing, 1.0)).xz, depth, ior);
-        if (i < 32u && (ray_view.casting.x & (1u << i)) != 0u && !lit_from(bed + toward * 0.05, toward, ray_view.reach.y)) return 1.0;
+        if (i < 32u && (ray_view.casting.x & (1u << i)) != 0u) {
+            // The bed is the opaque surface the pixel shows, which the shadow mask has traced the light's ray for.
+            uint channel = mask_channel(ray_view.casting.x, i);
+            if (MASK_READ && channel < MASKED_LIGHTS) {
+                if (shadow_mask.Load(int3(int2(pixel), 0))[channel] < 0.5) return 1.0;
+            } else if (!lit_from(bed + toward * 0.05, toward, ray_view.reach.y)) {
+                return 1.0;
+            }
+        }
         return 1.0 + fade * (gain - 1.0);
     }
     return 1.0;
 }
 
-[shader("fragment")]
-float4 water_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Target {
-    int2 extent = depth_size();
-    int2 pixel = int2(input.clip.xy);
-    hit_pixel = uint2(pixel);
-    float scene = scene_depth.Load(int3(pixel, 0));
-    // The sheet is behind an opaque surface here.
-    if (input.clip.z >= scene) discard;
+// The point of the sheet that the lights shade, in eye space but for the two in the world.
+struct SheetPoint {
+    float3 eye;
+    float3 n;
+    float3 n_geom;
+    float3 v;
+    float n_dot_v;
+    float alpha;
+    float3 f0;
+    uint unlit_by;
+    float3 world;
+    float3 world_normal;
+};
 
-    float3 p = input.eye;
-    float3 v = normalize(-p);
-    // A camera under the surface looks up through it, which this pass does not draw: the sheet's triangles wind to face up.
-    if (!front) discard;
-    // A swell's interpolated normal can face away from a camera that is low over the water, on the far side of a crest the triangle is still
-    // front-facing on: the shading normal is turned to face it.
-    float3 n_geom = normalize(input.normal);
-    float facing = dot(n_geom, v);
-    if (facing < 0.02) n_geom = normalize(n_geom + v * (0.02 - facing));
+// What the lights give the point: the highlight on the rippled surface and the light that arrives at it, which the foam and the body of the
+// water are lit by.
+struct LightSum {
+    float3 specular;
+    float3 body;
+};
 
-    float footprint = length(fwidth(input.surface));
-    float3 n = n_geom;
-    float2 ripple = wave_ripple(input.surface, footprint, water.wave0, water.wave1, water.wave2);
-    // An oil slick calms the ripple it lies on.
-    float slick = oil_share(input.surface);
-    ripple = ripple * (1.0 - 0.7 * slick);
-    if (ripple.x != 0.0 || ripple.y != 0.0) {
-        float3 surface_x = mul(water.normal_matrix, float4(1.0, 0.0, 0.0, 0.0)).xyz;
-        float3 surface_z = mul(water.normal_matrix, float4(0.0, 0.0, 1.0, 0.0)).xyz;
-        n = normalize(n - ripple.x * surface_x - ripple.y * surface_z);
-    }
-    float n_dot_v = max(dot(n, v), 1e-3);
-    float exposure = frame.display.x;
-    float ior = max(water.surface.x, 1.0001);
-    float roughness = clamp(water.surface.y, 0.02, 1.0);
+// What light `index` gives the point before its shadow: false where it gives none.  `strength` is the brightest channel of the highlight and the
+// arriving light, which the choice among the lights weighs them by.
+bool sheet_light(uint index, SheetPoint point, out Light light, out float3 lobe, out float3 body, out float3 toward_eye, out float strength) {
+    light = view_light(index);
+    lobe = float3(0.0);
+    body = float3(0.0);
+    toward_eye = float3(0.0);
+    strength = 0.0;
+    int kind = int(light.kind.x + 0.5);
+    if (kind == 0 || scoped_out(point.unlit_by, index)) return false;
+    float attenuation = light_attenuation(light, point.eye, toward_eye);
+    float n_dot_l = dot(point.n, toward_eye);
+    if (attenuation <= 0.0 || n_dot_l <= 0.0) return false;
+    float3 radiance = light.color.rgb * light.kind.y * attenuation;
+    float3 h = normalize(toward_eye + point.v);
+    float3 f = f_schlick(max(dot(point.v, h), 0.0), point.f0, 1.0);
+    lobe = d_ggx(max(dot(point.n, h), 0.0), point.alpha) * v_smith_ggx_correlated(point.n_dot_v, n_dot_l, point.alpha) * f * radiance * n_dot_l;
+    body = radiance * max(dot(point.n_geom, toward_eye), 0.0) * INV_PI;
+    strength = max(max(lobe.r, max(lobe.g, lobe.b)), max(body.r, max(body.g, body.b)));
+    return strength >= 1e-4;
+}
 
-    // What is behind the sheet: the opaque surface's distance from the eye along the same ray, and how deep the water is there.
-    float2 uv_here = (float2(pixel) + 0.5) / float2(extent);
-    float depth_of_water = 40.0 * water.medium.w;
-    if (scene < 1.0) {
-        float3 behind = view_position(ssr.inverse_projection, float2(uv_here.x, 1.0 - uv_here.y), scene);
-        depth_of_water = max(length(behind) - length(p), 0.0);
-    }
-    float vertical = depth_of_water * n_dot_v;
+// Whether light `index` reaches the point: one with a ray of its own, or a sampled one, is asked of the ray scene.
+bool sheet_light_reaches(Light light, uint index, float3 toward_eye, SheetPoint point) {
+    bool traced = (index < 32u && (ray_view.casting.x & (1u << index)) != 0u) || light.spot.z > 0.5;
+    if (!traced) return true;
+    int kind = int(light.kind.x + 0.5);
+    float3 l = normalize(mul(ray_view.eye_to_world, float4(toward_eye, 0.0)).xyz);
+    float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - point.eye) - SOURCE_CLEARANCE * light.spot.w - 2.0 * ray_view.reach.x;
+    return lit_from(point.world + point.world_normal * ray_view.reach.x, l, distance);
+}
 
-    // The view ray bent at the surface lands on the bed at a point that is read from the lit picture, unless that point is in front
-    // of the water or off the screen.
-    float3 bent = refract(-v, n, 1.0 / ior);
-    float3 bed_point = p + bent * min(depth_of_water, 20.0);
-    float4 bed_clip = mul(ssr.projection, float4(bed_point, 1.0));
-    float2 seen_at = uv_here;
-    if (bed_clip.w > 0.0) {
-        float2 ndc = bed_clip.xy / bed_clip.w;
-        float2 moved = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-        if (all(moved > float2(0.0)) && all(moved < float2(1.0))) {
-            float other = scene_depth.Load(int3(int2(moved * float2(extent)), 0));
-            if (other >= 1.0 || eye_distance(other) > -p.z) seen_at = moved;
-        }
-    }
-    float3 bed = lit_colour.SampleLevel(linear_sampler, seen_at, 0.0).rgb;
-    if (scene < 1.0 && water.foam.w > 0.0) bed = bed * caustic_share(input.clip.xy, p, v, depth_of_water, ior);
-
-    // Beer-Lambert absorption in the medium: the visibility is the distance over which green is taken to a fiftieth, and red goes
-    // sooner.  What is not transmitted is the medium's own light.
-    float visibility = max(water.medium.w, 0.05);
-    float3 transmitted = exp(-(3.912 * depth_of_water / visibility) * water.absorb.xyz);
-
-    // The light arriving at the water from the environment and the lights, as a multiple of what a white diffuse surface would give back.
-    float3 arriving = env_irradiance(float3(0.0, 1.0, 0.0));
-    float3 specular = float3(0.0);
-    float3 f0 = float3(pow((ior - 1.0) / (ior + 1.0), 2.0));
-    float alpha = roughness * roughness;
-    // The lights of the tile the fragment is in, as the lit surfaces walk them.
-    LightWalk walk = walk_lights(input.clip.xy);
-    uint unlit_by = uint(water.surface.w + 0.5);
-    float3 world_here = mul(ray_view.eye_to_world, float4(p, 1.0)).xyz;
-    float3 world_normal = normalize(mul(ray_view.eye_to_world, float4(n_geom, 0.0)).xyz);
+// Every light of the walk, each with its own ray where it has one.
+void light_sum_all(LightWalk walk, SheetPoint point, inout LightSum sum) {
     for (uint k = 0u; k < walk.count; k++) {
         uint i = walk_index(walk, k);
-        Light light = view_light(i);
-        int kind = int(light.kind.x + 0.5);
-        if (kind == 0 || scoped_out(unlit_by, i)) continue;
-        float3 toward_eye;
-        float attenuation = light_attenuation(light, p, toward_eye);
-        float n_dot_l = dot(n, toward_eye);
-        if (attenuation <= 0.0 || n_dot_l <= 0.0) continue;
-        float3 radiance = light.color.rgb * light.kind.y * attenuation;
-        float3 h = normalize(toward_eye + v);
-        float3 f = f_schlick(max(dot(v, h), 0.0), f0, 1.0);
-        float3 lobe = d_ggx(max(dot(n, h), 0.0), alpha) * v_smith_ggx_correlated(n_dot_v, n_dot_l, alpha) * f * radiance * n_dot_l;
-        float3 body = radiance * max(dot(n_geom, toward_eye), 0.0) * INV_PI;
-        float strength = max(max(lobe.r, max(lobe.g, lobe.b)), max(body.r, max(body.g, body.b)));
-        if (strength < 1e-4) continue;
-        if ((i < 32u && (ray_view.casting.x & (1u << i)) != 0u) || light.spot.z > 0.5) {
-            float3 l = normalize(mul(ray_view.eye_to_world, float4(toward_eye, 0.0)).xyz);
-            float distance = kind == 1 ? ray_view.reach.y : length(light.position.xyz - p) - SOURCE_CLEARANCE * light.spot.w - 2.0 * ray_view.reach.x;
-            if (!lit_from(world_here + world_normal * ray_view.reach.x, l, distance)) continue;
-        }
-        specular = specular + lobe;
-        arriving = arriving + body;
+        Light light;
+        float3 lobe, body, toward_eye;
+        float strength;
+        if (!sheet_light(i, point, light, lobe, body, toward_eye, strength)) continue;
+        if (!sheet_light_reaches(light, i, toward_eye, point)) continue;
+        sum.specular += lobe;
+        sum.body += body;
     }
+}
 
-    // The reflection: the ray scene along the rippled normal's mirror direction, kept above the sheet's plane.  The ray scene does not hold
-    // the water, so a ray that dips below the plane, which the far side of a wave does to a low view, would meet the bed and show it.
+// What the sheet reflects at a point `p` (eye space) of the sheet with the shading normal `n`: the ray scene along the rippled normal's mirror
+// direction, kept above the sheet's plane.  The ray scene does not hold the water, so a ray that dips below the plane, which the far side of a
+// wave does to a low view, would meet the bed and show it.
+float3 reflection_along(float3 p, float3 n_geom, float3 n, float3 v, float roughness, float exposure) {
     float3 r = reflect(-v, n);
     float3 sheet_up = normalize(mul(water.normal_matrix, float4(0.0, 1.0, 0.0, 0.0)).xyz);
     float lift = dot(r, sheet_up);
     if (lift < 0.02) r = normalize(r + sheet_up * (0.02 - lift));
-    float3 reflected;
     RayDesc ray;
-    ray.Origin = world_here + world_normal * ray_view.reach.x;
+    ray.Origin = mul(ray_view.eye_to_world, float4(p + n_geom * ray_view.reach.x, 1.0)).xyz;
     ray.Direction = normalize(mul(ray_view.eye_to_world, float4(r, 0.0)).xyz);
     ray.TMin = 0.0;
     ray.TMax = ray_view.reach.z;
     Hit hit;
     float3 position;
     float distance;
-    if (trace_hit(ray, SEEN, hit, position, distance)) {
+    float3 reflected = float3(0.0);
+    if (trace_hit(ray, hit_seen, hit, position, distance)) {
         if (!drawn_before(position, reflected)) {
             float width = (-p.z + distance) * ray_view.reach.w + distance * roughness * roughness;
             reflected = shade_hit(hit, position, ray.Direction, width);
@@ -408,25 +340,155 @@ float4 water_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Targe
     } else {
         reflected = env_radiance(ray.Direction, roughness) * exposure;
     }
+    return reflected;
+}
 
-    // The body and the films are lit by the sky and by what the surroundings give back, which is some light even where the sun is not.
-    float3 body_light = water.medium.rgb * water.foam.z * max(arriving, float3(0.25)) * exposure;
-    float3 under = bed * transmitted + body_light * (float3(1.0) - transmitted);
-    float fresnel = f0.r + (1.0 - f0.r) * pow(clamp(1.0 - n_dot_v, 0.0, 1.0), 5.0);
-    // A film of oil reflects more, in the colours of its thickness.
-    if (slick > 0.0) {
-        float3 sheen = lerp(float3(1.0), film_colour(value_noise(film_point(input.surface) * 0.9), n_dot_v), 0.3);
-        reflected = lerp(reflected, reflected * sheen * 1.25, 0.6 * slick);
-        fresnel = lerp(fresnel, max(fresnel, 0.06) * 1.3, slick);
+// As reflection_along, with one pixel of each 2 x 2 quad tracing the ray and the others taking what it found: the pixel the frame's number names,
+// or the next that is `covered`.  Every pixel of the quad calls this, the ones that are not covered included.
+float3 shared_reflection(bool covered, int2 pixel, float3 p, float3 n_geom, float3 n, float3 v, float roughness, float exposure) {
+    uint quad_lane = uint(pixel.x & 1) + 2u * uint(pixel.y & 1);
+    uint votes = 0u;
+    for (uint lane = 0u; lane < 4u; lane++) votes |= QuadReadLaneAt(covered ? 1u : 0u, lane) << lane;
+    uint leader = quad_lane;
+    for (uint turn = 0u; turn < 4u; turn++) {
+        uint lane = (ray_view.casting.y + turn) & 3u;
+        if ((votes & (1u << lane)) != 0u) {
+            leader = lane;
+            break;
+        }
     }
-    float3 colour = under * (1.0 - fresnel) + reflected * fresnel + specular * exposure;
+    float3 reflected = float3(0.0);
+    if (covered && quad_lane == leader) reflected = reflection_along(p, n_geom, n, v, roughness, exposure);
+    return QuadReadLaneAt(reflected, leader);
+}
 
-    float foam = max(foam_share(input.surface, vertical), crest_foam(input.surface, input.fold));
-    colour = lerp(colour, float3(0.9) * arriving * exposure, foam);
-    // Floating litter and the foam in lines lie on the surface, lit by what arrives at it.
-    Litter litter = litter_at(input.surface, footprint);
-    float3 film_light = max(arriving, float3(0.5)) * exposure;
-    colour = lerp(colour, litter.colour * film_light, litter.cover);
-    colour = lerp(colour, float3(0.78, 0.74, 0.62) * film_light, 0.85 * scum_share(input.surface, footprint));
-    return float4(scene_fogged(colour, length(p)), 1.0);
+[shader("fragment")]
+float4 water_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Target {
+    int2 extent = depth_size();
+    int2 pixel = int2(input.clip.xy);
+    hit_pixel = uint2(pixel);
+    if (THINNED) {
+        hit_seen = THINNED_SEEN;
+        hit_casts = THINNED_CASTS;
+    }
+    float scene = scene_depth.Load(int3(pixel, 0));
+    // A fragment is behind an opaque surface where the sheet is not in front of it, and a camera under the surface looks up through it, which
+    // this pass does not draw: the sheet's triangles wind to face up.  Pixels that share a reflection ray stay until the pixels of their quad
+    // have exchanged it, and every other pixel that is not covered ends here.
+    bool covered = input.clip.z < scene && front;
+    if (!QUAD_SHARE && !covered) discard;
+    bool alive = !QUAD_SHARE || covered;
+
+    float3 p = input.eye;
+    float3 v = normalize(-p);
+    // A swell's interpolated normal can face away from a camera that is low over the water, on the far side of a crest the triangle is still
+    // front-facing on: the shading normal is turned to face it.
+    float3 n_geom = normalize(input.normal);
+    float facing = dot(n_geom, v);
+    if (facing < 0.02) n_geom = normalize(n_geom + v * (0.02 - facing));
+
+    float footprint = length(fwidth(input.surface));
+    float3 n = n_geom;
+    float slick = 0.0;
+    if (alive) {
+        float2 ripple = wave_ripple(input.surface, footprint, water.wave0, water.wave1, water.wave2);
+        // An oil slick calms the ripple it lies on.
+        slick = oil_share(input.surface);
+        ripple = ripple * (1.0 - 0.7 * slick);
+        if (ripple.x != 0.0 || ripple.y != 0.0) {
+            float3 surface_x = mul(water.normal_matrix, float4(1.0, 0.0, 0.0, 0.0)).xyz;
+            float3 surface_z = mul(water.normal_matrix, float4(0.0, 0.0, 1.0, 0.0)).xyz;
+            n = normalize(n - ripple.x * surface_x - ripple.y * surface_z);
+        }
+    }
+    float n_dot_v = max(dot(n, v), 1e-3);
+    float exposure = frame.display.x;
+    float ior = max(water.surface.x, 1.0001);
+    float roughness = clamp(water.surface.y, 0.02, 1.0);
+    float3 reflected = float3(0.0);
+    if (QUAD_SHARE) reflected = shared_reflection(covered, pixel, p, n_geom, n, v, roughness, exposure);
+    // A pixel that is not covered shades nothing: where the lanes of a quad exchange values, a lane that is discarded stays alive for the others
+    // and would run what follows.
+    if (alive) {
+        // What is behind the sheet: the opaque surface's distance from the eye along the same ray, and how deep the water is there.
+        float2 uv_here = (float2(pixel) + 0.5) / float2(extent);
+        float depth_of_water = 40.0 * water.medium.w;
+        if (scene < 1.0) {
+            float3 behind = view_position(ssr.inverse_projection, float2(uv_here.x, 1.0 - uv_here.y), scene);
+            depth_of_water = max(length(behind) - length(p), 0.0);
+        }
+        float vertical = depth_of_water * n_dot_v;
+
+        // The view ray bent at the surface lands on the bed at a point that is read from the lit picture, unless that point is in front
+        // of the water or off the screen.
+        float3 bent = refract(-v, n, 1.0 / ior);
+        float3 bed_point = p + bent * min(depth_of_water, 20.0);
+        float4 bed_clip = mul(ssr.projection, float4(bed_point, 1.0));
+        float2 seen_at = uv_here;
+        if (bed_clip.w > 0.0) {
+            float2 ndc = bed_clip.xy / bed_clip.w;
+            float2 moved = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+            if (all(moved > float2(0.0)) && all(moved < float2(1.0))) {
+                float other = scene_depth.Load(int3(int2(moved * float2(extent)), 0));
+                if (other >= 1.0 || eye_distance(other) > -p.z) seen_at = moved;
+            }
+        }
+        float3 bed = lit_colour.SampleLevel(linear_sampler, seen_at, 0.0).rgb;
+        if (scene < 1.0 && water.foam.w > 0.0) bed = bed * caustic_share(input.clip.xy, p, v, depth_of_water, ior);
+
+        // Beer-Lambert absorption in the medium: the visibility is the distance over which green is taken to a fiftieth, and red goes
+        // sooner.  What is not transmitted is the medium's own light.
+        float visibility = max(water.medium.w, 0.05);
+        float3 transmitted = exp(-(3.912 * depth_of_water / visibility) * water.absorb.xyz);
+
+        // The light arriving at the water from the environment and the lights, as a multiple of what a white diffuse surface would give back.
+        float3 arriving = env_irradiance(float3(0.0, 1.0, 0.0));
+        float3 specular = float3(0.0);
+        float3 f0 = float3(pow((ior - 1.0) / (ior + 1.0), 2.0));
+        float alpha = roughness * roughness;
+        // The lights of the tile the fragment is in, as the lit surfaces walk them.
+        LightWalk walk = walk_lights(input.clip.xy);
+        SheetPoint point;
+        point.eye = p;
+        point.n = n;
+        point.n_geom = n_geom;
+        point.v = v;
+        point.n_dot_v = n_dot_v;
+        point.alpha = alpha;
+        point.f0 = f0;
+        point.unlit_by = uint(water.surface.w + 0.5);
+        point.world = mul(ray_view.eye_to_world, float4(p, 1.0)).xyz;
+        point.world_normal = normalize(mul(ray_view.eye_to_world, float4(n_geom, 0.0)).xyz);
+        LightSum sum;
+        sum.specular = float3(0.0);
+        sum.body = float3(0.0);
+        light_sum_all(walk, point, sum);
+        specular = sum.specular;
+        arriving = arriving + sum.body;
+
+        if (!QUAD_SHARE) reflected = reflection_along(p, n_geom, n, v, roughness, exposure);
+
+        // The body and the films are lit by the sky and by what the surroundings give back, which is some light even where the sun is not.
+        float3 body_light = water.medium.rgb * water.foam.z * max(arriving, float3(0.25)) * exposure;
+        float3 under = bed * transmitted + body_light * (float3(1.0) - transmitted);
+        float fresnel = f0.r + (1.0 - f0.r) * pow(clamp(1.0 - n_dot_v, 0.0, 1.0), 5.0);
+        // A film of oil reflects more, in the colours of its thickness.
+        if (slick > 0.0) {
+            float3 sheen = lerp(float3(1.0), film_colour(value_noise(film_point(input.surface) * 0.9), n_dot_v), 0.3);
+            reflected = lerp(reflected, reflected * sheen * 1.25, 0.6 * slick);
+            fresnel = lerp(fresnel, max(fresnel, 0.06) * 1.3, slick);
+        }
+        float3 colour = under * (1.0 - fresnel) + reflected * fresnel + specular * exposure;
+
+        float foam = max(foam_share(input.surface, vertical), crest_foam(input.surface, input.fold));
+        colour = lerp(colour, float3(0.9) * arriving * exposure, foam);
+        // Floating litter and the foam in lines lie on the surface, lit by what arrives at it.
+        Litter litter = litter_at(input.surface, footprint);
+        float3 film_light = max(arriving, float3(0.5)) * exposure;
+        colour = lerp(colour, litter.colour * film_light, litter.cover);
+        colour = lerp(colour, float3(0.78, 0.74, 0.62) * film_light, 0.85 * scum_share(input.surface, footprint));
+        return float4(scene_fogged(colour, length(p)), 1.0);
+    }
+    discard;
+    return float4(0.0);
 }

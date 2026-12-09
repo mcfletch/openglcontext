@@ -426,6 +426,11 @@ of it in front of the opaque depth takes its colour from:
   its material, the environment light and the frame's lights, as :ref:`traced reflections <vulkan-ray-reflections>` do. A ray that leaves
   the scene reads the environment. The reflection is one ray a pixel at the rendered size, along the normal the ripple gives, so
   the ripple breaks it up as it does a real one.
+
+  With the definition's ``waterReflectionShare`` (``OPENGLCONTEXT_WATER_REFLECTION_SHARE``) at 4, one pixel of each 2 by 2 quad traces the ray and
+  the other three take its reflection: the pixel is the one the frame's number names, so the four pixels of a quad take turns, and a quad whose
+  named pixel is not covered by the sheet takes the next that is. The reflection then has the detail of every second
+  pixel along each axis. 1, the default, traces a ray for each pixel.
 - Fresnel's equation weighs the two: about 2 per cent of the light is reflected looking straight down and most of it across the
   surface at a glance.
 - The highlights of the frame's lights on the rippled surface, each with a ray toward it where the light casts a traced shadow, and
@@ -433,7 +438,8 @@ of it in front of the opaque depth takes its colour from:
 - Caustics on what is under the water: the sun (the first directional light) is bent by the swell and ripple of the sheet, and
   the light a point of the bed receives is that of a flat sheet divided by the area its patch of the surface has become, so crests
   gather it into bright patterns that move with the waves. They are weighted by the style's ``caustics`` and fade with the water's
-  depth, and a point the sun does not reach, by a traced shadow, has none.
+  depth, and a point the sun does not reach, by a traced shadow, has none. The sun's shadow on the bed is read from the frame's
+  shadow mask (:ref:`vulkan-ray-shadows`) where the frame has one, and traced by the sheet where it has not.
 - Foam where the water is shallower than 0.3 m, which is where the sheet meets the quay, a hull or a post: a pattern 0.4 m across that
   drifts with the surface and thins with depth, lit by the environment and the lights. The same pattern is drawn on crests that are pinched
   (:ref:`water-wave-field`).

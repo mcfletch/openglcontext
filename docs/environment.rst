@@ -186,6 +186,11 @@ Choosing the renderer
      - ``0``
      - The default of the definition's ``rayTracedWater``: an ``api='vulkan'``
        context shades water sheets by tracing their reflection and refraction. See :ref:`water-traced`.
+   * - ``OPENGLCONTEXT_WATER_REFLECTION_SHARE``
+     - ``1`` or ``4``
+     - ``1``
+     - The default of the definition's ``waterReflectionShare``: with ``4`` the pixels of each 2 by 2 quad of a traced water sheet share one
+       reflection ray. See :ref:`water-traced`.
    * - ``OPENGLCONTEXT_RAY_GI``
      - ``1`` or ``0``
      - ``0``

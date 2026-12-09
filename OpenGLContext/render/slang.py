@@ -56,11 +56,13 @@ from collections.abc import Mapping, Sequence
 from typing import Optional, Union
 
 from OpenGLContext import atomicfiles, renderoptions
-from OpenGLContext.render.device import Device, DeviceUnavailable, SourceProgram
+from OpenGLContext.render.device import (
+    Device, DeviceUnavailable, ProgramDescription, ShaderStage, ShaderStageSource, SourceProgram,
+)
 
 __all__ = [
     'COMPILED_DIR', 'COMPILER_VARIABLE', 'LANGUAGES', 'SLANG_DIR', 'CompiledModule', 'build',
-    'compiler_found', 'digest', 'forget', 'languages_of', 'load', 'module_program', 'sources', 'variant_name', 'variants',
+    'compiler_found', 'digest', 'forget', 'languages_of', 'load', 'module_program', 'sources', 'stage_modules', 'variant_name', 'variants',
 ]
 
 _SHADERS = pathlib.Path(__file__).resolve().parent.parent / 'shaders'
@@ -330,6 +332,21 @@ def module_program(device: Device, module: str, vertex: Optional[str] = None, fr
     found = load(module, device.shader_language, defines, directory, compiled)
     return SourceProgram.of(found.code, vertex=vertex, fragment=fragment, compute=compute, label=module,
                             constant_ids=found.constants)
+
+
+def stage_modules(device: Device, vertex: tuple[str, str], fragment: tuple[str, str],
+                  directory: pathlib.Path = SLANG_DIR, compiled: pathlib.Path = COMPILED_DIR) -> SourceProgram:
+    """The program of a draw whose stages are in different modules: ``vertex`` and ``fragment`` are each a module's name and the entry point in it.
+
+    A module is one SPIR-V, so a stage that must not carry what another uses (the operations of a 2 x 2 quad are the fragment stage's) is a module
+    of its own.  The constants of the program are those of the fragment module.
+    """
+    first = load(vertex[0], device.shader_language, None, directory, compiled)
+    second = load(fragment[0], device.shader_language, None, directory, compiled)
+    stages = tuple(
+        ShaderStageSource(stage, '', entry, found.code) if isinstance(found.code, bytes) else ShaderStageSource(stage, found.code, entry)
+        for stage, entry, found in ((ShaderStage.VERTEX, vertex[1], first), (ShaderStage.FRAGMENT, fragment[1], second)))
+    return SourceProgram(ProgramDescription(stages, '%s+%s' % (vertex[0], fragment[0]), second.constants))
 
 
 if __name__ == '__main__':
