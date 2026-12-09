@@ -153,6 +153,76 @@ def test_a_surface_under_an_open_sky_is_as_bright_with_the_bounce_light_as_witho
     assert 0.95 < traced / plain < 1.05, (traced, plain)
 
 
+def leaf(at, size, translucent):
+    """A thin white panel facing the camera that lets half the light behind it through, or none of it."""
+    transmission = {'diffuseTransmission': 0.5, 'diffuseTransmissionColor': (1.0, 1.0, 1.0)} if translucent else {}
+    return Transform(translation=at, children=[Shape(geometry=Box(size=size), appearance=Appearance(material=PhysicalMaterial(
+        baseColor=WHITE, metallic=0.0, roughness=0.9, **transmission)))])
+
+
+@pytest.mark.parametrize('sky', ['analytic', 'flat'])
+def test_a_surface_that_lets_light_through_is_as_bright_under_an_open_sky_with_the_bounce_light_as_without(sky):
+    """The environment's light from behind a translucent surface is part of the diffuse light the bounce light replaces, and where nothing
+    covers the surface the replacement is what it replaces."""
+    open_floor = [Viewpoint(position=(0.0, 4.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2)), NavigationInfo(headlight=False),
+                  leaf((0.0, -0.1, 0.0), (20.0, 0.2, 20.0), True)]
+    plain = linear(under_the_sky(open_floor, False, sky)[80:112, 80:112]).mean()
+    traced = linear(under_the_sky(open_floor, True, sky)[80:112, 80:112]).mean()
+    assert 0.9 < traced / plain < 1.1, (traced, plain)
+
+
+def under_a_leaf(translucent, **definition):
+    """The light on a floor in the shade of a leaf, a single sheet the sun lights from above and that faces the floor, seen from between them,
+    so that the leaf is out of sight."""
+    from OpenGLContext.scenegraph import surfaces  # noqa: PLC0415 after the skip
+    transmission = {'diffuseTransmission': 0.5, 'diffuseTransmissionColor': (1.0, 1.0, 1.0)} if translucent else {}
+    sheet = surfaces.shape(surfaces.panel(4.0, 4.0), PhysicalMaterial(baseColor=WHITE, metallic=0.0, roughness=0.9, **transmission),
+                           (0.0, 3.0, 0.0), (1.0, 0.0, 0.0, math.pi / 2))
+    children = [
+        Viewpoint(position=(0.0, 1.5, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2), fieldOfView=1.0), NavigationInfo(headlight=False),
+        DirectionalLight(direction=(0.0, -1.0, 1e-4), intensity=3.0),
+        block((0.0, -0.1, 0.0), (12.0, 0.2, 12.0)),
+        sheet,
+    ]
+    return linear(drawn(children, **definition)[64:128, 64:128]).mean()
+
+
+def test_a_ray_that_meets_the_shaded_side_of_a_translucent_surface_finds_it_lit_through():
+    """The sun lights a translucent panel through to its shaded side, which lights the floor beneath it.  The rays meet the panel out of sight
+    and shade it where they meet it, as the reference trace does: the light the panel adds to the floor is the reference's to 25 per cent."""
+    added = under_a_leaf(True) - under_a_leaf(False)
+    reference = under_a_leaf(True, rayTracedGIReference=4) - under_a_leaf(False, rayTracedGIReference=4)
+    assert reference > 0.02, reference
+    assert 0.75 * reference < added < 1.25 * reference, (added, reference)
+
+
+def closed_room(translucent):
+    """A panel in the middle of a closed box of dark walls, seen from inside the box: nothing of the environment reaches either side of it."""
+    side, thick = 2.0, 0.2
+
+    def wall(at, size):
+        return block(at, size, (0.05, 0.05, 0.05))
+    return [
+        Viewpoint(position=(0.0, 0.0, 1.5), fieldOfView=1.2), NavigationInfo(headlight=False),
+        wall((0, -side - thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        wall((0, side + thick / 2, 0), (2 * side + 2 * thick, thick, 2 * side + 2 * thick)),
+        wall((-side - thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
+        wall((side + thick / 2, 0, 0), (thick, 2 * side, 2 * side + 2 * thick)),
+        wall((0, 0, -side - thick / 2), (2 * side, 2 * side, thick)), wall((0, 0, side + thick / 2), (2 * side, 2 * side, thick)),
+        leaf((0.0, 0.0, 0.0), (1.0, 1.0, 0.02), translucent),
+    ]
+
+
+def test_what_covers_both_sides_of_a_surface_that_lets_light_through_takes_the_environment_from_both():
+    """In a closed room the environment lights neither side of a panel, so the light that passes through a translucent one from behind is
+    taken away with the light in front: it is as dark as an opaque one, where without the bounce light it is lit by the flat fill."""
+    plain = linear(under_the_sky(closed_room(True), False, 'flat')[72:120, 72:120]).mean()
+    opaque = linear(under_the_sky(closed_room(False), True, 'flat')[72:120, 72:120]).mean()
+    translucent = linear(under_the_sky(closed_room(True), True, 'flat')[72:120, 72:120]).mean()
+    assert opaque < 0.1 * plain, (opaque, plain)
+    assert translucent < opaque + 0.05 * plain, (translucent, opaque, plain)
+
+
 def test_a_surface_the_cache_lights_is_as_bright_under_an_open_sky_as_without_the_bounce_light():
     """A pixel farther from the eye than ``rayTracedGIFar`` takes the light of the cache, which has the environment's light where nothing covers it."""
     open_floor = [Viewpoint(position=(0.0, 4.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2)), NavigationInfo(headlight=False),

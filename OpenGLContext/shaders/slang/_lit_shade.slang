@@ -16,13 +16,17 @@
 #include "_weather.slang"
 
 // What `shade` leaves of the surface for the G-buffer pass (passes/gbuffer.py lists the attachments): zero where the fragment returned before
-// the lit surface's own shading, which reads as surface class 0.  `g_colour` is the factor that multiplies the environment's irradiance in the
-// surface's ambient light, and `g_diffuse` that light: what the screen-space bounce light replaces, which leaves out the light a translucent
-// surface takes from behind.
+// the lit surface's own shading, which reads as surface class 0.  `g_colour` is the factor that multiplies the irradiance in front of the
+// surface in its ambient light, and `g_diffuse` the ambient light the bounce light replaces, with the light a translucent surface takes from
+// behind.  `g_diffuse_share` is that light over the part of it the irradiance in front gives, which the bounce light in front is multiplied by.
 static float3 g_colour = float3(0.0);
 static float2 g_normal = float2(0.0);
 static float4 g_surface = float4(0.0);
 static float3 g_diffuse = float3(0.0);
+static float g_diffuse_share = 1.0;
+// The most light from behind a surface the bounce light stands for, as a multiple of the light in front of it, since the error of the bounce
+// light in front is multiplied by as much again.
+static const float MOST_BEHIND = 2.0;
 static float3 g_specular = float3(0.0);
 static float3 g_weight = float3(0.0);
 
@@ -698,7 +702,16 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     g_normal = encode_normal_octahedral(reflection_normal);
     g_surface = float4(reflection_roughness, metallic, (mirror_slot > 0u ? 5.0 : 1.0) / 255.0,
                        clamp(dot(albedo, float3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
-    g_diffuse = ambient_front * ambient_passed * exposure;
+    // The bounce light gathers the light in front of the surface.  It stands for the light from behind as well, as the same share of the light
+    // in front that the environment gives, so that what covers the surface covers it on both sides.  A surface the environment lights from
+    // behind and not in front keeps the light from behind, as does what is over MOST_BEHIND times the light in front.
+    float3 front_light = ambient_front * ambient_passed;
+    float front_level = dot(front_light, float3(0.2126, 0.7152, 0.0722));
+    float behind_level = max(dot(ambient - front_light, float3(0.2126, 0.7152, 0.0722)), 0.0);
+    float behind_share = front_level > 1e-8 ? min(behind_level / front_level, MOST_BEHIND) : 0.0;
+    float3 behind_light = behind_level > 0.0 ? (ambient - front_light) * (behind_share * front_level / behind_level) : float3(0.0);
+    g_diffuse = (front_light + behind_light) * exposure;
+    g_diffuse_share = 1.0 + behind_share;
     g_specular = reflection * exposure;
     g_weight = ibl_weight;
 

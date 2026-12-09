@@ -993,7 +993,8 @@ How it is drawn, each frame of one view:
 * A ray that meets a surface the screen showed a frame ago takes the colour it had then, which holds that surface's own
   bounce light: the light of further bounces gathers over the frames. Any other hit is shaded where the ray meets it, as a traced
   reflection's hit is (:ref:`vulkan-ray-reflections`) without its specular term: its emission, with the maps of its material, and each
-  light that reaches it with a traced shadow. The light such a hit receives from the surfaces about it is read from an irradiance cache and
+  light that reaches it with a traced shadow, on a translucent surface (``diffuseTransmission``) from either side, so that the shaded side of a
+  sunlit leaf is lit through. The light such a hit receives from the surfaces about it is read from an irradiance cache and
   multiplied by the hit's diffuse colour.
 * A ray that finds nothing within ``rayTracedGIRange`` brings the environment. A pixel is lit by the environment's diffuse light
   on its surface, the term the lit colour has without the option, times the share of the environment's radiance that the rays
@@ -1016,7 +1017,10 @@ How it is drawn, each frame of one view:
   The light of the bounces takes longer to gather: ``context.framesToConverge()`` stays above 0 until 400 frames have been drawn since the
   ray scene last changed, so a settled capture and an on-demand window draw the scene lit by its bounces and not by the first of them.
 * The light replaces the image-based diffuse light of the lit colour: the surface's diffuse colour times the light the rays
-  gathered, upsampled to the frame's size with a filter guided by depth and normal.
+  gathered, upsampled to the frame's size with a filter guided by depth and normal. A translucent surface (``diffuseTransmission``)
+  takes the environment's light from behind as well, and the rays, which leave its front, stand for both: their light is multiplied by the
+  brightness of the whole over that of the light in front. A leaf in a canopy is then covered from behind as from in front; a leaf
+  covered in front and open behind is darker than the light from behind gives it.
 
 Where ``emissiveLights`` is on, the lamps of a glowing shape light what is near it directly, so the traced bounce light does not count
 the emission of a hit on a shape whose emissive colour reaches ``emissiveLightThreshold`` as light: the shape still shows its glow where
