@@ -480,3 +480,29 @@ def test_the_environment_names_the_reflection_reach_where_the_definition_does_no
     monkeypatch.setenv('OPENGLCONTEXT_WATER_REFLECTION_REACH', '60')
     renderoptions.reset_env_cache()
     assert far_wall() < 0.2 * far_wall(waterReflectionReach=0.0)
+
+
+def test_a_sheet_traces_along_the_swell_where_the_ripple_is_shaded(monkeypatch):
+    assert flags_of(scene(depth=1.0), waterReflectionRipple='shaded') == {pipeline_flags(False, False, False, True)}
+    monkeypatch.setenv('OPENGLCONTEXT_WATER_REFLECTION_RIPPLE', 'shaded')
+    renderoptions.reset_env_cache()
+    assert flags_of(scene(depth=1.0)) == {pipeline_flags(False, False, False, True)}
+    assert flags_of(scene(depth=1.0), waterReflectionRipple='traced') == {pipeline_flags(False, False, False, False)}
+
+
+def test_a_flat_sheet_reflects_the_same_with_the_ripple_traced_or_shaded():
+    traced = drawn(scene(depth=3.0))
+    shaded = drawn(scene(depth=3.0), waterReflectionRipple='shaded')
+    assert np.abs(shaded - traced).mean() < 0.2, np.abs(shaded - traced).mean()
+
+
+def test_a_shaded_ripple_keeps_the_colour_and_the_ripple_of_what_the_water_reflects():
+    """Over rippled water the shaded ripple moves what the frame before showed and the environment by the ripple, as the traced rays do."""
+    traced = drawn(scene(depth=3.0, style=BREEZE), ibl='analytic')
+    shaded = drawn(scene(depth=3.0, style=BREEZE), ibl='analytic', waterReflectionRipple='shaded')
+    flat = drawn(scene(depth=3.0, style=FLAT), ibl='analytic')
+    sheet = (slice(30, 64), slice(0, 64))
+    assert abs(shaded[sheet].mean() - traced[sheet].mean()) < 0.03 * traced[sheet].mean() + 1.0, (shaded[sheet].mean(), traced[sheet].mean())
+    assert np.abs(shaded - traced)[sheet].mean() < 6.0, np.abs(shaded - traced)[sheet].mean()
+    ripple = np.abs(traced - flat)[sheet].mean()
+    assert np.abs(shaded - flat)[sheet].mean() > 0.5 * ripple, (np.abs(shaded - flat)[sheet].mean(), ripple)

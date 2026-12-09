@@ -40,8 +40,8 @@ from OpenGLContext.render.state import PipelineState
 from OpenGLContext.scenegraph.water import medium as water_medium
 from OpenGLContext.scenegraph.water.surface import WATER_IOR, WATER_ROUGHNESS
 
-__all__ = ['CLEAR_ABSORPTION', 'DEPTH_FORMAT', 'FOAM_DEPTH', 'FOAM_SCALE', 'FOAM_STRENGTH', 'SCATTER', 'SHEET_BYTES', 'Sheet', 'TracedWater', 'eligible',
-           'pipeline_flags', 'sheet_of', 'supported']
+__all__ = ['CLEAR_ABSORPTION', 'DEPTH_FORMAT', 'FOAM_DEPTH', 'FOAM_SCALE', 'FOAM_STRENGTH', 'RIPPLE_MODES', 'SCATTER', 'SHEET_BYTES', 'Sheet', 'TracedWater',
+           'DEFAULT_OPTIONS', 'WaterOptions', 'eligible', 'options_of', 'pipeline_flags', 'sheet_of', 'supported']
 
 #: What the previous frame's depth is kept as: its rows run from the bottom, as the reflection pyramid's do.
 DEPTH_FORMAT = TextureFormat.R32_FLOAT
@@ -56,6 +56,9 @@ CLEAR_ABSORPTION = (1.0, 0.55, 0.4)
 SCATTER = 3.0
 #: The bytes of one sheet's block, the shader's ``WaterDraw``: two matrices, nine vectors and the world to the sheet's own space.
 SHEET_BYTES = 2 * 64 + 9 * 16 + 64
+#: What a sheet's reflection ray follows (``waterReflectionRipple``): ``traced``, the normal the ripple gives each pixel; ``shaded``, the swell's
+#: normal, which neighbouring pixels share, with the ripple applied where the ray's hit is read from the frame before and where it misses.
+RIPPLE_MODES = ('traced', 'shaded')
 
 _OBJECT_ROUGHNESS = 2 * 64 + 2 * 16 + 4
 _OBJECT_SCOPE = 2 * 64 + 4 * 16
@@ -111,10 +114,33 @@ def sheet_of(draw: Any, medium: Optional[Any] = None) -> Sheet:
                  draw.block[:2 * 64] + rows.tobytes() + webgpuscene.matrix_bytes(np.linalg.inv(world)))
 
 
-def pipeline_flags(mask: bool, thinned: bool, shared: bool) -> int:
+class WaterOptions(NamedTuple):
+    """What a definition asks of the sheets' reflection rays: the pixels that share one (``waterReflectionShare``), their length in metres, 0 the
+    frame's (``waterReflectionReach``), and the normal they follow, one of :data:`RIPPLE_MODES` (``waterReflectionRipple``)."""
+
+    share: int = 1
+    reach: float = 0.0
+    ripple: str = 'traced'
+
+
+#: The options of a definition that sets none and an environment that names none: a ray for each pixel, of the frame's reach, along the ripple.
+DEFAULT_OPTIONS = WaterOptions()
+
+
+def options_of(source: Any) -> WaterOptions:
+    """The :class:`WaterOptions` of ``source``'s definition, each from its environment variable where the definition sets none."""
+    ripple = renderoptions.choice(source, 'waterReflectionRipple', renderoptions.env_choice_once(
+        'OPENGLCONTEXT_WATER_REFLECTION_RIPPLE', RIPPLE_MODES, {}, RIPPLE_MODES[0]))
+    return WaterOptions(
+        share=int(renderoptions.number(source, 'waterReflectionShare', renderoptions.env_number_once('OPENGLCONTEXT_WATER_REFLECTION_SHARE', 1))),
+        reach=renderoptions.number(source, 'waterReflectionReach', renderoptions.env_number_once('OPENGLCONTEXT_WATER_REFLECTION_REACH', 0.0)),
+        ripple=ripple if ripple in RIPPLE_MODES else RIPPLE_MODES[0])
+
+
+def pipeline_flags(mask: bool, thinned: bool, shared: bool, shaded_ripple: bool = False) -> int:
     """The ``SHEET_FLAGS`` constant of the sheet's pipeline (``water.slang``): bit 0 the sheet reads the shadow mask, bit 1 its rays meet the copies of
-    the masked meshes, bit 2 the pixels of a 2 by 2 quad share one reflection ray."""
-    return int(mask) | 2 * int(thinned) | 4 * int(shared)
+    the masked meshes, bit 2 the pixels of a 2 by 2 quad share one reflection ray, bit 3 the ray follows the swell's normal (``shaded`` ripple)."""
+    return int(mask) | 2 * int(thinned) | 4 * int(shared) | 8 * int(shaded_ripple)
 
 
 _VERTEX_FRAGMENT = ShaderStages.GRAPHICS
@@ -208,16 +234,15 @@ class TracedWater:
 
     def run(self, frame: Frame, colour: Texture, depth: Texture, sheets: Sequence[Sheet], traced: TracedFrame,
             model_view: np.ndarray, clip_projection: np.ndarray, mask: Optional[Texture] = None,
-            share: int = 1, surface: Optional[Texture] = None, reach: float = 0.0) -> None:
+            surface: Optional[Texture] = None, options: WaterOptions = DEFAULT_OPTIONS) -> None:
         """Record the water over ``colour``, the lit opaque picture of a frame whose depth is ``depth``.
 
         ``model_view`` is the camera's world-to-eye matrix and ``clip_projection`` the projection the frame was drawn with, the
         temporal jitter included, both in the row-vector convention.  ``traced`` is what the reflection rays are traced with.  ``mask`` is
         the shadow mask the frame's prepass traced for ``depth``, whose rays toward the sun the caustics on the bed read in place of tracing
-        them again; with None the sheet traces them.  With ``share`` over 1 the pixels of a 2 by 2 quad share one reflection ray.  ``surface`` is the
-        surface attachment of the frame's G-buffer (:mod:`~OpenGLContext.passes.webgpugbuffer`), where the frame has one: the pixels the sheet covers
-        are given surface class 0 there, so the screen-space passes that follow trace nothing for them and leave their colour as the sheet made it.
-        ``reach`` over 0 is the length of a reflection ray in metres, past which the ray reads the environment; 0 is the reach of the frame's rays.
+        them again; with None the sheet traces them.  ``surface`` is the surface attachment of the frame's G-buffer
+        (:mod:`~OpenGLContext.passes.webgpugbuffer`), where the frame has one: the pixels the sheet covers are given surface class 0 there, so the
+        screen-space passes that follow trace nothing for them and leave their colour as the sheet made it.  ``options`` are the reflection rays'.
         """
         if not sheets:
             return
@@ -230,8 +255,8 @@ class TracedWater:
         self._block.write(block(clip_projection, found if found is not None else _IDENTITY, size, size, 1.0, DEFAULT_THICKNESS, 0,
                                 DEFAULT_REACH, usable, 0, NEW_FRAME, True))
         self._view.write(view_block(model_view, clip_projection, colour.height, traced.casting, traced.seed,
-                                    reflection_reach=reach if reach > 0.0 else REACH))
-        flags = pipeline_flags(mask is not None, renderoptions.ray_alpha_mode() == 'coarse', share > 1)
+                                    reflection_reach=options.reach if options.reach > 0.0 else REACH))
+        flags = pipeline_flags(mask is not None, renderoptions.ray_alpha_mode() == 'coarse', options.share > 1, options.ripple == 'shaded')
         self._frame.write(traced.frame_block)
         stride = self.stride
         packed = bytearray(len(sheets) * stride)
