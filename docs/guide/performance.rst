@@ -56,7 +56,9 @@ query writes the counter into a query pool when every earlier command has reache
 
    t_{\mathrm{ms}} = (\mathrm{ticks}_1 - \mathrm{ticks}_0)\; p_{\mathrm{ns}}\; 10^{-6}
 
-where :math:`p_{\mathrm{ns}}` is the period. The engine writes each stamp at ``BOTTOM_OF_PIPE``, the stage that completes after the earlier commands have finished:
+where :math:`p_{\mathrm{ns}}` is the period. A queue family writes ``timestampValidBits`` of the 64 bits of a result, 36 on some Intel GPUs, and the bits above them are undefined.
+Both values are masked to the valid bits before they are subtracted, and the counter wraps at that width, so the ticks are the difference modulo :math:`2^{\mathrm{bits}}`
+(``timestamp_ticks`` in ``OpenGLContext/backends/vulkan/device.py``, used by the timers and by ``scripts/gpu_pass_profile.py``). The engine writes each stamp at ``BOTTOM_OF_PIPE``, the stage that completes after the earlier commands have finished:
 
 .. literalinclude:: ../../OpenGLContext/backends/vulkan/device.py
    :language: python
@@ -123,8 +125,8 @@ timestamps written around every pass of the frame. It patches the device and doe
 
 After ``GPU_PROFILE_SETTLE`` seconds of frames (20) it measures ``GPU_PROFILE_SECONDS`` of them (20), prints the table, and writes the JSON. The report holds:
 
-``frames``, ``gpu_ms``, ``gpu_p99_ms``
-   The frames measured, and the mean and 99th percentile of the GPU time from the first stamp of a frame to its last. Only frames that drew the view count: a frame that uploads or reads back has no detailed pass and is left out of the divisor.
+``frames``, ``frames_are``, ``gpu_ms``, ``gpu_median_ms``, ``gpu_p99_ms``
+   The frames divided by, what they are, and the mean, median and 99th percentile of the GPU time from the first stamp of a frame to its last. Only frames that drew the view count: a frame that uploads or reads back has no detailed pass and is left out of the divisor. Where no pass matched ``GPU_PROFILE_DETAIL``, every frame read counts and ``frames_are`` says so.
 
 ``passes``
    For each name (the 70 slowest), the milliseconds of a frame and the number of passes of that name in a frame.
@@ -135,7 +137,7 @@ After ``GPU_PROFILE_SETTLE`` seconds of frames (20) it measures ``GPU_PROFILE_SE
 ``counts``
    For each detailed pass, the four statistics of a frame.
 
-``mean_ms``, ``p99_ms``
+``mean_ms``, ``median_ms``, ``p99_ms``
    The interval between frames, from the clock of ``Context.OnDraw``.
 
 The command from the script's docstring runs the hero path at 4K from 1080p with the ray options on:

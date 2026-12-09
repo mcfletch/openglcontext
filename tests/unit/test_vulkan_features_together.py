@@ -19,7 +19,7 @@ from OpenGLContext.scenegraph.fog import Fog  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.water import STILL, water_surface  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.weather import Weather  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
+from OpenGLContext.testing.glcontext import software_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 
 SIZE = (160, 120)
@@ -104,7 +104,7 @@ def scene():
 
 def draw(**changes):
     """The scene drawn with every feature on except those ``changes`` name, as a float picture, once its frames have settled."""
-    reason = vulkan_unavailable(prefer='software')
+    reason = software_unavailable('vulkan')
     if reason:
         pytest.skip(reason)
     options = dict(FEATURES, temporalAA='taau', renderScale=0.5, ibl='analytic', iblIntensity=2.0, ambientOcclusionRadius=3.0, volumetricFogGrid=[32, 18, 24])
