@@ -309,9 +309,10 @@ def map_keys(plan: ShadowPlan, casters: Any, size: Any, steady: Any = None, movi
     for a figure that moves out of its frustum.  A map that holds nothing is :data:`EMPTY`, whatever its view.  ``size`` is the size of the frame's target.
     """
     every = [(faces, layer) for faces, layers in ((False, plan.layers), (True, plan.faces)) for layer in layers]
+    drawn = [at for at, (_faces, layer) in enumerate(every) if not layer.empty]
     sees = np.zeros(len(every), dtype=bool)
-    if steady is not None and moving is not None and len(moving) and every:
-        sees = inside_frusta(moving, [layer.view for _faces, layer in every], [layer.projection for _faces, layer in every]).any(axis=1)
+    if steady is not None and moving is not None and len(moving) and drawn:
+        sees[drawn] = inside_frusta(moving, [every[at][1].view for at in drawn], [every[at][1].projection for at in drawn]).any(axis=1)
     keys = []
     for (faces, layer), moves in zip(every, sees, strict=True):
         resolution = plan.cube_resolution if faces else plan.resolution
@@ -577,7 +578,8 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
     planes_of = view_planes if callable(view_planes) else None
     planes_held: list[Any] = []
     camera_view = np.asarray(camera_view, dtype='d')
-    before_planes = {} if previous is None else {(slot.light_index, slot.kind): (slot.near, slot.far) for slot in previous.slots if slot.far > 0.0}
+    before_slots = {} if previous is None else {(slot.light_index, slot.kind): slot for slot in previous.slots if slot.far > 0.0}
+    before_planes = {key: (slot.near, slot.far) for key, slot in before_slots.items()}
     for index, (node, path, _matrix) in enumerate(lamps):
         if len(plan.slots) >= MAX_SHADOW_LIGHTS or not _casts(node):
             continue
@@ -600,7 +602,7 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
             cutoff = float(getattr(node, 'cutOffAngle', 0.785))
             position = shadowmath.world_point(node.location, tmatrix)
             if 2.0 * cutoff * shadowmath.SPOT_FOV_MARGIN > light_module.SPOT_PERSPECTIVE_LIMIT:
-                _cube(plan, node, index, position, intensity, fitted, needed is not None, before_planes.get((index, KIND_POINT)))
+                _cube(plan, node, index, position, intensity, fitted, needed is not None, before_planes.get((index, KIND_POINT)), previous)
             else:
                 direction = shadowmath.world_dir(node.direction, tmatrix)
                 if direction is None:
@@ -625,7 +627,7 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
                          np.asarray(camera_projection, dtype='d'), occluders, boxes, cascades, distance)
         elif isinstance(node, light_module.PointLight):
             _cube(plan, node, index, shadowmath.world_point(node.location, tmatrix), intensity, fitted, needed is not None,
-                  before_planes.get((index, KIND_POINT)))
+                  before_planes.get((index, KIND_POINT)), previous)
         if casters is not None:
             _drop_empty(plan, before, casters)
     return plan
@@ -663,23 +665,30 @@ def snap_planes(near: float, far: float, held: Optional[tuple[float, float]] = N
 
 
 def _cube(plan: ShadowPlan, node: Any, index: int, position: np.ndarray, intensity: float,
-          occluders: np.ndarray, snap: bool = False, held: Optional[tuple[float, float]] = None) -> None:
-    """Give ``node``, at ``position``, a cube: the planes fitted to the casters' distances, as the GL pass fits them; ``snap`` moves them to :func:`snap_planes`'s steps."""
+          occluders: np.ndarray, snap: bool = False, held: Optional[tuple[float, float]] = None, previous: Optional[ShadowPlan] = None) -> None:
+    """Give ``node``, at ``position``, a cube: the planes fitted to the casters' distances, as the GL pass fits them; ``snap`` moves them to :func:`snap_planes`'s steps.
+
+    The views of the faces of the cube the ``previous`` plan had for the light are the views of this one where the light has not moved.
+    """
     between = occluders - position
     squared = np.einsum('ij,ij->i', between, between)
     near = max(0.05, math.sqrt(float(squared.min())) * 0.5)
     far = max(near + 0.1, math.sqrt(float(squared.max())) * 1.1)
     if snap:
         near, far = snap_planes(near, far, held)
+    here = (float(position[0]), float(position[1]), float(position[2]))
     projection = shadowmath.cube_projection(near, far)
     bias = shadowmath.depth_bias_terms(projection, shadowmath.light_depth_bias(node), plan.cube_resolution)
-    slot = ShadowSlot(KIND_POINT, index, intensity, plan.cubes,
-                      position=(float(position[0]), float(position[1]), float(position[2])),
-                      near=near, far=far, bias=bias)
-    for face in range(CUBE_FACES):
-        plan.faces.append(ShadowLayer(
-            len(plan.slots), face, shadowmath.cube_face_view(position, face), projection, bias))
-    plan.slots.append(slot)
+    views = None
+    if previous is not None:
+        for old in previous.slots:
+            if old.kind == KIND_POINT and old.light_index == index and old.position == here:
+                views = [face.view for face in previous.faces[old.first_layer * CUBE_FACES:(old.first_layer + 1) * CUBE_FACES]]
+                break
+    if views is None or len(views) != CUBE_FACES:
+        views = [shadowmath.cube_face_view(position, face) for face in range(CUBE_FACES)]
+    plan.slots.append(ShadowSlot(KIND_POINT, index, intensity, plan.cubes, position=here, near=near, far=far, bias=bias))
+    plan.faces.extend(ShadowLayer(len(plan.slots) - 1, face, view, projection, bias) for face, view in enumerate(views))
 
 
 def _directional(plan: ShadowPlan, node: Any, index: int, direction: np.ndarray, intensity: float,

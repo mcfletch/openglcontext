@@ -156,6 +156,8 @@ reaches. The frame's planning (``webgpushadow.map_policy``, ``plan_shadows``, ``
   a figure that walks does not change a map it stays within.
 * A map that sees none of the shapes that move (posed figures, water, lines and points, and shapes a vertex stage places) is kept while the shapes that stand
   still are the ones it was drawn from. A map that sees one is drawn again when any shape in the frame's maps changes.
+* A shape with ``shadowByProxy`` true is in no map of a traced frame: a ``RayProxy`` casts its shadow (:ref:`lod-rays`).
+* A receiver beyond a cube map's far plane, which is fitted to the shapes the map holds, is lit by the light as far as that map is concerned.
 
 A frame in which layer nodes (terrain, vegetation) cast keeps every map of every light that casts, as a frame whose shadows are maps does, since a layer node's casters have no
 boxes to test against a light's range. A frame with ``shadows`` off has no maps and no traced shadows. ``shadowCascades`` and ``shadowsSoft`` apply to the maps and so
@@ -353,7 +355,7 @@ Limits:
   lights first. Rain is the exception: a streak is lit by the first 16 lights of the list of the tile it is in, which holds the lights of
   the lit surfaces, the glowing shapes' among them. Traced water walks its tile's list too, so a sheet under hundreds of lights costs
   what its tile's lights cost.
-* Shadow maps are made for the first 4 lights that cast, directional lights first.
+* Shadow maps are made for the first 4 lights that cast, directional lights first; a traced frame skips a light that no shape its maps hold is within reach of (:ref:`vulkan-traced-maps`).
 * The definition's ``maximumLights`` limits the OpenGL passes; this pass does not read it.
 
 .. _vulkan-light-selection:
