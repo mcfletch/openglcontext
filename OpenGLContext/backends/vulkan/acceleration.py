@@ -79,12 +79,13 @@ class Structure:
             if kind == vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR:
                 # A bottom level is built once.  The device holds its scratch and vertices until that build has run, and nothing reads them after.
                 self.scratch, self.inputs = None, ()
+                self.hold()
 
     def hold(self, below: Sequence[Any] = ()) -> None:
         """Tell the device's audit that the structure is made of its buffers and the bottom levels ``below`` that its instances name."""
         audit = self.device.audit
         if audit is not None:
-            audit.hold(self, [self.storage], [self.scratch, *self.inputs, *below])
+            audit.hold(self, [self.storage], [*([] if self.scratch is None else [self.scratch]), *self.inputs, *below])
 
     def rebuild(self, count: int) -> None:
         """Record the build of the structure from its inputs, ``count`` primitives of them, with the device's uploads, which run ahead of the next submission."""
