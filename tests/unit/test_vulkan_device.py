@@ -337,6 +337,25 @@ class TestRefusals:
         with pytest.raises(DeviceClosed):
             calls[held]()
 
+    def test_a_destruction_that_fails_leaves_the_others_of_its_submission_to_run(self):
+        required()
+        made = VulkanDevice.create(prefer='software')
+        try:
+            ran = []
+
+            def refuses():
+                ran.append('refuses')
+                raise RuntimeError('refused')
+
+            made.submit(made.begin_frame())
+            made.timeline._pending[-1].retired.extend([refuses, lambda: ran.append('after')])
+            with pytest.raises(RuntimeError, match='refused'):
+                made.timeline.wait_all()
+            assert ran == ['refuses', 'after']
+            made.timeline.wait_all()
+        finally:
+            made.close()
+
     def test_an_adapter_that_is_not_there(self):
         class Properties:
             deviceType, deviceName = 1, b'A GPU'

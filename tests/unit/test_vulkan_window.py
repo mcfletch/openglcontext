@@ -101,8 +101,13 @@ def test_a_surface_configured_again_waits_for_the_queue_before_it_destroys_what_
         device.submit(frame)
         surface.present()
     order = []
+
+    def noting(name):
+        real = getattr(vk, name)
+        return lambda *arguments: order.append(name) or real(*arguments)
+
     for name in ('vkQueueWaitIdle', 'vkDestroySemaphore', 'vkDestroySwapchainKHR'):
-        monkeypatch.setattr(vk, name, (lambda real, name: lambda *arguments: order.append(name) or real(*arguments))(getattr(vk, name), name))
+        monkeypatch.setattr(vk, name, noting(name))
     surface.configure(form, (48, 40), 'fifo')
     assert 'vkQueueWaitIdle' in order
     assert order.index('vkQueueWaitIdle') < min(order.index(name) for name in order if name.startswith('vkDestroy'))
