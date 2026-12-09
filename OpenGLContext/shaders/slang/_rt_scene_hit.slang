@@ -225,6 +225,13 @@ float3 sampled_light_terms(uint count, LitPoint p) {
     return sum;
 }
 
+// The share of the light on the far side of the surface its record describes that passes through it, in each colour channel (diffuse transmission):
+// the factor is the top byte of the record's maps.w and the tint the three below it (webgpurays.transmission_word).
+float3 hit_transmission(HitRecord record) {
+    uint passes = record.maps.w;
+    return float3(float((passes >> 16u) & 255u), float((passes >> 8u) & 255u), float(passes & 255u)) * (float(passes >> 24u) / (255.0 * 255.0));
+}
+
 // The light the surface met at `position` sends back along `-direction`, a world ray whose footprint is `width` wide there.  `diffuse` is left as the
 // surface's diffuse colour, which the light the surface receives from others multiplies, and none for a surface that is unlit.
 float3 shade_hit(Hit hit, float3 position, float3 direction, float width, HitContext context, out float3 diffuse) {
@@ -270,9 +277,7 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width, HitCon
 
     // The frame's lights are in eye space, so the surface is taken there to be lit.
     float3 eye = mul(ray_view.world_to_eye, float4(position, 1.0)).xyz;
-    uint passes = record.maps.w;
-    float3 transmit = float3(float((passes >> 16u) & 255u), float((passes >> 8u) & 255u), float(passes & 255u)) * (float(passes >> 24u) / (255.0 * 255.0));
-    LitPoint lit = { position, eye, n, v, albedo, f0, metallic, roughness, n_dot_v, record.geometry.w, transmit, context.pixel, context.casts };
+    LitPoint lit = { position, eye, n, v, albedo, f0, metallic, roughness, n_dot_v, record.geometry.w, hit_transmission(record), context.pixel, context.casts };
     uint count = uint(frame.display.w + 0.5);
     if (count <= EXACT_LIGHTS) {
         for (uint i = 0u; i < count; i++) colour = colour + light_term(light_list[frame.light_info.x + i], i, lit);
