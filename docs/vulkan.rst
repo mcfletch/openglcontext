@@ -1356,6 +1356,10 @@ textures are its own is a group of one, whose records, pose and shadow caster ar
 each frame.  Any other shape is a crowd from ``OPENGLCONTEXT_INSTANCE_MIN`` (4) shapes that draw alike.  The records of every group that needs them are
 worked out together (``webgpucrowd.blocks_of``): the model-views, normal matrices and windings of all the groups' figures are one stack.
 
+A render pass begins with a ``VkRenderingInfo`` that the device keeps for the targets it draws to (``VulkanDevice.rendering_info``, by each target's weak
+reference, level, layer and clear), so a pass over the targets an earlier frame drew to makes none; a pass begun and ended with nothing recorded takes
+8 microseconds on the software adapter where it took 17.
+
 The motion pass writes the instance records of the groups that moved with one copy for each run of groups that follow one another in the table
 (``MotionBuffers.write_instances``), and a skeleton's compute passes read their three records from one buffer that one write fills
 (``WebGPUSkeleton._dispatch``): a write to a buffer the device reads is a staged copy and a command.  The bind groups and plans a pass keeps are
