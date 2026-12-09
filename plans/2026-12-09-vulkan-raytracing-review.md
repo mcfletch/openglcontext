@@ -13,10 +13,10 @@ Each finding carries a `- Resolution:` line whose first word is its status: `ope
 |---|---|
 | open | 55 |
 | in-progress | 3 |
-| fixed | 27 |
-| deferred | 18 |
+| fixed | 32 |
+| deferred | 12 |
 | not-reproduced | 1 |
-| declined | 0 |
+| declined | 1 |
 | total | 104 |
 
 Not yet fixed or settled: V-22, V-32, V-37, V-38, V-40, V-41, V-42, V-43, V-44, V-45, V-46, V-47, V-48, V-49, V-50, V-51, V-52, V-53, V-54, V-56, V-58, V-59, V-60, V-61, V-62, V-63, V-65, V-66, V-68, V-71, V-73, V-75, V-77, V-78, V-79, V-80, V-81, V-82, V-83, V-84, V-85, V-86, V-87, V-88, V-89, V-90, V-91, V-93, V-94, V-95, V-97, V-98, V-99, V-100, V-101, V-102, V-103, V-104.
@@ -198,7 +198,7 @@ The brief asked why the bridge underpass with GI on is darker and muddier than w
 - Muddier has five causes, V-11 to V-13 below and V-21, V-22. Water missing from the ray scene (`RT-REALTIME-PARITY.md:164`) is a sixth: rays toward the canal reach the bed.
 
 V-11. GI history. Correctness bug, by reading. Overlap: vk-gpu3.
-- Resolution: fixed af0e3a03 (branch vk-gpu3), the distance test of the previous guide in `ao_resolve` and `rt_gi_resolve`; the normal test and the 3x3 clamp are not made, and the cut of V-19 is not read
+- Resolution: fixed af0e3a03 (branch vk-gpu3) for the distance test, and the cut is read through V-19 (535cc670): a camera cut releases the traced bounce light, the occlusion and the frame before, so the next frame has a fresh filter; the normal test and the 3x3 clamp are declined: tried in rt_gi_resolve.slang (the frame before's normal carried to this frame's eye space through the world, and held to the mean plus or minus 1.5 standard deviations of the traced rays in the 3 x 3 pixels), the clamp settles the box open to a flat sky at 41 and 49 per cent of its light (0.88 required) as the rare bright rays are cut from the history, and the normal test, with the shading normal the guide holds, drops the history of the Sponza arcade floor under a still camera (corner view drawn at 16.7 against a reference trace of 13.6, at a cosine of 0.85 and of 0.3), the normal map changing it from one jittered frame to the next; documented in docs/vulkan.rst
 - Evidence: `rt_gi_resolve.slang:71-80`. History is accepted when the reprojected point is on screen (`all(previous_uv >= 0) && all(previous_uv <= 1)`), with no depth, normal or neighbourhood test; new-frame weight 0.08 (`webgpurayfilter.NEW_FRAME`). `RayFilter` never resets its age on a cut (V-19) and does not read the motion buffer. `ao_resolve.slang` and `ssr_resolve.slang:100` do clamp.
 - Why: at disocclusions (behind a pier, a moving car, a walker) the old surface's bounce light persists at 92% a frame, about 30 frames to fade: the dark trails beside the piers.
 - Fix: in `resolve_fragment`, compare the previous guide's depth (its `w`) and normal at `before_uv` with the same plane-distance and normal terms the spatial weights use at `:62-64`; drop history past the tolerance; add a 3x3 moment clamp as `ssr_resolve.slang` does. Read motion vectors for moving shapes. Reset on the cut of V-19.
@@ -237,14 +237,14 @@ V-22. Irradiance cache far field. Quality, by reading.
 - Effort: 1 to 3 days.
 
 V-23. Off-screen hits of reflections and water. Likely bug, by reading.
-- Resolution: deferred until vk-gpu3 merges (_rt_scene_hit.slang); would take cache_irradiance at an off-screen hit when traced GI is on
+- Resolution: deferred until vk-water merges (water.slang shares shade_hit) and the cache update is ordered ahead of the reflections; would bind the irradiance cache, its links and the GI block to the reflection pass (webgpuraygi writes them after the reflections of a frame, with the window of the cache it reads in gi_view.before), move the lookup to an include of rt_gi.slang and rt_reflect.slang, and take cache_irradiance at an off-screen hit when traced GI is on
 - Evidence: `_rt_scene_hit.slang:246-247`: an off-screen hit gets `ambient_share * env_irradiance(n)` with `ambient_share = 1`, the full unoccluded sky.
 - Why: the bridge underside reflected in the canal is brighter than the underside seen directly, and disagrees with GI.
 - Fix: when traced GI is on, use `cache_irradiance` at the hit.
 - Effort: half a day.
 
 V-24. Ray alpha test ignores the factor and vertex alpha. Likely bug, by reading.
-- Resolution: deferred until vk-gpu3 merges (_ray_alpha.slang and the hit record); would store the alpha factor and a vertex-alpha flag in the hit record and multiply them into the alpha test
+- Resolution: fixed f7f33ba9 (branch vk-review2); the cutoff a ray applies is the material's over the base colour factor's alpha (webgpurays.cutoff_of), the map's alpha is multiplied by the vertex alpha of a material with vertex colours, and a material with a cutoff and no map is tested too; no new field in the hit record
 - Evidence: `_ray_alpha.slang:96-114` reads the base map's alpha only; the raster test multiplies by `base_color.a` and vertex alpha (`_lit_shade.slang:76-81`). `HitRecord.base.w` holds the weather flag, so the factor is not stored.
 - Fix: store the alpha factor and a vertex-alpha flag in the hit record and multiply.
 - Effort: half a day.
@@ -278,21 +278,21 @@ V-28. Sampled shadows, ray lift. Likely bug. Cheap and exact.
 - Effort: 1 hour.
 
 V-29. Light selection blocks. Likely bug, by reading, not seen on a frame. Overlap: vk-gpu3.
-- Resolution: deferred until the light selection is reworked (V-74)
+- Resolution: declined, measured on lavapipe over means of 8 frames of the selected picture (sampleLightsFrom 24) against every light shaded: a floor under 200 lamps has a mean error of 0.061 levels and a 99.9th percentile of 0.95 with the rest blended from four blocks, and 0.134 and 1.0 (largest 1.96) with the rest taken from the block that gives the lights, which is the fix named here; lamps close to the floor (height 0.3, radius 1.2 to 1.5) leave 26 levels at the 99.9th percentile either way, along the edge of each lamp's disc where the block's corner pixel is inside it and its neighbour is not, so the double count at a flip of rank (bounded by the difference of the two lights, which is near zero where the ranks cross) is not what the picture shows; V-70 removes the scheme
 - Evidence: `_lit_rays.slang:109-151` with `_lit_shade.slang:456-458, 472`: the rest irradiance is blended from 4 neighbouring blocks; the top and picked lights come from the block of best weight (`result.at`). A light in the top set of one block and in the rest of another is counted twice or dropped.
 - Why: 2-pixel seams at block edges with many lights.
 - Fix: take rest and selection from one block, or subtract the chosen block's top lights from the blended rest. V-70 removes the scheme.
 - Effort: half a day.
 
 V-30. Light tile lists overflow. Likely bug, by reading.
-- Resolution: deferred until vk-gpu3 merges (light_bin.slang); would write an overflow flag the host reads a frame later and grows the buffer by, keeping the strongest lights
+- Resolution: fixed c3670f96 (branch vk-review2); the host counts the words a view's lists need (webgpulights.listed_words) and lists a view that would use more than nine tenths of the device's room itself, leaving out the weakest lights of every tile, in place of an overflow flag read a frame later: no readback, and the lights left out are the same each frame
 - Evidence: `light_bin.slang:136`: `count = min(count, room - start)` truncates silently. Tiles claim space with `InterlockedAdd`, so which tiles lose lights changes between frames.
 - Why: light flicker in dense scenes.
 - Fix: write an overflow flag the host reads a frame later and grows the buffer by; keep the strongest lights.
 - Effort: half a day.
 
 V-31. Tangent normalisation. Correctness (numerical). Cheap and exact.
-- Resolution: deferred until vk-gpu3 merges (_lit_shade.slang, lit pass); would add the length guard the normal-map path has (:232) to the coat and anisotropy tangent normalisations (:242, :352)
+- Resolution: fixed fda73a35 (branch vk-review2); the coat's tangent and the anisotropy tangent are normalised only where they have a part across the normal, and a mapped coat normal of no length keeps the geometry's
 - Evidence: `_lit_shade.slang:242, 352`: `normalize(tangent - n * dot(...))` on the coat and anisotropy paths has no length guard; the normal-map path guards it (`:232`).
 - Fix: the same guard. Effort: 30 minutes.
 
@@ -303,13 +303,13 @@ V-32. Bounds on indices from the host. Quality. Cheap and exact.
 - Effort: 2 hours.
 
 V-33. Hidden statics in hit shading. Likely bug, by reading.
-- Resolution: deferred until vk-gpu3 merges (_rt_scene_hit.slang); would pass a HitContext struct in place of the module statics and set the zone in every caller, gi_shade_hit included
+- Resolution: fixed 4d0b7c60 (branch vk-review2); HitContext (pixel, ray masks, ambient and emission shares) and the diffuse colour as an output replace six of the seven statics, the zone is cleared after each hit shaded, and an unlit hit no longer keeps the diffuse colour of the hit before it; hit_pixel and shade_hit without a context remain for water.slang, which vk-water owns
 - Evidence: `_rt_scene_hit.slang:163-182`: `hit_pixel`, `ambient_share`, `emitted_share`, `hit_diffuse`, `hit_seen`, `hit_casts`, `zone_slot` are module statics used as parameters. `gi_shade_hit` never sets `zone_slot`, so a GI hit takes the zone of the last hit shaded.
 - Fix: pass a `HitContext` struct; set the zone in every caller.
 - Effort: 1 day.
 
 V-34. Skinned normals. Likely bug for non-uniform scale.
-- Resolution: deferred until vk-gpu3 merges (_lit_vertex.slang, _lit_motion.slang, lit pass); would use the cofactor of the blended 3x3 (three cross products, as normal_matrix in lib.rs) with a joint scaled (2, 1, 1) as the test against the CPU-skinned normals
+- Resolution: fixed 72d13042 (branch vk-review2); skin_normal in _lit_vertex.slang, used by the lit and the wire vertex paths; _lit_motion.slang has no normals
 - Evidence: `_lit_vertex.slang:214-217, 304-307` and `_lit_motion.slang`: `normalize(mul((float3x3)skin, normal))` uses the blended matrix, not its inverse transpose.
 - Fix: the cofactor of the blended 3x3 (three cross products, as `normal_matrix` in `lib.rs`).
 - Test: a joint scaled (2, 1, 1), shader normals against the CPU-skinned path.
