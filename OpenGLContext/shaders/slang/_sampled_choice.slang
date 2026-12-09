@@ -4,10 +4,16 @@
 #ifndef OGLC_SAMPLED_CHOICE
 #define OGLC_SAMPLED_CHOICE
 
+// How far off the surface at `eye` a ray starts: the surface is found from the depth buffer, whose precision falls with distance, so the
+// rays start further off it there (rt_shadow_mask.slang lifts the rays of the lights that have their own the same way).
+float ray_lift(float3 eye) {
+    return max(ray_shadows.reach.x, 0.001 * -eye.z);
+}
+
 // How much of a sampled light reaches the surface at `eye`: one ray toward a point of its source, placed by the pixel and the frame.
 float sampled_visibility(Light light, float3 eye, float3 normal, float2 pixel, uint salt) {
     float2 noise = sample_noise(uint2(pixel), ray_shadows.casting.y, salt);
-    return ray_to_source(light, frame.eye_to_world, eye, normal, ray_shadows.reach.x, ray_shadows.reach.y, noise);
+    return ray_to_source(light, frame.eye_to_world, eye, normal, ray_lift(eye), ray_shadows.reach.y, noise);
 }
 
 // The sampled lights that reach a pixel are shadowed as they are met.  The TOP_LIGHTS strongest each have a ray of their own, so that

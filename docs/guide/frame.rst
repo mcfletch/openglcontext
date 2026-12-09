@@ -194,6 +194,10 @@ Each option below is a field of the ``ContextDefinition`` with an environment va
      - ``OPENGLCONTEXT_RAY_WATER``
      - off
      - The water pass, after the colour passes.
+   * - ``waterReflectionShare``
+     - ``OPENGLCONTEXT_WATER_REFLECTION_SHARE``
+     - 1
+     - 4 traces a quarter of the water's reflection rays.
    * - ``volumetricFog``
      - ``OPENGLCONTEXT_VOLUMETRIC_FOG``
      - off

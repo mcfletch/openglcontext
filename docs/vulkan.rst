@@ -202,6 +202,7 @@ whose map found no place in the table of 1,024 textures (``HIT_TEXTURES``) is te
 * ``coarse`` places the copies as ``thinned`` does and gives the shadow rays of the lit pass and the shadow mask the copies too: a leaf casts the shadow of the
   whole card, kept or left out by the hash, which is the average of the shadow of the picture and not its pattern.  The shadow mask of the garden's walk
   takes about half the time (``RT-REALTIME-PARITY.md`` and ``plans/VULKAN-GPU-TIME.md`` have the figures and the difference in the picture).
+  Traced water's reflection ray and its rays toward the lights meet the copies as well (:ref:`vulkan-ray-water`); in ``thinned`` and ``exact`` they meet the meshes.
 * ``off`` places every masked mesh as opaque, which is what stops a ray as a whole triangle.
 
 The share is counted when the picture is uploaded (``webgpupass.picture_texture``), over at most 256 by 256 of its texels. A texture that did not come
@@ -426,6 +427,8 @@ which weighs the sampled lights of the pixel's tile by the brightness each gives
 (found from the depth about the pixel, as the shadow mask finds it). The two brightest trace a ray each. The others are one choice, made by their weights
 with a number hashed from the block, the frame's number and the light, and one ray goes to the light chosen, its share scaled up to stand for all the
 others. The pass writes, in each colour channel, the share of the light of the sampled lights that is not blocked, and the pixel's normal.
+A sampled light's ray starts off the surface by the larger of 5 mm and 0.1% of the surface's distance from the eye, as the shadow mask's rays do, since the position is
+found from a depth buffer whose error grows with the distance.
 
 The shares are filtered by four steps of an a-trous filter (``rt_shadow_filter.slang``, taps 1, 2, 4 and 8 pixels apart, 3 by 3 each),
 which weigh a neighbour by its distance from the pixel's plane, by how alike its normal is, and by how far its share is from the pixel's against
@@ -930,6 +933,7 @@ At 3840 by 2160 drawn from 1920 by 1080 on a Radeon 8060S, a canal of a sheet 12
 (:ref:`water-traced`). The sheet walks the lights of its tile, as the lit surfaces do, so a scene of hundreds of lights costs a sheet the
 lights that reach each of its tiles; this changes no draw's cost where the frame has 8 lights or fewer. The reflection rays share the frame's ray scene with the traced shadows, reflections and occlusion, and the frame's colour of a
 frame before is kept for them whether or not ``rayTracedReflections`` is on. A frame with water is drawn as linear HDR.
+``waterReflectionShare`` 4 (``OPENGLCONTEXT_WATER_REFLECTION_SHARE``) traces one reflection ray for each 2 by 2 pixels of a sheet (:ref:`water-traced`).
 
 .. _vulkan-ray-gi:
 
