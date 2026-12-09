@@ -772,3 +772,15 @@ def test_one_mesh_with_two_masked_materials_has_a_thinned_copy_for_each(thinning
     kept = sorted(int((each.geometry.indices[:, 0] != each.geometry.indices[:, 1]).sum()) for each in copies)
     assert len(copies) == 2
     assert kept == [pytest.approx(0.25 * 800, abs=60), pytest.approx(0.5 * 800, abs=60)]
+
+
+def test_the_vertices_a_ray_hit_reads_are_made_ready_once_a_frame_wants_records(device, monkeypatch):
+    """A frame that traces shadows alone reads no hit vertices, so a mesh made ready for it carries none."""
+    from OpenGLContext.passes import webgpuprepare
+
+    monkeypatch.setattr(webgpuprepare, 'hit_rows_wanted', False)
+    alone = webgpurays.FrameRays(device, white=texture(device))
+    alone.update([(Mesh(), place(0))])
+    assert webgpuprepare.hit_rows_wanted is False
+    alone.update([], [(Mesh(), place(1), material())])
+    assert webgpuprepare.hit_rows_wanted is True

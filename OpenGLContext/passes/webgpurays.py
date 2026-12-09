@@ -594,7 +594,6 @@ class FrameRays:
         #: The material block, resources and share of its picture each masked material of a geometry keeps, and its thinned copies by the share they keep in 64ths.
         self._coverage: weakref.WeakKeyDictionary[RayGeometry, list[tuple[bytes, Any, float]]] = weakref.WeakKeyDictionary()
         self._thinned: weakref.WeakKeyDictionary[RayGeometry, dict[int, RayGeometry]] = weakref.WeakKeyDictionary()
-        webgpuprepare.hit_rows_wanted = True
         self.scene = device.create_ray_scene()
         self.scene.build_seconds = BUILD_SECONDS
         #: Counts the changes of the scene's structure, the buffers and the table, so that a bind group naming them is made again, and
@@ -982,6 +981,8 @@ class FrameRays:
         held = self._held
         if held is None:
             held = self._held = _HitRecords(self._white)
+            # The meshes made ready from here on have their hit vertices made ready with them: a frame that traces shadows alone reads none.
+            webgpuprepare.hit_rows_wanted = True
         meshes = tuple(dict.fromkeys(entry[0] for entry in wanted))
         moved = self._meshes.place(meshes, self._read, None if not base else (entry[0] for entry in base))
         grown, self._meshes.grown = self._meshes.grown, False

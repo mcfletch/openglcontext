@@ -473,7 +473,7 @@ V-55. Bounce settling never ends with anything moving. Efficiency.
 - Effort: 1 day.
 
 V-56. Hit rows wanted process-wide. Efficiency (memory).
-- Resolution: open
+- Resolution: in-progress vk-cpu5 (commit "Hit vertices are made ready once a frame wants records"): the flag is set when the ray scene first writes records, so a process that traces shadows alone makes none; once set it stays set for the process, and `FrameRays._vertices` is not dropped after `_take`
 - Evidence: `webgpurays.py:550` sets the module global `webgpuprepare.hit_rows_wanted = True` (`webgpuprepare.py:29, 90`). From then on every static mesh prepared in the process carries 56 B a vertex of hit rows, freed only when a record reads them; with shadows-only rays nothing does. `FrameRays._vertices` keeps a second CPU copy. 5M vertices is about 280 MB each.
 - Fix: a per-pass flag set only while records are wanted; drop `_vertices` after `_take`.
 - Effort: 2 hours.
