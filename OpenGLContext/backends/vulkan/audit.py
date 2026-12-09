@@ -35,7 +35,7 @@ from typing import Any, Optional
 from OpenGLContext import atomicfiles, renderoptions
 
 __all__ = ['AUDIT_VARIABLE', 'DUMP_VARIABLE', 'DeviceAudit', 'LifetimeError', 'audit_mode', 'caller', 'install_command_hooks', 'locate_in',
-           'uninstall_command_hooks']
+           'release_command_hooks', 'uninstall_command_hooks']
 
 log = logging.getLogger(__name__)
 
@@ -455,6 +455,8 @@ _HANDLE_COMMANDS = (
 _RECORDERS: dict[int, DeviceAudit] = {}
 
 _ORIGINALS: dict[str, Any] = {}
+#: How many audited devices are open, which the hooks stay installed for.
+_HOOKED = [0]
 
 
 def ints_of(*things: Any) -> Iterator[int]:
@@ -477,8 +479,10 @@ def _watching(command: Any) -> Callable[..., Any]:
 
 
 def install_command_hooks() -> None:
-    """Make the commands that name resources by handle tell the audit of the device recording them; once for the process."""
+    """Make the commands that name resources by handle tell the audit of the device recording them; made once for the process and
+    taken off by :func:`release_command_hooks` when the last audited device has closed."""
     from OpenGL import vk  # noqa: PLC0415 only an audited device needs the commands
+    _HOOKED[0] += 1
     if _ORIGINALS:
         return
     for name in _HANDLE_COMMANDS:
@@ -487,12 +491,20 @@ def install_command_hooks() -> None:
         setattr(vk, name, _watching(original))
 
 
+def release_command_hooks() -> None:
+    """An audited device has closed; the commands are put back as they were where it was the last."""
+    _HOOKED[0] = max(0, _HOOKED[0] - 1)
+    if not _HOOKED[0]:
+        uninstall_command_hooks()
+
+
 def uninstall_command_hooks() -> None:
     """Put the commands back as they were."""
     from OpenGL import vk  # noqa: PLC0415 as the install
     for name, original in _ORIGINALS.items():
         setattr(vk, name, original)
     _ORIGINALS.clear()
+    _HOOKED[0] = 0
 
 
 def main(arguments: Sequence[str]) -> int:

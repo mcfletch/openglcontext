@@ -58,6 +58,22 @@ class TestTheModes:
             plain.close()
 
 
+class TestTheCommandHooks:
+    def test_the_hooks_are_taken_off_when_the_last_audited_device_closes(self):
+        reason = vulkan_unavailable()
+        if reason:
+            pytest.skip(reason)
+        plain = vk.vkCmdBindVertexBuffers
+        first, second = VulkanDevice.create(audit='on'), VulkanDevice.create(audit='on')
+        hooked = vk.vkCmdBindVertexBuffers
+        assert hooked is not plain
+        first.close()
+        assert vk.vkCmdBindVertexBuffers is hooked
+        second.close()
+        assert vk.vkCmdBindVertexBuffers is plain
+        assert not auditing._ORIGINALS  # noqa: SLF001 what the hooks keep to put the commands back
+
+
 class TestWhatASubmissionHolds:
     def test_a_command_that_names_what_its_frame_keeps_is_accepted(self, device):
         buffer = device.create_buffer(BufferUsage.VERTEX, 64)
