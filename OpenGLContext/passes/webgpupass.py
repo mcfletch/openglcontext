@@ -3536,6 +3536,13 @@ class WebGPUPass:
             return walk.moving(self._store.dynamic_entries())
         return sorted((entry for entry in plan.stored if entry.dynamic), key=operator.attrgetter('slot'))
 
+    def posed_entries(self, plan: '_Planned') -> list[webgpustore.Entry]:
+        """The entries of ``plan`` that are skinned figures (:attr:`~OpenGLContext.passes.webgpustore.Entry.posed`)."""
+        walk = plan.kept_walk()
+        if walk is not None:
+            return walk.moving(self._store.posed_entries())
+        return [entry for entry in plan.stored if entry.posed]
+
     def stored_caster_arrays(self, plan: '_Planned') -> Optional[tuple[np.ndarray, np.ndarray]]:
         """The world points and boxes of what the shapes of the static store cast.
 
@@ -3548,10 +3555,9 @@ class WebGPUPass:
             records = [(None, None, entry.world, entry.static.volume, None, None)
                        for entry in stored if not entry.dynamic and entry.static.casts and entry.static.volume is not None]
             held = self._stored_arrays = (token, webgpushadow.caster_arrays(records))
-        moving = [entry for entry in self.moving_entries(plan) if entry.static.casts and (entry.posed or entry.static.volume is not None)]
-        plain = [entry for entry in moving if not entry.posed]
+        plain = [entry for entry in self.moving_entries(plan) if entry.static.casts and entry.static.volume is not None]
         # A figure casts from the box of its pose.
-        posed = [entry for entry in moving if entry.posed]
+        posed = [entry for entry in self.posed_entries(plan) if entry.static.casts]
         figures = None if not posed else webgpushadow.box_arrays([webgpuscene.world_corners(
             np.asarray(self.posed_boxes([entry.static.skin for entry in posed])), np.asarray([entry.world for entry in posed]))])
         return webgpushadow.join_arrays(held[1], webgpushadow.entry_arrays(plain) if plain else None, figures)
