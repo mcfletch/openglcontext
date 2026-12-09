@@ -1874,8 +1874,8 @@ class Device(abc.ABC):
     def update_texture_table(self, group: BindGroup, index: int, places: Mapping[int, Texture]) -> BindGroup:
         """``group`` with the texture of each place of ``places`` in the table of slot ``index``, a texture by its position in the table.
 
-        The group itself where no submitted frame still reads it, and otherwise a copy of it that has the new textures, so that
-        a frame in flight reads what it was recorded with.  Call it before a frame records a command that binds the group.  A device
+        The group itself where no frame still reads it, and otherwise a copy of it that has the new textures, so that
+        a frame in flight, or one being recorded that has bound the group, reads what it was recorded with.  A device
         with a :attr:`texture_table_size` of 0 has no tables to update.
         """
         raise NotImplementedError('%s binds no texture tables' % type(self).__name__)
