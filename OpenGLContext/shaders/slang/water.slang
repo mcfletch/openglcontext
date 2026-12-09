@@ -235,7 +235,7 @@ float caustic_share(float2 pixel, float3 p, float3 v, float depth_of_water, floa
         if (i < 32u && (ray_view.casting.x & (1u << i)) != 0u) {
             // The bed is the opaque surface the pixel shows, which the shadow mask has traced the light's ray for.
             uint channel = mask_channel(ray_view.casting.x, i);
-            if (MASK_READ && channel < MASKED_LIGHTS) {
+            if (MASK_READ && channel < MASK_CHANNELS) {
                 if (shadow_mask.Load(int3(int2(pixel), 0))[channel] < 0.5) return 1.0;
             } else if (!lit_from(bed + toward * 0.05, toward, ray_view.reach.y)) {
                 return 1.0;
@@ -326,9 +326,7 @@ float3 reflection_along(float3 p, float3 n_geom, float3 n, float3 v, float rough
     ray.Direction = normalize(mul(ray_view.eye_to_world, float4(r, 0.0)).xyz);
     ray.TMin = 0.0;
     ray.TMax = ray_view.reach.z;
-    Hit hit;
-    float3 position;
-    float distance;
+    Committed met;
     float3 reflected = float3(0.0);
     // A sheet that traces against the thinned copies of the masked meshes meets those, and lights what it meets by shadow rays that do.
     HitContext context = hit_context(hit_pixel);
@@ -336,11 +334,11 @@ float3 reflection_along(float3 p, float3 n_geom, float3 n, float3 v, float rough
         context.seen = THINNED_SEEN;
         context.casts = THINNED_CASTS;
     }
-    if (trace_hit(ray, context.seen, hit, position, distance)) {
-        if (!drawn_before(position, reflected)) {
-            float width = (-p.z + distance) * ray_view.reach.w + distance * roughness * roughness;
+    if (trace_hit(ray, context.seen, met)) {
+        if (!drawn_before(met.position, reflected)) {
+            float width = (-p.z + met.distance) * ray_view.reach.w + met.distance * roughness * roughness;
             float3 diffuse;
-            reflected = shade_hit(hit, position, ray.Direction, width, context, diffuse);
+            reflected = shade_hit(build_hit(met, ray.Direction), met.position, ray.Direction, width, context, diffuse);
         }
         float luminance = dot(reflected, float3(0.2126, 0.7152, 0.0722));
         reflected = reflected * min(1.0, 64.0 / max(luminance, 1e-4));

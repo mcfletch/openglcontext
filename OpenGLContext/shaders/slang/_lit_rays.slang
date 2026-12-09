@@ -1,6 +1,6 @@
 // Shadows traced by ray query (passes/webgpurayshadows.py): a ray from the surface to each light that casts, against the
 // frame's shadow casters, in the world.  The surfaces of a view's prepass read the mask the shadow pass traced ahead of
-// them (rt_shadow_mask.slang) in place of tracing again.
+// them (rt_shadow_mask.slang) in place of tracing, and trace only the lights past those it holds (PAST_MASK).
 #ifndef OGLC_LIT_RAYS
 #define OGLC_LIT_RAYS
 #include "_lit_frame.slang"
@@ -11,13 +11,19 @@
 // 1 for the pipelines of a view whose pixels are shaded by a selection of the lights that reach them (light_select.slang, which sampleLightsFrom limits).
 [[vk::constant_id(5)]] const uint SELECTION = 0u;
 
+// 1 for the pipelines of a frame with more lights of a ray of their own than its shadow mask holds (masked_lights), whose surfaces trace the
+// rays of the others themselves; a pipeline without it holds no ray query.
+[[vk::constant_id(6)]] const uint PAST_MASK = 0u;
+
 [[vk::binding(0, 4)]] RaytracingAccelerationStructure ray_scene;
-// The hit records, vertices, indices and textures and the sampler that reads them, bindings 5 to 9 (_ray_alpha.slang).
+// The hit records, vertices, indices and textures and the sampler that reads them, bindings 6 to 10 (_ray_alpha.slang).
 #define RAY_ALPHA_GROUP 4
-#define RAY_ALPHA_BASE 5
+#define RAY_ALPHA_BASE 6
 #include "_ray_shadow.slang"
 [[vk::binding(1, 4)]] ConstantBuffer<RayShadows> ray_shadows;
+// The two textures of the shadow mask: the lights of its first MASK_CHANNELS channels, and the next.
 [[vk::binding(2, 4)]] Texture2D<float4> shadow_mask;
+[[vk::binding(5, 4)]] Texture2D<float4> shadow_mask_second;
 // The filtered shares of the light of the sampled lights that reach each pixel (rt_shadow_sampled.slang), where SHADOW_MASK is 1.
 [[vk::binding(3, 4)]] Texture2D<float4> sampled_shadow;
 
@@ -45,8 +51,8 @@ float3 filtered_sampled_shadow(float2 pixel, float z) {
     return total > 1e-4 ? sum / total : float3(1.0);
 }
 
-// A bit for each light slot whose ray, which this surface traces, reaches it; clear for a light the ray meets something on the way to.  Set
-// by `trace_own_rays`, and for the lights the shadow mask has no channel for.
+// A bit for each light slot whose ray, which this surface traces, reaches it; clear for a light the ray meets something on the way to.  Set by
+// `trace_own_rays` for the lights the shadow mask has no channel for.
 static uint traced_bits = 0xFFFFFFFFu;
 
 // Traces the rays of the lights that cast and have no channel of the shadow mask, from `eye` (eye space) with `normal` the vertex normal on the
@@ -55,12 +61,11 @@ static uint traced_bits = 0xFFFFFFFFu;
 // loop does not ask for its shadow.  Where the frame has translucent surfaces (RayShadows.casting.z) the ray of a surface a light reaches from the
 // side the eye does not see starts on that side.
 void trace_own_rays(float3 eye, float3 normal) {
-    if (SHADOW_MASK == 0u) return;
     uint pending = ray_shadows.casting.x;
     for (uint channel = 0u; pending != 0u; channel++) {
         uint index = firstbitlow(pending);
         pending &= pending - 1u;
-        if (channel < MASKED_LIGHTS) continue;
+        if (channel < masked_lights(ray_shadows)) continue;
         Light light = view_light(index);
         float3 toward;
         if (light_attenuation(light, eye, toward) <= 0.0) continue;
@@ -75,16 +80,14 @@ void trace_own_rays(float3 eye, float3 normal) {
 float traced_shadow(uint index, float3 eye, float3 normal, bool far_side = false) {
     if (index >= 32u || (ray_shadows.casting.x & (1u << index)) == 0u) return 1.0;
     if (SHADOW_MASK != 0u) {
+        // The mask's texel this surface covers, its rows from the top as the target's are, or the surface's own ray past the mask's lights.
         uint channel = mask_channel(ray_shadows.casting.x, index);
-        if (channel < MASKED_LIGHTS) {
-            // The mask's texel this surface covers, its rows from the top as the target's are.
-            float4 clip = mul(frame.projection, float4(eye, 1.0));
-            uint width, height;
-            shadow_mask.GetDimensions(width, height);
-            float2 uv = clip.xy / clip.w * float2(0.5, -0.5) + 0.5;
-            return shadow_mask.Load(int3(int2(uv * float2(width, height)), 0))[channel];
-        }
-        return (traced_bits & (1u << index)) != 0u ? 1.0 : 0.0;
+        if (channel >= masked_lights(ray_shadows)) return (traced_bits & (1u << index)) != 0u ? 1.0 : 0.0;
+        float4 clip = mul(frame.projection, float4(eye, 1.0));
+        uint width, height;
+        shadow_mask.GetDimensions(width, height);
+        int3 texel = int3(int2((clip.xy / clip.w * float2(0.5, -0.5) + 0.5) * float2(width, height)), 0);
+        return channel < MASK_CHANNELS ? shadow_mask.Load(texel)[channel] : shadow_mask_second.Load(texel)[channel - MASK_CHANNELS];
     }
     return ray_to_light(view_light(index), frame.eye_to_world, eye, normal, ray_shadows.reach.x, ray_shadows.reach.y, false, shadow_casts(ray_shadows.casting));
 }

@@ -37,5 +37,6 @@
  "scene-depth": "depth 0.98723 (blue, near) to 0.99973 (white, far) on a ramp; black is the far plane",
  "shadow-maps": "depth 0.99356 (blue, near) to 0.99988 (white, far) on a ramp; black is the far plane",
  "shadow-mask": "each channel in 0 (none of the light) to 1 (all of it); alpha is not drawn",
+ "shadow-mask-second": "each channel in 0 (none of the light) to 1 (all of it); alpha is not drawn",
  "temporal.history": "linear radiance times 1, tone mapped as x / (1 + x) and shown in sRGB"
 }

@@ -568,6 +568,10 @@ class _Draw:
     skin: Any = None
     #: Whether ClipPlanes clip the draw, which a shadow map's draw of the shape then is too.
     clipped = False
+    #: Whether a fragment of the draw may be discarded (an alpha mask, an unfilled fill or a clip plane), so that its depth is not its
+    #: triangles' and a pass that wants its depth or its motion runs the fragment stage of the lit surface to find out.  A draw made from
+    #: shapes whose materials say they discard nothing has it False.
+    discards = True
     #: Whether the draw is of a mirror, which reads a reflection of the atlas.
     mirror = False
     #: Whether the draw is water, which its vertex stage moves by the wave of its state, a shadow map's draw of it as well.
@@ -870,6 +874,8 @@ class _Static:
         self.back: Optional[_Static] = None
         #: Whether the material is alpha-masked: its fragments are discarded below a cut-off, so that its depth is not its triangles'.
         self.cutout = False
+        #: Whether a fragment may be discarded: an alpha mask, or a fill that is not filled.
+        self.discards = False
         #: A mesh with morph targets and the :attr:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh.deform_version` this was made at; None for any other shape.
         self.deformed: Optional[tuple[PBRMesh, int]] = None
         #: The shape's bounding volume where it has one with points, and whether it has, which lets the frame's projection be trimmed.
@@ -1567,6 +1573,8 @@ class WebGPUPass:
         #: Whether the pass being encoded draws the lit surfaces into the frame's colour and the G-buffer at once.
         self._lit_gbuffer = False
         self._shadow_mask: Optional[webgpurayshadows.ShadowMask] = None
+        #: The lights the frame's shadow mask holds (``rayTracedMaskLights``).
+        self._masked_lights = webgpurayshadows.MASK_LIGHTS
         self._sampled_prepass: Optional[Texture] = None
         self._sampled_shadows: Optional[webgpurayshadows.SampledShadows] = None
         #: The compute passes that bin the lights of a frame's views into tiles.
@@ -1852,7 +1860,9 @@ class WebGPUPass:
         if self._traced:
             if self._rays is None:
                 self._rays = webgpurayshadows.RayShadows(rays)
-            self._rays.update(self._ray_mask, self._frames, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse')
+            self._masked_lights = min(max(int(renderoptions.number(self.context, 'rayTracedMaskLights', renderoptions.env_number_once(
+                'OPENGLCONTEXT_RAY_MASK_LIGHTS', webgpurayshadows.MASK_LIGHTS))), 1), webgpurayshadows.MASKED_LIGHTS)
+            self._rays.update(self._ray_mask, self._frames, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse', self._masked_lights)
 
     def moved_rays(self, main: '_Planned', materials: bool, shown: bool) -> Optional[webgpurays.Moved]:
         """The shapes of the static store that moved lately, as the ray scene places them: each one's mesh and material are the same while the set of them is, and its place is a row of the store's column.
@@ -3079,7 +3089,7 @@ class WebGPUPass:
             made = _Draw(draw.mesh, draw.block, draw.resources, draw.cull, draw.front_face, False, draw.depth,
                          kind='mesh', mapping=draw.mapping, extras=draw.extras)
             made.skin, made.features, made.first_instance, made.wire = draw.skin, draw.features, place, draw.wire
-            made.token = draw.token
+            made.token, made.discards = draw.token, draw.discards
             planned.motion_draws.append(made)
             place += 1
         first = len(singles)
@@ -3121,7 +3131,7 @@ class WebGPUPass:
                      kind='mesh', mapping=group.mapping, extras=group.extras)
         made.instanced, made.instances = True, group.instances
         made.skin, made.features = group.skin, group.features
-        made.token = group.token
+        made.token, made.discards = group.token, group.discards
         made.source = group
         made.before = before if before is not None else webgpumotion.instance_bytes(group.movers, then, camera)
         return made
@@ -4415,7 +4425,7 @@ class WebGPUPass:
         draw.instanced, draw.instances, draw.instance_blocks, draw.parts = True, len(run.parts), run.blocks, run.parts
         draw.run_key = (*run.key, turned)
         draw.tabled = resources.tabled
-        draw.cutout = cutout
+        draw.cutout = draw.discards = cutout
         draw.dynamic, draw.members = run.dynamic, run.members
         # The figures of a run of skinned meshes are posed from the palette, each from the first joint its record names.
         draw.skin = run.first.static.skin
@@ -4695,6 +4705,7 @@ class WebGPUPass:
         made.proxied = static.proxied
         made.skin = static.skin
         made.clipped = planes is not None and len(planes) > 0
+        made.discards = static.discards or made.clipped
         made.mirror = mirror > 0
         if static.mirror:
             made.reflecting = shape
@@ -5443,6 +5454,7 @@ class WebGPUPass:
                      kind='mesh', mapping=head.mapping, extras=head.extras)
         draw.instanced, draw.instances = True, len(members)
         draw.features = functools.reduce(operator.or_, (member.features for member in members), 0)
+        draw.discards = any(member.discards for member in members)
         draw.instance_blocks = b''.join(member.block for member in members)
         parts = np.zeros((len(members), 5), np.uint32)
         parts[:, 0] = [member.mesh.index_count for member in members]
@@ -5463,6 +5475,7 @@ class WebGPUPass:
         draw.scatters = head.scatters
         draw.skin = head.skin
         draw.features = functools.reduce(operator.or_, (member.features for member in members), 0)
+        draw.discards = any(member.discards for member in members)
         draw.instance_blocks = b''.join(
             member.block if member.placements is None
             else webgpuscene.placed_blocks(member.model_view, member.placements, member.tail)
@@ -5646,6 +5659,7 @@ class WebGPUPass:
             factors, opacity, mask, 'COLOR_0' in arrays.attributes, lightmap,
             alpha_cutoff=cutoff if alpha_mode == 'MASK' else 0.0)
         static.cutout = alpha_mode == 'MASK'
+        static.discards = static.cutout or not (fill is None or fill.filled)
         static.blended = routed.blended
         static.glass = routed.glass
         static.scatters = bool(int(factors['flags']) & pbrpass.VOLUME_SCATTER_BIT)
@@ -6192,8 +6206,8 @@ class WebGPUPass:
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
                getattr(draw.mesh, 'stream_normals', None) is not None,
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
-               self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed, self._sighting, draw.tabled,
-               self._depth_only and draw.run_key is not None and not draw.cutout, self._depth_only, self._primed * draw.prepassed, self._lit_gbuffer,
+               self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed and (1 + self.traced_past_mask), self._sighting, draw.tabled,
+               (self._depth_only or self._moving) and draw.discards, self._depth_only, self._primed * draw.prepassed, self._lit_gbuffer,
                self._weathered, self._selecting and draw.prepassed, omitted)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
@@ -6302,6 +6316,8 @@ class WebGPUPass:
                 constants['SHADOW_MASK'] = 1.0
                 if self._selecting:
                     constants['SELECTION'] = 1.0
+                if self.traced_past_mask:
+                    constants['PAST_MASK'] = 1.0
             if self._gbuffering:
                 # The surface into the G-buffer's targets: at the depth the colour passes left it, or ahead of them in a prepass.
                 entries = (entries[0], webgpugbuffer.INSTANCED_ENTRY if draw.instanced else webgpugbuffer.ENTRY)
@@ -6316,7 +6332,7 @@ class WebGPUPass:
                     constants.update(webgpugbuffer.LIT_TRACED_CONSTANTS)
             if self._moving:
                 # How far the surface moved since the frame before, in the motion texture, against the depth the colour passes left.
-                entries = webgpumotion.entries(draw.instanced, draw.skin is not None, draw.extras, draw.wire)
+                entries = webgpumotion.entries(draw.instanced, draw.skin is not None, draw.extras, draw.wire, draw.discards)
                 blend, color, extra = None, webgpumotion.FORMAT, ()
                 depth = webgpumotion.DEPTH
                 groups = (MOTION_FRAME_GROUP, *groups[1:])
@@ -6348,7 +6364,7 @@ class WebGPUPass:
             if self._depth_only and lit:
                 # The depth of what a later pass shows over it, the nearest kept: the vertex stage alone, or for a draw that may discard
                 # the fragment stage with no colour to write.
-                if draw.run_key is not None and not draw.cutout:
+                if not draw.discards:
                     entries, color, extra, constants = (entries[0], None), None, (), {}
                 else:
                     entries = (entries[0], webgpugbuffer.CUTOUT_INSTANCED_ENTRY if draw.instanced else webgpugbuffer.CUTOUT_ENTRY)
@@ -6418,9 +6434,22 @@ class WebGPUPass:
         self._view_lights = None if shape is None else (lit.rows, np.asarray(first.clip_projection, dtype=np.float64), shape)
 
     def bin_lights(self, device: Device, frame: Frame, planned: '_Planned') -> None:
-        """Record the passes that make the tile lists of the views whose lights are binned on the device (:mod:`~OpenGLContext.passes.webgpulightbin`)."""
+        """Record the passes that make the tile lists of the views whose lights are binned on the device (:mod:`~OpenGLContext.passes.webgpulightbin`).
+
+        A view that draws a prepass is binned after it, with its depth (:meth:`bin_lights_behind`).
+        """
+        stack = planned.stack or [planned]
+        deferred = stack[0] if self.prepasses(device, stack) else None
+        self._bin_views(device, frame, [plan for plan in planned.generated_plans + stack if plan is not deferred])
+
+    def bin_lights_behind(self, device: Device, frame: Frame, plan: '_Planned', depth: Texture) -> None:
+        """Record the passes that make the tile lists of ``plan``, a view whose opaque ``depth`` its prepass has drawn: a light wholly behind a
+        tile's farthest surface is left out of the tile's list."""
+        self._bin_views(device, frame, [plan], depth)
+
+    def _bin_views(self, device: Device, frame: Frame, plans: list['_Planned'], depth: Optional[Texture] = None) -> None:
         views = []
-        for plan in planned.generated_plans + (planned.stack or [planned]):
+        for plan in plans:
             tiles = plan.view_lights.on_device
             if tiles is None:
                 continue
@@ -6431,7 +6460,7 @@ class WebGPUPass:
             assert self._light_store is not None
             if self._light_bin is None:
                 self._light_bin = webgpulightbin.LightBin(device)
-            self._light_bin.run(frame, views, self._light_store.lights, self._light_store.tiles)
+            self._light_bin.run(frame, views, self._light_store.lights, self._light_store.tiles, depth)
 
     def upload(self, device: Device, planned: _Planned) -> None:
         """Write the frame's blocks: every draw's object block, the frame blocks and the shadow block.
@@ -6713,6 +6742,11 @@ class WebGPUPass:
         """The G-buffer the last frame wrote, or None where it wrote none."""
         return self._gbuffer
 
+    @property
+    def traced_past_mask(self) -> bool:
+        """Whether the frame has more lights with a ray of their own than the shadow mask holds, whose rays the surfaces trace themselves."""
+        return bin(self._ray_mask).count('1') > self._masked_lights
+
     def prepasses(self, device: Device, stack: list[_Planned]) -> bool:
         """Whether the frame of the parts ``stack`` draws its opaque surfaces into the G-buffer first, for the shadows
         to be traced once for each before the colour passes: a frame of one part whose shadows are traced."""
@@ -6736,6 +6770,7 @@ class WebGPUPass:
             self._shadow_slot = self._shadow_off_slot
         for each in meshes:
             each.prepassed = True
+        self.bin_lights_behind(device, frame, plan, depth)
         assert self._light_store is not None
         if self._shadow_mask is None:
             self._shadow_mask = webgpurayshadows.ShadowMask(device)
@@ -6858,7 +6893,9 @@ class WebGPUPass:
             corrected, probe_specular = self._reflections.apply(
                 frame, lit, depth, gbuffer, plan.clip_projection, plan.model_view,
                 float(renderoptions.option_number(context, 'ssrMaxRoughness')), number=number,
-                traced_frame=self.traced_frame(device, plan) if plan.traced_reflections else None)
+                traced_frame=self.traced_frame(device, plan) if plan.traced_reflections else None,
+                share=int(renderoptions.number(context, 'rayTracedReflectionShare',
+                                               renderoptions.env_number_once('OPENGLCONTEXT_RAY_REFLECTION_SHARE', 1))))
         elif self._reflections is not None:
             self._reflections.release()
             self._reflections = None
@@ -7314,9 +7351,11 @@ class WebGPUPass:
             if self._traced:
                 assert self._rays is not None
                 mask = self._mask_read or self.white(device)
+                second = (self._shadow_mask.second if self._mask_read is not None and self._shadow_mask is not None else None) or self.white(device)
                 sampled = self._sampled_read or self.white(device)
                 found.append((4, self.group_for(
-                    device, pipeline, 4, ('rays', kind, self._rays.serial, mask, sampled), functools.partial(self._rays.bindings, mask, sampled)), ()))
+                    device, pipeline, 4, ('rays', kind, self._rays.serial, mask, sampled, second),
+                    functools.partial(self._rays.bindings, mask, sampled, second)), ()))
             if draw.tabled:
                 assert self._map_table is not None
                 found.append((5 if self._traced else 4, self._map_table.group(pipeline, 5 if self._traced else 4), ()))

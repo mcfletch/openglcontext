@@ -154,6 +154,12 @@ float4 fragment_instanced_motion(VertexOutput input, bool front : SV_IsFrontFace
     return motion_shift(input);
 }
 
+// The motion of a draw none of whose fragments is discarded, which has no need to shade.
+[shader("fragment")]
+float4 fragment_motion_shift(VertexOutput input) : SV_Target {
+    return motion_shift(input);
+}
+
 struct PickOutput {
     uint id : SV_Target0;
     float depth : SV_Target1;

@@ -192,6 +192,8 @@ class DeviceTiles:
     clip: tuple[float, float, float, float, float, float, int]
     #: The words the lists of the tiles may take, beyond the counter and the first words and lengths.
     capacity: int
+    #: The row-vector projection's ``c22`` and ``c32``, which give a depth buffer value's distance in front of the eye for a perspective projection.
+    depth_terms: tuple[float, float] = (0.0, 0.0)
 
     @property
     def tiles(self) -> int:
@@ -418,4 +420,4 @@ def device_tiles(count: int, clip: np.ndarray, area: tuple[float, float, float, 
             kind = 2
     capacity = max(min(count * tiles, budget - 1 - 2 * tiles), 0)
     return DeviceTiles(grid, area, (float(clip[0, 0]), float(clip[1, 1]), float(clip[2, 0]), float(clip[2, 1]), float(clip[3, 0]), float(clip[3, 1]), kind),
-                       capacity)
+                       capacity, (float(clip[2, 2]), float(clip[3, 2])))

@@ -26,8 +26,8 @@ corrections and the fog, and read by the temporal resolve. The numbers of passes
 - The bloom blurs its glow in one pass for each axis where the glow target is 160 texels or more across and high, and in ten passes
   where it is smaller (``bloomkernel.blur_plan``). The recording was made at a size that takes the two passes.
 - The depth pyramid has one level for each halving of the half-size depth down to one texel, so a 1080p frame has nine reduce passes where this
-  recording has seven. The pyramid is built to its last level where the trace through the depth buffer or the bounce light's cache reads the
-  levels above the first (:doc:`reflections`).
+  recording has seven. The pyramid is built to its last level where the trace through the depth buffer reads the levels above the first
+  (:doc:`reflections`); the traced reflections and the traced bounce light read the first level alone.
 - A frame that traces its shadows draws maps only for the casters its rays do not meet: skinned figures and shapes that are not in the ray scene.
   The recording has none; the hero on the GPU, with its people, has a depth pass for each map. A frame that has mirrors draws a pass for each mirror view and one that counts what
   shows of the mirror surfaces; the hero has none. The motion pass and the overlay are drawn where a shape moves on its own and where there
@@ -46,10 +46,11 @@ What runs in a frame
 
 1. The host plans the frame. ``prepare`` walks the scene and makes the draws, ``upload`` writes their blocks, and ``upload_rays`` makes the ray scene's
    structures where a ray pass runs (:doc:`ray-scene`). Nothing of this is a pass; it is the host's share of the frame time.
-2. ``bin_lights`` records the compute dispatches that make the tile lists of the lights.
+2. ``bin_lights`` records the compute dispatches that make the tile lists of the lights. The lists of a view that draws a depth prepass are made after it
+   (``bin_lights_behind``), with the farthest depth of each tile, so that a light behind every surface of a tile is not in its list.
 3. The shadow maps are drawn: one depth pass for each cascade, spot light and cube face. A frame that traces its shadows draws only the casters its rays do not meet.
 4. Mirror views and captured textures (a ``GeneratedCubeMapTexture`` or a zone's probe) are drawn into their own targets.
-5. The depth prepass writes the depth of the opaque lit surfaces. In a frame that traces its shadows it is followed by the shadow mask, the light select
+5. The depth prepass writes the depth of the opaque lit surfaces. In a frame that traces its shadows it is followed by the tile lists, the shadow mask, the light select
    dispatch and the sampled shadows with their filter, all of which read that depth.
 6. The colour passes draw into the scene target: the sky, the lit pass that writes the colour and the G-buffer, the blended surfaces in weighted
    runs with the rain between them, and the water.
@@ -106,7 +107,7 @@ A pass writes a texture or buffer that a later pass reads. The textures that mat
    * - ``shadow-mask``
      - RGBA8
      - render
-     - the share of each of the first four casting lights that reaches the surface
+     - the share of each of the first four lights with a ray of their own that reaches the surface; ``shadow-mask-second`` holds the next four where ``rayTracedMaskLights`` is 8
      - shadow mask
    * - ``sampled-shadows.filtered``
      - RGBA16F
@@ -178,6 +179,10 @@ Each option below is a field of the ``ContextDefinition`` with an environment va
      - ``OPENGLCONTEXT_RAY_REFLECTIONS``
      - off
      - The traced trace in place of the march through the depth pyramid; the filter and the apply.
+   * - ``rayTracedReflectionShare``
+     - ``OPENGLCONTEXT_RAY_REFLECTION_SHARE``
+     - 1
+     - 2 traces half the reflections' pixels a frame: the trace is two passes, the traced pixels side by side and them put in place.
    * - ``screenSpaceReflections``
      - ``OPENGLCONTEXT_SSR``
      - off

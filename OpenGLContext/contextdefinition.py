@@ -283,6 +283,17 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_RAY_REFLECTIONS
     rayTracedReflections = field.newField( "rayTracedReflections", "SFBool", 1,
                                            lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_REFLECTIONS', False))
+    #: How many pixels of the traced reflections share a frame's rays (``rayTracedReflections``): 1 traces each pixel of the half-size target
+    #: every frame, 2 half of them, in a checkerboard that swaps each frame, which the filter fills in. See docs/vulkan.rst#vulkan-ray-reflections
+    #: env: OPENGLCONTEXT_RAY_REFLECTION_SHARE
+    rayTracedReflectionShare = field.newField( "rayTracedReflectionShare", "SFInt32", 1,
+                                               lambda: int(renderoptions.env_number('OPENGLCONTEXT_RAY_REFLECTION_SHARE', 1)))
+    #: The lights with a ray of their own (rayTracedShadows) whose shadows the shadow pass traces ahead of the colour passes, 4 or 8: the lit
+    #: surface traces the rays of the others itself.  8 takes the rays out of the lit pass, and the mask, which finds a surface from the depth,
+    #: shadows the lights five to eight a little differently. See docs/vulkan.rst#vulkan-ray-shadows
+    #: env: OPENGLCONTEXT_RAY_MASK_LIGHTS
+    rayTracedMaskLights = field.newField( "rayTracedMaskLights", "SFInt32", 1,
+                                          lambda: int(renderoptions.env_number('OPENGLCONTEXT_RAY_MASK_LIGHTS', 4)))
     #: Trace ambient occlusion by ray query, in the raster pass, on a device
     #: with ray queries (api='vulkan'): what is out of view occludes as what is
     #: on screen does, out to ambientOcclusionRadius. Elsewhere ambientOcclusion
