@@ -421,6 +421,11 @@ class TestACleanRenderingEnvironment:
             'OPENGLCONTEXT_VULKAN_AUDIT',
             'OPENGLCONTEXT_VULKAN_AUDIT_FILE',
             'OPENGLCONTEXT_VULKAN_VALIDATION_FEATURES',
+            # Which memory the Vulkan device places its buffers in (a device with
+            # memory of its own, or one that shares the host's).  The frames drawn
+            # are the same either way, and a child of a run that forced the
+            # copies a discrete device makes should make them too.
+            'OPENGLCONTEXT_VULKAN_PLACEMENT',
             # Whether garbage is collected at the boundary of a frame.  It moves
             # when a collection happens and not what any frame holds.
             'OPENGLCONTEXT_GC_BETWEEN_FRAMES',
