@@ -7139,9 +7139,11 @@ class WebGPUPass:
             if self._traced:
                 assert self._rays is not None
                 mask = self._mask_read or self.white(device)
+                second = (self._shadow_mask.second if self._mask_read is not None and self._shadow_mask is not None else None) or self.white(device)
                 sampled = self._sampled_read or self.white(device)
                 found.append((4, self.group_for(
-                    device, pipeline, 4, ('rays', kind, self._rays.serial, mask, sampled), functools.partial(self._rays.bindings, mask, sampled)), ()))
+                    device, pipeline, 4, ('rays', kind, self._rays.serial, mask, sampled, second),
+                    functools.partial(self._rays.bindings, mask, sampled, second)), ()))
             if draw.tabled:
                 assert self._map_table is not None
                 found.append((5 if self._traced else 4, self._map_table.group(pipeline, 5 if self._traced else 4), ()))

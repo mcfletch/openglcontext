@@ -106,9 +106,10 @@ hard-edged and have no resolution or distance limit. Everything else is drawn as
 without it.
 
 A frame of one view draws its opaque surfaces' depth first and traces the
-shadows of the first four casting lights once for each pixel, ahead of the
-colour passes (``shaders/slang/rt_shadow_mask.slang``), so a pixel drawn over
-many times traces once. The pass reads the depth alone: a surface's normal is
+shadows of those 8 lights once for each pixel, ahead of the colour passes
+(``shaders/slang/rt_shadow_mask.slang``, into the four channels of each of two
+textures), so a pixel drawn over many times traces once and the colour pass
+traces none. The pass reads the depth alone: a surface's normal is
 its triangle's, from the depth about the pixel, turned toward the eye. The
 surfaces are then shaded in one pass that writes the frame's colour and the
 G-buffer together, at the depth the first pass left, so a pixel is shaded once.
@@ -419,7 +420,7 @@ Shadows of many lights
 ~~~~~~~~~~~~~~~~~~~~~~
 
 With ``rayTracedShadows`` on, the first 8 lights that cast, directional lights first and then in the scene's order, each trace a ray of
-their own, the first four from the shadow mask. Every other point or spot light that casts has a sampled shadow, which costs a
+their own, from the shadow mask. Every other point or spot light that casts has a sampled shadow, which costs a
 fixed number of rays a pixel however many lights reach it.
 
 A view that draws a prepass (one view, with shadows traced) traces the sampled shadows once for each 2 by 2 pixels after it, in a pass of their own
@@ -1438,8 +1439,8 @@ Three things set the registers and the instructions of the stage.
   ``_lit_frame.slang``, set by ``webgpumaterial.omissions``). A scene whose materials differ in these has a pipeline for each combination it
   uses, made when a draw of the combination is first drawn. The shader of a plain metallic-roughness material is 6.7 thousand instructions in 108
   registers; with every part it is 19 thousand in 244.
-* The rays of the lights past the shadow mask's four channels. The pixel traces them first, before the arithmetic of its material, so that the ray
-  query's registers are not held beside the material's, and only for the lights whose attenuation at the pixel is not zero.
+* The shadows of the lights with a ray of their own. The shadow mask holds all 8 (``OWN_RAYS``) in the channels of its two textures, so the pass
+  reads them and holds no ray query beside the material's registers.
 * The lights. Each light that reaches a pixel costs the pass 0.5 to 1 ms at 1920 by 1080, whatever its kind: the lights with rays of their own and
   the strongest and the chosen lights of :ref:`vulkan-light-selection`. A light's cost is its evaluation of the material, so the lights that
   reach a pixel are what an application can change.

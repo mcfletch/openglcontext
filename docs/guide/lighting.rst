@@ -482,8 +482,9 @@ Traced shadows: the shadow mask
 A lit shader that traces its own rays holds the ray query's registers beside the material's, and a pixel drawn over many times traces many times. The prepass
 removes the repeats and the shadow mask removes the registers. After the depth prepass, one fragment pass traces a ray from every visible pixel to each of the lights that have a ray of their own and writes the result to a texture the lit pass reads.
 
-``ShadowMask.run`` (``passes/webgpurayshadows.py``) records ``rt_shadow_mask.slang`` over the prepass's depth. The texture is ``RGBA8_UNORM`` at the size of the view's targets.
-A channel holds the share of one light that reaches the pixel, 0 or 1 for a hard shadow. The channels are the first four lights with a bit in ``casting``, in order of their index.
+``ShadowMask.run`` (``passes/webgpurayshadows.py``) records ``rt_shadow_mask.slang`` over the prepass's depth into two ``RGBA8_UNORM`` textures at the size of the view's targets.
+A channel holds the share of one light that reaches the pixel, 0 or 1 for a hard shadow. The channels are the lights with a bit in ``casting``, in order of their index: the first four
+in the first texture (``shadow-mask``) and the next four in the second (``shadow-mask-second``).
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/rt_shadow_mask.slang
    :language: hlsl
@@ -518,8 +519,8 @@ Which lights have rays
    :lineno-match:
    :caption: OpenGLContext/passes/webgpurayshadows.py, casting_mask
 
-At most ``OWN_RAYS`` = 8 lights that cast get a bit, directional lights first and then in the lamps' order, and only a light among the first 32 slots can. The first four bits' lights have mask channels. The other four, if the frame has them,
-are traced inside the lit pass by ``trace_own_rays``, before the arithmetic of the material, again one ray a pixel and light. Every other point or spot light that casts is a sampled light.
+At most ``OWN_RAYS`` = 8 lights that cast get a bit, directional lights first and then in the lamps' order, and only a light among the first 32 slots can. Each has a channel of the mask
+(``MASKED_LIGHTS`` = 8), so a lit pipeline that reads the mask holds no ray query. Every other point or spot light that casts is a sampled light.
 
 Try it: ``python docs/guide/examples/lighting_shadow_mask.py`` draws a sun over a plate on a floor at 64 by 64 on the software rasteriser, traces one ray a pixel, and reads the ``shadow-mask`` target back.
 
@@ -538,7 +539,7 @@ On lavapipe (2026-12-08, 64 by 64) the red channel is 0 on 8.3 per cent of the p
 
 Traced shadows have no resolution or distance limit and no bias to tune. They are hard-edged, and the light has to be a point or a directional light with no area to be exact. The frame needs a ray scene
 (:doc:`ray-scene <ray-scene>`) and a device with ray queries. Source files: ``passes/webgpurayshadows.py``, ``shaders/slang/rt_shadow_mask.slang``, ``_ray_shadow.slang``, ``_lit_rays.slang``. Tests:
-``tests/unit/test_vulkan_ray_shadows.py``. Debug: the target ``shadow-mask``.
+``tests/unit/test_vulkan_ray_shadows.py``. Debug: the targets ``shadow-mask`` and ``shadow-mask-second``.
 
 .. _guide-lighting-sampled:
 
@@ -812,7 +813,7 @@ The lit pass is a fragment pass. Its time follows the vector registers the stage
 shadows (``docs/vulkan.rst``, "What the lit pass costs"). Three things set the registers and the instructions:
 
 * The material's parts. A plain metallic-roughness shader is 6.7 thousand instructions in 108 registers, and one with every extension is 19 thousand in 244 (``docs/vulkan.rst``, 2026-12-07).
-* The rays of the lights past the mask's four channels, traced before the material's arithmetic so that the ray query's registers are not held beside it.
+* The shadows of the lights with a ray of their own, which a pixel reads from the mask's channels: the pass traces no ray.
 * The lights. Each light that reaches a pixel takes a full evaluation of the material. ``docs/vulkan.rst`` (2026-12-07) records 0.5 to 1 ms a light at 1920 by 1080 and ``plans/VULKAN-GPU-TIME.md`` (2026-12-08) about 0.3 ms for each top or picked light after the depth write was removed.
 
 Measured on a Radeon 8060S through Mesa (``plans/VULKAN-GPU-TIME.md``, hero path, global illumination off, 3840 by 2160 from 1080p, 2026-12-08), the passes of this chapter take, in ms of GPU time:

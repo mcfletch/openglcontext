@@ -283,8 +283,8 @@ Settled still
 .. _guide-glossary-shadow-mask:
 
 Shadow mask
-   A texture of one traced shadow for each of up to four own-ray lights, written after the depth prepass: one ray from each visible pixel to each light, in the four channels of
-   an ``RGBA8_UNORM`` texture at the size of the view's targets. The lit pass reads it. The code is ``ShadowMask`` in ``passes/webgpurayshadows.py`` and
+   Two textures of one traced shadow for each of up to eight own-ray lights, written after the depth prepass: one ray from each visible pixel to each light, in the four channels of
+   each of two ``RGBA8_UNORM`` textures at the size of the view's targets. The lit pass reads it. The code is ``ShadowMask`` in ``passes/webgpurayshadows.py`` and
    ``shaders/slang/rt_shadow_mask.slang``. See :doc:`lighting` (:ref:`guide-lighting-mask`).
 
 .. _guide-glossary-static-store:
