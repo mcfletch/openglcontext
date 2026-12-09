@@ -1457,7 +1457,12 @@ roughness and surface class.  Each filter reads a texel of a guide for each neig
 G-buffer and work out the position, and the guides are drawn once for a view's frame however many filters read them.  The guides are 16-bit floats: a
 distance is held to 0.05 per cent.  The guides of the frame before are kept, and the filters of the bounce light and the occlusion take the frame before only
 where the surface it shows at the point a pixel reprojects to is within 3 per cent (and 5 cm) of the distance the pixel's own surface was: a pixel that shows
-what was behind a pier or a car a frame ago starts again, in place of showing the light of what was there for the 30 frames the history takes to fade.  On a
+what was behind a pier or a car a frame ago starts again, in place of showing the light of what was there for the 30 frames the history takes to fade.
+The bounce light's filter does not compare the two frames' normals and does not hold the frame before to the spread of the rays about the pixel, as the
+reflections' and occlusion's filters do. The guide holds the shading normal, which a normal map changes from one jittered frame to the next: the Sponza
+arcade floor with the normals compared (down to a cosine of 0.3) is drawn at a mean of 16.7 where the reference trace finds 13.6, as the history is dropped
+where it is wanted. A pixel traces one ray, the light of the rare bright ones (the sky seen through a gap) is part of its mean, and a spread taken from the
+rays of the 3 x 3 pixels about it cuts them from the history, which settled a box open to a flat sky at 41 and 49 per cent of the light it has.  On a
 Radeon 8060S at 3840 by 2160 from 1920 by 1080 the filters of the reflections and the occlusion take 1.0 and 0.8 ms of the hero path without the guides and
 0.5 and 0.15 ms with them.
 
