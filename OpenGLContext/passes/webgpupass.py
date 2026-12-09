@@ -6246,9 +6246,22 @@ class WebGPUPass:
         self._view_lights = None if shape is None else (lit.rows, np.asarray(first.clip_projection, dtype=np.float64), shape)
 
     def bin_lights(self, device: Device, frame: Frame, planned: '_Planned') -> None:
-        """Record the passes that make the tile lists of the views whose lights are binned on the device (:mod:`~OpenGLContext.passes.webgpulightbin`)."""
+        """Record the passes that make the tile lists of the views whose lights are binned on the device (:mod:`~OpenGLContext.passes.webgpulightbin`).
+
+        A view that draws a prepass is binned after it, with its depth (:meth:`bin_lights_behind`).
+        """
+        stack = planned.stack or [planned]
+        deferred = stack[0] if self.prepasses(device, stack) else None
+        self._bin_views(device, frame, [plan for plan in planned.generated_plans + stack if plan is not deferred])
+
+    def bin_lights_behind(self, device: Device, frame: Frame, plan: '_Planned', depth: Texture) -> None:
+        """Record the passes that make the tile lists of ``plan``, a view whose opaque ``depth`` its prepass has drawn: a light wholly behind a
+        tile's farthest surface is left out of the tile's list."""
+        self._bin_views(device, frame, [plan], depth)
+
+    def _bin_views(self, device: Device, frame: Frame, plans: list['_Planned'], depth: Optional[Texture] = None) -> None:
         views = []
-        for plan in planned.generated_plans + (planned.stack or [planned]):
+        for plan in plans:
             tiles = plan.view_lights.on_device
             if tiles is None:
                 continue
@@ -6259,7 +6272,7 @@ class WebGPUPass:
             assert self._light_store is not None
             if self._light_bin is None:
                 self._light_bin = webgpulightbin.LightBin(device)
-            self._light_bin.run(frame, views, self._light_store.lights, self._light_store.tiles)
+            self._light_bin.run(frame, views, self._light_store.lights, self._light_store.tiles, depth)
 
     def upload(self, device: Device, planned: _Planned) -> None:
         """Write the frame's blocks: every draw's object block, the frame blocks and the shadow block.
@@ -6564,6 +6577,7 @@ class WebGPUPass:
             self._shadow_slot = self._shadow_off_slot
         for each in meshes:
             each.prepassed = True
+        self.bin_lights_behind(device, frame, plan, depth)
         assert self._light_store is not None
         if self._shadow_mask is None:
             self._shadow_mask = webgpurayshadows.ShadowMask(device)

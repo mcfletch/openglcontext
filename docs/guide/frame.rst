@@ -46,10 +46,11 @@ What runs in a frame
 
 1. The host plans the frame. ``prepare`` walks the scene and makes the draws, ``upload`` writes their blocks, and ``upload_rays`` makes the ray scene's
    structures where a ray pass runs (:doc:`ray-scene`). Nothing of this is a pass; it is the host's share of the frame time.
-2. ``bin_lights`` records the compute dispatches that make the tile lists of the lights.
+2. ``bin_lights`` records the compute dispatches that make the tile lists of the lights. The lists of a view that draws a depth prepass are made after it
+   (``bin_lights_behind``), with the farthest depth of each tile, so that a light behind every surface of a tile is not in its list.
 3. The shadow maps are drawn: one depth pass for each cascade, spot light and cube face. A frame that traces its shadows draws only the casters its rays do not meet.
 4. Mirror views and captured textures (a ``GeneratedCubeMapTexture`` or a zone's probe) are drawn into their own targets.
-5. The depth prepass writes the depth of the opaque lit surfaces. In a frame that traces its shadows it is followed by the shadow mask, the light select
+5. The depth prepass writes the depth of the opaque lit surfaces. In a frame that traces its shadows it is followed by the tile lists, the shadow mask, the light select
    dispatch and the sampled shadows with their filter, all of which read that depth.
 6. The colour passes draw into the scene target: the sky, the lit pass that writes the colour and the G-buffer, the blended surfaces in weighted
    runs with the rain between them, and the water.

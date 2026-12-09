@@ -271,6 +271,12 @@ gives the group its count and each lane its place in the list. The pass costs at
 
 A pixel's walk is the number of lights of its tile and the word where the list starts, or every light of the view where there are no lists. ``view_light`` reads the light by the index the list gives.
 
+A view that draws a depth prepass (one view whose shadows are traced) is binned after it. A work group for each tile first finds the largest depth of the tile's pixels
+(``tile_depths``), and a light whose sphere of reach starts farther from the eye than that depth (with a margin of a thousandth) is left out of the tile's list: every surface the
+tile shows, and every blended surface, drop of rain or sheet of water drawn in front of them, is then farther from the light than its reach. A light behind a wall is out of the
+lists of the tiles the wall covers. The length word of a tile holds the list's length in its low 16 bits and, in its high 16, the lights the rectangle alone lists, and a pixel
+chooses whether its lights are selected (:ref:`below <guide-lighting-selection>`) by the second (``LightWalk.listed``), so that the choice does not depend on the depth.
+
 Measured costs, all on a Radeon 8060S through Mesa at 1920 by 1080:
 
 * With 200 boxes and a floor under point lights (one to each 8.4 square metres, about three reaching a pixel), the loop over every light takes 0.9, 4.7, 17.4, 65.9 and 222.6 ms
@@ -292,9 +298,9 @@ Why tiles and not something else
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Tiled forward shading divides the screen into tiles and lists the lights of each. Clustered shading (Olsson et al., 2012) also divides the depth range, so a tile that covers a near wall and a far
-street has separate lists for each. The engine has the first and not the second. The lists have a rectangle and no depth range, so a light behind a wall is in the list of the tiles the wall covers.
-``plans/VULKAN-GPU-TIME.md`` estimates that binning by the depth range of a tile as well would shorten the lists to about a third, for the passes that walk a whole list (blended surfaces,
-water and rain). The lit pass does not walk a whole list, because the selection limits it.
+street has separate lists for each. The engine has the first, with the far side of a tile's depth range where the view has a prepass: a light behind the tile's farthest surface is left out,
+and a light between the eye and that surface stays, since a blended surface or the water in front of the surfaces may be lit by it. The passes that walk a whole list (the light select, the
+blended surfaces, the water and the rain) walk the shorter list; ``plans/VULKAN-GPU-TIME.md`` measures them. The lit pass does not walk a whole list, because the selection limits it.
 
 Deferred lighting accumulates each light into a screen-space buffer by drawing a volume for it. The engine's lit pass is a forward pass after a depth prepass: the prepass
 makes each visible pixel shade once (a colour pass that could write depth shaded 1.9 fragments for each pixel of the frame in the crane shot of ``oglc-showcase``, ``docs/vulkan.rst``, 2026-12-07), and the pass writes a G-buffer as it shades. So the pass has the main
@@ -842,7 +848,7 @@ Debugging
 ~~~~~~~~~
 
 The frame's targets are in :ref:`frame-debug-targets`. For this chapter: ``shadow-mask``, ``sampled-shadows.filtered``, ``sampled-shadows.normals`` and ``webgpudebug.light_counts``. ``PassLog.attach(context.windowsystem.device)`` lists the passes of a frame, and
-``python docs/guide/examples/lighting_shadow_mask.py --lamps 12`` prints a frame's passes in order: the two light-binning dispatches, the prepass, the mask, the selection, the sampled pass with its four filter steps, a pass that clears
+``python docs/guide/examples/lighting_shadow_mask.py --lamps 12`` prints a frame's passes in order: the prepass, the three light-binning dispatches (the depth of each tile, the counter, the lists), the mask, the selection, the sampled pass with its four filter steps, a pass that clears
 the colour target, and the lit pass with its six extra attachments. ``scripts/gpu_pass_profile.py`` prints the GPU time of each pass.
 
 .. _guide-lighting-try:

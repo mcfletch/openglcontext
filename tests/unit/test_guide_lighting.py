@@ -175,11 +175,13 @@ def test_a_frame_with_many_casting_lights_records_the_lighting_passes_in_the_ord
     names = load('lighting_shadow_mask').frame_passes(64, software=True, lamps=12)
     if names is None:
         pytest.skip('the device offers no ray queries')
-    wanted = ['webgpulightbin.run', 'rt_shadow_mask:mask_fragment', 'webgpulightselect.run', 'rt_shadow_sampled:sample_fragment']
+    # The tile lists of a view that draws a prepass are made after it, from its depth.
+    wanted = [names[0], 'webgpulightbin.run', 'rt_shadow_mask:mask_fragment', 'webgpulightselect.run', 'rt_shadow_sampled:sample_fragment']
+    assert names[0].startswith('render depth')
     positions = [names.index(each) for each in wanted]
     assert positions == sorted(positions)
     assert names.count('rt_shadow_filter:filter_fragment') == 4
-    assert names.count('webgpulightbin.run') == 2
+    assert names.count('webgpulightbin.run') == 3
     last_filter = max(index for index, each in enumerate(names) if each == 'rt_shadow_filter:filter_fragment')
     assert names.index('rt_shadow_sampled:sample_fragment') < names.index('rt_shadow_filter:filter_fragment') <= last_filter < len(names) - 1
     assert names[-1].endswith('6 extra colour attachments')
