@@ -36,6 +36,7 @@ class TestWhatItCombinesWith:
         assert Context.chooseWindowSystem(Context.resolveDefinition(api='webgpu')) == 'webgpu'
 
     def test_it_replaces_an_offscreen_default_a_context_class_pinned(self):
+        pytest.importorskip('OpenGL.EGL', reason='PyOpenGL has no EGL library to bind to on this platform', exc_type=ImportError)
         from OpenGLContext.eglcontext import EGLContext
 
         definition = EGLContext.resolveDefinition(api='webgpu')

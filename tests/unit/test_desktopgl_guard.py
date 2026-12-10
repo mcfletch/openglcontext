@@ -223,6 +223,7 @@ class TestUnderTheFlagAGenuineFailureStillFails:
 
 class TestAnEsOnlyChildProcess:
     def test_code_that_imports_only_es_modules_succeeds(self):
+        pytest.importorskip('OpenGL.EGL', reason='PyOpenGL has no EGL library to bind to on this platform', exc_type=ImportError)
         done = run_without_desktop_gl('import OpenGL.GLES3, OpenGL.EGL\nprint("ok")')
         assert done.returncode == 0, done.stderr
         assert 'ok' in done.stdout
