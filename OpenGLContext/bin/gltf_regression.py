@@ -78,6 +78,28 @@ def default_baseline_root() -> str:
     return os.path.join(REPO, 'tests', 'reference_images', 'gltf_baseline')
 
 
+#: The graphics APIs whose views have baselines of their own, and the folder beside desktop GL's that
+#: holds them. Vulkan draws with passes and shaders of its own (WGSL compiled to SPIR-V), so its picture
+#: of a view is its own and is blessed and compared as such.
+API_BASELINES: dict[str, str] = {'vulkan': 'vulkan'}
+
+
+def baseline_root_for(root: str, api: str | None) -> str:
+    """The baselines a run drawn with `api` is compared with: `root`, desktop GL's, for desktop GL
+    (None or ``gl``), and its folder for an API with baselines of its own"""
+    folder = API_BASELINES.get(api or 'gl')
+    return os.path.join(root, folder) if folder else root
+
+
+def bless_command(api: str | None) -> Callable[[dict[str, Any], str], str]:
+    """The command that blesses a view's render as a baseline of `api`, for a report's line"""
+    flag = ' --api %s' % api if api in API_BASELINES else ''
+
+    def command(meta: dict[str, Any], slug: str) -> str:
+        return 'oglc-gltf-regression%s --bless %s' % (flag, meta.get('scene', slug.split('__')[0]))
+    return command
+
+
 def _env_prefix(name: str = 'pimbackground_') -> str | None:
     """Path prefix of a bundled environment cubemap face set, or None.
 
@@ -295,6 +317,9 @@ def _view_metadata(spec: gltf_demos.SceneSpec, camera: int | None, url: str | No
     """The per-view render metadata recorded to a sidecar JSON and shown in the
     report: what was rendered, how it was framed/lit, and the run provenance.
 
+    ``api`` names the graphics API the view was drawn with (``gl`` for desktop GL),
+    and `provenance` adds the git revision, the time and the device.
+
     ``url`` is the ORIGINAL source the viewer loaded -- the remote http(s) URL for a
     Khronos sample (loaded as an untrusted resource through the resolver), not a
     local cache path -- so the record reflects the real load context. ``stats``
@@ -303,7 +328,7 @@ def _view_metadata(spec: gltf_demos.SceneSpec, camera: int | None, url: str | No
     if spec.capture_background == 'cube':
         env_arg, ibl = _environment_for(spec)
     stats = stats or {}
-    return {
+    record = {
         'scene': spec.name,
         'slug': spec.slug(camera),
         'camera': camera,
@@ -322,11 +347,10 @@ def _view_metadata(spec: gltf_demos.SceneSpec, camera: int | None, url: str | No
         'frames': args.frames,
         'delay': args.delay,
         'size': list(args.size),
-        'git': provenance['git'],
-        'rendered_at': provenance['rendered_at'],
-        'gl_renderer': provenance['gl_renderer'],
-        'gl_version': provenance['gl_version'],
+        'api': getattr(args, 'api', None) or 'gl',
     }
+    record.update(provenance)
+    return record
 
 
 def default_out_dir() -> str:
@@ -407,19 +431,35 @@ def _render_one(spec: gltf_demos.SceneSpec, camera: int | None, url: str | None,
     return '  DREW  %s' % slug
 
 
-def bless(out_dir: str, baseline_root: str, names: Sequence[str]) -> int:
-    """Make the renders in `out_dir` baselines: every one, or those of the
-    scenes `names` names; 1 where there were none"""
+def bless(out_dir: str, baseline_root: str, names: Sequence[str], api: str | None = None) -> int:
+    """Make the renders in `out_dir` drawn with `api` the baselines of `api` under
+    `baseline_root`, desktop GL's directory: every one, or those of the scenes
+    `names` names; 1 where there were none
+
+    A render drawn with another API is left, so blessing one API's baselines never
+    writes another's.
+    """
     wanted = set(names)
-    promoted = renderregression.promote(
-        out_dir, baseline_root,
-        lambda slug, record: not wanted or record.get('scene', slug.split('__')[0]) in wanted)
+    asked = api or 'gl'
+    others: list[str] = []
+
+    def chosen(slug: str, record: dict[str, Any]) -> bool:
+        if wanted and record.get('scene', slug.split('__')[0]) not in wanted:
+            return False
+        if record.get('api', 'gl') != asked:
+            others.append('%s (drawn on %s)' % (slug, record.get('api', 'gl')))
+            return False
+        return True
+    target = baseline_root_for(baseline_root, api)
+    promoted = renderregression.promote(out_dir, target, chosen)
     for slug in promoted:
         print('  BLESS %s' % slug)
+    if others:
+        print('Left %d render(s) not drawn on %s: %s' % (len(others), asked, ', '.join(others)))
     if not promoted:
         print('Nothing to bless in %s: render the scenes first' % out_dir)
         return 1
-    print('%d baseline(s) in %s' % (len(promoted), baseline_root))
+    print('%d baseline(s) in %s' % (len(promoted), target))
     return 0
 
 
@@ -429,54 +469,67 @@ def allowance_for(api: str | None) -> Callable[[dict[str, Any], str], renderregr
     def allowance(meta: dict[str, Any], slug: str) -> renderregression.Allowance:
         scene = meta.get('scene', slug.split('__')[0])
         return renderregression.Allowance(
-            gltfconformance.tolerance_for(scene, api, slug), gltfconformance.waiver(scene))
+            gltfconformance.tolerance_for(scene, api, slug), gltfconformance.waiver(scene, api))
     return allowance
 
 
 def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: float,
                  diff_threshold: int, drawn: list[str] | None = None, api: str | None = None,
-                 say: Callable[[str], None] | None = None) -> renderregression.ReportCounts:
+                 say: Callable[[str], None] | None = None,
+                 beside: tuple[str, str] | None = None) -> renderregression.ReportCounts:
     """Assemble the HTML report from whatever renders are present in ``out_dir``
     (each ``<slug>.json`` + ``<slug>.png``), diffed against the baseline, with the
     Khronos screenshot of each scene as the upstream reference. Decoupled from
     rendering, so re-rendering one scene then rebuilding keeps every other row.
     Each row is held to the standing its scene has in the conformance suite
     (`gltfconformance`) for `api`, the graphics API the views were drawn with
-    (None for desktop GL), and `say` is given its verdict line. Returns what the
-    rows found, among `drawn` where given."""
+    (None for desktop GL), and `say` is given its verdict line. `beside` is
+    ``(label, directory)`` of other baselines shown and compared beside each row
+    and never counted: desktop GL's, in a Vulkan run. Returns what the rows found,
+    among `drawn` where given."""
     return renderregression.build_report(
         out_dir, baseline_root, report_path, tolerance, diff_threshold,
         title='glTF Demo Regression -- our reference vs new',
         upstream=lambda meta, slug: gltf.cache_reference_screenshot(
             meta.get('scene', slug.split('__')[0])),
         drawn=drawn, upstream_label=lambda _meta: 'Khronos',
-        allowance=allowance_for(api), say=say)
+        allowance=allowance_for(api), say=say, beside=beside, bless_command=bless_command(api))
+
+
+def renderer_of(args: argparse.Namespace) -> Callable[[], dict[str, str]]:
+    """What names the device a run's renders are drawn on: the Vulkan device for a Vulkan run,
+    the GL renderer on the run's window system for desktop GL"""
+    if getattr(args, 'api', None) == 'vulkan':
+        return renderregression.vulkan_device
+    return lambda: renderregression.gl_renderer(args.backend)
 
 
 def run(args: argparse.Namespace) -> int:
-    baseline_root = args.baseline_root or default_baseline_root()
+    api = getattr(args, 'api', None)
+    gl_root = args.baseline_root or default_baseline_root()
+    baseline_root = baseline_root_for(gl_root, api)
     out_dir = args.out_dir or default_out_dir()
     os.makedirs(out_dir, exist_ok=True)
     parthenon = args.parthenon or gltf_demos.find_parthenon()
     report = args.report or default_report_path()
     if getattr(args, 'bless', None) is not None:
-        return bless(out_dir, baseline_root, args.bless)
+        return bless(out_dir, gl_root, args.bless, api)
 
     drawn = None
     if not getattr(args, 'report_only', False):
-        provenance = renderregression.provenance(
-            lambda: renderregression.gl_renderer(args.backend))
+        provenance = renderregression.provenance(renderer_of(args))
         print('Baselines: %s' % baseline_root)
         print('Renders:   %s' % out_dir)
         print('Provenance: git %s, %s, %s' % (
-            provenance['git'], provenance['rendered_at'], provenance['gl_renderer']))
+            provenance['git'], provenance['rendered_at'],
+            provenance.get('vulkan_device') or provenance.get('gl_renderer')))
         drawn = render_scenes(select_scenes(args.only), out_dir, baseline_root,
                               parthenon, args, provenance)
 
-    api = getattr(args, 'api', None)
     print('Verdicts against %s%s:' % (baseline_root, ' (drawn on %s)' % api if api else ''))
+    beside = ('desktop GL', gl_root) if baseline_root != gl_root else None
     counts = build_report(out_dir, baseline_root, report, args.tolerance, args.diff_threshold,
-                          drawn, api, print)
+                          drawn, api, print, beside)
     return renderregression.exit_status(counts, report, baseline_root, getattr(args, 'first_run', False))
 
 
@@ -485,13 +538,15 @@ def build_parser(prog: str = 'oglc-gltf-regression') -> argparse.ArgumentParser:
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     renderregression.add_arguments(
         p, names='of the scene named PART',
-        baselines='tests/reference_images/gltf_baseline or $OPENGLCONTEXT_GLTF_BASELINE',
+        baselines='tests/reference_images/gltf_baseline or $OPENGLCONTEXT_GLTF_BASELINE; '
+                  'a run with --api vulkan uses its vulkan folder',
         renders='tests/gltf_regression/renders', size=DEFAULT_SIZE, frames=DEFAULT_FRAMES,
         frames_help='frames drawn before the capture')
     p.add_argument('--parthenon', metavar='GLB',
                    help='path to a local Parthenon .glb (default: auto-detect sibling)')
     p.add_argument('--api', choices=('gl', 'vulkan'), default=None,
-                   help='the graphics API the views are drawn with (default: the viewer\'s own, desktop GL)')
+                   help='the graphics API the views are drawn with (default: the viewer\'s own, desktop GL); '
+                        'Vulkan has baselines of its own, and --bless with it writes those')
     p.add_argument('--delay', type=float, default=DEFAULT_DELAY,
                    help='settle seconds before capture (default %.2f)' % DEFAULT_DELAY)
     return p
