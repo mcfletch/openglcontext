@@ -90,9 +90,16 @@ def test_a_wet_floor_shows_the_lamp_as_a_sharper_highlight():
 
 
 def edge(picture):
-    """The steepest step down a column in the red of the picture beyond its green and blue: a mirror shows the panel with a crisp edge, a rough film spreads it."""
+    """The steepest step down a column in the red of the picture beyond its green and blue, the median of the columns the panel's reflection covers.
+
+    A mirror shows the panel with a crisp edge and a rough film spreads it.  The rays of a rough surface are noisy until many frames
+    have been gathered, so a single pixel's step says little; the median column says how sharp the edge is.
+    """
     red = picture[..., 0] - 0.5 * (picture[..., 1] + picture[..., 2])
-    return float(np.abs(np.diff(red, axis=0)).max())
+    covered = red.max(axis=0) > 60.0
+    if not covered.any():
+        return 0.0
+    return float(np.median(np.abs(np.diff(red, axis=0)).max(axis=0)[covered]))
 
 
 def reflecting(weather, floor):
