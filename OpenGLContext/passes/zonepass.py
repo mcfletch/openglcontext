@@ -30,6 +30,7 @@ from vrml.x3d import nodes as x3dnodes
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes.disposal import PassResources, let_go
+from OpenGLContext.passes.lightchoice import GROUP_SHIFT
 from OpenGLContext.passes import lightscope
 from OpenGLContext.render import state as render_state
 from OpenGLContext.passes.zonelayers import (
@@ -333,7 +334,7 @@ class ZonesMixin(PassResources):
         if any(kept is not None and len(kept) > self.KEPT_LIMIT
                for kept in (self._zoneObjects, self._zoneGroups)):
             self._forgetObjects()
-        bound = tuple(self.boundLights)
+        bound = tuple(self.boundLights) + tuple(getattr(self, 'lightGroups', ()))
         if not _same(bound, self._boundLightsSeen):
             # Which light is in which slot decides the mask and nothing else,
             # so the objects keep their zones and only remake their masks.
@@ -371,8 +372,7 @@ class ZonesMixin(PassResources):
             held = objects[id(path)]
         if held.slots != self._slotVersion:
             held.slots = self._slotVersion
-            held.mask = (zonelayers.light_mask(held.lights, self.boundLights,
-                                               self._controlledLights)
+            held.mask = (self._lightMask(held.lights)
                          if self._controlledLights or self._lightZones else 0)
         if held.reach is not None and held.reach.limited:
             cell = self._zoneCell
@@ -391,6 +391,16 @@ class ZonesMixin(PassResources):
                 held.pack = zonelayers.pack_reach(held.reach, layers)
             held.version = self._probeVersion
         return held.pack, held.mask
+
+    def _lightMask(self, decision: tuple[frozenset[Any], bool]) -> int:
+        """The lights `decision` switches off: a bit a slot, and from
+        :data:`~OpenGLContext.passes.lightchoice.GROUP_SHIFT` up a bit for each
+        group of the lights listed by cell"""
+        mask = zonelayers.light_mask(decision, self.boundLights, self._controlledLights)
+        groups = getattr(self, 'lightGroups', ())
+        if groups:
+            mask |= zonelayers.light_mask(decision, groups, self._controlledLights) << GROUP_SHIFT
+        return mask
 
     def _current(self, held: Optional['_ObjectZones'], tmatrix: Any, bvolume: Any) -> bool:
         """Whether ``held`` still answers for an object placed by ``tmatrix``, bounded by ``bvolume``.
@@ -483,8 +493,7 @@ class ZonesMixin(PassResources):
             held = _ObjectZones(path, matrix, bounds, self._zoneEpoch, cell, kept, found)
             if lit:
                 held.lights = zonelayers.light_decision(lighting[index])
-                held.mask = zonelayers.light_mask(held.lights, self.boundLights,
-                                                  self._controlledLights)
+                held.mask = self._lightMask(held.lights)
             held.slots = self._slotVersion
             if bounded[index]:
                 x, y, z = centres[index].tolist()

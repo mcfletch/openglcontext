@@ -14,6 +14,7 @@ during the pass via the ``mode.shadow_pass`` flag.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import logging
 import weakref
 from collections.abc import Sequence
@@ -127,6 +128,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         def renderFailed(self, where: str, node: Any, err: BaseException) -> None: ...
         def batchingFunctions(self) -> Batchers: ...
         def layerPaths(self, kind: type, layer: Any = ...) -> Sequence[Any]: ...
+        def shadowCandidates(self) -> Sequence[Any]: ...
         def layerMask(self, gathered: Any, frame: Any = None) -> Optional[np.ndarray]: ...
 
     use_shadows: bool = False
@@ -289,19 +291,15 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         # none of those shapes is in view.
         zoned = getattr(self, 'zoneLightSeen', None)
         frusta = self._shadowFrusta() if zoned is not None else None
-        light_index = -1
         slot = 0
         # Each map's pass puts the framebuffer and viewport it found back from the
         # state cache's memo, so the batch asks the driver for nothing per cascade
         # or cube face.
-        for path in self.layerPaths(nodetypes.Light):
+        for light_index, path in enumerate(self.shadowCandidates()):
             light_node = path[-1]
-            if not getattr(light_node, 'on', True):
-                continue
-            light_index += 1
-            if light_index >= shader.MAX_LIGHTS:
+            if slot >= max_slots:
                 break
-            if slot >= max_slots or not self._castsShadow(light_node, caps):
+            if not self._castsShadow(light_node, caps):
                 continue
             if frusta is not None and zoned is not None \
                     and not zoned(light_node, frusta):
@@ -311,6 +309,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 camera_view, camera_proj, occluder_points, caps,
             )
             if binding is not None:
+                binding['path'] = path
                 binding['intensity'] = shadow_intensity(light_node)
                 self._shadow_bindings.append(binding)
                 slot += 1
@@ -349,15 +348,11 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         needed = 0
         lights = 0
         slot = 0
-        light_index = -1
-        for path in self.layerPaths(nodetypes.Light):
+        for path in self.shadowCandidates():
             light_node = path[-1]
-            if not getattr(light_node, 'on', True):
-                continue
-            light_index += 1
-            if light_index >= shader.MAX_LIGHTS:
+            if slot >= max_slots:
                 break
-            if slot >= max_slots or not self._castsShadow(light_node, caps):
+            if not self._castsShadow(light_node, caps):
                 continue
             if isinstance(light_node, light_module.DirectionalLight):
                 used = ceiling
@@ -369,6 +364,24 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             needed = max(needed, slot * shader.MAX_CASCADES + used)
             slot += 1
         return needed, lights
+
+    def _shadowLightSlots(self, bindings: Sequence[dict]) -> list[tuple[int, bool]]:
+        """For each shadow map, the light slot the view bound its light to, and whether it did
+
+        A view binds its lights in its own order, so a map's light is found by
+        its path. A map whose light the view bound no slot for is given a slot
+        no other map's light has, to be drawn with no strength.
+        """
+        bound = getattr(self, 'boundPaths', None)
+        if not bound:
+            return [(b['light_index'], True) for b in bindings]
+        found: list[Optional[int]] = []
+        for b in bindings:
+            path = b.get('path')
+            found.append(next((n for n, each in enumerate(bound) if each is path), None))
+        taken = {n for n in found if n is not None}
+        spare = (n for n in itertools.count() if n not in taken)
+        return [(n, True) if n is not None else (next(spare), False) for n in found]
 
     def _visibleCasters(self, toRender: list) -> tuple[list, Optional[np.ndarray]]:
         """The camera-visible records that cast a shadow, and their world points for fitting the cascades
@@ -427,21 +440,21 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 eye_to_world=eye_to_world,
                 cascade_by_fit=not fitted,
             )
-            for b in bindings:
-                shader.set_shadow_intensity(b['slot'], b.get('intensity', 1.0))
+            for b, (light_slot, lit) in zip(bindings, self._shadowLightSlots(bindings), strict=True):
+                shader.set_shadow_intensity(b['slot'], b.get('intensity', 1.0) if lit else 0.0)
                 if b['kind'] == 'spot':
                     shader.bind_spot_slot(
-                        b['slot'], b['light_index'],
+                        b['slot'], light_slot,
                         shadowmath.shadow_matrix_eye(camera_view, *b['light']),
                         b['bias'])
                 elif b['kind'] == 'directional':
                     shader.bind_csm_slot(
-                        b['slot'], b['light_index'],
+                        b['slot'], light_slot,
                         [shadowmath.shadow_matrix_eye(camera_view, view, proj)
                          for view, proj in b['lights']],
                         b['splits'], b['biases'], b.get('fade'))
                 elif b['kind'] == 'point':
-                    shader.bind_cube_slot(b['slot'], b['light_index'], b['texture'],
+                    shader.bind_cube_slot(b['slot'], light_slot, b['texture'],
                                           b['light_pos'], b['near'], b['far'],
                                           b['bias'])
             shader.set_shadow_count(len(bindings))

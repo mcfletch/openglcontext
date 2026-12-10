@@ -370,6 +370,13 @@ OpenGLContext/
 │   ├── projectorpass.py     # The frame's texture projectors and their pictures
 │   ├── lightscope.py # Which lights light a draw: X3D/VRML97 light scope as
 │   │                 # a per-draw lightsOff mask -- no GL -- docs/x3d.rst
+│   ├── lightclusters.py # More lights than the shader has slots: the point and spot
+│   │                 # lights listed by the cells of a grid over the world -- no GL
+│   │                 # -- docs/pbr.rst#many-lights
+│   ├── lightchoice.py # Which of many lights take the slots, and the groups the
+│   │                 # rest are switched off in -- no GL
+│   ├── lightclusterpass.py # The pass's side: reading the lights, the texel buffer
+│   │                 # they are uploaded in, the ClusterBlock
 │   ├── reflection.py # Planar reflections' arithmetic: which surfaces are
 │   │                 # mirrors, their planes, a mirror's camera -- docs/reflections.rst
 │   ├── layerpass.py  # The pass's side of X3D's layers: a view drawn as its

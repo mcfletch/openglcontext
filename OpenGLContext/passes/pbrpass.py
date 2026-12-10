@@ -37,6 +37,7 @@ from OpenGLContext.passes.depthprepass import DepthPrepassMixin
 from OpenGLContext.passes.shapedraw import ShapeDrawMixin
 from OpenGLContext.passes.instancemotion import INSTANCE_MOTION_UNIT, InstanceMotionBuffer, instance_motion_supported
 from OpenGLContext.passes.instancing import instance_collapse_is_enabled
+from OpenGLContext.passes.lightclusterpass import LIGHT_CLUSTER_UNIT
 from OpenGLContext.passes.shaderpass import (
     VRML97ShaderProgram, link_program, load_fragment_source, resolve_shadow_config,
     preprocess_shader, _NOT_SET,
@@ -760,6 +761,9 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         # projectors' images, where the fragment stage has samplers left.
         declared = pbr_fragment_samplers(
             ext_textures, planar, bool(self.shadow_cube_array), self.MAX_SHADOW_LIGHTS)
+        # The lights listed by cell are every light of the scene, so their
+        # sampler is taken before the optional parts'.
+        declared += 1 if self.clustered else 0
         layers = wants('texture-layers') and declared + LAYER_SAMPLERS_NEEDED <= budget
         # The volume-scatter buffer's sampler, where one is left after those.
         scatter = (wants('volume-scatter')
@@ -777,6 +781,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
                    '#define PBR_ZONE_PROBES %d' % (1 if zone_probes else 0),
                    '#define PBR_GBUFFER %d' % (1 if self.gbuffer else 0),
                    '#define PBR_PROBE_GRID %d' % (1 if probe_grid else 0),
+                   '#define CLUSTERED_LIGHTS %d' % (1 if self.clustered else 0),
                    '#define MAX_ZONE_LAYERS %d' % (MAX_ZONE_LAYERS,)]
         if wanted is not None:
             defines += pbr_feature_defines(
@@ -861,6 +866,31 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             self.release()
         self.variants_version += 1
         return True
+
+    #: Whether the lit programs read the lights listed by cell
+    #: (:mod:`OpenGLContext.passes.lightclusters`) beside the slots. A program is
+    #: compiled one way or the other.
+    clustered: bool = False
+
+    def set_clustered(self, wanted: bool) -> bool:
+        """Have the lit programs read listed lights, or not, from the next draw; True where that changed them.
+
+        The programs are deleted and compile again on first use.
+        """
+        wanted = bool(wanted)
+        if wanted == self.clustered:
+            return False
+        self.clustered = wanted
+        if self._compiled:
+            self.release()
+        self.variants_version += 1
+        return True
+
+    def clusters_supported(self) -> bool:
+        """Whether the fragment stage has a sampler for the listed lights beside what every program declares"""
+        budget = int(RenderCapabilities.detect().limit('max_texture_units', 16) or 16)
+        shadow_lights, cube_array = resolve_shadow_config()
+        return pbr_fragment_samplers(False, False, cube_array, shadow_lights) + 1 <= budget
 
     #: Whether the pass draws each shape with the program holding the parts it needs
     #: (``shaderFeatures`` of ``auto``); :meth:`variant_for` answers the one program
@@ -1072,7 +1102,8 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             # budget the pbr program uses.
             self.vertex_color_program = _compile_shadow_frag(
                 'vrml97_vertex_color.vert', 'vrml97_vertex_color.frag',
-                self.MAX_SHADOW_LIGHTS, self.shadow_cube_array)
+                self.MAX_SHADOW_LIGHTS, self.shadow_cube_array,
+                extra_defines=self._light_defines())
             self.point_program = _compile_file('vrml97_point.vert', 'vrml97_point.frag')
             self.line_program = _compile_file('vrml97_line.vert', 'vrml97_line.frag')
             self.wide_line_program = _compile_file(
@@ -1210,15 +1241,23 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
                 'vertex_color_program': _compile_shadow_frag(
                     'vrml97_vertex_color.vert', 'vrml97_vertex_color.frag',
                     self.MAX_SHADOW_LIGHTS, self.shadow_cube_array, views=views,
-                    strategy=strategy),
+                    strategy=strategy, extra_defines=self._light_defines()),
             }
         except Exception as err:
             log.error("Failed to compile the PBR programs for %d views: %s", views, err)
             return {}
 
+    def _light_defines(self) -> list[str]:
+        """The defines of a lit program that say how it reads the lights"""
+        return ['#define CLUSTERED_LIGHTS 1'] if self.clustered else []
+
     def _init_program_set(self) -> None:
         """Shadow and material samplers, the material block and the skin palette."""
         super()._init_program_set()
+        if self.clustered:
+            for lit in (self.vertex_color_program, self.program):
+                programs.use_program(lit or 0)
+                self._set_uniform1i('lightClusters', LIGHT_CLUSTER_UNIT, lit)
         programs.use_program(self.program or 0)
         self._init_pbr_samplers()
         self._init_skinning(self.program)

@@ -550,6 +550,22 @@ class TestEveryListedVariableIsRead:
         monkeypatch.setenv('OPENGLCONTEXT_MAXIMUM_LIGHTS', '3')
         assert int(ContextDefinition().maximumLights) == 3
 
-    def test_it_falls_back_to_the_shader_ceiling(self, monkeypatch):
+    def test_it_falls_back_to_every_light_the_pass_can_list(self, monkeypatch):
         monkeypatch.delenv('OPENGLCONTEXT_MAXIMUM_LIGHTS', raising=False)
-        assert int(ContextDefinition().maximumLights) == 8
+        assert int(ContextDefinition().maximumLights) == 1024
+
+    def test_the_pass_follows_the_variable_where_no_field_is_set(self, monkeypatch):
+        monkeypatch.setenv('OPENGLCONTEXT_MAXIMUM_LIGHTS', '3')
+        renderoptions.reset_env_cache()
+        render = FlatPass.__new__(FlatPass)
+        render.context = FakeContext(ContextDefinition())
+        assert render.maxLights(8) == 3
+        assert render.maxLights(1024) == 3
+
+    def test_the_pass_takes_every_light_where_nothing_says(self, monkeypatch):
+        monkeypatch.delenv('OPENGLCONTEXT_MAXIMUM_LIGHTS', raising=False)
+        renderoptions.reset_env_cache()
+        render = FlatPass.__new__(FlatPass)
+        render.context = FakeContext(ContextDefinition())
+        assert render.maxLights(8) == 8
+        assert render.maxLights(1024) == 1024

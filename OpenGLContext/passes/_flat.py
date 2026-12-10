@@ -123,7 +123,7 @@ from OpenGLContext.passes.probegridpass import ProbeGridMixin
 from OpenGLContext.passes.clippass import ClipPlanesMixin
 from OpenGLContext.passes.generatedtextures import GeneratedTexturesMixin
 from OpenGLContext.passes.projectorpass import ProjectorsMixin
-from OpenGLContext.scenegraph.textureprojector import is_projector
+from OpenGLContext.passes.lightclusterpass import ClusteredLightsMixin, shading_lights
 
 # MRT draw-buffer index carrying the packed object id (attachment 1).
 OBJECT_ID_ATTACHMENT = 1
@@ -877,7 +877,7 @@ def _lamp_distance(lamp: tuple[Any, Any, Any]) -> float:
     return float(numpy.linalg.norm(eye[:3] / (eye[3] or 1.0)))
 
 
-class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, LayeringPassMixin, MultiviewPassMixin,
+class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, LayeringPassMixin, MultiviewPassMixin,
                 ProbeGridMixin, ZonesMixin, ClipPlanesMixin,
                 GeneratedTexturesMixin, ProjectorsMixin, SelectionMixin, SGObserver ):
     """Flat rendering pass with a single function to render scenegraph
@@ -1165,7 +1165,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         shader.use(lit=True)  # Ensure shader is bound before setting uniforms
         light_paths = self.layerPaths(nodetypes.Light)
         ceiling = self.maxLights(shader.MAX_LIGHTS)
-        lamps = self.sceneLamps(matrix, ceiling)
+        # More lights than slots are listed by cell (lightclusterpass), and
+        # the slots hold what a list cannot.
+        listed = self.listLights(shader, matrix)
+        lamps = self.sceneLamps(matrix, ceiling) if listed is None else listed.lamps
         for slot, (light_node, _path, light_matrix) in enumerate(lamps):
             configure_light_from_node(shader, slot, light_node, light_matrix)
         light_count = len(lamps)
@@ -1174,16 +1177,18 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         bound_paths = [path for _node, path, _matrix in lamps]
         lit = [(light_node, light_matrix) for light_node, _path, light_matrix in lamps]
         self.boundLights = bound
+        self.boundPaths = bound_paths
         self.setupProjectors(light_paths)
         self.lightScopes = self.lightScopes.following(
-            lightscope.scoped_lights(bound_paths) + self.projectorScopes()
-            + self.environmentScopes())
+            lightscope.scoped_lights(bound_paths) + (() if listed is None else listed.scopes)
+            + self.projectorScopes() + self.environmentScopes())
         # What a shape drawn by an X3D shader sets its lights from
         # (scenegraph.x3dshaders): each light with its eye-space matrix, in
         # slot order, whether the headlight follows them, and the view.
         self.shaderLights = lit
         self.shaderViewMatrix = matrix
-        self.shaderHeadlight = self.hasHeadlight(light_count) and light_count < ceiling
+        self.shaderHeadlight = (self.hasHeadlight(light_count) and light_count < ceiling
+                                if listed is None else listed.headlight)
 
         if self.shaderHeadlight:
             # Directional along the view, given in eye space.
@@ -1200,16 +1205,14 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         takes its position and direction to eye space as ``glLightfv`` does.
         At most ``ceiling``; lights that are off, image-based lights and
         texture projectors are left out. Of more lights than that, the
-        directional ones bind first and then the nearest to the camera, so a
-        row of lamps along a corridor lights the part of it in view.
+        directional ones bind first and then the nearest to the camera. A
+        program that lists lights by cell is given every light another way
+        (:meth:`~OpenGLContext.passes.lightclusterpass.ClusteredLightsMixin.listLights`);
+        this is what a program without that binds.
         """
-        lamps: list[tuple[Any, Any, Any]] = []
-        for path in self.layerPaths(nodetypes.Light):
-            light_node = path[-1]
-            if isinstance(light_node, x3dnodes.EnvironmentLight) or is_projector(light_node):
-                continue
-            if getattr(light_node, 'on', False):
-                lamps.append((light_node, path, dot(path.transformMatrix(), matrix)))
+        lamps: list[tuple[Any, Any, Any]] = [
+            (path[-1], path, dot(path.transformMatrix(), matrix))
+            for path in shading_lights(self.layerPaths(nodetypes.Light))]
         if len(lamps) > ceiling:
             lamps = sorted(lamps, key=_lamp_distance)[:ceiling]
         return lamps
@@ -2851,6 +2854,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         # compiled depends on which pipeline will sample it.
         if self.use_shaders:
             self.shader_program = self.getShaderProgram()
+            # A scene with more lights than the slots has programs of its own.
+            self.prepareLightClusters(self.shader_program)
             self.shader_program.compile()
             # Reset the per-frame program-bind cache so a skip can
             # never be based on a program another pass/frame left bound.

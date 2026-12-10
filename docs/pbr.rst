@@ -784,6 +784,55 @@ Lighting the Scene
 The PBR renderer lights surfaces in two ways at once: with direct lights (sun,
 lamps, spotlights) and with the surrounding environment.
 
+.. _many-lights:
+
+Many lights
+~~~~~~~~~~~
+
+A scene may have up to 1024 lights, and each surface is lit by every point and
+spot light that reaches it, wherever the camera is. A light's reach is its
+``radius`` in X3D and VRML97, or its ``range`` on a ``KHR_lights_punctual``
+light. The shader divides the world into cells, lists for each cell the lamps
+that reach it, and shades a pixel by the list for its cell. The cost of a pixel
+follows the number of lamps that reach the cell it is in, so give each lamp the
+shortest reach that looks right.
+
+.. code-block:: python
+
+   lamps = [PointLight(location=(x, 2.5, z), radius=6.0, color=(1.0, 0.8, 0.5))
+            for x in range(-40, 41, 8) for z in range(-40, 41, 8)]
+
+X3D's default ``radius`` is 100, which in a room-sized scene is every lamp
+reaching every pixel. A glTF light with no ``range`` reaches everywhere.
+
+A scene with more than 8 lights compiles the shaders that read the lists the
+first time it is drawn. ``maximumLights`` (``OPENGLCONTEXT_MAXIMUM_LIGHTS``,
+default 1024) caps how many lights are shaded: directional and shadowed ones
+first, then the rest in scene order. At 8 or fewer, the lights nearest the
+camera are bound and no lists are made.
+
+:doc:`Zones <zones>` and a light's ``global`` field switch listed lamps on and
+off for each object as they do other lights. A scene may combine them in 128
+different ways; lamps past that are switched as the 128th combination is.
+
+The limits:
+
+* Directional lights and lights with a shadow map are not listed. There are 8
+  places for them, the headlight's among them, and 4 shadow maps
+  (:doc:`shadows`), given to the directional lights first and then in scene
+  order.
+* Particles, volume rendering and the X3D shader nodes are lit by 8 lights:
+  the directional and shadowed ones, then the lamps nearest the camera.
+* The VRML97 renderer (``renderer='vrml97'``), the compatibility profile and
+  the WebGPU renderer light a scene with 8 lights.
+* The lists take one texture unit of the fragment shader. A driver with none to
+  spare binds the 8 lamps nearest the camera and logs a warning. On a driver
+  with 32 units, the program compiled with every optional part has no unit
+  left for volume scatter.
+* A light's array fields are read when they are assigned. After changing one
+  in place (``light.location[0] = 2``), assign it (``light.location =
+  light.location``).
+
 .. _environment-lighting:
 
 Environment Lighting (Reflections and Ambient)
