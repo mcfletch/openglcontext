@@ -39,7 +39,7 @@ __all__ = [
     'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'ColorOps', 'CompareFunction',
     'ComputePassEncoder', 'ComputePipelineDescription', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
     'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'GpuTimer', 'IndexFormat', 'LoadOp',
-    'MESH_ROW_WIDTH', 'MeshDraw', 'MeshPlan', 'MeshSet', 'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PrimitiveTopology', 'Program',
+    'MESH_ROW_WIDTH', 'MeshDraw', 'MeshPlan', 'MeshSet', 'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PosedRayGeometry', 'PrimitiveTopology', 'Program',
     'ProgramDescription', 'RayBlock', 'RayColumns', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages', 'SourceProgram',
     'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Swizzle', 'TargetIncomplete', 'Texture', 'TextureBinding',
@@ -1181,6 +1181,27 @@ class RayGeometry:
 
 
 @dataclass(frozen=True, eq=False)
+class PosedRayGeometry(RayGeometry):
+    """Triangles whose positions the device writes: ``indices`` into the positions of three floats that ``vertices`` holds from position ``first``.
+
+    ``vertices`` is a buffer of :meth:`RayScene.posed_buffer`, which a compute pass writes (a skinned figure's pose); ``positions`` are
+    the positions at rest, which say how many there are.  A scene builds the structure of the geometry from what the buffer holds when it is
+    first placed, and :meth:`RayScene.refit` makes it again over what the buffer holds then.
+    """
+
+    vertices: Buffer = field(kw_only=True)
+    first: int = field(default=0, kw_only=True)
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.first < 0:
+            raise ValueError('the first position of a posed geometry is at least 0, not %d' % (self.first,))
+        held = self.vertices.size // 12
+        if self.first + len(self.positions) > held:
+            raise ValueError('a buffer that holds %d positions has none past %d for %d from %d' % (held, held - 1, len(self.positions), self.first))
+
+
+@dataclass(frozen=True, eq=False)
 class RayPlacement:
     """A :class:`RayGeometry` placed in the world by the row-vector 4x4 ``transform``.
 
@@ -1278,6 +1299,19 @@ class RayScene(abc.ABC):
 
         :attr:`version` counts every change of what the scene holds.
         """
+
+    def posed_buffer(self, count: int) -> Buffer:
+        """A storage buffer of ``count`` positions of three floats, which a compute pass writes and :class:`PosedRayGeometry` is built from."""
+        raise DeviceUnavailable('%s builds no posed geometry' % (type(self).__name__,))
+
+    def refit(self, geometries: Sequence[PosedRayGeometry], rebuild: Sequence[PosedRayGeometry] = ()) -> None:
+        """Make the structures of the posed ``geometries`` again over the positions their buffers hold now, keeping each one's tree of triangles,
+        and build those of ``rebuild`` anew; the next :meth:`set` builds the scene over them, whatever it places.
+
+        A geometry the scene has not placed is built by the :meth:`set` that places it.  The work runs ahead of the next frame, after what
+        the device was given before it, so a compute pass submitted before this call has written the positions.
+        """
+        raise DeviceUnavailable('%s builds no posed geometry' % (type(self).__name__,))
 
 
 @dataclass(frozen=True)

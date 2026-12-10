@@ -11,8 +11,8 @@ Each finding carries a `- Resolution:` line whose first word is its status: `ope
 <!-- status-board:start -->
 | status | findings |
 |---|---|
-| open | 50 |
-| in-progress | 6 |
+| open | 49 |
+| in-progress | 7 |
 | fixed | 36 |
 | deferred | 10 |
 | not-reproduced | 1 |
@@ -648,7 +648,7 @@ V-82. Thinned-copy coverage and alpha mips. Quality (bias).
 - Effort: 2 days.
 
 V-83. Skinned figures absent from the ray scene. Quality (known gap).
-- Resolution: open
+- Resolution: in-progress 0af19957, 7728dd31 (branch vk-cpu7); the static store's figures are in the ray scene as casters (a compute pass writes their posed positions, one bottom level each with `ALLOW_UPDATE`, refitted in the frames their palette range is written, one in 120 rebuilt a frame) and draw into no shadow map; reflection, occlusion and bounce-light rays do not meet them yet, and the crowds' instanced columns still cast into maps
 - Evidence: `_rays_meet` returns False for `draw.skin is not None` (`webgpupass.py:949-951`); `_reflected` and the crowd loop skip skinned draws (`:1000, 1009-1010`). `RT-REALTIME-PARITY.md:84` lists it open.
 - Effect: figures cast no traced shadow, are absent from reflections, and occlude nothing for AO and GI, their own surfaces included: flatter and paler than the traced scenery around them (a plausible part of the grey figures, unverified).
 - Fix: a compute pass writing posed positions; one bottom level per figure built with `ALLOW_UPDATE`, refitted on pose change and rebuilt every N refits; hit records pointing at the posed buffer; LOD of the refit rate by distance. Interim: capsule proxies per bone.

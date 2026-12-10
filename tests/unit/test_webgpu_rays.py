@@ -808,3 +808,55 @@ def test_the_vertices_a_ray_hit_reads_are_made_ready_once_a_frame_wants_records(
     assert webgpuprepare.hit_rows_wanted is False
     alone.update([], [(Mesh(), place(1), material())])
     assert webgpuprepare.hit_rows_wanted is True
+
+
+def posed_of(rays, mesh):
+    """A posed geometry of ``mesh``'s triangles in a buffer of the scene, its positions those at rest."""
+    from OpenGLContext.render.device import PosedRayGeometry
+    geometry = rays.geometry(mesh)
+    buffer = rays.scene.posed_buffer(len(geometry.positions))
+    buffer.write(geometry.positions.tobytes())
+    return PosedRayGeometry(geometry.positions, geometry.indices, vertices=buffer)
+
+
+def test_a_posed_figure_is_placed_as_a_caster_of_its_posed_geometry_that_reflections_do_not_show(rays, monkeypatch):
+    monkeypatch.setattr(rays.scene, 'build_seconds', 1e9)
+    mesh, figure, shown = Mesh(), Mesh(), material()
+    posed = posed_of(rays, figure)
+    entries = [(mesh, True, None, shown), (figure, True, None, shown, posed)]
+    rays.update([], [], moving=moved_of(1, entries, [1.0, 2.0]))
+    found = instances(rays)
+    assert len(found) == 2
+    masks = (found['index_mask'] >> 24).tolist()
+    assert masks[1] == webgpurays.CASTS | webgpurays.THINNED_CASTS
+    assert masks[0] & webgpurays.SEEN
+    assert posed in rays.scene._below and rays.geometry(figure) not in rays.scene._below, 'the posed triangles are placed in place of those at rest'
+
+
+def test_a_frame_that_refits_posed_figures_builds_the_scene_again_where_nothing_moved(rays, monkeypatch):
+    monkeypatch.setattr(rays.scene, 'build_seconds', 1e9)
+    figure = Mesh()
+    posed = posed_of(rays, figure)
+    entries = [(figure, True, None, None, posed)]
+    rays.update([], None, moving=moved_of(1, entries, [1.0]))
+    version = rays.version
+    rays.update([], None, moving=moved_of(1, entries, [1.0]))
+    assert rays.version == version, 'nothing refitted, nothing built'
+    refits = []
+    real = rays.scene.refit
+    monkeypatch.setattr(rays.scene, 'refit', lambda *given: refits.append(given) or real(*given))
+    rays.update([], None, moving=moved_of(1, entries, [1.0]), refit=([posed], []))
+    assert refits == [([posed], [])]
+    assert rays.version == version + 1
+
+
+def test_a_masked_posed_figure_is_tested_by_the_record_of_its_mesh_and_has_no_thinned_copy(thinning, device):
+    thinning.scene.build_seconds = 1e9
+    figure = Mesh()
+    posed = posed_of(thinning, figure)
+    cutout = masked(0.5, textures=(texture(device),) + (None,) * 5)
+    thinning.update([], None, moving=moved_of(1, [(figure, True, cutout, None, posed)], [0.0]))
+    found = instances(thinning)
+    assert len(found) == 1, 'no thinned copy'
+    assert (int(found['index_mask'][0]) >> 24) & webgpurays.TESTED
+    assert thinning._held.holds((figure, *cutout))

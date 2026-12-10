@@ -197,6 +197,11 @@ Choosing the renderer
      - ``4``
      - The default of the definition's ``rayTracedMaskLights``: the lights with a ray of their own whose shadows the shadow pass traces ahead of
        the colour passes; the lit surface traces the others. See :ref:`vulkan-ray-shadows`.
+   * - ``OPENGLCONTEXT_RAY_FIGURES``
+     - ``1`` or ``0``
+     - ``1``
+     - The default of the definition's ``rayTracedFigures``: a traced frame poses the skinned figures the static store holds in the ray
+       scene, and no shadow map draws them. See :ref:`vulkan-ray-figures`.
    * - ``OPENGLCONTEXT_RAY_WATER``
      - ``1`` or ``0``
      - ``0``

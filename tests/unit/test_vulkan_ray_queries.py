@@ -11,7 +11,7 @@ from OpenGLContext.backends.vulkan.acceleration import instance_records  # noqa:
 from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.render.device import (  # noqa: E402 after the skip
-    AccelerationBinding, BindingKind, BindingLayout, BufferUsage, DeviceUnavailable, PipelineDescription,
+    AccelerationBinding, BindingKind, BindingLayout, BufferUsage, DeviceUnavailable, PipelineDescription, PosedRayGeometry,
     RayBlock, RayColumns, RayGeometry, RayPlacement, ShaderStages, SourceProgram, TextureFormat, TextureUsage, VertexAttribute,
     VertexFormat, VertexLayout,
 )
@@ -221,6 +221,69 @@ def test_a_scene_set_from_columns_is_the_scene_set_from_the_placements_they_stan
     a, b = (np.frombuffer(each._signature, acceleration.INSTANCE) for each in (one, other))
     assert np.array_equal(a['transform'], b['transform']) and np.array_equal(a['index_mask'], b['index_mask'])
     assert np.array_equal(a['binding_flags'], b['binding_flags'])
+
+
+def posed(scene, count=8, first=4):
+    """A square whose positions a buffer of the scene holds from position ``first``, and the buffer."""
+    buffer = scene.posed_buffer(count)
+    return PosedRayGeometry(SQUARE.positions, SQUARE.indices, vertices=buffer, first=first), buffer
+
+
+def pose(geometry, x, y):
+    """Write the positions of the posed square ``geometry`` moved to (x, y), as a compute pass would."""
+    geometry.vertices.write((SQUARE.positions + np.float32((x, y, 0))).astype(np.float32).tobytes(), geometry.first * 12)
+
+
+def test_posed_geometry_is_met_where_its_buffer_puts_it_and_follows_the_buffer_when_refitted(device):
+    scene = device.create_ray_scene()
+    square, _buffer = posed(scene)
+    pose(square, -0.5, 0.5)
+    assert scene.set([RayPlacement(square, np.eye(4), data=5)])
+    assert tuple(looked(device, scene)[1, 1]) == (255, 5, 0, 255)
+    pose(square, 0.5, -0.5)
+    scene.refit([square])
+    version = scene.version
+    assert not scene.set([RayPlacement(square, np.eye(4), data=5)]), 'a refit is built in place'
+    assert scene.version == version + 1, 'the same placements over a refitted geometry are built again'
+    picture = looked(device, scene)
+    assert (tuple(picture[1, 1]), tuple(picture[6, 6])) == ((0, 0, 0, 255), (255, 5, 0, 255))
+    pose(square, -0.5, -0.5)
+    scene.refit([], rebuild=[square])
+    scene.set([RayPlacement(square, moved(1.0, 0.0), data=6)])
+    assert tuple(looked(device, scene)[6, 6]) == (255, 6, 0, 255), 'a rebuilt geometry is placed by its instance as any other'
+
+
+def test_two_posed_geometries_share_a_buffer_and_are_refitted_together(device):
+    scene = device.create_ray_scene()
+    buffer = scene.posed_buffer(8)
+    one = PosedRayGeometry(SQUARE.positions, SQUARE.indices, vertices=buffer, first=0)
+    other = PosedRayGeometry(SQUARE.positions, SQUARE.indices, vertices=buffer, first=4)
+    pose(one, -0.5, 0.5)
+    pose(other, 0.5, 0.5)
+    scene.set([RayPlacement(one, np.eye(4), data=1), RayPlacement(other, np.eye(4), data=2)])
+    pose(one, -0.5, -0.5)
+    pose(other, 0.5, -0.5)
+    scene.refit([one, other])
+    scene.set([RayPlacement(one, np.eye(4), data=1), RayPlacement(other, np.eye(4), data=2)])
+    picture = looked(device, scene)
+    assert (tuple(picture[6, 1]), tuple(picture[6, 6]), tuple(picture[1, 1])) == ((255, 1, 0, 255), (255, 2, 0, 255), (0, 0, 0, 255))
+
+
+def test_a_posed_geometry_the_scene_has_not_placed_is_built_by_the_set_that_places_it(device):
+    scene = device.create_ray_scene()
+    square, _buffer = posed(scene)
+    scene.refit([square])
+    pose(square, 0.5, 0.5)
+    scene.set([RayPlacement(square, np.eye(4), data=3)])
+    assert tuple(looked(device, scene)[1, 6]) == (255, 3, 0, 255)
+
+
+def test_a_posed_geometry_names_positions_its_buffer_holds(device):
+    buffer = device.create_ray_scene().posed_buffer(5)
+    with pytest.raises(ValueError, match='holds 5 positions'):
+        PosedRayGeometry(SQUARE.positions, SQUARE.indices, vertices=buffer, first=2)
+    with pytest.raises(ValueError, match='first position'):
+        PosedRayGeometry(SQUARE.positions, SQUARE.indices, vertices=buffer, first=-1)
 
 
 def test_columns_that_are_not_placed_yet_hold_every_placement_at_the_origin():
