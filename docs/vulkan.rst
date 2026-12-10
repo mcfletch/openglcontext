@@ -186,8 +186,12 @@ animation (:ref:`characters-population`) poses less often, or leaves still, is r
 than 120 frames from the pose it was built over. A figure is a caster: shadow rays meet it, and reflection, occlusion and bounce-light rays do not. An
 alpha-masked figure is tested as any masked caster is (:ref:`vulkan-foliage-rays`), from the coordinates of its triangles at rest.
 
-The figures the store does not hold (those of the crowds' instanced columns, and a figure drawn alone before it is held) cast into the maps as before.
+The figures the store does not hold (those of the crowds' instanced columns, and a figure drawn alone before it is held) cast into the maps.
 A device that fails to pose the figures logs it once and draws them into the maps from the next frame on.
+
+On a Radeon 8060S, the 121 figures of ``oglc-showcase``'s hero path (220,000 triangles, 138,000 positions) cost 0.02 ms of GPU time to pose, 0.85 ms to
+refit all of them and 2.3 ms to build all of them anew; in the walk about 37 are refitted and 2 built in a frame, for about 0.3 ms. The frame
+then plans and draws no map for them, which saves 3 to 4 ms of CPU a frame at 4K drawn from 1080p.
 
 .. _vulkan-foliage-rays:
 
