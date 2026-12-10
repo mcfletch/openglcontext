@@ -308,7 +308,7 @@ Building a structure is a command recorded with the device's uploads. It runs ah
    :caption: OpenGLContext/backends/vulkan/acceleration.py, VulkanRayScene._place
 
 ``_place`` finds each placement's bottom level in the dictionary or builds it. Two limits apply to a call. ``build_seconds`` (3 ms for the frame's scene) stops it making more
-structures once that much time has passed, after it has made at least one. A placement whose structure was not made is left out and counted in ``pending``. The next ``set`` makes it,
+structures once that much time has passed since it made its first, which it makes whatever the time. A placement whose structure was not made is left out and counted in ``pending``. The next ``set`` makes it,
 so a world that arrives builds over several frames instead of stalling the one it arrives in.
 
 .. literalinclude:: ../../OpenGLContext/backends/vulkan/acceleration.py
@@ -693,8 +693,11 @@ Building the scene over frames
 
 A world that arrives in pieces cannot build its whole ray scene in one frame. Three limits spread the work:
 
-* ``webgpurays.BUILD_SECONDS`` = 3 ms. A ``set`` makes the bottom level structures of the geometry that has none for at least one geometry and then for as long as the call has spent under 3 ms.
+* ``webgpurays.BUILD_SECONDS`` = 3 ms. A ``set`` makes the bottom level structures of the geometry that has none for at least one geometry and then for as long as 3 ms have not passed since it made the first.
   The placements left out are ``scene.pending``, and a ray misses them until a later frame builds them.
+  While the pass is loading (``WebGPUPass._loading``, the frames before it has drawn what it was first given), and until every structure has been made once (``FrameRays.drained``), the
+  slice is ``LOADING_BUILD_SECONDS`` = 250 ms. Geometry that arrives after that, as a world streams in, is built in 3 ms slices. The context reports pending structures with the shapes still
+  preparing (``shapesPreparing``), so a settled capture draws on until they are built.
 * ``NEW_VERTICES`` = 120,000. A frame writes the hit vertices of at least one new mesh and of as many more as keep the sum under that. ``waiting`` counts the meshes it left for the frames after it.
 * The shapes' own draws are made at a pace too: the first, then up to 16 more while the frame has spent under 16 ms and as many as fit in 4 ms (:ref:`vulkan-build-pace`).
 
