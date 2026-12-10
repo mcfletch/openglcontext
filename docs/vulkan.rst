@@ -182,8 +182,8 @@ With ``rayTracedFigures`` on (the default; ``OPENGLCONTEXT_RAY_FIGURES=0`` turns
 pass (``shaders/slang/ray_pose.slang``, ``passes/webgpurayfigures.py``) writes in each frame from the figure's vertices at rest, its joints and weights and the
 joint palette, as the skinned vertex stage poses them. The ray scene builds a structure of each range once, in the figure's own space, and refits it over the
 new positions in a frame in which the figure's range of the palette was written (``SkinPalette.written_at``), so a figure that the level of detail of its
-animation (:ref:`characters-population`) poses less often, or leaves still, is refitted as often as it is posed. Its place is its instance's transform. One structure in 120 is built anew in each frame, in turn, so no tree is refitted for longer
-than 120 frames from the pose it was built over. A figure is a caster: shadow rays meet it, and reflection, occlusion and bounce-light rays do not. An
+animation (:ref:`characters-population`) poses less often, or leaves still, is refitted as often as it is posed. Its place is its instance's transform. Each frame takes one structure in 120 in turn and builds it anew where its figure was posed since it was built, so no tree is refitted
+for longer than 120 frames from the pose it was built over, and a scene whose figures stand still builds nothing. A figure is a caster: shadow rays meet it, and reflection, occlusion and bounce-light rays do not. An
 alpha-masked figure is tested as any masked caster is (:ref:`vulkan-foliage-rays`), from the coordinates of its triangles at rest.
 
 The figures the store does not hold (those of the crowds' instanced columns, and a figure drawn alone before it is held) cast into the maps.
