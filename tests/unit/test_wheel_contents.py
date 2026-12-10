@@ -70,18 +70,18 @@ def test_the_render_and_backend_packages_are_found_by_the_build(package):
 def test_every_directory_of_python_modules_is_a_package_or_named_here():
     """A directory with no ``__init__.py`` is left out of the wheel, modules and all."""
     missing = sorted(
-        str(directory.relative_to(ROOT))
+        directory.relative_to(ROOT).as_posix()
         for directory in PACKAGE.rglob('*')
         if directory.is_dir() and '__pycache__' not in directory.parts
         and any(directory.glob('*.py')) and not (directory / '__init__.py').exists()
-        and str(directory.relative_to(ROOT)) not in NOT_PACKAGES)
+        and directory.relative_to(ROOT).as_posix() not in NOT_PACKAGES)
     assert not missing, missing
 
 
 def test_the_wgsl_shaders_are_all_in_directories_the_patterns_name():
     """A ``.wgsl`` file anywhere else would be matched by no ``shaders/*.wgsl`` or ``shaders/compiled/*`` pattern."""
     elsewhere = sorted(
-        str(path.relative_to(PACKAGE)) for path in PACKAGE.rglob('*.wgsl')
+        path.relative_to(PACKAGE).as_posix() for path in PACKAGE.rglob('*.wgsl')
         if path.parent not in (PACKAGE / 'shaders', PACKAGE / 'shaders' / 'compiled'))
     assert not elsewhere, elsewhere
 
@@ -95,6 +95,6 @@ def test_a_built_wheel_carries_the_backends_and_the_wgsl_shaders(tmp_path):
     for package in RENDER_PACKAGES:
         directory = PACKAGE.parent / package.replace('.', '/')
         wanted.update(
-            str(path.relative_to(PACKAGE.parent)) for path in directory.glob('*.py'))
+            path.relative_to(PACKAGE.parent).as_posix() for path in directory.glob('*.py'))
     assert any(name.endswith('.wgsl') for name in wanted)
     assert not wanted - names, sorted(wanted - names)
