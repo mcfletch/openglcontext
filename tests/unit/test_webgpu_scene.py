@@ -371,11 +371,52 @@ class TestMaterialMaps:
         from OpenGLContext.scenegraph import texturemapping
 
         block = scene.mapping_bytes(texturemapping.IDENTITY)
-        assert len(block) == scene.MAPPING_BYTES == 336 + 496
+        assert len(block) == scene.MAPPING_BYTES == 336 + 496 + 32
         assert np.frombuffer(block[:4], np.uint32)[0] == 0
         rows = np.frombuffer(block[16:144], np.float32).reshape(8, 4)
         assert rows[0].tolist() == [1.0, 0.0, 0.0, 0.0]
         assert rows[1].tolist() == [0.0, 1.0, 0.0, 0.0]
+
+    def test_the_mapping_block_ends_in_the_point_size_which_a_draw_of_points_sets(self):
+        from OpenGLContext.scenegraph import drawproperties, texturemapping
+
+        block = scene.mapping_bytes(texturemapping.IDENTITY)
+        assert block[-32:] == bytes(32)
+        sized = scene.with_point_size(block, drawproperties.PointSize(8.0, 2.0, 12.0, (0.0, 1.0, 0.0)))
+        assert len(sized) == len(block) and sized[:-32] == block[:-32]
+        assert np.frombuffer(sized[-32:], np.float32).tolist() == [8.0, 2.0, 12.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+
+    @pytest.mark.parametrize('mode, kind, drawn', [
+        ('POINTS', 'point', [0, 1, 2]), ('LINES', 'line', [0, 1]), ('LINE_STRIP', 'line', [0, 1, 1, 2]),
+        ('LINE_LOOP', 'line', [0, 1, 1, 2, 2, 0])])
+    def test_the_lines_or_points_of_a_mesh_are_a_vertex_for_each_end_drawn_with_all_its_attributes(self, mode, kind, drawn):
+        from OpenGLContext.scenegraph import pbrmesh
+
+        positions = np.array([(0, 0, 0), (1, 0, 0), (1, 1, 0)], np.float32)
+        uv = np.array([(0, 0), (0.5, 0), (1, 1)], np.float32)
+        colours = np.array([(1, 0, 0), (0, 1, 0), (0, 0, 1)], np.float32)
+        mesh = pbrmesh.PBRMesh(positions=positions, texcoords=uv, texcoords1=uv[::-1], colors=colours, draw_mode=getattr(pbrmesh, mode))
+        found, arrays = scene.mesh_stream_arrays(mesh)
+        assert found == kind
+        assert arrays.indices.tolist() == list(range(len(drawn)))
+        np.testing.assert_array_equal(arrays.attributes['POSITION'], positions[drawn])
+        np.testing.assert_array_equal(arrays.attributes['NORMAL'], [(0, 0, 1)] * len(drawn))
+        np.testing.assert_array_equal(arrays.attributes['TEXCOORD_0'], uv[drawn])
+        np.testing.assert_array_equal(arrays.attributes['TEXCOORD_1'], uv[::-1][drawn])
+        np.testing.assert_array_equal(arrays.attributes['COLOR_0'][:, :3], colours[drawn])
+        assert 'TANGENT' not in arrays.attributes
+
+    def test_a_mesh_of_points_with_normals_for_some_of_them_faces_every_point_to_z(self):
+        from OpenGLContext.scenegraph import pbrmesh
+
+        mesh = pbrmesh.PBRMesh(positions=np.zeros((2, 3), np.float32), normals=np.array([(1, 0, 0)], np.float32), draw_mode=pbrmesh.POINTS)
+        _kind, arrays = scene.mesh_stream_arrays(mesh)
+        np.testing.assert_array_equal(arrays.attributes['NORMAL'], [(0, 0, 1)] * 2)
+
+    def test_a_mesh_of_triangles_has_no_lines_or_points(self):
+        from OpenGLContext.scenegraph import pbrmesh
+
+        assert scene.mesh_stream_arrays(pbrmesh.PBRMesh(positions=np.zeros((3, 3), np.float32))) is None
 
     def test_the_mapping_block_ends_in_the_glass_which_is_none_by_default(self):
         from OpenGLContext.scenegraph import texturemapping

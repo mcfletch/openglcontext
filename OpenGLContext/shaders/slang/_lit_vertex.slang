@@ -80,6 +80,21 @@ float2 octahedral_uv(float3 direction, bool hemi) {
     return clamp(uv * 0.5 + 0.5, float2(0.0), float2(1.0));
 }
 
+static const float2 QUAD_CORNERS[6] = {
+    float2(-0.5, -0.5), float2(0.5, -0.5), float2(0.5, 0.5),
+    float2(-0.5, -0.5), float2(0.5, 0.5), float2(-0.5, 0.5)};
+
+// The clip position of a corner of the square a point is drawn as, about the point at `clip`, `distance_to` from the eye: the size is
+// _pointsize_inc.glsl's (`sizes` the scale, minimum and maximum in pixels), on the target of `frame.extras.yz` pixels.
+float4 square_corner(uint corner, float4 clip, float distance_to, float3 sizes, float3 attenuation) {
+    float divisor = attenuation.x + attenuation.y * distance_to + attenuation.z * distance_to * distance_to;
+    float size = sizes.z;
+    if (divisor > 0.0) size = sizes.x / divisor;
+    size = clamp(size, sizes.y, sizes.z);
+    float2 offset = QUAD_CORNERS[corner] * size * 2.0 / frame.extras.yz;
+    return float4(clip.xy + offset * clip.w, clip.z, clip.w);
+}
+
 VertexOutput place(MappedInput input_vertex, Object surface, uint instance) {
     MappedInput input = input_vertex;
     VertexOutput result = {};
@@ -161,6 +176,24 @@ VertexOutput vertex_main(VertexInput input) {
 [shader("vertex")]
 VertexOutput vertex_mapped(MappedInput input) {
     return place(input, object, 0u);
+}
+
+// A point of a PBRMesh: a square of the point's size about the vertex, every corner carrying the vertex's own eye position, normal and
+// coordinates.  The vertex buffers step once an instance, which is a point.
+VertexOutput squared(VertexOutput centre, uint corner) {
+    VertexOutput result = centre;
+    result.clip = square_corner(corner, centre.clip, length(centre.eye), mapping.point_size.xyz, mapping.point_attenuation.xyz);
+    return result;
+}
+
+[shader("vertex")]
+VertexOutput vertex_sprite(VertexInput input, uint corner : SV_VulkanVertexID) {
+    return squared(place(plain_input(input), object, 0u), corner);
+}
+
+[shader("vertex")]
+VertexOutput vertex_sprite_mapped(MappedInput input, uint corner : SV_VulkanVertexID) {
+    return squared(place(input, object, 0u), corner);
 }
 
 [shader("vertex")]
