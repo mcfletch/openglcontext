@@ -2144,7 +2144,11 @@ class WebGPUPass:
         return True
 
     def ask_for_convergence(self, context: Any) -> None:
-        """Tell the context how many more frames a still camera wants for the history to converge, and ask for the next one if any."""
+        """Tell the context how many more frames a still camera wants for the history to converge, and how many shapes and ray structures are still to be made; ask for the next frame if either is more than 0."""
+        pending = 0 if self._scene_rays is None else self._scene_rays.scene.pending
+        preparing = getattr(context, 'notePreparing', None)
+        if preparing is not None:
+            preparing(self._unbuilt + self._levels.warming + pending)
         wanted = self._temporal.converging() if self._temporal is not None else 0
         if self._occlusion is not None:
             wanted = max(wanted, self._occlusion.converging)
@@ -2153,7 +2157,7 @@ class WebGPUPass:
         note = getattr(context, 'noteConvergence', None)
         if note is not None:
             note(wanted)
-        if wanted > 0:
+        if wanted > 0 or pending > 0:
             trigger = getattr(context, 'triggerRedraw', None)
             if trigger is not None:
                 trigger(0)
