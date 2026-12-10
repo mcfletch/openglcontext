@@ -241,3 +241,18 @@ def test_a_lamp_that_is_not_lit_has_its_light_off():
     lamp = props.street_lamp(lit=False)
     assert lamp.lights and not any(light.on for light in lamp.lights)
     assert props.street_lamp(lit=True).named['luminaire'].on
+
+
+def test_neon_lettering_reads_the_face_the_engine_finds(monkeypatch):
+    from OpenGLContext.scenegraph import lettering
+    try:
+        face = lettering.find_font()
+    except FileNotFoundError:
+        pytest.skip('no TrueType face installed')
+    asked = []
+    monkeypatch.setattr(lettering, 'find_font', lambda *a: asked.append(a) or face)
+    signs._font.cache_clear()
+    try:
+        assert signs._font().reader.file.name == str(face) and asked
+    finally:
+        signs._font.cache_clear()
