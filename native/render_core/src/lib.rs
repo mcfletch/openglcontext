@@ -26,7 +26,6 @@ fn version() -> &'static str {
 }
 
 /// What one run of a view collects.
-#[derive(Default)]
 struct Run {
     members: Vec<u32>,
     blocks: Vec<u8>,
@@ -86,14 +85,26 @@ fn outside(world: &[f64], sphere: &[f64], planes: &[f64]) -> bool {
     planes.chunks_exact(4).any(|plane| !(plane[0] * centre[0] + plane[1] * centre[1] + plane[2] * centre[2] + plane[3] >= -reach))
 }
 
-/// The order of distances along the view's axis, nearest first, with a distance that is not a number after every other.
-fn nearer(a: f64, b: f64) -> std::cmp::Ordering {
-    match (a.is_nan(), b.is_nan()) {
-        (true, true) => std::cmp::Ordering::Equal,
-        (true, false) => std::cmp::Ordering::Greater,
-        (false, true) => std::cmp::Ordering::Less,
-        (false, false) => a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal),
+/// A number that orders as distances along the view's axis do, nearest first: equal for equal distances (the two zeroes
+/// among them), and greatest, and equal, for a distance that is not a number.
+fn distance_key(distance: f64) -> u64 {
+    if distance.is_nan() {
+        return u64::MAX;
     }
+    // Adding zero makes a negative zero positive.  A float's bits order as its value does once a negative number's are all
+    // turned over and a positive number's sign bit is set.
+    let bits = (distance + 0.0).to_bits();
+    if bits >> 63 == 1 {
+        !bits
+    } else {
+        bits | (1 << 63)
+    }
+}
+
+/// The bytes of floats, in the machine's order.
+fn bytes_of(values: &[f32]) -> &[u8] {
+    // SAFETY: every byte of an f32 is initialised, u8 needs no alignment, and the slice borrows `values`.
+    unsafe { std::slice::from_raw_parts(values.as_ptr().cast::<u8>(), std::mem::size_of_val(values)) }
 }
 
 /// The columns of `view_runs` have a row for each of `count` shapes, and a slot is one of them.
@@ -169,33 +180,59 @@ fn view_runs<'py>(
     if shape[1] != 4 || shape[2] != 4 {
         return Err(PyValueError::new_err("each world is a 4 by 4 matrix"));
     }
+    if slots.len() > u32::MAX as usize || shape[0] > u32::MAX as usize {
+        return Err(PyValueError::new_err("a view holds fewer than 2^32 shapes"));
+    }
     check_columns(
         shape[0], tails_all.len() / tail.max(1), ranges.len(), group.len(), turned.len(), spheres.len(), view.len(), planes.len(), slots)?;
     let made: BTreeMap<i64, Run> = py.allow_threads(|| {
-        let mut runs: BTreeMap<i64, Run> = BTreeMap::new();
-        let mut order: Vec<(f64, usize, usize)> = Vec::with_capacity(slots.len());
+        // The shapes in view with their distance as a key that orders as the distances do, and what each run will hold.
+        let mut order: Vec<(u64, u32, u32, i64)> = Vec::with_capacity(slots.len());
+        let mut sizes: BTreeMap<i64, usize> = BTreeMap::new();
+        // Shapes of one run often follow one another, so the count of the last is kept out of the map.
+        let (mut last, mut counted) = (None::<i64>, 0usize);
         for (position, &slot) in slots.iter().enumerate() {
-            let slot = slot as usize;
-            let world = &worlds[slot * 16..slot * 16 + 16];
-            let sphere = &spheres[slot * 4..slot * 4 + 4];
+            let at = slot as usize;
+            let world = &worlds[at * 16..at * 16 + 16];
+            let sphere = &spheres[at * 4..at * 4 + 4];
             if !planes.is_empty() && outside(world, sphere, planes) {
                 continue;
             }
-            order.push((depth(world, sphere, view), position, slot));
+            let kind = 2 * group[at] + i64::from(turned[at] != flipped);
+            if last != Some(kind) {
+                if let Some(held) = last {
+                    *sizes.entry(held).or_default() += counted;
+                }
+                (last, counted) = (Some(kind), 0);
+            }
+            counted += 1;
+            order.push((distance_key(depth(world, sphere, view)), position as u32, slot as u32, kind));
         }
-        order.sort_by(|a, b| nearer(a.0, b.0).then(a.1.cmp(&b.1)));
-        for &(_, position, slot) in &order {
-            let kind = 2 * group[slot] + i64::from(turned[slot] != flipped);
-            let run = runs.entry(kind).or_default();
+        if let Some(held) = last {
+            *sizes.entry(held).or_default() += counted;
+        }
+        // A position is one shape's, so no two keys are equal and the order does not depend on how they are sorted.
+        order.sort_unstable_by_key(|each| (each.0, each.1));
+        let record = (HEAD + tail) * 4;
+        let mut runs: BTreeMap<i64, Run> = sizes
+            .into_iter()
+            .map(|(kind, count)| {
+                (kind, Run { members: Vec::with_capacity(count), blocks: Vec::with_capacity(count * record), parts: Vec::with_capacity(count * 5) })
+            })
+            .collect();
+        for &(_, position, slot, kind) in &order {
+            let slot = slot as usize;
+            // Every kind in the order was counted into the map.
+            let Some(run) = runs.get_mut(&kind) else { continue };
             let moved = model_view(&worlds[slot * 16..slot * 16 + 16], view);
             let mut head = [0.0f32; 16];
             for (to, from) in head.iter_mut().zip(moved.iter()) {
                 *to = *from as f32;
             }
             let normal = normal_matrix(&head);
-            for value in head.iter().chain(normal.iter()).chain(tails_all[slot * tail..(slot + 1) * tail].iter()) {
-                run.blocks.extend_from_slice(&value.to_ne_bytes());
-            }
+            run.blocks.extend_from_slice(bytes_of(&head));
+            run.blocks.extend_from_slice(bytes_of(&normal));
+            run.blocks.extend_from_slice(bytes_of(&tails_all[slot * tail..(slot + 1) * tail]));
             run.parts.extend_from_slice(&[
                 ranges[slot * 3],
                 1,
@@ -203,11 +240,10 @@ fn view_runs<'py>(
                 ranges[slot * 3 + 2],
                 run.members.len() as u32,
             ]);
-            run.members.push(position as u32);
+            run.members.push(position);
         }
         runs
     });
-    let _ = HEAD;
     let mut found = Vec::with_capacity(made.len());
     for (kind, run) in made {
         let count = run.members.len();
