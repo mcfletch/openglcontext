@@ -232,7 +232,8 @@ in every frame. ``WebGPUPass.shadow_passes_drawn`` is the number of depth passes
 A Vulkan frame whose shadows are traced (``rayTracedShadows``, :ref:`vulkan-ray-shadows`) draws maps for the shapes rays do not meet and for no others,
 and keeps them by a narrower key: a point or spot light has maps where one of those shapes is within its range, a map whose frustum holds none is a cleared
 depth that is drawn once, and a map that sees none of the shapes that move is kept while the ones that stand still do not change
-(:ref:`vulkan-traced-maps`).
+(:ref:`vulkan-traced-maps`). The skinned figures the static store holds are in the ray scene in their pose in such a frame, and in no map
+(:ref:`vulkan-ray-figures`).
 
 With :doc:`several views <multiview>` in one window, the slices are fitted to
 the active view's camera, and every view reads the same maps. Where the active

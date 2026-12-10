@@ -122,7 +122,7 @@ further lights, mirror views, generated textures and frames of several views
 trace as each surface is shaded.
 
 What rays do not meet casts into shadow maps, which the surfaces read beside
-their rays, so it casts as it does without the option: skinned meshes, water and
+their rays, so it casts as it does without the option: skinned meshes other than the figures the static store holds (:ref:`vulkan-ray-figures`), water and
 other shapes moved in their vertex stage, lines and points, and terrain,
 the vegetation layers other than instanced tree meshes (:ref:`vegetation-rays`) and the other layer nodes. A scene with none of these draws no maps.
 Layer nodes receive no shadows on this renderer.
@@ -171,6 +171,22 @@ resolve in more texels.
 A frame in which layer nodes (terrain, vegetation) cast keeps every map of every light that casts, as a frame whose shadows are maps does, since a layer node's casters have no
 boxes to test against a light's range. A frame with ``shadows`` off has no maps and no traced shadows. ``shadowCascades`` and ``shadowsSoft`` apply to the maps and so
 to the shapes in them; the rays have neither. A device with no ray queries draws the maps of every caster (:ref:`vulkan-ray-shadows`).
+
+.. _vulkan-ray-figures:
+
+Figures in the ray scene
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+With ``rayTracedFigures`` on (the default; ``OPENGLCONTEXT_RAY_FIGURES=0`` turns it off), a traced frame puts the skinned figures the static store holds
+(:ref:`vulkan-static-store`) in the ray scene in their pose, and no shadow map draws them. Each figure has a range of one buffer of positions, which a compute
+pass (``shaders/slang/ray_pose.slang``, ``passes/webgpurayfigures.py``) writes in each frame from the figure's vertices at rest, its joints and weights and the
+joint palette, as the skinned vertex stage poses them. The ray scene builds a structure of each range once, in the figure's own space, and refits it over the
+new positions in each frame; its place is its instance's transform. One structure in 120 is built anew in each frame, in turn, so no tree is refitted for longer
+than 120 frames from the pose it was built over. A figure is a caster: shadow rays meet it, and reflection, occlusion and bounce-light rays do not. An
+alpha-masked figure is tested as any masked caster is (:ref:`vulkan-foliage-rays`), from the coordinates of its triangles at rest.
+
+The figures the store does not hold (those of the crowds' instanced columns, and a figure drawn alone before it is held) cast into the maps as before.
+A device that fails to pose the figures logs it once and draws them into the maps from the next frame on.
 
 .. _vulkan-foliage-rays:
 
@@ -1248,6 +1264,28 @@ A build runs ahead of the next frame submitted, so ``set`` does not wait for the
 custom index, and ``mask`` (8 bits) says which rays meet the placement: those
 whose own mask shares a bit with it.
 
+A ``PosedRayGeometry`` is triangles whose positions the device writes: its
+``vertices`` is a buffer from ``scene.posed_buffer(count)``, which a compute
+pass writes three floats a position into, and ``first`` is the position its
+triangles' indices count from. Its structure is built so that it can be made
+again over new positions: ``scene.refit(refitted, rebuilt)`` refits the
+structures of the first list (fast, and the tree keeps the shape it was built
+with) and builds those of the second anew, in one command ahead of the next
+frame, and the next ``set`` builds the scene over them. A tree refitted from a
+pose far from the one it was built over is slower to trace, so a caller that
+refits every frame builds each anew now and then.
+
+.. code-block:: python
+
+   from OpenGLContext.render.device import PosedRayGeometry
+
+   buffer = scene.posed_buffer(len(positions))
+   figure = PosedRayGeometry(positions, indices, vertices=buffer)
+   scene.set([RayPlacement(figure, transform)])
+   # ... a compute pass writes the posed positions into buffer ...
+   scene.refit([figure])
+   scene.set([RayPlacement(figure, transform)])
+
 A ``BindingKind.TEXTURE_TABLE`` slot holds an array of 2D textures that a shader
 picks from by any index it computes. The slot's ``count`` is at most
 :py:attr:`Device.texture_table_size`, which is 0 where the device binds none and
@@ -1392,7 +1430,7 @@ holds their textures) are one run, drawn by one indirect multi-draw in each pass
 the palette of the frame before; it is not one of the shapes that moved lately, which come to rest after ``REST_FRAMES``.  Its bounding sphere is
 ``webgpustore.POSED_REACH`` (2) times its mesh's, which holds a pose that reaches past the rest pose.  A frame asks a held figure nothing unless its pose is one the CPU holds and it changed, or the palette's ranges did
 (``WebGPUPass.pose_stored``); a pose a compute pass writes is in the palette already.  It casts into the shadow maps in its pose, from its record's
-first joint and the box of its pose, and it is in no ray scene.  A figure not yet posed, and one that arrives on a frame that holds no new shapes
+first joint and the box of its pose, or, in a traced frame, stands in the ray scene in its pose (:ref:`vulkan-ray-figures`).  A figure not yet posed, and one that arrives on a frame that holds no new shapes
 (``HOLD_EVERY``), is drawn alone until it is held.  ``OPENGLCONTEXT_STORED_FIGURES=0`` draws figures from the crowds' columns instead.
 
 Where the store does not hold them (a device without multi-draws, or a frame with picking, scoped lights or zones), a shape posed by a skeleton is

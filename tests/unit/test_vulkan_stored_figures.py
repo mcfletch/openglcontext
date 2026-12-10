@@ -53,7 +53,7 @@ def test_posed_figures_are_held_by_the_store_and_drawn_in_its_runs():
     assert len(cast) == len(posed) and all(each.stored_caster for each in cast), 'each figure casts in its pose'
 
 
-@pytest.mark.parametrize('definition', [{}, {'rayTracedShadows': True}], ids=['maps', 'traced'])
+@pytest.mark.parametrize('definition', [{}, {'rayTracedShadows': True, 'rayTracedFigures': False}], ids=['maps', 'traced'])
 def test_figures_from_the_store_are_drawn_as_figures_drawn_one_by_one(definition):
     steps = (0.0, 0.0, 0.0, 0.1, 0.1, 0.1)
     stored, _planned, _passed = _drawn(True, steps=steps, **definition)
@@ -62,6 +62,15 @@ def test_figures_from_the_store_are_drawn_as_figures_drawn_one_by_one(definition
     for held, single in zip(stored[3:], alone[3:], strict=True):
         assert np.abs(held - single).max() <= 2
     assert np.abs(stored[3] - stored[5]).max() > 30, 'the figures move'
+
+
+def test_figures_from_the_store_in_the_ray_scene_cast_the_shadows_figures_drawn_one_by_one_cast_into_maps():
+    steps = (0.0, 0.0, 0.0, 0.1, 0.1, 0.1)
+    stored, planned, _passed = _drawn(True, steps=steps, rayTracedShadows=True)
+    alone, _planned, _passed = _drawn(False, steps=steps, rayTracedShadows=True)
+    assert not [each for each in planned.map_casters if each.skin is not None]
+    for held, single in zip(stored[3:], alone[3:], strict=True):
+        assert (np.abs(held - single).max(axis=2) > 40).mean() < 0.003
 
 
 def test_the_motion_of_stored_figures_is_drawn_as_that_of_figures_drawn_one_by_one():

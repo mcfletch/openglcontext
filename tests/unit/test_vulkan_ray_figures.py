@@ -219,3 +219,62 @@ def test_a_device_that_cannot_pose_the_figures_leaves_them_to_the_maps_from_then
     assert rays.failed and 'drawn into maps' in caplog.text
     assert rays.pose([Entry(figure(), 0)], palette) is None
 
+
+# -- in the frames of the pass -------------------------------------------------------------------------------------------------------
+
+def _bars_on_a_floor():
+    """Two skinned bars of their own in two poses, casting onto a floor under a sun whose map is fine enough to draw their shadows' edges."""
+    from OpenGLContext.scenegraph import basenodes
+    from tests.unit import webgpu_scenes as scenes
+
+    bars = []
+    for index, angle in enumerate((0.9, -0.6)):
+        bar = scenes.skinned_bar([np.eye(4), scenes.bend(angle)])
+        bar.castShadow = True
+        bars.append(basenodes.Transform(translation=(-1.5 + 3.0 * index, -0.5, 0.0), scale=(0.5, 0.5, 0.5), children=[bar]))
+    light = basenodes.DirectionalLight(direction=(0.4, -1, 0.2), intensity=1.5, shadowMapResolution=2048)
+    return scenes.shadow_ground(*bars, light=light), bars
+
+
+def _bar_shadows(traced_figures, bend_to=None, frames=4):
+    """The pictures of the bars' shadows with figures in the ray scene or in maps, the second after the left bar is bent to ``bend_to``; the pass."""
+    from OpenGLContext import renderoptions
+    from OpenGLContext.passes.renderpass import webgpu_pass
+    from OpenGLContext.testing.glcontext import vulkan_unavailable
+    from OpenGLContext.testing.scenes import drawn_image, scene_context
+    from tests.unit import webgpu_scenes as scenes
+
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    renderoptions.set_env('OPENGLCONTEXT_STORED_FIGURES', '1')
+    children, bars = _bars_on_a_floor()
+    pictures = []
+    with scene_context(children, size=(160, 120), api='vulkan', software=True, ibl='off', temporalAA='off', rayTracedShadows=True,
+                       rayTracedFigures=traced_figures) as context:
+        if not context.windowsystem.device.ray_queries:
+            pytest.skip('no ray queries')
+        for _ in range(frames):
+            picture = drawn_image(context)
+        pictures.append(picture.astype(int))
+        if bend_to is not None:
+            bars[0].children[0].geometry.set_skin_matrices([np.eye(4), scenes.bend(bend_to)])
+            for _ in range(frames):
+                picture = drawn_image(context)
+            pictures.append(picture.astype(int))
+        passed = webgpu_pass(context)
+        planned = passed.prepare(context)
+        assert not context.windowsystem.device.messages
+        return pictures, planned, passed
+
+
+def test_figures_in_the_ray_scene_are_in_no_shadow_map_and_cast_where_their_pose_puts_them():
+    traced, planned, passed = _bar_shadows(True, bend_to=-1.2)
+    assert len(passed._store.posed_entries()) == 2
+    assert not [each for each in planned.map_casters if each.skin is not None], 'the figures are traced, not drawn into maps'
+    assert passed._figure_rays is not None and not passed._figure_rays.failed
+    mapped, planned, _passed = _bar_shadows(False, bend_to=-1.2)
+    assert len([each for each in planned.map_casters if each.skin is not None]) == 2
+    for ray, cast in zip(traced, mapped, strict=True):
+        assert (np.abs(ray - cast).max(axis=2) > 40).mean() < 0.003, 'a figure cast at rest is about 0.008 apart'
+    assert (np.abs(traced[0] - traced[1]).max(axis=2) > 40).mean() > 0.01, 'the bar and its shadow moved'

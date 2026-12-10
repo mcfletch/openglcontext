@@ -294,6 +294,11 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_RAY_MASK_LIGHTS
     rayTracedMaskLights = field.newField( "rayTracedMaskLights", "SFInt32", 1,
                                           lambda: int(renderoptions.env_number('OPENGLCONTEXT_RAY_MASK_LIGHTS', 4)))
+    #: Where shadows are traced (rayTracedShadows), put the skinned figures the static store holds in the ray scene, posed each frame by a
+    #: compute pass, so that rays meet them as they stand and no shadow map draws them. See docs/vulkan.rst#vulkan-ray-figures
+    #: env: OPENGLCONTEXT_RAY_FIGURES
+    rayTracedFigures = field.newField( "rayTracedFigures", "SFBool", 1,
+                                       lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_FIGURES', True))
     #: Trace ambient occlusion by ray query, in the raster pass, on a device
     #: with ray queries (api='vulkan'): what is out of view occludes as what is
     #: on screen does, out to ambientOcclusionRadius. Elsewhere ambientOcclusion
