@@ -5,10 +5,11 @@ The glTF conformance suite (``tests/unit/test_gltf_conformance.py``) and
 baseline blessed for it. Both ask this module how much of a view's frame may
 differ and whether the view is waived, so one view has one standing under both.
 
-The baselines were blessed on desktop GL and checked against Khronos' own
-pictures of each sample. A view drawn on another graphics API is held to the same
-baselines: what it shows must be what they show, and how it is shaded may differ
-where an entry below says so.
+Desktop GL's baselines were checked against Khronos' own pictures of each
+sample. Vulkan draws each view with passes and shaders of its own and is compared
+with baselines blessed on Vulkan (``gltf_baseline/vulkan``), which were reviewed
+beside desktop GL's before they were blessed; ``oglc-gltf-regression --api
+vulkan`` shows desktop GL's beside every render it draws.
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from typing import Optional
 
 from OpenGLContext.testing import renderregression
 
-__all__ = ['WAIVERS', 'TOLERANCES', 'VULKAN_TOLERANCES', 'waiver', 'tolerance_for']
+__all__ = ['WAIVERS', 'TOLERANCES', 'VULKAN_TOLERANCES', 'VULKAN_WAIVERS', 'waiver', 'tolerance_for']
 
 #: Scenes whose glTF features OpenGLContext does not yet support. They render but
 #: not to reference parity, so they are not gated: their comparison is reported
@@ -29,6 +30,17 @@ WAIVERS: dict[str, str] = {
     'USDShaderBallForGltf':
         'nested-shell (multi-layer) transmission is not implemented; the outer '
         'shell does not refract through the inner layers as the reference does.',
+}
+
+#: Scenes Vulkan draws short of the glTF feature they show, waived on Vulkan as ``WAIVERS`` are on every API, and left
+#: without a Vulkan baseline: the report shows each beside desktop GL's baseline. Keyed by scene name, valued by the reason.
+VULKAN_WAIVERS: dict[str, str] = {
+    'MeshPrimitiveModes':
+        'the mesh of POINTS draws no points on Vulkan; the lines and triangles are drawn.',
+    'PrimitiveModeNormalsTest':
+        'points and lines with normals are lit on Vulkan by the frame\'s lights and the analytic sky and not by the '
+        'environment probe, so their lower halves are dark, and a point or line stream reads no material map, so the '
+        'PBR material rows are grey where Khronos\' picture has the textured colour.',
 }
 
 #: Scenes whose frame legitimately differs between desktop GL drivers by more than the
@@ -59,35 +71,19 @@ TOLERANCES: dict[str, tuple[float, str]] = {
     ),
 }
 
-#: What a view drawn on Vulkan is held to, in place of ``TOLERANCES``, which are differences between desktop GL drivers that a Vulkan
-#: frame does not have: what is shown is the baseline's, and how it is shaded is not. Keyed by scene name, or by a view's slug
-#: (``Parthenon__cam06``) for one camera of a scene. Each figure is the difference measured on a Radeon 8060S, to the next half
-#: percent; a view that differs by more has changed.
-VULKAN_TOLERANCES: dict[str, tuple[float, str]] = {
-    'PrimitiveModeNormalsTest': (
-        6.5,
-        'the points and lines of a mesh with normals are lit on Vulkan by the frame\'s lights and the analytic sky, where desktop GL lights them '
-        'with the environment probe, and those of a mesh with none are in their vertex colours; the discs and strokes are where the baseline has them.'
-    ),
-    'GlassBrokenWindow': (
-        4.0,
-        'the roughness-blurred transmission through the cracked pane is filtered by a different chain than the baseline\'s mip chain; every pixel '
-        'that differs is inside the pane, where Vulkan is darker by about 25 of 255.'
-    ),
-    'Parthenon__cam05': (
-        3.5,
-        'the floor of the naos reflects the sky through the door blue where the baseline\'s reflection is grey; the rest of the room is dark in both.'
-    ),
-    'Parthenon__cam06': (
-        4.5,
-        'the floor and the sky seen through the door are bluer than the baseline\'s, and the room is dark in both.'
-    ),
-}
+#: What a view drawn on Vulkan is held to against its Vulkan baseline, in place of ``TOLERANCES``, which are differences between
+#: desktop GL drivers. Keyed by scene name, or by a view's slug (``Parthenon__cam06``) for one camera of a scene, valued by
+#: (percent, reason): a difference between Vulkan devices, measured, that is more than the general tolerance. Empty: a Vulkan
+#: view drawn twice on a Radeon 8060S differs from itself by no more than the general tolerance allows.
+VULKAN_TOLERANCES: dict[str, tuple[float, str]] = {}
 
 
-def waiver(scene: str) -> Optional[str]:
-    """The reason `scene` is waived, or None where it is gated"""
-    return WAIVERS.get(scene)
+def waiver(scene: str, api: Optional[str] = None) -> Optional[str]:
+    """The reason `scene` is waived when drawn with `api` (None for desktop GL), or None where it is gated"""
+    found = WAIVERS.get(scene)
+    if found is None and api == 'vulkan':
+        found = VULKAN_WAIVERS.get(scene)
+    return found
 
 
 def tolerance_for(scene: str, api: Optional[str] = None, view: Optional[str] = None,
@@ -96,8 +92,8 @@ def tolerance_for(scene: str, api: Optional[str] = None, view: Optional[str] = N
 
     `scene` is the roster scene's name and `view` the slug of one of its cameras, which an entry
     may be keyed by instead of the scene. `api` is None for the viewer's own, desktop GL, which
-    ``TOLERANCES`` hold to; ``VULKAN_TOLERANCES`` are all that Vulkan is given. `default`
-    is what a view with no entry of its own is held to.
+    ``TOLERANCES`` hold to its baselines; ``VULKAN_TOLERANCES`` are all that Vulkan is given
+    against its own. `default` is what a view with no entry of its own is held to.
     """
     if api == 'vulkan':
         for key in (view, scene):

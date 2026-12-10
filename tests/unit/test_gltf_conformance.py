@@ -20,6 +20,9 @@ Two levels:
 * :func:`test_view_matches_baseline` -- the actual regression gate (``slow`` +
   ``visual``): render the view and fail if it diverges from its baseline beyond
   tolerance. Skips cleanly when there is no display or the model can't be fetched.
+* :func:`test_view_matches_baseline_on_vulkan` -- the same gate for the view drawn
+  on Vulkan, against the Vulkan baseline in the ``vulkan`` folder beside desktop
+  GL's (``oglc-gltf-regression --api vulkan --bless``).
 
 ``gltfconformance.WAIVERS`` lists scenes whose glTF features are not yet implemented; they are
 ``xfail`` rather than gated. To (re)establish baselines after reviewing renders
@@ -76,17 +79,18 @@ _VIEWS = [(spec, camera)
 _IDS = [spec.slug(camera) for spec, camera in _VIEWS]
 
 
-def _baseline_path(spec, camera):
-    return os.path.join(_BASELINE_ROOT, spec.slug(camera) + '.png')
+def _baseline_path(spec, camera, api=None):
+    """The baseline of this view drawn with ``api``: desktop GL's (None), or Vulkan's in its own folder"""
+    return os.path.join(R.baseline_root_for(_BASELINE_ROOT, api), spec.slug(camera) + '.png')
 
 
-def _recorded(spec, camera):
+def _recorded(spec, camera, api=None):
     """What the sidecar says this baseline was rendered with, or ``{}``.
 
     ``oglc-gltf-regression --bless`` writes one JSON file beside each image
     holding the parameters of the render and the driver that made it.
     """
-    path = os.path.splitext(_baseline_path(spec, camera))[0] + '.json'
+    path = os.path.splitext(_baseline_path(spec, camera, api))[0] + '.json'
     if not os.path.exists(path):
         return {}
     with open(path, encoding='utf-8') as handle:
@@ -145,16 +149,29 @@ def test_baseline_was_rendered_for_this_view(spec, camera):
     catches a view with no baseline, this one catches a baseline whose view has
     moved out from under it.
     """
+    _assert_the_baseline_is_of_this_view(spec, camera, None)
+
+
+@pytest.mark.parametrize("spec,camera", _VIEWS, ids=_IDS)
+def test_vulkan_baseline_was_rendered_for_this_view(spec, camera):
+    """The committed Vulkan image is of the view the roster now describes, and was drawn on Vulkan (no GL needed)."""
+    _assert_the_baseline_is_of_this_view(spec, camera, 'vulkan')
+
+
+def _assert_the_baseline_is_of_this_view(spec, camera, api):
     if spec.name in WAIVERS:
         pytest.xfail("waived (feature unsupported): %s" % WAIVERS[spec.name])
-    recorded = _recorded(spec, camera)
+    recorded = _recorded(spec, camera, api)
     if not recorded:
         pytest.skip('no sidecar beside this baseline to read')
     reason = stale_reason(spec, recorded)
+    if api is not None and recorded.get('api', 'gl') != api:
+        reason = '; '.join(filter(None, (reason, 'it was drawn on %s' % recorded.get('api', 'gl'))))
+    flag = ' --api %s' % api if api else ''
     assert reason is None, (
-        "the %s baseline is of a different view: %s. Re-render it, review "
-        "against the Khronos reference, then: oglc-gltf-regression --bless "
-        "--only %s" % (spec.slug(camera), reason, spec.name))
+        "the %s baseline%s is of a different view: %s. Re-render it with oglc-gltf-regression%s --only %s, "
+        "review it, then: oglc-gltf-regression%s --bless %s"
+        % (spec.slug(camera), ' on %s' % api if api else '', reason, flag, spec.name, flag, spec.name))
 
 
 _SCENES = list(gltf_demos.iter_scenes())
@@ -223,22 +240,32 @@ def test_view_matches_baseline(spec, camera, tmp_path):
 @pytest.mark.visual
 @pytest.mark.parametrize("spec,camera", _VIEWS, ids=_IDS)
 def test_view_matches_baseline_on_vulkan(spec, camera, tmp_path):
-    """Render each view on Vulkan and fail if what it shows diverges from the baseline desktop GL blessed.
+    """Render each view on Vulkan and fail if it diverges from the baseline blessed on Vulkan.
 
-    The baselines are checked against Khronos' own pictures, so this is what keeps the Vulkan renderer showing the model
-    those pictures show.
+    Vulkan draws with passes and shaders of its own, so its picture of a view is compared with
+    its own baseline, under the same tolerance as desktop GL's. Whether that picture shows what
+    desktop GL's does, which is checked against Khronos' own pictures, is reviewed when the
+    Vulkan baseline is blessed: ``oglc-gltf-regression --api vulkan`` shows desktop GL's
+    baseline beside each render with the difference, and never fails on it.
     """
     from OpenGLContext.testing.glcontext import vulkan_unavailable
 
     reason = vulkan_unavailable()
     if reason:
         pytest.skip(reason)
-    if spec.name in WAIVERS:
-        pytest.xfail("waived (feature unsupported): %s" % WAIVERS[spec.name])
+    waived = standing.waiver(spec.name, 'vulkan')
+    if waived:
+        pytest.xfail("waived on Vulkan (feature unsupported): %s" % waived)
     slug = spec.slug(camera)
-    baseline = _baseline_path(spec, camera)
+    baseline = _baseline_path(spec, camera, 'vulkan')
     if not os.path.exists(baseline):
-        pytest.fail("no baseline for %s -- bless it first (oglc-gltf-regression --bless --only %s)" % (slug, spec.name))
+        pytest.fail("no Vulkan baseline for %s -- draw it (oglc-gltf-regression --api vulkan --only %s), review it "
+                    "beside desktop GL's in the report, then: oglc-gltf-regression --api vulkan --bless %s"
+                    % (slug, spec.name, spec.name))
+    reason = stale_reason(spec, _recorded(spec, camera, 'vulkan'))
+    if reason is not None:
+        pytest.fail("the Vulkan %s baseline is of a different view: %s. Re-bless it "
+                    "(oglc-gltf-regression --api vulkan --bless %s)" % (slug, reason, spec.name))
     url, _is_url = R.resolve_model_url(spec, gltf_demos.find_parthenon())
     if url is None:
         pytest.skip("model unavailable (offline / download failed)")
@@ -250,4 +277,4 @@ def test_view_matches_baseline_on_vulkan(spec, camera, tmp_path):
 
     result, stats = RR.compare(baseline, out, diff, RR.DIFF_THRESHOLD)
     assert not RR.is_regression(result, _tolerance_for(spec, camera, 'vulkan')), (
-        "%s on Vulkan regressed vs baseline: %s" % (slug, result))
+        "%s on Vulkan regressed vs its Vulkan baseline: %s" % (slug, result))

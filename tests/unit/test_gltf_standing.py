@@ -33,23 +33,48 @@ class TestStanding:
         assert standing.tolerance_for('Duck') == RR.DEFAULT_TOLERANCE
         assert standing.waiver('Duck') is None
 
-    def test_a_driver_tolerance_is_desktop_gl_s_and_vulkan_has_its_own_figure(self):
+    def test_a_driver_tolerance_is_desktop_gl_s_and_not_vulkan_s(self):
         assert standing.tolerance_for('CommercialRefrigerator') == 5.0
         assert standing.tolerance_for('CommercialRefrigerator', 'vulkan') == RR.DEFAULT_TOLERANCE
         assert standing.tolerance_for('GlassBrokenWindow') == 5.0
-        assert standing.tolerance_for('GlassBrokenWindow', 'vulkan') == 4.0
+        assert standing.tolerance_for('GlassBrokenWindow', 'vulkan') == RR.DEFAULT_TOLERANCE
 
-    def test_a_vulkan_tolerance_applies_to_vulkan_only(self):
+    def test_a_vulkan_tolerance_applies_to_vulkan_only(self, monkeypatch):
+        monkeypatch.setitem(standing.VULKAN_TOLERANCES, 'PrimitiveModeNormalsTest', (6.5, 'between two devices'))
         assert standing.tolerance_for('PrimitiveModeNormalsTest') == RR.DEFAULT_TOLERANCE
         assert standing.tolerance_for('PrimitiveModeNormalsTest', 'vulkan') == 6.5
 
-    def test_a_view_of_a_scene_may_have_a_tolerance_of_its_own(self):
+    def test_a_view_of_a_scene_may_have_a_tolerance_of_its_own(self, monkeypatch):
+        monkeypatch.setitem(standing.VULKAN_TOLERANCES, 'Parthenon__cam06', (4.5, 'between two devices'))
         assert standing.tolerance_for('Parthenon', 'vulkan', 'Parthenon__cam06') == 4.5
         assert standing.tolerance_for('Parthenon', 'vulkan', 'Parthenon__cam00') == RR.DEFAULT_TOLERANCE
         assert standing.tolerance_for('Parthenon', None, 'Parthenon__cam06') == RR.DEFAULT_TOLERANCE
 
     def test_a_waived_scene_gives_its_reason(self):
         assert 'subsurface' in standing.waiver('ScatteringSkull')
+
+    def test_a_scene_waived_on_vulkan_is_gated_on_desktop_gl(self):
+        assert standing.waiver('MeshPrimitiveModes') is None
+        assert 'points' in standing.waiver('MeshPrimitiveModes', 'vulkan')
+        assert 'subsurface' in standing.waiver('ScatteringSkull', 'vulkan')
+
+    def test_a_vulkan_run_reports_a_scene_waived_on_vulkan(self, tmp_path):
+        out_dir, base_dir = str(tmp_path / 'out'), str(tmp_path / 'base')
+        _stage(out_dir, 'MeshPrimitiveModes', (250, 250, 250))
+        _bless(base_dir, 'MeshPrimitiveModes', (0, 0, 0))
+        args = (out_dir, base_dir, str(tmp_path / 'r.html'), RR.DEFAULT_TOLERANCE, RR.DIFF_THRESHOLD)
+        assert R.build_report(*args).regressions == 1
+        assert R.build_report(*args, api='vulkan').waived == 1
+
+    def test_a_scene_waived_on_vulkan_with_no_vulkan_baseline_is_waived_not_offered_for_blessing(self, tmp_path):
+        out_dir, base_dir = str(tmp_path / 'out'), str(tmp_path / 'base')
+        _stage(out_dir, 'MeshPrimitiveModes', (250, 250, 250))
+        lines: list[str] = []
+        counts = R.build_report(out_dir, base_dir, str(tmp_path / 'r.html'), RR.DEFAULT_TOLERANCE,
+                                RR.DIFF_THRESHOLD, api='vulkan', say=lines.append)
+        assert (counts.waived, counts.unbaselined) == (1, 0)
+        assert any(line.split()[:2] == ['WAIVED', 'MeshPrimitiveModes'] for line in lines), lines
+        assert not any('--bless' in line for line in lines), lines
 
     def test_every_entry_names_a_roster_scene_and_a_reason(self):
         roster = {scene.name for scene in gltf_demos.iter_scenes()}
@@ -58,6 +83,7 @@ class TestStanding:
             for name, (percent, reason) in table.items():
                 assert (name in roster or name in views) and percent > RR.DEFAULT_TOLERANCE and reason
         assert set(standing.WAIVERS) <= roster
+        assert set(standing.VULKAN_WAIVERS) <= roster and all(standing.VULKAN_WAIVERS.values())
 
 
 class TestTheCommandHoldsViewsToTheirStanding:
@@ -91,13 +117,15 @@ class TestTheCommandHoldsViewsToTheirStanding:
                                 RR.DEFAULT_TOLERANCE, RR.DIFF_THRESHOLD)
         assert (counts.regressions, counts.matched) == (1, 0)
 
-    def test_a_vulkan_tolerance_holds_only_for_a_vulkan_run(self, tmp_path):
+    def test_a_vulkan_tolerance_holds_only_for_a_vulkan_run(self, tmp_path, monkeypatch):
+        monkeypatch.setitem(standing.VULKAN_TOLERANCES, 'PrimitiveModeNormalsTest', (6.5, 'between two devices'))
         out_dir, base_dir = self._partly_different(tmp_path, 'PrimitiveModeNormalsTest', 0.05)
         args = (out_dir, base_dir, str(tmp_path / 'r.html'), RR.DEFAULT_TOLERANCE, RR.DIFF_THRESHOLD)
         assert R.build_report(*args).regressions == 1
         assert R.build_report(*args, api='vulkan').regressions == 0
 
-    def test_a_view_with_a_tolerance_of_its_own_is_held_to_it_and_its_sibling_views_are_not(self, tmp_path):
+    def test_a_view_with_a_tolerance_of_its_own_is_held_to_it_and_its_sibling_views_are_not(self, tmp_path, monkeypatch):
+        monkeypatch.setitem(standing.VULKAN_TOLERANCES, 'Parthenon__cam06', (4.5, 'between two devices'))
         out_dir, base_dir = str(tmp_path / 'out'), str(tmp_path / 'base')
         for camera in ('cam05', 'cam06'):
             slug = 'Parthenon__' + camera
@@ -217,10 +245,12 @@ class TestTheCommandRunEndToEnd:
         assert R.run(args) == 0
 
     def test_the_vulkan_run_is_held_to_the_vulkan_tolerances(self, monkeypatch, tmp_path):
+        monkeypatch.setitem(standing.VULKAN_TOLERANCES, 'PrimitiveModeNormalsTest', (6.5, 'between two devices'))
         monkeypatch.setattr(R.gltf, 'cache_reference_screenshot', lambda _scene: None)
         out_dir, base_dir = str(tmp_path / 'out'), str(tmp_path / 'base')
         _stage(out_dir, 'PrimitiveModeNormalsTest', (40, 40, 40))
         _bless(base_dir, 'PrimitiveModeNormalsTest', (40, 40, 40))
+        _bless(os.path.join(base_dir, 'vulkan'), 'PrimitiveModeNormalsTest', (40, 40, 40))
         image = Image.new('RGB', (40, 40), (40, 40, 40))
         image.paste((250, 250, 250), (0, 0, 40, 2))
         image.save(os.path.join(out_dir, 'PrimitiveModeNormalsTest.png'))
@@ -241,3 +271,104 @@ def test_the_drawing_line_does_not_claim_the_view_matches(monkeypatch, tmp_path)
     provenance = {'git': 'g', 'rendered_at': 't', 'gl_renderer': 'r', 'gl_version': 'v'}
     line = R._render_one(spec, None, 'https://x/Duck.glb', 'Duck', str(tmp_path), args, provenance)
     assert line.split() == ['DREW', 'Duck']
+
+
+class TestVulkanHasBaselinesOfItsOwn:
+    """A run drawn on Vulkan is compared with the Vulkan baselines, in the ``vulkan`` folder beside desktop GL's."""
+
+    def _args(self, tmp_path, base_dir, out_dir, api='vulkan'):
+        return argparse.Namespace(
+            backend='glfw', baseline_root=base_dir, out_dir=out_dir, parthenon=None,
+            report=str(tmp_path / 'r.html'), report_only=True, only=None, api=api,
+            tolerance=RR.DEFAULT_TOLERANCE, diff_threshold=RR.DIFF_THRESHOLD)
+
+    def test_each_api_names_its_own_folder(self, tmp_path):
+        root = str(tmp_path / 'gltf_baseline')
+        assert R.baseline_root_for(root, None) == root
+        assert R.baseline_root_for(root, 'gl') == root
+        assert R.baseline_root_for(root, 'vulkan') == os.path.join(root, 'vulkan')
+
+    def test_a_vulkan_run_is_held_to_the_vulkan_baseline(self, monkeypatch, tmp_path, capsys):
+        monkeypatch.setattr(R.gltf, 'cache_reference_screenshot', lambda _scene: None)
+        out_dir, base_dir = str(tmp_path / 'out'), str(tmp_path / 'base')
+        _stage(out_dir, 'Duck', (40, 40, 40))
+        _bless(base_dir, 'Duck', (250, 250, 250))                 # desktop GL's picture differs
+        _bless(os.path.join(base_dir, 'vulkan'), 'Duck', (40, 40, 40))
+        assert R.run(self._args(tmp_path, base_dir, out_dir)) == 0
+        line = next(line for line in capsys.readouterr().out.splitlines() if 'Duck' in line and 'MATCH' in line)
+        assert 'desktop GL 100.00%' in line
+
+    def test_a_desktop_gl_run_is_not_held_to_the_vulkan_baseline(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(R.gltf, 'cache_reference_screenshot', lambda _scene: None)
+        out_dir, base_dir = str(tmp_path / 'out'), str(tmp_path / 'base')
+        _stage(out_dir, 'Duck', (40, 40, 40))
+        _bless(base_dir, 'Duck', (250, 250, 250))
+        _bless(os.path.join(base_dir, 'vulkan'), 'Duck', (40, 40, 40))
+        assert R.run(self._args(tmp_path, base_dir, out_dir, api=None)) == 1
+
+    def test_a_view_with_no_vulkan_baseline_names_the_command_that_makes_it(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(R.gltf, 'cache_reference_screenshot', lambda _scene: None)
+        out_dir, base_dir = str(tmp_path / 'out'), str(tmp_path / 'base')
+        _stage(out_dir, 'Duck', (40, 40, 40))
+        _stage(out_dir, 'Box', (40, 40, 40))
+        _bless(base_dir, 'Duck', (40, 40, 40))
+        _bless(os.path.join(base_dir, 'vulkan'), 'Box', (40, 40, 40))
+        lines = []
+        counts = R.build_report(out_dir, R.baseline_root_for(base_dir, 'vulkan'), str(tmp_path / 'r.html'),
+                                RR.DEFAULT_TOLERANCE, RR.DIFF_THRESHOLD, api='vulkan', say=lines.append,
+                                beside=('desktop GL', base_dir))
+        assert counts.unbaselined == 1
+        missing = next(line for line in lines if 'Duck' in line)
+        assert missing.split()[0] == 'UNBASELINED'
+        assert 'oglc-gltf-regression --api vulkan --bless Duck' in missing
+
+    def test_the_report_shows_the_desktop_gl_baseline_beside_the_vulkan_render(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(R.gltf, 'cache_reference_screenshot', lambda _scene: None)
+        out_dir, base_dir = str(tmp_path / 'out'), str(tmp_path / 'base')
+        _stage(out_dir, 'Duck', (40, 40, 40))
+        _bless(base_dir, 'Duck', (250, 250, 250))
+        _bless(os.path.join(base_dir, 'vulkan'), 'Duck', (40, 40, 40))
+        R.run(self._args(tmp_path, base_dir, out_dir))
+        page = (tmp_path / 'r.html').read_text()
+        assert '<h4>Desktop GL</h4>' in page
+        assert 'Duck_desktop_gl_diff.png' in page
+
+    def test_bless_on_vulkan_writes_the_vulkan_baselines_and_leaves_desktop_gl_s(self, tmp_path):
+        out_dir, base_dir = str(tmp_path / 'out'), str(tmp_path / 'base')
+        _stage(out_dir, 'Duck', (40, 40, 40))
+        with open(os.path.join(out_dir, 'Duck.json'), 'w') as handle:
+            json.dump({'scene': 'Duck', 'api': 'vulkan'}, handle)
+        _bless(base_dir, 'Duck', (250, 250, 250))
+        before = open(os.path.join(base_dir, 'Duck.png'), 'rb').read()
+        assert R.bless(out_dir, base_dir, [], 'vulkan') == 0
+        assert open(os.path.join(base_dir, 'Duck.png'), 'rb').read() == before
+        assert not os.path.exists(os.path.join(base_dir, 'Duck.json'))
+        assert Image.open(os.path.join(base_dir, 'vulkan', 'Duck.png')).getpixel((0, 0)) == (40, 40, 40)
+
+    def test_a_render_is_blessed_only_as_the_api_it_was_drawn_with(self, tmp_path, capsys):
+        out_dir, base_dir = str(tmp_path / 'out'), str(tmp_path / 'base')
+        _stage(out_dir, 'Duck', (40, 40, 40))                     # a record with no api is desktop GL's
+        assert R.bless(out_dir, base_dir, [], 'vulkan') == 1
+        assert not os.path.exists(os.path.join(base_dir, 'vulkan', 'Duck.png'))
+        with open(os.path.join(out_dir, 'Duck.json'), 'w') as handle:
+            json.dump({'scene': 'Duck', 'api': 'vulkan'}, handle)
+        assert R.bless(out_dir, base_dir, []) == 1
+        assert not os.path.exists(os.path.join(base_dir, 'Duck.png'))
+        assert 'drawn on vulkan' in capsys.readouterr().out
+
+    def test_a_record_names_the_api_it_was_drawn_with(self):
+        spec = gltf_demos.SceneSpec('Duck', source=None)
+        provenance = {'git': 'g', 'rendered_at': 't', 'vulkan_device': 'Radeon (Vulkan 1.4)'}
+        for api, named in ((None, 'gl'), ('gl', 'gl'), ('vulkan', 'vulkan')):
+            args = argparse.Namespace(frames=8, delay=0.5, size=(900, 640), api=api)
+            meta = R._view_metadata(spec, None, 'https://x/Duck.glb', args, provenance)
+            assert meta['api'] == named
+            assert meta['vulkan_device'] == 'Radeon (Vulkan 1.4)'
+
+    def test_a_vulkan_run_records_the_vulkan_device(self, monkeypatch):
+        asked = []
+        monkeypatch.setattr(RR, 'gl_renderer', lambda backend='glfw': asked.append('gl') or {'gl_renderer': 'r'})
+        monkeypatch.setattr(RR, 'vulkan_device', lambda: asked.append('vulkan') or {'vulkan_device': 'd'})
+        assert R.renderer_of(argparse.Namespace(api='vulkan', backend='glfw'))() == {'vulkan_device': 'd'}
+        assert R.renderer_of(argparse.Namespace(api=None, backend='glfw'))() == {'gl_renderer': 'r'}
+        assert asked == ['vulkan', 'gl']

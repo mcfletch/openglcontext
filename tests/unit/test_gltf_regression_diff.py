@@ -208,6 +208,15 @@ class TestRenderView:
         R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, 'offscreen', 'vulkan')
         assert rec['env']['OPENGLCONTEXT_API'] == 'vulkan' and rec['env']['OPENGLCONTEXT_BACKEND'] == 'vulkan'
 
+    def test_a_view_on_a_software_rasteriser_draws_the_probe_and_the_refraction(self, monkeypatch):
+        """``auto`` draws the analytic sky and blended glass on a CPU rasteriser, which no baseline shows."""
+        rec = {}
+        self._patch(monkeypatch, rec)
+        monkeypatch.setenv('OPENGLCONTEXT_IBL', 'analytic')
+        R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, 'offscreen', 'vulkan')
+        assert rec['env']['OPENGLCONTEXT_IBL'] == 'full'
+        assert rec['env']['OPENGLCONTEXT_TRANSMISSION'] == 'full'
+
     def test_the_command_takes_an_api(self):
         assert R.build_parser().parse_args(['--api', 'vulkan']).api == 'vulkan'
         assert R.build_parser().parse_args([]).api is None
