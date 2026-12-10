@@ -66,6 +66,16 @@ class TestStanding:
         assert R.build_report(*args).regressions == 1
         assert R.build_report(*args, api='vulkan').waived == 1
 
+    def test_a_scene_waived_on_vulkan_with_no_vulkan_baseline_is_waived_not_offered_for_blessing(self, tmp_path):
+        out_dir, base_dir = str(tmp_path / 'out'), str(tmp_path / 'base')
+        _stage(out_dir, 'MeshPrimitiveModes', (250, 250, 250))
+        lines: list[str] = []
+        counts = R.build_report(out_dir, base_dir, str(tmp_path / 'r.html'), RR.DEFAULT_TOLERANCE,
+                                RR.DIFF_THRESHOLD, api='vulkan', say=lines.append)
+        assert (counts.waived, counts.unbaselined) == (1, 0)
+        assert any(line.split()[:2] == ['WAIVED', 'MeshPrimitiveModes'] for line in lines), lines
+        assert not any('--bless' in line for line in lines), lines
+
     def test_every_entry_names_a_roster_scene_and_a_reason(self):
         roster = {scene.name for scene in gltf_demos.iter_scenes()}
         views = {scene.slug(camera) for scene in gltf_demos.iter_scenes() for camera in scene.camera_ids()}
