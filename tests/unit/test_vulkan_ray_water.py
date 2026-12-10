@@ -248,7 +248,7 @@ def flags_of(children, **definition):
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
         settled(context)
-        return {key[-1] for key in webgpu_pass(context)._water._pipelines}
+        return {key[4] for key in webgpu_pass(context)._water._pipelines}
 
 
 def covered_bed(caustics):
@@ -414,3 +414,134 @@ def test_an_oil_slick_changes_what_the_water_reflects_and_the_picture_stays_vali
     def difference(at):
         return np.abs(close_over(BREEZE.varied(name='clean', oil=0.0, caustics=0.0), at, 3.0) - close_over(BREEZE.varied(name='slick', oil=1.0, caustics=0.0), at, 3.0)).mean()
     assert max(difference(at) for at in STRETCH) > 0.3
+
+
+def posts(depth=1.5):
+    """A field of white posts 0.2 m apart on a bed ``depth`` metres down, reaching to 0.1 m under the sheet: corners that occlude each other."""
+    return [placed(Shape(geometry=Box(size=(0.6, depth - 0.1, 0.6)), appearance=lit((0.9, 0.9, 0.9))), (x, -0.5 * (depth + 0.1), z))
+            for x in np.arange(-4.0, 4.5, 0.8) for z in np.arange(-6.0, 3.5, 0.8)]
+
+
+def occluding_bed(**definition):
+    """The frame of :func:`posts` under a sheet in a bright environment, and its G-buffer's surface classes."""
+    return corrected_frame(scene(*posts(), depth=1.5, bed=(0.9, 0.9, 0.9)), ibl='analytic', iblIntensity=4.0, **definition)
+
+
+def corrected_frame(children, **definition):
+    """The picture of a drawn frame, top row first, and the surface classes of its G-buffer (``webgpugbuffer``), top row first, or None where it has none."""
+    with opened(children, **definition) as context:
+        device = context.windowsystem.device
+        if not (device.ray_queries and device.texture_table_size):
+            pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
+        picture = settled(context)
+        textures = webgpu_pass(context).gbuffer_textures
+        if textures is None:
+            return picture, None
+        return picture, np.rint(device.read_texture(textures.surface)[..., 2].astype(float)).astype(int)
+
+
+#: Rows of the picture of :func:`scene` that the sheet covers from side to side.
+UNDER_THE_SHEET = (slice(44, 64), slice(0, 64))
+
+
+def test_the_pixels_of_the_water_are_a_surface_the_screen_space_passes_leave_alone():
+    """The G-buffer holds the bed under a sheet; over the sheet's pixels its class is 0, which no screen-space pass corrects."""
+    _picture, classes = occluding_bed(ambientOcclusion='gtao')
+    assert classes is not None and (classes[UNDER_THE_SHEET] == 0).all(), np.unique(classes[UNDER_THE_SHEET], return_counts=True)
+
+
+def test_ambient_occlusion_does_not_darken_the_water_with_the_bed_under_it():
+    """Posts under the sheet make a bed that occludes itself; the water over it is the same picture with the occlusion on and off."""
+    occluded, _classes = occluding_bed(ambientOcclusion='gtao')
+    open_, _classes = occluding_bed(ambientOcclusion='off')
+    difference = np.abs(occluded - open_)[UNDER_THE_SHEET]
+    assert difference.mean() < 0.1, (difference.mean(), difference.max())
+
+
+def far_wall(**definition):
+    """The red of the sheet's pixels where it reflects a red wall 120 m behind it, the near panel taken away."""
+    children = scene(depth=3.0)
+    children[4] = placed(Shape(geometry=Box(size=(400.0, 400.0, 1.0)), appearance=red()), (0.0, 0.0, -120.0))
+    return drawn(children, **definition)[16:40, 20:44, 0].mean()
+
+
+def test_the_water_reflects_a_wall_120_metres_away_by_default():
+    assert far_wall() > 60, far_wall()
+
+
+def test_a_reflection_reach_leaves_what_is_further_to_the_environment():
+    """``waterReflectionReach`` ends the sheet's reflection rays: a wall past it is not met, and the ray reads the environment."""
+    reflected, ended = far_wall(), far_wall(waterReflectionReach=60.0)
+    assert ended < 0.2 * reflected, (reflected, ended)
+    assert far_wall(waterReflectionReach=200.0) > 0.9 * reflected
+
+
+def test_the_environment_names_the_reflection_reach_where_the_definition_does_not(monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_WATER_REFLECTION_REACH', '60')
+    renderoptions.reset_env_cache()
+    assert far_wall() < 0.2 * far_wall(waterReflectionReach=0.0)
+
+
+def test_a_sheet_traces_along_the_swell_where_the_ripple_is_shaded(monkeypatch):
+    assert flags_of(scene(depth=1.0), waterReflectionRipple='shaded') == {pipeline_flags(False, False, False, True)}
+    monkeypatch.setenv('OPENGLCONTEXT_WATER_REFLECTION_RIPPLE', 'shaded')
+    renderoptions.reset_env_cache()
+    assert flags_of(scene(depth=1.0)) == {pipeline_flags(False, False, False, True)}
+    assert flags_of(scene(depth=1.0), waterReflectionRipple='traced') == {pipeline_flags(False, False, False, False)}
+
+
+def test_a_flat_sheet_reflects_the_same_with_the_ripple_traced_or_shaded():
+    traced = drawn(scene(depth=3.0))
+    shaded = drawn(scene(depth=3.0), waterReflectionRipple='shaded')
+    assert np.abs(shaded - traced).mean() < 0.2, np.abs(shaded - traced).mean()
+
+
+def test_a_shaded_ripple_keeps_the_colour_and_the_ripple_of_what_the_water_reflects():
+    """Over rippled water the shaded ripple moves what the frame before showed and the environment by the ripple, as the traced rays do."""
+    traced = drawn(scene(depth=3.0, style=BREEZE), ibl='analytic')
+    shaded = drawn(scene(depth=3.0, style=BREEZE), ibl='analytic', waterReflectionRipple='shaded')
+    flat = drawn(scene(depth=3.0, style=FLAT), ibl='analytic')
+    sheet = (slice(30, 64), slice(0, 64))
+    assert abs(shaded[sheet].mean() - traced[sheet].mean()) < 0.03 * traced[sheet].mean() + 1.0, (shaded[sheet].mean(), traced[sheet].mean())
+    assert np.abs(shaded - traced)[sheet].mean() < 6.0, np.abs(shaded - traced)[sheet].mean()
+    ripple = np.abs(traced - flat)[sheet].mean()
+    assert np.abs(shaded - flat)[sheet].mean() > 0.5 * ripple, (np.abs(shaded - flat)[sheet].mean(), ripple)
+
+
+def test_a_sheet_reads_its_reflection_from_a_pass_at_half_the_size(monkeypatch):
+    assert flags_of(scene(depth=1.0), waterReflectionScale=0.5) == {pipeline_flags(False, False, False, False, True), pipeline_flags(False, False, False)}
+    monkeypatch.setenv('OPENGLCONTEXT_WATER_REFLECTION_SCALE', '0.5')
+    renderoptions.reset_env_cache()
+    assert pipeline_flags(False, False, False, False, True) in flags_of(scene(depth=1.0))
+
+
+def test_a_reflection_at_half_the_size_shows_what_a_ray_for_each_pixel_shows():
+    """A flat sheet over a panel: the reflection of the four nearest texels the sheet covers is the reflection of the pixel."""
+    each = drawn(scene(depth=3.0))
+    half = drawn(scene(depth=3.0), waterReflectionScale=0.5)
+    reflecting = (slice(39, 44), slice(20, 44))
+    assert half[reflecting][..., 0].mean() > 0.9 * each[reflecting][..., 0].mean()
+    assert np.abs(half - each).mean() < 1.0, np.abs(half - each).mean()
+
+
+def test_a_reflection_at_half_the_size_takes_nothing_from_beside_the_sheet():
+    """A green wall in front of the sheet: the water's pixels beside it read the texels the sheet covers, and the wall stays green."""
+    wall = placed(Shape(geometry=Box(size=(12.0, 3.0, 0.2)), appearance=lit((0.0, 0.9, 0.0), roughness=1.0)), (0.0, 1.5, 3.0))
+    each = drawn(scene(wall, depth=3.0))
+    half = drawn(scene(wall, depth=3.0), waterReflectionScale=0.5)
+    assert np.abs(half - each).mean() < 1.0, np.abs(half - each).mean()
+    greens = each[..., 1] > 100
+    assert np.abs(half - each)[greens].max() < 3, np.abs(half - each)[greens].max()
+
+
+def low_over(style, **definition):
+    """A sheet of ``style`` seen from 1 m above it at a glance, 128 pixels square, where the ripple's waves are a few pixels across."""
+    children = scene(depth=3.0, style=style)
+    children[0] = Viewpoint(position=(0.0, 1.0, 6.0), orientation=(1.0, 0.0, 0.0, -math.radians(12.0)))
+    return drawn(children, size=(128, 128), ibl='analytic', **definition)[64:128]
+
+
+def test_a_reflection_at_half_the_size_follows_the_ripple_of_the_pixels():
+    """The half-size pass keeps the ripple's waves that are a few of the water pass's pixels across, which its own texels would leave out."""
+    each, half = low_over(BREEZE), low_over(BREEZE, waterReflectionScale=0.5)
+    assert np.abs(half - each).mean() < 1.55, np.abs(half - each).mean()
