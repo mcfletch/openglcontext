@@ -406,16 +406,29 @@ class TestInTheTracedPass:
         frames = frames_of(children)
         assert [frames.draw() for _ in range(3)] == [0, 0, 0]
 
-    def test_a_pose_that_changes_draws_the_faces_that_see_the_figure_and_not_the_ones_that_see_scenery(self, frames_of):
+    @staticmethod
+    def posed_scene():
+        """A point light over a figure on one side and a box rays do not meet on the other, and the figure."""
         children, _mover = traced_scene(basenodes.PointLight(location=(0.0, 6.0, 0.0), intensity=40.0, attenuation=(1, 0, 1)))
         figure = scenes.skinned_bar([np.eye(4), np.eye(4)])
         children = [*children[:-1], basenodes.Transform(translation=(6.0, 4.0, 0.0), children=[figure])]
         children.append(basenodes.Transform(translation=(-6.0, 4.0, 0.0), children=[
             basenodes.Shape(geometry=basenodes.Box(size=(1.0, 1.0, 1.0)), appearance=children[-1].children[0].appearance, visibleToRays=False)]))
-        frames = frames_of(children)
+        return children, figure
+
+    def test_a_pose_that_changes_draws_the_faces_that_see_the_figure_and_not_the_ones_that_see_scenery(self, frames_of):
+        children, figure = self.posed_scene()
+        frames = frames_of(children, rayTracedFigures=False)
         assert [frames.draw() for _ in range(3)][-1] == 0
         figure.geometry.set_skin_matrices(np.array([np.eye(4), scenes.bend(0.0, slide=(0.0, 0.2, 0.0))], dtype=np.float64))
         assert frames.draw() == 1, 'the face that sees the figure; the one that sees the box holds what it held'
+
+    def test_a_pose_of_a_figure_in_the_ray_scene_draws_no_face(self, frames_of):
+        children, figure = self.posed_scene()
+        frames = frames_of(children)
+        assert [frames.draw() for _ in range(3)][-1] == 0
+        figure.geometry.set_skin_matrices(np.array([np.eye(4), scenes.bend(0.0, slide=(0.0, 0.2, 0.0))], dtype=np.float64))
+        assert frames.draw() == 0
 
 
 class TestWhatAMapDoesNotShadow:
@@ -456,10 +469,12 @@ def test_the_store_casters_a_traced_frame_maps_are_kept_with_the_list_they_were_
     from OpenGLContext.passes.webgpupass import WebGPUPass
 
     made = WebGPUPass(object())
-    casters = [SimpleNamespace(rays=True, proxied=False), SimpleNamespace(rays=False, proxied=False), SimpleNamespace(rays=False, proxied=True)]
-    first = made.stored_map_casters(casters)
+    casters = [SimpleNamespace(rays=True, proxied=False, posed_rays=False), SimpleNamespace(rays=False, proxied=False, posed_rays=False),
+               SimpleNamespace(rays=False, proxied=True, posed_rays=False), SimpleNamespace(rays=False, proxied=False, posed_rays=True)]
+    first = made.stored_map_casters(casters, True)
     assert first == [casters[1]]
-    assert made.stored_map_casters(casters) is first
+    assert made.stored_map_casters(casters, True) is first
+    assert made.stored_map_casters(casters, False) == [casters[1], casters[3]], 'figures in the maps where the ray scene does not hold them'
     again = list(casters)
-    again[0] = SimpleNamespace(rays=False, proxied=False)
-    assert made.stored_map_casters(again) == [again[0], again[1]]
+    again[0] = SimpleNamespace(rays=False, proxied=False, posed_rays=False)
+    assert made.stored_map_casters(again, True) == [again[0], again[1]]
