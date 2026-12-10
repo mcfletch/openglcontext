@@ -25,9 +25,9 @@ corrections and the fog, and read by the temporal resolve. The numbers of passes
 
 - The bloom blurs its glow in one pass for each axis where the glow target is 160 texels or more across and high, and in ten passes
   where it is smaller (``bloomkernel.blur_plan``). The recording was made at a size that takes the two passes.
-- The depth pyramid has one level for each halving of the half-size depth down to one texel, so a 1080p frame has nine reduce passes where this
-  recording has seven. The pyramid is built to its last level where the trace through the depth buffer reads the levels above the first
-  (:doc:`reflections`); the traced reflections and the traced bounce light read the first level alone.
+- The depth pyramid has one level for each halving of the half-size depth down to one texel, so a 1080p frame has nine reduce passes where the
+  trace through the depth buffer reads the levels above the first (:doc:`reflections`). The traced reflections and the traced bounce light
+  read the first level alone, so this recording has that level and no reduce pass.
 - A frame that traces its shadows draws maps only for the casters its rays do not meet: skinned figures and shapes that are not in the ray scene.
   The recording has none; the hero on the GPU, with its people, has a depth pass for each map. A frame that has mirrors draws a pass for each mirror view and one that counts what
   shows of the mirror surfaces; the hero has none. The motion pass and the overlay are drawn where a shape moves on its own and where there
@@ -64,7 +64,7 @@ The end of the frame, from the water to the fog, is:
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
    :language: python
-   :start-at: self.encode_water(device, frame, planned, target, depth)
+   :start-at: self.encode_water(device, frame, planned, target, depth,
    :end-before: picks = self.pick_targets(device, target.width, target.height)
    :lineno-match:
    :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.draw_frame
@@ -214,7 +214,7 @@ Each option below is a field of the ``ContextDefinition`` with an environment va
    * - ``waterReflectionScale``
      - ``OPENGLCONTEXT_WATER_REFLECTION_SCALE``
      - 1
-     - 0.5 traces the water's reflection at half the size, in a pass before the water's.
+     - 0.5 traces the water's reflection at half the size.
    * - ``volumetricFog``
      - ``OPENGLCONTEXT_VOLUMETRIC_FOG``
      - off

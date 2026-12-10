@@ -19,6 +19,7 @@ from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 
 from OpenGLContext.backends.vulkan import formats as vulkan_formats  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.device import VulkanDevice, choose_adapter  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
+from OpenGLContext.debug.passlog import PassLog  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.render.device import (  # noqa: E402 after the skip
     BindingKind, BindingLayout, BlendState, BufferBinding, BufferUsage, CompareFunction,
@@ -49,6 +50,17 @@ layout(set = 1, binding = 1) uniform sampler filtering;
 layout(location = 1) in vec2 at;
 layout(location = 0) out vec4 result;
 void main() { result = texture(sampler2D(picture, filtering), at); }
+"""
+
+#: Writes each texel's column and row, as bytes, to a storage image.
+NUMBER = """#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0, rgba8) uniform writeonly image2D picture;
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(at, imageSize(picture)))) return;
+    imageStore(picture, at, vec4(vec2(at) / 255.0, 0.0, 1.0));
+}
 """
 
 DOUBLE = """#version 450
@@ -227,6 +239,50 @@ class TestDrawing:
 
 
 class TestComputeAndCopies:
+    def test_a_compute_pass_writes_a_storage_texture_that_is_read_back(self, device):
+        pipeline = device.create_compute_pipeline(ComputePipelineDescription(
+            program=SourceProgram(ProgramDescription((ShaderStageSource(ShaderStage.COMPUTE, NUMBER),))),
+            bind_groups=((BindingLayout(0, BindingKind.STORAGE_TEXTURE, ShaderStages.COMPUTE),),)))
+        picture = device.create_texture(13, 11, TextureFormat.RGBA8_UNORM,
+                                        TextureUsage.STORAGE | TextureUsage.SAMPLED | TextureUsage.COPY_SRC)
+        group = device.create_bind_group(pipeline, 0, [TextureBinding(0, picture)])
+        frame = device.begin_frame()
+        with frame.compute_pass() as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_bind_group(0, group)
+            pass_.dispatch(2, 2)
+        device.submit(frame)
+        found = device.read_texture(picture)
+        assert np.array_equal(found[..., 0], np.tile(np.arange(13), (11, 1)))
+        assert np.array_equal(found[..., 1], np.tile(np.arange(11)[:, None], (1, 13)))
+
+    def test_a_storage_texture_binding_wants_a_texture_made_for_storage(self, device):
+        pipeline = device.create_compute_pipeline(ComputePipelineDescription(
+            program=SourceProgram(ProgramDescription((ShaderStageSource(ShaderStage.COMPUTE, NUMBER),))),
+            bind_groups=((BindingLayout(0, BindingKind.STORAGE_TEXTURE, ShaderStages.COMPUTE),),)))
+        picture = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED)
+        with pytest.raises(ValueError, match='STORAGE'):
+            device.create_bind_group(pipeline, 0, [TextureBinding(0, picture)])
+
+    def test_a_pass_log_gives_a_compute_pass_its_program_and_the_size_of_what_it_writes(self, device):
+        log = PassLog.attach(device)
+        try:
+            pipeline = device.create_compute_pipeline(ComputePipelineDescription(
+                program=SourceProgram(ProgramDescription((ShaderStageSource(ShaderStage.COMPUTE, NUMBER),), label='number')),
+                bind_groups=((BindingLayout(0, BindingKind.STORAGE_TEXTURE, ShaderStages.COMPUTE),),)))
+            picture = device.create_texture(13, 11, TextureFormat.RGBA8_UNORM, TextureUsage.STORAGE | TextureUsage.SAMPLED)
+            group = device.create_bind_group(pipeline, 0, [TextureBinding(0, picture)])
+            frame = device.begin_frame()
+            with frame.compute_pass(writes=(picture,)) as pass_:
+                pass_.set_pipeline(pipeline)
+                pass_.set_bind_group(0, group)
+                pass_.dispatch(2, 2)
+            device.submit(frame)
+        finally:
+            log.detach()
+        [record] = log.last_frame()
+        assert (record.kind, record.name, record.size, record.format) == ('compute', 'number:main', (13, 11), 'rgba8unorm')
+
     def test_a_compute_pass_writes_a_storage_buffer_that_is_copied(self, device):
         pipeline = device.create_compute_pipeline(ComputePipelineDescription(
             program=SourceProgram(ProgramDescription((ShaderStageSource(ShaderStage.COMPUTE, DOUBLE),))),

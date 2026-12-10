@@ -18,7 +18,7 @@ from OpenGLContext.passes import webgpuscene
 from OpenGLContext.scenegraph.light import DirectionalLight
 from OpenGLContext.passes.webgpulightselect import LightSelect
 from OpenGLContext.passes.webgpurays import FrameRays, alpha_layout
-from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, ScreenPass
+from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, ComputeScreenPass, ScreenPass
 from OpenGLContext.render.device import (
     AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Frame, ShaderStages,
     Texture, TextureBinding, TextureFormat, TextureUsage,
@@ -149,8 +149,7 @@ class ShadowMask:
 
     def __init__(self, device: Device) -> None:
         self._device = device
-        self._pass = ScreenPass(device, 'rt_shadow_mask', 'mask_fragment', (TextureFormat.RGBA8_UNORM, TextureFormat.RGBA8_UNORM), (DEPTH,),
-                                _VIEW_BYTES, further=_MASK_GROUP)
+        self._pass = ComputeScreenPass(device, 'rt_shadow_mask', 'mask_compute', 2, (DEPTH,), _VIEW_BYTES, further=_MASK_GROUP)
         self._frame = device.create_buffer(BufferUsage.UNIFORM, webgpuscene.FRAME_BYTES)
         self._texture: Optional[Texture] = None
         self._second: Optional[Texture] = None
@@ -182,7 +181,7 @@ class ShadowMask:
         size = (depth.width, depth.height)
         if self._texture is None or self._second is None or (self._texture.width, self._texture.height) != size:
             self._texture, self._second = (self._device.create_texture(
-                *size, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC) for _ in range(2))
+                *size, TextureFormat.RGBA8_UNORM, TextureUsage.STORAGE | TextureUsage.SAMPLED | TextureUsage.COPY_SRC) for _ in range(2))
             self._pass.release()
         self._frame.write(frame_block)
         if self._group is None or self._group[0] != (shadows.serial, lights):
@@ -223,8 +222,7 @@ class SampledShadows:
 
     def __init__(self, device: Device) -> None:
         self._device = device
-        formats = (TextureFormat.RGBA16_FLOAT, TextureFormat.RGBA16_FLOAT)
-        self._sample = ScreenPass(device, 'rt_shadow_sampled', 'sample_fragment', formats, (DEPTH,), _SAMPLE_BYTES, further=_SAMPLE_GROUP)
+        self._sample = ComputeScreenPass(device, 'rt_shadow_sampled', 'sample_compute', 2, (DEPTH,), _SAMPLE_BYTES, further=_SAMPLE_GROUP)
         # a pass writes its block once a frame, so each step of the filter is a pass of its own
         self._filters = [ScreenPass(device, 'rt_shadow_filter', 'filter_fragment', (TextureFormat.RGBA16_FLOAT,), (DEPTH, COLOUR, COLOUR),
                                     _FILTER_BYTES) for _ in FILTER_STEPS]
@@ -256,7 +254,9 @@ class SampledShadows:
         size = (depth.width, depth.height)
         half = (max(1, (size[0] + 1) // 2), max(1, (size[1] + 1) // 2))
         if self._textures is None or (self._textures[0].width, self._textures[0].height) != half:
-            self._textures = tuple(self._device.create_texture(*half, TextureFormat.RGBA16_FLOAT, _TARGET) for _ in range(3))  # type: ignore[assignment]  # three textures
+            # the samples and their normals are written by a compute pass, and the filter's steps draw into the samples and the other
+            usages = (_TARGET | TextureUsage.STORAGE, _TARGET, _TARGET | TextureUsage.STORAGE)
+            self._textures = tuple(self._device.create_texture(*half, TextureFormat.RGBA16_FLOAT, usage) for usage in usages)  # type: ignore[assignment]  # three textures
             self.release()
         assert self._textures is not None
         first, second, normals = self._textures

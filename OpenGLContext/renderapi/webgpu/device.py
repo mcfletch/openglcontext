@@ -557,7 +557,7 @@ class _Frame(Frame):
         self.timers, self.readbacks = [], []
 
     @contextmanager
-    def compute_pass(self) -> Iterator[ComputePassEncoder]:
+    def compute_pass(self, writes: Sequence[Texture] = ()) -> Iterator[ComputePassEncoder]:
         encoder = self.encoder.begin_compute_pass()
         try:
             yield _ComputePass(encoder)

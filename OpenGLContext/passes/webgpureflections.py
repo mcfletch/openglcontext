@@ -242,7 +242,10 @@ class WebGPUReflections:
         width, height = size
         half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
         sizes = {'traced': half, 'filtered0': half, 'filtered1': half, 'corrected': size, 'specular': size}
-        self._textures = {name: self._device.create_texture(*extent, TextureFormat.RGBA16_FLOAT, _USAGE) for name, extent in sizes.items()}
+        # where the device traces rays, the trace is written by a compute pass (webgpurayreflections)
+        written = TextureUsage.STORAGE if self._device.ray_queries else TextureUsage(0)
+        self._textures = {name: self._device.create_texture(*extent, TextureFormat.RGBA16_FLOAT, _USAGE | (written if name == 'traced' else TextureUsage(0)))
+                          for name, extent in sizes.items()}
         for each in (self._trace, self._resolve, self._apply, self._rays):
             if each is not None:
                 each.release()

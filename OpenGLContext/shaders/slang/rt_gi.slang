@@ -7,7 +7,7 @@
 // weighted by direction, that the rays which left carry, so that a surface nothing covers is lit as the lit colour's environment
 // term lights it.  A pixel far from the eye takes the cache's light where it is, with no ray.
 //
-// The cache is a grid of probes about the camera whose texels this module's other entry updates, a texel of it a draw.
+// The cache is a grid of probes about the camera whose texels this module's other entry updates, a thread a texel of it.
 // rt_gi_links.slang says which probes see their neighbours, for the lookups.  A reference trace follows each ray through
 // several surface hits with no cache, for the tests the bounce light is measured against.
 //
@@ -29,11 +29,11 @@
 [[vk::binding(6, 1)]] Texture2D<float4> cache;
 [[vk::binding(7, 1)]] Texture2D<float4> links;
 [[vk::binding(8, 1)]] Texture2D<float4> light_cells;
-// The checkerboard's traced pixels side by side (compact_trace_fragment), which expand_fragment puts in their places.
+// The checkerboard's traced pixels side by side (compact_trace_compute), which expand_compute puts in their places.
 [[vk::binding(9, 1)]] Texture2D<float4> compact;
 [[vk::binding(10, 1)]] SamplerState linear_sampler;
 
-#include "_fullscreen.slang"
+#include "_screen_compute.slang"
 #include "_gbuffer_view.slang"
 #include "_ssr.slang"
 #include "_gradient_noise.slang"
@@ -50,6 +50,9 @@ static const float INV_PI = 0.31830988618379;
 #include "_rt_scene_hit.slang"
 
 #include "_gi_view.slang"
+
+// What the entry run writes.
+[[vk::binding(1, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> written;
 
 // The steps of the sequence a pixel's rays follow from frame to frame.
 static const float GOLDEN_X = 0.7548776662;
@@ -212,7 +215,7 @@ float gi_light_weight(Light light, uint index, GiPoint p) {
     return max(max(light.color.r, light.color.g), light.color.b) * light.kind.y * attenuation;
 }
 
-// The lights each cell of the cache's window has, in the texel of `light_cells` of the cell (lights_fragment): the indices of up to
+// The lights each cell of the cache's window has, in the texel of `light_cells` of the cell (lights_compute): the indices of up to
 // four of the frame's lights that count most there, a directional light before any other, and -1 where there are fewer.
 static const uint GI_LIGHT_SAMPLES = 1u;
 
@@ -495,35 +498,48 @@ float4 trace_at(float2 clip, bool traced) {
     return float4(gathered_light(gathered, world_normal) * gi_view.params.y, 1.0);
 }
 
-[shader("fragment")]
-float4 trace_fragment(Screen input) : SV_Target {
-    return trace_at(input.clip.xy, checkerboard_traces(int2(input.clip.xy)));
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void trace_compute(uint3 id : SV_DispatchThreadID) {
+    if (outside(written, id.xy)) return;
+    written[id.xy] = trace_at(texel_centre(id.xy), checkerboard_traces(int2(id.xy)));
 }
 
 // The pixels the checkerboard traces this frame, those of a row of the half-size target side by side, so that every pixel of this target sends
-// its rays: a draw of the full target would leave half the lanes of each wave idle while the others trace.
-[shader("fragment")]
-float4 compact_trace_fragment(Screen input) : SV_Target {
-    int2 texel = int2(input.clip.xy);
+// its rays: a dispatch over the full target would leave half the lanes of each wave idle while the others trace.
+float4 compact_trace_at(float2 clip) {
+    int2 texel = int2(clip);
     int x = 2 * texel.x + int((uint(texel.y) + uint(ssr.params.z)) & 1u);
     if (x >= (depth_size().x + 1) / 2) return float4(0.0);
-    return trace_at(float2(float(x) + 0.5, input.clip.y), true);
+    return trace_at(float2(float(x) + 0.5, clip.y), true);
 }
 
-// The half-size target as trace_fragment draws it, from what compact_trace_fragment traced.
-[shader("fragment")]
-float4 expand_fragment(Screen input) : SV_Target {
-    int2 texel = int2(input.clip.xy);
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void compact_trace_compute(uint3 id : SV_DispatchThreadID) {
+    if (outside(written, id.xy)) return;
+    written[id.xy] = compact_trace_at(texel_centre(id.xy));
+}
+
+// The half-size target as trace_compute writes it, from what compact_trace_compute traced.
+float4 expand_at(float2 clip) {
+    int2 texel = int2(clip);
     if (checkerboard_traces(texel)) return compact.Load(int3(texel.x / 2, texel.y, 0));
-    return trace_at(input.clip.xy, false);
+    return trace_at(clip, false);
 }
 
-// The cache, a texel of it a draw: the probe's cell from the texel, one ray over the cosine-weighted hemisphere of the face, blended
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void expand_compute(uint3 id : SV_DispatchThreadID) {
+    if (outside(written, id.xy)) return;
+    written[id.xy] = expand_at(texel_centre(id.xy));
+}
+
+// The cache, a thread a texel of it: the probe's cell from the texel, one ray over the cosine-weighted hemisphere of the face, blended
 // into what the texel held where its cell was in the window a frame before.  The alpha is whether the probe is outside geometry, which a ray
 // that meets the back of a surface first says it is not.
-[shader("fragment")]
-float4 cache_fragment(Screen input) : SV_Target {
-    int2 texel = int2(input.clip.xy);
+float4 cache_at(float2 clip) {
+    int2 texel = int2(clip);
     int face;
     float3 cell_at = cell_of_texel(texel, face);
     float3 inside_before = cell_at - gi_view.before.xyz;
@@ -548,11 +564,17 @@ float4 cache_fragment(Screen input) : SV_Target {
     return kept ? lerp(old, sample, gi_view.before.w) : sample;
 }
 
-// The light cells, a texel of them a draw: the cell's four lights that count most at its centre, by the weight of a light there (its strength
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void cache_compute(uint3 id : SV_DispatchThreadID) {
+    if (outside(written, id.xy)) return;
+    written[id.xy] = cache_at(texel_centre(id.xy));
+}
+
+// The light cells, a thread a texel of them: the cell's four lights that count most at its centre, by the weight of a light there (its strength
 // over the distance, the nearest a light is taken to be half a cell), a directional light counting for more than any other.
-[shader("fragment")]
-float4 lights_fragment(Screen input) : SV_Target {
-    int2 texel = int2(input.clip.xy);
+float4 lights_at(float2 clip) {
+    int2 texel = int2(clip);
     float3 dims = gi_view.dims.xyz;
     int rows = int(dims.z);
     float3 wrapped = float3(float(texel.x), float(texel.y / rows), float(texel.y % rows));
@@ -589,4 +611,11 @@ float4 lights_fragment(Screen input) : SV_Target {
         best_light[at] = int(i);
     }
     return float4(float(best_light[0]), float(best_light[1]), float(best_light[2]), float(best_light[3]));
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void lights_compute(uint3 id : SV_DispatchThreadID) {
+    if (outside(written, id.xy)) return;
+    written[id.xy] = lights_at(texel_centre(id.xy));
 }

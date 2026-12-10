@@ -62,18 +62,18 @@ def trace_mask(size: int = 64, software: bool = True, frames: int = 3) -> Option
 
 def pass_name(record: Any) -> str:
     """A line naming the pass ``record`` (:class:`~OpenGLContext.debug.passlog.PassRecord`)."""
-    if record.kind == 'compute':
-        return str(record.recorder)
     if record.program:
         return str(record.program)
+    if record.kind == 'compute':
+        return str(record.recorder)
     return 'render %s %dx%d, %d extra colour attachments' % (record.format, record.size[0], record.size[1], record.extra_colors)
 
 
 def frame_passes(size: int = 64, software: bool = True, lamps: int = 12) -> Optional[list[str]]:
     """The passes of the last frame of the scene with ``lamps`` point lights added, or None without ray queries.
 
-    A render pass is named by its program (``file:entry``) where it has one and otherwise by its format, size and extra colour
-    attachments; a compute pass is named by the Python function that recorded it.
+    A pass is named by its program (``file:entry``) where it has one.  Otherwise a render pass is named by its format, size and
+    extra colour attachments, and a compute pass by the Python function that recorded it.
     """
     from OpenGLContext.debug.passlog import PassLog
     from OpenGLContext.testing.scenes import drawn_image, scene_context

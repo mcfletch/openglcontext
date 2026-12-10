@@ -7,16 +7,16 @@
      - Reads
      - Writes
      - Chapter
-   * - Light bin (2)
-     - compute
-     - lights
-     - light lists
-     - :doc:`Lighting and shadows </guide/lighting>`
    * - Depth prepass
      - render size
      - draws
      - depth
      - :doc:`Geometry and visibility </guide/geometry>`
+   * - Light bin (3)
+     - compute
+     - lights
+     - light lists
+     - :doc:`Lighting and shadows </guide/lighting>`
    * - Shadow mask
      - render size
      - depth, ray scene, lights
@@ -82,6 +82,11 @@
      - depth, gbuffer, pyramid, history, ray scene, light lists
      - reflection samples
      - :doc:`Reflections and occlusion </guide/reflections>`
+   * - Bounce guide
+     - half render size
+     - depth, gbuffer
+     - bounce guide
+     - :doc:`Global illumination </guide/global-illumination>`
    * - Reflection filter
      - half render size
      - depth, gbuffer, reflection samples
@@ -91,11 +96,6 @@
      - render size
      - lit colour, gbuffer, reflections
      - lit colour
-     - :doc:`Reflections and occlusion </guide/reflections>`
-   * - Depth pyramid (7)
-     - half render size
-     - depth
-     - pyramid
      - :doc:`Reflections and occlusion </guide/reflections>`
    * - Cache links
      - 192x512
@@ -112,15 +112,10 @@
      - ray scene, irradiance cache, history
      - irradiance cache
      - :doc:`Global illumination </guide/global-illumination>`
-   * - Bounce trace
-     - half render size
+   * - Bounce trace (2)
+     - 80x90
      - depth, gbuffer, pyramid, irradiance cache, history, ray scene
      - bounce samples
-     - :doc:`Global illumination </guide/global-illumination>`
-   * - Bounce guide
-     - half render size
-     - depth, gbuffer
-     - bounce guide
      - :doc:`Global illumination </guide/global-illumination>`
    * - Bounce filter (2)
      - half render size
@@ -157,6 +152,11 @@
      - lit colour, depth, fog cells
      - lit colour
      - :doc:`Fog, water, weather and transparency </guide/media>`
+   * - Motion
+     - render size
+     - depth
+     - motion
+     - :doc:`Geometry and visibility </guide/geometry>`
    * - Temporal resolve
      - output size
      - lit colour, depth, motion, history

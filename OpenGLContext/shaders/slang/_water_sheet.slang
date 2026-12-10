@@ -1,6 +1,6 @@
-// What the vertex stage of a sheet of water (water_vertex.slang) gives the fragment stage (water.slang), and the sheet's block: the two stages are
-// modules of their own, since the fragment stage uses the operations of a 2 x 2 quad that the vertex stage may not.  A module declares `PI` and
-// includes _lit_waves.slang before this.
+// What the vertex stage of a sheet of water (water_vertex.slang) gives the fragment stages (water.slang), and the sheet's block: the vertex stage is
+// a module of its own, whose SPIR-V declares none of the ray queries the other stages trace with.  A module declares `PI` and includes
+// _lit_waves.slang before this.
 #ifndef OGLC_WATER_SHEET
 #define OGLC_WATER_SHEET
 

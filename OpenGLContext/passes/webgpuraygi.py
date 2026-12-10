@@ -1,13 +1,13 @@
 """Diffuse global illumination traced by ray query for the raster pass, on a device with ray queries and a table of textures.
 
 :class:`WebGPURayGI` is :class:`~OpenGLContext.passes.webgpugi.WebGPUGI` where the bounce light is traced (``rayTracedGI``).  The
-draws, on the G-buffer of :mod:`OpenGLContext.passes.webgpugbuffer` and the colour of the frame before
+passes, on the G-buffer of :mod:`OpenGLContext.passes.webgpugbuffer` and the colour of the frame before
 (:class:`~OpenGLContext.passes.webgpuframehistory.WebGPUFrameHistory`):
 
 1. ``shaders/slang/rt_gi_links.slang`` marks which probes of the irradiance cache (below) can see their neighbours along each axis, for the
    lookups of the cache that follow.
-2. ``shaders/slang/rt_gi.slang`` updates the cache, a texel of it a draw, and traces rays over the cosine-weighted hemisphere of each pixel
-   of a target half the frame's size, half of its pixels each frame, in a checkerboard whose traced pixels are drawn side by side into a
+2. ``shaders/slang/rt_gi.slang`` updates the cache, a thread a texel of it, and traces rays over the cosine-weighted hemisphere of each pixel
+   of a target half the frame's size, half of its pixels each frame, in a checkerboard whose traced pixels are written side by side into a
    target half as wide and then put in their places.  A ray is traced against the frame's
    :class:`~OpenGLContext.passes.webgpurays.FrameRays`, and a hit that was not on the screen is shaded where it is met, its further bounces
    read from the cache.  A pixel more than ``far`` metres from the eye takes the cache's light where it is and sends no ray.  A ray that finds nothing within the range brings the environment: a pixel is lit by the environment's irradiance
@@ -37,7 +37,7 @@ from OpenGLContext.passes.webgpurayfilter import RayFilter, RayGuide, guide_of
 from OpenGLContext.passes.webgpureflections import BLOCK_BYTES, hiz_of
 from OpenGLContext.passes.webgpureflections import block as trace_block
 from OpenGLContext.passes.webgpurayreflections import LAYOUT, VIEW_BYTES, TracedFrame, hit_bindings, view_block
-from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
+from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ComputeScreenPass, ScreenPass
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Frame, ShaderStages, Texture,
     TextureFormat, TextureUsage,
@@ -71,6 +71,8 @@ LINKS_FRAMES = 3
 
 _GI_LAYOUT = (*LAYOUT, BindingLayout(len(LAYOUT), BindingKind.UNIFORM, ShaderStages.FRAGMENT))
 _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
+#: The textures the compute passes write: the rays, and the cache and its lights and links.
+_TRACED_USAGE = TextureUsage.STORAGE | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
 
 
 def gi_block(rays: int, intensity: float, cell: float = DEFAULT_CELL, window: Optional[np.ndarray] = None,
@@ -131,8 +133,8 @@ class BounceSettling:
 class WebGPURayGI:
     """The rays, the filter and the correction of one view's frames."""
 
-    #: Whether the pixels the checkerboard traces in a frame are drawn side by side into a target half as wide and then put in their places,
-    #: so that every lane of a wave traces, or the half-size target is drawn whole with half its pixels tracing.  The samples are the same.
+    #: Whether the pixels the checkerboard traces in a frame are written side by side into a target half as wide and then put in their places,
+    #: so that every lane of a wave traces, or the half-size target is dispatched whole with half its pixels tracing.  The samples are the same.
     COMPACT = True
 
     def __init__(self, device: Device, history: WebGPUFrameHistory) -> None:
@@ -142,13 +144,16 @@ class WebGPURayGI:
         self._hiz = hiz_of(device)
         rgba = TextureFormat.RGBA16_FLOAT
         inputs = (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR)
-        #: The reference trace draws every pixel of the half-size target; the checkerboard's pixels are traced side by side and put in place.
-        self._trace = ScreenPass(device, 'rt_gi', 'trace_fragment', (rgba,), inputs, BLOCK_BYTES, filter='linear', further=_GI_LAYOUT)
-        self._compact = ScreenPass(device, 'rt_gi', 'compact_trace_fragment', (rgba,), inputs, BLOCK_BYTES, filter='linear', further=_GI_LAYOUT)
-        self._expand = ScreenPass(device, 'rt_gi', 'expand_fragment', (rgba,), inputs, BLOCK_BYTES, filter='linear', further=_GI_LAYOUT)
-        self._cache_pass = ScreenPass(device, 'rt_gi', 'cache_fragment', (rgba,), inputs, BLOCK_BYTES, filter='linear', further=_GI_LAYOUT)
-        self._lights_pass = ScreenPass(device, 'rt_gi', 'lights_fragment', (rgba,), inputs, BLOCK_BYTES, filter='linear', further=_GI_LAYOUT)
-        self._links_pass = ScreenPass(device, 'rt_gi_links', 'links_fragment', (TextureFormat.R8_UNORM,), (), LINKS_BLOCK_BYTES, further=_GI_LAYOUT)
+        #: The reference trace traces every pixel of the half-size target; the checkerboard's pixels are traced side by side and put in place.
+        def traced_by(entry: str) -> ComputeScreenPass:
+            return ComputeScreenPass(device, 'rt_gi', entry, 1, inputs, BLOCK_BYTES, filter='linear', further=_GI_LAYOUT)
+
+        self._trace = traced_by('trace_compute')
+        self._compact = traced_by('compact_trace_compute')
+        self._expand = traced_by('expand_compute')
+        self._cache_pass = traced_by('cache_compute')
+        self._lights_pass = traced_by('lights_compute')
+        self._links_pass = ComputeScreenPass(device, 'rt_gi_links', 'links_compute', 1, (), LINKS_BLOCK_BYTES, further=_GI_LAYOUT)
         self._filter = RayFilter(device, 'rt_gi_resolve', STRIDES, guided=True)
         self._apply = ScreenPass(device, 'ssgi_apply', 'apply_fragment', (rgba, rgba),
                                  (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), APPLY_BYTES)
@@ -194,7 +199,9 @@ class WebGPURayGI:
         width, height = size
         half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
         sizes = {'traced': half, 'compact': ((half[0] + 1) // 2, half[1]), 'corrected': size, 'diffuse': size}
-        self._textures = {name: self._device.create_texture(*extent, TextureFormat.RGBA16_FLOAT, _USAGE) for name, extent in sizes.items()}
+        self._textures = {name: self._device.create_texture(*extent, TextureFormat.RGBA16_FLOAT,
+                                                            _TRACED_USAGE if name in ('traced', 'compact') else _USAGE)
+                          for name, extent in sizes.items()}
         #: Rays that found nothing, the size of the traced ones, which the filter is given in frames that trace none.
         self._empty = self._device.create_texture(*half, TextureFormat.RGBA16_FLOAT, _USAGE)
         self._empty.write(np.zeros((half[1], half[0], 4), np.float16))
@@ -207,9 +214,9 @@ class WebGPURayGI:
         """Make the two atlases of the cache: a texel for each face of each probe, the probes of a row of the window side by side."""
         if not self._atlas:
             nx, ny, nz = CACHE_CELLS
-            self._atlas = [self._device.create_texture(6 * nx, nz * ny, TextureFormat.RGBA16_FLOAT, _USAGE) for _ in range(2)]
-            self._links = self._device.create_texture(6 * nx, nz * ny, TextureFormat.R8_UNORM, _USAGE)
-            self._light_cells = self._device.create_texture(nx, nz * ny, TextureFormat.RGBA16_FLOAT, _USAGE)
+            self._atlas = [self._device.create_texture(6 * nx, nz * ny, TextureFormat.RGBA16_FLOAT, _TRACED_USAGE) for _ in range(2)]
+            self._links = self._device.create_texture(6 * nx, nz * ny, TextureFormat.R8_UNORM, _TRACED_USAGE)
+            self._light_cells = self._device.create_texture(nx, nz * ny, TextureFormat.RGBA16_FLOAT, _TRACED_USAGE)
             self._lights_pass.release()
             self._cache_pass.release()
             self._links_pass.release()
@@ -273,22 +280,22 @@ class WebGPURayGI:
             self._links_serial, self._links_frames = traced.rays.serial, LINKS_FRAMES
         assert self._light_cells is not None and self._lights_group is not None and self._empty is not None
         if self._window is None or not np.array_equal(window, self._window) or self._links_frames > 0:
-            self._links_pass.run(frame, (self._links,), bytes(LINKS_BLOCK_BYTES), (), clear=(0.0,) * 4, further=self._links_group[1])
+            self._links_pass.run(frame, (self._links,), bytes(LINKS_BLOCK_BYTES), (), further=self._links_group[1])
         self._links_frames = max(self._links_frames - 1, 0)
         common = (depth, gbuffer.normal, gbuffer.surface, pyramid, previous_colour, previous_depth)
         # Which of the frame's lights count in each cell, for the lights the hits are lit by.
-        self._lights_pass.run(frame, (self._light_cells,), packed, (*common, before, self._links, self._links, self._empty), clear=(0.0,) * 4,
+        self._lights_pass.run(frame, (self._light_cells,), packed, (*common, before, self._links, self._links, self._empty),
                               further=self._lights_group[1])
-        self._cache_pass.run(frame, (written,), packed, (*common, before, self._links, self._light_cells, self._empty), clear=(0.0,) * 4,
+        self._cache_pass.run(frame, (written,), packed, (*common, before, self._links, self._light_cells, self._empty),
                              further=self._cache_group[1])
         lit = (*common, written, self._links, self._light_cells)
         if reference or not self.COMPACT:
-            self._trace.run(frame, (target,), packed, (*lit, self._empty), clear=(0.0,) * 4, further=self._group[1])
+            self._trace.run(frame, (target,), packed, (*lit, self._empty), further=self._group[1])
         else:
             assert self._compact_group is not None and self._expand_group is not None
             compact = self._textures['compact']
-            self._compact.run(frame, (compact,), packed, (*lit, self._empty), clear=(0.0,) * 4, further=self._compact_group[1])
-            self._expand.run(frame, (target,), packed, (*lit, compact), clear=(0.0,) * 4, further=self._expand_group[1])
+            self._compact.run(frame, (compact,), packed, (*lit, self._empty), further=self._compact_group[1])
+            self._expand.run(frame, (target,), packed, (*lit, compact), further=self._expand_group[1])
         self._window, self._cell = window, cell
         self._atlas_write = 1 - self._atlas_write
         guides = self._guides = guide_of(self._device, gbuffer)
