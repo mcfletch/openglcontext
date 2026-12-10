@@ -593,6 +593,9 @@ OpenGLContext/
 │   │                 # instances and shaders/slang/splats.slang -- docs/renderapi.rst#webgpu-splats
 │   ├── webgpucrowd.py  # A crowd's figures on WebGPU kept as columns from frame to
 │   │                 # frame, drawn as instanced groups -- no device
+│   ├── webgpurayfigures.py  # The static store's skinned figures in the ray scene: a
+│   │                 # compute pass poses their positions, their structures are
+│   │                 # refitted each frame -- docs/vulkan.rst#vulkan-ray-figures
 │   ├── webgpucasters.py  # The single casters of a frame's shadow maps as columns, and the
 │   │                 # casters a map sees with their object blocks made in a few array
 │   │                 # calls -- no device -- docs/vulkan.rst#vulkan-static-store

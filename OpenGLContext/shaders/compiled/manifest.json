@@ -1,5 +1,5 @@
 {
- "digest": "271979135dfe3bbcdafcd41c8e31bcfa4c7078c2c1ec9dc6f6a22aa10d130bf9",
+ "digest": "d6141f823d0f6317a53c761107d514db06baf3f30148647c30b527388f99dc98",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -686,6 +686,9 @@
    "constants": []
   },
   "rain": {
+   "constants": []
+  },
+  "ray_pose": {
    "constants": []
   },
   "rt_gi": {

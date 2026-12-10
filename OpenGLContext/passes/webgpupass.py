@@ -74,7 +74,7 @@ import numpy as np
 from OpenGLContext import frustum, gcpacing, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpurays, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightbin, webgpulightstore, webgpuemitters, webgpuweather, webgpucasters)
+    shadowcascades, webgpucrowd, webgpurays, webgpurayfigures, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightbin, webgpulightstore, webgpuemitters, webgpuweather, webgpucasters)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes import webgpufog
 from OpenGLContext.passes import bloomkernel
@@ -537,6 +537,8 @@ class _Draw:
     shadow_only = False
     #: Whether the draw's shape is in the ray scene (``Shape.visibleToRays``).
     rays = True
+    #: Whether the draw is what a figure of the static store casts, which a frame whose figures are in the ray scene poses there (:func:`_traced_figure`).
+    posed_rays = False
     #: Whether a ``RayProxy`` casts the draw's shadow where shadows are traced (``Shape.shadowByProxy``): the shape is then in no map of such a frame.
     proxied = False
     #: For a run of the static store: whether its shapes are alpha-masked, which keeps them out of a depth pass.
@@ -892,6 +894,8 @@ class _Static:
         self.shadow_only = False
         #: Whether the shape is in the ray scene (``Shape.visibleToRays``).
         self.rays = True
+        #: Whether the shape is a skinned mesh that is in the ray scene where the frame poses figures there (``rayTracedFigures``).
+        self.posed_rays = False
         #: Whether a ``RayProxy`` casts the shape's shadow where shadows are traced (``Shape.shadowByProxy``): it is then in no map of such a frame.
         self.proxied = False
         #: The geometry, where it is water: its ``waveStyle`` and ``wave_time`` move it in the vertex stage.
@@ -1042,6 +1046,13 @@ def _stored_caster(entry: webgpustore.Entry) -> tuple[Any, np.ndarray, Optional[
     if entry.seen is None:
         entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
     return entry.static.mesh, entry.world, entry.seen
+
+
+def _traced_figure(entry: webgpustore.Entry) -> bool:
+    """Whether the figure ``entry`` of the static store is posed in the ray scene of a frame whose figures are there: a skinned mesh of
+    triangles (:func:`~OpenGLContext.passes.webgpurayfigures.rest_of`) that casts and is in the ray scene."""
+    static = entry.static
+    return bool(entry.posed and static.casts and static.posed_rays and webgpurayfigures.rest_of(static) is not None)
 
 
 def _stored_seen(plan: '_Planned', dynamic: Optional[bool] = None) -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
@@ -1609,7 +1620,7 @@ class WebGPUPass:
         #: The casters of the static store's figures as columns, with the casters and the palette stamp they were made from, and each figure's pose version and box.
         self._figure_casters: Optional[_FigureCasters] = None
         #: The store's casters a traced frame's maps hold, with the list of casters they were chosen from (:meth:`stored_map_casters`).
-        self._stored_map_casters: Optional[tuple[list[_Draw], list[_Draw]]] = None
+        self._stored_map_casters: Optional[tuple[list[_Draw], bool, list[_Draw]]] = None
         #: The columns of the entries that moved lately, with what they were made for.
         self._moving_slots: Optional[tuple[tuple, np.ndarray]] = None
         self._stored: list[webgpustore.Entry] = []
@@ -1765,6 +1776,9 @@ class WebGPUPass:
         #: a frame meet, the block traced shadows are drawn with, and the lights of the main view that cast.
         self._traced = False
         self._scene_rays: Optional[webgpurays.FrameRays] = None
+        #: Whether this frame's traced shadows have the store's figures in the ray scene (``rayTracedFigures``), and what poses them there.
+        self._traced_figures = False
+        self._figure_rays: Optional[webgpurayfigures.FigureRays] = None
         #: Whether the material of each ``Mapping`` block seen lets light through, kept for the frames after.
         self._through: dict[bytes, bool] = {}
         #: The static store's generation and size the last answer for it was made at, and the answer.
@@ -1793,6 +1807,11 @@ class WebGPUPass:
         return (device.ray_queries
                 and renderoptions.flag(context, 'rayTracedShadows', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_SHADOWS', False))
                 and renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)))
+
+    def traced_figures(self, context: Any) -> bool:
+        """Whether the traced shadows of ``context``'s frames have the static store's figures in the ray scene: none once posing them failed."""
+        return (renderoptions.flag(context, 'rayTracedFigures', renderoptions.env_flag_once('OPENGLCONTEXT_RAY_FIGURES', True))
+                and (self._figure_rays is None or not self._figure_rays.failed))
 
     @staticmethod
     def traced_reflections(context: Any, device: Device) -> bool:
@@ -1854,7 +1873,9 @@ class WebGPUPass:
             seen = itertools.chain(_reflected(main, self._states, stored=False), proxied)
         elif main.traced_occlusion:
             seen = ((mesh, world, None) for mesh, world, _material in itertools.chain(_reflected(main, self._states, stored=False), proxied))
-        rays.update(itertools.chain(single, batched), seen, fixed, self.moved_rays(main, materials, seen is not None))
+        figures, posed = self.posed_rays(device, main, rays)
+        refit = ((), ()) if posed is None else (posed.refitted, posed.rebuilt)
+        rays.update(itertools.chain(single, batched), seen, fixed, self.moved_rays(main, materials, seen is not None, figures, posed), refit)
         if rays.scene.pending or rays.waiting:
             self.request_redraw()
         if self._traced:
@@ -1864,19 +1885,39 @@ class WebGPUPass:
                 'OPENGLCONTEXT_RAY_MASK_LIGHTS', webgpurayshadows.MASK_LIGHTS))), 1), webgpurayshadows.MASKED_LIGHTS)
             self._rays.update(self._ray_mask, self._frames, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse', self._masked_lights)
 
-    def moved_rays(self, main: '_Planned', materials: bool, shown: bool) -> Optional[webgpurays.Moved]:
+    def posed_rays(self, device: Device, main: '_Planned', rays: webgpurays.FrameRays
+                   ) -> tuple[list[webgpustore.Entry], Optional[webgpurayfigures.Posed]]:
+        """The figures of the static store a frame whose figures are in the ray scene poses there (:func:`_traced_figure`), and their posed geometries,
+        written for the frame; none where the frame's figures are in the maps.  A failure to pose them leaves them to the maps from the next frame on."""
+        if not self._traced_figures:
+            return [], None
+        figures = [entry for entry in self.posed_entries(main) if _traced_figure(entry)]
+        if not figures:
+            return [], None
+        if self._figure_rays is None or self._figure_rays.scene is not rays.scene:
+            self._figure_rays = webgpurayfigures.FigureRays(device, rays.scene)
+        posed = self._figure_rays.pose(figures, self.skin_palette())
+        if posed is None:
+            self.request_redraw()
+            return [], None
+        return figures, posed
+
+    def moved_rays(self, main: '_Planned', materials: bool, shown: bool, figures: Sequence[webgpustore.Entry] = (),
+                   posed: Optional[webgpurayfigures.Posed] = None) -> Optional[webgpurays.Moved]:
         """The shapes of the static store that moved lately, as the ray scene places them: each one's mesh and material are the same while the set of them is, and its place is a row of the store's column.
 
-        ``materials`` says that reflections show each with its material, ``shown`` that rays that are not shadows meet them at all.
+        ``materials`` says that reflections show each with its material, ``shown`` that rays that are not shadows meet them at all.  The
+        ``figures`` follow them, each a caster of its geometry of ``posed``.
         """
         moving = [entry for entry in self.moving_entries(main) if entry.static.rays]
-        if not moving:
+        if not moving and posed is None:
             return None
         store = self._store
-        token = (store.generation, tuple(map(id, moving)), materials, shown)  # noqa: OGC131 the plan holds the entries
+        geometries = () if posed is None else tuple(posed.geometries)
+        token = (store.generation, tuple(map(id, moving)), tuple(map(id, figures)), geometries, materials, shown)  # noqa: OGC131 the plan holds the entries
         held = self._moving_slots
         if held is None or held[0] != token:
-            held = self._moving_slots = (token, np.fromiter((entry.slot for entry in moving), np.int64, len(moving)))
+            held = self._moving_slots = (token, np.fromiter((entry.slot for entry in itertools.chain(moving, figures)), np.int64, len(moving) + len(figures)))
         slots = held[1]
 
         def entries() -> list[webgpurays.MovedEntry]:
@@ -1886,6 +1927,11 @@ class WebGPUPass:
                 if entry.seen is None and (static.cutout or (shown and materials)):
                     entry.seen = webgpurays.HitMaterial(static.tail, static.mapping, static.resources)
                 found.append(webgpurays.MovedEntry(static.mesh, bool(static.casts), entry.seen if static.cutout else None, entry.seen if materials else None))
+            for entry, geometry in zip(figures, geometries, strict=True):
+                static = entry.static
+                if entry.seen is None and static.cutout:
+                    entry.seen = webgpurays.HitMaterial(static.tail, static.mapping, static.resources)
+                found.append(webgpurays.MovedEntry(static.mesh, True, entry.seen if static.cutout else None, None, posed=geometry))
             return found
 
         return webgpurays.Moved(token, entries, lambda: store.worlds_at(slots))
@@ -1971,6 +2017,7 @@ class WebGPUPass:
         self._layered = False
         self._begin_encoding()
         self._traced = self.traced_shadows(context, device)
+        self._traced_figures = self._traced and self.traced_figures(context)
         self._weathered = webgpuweather.enabled(context)
         self._ray_mask = 0
         planned = self.prepare(context)
@@ -3452,7 +3499,7 @@ class WebGPUPass:
             # Surfaces trace the casters rays meet, and read maps of the rest; no layer node's draw samples a map.  The shapes the
             # static store holds are triangles where their arrays put them, which rays meet unless they say they are not in the ray scene.
             planned.map_casters = ([draw for draw in planned.loose_casters if not _rays_meet(draw) and not draw.proxied]
-                                   + self.stored_map_casters(planned.stored_casters))
+                                   + self.stored_map_casters(planned.stored_casters, self._traced_figures))
             planned.map_crowd_casters = [batch for batch in planned.crowd_casters if batch.skin is not None]
         casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
         if not casting or not (planned.map_casters or planned.node_casters or planned.map_crowd_casters):
@@ -3520,15 +3567,17 @@ class WebGPUPass:
         self.shadow_layer_draws(planned, plan, crowd_boxes, made)
         planned.shadow_pending = (lit_by, made_of, made, plan, planned.shadow_block, planned.layer_blocks, keys, maps, cubes)
 
-    def stored_map_casters(self, casters: list[_Draw]) -> list[_Draw]:
+    def stored_map_casters(self, casters: list[_Draw], figures: bool) -> list[_Draw]:
         """The casters of the static store, ``casters``, that rays do not meet and no proxy stands for: what a traced frame's maps hold of them.
+        Where ``figures`` is true the figures posed in the ray scene (:attr:`_Draw.posed_rays`) are met by rays as well.
 
-        A caster's ``rays`` and ``proxied`` are those of its entry's static, so the answer is kept while the list is the one a kept walk holds.
+        A caster's ``rays``, ``posed_rays`` and ``proxied`` are those of its entry, so the answer is kept while the list is the one a kept walk holds.
         """
         held = self._stored_map_casters
-        if held is None or held[0] is not casters:
-            held = self._stored_map_casters = (casters, [draw for draw in casters if not draw.rays and not draw.proxied])
-        return held[1]
+        if held is None or held[0] is not casters or held[1] != figures:
+            held = self._stored_map_casters = (
+                casters, figures, [draw for draw in casters if not draw.rays and not draw.proxied and not (figures and draw.posed_rays)])
+        return held[2]
 
     def stored_token(self, plan: '_Planned', name: str, wanted: Callable[[Any], Any]) -> tuple[int, ...]:
         """The identities of the entries of ``plan`` that ``wanted`` is true of: kept with the walk the entries were found by while it answers frames, else made."""
@@ -4486,6 +4535,7 @@ class WebGPUPass:
             if entry.posed:
                 # A figure casts in its pose, from the first joint its record names.
                 made.skin, made.tail = static.skin, entry.tail
+                made.posed_rays = _traced_figure(entry)
             entry.caster = made
         return cast(_Draw, entry.caster)
 
@@ -5508,6 +5558,7 @@ class WebGPUPass:
         state = shapestate.state_of(shape)
         made.casts, made.shadow_only, made.rays, made.proxied = state.casts, state.shadow_only, state.rays, state.proxied
         # The ray scene holds triangles where their arrays put them, and a skinned mesh's are where its pose puts them.
+        made.posed_rays = made.rays and made.skin is not None
         made.rays = made.rays and made.skin is None
         self._last_statics[shape] = made
         holder = webgpuwatch.StaticHolder(shape, made, _STATIC_KEY, self._changes, cache)

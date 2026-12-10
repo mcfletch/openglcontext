@@ -27,7 +27,7 @@ import numpy as np
 
 from OpenGLContext.passes import webgpuprepare, webgpuscene
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, RayBlock, RayColumns, RayGeometry, RayPlacement, Sampler,
+    BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, PosedRayGeometry, RayBlock, RayColumns, RayGeometry, RayPlacement, Sampler,
     SamplerBinding, ShaderStages, Texture, TextureTableBinding,
 )
 from OpenGLContext.scenegraph.meshpool import RangeAllocator
@@ -546,12 +546,17 @@ class Fixed:
 
 class MovedEntry(NamedTuple):
     """A mesh whose place changes from frame to frame: whether it is a caster, the material of its alpha test where it is a caster that has one,
-    and the material reflections show it with (None where only occlusion meets it)."""
+    and the material reflections show it with (None where only occlusion meets it).
+
+    ``posed`` is the geometry of a mesh the device poses (a skinned figure's :class:`~OpenGLContext.render.device.PosedRayGeometry`), placed
+    in place of the mesh's own triangles: a caster that reflections do not show, its record where it is masked naming the mesh's triangles.
+    """
 
     mesh: Any
     cast: bool
     cast_material: Optional['HitMaterial']
     seen_material: Optional['HitMaterial']
+    posed: Optional[PosedRayGeometry] = None
 
 
 class Moved:
@@ -683,7 +688,8 @@ class FrameRays:
 
     def update(self, casters: Iterable[tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]]],
                seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]] = None,
-               fixed: Optional[Fixed] = None, moving: Optional[Moved] = None) -> None:
+               fixed: Optional[Fixed] = None, moving: Optional[Moved] = None,
+               refit: tuple[Sequence[PosedRayGeometry], Sequence[PosedRayGeometry]] = ((), ())) -> None:
         """Place a frame's meshes: ``(mesh, world)`` ``casters``, and ``(mesh, world, material)`` that reflections show and occlude.
 
         A caster may be ``(mesh, world, material)`` too: where the material is alpha-masked (:func:`cutoff_of`), the mesh is placed
@@ -697,7 +703,13 @@ class FrameRays:
         the same in the same way, from placements made once for as long as its token is the same.  ``moving`` places the entries of a
         :class:`Moved` (a caster of each, and where ``seen`` is not None what reflections show of it) from columns made once for as long as its token is the same,
         so that a frame in which they move writes their places from an array.
+
+        ``refit`` is ``(refitted, rebuilt)``: the posed geometries of ``moving`` whose positions a compute pass wrote for this frame, whose structures
+        are made again over them (:meth:`~OpenGLContext.render.device.RayScene.refit`) and the scene with them.
         """
+        refitting = bool(refit[0] or refit[1])
+        if refitting:
+            self.scene.refit(*refit)
         self._arrived = 0
         self.waiting = 0
         fixed_placed: dict = {}
@@ -732,7 +744,7 @@ class FrameRays:
             changed = records_wanted and self._write_records(own_wanted, base_wanted)
             columns, moving_changed = self._moved_columns(moving, moved)
             if (not changed and self._steady[0] == self._state() and own_placed == self._steady[1] and not self.scene.pending and not self.waiting
-                    and not moving_changed):
+                    and not moving_changed and not refitting):
                 return
         else:
             changed = records_wanted and self._write_records({**base_wanted, **own_wanted})
@@ -746,7 +758,7 @@ class FrameRays:
             # What the frame adds is placed beside the block the fixed placements were made into once: the cost is the frame's own.
             block, now_fixed = found
             now_own = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in own_placed.items()}
-            if now_own != self._placed_own or self.scene.pending or self._placed_block is not block or moving_changed:
+            if now_own != self._placed_own or self.scene.pending or self._placed_block is not block or moving_changed or refitting:
                 self._placements = self._placements_of(now_own, own_placed)
                 changed = self._set(list(self._placements.values()), block, columns) or changed
                 self._placed, self._placed_own, self._placed_block, self._placed_moving = {**now_fixed, **now_own}, now_own, block, stamp
@@ -762,7 +774,7 @@ class FrameRays:
                     if not held_mask & SEEN:
                         placed[key] = (held_mask | SEEN | (mask & TESTED), entry)
             now = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in placed.items()}
-            if now != self._placed or self.scene.pending or moving_changed:
+            if now != self._placed or self.scene.pending or moving_changed or refitting:
                 self._placements = self._placements_of(now, placed)
                 changed = self._set(list(self._placements.values()), None, columns) or changed
                 self._placed, self._placed_moving = now, stamp
@@ -798,6 +810,9 @@ class FrameRays:
         placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]] = {}
         entries = moving.entries()
         for index, entry in enumerate(entries):
+            if entry.posed is not None:
+                items.append((index, entry.posed, *self._posed_caster(entry, wanted)))
+                continue
             placed.clear()
             casters = [(entry.mesh, _UNPLACED, entry.cast_material)] if entry.cast else []
             shown = [(entry.mesh, _UNPLACED, entry.seen_material)] if seen else None
@@ -808,6 +823,17 @@ class FrameRays:
         # What was left out is asked for again by the next frame, not kept out until the token moves.
         self._moved = made if self.waiting == before else None
         return made, True
+
+    def _posed_caster(self, entry: MovedEntry, wanted: dict[tuple[Any, ...], None]) -> tuple[int, Optional[tuple[Any, ...]]]:
+        """The mask of the posed caster ``entry`` and the record of its alpha test, which ``wanted`` gains, where its material is masked and its mesh is admitted."""
+        material = entry.cast_material
+        posed = entry.posed
+        assert posed is not None
+        if self.alpha_tests and material is not None and cutoff_of(material) > 0.0 and self._admitted(entry.mesh, posed):
+            record = (entry.mesh, *material)
+            wanted[record] = None
+            return CASTS | TESTED, record
+        return CASTS, None
 
     def _moved_columns(self, moving: Optional[Moved], made: Optional[_MovedSet]) -> tuple[Optional[RayColumns], bool]:
         """The columns of the moving placements with their places of this frame written, and whether the scene was last set with other columns or other places."""
@@ -857,7 +883,8 @@ class FrameRays:
         """
         matrix = np.frombuffer(world, np.float32).reshape(4, 4)
         estimate = (THINNED_SEEN if mask & SEEN else 0) | (THINNED_CASTS if mask & CASTS else 0)
-        if mask & TESTED and self.alpha_thinned:
+        # A posed geometry has no thinned copy: a copy is triangles at rest.
+        if mask & TESTED and self.alpha_thinned and not isinstance(geometry, PosedRayGeometry):
             share = self._coverage_of(geometry, entry)
             if share is not None:
                 found = [RayPlacement(geometry, matrix, data=data, mask=mask, masked=True)]

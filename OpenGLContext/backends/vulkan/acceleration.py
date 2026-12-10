@@ -13,14 +13,15 @@ from __future__ import annotations
 import time
 import weakref
 from collections.abc import Sequence
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import numpy as np
 from OpenGL import vk
 
-from OpenGLContext.render.device import BufferUsage, DeviceUnavailable, RayBlock, RayColumns, RayGeometry, RayPlacement, RayScene
+from OpenGLContext.render.device import Buffer, BufferUsage, DeviceUnavailable, PosedRayGeometry, RayBlock, RayColumns, RayGeometry, RayPlacement, RayScene
 
-__all__ = ['BUILD_INPUT', 'INSTANCE', 'Structure', 'TopLevel', 'VulkanRayScene', 'bottom_level', 'instance_records', 'scratch_alignment', 'top_level']
+__all__ = ['BUILD_INPUT', 'INSTANCE', 'Structure', 'TopLevel', 'VulkanRayScene', 'bottom_level', 'instance_records', 'posed_level', 'refit_levels', 'scratch_alignment',
+           'top_level']
 
 #: The instances a top level structure has room for when the scene first has fewer.
 MINIMUM_INSTANCES = 64
@@ -48,12 +49,14 @@ def _aligned(value: int, alignment: int) -> int:
 class Structure:
     """An acceleration structure and the buffers it is built from and lives in, its build recorded as it is made."""
 
-    def __init__(self, device: Any, kind: int, geometry: Any, count: int, inputs: Sequence[Any], build: bool = True) -> None:
+    def __init__(self, device: Any, kind: int, geometry: Any, count: int, inputs: Sequence[Any], build: bool = True, updatable: bool = False) -> None:
         handle = device.handle
         alignment = device.scratch_alignment
+        flags = vk.VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
+        if updatable:
+            flags |= vk.VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR
         info = vk.VkAccelerationStructureBuildGeometryInfoKHR(
-            type=kind, flags=vk.VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR,
-            mode=vk.VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR, pGeometries=[geometry])
+            type=kind, flags=flags, mode=vk.VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR, pGeometries=[geometry])
         sizes = vk.vkGetAccelerationStructureBuildSizesKHR(
             handle, vk.VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, info, [count])
         self.device = device
@@ -66,9 +69,11 @@ class Structure:
             buffer=self.storage.handle, size=sizes.accelerationStructureSize, type=kind))
         device.own(self, lambda: vk.vkDestroyAccelerationStructureKHR(handle, structure))
         self.handle = structure
-        #: The structure's own scratch memory, which each build of it uses in turn; None once a structure built once has been built.
+        #: The structure's own scratch memory, which each build or refit of it uses in turn; None once a structure built once has been built.
         self.scratch: Any = device.create_buffer(
-            BufferUsage.STORAGE, sizes.buildScratchSize + alignment, device_address=True, clear=False)
+            BufferUsage.STORAGE, max(sizes.buildScratchSize, sizes.updateScratchSize if updatable else 0) + alignment, device_address=True, clear=False)
+        #: The primitives the structure is built over, which a refit names again.
+        self.count = count
         info.dstAccelerationStructure = structure
         info.scratchData = vk.VkDeviceOrHostAddressKHR(deviceAddress=_aligned(self.scratch.address, alignment))
         self._info = info
@@ -79,7 +84,7 @@ class Structure:
             self.hold()
         if build:
             self.rebuild(count)
-            if kind == vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR:
+            if kind == vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR and not updatable:
                 # A bottom level is built once.  The device holds its scratch and vertices until that build has run, and nothing reads them after.
                 self.scratch, self.inputs = None, ()
                 self.hold()
@@ -111,18 +116,67 @@ def bottom_level(device: Any, positions: np.ndarray, indices: np.ndarray) -> tup
     """``(structure, positions buffer, index buffer)`` of triangles: ``(N, 3)`` float32 and ``(T, 3)`` uint32."""
     vertices = device.create_buffer(BufferUsage.STORAGE, data=positions, device_address=True, extra_usage=BUILD_INPUT)
     corners = device.create_buffer(BufferUsage.STORAGE, data=indices, device_address=True, extra_usage=BUILD_INPUT)
-    geometry = vk.VkAccelerationStructureGeometryKHR(
+    made = Structure(device, vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, _triangles(vertices.address, len(positions), corners), len(indices),
+                     (vertices, corners))
+    return made, vertices, corners
+
+
+def posed_level(device: Any, geometry: PosedRayGeometry) -> Structure:
+    """The structure of the triangles of ``geometry`` over the positions its buffer holds, built so that :func:`refit_levels` can make it again.
+
+    The structure holds its index buffer, the buffer of positions and its scratch memory for as long as it lives.
+    """
+    corners = device.create_buffer(BufferUsage.STORAGE, data=geometry.indices, device_address=True, extra_usage=BUILD_INPUT)
+    # The scene's posed buffers are this device's buffers, made with a device address (VulkanRayScene.posed_buffer).
+    vertices: Any = geometry.vertices
+    made = Structure(device, vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, _triangles(vertices.address + 12 * geometry.first, len(geometry.positions), corners),
+                     len(geometry.indices), (vertices, corners), updatable=True)
+    return made
+
+
+def _triangles(address: int, count: int, corners: Any) -> Any:
+    """The geometry of opaque triangles over ``count`` positions of three floats at the device ``address``, by the indices of ``corners``."""
+    return vk.VkAccelerationStructureGeometryKHR(
         geometryType=vk.VK_GEOMETRY_TYPE_TRIANGLES_KHR,
         geometry=vk.VkAccelerationStructureGeometryDataKHR(
             triangles=vk.VkAccelerationStructureGeometryTrianglesDataKHR(
                 vertexFormat=vk.VK_FORMAT_R32G32B32_SFLOAT,
-                vertexData=vk.VkDeviceOrHostAddressConstKHR(deviceAddress=vertices.address),
-                vertexStride=12, maxVertex=len(positions) - 1, indexType=vk.VK_INDEX_TYPE_UINT32,
+                vertexData=vk.VkDeviceOrHostAddressConstKHR(deviceAddress=address),
+                vertexStride=12, maxVertex=count - 1, indexType=vk.VK_INDEX_TYPE_UINT32,
                 indexData=vk.VkDeviceOrHostAddressConstKHR(deviceAddress=corners.address))),
         flags=vk.VK_GEOMETRY_OPAQUE_BIT_KHR | vk.VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR)
-    made = Structure(device, vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, geometry, len(indices),
-                     (vertices, corners))
-    return made, vertices, corners
+
+
+def refit_levels(device: Any, refitted: Sequence[Structure], rebuilt: Sequence[Structure] = ()) -> None:
+    """Record, with the device's uploads, the refit of each of the ``refitted`` structures (:func:`posed_level`) over what its inputs hold now and the build of
+    each of ``rebuilt``, in one call."""
+    structures = [*refitted, *rebuilt]
+    if not structures:
+        return
+    infos = []
+    for structure in refitted:
+        info = structure._info
+        info.mode = vk.VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR
+        info.srcAccelerationStructure = structure.handle
+        infos.append(info)
+    for structure in rebuilt:
+        info = structure._info
+        # A build reads no source structure, whatever the last refit named.
+        info.mode = vk.VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR
+        infos.append(info)
+    ranges = [vk.VkAccelerationStructureBuildRangeInfoKHR(primitiveCount=structure.count) for structure in structures]
+    timeline = device.timeline
+    commands = timeline.uploads()
+    device.barrier(commands)
+    vk.vkCmdBuildAccelerationStructuresKHR(commands, len(infos), infos, ranges)
+    device.barrier(commands)
+    used: list[Any] = []
+    for structure in structures:
+        used += (structure, structure.scratch, *structure.inputs)
+    for each in used:
+        timeline.keep(each)
+    if device.audit is not None:
+        device.audit.uses_resources(commands, used)
 
 
 def instance_records(placed: Sequence[tuple[int, np.ndarray, int, int] | tuple[int, np.ndarray, int, int, bool]]) -> np.ndarray:
@@ -211,6 +265,25 @@ class VulkanRayScene(RayScene):
         #: but for the places.
         self._columns: tuple[RayColumns, np.ndarray | None, list[Structure], np.ndarray] | None = None
 
+    def _level(self, geometry: RayGeometry) -> Structure:
+        """The bottom level of ``geometry``: built from the buffer that holds its positions where it is posed, else from its own."""
+        if isinstance(geometry, PosedRayGeometry):
+            return posed_level(self.device, geometry)
+        return bottom_level(self.device, geometry.positions, geometry.indices)[0]
+
+    def posed_buffer(self, count: int) -> Buffer:
+        return cast(Buffer, self.device.create_buffer(BufferUsage.STORAGE, size=12 * max(int(count), 1), device_address=True, extra_usage=BUILD_INPUT))
+
+    def refit(self, geometries: Sequence[PosedRayGeometry], rebuild: Sequence[PosedRayGeometry] = ()) -> None:
+        self.device.alive()
+        below = self._below
+        refitted = [made for each in geometries if (made := below.get(each)) is not None]
+        rebuilt = [made for each in rebuild if (made := below.get(each)) is not None]
+        if refitted or rebuilt:
+            refit_levels(self.device, refitted, rebuilt)
+            # The top level is built again over the structures as they are now, whatever the next set places.
+            self._signature = b''
+
     def _place(self, placements: Sequence[RayPlacement], began: float) -> tuple[list[Structure], np.ndarray, int]:
         """The bottom levels and the instance records of ``placements``, and how many were left out for want of time to make their structures."""
         below = []
@@ -222,8 +295,7 @@ class VulkanRayScene(RayScene):
                 if self.build_seconds is not None and self._built and time.perf_counter() - began > self.build_seconds:
                     left += 1
                     continue
-                made = self._below[each.geometry] = bottom_level(
-                    self.device, each.geometry.positions, each.geometry.indices)[0]
+                made = self._below[each.geometry] = self._level(each.geometry)
                 self._built += 1
             below.append(made)
             placed.append(each)
@@ -248,7 +320,7 @@ class VulkanRayScene(RayScene):
                         left += 1
                         keep[row] = False
                         continue
-                    made = self._below[geometry] = bottom_level(self.device, geometry.positions, geometry.indices)[0]
+                    made = self._below[geometry] = self._level(geometry)
                     self._built += 1
                 below.append(made)
             rows = None if keep.all() else keep
