@@ -79,6 +79,23 @@ def test_the_native_loop_makes_the_runs_the_numpy_loop_makes(flipped):
         assert a.shape == b.shape and np.allclose(a, b, rtol=1e-6, atol=1e-6)
 
 
+def test_shapes_at_one_distance_keep_their_order_and_a_shape_with_no_distance_is_last():
+    store, entries = held(12)
+    placed = [entry for _shape, entry in entries]
+    behind = np.eye(4)
+    behind[3, :3] = (0.0, -0.5, 0.0)         # the sphere's centre at the eye: a distance of zero, of either sign
+    nowhere = np.eye(4)
+    nowhere[3, 2] = np.nan
+    store.move(placed[:2] + placed[2:3], [behind, behind, nowhere], 1)
+    slots = np.array([entry.slot for entry in placed[::-1] + placed], np.int64)
+    flat = np.eye(4)
+    flat[:, 2] = (0.0, 0.0, 1.0, -0.0)
+    with np.errstate(invalid='ignore'):
+        wanted = store.runs_numpy(slots, flat, False, NO_PLANES)
+        found = store.runs_native(slots, flat, False, NO_PLANES)
+    assert [(k, m.tolist(), p.tolist()) for k, m, _b, p in found] == [(k, m.tolist(), p.tolist()) for k, m, _b, p in wanted]
+
+
 def test_a_view_of_no_shapes_has_no_runs():
     store, _entries = held(3)
     assert store.runs_native(np.zeros(0, np.int64), view(), False, NO_PLANES) == []
