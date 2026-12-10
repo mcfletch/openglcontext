@@ -122,7 +122,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         frameState: Any
         _zoneHidden: Any
 
-        def zoneVisible(self, path: Any) -> bool: ...
+        def zoneShown(self, gathered: Any) -> Optional[np.ndarray]: ...
         def getModelView(self) -> np.ndarray: ...
         def frameGather(self) -> Any: ...
         def renderFailed(self, where: str, node: Any, err: BaseException) -> None: ...
@@ -163,7 +163,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     _caster_poses: tuple = ()
     _caster_posed: Optional[tuple[list, list]] = None
     #: The caster pool the last walk made, with the layer mask it was made for: ``(walk, mask, records)``.
-    _caster_pool: Optional[tuple[Any, Optional[bytes], list]] = None
+    _caster_pool: Optional[tuple[Any, tuple[Optional[bytes], frozenset[Any]], list]] = None
     _caster_points_raw: Optional[np.ndarray] = None
     _caster_aabb: Optional[np.ndarray] = None
     #: Each directional light's last cascades, by slot, made on first use: what
@@ -992,19 +992,18 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         # A layered scene's casters are those of the layer the maps are made for
         among = self.layerMask(gathered)
         # A node a zone hides from the camera casts no shadow, as it is not drawn
-        hidden = getattr(self, '_zoneHidden', None)
-        mask = None if among is None else np.asarray(among).tobytes()
+        hidden = getattr(self, '_zoneHidden', None) or frozenset()
+        inputs = (None if among is None else np.asarray(among).tobytes(), hidden)
         held = self._caster_pool
-        if not hidden and held is not None and held[0] is gathered and held[1] == mask:
+        if held is not None and held[0] is gathered and held[1] == inputs:
             return held[2]
+        shown = self.zoneShown(gathered) if hidden else None
         records = []
         for index, (path, node, tmatrix, bvolume) in enumerate(zip(
                 gathered.paths, gathered.nodes, gathered.own, gathered.volumes)):
-            if casts_shadow(node) and (among is None or among[index]):
-                if hidden and not self.zoneVisible(path):
-                    continue
+            if casts_shadow(node) and (among is None or among[index]) and (shown is None or shown[index]):
                 records.append((None, None, tmatrix, bvolume, path, node))
-        self._caster_pool = None if hidden else (gathered, mask, records)
+        self._caster_pool = (gathered, inputs, records)
         return records
 
     @staticmethod

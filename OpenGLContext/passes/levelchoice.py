@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import weakref
-from collections.abc import Sequence
+from collections.abc import Hashable, Sequence
 from typing import Any, Optional
 
 import numpy as np
@@ -25,13 +25,13 @@ class LevelChoice:
     """The level of each LOD node, chosen from the viewers of a frame, and what the last choice was made from."""
 
     def __init__(self) -> None:
-        self._choice: Optional[tuple[tuple[int, int], list[Any], bytes]] = None
+        self._choice: Optional[tuple[tuple[Hashable, int], list[Any], bytes]] = None
         self._failed: Optional['weakref.WeakSet[Any]'] = None
 
-    def choose(self, paths: Sequence[Any], viewers: Sequence['lod.Viewer'], generation: int) -> bool:
+    def choose(self, paths: Sequence[Any], viewers: Sequence['lod.Viewer'], generation: Hashable) -> bool:
         """Let every LOD node at ``paths`` draw the finest level any of ``viewers`` asks for; whether any node changed level.
 
-        ``generation`` is a count that moves when the scene's paths do.  Each viewer costs one product of the stacked world matrices and two array
+        ``generation`` changes when ``paths`` are other ones, as a count of changes to the scene's paths does.  Each viewer costs one product of the stacked world matrices and two array
         expressions, as a single camera does.  A frame whose matrices, cameras and level fields are those of the last choice makes none.
         """
         if not paths or not viewers:
@@ -81,7 +81,7 @@ class LevelChoice:
             pass                    # a node that cannot be referred to weakly
         log.warning('could not place an LOD node: %s', err)
 
-    def _already_chosen(self, viewers: Sequence['lod.Viewer'], own: list[Any], generation: int) -> bool:
+    def _already_chosen(self, viewers: Sequence['lod.Viewer'], own: list[Any], generation: Hashable) -> bool:
         """Whether this frame's levels are the ones already chosen.
 
         Nothing moved, no camera did either and no field deciding a level was set (:func:`~OpenGLContext.scenegraph.lod.level_generation`), so every

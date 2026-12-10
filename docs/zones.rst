@@ -279,6 +279,11 @@ camera inside the zone: the contents of a room nobody can see from outside.
 With ``visible`` false the nodes are hidden from a camera inside. Each view
 decides for its own camera.
 
+A hidden node is not drawn, casts no shadow and chooses no level of detail, so
+a room nobody can see costs close to nothing. Name one group per room or per
+area that is out of sight together, and leave out of it whatever casts the
+shadows seen from elsewhere, such as the walls that keep the sun off a floor.
+
 ``ZoneMirrors(nodes=[...])`` lets the named mirrors draw their reflection
 only for a camera inside the zone, which saves a mirror's scene draw while no
 one can see it. ``ZoneMirrors(enabled=False)`` stops every other mirror's

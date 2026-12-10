@@ -53,6 +53,10 @@ __all__ = ['ENVIRONMENT_SCOPE_BIT', 'ZonesMixin']
 ENVIRONMENT_SCOPE_BIT = 24
 
 
+#: How many sets of hidden nodes have their path masks kept.
+ZONE_MASKS = 8
+
+
 class _ObjectZones:
     """What one object was last worked out to get from the zones.
 
@@ -234,6 +238,7 @@ class ZonesMixin(PassResources):
         let_go(self, '_probeTarget')
         let_go(self, '_probeAtlas')
         self._probeRequests = None
+        self._zoneMasks = self._zoneLevels = None
         super().disposeResources()
 
     # -- once a frame --------------------------------------------------------
@@ -1296,6 +1301,10 @@ class ZonesMixin(PassResources):
     # -- what the camera sees ------------------------------------------------
     #: The nodes zones hide from the view being culled.
     _zoneHidden: frozenset[Any] = frozenset()
+    #: :meth:`zoneShown`'s masks, by the hidden set each was made for: the walk's nodes and a bool for each path.
+    _zoneMasks: Optional[dict[frozenset[Any], tuple[Any, np.ndarray]]] = None
+    #: :meth:`zoneShownLevels`' last answer, with the path generation and hidden set it was made for.
+    _zoneLevels: Optional[tuple[tuple[int, frozenset[Any]], list[Any]]] = None
 
     def zoneHiddenAt(self, point: Optional[Any]) -> frozenset[Any]:
         """The nodes the zones hide from a camera at ``point``.
@@ -1309,12 +1318,37 @@ class ZonesMixin(PassResources):
             return frozenset()
         return zonelayers.hidden_nodes(self._zones, lambda: self.zoneWeightsAt(point))
 
-    def zoneVisible(self, path: Any) -> bool:
-        """Whether no node of ``path`` is hidden from the view being culled."""
+    def zoneShown(self, gathered: Any) -> Optional[np.ndarray]:
+        """A bool for each path of ``gathered``, False where a hidden node is on it, or None where nothing is hidden.
+
+        A mask is kept for each set of hidden nodes, so a camera that stays where it is, or crosses back and
+        forth over a zone's surface, asks about no path again until the walk is of other paths.
+        """
         hidden = self._zoneHidden
         if not hidden:
-            return True
-        return not any(node in hidden for node in path)
+            return None
+        masks = self._zoneMasks
+        if masks is None:
+            masks = self._zoneMasks = {}
+        held = masks.pop(hidden, None)
+        if held is None or held[0] is not gathered.nodes:
+            held = (gathered.nodes, np.fromiter(map(hidden.isdisjoint, gathered.paths), bool, len(gathered.paths)))
+        masks[hidden] = held
+        while len(masks) > ZONE_MASKS:
+            del masks[next(iter(masks))]
+        return held[1]
+
+    def zoneShownLevels(self, paths: Sequence[Any], hidden: frozenset[Any], generation: int) -> Sequence[Any]:
+        """Those of ``paths`` with no node of ``hidden`` on them.
+
+        ``generation`` is the pass's count of changes to its paths; the answer is kept until it or ``hidden`` changes.
+        """
+        if not hidden:
+            return paths
+        held = self._zoneLevels
+        if held is None or held[0] != (generation, hidden):
+            held = self._zoneLevels = ((generation, hidden), [path for path in paths if hidden.isdisjoint(path)])
+        return held[1]
 
     def mirrorsZoned(self) -> bool:
         """Whether any zone has a say over which mirrors draw a reflection."""
