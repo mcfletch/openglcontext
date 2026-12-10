@@ -108,3 +108,30 @@ class TestNotificationsThatDescribeAnotherList:
             self.signal_new(parent, kid)
         assert len(typed_view(parent)) == 8, \
             'a rebuilt subtree is counted more than once per route to it'
+
+
+class TestTheSceneRootKeepsItsTypedView:
+    """The scene's root children, filtered by type, are kept until the field changes.
+
+    A frame asks the root for them once, and a scene that holds thousands of shapes at its root
+    is filtered once rather than once a frame.
+    """
+
+    def test_a_second_ask_answers_the_kept_view(self):
+        from OpenGLContext.scenegraph.scenegraph import SceneGraph
+        scene = SceneGraph(children=[Shape(), Shape()])
+        assert scene.renderedChildren() is scene.renderedChildren()
+
+    def test_the_view_follows_appends_removals_and_assignment(self):
+        from OpenGLContext.scenegraph.scenegraph import SceneGraph
+        keep, drop = Shape(), Shape()
+        scene = SceneGraph(children=[keep, drop, grouping.node.Node()])
+        assert typed_view(scene) == [keep, drop]
+        added = Shape()
+        scene.children.append(added)
+        assert typed_view(scene) == [keep, drop, added]
+        scene.children.remove(drop)
+        assert typed_view(scene) == [keep, added]
+        fresh = [Shape()]
+        scene.children = fresh
+        assert typed_view(scene) == fresh

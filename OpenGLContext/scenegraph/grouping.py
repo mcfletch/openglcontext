@@ -67,39 +67,50 @@ def _cacheClear( signal: Any, sender: Any, subsignal: Any = None,
     one per notification.
     """
     (typ,field) = signal
-    cache = field.getCache( sender )
-    if cache is not None:
-        cache.clear()
+    _typed_cache(sender, field).clear()
 
 class ChildrenTypedField( ChildrenSensitiveField ):
     """Field sub-class/mix-in for iterating over children by node-types"""
     fieldType = "MFNode"
     def getCache( self, client: Any ) -> dict:
-        cache_key = '__typed_children_%s__'%(self.name,)
-        cache = getattr( client, cache_key, None )
-        if cache is None:
-            cache = {}
-            setattr( client, cache_key, cache )
-            # Both signals: a deleted field is as much a change to what the
-            # views hold as a written one.
-            for signal in ('set', 'del'):
-                connect(
-                    _cacheClear,
-                    signal = (signal, self),
-                    sender = client,
-                    weak = False,
-                )
-        return cache
+        return _typed_cache(client, self)
     def byType( self, client: Any, types: Any ) -> list:
-        cache = self.getCache(client)
-        new = cache.get( types )
-        if new is None:
-            new = [
-                x for x in self.fget( client )
-                if of_types( x, types )
-            ]
-            cache[ types ] = new 
-        return new
+        return typed_children(client, self, types)
+
+
+def _typed_cache(client: Any, field: Any) -> dict:
+    """The typed views of ``client``'s node field ``field``, by types, dropped when the field is set or deleted."""
+    cache_key = '__typed_children_%s__'%(field.name,)
+    cache = getattr( client, cache_key, None )
+    if cache is None:
+        cache = {}
+        setattr( client, cache_key, cache )
+        # Both signals: a deleted field is as much a change to what the
+        # views hold as a written one.
+        for signal in ('set', 'del'):
+            connect(
+                _cacheClear,
+                signal = (signal, field),
+                sender = client,
+                weak = False,
+            )
+    return cache
+
+
+def typed_children(client: Any, field: Any, types: Any) -> list:
+    """The nodes of ``client``'s node field ``field`` that are of ``types``, kept until the field changes.
+
+    The list is shared by every caller asking for the same types, and is not to be changed.
+    """
+    cache = _typed_cache(client, field)
+    new = cache.get( types )
+    if new is None:
+        new = [
+            x for x in field.fget( client )
+            if of_types( x, types )
+        ]
+        cache[ types ] = new
+    return new
 
 class Grouping(object):
     """Light-weight grouping object based on VRML 97 Group Node

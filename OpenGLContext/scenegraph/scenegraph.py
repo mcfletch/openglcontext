@@ -5,7 +5,7 @@ from vrml.vrml97 import scenegraph, nodetypes
 from vrml import field, node
 from vrml.x3d import scene as x3dscene
 from OpenGLContext.events import systemtime
-from OpenGLContext.scenegraph.grouping import of_types
+from OpenGLContext.scenegraph.grouping import typed_children
 
 class SceneGraph(scenegraph.SceneGraph):
     """SceneGraph node, the root of a scenegraph hierarchy
@@ -25,12 +25,9 @@ class SceneGraph(scenegraph.SceneGraph):
     def renderedChildren(
         self, types: Any = (nodetypes.Children, nodetypes.Rendering,)
     ) -> list[Any]:
-        """List of all children that are instances of given types"""
-        return [
-            child for child in self.children
-            if of_types( child, types )
-        ]
-    
+        """The children that are instances of ``types``, kept until ``children`` changes"""
+        return typed_children(self, type(self).children, types)
+
 
 
 class X3DScene(SceneGraph, x3dscene.X3DScene):
