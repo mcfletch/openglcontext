@@ -77,15 +77,16 @@ X3D's Phong materials, shadows, image-based light, transparency, bloom, ambient
 occlusion, screen-space reflections, temporal anti-aliasing, volumes, terrain,
 vegetation, particles, text, picking and the overlay UI.
 
-A glTF mesh of points or lines with normals is lit: each vertex carries its normal in a second vertex buffer, the colour is the material's
-base colour times the vertex colour, and the light is that of the lights of the pixel's tile (a directional light, a point or a spot, by the
-material's metallic and roughness factors) and of the analytic sky, which needs no texture; the environment probe is not read. A point is
-a square of the size ``pointProperties`` gives. A mesh with no normals is drawn in its vertex colours, or the material's base colour where it
-has none, unlit, as is a ``PointSet`` or an ``IndexedLineSet``. A lit stream takes no maps and no material extension. On desktop GL the
-points and lines of ``PrimitiveModeNormalsTest`` are lit by the probe; the Vulkan picture differs from desktop GL's baseline in 6.3 per cent
-of its pixels. A node whose ``visible`` is false (``KHR_node_visibility``) and everything under it is left out, and a shape with
-``shadowOnly`` is a shadow caster and is not drawn in the frame. The exposure a glTF scene's light meter sets scales the lit surfaces as it
-does on desktop GL.
+The points and lines of a glTF mesh (its ``POINTS``, ``LINES``, ``LINE_STRIP`` and ``LINE_LOOP`` primitives) are shaded as its
+triangles are: the material and its maps, the lights, the environment probe, shadows and fog. A vertex with no normal has +Z. A point
+is a square of the size ``pointProperties`` gives; without one it is 120 pixels over its distance from the viewer, from 2 to 12, as on
+desktop GL. Every pixel of a point is shaded with the vertex's position, normal and texture coordinates. Lines are one pixel wide, and
+glass on a line or a point is drawn opaque. A ``PointSet`` or an ``IndexedLineSet`` is drawn unlit, in its own colours. A WebGPU context
+draws all of these the same way.
+
+A node whose ``visible`` is false (``KHR_node_visibility``) and everything under it is left out, and a shape with ``shadowOnly`` is a
+shadow caster and is not drawn in the frame. The exposure a glTF scene's light meter sets scales the lit surfaces as it does on desktop
+GL.
 
 ``tests/unit/test_vulkan_parity.py`` draws each of the WebGPU parity scenes on
 desktop GL and on Vulkan and compares the pictures. Four scenes of refracting
@@ -1837,9 +1838,7 @@ Vulkan. Both hold a view to the standing it has in
 ``OpenGLContext.testing.gltfconformance`` (:ref:`reference-images`); a scene
 whose frame differs between Vulkan devices by more than the general tolerance
 has an entry in ``VULKAN_TOLERANCES``, and a scene Vulkan draws short of the
-feature it shows has one in ``VULKAN_WAIVERS`` and no Vulkan baseline: the
-points of ``MeshPrimitiveModes``, and the probe light and material maps of the
-point and line streams of ``PrimitiveModeNormalsTest``. The baselines come from the
+feature it shows has one in ``VULKAN_WAIVERS`` and no Vulkan baseline. The baselines come from the
 ``tests/reference_images`` submodule or from ``OPENGLCONTEXT_GLTF_BASELINE``,
 whose ``vulkan`` folder holds Vulkan's. The Parthenon views need the Parthenon
 model, found beside the checkout or named by ``OPENGLCONTEXT_PARTHENON``; the

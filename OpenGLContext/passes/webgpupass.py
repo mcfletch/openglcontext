@@ -319,8 +319,8 @@ class _Mesh:
     _TOKENS = itertools.count(1)
     #: The vertices as a ray hit reads them, made ahead of the frame, which the ray scene takes once.
     hit_rows: Optional[np.ndarray] = None
-    #: The normals of a lit line or point stream's vertices, a second vertex buffer; None for any other mesh.
-    stream_normals: Optional[Buffer] = None
+    #: Whether the vertices are the points or the line segments of a ``PBRMesh``, drawn from the buffers as they come and shaded as triangles are.
+    shaded_stream = False
 
     def __init__(self, device: Device, arrays: Any, packed: Optional[tuple] = None, skin: Optional[bytes] = None,
                  fog: Optional[np.ndarray] = None, estimate: bool = True, pooled: Optional[webgpumeshpool.Range] = None) -> None:
@@ -545,6 +545,12 @@ class _Draw:
     cutout = False
     #: Whether the draw reads its maps from the table of textures (:class:`~OpenGLContext.passes.webgpumaptable.MapTable`).
     tabled = False
+
+    @property
+    def lit_stream(self) -> bool:
+        """Whether the draw is a ``PBRMesh``'s lines or points shaded with their material: it binds what a mesh's draw binds."""
+        return self.kind in ('line', 'point') and self.resources is not None
+
     #: For a run of pooled meshes drawn in one call: its indirect records, ``(n, 5)`` words, and where they and the
     #: same records last first are in the frame's indirect buffer.  None for a draw of one mesh.
     parts: Optional[np.ndarray] = None
@@ -634,6 +640,9 @@ class _Draw:
         #: What it was made from, for a draw of a shape: the material half of its block, its model-view,
         #: the placements of an InstancedShape, and the key shapes that draw alike share.
         self.tail = b''
+        #: For lit points, what follows the matrices in the block a shadow map's or a pick's pass draws them with, which holds their size
+        #: (:func:`~OpenGLContext.passes.webgpuscene.point_tail`); ``tail`` holds the material in its place.
+        self.square_tail: Optional[bytes] = None
         self.model_view: Optional[np.ndarray] = None
         self.placements: Optional[np.ndarray] = None
         self.group_key: Any = None
@@ -873,6 +882,8 @@ class _Static:
         self.caster_points: Any = None
         self.mesh: Optional[_Mesh] = None
         self.tail = b''
+        #: As :attr:`_Draw.square_tail`.
+        self.square_tail: Optional[bytes] = None
         self.resources: Optional[_Resources] = None
         #: Where a run of the static store reads its maps from the table: the resources it binds in place of ``resources``, and the
         #: static's row of the table, which ``tail`` names.  None for a static that is not tabled.
@@ -1384,9 +1395,9 @@ def _shadow_draw(caster: _Draw, block: bytes) -> _Draw:
 def _stream_shadow_draw(caster: '_Draw', model_view: np.ndarray) -> '_Draw':
     """``caster``, a draw of lines or points, as a shadow map's pass draws it: placed in the light's view.
 
-    The block keeps the point size rows of the caster's own tail, which a point's quads are sized by.
+    The block has the point size rows a point's quads are sized by, from the caster's own tail or from its ``square_tail``.
     """
-    block = webgpuscene.matrix_bytes(model_view) + bytes(64) + caster.tail
+    block = webgpuscene.matrix_bytes(model_view) + bytes(64) + (caster.square_tail or caster.tail)
     draw = _Draw(caster.mesh, block, None, 'none', 'ccw', False, 0.0, kind='shadow')
     draw.stream = caster.kind
     return draw
@@ -3486,7 +3497,8 @@ class WebGPUPass:
             if draw.kind != 'mesh':
                 # Lines and points: the id goes in the block, since a point's instance index is its place in the set.
                 ident = offset + len(paths) if draw.pickable else webgpupick.NOTHING
-                made = _Draw(draw.mesh, webgpuscene.with_pick_id(draw.block, ident), None, 'none', 'ccw', False,
+                block = draw.block if draw.square_tail is None else draw.block[:-len(draw.square_tail)] + draw.square_tail
+                made = _Draw(draw.mesh, webgpuscene.with_pick_id(block, ident), None, 'none', 'ccw', False,
                              draw.depth, kind=draw.kind)
                 made.pick = True
                 picks.append(made)
@@ -4785,6 +4797,7 @@ class WebGPUPass:
                      mapping=static.mapping, extras=static.extras)
         made.token = static.token
         made.tail = tail
+        made.square_tail = static.square_tail
         made.model_view = model_view
         made.shadow_only = static.shadow_only
         made.rays = static.rays
@@ -6045,16 +6058,13 @@ class WebGPUPass:
     def stream_static(self, device: Device, shape: Any) -> Optional[_Static]:
         """The static of a shape's lines or points, or None where its geometry is neither.
 
-        A mesh of glTF's lines or points is drawn as the line set or point set it is written as.
+        The lines and points of a ``PBRMesh`` are lit (:meth:`mesh_stream_static`); an X3D line set or point set is drawn in its own colours.
         """
         geometry = shape.geometry
+        if isinstance(geometry, PBRMesh):
+            return self.mesh_stream_static(device, shape)
         solid = webgpuscene.solid_colour(shape)
-        stream = webgpuscene.mesh_stream_vertices(geometry, solid) if isinstance(geometry, PBRMesh) else None
-        made: Optional[tuple[bytes, int]]
-        if stream is not None:
-            kind, data, count = stream
-            made = (data, count)
-        elif getattr(geometry, '_expand_line_vertices', None) is not None:
+        if getattr(geometry, '_expand_line_vertices', None) is not None:
             made = webgpuscene.line_vertices(geometry, solid)
             kind = 'line'
             appearance = shape.drawnAppearance
@@ -6071,27 +6081,35 @@ class WebGPUPass:
         data, count = made
         static = _Static(device, kind)
         static.mesh = _Mesh(device, None, (data, count, None))
-        normals = webgpuscene.mesh_stream_normals(geometry) if isinstance(geometry, PBRMesh) else None
-        if normals is not None:
-            # A mesh with normals is lit as its triangles are: its colours and the material's factors multiply, and the normals are a second buffer.
-            if getattr(geometry, 'colors', None) is None:
-                data = webgpuscene.mesh_stream_vertices(geometry, (1.0, 1.0, 1.0))[1]  # type: ignore[index]  # the mesh streams, as above
-                static.mesh = _Mesh(device, None, (data, count, None))
-            static.mesh.stream_normals = device.create_buffer(BufferUsage.VERTEX, data=normals)
-            from OpenGLContext.passes import pbrpass  # noqa: PLC0415 kept with its use
-            factors = pbrpass._material_factors(pbrpass.drawn_material(shape.drawnAppearance, geometry))
-            size = (drawproperties.point_size(getattr(shape.drawnAppearance, 'pointProperties', None)) if kind == 'point' else None)
-            static.tail = webgpuscene.stream_tail(size, factors['base_color'], float(factors['metallic']), float(factors['roughness']))
-            return static
         if kind == 'line':
             factors = {'base_color': (1.0, 1.0, 1.0), 'emissive': (0.0, 0.0, 0.0),
                        'metallic': 0.0, 'roughness': 1.0}
             static.tail = webgpuscene.object_tail(factors, 1.0, False, False)
         else:
-            properties = getattr(shape.drawnAppearance, 'pointProperties', None)
-            size = (drawproperties.point_size(properties) if isinstance(geometry, PBRMesh)
-                    else webgpuscene.point_size_of(geometry, properties))
-            static.tail = webgpuscene.point_tail(size)
+            static.tail = webgpuscene.point_tail(webgpuscene.point_size_of(geometry, getattr(shape.drawnAppearance, 'pointProperties', None)))
+        return static
+
+    def mesh_stream_static(self, device: Device, shape: Any) -> Optional[_Static]:
+        """The static of a ``PBRMesh``'s lines or points (glTF's primitive modes), None for a mesh that has none.
+
+        They are shaded as the mesh's triangles are, with its material, its maps and the light that reaches them; glass is drawn
+        opaque.  A point is a square of the size its ``PointProperties`` gives, or :data:`~OpenGLContext.scenegraph.drawproperties.MESH_POINT_SIZE`.
+        """
+        found = webgpuscene.mesh_stream_arrays(shape.geometry)
+        if found is None:
+            return None
+        kind, arrays = found
+        mesh = _Mesh(device, arrays, estimate=False)
+        mesh.shaded_stream = True
+        static = self.mesh_static(device, shape, mesh, arrays, back=False, transmission='off')
+        static.kind = kind
+        static.cull = 'none'
+        static.group_key = None
+        if kind == 'point':
+            size = drawproperties.point_size(getattr(shape.drawnAppearance, 'pointProperties', None), drawproperties.MESH_POINT_SIZE)
+            assert static.mapping is not None
+            static.mapping = webgpuscene.with_point_size(static.mapping, size)
+            static.square_tail = webgpuscene.point_tail(size)
         return static
 
     def text_draws(self, device: Device, shape: Any, model_view: np.ndarray, head: Optional[bytes] = None,
@@ -6287,10 +6305,12 @@ class WebGPUPass:
     # -- drawing ------------------------------------------------------------
     def pipeline(self, device: Device, system: Any, draw: _Draw) -> Pipeline:
         # The parts of the lit surface the draw's material has no use for are left out of its fragment stage.
-        omitted = webgpumaterial.omissions(draw.mapping) if draw.kind == 'mesh' and draw.mapping is not None and not draw.wire else 0
+        omitted = webgpumaterial.omissions(draw.mapping) if draw.mapping is not None and not draw.wire and (draw.kind == 'mesh' or draw.lit_stream) else 0
+        # The vertex buffers of a PBRMesh's lines and points are laid out as a mesh's, whichever pass draws them.
+        shaded = getattr(draw.mesh, 'shaded_stream', False)
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
-               getattr(draw.mesh, 'stream_normals', None) is not None,
+               shaded,
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
                self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed and (1 + self.traced_past_mask), self._sighting, draw.tabled,
                (self._depth_only or self._moving) and draw.discards, self._depth_only, self._primed * draw.prepassed, self._lit_gbuffer,
@@ -6318,19 +6338,15 @@ class WebGPUPass:
                 layouts = (webgpuscene.SKYBOX_LAYOUT,)
                 groups = (FRAME_GROUP, OBJECT_GROUP)
                 depth = DepthState(write=False, compare=CompareFunction.ALWAYS)
-            elif draw.kind == 'line':
+            elif draw.kind == 'line' and not draw.lit_stream:
                 entries = ('line_vertex', 'line_fragment')
-                layouts = (webgpuscene.BACKGROUND_LAYOUT,)
+                layouts = (webgpuscene.VERTEX_LAYOUT if shaded else webgpuscene.BACKGROUND_LAYOUT,)
                 topology = PrimitiveTopology.LINE_LIST
-                if getattr(draw.mesh, 'stream_normals', None) is not None:
-                    entries, layouts = ('lit_line_vertex', 'lit_stream_fragment'), (webgpuscene.BACKGROUND_LAYOUT, webgpuscene.STREAM_NORMAL_LAYOUT)
                 # The fragment stage reads the table of states, which every pipeline that has it declares whether or not its draws carry a state.
                 groups = (FRAME_GROUP, CLIPPED_PLAIN_GROUP)
-            elif draw.kind == 'point':
+            elif draw.kind == 'point' and not draw.lit_stream:
                 entries = ('point_vertex', 'line_fragment')
-                layouts = (webgpuscene.POINT_LAYOUT,)
-                if getattr(draw.mesh, 'stream_normals', None) is not None:
-                    entries, layouts = ('lit_point_vertex', 'lit_stream_fragment'), (webgpuscene.POINT_LAYOUT, webgpuscene.POINT_NORMAL_LAYOUT)
+                layouts = (webgpuscene.SPRITE_VERTEX_LAYOUT if shaded else webgpuscene.POINT_LAYOUT,)
                 groups = (FRAME_GROUP, CLIPPED_PLAIN_GROUP)
             elif draw.kind == 'shadow':
                 entries = ('shadow_instanced_vertex' if draw.instanced else 'shadow_vertex', None)
@@ -6352,11 +6368,11 @@ class WebGPUPass:
                                'shadow_clipped_fragment')
                     groups = (FRAME_GROUP, SKINNED_CLIPPED_PLAIN_GROUP if draw.skin is not None else CLIPPED_PLAIN_GROUP)
                 if draw.stream == 'line':
-                    layouts = (webgpuscene.BACKGROUND_LAYOUT,)
+                    layouts = (webgpuscene.VERTEX_LAYOUT if shaded else webgpuscene.BACKGROUND_LAYOUT,)
                     topology = PrimitiveTopology.LINE_LIST
                 elif draw.stream == 'point':
                     entries = ('shadow_point_vertex', None)
-                    layouts = (webgpuscene.POINT_LAYOUT,)
+                    layouts = (webgpuscene.SPRITE_VERTEX_LAYOUT if shaded else webgpuscene.POINT_LAYOUT,)
                 if draw.stream is not None:
                     # A depth bias is the offset of polygons: GL's polygon offset does not reach a line or a point.
                     depth = DepthState(write=True, compare=CompareFunction.LESS)
@@ -6381,6 +6397,12 @@ class WebGPUPass:
                     layouts = ()
                     groups = (FRAME_GROUP, WIRE_GROUP if draw.skin is None else SKINNED_WIRE_GROUP, SHADOW_GROUP, ENVIRONMENT_GROUP)
                     topology = PrimitiveTopology.LINE_LIST if draw.wire == 'line' else PrimitiveTopology.POINT_LIST
+                if draw.kind == 'line':
+                    topology = PrimitiveTopology.LINE_LIST
+                elif draw.kind == 'point':
+                    entries = ('vertex_sprite_mapped' if draw.extras else 'vertex_sprite', 'fragment_main')
+                    layouts = ((webgpuscene.SPRITE_VERTEX_LAYOUT, webgpuscene.SPRITE_EXTRAS_LAYOUT) if draw.extras
+                               else (webgpuscene.SPRITE_VERTEX_LAYOUT,))
                 if self._traced:
                     groups = (*groups, webgpurayshadows.GROUP)
                 if draw.tabled:
@@ -6396,6 +6418,8 @@ class WebGPUPass:
                 {'FEATURES': float(draw.features | (omitted if lit else 0))} if lit or (draw.kind in ('line', 'point') and not draw.pick) else {})
             if lit and self._weathered:
                 constants['WEATHER'] = 1.0
+            if draw.lit_stream:
+                constants['STREAM'] = 1.0
             if self._masking and draw.prepassed:
                 # At the depth the prepass left, reading the shadows traced for it.
                 depth = DepthState(write=not self._lit_gbuffer, compare=CompareFunction.LESS_EQUAL)
@@ -7351,12 +7375,10 @@ class WebGPUPass:
         return cast(_CasterSetPlan, found)
 
     def vertex_buffers_of(self, draw: _Draw) -> list[tuple[int, Buffer]]:
-        """The vertex buffers ``draw`` reads, with the slot of each: its vertices, its tangents and second coordinates or its normals, and its joints and weights."""
+        """The vertex buffers ``draw`` reads, with the slot of each: its vertices, its tangents and second coordinates, and its joints and weights."""
         found: list[tuple[int, Buffer]] = [(0, draw.mesh.vertices)]
         if draw.extras:
             found.append((1, draw.mesh.extras()))
-        elif draw.mesh.stream_normals is not None and not (draw.pick or self._moving or self._sighting or self._depth_only):
-            found.append((1, draw.mesh.stream_normals))
         if draw.skin is not None:
             found.append((2 if draw.extras else 1, draw.mesh.skin_buffer()))
         return found
@@ -7426,7 +7448,7 @@ class WebGPUPass:
         found: list[tuple[int, BindGroup, tuple[int, ...]]] = [(0, self.group_for(
             device, pipeline, 0, ('frame', kind, self._motion_buffers.bound() if self._moving and self._motion_buffers else None),
             functools.partial(self.frame_bindings, frames)), (frame_index * self._frame_stride,))]
-        if draw.kind == 'mesh':
+        if draw.kind == 'mesh' or draw.lit_stream:
             found.append((2, self.group_for(
                 device, pipeline, 2, ('shadows', kind, maps, cubes),
                 functools.partial(self.shadow_bindings, shadows, maps, cubes)), (self._shadow_slot * self._shadow_stride,)))

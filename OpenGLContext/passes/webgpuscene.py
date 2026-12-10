@@ -16,7 +16,7 @@ import itertools
 import operator
 import weakref
 from collections.abc import Callable, Iterable, Iterator, Sequence, Sized
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
@@ -25,7 +25,7 @@ from OpenGLContext.move import navigationinfo
 from OpenGLContext.passes import webgpulayers, webgpumaterial, webgpuweather
 from OpenGLContext.passes.drawrecords import DrawRecords
 from OpenGLContext.render.device import MipmapMode, VertexAttribute, VertexFormat, VertexLayout, VertexStep, WrapMode
-from OpenGLContext.scenegraph import texturemapping
+from OpenGLContext.scenegraph import meshdata, texturemapping
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGLContext.scenegraph.layering import Placed
 from OpenGLContext.scenegraph.textureprojector import is_projector
@@ -39,7 +39,7 @@ __all__ = [
     'normal_matrix_bytes', 'pack_frame', 'pack_object', 'scene_ambient', 'texture_texels',
     'vertex_data', 'walk', 'webgpu_clip', 'background_mesh', 'fog_parameters',
     'strip_triangles', 'without_translation', 'line_vertices', 'point_vertices',
-    'point_size_of', 'point_block', 'STREAM_NORMAL_LAYOUT', 'POINT_NORMAL_LAYOUT', 'mesh_stream_normals', 'stream_tail', 'solid_colour', 'pack_point_object', 'POINT_LAYOUT',
+    'point_size_of', 'point_block', 'SPRITE_VERTEX_LAYOUT', 'SPRITE_EXTRAS_LAYOUT', 'mesh_stream_arrays', 'with_point_size', 'solid_colour', 'pack_point_object', 'POINT_LAYOUT',
     'pack_depth_object', 'pack_layer_frame', 'object_tail', 'scoped_tail', 'with_pick_id', 'object_heads', 'point_tail',
     'EXTRAS_LAYOUT', 'MAPPING_BYTES', 'MAP_BITS', 'MAP_CHANNELS', 'SamplerState', 'map_bits',
     'mapping_bytes', 'mip_chain', 'sampler_state', 'vertex_extras', 'wants_extras',
@@ -79,10 +79,6 @@ POINT_LAYOUT = VertexLayout(
     step=VertexStep.INSTANCE,
 )
 
-#: The normals of a lit line's or point's vertices, the second buffer of such a draw.
-STREAM_NORMAL_LAYOUT = VertexLayout(stride=12, attributes=(VertexAttribute(VertexFormat.FLOAT32X3, 0, 2),))
-POINT_NORMAL_LAYOUT = VertexLayout(stride=12, attributes=(VertexAttribute(VertexFormat.FLOAT32X3, 0, 2),), step=VertexStep.INSTANCE)
-
 #: A mesh's second vertex buffer: the tangent (xyz, then the handedness), the second texture coordinate set,
 #: a 3D texture's coordinates (s, t, r, q) and the depth of a FogCoordinate, bound for a draw whose material has a normal
 #: map or reads TEXCOORD_1 or a texture layer reads the geometry's 3D coordinates, or whose geometry has a FogCoordinate.
@@ -92,14 +88,20 @@ EXTRAS_LAYOUT = VertexLayout(
                 VertexAttribute(VertexFormat.FLOAT32X4, 24, 6), VertexAttribute(VertexFormat.FLOAT32, 40, 9)),
 )
 
+#: A mesh's two vertex buffers as the points of a ``PBRMesh`` read them: a vertex to each instance, which is a square.
+SPRITE_VERTEX_LAYOUT = replace(VERTEX_LAYOUT, step=VertexStep.INSTANCE)
+SPRITE_EXTRAS_LAYOUT = replace(EXTRAS_LAYOUT, step=VertexStep.INSTANCE)
+
 #: The material maps a lit draw reads, in the order the shader numbers them (``CH_*`` in pbr.frag).
 MAP_CHANNELS = ('baseColor', 'metallicRoughness', 'normal', 'occlusion', 'emissive', 'lightmap')
 #: The bit of ``Object.params.z`` that says a map is bound: the GL pass's ``materialTextures`` bits.
 MAP_BITS = {channel: 1 << index for index, channel in enumerate(MAP_CHANNELS)}
 
-#: The coordinate codes, the texture transforms, the glass, the material extensions and the texture layers of a draw:
-#: the shader's ``Mapping``.
-MAPPING_BYTES = 16 + 8 * 16 + 2 * 16 + webgpumaterial.EXTENSION_BYTES + webgpulayers.LAYER_BYTES
+#: The size of a ``PBRMesh``'s points: :func:`point_block`'s two rows.
+POINT_BYTES = 2 * 16
+#: The coordinate codes, the texture transforms, the glass, the material extensions, the texture layers and the point size
+#: of a draw: the shader's ``Mapping``.
+MAPPING_BYTES = 16 + 8 * 16 + 2 * 16 + webgpumaterial.EXTENSION_BYTES + webgpulayers.LAYER_BYTES + POINT_BYTES
 
 #: Two matrices and five vectors: the shader's ``Object``.  The last vector is the draw's scope: x, the lights that
 #: do not light it (:func:`scoped_tail`).
@@ -428,12 +430,18 @@ def mapping_bytes(mapping: Any, glass: bytes = NO_GLASS, extension: bytes = webg
     The four code words hold five bits for each channel, six channels a word (the coordinate set, then the
     transform slot), as ``pbr.frag``'s ``uvFor`` reads them; then come the transforms' rows, the glass of
     :func:`pack_glass`, the extension block of :func:`~OpenGLContext.passes.webgpumaterial.pack_extension` and the
-    layer fields of :func:`~OpenGLContext.passes.webgpulayers.plan_layers`.
+    layer fields of :func:`~OpenGLContext.passes.webgpulayers.plan_layers`.  The point size at the end is zero,
+    which :func:`with_point_size` sets for a draw of points.
     """
     head = np.array(mapping.codes, dtype=np.uint32).tobytes()
-    block = head + np.asarray(mapping.rows, dtype=np.float32).tobytes() + glass + extension + layers
+    block = head + np.asarray(mapping.rows, dtype=np.float32).tobytes() + glass + extension + layers + bytes(POINT_BYTES)
     assert len(block) == MAPPING_BYTES
     return block
+
+
+def with_point_size(mapping: bytes, size: Any) -> bytes:
+    """The ``Mapping`` block ``mapping`` of a draw of points of ``size``, a :class:`~OpenGLContext.scenegraph.drawproperties.PointSize`."""
+    return mapping[:-POINT_BYTES] + point_block(size)
 
 
 def wants_extras(maps: int, mapping: Any, tangents: bool = False, layers: bool = False) -> bool:
@@ -1018,45 +1026,28 @@ def _stream_corners(mesh: Any) -> Optional[tuple[str, np.ndarray]]:
     return (kind, chosen) if len(chosen) else None
 
 
-def mesh_stream_vertices(mesh: Any, solid: Sequence[float]) -> Optional[tuple[str, bytes, int]]:
-    """The lines or points of a ``PBRMesh`` (glTF's primitive modes) as ``('line' or 'point', vertices, count)``, position then colour as
-    :func:`line_vertices` and :func:`point_vertices` give them; None for a mesh of triangles or one with none.
+def mesh_stream_arrays(mesh: Any) -> Optional[tuple[str, Any]]:
+    """The lines or points of a ``PBRMesh`` (glTF's primitive modes) as ``('line' or 'point', arrays)``; None for a mesh of triangles or one with none.
 
-    The colours are the mesh's, or ``solid`` where it has none.  A strip is a segment from each vertex to the next, and a loop closes it.
+    The arrays (:class:`ComposedArrays`) have a vertex for each point, or for each end of each segment, in the order they are drawn, with every
+    attribute of the mesh; the indices count them.  A strip is a segment from each vertex to the next, and a loop closes it.
     """
     found = _stream_corners(mesh)
     if found is None:
         return None
     kind, chosen = found
-    positions = mesh.positions
-    colours = (np.asarray(mesh.colors, dtype=np.float32)[:, :3] if getattr(mesh, 'colors', None) is not None
-               else np.tile(np.asarray(solid, dtype=np.float32), (len(positions), 1)))
-    rows = np.concatenate([np.asarray(positions, dtype=np.float32)[chosen], colours[chosen]], axis=1).astype(np.float32)
-    return kind, rows.tobytes(), len(rows)
+    count = len(mesh.positions)
 
+    def drawn(values: Any) -> Optional[np.ndarray]:
+        return None if values is None or len(values) != count else np.asarray(values)[chosen]
 
-def mesh_stream_normals(mesh: Any) -> Optional[bytes]:
-    """The normal of each vertex :func:`mesh_stream_vertices` makes, three floats each; None where the mesh has none."""
-    found = _stream_corners(mesh)
-    normals = getattr(mesh, 'normals', None)
-    if found is None or normals is None or len(normals) != len(mesh.positions):
-        return None
-    rows: np.ndarray = np.asarray(normals, dtype=np.float32).reshape(-1, 3)[found[1]]
-    return rows.tobytes()
-
-
-def stream_tail(size: Any, base: Sequence[float], metallic: float, roughness: float) -> bytes:
-    """The material half of a lit line or point draw's ``Object`` block: the base colour, the point's size rows where there are any
-    (``size`` None for a line) and, in ``flags``, the metallic factor, the roughness and 1."""
-    rows = np.zeros((5, 4), np.float32)
-    rows[0, :3] = base[:3]
-    rows[0, 3] = 1.0
-    if size is not None:
-        a, b, c = size.attenuation
-        rows[1] = (size.scale, size.minimum, size.maximum, 0.0)
-        rows[2] = (a, b, c, 0.0)
-    rows[3] = (metallic, roughness, 1.0, 0.0)
-    return rows.tobytes()
+    normals = drawn(mesh.normals)
+    if normals is None:
+        normals = np.tile(np.array((0.0, 0.0, 1.0), np.float32), (len(chosen), 1))
+    arrays = meshdata.arrays(np.asarray(mesh.positions)[chosen], normals, drawn(mesh.texcoords), drawn(mesh.colors),
+                             indices=np.arange(len(chosen), dtype=np.uint32), texcoords1=drawn(mesh.texcoords1),
+                             tangents=drawn(mesh.tangents), texcoords3d=drawn(mesh.texcoords3d))
+    return kind, arrays
 
 
 def point_size_of(node: Any, properties: Any) -> Any:
