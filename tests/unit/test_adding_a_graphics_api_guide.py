@@ -136,6 +136,7 @@ class TestTheWorkedExample:
             context.releaseWindow()
 
     def test_a_window_system_that_does_not_list_the_api_is_refused(self, installed):
+        pytest.importorskip('OpenGL.EGL', reason='PyOpenGL has no EGL library to bind to on this platform', exc_type=ImportError)
         from OpenGLContext.windowsystem import WindowSystemUnavailable
 
         with pytest.raises(WindowSystemUnavailable, match="'blank'"):
@@ -166,7 +167,7 @@ class TestTheConformanceFixtureOnThePage:
         (run / 'conftest.py').write_text(block('worked-example-registration'), encoding='utf-8')
         (run / 'test_blank_conformance.py').write_text(block('worked-example-conformance'), encoding='utf-8')
         environment = dict(os.environ)
-        environment['PYTHONPATH'] = ':'.join([str(ROOT), str(blank_module), environment.get('PYTHONPATH', '')])
+        environment['PYTHONPATH'] = os.pathsep.join([str(ROOT), str(blank_module), environment.get('PYTHONPATH', '')])
         result = subprocess.run(
             [sys.executable, '-m', 'pytest', '-p', 'no:cacheprovider', '-q', '-rs', str(run)],
             cwd=run, env=environment, capture_output=True, text=True, timeout=120)
