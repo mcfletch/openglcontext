@@ -40,6 +40,23 @@ class TestTheView:
         assert view.reaches(np.array([(0.0, 0.0, 5.0), (0.0, 0.0, 20.0)]), 1.0).tolist() == [True, False]
 
 
+    def test_the_planes_of_a_camera_are_those_its_axes_give(self):
+        rng = np.random.default_rng(5)
+        for _ in range(50):
+            eye, forward, up = rng.uniform(-40, 40, 3), rng.uniform(-1, 1, 3), rng.uniform(-1, 1, 3)
+            fov, aspect = rng.uniform(0.3, 2.0), rng.uniform(0.5, 2.5)
+            view = ViewCone.from_camera(eye, forward=forward * 3.0, up=up, fov_y=fov, aspect=aspect, near=0.5, far=90.0)
+            f = forward / np.linalg.norm(forward)
+            right = np.cross(f, up) / np.linalg.norm(np.cross(f, up))
+            above = np.cross(right, f)
+            tan_y = np.tan(fov / 2.0)
+            expected = [(*f, -np.dot(f, eye + f * 0.5)), (*-f, np.dot(f, eye + f * 90.0))]
+            for side in (right + f * tan_y * aspect, -right + f * tan_y * aspect, above + f * tan_y, -above + f * tan_y):
+                unit = side / np.linalg.norm(side)
+                expected.append((*unit, -np.dot(unit, eye)))
+            np.testing.assert_allclose(view.planes, np.array(expected), rtol=0, atol=1e-9)
+
+
 class TestTheRates:
 
     def test_a_figure_inside_the_first_band_is_posed_every_frame(self):
