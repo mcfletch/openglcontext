@@ -39,6 +39,10 @@ bool omitted(uint bit) {
 // lit by no environment is also given its reflection's weight, as GBUFFER_ONLY 2 does, with the lights kept.
 [[vk::constant_id(3)]] const uint TRACED_TERMS = 0u;
 
+// Set for the pipelines of a PBRMesh's lines and points.  They have no face, so each is shaded as a front face, and its face's own normal
+// (the one flat shading reads) is the direction to the viewer.
+[[vk::constant_id(4)]] const uint STREAM = 0u;
+
 // Set for the pipelines of a frame whose context has the weather option on: the surface is wet where the frame's weather says.
 [[vk::constant_id(40)]] const uint WEATHER = 0u;
 
@@ -157,6 +161,9 @@ struct Mapping {
     // the generator that makes the geometry's first coordinate set (texgen.MODES, 0 for none) and its eight parameters
     uint4 layer_generator;
     float4 layer_generator_parameters[2];
+    // the size of a PBRMesh's points: x the scale, y the minimum and z the maximum in pixels, and the attenuation by distance
+    float4 point_size;
+    float4 point_attenuation;
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> frame;

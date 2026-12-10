@@ -2,6 +2,7 @@
 #ifndef OGLC_LIT_STREAMS
 #define OGLC_LIT_STREAMS
 #include "_lit_frame.slang"
+#include "_lit_vertex.slang"
 #include "_lit_colour.slang"
 
 // `position` on a cube about the viewer, put at the far plane: `object.model_view` is the view with its move removed.
@@ -104,24 +105,11 @@ LineOutput line_vertex([[vk::location(0)]] float3 position : LOCATION0, [[vk::lo
     return result;
 }
 
-static const float2 QUAD_CORNERS[6] = {
-    float2(-0.5, -0.5), float2(0.5, -0.5), float2(0.5, 0.5),
-    float2(-0.5, -0.5), float2(0.5, 0.5), float2(-0.5, 0.5)};
-
-// The clip position of a corner of the square a point is drawn as: `size` pixels about the point, the size from
-// _pointsize_inc.glsl (object.emissive holds the scale, minimum and maximum and object.params the attenuation), on the
-// target of `frame.extras.yz` pixels.
+// A corner of a point of an object block that holds its size (webgpuscene.point_tail): object.emissive the scale, minimum and maximum,
+// and object.params the attenuation.
 float4 point_square(uint corner, float3 position) {
     float4 placed = mul(object.model_view, float4(position, 1.0));
-    float4 clip = mul(frame.projection, placed);
-    float distance_to = length(placed.xyz);
-    float3 a = object.params.xyz;
-    float divisor = a.x + a.y * distance_to + a.z * distance_to * distance_to;
-    float size = object.emissive.z;
-    if (divisor > 0.0) size = object.emissive.x / divisor;
-    size = clamp(size, object.emissive.y, object.emissive.z);
-    float2 offset = QUAD_CORNERS[corner] * size * 2.0 / frame.extras.yz;
-    return float4(clip.xy + offset * clip.w, clip.z, clip.w);
+    return square_corner(corner, mul(frame.projection, placed), length(placed.xyz), object.emissive.xyz, object.params.xyz);
 }
 
 [shader("vertex")]

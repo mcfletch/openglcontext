@@ -1,5 +1,5 @@
 {
- "digest": "843d74c26f050f6db786c6c19b5cebd3381e215ab1557894c34812295b970212",
+ "digest": "4eb8360d81897f64829267f136bb4f127dc508ac59bbadf4b69a84194d91e391",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -78,6 +78,11 @@
      "uint"
     ],
     [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
      "SELECTION",
      5,
      "uint"
@@ -114,6 +119,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
      "uint"
     ],
     [
@@ -156,6 +166,11 @@
      "uint"
     ],
     [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
      "SELECTION",
      5,
      "uint"
@@ -192,6 +207,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
      "uint"
     ],
     [
@@ -234,6 +254,11 @@
      "uint"
     ],
     [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
      "SELECTION",
      5,
      "uint"
@@ -270,6 +295,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
      "uint"
     ],
     [
@@ -312,6 +342,11 @@
      "uint"
     ],
     [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
      "SELECTION",
      5,
      "uint"
@@ -348,6 +383,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
      "uint"
     ],
     [
@@ -390,6 +430,11 @@
      "uint"
     ],
     [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
      "SELECTION",
      5,
      "uint"
@@ -426,6 +471,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
      "uint"
     ],
     [
@@ -468,6 +518,11 @@
      "uint"
     ],
     [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
      "SELECTION",
      5,
      "uint"
@@ -504,6 +559,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
      "uint"
     ],
     [
@@ -546,6 +606,11 @@
      "uint"
     ],
     [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
      "SELECTION",
      5,
      "uint"
@@ -582,6 +647,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
      "uint"
     ],
     [
@@ -624,6 +694,11 @@
      "uint"
     ],
     [
+     "STREAM",
+     4,
+     "uint"
+    ],
+    [
      "SELECTION",
      5,
      "uint"
@@ -660,6 +735,11 @@
     [
      "TRACED_TERMS",
      3,
+     "uint"
+    ],
+    [
+     "STREAM",
+     4,
      "uint"
     ],
     [

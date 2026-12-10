@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 
+import pytest
 from PIL import Image
 
 from OpenGLContext.bin import gltf_regression as R
@@ -53,12 +54,17 @@ class TestStanding:
     def test_a_waived_scene_gives_its_reason(self):
         assert 'subsurface' in standing.waiver('ScatteringSkull')
 
-    def test_a_scene_waived_on_vulkan_is_gated_on_desktop_gl(self):
+    @pytest.fixture
+    def waived_on_vulkan(self, monkeypatch):
+        """MeshPrimitiveModes waived on Vulkan for the test"""
+        monkeypatch.setitem(standing.VULKAN_WAIVERS, 'MeshPrimitiveModes', 'draws no points')
+
+    def test_a_scene_waived_on_vulkan_is_gated_on_desktop_gl(self, waived_on_vulkan):
         assert standing.waiver('MeshPrimitiveModes') is None
         assert 'points' in standing.waiver('MeshPrimitiveModes', 'vulkan')
         assert 'subsurface' in standing.waiver('ScatteringSkull', 'vulkan')
 
-    def test_a_vulkan_run_reports_a_scene_waived_on_vulkan(self, tmp_path):
+    def test_a_vulkan_run_reports_a_scene_waived_on_vulkan(self, tmp_path, waived_on_vulkan):
         out_dir, base_dir = str(tmp_path / 'out'), str(tmp_path / 'base')
         _stage(out_dir, 'MeshPrimitiveModes', (250, 250, 250))
         _bless(base_dir, 'MeshPrimitiveModes', (0, 0, 0))
@@ -66,7 +72,7 @@ class TestStanding:
         assert R.build_report(*args).regressions == 1
         assert R.build_report(*args, api='vulkan').waived == 1
 
-    def test_a_scene_waived_on_vulkan_with_no_vulkan_baseline_is_waived_not_offered_for_blessing(self, tmp_path):
+    def test_a_scene_waived_on_vulkan_with_no_vulkan_baseline_is_waived_not_offered_for_blessing(self, tmp_path, waived_on_vulkan):
         out_dir, base_dir = str(tmp_path / 'out'), str(tmp_path / 'base')
         _stage(out_dir, 'MeshPrimitiveModes', (250, 250, 250))
         lines: list[str] = []
