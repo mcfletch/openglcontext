@@ -70,7 +70,12 @@ class TestAskingForOffscreenByName:
 
     def test_an_empty_request_never_falls_back_to_it(self):
         """A program that asked for nothing in particular is asking for a
-        window, so a machine with only the windowless systems says so."""
+        window, so a machine with only the windowless systems says so.
+
+        The classes are named, since a name that will not load is taken for a window and
+        this machine may lack the EGL library behind one of the two."""
+        windowless = type('Windowless', (), {'apis': frozenset(['gl']), 'offscreen': True})
         with pytest.raises(windowsystem.WindowSystemUnavailable):
             windowsystem.choose(
-                '', registered=('egl', 'wgl'), probe=lambda _name: None)
+                '', registered=('egl', 'wgl'), probe=lambda _name: None,
+                systems=lambda _name: windowless)
