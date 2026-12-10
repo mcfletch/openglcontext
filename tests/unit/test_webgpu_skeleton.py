@@ -117,6 +117,23 @@ class TestComposingSkeletonsOnTheDevice:
             assert counted, 'the crowd made no submission'
             assert not any(counted), 'a pose is compute work for the frame that draws it, and holds no place among the frames in flight'
 
+    def test_the_ranges_a_compute_pass_writes_are_counted_by_the_palette(self, tmp_path):
+        models = models_of(skinned_bar_glb(), tmp_path, 3)
+        crowd = Crowd()
+        for model in models:
+            model.play(sorted(model.clips)[0])
+            crowd.add(model)
+        with scene_context(scene_of(models), size=SIZE, api='webgpu', ibl='off') as context:
+            for _ in range(2):
+                crowd.update(1 / 60.0, mode=context)
+                drawn_image(context)
+            palette = webgpu_pass(context).skin_palette()
+            bases = np.array([palette.reserved_base(mesh) for model in models for plan in model.mixer._skin_plans for mesh in plan[0].meshes])  # noqa: SLF001 the mixer offers no public list of its skin plans
+            before = palette.serial
+            crowd.update(1 / 60.0, members=crowd.members[1:], mode=context)
+            written = palette.written_at(bases)
+            assert written[0] <= before and (written[1:] > before).all(), 'the figures posed are written and the other is not'
+
     def test_a_shallow_rig_agrees_too(self, tmp_path):
         worst, checked = self.drive(skinned_bar_glb(), tmp_path)
         assert checked > 0

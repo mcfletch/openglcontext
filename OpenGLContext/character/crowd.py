@@ -68,13 +68,15 @@ class Member:
 
 
 class _Targets(NamedTuple):
-    """The palette ranges a group's meshes were found to read, with the group, the palette and its stamp, and the meshes that hold them."""
+    """The palette ranges a group's meshes were found to read, with the group, the palette and its stamp, the meshes that hold them, and the
+    first joint of each range."""
 
     group: list[Member]
     palette: Any
     stamp: Optional[int]
     meshes: list[Any]
     targets: list[tuple]
+    bases: np.ndarray
 
 
 _COMPUTED = operator.attrgetter('skin_is_computed')
@@ -467,6 +469,7 @@ class Crowd:
             return False
         if not skeleton.run(pose, targets, self._palette.buffer):
             return False
+        self._note_written()
         if self._bounds:
             self._skin_group(group, pose)
         return True
@@ -496,6 +499,7 @@ class Crowd:
                 and skeleton.run(None, targets, self._palette.buffer,
                                  count=len(group))):
             return False
+        self._note_written()
         if read_joints:
             self._write_read_joints(group)
         return True
@@ -653,8 +657,16 @@ class Crowd:
                     if base not in written:
                         written.add(base)
                         targets.append((figure, index, mesh_slot, base))
-        self._targets = _Targets(list(group), palette, getattr(palette, 'stamp', None), meshes, targets)
+        self._targets = _Targets(list(group), palette, getattr(palette, 'stamp', None), meshes, targets,
+                                 np.fromiter((target[3] for target in targets), dtype=np.intp, count=len(targets)))
         return targets
+
+    def _note_written(self) -> None:
+        """Tell a palette that counts its writes (a WebGPU device's, :meth:`~OpenGLContext.passes.webgpuskin.SkinPalette.note_written`) which
+        ranges the compute pass just run fills: those of the group :meth:`_palette_targets` last found."""
+        note = getattr(self._palette, 'note_written', None)
+        if note is not None and self._targets is not None:
+            note(self._targets.bases)
 
     def skeleton_joints(self, skin: int) -> int:
         """How many joints one skin of this crowd's build carries."""
