@@ -726,6 +726,8 @@ class LampTable:
         #: The lamps of the last frame with the rows, places and slots made of them, the changes' count then, and the frames it has answered.
         self._placed: Optional[tuple[list[tuple[Any, Any]], np.ndarray, np.ndarray, dict[int, int], int]] = None
         self._age = 0
+        #: The ``(lamp's index, row)`` of the lamps of that frame under each node of their paths, made when a node of the scene first moves.
+        self._below: Optional[dict[Any, list[tuple[int, int]]]] = None
 
     def _template(self, node: Any) -> Optional[np.ndarray]:
         """The row of ``node`` with its position, direction and radius in its own coordinates, None for a light that is off."""
@@ -752,16 +754,22 @@ class LampTable:
         moved = changes.take_moved()
         if changes.generation != held[4] or self._age >= self.REASK or len(held[0]) != len(lamps):
             return False
-        if not all(a[0] is b[0] and a[1] is b[1] for a, b in zip(held[0], lamps, strict=True)):
+        # A kept walk gives its frames the same pair objects, which are compared without being opened.
+        if not (all(map(operator.is_, held[0], lamps)) or all(a[0] is b[0] and a[1] is b[1] for a, b in zip(held[0], lamps, strict=True))):
             return False
         if moved:
-            under = set(moved)
-            worlds = held[2].copy()
-            for index, row in held[3].items():
-                path = lamps[index][1]
-                if any(node in under for node in path):
-                    worlds[row] = path.transformMatrix()
-            self._placed = (held[0], held[1], worlds, held[3], held[4])
+            below = self._below
+            if below is None:
+                below = self._below = {}
+                for index, row in held[3].items():
+                    for node in lamps[index][1]:
+                        below.setdefault(node, []).append((index, row))
+            stale = {each for node in moved for each in below.get(node, ())}
+            if stale:
+                worlds = held[2].copy()
+                for index, row in stale:
+                    worlds[row] = lamps[index][1].transformMatrix()
+                self._placed = (held[0], held[1], worlds, held[3], held[4])
         self._age += 1
         return True
 
@@ -795,7 +803,7 @@ class LampTable:
             base, worlds, slots = self._make(lamps)
             if changes is not None:
                 self._placed = (list(lamps), base, worlds, slots, changes.generation)
-                self._age = 0
+                self._age, self._below = 0, None
         rows = base.copy()
         if len(rows):
             view = np.asarray(model_view, dtype=np.float64)
