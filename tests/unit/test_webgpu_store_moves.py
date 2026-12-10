@@ -286,3 +286,18 @@ def test_the_place_of_an_entry_is_the_path_to_the_last_transform_of_its_path_and
     other = NodePath([root]) + outer + turned + inner + shape
     store.attach(entry, other)
     assert entry.place() is not place and list(entry.place()) == [root, outer, turned]
+
+
+def test_a_shape_that_comes_to_rest_or_starts_to_move_between_two_askings_gives_one_light():
+    store, found = glowing()
+    entries = [entry for _shape, entry in found]
+    assert len(store.emitters(1.0, live=entries, token=1)) == 2
+    store.move([entries[1]], [place(20.0)], frame=1)
+    lights = store.emitters(1.0, live=entries, token=1)
+    assert sorted(float(each) for each in lights.position[:, 0]) == pytest.approx([4.0, 20.0])
+    store.move([entries[4]], [place(40.0)], frame=2)
+    lights = store.emitters(1.0, live=entries, token=1)
+    assert sorted(float(each) for each in lights.position[:, 0]) == pytest.approx([20.0, 40.0])
+    assert store.rest(2 + webgpustore.REST_FRAMES + 1) == 2
+    lights = store.emitters(1.0, live=entries, token=1)
+    assert sorted(float(each) for each in lights.position[:, 0]) == pytest.approx([20.0, 40.0])
