@@ -201,6 +201,10 @@ class SkinPalette:
         self._returned: 'queue.SimpleQueue[_Range]' = queue.SimpleQueue()
         #: The ranges whose placed pose is not yet in the buffer.
         self._queue: list[_Range] = []
+        #: Counts the writes of poses: a pose placed with a new version, a range reserved, a compute pass's ranges (:meth:`note_written`).
+        self.serial = 0
+        #: The :attr:`serial` of the last write to the range beginning at each joint.
+        self._written = np.zeros(self.capacity, dtype=np.int64)
 
     _USAGE = BufferUsage.STORAGE | BufferUsage.COPY_SRC
 
@@ -234,7 +238,19 @@ class SkinPalette:
             held = self._reserve(owner, joints)
         held.computed = True
         held.version = -1
+        self.serial += 1
+        self._written[held.base] = self.serial
         return held.base
+
+    def note_written(self, bases: np.ndarray) -> None:
+        """Count a write of the ranges beginning at the joints ``bases``, which a compute pass fills in this frame."""
+        self.serial += 1
+        self._written[np.asarray(bases, dtype=np.intp)] = self.serial
+
+    def written_at(self, bases: np.ndarray) -> np.ndarray:
+        """The :attr:`serial` of the last write to each range beginning at the joints ``bases``: a pose is written since a frame that
+        read :attr:`serial` where this is larger."""
+        return self._written[np.asarray(bases, dtype=np.intp)]
 
     def reserved_base(self, owner: Any) -> Optional[int]:
         """The first joint of the range ``owner`` holds, or None if it holds none."""
@@ -254,6 +270,8 @@ class SkinPalette:
             held = self._reserve(owner, count)
         if held.version != version:
             self._copy[held.base:held.base + count] = np.reshape(matrices, (count, 16))
+            self.serial += 1
+            self._written[held.base] = self.serial
             held.version = version
             held.computed = False
             held.written = count
@@ -275,6 +293,8 @@ class SkinPalette:
         bases = np.fromiter((held.base for held in ranges), dtype=np.intp, count=len(ranges))
         rows = (bases[:, None] + np.arange(count)).ravel()
         self._copy[rows] = matrices.reshape(-1, 16)
+        self.serial += 1
+        self._written[bases] = self.serial
         for held, version in zip(ranges, versions, strict=True):
             held.version = version
             held.computed = False
@@ -359,6 +379,7 @@ class SkinPalette:
         grown = np.zeros((self.capacity, 16), dtype=np.float32)
         grown[:len(self._copy)] = self._copy
         self._copy = grown
+        self._written = np.concatenate([self._written, np.zeros(self.capacity - len(self._written), dtype=np.int64)])
         previous = self.buffer
         self.buffer = self._device.create_buffer(self._USAGE, size=self.capacity * MATRIX_BYTES)
         self.buffer.write(grown.tobytes())

@@ -4,9 +4,11 @@ A figure the static store holds is posed by the vertex stage, from the joint pal
 could meet them.  :class:`FigureRays` gives each such figure a :class:`~OpenGLContext.render.device.PosedRayGeometry`: a range of positions
 in one buffer that a compute pass (``shaders/slang/ray_pose.slang``) writes each frame from the figure's vertices at rest, its joints and
 weights and the palette, as the skinned vertex stage poses them.  The ray scene builds a structure of each range once, in the figure's own
-space, and refits it over the new positions each frame (:meth:`~OpenGLContext.render.device.RayScene.refit`); the figure's place is its
-instance's transform.  :class:`RefitSchedule` builds one structure in :data:`REBUILD_FRAMES` anew in each frame, in turn, so that no tree is
-refitted from a pose far from the one it was built over for longer than that.
+space, and refits it over the new positions in a frame in which the palette range of its pose was written
+(:meth:`~OpenGLContext.passes.webgpuskin.SkinPalette.written_at`): a figure the level of detail of its animation leaves still is not
+refitted (:meth:`~OpenGLContext.render.device.RayScene.refit`).  The figure's place is its instance's transform.  :class:`RefitSchedule`
+builds one structure in :data:`REBUILD_FRAMES` anew in each frame, in turn, so that no tree is refitted from a pose far from the one it
+was built over for longer than that.
 
 The figures are casters: the rays of shadows meet them, those of reflections, occlusion and bounce light do not.  A figure whose material is
 alpha-masked is tested by its record as any masked caster is, which reads the triangles' coordinates from the mesh at rest: a pose moves a
@@ -15,6 +17,7 @@ triangle's corners and leaves its coordinates as they were.
 from __future__ import annotations
 
 import logging
+import operator
 import weakref
 from collections.abc import Sequence
 from typing import Any, NamedTuple, Optional
@@ -174,6 +177,12 @@ class FigureRays:
         self._written = -1
         self._extent = 0
         self._grown = False
+        #: The placed geometries the table of sources was last written for, in their order, the first joint of each one's range of the
+        #: palette (-1 at rest), whether the table was written again since the last frame, and the palette's serial the last frame read.
+        self._order: list[_Placed] = []
+        self._bases = np.zeros(0, dtype=np.intp)
+        self._rewritten = False
+        self._seen = 0
         #: Set at the first failure, after which the figures are left to the shadow maps.
         self.failed = False
 
@@ -197,7 +206,23 @@ class FigureRays:
             return None
         geometries = [each.geometry for each in placed]
         refitted, rebuilt = self.schedule.frame(geometries)
+        written = self._written_since(palette)
+        if not written.all():
+            moved = {geometry for geometry, posed in zip(geometries, written.tolist(), strict=True) if posed}
+            refitted = [geometry for geometry in refitted if geometry in moved]
         return Posed(geometries, refitted, rebuilt)
+
+    def _written_since(self, palette: webgpuskin.SkinPalette) -> np.ndarray:
+        """Whether the pose of each figure of the table of sources was written since the last frame: its palette range, or the table itself."""
+        seen, self._seen = self._seen, palette.serial
+        if self._rewritten:
+            self._rewritten = False
+            return np.ones(len(self._bases), dtype=bool)
+        bases = self._bases
+        posed = bases >= 0
+        written = np.zeros(len(bases), dtype=bool)
+        written[posed] = palette.written_at(bases[posed]) > seen
+        return written
 
     def _placed_of(self, entry: Any) -> _Placed:
         """The posed geometry of ``entry``, made where it has none or its mesh is another."""
@@ -251,7 +276,8 @@ class FigureRays:
     def _write_sources(self, entries: Sequence[Any], placed: Sequence[_Placed]) -> None:
         """Write the table of sources where a range or a figure's first joint is not what it was written with."""
         tails = [entry.tail for entry in entries]
-        if self._written == self._layout and all(each.tail is tail for each, tail in zip(placed, tails, strict=True)):
+        if (self._written == self._layout and len(placed) == len(self._order) and all(map(operator.is_, placed, self._order))
+                and all(each.tail is tail for each, tail in zip(placed, tails, strict=True))):
             return
         rows = []
         for each, tail in zip(placed, tails, strict=True):
@@ -266,6 +292,9 @@ class FigureRays:
         if table.nbytes:
             self._sources.write(table.tobytes())
         self._written = self._layout
+        self._order = list(placed)
+        self._bases = np.fromiter((joint - 1 for _first, _count, _rest, joint in rows), dtype=np.intp, count=len(rows))
+        self._rewritten = True
 
     def _dispatch(self, palette: webgpuskin.SkinPalette) -> None:
         """Run the compute pass that writes the posed positions, in a frame of its own submitted now: what the ray scene refits next runs after it."""

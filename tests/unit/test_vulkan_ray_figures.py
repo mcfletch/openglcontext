@@ -220,6 +220,37 @@ def test_a_device_that_cannot_pose_the_figures_leaves_them_to_the_maps_from_then
     assert rays.pose([Entry(figure(), 0)], palette) is None
 
 
+
+class Refitted:
+    """A schedule that builds nothing anew: every geometry held is refitted."""
+
+    def frame(self, held):
+        return list(held), []
+
+
+def test_only_the_figures_whose_poses_were_written_since_the_last_frame_are_refitted(device):
+    scene = device.create_ray_scene()
+    palette = webgpuskin.SkinPalette(device)
+    still, moving = Owner(), Owner()
+    still_base = palette.place(still, np.stack([moved(1, 0), moved(1, 0)]), 1)
+    moving_base = palette.place(moving, np.stack([moved(0, 1), moved(0, 1)]), 1)
+    palette.flush()
+    entries = [Entry(figure(), still_base + 1), Entry(figure(), moving_base + 1), Entry(figure(), 0)]
+    rays = webgpurayfigures.FigureRays(device, scene)
+    rays.schedule = Refitted()
+    first = rays.pose(entries, palette)
+    from OpenGLContext.render.device import RayPlacement  # noqa: PLC0415 the device module is imported by the fixture's skip
+    scene.set([RayPlacement(geometry, np.eye(4, dtype=np.float32)) for geometry in first.geometries])
+    assert not rays.pose(entries, palette).refitted, 'no pose was written'
+    palette.place(moving, np.stack([moved(0, 3), moved(0, 3)]), 2)
+    palette.flush()
+    again = rays.pose(entries, palette)
+    assert again.refitted == [first.geometries[1]]
+    assert np.allclose(read_posed(device, again.geometries[1]), np.asarray(TRIANGLE) + (0, 3, 0))
+    palette.note_written(np.array([still_base]))
+    assert rays.pose(entries, palette).refitted == [first.geometries[0]], 'a compute pass that writes a range says so'
+
+
 # -- in the frames of the pass -------------------------------------------------------------------------------------------------------
 
 def _bars_on_a_floor():
