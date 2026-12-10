@@ -1,6 +1,8 @@
 """The contract of the showcase asset library: every function's node, its origin and facing, its lights, its determinism and its budget."""
 from __future__ import annotations
 
+import os
+
 import numpy as np
 import pytest
 
@@ -213,7 +215,7 @@ def test_the_roster_has_twelve_distinct_figures_with_paths_in_one_directory():
     recipes = {tuple(sorted(figure.values.items())) for figure in figures.FIGURES}
     assert len(recipes) == 12
     directory = figures.figure_directory()
-    assert {figures.figure_path(n) for n in names} == {directory + '/figure.%s.glb' % n for n in names}
+    assert {figures.figure_path(n) for n in names} == {os.path.join(directory, 'figure.%s.glb' % n) for n in names}
 
 
 def test_the_manifest_records_each_file_present_with_its_digest(tmp_path):
