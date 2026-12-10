@@ -1812,6 +1812,7 @@ class WebGPUPass:
             seen = itertools.chain(_reflected(main, self._states, stored=False), proxied)
         elif main.traced_occlusion:
             seen = ((mesh, world, None) for mesh, world, _material in itertools.chain(_reflected(main, self._states, stored=False), proxied))
+        rays.loading(self._loading)
         rays.update(itertools.chain(single, batched), seen, fixed, self.moved_rays(main, materials, seen is not None))
         if rays.scene.pending or rays.waiting:
             self.request_redraw()
