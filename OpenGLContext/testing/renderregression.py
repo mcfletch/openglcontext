@@ -160,12 +160,20 @@ def provenance(renderer: Callable[[], dict[str, str]] = gl_renderer) -> dict[str
 
 def capture_environment(backend: str = 'glfw', **settings: str) -> dict[str, str]:
     """A drawing process's environment: a clean one, hidden, in the core
-    profile on `backend`, with three shadow cascades and no frame counter,
-    and `settings` over that"""
+    profile on `backend`, with three shadow cascades, the prefiltered
+    environment probe, refracting transmission and no frame counter, and
+    `settings` over that
+
+    The probe and the transmission are pinned because their ``auto`` is the
+    analytic sky and blended glass on a CPU rasteriser (llvmpipe, lavapipe)
+    and the full paths on a GPU, so the same view would otherwise be a
+    different picture on each.
+    """
     pinned = dict(
         OPENGLCONTEXT_HIDDEN='1', OPENGLCONTEXT_NO_VSYNC='1',
         OPENGLCONTEXT_PROFILE='core', OPENGLCONTEXT_BACKEND=backend,
-        OPENGLCONTEXT_SHADOW_CASCADES='3', OPENGLCONTEXT_DISABLE_FPS_DISPLAY='1')
+        OPENGLCONTEXT_SHADOW_CASCADES='3', OPENGLCONTEXT_DISABLE_FPS_DISPLAY='1',
+        OPENGLCONTEXT_IBL='full', OPENGLCONTEXT_TRANSMISSION='full')
     pinned.update(settings)
     return renderoptions.clean_environment(None, **pinned)
 

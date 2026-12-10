@@ -740,6 +740,10 @@ as its report shows them, the new baselines; it draws nothing itself. A scene
 whose ``SceneSpec`` sets ``shadows`` is captured with shadow maps; every other
 scene is captured without them. Set
 ``OPENGLCONTEXT_GLTF_BASELINE`` to use a copy stored elsewhere.
+A capture pins ``OPENGLCONTEXT_IBL`` and ``OPENGLCONTEXT_TRANSMISSION`` to
+``full``, as it pins three shadow cascades: on a CPU rasteriser (llvmpipe,
+lavapipe) their ``auto`` is the analytic sky and blended glass, which no baseline
+shows.
 ``oglc-gltf-regression --api vulkan`` draws the views on Vulkan and compares
 them with the same baselines, which desktop GL blessed; the suite does the same
 for every view in ``test_view_matches_baseline_on_vulkan``.
