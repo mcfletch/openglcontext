@@ -708,6 +708,14 @@ down context has every owner's names for it deleted and forgotten. By default
 an entry is a name; ``names=`` takes a function listing the names an entry
 holds, where an entry carries more than one or something besides.
 
+A context made to share another's objects, such as the background upload
+thread's (:ref:`background-uploads`), is destroyed while the objects it made
+live on. ``shared=True`` says a ``ContextNames`` holds objects that sharing
+contexts have in common (textures and buffers; not vertex arrays or
+framebuffers), and ``contextresources.shared_context_ended(gone, survivor)``,
+called once the sharing context is destroyed, makes those ``survivor``'s to
+delete and forgets the rest. ``UploadThread.close()`` calls it.
+
 The test fixtures also send the notification. A test suite opens and closes
 several hundred windows in one process, which is when a driver is most likely
 to reuse an address.

@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from OpenGLContext import texture
+from OpenGLContext import contextresources, texture
 from OpenGLContext.gpuupload import UploadThread
 from OpenGLContext.scenegraph import imagetexture
 from OpenGLContext.scenegraph.appearance import Appearance
@@ -173,6 +173,20 @@ def test_a_taken_texture_is_not_held_by_its_node_beyond_the_compile(core):
             uploads.close()
         _frame(context)
     assert all(node._prepared is None for node in textures)
+
+
+def test_the_textures_an_upload_thread_made_are_the_windows_once_it_closes(core):
+    """The thread's context is gone, and the driver hands its address to the next one."""
+    children, textures = _scene()
+    with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
+        uploads = _uploads(context)
+        try:
+            prepare_textures(textures, context.textureCache, uploads)
+        finally:
+            uploads.close()
+        window = contextresources.context_key()
+        held = [node._prepared.texture for node in textures]
+        assert [list(each._texture_names.by_context) for each in held] == [[window]] * 4
 
 
 def test_a_job_made_for_textures_prepares_them_when_it_runs_and_not_before(core):

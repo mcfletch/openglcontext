@@ -63,6 +63,8 @@ class UploadThread:
         self._jobs: queue.SimpleQueue[Optional[tuple[Callable[[], Any], Future[Any]]]] = queue.SimpleQueue()
         self._lock = threading.Lock()
         self._closed = False
+        #: The handle of the thread's own context, once it is current there.
+        self._handle: Optional[Hashable] = None
         started: Future[None] = Future()
         self.thread = threading.Thread(target=self._work, args=(started,), name=name, daemon=True)
         self.thread.start()
@@ -103,6 +105,10 @@ class UploadThread:
             self._jobs.put(None)
         self.thread.join()
         self._shared.destroy()
+        if self._handle is not None:
+            contextresources.shared_context_ended(
+                contextresources.key_for(self._handle),
+                None if self._parent is None else contextresources.key_for(self._parent))
 
     def _work(self, started: Future[None]) -> None:
         handle: Optional[Hashable] = None
@@ -112,7 +118,7 @@ class UploadThread:
             if self._activation is not None:
                 own = self._activation.derive()
                 own.enter()
-            handle = contextresources.current_handle()
+            handle = self._handle = contextresources.current_handle()
             if self._parent is not None and handle is not None:
                 resources.share_context(handle, self._parent)
         except BaseException as error:

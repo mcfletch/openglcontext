@@ -264,6 +264,61 @@ class TestContextNames:
         current['context'] = 'first'
         assert kept.entries(owner) == {'a': (1, None)}
 
+    def test_what_a_sharing_context_made_passes_to_the_one_it_shared_with(self, monkeypatch):
+        """An upload thread's context ends; its textures are the window's from then on."""
+        deleted = []
+        current = {'context': 'upload'}
+        monkeypatch.setattr(contextresources, 'context_key', lambda: current['context'])
+        kept = contextresources.ContextNames('_names', deleted.append, shared=True)
+        owner, collected = _Owner(), _Owner()
+        kept.entries(owner)['a'] = 1
+        kept.entries(collected)['a'] = 2
+        del collected
+        gc.collect()
+        contextresources.shared_context_ended('upload', 'window')
+        # A later context the driver gives the same handle deletes nothing
+        kept.collect()
+        assert kept.entries(owner) == {}
+        assert deleted == []
+        current['context'] = 'window'
+        assert kept.entries(owner) == {'a': 1}
+        assert deleted == [2]
+        del owner
+        gc.collect()
+        kept.collect()
+        assert deleted == [2, 1]
+
+    def test_where_the_other_context_has_its_own_the_ended_one_s_is_deleted_there(self, monkeypatch):
+        deleted = []
+        current = {'context': 'upload'}
+        monkeypatch.setattr(contextresources, 'context_key', lambda: current['context'])
+        kept = contextresources.ContextNames('_names', deleted.append, shared=True)
+        owner = _Owner()
+        kept.entries(owner)['a'] = 1
+        current['context'] = 'window'
+        kept.entries(owner)['a'] = 2
+        contextresources.shared_context_ended('upload', 'window')
+        assert kept.entries(owner) == {'a': 2}
+        assert deleted == [1]
+
+    @pytest.mark.parametrize('shared,survivor', [(False, 'window'), (True, None)])
+    def test_what_cannot_pass_on_is_forgotten_with_the_context(self, monkeypatch, shared, survivor):
+        deleted = []
+        current = {'context': 'upload'}
+        monkeypatch.setattr(contextresources, 'context_key', lambda: current['context'])
+        kept = contextresources.ContextNames('_names', deleted.append, shared=shared)
+        owner, collected = _Owner(), _Owner()
+        kept.entries(owner)['a'] = 1
+        kept.entries(collected)['a'] = 2
+        del collected
+        gc.collect()
+        contextresources.shared_context_ended('upload', survivor)
+        for context in ('upload', 'window'):
+            current['context'] = context
+            kept.collect()
+            assert kept.entries(owner) == {}
+        assert deleted == []
+
     def test_an_owner_that_cannot_hold_them_is_answered_none(self, names):
         kept, _deleted, _current = names
         assert kept.entries(object()) is None

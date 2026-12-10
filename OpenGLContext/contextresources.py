@@ -28,6 +28,11 @@ vertex array objects, a font's display lists -- are kept in a
 :class:`ContextNames`, which holds each owner's names per context and deletes
 them in the context that issued them, both when the owner is collected and
 when the context is torn down.
+
+A context made to share another's objects (a background upload thread's) ends
+without taking them with it.  Whoever destroys it calls
+:func:`shared_context_ended`, and the textures it made are the other
+context's to delete from then on.
 """
 from __future__ import annotations
 
@@ -47,6 +52,7 @@ __all__ = [
     'on_context_lost',
     'forget_context_lost',
     'context_lost',
+    'shared_context_ended',
     'context_key',
     'current_handle',
     'deletable',
@@ -238,6 +244,19 @@ def context_lost(gone: Optional[ContextKey] = None) -> None:
         _announcing.gone = previous
 
 
+def shared_context_ended(gone: ContextKey, survivor: Optional[ContextKey]) -> None:
+    """``gone``, a context that shared its objects with ``survivor``, has been destroyed
+
+    The names a :class:`ContextNames` made with ``shared=True`` holds for it
+    become ``survivor``'s.  The rest are forgotten, as are all of them where
+    ``survivor`` is None.  No GL call is made.  Nothing may be left under
+    ``gone``: the driver gives its handle to a context made later, which would
+    delete its own objects by the same names.
+    """
+    for names in list(_names):
+        names.context_ended(gone, survivor if names.shared else None)
+
+
 def _itself(entry: Any) -> Iterable[Any]:
     """An entry that is a GL name on its own."""
     return (entry,)
@@ -248,6 +267,10 @@ class _Held:
 
     def __init__(self) -> None:
         self.by_context: dict[Optional[ContextKey], dict[Hashable, Any]] = {}
+
+
+#: Every :class:`ContextNames`, which :func:`shared_context_ended` is passed to.
+_names: 'weakref.WeakSet[ContextNames]' = weakref.WeakSet()
 
 
 class ContextNames:
@@ -269,6 +292,11 @@ class ContextNames:
     When a context is torn down (:func:`context_lost`) every owner's names for
     it are deleted and forgotten.
 
+    ``shared`` says the names are of objects that contexts made to share hold
+    in common (textures and buffers; not vertex arrays or framebuffers), so
+    they outlive a sharing context that made them
+    (:func:`shared_context_ended`).
+
     Made once per kind of name, at module level: it registers with
     :func:`on_context_lost`, which holds it for the life of the process.
 
@@ -278,8 +306,9 @@ class ContextNames:
     """
 
     def __init__(self, attribute: str, delete: Callable[[Any], None],
-                 names: Callable[[Any], Iterable[Any]] = _itself) -> None:
+                 names: Callable[[Any], Iterable[Any]] = _itself, shared: bool = False) -> None:
         self.attribute = attribute
+        self.shared = shared
         self._delete = delete
         self._names = names
         #: Every owner's entries, so a lost context's can be found and deleted.
@@ -289,6 +318,7 @@ class ContextNames:
         #: which may run on any thread, so guarded.
         self._orphans: dict[Optional[ContextKey], list[Any]] = {}
         self._lock = threading.Lock()
+        _names.add(self)
         on_context_lost(self._context_lost)
 
     def entries(self, owner: Any) -> Optional[dict[Hashable, Any]]:
@@ -332,6 +362,28 @@ class ContextNames:
         with self._lock:
             names = self._orphans.pop(context, [])
         self._delete_all(names)
+
+    def context_ended(self, gone: ContextKey, survivor: Optional[ContextKey]) -> None:
+        """Move what is held for ``gone`` to ``survivor``, or forget it where that is None
+
+        An owner that already has an entry of its own for ``survivor`` keeps
+        that one, and the other's names are queued to be deleted there.
+        """
+        with self._lock:
+            orphans = self._orphans.pop(gone, [])
+            if survivor is not None and orphans:
+                self._orphans.setdefault(survivor, []).extend(orphans)
+        for held in list(self._holders):
+            entries = held.by_context.pop(gone, None)
+            if not entries or survivor is None:
+                continue
+            kept = held.by_context.setdefault(survivor, {})
+            for key, entry in entries.items():
+                if key not in kept:
+                    kept[key] = entry
+                    continue
+                with self._lock:
+                    self._orphans.setdefault(survivor, []).extend(self._names(entry))
 
     def _orphaned(self, held: _Held) -> None:
         """Queue a collected owner's names for deletion in their own contexts."""
