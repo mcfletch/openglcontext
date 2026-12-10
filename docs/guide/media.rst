@@ -630,24 +630,41 @@ the blended steps, and the pass shades it once, after the opaque surfaces are li
    :lineno-match:
    :caption: OpenGLContext/passes/webgpuwater.py, eligible
 
-A draw is a sheet when a wave moves its mesh and it is drawn once, on its own, with no skin, no instancing, no wireframe and no glass. The pass copies the lit picture (a texture of the colour target's format, ``rgba16float`` with bloom) and draws each sheet over the colour target. The sheet's depth is tested against a depth buffer of the pass's own, and the
-fragment is discarded where the sheet is behind the opaque surface. The inputs of a fragment:
+A draw is a sheet when a wave moves its mesh and it is drawn once, on its own, with no skin, no instancing, no wireframe and no glass. The pass copies the lit picture (a texture of the colour target's format, ``rgba16float`` with bloom) and then records three passes over the sheets:
+
+#. The rays (``water_rays_fragment``). The sheets are drawn into two ``rgba32float`` textures, which hold for each pixel a sheet covers the origin of its reflection ray, the sheet's roughness and the ray's direction. A depth buffer keeps the nearest sheet's ray.
+#. The trace (``water_trace_compute``). A compute shader traces each ray, shades what it meets and writes the colour, with the distance to it in alpha, to an ``rgba16float`` texture.
+#. The sheets. Each is drawn over the colour target, tested against a depth buffer of the pass's own, and a fragment reads its pixel's reflection from that texture. A fragment behind the opaque surface is discarded.
+
+The reflection is traced apart from the draw that shades the sheet because a compute shader crosses the ray scene in less time than a fragment shader does: on a Radeon 8060S, at 3840 by 2160 drawn from 1920 by 1080 over the showcase's quay, the three passes take 4.4 ms where one draw that traced the ray in its fragment shader took 11.6 ms.
+
+.. literalinclude:: ../../OpenGLContext/shaders/slang/water.slang
+   :language: hlsl
+   :start-at: void water_trace_compute(uint3 id : SV_DispatchThreadID) {
+   :end-at: traced_out[at] = origin.w > 0.0 ? traced_ray(at, origin) : float4(0.0);
+   :lineno-match:
+   :caption: OpenGLContext/shaders/slang/water.slang, a thread a ray
+
+The inputs of the sheet's fragment:
 
 * The opaque depth, as a texture, and the copy of the lit colour.
 * The frame before: its finished colour (``WebGPUFrameHistory``) and the opaque depth it was drawn with, copied to an ``r32float`` texture at the end of the pass (``water_depth.slang``). A reflection ray's hit that was on screen a frame ago reads its colour there.
 * The sheet's block: the wave field's rows, the medium's colour and visibility, the refraction index, the foam and film settings, and the world-to-sheet matrix that the wave field is a function of.
-* The ray scene, with its hit records, and the tile lists of the lights.
+* The ray scene, with its hit records, and the tile lists of the lights, for the rays toward the lights.
+* The traced reflection.
 
 A frame with screen-space passes draws its G-buffer before the water, and the pass draws the sheet with the G-buffer's surface attachment as a second target
 (``water_gbuffer_fragment``). Over the pixels the sheet covers it writes surface class 0, the class of a pixel with no lit surface. The G-buffer there holds the bed under the water, and every
 screen-space pass skips a pixel of class 0: the traces cast no ray for it and the corrections leave its colour as the sheet made it, so the bed's occlusion, bounce light and
 reflection are not applied over the water.
 
-With ``waterReflectionScale`` 0.5 the pass first draws the sheets into an ``rgba16float`` target of half its width and height (``water_reflection_fragment``), which
-traces one reflection ray for each texel along the swell's normal with the ripple's waves of 8 or more pixels on it (``rippled_normal``). Where the sheet covers the texel, alpha holds the distance to what the ray met, or -1
-where it met nothing; elsewhere the clear of 0 is kept. The sheet's pass then reads the reflection there (``half_reflection_at``) in place of tracing it: the hits' distance at the
+With ``waterReflectionScale`` 0.5 the rays are drawn and traced at half the width and height of the pass, one for each 2 by 2 pixels,
+along the swell's normal with the ripple's waves of 8 or more pixels on it (``rippled_normal``). Where a sheet covers a texel, alpha holds the distance to what its ray met, or -1
+where it met nothing, and 0 elsewhere. A pixel of the sheet then reads the reflection there through ``half_reflection_at``: the hits' distance at the
 pixel, the point the pixel's own rippled ray reaches at that distance, and the texels the half-size ray of that point lands in, found from how the traced ray and
 the sheet's point change across the screen (``HalfTrace``) and at most ``HALF_REACH_PIXELS`` away.
+
+With ``waterReflectionShare`` 4 the compute shader traces one ray of each 2 by 2 quad of pixels and writes what it met to all four.
 
 The vertex stage moves each vertex by the swell of the wave field. The fragment stage adds the ripple per pixel (``wave_ripple``).
 

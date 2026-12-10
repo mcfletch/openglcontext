@@ -64,7 +64,7 @@ The end of the frame, from the water to the fog, is:
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
    :language: python
-   :start-at: self.encode_water(device, frame, planned, target, depth)
+   :start-at: self.encode_water(device, frame, planned, target, depth,
    :end-before: picks = self.pick_targets(device, target.width, target.height)
    :lineno-match:
    :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.draw_frame
@@ -214,7 +214,7 @@ Each option below is a field of the ``ContextDefinition`` with an environment va
    * - ``waterReflectionScale``
      - ``OPENGLCONTEXT_WATER_REFLECTION_SCALE``
      - 1
-     - 0.5 traces the water's reflection at half the size, in a pass before the water's.
+     - 0.5 traces the water's reflection at half the size.
    * - ``volumetricFog``
      - ``OPENGLCONTEXT_VOLUMETRIC_FOG``
      - off
