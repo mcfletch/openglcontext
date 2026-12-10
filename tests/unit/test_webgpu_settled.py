@@ -160,7 +160,7 @@ def test_two_questions_of_one_walk_are_kept_apart():
 def test_the_moving_entries_are_those_the_walk_holds_that_moved_lately():
     base, entries = held_walk()
     elsewhere = Held('elsewhere', 99, dynamic=True)
-    moving = base.moving([elsewhere, *[entry for entry in entries if entry.dynamic]])
+    moving = base.among('moving', 1, lambda: [elsewhere, *[entry for entry in entries if entry.dynamic]])
     assert moving == [entry for entry in entries if entry.dynamic], 'in the order the store gives them, without the one the walk does not hold'
 
 
@@ -202,3 +202,18 @@ def test_a_pair_with_another_shape_or_path_is_not_the_walks(place):
     other = list(pairs[3])
     other[place] = object()
     assert same_pairs([*pairs[:3], tuple(other), pairs[4]], pairs, flat) is False
+
+
+def test_the_entries_of_a_kind_are_found_once_for_each_generation_of_the_store():
+    base = settled()
+    asked = []
+
+    def moved():
+        asked.append(True)
+        return [base.stored[4], Entry('elsewhere'), base.stored[1]]
+
+    first = base.among('moving', 7, moved)
+    assert first == [base.stored[4], base.stored[1]], 'those of the walk, in the order they were given'
+    assert base.among('moving', 7, moved) is first and len(asked) == 1
+    assert base.among('posed', 7, lambda: [base.stored[2]]) == [base.stored[2]], 'each kind is its own'
+    assert base.among('moving', 8, moved) == first and len(asked) == 2

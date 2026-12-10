@@ -760,7 +760,8 @@ class _Settled:
         #: What the entries of ``stored`` cast, made when first asked for.
         self.casters: Optional[list[Any]] = None
         #: What the frames over this walk ask of every entry, kept so that they ask once: the store's generation and the answer for each question
-        #: (:meth:`token`), the entries as a set (:meth:`moving`) and their columns (:meth:`slots`).
+        #: (:meth:`token`), the entries of a kind (:meth:`among`, with the entries as a set) and their columns (:meth:`slots`).
+        self._among: dict[str, tuple[int, list[Any]]] = {}
         self._tokens: dict[str, tuple[int, tuple[int, ...]]] = {}
         self._members: Optional[frozenset[Any]] = None
         self._slots: Optional[np.ndarray] = None
@@ -772,12 +773,16 @@ class _Settled:
             held = self._tokens[name] = (generation, tuple(itertools.compress(map(id, self.stored), map(wanted, self.stored))))  # noqa: OGC131 the entries are held by the walk
         return held[1]
 
-    def moving(self, dynamic: Iterable[Any]) -> list[Any]:
-        """The entries of ``dynamic``, the store's that moved lately, that this walk holds."""
-        members = self._members
-        if members is None:
-            members = self._members = frozenset(self.stored)
-        return [entry for entry in dynamic if entry in members]
+    def among(self, name: str, generation: int, found: Callable[[], Iterable[Any]]) -> list[Any]:
+        """The entries ``found()`` gives, the store's of the kind ``name``, that this walk holds, in its order: asked once for each
+        ``generation`` of the store.  The list is the walk's, which a caller does not change."""
+        held = self._among.get(name)
+        if held is None or held[0] != generation:
+            members = self._members
+            if members is None:
+                members = self._members = frozenset(self.stored)
+            held = self._among[name] = (generation, [entry for entry in found() if entry in members])
+        return held[1]
 
     def slots(self) -> np.ndarray:
         """The column of each entry of the walk, in its order."""
@@ -1911,7 +1916,7 @@ class WebGPUPass:
         written for the frame; none where the frame's figures are in the maps.  A failure to pose them leaves them to the maps from the next frame on."""
         if not self._traced_figures:
             return [], None
-        figures = [entry for entry in self.posed_entries(main) if _traced_figure(entry)]
+        figures = self.ray_figures(main)
         if not figures:
             return [], None
         if self._figure_rays is None or self._figure_rays.scene is not rays.scene:
@@ -3615,15 +3620,23 @@ class WebGPUPass:
         """The entries of ``plan`` that moved lately, in the order of their columns."""
         walk = plan.kept_walk()
         if walk is not None:
-            return walk.moving(self._store.dynamic_entries())
+            return walk.among('moving', self._store.generation, self._store.dynamic_entries)
         return sorted((entry for entry in plan.stored if entry.dynamic), key=operator.attrgetter('slot'))
 
     def posed_entries(self, plan: '_Planned') -> list[webgpustore.Entry]:
         """The entries of ``plan`` that are skinned figures (:attr:`~OpenGLContext.passes.webgpustore.Entry.posed`)."""
         walk = plan.kept_walk()
         if walk is not None:
-            return walk.moving(self._store.posed_entries())
+            return walk.among('posed', self._store.generation, self._store.posed_entries)
         return [entry for entry in plan.stored if entry.posed]
+
+    def ray_figures(self, plan: '_Planned') -> list[webgpustore.Entry]:
+        """The figures of ``plan`` that are posed in its ray scene (:func:`_traced_figure`)."""
+        walk = plan.kept_walk()
+        if walk is not None:
+            store = self._store
+            return walk.among('traced', store.generation, lambda: filter(_traced_figure, store.posed_entries()))
+        return [entry for entry in plan.stored if _traced_figure(entry)]
 
     def stored_caster_arrays(self, plan: '_Planned') -> Optional[tuple[np.ndarray, np.ndarray]]:
         """The world points and boxes of what the shapes of the static store cast.
