@@ -1323,13 +1323,18 @@ class _Structure:
                 return False
         return True
 
-    def read(self, node: Any, name: str) -> None:
-        """Note that a frame reads ``name`` of the candidate ``node``: by the message its field sends, or by asking."""
-        found = _field_of(type(node), name)
-        if found is None:
-            self.polled.append((node, name))
-        else:
-            self.watched.add(found)
+    def read(self, nodes: Sequence[Any], classes: Iterable[type], name: str) -> None:
+        """Note that a frame reads ``name`` of the candidates ``nodes``, whose classes are among ``classes``: by the message a class's field sends, or
+        by asking each node of a class that has no such field.  Looked up once a class, since a walk is made again as often as a world streams."""
+        asked: set[type] = set()
+        for cls in classes:
+            found = _field_of(cls, name)
+            if found is None:
+                asked.add(cls)
+            else:
+                self.watched.add(found)
+        if asked:
+            self.polled.extend((node, name) for node in nodes if type(node) in asked)
 
     def said_by_nodes(self) -> tuple[list[bool], list[Any]]:
         """Which candidates have a geometry and which of the lights are on, asked of every one."""
@@ -1345,6 +1350,8 @@ def _walk_part(node: Any, root: Any, paths: dict, fresh: dict) -> _Structure:
     dynamic: list[tuple[Any, tuple]] = []
     bindable: list[Any] = []
     kinds = _KINDS
+    shapes: list[Any] = []
+    lights: list[Any] = []
     for found, path in _children([node], root, paths, fresh, dynamic):
         if isinstance(found, Placed):
             fixed.placed.append(path)
@@ -1354,17 +1361,20 @@ def _walk_part(node: Any, root: Any, paths: dict, fresh: dict) -> _Structure:
         name = kinds[cls]
         if hasattr(found, 'bind'):
             bindable.append(found)
-        if hasattr(found, 'geometry') or name == 'lights':
+        # A candidate with no geometry attribute is a light, which has no ``geometry`` to be told of.
+        if hasattr(found, 'geometry'):
+            shapes.append(found)
+            candidates.append((found, path, name))
+            if name == 'lights':
+                lights.append(found)
+        elif name == 'lights':
+            lights.append(found)
             candidates.append((found, path, name))
         elif name is not None:
             getattr(fixed, name).append((found, path) if name in _WITH_NODE else path)
     made = _Structure(fixed, candidates, dynamic, bindable)
-    for found, _path, name in candidates:
-        # A candidate with no geometry attribute is a light, which has no ``geometry`` to be told of.
-        if hasattr(found, 'geometry'):
-            made.read(found, 'geometry')
-        if name == 'lights':
-            made.read(found, 'on')
+    made.read(shapes, set(map(type, shapes)), 'geometry')
+    made.read(lights, set(map(type, lights)), 'on')
     return made
 
 
