@@ -28,13 +28,25 @@ def _frames(context, until, seconds=20.0):
     return False
 
 
+def _settled(context):
+    """Whether the world has stopped, with the poses it stopped at written onto the scene.
+
+    A frame that takes seconds (the first one compiles the programs) can end with the world at rest and its last snapshot not yet taken: the
+    frame hooks that take it ran before the frame began.  The world does not change once it is idle, so one more pass of the hooks takes it.
+    """
+    if not physics_testing.idle(context.physics):
+        return False
+    context.runFrameHooks()
+    return True
+
+
 def test_a_ball_comes_to_rest_on_the_scenes_floor_with_no_tick_code(gl_context):
     floor = _shape(surfaces.block((20, 1, 20)), (0, -0.5, 0))
     ball = _shape(surfaces.sphere(0.5), (0, 2.0, 0))
     with scene_context([floor, ball], size=(48, 48)) as context:
         body = context.physics.add_dynamic(ball, restitution=0.0)
         body.apply_impulse((0, 0, 200))
-        assert _frames(context, lambda: physics_testing.idle(context.physics))
+        assert _frames(context, lambda: _settled(context))
         assert ball.translation[1] == pytest.approx(0.5, abs=0.06)
         assert ball.translation[2] > 0.0                      # the push carried it
 
