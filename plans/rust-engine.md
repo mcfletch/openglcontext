@@ -1062,7 +1062,8 @@ draw call's CPU lower at the head at the median (10.96 to 10.6), the mean (12.1 
 `ViewCone.from_platform` passes `platform.frustum[0]`, which is in degrees, to `from_camera`, which takes radians.  At the platform's default 60
 degrees the cone has negative side tangents and reaches nothing ahead of the eye; at the showcase gardens' 57.3 degrees it is 21 degrees of half
 height in place of 28.6.  The showcase therefore poses fewer figures than are in view.  The fix is on its own branch, `vk-cpu8-viewcone`, since it
-changes the picture and the frame's cost.
+changes the picture.  Two alternated pairs of the stage profile, before and with the fix: the draw call's CPU median 16.15 and 16.12 to 16.01
+and 16.08 ms in the hero, 14.79 and 14.91 to 14.96 and 15.08 ms in the garden.
 
 ### Pictures
 
