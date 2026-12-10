@@ -1000,3 +1000,17 @@ Hero GI off at the head is 17.3 to 18.3 ms of draw call CPU (the brief's base: 2
 0.7, the fog plan 0.6), `Population.update` 3.4 (per crowd: one `pose_tables` across crowds would leave one blend and one set of tables a frame;
 `Walkers.step` 1.3), `upload_rays` 2.0 (the refit call on RADV, 1.6 ms in a line profile against 0.1 ms on lavapipe for the same 40, and the pose),
 `shape_draws` 1.8, events 1.4 (three `TimeSensor`s, 9 field sets and 90 receivers a frame), `encode` 1.1, `place_moved` 0.9.
+
+### Pictures, validation and gates
+
+Hero stills at 4, 9 and 15 s of the path (frames 600, 720 and 840 of the stepped clock), figures in the maps against figures in the ray scene: 0.05,
+0.04 and 0.02 levels of 255 mean, 0.025% of pixels over 8 levels; the figures' shadows on the forecourt at night are faint under either.  The validation
+layer over 400 frames of the hero and of the quay with figures in the ray scene: no message.
+
+The first subset run found that a still showcase frame never settled with figures in the ray scene: the schedule's turn built one structure anew in
+every frame whether or not its figure had moved, which changed the scene each frame.  A structure is now built anew in its turn only where it was refitted
+since its last build or its figure was posed in the frame (eddd102c).
+
+Gates at eddd102c: the Vulkan, WebGPU, character, LOD, showcase, crowd, shadow, ray and frame-cost subset 6317 passed, 86 skipped, 4 xfailed (the 13
+`serial` tests alone, passed); `test_gltf_conformance.py -k vulkan` 157 passed, 2 xfailed; `gltf_regression --api vulkan` 157 match, 2 waived; ruff, `oglc-check` and mypy clean on the files changed (mypy's `OpenGL.vk` attribute error in `acceleration.py` is the
+preflight environment's PyOpenGL, as on the base).
