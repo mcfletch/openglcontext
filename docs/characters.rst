@@ -928,6 +928,12 @@ runs them together, each figure posed from its own build's rest (``webgpuskeleto
 ``oglc-showcase`` poses the figures of about seven builds a frame with one set of dispatches. ``Crowd.update(dt, mode=, members=, bounds=)`` takes the figures to pose, so that a caller that has
 chosen them pays for those and no others.
 
+On a WebGPU or Vulkan device a population holds each crowd's blend as tables of its own (``Crowd.play_tables``): a row per track
+with its clip, time and weight, a row per layer and a span of layers per figure. The tables are made when a figure joins or the clips
+a figure plays change, and in a frame the population writes the due figures' clip times and walk weights into them as columns and
+hands them to ``Crowd.pose_tables``, so no figure's mixer is read. A figure on a ride, a crowd with an additive layer, and a frame that
+refreshes a figure's bounds are posed from the mixers.
+
 Cost
 ^^^^
 
