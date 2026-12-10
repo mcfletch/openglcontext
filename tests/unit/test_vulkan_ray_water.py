@@ -542,6 +542,6 @@ def low_over(style, **definition):
 
 
 def test_a_reflection_at_half_the_size_follows_the_ripple_of_the_pixels():
-    """The half-size pass keeps the ripple's waves that are a few of the water pass's pixels across, which its own texels would leave out."""
+    """The ripple's waves a few of the water pass's pixels across, which the half-size pass leaves out, move what each pixel reads of it."""
     each, half = low_over(BREEZE), low_over(BREEZE, waterReflectionScale=0.5)
-    assert np.abs(half - each).mean() < 1.55, np.abs(half - each).mean()
+    assert np.abs(half - each).mean() < 1.0, np.abs(half - each).mean()
