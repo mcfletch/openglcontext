@@ -105,6 +105,7 @@ class TestTheRuleThatHoldsIt:
 
     @pytest.fixture
     def config(self):
+        pytest.importorskip('openglcontext_checks', reason='openglcontext-checks is not installed in this environment')
         from openglcontext_checks.config import load_config
         return load_config(str(PROJECT))
 
