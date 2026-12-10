@@ -6,7 +6,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
-from OpenGLContext.passes import webgpugbuffer  # noqa: E402 after the skip
+from OpenGLContext.passes import webgpugbuffer, webgpumotion  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, NavigationInfo, Shape, Transform, Viewpoint,
 )
@@ -48,3 +48,38 @@ def test_the_pass_that_writes_the_g_buffer_as_it_shades_holds_the_prepass_depth_
     lit = [read_only for extra, read_only in passes if extra == len(webgpugbuffer.FORMATS)]
     assert lit, 'no pass wrote the colour and the G-buffer together'
     assert all(lit)
+
+
+def test_the_prepass_and_the_motion_pass_shade_only_the_draws_that_may_discard(monkeypatch):
+    """A draw none of whose fragments is discarded takes the vertex stage alone into the prepass and writes its motion without shading; a
+    draw of an alpha-masked material shades to discard where the lit draw does, in both."""
+    from OpenGLContext.passes.webgpupass import WebGPUPass
+    from tests.unit import webgpu_scenes as scenes
+
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    made = WebGPUPass.lit_program
+    fragments = {'prepass': set(), 'motion': set()}
+
+    def recording(self, device, vertex, fragment=None, tabled=False):
+        if self._depth_only:
+            fragments['prepass'].add(fragment)
+        elif self._moving:
+            fragments['motion'].add(fragment)
+        return made(self, device, vertex, fragment, tabled)
+
+    monkeypatch.setattr(WebGPUPass, 'lit_program', recording)
+    sun, box, quad = scenes.alpha_mask()
+    children = [sun, box, Transform(children=[quad])]
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True, instancing=False,
+                       temporalAA='taa') as context:
+        if not context.windowsystem.device.ray_queries:
+            pytest.skip('%s offers no ray queries' % (context.windowsystem.device.description,))
+        for number in range(4):
+            # Both shapes move, so that the motion pass draws them.
+            for each in children[1:]:
+                each.translation = (0.01 * number, 0.0, each.translation[2])
+            drawn_image(context)
+    assert fragments['prepass'] == {None, webgpugbuffer.CUTOUT_ENTRY}
+    assert fragments['motion'] == {webgpumotion.SHIFT_ENTRY, webgpumotion.ENTRY}

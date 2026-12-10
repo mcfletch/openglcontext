@@ -356,24 +356,28 @@ Pass order in one frame
      - ``ray-gi.cache``
      - 192 x 512, RGBA16F: a texel for each face of each probe, one ray each
    * - 4
-     - ``rt_gi:trace_fragment``
+     - ``rt_gi:compact_trace_fragment``
+     - the compact target
+     - a quarter of the frame's width and half its height, RGBA16F: the pixels the checkerboard traces this frame, those of a row side by side
+   * - 5
+     - ``rt_gi:expand_fragment``
      - ``ray-gi.traced``
      - half the frame, RGBA16F: mean radiance in rgb, 1 in alpha where traced
-   * - 5
+   * - 6
      - ``rt_gi_guide:guide_fragment``
      - ``ray-gi.guide``
      - half the frame, RGBA16F: normal in xyz, distance in front of the eye in w
-   * - 6, 7
+   * - 7, 8
      - ``rt_gi_resolve:resolve_fragment`` twice
      - ``ray-gi.filtered``
      - half the frame, RGBA16F: strides 1 then 3, the second blends with history
-   * - 8
+   * - 9
      - ``ssgi_apply:apply_fragment``
      - ``ray-gi.corrected``, ``ray-gi.diffuse``
      - frame size, RGBA16F: the lit colour with the bounce light, and the ambient light left
 
-The pass reads the frame's depth and the G-buffer (normal, surface class, ambient-diffuse, diffuse colour). It reads the depth pyramid
-(``HiZPair``), the colour of the frame before (``WebGPUFrameHistory``), the ray scene and the frame's light buffer. The cache has 32 x 16 x 32
+The pass reads the frame's depth and the G-buffer (normal, surface class, ambient-diffuse, diffuse colour). It reads the first level of the depth
+pyramid of the frame before (``HiZPair``, which it asks for no level above the first), the colour of the frame before (``WebGPUFrameHistory``), the ray scene and the frame's light buffer. The cache has 32 x 16 x 32
 probes (``CACHE_CELLS``) of 6 faces each. Its atlas is 6 x 32 = 192 texels wide and 32 x 16 = 512 high, which is 98,304 texels. A frame spends
 one ray on each. The pixels of a 1920 by 1080 frame take 259,200 rays (an eighth of its pixels).
 
@@ -390,9 +394,14 @@ reads ``written``, so a pixel's rays find the cache's light of this frame. The t
 The ray from a pixel
 ~~~~~~~~~~~~~~~~~~~~
 
-``trace_fragment`` handles the pixels of the half-size target that are surfaces the pass traces for (classes 1 to 4: a mirror, class 5, shows
+``trace_at`` handles the pixels of the half-size target that are surfaces the pass traces for (classes 1 to 4: a mirror, class 5, shows
 its reflection alone). It starts the ray off the surface by ``max(reach, 0.001 * distance)`` along the triangle's own normal, because the
-depth buffer's precision falls with distance. It skips pixels in a checkerboard that swaps each frame. Each ray's direction comes from a
+depth buffer's precision falls with distance. The pixels are traced in a checkerboard that swaps each frame (``checkerboard_traces``).
+A draw of the half-size target in which half the pixels trace leaves half the lanes of each wave idle while the others trace, so
+``compact_trace_fragment`` draws a target half as wide whose pixel ``x`` of a row is the row's ``x``-th traced pixel, and ``expand_fragment`` puts
+each in its place in ``ray-gi.traced`` and gives the pixels between them the cache's light where they are far and nothing where they are not
+(``WebGPURayGI.COMPACT``; the reference trace, which traces every pixel, draws ``trace_fragment`` over the whole target). The two draws give the samples
+the one draw gives, texel for texel (``tests/unit/test_vulkan_ray_gi_checkerboard.py``). Each ray's direction comes from a
 per-pixel offset (gradient noise). The offset steps along a low-discrepancy additive sequence, advanced by the frame and the ray number. Its
 constants, 0.7548776662 and 0.5698402910, are the inverses of the plastic number 1.3247 and of its square:
 
@@ -401,7 +410,7 @@ constants, 0.7548776662 and 0.5698402910, are the inverses of the plastic number
    :start-at: Gathered gathered = start_gathering();
    :end-at: return float4(gathered_light(gathered, world_normal) * gi_view.params.y, 1.0);
    :lineno-match:
-   :caption: OpenGLContext/shaders/slang/rt_gi.slang, trace_fragment
+   :caption: OpenGLContext/shaders/slang/rt_gi.slang, trace_at
 
 The additive sequence spreads the sample positions of one pixel evenly over the unit square across frames. The history then averages a
 well-covered set of directions. A direction that points below the triangle's own plane (a normal map's tilt can ask for it) is reflected

@@ -116,3 +116,25 @@ def test_a_mesh_larger_than_a_page_keeps_its_own_buffers(monkeypatch):
     picture, draws, _passed = drawn(field(), monkeypatch)
     assert not any(each.parts is not None for each in draws)
     assert picture[:, :, 0].max() > 40
+
+
+def test_a_posed_mesh_is_on_a_page_of_posed_meshes_with_its_joints_and_weights_at_its_vertices():
+    from OpenGLContext.backends.vulkan.device import VulkanDevice
+    from OpenGLContext.passes import webgpuskin
+
+    device = VulkanDevice.create('software')
+    try:
+        pool = webgpumeshpool.DeviceMeshPool(device)
+        vertices = bytes(3 * 4 * webgpuscene.VERTEX_FLOATS)
+        extras = bytes(3 * webgpuscene.EXTRAS_LAYOUT.stride)
+        joints = np.arange(3 * 8, dtype=np.float32).tobytes()
+        plain = pool.add(vertices, extras, np.arange(3))
+        posed = pool.add(vertices, extras, np.arange(3), skin=joints)
+        again = pool.add(vertices, extras, np.arange(3), skin=joints)
+        assert plain.page is not posed.page and posed.page is again.page
+        assert plain.page.skin is None
+        assert posed.page.skin.size == webgpumeshpool.VERTEX_PAGE * webgpuskin.SKIN_LAYOUT.stride
+        assert (posed.base_vertex, again.base_vertex) == (0, 3)
+        assert pool.add(vertices, extras, np.arange(3), skin=bytes(8)) is None     # joints and weights for every vertex or none
+    finally:
+        device.close()

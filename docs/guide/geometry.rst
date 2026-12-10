@@ -76,6 +76,9 @@ A ``_Draw`` is one thing to record. The fields that matter for this chapter are 
      - For a multi-draw, an ``(n, 5)`` array of indirect records: index count, instance count, first index, base vertex, first instance.
    * - ``run_key``, ``cutout``, ``dynamic``
      - For a run of the static store: what its shapes share, whether they are alpha-masked, and whether they moved lately.
+   * - ``discards``
+     - Whether a fragment may be discarded: an alpha-masked material, a fill that is not filled, or a clip plane. The prepass and the motion pass
+       run the lit fragment stage only for such a draw.
    * - ``prepassed``
      - Whether the frame's depth prepass drew the draw.
    * - ``motion_token``, ``movers``
@@ -353,9 +356,9 @@ is ``write=True`` with ``LESS``.
    ``scene-depth.jpg``: the depth the prepass wrote and the lit pass tested against. The ramp spans the 1st to the 99th percentile of the
    frame's depth, so the colours show order and not distance. Distant surfaces cover little of the ramp, since the depth is a hyperbola in distance.
 
-A depth-only pipeline has a vertex stage and no fragment stage where the draw cannot discard. A run of the static store whose material is
-not alpha-masked is such a draw. Any other draw runs a fragment entry that evaluates the material with the lights skipped, so that it
-discards where the lit draw discards:
+A depth-only pipeline has a vertex stage and no fragment stage where the draw cannot discard (``Draw.discards`` is False): its shapes' materials
+are not alpha-masked, their fills are filled and no clip plane reaches them. An instanced group discards where any of its shapes does. A draw that
+may discard runs a fragment entry that evaluates the material with the lights skipped, so that it discards where the lit draw discards:
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
    :language: python
@@ -427,7 +430,7 @@ Source, tests, debugging
    * - Python
      - ``OpenGLContext/passes/webgpupass.py``: ``prepasses``, ``encode_prepass``, ``_over_prepass``, the depth-only branch of ``pipeline``.
    * - Slang
-     - ``OpenGLContext/shaders/slang/pbr_lit.slang``: ``fragment_depth_cutout``, ``fragment_instanced_depth_cutout``; a store run draws with the vertex entry only.
+     - ``OpenGLContext/shaders/slang/pbr_lit.slang``: ``fragment_depth_cutout``, ``fragment_instanced_depth_cutout``; a draw that cannot discard draws with the vertex entry only.
    * - Tests
      - ``tests/unit/test_vulkan_lit_depth.py`` (the lit pass holds the depth read-only), ``tests/unit/test_vulkan_mirror_depth.py`` (the same in mirror views),
        ``tests/unit/test_frame_debug_targets.py`` (the targets and the pass log), ``tests/unit/test_guide_geometry.py`` (the pass order of the example).
@@ -859,7 +862,8 @@ Source, tests, debugging
      - ``passes/webgpumotion.py`` (``ShapeHistory``, ``MotionBuffers``, ``MotionTexture``, ``Movers``), ``passes/webgpupass.py``
        (``plan_motion``, ``encode_motion``, ``stored_motion_draw``, ``instanced_motion_draw``).
    * - Slang
-     - ``shaders/slang/_lit_motion.slang``, ``pbr_lit.slang`` (``fragment_motion``), ``taa_resolve.slang``.
+     - ``shaders/slang/_lit_motion.slang``, ``pbr_lit.slang`` (``fragment_motion``, which shades a draw that may discard so as to discard where the
+       lit draw does, and ``fragment_motion_shift`` for one that cannot), ``taa_resolve.slang``.
    * - Tests
      - ``tests/unit/test_webgpu_motion.py`` (the history, no device), ``tests/unit/test_webgpu_motion_frame.py`` (a moving ball on a device),
        ``tests/unit/test_webgpu_store_moves.py``, ``tests/unit/test_guide_geometry.py``.

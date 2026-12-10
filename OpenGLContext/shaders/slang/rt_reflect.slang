@@ -7,6 +7,10 @@
 // coverage in rgb and the coverage in alpha, 1 for a hit and 0 for a ray that left the scene, where the surface keeps
 // the environment it was lit with.
 //
+// With `ssr.traced.z` 1 (the definition's rayTracedReflectionShare 2) half the pixels trace a frame, in a checkerboard that swaps each frame: the
+// traced pixels of a row are drawn side by side into a target half as wide (compact_trace_fragment) and put in their places (expand_fragment), and a
+// pixel the frame does not trace holds -1 in alpha, which ssr_resolve.slang fills from the pixels about it and the frames before.
+//
 // Pixels and `uv` are counted from the bottom as _gbuffer_view.slang says; the previous frame's textures are read with
 // their rows turned over.
 //
@@ -17,7 +21,9 @@
 [[vk::binding(2, 1)]] Texture2D<float4> g_surface;
 [[vk::binding(3, 1)]] Texture2D<float4> previous_colour;
 [[vk::binding(4, 1)]] Texture2D<float4> previous_depth;
-[[vk::binding(5, 1)]] SamplerState linear_sampler;
+// The checkerboard's traced pixels side by side, which expand_fragment puts in their places.
+[[vk::binding(5, 1)]] Texture2D<float4> compact;
+[[vk::binding(6, 1)]] SamplerState linear_sampler;
 
 #include "_fullscreen.slang"
 #include "_gbuffer_view.slang"
@@ -39,11 +45,11 @@ static const float INV_PI = 0.31830988618379;
 // The roughness from which a reflection is a sample of an estimate: the rays of a lobe that wide are filtered over 5 or more rays.
 static const float THINNED_ROUGHNESS = 0.25;
 
-[shader("fragment")]
-float4 trace_fragment(Screen input) : SV_Target {
+// The reflection of the pixel of the half-size target whose centre is `clip`, counted from the top left.
+float4 trace_at(float2 clip) {
     int2 extent = depth_size();
     int half_height = (extent.y + 1) / 2;
-    int2 pixel = int2(int(input.clip.x), half_height - 1 - int(input.clip.y)) * 2;
+    int2 pixel = int2(int(clip.x), half_height - 1 - int(clip.y)) * 2;
     float4 surface = g_surface.Load(int3(flip_row(pixel), 0));
     float kind = surface.b * 255.0;
     float roughness = surface.r;
@@ -52,8 +58,8 @@ float4 trace_fragment(Screen input) : SV_Target {
     float3 n = view_normal_at(pixel);
     float3 p = view_position(ssr.inverse_projection, (float2(pixel) + 0.5) * ssr.sizes.xy, depth);
     float3 incident = normalize(p);
-    float2 frag_pos = float2(input.clip.x, float(half_height) - input.clip.y);
-    HitContext context = hit_context(uint2(input.clip.xy));
+    float2 frag_pos = float2(clip.x, float(half_height) - clip.y);
+    HitContext context = hit_context(uint2(clip));
     // A lobe too wide to show the shape of a leaf meets the thinned copies of the masked meshes, which have none.
     if (roughness >= THINNED_ROUGHNESS) {
         context.seen = THINNED_SEEN;
@@ -79,11 +85,11 @@ float4 trace_fragment(Screen input) : SV_Target {
 
     float distance = query.CommittedRayT();
     float3 position = ray.Origin + ray.Direction * distance;
-    Hit hit = build_hit(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
-                        query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), ray.Direction);
 
     float3 radiance;
     if (!drawn_before(position, radiance)) {
+        Hit hit = build_hit(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
+                            query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), ray.Direction);
         // The footprint widens with the distance from the camera, by the angle of a pixel and by the lobe of the roughness.
         float width = (-p.z + distance) * ray_view.reach.w + distance * roughness * roughness;
         float3 diffuse;
@@ -91,4 +97,31 @@ float4 trace_fragment(Screen input) : SV_Target {
     }
     radiance = limited_sample(radiance, 12.0);
     return float4(radiance, 1.0);
+}
+
+[shader("fragment")]
+float4 trace_fragment(Screen input) : SV_Target {
+    return trace_at(input.clip.xy);
+}
+
+// Whether the pixel of the half-size target at `texel` (counted from the top left) traces this frame, in a checkerboard that swaps each frame.
+bool checkerboard_traces(int2 texel) {
+    return ((uint(texel.x) + uint(texel.y) + uint(ssr.params.z)) & 1u) == 0u;
+}
+
+// The pixels the checkerboard traces this frame, those of a row of the half-size target side by side, so that every lane of a wave traces.
+[shader("fragment")]
+float4 compact_trace_fragment(Screen input) : SV_Target {
+    int2 texel = int2(input.clip.xy);
+    int x = 2 * texel.x + int((uint(texel.y) + uint(ssr.params.z)) & 1u);
+    if (x >= (depth_size().x + 1) / 2) return float4(0.0);
+    return trace_at(float2(float(x) + 0.5, input.clip.y));
+}
+
+// The half-size target from what compact_trace_fragment traced, -1 in alpha where the frame traces nothing.
+[shader("fragment")]
+float4 expand_fragment(Screen input) : SV_Target {
+    int2 texel = int2(input.clip.xy);
+    if (checkerboard_traces(texel)) return compact.Load(int3(texel.x / 2, texel.y, 0));
+    return float4(0.0, 0.0, 0.0, -1.0);
 }

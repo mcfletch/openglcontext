@@ -65,12 +65,12 @@ def unsupported_reason(device: Device) -> Optional[str]:
 
 def block(projection: np.ndarray, eye_to_previous: np.ndarray, size: tuple[int, int], traced: tuple[int, int], max_roughness: float,
           thickness: float, number: int, reach: float, usable: bool, top_level: int, new_frame: float, traced_rays: bool = False,
-          filtered: bool = True) -> bytes:
+          filtered: bool = True, checkerboard: bool = False) -> bytes:
     """The uniform block of a frame ``size`` pixels across and high whose rays are ``traced`` of it.
 
     ``projection`` is the row-vector matrix the frame was drawn with, ``eye_to_previous`` takes the eye of this frame to the clip of
-    the frame before, ``usable`` says that there is one, ``traced_rays`` that the rays are traced by ray query and ``filtered`` that
-    the filter runs over them.
+    the frame before, ``usable`` says that there is one, ``traced_rays`` that the rays are traced by ray query, ``filtered`` that
+    the filter runs over them and ``checkerboard`` that half the pixels trace a frame.
     """
     matrix = np.asarray(projection, dtype=np.float64)
     return (webgpuscene.matrix_bytes(np.linalg.inv(matrix)) + webgpuscene.matrix_bytes(matrix)
@@ -78,7 +78,7 @@ def block(projection: np.ndarray, eye_to_previous: np.ndarray, size: tuple[int, 
                 (max_roughness, thickness, float(number % 64), reach),
                 (1.0 / size[0], 1.0 / size[1], 1.0 / traced[0], 1.0 / traced[1]),
                 (1.0 if usable else 0.0, float(ITERATIONS), float(top_level), new_frame),
-                (1.0 if traced_rays else 0.0, 1.0 if filtered else 0.0, 0.0, 0.0)], dtype=np.float32).tobytes())
+                (1.0 if traced_rays else 0.0, 1.0 if filtered else 0.0, 1.0 if checkerboard else 0.0, 0.0)], dtype=np.float32).tobytes())
 
 
 class WebGPUHiZ:
@@ -252,12 +252,13 @@ class WebGPUReflections:
     def apply(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
               model_view: np.ndarray, max_roughness: float, thickness: float = DEFAULT_THICKNESS, reach: float = DEFAULT_REACH,
               number: int = 0, ambient_specular: Optional[Texture] = None,
-              traced_frame: Optional[TracedFrame] = None) -> tuple[Texture, Texture]:
+              traced_frame: Optional[TracedFrame] = None, share: int = 1) -> tuple[Texture, Texture]:
         """Record the reflections: ``scene`` with them traced, and the image-based specular light they leave uncovered.
 
         ``projection`` is what the frame was drawn with and ``model_view`` the camera's world-to-eye matrix, in the row-vector
         convention, without jitter. ``traced_frame`` is what the rays are traced with by ray query, None for a walk through
-        the depth pyramid. Both textures answered are valid until the next call.
+        the depth pyramid; with ``share`` 2 half the pixels trace by ray query a frame, in a checkerboard the filter fills.
+        Both textures answered are valid until the next call.
         """
         size = gbuffer.size
         self._fit(size)
@@ -267,8 +268,9 @@ class WebGPUReflections:
         traced = self._textures['traced']
         previous = self._textures['filtered%d' % (1 - self._write)]
         written = self._textures['filtered%d' % self._write]
+        checkerboard = traced_frame is not None and FILTER and share >= 2
         packed = block(projection, found if found is not None else np.identity(4), size, (traced.width, traced.height), max_roughness,
-                       thickness, number, reach, usable, levels, NEW_FRAME, traced_frame is not None, FILTER)
+                       thickness, number, reach, usable, levels, NEW_FRAME, traced_frame is not None, FILTER, checkerboard)
         # With no frame before, the trace stops at its first test and reads neither history texture.
         history = self.history.texture if usable and self.history.texture is not None else scene
         history_depth = earlier if usable and earlier is not None else pyramid
@@ -278,7 +280,7 @@ class WebGPUReflections:
             if self._rays is None:
                 self._rays = RayReflections(self._device, BLOCK_BYTES)
             self._rays.run(frame, traced, packed, (depth, gbuffer.normal, gbuffer.surface, history, history_depth),
-                           model_view, projection, traced_frame)
+                           model_view, projection, traced_frame, 2 if checkerboard else 1)
         guides = guide_of(self._device, gbuffer).run(frame, depth, gbuffer, projection)
         self._resolve.run(frame, (written,), packed, (guides.shading, guides.surface, traced, previous), clear=(0.0,) * 4)
         probe = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular

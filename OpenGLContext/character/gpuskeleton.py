@@ -221,6 +221,8 @@ class SkeletonCompute(abc.ABC):
         #: described; empty until then, and empty is what says the blend has
         #: to stay on the processor.
         self.clip_index: dict[str, int] = {}
+        #: The targets :meth:`_pack_targets` last packed, and what it made of them: a crowd hands the same list while its ranges stand.
+        self._packed: Optional[tuple[Sequence[tuple[int, int, int, int]], tuple[np.ndarray, np.ndarray, int], tuple[list[int], list[int]]]] = None
 
     @abc.abstractmethod
     def _upload(self, name: str, data: np.ndarray) -> None:
@@ -316,7 +318,13 @@ class SkeletonCompute(abc.ABC):
 
     def _pack_targets(self, targets: Sequence[tuple[int, int, int, int]]
                       ) -> tuple[np.ndarray, np.ndarray, int]:
-        """The targets as rows of ``(figure, first joint, joint count, palette base)``, each mesh's rig slot, and the widest skin's joint count"""
+        """The targets as rows of ``(figure, first joint, joint count, palette base)``, each mesh's rig slot, and the widest skin's joint count.
+
+        The same list as the last call's, with the skins as they were described, is answered from what that call made.
+        """
+        held = self._packed
+        if held is not None and held[0] is targets and held[2] == (self.skin_offsets, self.skin_counts):
+            return held[1]
         table = np.empty((len(targets), 4), dtype=np.int32)
         mesh_slots = np.empty(len(targets), dtype=np.int32)
         widest = 1
@@ -325,7 +333,9 @@ class SkeletonCompute(abc.ABC):
                           self.skin_counts[skin], base)
             mesh_slots[row] = mesh_slot
             widest = max(widest, self.skin_counts[skin])
-        return table, mesh_slots, widest
+        made = (table, mesh_slots, widest)
+        self._packed = (targets, made, (list(self.skin_offsets), list(self.skin_counts)))
+        return made
 
 
 class GPUSkeleton(SkeletonCompute):

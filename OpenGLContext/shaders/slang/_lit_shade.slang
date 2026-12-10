@@ -73,7 +73,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     // The vertex normal on the side the surface is seen from, which its shadows are received on.
     float3 seen_normal = front ? normalize(input.normal) : -normalize(input.normal);
 #if RAY_SHADOWS
-    if (SHADOW_MASK != 0u) {
+    if (SHADOW_MASK != 0u && PAST_MASK != 0u) {
         // A fragment the alpha test will discard is not traced for.  It is discarded where it is below, after the derivatives its neighbours
         // read are taken, so the test here only keeps its rays from being traced: it is made for the draws that have no texture chain or hatch
         // to change its answer.
@@ -447,7 +447,7 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     // lights its 2 x 2 block's record names (light_select.slang): the strongest of the others and a few chosen among the rest, each of
     // those standing for its share.  The diffuse light of the rest is the sum of their irradiance times the diffuse colour, with the
     // shadow of the sampled ones taken away as it is for the others; the chosen lights give the rest's specular light alone.
-    bool selecting = SHADOW_MASK != 0u && SELECTION != 0u && selects_from(frame.light_info.w, count);
+    bool selecting = SHADOW_MASK != 0u && SELECTION != 0u && selects_from(frame.light_info.w, GBUFFER_ONLY != 0u ? 0u : walk.listed);
     BlockSelection block;
     block.found = false;
     if (selecting) {

@@ -155,9 +155,12 @@ float surface_depth(int2 column) {
     return fog.reach.z / (nearest * 2.0 - 1.0 + fog.reach.w);
 }
 
+// A work group is 8 by 8 columns of one slice, and the groups of a column's slices are dispatched one after another (the slices along x of
+// the dispatch), so that the depth a column reads and the rays of its cells meet the caches that the slice before filled.
 [shader("compute")]
 [numthreads(8, 8, 1)]
-void inject_cells(uint3 id : SV_DispatchThreadID) {
+void inject_cells(uint3 group : SV_GroupID, uint3 lane : SV_GroupThreadID) {
+    uint3 id = uint3(group.y * 8u + lane.x, group.z * 8u + lane.y, group.x);
     int3 size = grid_size(fog);
     if (int(id.x) >= size.x || int(id.y) >= size.y || int(id.z) >= size.z) return;
     float3 at = float3(id) + fog.jitter.xyz;

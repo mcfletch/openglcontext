@@ -20,7 +20,7 @@ from OpenGLContext.passes.webgpurayshadows import BIAS, REACH
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
 from OpenGLContext.render.device import (
     AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Frame, Sampler,
-    SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureTableBinding,
+    SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureTableBinding, TextureUsage,
 )
 
 __all__ = ['LAYOUT', 'VIEW_BYTES', 'RayReflections', 'TracedFrame', 'hit_bindings', 'supported', 'view_block']
@@ -114,28 +114,49 @@ class RayReflections:
 
     def __init__(self, device: Device, block_bytes: int) -> None:
         self._device = device
-        self._pass = ScreenPass(device, 'rt_reflect', 'trace_fragment', (TextureFormat.RGBA16_FLOAT,),
-                                (DEPTH, COLOUR, COLOUR, SAMPLED, COLOUR), block_bytes, filter='linear', further=LAYOUT)
+        inputs = (DEPTH, COLOUR, COLOUR, SAMPLED, COLOUR, COLOUR)
+        self._pass = ScreenPass(device, 'rt_reflect', 'trace_fragment', (TextureFormat.RGBA16_FLOAT,), inputs, block_bytes, filter='linear',
+                                further=LAYOUT)
+        #: The checkerboard of :attr:`share` 2: its traced pixels side by side, and them put in their places.
+        self._compact = ScreenPass(device, 'rt_reflect', 'compact_trace_fragment', (TextureFormat.RGBA16_FLOAT,), inputs, block_bytes,
+                                   filter='linear', further=LAYOUT)
+        self._expand = ScreenPass(device, 'rt_reflect', 'expand_fragment', (TextureFormat.RGBA16_FLOAT,), inputs, block_bytes,
+                                  filter='linear', further=LAYOUT)
+        self._halved: Optional[Texture] = None
         self._view = device.create_buffer(BufferUsage.UNIFORM, VIEW_BYTES)
         self._frame = device.create_buffer(BufferUsage.UNIFORM, webgpuscene.FRAME_BYTES)
         self._sampler = device.create_sampler(filter='linear', wrap='repeat')
-        self._group: Optional[tuple[tuple[object, ...], BindGroup]] = None
+        self._group: Optional[tuple[tuple[object, ...], BindGroup, BindGroup, BindGroup]] = None
 
     def run(self, frame: Frame, output: Texture, block: bytes, inputs: Sequence[Texture], model_view: np.ndarray,
-            projection: np.ndarray, traced: TracedFrame) -> None:
+            projection: np.ndarray, traced: TracedFrame, share: int = 1) -> None:
         """Record the trace into ``output``.
 
         ``block`` is the reflection passes' uniform block and ``inputs`` the frame's depth, normals and surface
-        and the colour and depth of the frame before.
+        and the colour and depth of the frame before.  With ``share`` 2 half the pixels trace, in a checkerboard that swaps each frame, and
+        the others hold -1 in alpha for the filter to fill (the block's ``traced.z`` says so to the filter).
         """
         self._view.write(view_block(model_view, projection, output.height, traced.casting, traced.seed))
         self._frame.write(traced.frame_block)
         key = (traced.rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones, traced.lights)
         if self._group is None or self._group[0] != key:
-            self._group = (key, self._pass.group(hit_bindings(traced, self._view, self._frame, self._sampler)))
-        self._pass.run(frame, (output,), block, inputs, clear=(0.0,) * 4, further=self._group[1])
+            bindings = hit_bindings(traced, self._view, self._frame, self._sampler)
+            self._group = (key, self._pass.group(bindings), self._compact.group(bindings), self._expand.group(bindings))
+        # The draws that read no compact target are given the normals in its place.
+        if share < 2:
+            self._pass.run(frame, (output,), block, (*inputs, inputs[1]), clear=(0.0,) * 4, further=self._group[1])
+            return
+        halved = (max(1, (output.width + 1) // 2), output.height)
+        if self._halved is None or (self._halved.width, self._halved.height) != halved:
+            self._halved = self._device.create_texture(*halved, TextureFormat.RGBA16_FLOAT, TextureUsage.RENDER | TextureUsage.SAMPLED)
+            self._compact.release()
+            self._expand.release()
+        self._compact.run(frame, (self._halved,), block, (*inputs, inputs[1]), clear=(0.0,) * 4, further=self._group[2])
+        self._expand.run(frame, (output,), block, (*inputs, self._halved), clear=(0.0,) * 4, further=self._group[3])
 
     def release(self) -> None:
         """Forget the bind groups, which hold what they were made for."""
         self._group = None
-        self._pass.release()
+        self._halved = None
+        for each in (self._pass, self._compact, self._expand):
+            each.release()

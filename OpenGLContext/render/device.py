@@ -1465,7 +1465,8 @@ class RenderPassEncoder(abc.ABC):
 
         ``shared`` are the bind groups every run reads, ``(index, group, dynamic offsets)``, bound each time the pipeline
         changes.  Each run binds the group of its plan at index 1 with the mapping offset as its dynamic offset, then
-        the plan's vertex and index buffers, and makes its multi-draw.  A device records them in one command where it can.
+        the plan's vertex buffers (its vertices, its extras and the joints and weights of a skinned run, each that it has in the
+        next slot) and index buffer, and makes its multi-draw.  A device records them in one command where it can.
         """
         current = None
         for plan, mapping_offset, indirect, at, count in runs:
@@ -1478,6 +1479,8 @@ class RenderPassEncoder(abc.ABC):
             self.set_vertex_buffer(0, plan.vertices)
             if plan.extras is not None:
                 self.set_vertex_buffer(1, plan.extras)
+            if plan.skin is not None:
+                self.set_vertex_buffer(1 if plan.extras is None else 2, plan.skin)
             self.set_index_buffer(plan.indices)
             self.draw_indexed_indirect_many(indirect, at, count)
 
@@ -1628,6 +1631,8 @@ class RunPlan:
     used: int = 0
     #: What a device keeps of the plan, made for itself.
     prepared: Any = None
+    #: The joints and weights of a run of skinned meshes, bound after ``extras``; None for meshes that are not skinned.
+    skin: Optional[Buffer] = None
 
 
 @dataclass(eq=False)

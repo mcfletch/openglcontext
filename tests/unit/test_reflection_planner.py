@@ -806,3 +806,15 @@ def test_a_mirror_with_a_probe_is_drawn_no_view_where_probes_are_read():
         assert planner.plan([_frame([_mirror()])], ATLAS, BIG).draws != []
     finally:
         mirrorprobe.PROBES.clear()
+
+
+def test_the_held_tile_of_a_mirror_nothing_shows_gives_way_to_a_mirror_shown():
+    """A mirror every surface of which ``hidden`` says shows nothing is no candidate, and the tile it holds is placed after the mirrors that are."""
+    planner = _settled_planner()
+    minor, major = _minor_and_major()
+    atlas = _one_tile_atlas(major)
+    planner.plan([_frame([minor])], atlas, BIG)
+    planner.hidden = lambda record: record is minor
+    plan = planner.plan([_frame([minor, major])], atlas, BIG)
+    assert [draw.key for draw in plan.draws] == [candidate.key for candidate in plan.candidates]
+    assert len(plan.draws) == 1

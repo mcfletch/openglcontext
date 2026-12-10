@@ -34,8 +34,9 @@ largest single lever a crowd has.
 from __future__ import annotations
 
 import logging
+import operator
 from collections.abc import Iterable
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
@@ -64,6 +65,19 @@ class Member:
         self.rate = float(rate)
         self._due = 0.0
         self._group: Any = None
+
+
+class _Targets(NamedTuple):
+    """The palette ranges a group's meshes were found to read, with the group, the palette and its stamp, and the meshes that hold them."""
+
+    group: list[Member]
+    palette: Any
+    stamp: Optional[int]
+    meshes: list[Any]
+    targets: list[tuple]
+
+
+_COMPUTED = operator.attrgetter('skin_is_computed')
 
 
 class Crowd:
@@ -103,6 +117,10 @@ class Crowd:
         self._turn = 0
         self._bounds = True
         self._together_pause = 0
+        #: Where each mesh of the last group the GPU skinned reads its joints, with what that was found under (:meth:`_palette_targets`).
+        self._targets: Optional[_Targets] = None
+        #: The bits of each layer mask over the crowd's rig, by the mask and the words they fill.
+        self._mask_bits: dict[Any, np.ndarray] = {}
 
     # -- membership --------------------------------------------------------
     def add(self, figure: Any, rate: float = 0.0) -> Member:
@@ -136,6 +154,7 @@ class Crowd:
                     mesh.release_skin_palette()
         if not self.members:
             self._layout = None
+            self._mask_bits.clear()
 
     def _matches(self, rig: Rig) -> bool:
         layout = self._layout
@@ -544,7 +563,7 @@ class Crowd:
         tracks: list[tuple[float, float, float, float]] = []
         layers: list[tuple[float, float, float, float]] = []
         spans: list[tuple[int, int]] = []
-        masks = _MaskTable(self._layout, skeleton.mask_words())
+        masks = _MaskTable(self._layout, skeleton.mask_words(), self._mask_bits)
         for member in group:
             first = len(layers)
             for layer in member.mixer.layers:
@@ -597,16 +616,29 @@ class Crowd:
         """Where every skinned mesh of the group reads its joints.
 
         One entry per mesh, since a mesh is what holds a range of the palette;
-        two meshes of one skin are two entries carrying the same joints.
+        two meshes of one skin are two entries carrying the same joints.  The
+        entries are kept while the group is the same figures, the palette is the
+        same one with the ranges it gave out (its ``stamp``), and every skin's
+        meshes are the ones they were, each with the range a compute pass fills.
         """
         skeleton = self._skeleton
         # Figures of one build have the same slots and inverse binds, and the crowd's first is the same object in every frame.
         plans = self.members[0].mixer._skin_plans
         skeleton.describe_skins([(slots, bind) for _s, slots, bind, _m in plans])
+        palette = self._palette
+        held = self._targets
+        # A palette that counts the ranges it gives out and back (a WebGPU device's) says when the ranges found are still the ranges.
+        stamp = getattr(palette, 'stamp', None)
+        if (held is not None and stamp is not None and held.palette is palette and held.stamp == stamp and len(held.group) == len(group)
+                and all(map(operator.is_, held.group, group))):
+            # A skin given another mesh (a level of the figure made later) is a mesh to find the range of.
+            now = [mesh for member in group for skin, _slots, _bind, _slot in member.mixer._skin_plans for mesh in skin.meshes]
+            if len(now) == len(held.meshes) and all(map(operator.is_, now, held.meshes)) and all(map(_COMPUTED, now)):
+                return held.targets
         joints = [self.skeleton_joints(index) for index in range(len(plans))]
         mode = self._mode
-        palette = self._palette
         targets: list[tuple] = []
+        meshes: list[Any] = []
         for figure, member in enumerate(group):
             for index, (skin, _slots, _bind, mesh_slot) in enumerate(
                     member.mixer._skin_plans):
@@ -615,11 +647,13 @@ class Crowd:
                     base = mesh.skin_from_gpu(mode, joints[index], palette)
                     if base is None:
                         return None
+                    meshes.append(mesh)
                     # A figure's levels share one range between them; writing
                     # it once is writing it for both.
                     if base not in written:
                         written.add(base)
                         targets.append((figure, index, mesh_slot, base))
+        self._targets = _Targets(list(group), palette, getattr(palette, 'stamp', None), meshes, targets)
         return targets
 
     def skeleton_joints(self, skin: int) -> int:
@@ -726,11 +760,13 @@ class _MaskTable:
     firing from the shoulder comes to.
     """
 
-    def __init__(self, layout: Any, words: int) -> None:
+    def __init__(self, layout: Any, words: int, known: Optional[dict[Any, np.ndarray]] = None) -> None:
         self._layout = layout
         self._words = words
         self._rows: list[np.ndarray] = []
         self._of: dict[Any, int] = {}
+        #: The bits of each mask over ``layout`` worked out before, which the crowd keeps from frame to frame.
+        self._known = {} if known is None else known
 
     def index(self, layer: Any) -> float:
         """Which row this layer's mask is, or -1 where it masks nothing."""
@@ -740,8 +776,11 @@ class _MaskTable:
         if found is None:
             found = len(self._rows)
             self._of[layer.mask] = found
-            self._rows.append(_mask_bits(layer.slot_mask(self._layout),
-                                         self._words))
+            key = (layer.mask, self._words)
+            bits = self._known.get(key)
+            if bits is None:
+                bits = self._known[key] = _mask_bits(layer.slot_mask(self._layout), self._words)
+            self._rows.append(bits)
         return float(found)
 
     def rows(self) -> Optional[np.ndarray]:
