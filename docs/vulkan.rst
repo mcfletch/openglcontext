@@ -88,7 +88,11 @@ pixels, and the roster's tolerance for it is 6.5. A node whose ``visible`` is fa
 does on desktop GL.
 
 ``tests/unit/test_vulkan_parity.py`` draws each of the WebGPU parity scenes on
-desktop GL and on Vulkan and compares the pictures.
+desktop GL and on Vulkan and compares the pictures. Four scenes of refracting
+glass (``ACCEPTED_ON_VULKAN``) are compared with an accepted Vulkan picture in
+the reference images' ``vulkan_parity`` folder in place of desktop GL's, under
+the same limits; ``python -m tests.unit.test_vulkan_parity --accept`` draws
+them on lavapipe.
 
 A GPU timer is available (``Device.create_timer``), so ``dynamicResolution``
 works.
