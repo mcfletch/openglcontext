@@ -443,11 +443,16 @@ of it in front of the opaque depth takes its colour from:
   shows the swell's distortion and not the ripple's.
 
   ``waterReflectionScale`` (``OPENGLCONTEXT_WATER_REFLECTION_SCALE``) at 0.5 traces the reflection in a pass of its own at half the water
-  pass's width and height, one ray for each 2 by 2 pixels, before the sheet is shaded. Each pixel of the sheet then reads the four nearest
-  texels of that pass, weighed by their distance from it and only where the sheet covered them, so that what stands beside the sheet does
-  not bleed into its reflection. The reflection has the detail of every second pixel along each axis, blurred where the bilinear
-  weights spread it and not in blocks, and the temporal resolve gathers the jitter of the frames. ``waterReflectionShare`` does not apply
-  then. 1, the default, traces a ray for each pixel.
+  pass's width and height, one ray for each 2 by 2 pixels, before the sheet is shaded. Those rays follow the swell and the ripple's
+  waves that are 8 or more of the water pass's pixels long, and each texel keeps the distance to what its ray met. A pixel of the
+  sheet reads that distance from the four nearest texels the sheet covers, takes the point its own rippled ray reaches at that
+  distance, and reads the colour where the half-size reflection shows that point, up to 48 pixels away. The ripple's shorter waves
+  so move what each pixel reads as they would move its own ray. A pixel whose texels met nothing reads the environment along its own
+  rippled direction. Texels the sheet did not cover are left out, so that what stands beside the sheet does not bleed into its
+  reflection. What the water reflects has the detail of every second pixel along each axis: far reflections, seen at a glance, are
+  softer than at 1, and a short wave that would turn a pixel's ray past the edge of what its neighbours' rays met reads what they met.
+  The pass costs about 40 per cent of a ray for each pixel (about 5 ms against 12.7 at 3840 by 2160 over the showcase's quay).
+  ``waterReflectionShare`` does not apply then. 1, the default, traces a ray for each pixel.
 - Fresnel's equation weighs the two: about 2 per cent of the light is reflected looking straight down and most of it across the
   surface at a glance.
 - The highlights of the frame's lights on the rippled surface, each with a ray toward it where the light casts a traced shadow, and
