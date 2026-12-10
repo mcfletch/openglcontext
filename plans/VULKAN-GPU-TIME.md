@@ -649,7 +649,13 @@ Cost, median of three alternated rounds at 3840 by 2160 from render scale 0.5 (w
 | old half size | 5.17, 23.13 | 2.12, 22.66 | 0.19, 21.90 |
 | n6 | 4.93, 23.08 | 2.04, 22.62 | 0.19, 21.80 |
 
-The default stays 1: the half-size picture is 6 levels from the default against a floor of 0.02.
+The underpass: old half size 4.11 levels, 23.4% over 8, detail 0.61; n6 4.26, 25.7%, detail 0.69.
+
+In motion (the quay's moving camera, frames 340 to 363, over the water eroded by 24 pixels), the mean change from one frame to the next and the flicker
+(the mean of |f(t+1) - 2 f(t) + f(t-1)|): default 4.73 and 7.11; old half size 5.88 (1.24 times) and 9.29 (1.31 times); n6 4.70 (0.99 times) and
+7.28 (1.02 times).  Each frame of n6 is 5.37 levels from the default's, the old half size's 5.05.
+
+The default stays 1: the half-size picture is 4 to 6 levels from the default against a floor of 0.02.
 
 ### What is left
 
