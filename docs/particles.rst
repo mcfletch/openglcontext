@@ -213,8 +213,9 @@ or the brazier itself), either with the **Engine Hook** panel of the
        ignored.
    * - ``texture``
      - none
-     - A sprite image named relative to the document, read only when the
-       document was loaded from a file, and only from inside its directory.
+     - A sprite image: a ``data:image/...`` URI, which travels inside the
+       file, or a name relative to the document, read only when the document
+       was loaded from a file, and only from inside its directory.
 
 What a file asks for is held to the fields' ranges, before and after
 ``scale`` and ``density`` multiply it: at most 2000 particles a second,
@@ -237,6 +238,26 @@ per tagged object. Each emitter steps on the engine clock as it is drawn, and
 ``tools/blender/demos/lakeside.glb`` is a world authored this way, with a
 campfire, a brazier and two torches;
 ``oglc-view tools/blender/demos/lakeside.glb`` shows it.
+
+A flame drawn from a picture
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A sprite with a top and a bottom, such as a flame, is kept ``upright``. A
+sheet of several flames (``sheetColumns`` by ``sheetRows``, read along the rows
+from the top) gives each particle one of them, and ``prewarm`` has the fire
+already burning in the first frame:
+
+.. code-block:: python
+
+   import base64
+
+   with open('flames.png', 'rb') as stream:
+       flames = base64.b64encode(stream.read()).decode('ascii')
+   hook = {
+       'kind': 'fire', 'scale': 0.4, 'prewarm': 2.0,
+       'texture': 'data:image/png;base64,' + flames,
+       'upright': True, 'sheetColumns': 2, 'sheetRows': 2, 'spin': 0.0,
+   }
 
 .. _fields:
 
@@ -278,6 +299,12 @@ the base value, either way.
    * - ``burstOnStart``
      - True
      - Whether the first ``burst`` is released as soon as the emitter is drawn.
+       ``restart()`` drops the particles in the air and releases it again; a
+       loader that sets fields on a new emitter calls it afterwards.
+   * - ``prewarm``
+     - 0.0
+     - Seconds the system has already been running when it is first drawn, at
+       most 30. They are simulated in steps of 1/30 s on the first frame.
    * - ``source``
      - NULL
      - An X3D emitter node: where particles start and which way they are
@@ -328,9 +355,17 @@ the base value, either way.
        the particle's velocity as long as its size.
    * - ``texture``
      - empty
-     - A sprite image for each particle. Without one, a particle is a soft
-       round dot computed in the fragment shader, which suits sparks, embers
-       and explosions and needs no asset.
+     - A sprite image for each particle: a path, or a ``data:image/...`` URI.
+       Without one, a particle is a soft round dot computed in the fragment
+       shader, which suits sparks, embers and explosions and needs no asset.
+   * - ``upright``
+     - False
+     - True has each particle born unturned with the top of the sprite upward.
+       Otherwise each starts at a random turn.
+   * - ``sheetColumns``, ``sheetRows``
+     - 1, 1
+     - The pictures across and down a sprite sheet. Each particle shows one
+       cell, chosen at birth; at most 16 cells are used.
    * - ``blending``
      - ``additive``
      - ``additive`` for effects that give off light, ``alpha`` for effects

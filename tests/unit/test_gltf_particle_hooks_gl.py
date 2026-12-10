@@ -98,3 +98,75 @@ def test_a_tagged_empty_burns():
 
 def test_the_same_file_with_tags_unread_does_not():
     assert _warm_pixels(hooks_on=False) == 0
+
+
+#: One large still particle whose sprite is red above and blue below, drawn
+#: offscreen through EGL; prints the mean height in the frame of each colour.
+ORIENTATION = r'''
+import os, sys, base64, io
+os.environ['OPENGLCONTEXT_PROFILE'] = 'core'
+os.environ['OPENGLCONTEXT_BACKEND'] = 'egl'
+os.environ['PYOPENGL_PLATFORM'] = 'egl'
+os.environ['OPENGLCONTEXT_RENDERER'] = 'pbr'
+os.environ['OPENGLCONTEXT_DISABLE_FPS_DISPLAY'] = '1'
+try:
+    import numpy as np
+    from PIL import Image
+    from OpenGLContext.render.immediate import read_pixels_rgb
+    from OpenGLContext import testingcontext
+    from OpenGLContext.loaders import gltf
+    from OpenGLContext.loaders.gltf.writer import SceneNode, write_glb
+    from OpenGLContext.scenegraph.basenodes import sceneGraph, Viewpoint
+
+    picture = Image.new('RGBA', (16, 16), (0, 0, 255, 255))
+    picture.paste((255, 0, 0, 255), (0, 0, 16, 8))
+    stream = io.BytesIO()
+    picture.save(stream, format='PNG')
+    sprite = 'data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode('ascii')
+    scene = gltf.load_gltf(write_glb(SceneNode(name='card', hook={
+        'kind': 'fire', 'texture': sprite, 'upright': True, 'rate': 0, 'burst': 1, 'prewarm': 0.1,
+        'lifetime': 30, 'lifetimeVariation': 0, 'speed': 0, 'gravity': [0, 0, 0], 'spin': 0,
+        'size': 2, 'endSize': 2, 'sizeVariation': 0, 'color': [1, 1, 1], 'endColor': [1, 1, 1],
+        'alpha': 1, 'endAlpha': 1, 'blending': 'alpha'})))
+
+    Base = testingcontext.getInteractive()
+
+    class V(Base):
+        def OnInit(self):
+            self.sg = sceneGraph(children=[Viewpoint(position=(0, 0, 4.0)), scene.group])
+
+    v = V(size=(120, 120))
+    v.deferRedraw = True
+except BaseException as e:
+    import traceback; traceback.print_exc()
+    sys.stderr.write('NOGL %r\n' % (e,))
+    from OpenGLContext.testing.plugin import NO_CONTEXT_STATUS
+    os._exit(NO_CONTEXT_STATUS)
+
+try:
+    for _ in range(3):
+        v.OnDraw(force=1)
+    width, height = v.getViewPort()
+    image = np.frombuffer(read_pixels_rgb(0, 0, width, height).tobytes(), np.uint8).reshape(height, width, 3).astype(int)
+    red = (image[..., 0] > 120) & (image[..., 2] < 80) & (image[..., 1] < 80)
+    blue = (image[..., 2] > 120) & (image[..., 0] < 80) & (image[..., 1] < 80)
+    rows = np.arange(height)[:, None] * np.ones(width)
+    sys.stdout.write('%d %d %f %f\n' % (red.sum(), blue.sum(), rows[red].mean() if red.any() else -1, rows[blue].mean() if blue.any() else -1))
+    sys.stdout.flush()
+    os._exit(0)
+except BaseException:
+    import traceback; traceback.print_exc()
+    os._exit(2)
+'''
+
+
+def test_an_upright_sprite_from_inside_the_document_is_drawn_the_right_way_up():
+    environment = {key: value for key, value in os.environ.items() if key not in ('DISPLAY', 'WAYLAND_DISPLAY')}
+    environment.update(EGL_PLATFORM='surfaceless')
+    proc = subprocess.run([sys.executable, '-c', ORIENTATION], capture_output=True, text=True, timeout=180, env=environment)
+    skip_if_child_had_no_context(proc.returncode, proc.stderr)
+    assert proc.returncode == 0, proc.stderr
+    red, blue, red_height, blue_height = (float(v) for v in proc.stdout.strip().splitlines()[-1].split())
+    assert red > 200 and blue > 200, (red, blue, proc.stderr[-2000:])
+    # rows are read from the bottom of the frame
+    assert red_height > blue_height
