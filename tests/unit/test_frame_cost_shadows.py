@@ -7,12 +7,12 @@ the maps and answers the same bindings; any of them changed draws the maps again
 import numpy as np
 import pytest
 
-from OpenGLContext.capture import read_back_buffer
 from OpenGLContext.passes import shadowmath
 from OpenGLContext.passes.shadowmixin import ShadowMapMixin
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.memo import check_memo_inputs
+from OpenGLContext.testing.scenes import drawn_image
 from tests.unit.frame_costs import counting as _counting
 
 
@@ -34,8 +34,8 @@ class _Room:
 
 
 def _frame(context):
-    context.OnDraw(force=1)
-    return read_back_buffer(context=context)[0]
+    """The frame as it is presented: a read after the swap is of a back buffer whose contents are undefined (a double buffered window)."""
+    return drawn_image(context)
 
 
 @pytest.fixture

@@ -48,6 +48,7 @@ class TestWhatAWindowSystemMakes:
         assert WindowSystem.apis == frozenset(['gl'])
 
     def test_glfw_and_egl_make_es_contexts_too(self):
+        pytest.importorskip('OpenGL.EGL', reason='PyOpenGL has no EGL library to bind to on this platform', exc_type=ImportError)
         from OpenGLContext.windowsystem.egl import EGLWindowSystem
         from OpenGLContext.windowsystem.glfw import GLFWWindowSystem
 
@@ -126,6 +127,7 @@ class TestTheWindowSystemOfAWebGPUContext:
         assert Context.chooseWindowSystem(definition) == 'webgpu-glfw'
 
     def test_a_windowless_gl_default_a_context_class_pinned_gives_way(self):
+        pytest.importorskip('OpenGL.EGL', reason='PyOpenGL has no EGL library to bind to on this platform', exc_type=ImportError)
         from OpenGLContext.eglcontext import EGLContext
 
         assert EGLContext.chooseWindowSystem(EGLContext.resolveDefinition(api='webgpu')) == 'webgpu'

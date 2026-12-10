@@ -259,17 +259,12 @@ class VulkanRayScene(RayScene):
         self.version = 0
         #: The ``fixed`` block of the last call that had every structure of it made, with its bottom levels and instance records.
         self._block: tuple[RayBlock, list[Structure], np.ndarray] | None = None
-        #: How many bottom levels the call being made has made.
+        #: How many bottom levels the call being made has made, and the time its first was begun.
         self._built = 0
+        self._building = 0.0
         #: The columns of the last call that had every structure of them made, with the rows that have one, the bottom levels of those, and their instance records
         #: but for the places.
         self._columns: tuple[RayColumns, np.ndarray | None, list[Structure], np.ndarray] | None = None
-
-    def _level(self, geometry: RayGeometry) -> Structure:
-        """The bottom level of ``geometry``: built from the buffer that holds its positions where it is posed, else from its own."""
-        if isinstance(geometry, PosedRayGeometry):
-            return posed_level(self.device, geometry)
-        return bottom_level(self.device, geometry.positions, geometry.indices)[0]
 
     def posed_buffer(self, count: int) -> Buffer:
         return cast(Buffer, self.device.create_buffer(BufferUsage.STORAGE, size=12 * max(int(count), 1), device_address=True, extra_usage=BUILD_INPUT))
@@ -284,7 +279,23 @@ class VulkanRayScene(RayScene):
             # The top level is built again over the structures as they are now, whatever the next set places.
             self._signature = b''
 
-    def _place(self, placements: Sequence[RayPlacement], began: float) -> tuple[list[Structure], np.ndarray, int]:
+    def _out_of_time(self) -> bool:
+        """Whether the time allowed for making structures, counted from the first the call made, has gone; the call makes one at least."""
+        return self.build_seconds is not None and self._built > 0 and time.perf_counter() - self._building > self.build_seconds
+
+    def _bottom_level(self, geometry: RayGeometry) -> Structure:
+        """The bottom level structure of ``geometry``, counted against the time the call has to make them.
+
+        A posed geometry's is built from the buffer that holds its positions, any other's from its own.
+        """
+        if not self._built:
+            self._building = time.perf_counter()
+        self._built += 1
+        if isinstance(geometry, PosedRayGeometry):
+            return posed_level(self.device, geometry)
+        return bottom_level(self.device, geometry.positions, geometry.indices)[0]
+
+    def _place(self, placements: Sequence[RayPlacement]) -> tuple[list[Structure], np.ndarray, int]:
         """The bottom levels and the instance records of ``placements``, and how many were left out for want of time to make their structures."""
         below = []
         placed = []
@@ -292,18 +303,17 @@ class VulkanRayScene(RayScene):
         for each in placements:
             made = self._below.get(each.geometry)
             if made is None:
-                if self.build_seconds is not None and self._built and time.perf_counter() - began > self.build_seconds:
+                if self._out_of_time():
                     left += 1
                     continue
-                made = self._below[each.geometry] = self._level(each.geometry)
-                self._built += 1
+                made = self._below[each.geometry] = self._bottom_level(each.geometry)
             below.append(made)
             placed.append(each)
         records = instance_records([(made.address, each.transform, each.data, each.mask, each.masked)
                                     for made, each in zip(below, placed, strict=True)])
         return below, records, left
 
-    def _place_columns(self, columns: RayColumns, began: float) -> tuple[list[Structure], np.ndarray, int]:
+    def _place_columns(self, columns: RayColumns) -> tuple[list[Structure], np.ndarray, int]:
         """The bottom levels and the instance records of ``columns``, and how many rows were left out for want of time to make their structures.
 
         What does not depend on the places is made once while the same columns are given and every structure of them has been made; the places are written from the array.
@@ -316,12 +326,11 @@ class VulkanRayScene(RayScene):
             for row, geometry in enumerate(columns.geometries):
                 made = self._below.get(geometry)
                 if made is None:
-                    if self.build_seconds is not None and self._built and time.perf_counter() - began > self.build_seconds:
+                    if self._out_of_time():
                         left += 1
                         keep[row] = False
                         continue
-                    made = self._below[geometry] = self._level(geometry)
-                    self._built += 1
+                    made = self._below[geometry] = self._bottom_level(geometry)
                 below.append(made)
             rows = None if keep.all() else keep
             chosen = np.flatnonzero(keep)
@@ -352,7 +361,6 @@ class VulkanRayScene(RayScene):
         their places from the array.
         """
         self.device.alive()
-        began = time.perf_counter()
         self._built = 0
         self.pending = 0
         below: list[Structure] = []
@@ -360,7 +368,7 @@ class VulkanRayScene(RayScene):
         if fixed is not None:
             held = self._block
             if held is None or held[0] is not fixed:
-                found = self._place(fixed.placements, began)
+                found = self._place(fixed.placements)
                 self.pending += found[2]
                 held = (fixed, found[0], found[1]) if not found[2] else None
                 if held is not None:
@@ -370,11 +378,11 @@ class VulkanRayScene(RayScene):
                     held = (fixed, found[0], found[1])
             below, records = list(held[1]), held[2]
         if moving is not None and len(moving):
-            more_below, more_records, left = self._place_columns(moving, began)
+            more_below, more_records, left = self._place_columns(moving)
             self.pending += left
             below.extend(more_below)
             records = np.concatenate([records, more_records]) if len(records) else more_records
-        own_below, own_records, left = self._place(placements, began)
+        own_below, own_records, left = self._place(placements)
         self.pending += left
         if len(records):
             records = np.concatenate([records, own_records]) if len(own_records) else records

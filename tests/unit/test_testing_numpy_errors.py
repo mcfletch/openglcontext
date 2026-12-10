@@ -1,4 +1,5 @@
 """The plugin's ``numpy_errors`` setting holds each test to one floating-point error action."""
+import os
 import subprocess
 import sys
 import textwrap
@@ -42,7 +43,7 @@ def _run(tmp_path, *options):
     return subprocess.run(
         [sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider',
          '-p', 'OpenGLContext.testing.plugin', '--rootdir', str(tmp_path),
-         '-c', '/dev/null', *options, str(tmp_path)],
+         '-c', os.devnull, *options, str(tmp_path)],
         capture_output=True, text=True, timeout=300)
 
 

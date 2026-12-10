@@ -9,6 +9,7 @@ of it, and the gate then keeps it that way.
 
 See ``plans/LINT-AND-TYPING.md`` for the rules still to be cleared.
 """
+import importlib.util
 import subprocess
 import sys
 
@@ -42,6 +43,8 @@ RULES = [
 @pytest.mark.parametrize('rule', RULES)
 def test_package_is_clean_of(rule):
     """No file in the package trips ``rule``."""
+    if importlib.util.find_spec('ruff') is None:
+        pytest.skip('ruff is not installed in this environment')
     finished = subprocess.run(
         [
             sys.executable, '-m', 'ruff', 'check',

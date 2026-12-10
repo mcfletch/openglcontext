@@ -199,6 +199,14 @@ class TestExtensionNames:
         if backend.api == 'gles':
             assert names == []
 
+    def test_listing_the_glu_extensions_leaves_no_gl_error_pending(self, backend):
+        """GLU on Windows answers its extension string with INVALID_ENUM in the context's error flag; the next checked call would raise it."""
+        if backend.api == 'gles':
+            pytest.skip('GLU is a desktop library')
+        from OpenGL.raw.GL.VERSION import GL_1_1  # noqa: PLC0415 only for the desktop API
+        backend.list_glu_extensions()
+        assert GL_1_1.glGetError() == 0
+
     def test_the_manager_lists_what_its_backend_does(self, backend):
         from OpenGLContext.extensionmanager import ExtensionManager
 

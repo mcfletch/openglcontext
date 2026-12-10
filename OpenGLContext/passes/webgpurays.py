@@ -58,6 +58,9 @@ _WHOLE_ABOVE, _GONE_BELOW = 0.97, 0.02
 _COVERAGE_SIDE = 256
 #: The seconds a frame spends making the structures of new geometry: the rest are made in the frames after it, and rays miss them until then.
 BUILD_SECONDS = 0.003
+#: The same for the frames before the pass has drawn all that it was first given (:data:`~OpenGLContext.passes.webgpupass.LOADING_SECONDS`): a
+#: loading phase builds in slices of this many seconds.
+LOADING_BUILD_SECONDS = 0.25
 
 #: The vertices of meshes new to the hit buffers that a frame takes in, and at least one mesh: the rest come in the frames after it.
 NEW_VERTICES = 120_000
@@ -628,6 +631,9 @@ class FrameRays:
         self._arrived = 0
         self._arrivals: weakref.WeakSet[Any] = weakref.WeakSet()
         self.waiting = 0
+        #: Whether the scene has had every structure made once: the first load, which builds in :data:`LOADING_BUILD_SECONDS` slices, is over.  Geometry that
+        #: arrives afterwards (a world that streams in) is built in :data:`BUILD_SECONDS` slices, so a frame stays short while tiles keep coming.
+        self.drained = False
         #: The mask and data of each placement of the scene as it was last set, by its geometry and matrix.
         self._placed: Optional[dict[tuple[RayGeometry, bytes], tuple[int, int]]] = None
         self._placements: dict[tuple[RayGeometry, bytes, int, int], RayPlacement] = {}
@@ -685,6 +691,10 @@ class FrameRays:
                 return None
             found = self._geometry[mesh] = RayGeometry(positions, np.asarray(indices, dtype=np.uint32))
         return found
+
+    def loading(self, loading: bool) -> None:
+        """Give the scene the time to make structures of a loading phase (:data:`LOADING_BUILD_SECONDS`) where ``loading`` or until every structure has been made once (:attr:`drained`), and of a frame otherwise (:data:`BUILD_SECONDS`)."""
+        self.scene.build_seconds = LOADING_BUILD_SECONDS if loading or not self.drained else BUILD_SECONDS
 
     def update(self, casters: Iterable[tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]]],
                seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]] = None,
@@ -783,6 +793,7 @@ class FrameRays:
         if changed or self.scene.version != self._scene_version:
             self.version += 1
             self._scene_version = self.scene.version
+        self.drained = self.drained or not self.scene.pending
         self._steady = (self._state(), own_placed) if fixed is not None and self._fixed is not None and not recorded and not self.waiting else None
 
     def _set(self, placements: list[RayPlacement], block: Optional[RayBlock], columns: Optional[RayColumns]) -> bool:

@@ -1285,7 +1285,7 @@ class RayColumns:
 class RayScene(abc.ABC):
     """Geometry placed in the world, which shaders trace rays against through an :class:`AccelerationBinding`."""
 
-    #: The seconds one :meth:`set` may spend making the structures of geometry that has none yet; None for no limit.  A placement whose
+    #: The seconds one :meth:`set` may spend making the structures of geometry that has none yet, counted from the first it makes; None for no limit.  A placement whose
     #: structure is not made in time is left out of the scene and counted in :attr:`pending`, and a later :meth:`set` makes it.
     build_seconds: Optional[float] = None
     #: How many placements of the last :meth:`set` were left out for want of their structures.

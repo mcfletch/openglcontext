@@ -173,7 +173,7 @@ def boundary_violations(root: Path = ROOT) -> list[str]:
         except (SyntaxError, UnicodeDecodeError):
             continue
         modules = imported_modules(tree)
-        where = str(relative)
+        where = relative.as_posix()
         if parts[:3] != ('backends', 'gl', 'compat'):
             problems.extend('%s calls %s: only backends/gl/compat calls a fixed-function entry point' % (where, name)
                             for name in sorted(set(fixed_function_calls(tree))))
@@ -259,7 +259,7 @@ def survey(root: Path = ROOT) -> dict[str, dict]:
             continue
         imports, calls = imports_an_api(tree), gl_calls(tree)
         if imports or calls:
-            result[str(relative)] = {
+            result[relative.as_posix()] = {
                 'package': parts[0] if len(parts) > 1 else '(top level)',
                 'imports': imports, 'calls': calls,
             }

@@ -1,6 +1,8 @@
 """The contract of the showcase asset library: every function's node, its origin and facing, its lights, its determinism and its budget."""
 from __future__ import annotations
 
+import os
+
 import numpy as np
 import pytest
 
@@ -213,7 +215,7 @@ def test_the_roster_has_twelve_distinct_figures_with_paths_in_one_directory():
     recipes = {tuple(sorted(figure.values.items())) for figure in figures.FIGURES}
     assert len(recipes) == 12
     directory = figures.figure_directory()
-    assert {figures.figure_path(n) for n in names} == {directory + '/figure.%s.glb' % n for n in names}
+    assert {figures.figure_path(n) for n in names} == {os.path.join(directory, 'figure.%s.glb' % n) for n in names}
 
 
 def test_the_manifest_records_each_file_present_with_its_digest(tmp_path):
@@ -241,3 +243,15 @@ def test_a_lamp_that_is_not_lit_has_its_light_off():
     lamp = props.street_lamp(lit=False)
     assert lamp.lights and not any(light.on for light in lamp.lights)
     assert props.street_lamp(lit=True).named['luminaire'].on
+
+
+def test_neon_lettering_reads_the_face_the_engine_finds(monkeypatch):
+    from OpenGLContext.scenegraph import lettering
+    face = lettering.find_font()
+    asked = []
+    monkeypatch.setattr(lettering, 'find_font', lambda *a: asked.append(a) or face)
+    signs._font.cache_clear()
+    try:
+        assert signs._font().reader.file.name == str(face) and asked
+    finally:
+        signs._font.cache_clear()
