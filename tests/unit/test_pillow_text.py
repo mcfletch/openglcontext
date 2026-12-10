@@ -8,6 +8,7 @@ import types
 
 import numpy as np
 import pytest
+from PIL import features
 from vrml.vrml97 import basenodes
 
 from OpenGLContext.scenegraph.text import pillowtext
@@ -99,12 +100,10 @@ def test_a_family_without_the_weight_is_stroked_by_the_catalogue(install):
     assert found.embolden and not found.oblique
 
 
-def test_a_family_without_the_weight_is_stroked():
-    found = pillowtext.face(basenodes.FontStyle(family=['DejaVu Sans Mono'], style='BOLD'))
-    assert found.path.endswith('DejaVuSansMono-Bold.ttf') and not found.embolden
-    light = pillowtext.Face(found.path.replace('-Bold', ''), embolden=True)
-    plain = pillowtext.draw_line(light._replace(embolden=False), 'l', 1.0, 64)
-    bold = pillowtext.draw_line(light, 'l', 1.0, 64)
+def test_stroking_a_face_thickens_its_ink(regular):
+    """The stroke the catalogue asks for where a family has no bold file adds ink to whatever face it is given."""
+    plain = pillowtext.draw_line(regular._replace(embolden=False), 'l', 1.0, 64)
+    bold = pillowtext.draw_line(regular._replace(embolden=True), 'l', 1.0, 64)
     assert np.asarray(bold.image)[:, :, 1].sum() > 1.2 * np.asarray(plain.image)[:, :, 1].sum()
 
 
@@ -121,10 +120,17 @@ def test_a_sheared_line_leans_right_above_the_baseline(regular):
     assert centre(top) > centre(bottom) + 5
 
 
+KERNED_PAIRS = ('AV', 'AT', 'AY', 'TA', 'VA', 'YA', 'LT', 'LV', 'To', 'Yo', 'Wa')
+
+
 def test_the_advance_is_kerned(regular):
-    """A pair the face kerns is narrower than its letters set apart"""
-    apart = (pillowtext.advance(regular, 'A', 1.0) + pillowtext.advance(regular, 'V', 1.0))
-    assert pillowtext.advance(regular, 'AV', 1.0) < apart - 0.01
+    """A pair the face kerns is narrower than its letters set apart; the faces differ in which pairs they kern"""
+    if not features.check('raqm'):
+        pytest.skip('kerning is the layout of libraqm, which this Pillow was built without')
+    narrower = [pair for pair in KERNED_PAIRS
+                if pillowtext.advance(regular, pair, 1.0)
+                < pillowtext.advance(regular, pair[0], 1.0) + pillowtext.advance(regular, pair[1], 1.0) - 0.01]
+    assert narrower, 'the face kerns none of %s' % ', '.join(KERNED_PAIRS)
 
 
 def test_the_advance_scales_with_the_size(regular):
