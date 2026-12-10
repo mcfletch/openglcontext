@@ -607,8 +607,9 @@ OpenGLContext/
 │   │                 # shapes moved or changed pose, the pass that draws them (single draws,
 │   │                 # skinned figures, instanced groups, crowds, lines and points) and the buffers it reads,
 │   │                 # the joint palette of the frame before among them -- docs/renderapi.rst#webgpu-motion
-│   ├── webgpuscreenpass.py  # A full-screen draw over textures read texel by texel, with
-│   │                 # shaders/slang/_fullscreen.slang: what the screen-space passes are built from
+│   ├── webgpuscreenpass.py  # A pass over every texel of a target: ScreenPass, a full-screen draw
+│   │                 # (shaders/slang/_fullscreen.slang) the screen-space passes are built from, and
+│   │                 # ComputeScreenPass, a compute dispatch (_screen_compute.slang) the ray passes use
 │   ├── webgpuambientocclusion.py  # ambientOcclusion on WebGPU, with shaders/slang/gtao.slang and
 │   │                 # ao_apply.slang -- docs/renderapi.rst#webgpu-screen-space
 │   ├── webgpurayocclusion.py  # rayTracedOcclusion: the rays of rtao.slang and the filter of
