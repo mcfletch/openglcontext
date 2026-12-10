@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import operator
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Optional
 
 from vrml import cache, field
 
@@ -58,7 +58,7 @@ class ProxyShapes:
     def of(self, paths: Sequence[Any]) -> list[tuple[Any, Any]]:
         """``(shape, path)`` of each shape under the proxies at ``paths``: a proxy's own children and those of the grouping nodes between."""
         key = tuple(map(id, paths))  # noqa: OGC131 the entry holds the paths and compares them by identity
-        held = self._cache.getData(self, key)
+        held: Optional[tuple[tuple[Any, ...], list[tuple[Any, Any]]]] = self._cache.getData(self, key)
         if held is not None and all(map(operator.is_, paths, held[0])):
             return held[1]
         found: list[tuple[Any, Any]] = []
