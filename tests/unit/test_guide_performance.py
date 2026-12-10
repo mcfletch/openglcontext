@@ -36,16 +36,16 @@ def passes() -> list[Any]:
 def test_the_frame_lists_the_prepass_first_then_the_shadow_mask_then_the_resolve_then_the_bloom(passes: list[Any]) -> None:
     names = [each.name for each in passes]
     assert names[0] == 'webgpupass.encode_prepass'
-    assert names.index('rt_shadow_mask:mask_fragment') < names.index('webgpupass.encode_lit_gbuffer')
+    assert names.index('rt_shadow_mask:mask_compute') < names.index('webgpupass.encode_lit_gbuffer')
     assert names.index('webgpupass.encode_lit_gbuffer') < names.index('taa_resolve:resolve_fragment') < names.index('bloom:composite_fragment')
     assert names[-1] == 'bloom:composite_fragment'
 
 
 def test_the_passes_are_sized_from_the_render_size_and_the_resolve_from_the_output_size(passes: list[Any]) -> None:
     by_name = {each.name: each for each in passes}
-    assert by_name['rt_shadow_mask:mask_fragment'].size == (SIZE // 2, SIZE // 2)
+    assert by_name['rt_shadow_mask:mask_compute'].size == (SIZE // 2, SIZE // 2)
     assert by_name['taa_resolve:resolve_fragment'].size == (SIZE, SIZE)
-    assert by_name['rtao:trace_fragment'].size == (SIZE // 4, SIZE // 4)
+    assert by_name['rtao:trace_compute'].size == (SIZE // 4, SIZE // 4)
     assert by_name['webgpupass.encode_prepass'].depth and by_name['webgpupass.encode_prepass'].format == 'depth24plus'
 
 
@@ -53,13 +53,13 @@ def test_the_lit_passes_name_no_program_and_the_bloom_of_a_small_target_blurs_te
     lit = [each for each in passes if each.recorder == 'webgpupass.encode_lit_gbuffer']
     assert len(lit) == 1 and lit[0].program == '' and lit[0].extra_colors == 6
     assert [each.name for each in passes].count('bloom:blur_fragment') == 10
-    assert all(each.kind == 'render' for each in passes)
+    assert [each.name for each in passes if each.kind == 'compute'] == ['rt_shadow_mask:mask_compute', 'rtao:trace_compute']
 
 
 def test_the_table_has_one_line_for_each_pass(passes: list[Any]) -> None:
     lines = load('performance_passes').table(passes)
     assert len(lines) == len(passes)
-    assert 'rt_shadow_mask:mask_fragment' in lines[1] and '32x32 rgba8unorm' in lines[1]
+    assert 'rt_shadow_mask:mask_compute' in lines[1] and '32x32 rgba8unorm' in lines[1]
 
 
 @pytest.fixture(scope='module')

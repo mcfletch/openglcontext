@@ -322,7 +322,7 @@ shadow casters' rays. Turn ``emissiveLights`` on for a scene lit by glowing surf
    * - Python
      - ``OpenGLContext/passes/webgpuraygi.py`` (``WebGPURayGI``), ``webgpurayfilter.py`` (``RayFilter``), ``webgpugi.py`` (the shared apply block)
    * - Slang
-     - ``rt_gi.slang`` (entries ``trace_fragment``, ``cache_fragment``, ``lights_fragment``), ``rt_gi_links.slang``, ``rt_gi_guide.slang``,
+     - ``rt_gi.slang`` (entries ``trace_compute``, ``cache_compute``, ``lights_compute``), ``rt_gi_links.slang``, ``rt_gi_guide.slang``,
        ``rt_gi_resolve.slang``, ``ssgi_apply.slang``; the hit is shaded by ``_rt_scene_hit.slang``; the uniform block is ``_gi_view.slang``
    * - Tests
      - ``tests/unit/test_vulkan_ray_gi.py`` (28 cases, among them radiosity of boxes), ``tests/unit/test_vulkan_ray_gi_sponza.py`` (against the
@@ -333,7 +333,8 @@ shadow casters' rays. Turn ``emissiveLights`` on for a scene lit by glowing surf
 Pass order in one frame
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-``WebGPURayGI.apply`` records these draws, in this order, after the lit pass and the reflections:
+``WebGPURayGI.apply`` records these passes, in this order, after the lit pass and the reflections. Those of ``rt_gi`` and ``rt_gi_links`` are compute passes
+(``ComputeScreenPass``), and the others are full-screen draws:
 
 .. list-table::
    :header-rows: 1
@@ -344,23 +345,23 @@ Pass order in one frame
      - Writes
      - Size and format
    * - 1
-     - ``rt_gi_links:links_fragment``
+     - ``rt_gi_links:links_compute``
      - ``ray-gi.cache-links``
      - 192 x 512, R8, in the first 3 frames after the scene changes and where the window moves
    * - 2
-     - ``rt_gi:lights_fragment``
+     - ``rt_gi:lights_compute``
      - ``ray-gi.cache-lights``
      - 32 x 512, RGBA16F: the four lights that count most in each cell
    * - 3
-     - ``rt_gi:cache_fragment``
+     - ``rt_gi:cache_compute``
      - ``ray-gi.cache``
      - 192 x 512, RGBA16F: a texel for each face of each probe, one ray each
    * - 4
-     - ``rt_gi:compact_trace_fragment``
+     - ``rt_gi:compact_trace_compute``
      - the compact target
      - a quarter of the frame's width and half its height, RGBA16F: the pixels the checkerboard traces this frame, those of a row side by side
    * - 5
-     - ``rt_gi:expand_fragment``
+     - ``rt_gi:expand_compute``
      - ``ray-gi.traced``
      - half the frame, RGBA16F: mean radiance in rgb, 1 in alpha where traced
    * - 6
@@ -397,11 +398,11 @@ The ray from a pixel
 ``trace_at`` handles the pixels of the half-size target that are surfaces the pass traces for (classes 1 to 4: a mirror, class 5, shows
 its reflection alone). It starts the ray off the surface by ``max(reach, 0.001 * distance)`` along the triangle's own normal, because the
 depth buffer's precision falls with distance. The pixels are traced in a checkerboard that swaps each frame (``checkerboard_traces``).
-A draw of the half-size target in which half the pixels trace leaves half the lanes of each wave idle while the others trace, so
-``compact_trace_fragment`` draws a target half as wide whose pixel ``x`` of a row is the row's ``x``-th traced pixel, and ``expand_fragment`` puts
+A dispatch over the half-size target in which half the pixels trace leaves half the lanes of each wave idle while the others trace, so
+``compact_trace_compute`` writes a target half as wide whose texel ``x`` of a row is the row's ``x``-th traced pixel, and ``expand_compute`` puts
 each in its place in ``ray-gi.traced`` and gives the pixels between them the cache's light where they are far and nothing where they are not
-(``WebGPURayGI.COMPACT``; the reference trace, which traces every pixel, draws ``trace_fragment`` over the whole target). The two draws give the samples
-the one draw gives, texel for texel (``tests/unit/test_vulkan_ray_gi_checkerboard.py``). Each ray's direction comes from a
+(``WebGPURayGI.COMPACT``; the reference trace, which traces every pixel, runs ``trace_compute`` over the whole target). The two passes give the samples
+the one pass gives, texel for texel (``tests/unit/test_vulkan_ray_gi_checkerboard.py``). Each ray's direction comes from a
 per-pixel offset (gradient noise). The offset steps along a low-discrepancy additive sequence, advanced by the frame and the ray number. Its
 constants, 0.7548776662 and 0.5698402910, are the inverses of the plastic number 1.3247 and of its square:
 
@@ -430,7 +431,7 @@ side of a sunlit leaf lights what is under it. It also sends its diffuse colour 
 
 A directional light is lit exactly at every hit. Point and spot lights are sampled. ``GI_LIGHT_SAMPLES`` (1) of the cell's lights is chosen by its strength over the distance, and the chosen
 light's term is divided by the chance that it was chosen. A
-cell holds the four lights that count most at its centre, which ``lights_fragment`` finds once for the cell. The cost of a hit does not grow with the lights of the frame, because the hit picks among the four and not among the frame's hundred (:ref:`vulkan-light-selection`).
+cell holds the four lights that count most at its centre, which ``lights_compute`` finds once for the cell. The cost of a hit does not grow with the lights of the frame, because the hit picks among the four and not among the frame's hundred (:ref:`vulkan-light-selection`).
 
 The gathered samples are combined into one pixel value. Let :math:`S` be the rays that met a surface and :math:`X` those that escaped. :math:`\hat{L}_k` is the light a surface ray brought, and
 :math:`L_{\text{sky}}(\omega_k)` is the environment's radiance along each ray. Both are held to 32. The pixel's light is
@@ -469,10 +470,10 @@ is 0 where the ray met the back of a surface first.
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/rt_gi.slang
    :language: hlsl
-   :start-at: float4 cache_fragment(Screen input)
+   :start-at: float4 cache_at(float2 clip)
    :end-at: return kept ? lerp(old, sample, gi_view.before.w) : sample;
    :lineno-match:
-   :caption: OpenGLContext/shaders/slang/rt_gi.slang, cache_fragment
+   :caption: OpenGLContext/shaders/slang/rt_gi.slang, cache_at
 
 Each texel gets one ray a frame from its probe's centre along a cosine-weighted direction about its axis. The sample is blended into what
 the texel held. A cell the window has just taken in has no old value (``kept`` is false) and starts afresh with the sample. The ray's hit is
@@ -530,15 +531,15 @@ light for any normal. The weight of a probe is the product of
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/rt_gi.slang, cache_irradiance
 
-The probe that weighs most is taken to be in the hit's own room. The other probes count only where the links join them to it along the edges of the cell, spread over three rounds. ``links_fragment`` makes the links. A texel of a probe's face is 1 where nothing of the ray scene is between the probe's centre and its
+The probe that weighs most is taken to be in the hit's own room. The other probes count only where the links join them to it along the edges of the cell, spread over three rounds. ``links_compute`` makes the links. A texel of a probe's face is 1 where nothing of the ray scene is between the probe's centre and its
 neighbour's centre along that axis.
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/rt_gi_links.slang
    :language: hlsl
-   :start-at: float4 links_fragment(Screen input)
-   :end-at: return query.CommittedStatus()
+   :start-at: void links_compute(uint3 id : SV_DispatchThreadID)
+   :end-at: linked[id.xy] = query.CommittedStatus()
    :lineno-match:
-   :caption: OpenGLContext/shaders/slang/rt_gi_links.slang, links_fragment
+   :caption: OpenGLContext/shaders/slang/rt_gi_links.slang, links_compute
 
 A wall between two probes cuts them apart, and the light of the room beyond it does not reach this side. ``LINKS_FRAMES`` (3) frames redo
 the links after the scene changes, and a window that moves redoes them for the cells it takes in. The cost is 0.05 ms where the window moves

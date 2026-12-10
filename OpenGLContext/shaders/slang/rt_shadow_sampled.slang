@@ -12,7 +12,7 @@
 [[vk::binding(0, 1)]] DepthTexture2D scene_depth;
 
 #define OGLC_NO_G_NORMAL
-#include "_fullscreen.slang"
+#include "_screen_compute.slang"
 #include "_gbuffer_view.slang"
 #include "_geometric_normal.slang"
 #include "_frame.slang"
@@ -43,9 +43,12 @@ struct SampleView {
 
 static const uint SAMPLED_TOP = 2u;
 
+[[vk::binding(1, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> sampled_visible;
+[[vk::binding(2, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> sampled_normal;
+
 struct Sampled {
-    float4 visibility : SV_Target0;
-    float4 normal : SV_Target1;
+    float4 visibility;
+    float4 normal;
 };
 
 // What a sampled light gives a surface at `p` with normal `n`, before its shadow; zero for a light that is not sampled.
@@ -60,14 +63,13 @@ float weight_of(float3 light) {
     return dot(light, float3(0.3, 0.59, 0.11));
 }
 
-[shader("fragment")]
-Sampled sample_fragment(Screen input) {
+Sampled sample_at(float2 clip) {
     Sampled result;
     result.visibility = float4(1.0, 1.0, 1.0, 0.0);
     result.normal = float4(0.0);
-    // This is drawn at half the frame's size, counted from the bottom: the pixel stands for the corner of its 2 x 2 block of the frame.
+    // This is made at half the frame's size, counted from the bottom: the pixel stands for the corner of its 2 x 2 block of the frame.
     int half_height = (depth_size().y + 1) / 2;
-    int2 pixel = int2(int(input.clip.x), half_height - 1 - int(input.clip.y)) * 2;
+    int2 pixel = int2(int(clip.x), half_height - 1 - int(clip.y)) * 2;
     float depth = depth_at(pixel);
     if (depth >= 1.0) return result;
     float3 p = view_position(sample_view.inverse_projection, (float2(pixel) + 0.5) * sample_view.sizes.xy, depth);
@@ -75,7 +77,7 @@ Sampled sample_fragment(Screen input) {
     result.normal = float4(n, 0.0);
     result.visibility.a = -p.z;
     // The lights that are traced, from the block's record (light_select.slang): the two strongest and one chosen among the others.
-    uint at = (uint(input.clip.y) * uint(sample_view.sizes.z) + uint(input.clip.x)) * RECORD_WORDS + AT_SAMPLED;
+    uint at = (uint(clip.y) * uint(sample_view.sizes.z) + uint(clip.x)) * RECORD_WORDS + AT_SAMPLED;
     float weights = asfloat(selection_records[at + 6u]);
     if (weights <= 0.0) return result;
     float3 total = float3(asfloat(selection_records[at + 8u]), asfloat(selection_records[at + 9u]), asfloat(selection_records[at + 10u]));
@@ -84,7 +86,7 @@ Sampled sample_fragment(Screen input) {
     uint top_index[SAMPLED_TOP] = { selection_records[at], selection_records[at + 1u] };
 
     float3 blocked = float3(0.0);
-    float2 at_pixel = float2(input.clip.xy);
+    float2 at_pixel = float2(clip);
     for (uint t = 0u; t < SAMPLED_TOP; t++) {
         if (top_index[t] == NONE) continue;
         uint i = top_index[t];
@@ -105,4 +107,13 @@ Sampled sample_fragment(Screen input) {
     result.normal.a = 0.5 * sqrt(amplitude);
     result.visibility.rgb = select(total > float3(1e-6), clamp(float3(1.0) - blocked / max(total, float3(1e-6)), 0.0, 1.0), float3(1.0));
     return result;
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void sample_compute(uint3 id : SV_DispatchThreadID) {
+    if (outside(sampled_visible, id.xy)) return;
+    Sampled result = sample_at(texel_centre(id.xy));
+    sampled_visible[id.xy] = result.visibility;
+    sampled_normal[id.xy] = result.normal;
 }

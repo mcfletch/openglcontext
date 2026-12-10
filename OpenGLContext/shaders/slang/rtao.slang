@@ -13,7 +13,7 @@
 [[vk::binding(1, 1)]] Texture2D<float4> g_normal;
 [[vk::binding(2, 1)]] Texture2D<float4> g_surface;
 
-#include "_fullscreen.slang"
+#include "_screen_compute.slang"
 #include "_gbuffer_view.slang"
 #include "_ao.slang"
 #include "_gradient_noise.slang"
@@ -37,10 +37,11 @@ static const int RAYS = 1;
 static const uint SEEN = THINNED_SEEN;
 static const float GOLDEN = 0.618034;
 
-[shader("fragment")]
-float4 trace_fragment(Screen input) : SV_Target {
+[[vk::binding(1, 0)]] [[vk::image_format("rgba8")]] RWTexture2D<float4> occlusion;
+
+float4 trace_at(float2 clip) {
     int half_height = (depth_size().y + 1) / 2;
-    int2 pixel = int2(int(input.clip.x), half_height - 1 - int(input.clip.y)) * 2;
+    int2 pixel = int2(int(clip.x), half_height - 1 - int(clip.y)) * 2;
     float depth = depth_at(pixel);
     float kind = g_surface.Load(int3(flip_row(pixel), 0)).b * 255.0;
     if (kind < 0.5 || depth >= 1.0) return float4(0.5, 0.5, 1.0, 1.0);
@@ -55,7 +56,7 @@ float4 trace_fragment(Screen input) : SV_Target {
     if (abs(n.z) < 0.99) up = float3(0.0, 0.0, 1.0);
     float3 tangent = normalize(cross(up, n));
     float3 bitangent = cross(n, tangent);
-    float2 at = float2(input.clip.x, float(half_height) - input.clip.y);
+    float2 at = float2(clip.x, float(half_height) - clip.y);
     float frame_noise = ao.params.z;
     float2 start = float2(gradient_noise(at + 5.588238 * frame_noise), gradient_noise(at.yx * 1.3 + 7.31 * frame_noise + 19.0));
 
@@ -90,4 +91,11 @@ float4 trace_fragment(Screen input) : SV_Target {
     float3 bent = n;
     if (dot(open_sum, open_sum) > 1e-6) bent = normalize(open_sum);
     return float4(bent * 0.5 + 0.5, visibility);
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void trace_compute(uint3 id : SV_DispatchThreadID) {
+    if (outside(occlusion, id.xy)) return;
+    occlusion[id.xy] = trace_at(texel_centre(id.xy));
 }

@@ -12,7 +12,7 @@ size and format of its target::
     for record in log.last_frame():
         print(record.name, record.size, record.format)
 
-:meth:`PassLog.attach` replaces ``begin_frame`` on the device it is given, and the frames that returns carry recording versions of
+:meth:`PassLog.attach` replaces ``begin_frame``, ``create_pipeline`` and ``create_compute_pipeline`` on the device it is given, and the frames that returns carry recording versions of
 ``render_pass`` and ``compute_pass``.  The passes are not changed.  :meth:`PassLog.detach` puts the device back as it was.
 """
 from __future__ import annotations
@@ -38,14 +38,15 @@ class PassRecord:
     kind: str
     #: The module and function that opened the pass: ``webgpuscreenpass.run``.
     recorder: str
-    #: The shader module and entry of the first pipeline the pass set (``rt_shadow_mask:mask_fragment``), or ``''`` where the
+    #: The shader module and entry of the first pipeline the pass set (``rt_shadow_mask:mask_compute``), or ``''`` where the
     #: pass records its draws without setting one through the encoder (the lit passes' draws are recorded in bulk).
     program: str
-    #: The size of the pass's first target in texels, or None for a compute pass.
+    #: The size of the pass's first target in texels: a render pass's first attachment, or the first texture a compute pass
+    #: names as written.  None for a compute pass that names none.
     size: Optional[tuple[int, int]]
-    #: The format of that target, the first colour attachment's or the depth texture's.
+    #: The format of that target.
     format: str
-    #: The colour attachments beyond the first.
+    #: The colour attachments, or textures written, beyond the first.
     extra_colors: int
     #: Whether the pass has a depth attachment.
     depth: bool
@@ -118,24 +119,33 @@ class PassLog:
         """A log of ``device``'s frames from now on.  Pipelines made before the call have no program in the log."""
         log = cls()
         log._device = device
-        began, made = device.begin_frame, device.create_pipeline
-        log._saved = {'begin_frame': began, 'create_pipeline': made}
+        began = device.begin_frame
+        log._saved = {'begin_frame': began}
 
-        def create_pipeline(description: Any) -> Any:
-            pipeline = made(description)
-            try:
-                stages = description.program.description.stages
-                log.labels[pipeline] = '%s:%s' % (description.program.description.label, getattr(stages[-1], 'entry', '?'))
-            except (AttributeError, IndexError, TypeError):
-                pass    # a pipeline whose program carries no label stays unnamed
-            return pipeline
+        def labelled(make: Any) -> Any:
+            def create(description: Any) -> Any:
+                pipeline = make(description)
+                try:
+                    stages = description.program.description.stages
+                    log.labels[pipeline] = '%s:%s' % (description.program.description.label, getattr(stages[-1], 'entry', '?'))
+                except (AttributeError, IndexError, TypeError):
+                    pass    # a pipeline whose program carries no label stays unnamed
+                return pipeline
+
+            return create
+
+        for name in ('create_pipeline', 'create_compute_pipeline'):
+            made = getattr(device, name, None)
+            if made is not None:
+                log._saved[name] = made
+                setattr(device, name, labelled(made))
 
         def begin_frame() -> Any:
             frame = began()
             log.watch(frame)
             return frame
 
-        device.begin_frame, device.create_pipeline = begin_frame, create_pipeline
+        device.begin_frame = begin_frame
         return log
 
     def detach(self) -> None:
@@ -163,8 +173,11 @@ class PassLog:
 
         frame.render_pass = render_pass
         if compute is not None:
-            def compute_pass() -> Any:
-                return _Pass(self, records, compute(), 'compute', _caller(2), None, '', 0, False, False)
+            def compute_pass(writes: Any = ()) -> Any:
+                shown = writes[0] if writes else None
+                return _Pass(self, records, compute(writes=writes), 'compute', _caller(2),
+                             (shown.width, shown.height) if shown is not None else None,
+                             shown.format.value if shown is not None else '', max(len(writes) - 1, 0), False, False)
 
             frame.compute_pass = compute_pass
 

@@ -93,8 +93,8 @@ def test_the_pass_log_lists_the_passes_of_the_frame_in_order(frame):
     _context, log = frame
     passes = log.frame_with(5)
     names = [each.name for each in passes]
-    assert 'rt_shadow_mask:mask_fragment' in names
-    assert names.index('rt_shadow_mask:mask_fragment') < names.index('taa_resolve:resolve_fragment') < names.index('bloom:composite_fragment')
+    assert 'rt_shadow_mask:mask_compute' in names
+    assert names.index('rt_shadow_mask:mask_compute') < names.index('taa_resolve:resolve_fragment') < names.index('bloom:composite_fragment')
     resolve = passes[names.index('taa_resolve:resolve_fragment')]
     assert resolve.kind == 'render' and resolve.size == SIZE
 

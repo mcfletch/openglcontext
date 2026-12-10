@@ -96,6 +96,17 @@ def test_a_pass_is_named_by_its_first_target_its_attachments_and_whether_it_clea
     assert text == ' 64x32 rgba16float +2 load'
 
 
+def test_a_compute_pass_is_named_by_the_first_texture_it_writes_and_how_many_more(tool):
+    class Target:
+        width, height = 64, 32
+
+        class format:  # noqa: N801 stands in for the enum
+            value = 'rgba16float'
+
+    assert tool.written_of((Target, Target)) == ' 64x32 rgba16float +1 compute'
+    assert tool.written_of(()) == ' compute'
+
+
 def collected(tool, monkeypatch, stamps_ns, *, counted=(), bits=64):
     """A profile that read one frame pool whose timestamps were ``stamps_ns``, in the nanoseconds of a 1 ns tick."""
     profile = tool.Profile()

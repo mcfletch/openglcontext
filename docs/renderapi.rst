@@ -2193,7 +2193,9 @@ curve, a gamma of 2.2, and X3D's Fog mixed into the colour as displayed, in the 
 The device has compute passes for a renderer that needs one: ``Frame.compute_pass()`` yields a ``ComputePassEncoder`` (``set_pipeline``,
 ``set_bind_group``, ``dispatch``), ``Device.create_compute_pipeline(ComputePipelineDescription(program, bind_groups, constants))`` makes the
 pipeline from a ``SourceProgram.of(text, compute=entry)``, and the binding kinds ``BindingKind.STORAGE`` (read only) and ``STORAGE_READ_WRITE``
-with ``ShaderStages.COMPUTE`` declare its buffers.  A buffer a compute
+with ``ShaderStages.COMPUTE`` declare its buffers.  ``BindingKind.STORAGE_TEXTURE`` is a texture of ``TextureUsage.STORAGE`` that the shader
+writes texel by texel, which a Vulkan device binds and a WebGPU device does not.  ``compute_pass(writes=...)`` names the textures a pass
+writes, so that a log of the frame's passes can give the pass their size and format.  A buffer a compute
 pass writes can be read by a render pass recorded after it, as vertex data or as an indirect draw command.  A renderer's compute work is a
 ``NodeDraw.compute`` function, which the frame calls inside one compute pass that comes before every render pass.
 
