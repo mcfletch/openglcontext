@@ -196,13 +196,14 @@ The frame draws the lit colour, then the water, then the screen-space passes (re
 Inject: lighting the cells
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Each thread takes one cell and a point inside it. The point is the cell's corner plus the frame's jitter, a vector of three numbers in 0 to 1, so that the frames
+Each thread takes one cell and a point inside it. A work group is 8 by 8 columns of one slice, and the dispatch runs the slices of a block of columns
+one after another (the slices are the dispatch's first axis), so the depth a column reads and the rays its cells send meet the caches the slice before filled. The point is the cell's corner plus the frame's jitter, a vector of three numbers in 0 to 1, so that the frames
 sample different points of the cell. The point's depth is the slice's depth, limited to just in front of the nearest surface in the column (0.97 of
 its depth, from 16 reads of the depth buffer over the column's footprint). Without the limit, a cell behind a wall in a room lit from outside would scatter the sun's light into the room.
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/fog_inject.slang
    :language: hlsl
-   :start-at: void inject_cells(uint3 id : SV_DispatchThreadID) {
+   :start-at: void inject_cells(
    :end-at: current = float4(extinction * fog.colour.rgb * scattered, extinction);
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/fog_inject.slang, inject_cells

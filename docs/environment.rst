@@ -127,6 +127,12 @@ Choosing the renderer
      - Whether an ``api='vulkan'`` context reads the maps of its static meshes from one
        table of textures, which makes draws that differ only in their textures one run.
        See :ref:`vulkan-static-store`.
+   * - ``OPENGLCONTEXT_STORED_FIGURES``
+     - ``1`` or ``0``
+     - ``1``
+     - Whether an ``api='vulkan'`` context holds its skinned figures in the store of
+       static meshes, which draws the figures of a page in one run, or draws them
+       as crowds. See :ref:`vulkan-static-store`.
    * - ``OPENGLCONTEXT_MIRROR_RAYS``
      - ``1`` or ``0``
      - ``1``
@@ -142,6 +148,11 @@ Choosing the renderer
      - ``0``
      - The default of the definition's ``rayTracedReflections``: an ``api='vulkan'``
        context traces reflections in its raster pass. See :ref:`vulkan-ray-reflections`.
+   * - ``OPENGLCONTEXT_RAY_REFLECTION_SHARE``
+     - ``1`` or ``2``
+     - ``1``
+     - The default of the definition's ``rayTracedReflectionShare``: with ``2`` half the pixels of the traced reflections trace a frame, in
+       a checkerboard that swaps each frame, which the filter fills in. See :ref:`vulkan-ray-reflections`.
    * - ``OPENGLCONTEXT_RAY_OCCLUSION``
      - ``1`` or ``0``
      - ``0``
@@ -181,6 +192,11 @@ Choosing the renderer
      - ``0``
      - The default of the definition's ``weather``: an ``api='vulkan'`` or ``api='webgpu'`` context draws the scene's ``Weather`` node,
        its wet surfaces, puddles and rain. See :doc:`weather`.
+   * - ``OPENGLCONTEXT_RAY_MASK_LIGHTS``
+     - ``4`` or ``8``
+     - ``4``
+     - The default of the definition's ``rayTracedMaskLights``: the lights with a ray of their own whose shadows the shadow pass traces ahead of
+       the colour passes; the lit surface traces the others. See :ref:`vulkan-ray-shadows`.
    * - ``OPENGLCONTEXT_RAY_WATER``
      - ``1`` or ``0``
      - ``0``

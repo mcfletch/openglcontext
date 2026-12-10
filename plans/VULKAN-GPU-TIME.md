@@ -1,6 +1,6 @@
 # GPU time of the Vulkan frame
 
-**Status:** in progress on branches `vk-gpu-lit`, `vk-gpu-rays`, `vk-gpu3` and `vk-water`, started 2026-12-08.
+**Status:** in progress on branches `vk-gpu-lit`, `vk-gpu-rays`, `vk-gpu3`, `vk-water` and `vk-gpu4`, started 2026-12-08.
 
 ## Goal
 
@@ -316,3 +316,206 @@ Left, with the cost of each:
 With the shadows traced the maps hold the shapes rays do not meet (posed figures, and shapes with `visibleToRays` false that no `RayProxy` casts for).  Their passes take 0.30 to 0.36 ms of the hero's frame
 before `vk-shadows` (10.3 passes of 1024 by 1024) and 0.11 ms after (1.7), and 0.15 to 0.22 ms of the garden's and the bridge's (three cascades of 2048 by 2048, drawn every frame, unchanged), so the maps are
 not where the GPU's frame goes; the CPU's cost of planning and recording them was 7 to 11 ms in the hero and is 5 to 7 (`rust-engine.md`, "Shadow maps of a traced frame").
+
+
+## Waves, tile depths and the prepass's fragments (branch vk-gpu4)
+
+Measured on the Radeon 8060S with `scripts/gpu_pass_profile.py` at 3840 by 2160 drawn from 1920 by 1080 with every ray option on.  The trees of a pair are
+alternated over three rounds, the benchmark lock held for each run alone, and other agents' runs held it for up to 45 minutes at a time with the machine at a
+load of 8 to 20; a run's passes moved by 10 to 25% with the clock of the card.  A changed pass is read after scaling the run's other passes to the clock of
+the run it is paired with (the passes the change does not touch, summed), and a figure is the median of the rounds.  The tree before each change is the
+branch's commit before it (`4abb46a2` for the ones measured beside each other).
+
+### What changed
+
+| change | path | passes it changes | before | after | the picture |
+|---|---|---|---|---|---|
+| bounce light's checkerboard drawn compact (`9b4cec7f`) | garden | bounce trace, compact and expand | 6.98 | 5.56 (-1.41; rounds -1.57, -1.32, -1.54) | none: the samples are the same, texel for texel |
+| the fog's slices dispatched in turn (`98c568d5`) | garden | fog inject and integrate | 1.54 | 1.23 (-0.30; rounds -0.30, -0.41, -0.28) | none: each cell's arithmetic is the same |
+| a traced hit built only where it is shaded (`4abb46a2`) | quay | water, reflections' trace | 14.97 | 15.04 (+0.07; rounds -0.41, +0.07, +0.02) | none; no time measured |
+| | garden | reflections' trace | 3.30 | 3.27 (-0.03; rounds +0.07, -0.29, -0.03) | |
+| no fragment stage for draws that cannot discard (`8ba8df1f`) | garden | prepass, motion | 1.11 | 0.99 (-0.12; rounds +0.16 at a clock 49% apart, -0.12, -0.09) | none: the depth is the vertex stage's either way |
+| a mask of eight lights (`48a142d4`, then `rayTracedMaskLights` 8, `49f32a63`) | hero | lit pass, shadow mask | 6.91 | 6.58 (-0.33; rounds -0.33, -0.51, -0.39) | past the noise: an option, not the default |
+| lights behind a tile's farthest surface left out of its list (`ce759a54`) | hero | light select, tile lists, blended, water, rain | 1.68 | 1.72 (+0.04; rounds -0.05, +0.04, -0.06) | within the noise |
+| | quay | the same | 13.03 | 12.90 (-0.13; rounds -0.13, -0.17, -0.18) | within the noise |
+| `rayTracedReflectionShare` 2 (`9c149b74`), against 1 | hero | reflections' trace and filter | 4.03 | 2.54 (-1.49; rounds -1.63, -1.40, -1.50) | past the noise: an option |
+| | garden | the same | 3.64 | 2.29 (-1.35; rounds -1.35, -1.35, -1.38) | |
+| the bounce light's pyramid at its first level (`b1526150`) | hero GI | depth pyramid | 0.07 | 0.03 | none; 8 passes, about 0.36 ms of CPU, fewer |
+
+- The bounce light's checkerboard drew the half-size target with half its pixels tracing, so half the lanes of each wave waited while the others traced.
+  `compact_trace_fragment` draws the traced pixels of a row side by side into a target half as wide, and `expand_fragment` puts them in their places and gives
+  the pixels between them the cache's light where they are far (`WebGPURayGI.COMPACT`).  The samples are the one draw's, texel for texel
+  (`tests/unit/test_vulkan_ray_gi_checkerboard.py`).  The bounce light also builds the first level of the depth pyramid alone: it reads the frame before's
+  first level and nothing of this frame's above it, and the other eight reduce passes were recorded for nothing (0.36 ms of CPU, 0.05 ms of GPU).
+- The fog's inject pass dispatched the 8 by 8 columns of a slice as its first two axes and the slices as the third, so the 64 cells of a column ran far
+  apart and each read its column's 16 depths and traced its rays cold.  The slices are now the first axis.
+- A traced hit's record and vertices are read after `drawn_before`, which needs the hit's position alone (`trace_hit` answers a `Committed`).
+- The prepass ran the lit fragment stage, to discard where the lit pass does, for every draw that was not a run of the static store, and the motion pass
+  shaded every draw before writing its shift.  A draw says whether it may discard (`Draw.discards`: an alpha-masked material, an unfilled fill, a clip plane),
+  and one that cannot takes the vertex stage alone into the prepass and `fragment_motion_shift` into the motion pass (the review's V-69 for those draws).
+- The shadow mask held the first four lights with a ray of their own and the lit pass traced the next four, ahead of its material's arithmetic.  The mask
+  writes a second texture for lights five to eight (`MASKED_LIGHTS` 8), and a lit pipeline that reads the mask holds no ray query; a frame given more lights
+  of their own (`OWN_RAYS` past 8, which only a test does) has pipelines that trace the rest (`PAST_MASK`).
+- The view that draws a prepass is binned after it, with the largest depth of each tile, and a light whose sphere of reach is wholly behind it is left out of
+  the tile's list (`tile_depths`, `bin_lights_behind`).  The length word keeps the count the rectangle alone lists in its high 16 bits, which the choice of
+  whether a pixel's lights are selected reads, so the choice is the one the rectangle's list made.
+- `rayTracedReflectionShare` 2 (`OPENGLCONTEXT_RAY_REFLECTION_SHARE`) traces half the reflections' pixels a frame in a checkerboard drawn as the bounce light's
+  is, and the filter fills the others from the pixels about them and the frames before.  It is a rung of the ladder and not the default.
+
+The picture: settled stills (`--at`, 1920 by 1080 from 960 by 540, the clock fixed at 60 frames a second, 500 frames), the mean absolute difference in levels of
+255 and the share of pixels with a channel more than 8 levels apart:
+
+| compared | hero at 6 s | hero at 2 s | quay at 6 s | garden at 6 s |
+|---|---|---|---|---|
+| two stills of the tree before (the floor) | 0.021, 0.07% | 0.025, 0.08% | 0.062, 0.09% | 0.72, 1.6% (the garden's moving leaves) |
+| tile lists with the depth | 0.020, 0.07% | 0.023, 0.07% | 0.059, 0.09% | |
+| a mask of eight lights | 0.27, 1.3%, mean level +0.24 | 0.32, 1.6%, +0.30 | | |
+| `rayTracedReflectionShare` 2 | 0.24, 0.39% | | | 1.12, 2.0%, -0.23 |
+
+The mask of eight finds a surface from the depth and its normal from the depth about it, where the lit surface's own ray starts from its interpolated
+position along its vertex normal, so lights five to eight shadow it a little differently: past the floor, so `rayTracedMaskLights` stays 4 and 8 is a rung.
+The other exact changes were not given stills: their arithmetic is unchanged (the bounce light's texel for texel by test).
+
+### The passes before and after
+
+The base (`ed44d106`) against the branch's commit `b1526150`, every path, ms of GPU time a frame, the median of three alternated rounds (the clocks of the two
+trees' runs are not scaled here).
+
+hero:
+
+| pass | base | branch |
+|---|---|---|
+| lit pass | 5.84 | 5.22 |
+| prepass | 0.44 | 0.44 |
+| reflections trace | 3.67 | 3.59 |
+| shadow mask | 0.51 | 0.75 |
+| sampled shadows | 2.79 | 2.83 |
+| occlusion trace | 0.74 | 0.74 |
+| light select | 0.94 | 0.93 |
+| tile lists | 0.04 | 0.06 |
+| fog | 1.16 | 0.95 |
+| motion | 0.18 | 0.19 |
+| temporal resolve | 1.15 | 1.16 |
+| filters | 0.64 | 0.65 |
+| applies | 0.52 | 0.51 |
+| blended | 0.48 | 0.48 |
+| every pass | 20.33 | 19.70 |
+| frame, GPU median | 20.45 | 19.75 |
+
+hero_gi:
+
+| pass | base | branch |
+|---|---|---|
+| lit pass | 5.67 | 5.11 |
+| prepass | 0.43 | 0.42 |
+| reflections trace | 3.96 | 3.93 |
+| bounce trace | 2.53 | 1.92 |
+| irradiance cache | 1.06 | 1.08 |
+| shadow mask | 0.48 | 0.76 |
+| sampled shadows | 2.97 | 3.01 |
+| occlusion trace | 0.78 | 0.79 |
+| light select | 0.93 | 0.93 |
+| tile lists | 0.04 | 0.06 |
+| fog | 1.14 | 0.95 |
+| motion | 0.17 | 0.16 |
+| temporal resolve | 1.14 | 1.14 |
+| filters | 0.84 | 0.84 |
+| applies | 0.70 | 0.70 |
+| blended | 0.42 | 0.43 |
+| every pass | 24.60 | 23.56 |
+| frame, GPU median | 24.67 | 23.64 |
+
+garden:
+
+| pass | base | branch |
+|---|---|---|
+| lit pass | 1.50 | 1.40 |
+| prepass | 0.69 | 0.68 |
+| reflections trace | 3.37 | 3.35 |
+| bounce trace | 5.71 | 4.19 |
+| irradiance cache | 1.38 | 1.44 |
+| shadow mask | 4.51 | 4.45 |
+| occlusion trace | 0.69 | 0.70 |
+| water | 0.20 | 0.20 |
+| fog | 1.48 | 1.27 |
+| motion | 0.39 | 0.32 |
+| temporal resolve | 1.15 | 1.15 |
+| filters | 0.80 | 0.82 |
+| applies | 0.88 | 0.88 |
+| every pass | 23.96 | 22.05 |
+| frame, GPU median | 23.59 | 21.89 |
+
+underpass:
+
+| pass | base | branch |
+|---|---|---|
+| lit pass | 1.67 | 1.65 |
+| prepass | 0.69 | 0.69 |
+| reflections trace | 3.07 | 3.05 |
+| bounce trace | 5.69 | 4.12 |
+| irradiance cache | 1.07 | 1.10 |
+| shadow mask | 3.01 | 3.06 |
+| occlusion trace | 0.68 | 0.71 |
+| water | 3.63 | 3.64 |
+| fog | 1.11 | 0.99 |
+| motion | 0.16 | 0.17 |
+| temporal resolve | 1.15 | 1.16 |
+| filters | 0.84 | 0.86 |
+| applies | 0.95 | 0.95 |
+| blended | 0.09 | 0.09 |
+| every pass | 25.14 | 23.54 |
+| frame, GPU median | 26.07 | 24.55 |
+
+quay:
+
+| pass | base | branch |
+|---|---|---|
+| lit pass | 1.67 | 1.63 |
+| prepass | 0.66 | 0.66 |
+| reflections trace | 2.24 | 2.26 |
+| bounce trace | 5.31 | 3.86 |
+| irradiance cache | 1.02 | 1.03 |
+| shadow mask | 2.95 | 2.85 |
+| occlusion trace | 0.68 | 0.68 |
+| water | 12.80 | 12.76 |
+| fog | 1.08 | 0.86 |
+| motion | 0.18 | 0.16 |
+| temporal resolve | 1.16 | 1.17 |
+| filters | 0.77 | 0.79 |
+| applies | 0.95 | 0.96 |
+| blended | 0.10 | 0.10 |
+| every pass | 32.94 | 31.03 |
+| frame, GPU median | 33.49 | 31.81 |
+
+The branch's commit measured has the mask of eight on by default (`48a142d4`); with `rayTracedMaskLights` 4, the default from `49f32a63`, the hero's lit
+pass and mask are those of the base (the pair above: 0.33 ms more than the table's branch column).
+
+### Tried and left out
+
+- The irradiance cache's atlas with a face's probes side by side (`face * cells + x` in place of `x * 6 + face`), so that a wave's rays share a direction:
+  the cache pass took 0.17 ms less in one round and the trace no less; left out, since the atlas's layout is what the guide's pictures of the cache show.
+- The water's reflection ray traced ahead of the rest of its shading, so that what the rest works out is not held while the ray is traced: the water's
+  fragment stage is 11.7 thousand instructions in 144 vector registers, 10 waves a SIMD, with the ray first and without (RADV's statistics).
+- Waves of 32 lanes for the ray passes: RADV lets a pipeline choose the wave size of a compute, task or mesh stage and not of a fragment stage
+  (`requiredSubgroupSizeStages` 0xe0); `RADV_PERFTEST=pswave32` sets it for every fragment stage of the process.  An NVIDIA card's waves are 32 lanes.
+
+### Found and not changed
+
+- The screen-space corrections (the reflections', the bounce light's and the occlusion's applies) run after the water and read the G-buffer of the opaque
+  surfaces under it, so a pixel of the water is corrected as the bed or the quay under it would be: the bed's occlusion darkens the water and the bed's
+  bounce light is added to it, and their traces run for those pixels.  On the quay 41% of the picture is water.  Drawing the water after the corrections
+  would correct the bed the water shows and leave the water alone; it changes the picture, and is left for the water's own work.
+
+### What is left for 16.6 ms
+
+- Across the paths the branch's commit takes 0.7 ms (hero) to 1.7 ms (garden, quay) of GPU time from a frame, 1.0 ms with the bounce light on the hero, and
+  0.33 ms less on the hero with the mask of four that is the default; most of it
+  is the bounce light's trace (1.4 to 1.6 ms of 5.3 to 5.7 where it is on) and the fog (0.1 to 0.2 ms).  The frame is 19.7 ms (hero), 23.6 (hero with GI),
+  21.9 (garden), 24.6 (underpass) and 31.8 (quay) on this machine at the loads measured.
+- The rungs measured here: `rayTracedReflectionShare` 2 (-1.35 to -1.5 ms) and `rayTracedMaskLights` 8 (-0.33 ms on the hero), with
+  `OPENGLCONTEXT_RAY_ALPHA=coarse` and `waterReflectionShare` 4 from before.  Together on the hero they reach about 18 ms.
+- What is left is traversal: the bounce trace (3.9 to 4.2 ms), the shadow mask through the garden's canopy (4.5 ms), the reflections' trace (2.3 to 3.9),
+  the sampled shadows (2.8 to 3.0), the quay's water (12.8).  The exact levers left need a structure: the water's reflection traced in a pass of its own
+  over the water's pixels, a cache of the sun's visibility for the hits, fewer and larger bottom levels, and the water drawn after the screen-space
+  corrections, which also takes their traces off the water's pixels.
+

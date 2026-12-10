@@ -448,3 +448,18 @@ class TestWhatAMapDoesNotShadow:
         without = self.floor_row(children)
         # the floor's edge columns are as far from the light as the floor goes
         assert abs(with_map[:6] - without[:6]).max() < 0.1 * without[:6].max() + 2.0, (with_map[:6], without[:6])
+
+
+def test_the_store_casters_a_traced_frame_maps_are_kept_with_the_list_they_were_chosen_from():
+    from types import SimpleNamespace
+
+    from OpenGLContext.passes.webgpupass import WebGPUPass
+
+    made = WebGPUPass(object())
+    casters = [SimpleNamespace(rays=True, proxied=False), SimpleNamespace(rays=False, proxied=False), SimpleNamespace(rays=False, proxied=True)]
+    first = made.stored_map_casters(casters)
+    assert first == [casters[1]]
+    assert made.stored_map_casters(casters) is first
+    again = list(casters)
+    again[0] = SimpleNamespace(rays=False, proxied=False)
+    assert made.stored_map_casters(again) == [again[0], again[1]]

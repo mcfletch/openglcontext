@@ -256,7 +256,7 @@ class WebGPUFog:
             encoder.set_bind_group(0, inject_cells)
             encoder.set_bind_group(1, further)
             encoder.set_bind_group(2, surfaces)
-            encoder.dispatch(groups[0], groups[1], grid.slices)
+            encoder.dispatch(grid.slices, groups[0], groups[1])
         integrated = self._integrated
         integrate_cells = self._group(('integrate', self._ping), lambda: self._device.create_bind_group(self._integrator(), 0, [
             BufferBinding(0, self._params, size=fogvolume.PARAMS_BYTES), BufferBinding(1, written), BufferBinding(2, integrated)]))

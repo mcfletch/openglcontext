@@ -8,14 +8,18 @@ the storage buffer of the device's :class:`~OpenGLContext.passes.webgpuskin.Skin
 skinned vertex stage reads.
 
 Each call that dispatches submits its own frame, so the palette is written before the render frame
-that draws it, which the device's queue runs afterwards.
+that draws it, which the device's queue runs afterwards.  Within :func:`dispatch_batch` the crowds that blend on
+the device are posed together where their rigs are laid out alike: each crowd's blend and palettes are put
+off to the end of the batch, and one skeleton holding the clips, rests and skins of all of them runs the three
+dispatches once (:class:`_Merged`).
 """
 from __future__ import annotations
 
 import contextlib
 import logging
+import weakref
 from collections.abc import Iterator, Sequence
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
@@ -110,6 +114,31 @@ class _Table:
         self.buffer.write(raw)
 
 
+class _Put(NamedTuple):
+    """A crowd's blend and palettes put off to the end of a batch: the skeleton, the tables :meth:`WebGPUSkeleton.blend` made with the rows
+    in use of each, the targets as packed, the widest skin, how many figures and the palette."""
+
+    skeleton: 'WebGPUSkeleton'
+    blend: '_Blend'
+    targets: np.ndarray
+    mesh_slots: np.ndarray
+    widest: int
+    figures: int
+    palette: Any
+
+
+class _Blend(NamedTuple):
+    """The blend tables of one call of :meth:`WebGPUSkeleton.blend`, each padded to a row, and how many rows of each are in use."""
+
+    played: np.ndarray
+    tracks: int
+    stack: np.ndarray
+    layers: int
+    ranges: np.ndarray
+    masks: np.ndarray
+    mask_rows: int
+
+
 class _Batch:
     """The compute passes of several skeletons recorded into one frame, which is submitted once."""
 
@@ -117,6 +146,8 @@ class _Batch:
         self.device = device
         self.frame: Any = None
         self._skeletons: list[Any] = []
+        #: The blends and palettes put off to the end of the batch.
+        self.put: list[_Put] = []
 
     def frame_for(self, skeleton: Any) -> Any:
         """The frame ``skeleton`` records its passes into: a skeleton's tables are written before the frame runs, so a second dispatch of one skeleton is in a frame of its own."""
@@ -128,10 +159,148 @@ class _Batch:
         return self.frame
 
     def flush(self) -> None:
+        """Run what was put off, then submit the frame."""
+        put, self.put = self.put, []
+        if put:
+            _run_together(self, put)
         if self.frame is not None:
             self.device.submit(self.frame, counted=False)
         self.frame = None
         self._skeletons = []
+
+
+#: The skeleton that runs the crowds of a batch together, for each device and rig layout.
+_MERGED: 'weakref.WeakKeyDictionary[Any, dict[bytes, Optional[_Merged]]]' = weakref.WeakKeyDictionary()
+
+
+class _Merged:
+    """One skeleton holding the clips, rests and skins of several crowds' skeletons of one rig layout, end to end, which runs their poses in one set of dispatches.
+
+    It keeps every skeleton it has joined that is still built, so a frame that poses some of the crowds (the others not due) joins nothing; its
+    tables are made again where a skeleton joins, one is released, or one described its clips or skins again (:attr:`WebGPUSkeleton.described`).
+    """
+
+    def __init__(self, skeleton: 'WebGPUSkeleton') -> None:
+        self.skeleton = skeleton
+        #: Each skeleton joined, held weakly so that a crowd that goes takes its tables with it at the next join, and its description count.
+        self.sources: list[tuple[weakref.ref[WebGPUSkeleton], int]] = []
+        #: For each source skeleton: its first clip, channel row, skin joint and rest joint in the joined tables.
+        self.offsets: dict[int, tuple[int, int, int, int]] = {}
+
+    def holding(self, skeletons: Sequence['WebGPUSkeleton']) -> bool:
+        """Hold the tables of ``skeletons`` end to end with those of the skeletons held before, made again where one of them is not held as it is; whether they could be."""
+        alive = [(ref(), described) for ref, described in self.sources]
+        if all(each is not None and each.ok for each, _described in alive):
+            held = {id(each): described for each, described in alive}  # noqa: OGC131 alive holds the skeletons
+            if all(held.get(id(each)) == each.described for each in skeletons):  # noqa: OGC131 alive holds the skeletons
+                return True
+        asked = {id(each) for each in skeletons}  # noqa: OGC131 skeletons holds them
+        skeletons = [*(each for each, _described in alive if each is not None and each.ok and id(each) not in asked), *skeletons]  # noqa: OGC131 skeletons holds them
+        wanted = [(weakref.ref(each), each.described) for each in skeletons]
+        parts: dict[str, list[np.ndarray]] = {name: [] for name in ('channel_index', 'channels', 'times', 'values', 'rest', 'joints', 'inverse_bind')}
+        offsets: dict[int, tuple[int, int, int, int]] = {}
+        clips = rows = keys = values = skins = rests = 0
+        joints = self.skeleton.joints_per_figure
+        for each in skeletons:
+            host = each.host
+            if any(name not in host for name in parts):
+                return False
+            offsets[id(each)] = (clips, rows, skins, rests)  # noqa: OGC131 the sources list holds the skeleton
+            index = host['channel_index'].copy()
+            index[index >= 0] += rows
+            channels = host['channels'].reshape(-1, 4).copy()
+            channels[:, 1] += keys
+            channels[:, 2] += values
+            parts['channel_index'].append(index)
+            parts['channels'].append(channels)
+            parts['times'].append(host['times'])
+            parts['values'].append(host['values'].reshape(-1, 4))
+            parts['rest'].append(host['rest'].reshape(-1, 4))
+            parts['joints'].append(host['joints'])
+            parts['inverse_bind'].append(host['inverse_bind'].reshape(-1, 4, 4))
+            clips += len(host['channel_index']) // (joints * 3)
+            rows += len(channels)
+            keys += len(host['times'])
+            values += len(parts['values'][-1])
+            skins += len(host['joints'])
+            rests += joints
+        for name, arrays in parts.items():
+            self.skeleton._upload(name, np.concatenate(arrays))
+        self.sources, self.offsets = wanted, offsets
+        return True
+
+    def run(self, batch: '_Batch', put: Sequence[_Put]) -> bool:
+        """Blend, compose and write the palettes of every crowd of ``put`` in one set of dispatches into ``batch``'s frame; False where they do not fit one."""
+        skeleton = self.skeleton
+        if not self.holding(list({id(each.skeleton): each.skeleton for each in put}.values())):  # noqa: OGC131 the values are the skeletons
+            return False
+        joints = skeleton.joints_per_figure
+        count = sum(each.figures for each in put)
+        widest = max(each.widest for each in put)
+        targets = sum(len(each.targets) for each in put)
+        if not (skeleton._fits(count * joints) and skeleton._fits(targets * widest)):
+            return False
+        played, stacks, ranges, masks, tables, slots = [], [], [], [], [], []
+        tracks = layers = figures = mask_rows = 0
+        for each in put:
+            clips, _rows, skins, rests = self.offsets[id(each.skeleton)]  # noqa: OGC131 the sources list holds the skeleton
+            blend = each.blend
+            rows = blend.played[:blend.tracks].copy()
+            rows[:, 0] += clips
+            played.append(rows)
+            stack = blend.stack[:blend.layers].copy()
+            stack[:, 0] += tracks
+            stack[:, 2] = np.where(stack[:, 2] >= 0.0, stack[:, 2] + mask_rows, stack[:, 2])
+            stacks.append(stack)
+            spans = blend.ranges[:each.figures].copy()
+            spans[:, 0] += layers
+            spans[:, 2] = rests
+            ranges.append(spans)
+            masks.append(blend.masks[:blend.mask_rows])
+            table = each.targets.copy()
+            table[:, 0] += figures
+            table[:, 1] += skins
+            tables.append(table)
+            slots.append(each.mesh_slots)
+            tracks += blend.tracks
+            layers += blend.layers
+            figures += each.figures
+            mask_rows += blend.mask_rows
+        words = skeleton.mask_words()
+        joined = _Blend(_padded(np.concatenate(played), 4, np.float32), tracks, _padded(np.concatenate(stacks), 4, np.float32), layers,
+                        _padded(np.concatenate(ranges), 4, np.int32),
+                        _padded(np.concatenate(masks) if mask_rows else np.zeros((0, words), np.uint32), words, np.uint32), mask_rows)
+        blended = skeleton._write_blend(joined, figures)
+        return skeleton._run_tables(blended, None, np.concatenate(tables), np.concatenate(slots), widest, figures,
+                                    put[0].palette, frame=batch.frame_for(skeleton))
+
+
+def _padded(rows: np.ndarray, width: int, dtype: Any) -> np.ndarray:
+    """``rows`` as an array of ``dtype`` of ``width`` columns with at least one row, the columns past those of ``rows`` zero."""
+    found = np.zeros((max(len(rows), 1), width), dtype=dtype)
+    if len(rows):
+        found[:len(rows), :rows.shape[1]] = rows
+    return found
+
+
+def _run_together(batch: _Batch, put: list[_Put]) -> None:
+    """Run the crowds put off in ``batch``: those of one rig layout and one palette together, any other by itself."""
+    kinds: dict[tuple, list[_Put]] = {}
+    for each in put:
+        skeleton = each.skeleton
+        kinds.setdefault((skeleton.joints_per_figure, skeleton.parents.tobytes(), id(each.palette)), []).append(each)  # noqa: OGC131 the entries hold the palette
+    for (joints, parents, _palette), members in kinds.items():
+        if len(members) > 1:
+            held = _MERGED.setdefault(batch.device, {})
+            if parents not in held:
+                # None where the device could not build it, which is not tried again.
+                made = WebGPUSkeleton(batch.device, members[0].skeleton.parents, joints)
+                held[parents] = _Merged(made) if made.ok else None
+            merged = held[parents]
+            if merged is not None and merged.run(batch, members):
+                continue
+        for each in members:
+            each.skeleton._run_alone(each, batch)
 
 
 #: The batch open on each device, between :func:`dispatch_batch`'s entry and exit.
@@ -177,6 +346,13 @@ class WebGPUSkeleton(SkeletonCompute):
         self._stride = 0
         #: The blend that :meth:`blend` has recorded for the :meth:`run` after it to dispatch with its own.
         self._blended: Optional[tuple[str, int, tuple[int, ...], int]] = None
+        #: The tables :meth:`blend` made where a batch is open, which :meth:`run` puts off with its own or writes.
+        self._pending: Optional[_Blend] = None
+        #: The parent of each joint, and a copy of each table the rig's skins and clips were described with, which a batch joins.
+        self.parents = np.ascontiguousarray(parents, dtype=np.int32)
+        self.host: dict[str, np.ndarray] = {}
+        #: Counts the descriptions of the skins and clips, so that what was joined from them is joined again.
+        self.described = 0
         self.ok = self._build(parents)
 
     @classmethod
@@ -214,43 +390,53 @@ class WebGPUSkeleton(SkeletonCompute):
         return True
 
     def _upload(self, name: str, data: np.ndarray) -> None:
-        self._tables[name].write(data)
+        raw = np.ascontiguousarray(data)
+        self._tables[name].write(raw)
+        self.host[name] = raw.copy()
+        self.described += 1
 
     def _blend_ready(self) -> bool:
         return 'blend' in self._pipelines
 
     # -- the frame ---------------------------------------------------------
     def blend(self, tracks: Any, layers: Any, spans: Any, masks: Optional[np.ndarray] = None) -> bool:
-        """Describe the blend of every figure's clips; the device runs it with the :meth:`run` that follows, in one frame with that run's passes."""
+        """Describe the blend of every figure's clips; the device runs it with the :meth:`run` that follows, in one frame with that run's passes.
+
+        Within :func:`dispatch_batch` the tables are kept for that run to put off to the end of the batch.
+        """
         if not self.clip_index or not self._blend_ready():
             return False
         count = len(spans)
         joints = self.joints_per_figure
         if not self._fits(count * joints):
             return False
-        played = np.zeros((max(len(tracks), 1), 4), dtype=np.float32)
-        if len(tracks):
-            played[:len(tracks)] = tracks
-        stack = np.zeros((max(len(layers), 1), 4), dtype=np.float32)
-        if len(layers):
-            stack[:len(layers)] = layers
-        ranges = np.zeros((max(count, 1), 4), dtype=np.int32)
-        if count:
-            ranges[:count, :2] = spans
         words = self.mask_words()
-        if masks is None or not len(masks):
-            masks = np.zeros((1, words), dtype=np.uint32)
-        self._tables['tracks'].write(played)
-        self._tables['layers'].write(stack, held=True)
-        self._tables['figure_layers'].write(ranges, held=True)
-        self._tables['masks'].write(np.ascontiguousarray(masks, dtype=np.uint32), held=True)
+        rows = 0 if masks is None else len(masks)
+        made = _Blend(_padded(np.asarray(tracks, dtype=np.float32).reshape(-1, 4), 4, np.float32), len(tracks),
+                      _padded(np.asarray(layers, dtype=np.float32).reshape(-1, 4), 4, np.float32), len(layers),
+                      _padded(np.asarray(spans, dtype=np.int32).reshape(-1, 2), 4, np.int32),
+                      _padded(np.zeros((0, words), np.uint32) if not rows else np.asarray(masks, dtype=np.uint32), words, np.uint32), rows)
+        if self.device in _OPEN:
+            self._pending = made
+            return True
+        self._blended = self._write_blend(made, count)
+        return True
+
+    def _write_blend(self, made: _Blend, count: int) -> tuple[str, int, tuple[int, ...], int]:
+        """Write the blend tables ``made`` for ``count`` figures; the blend's dispatch, which the passes of the run after it lead with."""
+        joints = self.joints_per_figure
+        words = self.mask_words()
+        self._tables['tracks'].write(made.played)
+        self._tables['layers'].write(made.stack, held=True)
+        self._tables['figure_layers'].write(made.ranges, held=True)
+        self._tables['masks'].write(np.ascontiguousarray(made.masks, dtype=np.uint32), held=True)
         self._tables['pose'].reserve(count * joints * 3 * 16)
         # The blend is run with the dispatches of the :meth:`run` that follows it, in one frame, so that the group is one submission.
-        self._blended = ('blend', BLEND_RECORD, (joints, count, words, 0, 0), (count * joints + GROUP - 1) // GROUP)
-        return True
+        return ('blend', BLEND_RECORD, (joints, count, words, 0, 0), (count * joints + GROUP - 1) // GROUP)
 
     def run(self, pose: Optional[tuple[np.ndarray, np.ndarray, np.ndarray]],
             targets: Sequence[tuple[int, int, int, int]], palette_buffer: Any, count: int = 0) -> bool:
+        pending, self._pending = self._pending, None
         blended, self._blended = self._blended, None
         if not self.ok or not len(targets):
             return False
@@ -262,6 +448,23 @@ class WebGPUSkeleton(SkeletonCompute):
         table, mesh_slots, widest = self._pack_targets(targets)
         if not (self._fits(count * joints) and self._fits(len(targets) * widest)):
             return False
+        batch = _OPEN.get(self.device)
+        if pending is not None and pose is None and batch is not None:
+            batch.put.append(_Put(self, pending, table, mesh_slots, widest, count, palette_buffer))
+            return True
+        if pending is not None:
+            blended = self._write_blend(pending, count)
+        return self._run_tables(blended, pose, table, mesh_slots, widest, count, palette_buffer)
+
+    def _run_alone(self, put: _Put, batch: _Batch) -> None:
+        """Run the blend and palettes ``put`` off by this skeleton, by itself, into ``batch``'s frame."""
+        blended = self._write_blend(put.blend, put.figures)
+        self._run_tables(blended, None, put.targets, put.mesh_slots, put.widest, put.figures, put.palette, frame=batch.frame_for(self))
+
+    def _run_tables(self, blended: Optional[tuple[str, int, tuple[int, ...], int]], pose: Optional[tuple[np.ndarray, np.ndarray, np.ndarray]],
+                    table: np.ndarray, mesh_slots: np.ndarray, widest: int, count: int, palette_buffer: Any, frame: Any = None) -> bool:
+        """Write the pose (where there is one) and the targets, and dispatch the blend before them (where there is one and no pose), the worlds and the palettes."""
+        joints = self.joints_per_figure
         if pose is not None:
             self._tables['pose'].write(gpuskeleton.pack_pose(pose))
         self._tables['world'].reserve(count * joints * 64)
@@ -269,8 +472,8 @@ class WebGPUSkeleton(SkeletonCompute):
         self._tables['mesh_slots'].write(mesh_slots, held=True)
         self._dispatch(*([blended] if blended is not None and pose is None else []),
                        ('world', WORLD_RECORD, (joints, count, 0, 0, 0), (count * joints + GROUP - 1) // GROUP),
-                       ('palette', PALETTE_RECORD, (joints, 0, 0, len(targets), widest),
-                        (len(targets) * widest + GROUP - 1) // GROUP), palette=palette_buffer)
+                       ('palette', PALETTE_RECORD, (joints, 0, 0, len(table), widest),
+                        (len(table) * widest + GROUP - 1) // GROUP), palette=palette_buffer, frame=frame)
         return True
 
     @staticmethod
@@ -278,8 +481,8 @@ class WebGPUSkeleton(SkeletonCompute):
         """Whether ``threads`` is within one dimension of a dispatch."""
         return (threads + GROUP - 1) // GROUP <= MAX_GROUPS
 
-    def _dispatch(self, *passes: tuple[str, int, tuple[int, ...], int], palette: Any = None) -> None:
-        """Run ``passes``, each ``(pipeline, record, values, groups)``, in one compute pass of a frame of their own."""
+    def _dispatch(self, *passes: tuple[str, int, tuple[int, ...], int], palette: Any = None, frame: Any = None) -> None:
+        """Run ``passes``, each ``(pipeline, record, values, groups)``, in one compute pass of a frame of their own, or of ``frame``."""
         assert self._records is not None
         # The records of the passes are in a row of the buffer, written together.
         first = min(record for _name, record, _values, _groups in passes)
@@ -289,13 +492,15 @@ class WebGPUSkeleton(SkeletonCompute):
             blocks[record - first, :len(values)] = values
         self._records.write(blocks, first * self._stride)
         batch = _OPEN.get(self.device)
-        frame = self.device.begin_frame() if batch is None else batch.frame_for(self)
+        alone = frame is None and batch is None
+        if frame is None:
+            frame = self.device.begin_frame() if batch is None else batch.frame_for(self)
         with frame.compute_pass() as encoder:
             for name, record, _values, groups in passes:
                 encoder.set_pipeline(self._pipelines[name])
                 encoder.set_bind_group(0, self._group(name, palette), [record * self._stride])
                 encoder.dispatch(groups)
-        if batch is None:
+        if alone:
             self.device.submit(frame, counted=False)
 
     def _group(self, name: str, palette: Any) -> BindGroup:

@@ -88,7 +88,9 @@ def draw_crowd(count: int = 6, frames: int = 8, size: int = 64, software: bool =
              *(Transform(translation=(index * 1.2 - 0.6 * (count - 1), 0.0, 0.0), children=[model.group]) for index, model in enumerate(models)),
              DirectionalLight(direction=(-0.3, -0.4, -1.0), intensity=2.0)]
     step = 1.0 / 60.0 if advance else 0.0
-    with scene_context(scene, size=(size, size), api='vulkan', software=software, ibl='off', temporalAA='taa') as context:
+    # The static store holds figures by default and draws them as one run; the instanced groups this example counts are the crowds' own path.
+    with scene_context(scene, size=(size, size), api='vulkan', software=software, ibl='off', temporalAA='taa',
+                       environment={'OPENGLCONTEXT_STORED_FIGURES': '0'}) as context:
         log = PassLog.attach(context.windowsystem.device)
         compute: list[str] = []
         for _ in range(frames):

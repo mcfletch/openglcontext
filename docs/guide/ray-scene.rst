@@ -250,14 +250,15 @@ that no triangle committed, so the light is visible. The reflection query is the
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/_rt_scene_hit.slang
    :language: hlsl
-   :start-at: bool trace_hit(RayDesc ray, uint mask, out Hit hit, out float3 position, out float distance) {
+   :start-at: bool trace_hit(RayDesc ray, uint mask, out Committed met) {
    :end-at: return true;
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/_rt_scene_hit.slang, trace_hit
 
 ``CommittedInstanceID`` is the ``data`` of the placement (the number of its hit record, :ref:`below <guide-ray-scene-hits>`). ``CommittedPrimitiveIndex`` and the
 barycentric coordinates say which triangle and where. ``build_hit`` reads the triangle's vertices from a buffer of the frame's own and interpolates them: the acceleration structure
-answers *where*, and the frame's buffers answer *what is there*.
+answers *where*, and the frame's buffers answer *what is there*. A caller builds the hit only where it shades it: a hit whose colour the frame before gives
+(``drawn_before``, below) needs its position alone, and its record and vertices are not read.
 
 A ray query needs ``VK_KHR_ray_query`` and the device flag ``Device.ray_queries``. The engine's traced passes check that flag, and reflections, water and global
 illumination also need a table of 1,024 textures (``webgpurayreflections.supported``). A device without them draws the frame with shadow maps and the screen-space passes, and the pass logs once why a requested reflection, occlusion or bounce light
@@ -681,7 +682,7 @@ luminance, attenuation and the cosine at the hit, with no shadow. ``light_term``
 light the hit whole: its shadow would cost one more ray for each hit, and the shape of a reflected light's shadow does not show.
 
 A reflection that meets a point the previous frame drew on screen reads that frame's colour instead (``drawn_before``): the hit position is projected into the previous frame and the colour is
-taken where the depths agree. The hit is then not shaded.
+taken where the depths agree. The hit is then not built or shaded.
 
 Source files: ``shaders/slang/_rt_scene_hit.slang``, ``_ray_alpha.slang`` (the hit record), ``passes/webgpurays.py`` (``hit_record``, ``hit_vertices``). Tests: ``tests/unit/test_webgpu_rays.py``,
 ``tests/unit/test_vulkan_ray_reflections.py``.

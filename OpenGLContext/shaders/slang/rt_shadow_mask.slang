@@ -1,5 +1,6 @@
 // The shadows of a view traced after its prepass and ahead of its colour passes (passes/webgpurayshadows.py): a ray from
-// each surface the prepass drew to each of the first four lights that cast and reach it, a channel a light in the order of their bits.
+// each surface the prepass drew to each light that has a ray of its own and reaches it, a channel a light in the order of their bits, the
+// first four in the first target and the next four in the second.
 // The prepass holds depth alone, so a surface's normal is its triangle's, from the depth about it, turned toward the eye.
 // The lit surface reads the mask where it would trace (_lit_rays.slang), so a surface traces once however often its
 // pixel is drawn over.
@@ -32,18 +33,25 @@ struct MaskView {
 [[vk::binding(2, 2)]] ConstantBuffer<Frame> frame;
 [[vk::binding(3, 2)]] StructuredBuffer<Light> light_list;
 
+struct Masks {
+    float4 first : SV_Target0;
+    float4 second : SV_Target1;
+};
+
 [shader("fragment")]
-float4 mask_fragment(Screen input) : SV_Target {
+Masks mask_fragment(Screen input) {
     int2 pixel = int2(int(input.clip.x), depth_size().y - 1 - int(input.clip.y));
     float depth = depth_at(pixel);
-    float4 lit = float4(1.0);
-    if (depth >= 1.0) return lit;
+    Masks masks;
+    masks.first = float4(1.0);
+    masks.second = float4(1.0);
+    if (depth >= 1.0) return masks;
     float3 p = view_position(mask_view.inverse_projection, (float2(pixel) + 0.5) * mask_view.sizes.xy, depth);
     float3 n = geometric_normal(mask_view.inverse_projection, mask_view.sizes.xy, pixel, p, -normalize(p));
     // The surface is found from the depth buffer, whose precision falls with distance, so the rays start further off it there.
     float lift = max(ray_shadows.reach.x, 0.001 * -p.z);
     uint channel = 0u;
-    for (uint index = 0u; index < 32u && channel < MASKED_LIGHTS; index++) {
+    for (uint index = 0u; index < 32u && channel < masked_lights(ray_shadows); index++) {
         if ((ray_shadows.casting.x & (1u << index)) == 0u) continue;
         Light light = light_list[frame.light_info.x + index];
         // A light whose attenuation at the surface is zero is not traced, since the lit surface weighs its shadow by that attenuation.  The
@@ -52,10 +60,12 @@ float4 mask_fragment(Screen input) : SV_Target {
         float3 toward;
         float3 nearer = light.position.xyz + (p - light.position.xyz) * 0.9;
         if (int(light.kind.x + 0.5) == 1 || light_attenuation(light, nearer, toward) > 0.0) {
-            lit[channel] = ray_to_light(light, frame.eye_to_world, p, n, lift, ray_shadows.reach.y, ray_shadows.casting.z != 0u,
+            float reaches = ray_to_light(light, frame.eye_to_world, p, n, lift, ray_shadows.reach.y, ray_shadows.casting.z != 0u,
                                   shadow_casts(ray_shadows.casting));
+            if (channel < MASK_CHANNELS) masks.first[channel] = reaches;
+            else masks.second[channel - MASK_CHANNELS] = reaches;
         }
         channel += 1u;
     }
-    return lit;
+    return masks;
 }

@@ -5,14 +5,17 @@
 
 // The side of a tile in pixels (webgpulights.TILE).  A view's tile lists start at its first word, `light_info.y`, with a counter that
 // light_bin.slang uses, then the first word of each tile's list, counted from that first word, and the length of the list, and the lights of each tile
-// follow in turn.
+// follow in turn.  The length's low 16 bits are the list's; its high 16, where they are not zero, the lights the tile's rectangle reaches before
+// those behind its farthest surface are left out (light_bin.slang).
 static const uint TILE_SIZE = 32u;
 static const uint NO_TILES = 0xFFFFFFFFu;
 
-// The lights a fragment is shaded by: all of its view's in order, or the list of the tile it is in.
+// The lights a fragment is shaded by: all of its view's in order, or the list of the tile it is in.  `listed` is what the choice of whether its
+// lights are selected is made by (_light_select.slang): the lights its tile's rectangle reaches, of which `count` can light what the tile shows.
 struct LightWalk {
     uint count;
     uint list;
+    uint listed;
 };
 
 LightWalk walk_lights(float2 pixel) {
@@ -25,8 +28,12 @@ LightWalk walk_lights(float2 pixel) {
         tile = min(tile, last);
         uint at = frame.light_info.y + 1u + 2u * (tile.y * frame.light_info.z + tile.x);
         walk.list = frame.light_info.y + tile_lists[at];
-        walk.count = tile_lists[at + 1u];
+        uint length = tile_lists[at + 1u];
+        walk.count = length & 0xFFFFu;
+        walk.listed = max(length >> 16u, walk.count);
+        return walk;
     }
+    walk.listed = walk.count;
     return walk;
 }
 

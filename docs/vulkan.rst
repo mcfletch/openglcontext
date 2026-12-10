@@ -106,14 +106,18 @@ hard-edged and have no resolution or distance limit. Everything else is drawn as
 without it.
 
 A frame of one view draws its opaque surfaces' depth first and traces the
-shadows of the first four casting lights once for each pixel, ahead of the
+shadows of the first four of those lights once for each pixel, ahead of the
 colour passes (``shaders/slang/rt_shadow_mask.slang``), so a pixel drawn over
-many times traces once. The pass reads the depth alone: a surface's normal is
+many times traces once; the colour pass traces the other four. With
+``rayTracedMaskLights`` 8 (``OPENGLCONTEXT_RAY_MASK_LIGHTS=8``) the pass traces
+all eight, into the four channels of each of two textures, and the colour pass
+traces none. The pass reads the depth alone: a surface's normal is
 its triangle's, from the depth about the pixel, turned toward the eye. The
 surfaces are then shaded in one pass that writes the frame's colour and the
 G-buffer together, at the depth the first pass left, so a pixel is shaded once.
-A surface that may discard is shaded in the depth pass too, without its lights,
-to discard where the colour pass does. Blended and transmissive surfaces,
+A surface that may discard (an alpha mask, an unfilled fill, a clip plane) is
+shaded in the depth pass too, without its lights, to discard where the colour
+pass does; any other surface's depth pass has no fragment stage. Blended and transmissive surfaces,
 further lights, mirror views, generated textures and frames of several views
 trace as each surface is shaded.
 
@@ -287,7 +291,8 @@ the lists itself on a device with none). The pass is a work group for each tile,
 (``tests/unit/test_vulkan_light_bin.py``). A pixel shades by the lights of its tile. A light reaches as far as its colour, intensity and
 attenuation leave 1/512 of a unit of radiance, or as far as its ``radius`` or range if that is nearer, so a tiled view differs from the loop
 over all the lights by less than half a level of an 8-bit channel. A directional light and a light that attenuation does not end are in every
-tile. A tile's list is as long as the number of lights that reach it, in the order of the light buffer. The lists of a view take at most 4 million
+tile. A tile's list is as long as the number of lights that reach it, in the order of the light buffer. A view that draws a depth prepass is
+binned after it, and a light whose reach is wholly behind the farthest surface of a tile is left out of that tile's list. The lists of a view take at most 4 million
 words (16 MB). A view whose lists would take more than nine tenths of that room (``webgpulights.listed_words`` counts them from the lights' reaches)
 is listed by the host, which leaves the weakest lights out of every tile, in place of by the pass: the work groups take their words in no fixed
 order, so the tiles that found no room would change from frame to frame.
@@ -418,7 +423,7 @@ Shadows of many lights
 ~~~~~~~~~~~~~~~~~~~~~~
 
 With ``rayTracedShadows`` on, the first 8 lights that cast, directional lights first and then in the scene's order, each trace a ray of
-their own, the first four from the shadow mask. Every other point or spot light that casts has a sampled shadow, which costs a
+their own, the first four (or eight, ``rayTracedMaskLights``) from the shadow mask. Every other point or spot light that casts has a sampled shadow, which costs a
 fixed number of rays a pixel however many lights reach it.
 
 A view that draws a prepass (one view, with shadows traced) traces the sampled shadows once for each 2 by 2 pixels after it, in a pass of their own
@@ -543,6 +548,12 @@ is what a ray finds.
   sampled with is the base's and the coat's by the share each reflects. A mirror coat over a rough base is traced as the mirror it is,
   so a ray that meets a surface and a ray that leaves the scene give the surface the same reflectance, and ``ssrMaxRoughness`` limits
   the lobe and not the base alone.
+
+``rayTracedReflectionShare`` 2 (``OPENGLCONTEXT_RAY_REFLECTION_SHARE=2``) traces half the pixels of the half-size target a frame, in a
+checkerboard that swaps each frame: the traced pixels of a row are drawn side by side into a target half as wide, so that every lane of a wave
+traces, and then put in their places, and a pixel the frame does not trace is filled by the filter from the pixels about it and the frames before.
+A traced pixel takes the ray it takes with the default of 1 (``tests/unit/test_vulkan_reflection_share.py``). The picture has more grain on
+rough surfaces, where the filter takes half the rays; ``plans/VULKAN-GPU-TIME.md`` measures the time and the picture.
 
 Limits of a hit that is shaded where the ray meets it:
 
@@ -881,7 +892,7 @@ timestamp queries.
      - 8.5
      - 0.54
 
-The inject pass runs one thread for each cell (901,120 at the default grid) and the apply pass one thread for each pixel of
+The inject pass runs one thread for each cell (901,120 at the default grid), the slices of a block of 8 by 8 columns in turn, and the apply pass one thread for each pixel of
 the rendered frame, so the grid's cells and the frame's size are what the cost follows.
 
 In a petrol station street at dusk with 436 lights, 16 of which scatter, at 3840 by 2160 from 1080p, the fog's passes take 0.70 ms with neither aerial perspective nor halo lights.
@@ -993,7 +1004,8 @@ The rays, those of the irradiance cache and the shadow rays of what they hit mee
 How it is drawn, each frame of one view:
 
 * Rays leave each pixel of a target half the frame's size over the cosine-weighted hemisphere of its normal. The pixels are
-  traced in a checkerboard that swaps each frame, and the filter fills in the others.
+  traced in a checkerboard that swaps each frame, and the filter fills in the others. The traced pixels of a row are drawn side by side
+  into a target half as wide and then put in their places, so that every lane of a wave of the trace sends rays.
 * A ray that meets a surface the screen showed a frame ago takes the colour it had then, which holds that surface's own
   bounce light: the light of further bounces gathers over the frames. Any other hit is shaded where the ray meets it, as a traced
   reflection's hit is (:ref:`vulkan-ray-reflections`) without its specular term: its emission, with the maps of its material, and each
@@ -1355,7 +1367,8 @@ reads it, in a copy.  ``OPENGLCONTEXT_MAP_TABLE=0`` binds each material's textur
 A held shape that moves is placed by writing its columns: setting a field of a transform above it (a route
 into ``translation``, a ``rotation`` set in code) names the transform, the frame asks the shapes under that
 transform for their paths' matrices and writes them with one NumPy assignment, and nothing else of the held
-shapes is visited.  The shapes' vertices, materials and signals stay as they were, the ray scene places the
+shapes is visited.  A shape's matrix is that of the path to the last transform of its path, the same array, so the shapes
+under one transform (a car's parts, a figure's meshes) are placed from one ask of that path (``webgpustore.Entry.place``).  The shapes' vertices, materials and signals stay as they were, the ray scene places the
 moved shapes' instances again, and the motion pass draws them with the model-view they had a frame ago, so
 temporal anti-aliasing follows them.  A shape that moved is drawn in runs of its own, apart from the runs of the
 shapes that stand still, so that what is made once for those (the ray scene's fixed placements, the shadow
@@ -1371,7 +1384,19 @@ made for a moving shape in a frame that moves it.  What a frame asks of every he
 moved lately, its column) is asked of the entries of a kept walk once while the walk is kept (``_Settled.token``, ``moving`` and ``slots`` in
 ``passes/webgpupass.py``).
 
-A shape posed by a skeleton is drawn from the crowds' columns however few shapes draw as it does (``WebGPUPass.crowd_minimum``): a figure whose mesh and
+A skinned figure is held by the static store on a device that makes multi-draws (``WebGPUPass.storable``, ``webgpustore.Entry.posed``).  Its mesh is
+on a page of skinned meshes, whose third vertex buffer holds each vertex's joints and weights (``webgpumeshpool.Page.skin``), and its record names the
+first joint of its range of the joint palette in the last float of its material half.  The figures of one page and one set of maps (the table's, where it
+holds their textures) are one run, drawn by one indirect multi-draw in each pass that draws them, the native loop binding the three vertex buffers
+(``RUN_BUFFERS`` in ``native/render_core/src/record.rs``).  A held figure is drawn in the runs of the shapes that move while it is held, so the motion pass draws its run with
+the palette of the frame before; it is not one of the shapes that moved lately, which come to rest after ``REST_FRAMES``.  Its bounding sphere is
+``webgpustore.POSED_REACH`` (2) times its mesh's, which holds a pose that reaches past the rest pose.  A frame asks a held figure nothing unless its pose is one the CPU holds and it changed, or the palette's ranges did
+(``WebGPUPass.pose_stored``); a pose a compute pass writes is in the palette already.  It casts into the shadow maps in its pose, from its record's
+first joint and the box of its pose, and it is in no ray scene.  A figure not yet posed, and one that arrives on a frame that holds no new shapes
+(``HOLD_EVERY``), is drawn alone until it is held.  ``OPENGLCONTEXT_STORED_FIGURES=0`` draws figures from the crowds' columns instead.
+
+Where the store does not hold them (a device without multi-draws, or a frame with picking, scoped lights or zones), a shape posed by a skeleton is
+drawn from the crowds' columns however few shapes draw as it does (``WebGPUPass.crowd_minimum``): a figure whose mesh and
 textures are its own is a group of one, whose records, pose and shadow caster are rows of columns and not a draw, a caster record and a motion draw made
 each frame.  Any other shape is a crowd from ``OPENGLCONTEXT_INSTANCE_MIN`` (4) shapes that draw alike.  The records of every group that needs them are
 worked out together (``webgpucrowd.blocks_of``): the model-views, normal matrices and windings of all the groups' figures are one stack.
@@ -1446,8 +1471,9 @@ Three things set the registers and the instructions of the stage.
   ``_lit_frame.slang``, set by ``webgpumaterial.omissions``). A scene whose materials differ in these has a pipeline for each combination it
   uses, made when a draw of the combination is first drawn. The shader of a plain metallic-roughness material is 6.7 thousand instructions in 108
   registers; with every part it is 19 thousand in 244.
-* The rays of the lights past the shadow mask's four channels. The pixel traces them first, before the arithmetic of its material, so that the ray
-  query's registers are not held beside the material's, and only for the lights whose attenuation at the pixel is not zero.
+* The rays of the lights past those the shadow mask holds (four by default). The pixel traces them first, before the arithmetic of its material,
+  so that the ray query's registers are not held beside the material's. With ``rayTracedMaskLights`` 8 the mask holds all eight and the pass holds
+  no ray query.
 * The lights. Each light that reaches a pixel costs the pass 0.5 to 1 ms at 1920 by 1080, whatever its kind: the lights with rays of their own and
   the strongest and the chosen lights of :ref:`vulkan-light-selection`. A light's cost is its evaluation of the material, so the lights that
   reach a pixel are what an application can change.

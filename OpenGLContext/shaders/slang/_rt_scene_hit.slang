@@ -346,20 +346,38 @@ Hit build_hit(uint instance, uint primitive, float2 weights, float3x4 placed, fl
     return hit;
 }
 
-// The nearest surface of the placements `mask` selects that `ray` meets, with what the shading of it reads.  `position` is where
-// the ray meets it in the world and `distance` how far along the ray.
-bool trace_hit(RayDesc ray, uint mask, out Hit hit, out float3 position, out float distance) {
-    hit = (Hit)0;
-    position = float3(0.0);
-    distance = 0.0;
+// What a ray query committed to: the placement, the triangle and the barycentric coordinates of the hit with the matrices of the placement,
+// how far along the ray it is and where in the world.  A hit whose colour the frame before gives (drawn_before) needs no more; build_hit
+// reads the rest for a hit that is shaded.
+struct Committed {
+    uint instance;
+    uint primitive;
+    float2 weights;
+    float3x4 placed;
+    float3x4 unplaced;
+    float distance;
+    float3 position;
+};
+
+// The hit `met` of a ray along `direction`, as build_hit makes it.
+Hit build_hit(Committed met, float3 direction) {
+    return build_hit(met.instance, met.primitive, met.weights, met.placed, met.unplaced, direction);
+}
+
+// The nearest surface of the placements `mask` selects that `ray` meets, as `met`.
+bool trace_hit(RayDesc ray, uint mask, out Committed met) {
+    met = (Committed)0;
     RayQuery<ALPHA_RAY_FLAGS> query;
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, mask, ray);
     proceed_masked(query, ALPHA_BUDGET_SECONDARY);
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return false;
-    distance = query.CommittedRayT();
-    position = ray.Origin + ray.Direction * distance;
-    hit = build_hit(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
-                    query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), ray.Direction);
+    met.instance = query.CommittedInstanceID();
+    met.primitive = query.CommittedPrimitiveIndex();
+    met.weights = query.CommittedTriangleBarycentrics();
+    met.placed = query.CommittedObjectToWorld3x4();
+    met.unplaced = query.CommittedWorldToObject3x4();
+    met.distance = query.CommittedRayT();
+    met.position = ray.Origin + ray.Direction * met.distance;
     return true;
 }
 

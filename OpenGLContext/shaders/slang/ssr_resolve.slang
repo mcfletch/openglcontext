@@ -55,6 +55,8 @@ float4 resolve_fragment(Screen input) : SV_Target {
             int2 at = clamp(pixel + int2(dx, dy), int2(0), limit);
             if (guide.Load(int3(at.x, limit.y - at.y, 0)).w <= 0.0) continue;
             float4 ray = traced.Load(int3(at.x, limit.y - at.y, 0));
+            // A pixel the frame did not trace (rt_reflect.slang's checkerboard) holds -1 in alpha and is filled from the others.
+            if (ray.a < 0.0) continue;
             mean_luminance += dot(ray.rgb, float3(0.2126, 0.7152, 0.0722));
             valid += 1.0;
         }
@@ -71,13 +73,14 @@ float4 resolve_fragment(Screen input) : SV_Target {
             int2 at = clamp(pixel + int2(dx, dy), int2(0), limit);
             float4 other = guide.Load(int3(at.x, limit.y - at.y, 0));
             if (other.w <= 0.0) continue;
+            float4 ray = traced.Load(int3(at.x, limit.y - at.y, 0));
+            if (ray.a < 0.0) continue;
             float spatial = exp(-float(dx * dx + dy * dy) / (2.0 * sigma * sigma));
             float dz = abs(other.w - z);
             float depth_weight = exp(-dz / (0.03 * z + 0.02));
             float normal_weight = pow(max(dot(n, other.xyz), 0.0), 8.0);
             float rough_weight = exp(-abs(surfaces.Load(int3(at.x, limit.y - at.y, 0)).x - roughness) * 8.0);
             float w = spatial * depth_weight * normal_weight * rough_weight + 1e-6;
-            float4 ray = traced.Load(int3(at.x, limit.y - at.y, 0));
             float brightness = dot(ray.rgb, float3(0.2126, 0.7152, 0.0722));
             float held = 2.0 * mean_luminance + 0.03;
             w = w / (1.0 + (brightness * brightness) / (held * held));

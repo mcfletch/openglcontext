@@ -12,14 +12,14 @@ Each finding carries a `- Resolution:` line whose first word is its status: `ope
 | status | findings |
 |---|---|
 | open | 50 |
-| in-progress | 5 |
+| in-progress | 6 |
 | fixed | 36 |
-| deferred | 11 |
+| deferred | 10 |
 | not-reproduced | 1 |
 | declined | 1 |
 | total | 104 |
 
-Not yet fixed or settled: V-22, V-32, V-37, V-38, V-40, V-41, V-42, V-43, V-44, V-45, V-46, V-47, V-48, V-49, V-51, V-52, V-54, V-56, V-58, V-59, V-60, V-61, V-62, V-63, V-65, V-66, V-68, V-71, V-73, V-75, V-77, V-78, V-79, V-80, V-81, V-82, V-83, V-84, V-85, V-86, V-87, V-88, V-89, V-90, V-91, V-93, V-94, V-95, V-97, V-98, V-99, V-100, V-101, V-102, V-104.
+Not yet fixed or settled: V-22, V-32, V-37, V-38, V-40, V-41, V-42, V-43, V-44, V-45, V-46, V-47, V-48, V-49, V-51, V-52, V-54, V-56, V-58, V-59, V-60, V-61, V-62, V-63, V-65, V-66, V-68, V-69, V-71, V-73, V-75, V-77, V-78, V-79, V-80, V-81, V-82, V-83, V-84, V-85, V-86, V-87, V-88, V-89, V-90, V-91, V-93, V-94, V-95, V-97, V-98, V-99, V-100, V-101, V-102, V-104.
 <!-- status-board:end -->
 
 ## Method
@@ -554,7 +554,7 @@ V-68. Occlusion rays to the closest hit. Efficiency.
 - Effort: half a day.
 
 V-69. Cut-out depth prepass runs the whole shade. Efficiency, unverified.
-- Resolution: deferred, not measured
+- Resolution: in-progress vk-gpu4: a draw that cannot discard (no alpha mask, unfilled fill or clip plane) takes the vertex stage alone into the prepass and the shift alone into the motion pass (8ba8df1f); a masked draw still runs `shade()`, and the entry with the alpha test alone is not made
 - Evidence: `pbr_lit.slang` `fragment_depth_cutout` calls the full `shade()` (16 extension texture reads, the light loop, ray-query setup) to discard. Whether the compiler removes the dead work is unverified (no slangc here).
 - Fix: an entry point running only the alpha test.
 - Effort: 2 hours, plus a SPIR-V size comparison.
