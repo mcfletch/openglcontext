@@ -6,11 +6,11 @@ opaque shapes do, and a text's size on screen is read from the same records: one
 import numpy as np
 import pytest
 
-from OpenGLContext.capture import read_back_buffer
 from OpenGLContext.passes import drawrecords, shaderpass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.text import pillowtext
+from OpenGLContext.testing.scenes import drawn_image
 from tests.unit.frame_costs import counting as _counting
 
 
@@ -42,8 +42,7 @@ class _Walk:
     def frame(self):
         self.x += 0.05
         self.platform.position = (self.x, 0, 4)
-        self.context.OnDraw(force=1)
-        return read_back_buffer(context=self.context)[0]
+        return drawn_image(self.context)
 
 
 @pytest.fixture
@@ -70,8 +69,7 @@ def test_the_blended_shapes_read_their_normal_matrices_from_the_records(walk, mo
 def test_the_picture_is_the_one_each_draw_solved_alone_makes(walk, monkeypatch):
     def at(x):
         walk.platform.position = (x, 0.2, 4)
-        walk.context.OnDraw(force=1)
-        return read_back_buffer(context=walk.context)[0]
+        return drawn_image(walk.context)
     places = (0.0, 0.4, -0.7)
     kept = [at(x) for x in places]
     with monkeypatch.context() as patched:
