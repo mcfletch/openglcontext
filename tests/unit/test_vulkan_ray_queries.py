@@ -1,4 +1,6 @@
 """Ray scenes of the device interface on Vulkan: traced from a raster shader by ray query, with the validation layer watching."""
+import weakref
+
 import numpy as np
 import pytest
 
@@ -251,3 +253,39 @@ def test_the_largest_index_and_mask_are_kept_apart():
     assert int(records['index_mask'][0]) == 0xFFFFFFFF
     assert int(instance_records([(0x1000, np.eye(4), 0, 1)])['index_mask'][0]) == 1 << 24
 
+
+
+class _Clock:
+    """A clock that moves only where the test moves it."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def perf_counter(self):
+        return self.now
+
+
+class _LookupsTakeTime(weakref.WeakKeyDictionary):
+    """The structures a scene holds, a lookup of which costs ``cost`` seconds on ``clock``: the Python work of placing a geometry that has its structure."""
+
+    def __init__(self, clock, cost, held):
+        super().__init__(held)
+        self.clock, self.cost = clock, cost
+
+    def get(self, key, default=None):
+        self.clock.now += self.cost
+        return super().get(key, default)
+
+
+def test_the_time_to_build_structures_is_counted_from_the_first_one_built(device, monkeypatch):
+    """The time that placing geometry already built takes does not use up the time allowed for building the rest."""
+    clock = _Clock()
+    monkeypatch.setattr(acceleration, 'time', clock)
+    scene = device.create_ray_scene()
+    scene.build_seconds = 0.003
+    shapes = [RayGeometry(SQUARE.positions.copy(), SQUARE.indices.copy()) for _ in range(13)]
+    scene.set([RayPlacement(shape, moved(0.0, 0.0)) for shape in shapes[:10]])
+    assert scene.pending == 0
+    scene._below = _LookupsTakeTime(clock, 0.001, scene._below)
+    scene.set([RayPlacement(shape, moved(0.0, 0.0)) for shape in shapes])
+    assert scene.pending == 0, 'the ten placements already built are 10 ms of work before the first structure is built, and 3 ms of building follow it'
