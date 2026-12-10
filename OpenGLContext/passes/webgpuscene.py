@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import functools
 import itertools
+import operator
 import weakref
 from collections.abc import Callable, Iterable, Iterator, Sequence, Sized
 from dataclasses import dataclass, field, fields
@@ -28,6 +29,7 @@ from OpenGLContext.scenegraph import texturemapping
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGLContext.scenegraph.layering import Placed
 from OpenGLContext.scenegraph.textureprojector import is_projector
+from vrml import field as vrmlfield
 from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3dnodes
 
@@ -724,6 +726,8 @@ class LampTable:
         #: The lamps of the last frame with the rows, places and slots made of them, the changes' count then, and the frames it has answered.
         self._placed: Optional[tuple[list[tuple[Any, Any]], np.ndarray, np.ndarray, dict[int, int], int]] = None
         self._age = 0
+        #: The ``(lamp's index, row)`` of the lamps of that frame under each node of their paths, made when a node of the scene first moves.
+        self._below: Optional[dict[Any, list[tuple[int, int]]]] = None
 
     def _template(self, node: Any) -> Optional[np.ndarray]:
         """The row of ``node`` with its position, direction and radius in its own coordinates, None for a light that is off."""
@@ -750,16 +754,22 @@ class LampTable:
         moved = changes.take_moved()
         if changes.generation != held[4] or self._age >= self.REASK or len(held[0]) != len(lamps):
             return False
-        if not all(a[0] is b[0] and a[1] is b[1] for a, b in zip(held[0], lamps, strict=True)):
+        # A kept walk gives its frames the same pair objects, which are compared without being opened.
+        if not (all(map(operator.is_, held[0], lamps)) or all(a[0] is b[0] and a[1] is b[1] for a, b in zip(held[0], lamps, strict=True))):
             return False
         if moved:
-            under = set(moved)
-            worlds = held[2].copy()
-            for index, row in held[3].items():
-                path = lamps[index][1]
-                if any(node in under for node in path):
-                    worlds[row] = path.transformMatrix()
-            self._placed = (held[0], held[1], worlds, held[3], held[4])
+            below = self._below
+            if below is None:
+                below = self._below = {}
+                for index, row in held[3].items():
+                    for node in lamps[index][1]:
+                        below.setdefault(node, []).append((index, row))
+            stale = {each for node in moved for each in below.get(node, ())}
+            if stale:
+                worlds = held[2].copy()
+                for index, row in stale:
+                    worlds[row] = lamps[index][1].transformMatrix()
+                self._placed = (held[0], held[1], worlds, held[3], held[4])
         self._age += 1
         return True
 
@@ -793,7 +803,7 @@ class LampTable:
             base, worlds, slots = self._make(lamps)
             if changes is not None:
                 self._placed = (list(lamps), base, worlds, slots, changes.generation)
-                self._age = 0
+                self._age, self._below = 0, None
         rows = base.copy()
         if len(rows):
             view = np.asarray(model_view, dtype=np.float64)
@@ -1222,6 +1232,25 @@ _CHOOSERS: dict[type, bool] = {}
 #: The lists of :class:`Walked` whose entries are ``(node, path)`` and not the path alone.
 _WITH_NODE = frozenset({'backgrounds', 'fogs', 'image_lights', 'layers'})
 
+_WALKED_LISTS = tuple(each.name for each in fields(Walked))
+
+#: The field a class of node declares by a name, or None; made once for each class and name.
+_FIELDS: dict[tuple[type, str], Any] = {}
+
+
+def _field_of(cls: type, name: str) -> Any:
+    """The scenegraph field ``cls`` declares as ``name``, whose being set sends a message; None where the attribute is anything else (a property)."""
+    key = (cls, name)
+    if key not in _FIELDS:
+        found = getattr(cls, name, None)
+        _FIELDS[key] = found if isinstance(found, vrmlfield.Field) else None
+    return _FIELDS[key]
+
+
+def _copy(walked: Walked) -> Walked:
+    """A :class:`Walked` with lists of its own, holding what those of ``walked`` hold."""
+    return Walked(**{name: list(getattr(walked, name)) for name in _WALKED_LISTS})
+
 
 def _chooses_children(cls: type) -> bool:
     """Whether a node of ``cls`` has rendered children that its children field does not determine.
@@ -1268,8 +1297,13 @@ class _Structure:
     dynamic: list[tuple[Any, tuple]]
     #: The nodes that are bound to the context that draws them (a TimeSensor, a KeySensor), in walk order.
     bindable: list[Any] = field(default_factory=list)
-    #: What :func:`_resolve` made of the candidates and what it read of them to make it: which have a geometry, which lights are on, and the lists.
-    resolved: Optional[tuple[list[bool], list[Any], Walked]] = None
+    #: The fields of the candidates whose being set changes what the nodes say: the ``geometry`` of a shape and the ``on`` of a light.
+    watched: set[Any] = field(default_factory=set)
+    #: ``(node, name)`` of each candidate whose ``name`` is not such a field, which every frame asks.
+    polled: list[tuple[Any, str]] = field(default_factory=list)
+    #: What :func:`_resolve` made of the candidates and what it read of them to make it: which have a geometry, which lights are on, the lists,
+    #: and the count of sets with the polled answers it was read at.
+    resolved: Optional[tuple[list[bool], list[Any], Walked, Any]] = None
 
     @functools.cached_property
     def nodes(self) -> list[Any]:
@@ -1285,9 +1319,28 @@ class _Structure:
         """Whether every node that chooses its children still chooses the ones it had."""
         for node, held in self.dynamic:
             now = node.renderedChildren()
-            if len(now) != len(held) or any(a is not b for a, b in zip(now, held, strict=True)):
+            if len(now) != len(held) or not all(map(operator.is_, now, held)):
                 return False
         return True
+
+    def read(self, nodes: Sequence[Any], classes: Iterable[type], name: str) -> None:
+        """Note that a frame reads ``name`` of the candidates ``nodes``, whose classes are among ``classes``: by the message a class's field sends, or
+        by asking each node of a class that has no such field.  Looked up once a class, since a walk is made again as often as a world streams."""
+        asked: set[type] = set()
+        for cls in classes:
+            found = _field_of(cls, name)
+            if found is None:
+                asked.add(cls)
+            else:
+                self.watched.add(found)
+        if asked:
+            self.polled.extend((node, name) for node in nodes if type(node) in asked)
+
+    def said_by_nodes(self) -> tuple[list[bool], list[Any]]:
+        """Which candidates have a geometry and which of the lights are on, asked of every one."""
+        shown = list(map(bool, map(getattr, self.nodes, itertools.repeat('geometry'), itertools.repeat(None))))
+        lit = list(map(getattr, self.lights, itertools.repeat('on'), itertools.repeat(False)))
+        return shown, lit
 
 
 def _walk_part(node: Any, root: Any, paths: dict, fresh: dict) -> _Structure:
@@ -1297,6 +1350,8 @@ def _walk_part(node: Any, root: Any, paths: dict, fresh: dict) -> _Structure:
     dynamic: list[tuple[Any, tuple]] = []
     bindable: list[Any] = []
     kinds = _KINDS
+    shapes: list[Any] = []
+    lights: list[Any] = []
     for found, path in _children([node], root, paths, fresh, dynamic):
         if isinstance(found, Placed):
             fixed.placed.append(path)
@@ -1306,13 +1361,21 @@ def _walk_part(node: Any, root: Any, paths: dict, fresh: dict) -> _Structure:
         name = kinds[cls]
         if hasattr(found, 'bind'):
             bindable.append(found)
+        # A candidate with no geometry attribute is a light, which has no ``geometry`` to be told of.
         if hasattr(found, 'geometry'):
+            shapes.append(found)
             candidates.append((found, path, name))
+            if name == 'lights':
+                lights.append(found)
         elif name == 'lights':
+            lights.append(found)
             candidates.append((found, path, name))
         elif name is not None:
             getattr(fixed, name).append((found, path) if name in _WITH_NODE else path)
-    return _Structure(fixed, candidates, dynamic, bindable)
+    made = _Structure(fixed, candidates, dynamic, bindable)
+    made.read(shapes, set(map(type, shapes)), 'geometry')
+    made.read(lights, set(map(type, lights)), 'on')
+    return made
 
 
 def _merge(parts: Sequence[_Structure]) -> _Structure:
@@ -1321,7 +1384,8 @@ def _merge(parts: Sequence[_Structure]) -> _Structure:
     for each in fields(Walked):
         getattr(fixed, each.name).extend(item for part in parts for item in getattr(part.fixed, each.name))
     return _Structure(fixed, [item for part in parts for item in part.candidates], [item for part in parts for item in part.dynamic],
-                      [item for part in parts for item in part.bindable])
+                      [item for part in parts for item in part.bindable], set().union(*(part.watched for part in parts)),
+                      [item for part in parts for item in part.polled])
 
 
 def _structure_parts(nodes: Iterable[Any], paths: dict) -> list[_Structure]:
@@ -1343,22 +1407,27 @@ def _structure(nodes: Iterable[Any], paths: dict) -> _Structure:
     return _merge(_structure_parts(nodes, paths))
 
 
-def _resolve(structure: _Structure) -> Walked:
+def _resolve(structure: _Structure, sets: Optional[int] = None) -> Walked:
     """The :class:`Walked` of a frame: the structure's lists, and the shapes and lights as the nodes say they are now.
 
-    What the nodes say is which have a geometry and which lights are on, which a frame reads of every candidate in two passes of C calls: the lists made of
-    them are those of the frame before while both are what they were.
+    What the nodes say is which have a geometry and which lights are on.  ``sets`` is the count of the sets of the fields that say it
+    (:attr:`StructureWatch.sets`): while it and the answers of the candidates that have no such field are what the last frame read, the
+    lists are the last frame's and no other node is asked.  Without it every candidate is asked.  The lists are made again where an
+    answer is another.
     """
-    candidates = structure.candidates
-    shown = list(map(bool, map(getattr, structure.nodes, itertools.repeat('geometry'), itertools.repeat(None))))
-    lit = list(map(getattr, structure.lights, itertools.repeat('on'), itertools.repeat(False)))
+    at = None
+    if sets is not None:
+        at = (sets, [bool(getattr(node, name, None)) for node, name in structure.polled])
     held = structure.resolved
+    if held is not None and at is not None and held[3] == at:
+        return _copy(held[2])
+    shown, lit = structure.said_by_nodes()
     if held is not None and held[0] == shown and held[1] == lit:
-        template = held[2]
-        return Walked(**{each.name: list(getattr(template, each.name)) for each in fields(Walked)})
+        structure.resolved = (shown, lit, held[2], at)
+        return _copy(held[2])
     fixed = structure.fixed
-    found = Walked(**{each.name: list(getattr(fixed, each.name)) for each in fields(Walked)})
-    for (node, path, name), has_geometry in zip(candidates, shown, strict=True):
+    found = _copy(fixed)
+    for (node, path, name), has_geometry in zip(structure.candidates, shown, strict=True):
         if has_geometry:    # an empty field is NULL, which is false
             found.shapes.append((node, path))
             continue
@@ -1374,7 +1443,7 @@ def _resolve(structure: _Structure) -> Walked:
                 found.projectors.append((node, path))
         elif getattr(node, 'on', False):
             found.lights.append((node, path))
-    structure.resolved = (shown, lit, Walked(**{each.name: list(getattr(found, each.name)) for each in fields(Walked)}))
+    structure.resolved = (shown, lit, _copy(found), at)
     return found
 
 
@@ -1396,7 +1465,7 @@ class StructureWatch:
     """A count of the changes to the scene's structure: children added or removed, children replaced, a node shown or hidden.
 
     These are the messages the GL pass's observer of the scenegraph acts on, but for a Switch or LOD choosing, which :class:`SceneWalk` finds by asking
-    each node that chooses.  Receivers are held weakly, so the
+    each node that chooses.  :attr:`sets` counts apart the sets of the fields :meth:`follow` was given.  Receivers are held weakly, so the
     watch disconnects as it is collected.
     """
 
@@ -1407,12 +1476,30 @@ class StructureWatch:
         from OpenGLContext.scenegraph import switch  # noqa: PLC0415 kept with its use
 
         self.generation = 0
+        #: How many times a followed field was set or deleted, on any node.
+        self.sets = 0
+        self._followed: set[Any] = set()
         for signal in (olist.OList.NEW_CHILD_EVT, olist.OList.DEL_CHILD_EVT, switch.CHILDREN_CHANGE_SIGNAL, VISIBLE_SIGNAL):
             dispatcher.connect(self.changed, signal=signal)
 
     def changed(self, **_named: Any) -> None:
         """Count a change to the structure."""
         self.generation += 1
+
+    def follow(self, watched: Iterable[Any]) -> None:
+        """Count from now on in :attr:`sets` each set and deletion of the ``watched`` fields."""
+        from pydispatch import dispatcher  # noqa: PLC0415 kept with its use
+
+        for each in watched:
+            if each not in self._followed:
+                self._followed.add(each)
+                dispatcher.connect(self.was_set, signal=('set', each))
+                dispatcher.connect(self.was_set, signal=('del', each))
+                self.sets += 1
+
+    def was_set(self, **_named: Any) -> None:
+        """Count a set of a followed field."""
+        self.sets += 1
 
 
 class SceneWalk:
@@ -1421,8 +1508,8 @@ class SceneWalk:
     A walk visits every node of the scene, a joint hierarchy's included.  A scene whose nodes are not being added, removed or shown or hidden has the
     same paths from frame to frame, so the walk is kept while the structure's changes (:class:`StructureWatch`) have not moved and the scene's own
     nodes are the ones it was made from.  A node that chooses its children by more than its children field (a Switch, a LOD) is asked each frame, and
-    the walk of the top-level node that holds one that chose another child is made again, and no other.  The shapes and lights are read from the kept
-    paths each frame: a shape with a geometry and a light that is on.
+    the walk of the top-level node that holds one that chose another child is made again, and no other.  Which of the kept paths are shapes with a
+    geometry and lights that are on is read again after a ``geometry`` or ``on`` field was set (:meth:`StructureWatch.follow`).
     """
 
     def __init__(self) -> None:
@@ -1458,6 +1545,7 @@ class SceneWalk:
             self._parts = _structure_parts(held, self._paths)
             self._choosing = [number for number, part in enumerate(self._parts) if part.dynamic]
             structure = self._structure = _merge(self._parts)
+            self._watch.follow(structure.watched)
             self._nodes = held
         else:
             stale = [number for number in self._choosing if not self._parts[number].current()]
@@ -1469,7 +1557,8 @@ class SceneWalk:
                 self._paths.update(fresh)
                 self._choosing = [number for number, part in enumerate(self._parts) if part.dynamic]
                 structure = self._structure = _merge(self._parts)
-        return _resolve(structure)
+                self._watch.follow(structure.watched)
+        return _resolve(structure, self._watch.sets)
 
 
 def texture_texels(node: Any) -> Optional[np.ndarray]:

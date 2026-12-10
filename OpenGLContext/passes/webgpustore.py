@@ -163,6 +163,8 @@ class StaticStore:
         #: The lights of the glowing shapes, with the generation and threshold they were made for.
         self._emitters: Optional[tuple[tuple[int, float, Optional[tuple[int, Hashable]]], Optional[webgpuemitters.Emitters]]] = None
         self._moving_emitters: Optional[tuple[tuple[int, tuple[int, float, Optional[tuple[int, Hashable]]]], Optional[webgpuemitters.Emitters]]] = None
+        #: The entries among those :meth:`emitters` last looked at that had moved lately.
+        self._movers: Sequence[Entry] = ()
         self._grow(_START)
 
     def __len__(self) -> int:
@@ -385,10 +387,11 @@ class StaticStore:
         if self._emitters is None or self._emitters[0] != key:
             held = self._entries.values() if live is None else live
             self._emitters = (key, self._emitters_of([entry for entry in held if not entry.dynamic], threshold))
+            # An entry starts or stops being one that moved lately with a new generation, so which they are is found once for the key.
+            self._movers = self.dynamic_entries() if live is None else [entry for entry in live if entry.dynamic]
             self._moving_emitters = None
         if self._moving_emitters is None or self._moving_emitters[0] != (self.placed, key):
-            moving = self.dynamic_entries() if live is None else [entry for entry in live if entry.dynamic]
-            self._moving_emitters = ((self.placed, key), self._emitters_of(moving, threshold))
+            self._moving_emitters = ((self.placed, key), self._emitters_of(self._movers, threshold))
         return webgpuemitters.joined(self._emitters[1], self._moving_emitters[1])
 
     def _emitters_of(self, entries: Sequence[Entry], threshold: float) -> Optional[webgpuemitters.Emitters]:

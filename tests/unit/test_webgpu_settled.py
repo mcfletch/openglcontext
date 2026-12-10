@@ -1,7 +1,9 @@
 """A walk of the scene's shapes the pass kept, and what a walk that changed a few of them shares with it (no GL)."""
 import operator
 
-from OpenGLContext.passes.webgpupass import _Settled
+import pytest
+
+from OpenGLContext.passes.webgpupass import _Settled, same_pairs
 
 
 class Thing:
@@ -158,7 +160,7 @@ def test_two_questions_of_one_walk_are_kept_apart():
 def test_the_moving_entries_are_those_the_walk_holds_that_moved_lately():
     base, entries = held_walk()
     elsewhere = Held('elsewhere', 99, dynamic=True)
-    moving = base.moving([elsewhere, *[entry for entry in entries if entry.dynamic]])
+    moving = base.among('moving', 1, lambda: [elsewhere, *[entry for entry in entries if entry.dynamic]])
     assert moving == [entry for entry in entries if entry.dynamic], 'in the order the store gives them, without the one the walk does not hold'
 
 
@@ -167,3 +169,51 @@ def test_the_columns_of_the_entries_are_read_once_while_the_walk_is_kept():
     found = base.slots()
     assert list(found) == [entry.slot for entry in entries]
     assert base.slots() is found
+
+
+class Pair(tuple):
+    """A pair of a walk that counts how often it is opened."""
+
+    opened = 0
+
+    def __iter__(self):
+        Pair.opened += 1
+        return super().__iter__()
+
+
+def test_a_frame_with_the_pairs_of_the_walk_is_told_so_without_opening_them():
+    pairs = [Pair((object(), object())) for _ in range(20)]
+    flat = tuple(each for pair in pairs for each in tuple.__iter__(pair))
+    Pair.opened = 0
+    assert same_pairs(list(pairs), pairs, flat) is True
+    assert Pair.opened == 0
+
+
+def test_pairs_made_again_of_the_same_objects_are_the_walks():
+    pairs = [(object(), object()) for _ in range(5)]
+    flat = tuple(each for pair in pairs for each in pair)
+    assert same_pairs([(shape, path) for shape, path in pairs], pairs, flat) is True
+
+
+@pytest.mark.parametrize('place', [0, 1])
+def test_a_pair_with_another_shape_or_path_is_not_the_walks(place):
+    pairs = [(object(), object()) for _ in range(5)]
+    flat = tuple(each for pair in pairs for each in pair)
+    other = list(pairs[3])
+    other[place] = object()
+    assert same_pairs([*pairs[:3], tuple(other), pairs[4]], pairs, flat) is False
+
+
+def test_the_entries_of_a_kind_are_found_once_for_each_generation_of_the_store():
+    base = settled()
+    asked = []
+
+    def moved():
+        asked.append(True)
+        return [base.stored[4], Entry('elsewhere'), base.stored[1]]
+
+    first = base.among('moving', 7, moved)
+    assert first == [base.stored[4], base.stored[1]], 'those of the walk, in the order they were given'
+    assert base.among('moving', 7, moved) is first and len(asked) == 1
+    assert base.among('posed', 7, lambda: [base.stored[2]]) == [base.stored[2]], 'each kind is its own'
+    assert base.among('moving', 8, moved) == first and len(asked) == 2

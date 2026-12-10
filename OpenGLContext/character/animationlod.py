@@ -18,6 +18,7 @@ difference.  Three plain objects, with no GL and no scenegraph, decide it from a
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from typing import Any, Optional
 
@@ -29,6 +30,17 @@ __all__ = ['AnimationLOD', 'FROZEN', 'PoseSchedule', 'ViewCone']
 
 #: The rate of a figure that is not posed at all.
 FROZEN = -1.0
+
+
+def _triple(vector: Any) -> tuple[float, float, float]:
+    """The first three components of a vector, as floats."""
+    return float(vector[0]), float(vector[1]), float(vector[2])
+
+
+def _unit(x: float, y: float, z: float) -> tuple[float, float, float]:
+    """The direction of ``(x, y, z)`` at length one."""
+    length = math.sqrt(x * x + y * y + z * z)
+    return x / length, y / length, z / length
 
 
 class ViewCone:
@@ -49,28 +61,34 @@ class ViewCone:
     def from_camera(cls, eye: Any, forward: Any, up: Any, fov_y: float, aspect: float,
                     near: float = 0.1, far: float = 1000.0) -> ViewCone:
         """The view of a camera at ``eye`` looking along ``forward`` with ``up`` above it, ``fov_y`` radians from bottom to top of the picture."""
-        eye_ = np.asarray(eye, dtype='d')
-        f = np.asarray(forward, dtype='d')
-        f = f / np.linalg.norm(f)
-        right = np.cross(f, np.asarray(up, dtype='d'))
-        right = right / np.linalg.norm(right)
-        above = np.cross(right, f)
-        tan_y = np.tan(fov_y / 2.0)
+        # Plain float arithmetic: one camera's worth of three-vectors costs several times as much as NumPy calls.
+        ex, ey, ez = _triple(eye)
+        fx, fy, fz = _unit(*_triple(forward))
+        ux, uy, uz = _triple(up)
+        rx, ry, rz = _unit(fy * uz - fz * uy, fz * ux - fx * uz, fx * uy - fy * ux)
+        ax, ay, az = ry * fz - rz * fy, rz * fx - rx * fz, rx * fy - ry * fx
+        tan_y = math.tan(fov_y / 2.0)
         tan_x = tan_y * aspect
+        along = fx * ex + fy * ey + fz * ez
+        rows = [(fx, fy, fz, -(along + near)), (-fx, -fy, -fz, along + far)]
         # The side planes' inward normals are the axis tipped toward each side by the half angle: a point is inside the right edge
         # where tan_x * (v . f) - (v . right) is not negative, and so on round the picture.
-        rows = [(*f, -float(np.dot(f, eye_ + f * near))), (*-f, float(np.dot(f, eye_ + f * far)))]
-        for normal in (right + f * tan_x, -right + f * tan_x, above + f * tan_y, -above + f * tan_y):
-            unit = normal / np.linalg.norm(normal)
-            rows.append((*unit, -float(np.dot(unit, eye_))))
-        return cls(np.asarray(rows))
+        for sx, sy, sz, tan in ((rx, ry, rz, tan_x), (-rx, -ry, -rz, tan_x), (ax, ay, az, tan_y), (-ax, -ay, -az, tan_y)):
+            nx, ny, nz = _unit(sx + fx * tan, sy + fy * tan, sz + fz * tan)
+            rows.append((nx, ny, nz, -(nx * ex + ny * ey + nz * ez)))
+        view = cls.__new__(cls)
+        view.planes = np.array(rows)
+        return view
 
     @classmethod
     def from_platform(cls, platform: Any) -> ViewCone:
         """The view of a :class:`~OpenGLContext.move.viewplatform.ViewPlatform`: its position, its orientation and its frustum."""
         fov, aspect, near, far = platform.frustum
-        up = (platform.quaternion * [0.0, 1.0, 0.0, 0.0])[:3]
-        return cls.from_camera(np.asarray(platform.position, dtype='d')[:3], np.asarray(platform.forward(), dtype='d')[:3], up, float(fov), float(aspect), float(near), float(far))
+        # The camera's up and forward are the second axis of its rotation and the third reversed.
+        turned = platform.quaternion.matrix().tolist()
+        up = (turned[0][1], turned[1][1], turned[2][1])
+        forward = (-turned[0][2], -turned[1][2], -turned[2][2])
+        return cls.from_camera(platform.position, forward, up, float(fov), float(aspect), float(near), float(far))
 
     def reaches(self, centres: Any, radius: float) -> np.ndarray:
         """``(N,)`` whether each sphere of ``radius`` at ``centres`` (``(N, 3)``) is at least partly inside every plane."""

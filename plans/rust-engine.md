@@ -1014,3 +1014,81 @@ since its last build or its figure was posed in the frame (eddd102c).
 Gates at eddd102c: the Vulkan, WebGPU, character, LOD, showcase, crowd, shadow, ray and frame-cost subset 6317 passed, 86 skipped, 4 xfailed (the 13
 `serial` tests alone, passed); `test_gltf_conformance.py -k vulkan` 157 passed, 2 xfailed; `gltf_regression --api vulkan` 157 match, 2 waived; ruff, `oglc-check` and mypy clean on the files changed (mypy's `OpenGL.vk` attribute error in `acceleration.py` is the
 preflight environment's PyOpenGL, as on the base).
+
+## CPU of the showcase frame, eighth pass, 2026-12-10
+
+Branch `vk-cpu8`, from 656a6c60.  Radeon 8060S, 4K from 1080p, three ray options.
+
+### What changed
+
+- Scene walk (`webgpuscene.SceneWalk`): a node's geometry and light fields are read again only after one of the fields watched was set, or for
+  a node that answers one from something other than a field.  The kept walk's pairs and the mirrors' are compared by the pair objects
+  (`webgpupass.same_pairs`).
+- `view_runs` (Rust): each run's vector is allocated once at its size, records are copied as bytes, the sort is by an integer key of the
+  distance and the position.  1600 shapes in 40 runs, away from the frame: 0.19 to 0.077 ms.
+- `ViewCone.from_platform` and `from_camera` in float arithmetic: 0.046 to 0.006 ms a call.
+- Ray proxies: the shapes and paths under `RayProxy` nodes are found once (`rayproxy.ProxyShapes`), so each path's matrix stays cached, and
+  their placements are part of the ray scene's fixed block, made again when one is drawn with other materials or at another matrix.
+- The static store's moving shapes are listed once for a set of drawn shapes (`StaticStore.emitters`), and a kept walk lists its moving,
+  posed and ray-traced entries once for a generation of the store (`_Settled.among`).
+- `LampTable` finds the lamps under a moved node by the node, in place of reading every lamp's path.
+
+### Before and after, 4K from 1080p, three ray options
+
+656a6c60 against the head, each with its own build of the Rust core, `benchall.py` and `worldbench.py` (25 s settling, 30 s of the walk, 40 s in the
+town), two pairs a walk with the order alternated, load under 2 at the start of each run.  Times in ms a frame, the two runs of a side separated by
+a slash.
+
+| walk | frame mean | draw call CPU median | GPU median | p99 |
+|---|---|---|---|---|
+| hero, GI off | 22.8 / 23.1 to 23.1 / 22.8 | 17.6 / 17.8 to 15.9 / 15.8 | 21.3 / 21.6 to 21.9 / 21.5 | 29.0 / 29.0 to 28.0 / 27.4 |
+| hero, GI on | 26.8 / 27.1 to 26.8 / 26.6 | 18.8 / 19.3 to 16.8 / 16.8 | 25.6 / 25.6 to 25.4 / 25.4 | 31.8 / 33.4 to 30.9 / 30.9 |
+| garden | 25.8 / 25.7 to 25.5 / 25.5 | 15.4 / 15.4 to 14.6 / 14.7 | 25.2 / 25.1 to 24.8 / 24.8 | 33.3 / 34.2 to 32.1 / 33.2 |
+| underpass | 23.5 / 23.8 to 23.7 / 24.0 | 16.0 / 15.8 to 14.7 / 14.8 | 21.8 / 21.8 to 21.9 / 22.0 | 27.5 / 27.7 to 27.4 / 27.9 |
+| quay | 31.4 / 30.5 to 31.1 / 31.2 | 19.5 / 16.7 to 18.0 / 15.9 | 29.2 / 28.4 to 28.9 / 28.9 | 36.6 / 35.0 to 37.1 / 35.6 |
+| town | 14.8 / 14.8 / 14.8 / 14.9 / 14.9 to 14.7 / 14.7 / 14.8 / 14.8 / 14.7 | 10.9 / 10.9 / 11.0 / 11.0 / 10.9 to 10.7 / 10.5 / 10.7 / 10.6 / 10.5 | 9.7 to 9.7 | 36.8 / 37.3 / 37.1 / 37.1 / 37.7 to 37.9 / 39.2 / 36.2 / 39.0 / 37.7 |
+
+The draw call's CPU is down 1.8 ms in the hero, 2.2 with GI, 0.8 in the garden, 1.2 in the underpass, 0.8 to 1.5 in the quay and 0.3 in the
+town.  The frame means do not move in the first five, where the GPU is the bound.
+
+The town had five pairs.  Its first two ran before f0801d22, which moved the walk's field lookup from each shape to each class (a walk of 3000
+shapes made again: 2.31 ms at the base, 2.83 before the fix, 2.46 after).  In the last three the frame interval's p95 is 0.4 ms higher at the head
+(25.1 to 25.5 against 25.5 to 26.0) with the draw call's CPU median 0.3 ms lower.  A probe of four more runs timing the calls of each frame has the
+draw call's CPU lower at the head at the median (10.96 to 10.6), the mean (12.1 to 11.95) and p95 (20.9 to 20.65), and higher at p99 (31.2 to
+33.4), where the walk made again (p99 4.3 to 4.8 ms) and `upload_rays` (11.2 to 12.0 ms, the same code in the town on both sides) are what differ.
+
+### What the view cone reads
+
+`ViewCone.from_platform` passes `platform.frustum[0]`, which is in degrees, to `from_camera`, which takes radians.  At the platform's default 60
+degrees the cone has negative side tangents and reaches nothing ahead of the eye; at the showcase gardens' 57.3 degrees it is 21 degrees of half
+height in place of 28.6.  The showcase therefore poses fewer figures than are in view.  The fix is on its own branch, `vk-cpu8-viewcone`, since it
+changes the picture.  Two alternated pairs of the stage profile, before and with the fix: the draw call's CPU median 16.15 and 16.12 to 16.01
+and 16.08 ms in the hero, 14.79 and 14.91 to 14.96 and 15.08 ms in the garden.
+
+### Pictures
+
+Stills of the hero, the garden and the underpass at 4, 9 and 15 s of each path on a stepped clock, base twice and head once: the head differs from
+the base by no more than the base differs from itself in all nine (0.000 to 0.014 levels of 255 mean).
+
+### Left for 12 ms
+
+Hero GI off is 15.8 ms of draw call CPU, 3.8 ms over.  Stage self times at the head, ms a frame: `Population.update` 2.7, `Cast.update` 0.8 and
+`Crowd.update` 0.6; `_prepare_part` 2.4; `submit` 2.1; `upload_rays` 1.5; `shape_draws` 1.5; events 1.4; `encode`, `encode_screen_space` and
+`encode_prepass` 2.8 together; `place_moved` 0.8.  The garden is 14.7 ms, with `place_moved` 3.1 and the context's animations 2.5.
+
+What is left is spread over per-node Python, and the passes over caches have taken the parts that were repeated work.  The next steps move work
+out of Python:
+
+- Path matrices of moved nodes in the Rust core, as columns: `place_moved` (garden 3.1 ms, hero 0.8).  It needs the paths' parents held as
+  arrays, which pyvrml97's per-path cache does not give.
+- The walkers' step, their placing and the pose tables' columns in the Rust core: most of the 4.1 ms of the population.
+- Interpolator fan-out evaluated as one array per clock and written to the transforms without a message per receiver: events 1.4 ms and the
+  garden's animations.
+- Command recording for the screen-space and prepass stages in the core, as the lit draws are.
+
+### Gates
+
+At 0798833d: the Vulkan, WebGPU, character, LOD, showcase, crowd, shadow, ray and frame-cost subset 6376 passed, 86 skipped, 4 xfailed, and the 4
+glass pictures of `test_vulkan_parity.py`, which need the `tests/reference_images` submodule, passed with it in place (the file 448 passed); the 14
+`serial` tests alone, passed; `gltf_regression --api vulkan` 155 match, 4 waived, none regressed (the Parthenon views with `--parthenon`); ruff,
+`oglc-check` and mypy clean on the files changed.

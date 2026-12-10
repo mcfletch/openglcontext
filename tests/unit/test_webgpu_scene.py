@@ -1120,6 +1120,20 @@ class TestLampTable:
         monkeypatch.undo()
         assert np.allclose(moved, self.reference(lamps, view, False)[0], rtol=1e-6, atol=1e-6)
 
+    def test_a_move_after_the_lamps_were_swapped_places_the_lamps_there_are(self):
+        from OpenGLContext.passes import webgpushadow, webgpuwatch
+
+        lamps, view = self.lamps(), self.view()
+        table = scene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
+        table.rows(lamps, False, view)
+        lamps[0][1][0].translation = (5.0, 0.0, 0.0)
+        table.rows(lamps, False, view)
+        fewer = lamps[2:]
+        table.rows(fewer, False, view)
+        fewer[0][1][0].translation = (-4.0, 1.0, 0.0)
+        moved, _slots = table.rows(fewer, False, view)
+        assert np.allclose(moved, self.reference(fewer, view, False)[0], rtol=1e-6, atol=1e-6)
+
     def test_no_lamps_make_no_rows(self):
         rows, slots = scene.LampTable(lambda node: node).rows([], True, np.eye(4))
         assert rows.shape == (1, 24) and not slots
