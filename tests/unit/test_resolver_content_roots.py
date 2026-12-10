@@ -86,7 +86,7 @@ def link(target, name):
     except OSError as error:
         if getattr(error, 'winerror', None) != 1314:
             raise
-        pytest.skip('this process does not hold the privilege to create a symbolic link (WinError 1314)')
+        pytest.skip('this process does not hold the privilege to create a symbolic link (WinError 1314)')  # noqa: OGC221 only WinError 1314 gets here; every other error is re-raised
 
 
 def test_a_link_leading_out_of_a_root_is_refused(tree, declared):

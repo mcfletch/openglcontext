@@ -247,10 +247,7 @@ def test_a_lamp_that_is_not_lit_has_its_light_off():
 
 def test_neon_lettering_reads_the_face_the_engine_finds(monkeypatch):
     from OpenGLContext.scenegraph import lettering
-    try:
-        face = lettering.find_font()
-    except FileNotFoundError:
-        pytest.skip('no TrueType face installed')
+    face = lettering.find_font()
     asked = []
     monkeypatch.setattr(lettering, 'find_font', lambda *a: asked.append(a) or face)
     signs._font.cache_clear()
