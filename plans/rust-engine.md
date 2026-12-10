@@ -1069,3 +1069,26 @@ and 16.08 ms in the hero, 14.79 and 14.91 to 14.96 and 15.08 ms in the garden.
 
 Stills of the hero, the garden and the underpass at 4, 9 and 15 s of each path on a stepped clock, base twice and head once: the head differs from
 the base by no more than the base differs from itself in all nine (0.000 to 0.014 levels of 255 mean).
+
+### Left for 12 ms
+
+Hero GI off is 15.8 ms of draw call CPU, 3.8 ms over.  Stage self times at the head, ms a frame: `Population.update` 2.7, `Cast.update` 0.8 and
+`Crowd.update` 0.6; `_prepare_part` 2.4; `submit` 2.1; `upload_rays` 1.5; `shape_draws` 1.5; events 1.4; `encode`, `encode_screen_space` and
+`encode_prepass` 2.8 together; `place_moved` 0.8.  The garden is 14.7 ms, with `place_moved` 3.1 and the context's animations 2.5.
+
+What is left is spread over per-node Python, and the passes over caches have taken the parts that were repeated work.  The next steps move work
+out of Python:
+
+- Path matrices of moved nodes in the Rust core, as columns: `place_moved` (garden 3.1 ms, hero 0.8).  It needs the paths' parents held as
+  arrays, which pyvrml97's per-path cache does not give.
+- The walkers' step, their placing and the pose tables' columns in the Rust core: most of the 4.1 ms of the population.
+- Interpolator fan-out evaluated as one array per clock and written to the transforms without a message per receiver: events 1.4 ms and the
+  garden's animations.
+- Command recording for the screen-space and prepass stages in the core, as the lit draws are.
+
+### Gates
+
+At 0798833d: the Vulkan, WebGPU, character, LOD, showcase, crowd, shadow, ray and frame-cost subset 6376 passed, 86 skipped, 4 xfailed, and the 4
+glass pictures of `test_vulkan_parity.py`, which need the `tests/reference_images` submodule, passed with it in place (the file 448 passed); the 14
+`serial` tests alone, passed; `gltf_regression --api vulkan` 155 match, 4 waived, none regressed (the Parthenon views with `--parthenon`); ruff,
+`oglc-check` and mypy clean on the files changed.
