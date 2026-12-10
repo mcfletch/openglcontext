@@ -299,10 +299,10 @@ def install_pipelines() -> None:
             label += ''.join(' %s=%g' % each for each in sorted(dict(description.constants).items()))
         except (AttributeError, IndexError):
             label = 'compute'
-        pipeline.profile_label = label
+        pipeline.profile_label = label  # type: ignore[attr-defined]  # a name of the profile's own, read back where the pipeline is set
         return pipeline
 
-    vulkan_device.VulkanDevice.create_compute_pipeline = create_compute_pipeline
+    vulkan_device.VulkanDevice.create_compute_pipeline = create_compute_pipeline  # type: ignore[method-assign]  # wrapped for the profiled run
     made = vulkan_device.VulkanDevice.create_pipeline
 
     def create_pipeline(self: Any, description: Any) -> Any:
