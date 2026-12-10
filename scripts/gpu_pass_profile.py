@@ -263,7 +263,8 @@ def install_pass(method: str) -> None:
                 vk.vkCmdEndQuery(self.commands, pools.statistics, slot)
         last = stamp(self)
         if first is not None and last is not None:
-            pools.labels[first] = (first, last, '%s | %s%s' % (who, (encoder.profile_names or ['(none)'])[0], target_of(args, named)))
+            target = target_of(args, named) if method == 'render_pass' else written_of(args[0] if args else named.get('writes', ()))
+            pools.labels[first] = (first, last, '%s | %s%s' % (who, (encoder.profile_names or ['(none)'])[0], target))
 
     setattr(vulkan_device._VulkanFrame, method, patched)
 
@@ -278,8 +279,30 @@ def target_of(args: tuple[Any, ...], named: dict[str, Any]) -> str:
     return '%s +%d %s%s' % (text, len(named.get('extra_colors', ())), 'clear' if clear is not None else 'load', ' d' if depth is not None else '')
 
 
+def written_of(writes: Any) -> str:
+    """The size and format of the first texture a compute pass names as written, and how many more it writes."""
+    if not writes:
+        return ' compute'
+    return ' %dx%d %s +%d compute' % (writes[0].width, writes[0].height, writes[0].format.value, len(writes) - 1)
+
+
 def install_pipelines() -> None:
-    """Each pipeline is named by its fragment entry, its specialisation constants, its depth test and its vertex entry."""
+    """Each pipeline is named by its fragment entry, its specialisation constants, its depth test and its vertex entry; a compute
+    pipeline by its entry and constants."""
+    made_compute = vulkan_device.VulkanDevice.create_compute_pipeline
+
+    def create_compute_pipeline(self: Any, description: Any) -> Any:
+        pipeline = made_compute(self, description)
+        try:
+            shader = description.program.description
+            label = '%s:%s' % (shader.label, shader.stages[-1].entry)
+            label += ''.join(' %s=%g' % each for each in sorted(dict(description.constants).items()))
+        except (AttributeError, IndexError):
+            label = 'compute'
+        pipeline.profile_label = label
+        return pipeline
+
+    vulkan_device.VulkanDevice.create_compute_pipeline = create_compute_pipeline
     made = vulkan_device.VulkanDevice.create_pipeline
 
     def create_pipeline(self: Any, description: Any) -> Any:

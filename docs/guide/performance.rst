@@ -308,7 +308,7 @@ A timing says which pass is slow. A picture says which pass is wrong. The engine
 The pass log
 ~~~~~~~~~~~~
 
-``OpenGLContext.debug.passlog.PassLog`` watches a device and keeps one ``PassRecord`` for each pass of each frame it begins, the eight most recent frames. It replaces ``begin_frame`` and ``create_pipeline`` on the
+``OpenGLContext.debug.passlog.PassLog`` watches a device and keeps one ``PassRecord`` for each pass of each frame it begins, the eight most recent frames. It replaces ``begin_frame``, ``create_pipeline`` and ``create_compute_pipeline`` on the
 device it is attached to, and ``detach`` puts them back. A record holds:
 
 .. literalinclude:: ../../OpenGLContext/debug/passlog.py
@@ -317,8 +317,8 @@ device it is attached to, and ``detach`` puts them back. A record holds:
    :lineno-match:
    :caption: OpenGLContext/debug/passlog.py, PassRecord
 
-``recorder`` is the module and function that opened the pass (``webgpupass.encode_prepass``), found from the Python stack past helpers that only open passes. ``program`` is the shader module and fragment entry of the first
-pipeline the pass set (``rt_shadow_mask:mask_fragment``), known for pipelines made after the log was attached. ``name`` is the program where there is one, and the recorder otherwise.
+``recorder`` is the module and function that opened the pass (``webgpupass.encode_prepass``), found from the Python stack past helpers that only open passes. ``program`` is the shader module and entry (fragment or compute) of the first
+pipeline the pass set (``rt_shadow_mask:mask_compute``), known for pipelines made after the log was attached. ``name`` is the program where there is one, and the recorder otherwise.
 The lit passes name no program. They record their draws in bulk from plans that hold a pipeline each (``draw_runs`` and ``draw_meshes`` of the encoder) and make no ``set_pipeline`` call on the encoder, so the log has no first pipeline
 to name. A pass named by its recorder is a pass of many pipelines.
 
@@ -329,27 +329,28 @@ The example attaches a log to a small scene and prints the frame:
    :caption: docs/guide/examples/performance_passes.py
    :pyobject: frame_passes
 
-Run it with ``python docs/guide/examples/performance_passes.py [--size 64] [--gpu]``. On the software device (lavapipe, LLVM 20.1.2, Vulkan 1.4.318, a 64 by 64 window, 2026-12-08) it prints 20 passes
+Run it with ``python docs/guide/examples/performance_passes.py [--size 64] [--gpu]``. On the software device (lavapipe, LLVM 20.1.2, Vulkan 1.4.318, a 64 by 64 window, 2026-12-08) it prints 21 passes
 for a frame with traced shadows and occlusion, ``taau`` at half scale and bloom:
 
 .. code-block:: text
 
     0 render  webgpupass.encode_prepass                32x32 depth24plus depth
-    1 render  rt_shadow_mask:mask_fragment             32x32 rgba8unorm clear
+    1 compute rt_shadow_mask:mask_compute              32x32 rgba8unorm +1
     2 render  webgpupass.draw_frame                    32x32 rgba16float depth clear
     3 render  webgpupass.encode_lit_gbuffer            32x32 rgba16float +6 depth
-    4 render  rtao:trace_fragment                      16x16 rgba8unorm clear
-    5 render  ao_resolve:resolve_fragment              16x16 rgba16float clear
-    6 render  ao_apply:apply_fragment                  32x32 rgba16float clear
-    7 render  taa_resolve:resolve_fragment             64x64 rgba16float clear
-    8 render  bloom:bright_fragment                    32x32 rgba16float clear
-    9 render  bloom:blur_fragment                      32x32 rgba16float clear
+    4 compute rtao:trace_compute                       16x16 rgba8unorm
+    5 render  rt_gi_guide:guides_fragment              16x16 rgba16float +1 clear
+    6 render  ao_resolve:resolve_fragment              16x16 rgba16float clear
+    7 render  ao_apply:apply_fragment                  32x32 rgba16float clear
+    8 render  taa_resolve:resolve_fragment             64x64 rgba16float clear
+    9 render  bloom:bright_fragment                    32x32 rgba16float clear
+   10 render  bloom:blur_fragment                      32x32 rgba16float clear
     ...
-   19 render  bloom:composite_fragment                 64x64 rgba8unorm clear
+   20 render  bloom:composite_fragment                 64x64 rgba8unorm clear
 
 Pass 0 is the depth prepass, which has no colour attachment. Pass 1 is the traced shadow mask at the render size (32 of 64, the half scale). Pass 2 is the fill that clears the scene target to the background
-(``encode_fill``, opened from ``draw_frame``). Pass 3 is the lit pass: six extra attachments, which are the G-buffer, and the depth held from the prepass. Passes 4 to 6 are the occlusion's trace at a quarter of the pixels,
-its filter and its apply. Pass 7 is the temporal resolve at the output size, and passes 8 to 19 are the bloom's bright pass, ten blurs (a glow target under 160 texels takes the blur one application at a time) and the composite.
+(``encode_fill``, opened from ``draw_frame``). Pass 3 is the lit pass: six extra attachments, which are the G-buffer, and the depth held from the prepass. Passes 4 to 7 are the occlusion's trace at a quarter of the pixels,
+the guides its filter reads, the filter and the apply. Pass 8 is the temporal resolve at the output size, and passes 9 to 20 are the bloom's bright pass, ten blurs (a glow target under 160 texels takes the blur one application at a time) and the composite.
 The test (``tests/unit/test_guide_performance.py``) holds the order of the prepass, the mask, the lit pass, the resolve and the composite, and the sizes.
 
 The pass order is also drawn. ``docs/guide/frame-passes.json`` holds the passes one frame of the hero recorded. ``python -m docbuild.framegraph --record docs/guide/frame-passes.json`` draws the hero

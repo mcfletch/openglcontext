@@ -8,7 +8,7 @@
 // the environment it was lit with.
 //
 // With `ssr.traced.z` 1 (the definition's rayTracedReflectionShare 2) half the pixels trace a frame, in a checkerboard that swaps each frame: the
-// traced pixels of a row are drawn side by side into a target half as wide (compact_trace_fragment) and put in their places (expand_fragment), and a
+// traced pixels of a row are written side by side into a target half as wide (compact_trace_compute) and put in their places (expand_compute), and a
 // pixel the frame does not trace holds -1 in alpha, which ssr_resolve.slang fills from the pixels about it and the frames before.
 //
 // Pixels and `uv` are counted from the bottom as _gbuffer_view.slang says; the previous frame's textures are read with
@@ -21,16 +21,19 @@
 [[vk::binding(2, 1)]] Texture2D<float4> g_surface;
 [[vk::binding(3, 1)]] Texture2D<float4> previous_colour;
 [[vk::binding(4, 1)]] Texture2D<float4> previous_depth;
-// The checkerboard's traced pixels side by side, which expand_fragment puts in their places.
+// The checkerboard's traced pixels side by side, which expand_compute puts in their places.
 [[vk::binding(5, 1)]] Texture2D<float4> compact;
 [[vk::binding(6, 1)]] SamplerState linear_sampler;
 
-#include "_fullscreen.slang"
+#include "_screen_compute.slang"
 #include "_gbuffer_view.slang"
 #include "_ssr.slang"
 #include "_gradient_noise.slang"
 #include "_frame.slang"
 #include "_geometric_normal.slang"
+
+// What the entry run writes.
+[[vk::binding(1, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> reflected;
 
 static const float PI = 3.14159265358979;
 static const float INV_PI = 0.31830988618379;
@@ -99,9 +102,11 @@ float4 trace_at(float2 clip) {
     return float4(radiance, 1.0);
 }
 
-[shader("fragment")]
-float4 trace_fragment(Screen input) : SV_Target {
-    return trace_at(input.clip.xy);
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void trace_compute(uint3 id : SV_DispatchThreadID) {
+    if (outside(reflected, id.xy)) return;
+    reflected[id.xy] = trace_at(texel_centre(id.xy));
 }
 
 // Whether the pixel of the half-size target at `texel` (counted from the top left) traces this frame, in a checkerboard that swaps each frame.
@@ -110,18 +115,25 @@ bool checkerboard_traces(int2 texel) {
 }
 
 // The pixels the checkerboard traces this frame, those of a row of the half-size target side by side, so that every lane of a wave traces.
-[shader("fragment")]
-float4 compact_trace_fragment(Screen input) : SV_Target {
-    int2 texel = int2(input.clip.xy);
+float4 compact_trace_at(float2 clip) {
+    int2 texel = int2(clip);
     int x = 2 * texel.x + int((uint(texel.y) + uint(ssr.params.z)) & 1u);
     if (x >= (depth_size().x + 1) / 2) return float4(0.0);
-    return trace_at(float2(float(x) + 0.5, input.clip.y));
+    return trace_at(float2(float(x) + 0.5, clip.y));
 }
 
-// The half-size target from what compact_trace_fragment traced, -1 in alpha where the frame traces nothing.
-[shader("fragment")]
-float4 expand_fragment(Screen input) : SV_Target {
-    int2 texel = int2(input.clip.xy);
-    if (checkerboard_traces(texel)) return compact.Load(int3(texel.x / 2, texel.y, 0));
-    return float4(0.0, 0.0, 0.0, -1.0);
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void compact_trace_compute(uint3 id : SV_DispatchThreadID) {
+    if (outside(reflected, id.xy)) return;
+    reflected[id.xy] = compact_trace_at(texel_centre(id.xy));
+}
+
+// The half-size target from what compact_trace_compute traced, -1 in alpha where the frame traces nothing.
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void expand_compute(uint3 id : SV_DispatchThreadID) {
+    if (outside(reflected, id.xy)) return;
+    int2 texel = int2(id.xy);
+    reflected[id.xy] = checkerboard_traces(texel) ? compact.Load(int3(texel.x / 2, texel.y, 0)) : float4(0.0, 0.0, 0.0, -1.0);
 }

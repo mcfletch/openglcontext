@@ -121,7 +121,7 @@ The notes
 1. Lights past the mask's four channels are traced in the lit pass
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The shadow mask (``rt_shadow_mask:mask_fragment``) traces the first four lights that cast, into four channels. ``OWN_RAYS`` in
+The shadow mask (``rt_shadow_mask:mask_compute``) traces the first four lights that cast, into four channels. ``OWN_RAYS`` in
 ``webgpurayshadows.py`` is eight, so the lights five to eight trace their shadow ray in the lit pass, ahead of the material's arithmetic.
 Three paths decide "is this light visible from this pixel": the mask, the lit pass's own rays and the sampled shadows. The measured cost
 is in ``plans/VULKAN-GPU-TIME.md``: with four own-ray lights in place of eight the lit pass takes 5.2 ms in place of 6.4 ms, 1.2 ms less, and
@@ -157,7 +157,7 @@ variants. The 1.1 ms of the plan's "applies of the corrections" is the time of t
 4. Idle probes of the irradiance cache
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The cache's pass (``rt_gi:cache_fragment``) sends a ray for each texel of each face of each probe of its window, 98,304 rays a frame, whether or not a pixel or a hit
+The cache's pass (``rt_gi:cache_compute``) sends a ray for each texel of each face of each probe of its window, 98,304 rays a frame, whether or not a pixel or a hit
 read the probe that frame. Updating only the probes read within the last frames saves part of the cache column of the cost table (0.37 to 0.93 ms). It is not exact:
 a probe read for the first time holds an old value, and the update of a probe that comes into use needs a request pass. Not measured.
 

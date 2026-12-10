@@ -515,11 +515,15 @@ class BindingKind(enum.Enum):
 
     ``STORAGE`` is a buffer a shader reads and ``STORAGE_READ_WRITE`` one it also writes.
     ``TEXTURE_UNFILTERABLE`` is a texture a shader reads texel by texel, a 32-bit float one.
+    ``STORAGE_TEXTURE`` is a texture of :attr:`TextureUsage.STORAGE`, given as a :class:`TextureBinding`, that a compute
+    shader writes texel by texel; the shader declares the texture's format.  A Vulkan device binds one, a WebGPU device
+    does not.
     """
 
     UNIFORM = 'uniform'
     STORAGE = 'storage'
     STORAGE_READ_WRITE = 'storage-read-write'
+    STORAGE_TEXTURE = 'storage-texture'
     TEXTURE = 'texture'
     TEXTURE_ARRAY = 'texture-array'
     TEXTURE_3D = 'texture-3d'
@@ -1779,10 +1783,12 @@ class Frame(abc.ABC):
         """Make the first ``used`` queries of ``queries`` an answer, read once the frame is submitted; ``tag`` is kept with it."""
         raise DeviceUnavailable('this device has no occlusion queries')
 
-    def compute_pass(self) -> AbstractContextManager[ComputePassEncoder]:
+    def compute_pass(self, writes: Sequence[Texture] = ()) -> AbstractContextManager[ComputePassEncoder]:
         """A compute pass of this frame, as a ``with`` block that yields its :class:`ComputePassEncoder`.
 
-        A buffer a compute pass writes can be read by a render pass recorded after it.  A device with no compute
+        A buffer or texture a compute pass writes can be read by a render pass recorded after it.  ``writes`` names the
+        textures the pass writes: the pass is recorded the same whatever they are, and a log of the frame's passes
+        (:mod:`OpenGLContext.debug.passlog`) gives the pass the size and format of the first.  A device with no compute
         raises :class:`DeviceUnavailable`.
         """
         raise DeviceUnavailable('this device has no compute passes')

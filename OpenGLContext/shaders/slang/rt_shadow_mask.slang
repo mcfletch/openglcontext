@@ -12,7 +12,7 @@
 [[vk::binding(0, 1)]] DepthTexture2D scene_depth;
 
 #define OGLC_NO_G_NORMAL
-#include "_fullscreen.slang"
+#include "_screen_compute.slang"
 #include "_gbuffer_view.slang"
 #include "_geometric_normal.slang"
 #include "_frame.slang"
@@ -33,14 +33,16 @@ struct MaskView {
 [[vk::binding(2, 2)]] ConstantBuffer<Frame> frame;
 [[vk::binding(3, 2)]] StructuredBuffer<Light> light_list;
 
+[[vk::binding(1, 0)]] [[vk::image_format("rgba8")]] RWTexture2D<float4> first_mask;
+[[vk::binding(2, 0)]] [[vk::image_format("rgba8")]] RWTexture2D<float4> second_mask;
+
 struct Masks {
-    float4 first : SV_Target0;
-    float4 second : SV_Target1;
+    float4 first;
+    float4 second;
 };
 
-[shader("fragment")]
-Masks mask_fragment(Screen input) {
-    int2 pixel = int2(int(input.clip.x), depth_size().y - 1 - int(input.clip.y));
+Masks mask_at(float2 clip) {
+    int2 pixel = int2(int(clip.x), depth_size().y - 1 - int(clip.y));
     float depth = depth_at(pixel);
     Masks masks;
     masks.first = float4(1.0);
@@ -68,4 +70,13 @@ Masks mask_fragment(Screen input) {
         channel += 1u;
     }
     return masks;
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void mask_compute(uint3 id : SV_DispatchThreadID) {
+    if (outside(first_mask, id.xy)) return;
+    Masks masks = mask_at(texel_centre(id.xy));
+    first_mask[id.xy] = masks.first;
+    second_mask[id.xy] = masks.second;
 }
