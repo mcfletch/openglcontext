@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import logging
 import operator
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
@@ -50,7 +50,7 @@ from OpenGLContext.loaders.gltf.animation import (
 
 log = logging.getLogger(__name__)
 
-__all__ = ['Crowd', 'Member']
+__all__ = ['Crowd', 'Member', 'PlayTables']
 
 
 class Member:
@@ -77,6 +77,23 @@ class _Targets(NamedTuple):
     meshes: list[Any]
     targets: list[tuple]
     bases: np.ndarray
+
+
+class PlayTables(NamedTuple):
+    """What figures play, as the tables the device's blend reads (:meth:`Crowd.play_tables`), with the track and layer each row was made from.
+
+    ``tracks`` is ``(T, 4)`` float32 rows of ``(clip, time, weight, 0)``, ``layers`` ``(L, 4)`` float32 rows of ``(first track, tracks, mask,
+    weight)``, ``spans`` ``(N, 2)`` int32 rows of ``(first layer, layers)``, one for each figure in order, and ``masks`` the joint bits of each
+    mask a layer names, or None.  ``track_of`` and ``layer_of`` are the :class:`~OpenGLContext.character.mixer.Track` and
+    :class:`~OpenGLContext.character.mixer.Layer` of each row of ``tracks`` and ``layers``.
+    """
+
+    tracks: np.ndarray
+    layers: np.ndarray
+    spans: np.ndarray
+    masks: Optional[np.ndarray]
+    track_of: list[Any]
+    layer_of: list[Any]
 
 
 _COMPUTED = operator.attrgetter('skin_is_computed')
@@ -503,6 +520,104 @@ class Crowd:
         if read_joints:
             self._write_read_joints(group)
         return True
+
+    # -- the same work, from tables the caller keeps ----------------------
+    def play_tables(self, members: Sequence[Member], mode: Any) -> Optional[PlayTables]:
+        """What ``members`` play, as the tables the blend of ``mode``'s device reads; None where the crowd poses on the processor there or a
+        member plays what the blend does not read (an additive layer, a clip the device was not given).
+
+        Every layer that is not additive and has tracks of a weight above zero has a row, whatever its own weight, so a caller that keeps the
+        tables writes a layer's weight (a walker's walk) and a track's time into their rows and the rows stay where they are.
+        """
+        self._mode = mode
+        skeleton = self._compute_skeleton()
+        layout = self._layout
+        if skeleton is None or layout is None:
+            return None
+        if not skeleton.clip_index and not skeleton.describe_clips(self._all_samplers(), layout.rest_pose()):
+            return None
+        clip_index = skeleton.clip_index
+        tracks: list[tuple[float, float, float, float]] = []
+        layers: list[tuple[float, float, float, float]] = []
+        spans: list[tuple[int, int]] = []
+        track_of: list[Any] = []
+        layer_of: list[Any] = []
+        masks = _MaskTable(layout, skeleton.mask_words(), self._mask_bits)
+        for member in members:
+            first = len(layers)
+            for layer in member.mixer.layers:
+                playing = [track for track in layer.tracks if track.weight > 0]
+                if not playing:
+                    continue
+                if layer.additive:
+                    return None
+                start = len(tracks)
+                for track in playing:
+                    clip = clip_index.get(track.clip.name)
+                    if clip is None:
+                        return None
+                    tracks.append((clip, track.time, track.weight, 0.0))
+                    track_of.append(track)
+                layers.append((start, len(playing), masks.index(layer), layer.weight))
+                layer_of.append(layer)
+            spans.append((first, len(layers) - first))
+        return PlayTables(np.asarray(tracks, dtype=np.float32).reshape(-1, 4), np.asarray(layers, dtype=np.float32).reshape(-1, 4),
+                          np.asarray(spans, dtype=np.int32).reshape(-1, 2), masks.rows(), track_of, layer_of)
+
+    def member_targets(self, members: Sequence[Member], mode: Any) -> Optional[np.ndarray]:
+        """Where each skinned mesh of ``members`` reads its joints, as ``(K, 4)`` int64 rows of ``(member, skin, mesh slot, palette base)`` in the
+        order of the members; None where the crowd poses on the processor on ``mode``'s device or a mesh has no range of its palette.
+
+        A figure's levels share one range, which is one row.  The rows stand while the palette's ranges do (its ``stamp``) and each skin has
+        the list of meshes it had.
+        """
+        self._mode = mode
+        skeleton = self._compute_skeleton()
+        if skeleton is None:
+            return None
+        plans = self.members[0].mixer._skin_plans
+        skeleton.describe_skins([(slots, bind) for _s, slots, bind, _m in plans])
+        joints = [self.skeleton_joints(index) for index in range(len(plans))]
+        palette = self._palette
+        rows: list[tuple[int, int, int, int]] = []
+        for figure, member in enumerate(members):
+            for index, (skin, _slots, _bind, mesh_slot) in enumerate(member.mixer._skin_plans):
+                written = set()
+                for mesh in skin.meshes:
+                    base = mesh.skin_from_gpu(mode, joints[index], palette)
+                    if base is None:
+                        return None
+                    if base not in written:
+                        written.add(base)
+                        rows.append((figure, index, mesh_slot, base))
+        return np.asarray(rows, dtype=np.int64).reshape(-1, 4)
+
+    def pose_tables(self, count: int, tables: PlayTables, targets: np.ndarray, mode: Any) -> bool:
+        """Blend and skin ``count`` figures on ``mode``'s device from ``tables`` (:meth:`play_tables`, with ``spans`` the figures' own rows)
+        and ``targets`` (:meth:`member_targets` rows, numbered by figure); False where the device does not, and the caller poses them with
+        :meth:`update`.
+
+        Nothing is read from the figures' mixers: the times and weights are the tables'.
+        """
+        self._mode = mode
+        skeleton = self._compute_skeleton()
+        if skeleton is None or not len(targets):
+            return False
+        plans = self.members[0].mixer._skin_plans
+        skeleton.describe_skins([(slots, bind) for _s, slots, bind, _m in plans])
+        if not (skeleton.blend(tables.tracks, tables.layers, tables.spans, tables.masks)
+                and skeleton.run(None, targets, self._palette.buffer, count=count)):
+            return False
+        note = getattr(self._palette, 'note_written', None)
+        if note is not None:
+            note(targets[:, 3])
+        self.groups = 1
+        return True
+
+    @property
+    def palette(self) -> Any:
+        """The joint palette the crowd's compute passes write, once it has one."""
+        return self._palette
 
     def _write_read_joints(self, group: list[Member]) -> None:
         """Put the joints something reads onto the scenegraph, and no others.

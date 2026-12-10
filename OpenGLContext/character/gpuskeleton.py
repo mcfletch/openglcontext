@@ -322,6 +322,12 @@ class SkeletonCompute(abc.ABC):
 
         The same list as the last call's, with the skins as they were described, is answered from what that call made.
         """
+        if isinstance(targets, np.ndarray):
+            # Rows a caller keeps as an array are packed as arrays: the figure, the skin's first joint and count, the base.
+            skins = targets[:, 1]
+            offsets, counts = np.asarray(self.skin_offsets, dtype=np.int32), np.asarray(self.skin_counts, dtype=np.int32)
+            packed = np.stack([targets[:, 0], offsets[skins], counts[skins], targets[:, 3]], axis=1).astype(np.int32)
+            return packed, np.ascontiguousarray(targets[:, 2], dtype=np.int32), int(counts[np.unique(skins)].max(initial=1))
         held = self._packed
         if held is not None and held[0] is targets and held[2] == (self.skin_offsets, self.skin_counts):
             return held[1]
