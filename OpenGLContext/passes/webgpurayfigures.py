@@ -183,6 +183,8 @@ class FigureRays:
         self._bases = np.zeros(0, dtype=np.intp)
         self._rewritten = False
         self._seen = 0
+        #: The geometries refitted since they were last built.
+        self._refitted: weakref.WeakSet[Any] = weakref.WeakSet()
         #: Set at the first failure, after which the figures are left to the shadow maps.
         self.failed = False
 
@@ -210,6 +212,10 @@ class FigureRays:
         if not written.all():
             moved = {geometry for geometry, posed in zip(geometries, written.tolist(), strict=True) if posed}
             refitted = [geometry for geometry in refitted if geometry in moved]
+            # A structure is built anew over a pose that it was not built over, so a scene in which nothing is posed changes nothing.
+            rebuilt = [geometry for geometry in rebuilt if geometry in moved or geometry in self._refitted]
+        self._refitted.update(refitted)
+        self._refitted.difference_update(rebuilt)
         return Posed(geometries, refitted, rebuilt)
 
     def _written_since(self, palette: webgpuskin.SkinPalette) -> np.ndarray:
