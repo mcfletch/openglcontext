@@ -120,3 +120,30 @@ def test_the_ray_scene_does_not_change_when_a_level_of_detail_does():
             drawn_image(context)
         assert chain.whichLevel == 1, 'the level changed'
         assert (rays.version, len(rays._placed)) == (version, placed), 'the ray scene did not'
+
+
+def test_a_proxy_shape_that_is_moved_or_added_is_placed_where_it_is_now():
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    held = occluder()
+    proxy = RayProxy(children=[held])
+    with scene_context(floor_scene(proxy), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
+        def frames():
+            for _ in range(4):
+                picture = drawn_image(context).astype(float)
+            if not context.windowsystem.device.ray_queries:
+                pytest.skip('the device offers no ray queries')
+            rays = context._webgpuPass._scene_rays
+            return picture, rays.version, len(rays._placed)
+
+        shadowed, version, count = frames()
+        assert frames()[1:] == (version, count), 'a still proxy changes nothing'
+        held.translation = (20.0, 2.0, 0.0)
+        moved, after, _count = frames()
+        assert after != version
+        assert shade(moved) > shade(shadowed) + 20, 'its shadow went with it'
+        proxy.children.append(occluder())
+        added, _version, now = frames()
+        assert now == count + 1
+        assert shade(added) == pytest.approx(shade(shadowed), abs=4.0)

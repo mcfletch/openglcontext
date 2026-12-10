@@ -94,7 +94,7 @@ from OpenGLContext.passes import webgputext
 from OpenGLContext.passes import quality
 from OpenGLContext.passes import priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpustore, webgpuwatch, webgpuwater
 from OpenGLContext.passes.renderstats import RenderStats
-from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, texturemapping
+from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, rayproxy, texturemapping
 from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers
 from OpenGLContext.scenegraph.textureprojector import projector_matrix
 from OpenGLContext.scenegraph.physicalmaterial import two_sided
@@ -1029,16 +1029,23 @@ def _rays_meet(draw: _Draw) -> bool:
     return draw.kind == 'mesh' and draw.skin is None and not draw.waved and draw.rays
 
 
-def _proxy_shapes(path: Any) -> Iterator[tuple[Any, Any]]:
-    """Each shape under the ``RayProxy`` at ``path``, with its path: the proxy's own children and those of the grouping nodes between."""
-    node = path[-1]
-    below = node.children if hasattr(node, 'children') else ()
-    for child in below:
-        here = path + child
-        if getattr(child, 'geometry', None):
-            yield child, here
-        elif hasattr(child, 'children'):
-            yield from _proxy_shapes(here)
+class _ProxyPlaces:
+    """The ray proxies of a frame as part of the token of its fixed placements: equal where each is drawn with the same materials at the same matrix."""
+
+    __slots__ = ('placed',)
+    __hash__ = None  # type: ignore[assignment]  # compared as part of a token, never a key
+
+    def __init__(self, proxies: Sequence[tuple['_Static', np.ndarray]]) -> None:
+        self.placed = tuple(part for static, world in proxies for part in (static, static.tail, static.mapping, static.resources, world))
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _ProxyPlaces) and len(other.placed) == len(self.placed) and all(map(operator.is_, other.placed, self.placed))
+
+
+def _proxy_placements(proxies: Sequence[tuple['_Static', np.ndarray]], materials: bool) -> Iterator[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]:
+    """What reflections show of the ray proxies, each with its material where ``materials``, or what occlusion alone meets."""
+    for static, world in proxies:
+        yield static.mesh, world, webgpurays.HitMaterial(static.tail, static.mapping, static.resources) if materials else None
 
 
 def _caster_material(draw: _Draw) -> Optional[webgpurays.HitMaterial]:
@@ -1785,6 +1792,7 @@ class WebGPUPass:
         #: a frame meet, the block traced shadows are drawn with, and the lights of the main view that cast.
         self._traced = False
         self._scene_rays: Optional[webgpurays.FrameRays] = None
+        self._proxy_shapes = rayproxy.ProxyShapes()
         #: Whether this frame's traced shadows have the store's figures in the ray scene (``rayTracedFigures``), and what poses them there.
         self._traced_figures = False
         self._figure_rays: Optional[webgpurayfigures.FigureRays] = None
@@ -1864,24 +1872,26 @@ class WebGPUPass:
         single: Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]] = (
             (draw.mesh, world, _caster_material(draw)) for draw in main.loose_casters if _rays_meet(draw) for world in _placed_worlds(draw))
         stored = main.stored
+        materials = bool(main.traced_reflections or main.traced_gi or main.water_draws)
         # The shapes that moved lately are placed from columns whose places the frame writes, the others by the token's frames: a move changes no token.
-        # Layer nodes that cast (instanced tree meshes) stand in the ray scene as proxy meshes, placed once for as long as their near set is the same.
+        # Layer nodes that cast (instanced tree meshes) stand in the ray scene as proxy meshes, placed once for as long as their near set is the same,
+        # and the shapes under RayProxy nodes for as long as each is drawn the same at the same place.
         proxies = [found for drawer, path in main.proxy_casters if (found := drawer.ray_proxies(path)) is not None]
+        stand_ins = main.ray_proxies
         fixed = webgpurays.Fixed(
-            (self._store.generation, self.stored_token(main, 'rays', _IN_RAYS), *proxies),
+            (self._store.generation, self.stored_token(main, 'rays', _IN_RAYS), _ProxyPlaces(stand_ins), materials, *proxies),
             lambda: itertools.chain((_stored_caster(entry) for entry in stored if entry.static.casts and entry.static.rays and not entry.dynamic),
-                                    (item for found in proxies for item in found.items())),
-            lambda: itertools.chain(_stored_seen(main, dynamic=False), (item for found in proxies for item in found.items())))
-        single = itertools.chain(single, ((static.mesh, world, None) for static, world in main.ray_proxies if static.casts))
+                                    (item for found in proxies for item in found.items()),
+                                    ((static.mesh, world, None) for static, world in stand_ins if static.casts)),
+            lambda: itertools.chain(_stored_seen(main, dynamic=False), (item for found in proxies for item in found.items()),
+                                    _proxy_placements(stand_ins, materials)))
         # Shapes drawn as one instanced batch are held apart, as columns of their places.
         batched = ((batch.mesh, world) for batch in main.crowd_casters if batch.skin is None for world in batch.worlds)
         seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]] = None
-        proxied = [(static.mesh, world, webgpurays.HitMaterial(static.tail, static.mapping, static.resources)) for static, world in main.ray_proxies]
-        materials = bool(main.traced_reflections or main.traced_gi or main.water_draws)
         if materials:
-            seen = itertools.chain(_reflected(main, self._states, stored=False), proxied)
+            seen = _reflected(main, self._states, stored=False)
         elif main.traced_occlusion:
-            seen = ((mesh, world, None) for mesh, world, _material in itertools.chain(_reflected(main, self._states, stored=False), proxied))
+            seen = ((mesh, world, None) for mesh, world, _material in _reflected(main, self._states, stored=False))
         figures, posed = self.posed_rays(device, main, rays)
         refit = ((), ()) if posed is None else (posed.refitted, posed.rebuilt)
         rays.loading(self._loading)
@@ -1968,15 +1978,15 @@ class WebGPUPass:
     def ray_proxy_statics(self, device: Device, walked: Any) -> list[tuple[_Static, np.ndarray]]:
         """The shapes under the walk's ``RayProxy`` nodes that are triangle meshes, each with what it is drawn with and its place in the world."""
         found = []
-        for path in walked.ray_proxies:
-            for shape, shape_path in _proxy_shapes(path):
-                try:
-                    static = self.static_for(device, shape)
-                except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
-                    log.exception('the shape %r could not be prepared for WebGPU', shape)
-                    continue
-                if static is not None and static.kind == 'mesh' and static.skin is None and static.wave is None:
-                    found.append((static, np.asarray(shape_path.transformMatrix(), dtype=np.float64)))
+        for shape, shape_path in self._proxy_shapes.of(walked.ray_proxies):
+            try:
+                static = self.static_for(device, shape)
+            except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
+                log.exception('the shape %r could not be prepared for WebGPU', shape)
+                continue
+            if static is not None and static.kind == 'mesh' and static.skin is None and static.wave is None:
+                # The path's cached matrix, the same array until a transform above the shape is set.
+                found.append((static, shape_path.transformMatrix()))
         return found
 
     def traced_frame(self, device: Device, plan: '_Planned') -> webgpurayreflections.TracedFrame:
