@@ -6,6 +6,7 @@ suite, not here."""
 import argparse
 import json
 import os
+import signal
 import subprocess
 import types
 import tracemalloc
@@ -249,7 +250,7 @@ class TestRenderView:
         assert ok is False and stats == {'error': 'timed out after 120 seconds'}
 
     def test_a_viewer_killed_after_its_capture_failed(self, monkeypatch):
-        self._patch(monkeypatch, {}, returncode=-6, stderr='Fatal Python error: Aborted\n')
+        self._patch(monkeypatch, {}, returncode=-int(signal.SIGABRT), stderr='Fatal Python error: Aborted\n')
         ok, stats = R.render_view(self._spec(), None, 'm.glb', 'o.png',
                                   (800, 600), 8, 0.5)
         assert ok is False
