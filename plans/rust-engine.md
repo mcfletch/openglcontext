@@ -930,3 +930,73 @@ Hero GI off at the head is 22 to 24 ms of draw call CPU.  The largest stages lef
 V-83), `_prepare_part` and `prepare` 4 (the flat tail), `Crowd.update` with `Population.update` 3.3 (per-figure Python and the joining of a frame's crowd tables:
 the `Population` writing its figures' tables as columns), `shape_draws` 1.8, `upload_rays` 1.3, `encode` 1.2, events 1.1 (TimeSensors as clock columns), `place_moved`
 0.9 (a transform column in pyvrml97).
+
+## CPU of the showcase frame, seventh pass, 2026-12-10
+
+Branch `vk-cpu7`, from `vk-combined` 3612894a.  Method as in the sixth pass: stage self times at 4K from 1080p with the three ray options, the two
+sides of a pair run one after the other under one hold of the GPU lock, the order alternated between pairs.  The machine was rebooted at 03:35 and was
+quiet for the first pairs (loads 1 to 7); other agents' suites ran beside the later ones.
+
+### What changed
+
+- Figures in the ray scene (V-83, shadows only): the static store's skinned figures are posed into a buffer of positions by a compute pass
+  (`ray_pose.slang`, `passes/webgpurayfigures.py`), each has a bottom level built with `ALLOW_UPDATE` and refitted in the frames its range of the
+  palette was written (`SkinPalette.written_at`), one in 120 is built anew a frame, and no shadow map plans or draws them.  `rayTracedFigures`
+  (`OPENGLCONTEXT_RAY_FIGURES`), on by default.
+- The `Population` holds each crowd's blend as tables (`Crowd.play_tables`, `PlayTables`) made when figures join or change clips, writes the due
+  figures' clip times and walk weights into them as columns and poses them with `Crowd.pose_tables`.  Riders, additive layers, bounds refreshes and
+  joints read outside the rig go through the mixers.
+- `SceneGraph.renderedChildren` keeps its typed view until `children` changes (`grouping.typed_children`), as grouping nodes do.
+
+### Measurements away from the frame
+
+GPU of the hero's 121 figures (220,000 triangles, 138,000 positions, `gpucost.py`, wait-idle timings less an empty submission): pose 0.02 ms,
+refit of all 0.85 ms, build of all 2.3 ms; the CPU of the call 0.28 ms (refit) and 0.36 ms (build).  In the walk 37.2 are refitted and 2 built a frame
+on average (327 frames), about 0.3 ms of GPU.  A tree of 600 triangles per figure would refit in 0.72 ms for all 121, 250 triangles in 0.45 ms
+(`blasbench`); no coarse proxy was made, since the selective refit costs less.
+
+`Population.update` over 120 roster figures in four crowds, every figure due (`popbench`, software device): 0.65 to 0.44 ms and 1.94 to 1.24 ms in
+two alternated pairs.
+
+### Pairs, figures in the maps (`OPENGLCONTEXT_RAY_FIGURES=0`) against figures in the ray scene, head 03629b6f
+
+Each cell is the maps' number to the rays'; the row says which ran first.  Times in ms a frame.
+
+| path | draw call CPU median | frame interval median | p99 | stage sum | `plan_shadows` | `shadow_layer_draws` + `shadow_casting` | `upload_rays` |
+|---|---|---|---|---|---|---|---|
+| hero, maps then rays | 23.14 to 19.59 | 28.37 to 25.84 | 40.4 to 35.5 | 27.52 to 24.37 | 3.05 to 0.05 | 1.15 to 0 | 1.21 to 1.94 |
+| hero, rays then maps | 24.02 to 17.33 | 29.39 to 27.33 | 39.1 to 37.6 | 27.97 to 21.09 | 3.09 to 0.05 | 1.19 to 0 | 1.26 to 1.62 |
+| garden, maps then rays | 15.25 to 15.48 | 25.87 to 27.20 | 32.3 to 35.5 | 21.08 to 20.27 | 0.75 to 0.02 | 0.75 to 0 | 0.82 to 1.14 |
+| garden, rays then maps | 16.60 to 15.20 | 25.73 to 25.45 | 35.8 to 34.2 | 21.45 to 20.19 | 0.76 to 0.02 | 0.78 to 0 | 0.85 to 1.13 |
+| quay, maps then rays | 19.69 to 16.78 | 35.39 to 33.94 | 59.5 to 47.5 | 25.36 to 20.67 | 0.89 to 0.03 | 1.23 to 0 | 1.07 to 1.43 |
+| quay, rays then maps | 20.54 to 19.70 | 30.40 to 31.31 | 35.9 to 37.2 | 24.77 to 23.15 | 1.03 to 0.04 | 1.40 to 0 | 1.05 to 1.52 |
+
+The hero gains 3.5 to 6.7 ms of draw call CPU and 2 to 2.5 ms of frame interval (the second pair's rays run had its cores at 2510 MHz, the maps run at
+2001).  The garden and the quay are GPU-bound (98 to 100% busy) and their intervals move by -1.3 to +1.5 ms between pairs, within what the
+two orders give.  `upload_rays` gains 0.3 to 0.7 ms (the refit call, the pose and the top level built every frame); `VulkanDevice.submit` grows where
+the GPU is the bound, which is waiting.  Default on.
+
+### Pairs, the population's tables, snapshot before (7728dd31) against 03629b6f, figures in the ray scene
+
+| path | draw call CPU median | frame interval | `Population.update` incl | `Crowd.update` incl (calls a frame) |
+|---|---|---|---|---|
+| hero | 17.96 to 18.31 | 22.95 to 23.43 | 3.27 to 3.41 | 1.22 (5.4) to 0.60 (0.4) |
+| hero, after then before | 18.32 to 18.46 | 23.28 to 23.33 | 3.33 to 3.46 | 1.27 (5.3) to 0.63 (0.4) |
+| quay | 17.47 to 17.16 | 31.38 to 30.78 | 3.92 to 3.91 | 1.45 to 0.38 |
+
+The tables move the work from `Crowd.update` into `Population.update` and leave the sum where it was: with the animation's level of detail 10 to 25
+figures are due in a frame, in 5 or 6 crowds, and what is left is per crowd and per frame.  A cProfile of the hero (600 frames, cProfile's own cost
+in it): `_pose_rows` 3.4 ms a call, of which the batch's flush 1.4 (the joined dispatch), `_pose_tabled` 1.3 over 5.3 crowds, `pose_tables` 0.9,
+`_pack_targets` 0.3; `_move_walkers` 1.3 (`Walkers.step`, `_place` 0.9).
+
+### The scene root's children
+
+Hero, two pairs, before then after: `prepare` self 1.09 to 0.98 and 1.08 to 1.04 ms; the frame medians 17.75 to 17.85 and 17.93 to 18.18 (noise).
+
+### Left for 12 ms
+
+Hero GI off at the head is 17.3 to 18.3 ms of draw call CPU (the brief's base: 21.8).  The largest stages: `_prepare_part` self 2.7 and `prepare`
+1.0 (line profile: `shape_draws` and `place_moved` within it, the scene walk 1.2, `plan_motion` 0.8, `ray_proxy_statics` 0.7, `emissive_lights`
+0.7, the fog plan 0.6), `Population.update` 3.4 (per crowd: one `pose_tables` across crowds would leave one blend and one set of tables a frame;
+`Walkers.step` 1.3), `upload_rays` 2.0 (the refit call on RADV, 1.6 ms in a line profile against 0.1 ms on lavapipe for the same 40, and the pose),
+`shape_draws` 1.8, events 1.4 (three `TimeSensor`s, 9 field sets and 90 receivers a frame), `encode` 1.1, `place_moved` 0.9.
