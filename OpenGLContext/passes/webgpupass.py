@@ -728,6 +728,15 @@ class _BuildBudget:
         self.spent[part] += seconds
 
 
+def same_pairs(shapes: Sequence[Any], pairs: Sequence[Any], flat: tuple[Any, ...]) -> bool:
+    """Whether ``shapes``, ``(shape, path)`` pairs as many as ``pairs``, name the same shapes at the same paths in the same order, by identity.
+
+    ``flat`` is the shapes and paths of ``pairs`` end to end.  A walk that is kept gives its frames the same pair objects, which are compared
+    without being opened; pairs made again are compared by what they hold.
+    """
+    return all(map(operator.is_, shapes, pairs)) or all(map(operator.is_, itertools.chain.from_iterable(shapes), flat))
+
+
 class _Settled:
     """What a walk of a view's shapes found while nothing the store's shapes are drawn from changed.
 
@@ -788,7 +797,7 @@ class _Settled:
                 or not (drawn is self.drawn or drawn == self.drawn)
                 or self.age >= self.REASK or not all(entry.static.current() for entry in self.watching())):
             return False
-        if all(map(operator.is_, itertools.chain.from_iterable(shapes), self.flat)):
+        if same_pairs(shapes, self.shapes, self.flat):
             self.age += 1
             return True
         return False
@@ -1614,7 +1623,7 @@ class WebGPUPass:
         self._store_frame = -1
         self._stored_snapshot: Optional[_Settled] = None
         #: The mirror cache and water state the last frame's mirrors were found under, its shapes and paths end to end, and the mirrors.
-        self._mirrors_found: Optional[tuple[Any, bool, tuple[Any, ...], tuple[Any, ...]]] = None
+        self._mirrors_found: Optional[tuple[Any, bool, list[Any], tuple[Any, ...], tuple[Any, ...]]] = None
         #: The meshes, worlds and columns of the shadow casters that stand still, and what the columns were made under.
         self._steady_casters: Optional[tuple[tuple[bool, int], list[Any], list[Any], webgpucasters.CasterColumns]] = None
         #: The casters of the static store's figures as columns, with the casters and the palette stamp they were made from, and each figure's pose version and box.
@@ -4830,10 +4839,9 @@ class WebGPUPass:
         if held is None or held[0] != generation:
             held = self._mirror_cache = (generation, weakref.WeakKeyDictionary())
         # The shapes and paths of a frame that are the objects of the frame before it, and the water's state, have its mirrors.
-        flat = tuple(itertools.chain.from_iterable(shapes))
         asked = self._mirrors_found
-        if (asked is not None and asked[0] is held and asked[1] == self._water_traced and len(asked[2]) == len(flat)
-                and all(map(operator.is_, asked[2], flat))):
+        if (asked is not None and asked[0] is held and asked[1] == self._water_traced and len(asked[2]) == len(shapes)
+                and same_pairs(shapes, asked[2], asked[4])):
             return list(asked[3])
         known = held[1]
         mirrors = []
@@ -4846,7 +4854,7 @@ class WebGPUPass:
         if self._water_traced:
             # Water shaded by ray query reflects the ray scene: it is no mirror view.
             mirrors = [pair for pair in mirrors if not getattr(getattr(pair[0], 'geometry', None), 'waveStyle', None)]
-        self._mirrors_found = (held, self._water_traced, flat, tuple(mirrors))
+        self._mirrors_found = (held, self._water_traced, list(shapes), tuple(mirrors), tuple(itertools.chain.from_iterable(shapes)))
         return mirrors
 
     def plan_mirror_views(self, context: Any, scene: Any, walked: Any, parts: Optional[list[webgpuparts.Part]],
