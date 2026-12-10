@@ -80,6 +80,7 @@ class TestAContext:
 class TestAnEglPbuffer:
     @pytest.mark.parametrize('api', ['gl', 'gles'])
     def test_it_names_its_api_while_it_lives(self, api):
+        pytest.importorskip('OpenGL.EGL', reason='PyOpenGL has no EGL library to bind to on this platform', exc_type=ImportError)
         require(api)
         from OpenGLContext.windowsystem.egl import PbufferContext
 

@@ -193,3 +193,21 @@ class TestLoadingFromBytes:
         texture.loadFromData(b'nothing like an image')
 
         assert not texture.image
+
+
+class TestALongUrlInALogLine:
+    def test_a_path_is_cut_in_the_middle_and_keeps_its_file_name(self):
+        from OpenGLContext.scenegraph.imagetexture import URL_LOG_LENGTH, brief
+        found = brief('C:/Users/someone/AppData/Local/Temp/' + 'deep/' * 20 + 'bomb.png')
+        assert found.endswith('bomb.png') and found.startswith('C:/Users') and '...' in found
+        assert len(found) <= URL_LOG_LENGTH + 3
+
+    def test_a_data_url_keeps_its_start_only(self):
+        from OpenGLContext.scenegraph.imagetexture import URL_LOG_LENGTH, brief
+        found = brief('data:image/png;base64,' + 'A' * 5000)
+        assert found.startswith('data:image/png;base64,') and found.endswith('...') and len(found) == URL_LOG_LENGTH + 3
+
+    def test_a_short_url_is_whole(self):
+        from OpenGLContext.scenegraph.imagetexture import brief
+        assert brief('a/b.png') == 'a/b.png'
+        assert brief([b'x.png', 'y.png']) == '[x.png, y.png]'

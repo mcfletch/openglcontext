@@ -873,7 +873,7 @@ class TestAPartsLoadState:
     """A ShaderPart says where its read has got to, for a LoadSensor"""
 
     def _scene(self, directory, url):
-        (directory / 'part.frag').write_text('void main() {}\n')
+        (directory / 'part.frag').write_bytes(b'void main() {}\n')
         path = directory / 'scene.x3d'
         path.write_text(
             '<X3D profile="Full" version="4.0"><Scene>'

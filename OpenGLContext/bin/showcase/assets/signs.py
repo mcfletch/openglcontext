@@ -7,7 +7,6 @@ backing a sign has.  The tyre is the car tyre of :mod:`~OpenGLContext.bin.showca
 from __future__ import annotations
 
 import math
-import os
 from collections.abc import Sequence
 from functools import lru_cache
 from typing import Any
@@ -16,22 +15,14 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from OpenGLContext.bin.showcase.assets import kit, materials, textures, wheels
+from OpenGLContext.scenegraph import lettering
 
 __all__ = ['arrow_sign', 'gas_tower', 'glyph_paths', 'lattice_mast', 'neon_sign', 'price_sign', 'tyre_sign']
-
-_FONT_FILES = (
-    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/truetype/open-sans/OpenSans-ExtraBold.ttf',
-    '/usr/share/fonts/truetype/open-sans/OpenSans-Bold.ttf', 'DejaVuSans-Bold.ttf', 'arialbd.ttf', 'Arial Bold.ttf',
-)
-
 
 @lru_cache(maxsize=1)
 def _font() -> Any:
     from fontTools.ttLib import TTFont  # noqa: PLC0415 only neon lettering reads outlines
-    for name in _FONT_FILES:
-        if os.path.exists(name):
-            return TTFont(name)
-    raise FileNotFoundError('no bold sans TrueType font found for neon lettering; tried %s' % ', '.join(_FONT_FILES[:3]))
+    return TTFont(str(lettering.find_font()))
 
 
 def _flatten(points: list[tuple[float, float, bool]], steps: int = 6) -> list[tuple[float, float]]:

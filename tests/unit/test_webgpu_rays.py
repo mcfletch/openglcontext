@@ -860,3 +860,57 @@ def test_a_masked_posed_figure_is_tested_by_the_record_of_its_mesh_and_has_no_th
     assert len(found) == 1, 'no thinned copy'
     assert (int(found['index_mask'][0]) >> 24) & webgpurays.TESTED
     assert thinning._held.holds((figure, *cutout))
+
+
+class _Context:
+    """What a pass tells a context at the end of a frame."""
+
+    preparing = None
+
+    def noteConvergence(self, frames):
+        self.converging = frames
+
+    def notePreparing(self, shapes):
+        self.preparing = shapes
+
+    def triggerRedraw(self, delay):
+        self.redraws = getattr(self, 'redraws', 0) + 1
+
+
+def _frame_ends(unbuilt, pending):
+    """What a context is told as a frame ends with ``unbuilt`` shapes left over and ``pending`` structures of the ray scene (None: no ray scene) not made."""
+    from OpenGLContext.passes.webgpupass import WebGPUPass
+    rays = None if pending is None else SimpleNamespace(scene=SimpleNamespace(pending=pending))
+    stand_in = SimpleNamespace(_temporal=None, _occlusion=None, _traced_bounce=None, _unbuilt=unbuilt, _levels=SimpleNamespace(warming=0), _scene_rays=rays)
+    context = _Context()
+    WebGPUPass.ask_for_convergence(stand_in, context)
+    return context
+
+
+@pytest.mark.parametrize('unbuilt, pending, preparing', [(0, 0, 0), (0, 12, 12), (3, 0, 3), (3, 12, 15), (0, None, 0)])
+def test_a_frame_whose_ray_scene_still_has_structures_to_build_is_still_preparing(unbuilt, pending, preparing):
+    context = _frame_ends(unbuilt, pending)
+    assert context.preparing == preparing
+    assert getattr(context, 'redraws', 0) == (1 if pending else 0), 'the frame that builds the rest is drawn'
+
+
+def test_the_ray_scene_builds_in_longer_slices_while_the_pass_is_loading(rays):
+    """The frames before the pass has drawn what it was given spend the loading slice on structures, as they do on statics."""
+    rays.drained = True
+    rays.loading(False)
+    assert rays.scene.build_seconds == webgpurays.BUILD_SECONDS
+    rays.loading(True)
+    assert rays.scene.build_seconds == webgpurays.LOADING_BUILD_SECONDS > webgpurays.BUILD_SECONDS
+
+
+def test_the_loading_slice_lasts_until_every_structure_has_been_made_once_and_not_for_a_world_that_streams_in(rays):
+    """Tiles that keep arriving each frame are built in ordinary slices after the first load has drained."""
+    rays.loading(False)
+    assert rays.scene.build_seconds == webgpurays.LOADING_BUILD_SECONDS, 'the first load, before anything has been made'
+    rays.update([(Mesh(), place(1))])
+    assert rays.drained and not rays.scene.pending
+    for tile in range(3):
+        rays.loading(False)
+        assert rays.scene.build_seconds == webgpurays.BUILD_SECONDS
+        rays.update([(Mesh(), place(1)), *[(Mesh(), place(2 + number)) for number in range(tile + 1)]])
+        assert rays.drained
