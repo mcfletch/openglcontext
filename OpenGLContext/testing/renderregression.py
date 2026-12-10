@@ -114,6 +114,31 @@ def gl_renderer(backend: str = 'glfw') -> dict[str, str]:
         return {'gl_renderer': 'unknown', 'gl_version': ''}
 
 
+#: Run in a subprocess, for the same reason, and on the adapter the renders are drawn on: the one
+#: ``OPENGLCONTEXT_VULKAN_ADAPTER`` names, else the device's own choice.
+_VULKAN_PROVENANCE_PROGRAM = """\
+from OpenGLContext.backends.vulkan.device import VulkanDevice
+
+device = VulkanDevice.create(ray_tracing=False)
+try:
+    print(device.description)
+finally:
+    device.close()
+"""
+
+
+def vulkan_device() -> dict[str, str]:
+    """The name and Vulkan version of the device a Vulkan render is drawn on, asked in a throwaway process"""
+    try:
+        out = subprocess.run(
+            [sys.executable, '-c', _VULKAN_PROVENANCE_PROGRAM],
+            capture_output=True, text=True, timeout=60, env=dict(renderoptions.environment()),
+        ).stdout.splitlines()
+        return {'vulkan_device': (out[0].strip() if out else '') or 'unknown'}
+    except Exception:
+        return {'vulkan_device': 'unknown'}
+
+
 #: What a drawing process runs: the module named, as ``__main__``, with the engine imported from `argv[1]`.
 _RUN_MODULE = (
     'import runpy, sys; sys.path.insert(0, sys.argv[1]); module = sys.argv[2]; '
@@ -349,6 +374,8 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
                  upstream_label: Callable[[dict[str, Any]], str] = lambda _meta: 'Upstream',
                  allowance: Optional[Callable[[dict[str, Any], str], Allowance]] = None,
                  say: Optional[Callable[[str], None]] = None,
+                 beside: Optional[tuple[str, str]] = None,
+                 bless_command: Optional[Callable[[dict[str, Any], str], str]] = None,
                  ) -> ReportCounts:
     """Write the HTML report of the renders in `out_dir`; what its rows found
 
@@ -366,6 +393,11 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
     where that is more than `tolerance`, and its waiver, which makes a row that
     differs a ``waived`` one in place of a regression. `say` is given one line per
     row as it is judged: the verdict, the slug and how much of the frame differs.
+
+    `beside` is ``(label, directory)``: baselines of another kind, each shown in a
+    column of its own beside the row's render, compared with it and reported on
+    the row's line, and never counted. `bless_command(record, slug)` is the command
+    that makes a row's missing baseline, named on its line.
     """
     from OpenGLContext.testing.report_generator import TestReportGenerator  # noqa: PLC0415 only when reporting
     gen = TestReportGenerator(title=title)
@@ -390,6 +422,7 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
             say('  %-11s %s%s' % (verdict, slug, '  ' + detail if detail else ''))
 
     regressions = errors = matched = waived = unbaselined = 0
+    companion: Optional[dict[str, Any]] = None
     slugs = sorted(name[:-5] for name in os.listdir(out_dir) if name.endswith('.json'))
     for slug in slugs:
         try:
@@ -404,7 +437,7 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
             upstream_path = upstream(meta, slug)
         except Exception:
             upstream_path = None
-        status, stats, stderr = 'pass', None, ''
+        status, stats, stderr, companion = 'pass', None, '', None
         own = allowance(meta, slug) if allowance is not None else Allowance(tolerance)
         allowed = max(tolerance, own.tolerance)
         if drawn is not None and slug not in drawn:
@@ -414,12 +447,21 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
             stderr = str(meta.get('error') or 'no render on disk')
             announce('ERROR', slug, stderr)
         elif not os.path.exists(baseline_path):
-            status, stderr, unbaselined = 'skip', 'no baseline -- bless after reviewing', unbaselined + 1
-            announce('UNBASELINED', slug)
+            command = bless_command(meta, slug) if bless_command is not None else ''
+            status, unbaselined = 'skip', unbaselined + 1
+            stderr = 'no baseline -- review the render, then: %s' % command if command else 'no baseline -- bless after reviewing'
+            companion = _companion(beside, out_dir, slug, new_path, diff_threshold, stage)
+            words = ['review, then: %s' % command] if command else []
+            if companion is not None:
+                words.append(companion['line'])
+            announce('UNBASELINED', slug, '; '.join(words))
         else:
             result, stats = compare(baseline_path, new_path, diff_path, diff_threshold)
             detail = ('shape differs: %s' % result if not result.shapes_match else
                       '%.2f%% differ (allowed %.1f%%)' % (stats['percent_different'], allowed))
+            companion = _companion(beside, out_dir, slug, new_path, diff_threshold, stage)
+            if companion is not None:
+                detail += '; ' + companion['line']
             if own.waiver is not None:
                 status, waived = 'skip', waived + 1
                 stderr = 'WAIVED: %s\n%s' % (own.waiver, result)
@@ -443,6 +485,7 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
             'upstream_image': stage(upstream_path, slug + '_upstream.png'),
             'upstream_label': upstream_label(meta),
             'comparison_stats': stats,
+            'companions': [companion] if companion is not None else [],
             'metadata': meta,
             'stderr': stderr,
             'duration': 0.0,
@@ -452,6 +495,25 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
     # each, which embedded would make one HTML file of hundreds of megabytes.
     gen.save(report_path, embed_images=False)
     return ReportCounts(regressions, errors, matched, waived, unbaselined)
+
+
+def _companion(beside: Optional[tuple[str, str]], out_dir: str, slug: str, new_path: str,
+               threshold: int, stage: Callable[[Optional[str], str], Optional[str]]) -> Optional[dict[str, Any]]:
+    """The render compared with the baseline of `slug` in `beside`'s directory: the
+    column the report shows and the words its line ends with; None where there is none"""
+    if beside is None:
+        return None
+    label, root = beside
+    path = os.path.join(root, slug + '.png')
+    if not os.path.exists(path):
+        return None
+    tag = '_'.join(label.lower().split())
+    diff_path = os.path.join(out_dir, '%s_%s_diff.png' % (slug, tag))
+    result, stats = compare(path, new_path, diff_path, threshold)
+    line = ('%s: shape differs' % label if not result.shapes_match
+            else '%s %.2f%% differ' % (label, stats['percent_different']))
+    return {'label': label[:1].upper() + label[1:], 'image': stage(path, '%s_%s.png' % (slug, tag)),
+            'diff_image': diff_path if os.path.exists(diff_path) else None, 'stats': stats, 'line': line}
 
 
 def exit_status(counts: ReportCounts, report_path: str,
