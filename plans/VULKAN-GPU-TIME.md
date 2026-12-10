@@ -1,6 +1,6 @@
 # GPU time of the Vulkan frame
 
-**Status:** in progress on branches `vk-gpu-lit`, `vk-gpu-rays`, `vk-gpu3`, `vk-water` and `vk-gpu4`, started 2026-12-08.
+**Status:** in progress on branches `vk-gpu-lit`, `vk-gpu-rays`, `vk-gpu3`, `vk-water`, `vk-gpu4` and `vk-water2`, started 2026-12-08.
 
 ## Goal
 
@@ -505,6 +505,7 @@ pass and mask are those of the base (the pair above: 0.33 ms more than the table
   surfaces under it, so a pixel of the water is corrected as the bed or the quay under it would be: the bed's occlusion darkens the water and the bed's
   bounce light is added to it, and their traces run for those pixels.  On the quay 41% of the picture is water.  Drawing the water after the corrections
   would correct the bed the water shows and leave the water alone; it changes the picture, and is left for the water's own work.
+  Branch `vk-water2` makes the water's pixels a surface the corrections skip (below).
 
 ### What is left for 16.6 ms
 
@@ -519,3 +520,92 @@ pass and mask are those of the base (the pair above: 0.33 ms more than the table
   over the water's pixels, a cache of the sun's visibility for the hits, fewer and larger bottom levels, and the water drawn after the screen-space
   corrections, which also takes their traces off the water's pixels.
 
+## The water pass, second round (branch vk-water2)
+
+Measured as the rounds before: `scripts/gpu_pass_profile.py` at 3840 by 2160 drawn from 1920 by 1080, the ray options on, the trees and settings of a set
+alternated within one hold of the benchmark lock per round, three rounds, the median of the rounds.  The tree before is `vk-combined` at 98b18beb
+(`vk-cpu6` and `vk-gpu4` merged); the tree after is the branch with it merged.  A third round on the quay and the underpass had another process's work
+on the card partway through (frames of 52 to 82 ms in some of its runs); the medians stand on the first two rounds there.
+
+Stills are the settled picture of the quay (600 frames) and the underpass (240) at 6 s with the time frozen, 1920 by 1080 drawn from 960 by 540, TAA on.
+A difference is the mean absolute difference in levels of 255 and the share of pixels with a channel more than 8 apart, over the water's pixels (706,679
+of the quay, 34%; 137,073 of the underpass, 6.6%) and over the rest, each mask eroded by 2 pixels.  Two stills of one tree differ over the water by 0.02
+(quay) and 0.06 to 0.10 (underpass); off the water by 0.07 to 0.10 (quay) and 1.2 to 1.6 (underpass, whose crowd stands in different places in every still).
+
+### The screen-space passes leave the water alone
+
+The water writes surface class 0 into the G-buffer's surface attachment where it covers the bed (`water_gbuffer_fragment`, a second colour target of
+the water pass), and the G-buffer is drawn before the water.  Every screen-space pass skips a pixel of class 0, so the bounce light, the occlusion and
+the reflections trace nothing for the water's pixels and their applies leave its colour as the water made it.  This is the default: the corrections had
+lit and darkened the water with the bed's values.
+
+Passes in ms, before and after, median of three alternated rounds:
+
+| pass | quay | underpass | garden |
+|---|---|---|---|
+| bounce light (trace, cache, expand) | 4.79 to 4.37 | 5.35 to 5.02 | 6.67 to 6.39 |
+| reflections' trace | 2.12 to 1.81 | 3.07 to 2.94 | 3.87 to 3.71 |
+| occlusion's trace | 0.65 to 0.65 | 0.69 to 0.68 | 0.78 to 0.76 |
+| resolves (occlusion, reflections, bounce) | 0.74 to 0.66 | 0.83 to 0.78 | 0.86 to 0.86 |
+| applies (occlusion, reflections, bounce) | 0.97 to 0.93 | 0.97 to 0.95 | 0.91 to 0.92 |
+| water | 12.57 to 12.54 | 3.74 to 3.71 | 0.14 to 0.14 |
+| shadow mask (not changed) | 2.83 to 2.83 | 3.06 to 3.14 | 5.06 to 5.04 |
+| frame's GPU time, median of the frames, rounds 1 and 2 | 30.77, 31.19 to 30.54, 30.57 | 24.02, 24.56 to 24.11, 23.50 | 23.83, 24.18 to 23.96, 24.44 |
+
+The quay's traces and resolves take 0.8 ms less.  The underpass's water is 6.6% of its picture, and the garden's pond a few thousand pixels: their
+passes move by about as much as the shadow mask, which nothing here changes, and the garden does not regress.  The shadow mask is still traced for the
+bed under the water, which the lit pass shades and the water refracts.
+
+The picture: the quay's water has a mean level of 63.9 before and 68.6 after (4.69 levels apart, 39.6% of its pixels over 8), the underpass's 42.6 and
+54.3 (11.8 levels, 62.9% over 8): the occlusion of the bed under the bridge had darkened the water most there.  Off the water the quay's picture
+changes by 0.12 to 0.13 levels against its floor of 0.07 to 0.10, at the water's edge, where the filters of the corrections no longer take the water's
+pixels as neighbours; the underpass's by 1.9 to 2.6 against its crowd's 1.2 to 1.6.
+
+### Rungs of the water's reflection
+
+Each is a definition field with its `OPENGLCONTEXT_*` default, off by default, since each changes the picture past the noise.
+
+- `waterReflectionReach` (`OPENGLCONTEXT_WATER_REFLECTION_REACH`): the reflection ray's length in metres.  A ray stops there and reads the environment.
+- `waterReflectionRipple` "shaded" (`OPENGLCONTEXT_WATER_REFLECTION_RIPPLE`, pipeline bit 3): the ray follows the swell's normal, which neighbouring
+  pixels share.  A hit the frame before showed is read where the rippled ray would be at the hit's distance, and a miss reads the environment along the
+  rippled direction.  A hit shaded where the ray meets it has the swell's distortion alone.
+- `waterReflectionScale` 0.5 (`OPENGLCONTEXT_WATER_REFLECTION_SCALE`, pipeline bit 4): the reflection traced in a pass of its own at 960 by 540
+  (`water_reflection_fragment`, `rgba16float`, alpha 1 where the sheet covers the texel), with the ripple of the 1920 by 1080 pixels, and read by the
+  water pass from the four nearest texels the sheet covers, weighed bilinearly (`half_reflection_at`).  `waterReflectionShare` does not apply with it.
+
+The water pass in ms (the half-size pass included where there is one) and the frame's GPU time, median of three alternated rounds:
+
+| setting | quay water | quay frame | underpass water | underpass frame | garden water | garden frame |
+|---|---|---|---|---|---|---|
+| default | 12.54 | 30.57 | 3.71 | 24.11 | 0.14 | 23.99 |
+| reach 60 m | 10.62 | 28.45 | 3.50 | 24.21 | | |
+| ripple shaded | 7.75 | 25.62 | 2.30 | 22.52 | | |
+| scale 0.5 | 5.23 | 23.38 | 2.14 | 22.46 | 0.19 | 23.97 |
+| scale 0.5 and ripple shaded | 4.04 | 22.20 | | | | |
+| `waterReflectionShare` 4, for comparison | 7.38 | 25.56 | 2.55 | 23.45 | | |
+
+The half-size pass is a fixed 0.05 ms on the garden, whose pond is small.
+
+The picture against the default, over the water's pixels:
+
+| setting | quay | underpass |
+|---|---|---|
+| reach 60 m | 4.00, 8.9% over 8 | 9.07, 13.2% |
+| ripple shaded | 3.27, 15.3% | 1.69, 11.2% |
+| scale 0.5 | 2.46, 13.0% | 2.69, 15.3% |
+| scale 0.5 and ripple shaded | 3.57, 17.9% | 3.11, 19.1% |
+| `waterReflectionShare` 4 | 2.17, 10.6% | 2.28, 12.1% |
+
+Off the water each is within the floor on the quay (0.05 to 0.10).  At each one's worst 160 by 160 window of the quay: the reach of 60 m puts the sky in
+place of the facades across the water (34.9 levels); the shaded ripple reflects a facade the frame before did not show as a mirror would (20.3); the
+half-size reflection is softer, with a pattern of single dots where the four texels' coverage differs, and the near water's ripple reads weaker (12.9).
+
+### What is left
+
+- The half-size reflection's dots and its weaker near ripple: an upsample guided by depth and the swell's normal is the next step before it could be a
+  default.
+- The temporal resolve reprojects the water's pixels with the bed's motion, and the fog is applied at the bed's depth (review V-27).
+- A device loss (GPUVM fault, SQC data read, radv calling the context innocent) in one still of the quay with a reach of 60 m, at 01:38 UTC on
+  2026-12-10, with an interactive viewer running on the card outside the benchmark lock.  The same still twice more, the three profile rounds of that
+  setting and every other run here completed without one.
+- The quay's frame is 22 to 31 ms here with these settings; an RTX 3060 Ti has not been measured.
