@@ -177,6 +177,66 @@ class TestAChoiceWalksOnlyWhatHoldsIt:
             assert [p[-1] for p in walked.levelled] == [p[-1] for p in fresh.levelled]
 
 
+class TestAFrameReadsNoFieldThatWasNotSet:
+    """Whether a shape has a geometry and a light is on is read of every candidate only after one of those fields was set."""
+
+    @staticmethod
+    def counted(monkeypatch):
+        reads = [0]
+        original = webgpuscene._Structure.said_by_nodes
+
+        def counting(self):
+            reads[0] += 1
+            return original(self)
+
+        monkeypatch.setattr(webgpuscene._Structure, 'said_by_nodes', counting)
+        return reads
+
+    def test_a_still_scene_reads_its_candidates_once(self, monkeypatch):
+        reads = self.counted(monkeypatch)
+        walk = webgpuscene.SceneWalk()
+        nodes = _figures(4)
+        first = walk.walked(nodes)
+        for _frame in range(3):
+            assert _shapes(walk.walked(nodes)) == _shapes(first)
+        assert reads[0] == 1
+
+    @pytest.mark.parametrize('edit', ['geometry set', 'geometry deleted', 'light off'])
+    def test_a_field_set_reads_them_again(self, monkeypatch, edit):
+        reads = self.counted(monkeypatch)
+        walk = webgpuscene.SceneWalk()
+        shape, light = _box(), basenodes.PointLight(location=(0, 3, 0))
+        nodes = [shape, light]
+        walk.walked(nodes)
+        if edit == 'geometry set':
+            shape.geometry = None
+        elif edit == 'geometry deleted':
+            del shape.geometry
+        else:
+            light.on = False
+        walked = walk.walked(nodes)
+        assert reads[0] == 2
+        assert (_shapes(walked), _lights(walked)) == (_shapes(webgpuscene.walk(nodes)), _lights(webgpuscene.walk(nodes)))
+
+    def test_a_geometry_that_is_no_field_is_asked_every_frame(self):
+        class Computed(basenodes.Group):
+            """A shape whose geometry is a property over a plain attribute, which sends no message."""
+
+            held = None
+
+            @property
+            def geometry(self):
+                return self.held
+
+        computed = Computed()
+        walk = webgpuscene.SceneWalk()
+        assert _shapes(walk.walked([computed])) == []
+        computed.held = basenodes.Box()
+        assert _shapes(walk.walked([computed])) == [computed]
+        computed.held = None
+        assert _shapes(walk.walked([computed])) == []
+
+
 class TestTheWalkFollowsTheScene:
     def test_every_edit_that_changes_the_walk_changes_the_answer(self):
         box = _box()
@@ -204,6 +264,8 @@ class TestTheWalkFollowsTheScene:
                 ('a light turned on', lambda: setattr(light, 'on', True)),
                 ('a shape given a geometry', lambda: setattr(shape, 'geometry', basenodes.Sphere())),
                 ('a shape whose geometry is taken away', lambda: setattr(shape, 'geometry', None)),
+                ('a shape given a geometry again', lambda: setattr(shape, 'geometry', basenodes.Box())),
+                ('a shape whose geometry is deleted', lambda: delattr(shape, 'geometry')),
                 ('a level of detail showing its other level', lambda: levels.show(1)),
                 ('a node added to the scene', lambda: nodes.append(_box())),
                 ('a node removed from the scene', lambda: nodes.pop()),
