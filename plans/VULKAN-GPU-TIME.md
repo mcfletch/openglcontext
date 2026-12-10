@@ -570,8 +570,9 @@ Each is a definition field with its `OPENGLCONTEXT_*` default, off by default, s
   pixels share.  A hit the frame before showed is read where the rippled ray would be at the hit's distance, and a miss reads the environment along the
   rippled direction.  A hit shaded where the ray meets it has the swell's distortion alone.
 - `waterReflectionScale` 0.5 (`OPENGLCONTEXT_WATER_REFLECTION_SCALE`, pipeline bit 4): the reflection traced in a pass of its own at 960 by 540
-  (`water_reflection_fragment`, `rgba16float`, alpha 1 where the sheet covers the texel), with the ripple of the 1920 by 1080 pixels, and read by the
-  water pass from the four nearest texels the sheet covers, weighed bilinearly (`half_reflection_at`).  `waterReflectionShare` does not apply with it.
+  (`water_reflection_fragment`, `rgba16float`, alpha the distance to the hit, -1 for a miss, 0 where the sheet does not cover the texel), traced along the
+  swell with the ripple's waves of 8 or more pixels, and read by the water pass where the pixel's own rippled ray lands in it (`half_reflection_at`, below).
+  `waterReflectionShare` does not apply with it.
 
 The water pass in ms (the half-size pass included where there is one) and the frame's GPU time, median of three alternated rounds:
 
@@ -600,10 +601,66 @@ Off the water each is within the floor on the quay (0.05 to 0.10).  At each one'
 place of the facades across the water (34.9 levels); the shaded ripple reflects a facade the frame before did not show as a mirror would (20.3); the
 half-size reflection is softer, with a pattern of single dots where the four texels' coverage differs, and the near water's ripple reads weaker (12.9).
 
+### The half-size reflection, polished (2026-12-10, branch vk-water3)
+
+Stills at 1920 by 1080 from 960 by 540 with the temporal upscale, against the default, over the water's exact pixels (a red-water still, eroded by 2).
+Two runs of the default differ by 0.02 levels, 0.00% over 8.
+
+Causes, each found by switching it off:
+
+- The single dots in the near water: the half-size pass traced the ripple down to waves 2 to 4 of the 1920 by 1080 pixels long, one sample for each 2 by
+  2 pixels, so those waves aliased, and the jitter of the temporal upscale turned the aliasing into a fixed lattice.  With the temporal resolve off at
+  render scale 1 the half-size picture has no dots, only blur.  Turning off the coverage weights of the four texels changed nothing (0.04 levels).
+- The lost near ripple: the near water's ripple is its waves 2 to 8 pixels long.  A full-rate pass with the ripple kept to waves wider than 2 pixels
+  loses it entirely (7.55 levels against the default), and a texel 2 pixels wide cannot carry it.
+- The softness and the dots of the far water: a texel is 4 of the output's pixels, so facades reflected at a glance blur.  The dots there remain with
+  the clock stopped; reading the frame before at the hit point (n2) or with a tolerance of 4% of the distance (n5) did not remove them.
+
+The fix (n6): the half-size pass traces along the swell with the ripple's waves of 8 or more pixels on it, and keeps the hit distance in alpha.  Each
+pixel of the sheet takes the mean hit distance of its four covered texels, the point its own fully rippled ray reaches at that distance, and solves, from
+the screen derivatives of the traced ray and of the sheet's point, for the shift (at most 48 pixels) that brings the traced reflection of that point
+under it; it reads the four texels there.  A miss reads the environment along the pixel's own direction.
+
+| variant | quay mean | over 8 | worst 160 window | detail ratio | breeze probe | choppy probe | stripes probe |
+|---|---|---|---|---|---|---|---|
+| old half size (a23bbc3c) | 5.61 | 29.9% | 13.3 | 0.62 | 1.36 | 0.52 | 4.15 |
+| n1: rays with waves of 8 or more, read at the mirror-plane projection | 5.59 | 29.6% | 10.5 | 0.80 | 0.82 | 0.48 | 5.79 |
+| n3: rays along the swell, projection read | 5.31 | 28.2% | 10.5 | 0.85 | 0.95 | 3.36 | 2.40 |
+| n4: rays along the swell, derivative solve | 6.00 | 31.6% | 11.6 | 0.82 | 0.87 | 1.86 | 2.48 |
+| n6: rays with waves of 8 or more, derivative solve (committed) | 6.14 | 34.4% | 11.7 | 0.77 | 0.84 | 0.48 | 4.49 |
+
+The probes are lavapipe renders low over a striped wall and a panel (tests/unit/test_vulkan_ray_water.py), the half size against each pixel's own ray.
+By band of the quay's water, far to near (rows 644 to 1078 in fifths), mean levels:
+
+| variant | far | | middle | | near |
+|---|---|---|---|---|---|
+| old half size | 7.03 | 7.20 | 9.34 | 4.48 | 3.34 |
+| n6 | 7.02 | 7.15 | 7.80 | 6.09 | 4.58 |
+
+The middle water has its ripple and the facade's reflection back, without dots; the mean level difference does not reward that, since a sharp picture
+slightly out of place differs more than a blurred one.  The near water loses the pale patches where the default's short waves turn rays to the sky past
+what the half-size rays met; the far water is as soft as before.
+
+Cost, median of three alternated rounds at 3840 by 2160 from render scale 0.5 (water pass, frame GPU):
+
+| setting | quay | underpass | garden |
+|---|---|---|---|
+| default | 12.66, 30.77 | 3.69, 24.13 | 0.14, 22.02 |
+| old half size | 5.17, 23.13 | 2.12, 22.66 | 0.19, 21.90 |
+| n6 | 4.93, 23.08 | 2.04, 22.62 | 0.19, 21.80 |
+
+The underpass: old half size 4.11 levels, 23.4% over 8, detail 0.61; n6 4.26, 25.7%, detail 0.69.
+
+In motion (the quay's moving camera, frames 340 to 363, over the water eroded by 24 pixels), the mean change from one frame to the next and the flicker
+(the mean of |f(t+1) - 2 f(t) + f(t-1)|): default 4.73 and 7.11; old half size 5.88 (1.24 times) and 9.29 (1.31 times); n6 4.70 (0.99 times) and
+7.28 (1.02 times).  Each frame of n6 is 5.37 levels from the default's, the old half size's 5.05.
+
+The default stays 1: the half-size picture is 4 to 6 levels from the default against a floor of 0.02.
+
 ### What is left
 
-- The half-size reflection's dots and its weaker near ripple: an upsample guided by depth and the swell's normal is the next step before it could be a
-  default.
+- The half-size reflection's soft far water and the near water's short-wave sky patches.  Untried: the far water read from the frame before through a
+  filter as wide as the texel's footprint, and a shift that falls back to the pixel's own ray where the solve leaves the texels' reach.
 - The temporal resolve reprojects the water's pixels with the bed's motion, and the fog is applied at the bed's depth (review V-27).
 - A device loss (GPUVM fault, SQC data read, radv calling the context innocent) in one still of the quay with a reach of 60 m, at 01:38 UTC on
   2026-12-10, with an interactive viewer running on the card outside the benchmark lock.  The same still twice more, the three profile rounds of that

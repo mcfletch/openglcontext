@@ -644,7 +644,10 @@ screen-space pass skips a pixel of class 0: the traces cast no ray for it and th
 reflection are not applied over the water.
 
 With ``waterReflectionScale`` 0.5 the pass first draws the sheets into an ``rgba16float`` target of half its width and height (``water_reflection_fragment``), which
-traces one reflection ray for each texel and writes 1 in alpha where the sheet covers it. The sheet's pass then reads the reflection there (``half_reflection_at``) in place of tracing it.
+traces one reflection ray for each texel along the swell's normal with the ripple's waves of 8 or more pixels on it (``rippled_normal``). Where the sheet covers the texel, alpha holds the distance to what the ray met, or -1
+where it met nothing; elsewhere the clear of 0 is kept. The sheet's pass then reads the reflection there (``half_reflection_at``) in place of tracing it: the hits' distance at the
+pixel, the point the pixel's own rippled ray reaches at that distance, and the texels the half-size ray of that point lands in, found from how the traced ray and
+the sheet's point change across the screen (``HalfTrace``) and at most ``HALF_REACH_PIXELS`` away.
 
 The vertex stage moves each vertex by the swell of the wave field. The fragment stage adds the ripple per pixel (``wave_ripple``).
 
