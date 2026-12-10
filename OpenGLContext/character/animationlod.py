@@ -88,7 +88,8 @@ class ViewCone:
         turned = platform.quaternion.matrix().tolist()
         up = (turned[0][1], turned[1][1], turned[2][1])
         forward = (-turned[0][2], -turned[1][2], -turned[2][2])
-        return cls.from_camera(platform.position, forward, up, float(fov), float(aspect), float(near), float(far))
+        # A platform's frustum holds its vertical angle in degrees.
+        return cls.from_camera(platform.position, forward, up, math.radians(float(fov)), float(aspect), float(near), float(far))
 
     def reaches(self, centres: Any, radius: float) -> np.ndarray:
         """``(N,)`` whether each sphere of ``radius`` at ``centres`` (``(N, 3)``) is at least partly inside every plane."""

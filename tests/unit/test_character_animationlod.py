@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.character.animationlod import FROZEN, AnimationLOD, PoseSchedule, ViewCone
+from OpenGLContext.move.viewplatform import ViewPlatform
 
 EYE = np.array([0.0, 1.7, 0.0])
 
@@ -55,6 +56,20 @@ class TestTheView:
                 unit = side / np.linalg.norm(side)
                 expected.append((*unit, -np.dot(unit, eye)))
             np.testing.assert_allclose(view.planes, np.array(expected), rtol=0, atol=1e-9)
+
+    def test_a_platform_gives_the_view_of_its_position_orientation_and_frustum(self):
+        platform = ViewPlatform(position=(3.0, 2.0, 5.0), orientation=(0.3, 0.9, 0.1, 0.8), fieldOfView=math.radians(50.0), aspect=1.6, near=0.2, far=300.0)
+        turned = platform.quaternion
+        expected = ViewCone.from_camera(platform.position[:3], forward=(turned * [0.0, 0.0, -1.0, 0.0])[:3],
+                                        up=(turned * [0.0, 1.0, 0.0, 0.0])[:3], fov_y=math.radians(50.0), aspect=1.6, near=0.2, far=300.0)
+        np.testing.assert_allclose(ViewCone.from_platform(platform).planes, expected.planes, rtol=0, atol=1e-6)
+
+    @pytest.mark.parametrize('degrees', [20.0, 57.3, 60.0, 90.0])
+    def test_a_platform_reaches_what_is_ahead_of_it_and_not_what_is_behind(self, degrees):
+        platform = ViewPlatform(position=(0.0, 1.7, 0.0), fieldOfView=math.radians(degrees), aspect=1.0)
+        half = 20.0 * math.tan(math.radians(degrees) / 2.0)
+        found = ViewCone.from_platform(platform).reaches(np.array([(0.0, 1.7, -20.0), (half - 0.5, 1.7, -20.0), (half + 3.0, 1.7, -20.0), (0.0, 1.7, 20.0)]), 1.0)
+        assert found.tolist() == [True, True, False, False]
 
 
 class TestTheRates:
