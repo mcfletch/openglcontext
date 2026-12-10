@@ -740,9 +740,24 @@ as its report shows them, the new baselines; it draws nothing itself. A scene
 whose ``SceneSpec`` sets ``shadows`` is captured with shadow maps; every other
 scene is captured without them. Set
 ``OPENGLCONTEXT_GLTF_BASELINE`` to use a copy stored elsewhere.
+A capture pins ``OPENGLCONTEXT_IBL`` and ``OPENGLCONTEXT_TRANSMISSION`` to
+``full``, as it pins three shadow cascades: on a CPU rasteriser (llvmpipe,
+lavapipe) their ``auto`` is the analytic sky and blended glass, which no baseline
+shows.
+
+Vulkan has baselines of its own in ``gltf_baseline/vulkan/``, the same layout,
+since it draws every view with passes and shaders of its own.
 ``oglc-gltf-regression --api vulkan`` draws the views on Vulkan and compares
-them with the same baselines, which desktop GL blessed; the suite does the same
-for every view in ``test_view_matches_baseline_on_vulkan``.
+them with those; ``--api vulkan --bless`` makes them from the renders drawn on
+Vulkan and writes nothing in desktop GL's folder, and a render is blessed only
+as the API it was drawn with (each render's JSON names it, with the device it
+was drawn on). The report of a Vulkan run shows desktop GL's baseline in a
+column beside each render, and the verdict line ends with how much of the frame
+differs from it (``desktop GL 0.35% differ``); that comparison is for review and
+never fails the run. A view with no Vulkan baseline is ``UNBASELINED``, with the
+command that makes it. The suite compares every view drawn on Vulkan with its
+Vulkan baseline in ``test_view_matches_baseline_on_vulkan``, and fails a view
+that has none.
 
 What a glTF view is held to is in ``OpenGLContext.testing.gltfconformance``, which the
 suite and the command both read, so a view has one standing under both:
@@ -750,14 +765,17 @@ suite and the command both read, so a view has one standing under both:
 * ``TOLERANCES`` - scenes whose frame differs between drivers by more than the
   general 2% of pixels (a pixel differs when a channel is more than 8 apart), each
   with its percentage and the reason beside it.
-* ``VULKAN_TOLERANCES`` - scenes, or single views by slug (``Parthenon__cam06``), that
-  Vulkan shades differently from GL with what is shown unchanged. A run drawn on Vulkan
-  is held to these and to the general tolerance, and not to ``TOLERANCES``, which are
-  differences between desktop GL drivers. Each figure is the difference measured to
-  the next half percent.
+* ``VULKAN_TOLERANCES`` - scenes, or single views by slug (``Parthenon__cam06``), whose
+  frame differs between Vulkan devices by more than the general tolerance. A run drawn
+  on Vulkan is held to these and to the general tolerance, against the Vulkan
+  baselines, and not to ``TOLERANCES``, which are differences between desktop GL
+  drivers.
 * ``WAIVERS`` - scenes whose glTF feature is not implemented. The suite marks them
   ``xfail``; the command compares them and reports the difference as ``WAIVED``
   without failing the run.
+* ``VULKAN_WAIVERS`` - scenes Vulkan draws short of the feature they show, waived
+  on Vulkan only and given no Vulkan baseline; a Vulkan run reports each as
+  ``WAIVED`` and shows it beside desktop GL's baseline.
 
 The command prints one line per view as it is drawn (``DREW``, which says the
 viewer wrote an image and nothing about how it compares) and, once the report is
@@ -768,8 +786,8 @@ view regressed or failed to draw. A baseline directory with no images in it
 (a checkout without the reference-images submodule) fails the run: nothing was
 compared, and ``--first-run`` says that the baselines are yet to be made from
 the run's renders (``oglc-x3d-regression`` takes it too). ``--tolerance`` is the least a view is held to, so a scene's own tolerance
-raises it and never lowers it; ``--api vulkan`` selects the Vulkan tolerances, with
-``--report-only`` as with a drawing run.
+raises it and never lowers it; ``--api vulkan`` selects the Vulkan baselines and
+tolerances, with ``--report-only`` and ``--bless`` as with a drawing run.
 
 ``x3d_baseline/`` holds the same for Web3D's X3D examples, one PNG and one
 JSON record per document, which ``oglc-x3d-regression`` compares against

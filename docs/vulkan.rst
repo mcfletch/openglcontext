@@ -82,13 +82,17 @@ base colour times the vertex colour, and the light is that of the lights of the 
 material's metallic and roughness factors) and of the analytic sky, which needs no texture; the environment probe is not read. A point is
 a square of the size ``pointProperties`` gives. A mesh with no normals is drawn in its vertex colours, or the material's base colour where it
 has none, unlit, as is a ``PointSet`` or an ``IndexedLineSet``. A lit stream takes no maps and no material extension. On desktop GL the
-points and lines of ``PrimitiveModeNormalsTest`` are lit by the probe; the Vulkan picture differs from that baseline in 6.3 per cent of its
-pixels, and the roster's tolerance for it is 6.5. A node whose ``visible`` is false (``KHR_node_visibility``) and everything under it is left out, and a shape with
+points and lines of ``PrimitiveModeNormalsTest`` are lit by the probe; the Vulkan picture differs from desktop GL's baseline in 6.3 per cent
+of its pixels. A node whose ``visible`` is false (``KHR_node_visibility``) and everything under it is left out, and a shape with
 ``shadowOnly`` is a shadow caster and is not drawn in the frame. The exposure a glTF scene's light meter sets scales the lit surfaces as it
 does on desktop GL.
 
 ``tests/unit/test_vulkan_parity.py`` draws each of the WebGPU parity scenes on
-desktop GL and on Vulkan and compares the pictures.
+desktop GL and on Vulkan and compares the pictures. Four scenes of refracting
+glass (``ACCEPTED_ON_VULKAN``) are compared with an accepted Vulkan picture in
+the reference images' ``vulkan_parity`` folder in place of desktop GL's, under
+the same limits; ``python -m tests.unit.test_vulkan_parity --accept`` draws
+them on lavapipe.
 
 A GPU timer is available (``Device.create_timer``), so ``dynamicResolution``
 works.
@@ -1812,32 +1816,41 @@ its material changes.
 The glTF roster on Vulkan
 -------------------------
 
-The glTF conformance roster is drawn on Vulkan against the baselines desktop GL
-blessed, which were checked against Khronos' own pictures of each sample. A view
-on Vulkan must show what the baseline shows: the same geometry, materials,
-textures and orientation, and a tone and exposure in the same range. Shadows,
-reflections and bounce light may differ.
+Vulkan draws each view of the glTF conformance roster with passes and shaders
+of its own, so it has baselines of its own: ``gltf_baseline/vulkan`` in the
+reference images, blessed from renders on Vulkan after each was reviewed beside
+desktop GL's baseline, which was checked against Khronos' own picture.
 
 .. code-block:: bash
 
    oglc-gltf-regression --api vulkan --out-dir /tmp/vk-roster
+   oglc-gltf-regression --api vulkan --out-dir /tmp/vk-roster --bless Duck   # after review
    pytest tests/unit/test_gltf_conformance.py -k vulkan
 
-The command prints a verdict per view and exits 1 if one regressed; the suite
-fails the same views. Both hold a view to the standing it has in
-``OpenGLContext.testing.gltfconformance``, where a scene Vulkan shades
-differently from GL has a tolerance of its own in ``VULKAN_TOLERANCES`` with the
-reason beside it (:ref:`reference-images`). The baselines come from the
-``tests/reference_images`` submodule or from ``OPENGLCONTEXT_GLTF_BASELINE``.
-The Parthenon views need the Parthenon model, found beside the checkout or
-named by ``OPENGLCONTEXT_PARTHENON``; the command reports them as failed to
-draw without it and the suite skips them. A Vulkan view has no tolerance but the
-general one except where ``VULKAN_TOLERANCES`` gives it one: the glass of
-GlassBrokenWindow, the lit points of PrimitiveModeNormalsTest and the floor of
-the Parthenon's naos in two views, each with its reason and the difference
-measured. A zone that captures its probe, as the Parthenon's rooms do, reads
-the frame's shadow maps in its capture, so a room shut from the sun is dark on
-Vulkan as it is on GL.
+The command prints a verdict per view against its Vulkan baseline and exits 1
+if one regressed; the suite fails the same views, and a view with no Vulkan
+baseline. Each verdict line ends with how much of the frame differs from desktop
+GL's baseline, and the report shows that baseline in a column beside the
+render; that comparison does not fail the run. ``--bless`` with ``--api
+vulkan`` writes only the Vulkan baselines, and only from renders drawn on
+Vulkan. Both hold a view to the standing it has in
+``OpenGLContext.testing.gltfconformance`` (:ref:`reference-images`); a scene
+whose frame differs between Vulkan devices by more than the general tolerance
+has an entry in ``VULKAN_TOLERANCES``, and a scene Vulkan draws short of the
+feature it shows has one in ``VULKAN_WAIVERS`` and no Vulkan baseline: the
+points of ``MeshPrimitiveModes``, and the probe light and material maps of the
+point and line streams of ``PrimitiveModeNormalsTest``. The baselines come from the
+``tests/reference_images`` submodule or from ``OPENGLCONTEXT_GLTF_BASELINE``,
+whose ``vulkan`` folder holds Vulkan's. The Parthenon views need the Parthenon
+model, found beside the checkout or named by ``OPENGLCONTEXT_PARTHENON``; the
+command reports them as failed to draw without it and the suite skips them. A
+zone that captures its probe, as the Parthenon's rooms do, reads the frame's
+shadow maps in its capture, so a room shut from the sun is dark on Vulkan as it
+is on GL.
+
+A capture draws the prefiltered environment probe and refracting transmission
+on every device. On lavapipe, ``auto`` would choose the analytic sky and blended
+glass, as it does on llvmpipe.
 
 Limits
 ------
