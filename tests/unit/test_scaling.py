@@ -8,6 +8,8 @@ review's finding: zones classifying objects, the mirror planner, and ground
 cover choosing what it draws. A count is used wherever the work can report
 one; the timed tests carry ``serial``.
 """
+import sys
+
 import numpy as np
 import pytest
 
@@ -131,14 +133,29 @@ def test_boxes_along_a_road_are_ordered_along_it():
 BIG = Budget(views=16, separate_views=4, texels=10 ** 9)
 
 
-@pytest.mark.serial
+def _python_calls(work):
+    """How many Python functions ``work`` calls: a loop over every pair of mirrors adds a call for each pair, so the count grows as the work does."""
+    calls = 0
+
+    def count(_frame, event, _argument):
+        nonlocal calls
+        calls += event == 'call'
+
+    sys.setprofile(count)
+    try:
+        work()
+    finally:
+        sys.setprofile(None)
+    return calls
+
+
 def test_planning_grows_with_the_mirrors_in_view():
     def prepare(mirrors):
         records = [_mirror(x=0.01 * index, reflector=PlanarReflector(interval=1))
                    for index in range(mirrors)]
         planner, frame = ReflectionPlanner(), _frame(records)
-        return lambda: planner.plan([frame], ATLAS, BIG)
-    check_scaling(prepare, n=20, most=6.0, repeat=3)
+        return lambda: _python_calls(lambda: planner.plan([frame], ATLAS, BIG))
+    check_scaling(prepare, n=20, most=6.0, measure='count')
 
 
 def test_mirrors_facing_mirrors_plan_a_bounded_number_of_bounces():
