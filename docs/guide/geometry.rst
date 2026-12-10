@@ -679,7 +679,7 @@ copies out:
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/_lit_shade.slang
    :language: hlsl
-   :start-at: g_colour = albedo * (1.0 - metallic);
+   :start-at: g_colour = albedo * (1.0 - metallic) * occlusion
    :end-at: g_weight = ibl_weight;
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/_lit_shade.slang, the G-buffer terms

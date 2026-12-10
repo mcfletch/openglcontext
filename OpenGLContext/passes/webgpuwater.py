@@ -6,7 +6,10 @@ opaque depth is shaded from the copy read where the view ray bends at the surfac
 along the reflection of the rippled normal, from the highlights of the frame's lights and from the foam where the water is shallow.  The
 fragment's colour replaces the picture, so the sheet is opaque to what is behind it and needs no place among the blended draws.
 
-The reflection ray meets what a :class:`~OpenGLContext.passes.webgpurays.FrameRays` holds, shaded as the traced reflections shade
+The reflection rays are traced ahead of that draw, by a compute pass: the sheets are first drawn into two textures that hold each
+pixel's ray (``water_rays_fragment``), ``water_trace_compute`` traces them, and the draw that shades the sheets reads what it found.  A
+compute shader crosses the ray scene in less time than a fragment shader does.  A ray meets what a
+:class:`~OpenGLContext.passes.webgpurays.FrameRays` holds, shaded as the traced reflections shade
 a hit (:mod:`~OpenGLContext.passes.webgpurayreflections`): a point that was on the screen a frame ago takes the colour it had there.  The
 frame before is kept here (:meth:`TracedWater.remember`), with the depth it was drawn at.  The pass names no graphics API.
 """
@@ -30,11 +33,12 @@ from OpenGLContext.passes.webgpureflections import BLOCK_BYTES, block
 from OpenGLContext.passes.webgpurayreflections import LAYOUT as TRACE_LAYOUT
 from OpenGLContext.passes.webgpurayreflections import VIEW_BYTES, TracedFrame, hit_bindings, supported as traces_rays, view_block
 from OpenGLContext.passes.webgpurayshadows import REACH
+from OpenGLContext.passes.webgpuscreenpass import GROUP_SIZE
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode, DepthState, Device, Frame,
-    FrontFace, IndexFormat, Pipeline, PrimitiveTopology, SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat,
-    TextureUsage, AccelerationBinding, TextureTableBinding,
+    ComputePipelineDescription, FrontFace, IndexFormat, Pipeline, PrimitiveTopology, SamplerBinding, ShaderStages, Texture,
+    TextureBinding, TextureFormat, TextureUsage, AccelerationBinding, TextureTableBinding,
 )
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.scenegraph.water import medium as water_medium
@@ -116,8 +120,10 @@ def sheet_of(draw: Any, medium: Optional[Any] = None) -> Sheet:
 
 #: The sizes a sheet's reflection is traced at (``waterReflectionScale``), as a share of the water pass's width and height.
 REFLECTION_SCALES = (1.0, 0.5)
-#: The format of the reflection traced at half the size: its colour, and in alpha whether the sheet covered the texel.
-HALF_FORMAT = TextureFormat.RGBA16_FLOAT
+#: The format of the traced reflection: its colour, and in alpha how far its ray went (``water.slang``).
+REFLECTION_FORMAT = TextureFormat.RGBA16_FLOAT
+#: The format of the two textures the sheets draw their rays into: where each starts, and the way it goes.
+RAY_FORMAT = TextureFormat.RGBA32_FLOAT
 
 
 class WaterOptions(NamedTuple):
@@ -148,9 +154,9 @@ def options_of(source: Any) -> WaterOptions:
 
 
 def pipeline_flags(mask: bool, thinned: bool, shared: bool, shaded_ripple: bool = False, half_read: bool = False) -> int:
-    """The ``SHEET_FLAGS`` constant of the sheet's pipeline (``water.slang``): bit 0 the sheet reads the shadow mask, bit 1 its rays meet the copies of
+    """The ``SHEET_FLAGS`` constant of the sheet's pipelines (``water.slang``): bit 0 the sheet reads the shadow mask, bit 1 its rays meet the copies of
     the masked meshes, bit 2 the pixels of a 2 by 2 quad share one reflection ray, bit 3 the ray follows the swell's normal (``shaded`` ripple), bit 4
-    the reflection is read from the pass at half the size."""
+    the reflection is traced at half the size."""
     return int(mask) | 2 * int(thinned) | 4 * int(shared) | 8 * int(shaded_ripple) | 16 * int(half_read)
 
 
@@ -159,7 +165,7 @@ _FRAGMENT = ShaderStages.FRAGMENT
 #: Group 0: the screen-space block the trace reads, and the sheet's block, which each draw names an offset of.
 _BLOCK_GROUP = (BindingLayout(0, BindingKind.UNIFORM, _FRAGMENT), BindingLayout(1, BindingKind.UNIFORM, _VERTEX_FRAGMENT, dynamic=True))
 #: Group 1: the opaque depth, the lit picture, the frame before and its depth, the sampler that reads the pictures, the shadow mask and the
-#: reflection traced at half the size.
+#: traced reflection.
 _IMAGE_GROUP = (
     BindingLayout(0, BindingKind.DEPTH_TEXTURE, _FRAGMENT),
     BindingLayout(1, BindingKind.TEXTURE, _FRAGMENT),
@@ -174,7 +180,32 @@ _TRACE_GROUP = (*(dataclasses.replace(each, visibility=_VERTEX_FRAGMENT) if each
                 BindingLayout(len(TRACE_LAYOUT), BindingKind.STORAGE, ShaderStages.FRAGMENT))
 _DEPTH_COPY_GROUP = (BindingLayout(0, BindingKind.DEPTH_TEXTURE, _FRAGMENT),)
 
+
+def _computed(layouts: Sequence[BindingLayout]) -> tuple[BindingLayout, ...]:
+    return tuple(dataclasses.replace(each, visibility=ShaderStages.COMPUTE) for each in layouts)
+
+
+#: The groups of the compute pass that traces the rays: the screen-space block; the frame before, its depth and the sampler that reads it, at their
+#: places in group 1 of the draws; what the rays read; and the rays' origins and directions with the texture the trace writes.
+_TRACER_GROUPS = (
+    _computed(_BLOCK_GROUP[:1]),
+    _computed([each for each in _IMAGE_GROUP if each.index in (2, 3, 4)]),
+    _computed(_TRACE_GROUP),
+    _computed((BindingLayout(0, BindingKind.TEXTURE_UNFILTERABLE, _FRAGMENT), BindingLayout(1, BindingKind.TEXTURE_UNFILTERABLE, _FRAGMENT),
+               BindingLayout(2, BindingKind.STORAGE_TEXTURE, _FRAGMENT))),
+)
+
 _IDENTITY = np.identity(4)
+
+
+class _Reflection(NamedTuple):
+    """The textures of a traced reflection, of one size: the rays the sheets draw, the depth that keeps the nearest sheet's in each texel, and what
+    the compute pass traces from them."""
+
+    origins: Texture
+    directions: Texture
+    traced: Texture
+    depth: Texture
 
 
 def _half_size(size: tuple[int, int]) -> tuple[int, int]:
@@ -192,10 +223,11 @@ class TracedWater:
         self._lit: Optional[Texture] = None
         self._depth: Optional[Texture] = None
         self._depth_then: Optional[Texture] = None
-        #: The reflection traced at half the size and the depth its pass draws the sheets with, made when a frame first asks for them.
-        self._half: Optional[Texture] = None
-        self._half_depth: Optional[Texture] = None
+        #: The textures of the traced reflection, at the size and depth format the last frame asked for.
+        self._reflection: Optional[_Reflection] = None
         self._pipelines: dict[tuple, Pipeline] = {}
+        #: The compute pipelines that trace the rays, by their ``SHEET_FLAGS``.
+        self._tracers: dict[int, Pipeline] = {}
         self._copy: Optional[Pipeline] = None
         self._groups: dict[tuple, BindGroup] = {}
         self._sheets: Optional[Buffer] = None
@@ -223,41 +255,45 @@ class TracedWater:
         if self._depth is None or (self._depth.width, self._depth.height) != size or self._depth.format is not depth.format:
             self._depth = self._device.create_texture(*size, depth.format, TextureUsage.RENDER)
             self._groups.clear()
-        if self._half is not None and ((self._half.width, self._half.height) != _half_size(size) or self._half_depth is None
-                                       or self._half_depth.format is not depth.format):
-            self._half = self._half_depth = None
-            self._groups.clear()
         if sheets > self._capacity:
             self._capacity = max(sheets, 2 * self._capacity, 4)
             self._sheets = self._device.create_buffer(BufferUsage.UNIFORM, self._capacity * self.stride)
             self._groups.clear()
 
-    def _half_targets(self, size: tuple[int, int], depth: Texture) -> tuple[Texture, Texture]:
-        """The reflection at half the size of ``size`` and the depth its pass draws with, made on first use."""
-        if self._half is None or self._half_depth is None:
-            half = _half_size(size)
-            self._half = self._device.create_texture(*half, HALF_FORMAT, TextureUsage.RENDER | TextureUsage.SAMPLED)
-            self._half_depth = self._device.create_texture(*half, depth.format, TextureUsage.RENDER)
+    def _reflection_targets(self, size: tuple[int, int], depth: Texture) -> _Reflection:
+        """The textures of a reflection traced at ``size``, whose rays are drawn with a depth of ``depth``'s format."""
+        held = self._reflection
+        if held is None or (held.traced.width, held.traced.height) != size or held.depth.format is not depth.format:
+            make = self._device.create_texture
+            drawn = TextureUsage.RENDER | TextureUsage.SAMPLED
+            held = self._reflection = _Reflection(
+                make(*size, RAY_FORMAT, drawn), make(*size, RAY_FORMAT, drawn),
+                make(*size, REFLECTION_FORMAT, TextureUsage.STORAGE | TextureUsage.SAMPLED), make(*size, depth.format, TextureUsage.RENDER))
             self._groups.clear()
-        return self._half, self._half_depth
+        return held
 
-    def _pipeline(self, colour: Texture, depth: Texture, sheet: Sheet, flags: int, surface: Optional[Texture] = None,
-                  entry: Optional[str] = None) -> Pipeline:
-        """The pipeline of ``sheet`` drawing into ``colour`` (and ``surface``) with ``flags``; ``entry`` names a fragment entry of its own."""
-        classes = None if surface is None else surface.format
-        key = (colour.format, depth.format, sheet.cull, sheet.front_face, flags, classes, entry)
+    def _pipeline(self, colour: TextureFormat, depth: TextureFormat, sheet: Sheet, flags: int, entry: str,
+                  more: tuple[TextureFormat, ...] = ()) -> Pipeline:
+        """The pipeline that draws ``sheet`` with the fragment entry ``entry`` and ``flags``, into a colour target of format ``colour``, those of
+        ``more`` and a depth of format ``depth``."""
+        key = (colour, depth, sheet.cull, sheet.front_face, flags, more, entry)
         found = self._pipelines.get(key)
         if found is None:
             state = PipelineState(
                 cull=CullMode(sheet.cull), front_face=FrontFace(sheet.front_face),
                 depth=DepthState(write=True, compare=CompareFunction.LESS))
-            if entry is None:
-                entry = 'water_fragment' if classes is None else 'water_gbuffer_fragment'
             found = self._pipelines[key] = self._device.create_pipeline(pipelines.description(
                 state, program=slang.stage_modules(self._device, ('water_vertex', 'water_vertex'), ('water', entry)),
                 vertex_layouts=(webgpuscene.VERTEX_LAYOUT,), bind_groups=(_BLOCK_GROUP, _IMAGE_GROUP, _TRACE_GROUP),
-                color_format=colour.format, depth_format=depth.format, extra_color_formats=() if classes is None else (classes,),
-                constants={'SHEET_FLAGS': flags}))
+                color_format=colour, depth_format=depth, extra_color_formats=more, constants={'SHEET_FLAGS': flags}))
+        return found
+
+    def _tracer(self, flags: int) -> Pipeline:
+        """The compute pipeline that traces the rays of the sheets with ``flags``."""
+        found = self._tracers.get(flags)
+        if found is None:
+            found = self._tracers[flags] = self._device.create_compute_pipeline(ComputePipelineDescription(
+                slang.module_program(self._device, 'water', compute='water_trace_compute'), _TRACER_GROUPS, constants={'SHEET_FLAGS': flags}))
         return found
 
     def _group(self, pipeline: Pipeline, index: int, key: tuple, entries: Sequence[Any]) -> BindGroup:
@@ -310,21 +346,44 @@ class TracedWater:
         assert traced.tiles is not None, 'the water trace reads the tile lists of the frame\'s lights'
         trace_key = (rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones, traced.lights, traced.tiles)
         trace = [*hit_bindings(traced, self._view, self._frame, self._trace_sampler), BufferBinding(len(TRACE_LAYOUT), traced.tiles)]
+        reflection = self._reflection_targets(_half_size(size) if half else size, depth)
+        # The rays' draw reads no traced reflection: the copy of the lit picture stands in its place.
         images = (depth, self._lit, history, self._depth_then, mask_read, self._lit)
-        if half:
-            reflection, reflection_depth = self._half_targets(size, depth)
-            with begin_pass(frame, reflection, reflection_depth, clear=(0.0, 0.0, 0.0, 0.0)) as encoder:
-                self._draw(encoder, sheets, images, trace_key, trace,
-                           lambda sheet: self._pipeline(reflection, depth, sheet, flags & ~16, entry='water_reflection_fragment'))
-            images = (*images[:5], reflection)
+        with begin_pass(frame, reflection.origins, reflection.depth, clear=(0.0, 0.0, 0.0, 0.0),
+                        extra_colors=(reflection.directions,)) as encoder:
+            self._draw(encoder, sheets, images, trace_key, trace, lambda sheet: self._pipeline(
+                RAY_FORMAT, depth.format, sheet, flags, 'water_rays_fragment', (RAY_FORMAT,)))
+        self._trace(frame, reflection, history, trace_key, trace, flags)
+        images = (*images[:5], reflection.traced)
+        entry, more = ('water_fragment', ()) if surface is None else ('water_gbuffer_fragment', (surface.format,))
         with begin_pass(frame, colour, self._depth, clear=None, extra_colors=() if surface is None else (surface,)) as encoder:
-            self._draw(encoder, sheets, images, trace_key, trace, lambda sheet: self._pipeline(colour, depth, sheet, flags, surface))
+            self._draw(encoder, sheets, images, trace_key, trace, lambda sheet: self._pipeline(
+                colour.format, depth.format, sheet, flags, entry, more))
         self._keep_depth(frame, depth)
+
+    def _trace(self, frame: Frame, reflection: _Reflection, history: Texture, trace_key: tuple, trace: list[Any], flags: int) -> None:
+        """Record the compute pass that traces the rays of ``reflection`` into it, a hit that was on screen read from ``history``."""
+        assert self._depth_then is not None
+        pipeline = self._tracer(flags)
+        groups = (
+            self._group(pipeline, 0, (), [BufferBinding(0, self._block, size=BLOCK_BYTES)]),
+            self._group(pipeline, 1, (history, self._depth_then), [
+                TextureBinding(2, history), TextureBinding(3, self._depth_then), SamplerBinding(4, self._sampler)]),
+            self._group(pipeline, 2, trace_key, trace),
+            self._group(pipeline, 3, tuple(reflection), [
+                TextureBinding(0, reflection.origins), TextureBinding(1, reflection.directions), TextureBinding(2, reflection.traced)]),
+        )
+        width, height = reflection.traced.width, reflection.traced.height
+        with frame.compute_pass(writes=(reflection.traced,)) as encoder:
+            encoder.set_pipeline(pipeline)
+            for number, group in enumerate(groups):
+                encoder.set_bind_group(number, group)
+            encoder.dispatch((width + GROUP_SIZE - 1) // GROUP_SIZE, (height + GROUP_SIZE - 1) // GROUP_SIZE, 1)
 
     def _draw(self, encoder: Any, sheets: Sequence[Sheet], images: tuple[Texture, ...], trace_key: tuple, trace: list[Any],
               pipeline_of: Callable[[Sheet], Pipeline]) -> None:
         """Draw ``sheets`` in the pass of ``encoder`` with the pipeline ``pipeline_of`` names for each, group 1 binding ``images`` (the opaque depth,
-        the lit picture, the frame before and its depth, the shadow mask and the reflection at half the size) and group 2 ``trace``."""
+        the lit picture, the frame before and its depth, the shadow mask and the traced reflection) and group 2 ``trace``."""
         assert self._sheets is not None
         current: Optional[Pipeline] = None
         verbs = PassDraws(encoder)
@@ -373,6 +432,7 @@ class TracedWater:
         self.history.release()
         self._groups.clear()
         self._pipelines.clear()
-        self._copy = None
-        self._lit = self._depth = self._depth_then = self._sheets = self._half = self._half_depth = None
+        self._tracers.clear()
+        self._copy = self._reflection = None
+        self._lit = self._depth = self._depth_then = self._sheets = None
         self._capacity = 0
