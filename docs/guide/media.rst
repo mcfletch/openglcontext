@@ -636,7 +636,7 @@ A draw is a sheet when a wave moves its mesh and it is drawn once, on its own, w
 #. The trace (``water_trace_compute``). A compute shader traces each ray, shades what it meets and writes the colour, with the distance to it in alpha, to an ``rgba16float`` texture.
 #. The sheets. Each is drawn over the colour target, tested against a depth buffer of the pass's own, and a fragment reads its pixel's reflection from that texture. A fragment behind the opaque surface is discarded.
 
-The reflection is traced apart from the draw that shades the sheet because a compute shader crosses the ray scene in less time than a fragment shader does: on a Radeon 8060S, at 3840 by 2160 drawn from 1920 by 1080 over the showcase's quay, the three passes take 4.4 ms where one draw that traced the ray in its fragment shader took 11.6 ms.
+The reflection is traced apart from the draw that shades the sheet because a compute shader crosses the ray scene in less time than a fragment shader does. On a Radeon 8060S, at 3840 by 2160 drawn from 1920 by 1080 over the showcase's quay, the three passes take 4.7 ms. The textures between them hold 40 bytes for each pixel of the render size.
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/water.slang
    :language: hlsl
