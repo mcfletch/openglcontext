@@ -63,6 +63,25 @@ A pass made from a ``ScreenPass`` is run once a frame, because the block is writ
 (the shadow filter's four steps) holds one ``ScreenPass`` for each; the bloom writes a block for each of its draws into one buffer and binds each at
 its own offset (``encode_bloom`` and ``post_block`` in ``webgpupass.py``).
 
+The passes that trace rays are ``ComputeScreenPass``es, on the Vulkan device. The entry is a compute shader that runs a thread for each texel of
+the textures it writes, in groups of 8 by 8, and writes them itself (``shaders/slang/_screen_compute.slang``). The textures are made with
+``TextureUsage.STORAGE`` and the module declares them, with their formats, at bindings 1 on of group 0:
+
+.. code-block:: hlsl
+
+   [[vk::binding(1, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> written;
+
+   [shader("compute")]
+   [numthreads(8, 8, 1)]
+   void trace_compute(uint3 id : SV_DispatchThreadID) {
+       if (outside(written, id.xy)) return;
+       written[id.xy] = trace_at(texel_centre(id.xy));
+   }
+
+A ray query keeps a stack of the boxes it has still to visit. Mesa's driver for AMD keeps that stack in memory a compute group shares,
+which a fragment shader does not have, and traces the same rays in less time from a compute shader (``plans/VULKAN-GPU-TIME.md``). A
+pass that only reads textures and does arithmetic stays a ``ScreenPass``.
+
 The example runs on a software Vulkan device and prints what it draws:
 
 .. code-block:: bash

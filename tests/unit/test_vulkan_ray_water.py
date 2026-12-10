@@ -3,6 +3,7 @@
 A flat sheet of water seen from above and in front, over a bed, with a red panel high behind it that is above the top of the view: what
 the sheet shows of the panel, no screen-space trace has to find it with.
 """
+import dataclasses
 import logging
 import math
 
@@ -12,6 +13,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext import renderoptions  # noqa: E402 after the skip
+from OpenGLContext.debug.passlog import PassLog  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes import webgpuwater  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpuwater import pipeline_flags  # noqa: E402 after the skip
@@ -22,6 +24,7 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: 
 from OpenGLContext.scenegraph.water import BREEZE, CHOPPY, STILL, water_surface  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from docbuild import framegraph  # noqa: E402 after the skip
 
 SIZE = (64, 64)
 FLAT = STILL.varied(name='flat', steepness=0.0)
@@ -509,7 +512,7 @@ def test_a_shaded_ripple_keeps_the_colour_and_the_ripple_of_what_the_water_refle
 
 
 def test_a_sheet_reads_its_reflection_from_a_pass_at_half_the_size(monkeypatch):
-    assert flags_of(scene(depth=1.0), waterReflectionScale=0.5) == {pipeline_flags(False, False, False, False, True), pipeline_flags(False, False, False)}
+    assert flags_of(scene(depth=1.0), waterReflectionScale=0.5) == {pipeline_flags(False, False, False, False, True)}
     monkeypatch.setenv('OPENGLCONTEXT_WATER_REFLECTION_SCALE', '0.5')
     renderoptions.reset_env_cache()
     assert pipeline_flags(False, False, False, False, True) in flags_of(scene(depth=1.0))
@@ -545,3 +548,47 @@ def test_a_reflection_at_half_the_size_follows_the_ripple_of_the_pixels():
     """The ripple's waves a few of the water pass's pixels across, which the half-size pass leaves out, move what each pixel reads of it."""
     each, half = low_over(BREEZE), low_over(BREEZE, waterReflectionScale=0.5)
     assert np.abs(half - each).mean() < 1.0, np.abs(half - each).mean()
+
+
+def water_records(**definition):
+    """The passes of a drawn frame that run a program of the water's sheet (:class:`~OpenGLContext.debug.passlog.PassRecord`), in order."""
+    with opened(scene(depth=3.0), **definition) as context:
+        device = context.windowsystem.device
+        if not (device.ray_queries and device.texture_table_size):
+            pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
+        log = PassLog.attach(device)
+        try:
+            settled(context)
+        finally:
+            log.detach()
+        return [record for record in log.last_frame() if 'water:' in record.name]
+
+
+def traced_passes(**definition):
+    """``(entry, size)`` of each of :func:`water_records`."""
+    return [(record.name.rsplit(':', 1)[-1], record.size) for record in water_records(**definition)]
+
+
+def test_the_guides_frame_catalogue_files_the_waters_passes_under_water():
+    filed = [framegraph.entry_for(dataclasses.asdict(record)).id for record in water_records()]
+    assert filed == ['water'] * 3
+
+
+@pytest.mark.parametrize('share', [1, 4])
+def test_the_reflection_of_a_sheet_is_traced_by_a_compute_pass_from_the_rays_the_sheet_draws(share):
+    assert traced_passes(waterReflectionShare=share) == [
+        ('water_rays_fragment', SIZE), ('water_trace_compute', SIZE), ('water_fragment', SIZE)]
+
+
+def test_a_reflection_at_half_the_size_has_its_rays_drawn_and_traced_at_half_the_size():
+    half = (SIZE[0] // 2, SIZE[1] // 2)
+    assert traced_passes(waterReflectionScale=0.5) == [
+        ('water_rays_fragment', half), ('water_trace_compute', half), ('water_fragment', SIZE)]
+
+
+def test_of_two_sheets_over_each_other_a_pixel_reflects_along_the_ray_of_the_nearer():
+    """A rippled sheet under a flat one: the rays of the pixels both cover are the flat sheet's, as their colour is."""
+    alone = drawn(scene(depth=3.0))
+    both = drawn(scene(placed(sheet(BREEZE), (0.0, -0.5, 0.0)), depth=3.0))
+    reflecting = (slice(39, 44), slice(20, 44))
+    assert np.abs(both - alone)[reflecting].mean() < 0.5, np.abs(both - alone)[reflecting].mean()

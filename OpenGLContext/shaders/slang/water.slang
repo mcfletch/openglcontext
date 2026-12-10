@@ -6,7 +6,8 @@
 //     ray from the sheet to the opaque surface behind it.
 //   * What it reflects: a ray against the frame's ray scene along the reflection of the rippled normal.  A hit that was on screen
 //     a frame ago takes the colour it had there, and any other is shaded where the ray meets it (_rt_scene_hit.slang).  A ray
-//     that leaves the scene reads the environment.
+//     that leaves the scene reads the environment.  The rays are drawn first (water_rays_fragment), traced by a compute pass
+//     (water_trace_compute), which crosses the ray scene in less time than a fragment stage does, and read by the sheet's draw.
 //   * What the lights add: their specular highlight on the rippled surface, each with a ray toward it where it casts, and the
 //     foam of the shoreline, where the water is shallow, lit by the environment and the lights.
 //
@@ -23,15 +24,15 @@
 [[vk::binding(4, 1)]] SamplerState linear_sampler;
 // The shadow mask of the frame (rt_shadow_mask.slang), read where the sheet's pipeline says the frame has one (MASK_READ).
 [[vk::binding(5, 1)]] Texture2D<float4> shadow_mask;
-// The reflection traced at half the pass's size (water_reflection_fragment), read where the sheet's pipeline says so (HALF_READ): the colour, and in
-// alpha 1 where the sheet covered the texel.
-[[vk::binding(6, 1)]] Texture2D<float4> half_reflection;
+// The reflection water_trace_compute wrote, at the pass's size or with HALF_READ at half of it: the colour, and in alpha the distance to what the
+// ray met or HALF_MISSED, 0 in a texel of the half-size reflection that has no ray.
+[[vk::binding(6, 1)]] Texture2D<float4> traced_reflection;
 
-// What the frame asks of the sheet's pipeline, set when the pipeline is made (webgpuwater.pipeline_flags) so that the code of what it does not ask
+// What the frame asks of the sheet's pipelines, set when a pipeline is made (webgpuwater.pipeline_flags) so that the code of what it does not ask
 // for is not in it: bit 0 the sheet reads the shadow mask, bit 1 its rays meet the opaque copies of the masked meshes
 // (OPENGLCONTEXT_RAY_ALPHA=coarse), bit 2 the pixels of a 2 x 2 quad share one reflection ray and bit 3 the reflection ray follows the swell's
 // normal, the ripple applied where its hit is read from the frame before and where it meets nothing (waterReflectionRipple "shaded"), bit 4
-// the reflection is read from the pass at half the size (waterReflectionScale 0.5).
+// the reflection is traced at half the size (waterReflectionScale 0.5).
 [[vk::constant_id(0)]] const uint SHEET_FLAGS = 0u;
 static const bool MASK_READ = (SHEET_FLAGS & 1u) != 0u;
 static const bool THINNED = (SHEET_FLAGS & 2u) != 0u;
@@ -43,6 +44,8 @@ static const bool HALF_READ = (SHEET_FLAGS & 16u) != 0u;
 #include "_gbuffer_view.slang"
 #include "_ssr.slang"
 #include "_frame.slang"
+#include "_screen_compute.slang"
+#include "_octahedral.slang"
 
 static const float PI = 3.14159265358979;
 static const float INV_PI = 0.31830988618379;
@@ -347,17 +350,16 @@ bool colour_before(float3 position, out float3 colour) {
     return true;
 }
 
-// What the sheet reflects at a point `p` (eye space) of the sheet with the shading normal `n`: the ray scene along the mirror direction of the
-// rippled normal.  With SHADED_RIPPLE the ray follows the swell's normal `n_geom`, which the rays of neighbouring pixels share and so traverse the
-// scene together; the ripple then moves where a hit the frame before showed is read, to the point at the hit's distance along the rippled
-// direction, and a ray that meets nothing reads the environment along the rippled direction.  `distance` is how far the ray went to its hit,
-// and 0 where it met nothing.
-float3 reflection_along(float3 p, float3 n_geom, float3 n, float3 v, float roughness, float exposure, out float distance) {
+// What a ray of the sheet's reflection sees, from `origin` along `direction`, both in the world, for a point of the sheet `eye_depth` along the
+// view's axis.  `rippled` is the mirror of the view in the pixel's rippled normal.  It is the ray's `direction` but with SHADED_RIPPLE, where the
+// ray follows the swell's normal, which the rays of neighbouring pixels share and so cross the scene together: the ripple then moves where a hit
+// the frame before showed is read, to the point at the hit's distance along `rippled`, and a ray that meets nothing reads the environment along
+// `rippled`.  `distance` is how far the ray went to its hit, and 0 where it met nothing.
+float3 reflection_along(float3 origin, float3 direction, float3 rippled, float eye_depth, float roughness, float exposure, out float distance) {
     distance = 0.0;
-    float3 rippled = mirrored(v, n);
     RayDesc ray;
-    ray.Origin = mul(ray_view.eye_to_world, float4(p + n_geom * ray_view.reach.x, 1.0)).xyz;
-    ray.Direction = SHADED_RIPPLE ? mirrored(v, n_geom) : rippled;
+    ray.Origin = origin;
+    ray.Direction = direction;
     ray.TMin = 0.0;
     ray.TMax = ray_view.reach.z;
     Committed met;
@@ -374,7 +376,7 @@ float3 reflection_along(float3 p, float3 n_geom, float3 n, float3 v, float rough
             float3 moved;
             if (SHADED_RIPPLE && colour_before(ray.Origin + rippled * met.distance, moved)) reflected = moved;
         } else {
-            float width = (-p.z + met.distance) * ray_view.reach.w + met.distance * roughness * roughness;
+            float width = (eye_depth + met.distance) * ray_view.reach.w + met.distance * roughness * roughness;
             float3 diffuse;
             reflected = shade_hit(build_hit(met, ray.Direction), met.position, ray.Direction, width, context, diffuse);
         }
@@ -384,26 +386,6 @@ float3 reflection_along(float3 p, float3 n_geom, float3 n, float3 v, float rough
         reflected = env_radiance(rippled, roughness) * exposure;
     }
     return reflected;
-}
-
-// As reflection_along, with one pixel of each 2 x 2 quad tracing the ray and the others taking what it found: the pixel the frame's number names,
-// or the next that is `covered`.  Every pixel of the quad calls this, the ones that are not covered included.
-float3 shared_reflection(bool covered, int2 pixel, float3 p, float3 n_geom, float3 n, float3 v, float roughness, float exposure) {
-    uint quad_lane = uint(pixel.x & 1) + 2u * uint(pixel.y & 1);
-    uint votes = 0u;
-    for (uint lane = 0u; lane < 4u; lane++) votes |= QuadReadLaneAt(covered ? 1u : 0u, lane) << lane;
-    uint leader = quad_lane;
-    for (uint turn = 0u; turn < 4u; turn++) {
-        uint lane = (ray_view.casting.y + turn) & 3u;
-        if ((votes & (1u << lane)) != 0u) {
-            leader = lane;
-            break;
-        }
-    }
-    float3 reflected = float3(0.0);
-    float distance;
-    if (covered && quad_lane == leader) reflected = reflection_along(p, n_geom, n, v, roughness, exposure, distance);
-    return QuadReadLaneAt(reflected, leader);
 }
 
 // The swell's normal `n_geom` with the ripple at `surface` on it, keeping the waves wider than a few `footprint`s; an oil slick whose share is
@@ -416,26 +398,26 @@ float3 rippled_normal(float2 surface, float3 n_geom, float footprint, float slic
     return normalize(n_geom - ripple.x * surface_x - ripple.y * surface_z);
 }
 
-// The normals of the sheet at `input` seen along `v`: the swell's `n_geom`, turned to face the eye, and `n`, the swell's with the ripple on it
-// where `rippled`, calmed by an oil slick whose share is `slick`.  The ripple keeps the waves wider than a few of the pixels of a target
-// `pixel_scale` times the size of the one drawn into.
-void sheet_normals(WaterVertex input, float3 v, bool rippled, float pixel_scale, out float3 n_geom, out float3 n, out float slick) {
+// The normals of the sheet at `input` seen along `v`: the swell's `n_geom`, turned to face the eye, and `n`, the swell's with the ripple on it,
+// calmed by an oil slick whose share is `slick`.  The ripple keeps the waves wider than a few of the pixels of the target drawn into.
+void sheet_normals(WaterVertex input, float3 v, out float3 n_geom, out float3 n, out float slick) {
     // A swell's interpolated normal can face away from a camera that is low over the water, on the far side of a crest the triangle is still
     // front-facing on: the shading normal is turned to face it.
     n_geom = normalize(input.normal);
     float facing = dot(n_geom, v);
     if (facing < 0.02) n_geom = normalize(n_geom + v * (0.02 - facing));
-    float footprint = length(fwidth(input.surface)) * pixel_scale;
-    n = n_geom;
-    slick = 0.0;
-    if (rippled) {
-        slick = oil_share(input.surface);
-        n = rippled_normal(input.surface, n_geom, footprint, slick);
-    }
+    float footprint = length(fwidth(input.surface));
+    slick = oil_share(input.surface);
+    n = rippled_normal(input.surface, n_geom, footprint, slick);
 }
 
-// What the texels of the reflection at half the size hold (water_reflection_fragment): in alpha 0 where the sheet did not cover the texel, -1
-// where its ray met nothing, and otherwise the distance to what the ray met, whose colour is the texel's.
+// Whether the sheet covers a pixel whose opaque depth is `scene`: it is in front of what is there, and seen from above.
+bool covers(WaterVertex input, bool front, float scene) {
+    return input.clip.z < scene && front;
+}
+
+// What a texel of the traced reflection holds in alpha: -1 where its ray met nothing, and otherwise the distance to what the ray met, whose
+// colour is the texel's.  A texel of the half-size reflection with no ray holds 0.
 static const float HALF_MISSED = -1.0;
 
 // The four texels of the reflection at half the size nearest the pixel whose centre is `at` (framebuffer pixels), weighed bilinearly, each only
@@ -449,7 +431,7 @@ struct HalfTexels {
 
 HalfTexels half_texels(float2 at) {
     uint width, height;
-    half_reflection.GetDimensions(width, height);
+    traced_reflection.GetDimensions(width, height);
     int2 limit = int2(int(width), int(height)) - int2(1);
     float2 texel = at * 0.5 - 0.5;
     int2 corner = int2(floor(texel));
@@ -457,7 +439,7 @@ HalfTexels half_texels(float2 at) {
     HalfTexels found = {float3(0.0), 0.0, 0.0, 0.0};
     for (int k = 0; k < 4; k++) {
         int2 offset = int2(k & 1, k >> 1);
-        float4 held = half_reflection.Load(int3(clamp(corner + offset, int2(0), limit), 0));
+        float4 held = traced_reflection.Load(int3(clamp(corner + offset, int2(0), limit), 0));
         float weight = (offset.x == 1 ? f.x : 1.0 - f.x) * (offset.y == 1 ? f.y : 1.0 - f.y);
         if (held.a > 0.0) {
             found.hits += held.rgb * weight;
@@ -527,17 +509,14 @@ float4 sheet_colour(WaterVertex input, bool front) {
     hit_pixel = uint2(pixel);
     float scene = scene_depth.Load(int3(pixel, 0));
     // A fragment is behind an opaque surface where the sheet is not in front of it, and a camera under the surface looks up through it, which
-    // this pass does not draw: the sheet's triangles wind to face up.  Pixels that share a reflection ray stay until the pixels of their quad
-    // have exchanged it, and every other pixel that is not covered ends here.
-    bool covered = input.clip.z < scene && front;
-    if (!QUAD_SHARE && !covered) discard;
-    bool alive = !QUAD_SHARE || covered;
+    // this pass does not draw: the sheet's triangles wind to face up.
+    if (!covers(input, front, scene)) discard;
 
     float3 p = input.eye;
     float3 v = normalize(-p);
     float3 n_geom, n;
     float slick;
-    sheet_normals(input, v, alive, 1.0, n_geom, n, slick);
+    sheet_normals(input, v, n_geom, n, slick);
     float footprint = length(fwidth(input.surface));
     HalfTrace trace;
     // The ray the half-size pass traced for this pixel: along the ripple's waves of 8 or more pixels, those its texels carry.
@@ -550,97 +529,85 @@ float4 sheet_colour(WaterVertex input, bool front) {
     float exposure = frame.display.x;
     float ior = max(water.surface.x, 1.0001);
     float roughness = clamp(water.surface.y, 0.02, 1.0);
-    float3 reflected = float3(0.0);
-    if (QUAD_SHARE) reflected = shared_reflection(covered, pixel, p, n_geom, n, v, roughness, exposure);
-    // A pixel that is not covered shades nothing: where the lanes of a quad exchange values, a lane that is discarded stays alive for the others
-    // and would run what follows.
-    if (alive) {
-        // What is behind the sheet: the opaque surface's distance from the eye along the same ray, and how deep the water is there.
-        float2 uv_here = (float2(pixel) + 0.5) / float2(extent);
-        float depth_of_water = 40.0 * water.medium.w;
-        if (scene < 1.0) {
-            float3 behind = view_position(ssr.inverse_projection, float2(uv_here.x, 1.0 - uv_here.y), scene);
-            depth_of_water = max(length(behind) - length(p), 0.0);
-        }
-        float vertical = depth_of_water * n_dot_v;
-
-        // The view ray bent at the surface lands on the bed at a point that is read from the lit picture, unless that point is in front
-        // of the water or off the screen.
-        float3 bent = refract(-v, n, 1.0 / ior);
-        float3 bed_point = p + bent * min(depth_of_water, 20.0);
-        float4 bed_clip = mul(ssr.projection, float4(bed_point, 1.0));
-        float2 seen_at = uv_here;
-        if (bed_clip.w > 0.0) {
-            float2 ndc = bed_clip.xy / bed_clip.w;
-            float2 moved = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-            if (all(moved > float2(0.0)) && all(moved < float2(1.0))) {
-                float other = scene_depth.Load(int3(int2(moved * float2(extent)), 0));
-                if (other >= 1.0 || eye_distance(other) > -p.z) seen_at = moved;
-            }
-        }
-        float3 bed = lit_colour.SampleLevel(linear_sampler, seen_at, 0.0).rgb;
-        if (scene < 1.0 && water.foam.w > 0.0) bed = bed * caustic_share(input.clip.xy, p, v, depth_of_water, ior);
-
-        // Beer-Lambert absorption in the medium: the visibility is the distance over which green is taken to a fiftieth, and red goes
-        // sooner.  What is not transmitted is the medium's own light.
-        float visibility = max(water.medium.w, 0.05);
-        float3 transmitted = exp(-(3.912 * depth_of_water / visibility) * water.absorb.xyz);
-
-        // The light arriving at the water from the environment and the lights, as a multiple of what a white diffuse surface would give back.
-        float3 arriving = env_irradiance(float3(0.0, 1.0, 0.0));
-        float3 specular = float3(0.0);
-        float3 f0 = float3(pow((ior - 1.0) / (ior + 1.0), 2.0));
-        float alpha = roughness * roughness;
-        // The lights of the tile the fragment is in, as the lit surfaces walk them.
-        LightWalk walk = walk_lights(input.clip.xy);
-        SheetPoint point;
-        point.eye = p;
-        point.n = n;
-        point.n_geom = n_geom;
-        point.v = v;
-        point.n_dot_v = n_dot_v;
-        point.alpha = alpha;
-        point.f0 = f0;
-        point.unlit_by = uint(water.surface.w + 0.5);
-        point.world = mul(ray_view.eye_to_world, float4(p, 1.0)).xyz;
-        point.world_normal = normalize(mul(ray_view.eye_to_world, float4(n_geom, 0.0)).xyz);
-        LightSum sum;
-        sum.specular = float3(0.0);
-        sum.body = float3(0.0);
-        light_sum_all(walk, point, sum);
-        specular = sum.specular;
-        arriving = arriving + sum.body;
-
-        if (HALF_READ) {
-            reflected = half_reflection_at(input.clip.xy, v, n, trace, roughness, exposure);
-        } else if (!QUAD_SHARE) {
-            float distance;
-            reflected = reflection_along(p, n_geom, n, v, roughness, exposure, distance);
-        }
-
-        // The body and the films are lit by the sky and by what the surroundings give back, which is some light even where the sun is not.
-        float3 body_light = water.medium.rgb * water.foam.z * max(arriving, float3(0.25)) * exposure;
-        float3 under = bed * transmitted + body_light * (float3(1.0) - transmitted);
-        float fresnel = f0.r + (1.0 - f0.r) * pow(clamp(1.0 - n_dot_v, 0.0, 1.0), 5.0);
-        // A film of oil reflects more, in the colours of its thickness.
-        if (slick > 0.0) {
-            float3 sheen = lerp(float3(1.0), film_colour(value_noise(film_point(input.surface) * 0.9), n_dot_v), 0.3);
-            reflected = lerp(reflected, reflected * sheen * 1.25, 0.6 * slick);
-            fresnel = lerp(fresnel, max(fresnel, 0.06) * 1.3, slick);
-        }
-        float3 colour = under * (1.0 - fresnel) + reflected * fresnel + specular * exposure;
-
-        float foam = max(foam_share(input.surface, vertical), crest_foam(input.surface, input.fold));
-        colour = lerp(colour, float3(0.9) * arriving * exposure, foam);
-        // Floating litter and the foam in lines lie on the surface, lit by what arrives at it.
-        Litter litter = litter_at(input.surface, footprint);
-        float3 film_light = max(arriving, float3(0.5)) * exposure;
-        colour = lerp(colour, litter.colour * film_light, litter.cover);
-        colour = lerp(colour, float3(0.78, 0.74, 0.62) * film_light, 0.85 * scum_share(input.surface, footprint));
-        return float4(scene_fogged(colour, length(p)), 1.0);
+    // What is behind the sheet: the opaque surface's distance from the eye along the same ray, and how deep the water is there.
+    float2 uv_here = (float2(pixel) + 0.5) / float2(extent);
+    float depth_of_water = 40.0 * water.medium.w;
+    if (scene < 1.0) {
+        float3 behind = view_position(ssr.inverse_projection, float2(uv_here.x, 1.0 - uv_here.y), scene);
+        depth_of_water = max(length(behind) - length(p), 0.0);
     }
-    discard;
-    return float4(0.0);
+    float vertical = depth_of_water * n_dot_v;
+
+    // The view ray bent at the surface lands on the bed at a point that is read from the lit picture, unless that point is in front
+    // of the water or off the screen.
+    float3 bent = refract(-v, n, 1.0 / ior);
+    float3 bed_point = p + bent * min(depth_of_water, 20.0);
+    float4 bed_clip = mul(ssr.projection, float4(bed_point, 1.0));
+    float2 seen_at = uv_here;
+    if (bed_clip.w > 0.0) {
+        float2 ndc = bed_clip.xy / bed_clip.w;
+        float2 moved = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+        if (all(moved > float2(0.0)) && all(moved < float2(1.0))) {
+            float other = scene_depth.Load(int3(int2(moved * float2(extent)), 0));
+            if (other >= 1.0 || eye_distance(other) > -p.z) seen_at = moved;
+        }
+    }
+    float3 bed = lit_colour.SampleLevel(linear_sampler, seen_at, 0.0).rgb;
+    if (scene < 1.0 && water.foam.w > 0.0) bed = bed * caustic_share(input.clip.xy, p, v, depth_of_water, ior);
+
+    // Beer-Lambert absorption in the medium: the visibility is the distance over which green is taken to a fiftieth, and red goes
+    // sooner.  What is not transmitted is the medium's own light.
+    float visibility = max(water.medium.w, 0.05);
+    float3 transmitted = exp(-(3.912 * depth_of_water / visibility) * water.absorb.xyz);
+
+    // The light arriving at the water from the environment and the lights, as a multiple of what a white diffuse surface would give back.
+    float3 arriving = env_irradiance(float3(0.0, 1.0, 0.0));
+    float3 specular = float3(0.0);
+    float3 f0 = float3(pow((ior - 1.0) / (ior + 1.0), 2.0));
+    float alpha = roughness * roughness;
+    // The lights of the tile the fragment is in, as the lit surfaces walk them.
+    LightWalk walk = walk_lights(input.clip.xy);
+    SheetPoint point;
+    point.eye = p;
+    point.n = n;
+    point.n_geom = n_geom;
+    point.v = v;
+    point.n_dot_v = n_dot_v;
+    point.alpha = alpha;
+    point.f0 = f0;
+    point.unlit_by = uint(water.surface.w + 0.5);
+    point.world = mul(ray_view.eye_to_world, float4(p, 1.0)).xyz;
+    point.world_normal = normalize(mul(ray_view.eye_to_world, float4(n_geom, 0.0)).xyz);
+    LightSum sum;
+    sum.specular = float3(0.0);
+    sum.body = float3(0.0);
+    light_sum_all(walk, point, sum);
+    specular = sum.specular;
+    arriving = arriving + sum.body;
+
+    float3 reflected = HALF_READ ? half_reflection_at(input.clip.xy, v, n, trace, roughness, exposure)
+                                 : traced_reflection.Load(int3(pixel, 0)).rgb;
+
+    // The body and the films are lit by the sky and by what the surroundings give back, which is some light even where the sun is not.
+    float3 body_light = water.medium.rgb * water.foam.z * max(arriving, float3(0.25)) * exposure;
+    float3 under = bed * transmitted + body_light * (float3(1.0) - transmitted);
+    float fresnel = f0.r + (1.0 - f0.r) * pow(clamp(1.0 - n_dot_v, 0.0, 1.0), 5.0);
+    // A film of oil reflects more, in the colours of its thickness.
+    if (slick > 0.0) {
+        float3 sheen = lerp(float3(1.0), film_colour(value_noise(film_point(input.surface) * 0.9), n_dot_v), 0.3);
+        reflected = lerp(reflected, reflected * sheen * 1.25, 0.6 * slick);
+        fresnel = lerp(fresnel, max(fresnel, 0.06) * 1.3, slick);
+    }
+    float3 colour = under * (1.0 - fresnel) + reflected * fresnel + specular * exposure;
+
+    float foam = max(foam_share(input.surface, vertical), crest_foam(input.surface, input.fold));
+    colour = lerp(colour, float3(0.9) * arriving * exposure, foam);
+    // Floating litter and the foam in lines lie on the surface, lit by what arrives at it.
+    Litter litter = litter_at(input.surface, footprint);
+    float3 film_light = max(arriving, float3(0.5)) * exposure;
+    colour = lerp(colour, litter.colour * film_light, litter.cover);
+    colour = lerp(colour, float3(0.78, 0.74, 0.62) * film_light, 0.85 * scum_share(input.surface, footprint));
+    return float4(scene_fogged(colour, length(p)), 1.0);
 }
 
 [shader("fragment")]
@@ -663,25 +630,86 @@ SheetTargets water_gbuffer_fragment(WaterVertex input, bool front : SV_IsFrontFa
     return targets;
 }
 
-// The reflection of the sheet at half the size of the water pass (waterReflectionScale 0.5), which the pass reads with half_reflection_at: one
-// ray for each 2 x 2 pixels, in waves of pixels that all trace, along the swell's normal with the ripple's waves of 8 or more pixels on it.
-// A texel is covered where the sheet is in front of the opaque surface at any of the four pixels it stands for; its alpha is then the distance
-// to what the ray met or HALF_MISSED, and the texel keeps the clear of 0 elsewhere.
+// The ray of the sheet's reflection for one texel of the traced reflection, from the rays' draw to their trace.
+struct SheetRay {
+    // xyz: where the ray starts, in the world; w: the sheet's roughness, 0 in a texel with no ray
+    float4 origin : SV_Target0;
+    // directions in the world, octahedral: xy the mirror of the view in the rippled normal, zw the direction the ray follows, which is the same
+    // but with SHADED_RIPPLE
+    float4 directions : SV_Target1;
+};
+
+// The rays of the sheet's reflection: one for each pixel it covers, or with HALF_READ one for each 2 x 2 pixels where it covers any of them, along
+// the swell's normal with the ripple's waves of 8 or more pixels on it.
 [shader("fragment")]
-float4 water_reflection_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Target {
-    int2 pixel = int2(input.clip.xy) * 2;
-    hit_pixel = uint2(pixel);
-    int2 limit = depth_size() - int2(1);
-    float nearest = 0.0;
-    for (int k = 0; k < 4; k++) nearest = max(nearest, scene_depth.Load(int3(min(pixel + int2(k & 1, k >> 1), limit), 0)));
-    if (!front || input.clip.z >= nearest) discard;
+SheetRay water_rays_fragment(WaterVertex input, bool front : SV_IsFrontFace) {
+    int2 pixel = int2(input.clip.xy);
+    float scene;
+    if (HALF_READ) {
+        // The farthest of the four, so that a texel has a ray where the sheet is in front of the opaque surface at any of its pixels.
+        int2 limit = depth_size() - int2(1);
+        scene = 0.0;
+        for (int k = 0; k < 4; k++) scene = max(scene, scene_depth.Load(int3(min(pixel * 2 + int2(k & 1, k >> 1), limit), 0)));
+    } else {
+        scene = scene_depth.Load(int3(pixel, 0));
+    }
+    if (!covers(input, front, scene)) discard;
     float3 p = input.eye;
     float3 v = normalize(-p);
     float3 n_geom, n;
     float slick;
-    sheet_normals(input, v, true, 1.0, n_geom, n, slick);
-    float roughness = clamp(water.surface.y, 0.02, 1.0);
+    // The derivatives of a texel at half the size are twice a pixel's, so the ripple keeps the waves its texels carry.
+    sheet_normals(input, v, n_geom, n, slick);
+    float3 rippled = mirrored(v, n);
+    SheetRay ray;
+    ray.origin = float4(mul(ray_view.eye_to_world, float4(p + n_geom * ray_view.reach.x, 1.0)).xyz, clamp(water.surface.y, 0.02, 1.0));
+    ray.directions = float4(encode_normal_octahedral(rippled), encode_normal_octahedral(SHADED_RIPPLE ? mirrored(v, n_geom) : rippled));
+    return ray;
+}
+
+[[vk::binding(0, 3)]] Texture2D<float4> ray_origins;
+[[vk::binding(1, 3)]] Texture2D<float4> ray_directions;
+[[vk::binding(2, 3)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> traced_out;
+
+// What the ray of the texel `at`, whose origin and roughness are `origin`, brings back, as traced_reflection holds it.
+float4 traced_ray(uint2 at, float4 origin) {
+    float4 directions = ray_directions.Load(int3(at, 0));
+    float3 rippled = decode_normal_octahedral(directions.xy);
+    float3 direction = SHADED_RIPPLE ? decode_normal_octahedral(directions.zw) : rippled;
+    // The pixel the choice among a hit's lights is made for.
+    hit_pixel = HALF_READ ? at * 2u : at;
+    float eye_depth = -mul(ray_view.world_to_eye, float4(origin.xyz, 1.0)).z;
     float distance;
-    float3 reflected = reflection_along(p, n_geom, n, v, roughness, frame.display.x, distance);
+    float3 reflected = reflection_along(origin.xyz, direction, rippled, eye_depth, origin.w, frame.display.x, distance);
     return float4(reflected, distance > 0.0 ? distance : HALF_MISSED);
+}
+
+// The rays traced, a thread a texel.  With QUAD_SHARE one texel of each 2 x 2 quad traces its ray for the quad: the one the frame's number names,
+// or the next that has a ray, so that the four take turns.  Its thread writes what it found to all four.
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void water_trace_compute(uint3 id : SV_DispatchThreadID) {
+    uint2 at = id.xy;
+    if (outside(traced_out, at)) return;
+    float4 origin = ray_origins.Load(int3(at, 0));
+    if (!QUAD_SHARE) {
+        traced_out[at] = origin.w > 0.0 ? traced_ray(at, origin) : float4(0.0);
+        return;
+    }
+    uint2 quad = at & ~1u;
+    uint lane = (at.x & 1u) + 2u * (at.y & 1u);
+    for (uint turn = 0u; turn < 4u; turn++) {
+        uint leader = (ray_view.casting.y + turn) & 3u;
+        uint2 leading = quad + uint2(leader & 1u, leader >> 1u);
+        if (outside(traced_out, leading)) continue;
+        float4 led = ray_origins.Load(int3(leading, 0));
+        if (led.w <= 0.0) continue;
+        if (leader != lane) return;
+        float4 found = traced_ray(at, led);
+        for (uint k = 0u; k < 4u; k++) {
+            uint2 shared_at = quad + uint2(k & 1u, k >> 1u);
+            if (!outside(traced_out, shared_at)) traced_out[shared_at] = found;
+        }
+        return;
+    }
 }

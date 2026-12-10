@@ -117,7 +117,7 @@ History rejection
 Irradiance cache
    A window of 32 by 16 by 32 probes, each ``rayTracedGICell`` metres wide (default 1), centred on the camera. A probe holds six texels, the mean radiance over the
    cosine-weighted hemisphere of each axis direction. A bounce ray that meets a surface reads the cache in place of tracing on. The code is ``cache_window`` and
-   ``CACHE_CELLS`` in ``passes/webgpuraygi.py``, and ``cache_fragment`` in ``shaders/slang/rt_gi.slang``. See :doc:`global-illumination`.
+   ``CACHE_CELLS`` in ``passes/webgpuraygi.py``, and ``cache_at`` in ``shaders/slang/rt_gi.slang``. See :doc:`global-illumination`.
 
 .. _guide-glossary-jitter:
 

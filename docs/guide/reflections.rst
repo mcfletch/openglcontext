@@ -357,8 +357,8 @@ applied to the ray's hit). Any other hit is shaded where it lies. A ray that fin
 environment it was lit with. A miss in the screen-space trace means "not found on screen". A miss in the traced pass means the ray left the scene, so
 the environment is the right answer, and ``ssr_apply`` treats the two accordingly (see below).
 
-With ``rayTracedReflectionShare`` 2 half the pixels trace a frame, in a checkerboard that swaps each frame. ``compact_trace_fragment`` draws the traced
-pixels of a row side by side into a target half as wide, so that every lane of a wave traces, and ``expand_fragment`` puts them in their places and
+With ``rayTracedReflectionShare`` 2 half the pixels trace a frame, in a checkerboard that swaps each frame. ``compact_trace_compute`` writes the traced
+pixels of a row side by side into a target half as wide, so that every lane of a wave traces, and ``expand_compute`` puts them in their places and
 writes -1 in alpha for the others, which ``ssr_resolve`` leaves out of its sums and fills from the pixels about them and the frames before.
 
 Shading a hit

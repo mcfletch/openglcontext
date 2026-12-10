@@ -486,7 +486,7 @@ Traced shadows: the shadow mask
 -------------------------------
 
 A lit shader that traces its own rays holds the ray query's registers beside the material's, and a pixel drawn over many times traces many times. The prepass
-removes the repeats and the shadow mask removes the registers. After the depth prepass, one fragment pass traces a ray from every visible pixel to each of the lights that have a ray of their own and writes the result to a texture the lit pass reads.
+removes the repeats and the shadow mask removes the registers. After the depth prepass, one compute pass traces a ray from every visible pixel to each of the lights that have a ray of their own and writes the result to a texture the lit pass reads.
 
 ``ShadowMask.run`` (``passes/webgpurayshadows.py``) records ``rt_shadow_mask.slang`` over the prepass's depth into two ``RGBA8_UNORM`` textures at the size of the view's targets.
 A channel holds the share of one light that reaches the pixel, 0 or 1 for a hard shadow. The channels are the lights with a bit in ``casting``, in order of their index: the first four
@@ -494,9 +494,9 @@ in the first texture (``shadow-mask``) and the next four in the second (``shadow
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/rt_shadow_mask.slang
    :language: hlsl
-   :start-at: [shader("fragment")]
+   :start-at: Masks mask_at(float2 clip)
    :lineno-match:
-   :caption: OpenGLContext/shaders/slang/rt_shadow_mask.slang, mask_fragment
+   :caption: OpenGLContext/shaders/slang/rt_shadow_mask.slang, mask_at
 
 The prepass holds depth only, so the pass rebuilds the position :math:`p` from the depth and the inverse projection, and the normal from the depth of the neighbouring pixels (``geometric_normal``), turned toward the eye.
 The ray starts a lift off the surface, ``max(BIAS, 0.001 * distance)`` with ``BIAS`` = 0.005 world units, because the depth buffer's precision falls with distance. Before tracing, the pass tests
@@ -579,9 +579,9 @@ Heitz, Hill and McGuire (2018) describe the same split, an analytic unshadowed t
    :start-at: float3 blocked = float3(0.0);
    :end-at: result.visibility.rgb = select(
    :lineno-match:
-   :caption: OpenGLContext/shaders/slang/rt_shadow_sampled.slang, sample_fragment
+   :caption: OpenGLContext/shaders/slang/rt_shadow_sampled.slang, sample_at
 
-The pass draws at half the frame's size and each of its pixels stands for the corner of a 2 by 2 block, so it traces three rays for four pixels. ``sampled_visibility`` is ``ray_to_source``: where the light has a source radius, the ray goes
+The pass runs at half the frame's size and each of its pixels stands for the corner of a 2 by 2 block, so it traces three rays for four pixels. ``sampled_visibility`` is ``ray_to_source``: where the light has a source radius, the ray goes
 to a random point of a disc of that radius that faces the surface, so the shadow has a penumbra. The point is chosen by interleaved gradient noise that spreads evenly among neighbours and moves each frame. The
 alpha of ``normals`` is ``amplitude``, half the share of the light that is in the lights traced by one ray for all of them and in those with an area. It is the number the filter uses for how far two estimates of one value can differ by chance.
 The output ``visibility`` holds :math:`\hat V` in rgb and the eye distance in alpha, in ``RGBA16_FLOAT``.

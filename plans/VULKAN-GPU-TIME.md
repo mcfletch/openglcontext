@@ -1,6 +1,6 @@
 # GPU time of the Vulkan frame
 
-**Status:** in progress on branches `vk-gpu-lit`, `vk-gpu-rays`, `vk-gpu3`, `vk-water`, `vk-gpu4` and `vk-water2`, started 2026-12-08.
+**Status:** in progress on branches `vk-gpu-lit`, `vk-gpu-rays`, `vk-gpu3`, `vk-water`, `vk-gpu4`, `vk-water2` and `vk-gpu5`, started 2026-12-08.
 
 ## Goal
 
@@ -666,3 +666,93 @@ The default stays 1: the half-size picture is 4 to 6 levels from the default aga
   2026-12-10, with an interactive viewer running on the card outside the benchmark lock.  The same still twice more, the three profile rounds of that
   setting and every other run here completed without one.
 - The quay's frame is 22 to 31 ms here with these settings; an RTX 3060 Ti has not been measured.
+
+## The ray passes in compute (branch vk-gpu5)
+
+On the Radeon 8060S a ray query runs faster in a compute shader than in a fragment shader.  The full-screen passes that trace (the shadow mask, the sampled
+shadows, the reflections, the occlusion, the bounce light, its links and its cache) are compute dispatches that write their targets as storage images
+(`4c7c204d`, `ComputeScreenPass`), and the water's reflection rays are drawn by the sheets into two textures, traced by a compute pass and read by the
+sheet's draw (`cd652458`).  The arithmetic of each is unchanged.
+
+Measured at 3840 by 2160 drawn from 1920 by 1080 with every ray option, the base `656a6c60`.
+
+### Frames
+
+The walks (`BENCH_SETTLE=20`, 30 s), the mean of two alternated rounds, ms:
+
+| walk | frame mean, before to after | CPU median | GPU median | p99 |
+|---|---|---|---|---|
+| hero | 23.5 to 22.9 | 18.0 to 17.8 | 21.6 to 19.8 | 29.9 to 29.5 |
+| hero with GI | 27.3 to 24.4 | 18.9 to 18.6 | 25.8 to 23.0 | 33.1 to 31.1 |
+| garden | 26.2 to 21.7 | 15.4 to 12.0 | 25.6 to 21.1 | 39.6 to 35.1 |
+| underpass | 23.1 to 20.1 | 15.8 to 15.7 | 21.1 to 16.9 | 27.7 to 23.8 |
+| quay | 30.7 to 21.0 | 16.6 to 16.1 | 28.4 to 18.9 | 35.8 to 25.1 |
+| town | 14.8 to 13.8 | 10.9 to 10.5 | 9.7 to 8.5 | 38.4 to 36.0 |
+
+The hero's frame follows its CPU time, so its GPU saving shows little in the mean.
+
+### Passes
+
+`scripts/gpu_pass_profile.py`, one run of each tree, alternated, ms of GPU time a frame:
+
+| pass | hero | hero with GI | garden | underpass | quay |
+|---|---|---|---|---|---|
+| reflections' trace | 4.00 to 3.30 | 4.00 to 3.23 | 3.77 to 2.56 | 2.40 to 1.75 | 1.72 to 1.10 |
+| sampled shadows | 2.62 to 1.87 | 2.59 to 1.83 | | | |
+| shadow mask | 0.52 to 0.33 | 0.51 to 0.33 | 4.77 to 2.95 | 2.69 to 1.85 | 2.81 to 1.57 |
+| occlusion's trace | 0.77 to 0.43 | 0.76 to 0.42 | 0.79 to 0.44 | 0.59 to 0.39 | 0.63 to 0.36 |
+| bounce light's trace | | 2.19 to 1.81 | 4.66 to 3.68 | 3.91 to 3.27 | 3.49 to 2.79 |
+| irradiance cache | | 1.14 to 0.85 | 1.47 to 1.05 | 1.11 to 0.90 | 1.11 to 0.79 |
+| water | | | 0.26 to 0.30 | 3.31 to 1.83 | 12.03 to 4.67 |
+| every pass | 21.25 to 19.20 | 24.89 to 22.04 | 23.58 to 18.86 | 21.35 to 17.40 | 29.08 to 18.58 |
+
+The garden's pond is a few thousand pixels, and its water costs 0.04 ms more: the compute pass has a thread for every pixel of the frame, most of which
+find no ray.  The water's three textures are 40 bytes for each pixel of the render size, 83 MB at 1920 by 1080.
+
+### The picture
+
+Stills at 1920 by 1080 from 960 by 540 with the engine's clock held, the 160th frame; the mean absolute difference in levels of 255 and the share of
+pixels with a channel more than 8 apart:
+
+| view | before against after | two stills of the tree before |
+|---|---|---|
+| hero | 0.023, 0.07% | 0.022, 0.06% |
+| hero with GI | 0.028, 0.09% | 0.024, 0.08% |
+| garden (ray passes alone) | 0.98, 2.0% | 0.88, 1.8% |
+| underpass | 0.14, 0.30% | 1.7, 2.1% |
+| quay | 0.048, 0.06% | 0.022, 0.03% |
+
+What differs on the garden, the underpass and the quay is on the walking figures and the dog, which stand in different places from one run to the next,
+and on the underpass the grass, which takes one of two states in a run.  The water's rungs, on the quay, before against after: `waterReflectionScale` 0.5
+0.030, 0.04%; `waterReflectionRipple` shaded 0.032, 0.04%; `waterReflectionShare` 4 0.087, 0.19%, in single pixels of the reflections, since the pixels
+that share a ray are those of a 2 by 2 square of the screen and no longer those of one triangle's quad.
+
+### The water's rungs now
+
+The water's passes and the frame's GPU time on the quay, one run each:
+
+| setting | water | frame |
+|---|---|---|
+| default | 4.67 | 18.9 |
+| `waterReflectionScale` 0.5 | 2.29 | 17.1 |
+| `waterReflectionRipple` shaded | 2.87 | 17.3 |
+| `waterReflectionShare` 4 | 3.15 | 18.0 |
+
+The half-size reflection saves 1.8 ms of the frame here.  Its default stays 1.
+
+### Tried and left out
+
+- Waves of 32 lanes for the compute passes: the hero's shadow and reflection passes took 4.99 ms against 5.32, in a run whose unchanged passes were 3 to
+  7% faster too.
+
+### What is left for 14 ms
+
+- The GPU time is 19.8 ms (hero), 23.0 (hero with GI), 21.1 (garden), 16.9 (underpass), 18.9 (quay) and 8.5 (town).
+- Hero: the lit pass is 6.1 ms, the largest, then the reflections' trace 3.3, the sampled shadows 1.9, the temporal resolve 1.2 and the light selection 1.1.
+  The lit pass still traces the lights 5 to 8 in its fragment stage; `rayTracedMaskLights` 8 moves them to the mask, from the depth, which changes the
+  picture.  An exact version needs the position and the vertex normal ahead of the lit pass.
+- Garden: the bounce light's trace 3.7 ms, the shadow mask through the canopy 3.0, the reflections 2.6, the fog and the temporal resolve 1.2 each.
+- Quay: the water 4.7 ms, the bounce light 2.8, the mask 1.6, the lit pass 1.5.
+- The water's rays toward the lights and the caustics' are still in the sheet's fragment stage.
+- The rungs are the way to 14 ms from here: `rayTracedReflectionShare` 2, `rayTracedMaskLights` 8, `OPENGLCONTEXT_RAY_ALPHA=coarse` (their savings above
+  were measured with the fragment passes), the water's, and a lower render scale.

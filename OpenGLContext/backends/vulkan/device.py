@@ -934,6 +934,8 @@ class VulkanDevice(Device):
             elif isinstance(entry, TextureBinding):
                 texture = entry.texture
                 assert isinstance(texture, VulkanTexture)
+                if slot.kind is BindingKind.STORAGE_TEXTURE and not texture.usage & TextureUsage.STORAGE:
+                    raise ValueError('slot %d is written by a shader, and its texture was not made with TextureUsage.STORAGE' % number)
                 write.pImageInfo = [vk.VkDescriptorImageInfo(
                     imageView=texture.sampled_view(slot.kind, entry.levels), imageLayout=texture.resting)]
             elif isinstance(entry, TextureTableBinding):
@@ -2068,7 +2070,7 @@ class _VulkanFrame(Frame):
         return self.commands
 
     @contextmanager
-    def compute_pass(self) -> Iterator[ComputePassEncoder]:
+    def compute_pass(self, writes: Sequence[Texture] = ()) -> Iterator[ComputePassEncoder]:
         self.device.barrier(self.recording())
         yield _VulkanComputeEncoder(self)
         self.device.barrier(self.recording())

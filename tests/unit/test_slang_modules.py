@@ -310,10 +310,10 @@ def capabilities(code):
     return found
 
 
-GROUP_NON_UNIFORM_QUAD = 68
+RAY_QUERY = 4472
 
 
-def test_a_draw_takes_each_stage_from_its_own_module_so_that_the_vertex_stage_carries_no_quad_operations():
+def test_a_draw_takes_each_stage_from_its_own_module_so_that_the_vertex_stage_carries_no_ray_queries():
     from types import SimpleNamespace
 
     from OpenGLContext.render.device import ShaderStage
@@ -321,5 +321,5 @@ def test_a_draw_takes_each_stage_from_its_own_module_so_that_the_vertex_stage_ca
     program = slang.stage_modules(device, ('water_vertex', 'water_vertex'), ('water', 'water_fragment'))
     vertex, fragment = program.description.stage(ShaderStage.VERTEX), program.description.stage(ShaderStage.FRAGMENT)
     assert (vertex.entry, fragment.entry) == ('water_vertex', 'water_fragment')
-    assert GROUP_NON_UNIFORM_QUAD not in capabilities(vertex.spirv)
-    assert GROUP_NON_UNIFORM_QUAD in capabilities(fragment.spirv)
+    assert RAY_QUERY not in capabilities(vertex.spirv)
+    assert RAY_QUERY in capabilities(fragment.spirv)

@@ -19,7 +19,7 @@ from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpurayfilter import RayFilter, guide_of
 from OpenGLContext.passes.webgpurays import FrameRays, alpha_layout
 from OpenGLContext.passes.webgpurayshadows import BIAS
-from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, ScreenPass
+from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, ComputeScreenPass
 from OpenGLContext.render.device import (
     AccelerationBinding, BindGroup, BindingKind, BindingLayout, BufferBinding, BufferUsage, Device, Frame, ShaderStages,
     Texture, TextureFormat, TextureUsage,
@@ -28,7 +28,7 @@ from OpenGLContext.render.device import (
 __all__ = ['RayOcclusion', 'TracedOcclusion']
 
 _VIEW_BYTES = 64 + 16
-_USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
+_USAGE = TextureUsage.STORAGE | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
 _LAYOUT = (
     BindingLayout(0, BindingKind.ACCELERATION_STRUCTURE, ShaderStages.FRAGMENT),
     BindingLayout(1, BindingKind.UNIFORM, ShaderStages.FRAGMENT),
@@ -49,8 +49,7 @@ class RayOcclusion:
 
     def __init__(self, device: Device, block_bytes: int) -> None:
         self._device = device
-        self._trace = ScreenPass(device, 'rtao', 'trace_fragment', (TextureFormat.RGBA8_UNORM,), (DEPTH, COLOUR, COLOUR),
-                                 block_bytes, further=_LAYOUT)
+        self._trace = ComputeScreenPass(device, 'rtao', 'trace_compute', 1, (DEPTH, COLOUR, COLOUR), block_bytes, further=_LAYOUT)
         self._filter = RayFilter(device)
         self._view = device.create_buffer(BufferUsage.UNIFORM, _VIEW_BYTES)
         self._group: Optional[tuple[int, BindGroup]] = None
