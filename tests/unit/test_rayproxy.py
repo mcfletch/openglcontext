@@ -48,3 +48,48 @@ RayProxy { children [ Shape { visibleToRays FALSE geometry Box { } } ] }
     node = Loader.loads(world, 'world.wrl').children[0]
     assert type(node) is rayproxy.RayProxy
     assert node.children[0].visibleToRays is False
+
+
+class TestTheShapesUnderTheProxiesOfAFrame:
+    """:class:`~OpenGLContext.scenegraph.rayproxy.ProxyShapes`: found once, and again where a field they were found through is set."""
+
+    def frame(self, proxy):
+        walked = webgpuscene.walk([Group(children=[proxy])])
+        return rayproxy.ProxyShapes(), walked.ray_proxies
+
+    def test_each_shape_comes_with_the_path_that_places_it(self):
+        inner = shape()
+        proxy = rayproxy.RayProxy(children=[Transform(translation=(3.0, 0.0, 0.0), children=[inner])])
+        shapes, paths = self.frame(proxy)
+        (found, path), = shapes.of(paths)
+        assert found is inner
+        assert path.transformMatrix()[3][0] == 3.0
+
+    def test_the_paths_are_the_same_while_nothing_is_set(self):
+        shapes, paths = self.frame(rayproxy.RayProxy(children=[shape()]))
+        first = shapes.of(paths)
+        assert shapes.of(list(paths)) is first
+
+    def test_a_child_added_to_the_proxy_or_a_group_below_it_is_found(self):
+        group = Group(children=[shape()])
+        proxy = rayproxy.RayProxy(children=[group])
+        shapes, paths = self.frame(proxy)
+        assert len(shapes.of(paths)) == 1
+        proxy.children.append(shape())
+        assert len(shapes.of(paths)) == 2
+        group.children.append(shape())
+        assert len(shapes.of(paths)) == 3
+
+    def test_a_geometry_set_or_taken_away_is_found(self):
+        bare = Shape()
+        shapes, paths = self.frame(rayproxy.RayProxy(children=[bare]))
+        assert shapes.of(paths) == []
+        bare.geometry = Box(size=(1.0, 1.0, 1.0))
+        assert len(shapes.of(paths)) == 1
+        bare.geometry = None
+        assert shapes.of(paths) == []
+
+    def test_other_paths_are_walked(self):
+        shapes, paths = self.frame(rayproxy.RayProxy(children=[shape()]))
+        _unused, others = self.frame(rayproxy.RayProxy(children=[shape(), shape()]))
+        assert (len(shapes.of(paths)), len(shapes.of(others)), len(shapes.of(paths))) == (1, 2, 1)
