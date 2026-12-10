@@ -425,7 +425,8 @@ of it in front of the opaque depth takes its colour from:
   the scene that was on the screen a frame ago takes the colour it had there, and any other is shaded where the ray meets it with
   its material, the environment light and the frame's lights, as :ref:`traced reflections <vulkan-ray-reflections>` do. A ray that leaves
   the scene reads the environment. The reflection is one ray a pixel at the rendered size, along the normal the ripple gives, so
-  the ripple breaks it up as it does a real one.
+  the ripple breaks it up as it does a real one. The sheets' rays are drawn first and traced by a compute pass, whose result the
+  sheet's shading reads (:ref:`guide-media-water`).
 
   With the definition's ``waterReflectionShare`` (``OPENGLCONTEXT_WATER_REFLECTION_SHARE``) at 4, one pixel of each 2 by 2 quad traces the ray and
   the other three take its reflection: the pixel is the one the frame's number names, so the four pixels of a quad take turns, and a quad whose
@@ -451,7 +452,7 @@ of it in front of the opaque depth takes its colour from:
   rippled direction. Texels the sheet did not cover are left out, so that what stands beside the sheet does not bleed into its
   reflection. What the water reflects has the detail of every second pixel along each axis: far reflections, seen at a glance, are
   softer than at 1, and a short wave that would turn a pixel's ray past the edge of what its neighbours' rays met reads what they met.
-  The pass costs about 40 per cent of a ray for each pixel (about 5 ms against 12.7 at 3840 by 2160 over the showcase's quay).
+  The water's passes then take about half the GPU time they take with a ray for each pixel (2.3 ms against 4.7 at 3840 by 2160 over the showcase's quay, on a Radeon 8060S).
   ``waterReflectionShare`` does not apply then. 1, the default, traces a ray for each pixel.
 - Fresnel's equation weighs the two: about 2 per cent of the light is reflected looking straight down and most of it across the
   surface at a glance.
