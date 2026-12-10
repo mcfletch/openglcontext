@@ -431,6 +431,23 @@ of it in front of the opaque depth takes its colour from:
   the other three take its reflection: the pixel is the one the frame's number names, so the four pixels of a quad take turns, and a quad whose
   named pixel is not covered by the sheet takes the next that is. The reflection then has the detail of every second
   pixel along each axis. 1, the default, traces a ray for each pixel.
+
+  ``waterReflectionReach`` (``OPENGLCONTEXT_WATER_REFLECTION_REACH``) is the length of the reflection ray in metres. What lies further
+  is not met, and the ray reads the environment as a ray that leaves the scene does. 0, the default, is the reach of the frame's other
+  rays, 10 km.
+
+  ``waterReflectionRipple`` (``OPENGLCONTEXT_WATER_REFLECTION_RIPPLE``) is the normal the ray follows. ``traced``, the default, is the
+  normal the ripple gives each pixel. ``shaded`` is the swell's normal, which neighbouring pixels share, so their rays cross the scene
+  together; the ripple then moves where a hit that was on the screen a frame ago is read, to the point at the hit's distance along the
+  rippled direction, and a ray that meets nothing reads the environment along the rippled direction. A hit shaded where the ray meets it
+  shows the swell's distortion and not the ripple's.
+
+  ``waterReflectionScale`` (``OPENGLCONTEXT_WATER_REFLECTION_SCALE``) at 0.5 traces the reflection in a pass of its own at half the water
+  pass's width and height, one ray for each 2 by 2 pixels, before the sheet is shaded. Each pixel of the sheet then reads the four nearest
+  texels of that pass, weighed by their distance from it and only where the sheet covered them, so that what stands beside the sheet does
+  not bleed into its reflection. The reflection has the detail of every second pixel along each axis, blurred where the bilinear
+  weights spread it and not in blocks, and the temporal resolve gathers the jitter of the frames. ``waterReflectionShare`` does not apply
+  then. 1, the default, traces a ray for each pixel.
 - Fresnel's equation weighs the two: about 2 per cent of the light is reflected looking straight down and most of it across the
   surface at a glance.
 - The highlights of the frame's lights on the rippled surface, each with a ray toward it where the light casts a traced shadow, and
@@ -456,6 +473,9 @@ With the option on:
   :doc:`reflections <reflections>` make for a sheet in view, and the copy of its result into the atlas, are not made. Mirrors that are
   not water are drawn as before. Water that a mirror view or a zone probe sees is drawn blended and reflects the environment.
 - The sheet casts no shadow. The light that reaches what is under it is what the opaque surfaces were lit with.
+- The screen-space passes that follow the water (ambient occlusion, bounce light, screen-space and traced reflections) trace nothing for the
+  pixels the sheet covers and leave their colour as the sheet made it: the sheet writes surface class 0 into the G-buffer there, which holds
+  the bed under the water. The bed seen through the water is the lit picture before those passes.
 - The frame is drawn as linear HDR (``bloom``'s target), since the pass reads and writes that picture.
 
 Its cost, on a Radeon 8060S through Mesa at 3840 by 2160 drawn from 1920 by 1080 (``temporalAA='taau'``, ``renderScale=0.5``) with

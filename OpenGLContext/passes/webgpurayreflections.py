@@ -56,11 +56,15 @@ class TracedFrame(NamedTuple):
     tiles: Optional[Buffer] = None
 
 
-def view_block(model_view: np.ndarray, projection: np.ndarray, traced_height: int, casting: int, seed: int = 0) -> bytes:
-    """The ``RayView`` block of a view drawn with the row-vector ``model_view`` and ``projection``, its rays ``traced_height`` pixels high."""
+def view_block(model_view: np.ndarray, projection: np.ndarray, traced_height: int, casting: int, seed: int = 0,
+               reflection_reach: float = REACH) -> bytes:
+    """The ``RayView`` block of a view drawn with the row-vector ``model_view`` and ``projection``, its rays ``traced_height`` pixels high.
+
+    ``reflection_reach`` is the length of a reflection ray in metres; a shadow ray reaches :data:`~OpenGLContext.passes.webgpurayshadows.REACH`.
+    """
     matrix = np.asarray(model_view, dtype=np.float64)
     pixel = 2.0 / (abs(float(np.asarray(projection)[1][1])) * max(traced_height, 1))
-    reach = np.array([BIAS, REACH, REACH, pixel], np.float32)
+    reach = np.array([BIAS, REACH, reflection_reach, pixel], np.float32)
     return (webgpuscene.matrix_bytes(matrix) + webgpuscene.matrix_bytes(np.linalg.inv(matrix))
             + np.array([casting, seed & 0xFFFFFFFF, 0, 0], np.uint32).tobytes() + reach.tobytes())
 
