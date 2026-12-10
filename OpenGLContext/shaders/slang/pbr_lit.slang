@@ -39,7 +39,6 @@
 #include "_lit_streams.slang"
 #include "_lit_shadows.slang"
 #include "_lit_shade.slang"
-#include "_lit_stream_shade.slang"
 #include "_lit_motion.slang"
 
 [shader("fragment")]

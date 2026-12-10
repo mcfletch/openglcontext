@@ -34,14 +34,7 @@ WAIVERS: dict[str, str] = {
 
 #: Scenes Vulkan draws short of the glTF feature they show, waived on Vulkan as ``WAIVERS`` are on every API, and left
 #: without a Vulkan baseline: the report shows each beside desktop GL's baseline. Keyed by scene name, valued by the reason.
-VULKAN_WAIVERS: dict[str, str] = {
-    'MeshPrimitiveModes':
-        'the mesh of POINTS draws no points on Vulkan; the lines and triangles are drawn.',
-    'PrimitiveModeNormalsTest':
-        'points and lines with normals are lit on Vulkan by the frame\'s lights and the analytic sky and not by the '
-        'environment probe, so their lower halves are dark, and a point or line stream reads no material map, so the '
-        'PBR material rows are grey where Khronos\' picture has the textured colour.',
-}
+VULKAN_WAIVERS: dict[str, str] = {}
 
 #: Scenes whose frame legitimately differs between desktop GL drivers by more than the
 #: general tolerance, and what each is held to instead. Keyed by scene name ->

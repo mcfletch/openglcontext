@@ -69,7 +69,8 @@ LightSlot light_slot(
 
 // The lit colour of a fragment of `surface`: a draw's own block, or one instance's record.  In the scatter pass it is the light
 // the surface's diffuse transmission takes in with the distance in front of the eye, for the scatter buffer.
-float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) {
+float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_pass) {
+    bool front = STREAM != 0u || front_face;
     // The vertex normal on the side the surface is seen from, which its shadows are received on.
     float3 seen_normal = front ? normalize(input.normal) : -normalize(input.normal);
 #if RAY_SHADOWS
@@ -116,8 +117,9 @@ float4 shade(VertexOutput input, bool front, Object surface, bool scatter_pass) 
     // A document's Material and unlit colours are display values, lit in linear light only where the colour space is.
     bool draw_linear = frame.display.z > 0.5;
     if (phong || (flags & 1024u) != 0u || (unlit && document)) draw_linear = frame.x3d.y > 0.5;
-    // The face's own normal, from the eye-space position's derivatives; the window's rows run down, GL's up.
-    float3 face_normal = normalize(cross(ddy(input.eye), ddx(input.eye)));
+    // The face's own normal, from the eye-space position's derivatives; the window's rows run down, GL's up.  A line's or a point's
+    // derivatives span no plane.
+    float3 face_normal = STREAM != 0u ? normalize(-input.eye) : normalize(cross(ddy(input.eye), ddx(input.eye)));
     // How much of the sheet a pixel covers, which the ripple's finest trains fade by.
     float footprint = 0.0;
     if ((FEATURES & FEATURE_WAVES) != 0u) footprint = length(fwidth(input.surface));

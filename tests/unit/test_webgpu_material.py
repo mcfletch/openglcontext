@@ -193,7 +193,9 @@ class TestOmissions:
         assert self.kept(material.omissions(self.mapping_of(unfilled))) == {'document'}
 
     def test_a_texture_chain_keeps_the_document_part(self):
-        layers = bytearray(self.mapping_of()[material.LAYERS_OFFSET:])
+        from OpenGLContext.passes import webgpulayers
+
+        layers = bytearray(self.mapping_of()[material.LAYERS_OFFSET:material.LAYERS_OFFSET + webgpulayers.LAYER_BYTES])
         layers[:4] = np.array([2], np.uint32).tobytes()
         found = material.omissions(self.mapping_of(layers=bytes(layers)))
         assert self.kept(found) == {'document'}
