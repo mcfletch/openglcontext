@@ -774,8 +774,8 @@ suite and the command both read, so a view has one standing under both:
   ``xfail``; the command compares them and reports the difference as ``WAIVED``
   without failing the run.
 * ``VULKAN_WAIVERS`` - scenes Vulkan draws short of the feature they show, waived
-  on Vulkan only and given no Vulkan baseline; a Vulkan run shows each beside
-  desktop GL's baseline.
+  on Vulkan only and given no Vulkan baseline; a Vulkan run reports each as
+  ``WAIVED`` and shows it beside desktop GL's baseline.
 
 The command prints one line per view as it is drawn (``DREW``, which says the
 viewer wrote an image and nothing about how it compares) and, once the report is

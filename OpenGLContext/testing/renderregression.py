@@ -446,6 +446,12 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
             status, errors = 'error', errors + 1
             stderr = str(meta.get('error') or 'no render on disk')
             announce('ERROR', slug, stderr)
+        elif not os.path.exists(baseline_path) and own.waiver is not None:
+            # A waived view is given no baseline: the waiver, not a bless, is its standing.
+            status, waived = 'skip', waived + 1
+            stderr = 'WAIVED: %s\nno baseline' % own.waiver
+            companion = _companion(beside, out_dir, slug, new_path, diff_threshold, stage)
+            announce('WAIVED', slug, '; '.join(['no baseline'] + ([companion['line']] if companion else [])))
         elif not os.path.exists(baseline_path):
             command = bless_command(meta, slug) if bless_command is not None else ''
             status, unbaselined = 'skip', unbaselined + 1
