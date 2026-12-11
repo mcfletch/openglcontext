@@ -1326,3 +1326,73 @@ At e41e59e6: the `tests/unit/test_vulkan_*.py` and `test_webgpu_*.py` files with
 5 failed.  Four of the five are the glass pictures of `test_vulkan_parity.py`, which need the `tests/reference_images` submodule and pass with
 it; the fifth is the stored figures test fixed in 9b506da2 (10 passed there).  The `serial` test of those files, passed.  ruff, `oglc-check` and
 mypy clean on the files changed.  Not run here: the rest of `tests/unit`, the glTF roster, clippy (no Rust changed).
+
+## The main thread's frame, twelfth pass, 2026-12-11
+
+Branch `vk-cpu12`, from `vk-cpu11` (caf9ca65), with branches of the same name in pyvrml97 and pydispatcher.  Radeon 8060S, 4K from
+1080p, three ray options.
+
+The main thread's CPU is 1.1 to 2.2 ms a frame lower.  The 16.7 ms mean is not met in any walk: the hero with the three GPU settings is at
+17.20 ms.  The p99 target of 33 ms is met in all of them.
+
+caf9ca65 against 78285b8f, runs alternated, 20 s settling and 30 s of the walk, `flock` on the GPU.  Means of the runs during which the load
+average stayed under 4 (two or three of each), ms a frame.  CPU is the main thread's time from one frame's end to the next.
+
+| walk | frame mean | p99 | main thread CPU mean | GPU median |
+|---|---|---|---|---|
+| hero, GI off | 19.50 to 19.31 | 23.3 to 21.0 | 19.19 to 17.03 | 18.32 to 18.32 |
+| hero, three GPU settings | 18.84 to 17.20 | 22.8 to 19.5 | 18.84 to 16.87 | 15.91 to 16.18 |
+| underpass | 18.70 to 18.56 | 21.7 to 21.7 | 17.95 to 16.86 | 16.98 to 17.03 |
+| quay | 20.41 to 20.20 | 23.6 to 22.5 | 18.64 to 17.26 | 18.90 to 18.65 |
+
+Without the three settings the GPU sets the frame time in all three walks.
+
+### What changed
+
+- `Population` joins the pose tables of the crowds of a rig layout, and poses them with one dispatch (`character/crowd.py`
+  `JoinedCrowds`, `webgpuskeleton.py`).
+- Riders are posed from tables on WebGPU and Vulkan: `pose_blend.slang` adds additive layers.  The GL blend has none, and a rider on GL
+  is posed from its mixer.  With the joined tables, `Population.update` in the hero is 1.55 ms in py-spy samples where it was 2.84.
+- The native core places the lights of glowing shapes, sizes the reflections' light grid and chooses level-of-detail levels (400
+  nodes: 10 us, NumPy 130).
+- The passes of a frame share one inverse of each matrix (`webgpuscene.inverse_of`; the samples had 0.33 ms a frame in
+  `np.linalg.inv`).
+- `np.allclose` in the temporal driver and the ray filter, `max(axis=1)` over the lights' colours and `copy.copy` of the motion pass's
+  draws are replaced with cheaper forms of the same arithmetic.
+- pyvrml97: an interpolator of one value of a few numbers works on floats (an orientation: 37.6 us to 9.2), and a field asked for by
+  another of its names is found once for the class.
+- pydispatcher: looking up receivers no longer raises and catches `KeyError` for a sender with none.
+
+The three repositories' branches are needed together for the numbers above.  OpenGLContext runs with the released pyvrml97 and
+pydispatcher, at about 0.2 ms more CPU in the hero's events.
+
+### Pictures
+
+Settled stills of the hero, the underpass and the quay at three places of each (the clock stepped a sixtieth of a second a frame),
+vk-cpu11 twice and 78285b8f once: the head differs from the base by what two runs of the base differ by (mean 0.001 to 0.018 of 255, at
+most 0.001% of pixels more than 8 levels apart).
+
+### Left for 16.7 ms
+
+The main thread has to lose 0.2 ms more in the hero with the three settings and in the underpass, 0.3 ms in the hero and 0.6 ms on the quay.
+The GPU has to lose 1.6 ms in the hero without the settings, 0.3 ms in the underpass and 2.0 ms on the quay.  Candidates on the CPU, with the
+cost in py-spy samples of the hero taken in the middle of this pass:
+
+- Recording of the screen-space passes and the prepass, 2.2 ms, in Python for each pass.
+- The ray scene's upload, 1.6 ms: the refit call 0.35, the figures' pose 0.45, the instances 0.27.  `refit_levels` makes its build ranges
+  on each call.
+- Moved nodes, 0.9 ms of `shape_draws`: their paths' matrices 0.45 (`localMatrices` works out the inverse whether or not it is read) and
+  `StaticStore.move` 0.25.
+- Events, 1.1 ms, of which `pydispatch`'s `robustApply` and receiver lookup are 0.4.  Most receivers called in a frame are the two
+  `webgpuwatch.Changes`, which receive every signal of the program.
+- The idle phases outside the population: the camera 0.4, the dogs 0.35.
+
+Posing figures on a second thread was not tried: what is left of `Population.update` is Python, which holds the GIL.
+
+The town's slow frames were not measured or worked on in this pass.
+
+### Gates
+
+At 78285b8f: the `tests/unit` files for Vulkan, WebGPU, characters, the native core, skeletons, level choice, the temporal passes and Slang,
+5022 passed, 86 skipped and 4 xfailed, and their 6 `serial` tests passed.  ruff, `oglc-check` and mypy clean on the files changed; clippy
+clean with `-D warnings`.  pydispatcher's suite passed.  Not run here: the rest of `tests/unit` and the glTF roster.
