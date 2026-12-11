@@ -39,7 +39,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from OpenGLContext.passes import shapestate
-from OpenGLContext.scenegraph import coordinates
+from OpenGLContext.scenegraph import coordinates, unattached
 from OpenGLContext.scenegraph.reflector import WATER, WATER_DISTORTION, PlanarReflector
 
 log = logging.getLogger(__name__)
@@ -170,7 +170,8 @@ def mirror_generation() -> int:
 
 def _mirrors_changed(*_args: Any, **_named: Any) -> None:
     global _mirror_changes
-    _mirror_changes += 1
+    if not unattached.is_building():
+        _mirror_changes += 1
 
 
 def _watch_mirror_fields() -> None:

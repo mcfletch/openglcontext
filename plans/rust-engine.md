@@ -1092,3 +1092,160 @@ At 0798833d: the Vulkan, WebGPU, character, LOD, showcase, crowd, shadow, ray an
 glass pictures of `test_vulkan_parity.py`, which need the `tests/reference_images` submodule, passed with it in place (the file 448 passed); the 14
 `serial` tests alone, passed; `gltf_regression --api vulkan` 155 match, 4 waived, none regressed (the Parthenon views with `--parthenon`); ruff,
 `oglc-check` and mypy clean on the files changed.
+
+## The town's slow frames and the walkers, ninth pass, 2026-12-11
+
+Branch `vk-cpu9`, from bfc1bb11.  Radeon 8060S, 4K from 1080p, three ray options.  Neither target is met: the hero's draw call CPU is 15.8 ms
+against 12, and the town's p99 is 35.6 ms against 33.
+
+### What the town's slow frames do
+
+A 40 s walk of the base draws 4385 frames, 69 of them over 33 ms.  The mean slow frame takes 42 ms, with 33 ms of the main thread's CPU, 9.5 ms
+of GPU and 28 ms of the other threads' CPU (1.1 ms in a frame near the median).  The slow frames are the ones in which tiles arrive.
+
+- A tile loader thread's parsing sent messages that the scene walk, the mirror list and the LOD list took for changes to the scene, so each was
+  made again while the thread parsed.  The walk was made again in 617 frames of the 40 s; with the fix, 241.
+- Each tile that arrived or left made the walk of every tile again.  The walk's total over the 40 s: 1873 ms at the base, 473 ms at the head.
+
+What is still in the slow frames, by how often each is the largest excess over its median: `shape_draws` walking every shape in a frame that
+holds new ones, `build_static` (its budget allows 16 ms a frame), `create_buffer` and `create_bind_group` for what a tile brings, the ray scene
+reading and gathering its meshes, generation 1 collections (about 6 ms each) and waits for the interpreter lock while a loader thread runs.
+Three settings changed nothing beyond the spread between runs: the collector's thresholds, one loader thread, a 0.1 ms switch interval.
+
+The town's p99 varies by 2 ms or more between runs of the same code.
+
+### What changed
+
+- `scenegraph.unattached.building()` marks a thread as making nodes that are not in a scene; the structure watch, the mirror list and the LOD
+  list ignore what it sends.  The 3D Tiles uploader parses and primes each tile inside it.
+- A group with `walksByChild` (`TilesTerrain`) has its children's walks kept apart: a tile that arrives or leaves costs the walk of that tile.
+  80 tiles of 40 shapes after one arrives: 22.3 to 1.3 ms.
+- `_Settled.patched` compares the shape and path pairs by object first: 3000 shapes with 40 changed, 2.5 to 0.9 ms.
+- `Walkers.step` runs in the Rust core (`walkers_step`): 120 walkers, 0.47 to 0.013 ms.  It is outside the draw call: the main loop's CPU per
+  frame in the hero went from 20.2 to 19.3 ms in one pair of stage profiles, the draw call's did not move.
+
+### Before and after
+
+bfc1bb11 against the head, each with its own build of the Rust core, `benchall.py` and `worldbench.py` (25 s settling, 30 s of the walk, 40 s in
+the town), load under 2.5 at the start of each run.  Times in ms a frame, base to head.
+
+| walk | frame mean | p99 | draw call CPU median | GPU median |
+|---|---|---|---|---|
+| hero, GI off | 21.0 to 21.3 | 26.4 to 26.6 | 15.7 to 15.8 | 19.7 to 20.0 |
+| hero, GI on | 24.0 to 24.0 | 28.5 to 28.2 | 16.6 to 16.7 | 22.6 to 22.7 |
+| garden | 21.1 to 21.3 | 31.4 to 30.6 | 11.2 to 11.2 | 20.7 to 20.9 |
+| underpass | 19.4 to 19.3 | 22.6 to 22.6 | 14.3 to 14.3 | 17.9 to 17.8 |
+| quay | 20.8 to 21.4 | 24.0 to 24.4 | 14.9 to 14.8 | 19.0 to 19.7 |
+| town, six pairs | 13.7 to 13.8 | 35.5 to 35.6 | 10.3 to 10.3 | 8.5 to 8.5 |
+
+The town's figures are the means of six pairs with the order alternated.  Its p99 ran from 34.5 to 37.1 ms at the base and 33.6 to 36.7 at the head.
+Its p95 is lower at the head in all six (23.9 to 23.2 ms in the mean), and it has 56 frames over 33 ms against 59.  The other walks are one pair
+each, and nothing that changed is in their draw call.
+
+Stills of the hero, the garden and the underpass at three points of each path on a stepped clock, base twice and head once.  In all nine, the
+head's mean difference from the base is within 0.013 levels of 255 of the difference between the two runs of the base.
+
+### Left for 12 ms
+
+Hero GI off, stage times at the head, ms a frame: `_prepare_part` 2.4 outside the stages under it; events 1.4, most of it `pydispatch` sending to
+the receivers of the interpolators' routes; `shape_draws` 1.2 and `place_moved` 0.8; `FrameRays.update` 1.0; the screen-space, fog and bloom
+passes' recording 1.7; `encode` 1.1 and `encode_prepass` 0.75; `level_walk` 0.6; `submit` 1.6 of wall time, part of it a wait for the GPU.
+
+No one item is more than 2.4 ms.  The candidates, in the order of what they hold:
+
+- Command recording for the screen-space, prepass and fog passes in the core, as the lit draws are (about 3 ms together).
+- Signal delivery for routed values without `pydispatch` per receiver, or interpolators written to transforms as one array (1.4 ms).
+- Path matrices of moved nodes in the core (`place_moved`: 0.8 ms in the hero, 3 ms in the garden).
+
+### Left for the town
+
+- The static builds' 16 ms allowance per frame (`STATIC_FREE_SECONDS`).  Lowering it changes when a tile's shapes appear, so it is an option to
+  add, off by default.
+- Holding a new shape in the store moves the change generation, so the frame walks every shape.  Adding the held shapes to the kept walk would
+  keep the frame at the cost of the new ones.
+- On Vulkan an unmounted tile logs `Tile GL resources cannot be freed deterministically: no GL context is current at release`.
+
+### Gates
+
+At b5cb2acd: `gltf_regression --api vulkan --parthenon` 157 match, 2 waived, none regressed; the walk, tiles, LOD, mirror, still-frame and
+scaling tests 1219 passed; the population, walker, showcase cast and Rust core tests 211 passed; the first 400 of the 1410 files of `tests/unit`
+(to `test_hdr_loader.py`) 8791 passed, 185 skipped, 10 xfailed; ruff, `oglc-check` and mypy clean on the files changed.  Not run here: the rest
+of `tests/unit`, the `serial` tests, clippy.
+
+## The town's p99 and the scene's first frames, tenth pass, 2026-12-11
+
+Branch `vk-cpu10`, from a3a83d5d.  Radeon 8060S, 4K from 1080p, three ray options.
+
+### The town
+
+Four pairs of the 40 s walk with the order alternated, load 1.3 to 2.7 at the start of each run.  Means, with the range over the four runs.
+
+| | frame mean | p95 | p99 | frames over 33 ms | worst frame |
+|---|---|---|---|---|---|
+| a3a83d5d | 13.74 | 23.5 | 35.6 (34.7 to 36.6) | 56 | 81 to 106 |
+| head | 13.72 | 23.0 | 33.7 (32.8 to 34.4) | 45 | 82 to 92 |
+
+The p99 target of 33 ms is met in one run of the four.
+
+What changed:
+
+- A view's walk is kept while a tile's shapes are being made: the shapes left for later are among those it asks again.
+- The hit vertices of a mesh that leaves the ray scene's buffers are kept, up to 64 MiB.
+- The views of a frame share one allowance for making statics.  Each had its own, so a frame with a mirror made twice as many.
+- The free shapes of a frame have 8 ms, not 16.
+- A frame that takes shapes into the static store, or follows one whose ray scene left meshes to take in, makes one new shape.  Of about 50
+  slow frames, 20 both built statics and did 4 ms or more of ray work; with this, 6 to 11.
+
+The first two alone did not move the p99 (35.2 to 35.0 over three pairs).  The 8 ms allowance gave 34.8 over five runs against 35.5 over two with
+16 ms.  Keeping builds off the busy frames gave 34.0 against 35.1 over three pairs.  Eight free shapes instead of sixteen was no better (37.6, 35.5).
+
+### The first frames of a scene
+
+The hero from its first frame, two pairs.  The time before the first draw (60 s, the scene's generation in `OnInit`) is not in these.
+
+| | worst frame (the first) | frames over 100 ms | frames over 333 ms | nothing left to make after |
+|---|---|---|---|---|
+| a3a83d5d | 517, 525 ms | 12, 12 | 2, 3 | 3.77, 3.72 s |
+| head | 396, 401 ms | 7, 6 | 1, 1 | 3.47, 3.28 s |
+
+Loading frames are 70 to 100 ms where they were about 300.
+
+- A loading frame builds for 50 ms, not 250, and for as long as the rest of the frame takes where that is more, up to 250 ms.
+- `webgpuprepare.Ahead` decodes pictures and packs meshes on threads while a view loads.
+
+Two things measured on a scene of 10,000 shapes of 24 vertices, each with a mesh and material of its own (a3a83d5d: 15.2 s to load, first frame
+1.6 s; head: 15.8 s and 1.0 s):
+
+- A fixed 50 ms slice took 24 s, since drawing the frame takes more than 100 ms there.  Hence the slice that follows the frame.
+- Giving every mesh to the workers added 2.5 s to the first frame, in handing them over and in waits for the interpreter lock.  Hence the size
+  thresholds (4,096 vertices, 128 by 128 texels) and the limit on the time spent asking shapes in one frame.
+
+### Left for the town
+
+The slow frames that build nothing take 43 ms, of which 29 ms is the main thread's CPU.  Their largest excesses over a median frame: `shape_draws`
+walking every shape (3 to 5 ms), generation 0 and 1 collections (4 to 6 ms), bind groups made after a tile (3 ms), the ray scene reading and
+gathering meshes (8 to 10 ms in all).  The main thread waits for the rest, part of it for the interpreter lock while a loader thread runs.
+
+### Left for 12 ms
+
+The hero's draw call was not worked on in this pass.  The list of the ninth pass stands.  The hero walk, two pairs, a3a83d5d to the head:
+frame mean 21.2 to 21.0 ms, p99 26.3 to 25.5 ms, draw call CPU median 15.9 to 15.7 ms.
+
+### Pictures
+
+Stills at three points of a path on a stepped clock, a3a83d5d twice and the head once; mean differences in levels of 255.
+
+| walk | head against base | base against base |
+|---|---|---|
+| hero | 0.001 to 0.002 | 0.000 |
+| underpass | 0.009 to 0.036 | 0.001 to 0.003 |
+| garden, frames 150, 180 and 210 | 0.060, 0.013, 0.004 | 0.014, 0.006, 0.003 |
+
+No still has more than 0.001% of its pixels over 8 levels apart.  The underpass difference is 1 level of grain on shaded surfaces, and comes from
+the number of frames the load takes: the head with 250 ms slices and no worker threads is within 0.002 to 0.004 of the base.
+
+### Gates
+
+At bd8eeda9: the 163 files of `tests/unit` that name the Vulkan pass, its ray scene, priming, the scene walk or a bounding volume, 3649 passed;
+ruff, `oglc-check` and mypy clean on the files changed.  Not run here: the rest of `tests/unit`, the `serial` tests, the glTF roster, clippy (no
+Rust changed).

@@ -1348,18 +1348,21 @@ Building a scene over frames
 ----------------------------
 
 A shape's draw is made from its mesh, material and maps the first time a frame asks for it.  A frame
-makes that for the first shape that has none, for up to 16 more while it has spent under 16 ms, and for as many more as fit in 4 ms
+makes that for the first shape that has none, for up to 16 more while it has spent under 8 ms, and for as many more as fit in 4 ms
 (``STATIC_FREE``, ``STATIC_FREE_SECONDS`` and ``STATIC_SECONDS`` in ``passes/webgpupass.py``), and leaves the others for the
 frames that follow, so a world that arrives does not stop the frame it arrives in: shapes that take 25 ms each to make,
 a mesh and several maps of a megapixel or more, are one to a frame, where sixteen of them would be a frame of 400 ms.  Shapes the pass
 holds as columns (:ref:`vulkan-static-store`) join the columns on every eighth frame once it holds
-any, which also leaves a few frames between a tile's shapes being made and being drawn.  The
+any, which also leaves a few frames between a tile's shapes being made and being drawn.  The views of a frame, its mirrors' among them,
+share the allowance.  A frame that takes shapes into the columns, and one after a frame whose ray scene left meshes to take in, makes
+one new shape (``STATIC_BUSY_SECONDS`` is what it has after that one, 0), so that a frame does not do both kinds of work for a tile.
+A shape whose field was set is made again at the same pace in every frame.  The
 number of meshes, materials and textures a scene may have is not limited by this: every shape is
 drawn once its draw is made, and a scene of several hundred shapes is whole after a few dozen
 frames.
 
-The pictures of a shape's maps are read, named and uploaded in the frame that makes it, unless a loader made them ready
-(``passes/webgpuprepare.py``).  A picture's name is a hash of its texels, which is made in eight parts on threads for a picture of
+The pictures of a shape's maps are read, named and uploaded in the frame that makes it, unless a loader or the loading phase below made
+them ready (``passes/webgpuprepare.py``).  A picture's name is a hash of its texels, which is made in eight parts on threads for a picture of
 4 MiB or more: a 4096 by 4096 picture of four channels takes 7 ms to name where one hash takes 48.
 
 ``Context.shapesPreparing()`` is the number of shapes still to be made, and a bounded run asks for
@@ -1368,9 +1371,16 @@ that draws a fixed number of frames and reads the last has the shapes made by th
 count is 0 and returns that frame; ``tests/unit/test_webgpu_many_meshes.py`` draws a hundred
 different meshes each way.
 
-Until the pass has drawn a frame with every shape its scene had, no frame shows what is already on screen, and the frames are slices of a
-quarter of a second (``webgpupass.LOADING_SECONDS``) that hold what they make each time: a glTF scene of ten thousand shapes, each with a
-mesh and a material of its own, is drawn in under half a minute.
+Until the pass has drawn a frame with every shape its scene had, no frame shows what is already on screen, and each frame builds for a
+slice of 50 ms (``webgpupass.LOADING_SECONDS``) and holds what it made.  Where the rest of a frame takes longer than that, the slice is as
+long as the rest, up to 250 ms (``LOADING_STRETCH`` times the slice).  A glTF scene of ten thousand shapes, each with a mesh and a material
+of its own, is drawn in under half a minute.
+
+In the loading phase, worker threads (``webgpuprepare.Ahead``, up to four) decode and digest the pictures of 128 by 128 texels or more
+(``LARGE_PICTURE``), and pack and bound the static meshes of 4,096 vertices or more (``LARGE_MESH``).  Half of each slice, at most, goes to
+asking the shapes what they read.  A frame builds a shape when its pictures and triangles are ready: it waits for the first shape it makes,
+and for the others only while its slice lasts.  Smaller meshes and pictures are read by the frame, which takes it no longer than handing
+them over would.
 
 .. _vulkan-static-store:
 
@@ -1418,7 +1428,9 @@ the mirrors among the shapes (``scene_mirrors``) are kept while the shapes and p
 
 A view's walk of its shapes is kept while nothing the store's shapes are drawn from changes
 (:ref:`vulkan-build-pace`), crowds drawn from their columns among them: a frame asks the shapes that are not in the store or a
-crowd and no others.
+crowd and no others.  Shapes a frame left to be made later are among those it asks, so the frames over which a tile's shapes are made
+ask for those shapes and not for the whole scene.  A shape the store holds that is made again, because its material or geometry was set,
+ends the kept walk.
 
 The native loop is the Rust crate ``native/render_core`` (``opengl_render_core``).  It is installed with
 ``pip install ./native/render_core`` where a Rust toolchain (``rustup``) is present, which builds it with ``maturin``; a

@@ -33,6 +33,7 @@ from OpenGLContext.loaders import gltf
 from OpenGLContext.loaders.gltf.pool import MaterialPool, is_pooled
 from OpenGLContext.loaders.tiles3d import fetch
 from OpenGLContext.passes import priming
+from OpenGLContext.scenegraph import unattached
 from OpenGLContext.scenegraph.group import Group
 from OpenGLContext.scenegraph.transform import MatrixTransform
 from OpenGLContext.scenegraph.walk import reachable
@@ -159,15 +160,17 @@ def make_tile_loader(cache_dir: Optional[str] = None) -> _LoaderFn:
                 # Where the tile came from, so a texture named beside the tileset
                 # rather than embedded in every tile still resolves.
                 base = fetch.dir_of(uri)
-                parsed = gltf.load_gltf(
-                    _strip_b3dm(data),
-                    base_url=base if fetch.is_url(uri) else None,
-                    base_dir=None if fetch.is_url(uri) else base,
-                    pool=pool)
-                _SIZES[parsed] = len(data)
-                _mark_static(parsed)
-                _decode_images(parsed)
-                priming.prime(parsed.group)
+                # No scene holds a tile's nodes until the runtime mounts them, so nothing drawn is changed by making them.
+                with unattached.building():
+                    parsed = gltf.load_gltf(
+                        _strip_b3dm(data),
+                        base_url=base if fetch.is_url(uri) else None,
+                        base_dir=None if fetch.is_url(uri) else base,
+                        pool=pool)
+                    _SIZES[parsed] = len(data)
+                    _mark_static(parsed)
+                    _decode_images(parsed)
+                    priming.prime(parsed.group)
                 _SCENES[key] = parsed
                 scenes.append(parsed)
         scene: _Scene = scenes[0] if len(scenes) == 1 else _CombinedScene(scenes)

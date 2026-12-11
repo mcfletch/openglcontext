@@ -244,7 +244,7 @@ def test_a_frame_in_which_nothing_changed_asks_the_store_nothing():
         assert len(webgpu_pass(context)._stored) == 9
 
 
-def test_a_shape_moved_is_placed_from_its_transform_and_one_changed_is_asked_for_again():
+def test_a_shape_moved_is_placed_from_its_transform_and_one_changed_is_asked_for_again(built_at_once):
     children = field()
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
         drawn(context, 3)
@@ -290,6 +290,39 @@ def test_a_tabled_shape_drawn_one_at_a_time_has_no_row_in_its_state_slot(monkeyp
         single = drawn(context, 3)
         assert len(webgpu_pass(context)._stored_runs) == 0
     assert np.abs(held - single).max() <= 1
+
+
+@pytest.mark.parametrize('hold_every', [1, 4], ids=['held-as-made', 'held-in-groups'])
+def test_the_frames_that_follow_an_arrival_ask_the_store_only_for_the_shapes_still_waiting(monkeypatch, hold_every):
+    from OpenGLContext.passes import webgpupass
+
+    monkeypatch.setattr(webgpupass, 'STATIC_FREE', 4)
+    monkeypatch.setattr(webgpupass, 'STATIC_FREE_SECONDS', 1e9)
+    monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
+    monkeypatch.setattr(webgpupass, 'LOADING_FREE', 40)
+    monkeypatch.setattr(webgpupass, 'LOADING_SECONDS', 0.0)
+    monkeypatch.setattr(webgpupass, 'HOLD_EVERY', hold_every)
+    shapes = [basenodes.Shape(geometry=triangle(0.05 * n, 0.0, 0.04), appearance=colour(n % 9)) for n in range(40)]
+    more = [basenodes.Shape(geometry=triangle(0.05 * n, 1.0, 0.04), appearance=colour(n % 9)) for n in range(40)]
+    sun = scenes.sun()
+    with scene_context([sun, *shapes], size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        drawn(context, 3)
+        pool = webgpu_pass(context)
+        store = pool._store
+        context.getSceneGraph().children.extend(more)
+        drawn(context, 1)
+        for _ in range(60):
+            waiting = 80 - len(pool._stored)
+            assert asks(context, store) <= waiting
+            if not waiting:
+                break
+        assert len(pool._stored) == 80
+        assert asks(context, store, 3) == 0
+        after = drawn(context)
+        # a walk made from nothing finds what the kept one holds
+        pool._settled = []
+        assert np.array_equal(drawn(context), after)
+        assert len(pool._stored) == 80
 
 
 def test_the_shapes_a_scene_starts_with_are_made_in_long_slices_and_those_that_arrive_later_in_short_ones(monkeypatch):
