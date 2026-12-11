@@ -187,6 +187,11 @@ Choosing the renderer
      - ``0``
      - The default of the definition's ``volumetricFog``: an ``api='vulkan'`` context scatters the scene's Fog in a grid of cells
        lit by the frame's lights. See :ref:`vulkan-volumetric-fog`.
+   * - ``OPENGLCONTEXT_FOG_HALO_LIGHTS``
+     - ``0`` to ``8``
+     - ``8``
+     - The default of the definition's ``volumetricFogHaloLights``: the most lights of the volumetric fog whose glow is integrated at each
+       pixel instead of in the grid. See :ref:`vulkan-fog-halos`.
    * - ``OPENGLCONTEXT_WEATHER``
      - ``1`` or ``0``
      - ``0``

@@ -797,6 +797,10 @@ cells near the eye are small.
    * - ``volumetricFogDensity``
      - 1
      - A scale on the Fog's extinction, 0 and up.
+   * - ``volumetricFogHaloLights``
+     - 8
+     - The most lights whose glow is integrated at each pixel (:ref:`vulkan-fog-halos`), 0 to 8
+       (env: ``OPENGLCONTEXT_FOG_HALO_LIGHTS``).
 
 Each frame is three passes between the lit colour and the temporal resolve
 (``shaders/slang/fog_inject.slang``, ``fog_integrate.slang``, ``fog_apply.slang``):
@@ -879,6 +883,11 @@ cone attenuation. The glow about a lamp and the wedge of a headlamp are then as 
 of 12 pixels at 1080p gives a blocky halo. A light whose visibility is read stays in the grid: a traced ray where the frame traces
 its shadows (the first four lights that cast, and sampled lights), or the shadow map of a lamp that casts where it does not, and a
 directional light, whose shafts through a gap between shapes are the grid's, shadowed.
+
+``volumetricFogHaloLights`` lowers the number of halo lights, 0 for none. The lights past it scatter in the grid, shadowed as the grid's
+lights are: their halos are softer and follow the cells, and the apply pass takes no samples for them. In the first view of
+``oglc-showcase`` at 3840 by 2160 from 1080p on a Radeon 8060S, the apply pass takes 0.69 ms with 8, 0.40 with 4 and 0.23 with 0. A
+settled frame with 4 differs from the one with 8 by 0.17 levels of 255 on average, and the one with 0 by 0.28.
 
 The halo lights are not shadowed, so a headlamp's cone shows behind a pillar that stands in it. A light of the emissive shapes is a
 point light of the radius of its source, and the closest a sample comes to it is 0.3 metres.

@@ -132,14 +132,16 @@ def fog_lights(rows: np.ndarray, headlight: bool, casting: int = 0, more: Option
     return FogLights(np.ascontiguousarray(pool[chosen], dtype=np.float32), origins, traced_mask(casts))
 
 
-def halo_split(lights: FogLights, casting: int, rays: bool) -> FogLights:
-    """``lights`` with the point and spot lights that nothing shadows moved from the grid to the halos, at most :data:`HALO_LIGHTS` of them.
+def halo_split(lights: FogLights, casting: int, rays: bool, limit: int = HALO_LIGHTS) -> FogLights:
+    """``lights`` with the point and spot lights that nothing shadows moved from the grid to the halos, at most ``limit`` of them
+    (``volumetricFogHaloLights``) and never more than :data:`HALO_LIGHTS`.
 
     The apply pass integrates a halo light's scattering along each view ray, so that the glow about a lamp and the cone of a spot light are
     as sharp as the pixels and have no noise, which a grid cell is too coarse for.  A light whose visibility is read, a traced ray where the
     frame traces its shadows (``rays``) or the shadow map of a lamp that casts (``casting``, a bit for each lamp) where it does not, stays in
     the grid, as does a directional light.  The halos are unshadowed.
     """
+    limit = min(limit, HALO_LIGHTS)
     keep: list[int] = []
     halos: list[int] = []
     for place, row in enumerate(lights.rows):
@@ -148,7 +150,7 @@ def halo_split(lights: FogLights, casting: int, rays: bool) -> FogLights:
             shadowed = bool(lights.traced >> place & 1)
         else:
             shadowed = bool(row[_SAMPLED] > 0.5) or (origin < 32 and bool(casting >> origin & 1))
-        if int(row[webgpulights.KIND] + 0.5) in (2, 3) and not shadowed and len(halos) < HALO_LIGHTS:
+        if int(row[webgpulights.KIND] + 0.5) in (2, 3) and not shadowed and len(halos) < limit:
             halos.append(place)
         else:
             keep.append(place)

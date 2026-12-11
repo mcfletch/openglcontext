@@ -11,8 +11,10 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext import contextdefinition  # noqa: E402 after the skip
+from OpenGLContext.passes import fogvolume  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
-    Appearance, Box, DirectionalLight, NavigationInfo, Shape, Transform, Viewpoint,
+    Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, Viewpoint,
 )
 from OpenGLContext.scenegraph.fog import Fog  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
@@ -87,6 +89,31 @@ def test_the_medium_scatters_the_even_light_it_is_given():
 def test_the_density_scale_multiplies_the_extinction():
     picture = drawn(scene(wall(20.0), fog=Fog(extinction=0.025, ambientIntensity=0.0)), volumetricFogDensity=2.0)
     assert picture[MIDDLE].mean() == pytest.approx(math.exp(-0.05 * 19.9), rel=0.08)
+
+
+@pytest.mark.parametrize('environment, options, halos', [
+    (None, {}, 3), (None, {'volumetricFogHaloLights': 1}, 1), (None, {'volumetricFogHaloLights': 0}, 0),
+    ('2', {}, 2), ('2', {'volumetricFogHaloLights': 1}, 1),
+])
+def test_the_definition_and_the_environment_limit_the_lights_integrated_along_the_view_rays(monkeypatch, environment, options, halos):
+    if environment is not None:
+        monkeypatch.setenv('OPENGLCONTEXT_FOG_HALO_LIGHTS', environment)
+    split, seen = fogvolume.halo_split, []
+
+    def counted(*arguments):
+        found = split(*arguments)
+        seen.append(len(found.halos))
+        return found
+
+    monkeypatch.setattr(fogvolume, 'halo_split', counted)
+    lamps = [PointLight(location=(x, 0.0, -5.0)) for x in (-1.0, 0.0, 1.0)]
+    drawn(scene(wall(20.0), *lamps, fog=Fog(extinction=0.02)), frames=2, shadows=False, **options)
+    assert set(seen) == {halos}
+
+
+def test_the_environment_sets_how_many_halo_lights_a_definition_starts_with(monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_FOG_HALO_LIGHTS', '2')
+    assert contextdefinition.ContextDefinition().volumetricFogHaloLights == 2
 
 
 def test_the_medium_beyond_the_grid_continues_to_the_surface():

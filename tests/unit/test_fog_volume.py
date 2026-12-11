@@ -221,9 +221,9 @@ def test_the_params_block_turns_a_depth_buffer_value_into_a_depth_along_the_view
 class TestTheHaloLights:
 
     @staticmethod
-    def split(records, casting=0, rays=True, traced=None):
+    def split(records, casting=0, rays=True, limit=fogvolume.HALO_LIGHTS):
         found = fogvolume.fog_lights(lamp_rows(*records), headlight=False, casting=casting)
-        return fogvolume.halo_split(found, casting, rays), found
+        return fogvolume.halo_split(found, casting, rays, limit), found
 
     def test_point_and_spot_lights_that_nothing_shadows_are_integrated_along_the_view_rays(self):
         sun = webgpuscene.LightRecord(kind=1)
@@ -252,6 +252,11 @@ class TestTheHaloLights:
     def test_no_more_halos_than_a_block_holds_and_the_rest_stay_in_the_grid(self):
         split, _found = self.split([webgpuscene.LightRecord(kind=2, intensity=1.0 + index) for index in range(14)])
         assert len(split.halos) == fogvolume.HALO_LIGHTS and len(split.rows) == 14 - fogvolume.HALO_LIGHTS
+
+    @pytest.mark.parametrize('limit, halos', [(0, 0), (3, 3), (-1, 0), (99, fogvolume.HALO_LIGHTS)])
+    def test_a_limit_on_the_halo_lights_leaves_the_rest_in_the_grid(self, limit, halos):
+        split, found = self.split([webgpuscene.LightRecord(kind=2, intensity=1.0 + index) for index in range(14)], limit=limit)
+        assert len(split.halos) == halos and len(split.rows) == len(found.rows) - halos
 
     def test_the_apply_block_carries_the_halo_lights(self):
         split, _found = self.split([webgpuscene.LightRecord(kind=2, intensity=70.0)])
