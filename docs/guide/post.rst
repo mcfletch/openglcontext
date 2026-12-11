@@ -110,13 +110,16 @@ The passes
 
 The data flow of ``encode_bloom`` is four passes for a glow target of 160 texels or more each way:
 
-#. ``bright_fragment`` reads the HDR image and writes ``ping[0]``, a half-size target (``width // 2`` by ``height // 2``) of the output.
-#. ``blur_fragment`` reads ``ping[0]`` along x and writes ``ping[1]``.
-#. ``blur_fragment`` reads ``ping[1]`` along y and writes ``ping[0]``.
-#. ``composite_fragment`` reads the image and ``ping[0]`` and writes the window's colour target.
+#. ``bright_fragment`` reads the HDR image and writes ``bright``, a half-size target (``width // 2`` by ``height // 2``) of the output.
+#. ``blur_fragment`` reads ``bright`` along x and writes ``ping[0]``.
+#. ``blur_fragment`` reads ``ping[0]`` along y and writes ``ping[1]``.
+#. ``composite_fragment`` reads the image and ``ping[1]`` and writes the window's colour target.
 
-All four are full-screen triangles from ``screen_vertex`` in ``shaders/slang/bloom.slang``, with a ``Post`` uniform block of 48 bytes plus the blur's rows of taps. The block is one buffer
-written once a frame with a dynamic offset for each pass. The two half-size targets and the HDR scene target are the ``_Bloom`` object:
+``bright`` is ``ping[0]`` on a device with no compute resolve, and the blurs then write ``ping[1]`` and ``ping[0]``. On a Vulkan device it is a texture of its own with storage usage, and a frame resolved over time
+(``temporalAA``) has the resolve's compute pass write it, which leaves three passes (:ref:`vulkan-post-passes`).
+
+All of them are full-screen triangles from ``screen_vertex`` in ``shaders/slang/bloom.slang``, with a ``Post`` uniform block of 48 bytes plus the blur's rows of taps. The block is one buffer
+written once a frame with a dynamic offset for each pass. The half-size targets and the HDR scene target are the ``_Bloom`` object:
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
    :language: python
@@ -204,12 +207,12 @@ The composite
 ``post.settings.y`` is the strength (0 where the frame has no glow), ``z`` the code of the tone curve and ``w`` 1 where the frame is encoded to sRGB. The next section covers the last
 two. The image is read at the window's size with a linear filter, the glow at half size with its coordinates clamped to the glow's own texel centres. The glow is twice as coarse as the image, and the linear filter interpolates between its texels.
 
-The Python that records the four passes is short:
+The Python that records the passes is short:
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
    :language: python
    :start-at: composite = self.post_pipeline(device, 'composite'
-   :end-at: chain.glow = chain.ping[read] if planned.glow else None
+   :end-at: chain.glow = glow if planned.glow else None
    :lineno-match:
    :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.encode_bloom
 
@@ -608,7 +611,7 @@ Debugging
 ---------
 
 The frame's targets are in :ref:`frame-debug-targets`. For this chapter: ``bloom.glow``, ``output`` and, with ``OPENGLCONTEXT_DEBUG_TARGETS=1`` and a temporal frame, ``scene``. ``PassLog.attach(context.windowsystem.device)`` lists the passes of
-a frame. With bloom on a frame of 160 texels or more records ``bloom:bright_fragment``, two ``bloom:blur_fragment`` and ``bloom:composite_fragment``, and a smaller one ten blur passes. The overlay is the last pass of the frame, and
+a frame. With bloom on a frame of 160 texels or more records ``bloom:bright_fragment``, two ``bloom:blur_fragment`` and ``bloom:composite_fragment``, and a smaller one ten blur passes. A frame the Vulkan device resolves over time records no ``bloom:bright_fragment``: ``taa_compute:resolve_compute`` writes it. The overlay is the last pass of the frame, and
 the present copy is its own submission after it.
 
 Try it

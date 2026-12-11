@@ -1069,3 +1069,106 @@ frames of 10 to 14 ms in 30 seconds, and the walk's p99 was 32.9 ms against 31.7
 - The garden at 17.3 ms and the hero with GI at 17.9 are the furthest from 15.
 - The temporal resolve, 1.05 ms at 3840 by 2160, as a compute pass that reads each texel of the neighbourhood once.  Not tried.
 - Releasing a part's own structure once the joined one is built, for the memory.  A part traced by itself again would need it built again.
+
+## The temporal resolve as a compute pass, and compacted structures (branch vk-gpu8)
+
+Starting point: `b801a9a1` (vk-round12).  Radeon 8060S, 3840 by 2160 from 1080p, every ray option on, `OPENGLCONTEXT_QUALITY_LADDER=0`.
+The target was 15 ms of GPU time: garden 2 ms, hero with GI 3 ms and quay 1.5 ms to find.  This branch finds 0.3 to 0.4 ms in each and takes 30%
+off the bottom level structures' memory.  The rest of the way is not found yet.
+
+### What landed
+
+- The temporal resolve is a compute pass on a SPIR-V device (`taa_compute.slang`, arithmetic shared with the draw in `_taa.slang`).  A
+  group of 8 by 8 pixels reads its scene colour and depth, with a border of two texels, into group shared memory once.  The resolve is
+  the same arithmetic as the draw's; the history differs from it by 0 or 1 level of 255 in a few texels.
+- The same pass writes the bloom's bright pass: the glow target is half the size, each of its texels is the mean of a 2 by 2 square of the
+  resolved picture, and the threads of the even rows and columns write it from group shared memory.  The bright draw does not run.
+- Bottom level structures that are built once are built with `ALLOW_COMPACTION`, their compacted sizes are asked for in the uploads of the
+  frame after the build, and `RayScene.compact()` copies each into a structure of that size once the answer has run.  The top level
+  structure, the block and column caches and the joined structures' lists are renamed to the copies, and the top level structure is built
+  again in place (`tests/unit/test_vulkan_ray_queries.py`).
+
+### Passes
+
+`scripts/gpu_pass_profile.py`, ms, `b801a9a1` against the branch.
+
+| pass | garden | hero GI | quay |
+|---|---|---|---|
+| temporal resolve | 1.05 to 1.09 | 1.09 to 1.17 | 1.05 to 1.09 |
+| bloom bright | 0.39 to 0 | 0.36 to 0 | 0.38 to 0 |
+| bloom blur | 0.29 to 0.33 | 0.28 to 0.32 | 0.27 to 0.31 |
+| bloom composite | 0.27 to 0.42 | 0.25 to 0.39 | 0.26 to 0.43 |
+| resolve and bloom together | 2.00 to 1.84 | 1.98 to 1.87 | 1.96 to 1.83 |
+| GI trace | 2.67 to 2.58 | 1.15 to 1.11 | 1.97 to 1.92 |
+| shadow mask | 2.46 to 2.35 | 0.50 to 0.53 | 1.29 to 1.21 |
+| ray reflections | 1.86 to 1.77 | 1.97 to 1.88 | 0.81 to 0.79 |
+| water trace | | | 2.96 to 2.90 |
+| every pass (GPU mean) | 16.61 to 16.18 | 18.13 to 17.75 | 16.52 to 16.15 |
+
+The composite takes 0.14 to 0.17 ms longer where the bright pass is not drawn before it.  It does not follow the glow target's usage: giving
+the bright pass a storage target of its own, so that the textures the composite reads are render targets only, leaves it at 0.42.  The
+ray passes are 2 to 3 per cent faster over the compacted structures.
+
+### Walks
+
+30 second walks after 20 seconds of settling, `b801a9a1` twice (the second run is the noise) and the branch.  Frame mean / p99 / GPU mean, ms.
+
+| path | before | before again | after |
+|---|---|---|---|
+| garden | 18.06 / 30.41 / 17.06 | 18.10 / 30.12 / 17.12 | 17.74 / 30.34 / 16.72 |
+| hero GI | 18.85 / 20.39 / 18.00 | 18.80 / 20.77 / 17.96 | 18.61 / 20.61 / 17.78 |
+| quay | 17.46 / 20.10 / 16.54 | 17.32 / 20.51 / 16.38 | 17.19 / 19.83 / 16.26 |
+| hero | 16.85 / 19.18 / 15.94 | 16.81 / 19.20 / 15.84 | 16.66 / 19.01 / 15.74 |
+| underpass | 16.27 / 19.09 / 14.80 | 16.30 / 18.69 / 14.72 | 16.16 / 18.69 / 14.76 |
+
+The GPU mean falls by 0.3 to 0.4 ms on garden, hero GI, quay and hero, and does not move on the underpass.  The garden's p99 of 30 ms is single frames of 40 to 55 ms (13 of them in 30 seconds) whose GPU time is
+normal; they are the same before and after.
+
+### The picture
+
+Settled 1920 by 1080 stills, mean difference in 8-bit levels and pixels over 8 levels, with two runs of `b801a9a1` against each other beside the
+branch against the first.
+
+| view | two runs of the base | branch against base |
+|---|---|---|
+| garden | 0.043 / 0.000% | 0.004 / 0.000% |
+| quay | 0.024 / 0.002% | 0.029 / 0.002% |
+| hero | 0.015 / 0.003% | 0.010 / 0.002% |
+| hero GI | 0.022 / 0.004% | 0.021 / 0.003% |
+| underpass | 0.039 / 0.001% | 0.012 / 0.001% |
+
+The branch's differences are inside the difference between two runs of the base.
+
+### Memory
+
+Bottom level structures of a settled still, MB: garden 458 to 317, quay 875 to 616, hero 413 to 296.  The meshes by themselves
+(garden 314 to 220, quay 490 to 353) and the joined structures (garden 144 to 97, quay 386 to 263) both shrink by about 30%, which is what
+the joining added.  Device memory in use falls by 141 MB (garden), 215 MB (quay) and 134 MB (hero).
+
+### The device loss
+
+One settled still of the garden on the branch ended in `VK_ERROR_DEVICE_LOST`: `radv: GPUVM fault detected at
+address 0x8001101000`, a read by the scalar data cache, preceded by `The CS has been cancelled because the context is lost. This context is
+innocent.`  RADV prints that line for a context that did not cause the reset; other sessions' processes draw on this GPU without the lock
+(a `proxy.py` was running when the runs were checked).  The same still afterwards ran 4 times with the validation layer (no messages), 4 times without it, and every walk and
+still above ran clean; the structure lifetimes are checked in `tests/unit/test_vulkan_ray_queries.py` under `OPENGLCONTEXT_VULKAN_AUDIT=1`
+and `=serial`.  The loss is not reproduced and is not attributed to the branch's code.
+
+### Tried and left out
+
+- Dropping the per-part structures that joined structures replaced.  A joined structure is made again when its cell changes, and the
+  parts are traced one by one until it is; a part without a structure would be missing from the picture for those frames.
+- The bloom's two blurs as compute passes with the 21 weight kernel in group shared memory: 0.41 ms against the draws' 0.30 on the garden.
+- The global illumination cache's compute passes overlapped with the frame's graphics: 0.1 to 0.15 ms on the garden and the hero with
+  GI, for barrier changes in the passes between.
+- Motion into the lit pass as an 8th attachment (Vulkan, where `max_color_attachments` allows).  The motion pass takes 0.32 ms on the garden
+  and 0.12 to 0.13 ms on hero GI and quay, for a change in every pipeline of the lit pass that also moves the previous frame's matrices
+  into the lit pass's vertex stage.  Under 0.2 ms in three of the four paths, so it was left.
+
+### What is left
+
+- The three apply passes of the screen-space options (`ssr_apply`, `ao_apply`, `ssgi_apply`, 0.22 to 0.29 ms each on hero GI) each read and
+  write the lit colour at 1080p; one pass that applies all three saves two reads and two writes.
+- The lit pass (4.7 ms on hero GI) and the shadow mask's alpha test (1.3 ms on the garden) are as the sections above describe them.
+- Single frames of 30 to 60 ms in every walk, with normal GPU time.  On hero GI over 60 seconds: 58 to 62 ms frames at the three wraps of the
+  20 second path, and nine of 30 to 44 ms elsewhere.  No structure is built in any of them.
