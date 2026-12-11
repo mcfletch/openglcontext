@@ -316,13 +316,14 @@ hit (``committed_record`` in ``_ray_alpha.slang``).
 * The still meshes and the meshes that moved lately are joined. What a frame places of its own (posed figures among them) is not.
 * Meshes are joined where their centres are in one cell of 256 units, up to 262,144 triangles a structure, so that a tile that
   arrives or leaves makes the structures of its own cell again and no others.
-* A frame that first places a set of meshes traces each by itself, and the joined structures are built in the frames after it, within
-  the time a frame has for building (3 ms).
+* A frame that first places a set of meshes traces each by itself. The joined structures are built in the frames after it, within the
+  time a frame has for building (3 ms), and traced from the frame after the last of them is built.
 * Moving meshes whose transforms come apart are traced one by one from that frame on, and those that left are not joined again.
-* The structures of the meshes by themselves are kept beside the joined ones, which holds about twice the memory in bottom level
-  structures for the meshes that are joined.
+* The structures of the meshes by themselves are kept beside the joined ones. The bottom level structures of the showcase's garden
+  take 476 MB with joining and 314 MB without, those of the bridge quay 981 MB and 549 MB, and those of the hero scene 532 MB and 279 MB.
 
-``OPENGLCONTEXT_RAY_JOIN=0`` traces every mesh by itself.
+On the Radeon 8060S at 3840 by 2160 from 1080p with the ray options on, joining takes 2 to 3 ms off the GPU's frame on the showcase's
+walks. ``OPENGLCONTEXT_RAY_JOIN=0`` traces every mesh by itself.
 
 .. _vulkan-lights:
 
