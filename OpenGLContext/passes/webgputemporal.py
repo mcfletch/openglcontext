@@ -3,7 +3,8 @@
 ``temporalAA`` of ``taa`` or ``taau`` draws the frame of a one-part window through a projection moved by the
 sub-pixel offset of :class:`~OpenGLContext.passes.temporalaa.ProjectionJitter`, into a linear HDR colour target and
 a depth target of ``renderScale`` times the window's size, and :class:`WebGPUResolve` blends that frame into the
-history of the frames before it with ``shaders/slang/taa_resolve.slang``. The bloom composite then reads the resolved
+history of the frames before it: a compute shader on a Vulkan device (``shaders/slang/taa_compute.slang``), a draw elsewhere
+(``taa_resolve.slang``), with the same arithmetic (``_taa.slang``). The bloom composite then reads the resolved
 image, tone-maps it and writes the window's colour target.
 
 The frame plan, the jitter and the arithmetic of the resolve's settings are those of the GL resolve
@@ -13,6 +14,7 @@ the option off, and the history is carried over it.
 """
 from __future__ import annotations
 
+import dataclasses
 import logging
 import math
 from collections.abc import Callable
@@ -26,8 +28,8 @@ from OpenGLContext.passes import temporalaa, webgpuscene
 from OpenGLContext.passes.taapass import camera_motion_pixels, colour_box_sigmas, kernel_sigma
 from OpenGLContext.passes.temporaldriver import TemporalDriver
 from OpenGLContext.render.device import (
-    BindGroup, BindingKind, BindingLayout, BufferBinding, BufferUsage, Device, Frame, GpuTimer, Pipeline, Sampler, SamplerBinding,
-    ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
+    BindGroup, BindingKind, BindingLayout, BufferBinding, BufferUsage, ComputePipelineDescription, Device, Frame, GpuTimer, Pipeline,
+    Sampler, SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
 )
 from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
@@ -35,13 +37,13 @@ from OpenGLContext.render.state import PipelineState
 log = logging.getLogger(__name__)
 
 __all__ = ['HDR_FORMAT', 'RESOLVE_BYTES', 'ResolveSettings', 'resolve_settings', 'SceneTarget', 'WebGPUResolve',
-           'WebGPUTemporal', 'unsupported_reason']
+           'WebGPUTemporal', 'computes', 'unsupported_reason']
 
 #: The linear colour format the scene is drawn in and the history is held in.
 HDR_FORMAT = TextureFormat.RGBA16_FLOAT
 
-#: Bytes of the resolve's uniform block: the reprojection matrix and four vectors.
-RESOLVE_BYTES = 64 + 3 * 16
+#: Bytes of the resolve's uniform block: the reprojection matrix and five vectors.
+RESOLVE_BYTES = 64 + 4 * 16
 
 _SETTINGS_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.FRAGMENT),)
 _IMAGE_GROUP = (
@@ -51,6 +53,20 @@ _IMAGE_GROUP = (
     BindingLayout(3, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
     BindingLayout(4, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
 )
+
+
+#: The same for the compute shader, which writes the history and the bloom's bright pass as the second and third bindings of the settings' group.
+_GROUPED_SETTINGS_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.COMPUTE),
+                           BindingLayout(1, BindingKind.STORAGE_TEXTURE, ShaderStages.COMPUTE),
+                           BindingLayout(2, BindingKind.STORAGE_TEXTURE, ShaderStages.COMPUTE))
+_GROUPED_IMAGE_GROUP = tuple(dataclasses.replace(slot, visibility=ShaderStages.COMPUTE) for slot in _IMAGE_GROUP)
+#: The output pixels across and down a thread group of the compute shader.
+_GROUP_PIXELS = 8
+
+
+def computes(device: Device) -> bool:
+    """Whether the resolve of ``device`` is a compute shader, which can write the bloom's bright pass as well."""
+    return device.shader_language == 'spirv'
 
 
 def unsupported_reason(device: Device) -> Optional[str]:
@@ -73,11 +89,13 @@ class ResolveSettings:
     #: The colour box's half-width in standard deviations, the kernel's 1 / (2 sigma^2), the cap on the weight a history keeps, and 1 where the
     #: motion texture is read.
     clip: tuple[float, float, float, float]
+    #: The bloom's bright-pass threshold, and 1 where the compute shader writes the bright pass.
+    glow: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
 
     def pack(self) -> bytes:
         """The block's bytes, matrix first."""
         return webgpuscene.matrix_bytes(self.reproject) + np.array(
-            [self.jitter, self.texel, self.clip], dtype=np.float32).tobytes()
+            [self.jitter, self.texel, self.clip, self.glow], dtype=np.float32).tobytes()
 
 
 def resolve_settings(frame: temporalaa.FramePlan, current: np.ndarray, previous: Optional[np.ndarray],
@@ -120,10 +138,28 @@ class WebGPUResolve:
 
     :meth:`begin` names the :class:`~OpenGLContext.render.device.Frame` that :meth:`resolve` records into.
     The history is two textures of the window's size, written in turn; the one the last resolve wrote is read.
+
+    ``compute`` says whether a compute shader writes it, which needs a device that binds storage textures; None asks the device.
+    A frame whose scene is larger than its history is drawn either way, since a group of the compute shader holds no more scene
+    pixels than one for each of its own.
+
+    :attr:`glow` is a target for the bloom's bright pass, which the compute shader writes while it holds the pixels it resolves.
     """
 
-    def __init__(self, device: Device) -> None:
+    def __init__(self, device: Device, compute: Optional[bool] = None) -> None:
         self._device = device
+        self._compute = computes(device) if compute is None else compute
+        #: Whether the last resolve was the compute shader's.
+        self.computed = False
+        self._grouped: Optional[Pipeline] = None
+        #: The compute shader's bind group of the settings and the textures it writes, by those textures.
+        self._grouped_targets: dict[tuple[Texture, Texture], BindGroup] = {}
+        #: The target of the bloom's bright pass and its threshold, which the next :meth:`resolve` writes where it can and then forgets; what
+        #: the last resolve wrote it into, None where it did not.
+        self.glow: Optional[tuple[Texture, float]] = None
+        self.glowed: Optional[Texture] = None
+        #: What the compute shader writes where there is no bright pass to write.
+        self._no_glow: Optional[Texture] = None
         self._pipeline: Optional[Pipeline] = None
         self._sampler: Optional[Sampler] = None
         self._buffer = device.create_buffer(BufferUsage.UNIFORM, size=RESOLVE_BYTES)
@@ -133,7 +169,7 @@ class WebGPUResolve:
         self._size: Optional[tuple[int, int]] = None
         self._write = 0
         self._previous: Optional[np.ndarray] = None
-        self._groups: dict[tuple[Texture, ...], BindGroup] = {}
+        self._groups: dict[tuple[Any, ...], BindGroup] = {}
         self._settings_group: Optional[BindGroup] = None
         self._commands: Optional[Frame] = None
 
@@ -151,19 +187,29 @@ class WebGPUResolve:
         if self._size == size:
             return False
         usage = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
+        if self._compute:
+            usage |= TextureUsage.STORAGE
         self._history = [self._device.create_texture(*size, HDR_FORMAT, usage) for _ in range(2)]
         self._groups.clear()
+        self._grouped_targets.clear()
         self._size = size
         self._write = 0
         self._previous = None
         return True
 
-    def _pipeline_for(self) -> Pipeline:
+    def _pipeline_for(self, compute: bool) -> Pipeline:
+        if self._sampler is None:
+            self._sampler = self._device.create_sampler(filter='linear', wrap='clamp')
+        if compute:
+            if self._grouped is None:
+                self._grouped = self._device.create_compute_pipeline(ComputePipelineDescription(
+                    slang.module_program(self._device, 'taa_compute', compute='resolve_compute'),
+                    (_GROUPED_SETTINGS_GROUP, _GROUPED_IMAGE_GROUP)))
+            return self._grouped
         if self._pipeline is None:
             self._pipeline = self._device.create_pipeline(pipelines.description(
                 PipelineState(), program=slang.module_program(self._device, 'taa_resolve', vertex='resolve_vertex', fragment='resolve_fragment'),
                 bind_groups=(_SETTINGS_GROUP, _IMAGE_GROUP), color_format=HDR_FORMAT))
-            self._sampler = self._device.create_sampler(filter='linear', wrap='clamp')
         return self._pipeline
 
     def resolve(self, scene: Texture, depth: Texture, frame: temporalaa.FramePlan, view_projection: np.ndarray,
@@ -182,28 +228,61 @@ class WebGPUResolve:
         fresh = self._fit(frame.output_size)
         current = np.asarray(view_projection, dtype=np.float64)
         settings = resolve_settings(frame, current, self._previous, history_length, fresh, motion is not None)
+        (inside_width, inside_height), (width, height) = frame.internal_size, frame.output_size
+        compute = self._compute and inside_width <= width and inside_height <= height
+        glow, self.glow = self.glow, None
+        bright = glow[0] if compute and glow is not None and self._takes_glow(glow[0], (width, height)) else None
+        if bright is not None:
+            assert glow is not None
+            settings = dataclasses.replace(settings, glow=(glow[1], 1.0, 0.0, 0.0))
         self._buffer.write(settings.pack())
-        pipeline = self._pipeline_for()
+        pipeline = self._pipeline_for(compute)
         assert self._sampler is not None
         read, write = self._history[1 - self._write], self._history[self._write]
         own = motion if motion is not None else self._no_motion
-        key = (scene, depth, read, own)
+        key = (compute, scene, depth, read, own)
         images = self._groups.get(key)
         if images is None:
             if len(self._groups) > 8:
                 self._groups.clear()
             images = self._groups[key] = self._device.create_bind_group(pipeline, 1, [
                 TextureBinding(0, scene), TextureBinding(1, depth), TextureBinding(2, read), SamplerBinding(3, self._sampler), TextureBinding(4, own)])
-        if self._settings_group is None:
-            self._settings_group = self._device.create_bind_group(pipeline, 0, [BufferBinding(0, self._buffer, size=RESOLVE_BYTES)])
-        with commands.render_pass(write, None, clear=(0.0, 0.0, 0.0, 1.0)) as encoder:
-            encoder.set_pipeline(pipeline)
-            encoder.set_bind_group(0, self._settings_group)
-            encoder.set_bind_group(1, images)
-            encoder.draw(3)
+        if compute:
+            beside = bright if bright is not None else self._nothing_to_glow()
+            targets = self._grouped_targets.get((write, beside))
+            if targets is None:
+                if len(self._grouped_targets) > 8:
+                    self._grouped_targets.clear()
+                targets = self._grouped_targets[write, beside] = self._device.create_bind_group(pipeline, 0, [
+                    BufferBinding(0, self._buffer, size=RESOLVE_BYTES), TextureBinding(1, write), TextureBinding(2, beside)])
+            with commands.compute_pass(writes=(write,) if bright is None else (write, bright)) as grouped:
+                grouped.set_pipeline(pipeline)
+                grouped.set_bind_group(0, targets)
+                grouped.set_bind_group(1, images)
+                grouped.dispatch((width + _GROUP_PIXELS - 1) // _GROUP_PIXELS, (height + _GROUP_PIXELS - 1) // _GROUP_PIXELS, 1)
+        else:
+            if self._settings_group is None:
+                self._settings_group = self._device.create_bind_group(pipeline, 0, [BufferBinding(0, self._buffer, size=RESOLVE_BYTES)])
+            with commands.render_pass(write, None, clear=(0.0, 0.0, 0.0, 1.0)) as encoder:
+                encoder.set_pipeline(pipeline)
+                encoder.set_bind_group(0, self._settings_group)
+                encoder.set_bind_group(1, images)
+                encoder.draw(3)
+        self.computed = compute
+        self.glowed = bright
         self._previous = current
         self._write = 1 - self._write
         return write
+
+    @staticmethod
+    def _takes_glow(target: Texture, size: tuple[int, int]) -> bool:
+        """Whether a shader writes ``target`` as the bright pass of a picture of ``size``: it is half the size, whole pixels of it a 2 by 2 of the picture's."""
+        return bool(target.usage & TextureUsage.STORAGE) and size[0] == 2 * target.width and size[1] == 2 * target.height
+
+    def _nothing_to_glow(self) -> Texture:
+        if self._no_glow is None:
+            self._no_glow = self._device.create_texture(1, 1, HDR_FORMAT, TextureUsage.STORAGE)
+        return self._no_glow
 
     def debug_textures(self) -> dict[str, Texture]:
         """The history the last resolve wrote, as ``history``, for :mod:`~OpenGLContext.passes.webgpudebug`."""
@@ -215,6 +294,7 @@ class WebGPUResolve:
         """Give back the history; the next :meth:`resolve` makes it again."""
         self._history = []
         self._groups.clear()
+        self._grouped_targets.clear()
         self._settings_group = None
         self._size = None
         self._previous = None
@@ -282,14 +362,22 @@ class WebGPUTemporal:
             self._scene = SceneTarget(self._device, size, depth_format, self.readable)
         return self._scene
 
-    def resolve(self, commands: Frame, scene: SceneTarget, color: Optional[Texture] = None, motion: Optional[Texture] = None) -> Optional[Texture]:
+    def resolve(self, commands: Frame, scene: SceneTarget, color: Optional[Texture] = None, motion: Optional[Texture] = None,
+                glow: Optional[tuple[Texture, float]] = None) -> Optional[Texture]:
         """Record the resolve of the frame just drawn into ``scene``; the texture holding the image, or None where it failed.
 
         ``color`` is the frame's colour where a pass has corrected what the scene target holds, ``motion`` the texture the motion pass drew.
+        ``glow`` is the target of the bloom's bright pass and its threshold, which the resolve writes where it can: :attr:`glowed` says whether it did.
         """
         self._resolve.begin(commands)
+        self._resolve.glow, self._resolve.glowed = glow, None
         shown = self.driver.resolve(color if color is not None else scene.color, scene.depth, motion)
         return shown if isinstance(shown, Texture) else None
+
+    @property
+    def glowed(self) -> Optional[Texture]:
+        """The target of the bloom's bright pass the last :meth:`resolve` wrote, None where it wrote none."""
+        return self._resolve.glowed
 
     def start_timing(self, frame: Frame) -> None:
         """Stamp the start of the passes the controller of ``dynamicResolution`` is given the time of, and take the readings that have arrived.

@@ -608,7 +608,9 @@ OpenGLContext/
 │   │                 # whole frame and the settings the frame is drawn with
 │   │                 # -- docs/vulkan.rst#vulkan-quality-ladder
 │   ├── webgputemporal.py  # temporalAA on WebGPU: the scene target, the history and the
-│   │                 # resolve, with shaders/slang/taa_resolve.slang -- docs/renderapi.rst#webgpu-temporal
+│   │                 # resolve, with shaders/slang/taa_resolve.slang (a draw) or
+│   │                 # taa_compute.slang (Vulkan's compute pass, which writes the
+│   │                 # bloom's bright pass too) -- docs/renderapi.rst#webgpu-temporal
 │   ├── webgpugbuffer.py  # The G-buffer on WebGPU: its five attachments and the entries of
 │   │                 # pbr_lit.slang that write them -- docs/renderapi.rst#webgpu-screen-space
 │   ├── webgpumotion.py  # The motion of the shapes that move on their own on WebGPU: which
