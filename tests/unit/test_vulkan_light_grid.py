@@ -51,6 +51,108 @@ def test_lights_that_never_end_have_no_grid():
     assert webgpulightgrid.shape_of(rows(sun, everywhere)) is None
 
 
+class RecordingDevice:
+    """A device that makes buffers which record what is written to them."""
+
+    def __init__(self):
+        self.buffers = []
+
+    def create_buffer(self, usage, size=0, data=None):
+        made = RecordingBuffer(size)
+        self.buffers.append(made)
+        return made
+
+    def create_compute_pipeline(self, description):
+        return object()
+
+    def create_bind_group(self, pipeline, index, bindings):
+        return object()
+
+
+class RecordingBuffer:
+    def __init__(self, size):
+        self.size = size
+        self.writes = []
+
+    def write(self, data, offset=0):
+        self.writes.append(bytes(data))
+
+
+class RecordingFrame:
+    """A frame whose compute passes count their dispatches."""
+
+    def __init__(self):
+        self.dispatches = 0
+
+    def compute_pass(self):
+        frame = self
+
+        class Encoder:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *details):
+                return False
+
+            def set_pipeline(self, pipeline):
+                pass
+
+            def set_bind_group(self, index, group):
+                pass
+
+            def dispatch(self, x, y, z):
+                frame.dispatches += 1
+
+        return Encoder()
+
+
+@pytest.fixture
+def recorded(monkeypatch):
+    monkeypatch.setattr(webgpulightgrid.slang, 'module_program', lambda *a, **k: object())
+    monkeypatch.setattr(webgpulightgrid, 'ComputePipelineDescription', lambda *a: object())
+    device = RecordingDevice()
+    return webgpulightgrid.LightGrid(device), device, RecordingFrame()
+
+
+def row_of_lamps(spread):
+    return rows(*[lamp((spread[0] * i / 99.0, spread[1] * (i % 7) / 6.0, spread[2] * (i % 11) / 10.0)) for i in range(100)])
+
+
+def test_a_view_with_no_grid_has_nothing_written_to_it(recorded):
+    grid, device, frame = recorded
+    for _ in range(3):
+        buffer = grid.run(frame, object(), rows(lamp((0.0, 0.0, 0.0))), 0)
+    # A new buffer holds zeros, which is the header of no grid.
+    assert len(device.buffers) == 1 and buffer.writes == [] and frame.dispatches == 0
+
+
+def test_a_view_that_loses_its_grid_says_so_once(recorded):
+    grid, device, frame = recorded
+    lights = object()
+    grid.run(frame, lights, row_of_lamps((30.0, 3.0, 8.0)), 0)
+    for _ in range(3):
+        buffer = grid.run(frame, lights, rows(lamp((0.0, 0.0, 0.0))), 0)
+    assert buffer.writes[-1] == bytes(4 * webgpulightgrid.HEADER_WORDS) and len(buffer.writes) == 2
+    assert frame.dispatches == 1
+
+
+def test_a_grid_that_changes_shape_keeps_its_buffer(recorded):
+    grid, device, frame = recorded
+    lights = object()
+    for spread in ((30.0, 3.0, 8.0), (2.0, 40.0, 41.0), (77.0, 1.0, 1.0), (13.0, 17.0, 19.0), (300.0, 200.0, 100.0)):
+        grid.run(frame, lights, row_of_lamps(spread), 0)
+    assert len(device.buffers) == 1 and frame.dispatches == 5
+
+
+def test_a_released_grid_writes_its_header_to_the_new_buffer(recorded):
+    grid, device, frame = recorded
+    lights, same = object(), row_of_lamps((30.0, 3.0, 8.0))
+    first = grid.run(frame, lights, same, 0)
+    grid.release()
+    second = grid.run(frame, lights, same, 0)
+    assert second is not first and second.writes == first.writes[:1]
+
+
 def wall_of_lamps():
     white = Appearance(material=PhysicalMaterial(baseColor=(0.9, 0.9, 0.9), metallic=0.0, roughness=0.8))
     mirror = Appearance(material=PhysicalMaterial(baseColor=(0.9, 0.9, 0.9), metallic=1.0, roughness=0.12))

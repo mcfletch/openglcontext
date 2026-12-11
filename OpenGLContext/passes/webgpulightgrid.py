@@ -83,26 +83,35 @@ class LightGrid:
         self._device = device
         self._pipeline: Optional[Pipeline] = None
         self._buffer: Optional[Buffer] = None
+        #: The header the buffer holds.
+        self._header = b''
         self._group: Optional[tuple[tuple[Buffer, Buffer], BindGroup]] = None
 
     def _sized(self, words: int) -> Buffer:
         """The grid's buffer, with room for ``words`` words."""
         if self._buffer is None or self._buffer.size < 4 * words:
             self._buffer = self._device.create_buffer(BufferUsage.STORAGE, size=4 * words)
+            # a new buffer holds zeros, the header of no grid
+            self._header = bytes(4 * HEADER_WORDS)
         return self._buffer
 
     def run(self, frame: Frame, lights: Buffer, rows: Optional[np.ndarray], first: int) -> Buffer:
         """Record the pass for the view whose lights are ``rows``, from light ``first`` of the buffer ``lights``; the grid's buffer.
 
         A view of fewer than :data:`GRID_FROM` lights, or whose lights all go on without end, records no pass: the buffer says it holds no grid.
+        The header is written when it changes, and the buffer has room for :data:`CELLS` cells, so it is made again only for more lights.
         """
         count = 0 if rows is None else len(rows)
         shape = shape_of(rows) if rows is not None and count >= GRID_FROM else None
-        masks = 0 if shape is None else math.prod(shape.dims) * ((count + 31) // 32)
-        buffer = self._sized(HEADER_WORDS + max(masks, 1))
-        buffer.write(header_of(shape, count, first))
+        words = (count + 31) // 32
+        buffer = self._sized(HEADER_WORDS + (1 if shape is None else CELLS * words))
+        header = header_of(shape, count, first)
+        if header != self._header:
+            buffer.write(header)
+            self._header = header
         if shape is None:
             return buffer
+        masks = math.prod(shape.dims) * words
         if self._pipeline is None:
             self._pipeline = self._device.create_compute_pipeline(ComputePipelineDescription(
                 slang.module_program(self._device, 'light_grid', compute='build_grid'), (_GROUP,)))
