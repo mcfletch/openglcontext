@@ -31,7 +31,7 @@ from OpenGLContext.scenegraph import light as light_module
 __all__ = [
     'DEFAULT_CASCADES', 'DEFAULT_RESOLUTION', 'KIND_DIRECTIONAL', 'KIND_POINT', 'KIND_SPOT', 'MAX_CASCADES',
     'MAX_SHADOW_LIGHTS', 'NORMAL_OFFSET', 'SHADOWS_BYTES', 'CasterSet', 'KeptShadows', 'MapInputs', 'ShadowLayer', 'ShadowMemory', 'ShadowPlan', 'ShadowSlot',
-    'EMPTY', 'MapPolicy', 'box_arrays', 'boxes_in_reach', 'caster_records', 'entry_arrays', 'inside_frusta', 'inside_frustum', 'points_of', 'light_reaches_casters', 'light_reaches_view', 'light_token', 'lights_generation',
+    'EMPTY', 'MapPolicy', 'box_arrays', 'boxes_in_reach', 'holds_maps', 'caster_records', 'entry_arrays', 'inside_frusta', 'inside_frustum', 'points_of', 'light_reaches_casters', 'light_reaches_view', 'light_token', 'lights_generation',
     'map_keys', 'map_policy', 'pack_shadows', 'plan_shadows', 'snap_planes', 'unshadowed', 'watch_light',
 ]
 
@@ -713,6 +713,11 @@ def _directional(plan: ShadowPlan, node: Any, index: int, direction: np.ndarray,
             shadowmath.depth_bias_terms(projection, shadowmath.light_depth_bias(node), plan.resolution)))
         previous = end
     plan.slots.append(slot)
+
+
+def holds_maps(block: bytes) -> bool:
+    """Whether the ``Shadows`` block ``block`` (:func:`pack_shadows`, or zeros) names any light's shadow map."""
+    return bool(np.frombuffer(block, np.float32, 1)[0] > 0.5)
 
 
 def pack_shadows(plan: ShadowPlan, camera_view: np.ndarray, normal_offset: float = NORMAL_OFFSET) -> bytes:

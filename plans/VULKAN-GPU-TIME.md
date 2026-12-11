@@ -796,6 +796,10 @@ for every light that reaches it.  A hit weighs the lights of its cell, in the or
 there, so the choice a hit makes is the one it made before.  The grid is made where the view has 64 lights or more.  It takes 0.09 ms on the 3060 Ti and 0.03 ms
 on the Radeon.  A point of the hero near lights is reached by 103 of them on average, and its cell lists 130.
 
+The grid's header is written when it changes, and its buffer has room for 4096 cells.  The quay view has one light, makes no grid and writes nothing.
+A run on the 3060 Ti read quay's p99 at 23.7 ms against 14.1 in two rounds of three, with the GPU's median the same; on the Radeon the grid takes
+0.017 ms of the host's time a frame on quay, with no dispatch, no allocation after load and no collection in the long frames.
+
 The threads of a wave step through the union of their cells' lights, so that each light is read through an address they share.  Radeon 8060S, the
 reflections' trace on the hero: 3.27 ms for every light, 3.40 with each thread walking its own cell, 2.80 with the wave's union.
 
@@ -823,3 +827,40 @@ Tried and left out, each of them a step of vector registers on the Radeon (96 to
 
 - Reading the shadow mask once for all of a pixel's lights, as two texels or packed into two words.  The lit pass took 5.71 ms against 5.28.
 - A round for each light with a ray of its own, in place of 32 rounds that test a bit each.
+
+With both changes the 3060 Ti's hero takes 20.16 ms of GPU time against 23.07, the lit pass 8.49 against 11.48; the frame is 21.09 ms mean and
+22.80 at p99.  On the Radeon 8060S the helper lanes' change is within the noise: lit pass 5.48 to 5.43 ms, every pass 18.17 to 18.09, three
+alternated rounds.
+
+## Shadow map code in a frame with no map (branch vk-gpu6)
+
+None of the showcase views has a shadow map: rays reach everything that casts.  The maps' lookups, PCF and cube reads, were compiled into the
+light loop all the same.  A frame none of whose views reads a map now makes its lit pipelines with `SHADOW_MAPS=0`, which leaves them out
+(`_lit_shadows.slang`).  A frame that has a map makes them as before; each of the two sets is compiled when it is first drawn.
+
+Radeon 8060S, hero path, three alternated rounds:
+
+| | with the code | without |
+|---|---|---|
+| lit pass, ms | 5.42 | 4.98 |
+| vector registers of the main lit shader | 96 | 84 |
+| waves a SIMD | 16 | 18 |
+| its memory read instructions | 106 | 64 |
+| its spilled scalar registers | 29 | 0 |
+
+## Where the light selection's time goes
+
+Radeon 8060S, hero path, `light_select` with parts of its scan switched off:
+
+| left out | pass, ms |
+|---|---|
+| nothing | 1.10 |
+| the loop over the tile's lights | 0.72 |
+| all but each light's read and attenuation | 0.82 |
+| the strength's specular lobe | 1.03 |
+| keeping the strongest and picking among the rest | 0.87 |
+| the picks among the rest | 0.97 |
+| the sampled lights' choice | 0.98 |
+
+A tile lists 146 lights on average and 47% of them reach a given block; 40% are out of reach of the box about a work group's blocks.  Culling
+them for each group would save about 0.05 ms here, where reading a light and finding it out of reach is the cheap part of the scan.

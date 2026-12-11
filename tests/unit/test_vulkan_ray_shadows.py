@@ -249,6 +249,62 @@ def test_a_layer_node_that_casts_nothing_puts_no_mesh_in_a_map():
         assert not webgpu_pass(context).prepare(context).layer_draws
 
 
+def lit_pipelines(context, monkeypatch):
+    """A list that gathers the constants of each lit pipeline the context's device makes from here on."""
+    device = context.windowsystem.device
+    made = []
+    create = device.create_pipeline
+
+    def keep(description):
+        if 'FEATURES' in description.constants and description.depth is not None:
+            made.append(dict(description.constants))
+        return create(description)
+
+    monkeypatch.setattr(device, 'create_pipeline', keep)
+    return made
+
+
+@pytest.mark.parametrize('definition', [{'rayTracedShadows': True}, {'shadows': False}], ids=['traced', 'no shadows'])
+def test_a_view_with_no_shadow_map_has_the_maps_left_out_of_its_lit_pipelines(definition, monkeypatch):
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    with scene_context(scene(sun()), size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
+        made = lit_pipelines(context, monkeypatch)
+        for _ in range(3):
+            drawn_image(context)
+        assert not context.windowsystem.device.messages
+    assert made and all(each.get('SHADOW_MAPS') == 0.0 for each in made), made
+
+
+def test_a_view_with_a_shadow_map_keeps_the_maps_in_its_lit_pipelines(monkeypatch):
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    with scene_context(scenes.the_shadow_of_a_skinned_bar(), size=SIZE, api='vulkan', software=True, ibl='off', shadowCascades=2) as context:
+        made = lit_pipelines(context, monkeypatch)
+        for _ in range(3):
+            drawn_image(context)
+    assert made and not any('SHADOW_MAPS' in each for each in made), made
+
+
+def test_a_shadow_map_that_appears_after_frames_without_one_is_read():
+    """The pipelines made while the view had no map are not the ones that draw it once it has."""
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    plain = shadowed(scenes.the_shadow_of_a_skinned_bar(), shadows=False)
+    with scene_context(scenes.the_shadow_of_a_skinned_bar(), size=(128, 128), api='vulkan', software=True, ibl='off',
+                       shadowCascades=2, shadows=False) as context:
+        for _ in range(3):
+            drawn_image(context)
+        context.contextDefinition.shadows = True
+        for _ in range(3):
+            later = drawn_image(context).astype(int)
+        assert not context.windowsystem.device.messages
+    assert shade_of(later, plain).sum() > 100
+
+
 def test_what_a_layer_node_casts_falls_on_the_surfaces_that_trace():
     """Trees are drawn by a layer node, which rays do not meet: their shadows reach the floor by the maps."""
     def children():
