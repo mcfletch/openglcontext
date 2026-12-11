@@ -15,10 +15,6 @@ order of the whole frame and :doc:`geometry` the passes that draw the figures.
 
    ``hero.jpg``: the finished frame of the showcase hero. The figures in it are skinned and drawn through the entries of this chapter.
 
-.. contents:: In this chapter
-   :local:
-   :depth: 1
-
 .. _guide-animation-overview:
 
 Overview

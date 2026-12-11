@@ -9,10 +9,6 @@ The references of every chapter in one list, grouped by subject. Each entry give
 Entries marked "added" are not in a chapter's own list. Every entry was checked against the publisher, the proceedings, the author's page or the
 Crossref record.
 
-.. contents:: Subjects
-   :local:
-   :depth: 1
-
 Rendering and light transport
 -----------------------------
 
