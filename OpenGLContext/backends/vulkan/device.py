@@ -93,6 +93,9 @@ QUERY_EXTENSIONS = ('VK_KHR_acceleration_structure', 'VK_KHR_ray_query', 'VK_KHR
 RAY_TRACING_EXTENSIONS = (
     'VK_KHR_acceleration_structure', 'VK_KHR_ray_tracing_pipeline', 'VK_KHR_deferred_host_operations',
 )
+#: What a fragment shading rate other than every pixel needs, and the two combiners that leave the rate a pass sets as it is.
+SHADING_RATE_EXTENSION = 'VK_KHR_fragment_shading_rate'
+_KEEP_PIPELINE_RATE = [vk.VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR] * 2
 
 _FILTER_WORDS = {'nearest': FilterMode.NEAREST, 'linear': FilterMode.LINEAR}
 _WRAP_WORDS = {'repeat': WrapMode.REPEAT, 'clamp': WrapMode.CLAMP_TO_EDGE, 'mirror': WrapMode.MIRROR_REPEAT}
@@ -362,6 +365,10 @@ class VulkanDevice(Device):
             chain.append(vk.VkPhysicalDeviceRayTracingPipelineFeaturesKHR(rayTracingPipeline=True))
         if self.ray_queries:
             chain.append(vk.VkPhysicalDeviceRayQueryFeaturesKHR(rayQuery=True))
+        self.coarse_shading = SHADING_RATE_EXTENSION in names and _shades_coarsely(self.physical)
+        if self.coarse_shading:
+            extensions.append(SHADING_RATE_EXTENSION)
+            chain.append(vk.VkPhysicalDeviceFragmentShadingRateFeaturesKHR(pipelineFragmentShadingRate=True))
         for first, second in zip(chain, chain[1:]):
             first.pNext = second
         return vk.vkCreateDevice(self.physical, vk.VkDeviceCreateInfo(
@@ -858,8 +865,10 @@ class VulkanDevice(Device):
                 depthCompareOp=formats.COMPARE[depth.compare] if depth is not None else vk.VK_COMPARE_OP_ALWAYS),
             pColorBlendState=vk.VkPipelineColorBlendStateCreateInfo(
                 pAttachments=[blend] * len(description.color_formats)),
+            # The shading rate is the pass's to set (set_shading_rate), so a change of it makes no pipeline.
             pDynamicState=vk.VkPipelineDynamicStateCreateInfo(
-                pDynamicStates=[vk.VK_DYNAMIC_STATE_VIEWPORT, vk.VK_DYNAMIC_STATE_SCISSOR]),
+                pDynamicStates=[vk.VK_DYNAMIC_STATE_VIEWPORT, vk.VK_DYNAMIC_STATE_SCISSOR]
+                + ([vk.VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR] if self.coarse_shading else [])),
             layout=pipeline.layout)
         [handle] = vk.vkCreateGraphicsPipelines(self.handle, 0, 1, [info])
         pipeline.handle = handle
@@ -1105,6 +1114,13 @@ class _Block:
 
     memory: Any
     view: Any
+
+
+def _shades_coarsely(physical: Any) -> bool:
+    """Whether ``physical``, which has :data:`SHADING_RATE_EXTENSION`, takes a fragment shading rate set by a pipeline."""
+    found = vk.VkPhysicalDeviceFragmentShadingRateFeaturesKHR()
+    vk.vkGetPhysicalDeviceFeatures2(physical, vk.VkPhysicalDeviceFeatures2(pNext=found))
+    return bool(found.pipelineFragmentShadingRate)
 
 
 def _texture_table_size(physical: Any, limits: Any) -> int:
@@ -1679,6 +1695,17 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         if found is None:
             found = _remember(key, [vk.VkRect2D(vk.VkOffset2D(x, y), vk.VkExtent2D(width, height))])
         vk.vkCmdSetScissor(self.commands, 0, 1, found)
+
+    def set_shading_rate(self, width: int, height: int) -> None:
+        if not self.frame.device.coarse_shading:
+            super().set_shading_rate(width, height)
+            return
+        key = ('rate', width, height)
+        found = _AREAS.get(key)
+        if found is None:
+            found = _remember(key, [vk.VkExtent2D(width, height)])
+        # The rate set here is the whole of it: no rate a primitive or an attachment names changes it.
+        vk.vkCmdSetFragmentShadingRateKHR(self.commands, found[0], _KEEP_PIPELINE_RATE)
 
     def set_vertex_buffer(self, slot: int, buffer: Buffer) -> None:
         assert isinstance(buffer, VulkanBuffer)
@@ -2276,6 +2303,7 @@ class _VulkanFrame(Frame):
         vk.vkCmdBeginRendering(commands, info)
         try:
             encoder.set_area(0, 0, width, height)
+            encoder.set_shading_rate(1, 1)
             yield encoder
         finally:
             vk.vkCmdEndRendering(commands)
@@ -2290,7 +2318,7 @@ class _VulkanFrame(Frame):
 
 #: The global memory barrier of :meth:`VulkanDevice.barrier`, made when first needed.
 _MEMORY_BARRIER: Optional[list[Any]] = None
-#: The viewports and scissor rectangles made, by what they say; the few sizes a program draws at.
+#: The viewports, scissor rectangles and fragment sizes made, by what they say; the few sizes a program draws at.
 _AREAS: dict[tuple[Any, ...], list[Any]] = {}
 
 

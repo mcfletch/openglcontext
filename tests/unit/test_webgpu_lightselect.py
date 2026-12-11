@@ -4,6 +4,7 @@ The arithmetic of the records and of the frame block's light word needs no devic
 traced shadows, which is where the pass runs: a view with a prepass whose tiles list more lights than ``sampleLightsFrom``.
 """
 import re
+import types
 from pathlib import Path
 
 import numpy as np
@@ -11,7 +12,7 @@ import pytest
 
 from OpenGLContext import renderoptions
 from OpenGLContext.contextdefinition import ContextDefinition
-from OpenGLContext.passes import webgpulightbin, webgpulightselect, webgpulights, webgpuscene
+from OpenGLContext.passes import webgpulightbin, webgpulightselect, webgpulights, webgpurayshadows, webgpuscene
 
 SLANG = Path(webgpulightselect.__file__).parents[1] / 'shaders' / 'slang'
 
@@ -41,6 +42,16 @@ class TestRecordArithmetic:
         top, picks = webgpulightselect.SELECT_TOP, webgpulightselect.SELECT_PICKS
         sampled_at = top + 2 * picks + 4 * 4
         assert sampled_at + 11 <= webgpulightselect.RECORD_WORDS
+
+
+class TestRayBlock:
+    @pytest.mark.parametrize('shared, word', [(False, 0.0), (True, 1.0)])
+    def test_the_rays_block_says_whether_pixels_fall_back_on_the_blocks_about_theirs(self, shared, word):
+        written = []
+        rays = webgpurayshadows.RayShadows.__new__(webgpurayshadows.RayShadows)
+        rays.block = types.SimpleNamespace(write=written.append)
+        rays.update(0, shared=shared)
+        assert written[-1][7] == word
 
 
 class TestFrameBlock:
@@ -231,24 +242,44 @@ class TestHalfTheBlocksAFrame:
         whole = frames(crowd(), 1, skip=0, sampleLightsFrom=24)[0]
         assert np.abs(halved - whole).mean() < 0.2, np.abs(halved - whole).mean()
 
-    @pytest.mark.parametrize('share, shared', [(1, False), (2, True)])
-    def test_the_lit_surfaces_are_made_to_fall_back_on_the_blocks_about_theirs(self, share, shared):
+    @pytest.mark.parametrize('share', [1, 2])
+    def test_the_lit_surfaces_are_told_to_fall_back_on_the_blocks_about_theirs(self, share, monkeypatch):
         """A record kept from the frame before may be of another surface, and a pixel that finds no record walks every light of its tile."""
+        told = []
+        update = webgpurayshadows.RayShadows.update
+
+        def noting(rays, *args, **named):
+            told.append(named.get('shared'))
+            update(rays, *args, **named)
+
+        monkeypatch.setattr(webgpurayshadows.RayShadows, 'update', noting)
+        frames(crowd(), 1, sampleLightsFrom=24, sampleLightsShare=share)
+        assert told and all(each is (share > 1) for each in told)
+
+    def test_changing_the_share_makes_no_new_pipeline(self):
+        """The share is a value the shaders read, so a frame at one share is drawn with the pipelines of the other."""
         made = []
         with scene_context(crowd(), size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off', rayTracedShadows=True,
-                           bloom=False, sampleLightsFrom=24, sampleLightsShare=share) as context:
-            device = context.windowsystem.device
-            make = device.create_pipeline
-
-            def noting(description):
-                made.append(dict(description.constants))
-                return make(description)
-
-            device.create_pipeline = noting
+                           bloom=False, sampleLightsFrom=24, sampleLightsShare=1) as context:
             for _ in range(3):
                 drawn_image(context)
-        selecting = [each for each in made if each.get('SELECTION')]
-        assert selecting and all(bool(each.get('SHARED_SELECTION')) is shared for each in selecting)
+            device = context.windowsystem.device
+            make, compute = device.create_pipeline, device.create_compute_pipeline
+
+            def noting(description):
+                made.append(description.label)
+                return make(description)
+
+            def noting_compute(*args, **named):
+                made.append(args)
+                return compute(*args, **named)
+
+            device.create_pipeline, device.create_compute_pipeline = noting, noting_compute
+            for share in (2, 1, 2):
+                context.contextDefinition.sampleLightsShare = share
+                for _ in range(3):
+                    drawn_image(context)
+        assert not made, made
 
     def test_the_environment_names_the_share(self, monkeypatch):
         named = frames(crowd(), 1, sampleLightsFrom=24, sampleLightsShare=2)[0]

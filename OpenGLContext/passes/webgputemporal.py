@@ -296,10 +296,10 @@ class WebGPUTemporal:
 
         The passes are the frame's colour passes, the screen-space passes and the resolve. A frame is timed where the last measurement has been
         read; a reading is a frame or two late and carries the scale its frame was drawn at. A device with no timestamp queries leaves the scale
-        at ``renderScale``.
+        at ``renderScale``. While the quality ladder runs it measures the frame and moves the scale itself.
         """
         self._timing = None
-        if self.driver.dynamic is None or not self._planned:
+        if self.driver.dynamic is None or self.driver.governed or not self._planned:
             return
         if self._timer is None and not self._no_timer:
             self._timer = self._device.create_timer()

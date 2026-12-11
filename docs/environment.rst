@@ -187,6 +187,16 @@ Choosing the renderer
      - ``1``
      - The default of the definition's ``sampleLightsShare``: 2 makes the selection for half the blocks each frame. See
        :ref:`vulkan-light-selection`.
+   * - ``OPENGLCONTEXT_QUALITY_LADDER``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``qualityLadder``: an ``api='vulkan'`` context lowers settings while the GPU takes longer than
+       its frame time. See :ref:`vulkan-quality-ladder`.
+   * - ``OPENGLCONTEXT_LIT_SHADING_RATE``
+     - ``1x1``, ``2x1`` or ``2x2``
+     - ``1x1``
+     - The default of the definition's ``litShadingRate``: the pixels one run of an ``api='vulkan'`` context's lit fragment shader
+       covers. See :ref:`vulkan-shading-rate`.
    * - ``OPENGLCONTEXT_VOLUMETRIC_FOG``
      - ``1`` or ``0``
      - ``0``
