@@ -73,6 +73,7 @@ fn normal_matrix(modelview: &[f32; 16]) -> [f32; 16] {
 
 /// Whether the sphere `sphere` (centre and radius in the shape's own space) of the shape placed by `world` is outside any of
 /// the `planes` (`a, b, c, d` of a world-space plane, positive inside), after the shape's greatest scale.
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // a comparison with no number is false, and its negation is what is wanted
 fn outside(world: &[f64], sphere: &[f64], planes: &[f64]) -> bool {
     let (x, y, z) = (sphere[0], sphere[1], sphere[2]);
     let centre = [
@@ -109,6 +110,7 @@ fn bytes_of(values: &[f32]) -> &[u8] {
 }
 
 /// The columns of `view_runs` have a row for each of `count` shapes, and a slot is one of them.
+#[allow(clippy::too_many_arguments)] // the length of each column
 fn check_columns(
     count: usize, tails: usize, ranges: usize, group: usize, turned: usize, spheres: usize, view: usize, planes: usize, slots: &[i64],
 ) -> PyResult<()> {
