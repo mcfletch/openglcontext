@@ -797,6 +797,7 @@ class FrameRays:
         (:mod:`~OpenGLContext.passes.rayjoin`).  The structure is made in the frames after the one that first places them, which traces
         each by itself.
         """
+        self.scene.compact()
         if self._joins is not None:
             if fixed is None:
                 self._joins.drop('fixed')
