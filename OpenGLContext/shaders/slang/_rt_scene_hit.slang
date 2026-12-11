@@ -210,6 +210,8 @@ float3 sampled_light_terms(uint count, LitPoint p) {
     for (uint i = 0u; i < count; i++) offer_to_selection(selection, i, light_weight(light_list[frame.light_info.x + i], i, p, n_eye));
     // The chosen lights stand for the rest, which is a small part of the light where a few lights dominate: a chosen light is then lit with
     // the chance that the rest is of the whole and its share is raised to match, so that the expected light is the same.
+    // DIAGNOSTIC: the walk over every light is made and no chosen light is shaded
+    if (selection.total >= 0.0) return float3(selection.total + float(selection.top_index[0] + selection.pick_index[0])) * 1e-30;
     float keep = selection.total > 0.0 ? min(4.0 * selection.rest / selection.total, 1.0) : 1.0;
     float3 sum = float3(0.0);
     for (uint slot = 0u; slot < uint(SELECT_TOP + SELECT_PICKS); slot++) {
@@ -278,7 +280,7 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width, HitCon
     // The frame's lights are in eye space, so the surface is taken there to be lit.
     float3 eye = mul(ray_view.world_to_eye, float4(position, 1.0)).xyz;
     LitPoint lit = { position, eye, n, v, albedo, f0, metallic, roughness, n_dot_v, record.geometry.w, hit_transmission(record), context.pixel, context.casts };
-    uint count = 0u;  // DIAGNOSTIC: a reflection hit has no lights
+    uint count = uint(frame.display.w + 0.5);
     if (count <= EXACT_LIGHTS) {
         for (uint i = 0u; i < count; i++) colour = colour + light_term(light_list[frame.light_info.x + i], i, lit);
     } else {
