@@ -25,7 +25,7 @@ from OpenGLContext.move import navigationinfo
 from OpenGLContext.passes import webgpulayers, webgpumaterial, webgpuweather
 from OpenGLContext.passes.drawrecords import DrawRecords
 from OpenGLContext.render.device import MipmapMode, VertexAttribute, VertexFormat, VertexLayout, VertexStep, WrapMode
-from OpenGLContext.scenegraph import meshdata, texturemapping
+from OpenGLContext.scenegraph import meshdata, texturemapping, unattached
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGLContext.scenegraph.layering import Placed
 from OpenGLContext.scenegraph.textureprojector import is_projector
@@ -1456,7 +1456,8 @@ class StructureWatch:
     """A count of the changes to the scene's structure: children added or removed, children replaced, a node shown or hidden.
 
     These are the messages the GL pass's observer of the scenegraph acts on, but for a Switch or LOD choosing, which :class:`SceneWalk` finds by asking
-    each node that chooses.  :attr:`sets` counts apart the sets of the fields :meth:`follow` was given.  Receivers are held weakly, so the
+    each node that chooses.  :attr:`sets` counts apart the sets of the fields :meth:`follow` was given.  What a thread sends while it makes nodes no
+    scene holds (:func:`~OpenGLContext.scenegraph.unattached.building`) is counted in neither.  Receivers are held weakly, so the
     watch disconnects as it is collected.
     """
 
@@ -1475,7 +1476,8 @@ class StructureWatch:
 
     def changed(self, **_named: Any) -> None:
         """Count a change to the structure."""
-        self.generation += 1
+        if not unattached.is_building():
+            self.generation += 1
 
     def follow(self, watched: Iterable[Any]) -> None:
         """Count from now on in :attr:`sets` each set and deletion of the ``watched`` fields."""
@@ -1490,7 +1492,8 @@ class StructureWatch:
 
     def was_set(self, **_named: Any) -> None:
         """Count a set of a followed field."""
-        self.sets += 1
+        if not unattached.is_building():
+            self.sets += 1
 
 
 class SceneWalk:
