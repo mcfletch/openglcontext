@@ -124,6 +124,10 @@ class Grouping(object):
 
     Note that this is a Mix-in class for Node classes
     """
+    #: Whether the children of this group are subtrees that come and go while the others stay as they are, as the tiles
+    #: of a streamed world do.  A kept walk of the scene (``passes.webgpuscene.SceneWalk``) walks such a group's
+    #: children one at a time and keeps those it has walked, while nothing inside any of them changes.
+    walksByChild = False
     sensitive = field.newField( " sensitive", "SFBool", 0, 0)
     children = ChildrenTypedField( 'children', 1, [])
     def renderedChildren(
