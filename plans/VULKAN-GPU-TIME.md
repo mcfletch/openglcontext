@@ -1,6 +1,6 @@
 # GPU time of the Vulkan frame
 
-**Status:** in progress on branches `vk-gpu-lit`, `vk-gpu-rays`, `vk-gpu3`, `vk-water`, `vk-gpu4`, `vk-water2`, `vk-gpu5` and `vk-gpu6`, started 2026-12-08.
+**Status:** in progress on branches `vk-gpu-lit`, `vk-gpu-rays`, `vk-gpu3`, `vk-water`, `vk-gpu4`, `vk-water2` and `vk-gpu5`, started 2026-12-08.
 
 ## Goal
 
@@ -756,21 +756,3 @@ The half-size reflection saves 1.8 ms of the frame here.  Its default stays 1.
 - The water's rays toward the lights and the caustics' are still in the sheet's fragment stage.
 - The rungs are the way to 14 ms from here: `rayTracedReflectionShare` 2, `rayTracedMaskLights` 8, `OPENGLCONTEXT_RAY_ALPHA=coarse` (their savings above
   were measured with the fragment passes), the water's, and a lower render scale.
-
-## Lights five to eight in the shadow mask (branch vk-gpu6)
-
-The shadow mask traces all eight lights that have a ray of their own, so the lit pass holds no ray query.  It starts the rays of the lights five to eight
-off the vertex normal, which the depth prepass writes into an `RG16F` attachment in a frame with more than four such lights.  `rayTracedMaskLights`
-is the number of lights the mask traces from the depth alone, 4 by default.
-
-Radeon 8060S, hero path, 3840 by 2160 from 1080p with every ray option, the tree before (`bfc1bb11`) and this one alternated, three rounds, medians in ms:
-
-| pass | before | after |
-|---|---|---|
-| lit pass | 6.24 | 5.17 |
-| shadow mask | 0.36 | 0.79 |
-| depth prepass | 0.40 | 0.44 |
-| every pass | 19.79 | 19.05 |
-
-Settled stills of the hero view differ from the tree before by a mean of 0.034 levels with 0.09% of pixels over 8, and with the bounce light by 0.026 and
-0.08%.  Two stills of the tree before differ by 0.026 and 0.08%, and by 0.027 and 0.08% with the bounce light.

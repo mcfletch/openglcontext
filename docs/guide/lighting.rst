@@ -498,12 +498,9 @@ in the first texture (``shadow-mask``) and the next four in the second (``shadow
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/rt_shadow_mask.slang, mask_at
 
-The pass rebuilds the position :math:`p` from the depth and the inverse projection. For the first four lights it takes the normal from the depth of the neighbouring pixels (``geometric_normal``), turned toward the eye,
-and starts the ray a lift off the surface, ``max(BIAS, 0.001 * distance)`` with ``BIAS`` = 0.005 world units, because the depth buffer's precision falls with distance. Before tracing, it tests
-``light_attenuation`` at a point a tenth of the way from :math:`p` to the light. A light whose attenuation there is zero keeps no ray and the channel stays 1, since the lit pass weighs its shadow by that attenuation.
-
-For the lights after the first four the ray starts where a ray from the lit surface would. The normal is the vertex normal, which the depth prepass writes, octahedral, into an ``RG16F`` attachment in a frame with more
-than four such lights. The lift is ``BIAS``, or four steps of the depth buffer where those are longer, and the attenuation is tested a hundredth of the way to the light. The mask cost
+The prepass holds depth only, so the pass rebuilds the position :math:`p` from the depth and the inverse projection, and the normal from the depth of the neighbouring pixels (``geometric_normal``), turned toward the eye.
+The ray starts a lift off the surface, ``max(BIAS, 0.001 * distance)`` with ``BIAS`` = 0.005 world units, because the depth buffer's precision falls with distance. Before tracing, the pass tests
+``light_attenuation`` at a point a tenth of the way from :math:`p` to the light. A light whose attenuation there is zero keeps no ray and the channel stays 1, since the lit pass weighs its shadow by that attenuation. The mask cost
 0.6 ms in the crane shot of ``oglc-showcase``, where it took 4.9 ms when every pixel traced each of its four lights (``docs/vulkan.rst``, Radeon 8060S, 2026-12-07).
 
 The ray itself is ``ray_to_light``:
@@ -528,11 +525,12 @@ Which lights have rays
    :lineno-match:
    :caption: OpenGLContext/passes/webgpurayshadows.py, casting_mask
 
-At most ``OWN_RAYS`` = 8 lights that cast get a bit, directional lights first and then in the lamps' order, and only a light among the first 32 slots can. The mask holds
-``MASKED_LIGHTS`` = 8, so a lit pipeline holds no ray query. A program that raises ``OWN_RAYS`` has the lights past the eighth traced by each surface, ahead of the arithmetic
-of its material, in pipelines made for such a frame (``PAST_MASK``). The definition's ``rayTracedMaskLights`` (``OPENGLCONTEXT_RAY_MASK_LIGHTS``, 4 by default) is the number
-of lights the mask traces from the depth alone. At 8 the prepass writes no normals, and the lights five to eight shadow a surface a little differently
-(``plans/VULKAN-GPU-TIME.md``). Every other point or spot light that casts is a sampled light.
+At most ``OWN_RAYS`` = 8 lights that cast get a bit, directional lights first and then in the lamps' order, and only a light among the first 32 slots can. The mask holds the
+first four of them by default and all eight with the definition's ``rayTracedMaskLights`` 8 (``OPENGLCONTEXT_RAY_MASK_LIGHTS``, up to ``MASKED_LIGHTS`` = 8).
+The lights past the mask's are traced by each surface, ahead of the arithmetic of its material, in pipelines made for such a frame (``PAST_MASK``); with eight
+in the mask a lit pipeline holds no ray query. The mask finds a surface from the depth and its normal from the depth about it, so the lights it holds
+shadow a surface a little differently from the surface's own rays (``plans/VULKAN-GPU-TIME.md``), and eight is not the default. Every other point or spot light
+that casts is a sampled light.
 
 Try it: ``python docs/guide/examples/lighting_shadow_mask.py`` draws a sun over a plate on a floor at 64 by 64 on the software rasteriser, traces one ray a pixel, and reads the ``shadow-mask`` target back.
 
@@ -854,7 +852,7 @@ Debugging
 ~~~~~~~~~
 
 The frame's targets are in :ref:`frame-debug-targets`. For this chapter: ``shadow-mask``, ``sampled-shadows.filtered``, ``sampled-shadows.normals`` and ``webgpudebug.light_counts``. ``PassLog.attach(context.windowsystem.device)`` lists the passes of a frame, and
-``python docs/guide/examples/lighting_shadow_mask.py --lamps 12`` prints a frame's passes in order: the prepass (an ``rg16float`` pass, the normals it writes), the three light-binning dispatches (the depth of each tile, the counter, the lists), the mask, the selection, the sampled pass with its four filter steps, a pass that clears
+``python docs/guide/examples/lighting_shadow_mask.py --lamps 12`` prints a frame's passes in order: the prepass, the three light-binning dispatches (the depth of each tile, the counter, the lists), the mask, the selection, the sampled pass with its four filter steps, a pass that clears
 the colour target, and the lit pass with its six extra attachments. ``scripts/gpu_pass_profile.py`` prints the GPU time of each pass.
 
 .. _guide-lighting-try:

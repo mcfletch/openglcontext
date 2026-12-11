@@ -6420,6 +6420,8 @@ class WebGPUPass:
                 {'FEATURES': float(draw.features | (omitted if lit else 0))} if lit or (draw.kind in ('line', 'point') and not draw.pick) else {})
             if lit and self._weathered:
                 constants['WEATHER'] = 1.0
+            if lit and self._traced and os.environ.get('OPENGLCONTEXT_LIT_DIAG'):
+                constants['LIT_DIAG'] = float(os.environ['OPENGLCONTEXT_LIT_DIAG'])
             if draw.lit_stream:
                 constants['STREAM'] = 1.0
             if self._masking and draw.prepassed:

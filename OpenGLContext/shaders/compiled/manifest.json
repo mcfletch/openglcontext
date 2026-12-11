@@ -1,5 +1,5 @@
 {
- "digest": "30faa0a9d9d45dbdc6adf3ca8142040634c08c6284bf35995ad19d7ab676be93",
+ "digest": "6d38240c3148811198df04197a2fe052bb9a9bbe66aea6ef2ebbf7060e6fcb11",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -99,6 +99,11 @@
      "WEATHER",
      40,
      "uint"
+    ],
+    [
+     "LIT_DIAG",
+     41,
+     "uint"
     ]
    ]
   },
@@ -142,6 +147,11 @@
     [
      "WEATHER",
      40,
+     "uint"
+    ],
+    [
+     "LIT_DIAG",
+     41,
      "uint"
     ]
    ]
@@ -187,6 +197,11 @@
      "WEATHER",
      40,
      "uint"
+    ],
+    [
+     "LIT_DIAG",
+     41,
+     "uint"
     ]
    ]
   },
@@ -230,6 +245,11 @@
     [
      "WEATHER",
      40,
+     "uint"
+    ],
+    [
+     "LIT_DIAG",
+     41,
      "uint"
     ]
    ]
@@ -275,6 +295,11 @@
      "WEATHER",
      40,
      "uint"
+    ],
+    [
+     "LIT_DIAG",
+     41,
+     "uint"
     ]
    ]
   },
@@ -318,6 +343,11 @@
     [
      "WEATHER",
      40,
+     "uint"
+    ],
+    [
+     "LIT_DIAG",
+     41,
      "uint"
     ]
    ]
@@ -363,6 +393,11 @@
      "WEATHER",
      40,
      "uint"
+    ],
+    [
+     "LIT_DIAG",
+     41,
+     "uint"
     ]
    ]
   },
@@ -406,6 +441,11 @@
     [
      "WEATHER",
      40,
+     "uint"
+    ],
+    [
+     "LIT_DIAG",
+     41,
      "uint"
     ]
    ]
@@ -451,6 +491,11 @@
      "WEATHER",
      40,
      "uint"
+    ],
+    [
+     "LIT_DIAG",
+     41,
+     "uint"
     ]
    ]
   },
@@ -494,6 +539,11 @@
     [
      "WEATHER",
      40,
+     "uint"
+    ],
+    [
+     "LIT_DIAG",
+     41,
      "uint"
     ]
    ]
@@ -539,6 +589,11 @@
      "WEATHER",
      40,
      "uint"
+    ],
+    [
+     "LIT_DIAG",
+     41,
+     "uint"
     ]
    ]
   },
@@ -582,6 +637,11 @@
     [
      "WEATHER",
      40,
+     "uint"
+    ],
+    [
+     "LIT_DIAG",
+     41,
      "uint"
     ]
    ]
@@ -627,6 +687,11 @@
      "WEATHER",
      40,
      "uint"
+    ],
+    [
+     "LIT_DIAG",
+     41,
+     "uint"
     ]
    ]
   },
@@ -670,6 +735,11 @@
     [
      "WEATHER",
      40,
+     "uint"
+    ],
+    [
+     "LIT_DIAG",
+     41,
      "uint"
     ]
    ]
@@ -715,6 +785,11 @@
      "WEATHER",
      40,
      "uint"
+    ],
+    [
+     "LIT_DIAG",
+     41,
+     "uint"
     ]
    ]
   },
@@ -758,6 +833,11 @@
     [
      "WEATHER",
      40,
+     "uint"
+    ],
+    [
+     "LIT_DIAG",
+     41,
      "uint"
     ]
    ]

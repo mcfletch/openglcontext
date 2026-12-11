@@ -177,8 +177,7 @@ def test_a_frame_with_many_casting_lights_records_the_lighting_passes_in_the_ord
         pytest.skip('the device offers no ray queries')
     # The tile lists of a view that draws a prepass are made after it, from its depth.
     wanted = [names[0], 'light_bin:tile_depths', 'rt_shadow_mask:mask_compute', 'light_select:select_lights', 'rt_shadow_sampled:sample_compute']
-    # With more than four lights of a ray of their own the prepass writes the vertex normals beside the depth.
-    assert names[0].startswith('render rg16float')
+    assert names[0].startswith('render depth')
     positions = [names.index(each) for each in wanted]
     assert positions == sorted(positions)
     assert names.count('rt_shadow_filter:filter_fragment') == 4
