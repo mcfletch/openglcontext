@@ -11,7 +11,8 @@ Each call that dispatches submits its own frame, so the palette is written befor
 that draws it, which the device's queue runs afterwards.  Within :func:`dispatch_batch` the crowds that blend on
 the device are posed together where their rigs are laid out alike: each crowd's blend and palettes are put
 off to the end of the batch, and one skeleton holding the clips, rests and skins of all of them runs the three
-dispatches once (:class:`_Merged`).
+dispatches once (:class:`_Merged`).  A caller that keeps its figures' tables from frame to frame has the same joined
+skeleton pose them from one table (:meth:`WebGPUSkeleton.player`).
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ import contextlib
 import logging
 import weakref
 from collections.abc import Iterator, Sequence
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, cast
 
 import numpy as np
 
@@ -186,6 +187,8 @@ class _Merged:
         self.sources: list[tuple[weakref.ref[WebGPUSkeleton], int]] = []
         #: For each source skeleton: its first clip, channel row, skin joint and rest joint in the joined tables.
         self.offsets: dict[int, tuple[int, int, int, int]] = {}
+        #: Counts the times the tables were joined: offsets read under an earlier count are not where the rows are.
+        self.joins = 0
 
     def holding(self, skeletons: Sequence['WebGPUSkeleton']) -> bool:
         """Hold the tables of ``skeletons`` end to end with those of the skeletons held before, made again where one of them is not held as it is; whether they could be."""
@@ -227,6 +230,7 @@ class _Merged:
         for name, arrays in parts.items():
             self.skeleton._upload(name, np.concatenate(arrays))
         self.sources, self.offsets = wanted, offsets
+        self.joins += 1
         return True
 
     def run(self, batch: '_Batch', put: Sequence[_Put]) -> bool:
@@ -283,24 +287,122 @@ def _padded(rows: np.ndarray, width: int, dtype: Any) -> np.ndarray:
     return found
 
 
+def _merged_for(skeleton: 'WebGPUSkeleton') -> Optional[_Merged]:
+    """The joined skeleton of the device and rig layout of ``skeleton``, or None where the device could not build it, which is not tried again."""
+    held = _MERGED.setdefault(skeleton.device, {})
+    layout = skeleton.parents.tobytes()
+    if layout not in held:
+        made = WebGPUSkeleton(skeleton.device, skeleton.parents, skeleton.joints_per_figure)
+        held[layout] = _Merged(made) if made.ok else None
+    return held[layout]
+
+
 def _run_together(batch: _Batch, put: list[_Put]) -> None:
     """Run the crowds put off in ``batch``: those of one rig layout and one palette together, any other by itself."""
     kinds: dict[tuple, list[_Put]] = {}
     for each in put:
         skeleton = each.skeleton
         kinds.setdefault((skeleton.joints_per_figure, skeleton.parents.tobytes(), id(each.palette)), []).append(each)  # noqa: OGC131 the entries hold the palette
-    for (joints, parents, _palette), members in kinds.items():
+    for members in kinds.values():
         if len(members) > 1:
-            held = _MERGED.setdefault(batch.device, {})
-            if parents not in held:
-                # None where the device could not build it, which is not tried again.
-                made = WebGPUSkeleton(batch.device, members[0].skeleton.parents, joints)
-                held[parents] = _Merged(made) if made.ok else None
-            merged = held[parents]
+            merged = _merged_for(members[0].skeleton)
             if merged is not None and merged.run(batch, members):
                 continue
         for each in members:
             each.skeleton._run_alone(each, batch)
+
+
+class _JoinedPlayer(gpuskeleton.Player):
+    """A :class:`~OpenGLContext.character.gpuskeleton.Player` of the figures of several skeletons of one rig layout, posed by the joined
+    skeleton (:class:`_Merged`) in one set of dispatches.
+
+    The tables are made once, end to end, in the order of the parts.  What depends on where the joined skeleton holds each part's clips,
+    rest and skins is written again where it joined its tables since the last pose (:attr:`_Merged.joins`).
+    """
+
+    def __init__(self, merged: _Merged, parts: Sequence[tuple['WebGPUSkeleton', Any, np.ndarray]]) -> None:
+        self.merged = merged
+        self.skeleton = merged.skeleton
+        #: The parts' skeletons, which the joined one holds weakly.
+        self.sources = [skeleton for skeleton, _tables, _targets in parts]
+        tracks, layers, spans, masks, tables, slots = [], [], [], [], [], []
+        track_count = layer_count = figure_count = mask_count = 0
+        words = self.sources[0].mask_words()
+        for skeleton, made, targets in parts:
+            tracks.append(made.tracks)
+            rows = made.layers.copy()
+            rows[:, 0] += track_count
+            rows[:, 2] = np.where(rows[:, 2] >= 0.0, rows[:, 2] + mask_count, rows[:, 2])
+            layers.append(rows)
+            own = _padded(made.spans, 4, np.int32)[:len(made.spans)]
+            own[:, 0] += layer_count
+            spans.append(own)
+            if made.masks is not None:
+                masks.append(made.masks)
+                mask_count += len(made.masks)
+            offsets, counts = np.asarray(skeleton.skin_offsets, dtype=np.int32), np.asarray(skeleton.skin_counts, dtype=np.int32)
+            skins = targets[:, 1]
+            tables.append(np.stack([targets[:, 0] + figure_count, offsets[skins], counts[skins], targets[:, 3]], axis=1).astype(np.int32))
+            slots.append(targets[:, 2].astype(np.int32))
+            track_count += len(made.tracks)
+            layer_count += len(made.layers)
+            figure_count += len(made.spans)
+        self.tracks = np.concatenate(tracks)
+        self.layers = np.concatenate(layers)
+        self.spans = np.concatenate(spans)
+        #: The masks as the blend binds them: at least one row.
+        self.mask_table = _padded(np.concatenate(masks) if masks else np.zeros((0, words), np.uint32), words, np.uint32)
+        self.masks = self.mask_table
+        self.mask_rows = mask_count
+        self.targets = np.concatenate(tables)
+        self.mesh_slots = np.concatenate(slots)
+        self.count = np.bincount(self.targets[:, 0], minlength=figure_count).astype(np.intp)
+        self.first = np.cumsum(self.count) - self.count
+        #: The widest skin of each figure.
+        self.widest = np.ones(figure_count, dtype=np.int32)
+        np.maximum.at(self.widest, self.targets[:, 0], self.targets[:, 2])
+        # Which part each track, figure and target is of, and the clip and first skin joint it has within that part.
+        numbers = np.arange(len(parts))
+        self._track_part = np.repeat(numbers, [len(made.tracks) for _s, made, _t in parts])
+        self._figure_part = np.repeat(numbers, [len(made.spans) for _s, made, _t in parts])
+        self._target_part = np.repeat(numbers, [len(targets) for _s, _made, targets in parts])
+        self._clips = self.tracks[:, 0].copy()
+        self._skins = self.targets[:, 1].copy()
+        self._placed = -1
+
+    def _place(self) -> bool:
+        """Point the tables at where the joined skeleton holds each part; False where it does not hold them."""
+        merged = self.merged
+        if not (all(each.ok for each in self.sources) and merged.holding(self.sources)):
+            return False
+        if self._placed == merged.joins:
+            return True
+        offsets = np.asarray([merged.offsets[id(each)] for each in self.sources])  # noqa: OGC131 sources holds the skeletons
+        self.tracks[:, 0] = self._clips + offsets[self._track_part, 0]
+        self.spans[:, 2] = offsets[self._figure_part, 3]
+        self.targets[:, 1] = self._skins + offsets[self._target_part, 2]
+        self._placed = merged.joins
+        return True
+
+    def pose(self, figures: np.ndarray, palette_buffer: Any) -> Optional[np.ndarray]:
+        skeleton = self.merged.skeleton
+        count = len(figures)
+        counts = self.count[figures]
+        picked = gpuskeleton.runs(self.first[figures], counts)
+        if not len(picked) or not self._place():
+            return None
+        targets: np.ndarray = self.targets[picked]
+        targets[:, 0] = np.repeat(np.arange(count), counts)
+        bases: np.ndarray = targets[:, 3]
+        widest = int(self.widest[figures].max())
+        if not (skeleton._fits(count * skeleton.joints_per_figure) and skeleton._fits(len(targets) * widest)):
+            return None
+        blend = _Blend(self.tracks, len(self.tracks), self.layers, len(self.layers), self.spans[figures], self.mask_table, self.mask_rows)
+        batch = _OPEN.get(skeleton.device)
+        frame = None if batch is None else batch.frame_for(skeleton)
+        skeleton._run_tables(skeleton._write_blend(blend, count), None, targets, self.mesh_slots[picked], widest, count, palette_buffer,
+                             frame=frame)
+        return bases
 
 
 #: The batch open on each device, between :func:`dispatch_batch`'s entry and exit.
@@ -398,6 +500,19 @@ class WebGPUSkeleton(SkeletonCompute):
     def _blend_ready(self) -> bool:
         return 'blend' in self._pipelines
 
+    def join_key(self) -> Any:
+        """The device and the rig layout, which are what the joined skeleton of a batch is made for."""
+        return (self.device, self.joints_per_figure, self.parents.tobytes())
+
+    def player(self, parts: Sequence[tuple[SkeletonCompute, Any, np.ndarray]]) -> Optional[gpuskeleton.Player]:
+        if len(parts) == 1:
+            return super().player(parts)
+        merged = _merged_for(self)
+        if merged is None:
+            return None
+        made = _JoinedPlayer(merged, [(cast('WebGPUSkeleton', skeleton), tables, targets) for skeleton, tables, targets in parts])
+        return made if made._place() else None
+
     # -- the frame ---------------------------------------------------------
     def blend(self, tracks: Any, layers: Any, spans: Any, masks: Optional[np.ndarray] = None) -> bool:
         """Describe the blend of every figure's clips; the device runs it with the :meth:`run` that follows, in one frame with that run's passes.
@@ -435,7 +550,7 @@ class WebGPUSkeleton(SkeletonCompute):
         return ('blend', BLEND_RECORD, (joints, count, words, 0, 0), (count * joints + GROUP - 1) // GROUP)
 
     def run(self, pose: Optional[tuple[np.ndarray, np.ndarray, np.ndarray]],
-            targets: Sequence[tuple[int, int, int, int]], palette_buffer: Any, count: int = 0) -> bool:
+            targets: gpuskeleton.Targets, palette_buffer: Any, count: int = 0) -> bool:
         pending, self._pending = self._pending, None
         blended, self._blended = self._blended, None
         if not self.ok or not len(targets):

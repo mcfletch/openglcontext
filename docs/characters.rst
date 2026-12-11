@@ -920,6 +920,8 @@ due are visited, to set the time and weight of their tracks and the place of the
 differs from what it was last written with. A frozen figure's palette is not written and its pose version does not move, so the pass
 that draws it finds nothing changed (a shadow map holding it is not drawn again for it). The joint matrices a mesh's bounds are
 worked out from are refreshed on the processor when a figure is first posed and then every ``bounds_interval`` seconds (4) it is posed.
+At most ``bounds_budget`` figures (2) are refreshed in one update, the ones that have waited longest first; a figure posed for the
+first time is always refreshed.
 
 On a device the crowds of one ``update`` dispatch their skeleton passes into one frame that is submitted once
 (``gpuskeleton.skeleton_batch``).  On a WebGPU or Vulkan device the crowds whose rigs are laid out alike (figures of
@@ -929,11 +931,13 @@ runs them together, each figure posed from its own build's rest (``webgpuskeleto
 ``oglc-showcase`` poses the figures of about seven builds a frame with one set of dispatches. ``Crowd.update(dt, mode=, members=, bounds=)`` takes the figures to pose, so that a caller that has
 chosen them pays for those and no others.
 
-On a WebGPU or Vulkan device a population holds each crowd's blend as tables of its own (``Crowd.play_tables``): a row per track
-with its clip, time and weight, a row per layer and a span of layers per figure. The tables are made when a figure joins or the clips
-a figure plays change, and in a frame the population writes the due figures' clip times and walk weights into them as columns and
-hands them to ``Crowd.pose_tables``, so no figure's mixer is read. A figure on a ride, a crowd with an additive layer, and a frame that
-refreshes a figure's bounds are posed from the mixers.
+On a WebGPU or Vulkan device a population holds the blend of all the crowds of one rig layout as one set of tables
+(``crowd.JoinedCrowds``): a row per track with its clip, time and weight, a row per layer and a span of layers per figure. The tables are
+made when a figure joins or the clips a figure plays change, and in a frame the population writes the due figures' clip times and walk
+weights into them as columns and dispatches them once per rig layout, so no figure's mixer is read. A crowd whose tables cannot be joined
+with the others of its layout keeps tables of its own. On OpenGL each crowd has its own tables (``Crowd.play_tables`` and
+``Crowd.pose_tables``). A figure on a ride, a crowd with an additive layer, and a figure whose bounds are being refreshed are posed from
+the mixers.
 
 Cost
 ^^^^
