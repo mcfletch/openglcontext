@@ -1069,3 +1069,788 @@ frames of 10 to 14 ms in 30 seconds, and the walk's p99 was 32.9 ms against 31.7
 - The garden at 17.3 ms and the hero with GI at 17.9 are the furthest from 15.
 - The temporal resolve, 1.05 ms at 3840 by 2160, as a compute pass that reads each texel of the neighbourhood once.  Not tried.
 - Releasing a part's own structure once the joined one is built, for the memory.  A part traced by itself again would need it built again.
+
+## The temporal resolve as a compute pass, and compacted structures (branch vk-gpu8)
+
+Starting point: `b801a9a1` (vk-round12).  Radeon 8060S, 3840 by 2160 from 1080p, every ray option on, `OPENGLCONTEXT_QUALITY_LADDER=0`.
+The target was 15 ms of GPU time: garden 2 ms, hero with GI 3 ms and quay 1.5 ms to find.  This branch finds 0.3 to 0.4 ms in each and takes 30%
+off the bottom level structures' memory.  The rest of the way is not found yet.
+
+### What landed
+
+- The temporal resolve is a compute pass on a SPIR-V device (`taa_compute.slang`, arithmetic shared with the draw in `_taa.slang`).  A
+  group of 8 by 8 pixels reads its scene colour and depth, with a border of two texels, into group shared memory once.  The resolve is
+  the same arithmetic as the draw's; the history differs from it by 0 or 1 level of 255 in a few texels.
+- The same pass writes the bloom's bright pass: the glow target is half the size, each of its texels is the mean of a 2 by 2 square of the
+  resolved picture, and the threads of the even rows and columns write it from group shared memory.  The bright draw does not run.
+- Bottom level structures that are built once are built with `ALLOW_COMPACTION`, their compacted sizes are asked for in the uploads of the
+  frame after the build, and `RayScene.compact()` copies each into a structure of that size once the answer has run.  The top level
+  structure, the block and column caches and the joined structures' lists are renamed to the copies, and the top level structure is built
+  again in place (`tests/unit/test_vulkan_ray_queries.py`).
+
+### Passes
+
+`scripts/gpu_pass_profile.py`, ms, `b801a9a1` against the branch.
+
+| pass | garden | hero GI | quay |
+|---|---|---|---|
+| temporal resolve | 1.05 to 1.09 | 1.09 to 1.17 | 1.05 to 1.09 |
+| bloom bright | 0.39 to 0 | 0.36 to 0 | 0.38 to 0 |
+| bloom blur | 0.29 to 0.33 | 0.28 to 0.32 | 0.27 to 0.31 |
+| bloom composite | 0.27 to 0.42 | 0.25 to 0.39 | 0.26 to 0.43 |
+| resolve and bloom together | 2.00 to 1.84 | 1.98 to 1.87 | 1.96 to 1.83 |
+| GI trace | 2.67 to 2.58 | 1.15 to 1.11 | 1.97 to 1.92 |
+| shadow mask | 2.46 to 2.35 | 0.50 to 0.53 | 1.29 to 1.21 |
+| ray reflections | 1.86 to 1.77 | 1.97 to 1.88 | 0.81 to 0.79 |
+| water trace | | | 2.96 to 2.90 |
+| every pass (GPU mean) | 16.61 to 16.18 | 18.13 to 17.75 | 16.52 to 16.15 |
+
+The composite takes 0.14 to 0.17 ms longer where the bright pass is not drawn before it.  It does not follow the glow target's usage: giving
+the bright pass a storage target of its own, so that the textures the composite reads are render targets only, leaves it at 0.42.  The
+ray passes are 2 to 3 per cent faster over the compacted structures.
+
+### Walks
+
+30 second walks after 20 seconds of settling, `b801a9a1` twice (the second run is the noise) and the branch.  Frame mean / p99 / GPU mean, ms.
+
+| path | before | before again | after |
+|---|---|---|---|
+| garden | 18.06 / 30.41 / 17.06 | 18.10 / 30.12 / 17.12 | 17.74 / 30.34 / 16.72 |
+| hero GI | 18.85 / 20.39 / 18.00 | 18.80 / 20.77 / 17.96 | 18.61 / 20.61 / 17.78 |
+| quay | 17.46 / 20.10 / 16.54 | 17.32 / 20.51 / 16.38 | 17.19 / 19.83 / 16.26 |
+| hero | 16.85 / 19.18 / 15.94 | 16.81 / 19.20 / 15.84 | 16.66 / 19.01 / 15.74 |
+| underpass | 16.27 / 19.09 / 14.80 | 16.30 / 18.69 / 14.72 | 16.16 / 18.69 / 14.76 |
+
+The GPU mean falls by 0.3 to 0.4 ms on garden, hero GI, quay and hero, and does not move on the underpass.  The garden's p99 of 30 ms is single frames of 40 to 55 ms (13 of them in 30 seconds) whose GPU time is
+normal; they are the same before and after.
+
+### The picture
+
+Settled 1920 by 1080 stills, mean difference in 8-bit levels and pixels over 8 levels, with two runs of `b801a9a1` against each other beside the
+branch against the first.
+
+| view | two runs of the base | branch against base |
+|---|---|---|
+| garden | 0.043 / 0.000% | 0.004 / 0.000% |
+| quay | 0.024 / 0.002% | 0.029 / 0.002% |
+| hero | 0.015 / 0.003% | 0.010 / 0.002% |
+| hero GI | 0.022 / 0.004% | 0.021 / 0.003% |
+| underpass | 0.039 / 0.001% | 0.012 / 0.001% |
+
+The branch's differences are inside the difference between two runs of the base.
+
+### Memory
+
+Bottom level structures of a settled still, MB: garden 458 to 317, quay 875 to 616, hero 413 to 296.  The meshes by themselves
+(garden 314 to 220, quay 490 to 353) and the joined structures (garden 144 to 97, quay 386 to 263) both shrink by about 30%, which is what
+the joining added.  Device memory in use falls by 141 MB (garden), 215 MB (quay) and 134 MB (hero).
+
+### The device loss
+
+One settled still of the garden on the branch, taken between about 19:10 and 19:40 UTC on 2026-12-11, ended in `VK_ERROR_DEVICE_LOST`:
+`radv: GPUVM fault detected at address 0x8001101000`, a read by the scalar data cache, preceded by `The CS has been cancelled because the
+context is lost. This context is innocent.`  RADV prints that line for a context that did not cause the reset, so another context's work
+or this one's may have caused it.  The log was overwritten by later runs and the kernel log is not readable, so the time is an estimate.
+The generation service had no job between 17:00 and 20:14 UTC; `proxy.py` in the scratchpad runs on the CPU.  What else used the GPU is not
+known.
+
+The compaction code was read for lifetime.  A structure that was copied is held by `timeline.keep` until the submission that copies it
+retires, and by `TopLevel.build`'s hold on the list it replaced; the uploads that record the copy begin with a barrier after every earlier
+submission, so the frames in flight that traced the source have finished reading it; the top level, the block, column and joined caches are
+renamed to the copies before the next frame records.  `TestCompaction` in `tests/unit/test_vulkan_audit.py` holds this: the source lives
+until the copying submission has run, and a source released earlier raises `LifetimeError`.
+
+Stress, 20:57 to 22:26 UTC (service idle, no job from 20:44 to the end, the job list unchanged at 107), with the GPU lock held
+throughout, on the branch and on b801a9a1:
+
+| Runs | Branch | b801a9a1 |
+|---|---|---|
+| Settled stills, garden and quay | 43 | 42 |
+| Stills with synchronization validation | 10 | 10 |
+| Walks of 30 s after 20 s settle, `OPENGLCONTEXT_VULKAN_AUDIT=serial` (garden 5, quay 5) | 10 | 10 |
+
+None of the 125 runs printed a fault, a validation message or an audit violation.  `gpu_busy_percent` read 14 to 55% before each run,
+which is the previous run of the same sequence and whatever else was on the card.  The loss has not recurred and is not attributed.
+
+### Tried and left out
+
+- The irradiance cache's atlas with a face's probes side by side (`face * cells + x` in place of `x * 6 + face`), so that a wave's rays share a direction:
+  the cache pass took 0.17 ms less in one round and the trace no less; left out, since the atlas's layout is what the guide's pictures of the cache show.
+- The water's reflection ray traced ahead of the rest of its shading, so that what the rest works out is not held while the ray is traced: the water's
+  fragment stage is 11.7 thousand instructions in 144 vector registers, 10 waves a SIMD, with the ray first and without (RADV's statistics).
+- Waves of 32 lanes for the ray passes: RADV lets a pipeline choose the wave size of a compute, task or mesh stage and not of a fragment stage
+  (`requiredSubgroupSizeStages` 0xe0); `RADV_PERFTEST=pswave32` sets it for every fragment stage of the process.  An NVIDIA card's waves are 32 lanes.
+
+### Found and not changed
+
+- The screen-space corrections (the reflections', the bounce light's and the occlusion's applies) run after the water and read the G-buffer of the opaque
+  surfaces under it, so a pixel of the water is corrected as the bed or the quay under it would be: the bed's occlusion darkens the water and the bed's
+  bounce light is added to it, and their traces run for those pixels.  On the quay 41% of the picture is water.  Drawing the water after the corrections
+  would correct the bed the water shows and leave the water alone; it changes the picture, and is left for the water's own work.
+  Branch `vk-water2` makes the water's pixels a surface the corrections skip (below).
+
+### What is left for 16.6 ms
+
+- Across the paths the branch's commit takes 0.7 ms (hero) to 1.7 ms (garden, quay) of GPU time from a frame, 1.0 ms with the bounce light on the hero, and
+  0.33 ms less on the hero with the mask of four that is the default; most of it
+  is the bounce light's trace (1.4 to 1.6 ms of 5.3 to 5.7 where it is on) and the fog (0.1 to 0.2 ms).  The frame is 19.7 ms (hero), 23.6 (hero with GI),
+  21.9 (garden), 24.6 (underpass) and 31.8 (quay) on this machine at the loads measured.
+- The rungs measured here: `rayTracedReflectionShare` 2 (-1.35 to -1.5 ms) and `rayTracedMaskLights` 8 (-0.33 ms on the hero), with
+  `OPENGLCONTEXT_RAY_ALPHA=coarse` and `waterReflectionShare` 4 from before.  Together on the hero they reach about 18 ms.
+- What is left is traversal: the bounce trace (3.9 to 4.2 ms), the shadow mask through the garden's canopy (4.5 ms), the reflections' trace (2.3 to 3.9),
+  the sampled shadows (2.8 to 3.0), the quay's water (12.8).  The exact levers left need a structure: the water's reflection traced in a pass of its own
+  over the water's pixels, a cache of the sun's visibility for the hits, fewer and larger bottom levels, and the water drawn after the screen-space
+  corrections, which also takes their traces off the water's pixels.
+
+## The water pass, second round (branch vk-water2)
+
+Measured as the rounds before: `scripts/gpu_pass_profile.py` at 3840 by 2160 drawn from 1920 by 1080, the ray options on, the trees and settings of a set
+alternated within one hold of the benchmark lock per round, three rounds, the median of the rounds.  The tree before is `vk-combined` at 98b18beb
+(`vk-cpu6` and `vk-gpu4` merged); the tree after is the branch with it merged.  A third round on the quay and the underpass had another process's work
+on the card partway through (frames of 52 to 82 ms in some of its runs); the medians stand on the first two rounds there.
+
+Stills are the settled picture of the quay (600 frames) and the underpass (240) at 6 s with the time frozen, 1920 by 1080 drawn from 960 by 540, TAA on.
+A difference is the mean absolute difference in levels of 255 and the share of pixels with a channel more than 8 apart, over the water's pixels (706,679
+of the quay, 34%; 137,073 of the underpass, 6.6%) and over the rest, each mask eroded by 2 pixels.  Two stills of one tree differ over the water by 0.02
+(quay) and 0.06 to 0.10 (underpass); off the water by 0.07 to 0.10 (quay) and 1.2 to 1.6 (underpass, whose crowd stands in different places in every still).
+
+### The screen-space passes leave the water alone
+
+The water writes surface class 0 into the G-buffer's surface attachment where it covers the bed (`water_gbuffer_fragment`, a second colour target of
+the water pass), and the G-buffer is drawn before the water.  Every screen-space pass skips a pixel of class 0, so the bounce light, the occlusion and
+the reflections trace nothing for the water's pixels and their applies leave its colour as the water made it.  This is the default: the corrections had
+lit and darkened the water with the bed's values.
+
+Passes in ms, before and after, median of three alternated rounds:
+
+| pass | quay | underpass | garden |
+|---|---|---|---|
+| bounce light (trace, cache, expand) | 4.79 to 4.37 | 5.35 to 5.02 | 6.67 to 6.39 |
+| reflections' trace | 2.12 to 1.81 | 3.07 to 2.94 | 3.87 to 3.71 |
+| occlusion's trace | 0.65 to 0.65 | 0.69 to 0.68 | 0.78 to 0.76 |
+| resolves (occlusion, reflections, bounce) | 0.74 to 0.66 | 0.83 to 0.78 | 0.86 to 0.86 |
+| applies (occlusion, reflections, bounce) | 0.97 to 0.93 | 0.97 to 0.95 | 0.91 to 0.92 |
+| water | 12.57 to 12.54 | 3.74 to 3.71 | 0.14 to 0.14 |
+| shadow mask (not changed) | 2.83 to 2.83 | 3.06 to 3.14 | 5.06 to 5.04 |
+| frame's GPU time, median of the frames, rounds 1 and 2 | 30.77, 31.19 to 30.54, 30.57 | 24.02, 24.56 to 24.11, 23.50 | 23.83, 24.18 to 23.96, 24.44 |
+
+The quay's traces and resolves take 0.8 ms less.  The underpass's water is 6.6% of its picture, and the garden's pond a few thousand pixels: their
+passes move by about as much as the shadow mask, which nothing here changes, and the garden does not regress.  The shadow mask is still traced for the
+bed under the water, which the lit pass shades and the water refracts.
+
+The picture: the quay's water has a mean level of 63.9 before and 68.6 after (4.69 levels apart, 39.6% of its pixels over 8), the underpass's 42.6 and
+54.3 (11.8 levels, 62.9% over 8): the occlusion of the bed under the bridge had darkened the water most there.  Off the water the quay's picture
+changes by 0.12 to 0.13 levels against its floor of 0.07 to 0.10, at the water's edge, where the filters of the corrections no longer take the water's
+pixels as neighbours; the underpass's by 1.9 to 2.6 against its crowd's 1.2 to 1.6.
+
+### Rungs of the water's reflection
+
+Each is a definition field with its `OPENGLCONTEXT_*` default, off by default, since each changes the picture past the noise.
+
+- `waterReflectionReach` (`OPENGLCONTEXT_WATER_REFLECTION_REACH`): the reflection ray's length in metres.  A ray stops there and reads the environment.
+- `waterReflectionRipple` "shaded" (`OPENGLCONTEXT_WATER_REFLECTION_RIPPLE`, pipeline bit 3): the ray follows the swell's normal, which neighbouring
+  pixels share.  A hit the frame before showed is read where the rippled ray would be at the hit's distance, and a miss reads the environment along the
+  rippled direction.  A hit shaded where the ray meets it has the swell's distortion alone.
+- `waterReflectionScale` 0.5 (`OPENGLCONTEXT_WATER_REFLECTION_SCALE`, pipeline bit 4): the reflection traced in a pass of its own at 960 by 540
+  (`water_reflection_fragment`, `rgba16float`, alpha the distance to the hit, -1 for a miss, 0 where the sheet does not cover the texel), traced along the
+  swell with the ripple's waves of 8 or more pixels, and read by the water pass where the pixel's own rippled ray lands in it (`half_reflection_at`, below).
+  `waterReflectionShare` does not apply with it.
+
+The water pass in ms (the half-size pass included where there is one) and the frame's GPU time, median of three alternated rounds:
+
+| setting | quay water | quay frame | underpass water | underpass frame | garden water | garden frame |
+|---|---|---|---|---|---|---|
+| default | 12.54 | 30.57 | 3.71 | 24.11 | 0.14 | 23.99 |
+| reach 60 m | 10.62 | 28.45 | 3.50 | 24.21 | | |
+| ripple shaded | 7.75 | 25.62 | 2.30 | 22.52 | | |
+| scale 0.5 | 5.23 | 23.38 | 2.14 | 22.46 | 0.19 | 23.97 |
+| scale 0.5 and ripple shaded | 4.04 | 22.20 | | | | |
+| `waterReflectionShare` 4, for comparison | 7.38 | 25.56 | 2.55 | 23.45 | | |
+
+The half-size pass is a fixed 0.05 ms on the garden, whose pond is small.
+
+The picture against the default, over the water's pixels:
+
+| setting | quay | underpass |
+|---|---|---|
+| reach 60 m | 4.00, 8.9% over 8 | 9.07, 13.2% |
+| ripple shaded | 3.27, 15.3% | 1.69, 11.2% |
+| scale 0.5 | 2.46, 13.0% | 2.69, 15.3% |
+| scale 0.5 and ripple shaded | 3.57, 17.9% | 3.11, 19.1% |
+| `waterReflectionShare` 4 | 2.17, 10.6% | 2.28, 12.1% |
+
+Off the water each is within the floor on the quay (0.05 to 0.10).  At each one's worst 160 by 160 window of the quay: the reach of 60 m puts the sky in
+place of the facades across the water (34.9 levels); the shaded ripple reflects a facade the frame before did not show as a mirror would (20.3); the
+half-size reflection is softer, with a pattern of single dots where the four texels' coverage differs, and the near water's ripple reads weaker (12.9).
+
+### The half-size reflection, polished (2026-12-10, branch vk-water3)
+
+Stills at 1920 by 1080 from 960 by 540 with the temporal upscale, against the default, over the water's exact pixels (a red-water still, eroded by 2).
+Two runs of the default differ by 0.02 levels, 0.00% over 8.
+
+Causes, each found by switching it off:
+
+- The single dots in the near water: the half-size pass traced the ripple down to waves 2 to 4 of the 1920 by 1080 pixels long, one sample for each 2 by
+  2 pixels, so those waves aliased, and the jitter of the temporal upscale turned the aliasing into a fixed lattice.  With the temporal resolve off at
+  render scale 1 the half-size picture has no dots, only blur.  Turning off the coverage weights of the four texels changed nothing (0.04 levels).
+- The lost near ripple: the near water's ripple is its waves 2 to 8 pixels long.  A full-rate pass with the ripple kept to waves wider than 2 pixels
+  loses it entirely (7.55 levels against the default), and a texel 2 pixels wide cannot carry it.
+- The softness and the dots of the far water: a texel is 4 of the output's pixels, so facades reflected at a glance blur.  The dots there remain with
+  the clock stopped; reading the frame before at the hit point (n2) or with a tolerance of 4% of the distance (n5) did not remove them.
+
+The fix (n6): the half-size pass traces along the swell with the ripple's waves of 8 or more pixels on it, and keeps the hit distance in alpha.  Each
+pixel of the sheet takes the mean hit distance of its four covered texels, the point its own fully rippled ray reaches at that distance, and solves, from
+the screen derivatives of the traced ray and of the sheet's point, for the shift (at most 48 pixels) that brings the traced reflection of that point
+under it; it reads the four texels there.  A miss reads the environment along the pixel's own direction.
+
+| variant | quay mean | over 8 | worst 160 window | detail ratio | breeze probe | choppy probe | stripes probe |
+|---|---|---|---|---|---|---|---|
+| old half size (a23bbc3c) | 5.61 | 29.9% | 13.3 | 0.62 | 1.36 | 0.52 | 4.15 |
+| n1: rays with waves of 8 or more, read at the mirror-plane projection | 5.59 | 29.6% | 10.5 | 0.80 | 0.82 | 0.48 | 5.79 |
+| n3: rays along the swell, projection read | 5.31 | 28.2% | 10.5 | 0.85 | 0.95 | 3.36 | 2.40 |
+| n4: rays along the swell, derivative solve | 6.00 | 31.6% | 11.6 | 0.82 | 0.87 | 1.86 | 2.48 |
+| n6: rays with waves of 8 or more, derivative solve (committed) | 6.14 | 34.4% | 11.7 | 0.77 | 0.84 | 0.48 | 4.49 |
+
+The probes are lavapipe renders low over a striped wall and a panel (tests/unit/test_vulkan_ray_water.py), the half size against each pixel's own ray.
+By band of the quay's water, far to near (rows 644 to 1078 in fifths), mean levels:
+
+| variant | far | | middle | | near |
+|---|---|---|---|---|---|
+| old half size | 7.03 | 7.20 | 9.34 | 4.48 | 3.34 |
+| n6 | 7.02 | 7.15 | 7.80 | 6.09 | 4.58 |
+
+The middle water has its ripple and the facade's reflection back, without dots; the mean level difference does not reward that, since a sharp picture
+slightly out of place differs more than a blurred one.  The near water loses the pale patches where the default's short waves turn rays to the sky past
+what the half-size rays met; the far water is as soft as before.
+
+Cost, median of three alternated rounds at 3840 by 2160 from render scale 0.5 (water pass, frame GPU):
+
+| setting | quay | underpass | garden |
+|---|---|---|---|
+| default | 12.66, 30.77 | 3.69, 24.13 | 0.14, 22.02 |
+| old half size | 5.17, 23.13 | 2.12, 22.66 | 0.19, 21.90 |
+| n6 | 4.93, 23.08 | 2.04, 22.62 | 0.19, 21.80 |
+
+The underpass: old half size 4.11 levels, 23.4% over 8, detail 0.61; n6 4.26, 25.7%, detail 0.69.
+
+In motion (the quay's moving camera, frames 340 to 363, over the water eroded by 24 pixels), the mean change from one frame to the next and the flicker
+(the mean of |f(t+1) - 2 f(t) + f(t-1)|): default 4.73 and 7.11; old half size 5.88 (1.24 times) and 9.29 (1.31 times); n6 4.70 (0.99 times) and
+7.28 (1.02 times).  Each frame of n6 is 5.37 levels from the default's, the old half size's 5.05.
+
+The default stays 1: the half-size picture is 4 to 6 levels from the default against a floor of 0.02.
+
+### What is left
+
+- The half-size reflection's soft far water and the near water's short-wave sky patches.  Untried: the far water read from the frame before through a
+  filter as wide as the texel's footprint, and a shift that falls back to the pixel's own ray where the solve leaves the texels' reach.
+- The temporal resolve reprojects the water's pixels with the bed's motion, and the fog is applied at the bed's depth (review V-27).
+- A device loss (GPUVM fault, SQC data read, radv calling the context innocent) in one still of the quay with a reach of 60 m, at 01:38 UTC on
+  2026-12-10, with an interactive viewer running on the card outside the benchmark lock.  The same still twice more, the three profile rounds of that
+  setting and every other run here completed without one.
+- The quay's frame is 22 to 31 ms here with these settings; an RTX 3060 Ti has not been measured.
+
+## The ray passes in compute (branch vk-gpu5)
+
+On the Radeon 8060S a ray query runs faster in a compute shader than in a fragment shader.  The full-screen passes that trace (the shadow mask, the sampled
+shadows, the reflections, the occlusion, the bounce light, its links and its cache) are compute dispatches that write their targets as storage images
+(`4c7c204d`, `ComputeScreenPass`), and the water's reflection rays are drawn by the sheets into two textures, traced by a compute pass and read by the
+sheet's draw (`cd652458`).  The arithmetic of each is unchanged.
+
+Measured at 3840 by 2160 drawn from 1920 by 1080 with every ray option, the base `656a6c60`.
+
+### Frames
+
+The walks (`BENCH_SETTLE=20`, 30 s), the mean of two alternated rounds, ms:
+
+| walk | frame mean, before to after | CPU median | GPU median | p99 |
+|---|---|---|---|---|
+| hero | 23.5 to 22.9 | 18.0 to 17.8 | 21.6 to 19.8 | 29.9 to 29.5 |
+| hero with GI | 27.3 to 24.4 | 18.9 to 18.6 | 25.8 to 23.0 | 33.1 to 31.1 |
+| garden | 26.2 to 21.7 | 15.4 to 12.0 | 25.6 to 21.1 | 39.6 to 35.1 |
+| underpass | 23.1 to 20.1 | 15.8 to 15.7 | 21.1 to 16.9 | 27.7 to 23.8 |
+| quay | 30.7 to 21.0 | 16.6 to 16.1 | 28.4 to 18.9 | 35.8 to 25.1 |
+| town | 14.8 to 13.8 | 10.9 to 10.5 | 9.7 to 8.5 | 38.4 to 36.0 |
+
+The hero's frame follows its CPU time, so its GPU saving shows little in the mean.
+
+### Passes
+
+`scripts/gpu_pass_profile.py`, one run of each tree, alternated, ms of GPU time a frame:
+
+| pass | hero | hero with GI | garden | underpass | quay |
+|---|---|---|---|---|---|
+| reflections' trace | 4.00 to 3.30 | 4.00 to 3.23 | 3.77 to 2.56 | 2.40 to 1.75 | 1.72 to 1.10 |
+| sampled shadows | 2.62 to 1.87 | 2.59 to 1.83 | | | |
+| shadow mask | 0.52 to 0.33 | 0.51 to 0.33 | 4.77 to 2.95 | 2.69 to 1.85 | 2.81 to 1.57 |
+| occlusion's trace | 0.77 to 0.43 | 0.76 to 0.42 | 0.79 to 0.44 | 0.59 to 0.39 | 0.63 to 0.36 |
+| bounce light's trace | | 2.19 to 1.81 | 4.66 to 3.68 | 3.91 to 3.27 | 3.49 to 2.79 |
+| irradiance cache | | 1.14 to 0.85 | 1.47 to 1.05 | 1.11 to 0.90 | 1.11 to 0.79 |
+| water | | | 0.26 to 0.30 | 3.31 to 1.83 | 12.03 to 4.67 |
+| every pass | 21.25 to 19.20 | 24.89 to 22.04 | 23.58 to 18.86 | 21.35 to 17.40 | 29.08 to 18.58 |
+
+The garden's pond is a few thousand pixels, and its water costs 0.04 ms more: the compute pass has a thread for every pixel of the frame, most of which
+find no ray.  The water's three textures are 40 bytes for each pixel of the render size, 83 MB at 1920 by 1080.
+
+### The picture
+
+Stills at 1920 by 1080 from 960 by 540 with the engine's clock held, the 160th frame; the mean absolute difference in levels of 255 and the share of
+pixels with a channel more than 8 apart:
+
+| view | before against after | two stills of the tree before |
+|---|---|---|
+| hero | 0.023, 0.07% | 0.022, 0.06% |
+| hero with GI | 0.028, 0.09% | 0.024, 0.08% |
+| garden (ray passes alone) | 0.98, 2.0% | 0.88, 1.8% |
+| underpass | 0.14, 0.30% | 1.7, 2.1% |
+| quay | 0.048, 0.06% | 0.022, 0.03% |
+
+What differs on the garden, the underpass and the quay is on the walking figures and the dog, which stand in different places from one run to the next,
+and on the underpass the grass, which takes one of two states in a run.  The water's rungs, on the quay, before against after: `waterReflectionScale` 0.5
+0.030, 0.04%; `waterReflectionRipple` shaded 0.032, 0.04%; `waterReflectionShare` 4 0.087, 0.19%, in single pixels of the reflections, since the pixels
+that share a ray are those of a 2 by 2 square of the screen and no longer those of one triangle's quad.
+
+### The water's rungs now
+
+The water's passes and the frame's GPU time on the quay, one run each:
+
+| setting | water | frame |
+|---|---|---|
+| default | 4.67 | 18.9 |
+| `waterReflectionScale` 0.5 | 2.29 | 17.1 |
+| `waterReflectionRipple` shaded | 2.87 | 17.3 |
+| `waterReflectionShare` 4 | 3.15 | 18.0 |
+
+The half-size reflection saves 1.8 ms of the frame here.  Its default stays 1.
+
+### Tried and left out
+
+- Waves of 32 lanes for the compute passes: the hero's shadow and reflection passes took 4.99 ms against 5.32, in a run whose unchanged passes were 3 to
+  7% faster too.
+
+### What is left for 14 ms
+
+- The GPU time is 19.8 ms (hero), 23.0 (hero with GI), 21.1 (garden), 16.9 (underpass), 18.9 (quay) and 8.5 (town).
+- Hero: the lit pass is 6.1 ms, the largest, then the reflections' trace 3.3, the sampled shadows 1.9, the temporal resolve 1.2 and the light selection 1.1.
+  The lit pass still traces the lights 5 to 8 in its fragment stage; `rayTracedMaskLights` 8 moves them to the mask, from the depth, which changes the
+  picture.  An exact version needs the position and the vertex normal ahead of the lit pass.
+- Garden: the bounce light's trace 3.7 ms, the shadow mask through the canopy 3.0, the reflections 2.6, the fog and the temporal resolve 1.2 each.
+- Quay: the water 4.7 ms, the bounce light 2.8, the mask 1.6, the lit pass 1.5.
+- The water's rays toward the lights and the caustics' are still in the sheet's fragment stage.
+- The rungs are the way to 14 ms from here: `rayTracedReflectionShare` 2, `rayTracedMaskLights` 8, `OPENGLCONTEXT_RAY_ALPHA=coarse` (their savings above
+  were measured with the fragment passes), the water's, and a lower render scale.
+
+## Lights five to eight in the shadow mask (branch vk-gpu6)
+
+The shadow mask traces all eight lights that have a ray of their own, so the lit pass holds no ray query.  It starts the rays of the lights five to eight
+off the vertex normal, which the depth prepass writes into an `RG16F` attachment in a frame with more than four such lights.  `rayTracedMaskLights`
+is the number of lights the mask traces from the depth alone, 4 by default.
+
+Radeon 8060S, hero path, 3840 by 2160 from 1080p with every ray option, the tree before (`bfc1bb11`) and this one alternated, three rounds, medians in ms:
+
+| pass | before | after |
+|---|---|---|
+| lit pass | 6.24 | 5.17 |
+| shadow mask | 0.36 | 0.79 |
+| depth prepass | 0.40 | 0.44 |
+| every pass | 19.79 | 19.05 |
+
+Settled stills of the hero view differ from the tree before by a mean of 0.034 levels with 0.09% of pixels over 8, and with the bounce light by 0.026 and
+0.08%.  Two stills of the tree before differ by 0.026 and 0.08%, and by 0.027 and 0.08% with the bounce light.
+
+On an RTX 3060 Ti the change is neutral: 27.70 ms of GPU time against 27.66 over three alternated runs of the hero path, the lit pass 11.20 against
+11.45, the shadow mask 0.72 against 0.27, the depth prepass 0.29 against 0.45.  The lit pass's time there is the light loop's.
+
+## The reflection hits' light grid (branch vk-gpu6)
+
+On the RTX 3060 Ti the hero is the one showcase scene over the frame budget, and its emissive lights are why: without them the GPU takes 14.89 ms in
+place of 27.67.  The hero has about 450 lights with them.  A traced reflection's hit weighed every one of them to choose the five it is shaded by, and
+there the walk was nearly the whole of the trace's time:
+
+| 3060 Ti, hero path, ms | every pass | reflections' trace |
+|---|---|---|
+| every light weighed | 27.60 | 6.39 |
+| no lights at a hit | 21.84 | 0.45 |
+| walk made, nothing shaded | 28.03 | 6.77 |
+| light grid, a thread walking its own cell | 22.84 | 1.24 |
+
+`light_grid.slang` makes a grid over the reach of the view's lights ahead of the trace (`passes/webgpulightgrid.py`): up to 4096 cells, each a bit
+for every light that reaches it.  A hit weighs the lights of its cell, in the order of the light buffer.  A light left out of a cell weighs nothing
+there, so the choice a hit makes is the one it made before.  The grid is made where the view has 64 lights or more.  It takes 0.09 ms on the 3060 Ti and 0.03 ms
+on the Radeon.  A point of the hero near lights is reached by 103 of them on average, and its cell lists 130.
+
+The grid's header is written when it changes, and its buffer has room for 4096 cells.  The quay view has one light, makes no grid and writes nothing.
+A run on the 3060 Ti read quay's p99 at 23.7 ms against 14.1 in two rounds of three, with the GPU's median the same; on the Radeon the grid takes
+0.017 ms of the host's time a frame on quay, with no dispatch, no allocation after load and no collection in the long frames.
+
+The threads of a wave step through the union of their cells' lights, so that each light is read through an address they share.  Radeon 8060S, the
+reflections' trace on the hero: 3.27 ms for every light, 3.40 with each thread walking its own cell, 2.80 with the wave's union.
+
+## The lit pass's light loop (branch vk-gpu6)
+
+A selecting pixel's loop does not walk its tile's list: it takes the lights with a ray of their own (8 on the hero) and the 12 its block's record
+names.  `light_select` is what walks the tile lists, 147 lights a tile on average on the hero.
+
+Parts of the loop switched off in turn on the RTX 3060 Ti, hero path, the lit pass's ms:
+
+| the loop | lit pass |
+|---|---|
+| as it is | 11.44 |
+| none | 1.21 |
+| without the lights with a ray of their own | 10.87 |
+| without shadow lookups | 8.57 |
+| a light's read and its attenuation, no BRDF | 7.30 |
+| rounds with no light read | 2.84 |
+| as it is, helper lanes taking no round | 8.35 |
+
+A helper lane takes no round (`IsHelperLane()` in `_lit_shade.slang`).  The device enables `shaderDemoteToHelperInvocation` for it.  The shader's
+registers on the Radeon are the same with it, and the picture is unchanged.
+
+Tried and left out, each of them a step of vector registers on the Radeon (96 to 108, 14 waves a SIMD in place of 16):
+
+- Reading the shadow mask once for all of a pixel's lights, as two texels or packed into two words.  The lit pass took 5.71 ms against 5.28.
+- A round for each light with a ray of its own, in place of 32 rounds that test a bit each.
+
+With both changes the 3060 Ti's hero takes 20.16 ms of GPU time against 23.07, the lit pass 8.49 against 11.48; the frame is 21.09 ms mean and
+22.80 at p99.  On the Radeon 8060S the helper lanes' change is within the noise: lit pass 5.48 to 5.43 ms, every pass 18.17 to 18.09, three
+alternated rounds.
+
+## Shadow map code in a frame with no map (branch vk-gpu6)
+
+None of the showcase views has a shadow map: rays reach everything that casts.  The maps' lookups, PCF and cube reads, were compiled into the
+light loop all the same.  A frame none of whose views reads a map now makes its lit pipelines with `SHADOW_MAPS=0`, which leaves them out
+(`_lit_shadows.slang`).  A frame that has a map makes them as before; each of the two sets is compiled when it is first drawn.
+
+Radeon 8060S, hero path, three alternated rounds:
+
+| | with the code | without |
+|---|---|---|
+| lit pass, ms | 5.42 | 4.98 |
+| vector registers of the main lit shader | 96 | 84 |
+| waves a SIMD | 16 | 18 |
+| its memory read instructions | 106 | 64 |
+| its spilled scalar registers | 29 | 0 |
+
+## Where the light selection's time goes
+
+Radeon 8060S, hero path, `light_select` with parts of its scan switched off:
+
+| left out | pass, ms |
+|---|---|
+| nothing | 1.10 |
+| the loop over the tile's lights | 0.72 |
+| all but each light's read and attenuation | 0.82 |
+| the strength's specular lobe | 1.03 |
+| keeping the strongest and picking among the rest | 0.87 |
+| the picks among the rest | 0.97 |
+| the sampled lights' choice | 0.98 |
+
+A tile lists 146 lights on average and 47% of them reach a given block; 40% are out of reach of the box about a work group's blocks.  Culling
+them for each group would save about 0.05 ms here, where reading a light and finding it out of reach is the cheap part of the scan.
+
+## The resolve's kernel and the fog's phase function (branch vk-gpu6)
+
+The temporal upscaler's gather weighs 16 samples by a Gaussian of their distance, which is the product of one along each axis: 4 weights for the
+columns and 4 for the rows, in place of 32 calls of `exp` a pixel for 9.  The fog's Henyey-Greenstein phase is `x * sqrt(x)` in place of
+`pow(x, 1.5)`.
+
+Radeon 8060S, hero path: the resolve 1.21 to 1.06 ms, `fog_apply` 0.70 to 0.68.  Settled stills differ from the build before by 0.032 and 0.037
+mean levels, and two stills of that build by 0.030.
+
+`fog_apply`'s time is its halo lights: 0.70 ms with the hero's eight, 0.23 with none, each of them 8 samples along every pixel's ray.  Leaving out a
+halo whose range ends short of the ray saves nothing, so the hero's reach its rays.
+
+## A limit on the fog's halo lights (branch vk-gpu6)
+
+`volumetricFogHaloLights` (`OPENGLCONTEXT_FOG_HALO_LIGHTS`, 8) limits the lights `fog_apply` integrates along each ray; the others scatter in the
+grid.  Radeon 8060S, hero path, two rounds:
+
+| halo lights | `fog_apply`, ms | settled still against 8: mean levels | pixels over 8 levels |
+|---|---|---|---|
+| 8 | 0.69 | | |
+| 4 | 0.40 | 0.17 | 0.4% |
+| 0 | 0.23 | 0.28 | 0.7% |
+
+## Fewer selected lights shaded a pixel, tried and left out
+
+Shading 9 or 6 of a record's 12 lights (6 strongest and 3 picks, or 4 and 2).  Radeon 8060S, hero path:
+
+| shaded | lit pass, ms | `light_select`, ms | settled still against 12: mean levels | pixels over 8 levels |
+|---|---|---|---|---|
+| 12 | 4.73 | 1.06 | | |
+| 9 | 4.60 | 0.99 | 0.84 | 3.8% |
+| 6 | 4.68 | 0.95 | 1.77 | 7.6% |
+
+The wet road shows grain: the specular light of the lights that leave the strongest is estimated from the picks.
+
+## Choosing lights for half the blocks a frame (branch vk-gpu6)
+
+`sampleLightsShare` 2 (`OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE`, 1 by default) makes the selection records of one half of a checkerboard of 2 by 2
+blocks each frame.  A block passed over keeps the record of the frame before.  Every block is made in a frame that changes the view's size or the
+number of its lights (`webgpulightselect.Alternation`).
+
+Radeon 8060S, hero path, two rounds, ms:
+
+| share | `light_select` | lit pass | every pass |
+|---|---|---|---|
+| 1 | 1.06 | 4.81 | 17.60 |
+| 2 | 0.58 | 4.63 | 16.73 |
+
+Settled stills of the hero view, 1920 by 1080:
+
+| | mean levels apart | pixels over 8 levels |
+|---|---|---|
+| share 1 twice | 0.023 | 0.07% |
+| share 2 against share 1 | 0.77 | 2.9% |
+| share 1 against every light shaded | 1.00 | 3.9% |
+| share 2 against every light shaded | 1.03 | 4.0% |
+
+Share 2 is as near the picture with every light shaded as share 1 is.  The two differ from each other in which lights the picks landed on, most
+on the wet road and at thin edges.  Six frames of a moving camera differ by 0.90 to 1.04 mean levels between the shares, and by 0.01 between two
+runs of share 1.
+
+A record a frame old can be another surface's, and then the block's weight in `block_selection` is near zero.  Where all four neighbours weighed
+that little, the pixel walked its tile's whole list and the lit pass took 5.39 ms.  With a share of 2 the lit pipelines are made with
+`SHARED_SELECTION`, which adds 0.05 to each neighbour's bilinear weight; the lit pass takes 4.63.
+
+## Deeper changes for the 14 ms target
+
+The RTX 3060 Ti's hero takes 18.5 ms of GPU time: lit 6.9, `light_select` 2.2, resolve 1.6, reflections 1.37, fog 0.98.
+
+| change | saving on the 3060 Ti, ms | the picture | state |
+|---|---|---|---|
+| `sampleLightsShare` 2 | about 1 (estimate; 0.87 on the Radeon) | as near the exact one as before; light choice a frame late | option |
+| `rayTracedReflectionShare` 2 | 0.57 (measured) | 0.19 mean levels | option |
+| `volumetricFogHaloLights` 4 | about 0.35 (estimate; 0.29 on the Radeon) | 0.17 mean levels, blockier halos | option |
+| cull a work group's lights before `light_select` scans them | 0.3 to 0.6 (estimate) | the same | prototype, not measured |
+| shade the lit pass at 2 by 1 (variable rate shading) | 2 to 2.5 (estimate) | softer texture detail | not started |
+| render scale under 0.5 | about 2.5 at 0.45 (estimate) | softer; changes what the target is measured at | not started |
+| shade 9 of the 12 selected lights | about 0.2 (estimate; 0.2 on the Radeon) | grain on the wet road, 0.84 mean levels | left out |
+
+## Walks before and after the branch
+
+Radeon 8060S, 3840 by 2160 from 1080p with the ray options on, 30 second walks, `bfc1bb11` against `8a754226` with no new option set.  Each is the
+mean of two alternated runs, the underpass of four.  Frame mean / p99 / CPU median / GPU median, ms.
+
+| path | before | after |
+|---|---|---|
+| hero | 21.10 / 26.55 / 15.70 / 19.98 | 20.45 / 26.78 / 15.87 / 17.87 |
+| hero with GI | 24.07 / 29.33 / 16.48 / 22.84 | 22.20 / 28.04 / 16.60 / 21.01 |
+| garden | 21.14 / 32.56 / 11.29 / 20.73 | 21.27 / 31.62 / 11.49 / 20.88 |
+| underpass | 19.07 / 22.65 / 14.36 / 17.06 | 19.13 / 22.58 / 14.40 / 17.19 |
+| quay | 20.70 / 24.05 / 14.73 / 19.09 | 20.44 / 23.99 / 14.81 / 18.80 |
+
+The passes that changed, ms, from `scripts/gpu_pass_profile.py` on the same walks:
+
+| path | lit pass | ray reflections | shadow mask | resolve | every pass |
+|---|---|---|---|---|---|
+| hero | 6.23 to 4.79 | 3.30 to 2.73 | 0.34 to 0.76 | 1.25 to 1.08 | 21.62 to 19.81 |
+| hero with GI | 6.07 to 4.69 | 3.22 to 2.73 | 0.33 to 0.86 | 1.23 to 1.09 | 24.48 to 23.05 |
+| garden | 1.38 to 1.30 | 2.63 to 2.66 | 3.00 to 3.01 | 1.20 to 1.07 | 19.68 to 19.51 |
+| underpass | 1.51 to 1.47 | 1.71 to 1.69 | 1.71 to 1.72 | 1.18 to 1.05 | 17.63 to 17.46 |
+| quay | 1.55 to 1.50 | 1.13 to 1.13 | 1.73 to 1.72 | 1.19 to 1.05 | 19.64 to 19.45 |
+
+The options, one run each:
+
+| setting | hero: mean / p99 / GPU | garden: mean / p99 / GPU |
+|---|---|---|
+| none | 20.32 / 26.65 / 17.93 | 21.10 / 35.98 / 20.63 |
+| `OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE=2` | 20.32 / 25.61 / 17.14 | 21.11 / 30.73 / 20.70 |
+| `OPENGLCONTEXT_RAY_REFLECTION_SHARE=2` | 20.12 / 25.76 / 16.66 | 20.17 / 30.76 / 19.63 |
+| `OPENGLCONTEXT_FOG_HALO_LIGHTS=4` | 20.19 / 26.26 / 18.14 | 21.00 / 31.15 / 20.56 |
+| those three | 20.03 / 25.89 / 15.38 | 20.21 / 32.66 / 19.72 |
+| `OPENGLCONTEXT_RAY_MASK_LIGHTS=8` | 20.52 / 26.07 / 18.34 | 21.33 / 33.16 / 20.91 |
+| `OPENGLCONTEXT_RAY_ALPHA=coarse` | 20.56 / 27.08 / 18.29 | 19.45 / 30.21 / 18.89 |
+
+On the hero the frame's mean moves little as the GPU's time falls: with the three options the GPU takes 15.4 ms, the CPU 15.6 and the frame 20.0.
+
+## Meshes of one transform traced as one structure (branch vk-gpu7)
+
+A ray goes into the bottom level structure of every instance whose box it crosses.  The showcase places a tree as several meshes (leaves,
+bark, trunk) at one transform, and a town block as many meshes at one transform, so a ray went through several overlapping structures.
+`passes/rayjoin.py` groups the placements that have one transform, mask and alpha mode, by cell (256 units) and up to 262,144 triangles,
+and the device builds one structure with a geometry for each (`JoinedRayGeometry`).  A hit's record is the instance's index plus the
+geometry index.  It is on by default; `OPENGLCONTEXT_RAY_JOIN=0` turns it off.
+
+### Walks
+
+Radeon 8060S, 3840 by 2160 from 1080p with the ray options on, 30 second walks, `8cd5fcd3` against the branch, one run each, alternated.
+Frame mean / p99 / GPU mean, ms.
+
+| path | before | after |
+|---|---|---|
+| garden | 21.35 / 32.04 / 20.38 | 18.40 / 31.40 / 17.32 |
+| quay | 20.93 / 26.23 / 18.64 | 18.39 / 22.36 / 16.39 |
+| underpass | 19.12 / 22.18 / 17.48 | 17.56 / 21.39 / 14.97 |
+| hero | 19.60 / 25.62 / 18.00 | 19.28 / 26.58 / 15.82 |
+| hero with GI | 22.65 / 30.02 / 20.85 | 20.94 / 28.74 / 17.92 |
+
+Two earlier rounds with joining agree on the GPU's time within 1 ms.  Their p99 moved by up to 5 ms between runs of the same code, as
+another session loaded the machine.
+
+The options on the garden, one run each:
+
+| setting | frame mean / p99 / GPU mean |
+|---|---|
+| none | 18.40 / 31.40 / 17.32 |
+| `OPENGLCONTEXT_RAY_REFLECTION_SHARE=2` | 17.55 / 31.09 / 16.40 |
+| `OPENGLCONTEXT_RAY_ALPHA=coarse` | 17.21 / 30.33 / 15.92 |
+| both | 16.69 / 30.52 / 15.08 |
+
+### Passes
+
+Radeon 8060S, the same size and options, `scripts/gpu_pass_profile.py`, `8cd5fcd3` against `be261bbe`, ms.
+
+| pass | garden | quay | underpass | hero |
+|---|---|---|---|---|
+| GI trace | 3.64 to 2.68 | 2.78 to 1.94 | 3.03 to 2.17 | |
+| water trace | | 3.82 to 2.88 | 0.96 to 0.78 | |
+| shadow mask | 2.97 to 2.43 | 1.74 to 1.22 | 1.63 to 1.31 | 0.88 to 0.52 |
+| ray reflections | 2.65 to 1.89 | 1.15 to 0.81 | 1.61 to 1.17 | 2.75 to 1.95 |
+| sampled shadows | | | | 1.93 to 1.19 |
+| GI cache | 1.08 to 0.77 | 0.82 to 0.54 | 0.79 to 0.56 | |
+| fog inject | 0.99 to 0.73 | 0.71 to 0.50 | 0.61 to 0.49 | |
+| ray occlusion | 0.47 to 0.34 | 0.40 to 0.32 | 0.36 to 0.33 | 0.45 to 0.29 |
+| water G-buffer | | 0.84 to 0.61 | 0.74 to 0.53 | |
+| every pass | 19.54 to 16.60 | 19.68 to 16.17 | 17.19 to 14.81 | 17.96 to 15.67 |
+
+### The picture
+
+Settled 1920 by 1080 stills, mean difference in 8-bit levels, with the difference between two runs of `8cd5fcd3` beside it.
+
+| view | joined against not | two runs of the same code | pixels over 8 levels, joined |
+|---|---|---|---|
+| garden | 0.005 | 0.025 | 0.000% |
+| quay | 0.083 | 0.025 | 0.143% |
+| underpass | 0.044 | 0.132 | 0.016% |
+| hero | 0.017 | 0.011 | 0.005% |
+
+The quay's differences are in the water's reflection of the far bank's palm leaves.  A ray tests three masked candidates and takes the
+next as opaque, and one structure offers the leaf cards in another order than several do.
+
+### What it costs
+
+The structures of the meshes by themselves are kept beside the joined ones.  Bottom level structures: garden 314 MB to 476 MB, quay
+549 MB to 981 MB, hero 279 MB to 532 MB.
+
+The CPU's frame is unchanged where the placed set holds still (the quay's walk: `FrameRays.update` 1.1 ms with joining, 1.2 without).
+On the garden's walk the set of moving meshes changes about 18 times in 30 seconds, and making its columns takes about 6 ms in place of
+3.6.  A set is made once more when the joined structures it wants are all built.  Making it again after each frame that built some took 8
+frames of 10 to 14 ms in 30 seconds, and the walk's p99 was 32.9 ms against 31.7 without joining (three runs of each).
+
+### Tried and left out
+
+- Opaque and masked meshes of one transform in one structure, each geometry with its own opaque flag, the opaque ones in both the exact
+  instance and the thinned one.  Garden, every pass, 16.69 and 16.71 to 16.44 and 16.64; quay 16.54 to 16.75.
+- Culling a work group's lights before `light_select` scans them.  The pass on the Radeon's hero takes 1.05 ms with it and 1.09 without.
+- `RADV_PERFTEST=cswave32`: no change.
+
+### What is left
+
+- The shadow rays' alpha test.  With every leaf card opaque the garden's shadow mask takes 0.99 ms in place of 2.32, so about 1.3 ms of
+  it is the test.  `OPENGLCONTEXT_RAY_ALPHA=coarse` takes 1.4 ms off the garden and changes the picture by 8.8 mean levels.
+- The garden at 17.3 ms and the hero with GI at 17.9 are the furthest from 15.
+- The temporal resolve, 1.05 ms at 3840 by 2160, as a compute pass that reads each texel of the neighbourhood once.  Not tried.
+- Releasing a part's own structure once the joined one is built, for the memory.  A part traced by itself again would need it built again.
+
+## The temporal resolve as a compute pass, and compacted structures (branch vk-gpu8)
+
+Starting point: `b801a9a1` (vk-round12).  Radeon 8060S, 3840 by 2160 from 1080p, every ray option on, `OPENGLCONTEXT_QUALITY_LADDER=0`.
+The target was 15 ms of GPU time: garden 2 ms, hero with GI 3 ms and quay 1.5 ms to find.  This branch finds 0.3 to 0.4 ms in each and takes 30%
+off the bottom level structures' memory.  The rest of the way is not found yet.
+
+### What landed
+
+- The temporal resolve is a compute pass on a SPIR-V device (`taa_compute.slang`, arithmetic shared with the draw in `_taa.slang`).  A
+  group of 8 by 8 pixels reads its scene colour and depth, with a border of two texels, into group shared memory once.  The resolve is
+  the same arithmetic as the draw's; the history differs from it by 0 or 1 level of 255 in a few texels.
+- The same pass writes the bloom's bright pass: the glow target is half the size, each of its texels is the mean of a 2 by 2 square of the
+  resolved picture, and the threads of the even rows and columns write it from group shared memory.  The bright draw does not run.
+- Bottom level structures that are built once are built with `ALLOW_COMPACTION`, their compacted sizes are asked for in the uploads of the
+  frame after the build, and `RayScene.compact()` copies each into a structure of that size once the answer has run.  The top level
+  structure, the block and column caches and the joined structures' lists are renamed to the copies, and the top level structure is built
+  again in place (`tests/unit/test_vulkan_ray_queries.py`).
+
+### Passes
+
+`scripts/gpu_pass_profile.py`, ms, `b801a9a1` against the branch.
+
+| pass | garden | hero GI | quay |
+|---|---|---|---|
+| temporal resolve | 1.05 to 1.09 | 1.09 to 1.17 | 1.05 to 1.09 |
+| bloom bright | 0.39 to 0 | 0.36 to 0 | 0.38 to 0 |
+| bloom blur | 0.29 to 0.33 | 0.28 to 0.32 | 0.27 to 0.31 |
+| bloom composite | 0.27 to 0.42 | 0.25 to 0.39 | 0.26 to 0.43 |
+| resolve and bloom together | 2.00 to 1.84 | 1.98 to 1.87 | 1.96 to 1.83 |
+| GI trace | 2.67 to 2.58 | 1.15 to 1.11 | 1.97 to 1.92 |
+| shadow mask | 2.46 to 2.35 | 0.50 to 0.53 | 1.29 to 1.21 |
+| ray reflections | 1.86 to 1.77 | 1.97 to 1.88 | 0.81 to 0.79 |
+| water trace | | | 2.96 to 2.90 |
+| every pass (GPU mean) | 16.61 to 16.18 | 18.13 to 17.75 | 16.52 to 16.15 |
+
+The composite takes 0.14 to 0.17 ms longer where the bright pass is not drawn before it.  It does not follow the glow target's usage: giving
+the bright pass a storage target of its own, so that the textures the composite reads are render targets only, leaves it at 0.42.  The
+ray passes are 2 to 3 per cent faster over the compacted structures.
+
+### Walks
+
+30 second walks after 20 seconds of settling, `b801a9a1` twice (the second run is the noise) and the branch.  Frame mean / p99 / GPU mean, ms.
+
+| path | before | before again | after |
+|---|---|---|---|
+| garden | 18.06 / 30.41 / 17.06 | 18.10 / 30.12 / 17.12 | 17.74 / 30.34 / 16.72 |
+| hero GI | 18.85 / 20.39 / 18.00 | 18.80 / 20.77 / 17.96 | 18.61 / 20.61 / 17.78 |
+| quay | 17.46 / 20.10 / 16.54 | 17.32 / 20.51 / 16.38 | 17.19 / 19.83 / 16.26 |
+| hero | 16.85 / 19.18 / 15.94 | 16.81 / 19.20 / 15.84 | 16.66 / 19.01 / 15.74 |
+| underpass | 16.27 / 19.09 / 14.80 | 16.30 / 18.69 / 14.72 | 16.16 / 18.69 / 14.76 |
+
+The GPU mean falls by 0.3 to 0.4 ms on garden, hero GI, quay and hero, and does not move on the underpass.  The garden's p99 of 30 ms is single frames of 40 to 55 ms (13 of them in 30 seconds) whose GPU time is
+normal; they are the same before and after.
+
+### The picture
+
+Settled 1920 by 1080 stills, mean difference in 8-bit levels and pixels over 8 levels, with two runs of `b801a9a1` against each other beside the
+branch against the first.
+
+| view | two runs of the base | branch against base |
+|---|---|---|
+| garden | 0.043 / 0.000% | 0.004 / 0.000% |
+| quay | 0.024 / 0.002% | 0.029 / 0.002% |
+| hero | 0.015 / 0.003% | 0.010 / 0.002% |
+| hero GI | 0.022 / 0.004% | 0.021 / 0.003% |
+| underpass | 0.039 / 0.001% | 0.012 / 0.001% |
+
+The branch's differences are inside the difference between two runs of the base.
+
+### Memory
+
+Bottom level structures of a settled still, MB: garden 458 to 317, quay 875 to 616, hero 413 to 296.  The meshes by themselves
+(garden 314 to 220, quay 490 to 353) and the joined structures (garden 144 to 97, quay 386 to 263) both shrink by about 30%, which is what
+the joining added.  Device memory in use falls by 141 MB (garden), 215 MB (quay) and 134 MB (hero).
+
+### The device loss
+
+One settled still of the garden on the branch ended in `VK_ERROR_DEVICE_LOST`: `radv: GPUVM fault detected at
+address 0x8001101000`, a read by the scalar data cache, preceded by `The CS has been cancelled because the context is lost. This context is
+innocent.`  RADV prints that line for a context that did not cause the reset; other sessions' processes draw on this GPU without the lock
+(a `proxy.py` was running when the runs were checked).  The same still afterwards ran 4 times with the validation layer (no messages), 4 times without it, and every walk and
+still above ran clean; the structure lifetimes are checked in `tests/unit/test_vulkan_ray_queries.py` under `OPENGLCONTEXT_VULKAN_AUDIT=1`
+and `=serial`.  The loss is not reproduced and is not attributed to the branch's code.
+
+### Tried and left out
+
+- Dropping the per-part structures that joined structures replaced.  A joined structure is made again when its cell changes, and the
+  parts are traced one by one until it is; a part without a structure would be missing from the picture for those frames.
+- The bloom's two blurs as compute passes with the 21 weight kernel in group shared memory: 0.41 ms against the draws' 0.30 on the garden.
+- The global illumination cache's compute passes overlapped with the frame's graphics: 0.1 to 0.15 ms on the garden and the hero with
+  GI, for barrier changes in the passes between.
+- Motion into the lit pass as an 8th attachment (Vulkan, where `max_color_attachments` allows).  The motion pass takes 0.32 ms on the garden
+  and 0.12 to 0.13 ms on hero GI and quay, for a change in every pipeline of the lit pass that also moves the previous frame's matrices
+  into the lit pass's vertex stage.  Under 0.2 ms in three of the four paths, so it was left.
+
+### What is left
+
+- The three apply passes of the screen-space options (`ssr_apply`, `ao_apply`, `ssgi_apply`, 0.22 to 0.29 ms each on hero GI) each read and
+  write the lit colour at 1080p; one pass that applies all three saves two reads and two writes.
+- The lit pass (4.7 ms on hero GI) and the shadow mask's alpha test (1.3 ms on the garden) are as the sections above describe them.
+- Single frames of 30 to 60 ms in every walk, with normal GPU time.  On hero GI over 60 seconds: 58 to 62 ms frames at the three wraps of the
+  20 second path, and nine of 30 to 44 ms elsewhere.  No structure is built in any of them.

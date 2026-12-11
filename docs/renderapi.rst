@@ -2394,7 +2394,8 @@ Temporal anti-aliasing and upscaling
 ``temporalAA`` of ``taa`` or ``taau`` with ``renderScale`` (:ref:`temporal-aa`) is drawn by
 :mod:`OpenGLContext.passes.webgputemporal`. The frame plan, the Halton jitter and the settings of the resolve
 (the colour box's width, the Gaussian's deviation of 0.24 window pixels and the history length) are the GL
-resolve's; the resolve is ``shaders/slang/taa_resolve.slang``.
+resolve's; the resolve is ``shaders/slang/taa_resolve.slang``, a draw, and on a device that runs SPIR-V ``shaders/slang/taa_compute.slang``,
+which also writes the bloom's bright pass (:ref:`vulkan-post-passes`).
 
 * The frame is drawn into an RGBA16F target and a depth target of ``renderScale`` times the window's size.
   The jitter is on the clip matrix of the ``Frame`` block and of the layer nodes' ``NodeFrame``; shadow fitting,

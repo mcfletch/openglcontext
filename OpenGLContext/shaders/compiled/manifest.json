@@ -1,5 +1,5 @@
 {
- "digest": "b4b08f05a1844758f965f9724f3257edf6cc2d876f2076abbb484a6c6f2a74a1",
+ "digest": "2531f58828ed70c524d9d9a5c46aa89fb310c4b3a3b26d16aab14e377c73f13e",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -912,6 +912,9 @@
    "constants": []
   },
   "ssr_trace": {
+   "constants": []
+  },
+  "taa_compute": {
    "constants": []
   },
   "taa_resolve": {

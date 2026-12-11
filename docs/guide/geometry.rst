@@ -823,12 +823,12 @@ moved with the camera alone.
 The consumer is the temporal resolve. For each pixel it takes the nearest depth of the 3 by 3 neighbourhood, finds the pixel that has it, and reads the motion
 there:
 
-.. literalinclude:: ../../OpenGLContext/shaders/slang/taa_resolve.slang
+.. literalinclude:: ../../OpenGLContext/shaders/slang/_taa.slang
    :language: hlsl
    :start-at: if (taa.clip.w > 0.5) {
    :end-before: float2 uv_previous
    :lineno-match:
-   :caption: OpenGLContext/shaders/slang/taa_resolve.slang, the use of the motion
+   :caption: OpenGLContext/shaders/slang/_taa.slang, the use of the motion
 
 Where alpha is 1 the history lies at the negative of the stored shift, and the camera's reprojection (made from ``scene-depth``) is not
 used. :doc:`temporal` describes the rest of the resolve, the clipping of the history and the upscaling.

@@ -1,4 +1,5 @@
 """Ray scenes of the device interface on Vulkan: traced from a raster shader by ray query, with the validation layer watching."""
+import gc
 import weakref
 
 import numpy as np
@@ -400,3 +401,77 @@ def test_structures_past_the_time_a_call_has_are_left_to_the_next(device):
     assert scene.prepare(some) == 2
     assert [scene.built(each) for each in some] == [True, False, False]
     assert scene.prepare(some) == 1
+
+
+def grid(across=40, side=0.8):
+    """A square of ``across`` by ``across`` quads centred on the origin: triangles enough for its structure to have room to give up."""
+    line = np.linspace(-side / 2, side / 2, across + 1, dtype=np.float32)
+    x, y = np.meshgrid(line, line)
+    positions = np.stack([x, y, np.zeros_like(x)], -1).reshape(-1, 3)
+    low = (np.arange(across)[:, None] * (across + 1) + np.arange(across)[None, :]).ravel()
+    indices = np.concatenate([np.stack([low, low + 1, low + across + 2], 1), np.stack([low, low + across + 2, low + across + 1], 1)])
+    return RayGeometry(positions, indices.astype(np.uint32))
+
+
+def compacted(device, scene):
+    """Ask for the sizes of what has been built, run what is waiting, and move the structures; how many moved."""
+    assert scene.compact() == 0, 'no sizes have come back'
+    device.wait_idle()
+    return scene.compact()
+
+
+def test_a_structure_is_moved_into_the_room_it_needs_once_its_build_has_run(device):
+    mesh = grid()
+    scene = device.create_ray_scene()
+    scene.set([RayPlacement(mesh, moved(-0.5, 0.5), data=7)])
+    built = scene._below[mesh].storage.size
+    before, version, top = looked(device, scene), scene.version, scene.structure
+    scene.compact()
+    asked = scene._asked[0]
+    device.wait_idle()
+    wanted = int(asked.sizes()[0])
+    assert 0 < wanted <= built
+    assert scene.compact() == 1
+    copy = scene._below[mesh]
+    assert copy.storage.size == wanted
+    assert scene._top.below == [copy]
+    assert scene.version == version and scene.structure is top, 'the scene holds what it held'
+    gc.collect()
+    device.wait_idle()
+    assert np.array_equal(looked(device, scene), before)
+    assert compacted(device, scene) == 0, 'a structure is moved once'
+
+
+def test_a_block_and_columns_placed_before_their_structures_moved_are_placed_at_the_new_ones(device):
+    held, columned, joined = grid(), grid(), JoinedRayGeometry([square_at(0.5, -0.5), square_at(-0.5, -0.5)])
+    block = RayBlock([RayPlacement(held, moved(-0.5, 0.5), data=7)])
+    columns = RayColumns([columned], masks=[0xff], data=[8])
+    columns.place(moved(0.5, 0.5)[None])
+    own = [RayPlacement(joined, np.eye(4), data=3)]
+    scene = device.create_ray_scene()
+    scene.set(own, fixed=block, moving=columns)
+    before, version = looked(device, scene), scene.version
+    assert compacted(device, scene) == 3
+    gc.collect()
+    device.wait_idle()
+    assert np.array_equal(looked(device, scene), before)
+    assert not scene.set(own, fixed=block, moving=columns) and scene.version == version, 'what was kept of the block and the columns names the copies'
+    columns.place(moved(0.5, 0.1)[None])
+    scene.set(own, fixed=block, moving=columns)
+    assert scene.version == version + 1
+    assert looked(device, scene)[3, 6, 1] == 8
+
+
+def test_posed_geometry_and_geometry_gone_before_its_size_came_back_are_left_where_they_are(device):
+    scene = device.create_ray_scene()
+    figure, buffer = posed(scene)
+    pose(figure, -0.5, 0.5)
+    passing = grid()
+    scene.set([RayPlacement(figure, np.eye(4)), RayPlacement(passing, moved(0.5, 0.5))])
+    assert scene.compact() == 0
+    scene.set([RayPlacement(figure, np.eye(4))])
+    del passing
+    gc.collect()
+    device.wait_idle()
+    kept = scene._below[figure]
+    assert scene.compact() == 0 and scene._below[figure] is kept

@@ -1333,6 +1333,14 @@ class RayScene(abc.ABC):
         :attr:`version` counts every change of what the scene holds.
         """
 
+    def compact(self) -> int:
+        """Copy the structures of geometry the scene has built into the room they need, where the device can say how much that is; how many were copied.
+
+        The device is asked what room a structure needs after it is built, and answers once the work that builds it has run, so a structure is copied by a
+        call some frames after the one that built it.  The scene holds the same geometry afterwards and :attr:`version` is as it was.
+        """
+        return 0
+
     def posed_buffer(self, count: int) -> Buffer:
         """A storage buffer of ``count`` positions of three floats, which a compute pass writes and :class:`PosedRayGeometry` is built from."""
         raise DeviceUnavailable('%s builds no posed geometry' % (type(self).__name__,))
@@ -1436,6 +1444,8 @@ class Texture(abc.ABC):
     width: int
     height: int
     format: TextureFormat
+    #: What the texture was made to be used as.
+    usage: TextureUsage
     #: The array layers, or 0 for a plain 2D texture.
     layers: int
     #: Whether a bind group presents the layers as cube maps, six to a cube, in the order +x, -x, +y, -y, +z, -z.
