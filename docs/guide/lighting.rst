@@ -14,10 +14,6 @@ by the light's attenuation and by a visibility from a shadow map or a traced ray
 
    ``hero.jpg``: the finished frame of the showcase hero, the view every lighting figure of this chapter is read from.
 
-.. contents:: In this chapter
-   :local:
-   :depth: 1
-
 .. _guide-lighting-equation:
 
 The rendering equation and the term the lit pass estimates
