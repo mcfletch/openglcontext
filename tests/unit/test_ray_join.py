@@ -106,15 +106,42 @@ def test_nothing_changes_where_there_is_nothing_to_make():
     assert joins.version == version
 
 
-def test_structures_made_a_few_a_frame_are_joined_as_they_are_made():
+def test_structures_made_a_few_a_frame_are_placed_together_when_the_last_is_made():
+    """A set of placements is made again once, whatever the number of frames its structures take: making it costs a frame some milliseconds."""
+    joins = rayjoin.RayJoins(Scene(at_once=1))
+    rows = [card(), card(), card(), card(), card(), card()]
+    keys = ['a', 'a', 'b', 'b', 'c', 'c']
+    joins.join('fixed', rows, keys)
+    version = joins.version
+    joins.prepare()
+    joins.prepare()
+    assert joins.version == version
+    joins.prepare()
+    assert joins.version == version + 1
+    assert len(joins.join('fixed', rows, keys)) == 3
+    joins.prepare()
+    assert joins.version == version + 1
+
+
+def test_a_set_made_again_while_structures_are_wanted_places_those_that_are_made():
     joins = rayjoin.RayJoins(Scene(at_once=1))
     rows = [card(), card(), card(), card()]
     keys = ['a', 'a', 'b', 'b']
     joins.join('fixed', rows, keys)
     joins.prepare()
     assert len(joins.join('fixed', rows, keys)) == 1
+
+
+def test_what_is_made_is_placed_when_the_set_that_wanted_the_rest_is_dropped():
+    joins = rayjoin.RayJoins(Scene(at_once=1))
+    joins.join('fixed', [card(), card()], ['a', 'a'])
+    joins.join('moving', [card(), card()], ['b', 'b'])
+    version = joins.version
     joins.prepare()
-    assert len(joins.join('fixed', rows, keys)) == 2
+    assert joins.version == version
+    joins.drop('moving')
+    joins.prepare()
+    assert joins.version == version + 1
 
 
 def test_a_joined_geometry_no_set_of_placements_uses_any_longer_is_dropped():

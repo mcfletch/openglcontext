@@ -5,7 +5,7 @@ surfaces of one block of a town) make it do that many times over.  Meshes placed
 parts of one structure (:class:`~OpenGLContext.render.device.JoinedRayGeometry`).
 
 :func:`groups_of` says which rows of a set of placements go together.  :class:`RayJoins` keeps the joined geometries and has the ray scene
-make their structures, a few a frame: the placements are traced one by one until the structure that stands for them is made.
+make their structures, a few a frame: the placements are traced one by one until the structures wanted are made.
 """
 from __future__ import annotations
 
@@ -83,8 +83,11 @@ class RayJoins:
 
     def __init__(self, scene: RayScene) -> None:
         self.scene = scene
-        #: Counts the calls of :meth:`prepare` that made a structure, after which a set of placements made from :meth:`join` is out of date.
+        #: Counts the times :meth:`prepare` finished the structures that were wanted, after which a set of placements made from
+        #: :meth:`join` is out of date.
         self.version = 0
+        #: Whether a structure has been made since :attr:`version` last counted.
+        self._fresh = False
         self._sets: dict[str, dict[tuple[RayGeometry, ...], JoinedRayGeometry]] = {}
         #: Those of each set whose structures were not made when it was last looked at: a frame with none of them does nothing here.
         self._unmade: dict[str, list[JoinedRayGeometry]] = {}
@@ -127,12 +130,22 @@ class RayJoins:
         return list(dict.fromkeys(joined for unmade in self._unmade.values() for joined in unmade))
 
     def prepare(self) -> None:
-        """Have the scene make structures of :meth:`wanted`, as many as a frame has time for."""
+        """Have the scene make structures of :meth:`wanted`, as many as a frame has time for, and count :attr:`version` when none is left to make.
+
+        Structures that take several frames are counted once, since making a set of placements again takes some milliseconds of a frame.
+        """
         wanted = self.wanted()
-        if wanted and self.scene.prepare(wanted) < len(wanted):
+        if wanted:
+            left = self.scene.prepare(wanted)
+            if left < len(wanted):
+                self._fresh = True
+                for name, unmade in self._unmade.items():
+                    self._unmade[name] = [joined for joined in unmade if not self.scene.built(joined)]
+            if left:
+                return
+        if self._fresh:
+            self._fresh = False
             self.version += 1
-            for name, unmade in self._unmade.items():
-                self._unmade[name] = [joined for joined in unmade if not self.scene.built(joined)]
 
     def drop(self, name: str) -> None:
         """Forget the set ``name``, which places nothing."""
