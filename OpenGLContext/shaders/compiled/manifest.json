@@ -1,5 +1,5 @@
 {
- "digest": "1609a8104603ef8a90c3c576cb27027e069116430bfe1bb679024f117c3dd6ce",
+ "digest": "e3f5d8b9ddaabf217bb6e19c17352678764a4f6553cbd1e4a42553c5fca4c713",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -96,6 +96,11 @@
      "uint"
     ],
     [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -137,6 +142,11 @@
     [
      "PAST_MASK",
      6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
      "uint"
     ],
     [
@@ -184,6 +194,11 @@
      "uint"
     ],
     [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -225,6 +240,11 @@
     [
      "PAST_MASK",
      6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
      "uint"
     ],
     [
@@ -272,6 +292,11 @@
      "uint"
     ],
     [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -313,6 +338,11 @@
     [
      "PAST_MASK",
      6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
      "uint"
     ],
     [
@@ -360,6 +390,11 @@
      "uint"
     ],
     [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -401,6 +436,11 @@
     [
      "PAST_MASK",
      6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
      "uint"
     ],
     [
@@ -448,6 +488,11 @@
      "uint"
     ],
     [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -489,6 +534,11 @@
     [
      "PAST_MASK",
      6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
      "uint"
     ],
     [
@@ -536,6 +586,11 @@
      "uint"
     ],
     [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -577,6 +632,11 @@
     [
      "PAST_MASK",
      6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
      "uint"
     ],
     [
@@ -624,6 +684,11 @@
      "uint"
     ],
     [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -665,6 +730,11 @@
     [
      "PAST_MASK",
      6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
      "uint"
     ],
     [
@@ -712,6 +782,11 @@
      "uint"
     ],
     [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -753,6 +828,11 @@
     [
      "PAST_MASK",
      6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
      "uint"
     ],
     [

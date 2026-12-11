@@ -1608,6 +1608,8 @@ class WebGPUPass:
         self._gbuffer: Optional[webgpugbuffer.GBufferTextures] = None
         self._gbuffering = False
         self._prepassing = self._masking = self._sighting = self._selecting = False
+        #: Whether any view of the frame being drawn reads a shadow map (:meth:`upload`).
+        self._mapped = True
         #: Whether the pass being encoded writes only the depth of the draws that a later pass of the view shows over it (a mirror view's), and
         #: whether it is a later pass: 1 for a pass of the view after it, 2 for the pass of those draws, which tests ``LESS_EQUAL`` against what
         #: the first wrote and does not write it.
@@ -6316,7 +6318,7 @@ class WebGPUPass:
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
                self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed and (1 + self.traced_past_mask), self._sighting, draw.tabled,
                (self._depth_only or self._moving) and draw.discards, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer,
-               self._weathered, self._selecting and draw.prepassed, omitted)
+               self._weathered, self._selecting and draw.prepassed, omitted, self._mapped)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -6420,6 +6422,8 @@ class WebGPUPass:
                 {'FEATURES': float(draw.features | (omitted if lit else 0))} if lit or (draw.kind in ('line', 'point') and not draw.pick) else {})
             if lit and self._weathered:
                 constants['WEATHER'] = 1.0
+            if lit and not self._mapped:
+                constants['SHADOW_MAPS'] = 0.0
             if draw.lit_stream:
                 constants['STREAM'] = 1.0
             if self._masking and draw.prepassed:
@@ -6651,6 +6655,8 @@ class WebGPUPass:
             blocks_packed[slot * self._shadow_stride:slot * self._shadow_stride + len(plan.shadow_block)] = plan.shadow_block
         self._shadow_off_slot = len(stack)
         self._shadow_buffer.write(bytes(blocks_packed))
+        # The lit pipelines of a frame with no shadow map are made without the maps' lookups.
+        self._mapped = any(webgpushadow.holds_maps(plan.shadow_block) for plan in stack)
 
     def upload_states(self, device: Device) -> None:
         """Write the frame's table of states: the draws that have a LocalFog, planes or a baked light index it.
@@ -7436,7 +7442,7 @@ class WebGPUPass:
         """What a pipeline of the static store's runs depends on that the pass changes from one of its passes to the next."""
         return (self._hdr, self._scattering, self._gbuffering, self._moving, self._traced, self._weighing,
                 self._prepassing, self._masking, self._masking and self.traced_past_mask, self._selecting, self._sighting, self._depth_only,
-                self._writing_normals, self._primed, self._lit_gbuffer)
+                self._writing_normals, self._primed, self._lit_gbuffer, self._mapped)
 
     def run_plan(self, device: Device, system: Any, draw: _Draw) -> RunPlan:
         """The plan of the run ``draw``, made for the pass being encoded and kept with the bind groups."""
