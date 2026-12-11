@@ -56,7 +56,6 @@ from __future__ import annotations
 import contextlib
 import time
 from types import SimpleNamespace
-import copy
 import functools
 import itertools
 import hashlib
@@ -658,6 +657,15 @@ class _Draw:
     def instancePlacements(self) -> Optional[np.ndarray]:
         """The placements the shape stands for, or None for a shape of one draw: what the instancing module counts by."""
         return self.placements
+
+    def again(self) -> '_Draw':
+        """A draw with every field of this one, for a pass that draws it again with a few of them changed.
+
+        What ``copy.copy`` returns, at a tenth of its cost: a frame asks this of each run of the shapes that moved.
+        """
+        made = object.__new__(type(self))
+        made.__dict__.update(self.__dict__)
+        return made
 
 
 class _PickBatch(NamedTuple):
@@ -3298,7 +3306,7 @@ class WebGPUPass:
         assert run.members is not None
         stored = self._stored
         slots = np.fromiter((stored[int(member)].slot for member in run.members), np.int64, len(run.members))
-        made = copy.copy(run)
+        made = run.again()
         made.source, made.prepassed, made.dynamic = run, False, False
         made.before = webgpuscene.matrix_bytes(np.matmul(self._store.before(slots), np.asarray(camera, dtype=np.float64)))
         return made
