@@ -448,6 +448,11 @@ The size column is ``render`` (the size the frame is drawn at), ``half`` (half t
      - depth
      - shadow maps
      - the depth of the shadow maps, one array layer for each cascade or spot light (the layer argument of read); 0 near the light, 1 far
+   * - ``shadow-normals``
+     - render
+     - normal
+     - depth prepass
+     - the view-space vertex normal of each surface, octahedral, in a frame with more than four lights with a ray of their own
    * - ``shadow-mask``
      - render
      - unit

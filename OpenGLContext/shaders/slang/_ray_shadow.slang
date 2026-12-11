@@ -14,7 +14,7 @@ struct RayShadows {
     // shadow mask traces from where the light is
     uint4 casting;
     // x: how far a ray starts off the surface, y: how far a ray toward a directional light goes, in world units, z: the lights the shadow mask
-    // holds this frame, 4 or MASKED_LIGHTS (webgpurayshadows.mask_lights)
+    // traces from the depth alone, at most MASKED_LIGHTS (rayTracedMaskLights); it traces the ones after from the surfaces' normals
     float4 reach;
 };
 
@@ -24,13 +24,13 @@ uint shadow_casts(uint4 casting) {
     return casting.w != 0u ? THINNED_CASTS : 1u;
 }
 
-// The lights a shadow mask can hold, a channel each in the order of their bits: the first MASK_CHANNELS in its first texture and the rest in its
-// second.  A frame's mask holds the first masked_lights() of them.
+// The lights a shadow mask holds, a channel each in the order of their bits: the first MASK_CHANNELS in its first texture and the rest in its
+// second.
 static const uint MASKED_LIGHTS = 8u;
 static const uint MASK_CHANNELS = 4u;
 
-// The lights the shadow mask holds this frame, at most MASKED_LIGHTS.
-uint masked_lights(RayShadows shadows) {
+// The lights the shadow mask traces from the depth alone, its first channels.
+uint depth_lights(RayShadows shadows) {
     return min(uint(shadows.reach.z + 0.5), MASKED_LIGHTS);
 }
 
