@@ -319,8 +319,9 @@ hit (``committed_record`` in ``_ray_alpha.slang``).
 * A frame that first places a set of meshes traces each by itself. The joined structures are built in the frames after it, within the
   time a frame has for building (3 ms), and traced from the frame after the last of them is built.
 * Moving meshes whose transforms come apart are traced one by one from that frame on, and those that left are not joined again.
-* The structures of the meshes by themselves are kept beside the joined ones. The bottom level structures of the showcase's garden
-  take 476 MB with joining and 314 MB without, those of the bridge quay 981 MB and 549 MB, and those of the hero scene 532 MB and 279 MB.
+* The structures of the meshes by themselves are kept beside the joined ones, since a cell that changes is traced mesh by mesh until
+  its joined structures are built again. Both are compacted (:ref:`vulkan-compaction`). The bottom level structures of the showcase's
+  garden take 317 MB (220 MB of the meshes by themselves and 97 MB of the joined), those of the bridge quay 616 MB (353 MB and 263 MB).
 
 On the Radeon 8060S at 3840 by 2160 from 1080p with the ray options on, joining takes 2 to 3 ms off the GPU's frame on the showcase's
 walks. ``OPENGLCONTEXT_RAY_JOIN=0`` traces every mesh by itself.
@@ -1710,7 +1711,7 @@ Each render or compute pass costs the thread about 45 microseconds to record wha
 its bind groups.  The crane shot of ``oglc-showcase`` at 3840 by 2160 from 1080p with every ray option on records 33 passes
 (49 with the bounce light traced): the prepass and the lit pass that writes the G-buffer as it shades, six passes of the traced
 shadow mask and the filters of the sampled shadows, the passes of the screen-space options (the trace of the traced reflections, the
-resolves and the corrections), the fog's grid, the temporal resolve, and the bloom, which is a bright pass, two blurs and a composite.  The
+resolves and the corrections), the fog's grid, the temporal resolve, and the bloom, which is a bright pass (written by the resolve where it is a compute pass, :ref:`vulkan-post-passes`), two blurs and a composite.  The
 lit pass clears the G-buffer's attachments as it begins.  The pyramid of the depth, which the trace through the depth buffer and
 the traced bounce light read, is made to its last level (nine passes) for those and to its first level (one pass) where the
 reflections are traced by ray query and nothing else reads the levels above it.
@@ -1719,6 +1720,30 @@ The bloom blurs its glow, at half the size of the output, along each axis in one
 times, is one convolution with a kernel that reaches 20 texels either side of the centre, which a pass reads in 11 linearly filtered taps
 (``passes/bloomkernel.py``).  A glow target under 160 texels across or high takes the five applications one by one, since the clamp of each at
 the target's edge shows in a target that small.
+
+.. _vulkan-post-passes:
+
+The temporal resolve as a compute pass
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+On a device that runs SPIR-V (Vulkan) the temporal resolve is a compute pass that also writes the bloom's bright pass.
+
+* ``shaders/slang/taa_compute.slang`` resolves a group of 8 by 8 pixels. It reads the scene's colour and depth for the group and a
+  border of two texels once into group shared memory, where the 3 by 3 neighbourhoods of the colour box and of the nearest depth are
+  read from, in place of nine texture reads a pixel. The arithmetic is ``shaders/slang/_taa.slang``, which ``taa_resolve.slang`` (the
+  fragment resolve of the other devices) includes too, so the two write the same history. A frame whose scene target is larger than the
+  history is resolved by the draw.
+* The glow target is half the window's size, so each of its texels is the mean of a 2 by 2 square of the resolved picture. The threads
+  of the even rows and columns read their square's resolved colours from group shared memory and write
+  ``colour * clamp((luminance - threshold) / max(threshold, 0.001), 0, 1)`` into the bloom's bright target, and the bright draw does not
+  run. The window's output must be an even number of texels each way and ``bloom`` on.
+* The bright target is a texture of its own with storage usage, and the blur writes the two textures that the composite reads: a
+  texture written by a compute shader is read more slowly by a shader that samples it, on Radeon drivers, and only the composite samples
+  the glow's last blur.
+
+The passes take 0.15 ms less than the resolve and the bright draw did, on the garden's walk at 3840 by 2160 from 1080p. The picture
+matches the draw path's to within one level of 255 in a few texels, from the order the half precision sums are made in
+(``tests/unit/test_vulkan_resolve_glow.py``).
 
 The filters of the half-size passes (the traced reflections, occlusion and bounce light) weigh each neighbouring texel by how near its surface is to the
 pixel's plane and how alike its normal and roughness are.  One pass ahead of them writes what they need to know of each texel as two half-size textures, the
@@ -1986,6 +2011,23 @@ or depth texture is refused with ``ValueError``.
 A mesh's acceleration structure is built once and kept while the ``RayMesh``
 object is; the top level structure is rebuilt when an instance, its place or
 its material changes.
+
+.. _vulkan-compaction:
+
+Compacting acceleration structures
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Bottom level structures of geometry that does not move are built with ``ALLOW_COMPACTION``. A build writes the size the structure would
+need if it were compacted into a query pool, and ``RayScene.compact()`` (called once a frame from ``FrameRays.update``) reads the sizes
+of the builds that have finished, copies each structure into a buffer of that size with ``vkCmdCopyAccelerationStructureKHR`` in
+``COMPACT`` mode, and moves what refers to it: the top level structure's instances, the joined structures' lists and the block and
+column caches that hold the addresses. The structure it replaced is released after the submission that last used it has finished. One batch moves
+in a frame, and the top level structure is rebuilt in place, so a frame that compacts traces what it would have without. Meshes that
+are posed each frame are not compacted. The call answers the number of structures it moved.
+
+Radeon drivers shrink a structure by about 30 per cent: the garden's bottom level structures take 458 MB before and 317 MB after, the
+bridge quay's 875 MB and 616 MB. A driver that answers the built size (lavapipe) moves each structure into a buffer of the same size.
+The ray passes trace 2 to 5 per cent faster over the smaller structures.
 
 The glTF roster on Vulkan
 -------------------------

@@ -11,6 +11,7 @@ structure waits for nothing.
 """
 from __future__ import annotations
 
+import collections
 import time
 import weakref
 from collections.abc import Sequence
@@ -23,8 +24,8 @@ from OpenGLContext.render.device import (
     Buffer, BufferUsage, DeviceUnavailable, JoinedRayGeometry, PosedRayGeometry, RayBlock, RayColumns, RayGeometry, RayPlacement, RayScene,
 )
 
-__all__ = ['BUILD_INPUT', 'INSTANCE', 'Structure', 'TopLevel', 'VulkanRayScene', 'bottom_level', 'instance_records', 'joined_level', 'posed_level', 'refit_levels',
-           'scratch_alignment', 'top_level']
+__all__ = ['BUILD_INPUT', 'INSTANCE', 'Compaction', 'Structure', 'TopLevel', 'VulkanRayScene', 'bottom_level', 'compact_levels', 'instance_records', 'joined_level',
+           'posed_level', 'refit_levels', 'scratch_alignment', 'top_level']
 
 #: The instances a top level structure has room for when the scene first has fewer.
 MINIMUM_INSTANCES = 64
@@ -65,6 +66,9 @@ class Structure:
         flags = vk.VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
         if updatable:
             flags |= vk.VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR
+        elif kind == vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR:
+            # A bottom level that is built once can be copied into the room it needs (:func:`compact_levels`).
+            flags |= vk.VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR
         info = vk.VkAccelerationStructureBuildGeometryInfoKHR(
             type=kind, flags=flags, mode=vk.VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR, pGeometries=[geometry] * max(len(self.parts), 1))
         sizes = vk.vkGetAccelerationStructureBuildSizesKHR(
@@ -72,13 +76,7 @@ class Structure:
         self.device = device
         #: What the build reads, which the structure keeps while it can be built again: its instances and the bottom levels they name.
         self.inputs: tuple[Any, ...] = tuple(inputs)
-        self.storage = device.create_buffer(
-            BufferUsage.STORAGE, sizes.accelerationStructureSize, device_address=True,
-            extra_usage=vk.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, clear=False)
-        structure = vk.vkCreateAccelerationStructureKHR(handle, vk.VkAccelerationStructureCreateInfoKHR(
-            buffer=self.storage.handle, size=sizes.accelerationStructureSize, type=kind))
-        device.own(self, lambda: vk.vkDestroyAccelerationStructureKHR(handle, structure))
-        self.handle = structure
+        structure = self._create(kind, sizes.accelerationStructureSize)
         #: The structure's own scratch memory, which each build or refit of it uses in turn; None once a structure built once has been built.
         self.scratch: Any = device.create_buffer(
             BufferUsage.STORAGE, max(sizes.buildScratchSize, sizes.updateScratchSize if updatable else 0) + alignment, device_address=True, clear=False)
@@ -89,8 +87,6 @@ class Structure:
         info.dstAccelerationStructure = structure
         info.scratchData = vk.VkDeviceOrHostAddressKHR(deviceAddress=_aligned(self.scratch.address, alignment))
         self._info = info
-        self.address = vk.vkGetAccelerationStructureDeviceAddressKHR(
-            handle, vk.VkAccelerationStructureDeviceAddressInfoKHR(accelerationStructure=structure))
         if device.audit is not None:
             device.audit.alias(structure, self)
             self.hold()
@@ -100,6 +96,31 @@ class Structure:
                 # A bottom level is built once.  The device holds its scratch and vertices until that build has run, and nothing reads them after.
                 self.scratch, self.inputs = None, ()
                 self.hold()
+
+    def _create(self, kind: int, size: int) -> Any:
+        """Make the structure of ``kind`` in ``size`` bytes of a buffer of its own, and its address; the structure's handle."""
+        device = self.device
+        handle = device.handle
+        #: The buffer the structure lives in.
+        self.storage = device.create_buffer(
+            BufferUsage.STORAGE, size, device_address=True, extra_usage=vk.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, clear=False)
+        structure = vk.vkCreateAccelerationStructureKHR(handle, vk.VkAccelerationStructureCreateInfoKHR(buffer=self.storage.handle, size=size, type=kind))
+        device.own(self, lambda: vk.vkDestroyAccelerationStructureKHR(handle, structure))
+        self.handle = structure
+        #: The address instances name the structure by.
+        self.address = vk.vkGetAccelerationStructureDeviceAddressKHR(
+            handle, vk.VkAccelerationStructureDeviceAddressInfoKHR(accelerationStructure=structure))
+        return structure
+
+    def compacted(self, size: int) -> Structure:
+        """A bottom level structure of the same triangles in ``size`` bytes, the size :class:`Compaction` found; it holds nothing until :func:`compact_levels` copies this one into it."""
+        made = Structure.__new__(Structure)
+        made.device, made.parts, made.count, made.inputs, made.scratch = self.device, self.parts, self.count, (), None
+        structure = made._create(vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, size)
+        if self.device.audit is not None:
+            self.device.audit.alias(structure, made)
+            made.hold()
+        return made
 
     def hold(self, below: Sequence[Any] = ()) -> None:
         """Tell the device's audit that the structure is made of its buffers and the bottom levels ``below`` that its instances name."""
@@ -147,6 +168,58 @@ def joined_level(device: Any, geometry: JoinedRayGeometry) -> Structure:
     corners = device.create_buffer(BufferUsage.STORAGE, data=indices, device_address=True, extra_usage=BUILD_INPUT)
     return Structure(device, vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, _triangles(vertices.address, len(positions), corners), len(indices),
                      (vertices, corners), parts=[len(part.indices) for part in geometry.parts])
+
+
+class Compaction:
+    """The sizes the bottom level structures built together can be copied into, asked of the device with the uploads that build them."""
+
+    def __init__(self, device: Any, built: Sequence[tuple[weakref.ref[Any], Structure]]) -> None:
+        self.device = device
+        #: The structures, each with the geometry it is the structure of.
+        self.built = list(built)
+        count = len(self.built)
+        handle = device.handle
+        queries = vk.vkCreateQueryPool(handle, vk.VkQueryPoolCreateInfo(queryType=vk.VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, queryCount=count))
+        device.own(self, lambda: vk.vkDestroyQueryPool(handle, queries))
+        self.queries = queries
+        commands = device.timeline.uploads()
+        # After the builds, which are in these uploads or in ones that ran before them.
+        device.barrier(commands)
+        vk.vkCmdResetQueryPool(commands, queries, 0, count)
+        vk.vkCmdWriteAccelerationStructuresPropertiesKHR(
+            commands, count, [each.handle for _geometry, each in self.built], vk.VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, queries, 0)
+        device.timeline.keep(self)
+        for _geometry, each in self.built:
+            device.timeline.keep(each)
+        if device.audit is not None:
+            device.audit.uses_resources(commands, [each for _geometry, each in self.built])
+        #: The submission whose uploads hold the query.
+        self.number = device.timeline.next_number
+
+    def sizes(self) -> Optional[np.ndarray]:
+        """The bytes each structure can be copied into, in the order of :attr:`built`; None until the submission that asks has run."""
+        if not self.device.timeline.finished(self.number):
+            return None
+        sizes = np.zeros(len(self.built), np.uint64)
+        found = vk.vkGetQueryPoolResults(self.device.handle, self.queries, 0, len(sizes), sizes.nbytes, sizes, 8, vk.VK_QUERY_RESULT_64_BIT)
+        return sizes if found == vk.VK_SUCCESS else None
+
+
+def compact_levels(device: Any, wanted: Sequence[tuple[Structure, int]]) -> list[Structure]:
+    """The structure each of ``wanted`` is copied into, which is its size in bytes after it, recorded with the device's uploads, which run ahead of the next submission."""
+    copies = [each.compacted(size) for each, size in wanted]
+    commands = device.timeline.uploads()
+    device.barrier(commands)
+    for (source, _size), made in zip(wanted, copies, strict=True):
+        vk.vkCmdCopyAccelerationStructureKHR(commands, vk.VkCopyAccelerationStructureInfoKHR(
+            src=source.handle, dst=made.handle, mode=vk.VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR))
+    device.barrier(commands)
+    for source, made in zip((each for each, _size in wanted), copies, strict=True):
+        device.timeline.keep(source)
+        device.timeline.keep(made)
+    if device.audit is not None:
+        device.audit.uses_resources(commands, [*(each for each, _size in wanted), *copies])
+    return copies
 
 
 def posed_level(device: Any, geometry: PosedRayGeometry) -> Structure:
@@ -242,6 +315,18 @@ def top_level(device: Any, records: np.ndarray, below: Sequence[Structure]) -> S
     return Structure(device, vk.VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, geometry, len(records), [inputs, *below])
 
 
+def renamed(records: np.ndarray, moved: dict[Structure, Structure]) -> np.ndarray:
+    """``records`` (:func:`instance_records`) with the instances of the structures ``moved`` naming the structures they moved to."""
+    old = np.array([each.address for each in moved], np.uint64)
+    new = np.array([each.address for each in moved.values()], np.uint64)
+    order = np.argsort(old)
+    old, new = old[order], new[order]
+    found = np.minimum(np.searchsorted(old, records['below']), len(old) - 1)
+    made = records.copy()
+    made['below'] = np.where(old[found] == records['below'], new[found], records['below'])
+    return made
+
+
 class TopLevel:
     """A top level structure whose instances are written again and which is built again in place, so that what names it stays good.
 
@@ -279,7 +364,9 @@ class VulkanRayScene(RayScene):
             raise DeviceUnavailable('%s traces no rays' % (device.description,))
         self.device = device
         self._below: weakref.WeakKeyDictionary[RayGeometry | JoinedRayGeometry, Structure] = weakref.WeakKeyDictionary()
-        #: The instance records the structure was built from, which name its bottom levels by their addresses.
+        #: The instance records the structure was built from, which name its bottom levels by their addresses, and their bytes; empty while a refit has the
+        #: next :meth:`set` build it again.
+        self._records = np.zeros(0, INSTANCE)
         self._signature = b''
         #: The top level structure, None before the scene is first set, and what it is built in; counts of the changes of what it holds.
         self.structure: Structure | None = None
@@ -293,6 +380,9 @@ class VulkanRayScene(RayScene):
         #: The columns of the last call that had every structure of them made, with the rows that have one, the bottom levels of those, and their instance records
         #: but for the places.
         self._columns: tuple[RayColumns, np.ndarray | None, list[Structure], np.ndarray] | None = None
+        #: The bottom levels made since their sizes were asked for, with the geometry of each, and the questions asked that have not been answered.
+        self._fresh: list[tuple[weakref.ref[Any], Structure]] = []
+        self._asked: collections.deque[Compaction] = collections.deque()
 
     def posed_buffer(self, count: int) -> Buffer:
         return cast(Buffer, self.device.create_buffer(BufferUsage.STORAGE, size=12 * max(int(count), 1), device_address=True, extra_usage=BUILD_INPUT))
@@ -335,11 +425,63 @@ class VulkanRayScene(RayScene):
         if not self._built:
             self._building = time.perf_counter()
         self._built += 1
-        if isinstance(geometry, JoinedRayGeometry):
-            return joined_level(self.device, geometry)
         if isinstance(geometry, PosedRayGeometry):
             return posed_level(self.device, geometry)
-        return bottom_level(self.device, geometry.positions, geometry.indices)[0]
+        made = joined_level(self.device, geometry) if isinstance(geometry, JoinedRayGeometry) else bottom_level(self.device, geometry.positions, geometry.indices)[0]
+        self._fresh.append((weakref.ref(geometry), made))
+        return made
+
+    def compact(self) -> int:
+        self.device.alive()
+        moved = 0
+        if self._asked:
+            sizes = self._asked[0].sizes()
+            if sizes is not None:
+                moved = self._move(self._asked.popleft(), sizes)
+        if self._fresh:
+            self._asked.append(Compaction(self.device, self._fresh))
+            self._fresh = []
+        return moved
+
+    def _move(self, asked: Compaction, sizes: np.ndarray) -> int:
+        """Copy the structures of ``asked`` that the scene still has into the room ``sizes`` says; how many were.
+
+        A driver that has nothing to give up answers the size a structure has, and the structure is copied the same, so that every driver is on one path.
+        """
+        wanted = []
+        for (geometry, structure), size in zip(asked.built, sizes, strict=True):
+            found = geometry()
+            if found is not None and self._below.get(found) is structure:
+                wanted.append((found, structure, int(size)))
+        if not wanted:
+            return 0
+        copies = compact_levels(self.device, [(structure, size) for _geometry, structure, size in wanted])
+        moved = {structure: made for (_geometry, structure, _size), made in zip(wanted, copies, strict=True)}
+        for (geometry, _structure, _size), made in zip(wanted, copies, strict=True):
+            self._below[geometry] = made
+        self._follow(moved)
+        return len(moved)
+
+    def _follow(self, moved: dict[Structure, Structure]) -> None:
+        """Name the structures ``moved`` to in what the scene keeps of what it placed, and build the top level structure again over them where it names one."""
+        def below_of(held: list[Structure]) -> list[Structure]:
+            return [moved.get(each, each) for each in held]
+
+        if self._block is not None:
+            block, below, records = self._block
+            self._block = (block, below_of(below), renamed(records, moved))
+        if self._columns is not None:
+            columns, rows, below, template = self._columns
+            self._columns = (columns, rows, below_of(below), renamed(template, moved))
+        top = self._top
+        if top is None:
+            return
+        records = renamed(self._records, moved)
+        if (records['below'] != self._records['below']).any():
+            self._records = records
+            if self._signature:
+                self._signature = records.tobytes()
+            top.build(records, below_of(top.below))
 
     def _place(self, placements: Sequence[RayPlacement]) -> tuple[list[Structure], np.ndarray, int]:
         """The bottom levels and the instance records of ``placements``, and how many were left out for want of time to make their structures."""
@@ -438,7 +580,7 @@ class VulkanRayScene(RayScene):
         signature = records.tobytes()
         if self.structure is not None and signature == self._signature:
             return False
-        self._signature = signature
+        self._signature, self._records = signature, records
         self.version += 1
         top = self._top
         if top is not None and len(records) <= top.capacity:

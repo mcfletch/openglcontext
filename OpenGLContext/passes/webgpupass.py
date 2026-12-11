@@ -270,8 +270,11 @@ class _Bloom:
         self.size = (width, height)
         self.half = (max(1, width // 2), max(1, height // 2))
         self.scene = device.create_texture(width, height, HDR_FORMAT, usage) if with_scene else None
-        self.ping = (device.create_texture(*self.half, HDR_FORMAT, usage),
-                     device.create_texture(*self.half, HDR_FORMAT, usage))
+        self.ping = (device.create_texture(*self.half, HDR_FORMAT, usage), device.create_texture(*self.half, HDR_FORMAT, usage))
+        #: Whether a compute shader writes the bright pass, as the temporal resolve does on a SPIR-V device.
+        self.storage = webgputemporal.computes(device)
+        #: The target of the bright pass, which the blur reads first: a texture with storage usage where the resolve writes it, ``ping[0]`` where a draw does.
+        self.bright = device.create_texture(*self.half, HDR_FORMAT, usage | TextureUsage.STORAGE) if self.storage else self.ping[0]
         #: The half-size target the last composite read the glow from, None before one has.
         self.glow: Optional[Texture] = None
 
@@ -2357,16 +2360,20 @@ class WebGPUPass:
             reading = picks.copy_out(frame, [webgpupick.pick_point(event) for event in planned.pick_events])
         if chain is not None:
             shown = None
+            bright: Optional[Texture] = None
             if scene is not None:
                 assert self._temporal is not None
-                shown = self._temporal.resolve(frame, scene, corrected, self.encode_motion(device, frame, planned, depth, maps, cubes))
+                from OpenGLContext.passes.bloom import BloomPass
+                glow = (chain.bright, BloomPass.THRESHOLD) if planned.glow and chain.storage else None
+                shown = self._temporal.resolve(frame, scene, corrected, self.encode_motion(device, frame, planned, depth, maps, cubes), glow=glow)
+                bright = self._temporal.glowed if shown is not None else None
                 if self._skin is not None:
                     self.motion_buffers(device).keep(frame, self._skin)
             if self._temporal is not None:
                 self._temporal.stop_timing(frame)
             image = shown or corrected or (scene.color if scene is not None else chain.scene)
             self.remember_frame(frame, planned, image, unfogged)
-            self.encode_bloom(device, frame, chain, system.color, planned, image)
+            self.encode_bloom(device, frame, chain, system.color, planned, image, bright)
         self.encode_overlay(context, frame, system.color)
         self.end_sight(frame, (planned.stack or [planned])[0])
         if self._frames % GROUP_FRAMES == 0:
@@ -7317,12 +7324,13 @@ class WebGPUPass:
             self._frame_history.remember(frame, kept, np.asarray(plan.model_view, dtype=np.float64) @ np.asarray(projection, dtype=np.float64))
 
     def encode_bloom(self, device: Device, frame: Frame, chain: _Bloom, color: Texture,
-                     planned: _Planned, source: Optional[Texture] = None) -> None:
+                     planned: _Planned, source: Optional[Texture] = None, bright: Optional[Texture] = None) -> None:
         """The bright pass, the blur and the composite of the HDR scene into ``color``, as bloom.py does them.
 
         The scene's pixels above the threshold are blurred at half size and added back,
         scaled, before the frame's tone curve and encoding.  ``source`` is the HDR image, the chain's own scene
         target where it is None.  A frame with no glow (``planned.glow`` False) is composited alone, which tone-maps it.
+        ``bright`` is the target of the bright pass where the temporal resolve has written it, which is then not drawn.
         """
         from OpenGLContext.passes.bloom import BloomPass
 
@@ -7372,16 +7380,18 @@ class WebGPUPass:
                 encoder.draw(3)
 
         composite = self.post_pipeline(device, 'composite', 'composite_fragment', color_format_of(color))
-        read = 0
+        glow = chain.bright
         if planned.glow:
-            bright = self.post_pipeline(device, 'bright', 'bright_fragment', HDR_FORMAT)
+            if bright is not chain.bright:
+                draw(self.post_pipeline(device, 'bright', 'bright_fragment', HDR_FORMAT), chain.bright, image, image, 0)
             blur = self.post_pipeline(device, 'blur', 'blur_fragment', HDR_FORMAT)
-            draw(bright, chain.ping[0], image, image, 0)
+            first = 1 if chain.bright is chain.ping[0] else 0
             for index in range(steps):
-                draw(blur, chain.ping[1 - read], chain.ping[read], chain.ping[read], 1 + index)
-                read = 1 - read
-        draw(composite, color, image, chain.ping[read], composite_block)
-        chain.glow = chain.ping[read] if planned.glow else None
+                written = chain.ping[(first + index) % 2]
+                draw(blur, written, glow, glow, 1 + index)
+                glow = written
+        draw(composite, color, image, glow, composite_block)
+        chain.glow = glow if planned.glow else None
 
     def encode(self, device: Device, encoder: RenderPassEncoder, draws: list[_Draw],
                frame_index: int, maps: Texture, cubes: Texture, backwards: bool = False) -> None:

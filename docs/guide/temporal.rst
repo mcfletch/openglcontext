@@ -209,12 +209,12 @@ The nearest surface of the neighbourhood
 At an edge, the 3 by 3 pixels around a pixel hold a near surface and a far one, and the two move differently when the camera moves. The shader finds the pixel with the smallest
 depth in the 3 by 3 and reprojects that one, from its own centre with this frame's jitter taken out:
 
-.. literalinclude:: ../../OpenGLContext/shaders/slang/taa_resolve.slang
+.. literalinclude:: ../../OpenGLContext/shaders/slang/_taa.slang
    :language: hlsl
    :start-at: // How far the nearest surface of the neighbourhood moved
    :end-before: // The history clipped along
    :lineno-match:
-   :caption: OpenGLContext/shaders/slang/taa_resolve.slang, the reprojection
+   :caption: OpenGLContext/shaders/slang/_taa.slang, the reprojection
 
 The foreground's motion is the one a pixel on its silhouette has to follow: if the pixel took the background's motion, the edge would pull the background's history into the object. The
 depth that picks the pixel is ``scene_depth``, bound as a depth texture read texel by texel. A history position that falls outside the frame, or a point behind the previous camera
@@ -264,22 +264,22 @@ The colour box
 Karis (2014) clamps the history to the range of the current colours in the 3 by 3 neighbourhood. Salvi (2016) builds the box from the neighbourhood's mean plus and minus
 :math:`k` standard deviations, which is tighter. The engine builds that box and moves a history that lies outside it along the line to the box's centre, so the three channels move together:
 
-.. literalinclude:: ../../OpenGLContext/shaders/slang/taa_resolve.slang
+.. literalinclude:: ../../OpenGLContext/shaders/slang/_taa.slang
    :language: hlsl
    :start-at: // The colour box of the 3 x 3 neighbourhood
    :end-at: float3 sigma = sqrt
    :lineno-match:
-   :caption: OpenGLContext/shaders/slang/taa_resolve.slang, the mean and spread of the neighbourhood
+   :caption: OpenGLContext/shaders/slang/_taa.slang, the mean and spread of the neighbourhood
 
 The nine colours are moved to YCoCg (``to_ycocg``), which separates luminance from chroma, so the box has a different width along each. Their first two moments give the mean ``m1`` and the
 spread ``sigma``. The history is then pulled toward the mean where it lies outside:
 
-.. literalinclude:: ../../OpenGLContext/shaders/slang/taa_resolve.slang
+.. literalinclude:: ../../OpenGLContext/shaders/slang/_taa.slang
    :language: hlsl
    :start-at: // The history clipped along
    :end-at: return float4(expand(from_ycocg(blended)), kept + weights);
    :lineno-match:
-   :caption: OpenGLContext/shaders/slang/taa_resolve.slang, the clip and the blend
+   :caption: OpenGLContext/shaders/slang/_taa.slang, the clip and the blend
 
 ``taa.clip.x`` is the half-width :math:`k` of the box, which ``colour_box_sigmas(speed)`` gives (2 for a still camera and 0.75 for a fast one). ``outside`` is how many box half-widths the history is from the mean
 in its worst channel. At 1 or less the history is kept. Above 1 it is put on the box's surface, and ``trust`` (:math:`1/\mathrm{outside}`) lowers the weight the history has accumulated under ``taau``, so a history that was
@@ -321,12 +321,12 @@ Compressed colour
 
 The resolve blends colours after a compression by their luminance:
 
-.. literalinclude:: ../../OpenGLContext/shaders/slang/taa_resolve.slang
+.. literalinclude:: ../../OpenGLContext/shaders/slang/_taa.slang
    :language: hlsl
    :start-at: static const float3 LUMINANCE_WEIGHTS
    :end-before: float3 to_ycocg
    :lineno-match:
-   :caption: OpenGLContext/shaders/slang/taa_resolve.slang, compress and expand
+   :caption: OpenGLContext/shaders/slang/_taa.slang, compress and expand
 
 The scene is linear HDR, and a highlight can be 1000 times the colour beside it. A plain average of a grey pixel of value 1000 with one of value 1 is 500.5, which dominates the
 frames after it, and after the tone curve it is as bright as the highlight. Compressed (``c / (1 + L)``), the two are 0.999 and 0.5, their mean 0.75, and the expanded result is 3.0. A single
@@ -442,12 +442,12 @@ An output pixel has no scene pixel under it, only samples near it. A scene sampl
 :math:`d_i` and :math:`\sigma` are in scene pixels, and :math:`s` is the scale, so the kernel is 0.24 window pixels wide whatever the scale (``KERNEL_SIGMA``, ``kernel_sigma``). A narrow kernel gives a sharp edge and
 needs more frames to fill. A wide one fills sooner and blurs.
 
-.. literalinclude:: ../../OpenGLContext/shaders/slang/taa_resolve.slang
+.. literalinclude:: ../../OpenGLContext/shaders/slang/_taa.slang
    :language: hlsl
    :start-at: Gathered gather(int2 base
-   :end-before: [shader("fragment")]
+   :end-before: // The history's value at the output pixel
    :lineno-match:
-   :caption: OpenGLContext/shaders/slang/taa_resolve.slang, gather
+   :caption: OpenGLContext/shaders/slang/_taa.slang, gather
 
 The colour is the weighted mean taken with weights relative to the nearest sample's, so that a pixel with no sample near it still gets the nearest sample's colour rather than a quotient of two numbers too small
 to hold. ``total`` keeps the absolute weights, and it is what the pixel has gained this frame, :math:`W`.
@@ -780,7 +780,7 @@ Source, tests, debugging
        (``WebGPUTemporal``, ``WebGPUResolve``, ``ResolveSettings``, ``SceneTarget``), ``passes/taapass.py`` (the GL resolve and the shared functions), ``passes/dynamicresolution.py``,
        ``passes/webgpurayfilter.py`` (``RayFilter``), ``passes/webgpupass.py`` (``begin_temporal``, ``ask_for_convergence``).
    * - Shaders
-     - ``shaders/slang/taa_resolve.slang`` (entries ``resolve_vertex`` and ``resolve_fragment``); ``shaders/taa_resolve.frag`` and ``taa_resolve.vert`` for GL.
+     - ``shaders/slang/_taa.slang`` (the resolve's arithmetic), ``taa_resolve.slang`` (entries ``resolve_vertex`` and ``resolve_fragment``) and ``taa_compute.slang`` (``resolve_compute``, the Vulkan device's pass, which also writes the bloom's bright pass); ``shaders/taa_resolve.frag`` and ``taa_resolve.vert`` for GL.
    * - Tests
      - ``tests/unit/test_temporal_plan.py`` and ``test_temporal_driver.py`` (no device), ``test_webgpu_temporal_frame.py`` (a device), ``test_webgpu_dynamic_resolution.py``,
        ``test_dynamic_resolution.py``, ``test_taau_quality.py`` (the error against the reference), ``test_taa_on_demand.py`` (convergence), ``test_taa_resolve.py``, ``test_taau_frame.py``
