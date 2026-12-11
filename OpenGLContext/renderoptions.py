@@ -321,7 +321,8 @@ def _value(source: Any, name: str) -> Any:
 def was_set(source: Any, name: str, variable: str) -> bool:
     """Whether the application or the shell chose the option ``name``: its field has a value of its own, or ``variable`` is set.
 
-    A field of a definition has a value of its own once it is given one or read.
+    A field of a definition has a value of its own once it is assigned one.  Reading it also stores one, except on the settings the
+    quality ladder may change, so this tells an assignment from a read for those alone.
     """
     return _value(source, name) is not None or bool(env_text(variable))
 

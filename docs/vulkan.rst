@@ -1554,9 +1554,10 @@ A change of rung makes no pipeline: the shares are values the shaders read, and 
 view above on the 8060S, the longest of the six frames after each of 12 changes took 20.5 ms, and 1 frame in 100 between changes took
 longer than 20.9 ms.
 
-A setting the definition or the environment names is left as it is, and a rung with nothing left to change is dropped. A field of a
-definition counts as named once it is set or read. A run whose frames are read back (``OPENGLCONTEXT_AUTO_EXIT_FRAMES``, a settled capture,
-a recording) is drawn at full quality.
+A setting the application assigns or the environment names is left as it is, and a rung with nothing left to change is dropped.
+Assigning means giving it to the definition's constructor or setting the field, to any value, the default included. Reading a field, or
+opening the settings screen, leaves it with the ladder. A run whose frames are read back (``OPENGLCONTEXT_AUTO_EXIT_FRAMES``, a settled
+capture, a recording) is drawn at full quality.
 
 With ``dynamicResolution`` (:ref:`temporal-upscaling`) on as well, one controller moves both. Over the target, the ladder goes to its last
 rung first and the render scale drops after that. Under it, the render scale returns to ``renderScale`` first and the ladder climbs after.

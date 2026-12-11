@@ -2,7 +2,7 @@
 import warnings
 from typing import Any, ClassVar
 
-from vrml import node, field
+from vrml import node, field, fieldtypes
 
 from OpenGLContext import renderoptions
 from OpenGLContext.audio import settings as audiosettings
@@ -67,6 +67,27 @@ def _get_default_navigation() -> Any:
     """The classic navigation in one view, what a context that says nothing has."""
     from OpenGLContext.move.navigationdefinition import defaultNavigation
     return defaultNavigation()
+
+
+class _UnstoredDefault( field.Field ):
+    """A field whose default a read answers without storing it on the node.
+
+    The node then has a value of its own only where one was assigned, to any value, the default included.
+    :func:`~OpenGLContext.renderoptions.was_set` reports that, and the settings the quality ladder may change
+    (:data:`~OpenGLContext.passes.qualityladder.SETTINGS`) are declared this way.  A read makes the default anew, so the
+    default has to be a value nothing changes in place, such as a number or a string.
+    """
+
+    def getDefault( self, client: Any = None ) -> Any:
+        return self.coerce( super().getDefault() )
+
+
+class _UnstoredInt32( _UnstoredDefault, fieldtypes.SFInt32 ):
+    fieldType = 'SFInt32'
+
+
+class _UnstoredString( _UnstoredDefault, fieldtypes.SFString ):
+    fieldType = 'SFString'
 
 
 def _deprecated(name: str) -> None:
@@ -286,7 +307,7 @@ class ContextDefinition( node.Node ):
     #: How many pixels of the traced reflections share a frame's rays (``rayTracedReflections``): 1 traces each pixel of the half-size target
     #: every frame, 2 half of them, in a checkerboard that swaps each frame, which the filter fills in. See docs/vulkan.rst#vulkan-ray-reflections
     #: env: OPENGLCONTEXT_RAY_REFLECTION_SHARE
-    rayTracedReflectionShare = field.newField( "rayTracedReflectionShare", "SFInt32", 1,
+    rayTracedReflectionShare = field.newField( "rayTracedReflectionShare", _UnstoredInt32, 1,
                                                lambda: int(renderoptions.env_number('OPENGLCONTEXT_RAY_REFLECTION_SHARE', 1)))
     #: The lights with a ray of their own (rayTracedShadows) whose shadows the shadow pass traces from the depth alone, 4 or 8.  It traces
     #: the others from the vertex normals the depth prepass writes into an attachment of their own.  8 leaves that attachment out, and shadows
@@ -332,7 +353,7 @@ class ContextDefinition( node.Node ):
     #: them, in a checkerboard that swaps each frame, the others keeping the choice of the frame before.
     #: See docs/vulkan.rst#vulkan-light-selection
     #: env: OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE
-    sampleLightsShare = field.newField( "sampleLightsShare", "SFInt32", 1,
+    sampleLightsShare = field.newField( "sampleLightsShare", _UnstoredInt32, 1,
                                         lambda: int(renderoptions.env_number('OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE', 1)))
     #: Volumetric fog and light shafts, on a device with compute (api='vulkan'): the scene's bound Fog is a medium
     #: in a camera-aligned grid that the sun and the local lights are scattered in, with the visibility the shadow
@@ -351,7 +372,7 @@ class ContextDefinition( node.Node ):
     #: The most lights of the volumetric fog whose glow is integrated along each view ray at the pixel's own resolution, 0 to 8. The others
     #: scatter in the grid, whose cells make a softer, blockier halo and cost less. See docs/vulkan.rst#vulkan-fog-halos
     #: env: OPENGLCONTEXT_FOG_HALO_LIGHTS
-    volumetricFogHaloLights = field.newField( "volumetricFogHaloLights", "SFInt32", 1,
+    volumetricFogHaloLights = field.newField( "volumetricFogHaloLights", _UnstoredInt32, 1,
                                               lambda: int(renderoptions.env_number('OPENGLCONTEXT_FOG_HALO_LIGHTS', 8)))
     #: Draw the scene's ``Weather`` node (api='vulkan' and api='webgpu'): wet
     #: surfaces and puddles, which the traced reflections share, and falling
@@ -629,15 +650,15 @@ class ContextDefinition( node.Node ):
                                         lambda: renderoptions.option_default('dynamicResolution'))
     #: Draw at full quality while the GPU holds the frame time, and give way a step at a time while it does not: first
     #: sampleLightsShare 2, rayTracedReflectionShare 2 and volumetricFogHaloLights 4, then litShadingRate 2x1 as well, on
-    #: api='vulkan' (env: OPENGLCONTEXT_QUALITY_LADDER). A setting the definition or the shell names is left as it is, and
-    #: a run whose frames are read back is drawn at full quality. See docs/vulkan.rst#vulkan-quality-ladder.
+    #: api='vulkan' (env: OPENGLCONTEXT_QUALITY_LADDER). A setting the application assigns or the shell names is left as
+    #: it is, and a run whose frames are read back is drawn at full quality. See docs/vulkan.rst#vulkan-quality-ladder.
     qualityLadder = field.newField( "qualityLadder", "SFBool", 1,
                                     lambda: renderoptions.option_default('qualityLadder'))
     #: The pixels one run of the lit surfaces' fragment shader covers: "1x1" every pixel, "2x1" a pair side by side or
     #: "2x2" four, with depth and edges still at every pixel. It acts on the opaque surfaces of a frame that traces its
     #: shadows, on a Vulkan device with pipeline fragment shading rates (env: OPENGLCONTEXT_LIT_SHADING_RATE).
     #: See docs/vulkan.rst#vulkan-shading-rate.
-    litShadingRate = field.newField( "litShadingRate", "SFString", 1,
+    litShadingRate = field.newField( "litShadingRate", _UnstoredString, 1,
                                      lambda: renderoptions.option_default('litShadingRate'))
     #: Added to the mip bias a resolve from a lower resolution applies to material textures,
     #: log2(renderScale); negative sharpens (env: OPENGLCONTEXT_TEXTURE_LOD_BIAS).
