@@ -343,7 +343,8 @@ class VulkanDevice(Device):
         offered.robustBufferAccess = False
         names = {each.extensionName.decode()
                  for each in vk.vkEnumerateDeviceExtensionProperties(self.physical, None)}
-        vulkan13 = vk.VkPhysicalDeviceVulkan13Features(dynamicRendering=True, synchronization2=True)
+        # shaderDemoteToHelperInvocation, which every Vulkan 1.3 device has, lets a fragment shader ask whether it is a helper lane.
+        vulkan13 = vk.VkPhysicalDeviceVulkan13Features(dynamicRendering=True, synchronization2=True, shaderDemoteToHelperInvocation=True)
         vulkan12 = vk.VkPhysicalDeviceVulkan12Features(
             bufferDeviceAddress=True, shaderSampledImageArrayNonUniformIndexing=self.texture_table_size > 0,
             pNext=vulkan13)
