@@ -10,6 +10,7 @@ from typing import Optional
 
 import numpy as np
 
+from OpenGLContext.passes import webgpuscene
 from OpenGLContext.render.device import Device, Frame, Texture, TextureFormat, TextureUsage
 
 __all__ = ['WebGPUFrameHistory']
@@ -35,7 +36,7 @@ class WebGPUFrameHistory:
         """
         if self._projection is None:
             return None
-        matrix: np.ndarray = np.linalg.inv(np.asarray(model_view, dtype=np.float64)) @ self._projection
+        matrix: np.ndarray = webgpuscene.inverse_of(np.asarray(model_view, dtype=np.float64)) @ self._projection
         return matrix
 
     def remember(self, frame: Frame, shown: Texture, model_projection: np.ndarray) -> None:
