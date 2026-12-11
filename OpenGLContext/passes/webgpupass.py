@@ -1968,7 +1968,8 @@ class WebGPUPass:
         """What the rays of a frame meet, made when a frame first traces any."""
         if self._scene_rays is None:
             alpha = renderoptions.ray_alpha_mode()
-            self._scene_rays = webgpurays.FrameRays(device, white=self.white(device), alpha_tests=alpha != 'off', alpha_thinned=alpha in ('thinned', 'coarse'))
+            self._scene_rays = webgpurays.FrameRays(device, white=self.white(device), alpha_tests=alpha != 'off', alpha_thinned=alpha in ('thinned', 'coarse'),
+                                                    joined=renderoptions.env_flag_once('OPENGLCONTEXT_RAY_JOIN', True))
         return self._scene_rays
 
     def upload_rays(self, device: Device, planned: '_Planned') -> None:

@@ -13,7 +13,7 @@ from OpenGLContext.backends.vulkan.acceleration import instance_records  # noqa:
 from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.render.device import (  # noqa: E402 after the skip
-    AccelerationBinding, BindingKind, BindingLayout, BufferUsage, DeviceUnavailable, PipelineDescription, PosedRayGeometry,
+    AccelerationBinding, BindingKind, BindingLayout, BufferUsage, DeviceUnavailable, JoinedRayGeometry, PipelineDescription, PosedRayGeometry,
     RayBlock, RayColumns, RayGeometry, RayPlacement, ShaderStages, SourceProgram, TextureFormat, TextureUsage, VertexAttribute,
     VertexFormat, VertexLayout,
 )
@@ -75,10 +75,10 @@ def device(shared):
     assert not shared.messages[before:], 'the validation layer reported errors'
 
 
-def looked(device, scene):
-    """The picture of ``scene`` the rays of LOOKING see."""
+def looked(device, scene, looking=LOOKING):
+    """The picture of ``scene`` the rays of ``looking`` see."""
     pipeline = device.create_pipeline(PipelineDescription(
-        program=SourceProgram.of(LOOKING, vertex='place', fragment='paint'),
+        program=SourceProgram.of(looking, vertex='place', fragment='paint'),
         vertex_layouts=(VertexLayout(12, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0),)),),
         bind_groups=((BindingLayout(0, BindingKind.ACCELERATION_STRUCTURE, ShaderStages.FRAGMENT),),),
         color_formats=(TextureFormat.RGBA8_UNORM,)))
@@ -352,3 +352,51 @@ def test_the_time_to_build_structures_is_counted_from_the_first_one_built(device
     scene._below = _LookupsTakeTime(clock, 0.001, scene._below)
     scene.set([RayPlacement(shape, moved(0.0, 0.0)) for shape in shapes])
     assert scene.pending == 0, 'the ten placements already built are 10 ms of work before the first structure is built, and 3 ms of building follow it'
+
+
+# As LOOKING, with the index of the geometry of the structure met in blue.
+LOOKING_AT_PARTS = LOOKING.replace('return vec4<f32>(1.0, f32(found.instance_custom_data) / 255.0, 0.0, 1.0);',
+                                   'return vec4<f32>(1.0, f32(found.instance_custom_data) / 255.0, f32(found.geometry_index) / 255.0, 1.0);')
+
+
+def square_at(x, y):
+    """The square of SQUARE moved to (x, y) in its own frame."""
+    return RayGeometry(SQUARE.positions + np.array((x, y, 0), np.float32), SQUARE.indices)
+
+
+def test_a_joined_geometry_is_one_placement_whose_hits_say_which_part_they_met(device):
+    joined = JoinedRayGeometry([square_at(-0.5, 0.5), square_at(0.5, 0.5), square_at(0.5, -0.5)])
+    scene = device.create_ray_scene()
+    scene.set([RayPlacement(joined, np.eye(4), data=7), RayPlacement(SQUARE, moved(-0.5, -0.5), data=200)])
+    assert len(np.frombuffer(scene._signature, acceleration.INSTANCE)) == 2
+    picture = looked(device, scene, LOOKING_AT_PARTS)
+    assert [tuple(picture[at]) for at in ((1, 1), (1, 6), (6, 6), (6, 1))] == [(255, 7, 0, 255), (255, 7, 1, 255), (255, 7, 2, 255), (255, 200, 0, 255)]
+
+
+def test_a_joined_geometry_is_placed_by_its_transform(device):
+    joined = JoinedRayGeometry([square_at(-0.5, 0.0), square_at(0.5, 0.0)])
+    columns = RayColumns([joined], masks=[0xff], data=[3])
+    columns.place(np.stack([moved(0.0, 0.5)]))
+    scene = device.create_ray_scene()
+    scene.set([], moving=columns)
+    picture = looked(device, scene, LOOKING_AT_PARTS)
+    assert [tuple(picture[at]) for at in ((1, 1), (1, 6), (6, 1))] == [(255, 3, 0, 255), (255, 3, 1, 255), (0, 0, 0, 255)]
+
+
+def test_the_structure_of_a_joined_geometry_is_made_ahead_of_placing_it(device):
+    joined = JoinedRayGeometry([square_at(-0.5, 0.5), square_at(0.5, 0.5)])
+    scene = device.create_ray_scene()
+    assert not scene.built(joined)
+    assert scene.prepare([joined]) == 0
+    assert scene.built(joined)
+    scene.set([RayPlacement(joined, np.eye(4))])
+    assert looked(device, scene)[1, 6, 0] == 255
+
+
+def test_structures_past_the_time_a_call_has_are_left_to_the_next(device):
+    some = [JoinedRayGeometry([square_at(-0.5, 0.5), square_at(0.5, 0.5)]) for _ in range(3)]
+    scene = device.create_ray_scene()
+    scene.build_seconds = 0.0
+    assert scene.prepare(some) == 2
+    assert [scene.built(each) for each in some] == [True, False, False]
+    assert scene.prepare(some) == 1

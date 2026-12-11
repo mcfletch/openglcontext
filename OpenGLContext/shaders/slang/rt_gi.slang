@@ -321,10 +321,10 @@ float3 radiance_along(uint2 pixel, float3 origin, float3 direction, float width_
     float3 colour;
     // The colour a hit had on the screen holds its emission, which is not light where lamps give it: those of a shape that glows
     // as much as the lamps' threshold.
-    float3 glow = records[query.CommittedInstanceID()].emissive.rgb;
+    float3 glow = records[committed_record(query)].emissive.rgb;
     bool counted = gi_view.params.w <= 0.0 || max(glow.r, max(glow.g, glow.b)) < gi_view.params.w;
     if (use_history && counted && drawn_before(position, colour)) return colour;
-    Hit hit = build_hit(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
+    Hit hit = build_hit(committed_record(query), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
                         query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), direction);
     context.emitted_share = counted ? 1.0 : 0.0;
     float3 diffuse;
@@ -414,9 +414,9 @@ float3 path_radiance(uint2 pixel, float3 origin, float3 direction, int bounces, 
         float distance = query.CommittedRayT();
         travelled += distance;
         float3 position = origin + direction * distance;
-        float3 glow = records[query.CommittedInstanceID()].emissive.rgb;
+        float3 glow = records[committed_record(query)].emissive.rgb;
         bool counted = gi_view.params.w <= 0.0 || max(glow.r, max(glow.g, glow.b)) < gi_view.params.w;
-        Hit hit = build_hit(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
+        Hit hit = build_hit(committed_record(query), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
                             query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), direction);
         HitContext context = hit_context(pixel);
         context.ambient_share = 0.0;
