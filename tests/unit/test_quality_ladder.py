@@ -1,10 +1,16 @@
 """The quality ladder that follows the GPU's frame time, on synthetic readings (no GPU)."""
 import random
+from types import SimpleNamespace
 
 import pytest
 
+from OpenGLContext import renderoptions
+from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.passes.dynamicresolution import DynamicResolution
-from OpenGLContext.passes.qualityladder import RUNGS, QualityGovernor, QualityLadder, rungs_for
+from OpenGLContext.passes.qualityladder import RUNGS, SETTINGS, QualityGovernor, QualityLadder, rungs_for
+from OpenGLContext.passes.webgpuquality import VARIABLES, QualityPacer
+from OpenGLContext.ui import settings as settings_screen
+from OpenGLContext.ui.metrics import FontMetrics
 
 TARGET = 15.0
 SHARES = {'sampleLightsShare': 2, 'rayTracedReflectionShare': 2, 'volumetricFogHaloLights': 4}
@@ -225,3 +231,87 @@ class TestWithDynamicResolution:
         governor, resolution = QualityGovernor(QualityLadder(TARGET, drop_after=1)), DynamicResolution(TARGET)
         governor.observe(30.0, 4.0, 'full', 0.5, resolution)
         assert governor.ladder.rung.name == 'full'
+
+
+@pytest.fixture
+def unpinned(monkeypatch):
+    """No variable of the shell names a setting the ladder changes."""
+    for name in VARIABLES.values():
+        monkeypatch.delenv(name, raising=False)
+    renderoptions.reset_env_cache()
+
+
+def moved(definition):
+    """The settings the ladder changes on its last rung, drawing for ``definition`` on a device that can shade coarsely."""
+    timer = SimpleNamespace(poll=lambda: None, reading=0, milliseconds=None, idle=True)
+    device = SimpleNamespace(coarse_shading=True, create_timer=lambda: timer)
+    pacer = QualityPacer()
+    pacer.begin(SimpleNamespace(contextDefinition=definition), device, None)
+    ladder = pacer.governor.ladder
+    ladder.reset(ladder.rungs[-1].name)
+    return set(pacer.settings)
+
+
+def default_of(name):
+    return getattr(ContextDefinition(), name)
+
+
+def opened_settings(definition):
+    """The settings screen of a context with ``definition``, laid out."""
+    context = SimpleNamespace(contextDefinition=definition, triggerRedraw=lambda force=0: None,
+                              overlays=SimpleNamespace(invalidate=lambda: None))
+    panel = settings_screen.settings_panel(context)
+    panel.layout((1024, 768), FontMetrics(8, 16, 2))
+    return panel
+
+
+@pytest.mark.usefixtures('unpinned')
+class TestWhichSettingsAreTheLaddersToChange:
+    def test_every_setting_of_a_definition_that_names_none(self):
+        assert moved(ContextDefinition(qualityLadder=True)) == SETTINGS
+
+    @pytest.mark.parametrize('name', sorted(SETTINGS))
+    def test_one_that_has_only_been_read(self, name):
+        definition = ContextDefinition(qualityLadder=True)
+        assert getattr(definition, name) == default_of(name)
+        assert name in moved(definition)
+
+    def test_all_of_them_with_the_settings_screen_open(self):
+        definition = ContextDefinition(qualityLadder=True)
+        opened_settings(definition)
+        assert moved(definition) == SETTINGS
+
+    def test_all_of_them_after_the_screen_applies_a_change_to_something_else(self):
+        definition = ContextDefinition(qualityLadder=True)
+        panel = opened_settings(definition)
+        panel.find('bloom').activate()
+        panel.find('apply').activate()
+        assert moved(definition) == SETTINGS
+
+    @pytest.mark.parametrize('name', sorted(SETTINGS))
+    def test_not_one_assigned_its_default(self, name):
+        definition = ContextDefinition(qualityLadder=True)
+        setattr(definition, name, default_of(name))
+        assert moved(definition) == SETTINGS - {name}
+
+    @pytest.mark.parametrize('name', sorted(SETTINGS))
+    def test_not_one_the_constructor_is_given(self, name):
+        assert moved(ContextDefinition(qualityLadder=True, **{name: default_of(name)})) == SETTINGS - {name}
+
+    @pytest.mark.parametrize('name', sorted(SETTINGS))
+    def test_not_one_the_shell_names_even_after_a_read(self, name, monkeypatch):
+        monkeypatch.setenv(VARIABLES[name], str(default_of(name)))
+        renderoptions.reset_env_cache()
+        definition = ContextDefinition(qualityLadder=True)
+        getattr(definition, name)
+        assert moved(definition) == SETTINGS - {name}
+
+    def test_one_whose_value_is_deleted_again(self):
+        definition = ContextDefinition(qualityLadder=True, sampleLightsShare=1)
+        del definition.sampleLightsShare
+        assert moved(definition) == SETTINGS
+
+    def test_a_copy_of_the_definition_names_what_the_original_does(self):
+        definition = ContextDefinition(qualityLadder=True, sampleLightsShare=1)
+        assert definition.litShadingRate == '1x1'
+        assert moved(definition.copy()) == SETTINGS - {'sampleLightsShare'}
