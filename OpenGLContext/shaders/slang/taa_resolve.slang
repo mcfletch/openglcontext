@@ -118,32 +118,27 @@ struct Gathered {
 // it, so its distance from the output pixel is measured from there. The four by four samples nearest are visited,
 // which reach two scene pixels. The mean is taken with weights relative to the nearest sample, so that a pixel with
 // no sample close to it still gets the colour of the nearest rather than a quotient of two numbers too small to hold.
+// The kernel is a Gaussian of the distance, which is the product of one along each axis: a weight is that of its
+// column times that of its row.
 Gathered gather(int2 base, float2 at, int2 last) {
-    float3 colours[16];
-    float distances[16];
-    float nearest_distance = 1e9;
-    float2 shift = jitter_pixels();
+    float2 first = float2(base - 1) + 0.5 - jitter_pixels() - at;
+    float4 across = first.x + float4(0.0, 1.0, 2.0, 3.0);
+    float4 down = first.y + float4(0.0, 1.0, 2.0, 3.0);
+    across *= across;
+    down *= down;
+    float2 nearest = float2(min(min(across.x, across.y), min(across.z, across.w)), min(min(down.x, down.y), min(down.z, down.w)));
+    float4 column = exp(-(across - nearest.x) * taa.clip.y);
+    float4 row = exp(-(down - nearest.y) * taa.clip.y);
+    float3 sum = float3(0.0);
     for (int y = 0; y < 4; y++) {
         for (int x = 0; x < 4; x++) {
-            int2 pixel = base + int2(x - 1, y - 1);
-            float2 d = float2(pixel) + 0.5 - shift - at;
-            colours[y * 4 + x] = compress(scene_colour(pixel, last));
-            distances[y * 4 + x] = dot(d, d);
-            nearest_distance = min(nearest_distance, distances[y * 4 + x]);
+            sum = sum + compress(scene_colour(base + int2(x - 1, y - 1), last)) * (column[x] * row[y]);
         }
     }
-    float3 sum = float3(0.0);
-    float relative = 0.0;
-    float total = 0.0;
-    for (int i = 0; i < 16; i++) {
-        float w = exp(-(distances[i] - nearest_distance) * taa.clip.y);
-        sum = sum + colours[i] * w;
-        relative = relative + w;
-        total = total + exp(-distances[i] * taa.clip.y);
-    }
+    float relative = dot(column, float4(1.0)) * dot(row, float4(1.0));
     Gathered gathered;
     gathered.colour = sum / relative;
-    gathered.total = total;
+    gathered.total = relative * exp(-(nearest.x + nearest.y) * taa.clip.y);
     return gathered;
 }
 
