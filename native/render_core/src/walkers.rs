@@ -120,6 +120,7 @@ pub struct Ways {
 /// moved and which changed their heading.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // a side that is not a number is not within the width
 fn walkers_step(
     py: Python<'_>,
     dt: f64,

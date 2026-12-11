@@ -13,3 +13,8 @@ crate-type = ["cdylib"]
 pyo3 = { version = "0.25", features = ["extension-module", "abi3-py310"] }
 numpy = "0.25"
 ash = { version = "0.38", default-features = false, features = ["loaded"] }
+
+[lints.clippy]
+# `as_chunks` and `is_multiple_of` need Rust 1.88, and the crate builds with older toolchains
+chunks_exact_to_as_chunks = "allow"
+manual_is_multiple_of = "allow"
