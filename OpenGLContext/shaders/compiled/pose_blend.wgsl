@@ -240,11 +240,48 @@ fn sample_channel_0( channel_1 : i32,  t_1 : f32,  is_rotation_0 : bool) -> vec4
     return a_1 + (b_2 - a_1) * vec4<f32>(found_1.fraction_0);
 }
 
+fn compose_rotations_0( a_2 : vec4<f32>,  b_3 : vec4<f32>) -> vec4<f32>
+{
+    var _S13 : f32 = a_2.w;
+    var _S14 : vec3<f32> = b_3.xyz;
+    var _S15 : f32 = b_3.w;
+    var _S16 : vec3<f32> = a_2.xyz;
+    return vec4<f32>(vec3<f32>(_S13) * _S14 + vec3<f32>(_S15) * _S16 + cross(_S16, _S14), _S13 * _S15 - dot(_S16, _S14));
+}
+
+fn difference_from_0( path_0 : i32,  value_0 : vec4<f32>,  reference_0 : vec4<f32>) -> vec4<f32>
+{
+    if(path_0 == i32(1))
+    {
+        var unit_0 : vec4<f32> = normalize_rotation_0(reference_0);
+        return compose_rotations_0(value_0, vec4<f32>((vec3<f32>(0) - (unit_0.xyz)), unit_0.w));
+    }
+    if(path_0 == i32(2))
+    {
+        return value_0 / select(reference_0, vec4<f32>(1.0f), (abs(reference_0)) < vec4<f32>(9.99999971718068537e-10f));
+    }
+    return value_0 - reference_0;
+}
+
+fn add_difference_0( path_1 : i32,  current_0 : vec4<f32>,  difference_0 : vec4<f32>,  strength_0 : f32) -> vec4<f32>
+{
+    if(path_1 == i32(1))
+    {
+        return compose_rotations_0(slerp_rotation_0(vec4<f32>(0.0f, 0.0f, 0.0f, 1.0f), difference_0, strength_0), current_0);
+    }
+    if(path_1 == i32(2))
+    {
+        var _S17 : vec4<f32> = vec4<f32>(1.0f);
+        return current_0 * (_S17 + (difference_0 - _S17) * vec4<f32>(strength_0));
+    }
+    return current_0 + difference_0 * vec4<f32>(strength_0);
+}
+
 @compute
 @workgroup_size(64, 1, 1)
 fn blend_pose(@builtin(global_invocation_id) id_0 : vec3<u32>)
 {
-    var path_0 : i32;
+    var path_2 : i32;
     var index_2 : i32 = i32(id_0.x);
     if(index_2 >= (skeleton_0.figures_0 * skeleton_0.joints_per_figure_0))
     {
@@ -253,20 +290,20 @@ fn blend_pose(@builtin(global_invocation_id) id_0 : vec3<u32>)
     var figure_0 : i32 = index_2 / skeleton_0.joints_per_figure_0;
     var slot_1 : i32 = index_2 - figure_0 * skeleton_0.joints_per_figure_0;
     var stack_0 : vec4<i32> = figure_layers_0[figure_0];
-    var _S13 : u32 = u32((stack_0.z + slot_1) * i32(3));
-    var value_0 : array<vec4<f32>, i32(3)>;
-    var path_1 : i32 = i32(0);
+    var _S18 : u32 = u32((stack_0.z + slot_1) * i32(3));
+    var value_1 : array<vec4<f32>, i32(3)>;
+    var path_3 : i32 = i32(0);
     for(;;)
     {
-        if(path_1 < i32(3))
+        if(path_3 < i32(3))
         {
         }
         else
         {
             break;
         }
-        value_0[path_1] = rest_0[_S13 + u32(path_1)];
-        path_1 = path_1 + i32(1);
+        value_1[path_3] = rest_0[_S18 + u32(path_3)];
+        path_3 = path_3 + i32(1);
     }
     var layer_at_0 : i32 = i32(0);
     for(;;)
@@ -287,130 +324,156 @@ fn blend_pose(@builtin(global_invocation_id) id_0 : vec3<u32>)
         var blended_0 : array<vec4<f32>, i32(3)>;
         var total_0 : array<f32, i32(3)>;
         var touched_0 : array<bool, i32(3)>;
-        path_1 = i32(0);
+        path_3 = i32(0);
         for(;;)
         {
-            if(path_1 < i32(3))
+            if(path_3 < i32(3))
             {
             }
             else
             {
                 break;
             }
-            blended_0[path_1] = vec4<f32>(0.0f);
-            total_0[path_1] = 0.0f;
-            touched_0[path_1] = false;
-            path_1 = path_1 + i32(1);
+            blended_0[path_3] = vec4<f32>(0.0f);
+            total_0[path_3] = 0.0f;
+            touched_0[path_3] = false;
+            path_3 = path_3 + i32(1);
         }
-        var _S14 : i32 = i32(layer_0.x);
-        var _S15 : i32 = i32(layer_0.y);
+        var _S19 : i32 = i32(layer_0.x);
+        var _S20 : f32 = layer_0.y;
+        var _S21 : i32 = abs(i32(_S20));
+        var _S22 : bool = _S20 < 0.0f;
         var k_0 : i32 = i32(0);
         for(;;)
         {
-            if(k_0 < _S15)
+            if(k_0 < _S21)
             {
             }
             else
             {
                 break;
             }
-            var played_0 : vec4<f32> = tracks_0[_S14 + k_0];
-            var _S16 : i32 = i32(played_0.x);
-            var _S17 : f32 = played_0.y;
+            var played_0 : vec4<f32> = tracks_0[_S19 + k_0];
+            var _S23 : i32 = i32(played_0.x);
+            var _S24 : f32 = played_0.y;
             var weight_0 : f32 = played_0.z;
             if(weight_0 <= 0.0f)
             {
                 k_0 = k_0 + i32(1);
                 continue;
             }
-            path_0 = i32(0);
+            path_2 = i32(0);
             for(;;)
             {
-                if(path_0 < i32(3))
+                if(path_2 < i32(3))
                 {
                 }
                 else
                 {
                     break;
                 }
-                var channel_2 : i32 = channel_of_0[(_S16 * skeleton_0.joints_per_figure_0 + slot_1) * i32(3) + path_0];
+                var channel_2 : i32 = channel_of_0[(_S23 * skeleton_0.joints_per_figure_0 + slot_1) * i32(3) + path_2];
                 if(channel_2 < i32(0))
                 {
-                    path_0 = path_0 + i32(1);
+                    path_2 = path_2 + i32(1);
                     continue;
                 }
-                var is_rotation_1 : bool = path_0 == i32(1);
-                var sampled_0 : vec4<f32> = sample_channel_0(channel_2, _S17, is_rotation_1);
-                if(!touched_0[path_0])
+                var is_rotation_1 : bool = path_2 == i32(1);
+                var sampled_0 : vec4<f32> = sample_channel_0(channel_2, _S24, is_rotation_1);
+                var sampled_1 : vec4<f32>;
+                if(_S22)
                 {
-                    blended_0[path_0] = sampled_0;
+                    sampled_1 = difference_from_0(path_2, sampled_0, sample_channel_0(channel_2, played_0.w, is_rotation_1));
                 }
                 else
                 {
-                    var fraction_2 : f32 = weight_0 / (total_0[path_0] + weight_0);
+                    sampled_1 = sampled_0;
+                }
+                if(!touched_0[path_2])
+                {
+                    blended_0[path_2] = sampled_1;
+                }
+                else
+                {
+                    var fraction_2 : f32 = weight_0 / (total_0[path_2] + weight_0);
+                    var _S25 : bool;
                     if(is_rotation_1)
                     {
-                        blended_0[path_0] = slerp_rotation_0(blended_0[path_0], sampled_0, fraction_2);
+                        _S25 = !_S22;
                     }
                     else
                     {
-                        blended_0[path_0] = blended_0[path_0] + (sampled_0 - blended_0[path_0]) * vec4<f32>(fraction_2);
+                        _S25 = false;
+                    }
+                    if(_S25)
+                    {
+                        blended_0[path_2] = slerp_rotation_0(blended_0[path_2], sampled_1, fraction_2);
+                    }
+                    else
+                    {
+                        blended_0[path_2] = blended_0[path_2] + (sampled_1 - blended_0[path_2]) * vec4<f32>(fraction_2);
                     }
                 }
-                total_0[path_0] = total_0[path_0] + weight_0;
-                touched_0[path_0] = true;
-                path_0 = path_0 + i32(1);
+                total_0[path_2] = total_0[path_2] + weight_0;
+                touched_0[path_2] = true;
+                path_2 = path_2 + i32(1);
             }
             k_0 = k_0 + i32(1);
         }
-        path_0 = i32(0);
+        path_2 = i32(0);
         for(;;)
         {
-            if(path_0 < i32(3))
+            if(path_2 < i32(3))
             {
             }
             else
             {
                 break;
             }
-            if(!touched_0[path_0])
+            if(!touched_0[path_2])
             {
-                path_0 = path_0 + i32(1);
+                path_2 = path_2 + i32(1);
                 continue;
             }
-            var strength_0 : f32 = layer_0.w * min(1.0f, total_0[path_0]);
-            if(strength_0 >= 1.0f)
+            if(_S22)
             {
-                value_0[path_0] = blended_0[path_0];
+                value_1[path_2] = add_difference_0(path_2, value_1[path_2], blended_0[path_2], layer_0.w * total_0[path_2]);
+                path_2 = path_2 + i32(1);
+                continue;
+            }
+            var strength_1 : f32 = layer_0.w * min(1.0f, total_0[path_2]);
+            if(strength_1 >= 1.0f)
+            {
+                value_1[path_2] = blended_0[path_2];
             }
             else
             {
-                if(path_0 == i32(1))
+                if(path_2 == i32(1))
                 {
-                    value_0[path_0] = slerp_rotation_0(value_0[path_0], blended_0[path_0], strength_0);
+                    value_1[path_2] = slerp_rotation_0(value_1[path_2], blended_0[path_2], strength_1);
                 }
                 else
                 {
-                    value_0[path_0] = value_0[path_0] + (blended_0[path_0] - value_0[path_0]) * vec4<f32>(strength_0);
+                    value_1[path_2] = value_1[path_2] + (blended_0[path_2] - value_1[path_2]) * vec4<f32>(strength_1);
                 }
             }
-            path_0 = path_0 + i32(1);
+            path_2 = path_2 + i32(1);
         }
         layer_at_0 = layer_at_0 + i32(1);
     }
-    var _S18 : u32 = u32(index_2 * i32(3));
-    path_1 = i32(0);
+    var _S26 : u32 = u32(index_2 * i32(3));
+    path_3 = i32(0);
     for(;;)
     {
-        if(path_1 < i32(3))
+        if(path_3 < i32(3))
         {
         }
         else
         {
             break;
         }
-        pose_0[_S18 + u32(path_1)] = value_0[path_1];
-        path_1 = path_1 + i32(1);
+        pose_0[_S26 + u32(path_3)] = value_1[path_3];
+        path_3 = path_3 + i32(1);
     }
     return;
 }

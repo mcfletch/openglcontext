@@ -936,8 +936,9 @@ On a WebGPU or Vulkan device a population holds the blend of all the crowds of o
 made when a figure joins or the clips a figure plays change, and in a frame the population writes the due figures' clip times and walk
 weights into them as columns and dispatches them once per rig layout, so no figure's mixer is read. A crowd whose tables cannot be joined
 with the others of its layout keeps tables of its own. On OpenGL each crowd has its own tables (``Crowd.play_tables`` and
-``Crowd.pose_tables``). A figure on a ride, a crowd with an additive layer, and a figure whose bounds are being refreshed are posed from
-the mixers.
+``Crowd.pose_tables``). A rider's pedals are an additive layer, so on a WebGPU or Vulkan device its time and weight are columns too, from
+the distance its vehicle has gone; on OpenGL a rider is posed from its mixer. A figure whose bounds are being refreshed is posed from its
+mixer on every API.
 
 Cost
 ^^^^
@@ -1286,11 +1287,11 @@ clips with nothing attached to its joints, the whole pose is computed there
 from the keyframes. The clips are uploaded once, and each frame sends only
 what each figure is playing: a clip, a time and a weight per track, sixteen
 bytes. 250 figures then cost about a millisecond of CPU time together. All
-three glTF interpolation modes are supported, including cubic spline. A
-figure doing more than plain clips (a masked or additive layer, morph weights,
-or an attachment whose transform is read) is blended in numpy instead, with
-the same result, more slowly. ``OPENGLCONTEXT_GPU_BLEND=0`` blends every
-figure in numpy.
+three glTF interpolation modes are supported, including cubic spline, as are
+cross-fades and masked layers. The WebGPU and Vulkan blend also applies
+additive layers; on OpenGL a figure with an additive layer is blended in numpy.
+So is a figure whose clips drive morph weights, with the same result, more
+slowly. ``OPENGLCONTEXT_GPU_BLEND=0`` blends every figure in numpy.
 
 A device blends the figures of an update in one pass whatever each is playing, since the blend reads each figure's layers and tracks from tables: the
 figures of a crowd that walk, stand and play a layer of their own are one set of tables, one compute pass and one submission, not one of each for every

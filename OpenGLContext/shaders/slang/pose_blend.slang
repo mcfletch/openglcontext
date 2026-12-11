@@ -5,8 +5,9 @@
 // Layers, in order, each masked to the joints it may move.  A figure runs on its base layer and fires on
 // an upper one masked to its arms.  Each layer is a weighted mean of its own tracks (two clips at full
 // weight give the midpoint between them), blended over the pose built so far, and where a layer's weights
-// do not reach one the shortfall is taken from underneath it.  That is the arithmetic of the processor-side
-// blend.  Additive layers and morph weights are not here: a figure using either is blended on the processor.
+// do not reach one the shortfall is taken from underneath it.  An additive layer instead adds, on top of the
+// pose built so far, how far each of its tracks is from that clip's reference frame.  That is the arithmetic
+// of the processor-side blend.  Morph weights are not here: a figure using them is blended on the processor.
 
 #include "_skeleton.slang"
 
@@ -21,12 +22,13 @@
 [[vk::binding(4, 0)]] StructuredBuffer<int4> channels;
 [[vk::binding(5, 0)]] StructuredBuffer<float> key_times;
 [[vk::binding(6, 0)]] StructuredBuffer<float4> key_values;
-// Clip, time, weight and a spare, one per clip playing on a layer.
+// Clip, time, weight and the time of the reference frame an additive layer's difference is taken from, one
+// per clip playing on a layer.
 [[vk::binding(7, 0)]] StructuredBuffer<float4> tracks;
 // First layer, how many, the first joint of the figure's rest pose in `rest` (a batch of crowds of one rig layout holds the rest
 // of each build) and a spare, one per figure.
 [[vk::binding(8, 0)]] StructuredBuffer<int4> figure_layers;
-// First track, how many, which mask (-1 for none) and the layer's weight.
+// First track, how many (negative for an additive layer), which mask (-1 for none) and the layer's weight.
 [[vk::binding(9, 0)]] StructuredBuffer<float4> layers;
 // mask_stride words per mask, a bit per joint.
 [[vk::binding(10, 0)]] StructuredBuffer<uint> mask_words;
@@ -129,6 +131,30 @@ float4 sample_channel(int channel, float t, bool is_rotation) {
     return a + (b - a) * found.fraction;
 }
 
+// a after b, both [x, y, z, w].
+float4 compose_rotations(float4 a, float4 b) {
+    return float4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz));
+}
+
+// How far a sampled value is from the reference frame's, for an additive layer.
+float4 difference_from(int path, float4 value, float4 reference) {
+    if (path == 1) {
+        float4 unit = normalize_rotation(reference);
+        return compose_rotations(value, float4(-unit.xyz, unit.w));
+    }
+    if (path == 2) {
+        float4 divisor = select(abs(reference) < 1e-9, float4(1.0), reference);
+        return value / divisor;
+    }
+    return value - reference;
+}
+
+float4 add_difference(int path, float4 current, float4 difference, float strength) {
+    if (path == 1) return compose_rotations(slerp_rotation(float4(0.0, 0.0, 0.0, 1.0), difference, strength), current);
+    if (path == 2) return current * (1.0 + (difference - 1.0) * strength);
+    return current + difference * strength;
+}
+
 bool moves_this_joint(int mask, int slot) {
     // An unmasked layer moves the whole model.
     if (mask < 0) return true;
@@ -162,7 +188,8 @@ void blend_pose(uint3 id : SV_DispatchThreadID) {
             touched[path] = false;
         }
         int first = int(layer.x);
-        int count = int(layer.y);
+        int count = abs(int(layer.y));
+        bool additive = layer.y < 0.0;
         for (int k = 0; k < count; k++) {
             float4 played = tracks[first + k];
             int clip = int(played.x);
@@ -174,11 +201,13 @@ void blend_pose(uint3 id : SV_DispatchThreadID) {
                 if (channel < 0) continue;
                 bool is_rotation = path == 1;
                 float4 sampled = sample_channel(channel, t, is_rotation);
+                if (additive) sampled = difference_from(path, sampled, sample_channel(channel, played.w, is_rotation));
                 if (!touched[path]) {
                     blended[path] = sampled;
                 } else {
                     float fraction = weight / (total[path] + weight);
-                    if (is_rotation) {
+                    // Differences are averaged component by component; poses turn along the arc.
+                    if (is_rotation && !additive) {
                         blended[path] = slerp_rotation(blended[path], sampled, fraction);
                     } else {
                         blended[path] += (sampled - blended[path]) * fraction;
@@ -190,6 +219,11 @@ void blend_pose(uint3 id : SV_DispatchThreadID) {
         }
         for (int path = 0; path < 3; path++) {
             if (!touched[path]) continue;
+            if (additive) {
+                // An additive layer's tracks add up, so their total weight is not held to one.
+                value[path] = add_difference(path, value[path], blended[path], layer.w * total[path]);
+                continue;
+            }
             float strength = layer.w * min(1.0, total[path]);
             if (strength >= 1.0) {
                 value[path] = blended[path];
