@@ -690,7 +690,10 @@ class _Found:
 #: :data:`STATIC_FREE_SECONDS`, so shapes that cost a frame milliseconds each are not made sixteen to a frame.
 STATIC_SECONDS = 0.004
 STATIC_FREE = 16
-STATIC_FREE_SECONDS = 0.016
+STATIC_FREE_SECONDS = 0.008
+#: The seconds a frame spends on the statics of new shapes, after the first it makes, where it has other work for what arrived: it takes the
+#: shapes made since the last such frame into the static store (:data:`HOLD_EVERY`), or the ray scene has meshes it has not taken in.
+STATIC_BUSY_SECONDS = 0.0
 #: The same for the frames before the pass has drawn all of the shapes it was first given, when no frame time is kept for what is already
 #: on screen: a loading phase builds in slices of at least this many seconds, and holds what it has built in each frame.  Where the rest of a
 #: frame takes longer than that, a slice is as long as the rest, up to :data:`LOADING_STRETCH` times this, so that a scene which takes long
@@ -718,8 +721,16 @@ class _LoadingPace:
         return max(LOADING_SECONDS, min(rest, LOADING_STRETCH * LOADING_SECONDS))
 
     def built(self, seconds: float) -> None:
-        """Count the seconds the walk spent building, which are not part of the rest of its frame."""
-        self._built += seconds
+        """Say how long the frame has spent building, which is not part of the rest of it."""
+        self._built = seconds
+
+
+def _budget_of_a_frame(frame: int, stored: int, rays_behind: bool) -> '_BuildBudget':
+    """The budget of frame number ``frame`` after the loading phase, with ``stored`` shapes in the static store and ``rays_behind`` saying the
+    ray scene left meshes of the last frame to be taken in."""
+    if stored and (rays_behind or not frame % HOLD_EVERY):
+        return _BuildBudget(STATIC_SECONDS, STATIC_FREE, busy=True)
+    return _BuildBudget(STATIC_SECONDS, STATIC_FREE)
 
 
 class _BuildBudget:
@@ -729,13 +740,22 @@ class _BuildBudget:
     scene whose fields are set each frame does not spend all of it on the shapes it asks about first.
     """
 
-    def __init__(self, seconds: float, free: int) -> None:
+    def __init__(self, seconds: float, free: int, busy: bool = False) -> None:
         self.seconds, self.free = seconds, free
+        #: Whether new shapes have :data:`STATIC_BUSY_SECONDS` after the first.
+        self.busy = busy
         self.built = [0, 0]
         self.spent = [0.0, 0.0]
         self.deferred = 0
         #: How many of the deferred shapes have no static at all, so are not in the frame.
         self.unbuilt = 0
+
+    def another_view(self) -> '_BuildBudget':
+        """The budget of another view of the same frame, a mirror's: what this one has spent is spent for both, and each counts the shapes
+        it leaves."""
+        other = _BuildBudget(self.seconds, self.free, self.busy)
+        other.built, other.spent = self.built, self.spent
+        return other
 
     def patience(self, remake: bool = False) -> Optional[float]:
         """The seconds the frame may wait for a shape's pictures and triangles: all it takes for the first static it makes of a kind, so that
@@ -761,7 +781,11 @@ class _BuildBudget:
         part = 1 if remake else 0
         share = 0.5 if remake else 1.0
         built, spent = self.built[part], self.spent[part]
-        if built < 1 or (built < self.free * share and spent < STATIC_FREE_SECONDS * share) or spent < self.seconds * share:
+        if self.busy and not remake:
+            within = spent < STATIC_BUSY_SECONDS
+        else:
+            within = (built < self.free * share and spent < STATIC_FREE_SECONDS * share) or spent < self.seconds * share
+        if built < 1 or within:
             return True
         self.deferred += 1
         if not remake:
@@ -1698,6 +1722,10 @@ class WebGPUPass:
         #: and the threads that read ahead of it while it has.
         self._loading = True
         self._loading_pace = _LoadingPace()
+        #: The number of the last frame that made statics and what it may spend on them (:meth:`build_budget`).
+        self._frame_budget: Optional[tuple[int, _BuildBudget]] = None
+        #: The number of the last frame whose ray scene left meshes for a later one.
+        self._rays_behind: Optional[int] = None
         self._ahead: Optional[webgpuprepare.Ahead] = None
         #: The nodes bound to the context, and the walk they were found by.
         self._bound: weakref.WeakSet[Any] = weakref.WeakSet()
@@ -1973,6 +2001,7 @@ class WebGPUPass:
         rays.loading(self._loading)
         rays.update(itertools.chain(single, batched), seen, fixed, self.moved_rays(main, materials, seen is not None, figures, posed), refit)
         if rays.scene.pending or rays.waiting:
+            self._rays_behind = self._frames
             self.request_redraw()
         if self._traced:
             if self._rays is None:
@@ -4299,8 +4328,7 @@ class WebGPUPass:
         # Each shape of the frame is asked of the store: whether it holds an entry made for this place and for the static the shape has now.
         stored, find, static_of = self._stored, self._store.find, self.context.cache.getData
         loading = self._loading
-        budget = _BuildBudget(self._loading_pace.seconds(time.perf_counter()) if loading else STATIC_SECONDS,
-                              LOADING_FREE if loading else STATIC_FREE)
+        budget = self.build_budget(loading)
         if loading:
             # Up to half of the slice goes to telling the workers what the shapes read, until all of them have been asked.
             began = time.perf_counter()
@@ -4510,6 +4538,17 @@ class WebGPUPass:
                 each.caster = each.may_cast and each.kind in ('mesh', 'line', 'point') and static.casts
                 draws.append(each)
         return draws
+
+    def build_budget(self, loading: bool) -> '_BuildBudget':
+        """What a view of this frame may spend making statics, which its views share."""
+        if self._frame_budget is not None and self._frame_budget[0] == self._frames:
+            return self._frame_budget[1].another_view()
+        if loading:
+            budget = _BuildBudget(self._loading_pace.seconds(time.perf_counter()), LOADING_FREE)
+        else:
+            budget = _budget_of_a_frame(self._frames, len(self._store), self._rays_behind == self._frames - 1)
+        self._frame_budget = (self._frames, budget)
+        return budget
 
     def read_ahead(self, shapes: list, seconds: float) -> None:
         """Have the pictures and triangles of a loading view's ``shapes`` made on worker threads

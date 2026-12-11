@@ -1327,12 +1327,15 @@ Building a scene over frames
 ----------------------------
 
 A shape's draw is made from its mesh, material and maps the first time a frame asks for it.  A frame
-makes that for the first shape that has none, for up to 16 more while it has spent under 16 ms, and for as many more as fit in 4 ms
+makes that for the first shape that has none, for up to 16 more while it has spent under 8 ms, and for as many more as fit in 4 ms
 (``STATIC_FREE``, ``STATIC_FREE_SECONDS`` and ``STATIC_SECONDS`` in ``passes/webgpupass.py``), and leaves the others for the
 frames that follow, so a world that arrives does not stop the frame it arrives in: shapes that take 25 ms each to make,
 a mesh and several maps of a megapixel or more, are one to a frame, where sixteen of them would be a frame of 400 ms.  Shapes the pass
 holds as columns (:ref:`vulkan-static-store`) join the columns on every eighth frame once it holds
-any, which also leaves a few frames between a tile's shapes being made and being drawn.  The
+any, which also leaves a few frames between a tile's shapes being made and being drawn.  The views of a frame, its mirrors' among them,
+share the allowance.  A frame that takes shapes into the columns, and one after a frame whose ray scene left meshes to take in, makes
+one new shape (``STATIC_BUSY_SECONDS`` is what it has after that one, 0), so that a frame does not do both kinds of work for a tile.
+A shape whose field was set is made again at the same pace in every frame.  The
 number of meshes, materials and textures a scene may have is not limited by this: every shape is
 drawn once its draw is made, and a scene of several hundred shapes is whole after a few dozen
 frames.

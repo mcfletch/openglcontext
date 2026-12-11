@@ -244,7 +244,7 @@ def test_a_frame_in_which_nothing_changed_asks_the_store_nothing():
         assert len(webgpu_pass(context)._stored) == 9
 
 
-def test_a_shape_moved_is_placed_from_its_transform_and_one_changed_is_asked_for_again():
+def test_a_shape_moved_is_placed_from_its_transform_and_one_changed_is_asked_for_again(built_at_once):
     children = field()
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
         drawn(context, 3)
