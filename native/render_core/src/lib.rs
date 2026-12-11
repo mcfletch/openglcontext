@@ -8,6 +8,7 @@
 mod lights;
 mod record;
 mod shadow;
+mod walkers;
 
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyIndexError, PyValueError};
@@ -269,5 +270,6 @@ fn opengl_render_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(record::loaded_devices, m)?)?;
     lights::register(m)?;
     shadow::register(m)?;
+    walkers::register(m)?;
     Ok(())
 }
