@@ -1399,7 +1399,10 @@ that cover each tile of a view with many lights (``native/render_core/src/lights
 arithmetic of ``bin_rows`` in ``passes/webgpulights.py``: 395 lights over 8160 tiles take
 0.3 ms where NumPy takes 6.4).  It also places the lights of glowing shapes (``emitters_of`` in
 ``passes/webgpuemitters.py``), which a frame with a moving glowing shape does again, and sizes the
-grid a reflection's hit finds its lights in (``shape_of`` in ``passes/webgpulightgrid.py``).
+grid a reflection's hit finds its lights in (``shape_of`` in ``passes/webgpulightgrid.py``).  Every
+graphics API's pass chooses the levels of its level-of-detail nodes in it too
+(``native/render_core/src/lod.rs``, ``passes/levelchoice.py``): 400 nodes take 10 microseconds where
+NumPy takes 130.
 
 The draws that are not runs of the store, a skinned figure's, a shape that blends, a car's shapes, and those of the shadow maps, are recorded
 together too (``RenderPassEncoder.draw_mesh_rows``, ``record_mesh_rows`` in ``native/render_core/src/record.rs``): what a

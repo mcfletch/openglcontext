@@ -6,6 +6,7 @@
 //! `OpenGLContext/passes/webgpustore.py`, which tests compare it with.
 
 mod lights;
+mod lod;
 mod record;
 mod shadow;
 mod walkers;
@@ -271,6 +272,7 @@ fn opengl_render_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(record::forget_device, m)?)?;
     m.add_function(wrap_pyfunction!(record::loaded_devices, m)?)?;
     lights::register(m)?;
+    lod::register(m)?;
     shadow::register(m)?;
     walkers::register(m)?;
     Ok(())
