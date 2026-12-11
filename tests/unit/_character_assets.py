@@ -66,11 +66,12 @@ def _pack(arrays):
     return blob, spans
 
 
-def character_glb():
+def character_glb(bone=0.1):
     """The skeleton, a two-vertex mesh skinned to it, and two clips.
 
     ``raise`` swings the right arm; ``kick`` swings the right leg. One clip per
     half of the body, so a masked layer has something to prove itself on.
+    ``bone`` is each joint's length: another length is another build of the one rig.
     """
     labels = [name for name, _ in SKELETON]
     joints_of = {'RightArm': labels.index('RightArm'),
@@ -87,7 +88,7 @@ def character_glb():
     g = GLTF2()
     g.scene = 0
     g.scenes = [Scene(nodes=[0, 19])]
-    g.nodes = [Node(name=label, children=list(kids), translation=[0.0, 0.1, 0.0])
+    g.nodes = [Node(name=label, children=list(kids), translation=[0.0, bone, 0.0])
                for label, (_, kids) in zip(labels, SKELETON, strict=True)]
     g.nodes.append(Node(name='Body', mesh=0, skin=0))
     g.meshes = [Mesh(primitives=[Primitive(

@@ -50,6 +50,9 @@ from OpenGLContext.scenegraph.skinning import RangedPalette, device_backend, ran
 
 log = logging.getLogger(__name__)
 
+#: The palette ranges one dispatch writes, a row each of (figure, skin, mesh slot, palette base).
+Targets = Sequence[tuple[int, int, int, int]] | np.ndarray
+
 __all__ = ['GPUSkeleton', 'SkeletonCompute', 'compute_blend_is_enabled', 'compute_is_available',
            'compute_skeleton_is_enabled', 'pack_clips', 'pack_pose', 'pack_pose_rows', 'skeleton_for', 'Unpackable']
 
@@ -222,7 +225,7 @@ class SkeletonCompute(abc.ABC):
         #: to stay on the processor.
         self.clip_index: dict[str, int] = {}
         #: The targets :meth:`_pack_targets` last packed, and what it made of them: a crowd hands the same list while its ranges stand.
-        self._packed: Optional[tuple[Sequence[tuple[int, int, int, int]], tuple[np.ndarray, np.ndarray, int], tuple[list[int], list[int]]]] = None
+        self._packed: Optional[tuple[Targets, tuple[np.ndarray, np.ndarray, int], tuple[list[int], list[int]]]] = None
 
     @abc.abstractmethod
     def _upload(self, name: str, data: np.ndarray) -> None:
@@ -247,7 +250,7 @@ class SkeletonCompute(abc.ABC):
 
     @abc.abstractmethod
     def run(self, pose: Optional[tuple[np.ndarray, np.ndarray, np.ndarray]],
-            targets: Sequence[tuple[int, int, int, int]],
+            targets: Targets,
             palette_buffer: Any, count: int = 0) -> bool:
         """Compose ``pose`` (or the pose :meth:`blend` left) into every named skin's palette. False if it could not.
 
@@ -260,6 +263,17 @@ class SkeletonCompute(abc.ABC):
     @abc.abstractmethod
     def release(self) -> None:
         """Let go of the programs and buffers; the owning context is current."""
+
+    def join_key(self) -> Any:
+        """What skeletons whose figures one :class:`Player` can pose have in common: this skeleton alone, where an implementation joins none."""
+        return self
+
+    def player(self, parts: Sequence[tuple['SkeletonCompute', Any, np.ndarray]]) -> Optional['Player']:
+        """A :class:`Player` of ``parts``, each ``(skeleton, play tables, targets)`` with the skeletons of one :meth:`join_key`, this one's;
+        None where they cannot be posed together."""
+        if len(parts) != 1:
+            return None
+        return Player(*parts[0])
 
     def describe_skins(self, plans: Sequence[tuple[np.ndarray, np.ndarray]]) -> None:
         """Say which rig slots each skin's joints sit in, and their inverse binds.
@@ -316,7 +330,7 @@ class SkeletonCompute(abc.ABC):
         """How many 32-bit words a mask over this rig's joints takes."""
         return (self.joints_per_figure + 31) // 32
 
-    def _pack_targets(self, targets: Sequence[tuple[int, int, int, int]]
+    def _pack_targets(self, targets: Targets
                       ) -> tuple[np.ndarray, np.ndarray, int]:
         """The targets as rows of ``(figure, first joint, joint count, palette base)``, each mesh's rig slot, and the widest skin's joint count.
 
@@ -342,6 +356,44 @@ class SkeletonCompute(abc.ABC):
         made = (table, mesh_slots, widest)
         self._packed = (targets, made, (list(self.skin_offsets), list(self.skin_counts)))
         return made
+
+
+def runs(first: np.ndarray, count: np.ndarray) -> np.ndarray:
+    """The indices of the runs of ``count`` rows beginning at ``first``, end to end."""
+    return np.repeat(first - (np.cumsum(count) - count), count) + np.arange(int(count.sum()))
+
+
+class Player:
+    """The figures of one skeleton's play tables, any of which :meth:`pose` poses.
+
+    ``tables`` are the :class:`~OpenGLContext.character.crowd.PlayTables` of the figures and ``targets`` their ``(K, 4)`` rows of ``(figure,
+    skin, mesh slot, palette base)``, in the order of the figures.  :attr:`tracks` and :attr:`layers` are the tables' arrays, which the caller
+    writes the times and weights of a frame into.
+    """
+
+    def __init__(self, skeleton: SkeletonCompute, tables: Any, targets: np.ndarray) -> None:
+        self.skeleton = skeleton
+        self.tracks: np.ndarray = tables.tracks
+        self.layers: np.ndarray = tables.layers
+        self.spans: np.ndarray = tables.spans
+        self.masks: Optional[np.ndarray] = tables.masks
+        self.targets = targets
+        #: How many rows of the targets are each figure's, and where they begin.
+        self.count = np.bincount(targets[:, 0], minlength=len(self.spans)).astype(np.intp)
+        self.first = np.cumsum(self.count) - self.count
+
+    def pose(self, figures: np.ndarray, palette_buffer: Any) -> Optional[np.ndarray]:
+        """Blend and skin the figures ``figures`` (places in the tables) into ``palette_buffer``; the first joint of each range written, or
+        None where the device did not."""
+        counts = self.count[figures]
+        targets: np.ndarray = self.targets[runs(self.first[figures], counts)]
+        targets[:, 0] = np.repeat(np.arange(len(figures)), counts)
+        bases: np.ndarray = targets[:, 3]
+        skeleton = self.skeleton
+        if not (len(targets) and skeleton.blend(self.tracks, self.layers, self.spans[figures], self.masks)
+                and skeleton.run(None, targets, palette_buffer, count=len(figures))):
+            return None
+        return bases
 
 
 class GPUSkeleton(SkeletonCompute):
@@ -427,7 +479,7 @@ class GPUSkeleton(SkeletonCompute):
 
     # -- the frame ---------------------------------------------------------
     def run(self, pose: Optional[tuple[np.ndarray, np.ndarray, np.ndarray]],
-            targets: Sequence[tuple[int, int, int, int]],
+            targets: Targets,
             palette_buffer: Any, count: int = 0) -> bool:
         if not self.ok or not len(targets):
             return False
