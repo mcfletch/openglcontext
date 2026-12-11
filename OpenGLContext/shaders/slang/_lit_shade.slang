@@ -41,7 +41,7 @@ struct LightSlot {
 
 LightSlot light_slot(
 #if RAY_SHADOWS
-    bool selecting, BlockSelection block,
+    bool selecting, BlockSelection block, uint own, inout uint pending,
 #endif
     LightWalk walk, uint k, uint rounds) {
     LightSlot slot;
@@ -51,13 +51,13 @@ LightSlot light_slot(
     slot.diffuse_share = 1.0;
 #if RAY_SHADOWS
     if (selecting && slot.valid) {
-        if (k < 32u) {
-            slot.valid = (ray_shadows.casting.x & (1u << k)) != 0u;
-            slot.index = k;
+        if (k < own) {
+            slot.index = firstbitlow(pending);
+            pending &= pending - 1u;
         } else {
-            slot.index = block_light(block, k - 32u, slot.share);
+            slot.index = block_light(block, k - own, slot.share);
             slot.valid = slot.share > 0.0;
-            if ((k - 32u) >= uint(SELECT_TOP)) slot.diffuse_share = 0.0;
+            if ((k - own) >= uint(SELECT_TOP)) slot.diffuse_share = 0.0;
         }
         return slot;
     }
@@ -89,6 +89,7 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
         }
         if (!cut_out) trace_own_rays(input.eye, seen_normal);
     }
+    if (SHADOW_MASK != 0u) read_shadow_mask(input.eye);
 #endif
     float exposure = frame.display.x;
     uint maps = uint(surface.params.z + 0.5);
@@ -456,7 +457,12 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
         block = block_selection(input.clip.xy, -input.eye.z);
         selecting = block.found;
     }
-    uint rounds = selecting ? 32u + uint(SELECT_TOP) + uint(SELECT_PICKS) : count;
+    // A selecting pixel's rounds are the lights with a ray of their own, `pending` holding those still to come, and then its record's.
+    uint pending = selecting ? ray_shadows.casting.x : 0u;
+    uint own = countbits(pending);
+    uint rounds = selecting ? own + uint(SELECT_TOP) + uint(SELECT_PICKS) : count;
+    // A lane that is here for its quad's derivatives alone writes nothing, so it walks no light.
+    if (IsHelperLane()) rounds = 0u;
 #else
     bool selecting = false;
     uint rounds = count;
@@ -478,24 +484,14 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
         }
     }
 #endif
-    uint first_round = 0u;
+    for (uint k = 0u; k < rounds; k++) {
 #if RAY_SHADOWS
-    if (LIT_DIAG == 1u) rounds = 0u;
-    if (LIT_DIAG == 2u && selecting) rounds = 32u;
-    if (LIT_DIAG == 3u && selecting) first_round = 32u;
-    if (LIT_DIAG == 7u && IsHelperLane()) rounds = 0u;
-#endif
-    for (uint k = first_round; k < rounds; k++) {
-#if RAY_SHADOWS
-        LightSlot slot = light_slot(selecting, block, walk, k, rounds);
+        LightSlot slot = light_slot(selecting, block, own, pending, walk, k, rounds);
 #else
         LightSlot slot = light_slot(walk, k, rounds);
 #endif
         if (!slot.valid) continue;
         uint i = slot.index;
-#if RAY_SHADOWS
-        if (LIT_DIAG == 6u) { diffuse_sum += float3(float(i) * 1e-7); continue; }
-#endif
         float share = slot.share;
         float diffuse_share = slot.diffuse_share;
         Light light = view_light(i);
@@ -505,15 +501,8 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
         float attenuation = light_attenuation(light, input.eye, l);
         float n_dot_l = max(dot(n, l), 0.0);
         if (attenuation <= 0.0) continue;
-#if RAY_SHADOWS
-        if (LIT_DIAG == 5u) { diffuse_sum += light.color.rgb * light.kind.y * attenuation * n_dot_l * share * 0.05; continue; }
-#endif
         float shadow = 1.0;
-#if RAY_SHADOWS
-        if (LIT_DIAG != 4u && shadows_wanted() && (n_dot_l > 0.0 || translucency > 0.0)) {
-#else
         if (shadows_wanted() && (n_dot_l > 0.0 || translucency > 0.0)) {
-#endif
 #if RAY_SHADOWS
             // The light that reaches the far side of a surface that lets light through is shadowed from that side.
             bool far_side = translucency > 0.0 && dot(seen_normal, l) < 0.0;
