@@ -900,3 +900,46 @@ Shading 9 or 6 of a record's 12 lights (6 strongest and 3 picks, or 4 and 2).  R
 
 The wet road shows grain: the specular light of the lights that leave the strongest is estimated from the picks.
 
+## Choosing lights for half the blocks a frame (branch vk-gpu6)
+
+`sampleLightsShare` 2 (`OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE`, 1 by default) makes the selection records of one half of a checkerboard of 2 by 2
+blocks each frame.  A block passed over keeps the record of the frame before.  Every block is made in a frame that changes the view's size or the
+number of its lights (`webgpulightselect.Alternation`).
+
+Radeon 8060S, hero path, two rounds, ms:
+
+| share | `light_select` | lit pass | every pass |
+|---|---|---|---|
+| 1 | 1.06 | 4.81 | 17.60 |
+| 2 | 0.58 | 4.63 | 16.73 |
+
+Settled stills of the hero view, 1920 by 1080:
+
+| | mean levels apart | pixels over 8 levels |
+|---|---|---|
+| share 1 twice | 0.023 | 0.07% |
+| share 2 against share 1 | 0.77 | 2.9% |
+| share 1 against every light shaded | 1.00 | 3.9% |
+| share 2 against every light shaded | 1.03 | 4.0% |
+
+Share 2 is as near the picture with every light shaded as share 1 is.  The two differ from each other in which lights the picks landed on, most
+on the wet road and at thin edges.  Six frames of a moving camera differ by 0.90 to 1.04 mean levels between the shares, and by 0.01 between two
+runs of share 1.
+
+A record a frame old can be another surface's, and then the block's weight in `block_selection` is near zero.  Where all four neighbours weighed
+that little, the pixel walked its tile's whole list and the lit pass took 5.39 ms.  With a share of 2 the lit pipelines are made with
+`SHARED_SELECTION`, which adds 0.05 to each neighbour's bilinear weight; the lit pass takes 4.63.
+
+## Deeper changes for the 14 ms target
+
+The RTX 3060 Ti's hero takes 18.5 ms of GPU time: lit 6.9, `light_select` 2.2, resolve 1.6, reflections 1.37, fog 0.98.
+
+| change | saving on the 3060 Ti, ms | the picture | state |
+|---|---|---|---|
+| `sampleLightsShare` 2 | about 1 (estimate; 0.87 on the Radeon) | as near the exact one as before; light choice a frame late | option |
+| `rayTracedReflectionShare` 2 | 0.57 (measured) | 0.19 mean levels | option |
+| `volumetricFogHaloLights` 4 | about 0.35 (estimate; 0.29 on the Radeon) | 0.17 mean levels, blockier halos | option |
+| cull a work group's lights before `light_select` scans them | 0.3 to 0.6 (estimate) | the same | prototype, not measured |
+| shade the lit pass at 2 by 1 (variable rate shading) | 2 to 2.5 (estimate) | softer texture detail | not started |
+| render scale under 0.5 | about 2.5 at 0.45 (estimate) | softer; changes what the target is measured at | not started |
+| shade 9 of the 12 selected lights | about 0.2 (estimate; 0.2 on the Radeon) | grain on the wet road, 0.84 mean levels | left out |

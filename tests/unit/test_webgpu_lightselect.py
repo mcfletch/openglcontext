@@ -193,6 +193,70 @@ def test_the_environment_names_the_length_of_a_list_that_is_sampled_from(monkeyp
     assert np.array_equal(frames(crowd(), 1)[0], exact)
 
 
+class TestWhichBlocksAFrameChoosesFor:
+    def test_a_view_s_first_frame_chooses_for_every_block(self):
+        assert webgpulightselect.Alternation().next(2, ('view', 200)) == 0
+
+    def test_the_frames_after_it_choose_for_each_half_in_turn(self):
+        """Whatever the pass's frame number does between them: a frame that draws mirror views counts more than once."""
+        alternation = webgpulightselect.Alternation()
+        assert [alternation.next(2, ('view', 200)) for _ in range(5)] == [0, 1, 2, 1, 2]
+
+    def test_records_of_another_view_or_other_lights_are_all_chosen_again(self):
+        alternation = webgpulightselect.Alternation()
+        alternation.next(2, ('view', 200))
+        assert alternation.next(2, ('view', 201)) == 0
+        assert alternation.next(2, ('view', 201)) != 0
+
+    def test_a_share_of_one_chooses_for_every_block_every_frame(self):
+        alternation = webgpulightselect.Alternation()
+        assert [alternation.next(1, ('view', 200)) for _ in range(3)] == [0, 0, 0]
+
+
+@pytest.mark.usefixtures('available')
+class TestHalfTheBlocksAFrame:
+    def test_a_still_view_draws_as_when_every_block_is_chosen_every_frame(self):
+        halved = np.mean(frames(crowd(), 16, sampleLightsFrom=24, sampleLightsShare=2), axis=0)
+        whole = np.mean(frames(crowd(), 16, sampleLightsFrom=24), axis=0)
+        assert np.abs(halved - whole).mean() < 0.5, np.abs(halved - whole).mean()
+
+    def test_half_the_blocks_keep_the_record_of_the_frame_before(self):
+        halved = frames(crowd(), 1, sampleLightsFrom=24, sampleLightsShare=2)[0]
+        whole = frames(crowd(), 1, sampleLightsFrom=24)[0]
+        assert 0.0 < np.abs(halved - whole).mean() < 3.0, np.abs(halved - whole).mean()
+
+    def test_the_first_frame_has_every_block_chosen(self):
+        """The records are all this frame's, so it differs only by the little weight the blocks about a pixel's are given."""
+        halved = frames(crowd(), 1, skip=0, sampleLightsFrom=24, sampleLightsShare=2)[0]
+        whole = frames(crowd(), 1, skip=0, sampleLightsFrom=24)[0]
+        assert np.abs(halved - whole).mean() < 0.2, np.abs(halved - whole).mean()
+
+    @pytest.mark.parametrize('share, shared', [(1, False), (2, True)])
+    def test_the_lit_surfaces_are_made_to_fall_back_on_the_blocks_about_theirs(self, share, shared):
+        """A record kept from the frame before may be of another surface, and a pixel that finds no record walks every light of its tile."""
+        made = []
+        with scene_context(crowd(), size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off', rayTracedShadows=True,
+                           bloom=False, sampleLightsFrom=24, sampleLightsShare=share) as context:
+            device = context.windowsystem.device
+            make = device.create_pipeline
+
+            def noting(description):
+                made.append(dict(description.constants))
+                return make(description)
+
+            device.create_pipeline = noting
+            for _ in range(3):
+                drawn_image(context)
+        selecting = [each for each in made if each.get('SELECTION')]
+        assert selecting and all(bool(each.get('SHARED_SELECTION')) is shared for each in selecting)
+
+    def test_the_environment_names_the_share(self, monkeypatch):
+        named = frames(crowd(), 1, sampleLightsFrom=24, sampleLightsShare=2)[0]
+        monkeypatch.setenv('OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE', '2')
+        renderoptions.reset_env_cache()
+        assert np.array_equal(frames(crowd(), 1, sampleLightsFrom=24)[0], named)
+
+
 class TestTilesMadeOnTheDevice:
     """The lists of the tiles a view's lights reach, made by ``light_bin.slang`` and by ``bin_rows``, give the picture the same lights."""
 

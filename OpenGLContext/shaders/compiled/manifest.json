@@ -1,5 +1,5 @@
 {
- "digest": "f5648ec704986583eade58e9184b059ecab0bdea3bc967ebdc5479f8a63f2805",
+ "digest": "79be0c9e8bd712c07bfd1857f1eb76c647ca2cadf7fb4a39e220168da354b75c",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -44,7 +44,13 @@
    "constants": []
   },
   "light_select": {
-   "constants": []
+   "constants": [
+    [
+     "HALF",
+     10,
+     "uint"
+    ]
+   ]
   },
   "mirrors": {
    "constants": []
@@ -101,6 +107,11 @@
      "uint"
     ],
     [
+     "SHARED_SELECTION",
+     11,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -147,6 +158,11 @@
     [
      "SHADOW_MAPS",
      7,
+     "uint"
+    ],
+    [
+     "SHARED_SELECTION",
+     11,
      "uint"
     ],
     [
@@ -199,6 +215,11 @@
      "uint"
     ],
     [
+     "SHARED_SELECTION",
+     11,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -245,6 +266,11 @@
     [
      "SHADOW_MAPS",
      7,
+     "uint"
+    ],
+    [
+     "SHARED_SELECTION",
+     11,
      "uint"
     ],
     [
@@ -297,6 +323,11 @@
      "uint"
     ],
     [
+     "SHARED_SELECTION",
+     11,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -343,6 +374,11 @@
     [
      "SHADOW_MAPS",
      7,
+     "uint"
+    ],
+    [
+     "SHARED_SELECTION",
+     11,
      "uint"
     ],
     [
@@ -395,6 +431,11 @@
      "uint"
     ],
     [
+     "SHARED_SELECTION",
+     11,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -441,6 +482,11 @@
     [
      "SHADOW_MAPS",
      7,
+     "uint"
+    ],
+    [
+     "SHARED_SELECTION",
+     11,
      "uint"
     ],
     [
@@ -493,6 +539,11 @@
      "uint"
     ],
     [
+     "SHARED_SELECTION",
+     11,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -539,6 +590,11 @@
     [
      "SHADOW_MAPS",
      7,
+     "uint"
+    ],
+    [
+     "SHARED_SELECTION",
+     11,
      "uint"
     ],
     [
@@ -591,6 +647,11 @@
      "uint"
     ],
     [
+     "SHARED_SELECTION",
+     11,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -637,6 +698,11 @@
     [
      "SHADOW_MAPS",
      7,
+     "uint"
+    ],
+    [
+     "SHARED_SELECTION",
+     11,
      "uint"
     ],
     [
@@ -689,6 +755,11 @@
      "uint"
     ],
     [
+     "SHARED_SELECTION",
+     11,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -735,6 +806,11 @@
     [
      "SHADOW_MAPS",
      7,
+     "uint"
+    ],
+    [
+     "SHARED_SELECTION",
+     11,
      "uint"
     ],
     [
@@ -787,6 +863,11 @@
      "uint"
     ],
     [
+     "SHARED_SELECTION",
+     11,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -833,6 +914,11 @@
     [
      "SHADOW_MAPS",
      7,
+     "uint"
+    ],
+    [
+     "SHARED_SELECTION",
+     11,
      "uint"
     ],
     [
