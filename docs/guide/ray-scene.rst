@@ -15,10 +15,6 @@ acceleration structure from the shapes the frame places in it. The passes that t
 
    ``hero.jpg``: the finished frame of the showcase hero. Its shadows, reflections, occlusion and bounce light are traced against one ray scene.
 
-.. contents:: In this chapter
-   :local:
-   :depth: 1
-
 .. _guide-ray-scene-problem:
 
 What a ray asks, and why a structure answers it

@@ -15,10 +15,6 @@ same resolve also builds a larger picture: the scene is drawn at 0.5 to 1.0 of t
    ``hero.jpg``: the finished frame of the showcase hero, drawn at 1920 by 1080 and resolved to the window with ``temporalAA='taau'``,
    ``renderScale=0.5``. The figures of this chapter are cut from this frame.
 
-.. contents:: In this chapter
-   :local:
-   :depth: 1
-
 .. _guide-temporal-aliasing:
 
 Aliasing and the sub-pixel jitter

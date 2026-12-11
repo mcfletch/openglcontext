@@ -15,10 +15,6 @@ system copies the colour into the swapchain.
 
    ``hero.jpg``: the finished frame of the showcase hero, the view every figure of this chapter is read from.
 
-.. contents:: In this chapter
-   :local:
-   :depth: 1
-
 .. _guide-post-hdr:
 
 The HDR frame

@@ -15,10 +15,6 @@ and the validation layer check it, and the audit's dump says what was happening 
 
    ``hero.jpg``: the finished frame of the showcase hero, the view whose passes, targets and costs this chapter reads.
 
-.. contents:: In this chapter
-   :local:
-   :depth: 1
-
 .. _guide-performance-measure:
 
 Measuring a frame

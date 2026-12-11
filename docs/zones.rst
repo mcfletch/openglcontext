@@ -10,10 +10,6 @@ volume. This page shows how to use zones, from code and from a glTF file.
 :doc:`zones-internals` describes how the renderer implements them, and
 :doc:`extensions/OGLC_zone` is the specification of the glTF extension.
 
-.. contents:: On this page
-   :local:
-   :depth: 1
-
 What a zone does
 ----------------
 

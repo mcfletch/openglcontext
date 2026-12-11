@@ -9,10 +9,6 @@ Indirect diffuse light is the light a surface receives after it has bounced off 
 the flat ambient light of the environment, a screen-space gather from the frame before, or rays traced into the ray scene that read an irradiance cache.
 The :ref:`glossary <guide-glossary>` defines ray scene and irradiance cache.
 
-.. contents::
-   :local:
-   :depth: 2
-
 .. _guide-gi-problem:
 
 The problem: light that arrives after a bounce

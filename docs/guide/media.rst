@@ -14,10 +14,6 @@ weather, traced water and the transparency passes. Each estimates a part of one 
 
    ``hero.jpg``: the finished frame of the showcase hero, the view the figures of this chapter are read from.
 
-.. contents:: In this chapter
-   :local:
-   :depth: 1
-
 .. _guide-media-equation:
 
 Light in a participating medium
