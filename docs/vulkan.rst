@@ -1887,7 +1887,11 @@ readback, GPU timers and surfaces. ``submit`` does not wait: up to two frames
 run while the next is recorded. ``submit(frame, counted=False)`` leaves a submission out of that
 count, for compute poses and uploads that are not a picture: it takes no place among the frames in
 flight, and the host does not wait for the previous picture because of it. The scene's frame is the counted
-submission. The submissions of the skin palette (the poses of a frame, and the copy that fills a buffer
+submission. ``submit_with_next(frame)`` takes such a frame without submitting it: the device runs it inside the next submission,
+after the uploads recorded before it and ahead of those recorded after, so a frame of compute poses and the scene's frame go to the
+queue in one ``vkQueueSubmit``. It counts nothing among the frames in flight. The device submits at once where more than
+``MOST_WAITING`` (8) frames wait, and a wait for the device (``wait_idle``, a read-back) submits them. A device without the
+call (every other one) submits the frame with ``counted=False``. The submissions of the skin palette (the poses of a frame, and the copy that fills a buffer
 grown to hold more joints), those of a crowd's skeleton compute passes and a window's present copy are
 not counted: the picture is the scene's submission, a pose is paced by the frame that draws it, and a window has the same
 two pictures in flight as an offscreen context. Uploads made by the device itself are not frames either. A frame that is dropped without being submitted (the recording of a

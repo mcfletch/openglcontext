@@ -50,6 +50,8 @@ class _Device:
     def submit(self, frame, counted=True):
         self.submitted += 1
 
+    submit_with_next = submit
+
 
 def skeleton():
     made = webgpuskeleton.WebGPUSkeleton.__new__(webgpuskeleton.WebGPUSkeleton)

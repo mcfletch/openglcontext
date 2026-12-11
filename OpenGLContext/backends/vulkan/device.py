@@ -222,6 +222,10 @@ class VulkanDevice(Device):
         self.timestamp_period = float(limits.timestampPeriod)
         self.command_pool = vk.vkCreateCommandPool(self.handle, vk.VkCommandPoolCreateInfo(
             queueFamilyIndex=self.family, flags=vk.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT))
+        # What every command buffer is allocated and begun with, made once.
+        self._allocation = vk.VkCommandBufferAllocateInfo(
+            commandPool=self.command_pool, level=vk.VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount=1)
+        self._beginning = vk.VkCommandBufferBeginInfo(flags=vk.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)
         self.timeline = Timeline(self)
         mode = auditing.audit_mode(audit)
         if mode:
@@ -543,10 +547,8 @@ class VulkanDevice(Device):
 
     def begin_commands(self) -> Any:
         """A command buffer being recorded."""
-        [commands] = vk.vkAllocateCommandBuffers(self.handle, vk.VkCommandBufferAllocateInfo(
-            commandPool=self.command_pool, level=vk.VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount=1))
-        vk.vkBeginCommandBuffer(commands, vk.VkCommandBufferBeginInfo(
-            flags=vk.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT))
+        [commands] = vk.vkAllocateCommandBuffers(self.handle, self._allocation)
+        vk.vkBeginCommandBuffer(commands, self._beginning)
         if self.audit is not None:
             self.audit.begin(commands)
         return commands
@@ -1058,6 +1060,30 @@ class VulkanDevice(Device):
         return _VulkanOcclusion(self, count)
 
     def submit(self, frame: Frame, *, counted: bool = True) -> None:
+        commands, kept = self._taken(frame)
+        assert isinstance(frame, _VulkanFrame)
+        number = self.timeline.next_number
+        try:
+            if self.audit is not None:
+                self.audit.label = frame.site
+            self.timeline.submit([commands], kept, frame=counted)
+        except BaseException:
+            for timer in frame.timers:
+                timer.cancel()
+            raise
+        self._numbered(frame, number)
+        if counted:
+            self.timeline.wait_for_frames(self.frames_in_flight)
+
+    def submit_with_next(self, frame: Frame) -> None:
+        commands, kept = self._taken(frame)
+        assert isinstance(frame, _VulkanFrame)
+        # Before the timeline takes it, which may submit at once.
+        self._numbered(frame, self.timeline.next_number)
+        self.timeline.follow(commands, kept)
+
+    def _taken(self, frame: Frame) -> tuple[Any, list[object]]:
+        """``(commands, resources)`` of ``frame``, which records nothing more; its resources are marked as used by the next submission."""
         self.alive()
         assert isinstance(frame, _VulkanFrame)
         commands, frame.commands = frame.commands, None
@@ -1067,22 +1093,21 @@ class VulkanDevice(Device):
         kept, frame.kept = list(frame.kept), {}
         frame.planned = set()
         number = self.timeline.next_number
+        # _mark_used, written out: a frame names hundreds of resources, nearly all buffers.
         for each in kept:
-            _mark_used(each, number)
-        try:
-            if self.audit is not None:
-                self.audit.label = frame.site
-            self.timeline.submit([commands], kept, frame=counted)
-        except BaseException:
-            for timer in frame.timers:
-                timer.cancel()
-            raise
+            if type(each) is VulkanBuffer:
+                each.used = number
+            else:
+                _mark_used(each, number)
+        return commands, kept
+
+    @staticmethod
+    def _numbered(frame: _VulkanFrame, number: int) -> None:
+        """Tell the read-backs and timers of ``frame`` that submission ``number`` runs it."""
         for readback in frame.readbacks:
             readback.number = number
         for timer in frame.timers:
             timer.submitted(number)
-        if counted:
-            self.timeline.wait_for_frames(self.frames_in_flight)
 
     def read_texture(self, texture: Texture, layer: int = 0, level: int = 0,
                      region: Optional[tuple[int, int, int, int]] = None) -> np.ndarray:
@@ -1141,7 +1166,7 @@ def _mark_used(resource: object, number: int) -> None:
     elif isinstance(resource, _VulkanBindGroup):
         resource.used = number
         for buffer in resource.buffers:
-            _mark_used(buffer, number)
+            buffer.used = number
 
 
 def _destroyer(destroy: Callable[..., Any], device: Any, handle: Any) -> Callable[[], None]:

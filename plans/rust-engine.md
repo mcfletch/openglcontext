@@ -1396,3 +1396,100 @@ The town's slow frames were not measured or worked on in this pass.
 At 78285b8f: the `tests/unit` files for Vulkan, WebGPU, characters, the native core, skeletons, level choice, the temporal passes and Slang,
 5022 passed, 86 skipped and 4 xfailed, and their 6 `serial` tests passed.  ruff, `oglc-check` and mypy clean on the files changed; clippy
 clean with `-D warnings`.  pydispatcher's suite passed.  Not run here: the rest of `tests/unit` and the glTF roster.
+
+## The main thread's frame, thirteenth pass, 2026-12-11
+
+Branch `vk-cpu13`, from `vk-round12` (b801a9a1), with branches of the same name in pyvrml97 (from `vk-cpu12`) and pydispatcher (from
+`vk-cpu12`).  Radeon 8060S, 4K from 1080p, three ray options.
+
+The main thread's CPU is 0.6 to 1.4 ms a frame lower; the aim of 1.5 ms is not met.  The underpass loses most (1.36 ms with the quality
+ladder on).  The quay is now set by the GPU: its CPU is 0.7 ms lower and its mean 0.3 ms.  The p99 of 33 ms is met in every walk; the garden
+stays at 30 ms.
+
+b801a9a1 against the head, runs alternated, 20 s settling and 30 s of the walk, `flock` on the GPU, one run of each side (two of the hero's
+base).  ms a frame.  CPU is the main thread's time from one frame's end to the next.  The GPU busy percentage was not recorded for the runs
+of the first two tables, which were taken before the gate on it was added; the hero with GI and the ladder off was taken under the gate.
+
+Quality ladder on (`OPENGLCONTEXT_QUALITY_LADDER=1`):
+
+| walk | frame mean | p99 | main thread CPU mean | GPU median |
+|---|---|---|---|---|
+| hero | 16.82 to 16.22 | 19.3 to 18.7 | 16.82 to 16.22 | 14.08 to 14.03 |
+| hero, GI | 17.21 to 16.61 | 19.6 to 19.1 | 17.20 to 16.60 | 15.62 to 15.56 |
+| underpass | 16.91 to 15.58 | 21.6 to 18.5 | 16.90 to 15.54 | 13.94 to 14.01 |
+| quay | 16.86 to 16.54 | 19.8 to 19.1 | 16.77 to 16.08 | 15.80 to 15.96 |
+| garden | 17.27 to 16.80 | 30.0 to 29.9 | 16.06 to 15.22 | 16.80 to 16.71 |
+
+Quality ladder off (`OPENGLCONTEXT_QUALITY_LADDER=0`):
+
+| walk | frame mean | p99 | main thread CPU mean | GPU median |
+|---|---|---|---|---|
+| hero | 16.86 to 16.62 | 19.6 to 18.6 | 16.82 to 16.16 | 15.91 to 16.11 |
+| hero, GI | not measured cleanly; head 18.70 | head 19.7 | head 16.87 | head 18.20 |
+| underpass | 16.51 to 15.97 | 19.1 to 18.8 | 16.43 to 15.73 | 14.58 to 14.89 |
+| quay | 17.55 to 17.17 | 22.2 to 19.8 | 17.39 to 16.32 | 16.41 to 16.53 |
+| garden | 18.29 to 17.84 | 31.2 to 29.7 | 16.32 to 15.72 | 17.89 to 17.90 |
+
+The hero with GI and the ladder off has no base figure: one base run was disturbed by other work on the GPU (a mean of 32.6 ms), the
+second ran at a load average of 7.8 (18.94 mean, 17.56 CPU), and the gated third waited more than 40 minutes for the GPU lock and was
+stopped.  With the ladder off the GPU is the larger of the two in the hero, the hero with GI, the quay and the garden, and the frame mean
+does not follow the CPU.
+
+### What changed
+
+- `Device.submit_with_next(frame)` (`render/device.py`) hands a frame to the next submission.  The Vulkan device (`Timeline.follow`) runs it
+  inside that submission, after the uploads recorded before it and ahead of those recorded after, so the crowds' pose passes, the figures'
+  ray pose and the scene's frame leave in one `vkQueueSubmit` where they were three.  Other devices submit it at once, as before.  Up to
+  `MOST_WAITING` (8) frames wait; the next one submits them.
+- The skeleton batch, the lone skeleton dispatch and `FigureRays._dispatch` use it.
+- `VulkanDevice` keeps its command-buffer allocate and begin infos, and `Structure` its build range, instead of making them for each call.
+  `_taken` marks the buffers of a frame as used without a call each.
+- `webgpuscene.indirect_records` lays out the indirect draw records of a frame in NumPy, with the index arrays kept for the frame's draw
+  sizes; `mirrored` uses a triple product in place of `np.linalg.det`.
+- pydispatcher `send` follows each reference once (the old path dereferenced a bound method's weak reference twice) and sorts out
+  the receivers in one loop.
+- pyvrml97 `localMatrices` of a node with only a translation, a rotation and a scale of one makes the matrix and its inverse from the
+  rotation's cosine and sine (`transformmatrix.TurnedAndMoved`, the inverse made when asked for): 13.9 us to 3.5.
+
+The three branches are needed together for the figures above.
+
+### Pictures
+
+Settled stills of the underpass at three places (the clock stepped a sixtieth of a second a frame, quality ladder off): the head differs from
+the base by 0.003 to 0.007 of 255 and at most 0.002% of pixels more than 8 levels apart, where two runs of the base differ by 0.006 to
+0.013 and at most 0.001%.  The hero and the quay with the ladder on differ by what two runs of the base differ by.  The underpass with the
+ladder on differed by 1.1 of 255 in two of its stills: that run was taken with a load average above 10 from other work, and the ladder
+changed the picture's quality with the load.  Stills are taken with the ladder off.
+
+### Device loss that was the benchmark's
+
+The first head run ended in `VK_ERROR_DEVICE_LOST` from `vkGetQueryPoolResults` in `pace.py`, the benchmark's own timer hook.  The hook
+wrote the second timestamp of a frame in `submit` only, and a frame handed to `submit_with_next` never had one, so the read of its pair
+with `VK_QUERY_RESULT_WAIT_BIT` waited for a query no submission would write.  The hook now writes it in `submit_with_next` too.  With the
+hook fixed all ten walks of the first two tables ran to the end with no device loss.  Nothing in the engine waits on a frame it has not
+submitted.
+
+### Left for 16.7 ms
+
+The main thread lost 0.6 to 1.4 ms of the 1.5 aimed at.  What remains in the hero, from py-spy samples of the head (ms a frame):
+
+- `shape_draws` 2.1, of which the moved nodes' paths 0.7 (`transformMatrix` 0.3, `StaticStore.move` 0.2), the runs 0.4.
+- Recording: `render_pass` 0.4, `draw_runs` 0.4, `bind` 0.2 and the contextlib managers of the passes 0.2, all Python.
+- Idle phases 2.2: `Population.update` 1.35 (`_pose_rows` 1.0, of which the skeleton's pose 0.5), the dogs 0.3, the events 0.9
+  (`TimeSensor` to interpolator to route to transform).
+- The ray scene: `update` 0.9 (`_set` 0.3, `refit` 0.25), the figures' pose 0.4.
+- Per-frame plans that depend on the camera or the moved set and are made again: the fog plan 0.35, the motion plan 0.34, glowing
+  shapes 0.45, view lights 0.2.
+- The garden's p99 of 30 ms is the rebuild of the moving set (`rayjoin`), about 6 ms on 18 frames of a 30 s walk; not worked on in this pass.
+
+Each is below 0.5 ms and spread over many small functions; the next gain is likely to come from recording the screen-space and prepass
+commands in the native core, as the runs are.
+
+### Gates
+
+`tests/unit` files for Vulkan, WebGPU, rays, level choice, the temporal passes, characters, skeletons, the native core and Slang: 5668 passed,
+86 skipped, 4 xfailed; their 5 `serial` tests passed.  ruff, `oglc-check` and mypy clean on the files changed (mypy cannot import `OpenGL.vk`
+in the preflight environment; that is the one finding, and it is on the unchanged import).  No Rust changed, so clippy was not run.
+pydispatcher: 40 tests passed, ruff and mypy clean.  pyvrml97: 1887 passed outside `tests/test_x3d_corpus.py`, ruff and mypy clean; the
+corpus file reached 98% in 25 minutes with no failure and was stopped by the limit set for it.  Not run here: the rest of `tests/unit` and the
+glTF roster.

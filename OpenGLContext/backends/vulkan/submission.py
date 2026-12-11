@@ -4,6 +4,8 @@
 one has run.  What the host writes while the GPU may still be reading goes into
 a command buffer of *uploads*, which runs ahead of the next submission; staging
 memory for it is taken from buffers used again once their submission has run.
+A frame that the next submission reads is run in that submission, between the
+uploads made before it and those made after (:meth:`Timeline.follow`).
 A resource let go is destroyed after the next submission has run, by which time
 every frame that could have used it has too.
 """
@@ -17,10 +19,13 @@ from OpenGL import vk
 
 from OpenGLContext.render.device import BufferUsage
 
-__all__ = ['STAGING_SIZE', 'Timeline']
+__all__ = ['MOST_WAITING', 'STAGING_SIZE', 'Timeline']
 
 #: The size of a staging buffer; a larger upload has one of its size.
 STAGING_SIZE = 4 * 1024 * 1024
+
+#: The most frames that wait for the next submission to run in; one more and they are submitted at once.
+MOST_WAITING = 8
 
 _WAIT = 30 * 10 ** 9
 
@@ -49,6 +54,9 @@ class Timeline:
         self._fences: list[Any] = []
         self._uploads: Any = None
         self._upload_kept: list[object] = []
+        #: The command buffers the next submission runs ahead of the uploads being recorded, in their order, and how many are frames.
+        self._ahead: list[Any] = []
+        self._following = 0
         #: Semaphores the next submission waits for, and what to call once it has run.
         self._waits: list[tuple[Any, Callable[[], None]]] = []
         #: The staging buffers of the uploads being recorded, the last of them filled up to ``_offset``.
@@ -99,6 +107,28 @@ class Timeline:
             self.device.barrier(self._uploads)
         return self._uploads
 
+    def follow(self, commands: Any, kept: list[object]) -> None:
+        """Run ``commands`` in the next submission, after the uploads recorded so far and before anything recorded later.
+
+        ``kept`` is held until they have run.  Where :data:`MOST_WAITING` wait already, they are all submitted now.
+        """
+        self._close_uploads()
+        vk.vkEndCommandBuffer(commands)
+        self._ahead.append(commands)
+        self._upload_kept.extend(kept)
+        self._following += 1
+        if self._following > MOST_WAITING:
+            self.submit([])
+
+    def _close_uploads(self) -> None:
+        """End the command buffer of uploads being recorded, where there is one, and queue it for the next submission."""
+        if self._uploads is not None:
+            self.device.barrier(self._uploads)
+            self._written.clear()
+            vk.vkEndCommandBuffer(self._uploads)
+            self._ahead.append(self._uploads)
+            self._uploads = None
+
     def keep(self, resource: object) -> None:
         """Hold ``resource`` until the uploads being recorded have run, which use it: a write to it waits for them."""
         self._upload_kept.append(resource)
@@ -127,20 +157,16 @@ class Timeline:
 
     def submit(self, commands: Sequence[Any], kept: Optional[list[object]] = None, frame: bool = False,
                signal: Sequence[Any] = (), waited: bool = False) -> int:
-        """Submit the uploads and then ``commands``; the submission's number.
+        """Submit what waits to run (the uploads, and the frames that :meth:`follow` was given) and then ``commands``; the submission's number.
 
         ``kept`` is held until it has run, ``frame`` counts it among :attr:`frames_pending`, and the
         semaphores of ``signal`` are signalled by it.  ``waited`` says that the caller waits for it at once, so that it holds nothing.
         """
         device = self.device
-        batch = list(commands)
-        if self._uploads is not None:
-            device.barrier(self._uploads)
-            self._written.clear()
-            vk.vkEndCommandBuffer(self._uploads)
-            batch.insert(0, self._uploads)
+        self._close_uploads()
         for each in commands:
             vk.vkEndCommandBuffer(each)
+        batch = [*self._ahead, *commands]
         fence = self._fences.pop() if self._fences else vk.vkCreateFence(device.handle, vk.VkFenceCreateInfo())
         waits, self._waits = self._waits, []
         audit = device.audit
@@ -161,7 +187,8 @@ class Timeline:
         self._pending.append(_Submission(
             self.submitted, fence, batch, (kept or []) + self._upload_kept,
             device.take_retired() + [release for _semaphore, release in waits], self._staging, frame))
-        self._uploads, self._upload_kept, self._staging, self._offset = None, [], [], 0
+        self._upload_kept, self._staging, self._offset = [], [], 0
+        self._ahead, self._following = [], 0
         if audit is not None and audit.serial:
             self.wait_for(self.submitted)
         return self.submitted
@@ -196,7 +223,7 @@ class Timeline:
 
     def wait_all(self) -> None:
         """Wait until everything submitted, and every upload recorded, has run."""
-        self.wait_for(self.next_number if self._uploads is not None else self.submitted)
+        self.wait_for(self.next_number if self._uploads is not None or self._ahead else self.submitted)
 
     def _retire(self) -> None:
         device = self.device
@@ -229,4 +256,4 @@ class Timeline:
         for fence in self._fences:
             vk.vkDestroyFence(self.device.handle, fence)
         self._fences, self._staging, self._free, self._upload_kept = [], [], [], []
-        self._uploads = None
+        self._uploads, self._ahead, self._following = None, [], 0

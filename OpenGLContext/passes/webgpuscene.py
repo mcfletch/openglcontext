@@ -132,6 +132,57 @@ def webgpu_clip(projection: Any) -> np.ndarray:
     return np.asarray(projection, dtype=np.float64) @ convert
 
 
+def indirect_records(parts: Sequence[np.ndarray], firsts: Sequence[int]) -> tuple[bytes, list[int]]:
+    """The records of indirect draws, as upload bytes, and where each draw's are in them.
+
+    ``parts`` are the ``(n, 5)`` uint32 records of each draw, whose last word ``firsts`` (the draw's first instance) is added to.  A draw's
+    records are followed by the same in the reverse order, for the draws made back to front; the draw's records start at its offset and
+    the reversed ones ``len(records) * 20`` bytes on from that.
+    """
+    if not parts:
+        return b'', []
+    sizes = np.fromiter(map(len, parts), np.int64, len(parts))
+    layout = _record_layout(sizes)
+    rows = np.concatenate(parts)
+    rows[:, 4] += np.repeat(np.asarray(firsts, dtype=np.uint32), sizes)
+    packed = np.empty((2 * len(rows), 5), np.uint32)
+    packed[layout.forward] = rows
+    packed[layout.backward] = rows
+    return packed.tobytes(), list(layout.offsets)
+
+
+class _RecordLayout(NamedTuple):
+    """Where each draw's records go in the table: the rows of the records in order and in reverse, and the byte offset of each draw."""
+
+    forward: np.ndarray
+    backward: np.ndarray
+    offsets: tuple[int, ...]
+
+
+_LAYOUTS: dict[bytes, _RecordLayout] = {}
+KEPT_LAYOUTS = 8
+
+
+def _record_layout(sizes: np.ndarray) -> _RecordLayout:
+    """The :class:`_RecordLayout` of draws with ``sizes`` records, kept: a frame has the draws of the frame before."""
+    key = sizes.tobytes()
+    found = _LAYOUTS.get(key)
+    if found is None:
+        starts = np.cumsum(sizes) - sizes
+        start, size = np.repeat(starts, sizes), np.repeat(sizes, sizes)
+        row = np.arange(int(sizes.sum()))
+        found = _RecordLayout(row + start, 2 * start + 2 * size - 1 - row + start, tuple((2 * RECORD_BYTES * starts).tolist()))
+        found.forward.flags.writeable = found.backward.flags.writeable = False
+        if len(_LAYOUTS) >= KEPT_LAYOUTS:
+            del _LAYOUTS[next(iter(_LAYOUTS))]
+        _LAYOUTS[key] = found
+    return found
+
+
+#: The bytes of one indirect draw record: five words.
+RECORD_BYTES = 20
+
+
 def matrix_bytes(matrix: Any) -> bytes:
     """A row-vector matrix as the float32 bytes WGSL reads as its column-vector transpose."""
     return np.ascontiguousarray(matrix, dtype=np.float32).tobytes()
@@ -412,7 +463,11 @@ def cube_face_clip(projection: Any) -> np.ndarray:
 def mirrored(model_views: Any) -> np.ndarray:
     """Which of the ``(n, 4, 4)`` model-views mirror what they place: a negative determinant in the upper 3 by 3."""
     stack = np.asarray(model_views, dtype=np.float64).reshape(-1, 4, 4)
-    return np.asarray(np.linalg.det(stack[:, :3, :3]) < 0.0)
+    # The determinant of the three rows, as the triple product a . (b x c); a stack of them is a few array operations where numpy's det is a loop of factorisations.
+    a, b, c = stack[:, 0, :3], stack[:, 1, :3], stack[:, 2, :3]
+    determinant = (a[:, 0] * (b[:, 1] * c[:, 2] - b[:, 2] * c[:, 1]) + a[:, 1] * (b[:, 2] * c[:, 0] - b[:, 0] * c[:, 2])
+                   + a[:, 2] * (b[:, 0] * c[:, 1] - b[:, 1] * c[:, 0]))
+    return np.asarray(determinant < 0.0)
 
 
 def turned_front_face(front_face: str, mirrors: bool) -> str:
@@ -1697,7 +1752,7 @@ class SceneWalk:
         held = tuple(nodes)
         structure = self._structure
         if (structure is None or self._generation != self._watch.generation or len(held) != len(self._nodes)
-                or any(a is not b for a, b in zip(held, self._nodes, strict=True))):
+                or not all(map(operator.is_, held, self._nodes))):
             # The generation is read first: a message the walk itself provokes is a change to walk again for.
             self._generation = self._watch.generation
             self._rebuilds += 1

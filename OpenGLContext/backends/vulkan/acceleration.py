@@ -84,6 +84,8 @@ class Structure:
             BufferUsage.STORAGE, max(sizes.buildScratchSize, sizes.updateScratchSize if updatable else 0) + alignment, device_address=True, clear=False)
         #: The primitives the structure is built over, which a refit names again.
         self.count = count
+        #: The range of primitives a refit names, made once: the build records it as it is when it is recorded.
+        self.range = vk.VkAccelerationStructureBuildRangeInfoKHR(primitiveCount=count)
         info.dstAccelerationStructure = structure
         info.scratchData = vk.VkDeviceOrHostAddressKHR(deviceAddress=_aligned(self.scratch.address, alignment))
         self._info = info
@@ -190,7 +192,7 @@ def refit_levels(device: Any, refitted: Sequence[Structure], rebuilt: Sequence[S
         # A build reads no source structure, whatever the last refit named.
         info.mode = vk.VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR
         infos.append(info)
-    ranges = [vk.VkAccelerationStructureBuildRangeInfoKHR(primitiveCount=structure.count) for structure in structures]
+    ranges = [structure.range for structure in structures]
     timeline = device.timeline
     commands = timeline.uploads()
     device.barrier(commands)
