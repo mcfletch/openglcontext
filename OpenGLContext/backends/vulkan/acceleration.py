@@ -1,9 +1,10 @@
 """Acceleration structures of a :class:`~OpenGLContext.backends.vulkan.device.VulkanDevice`.
 
 :class:`VulkanRayScene` is the device's :class:`~OpenGLContext.render.device.RayScene`: a bottom
-level structure for each :class:`~OpenGLContext.render.device.RayGeometry`, built once and kept while
-the geometry is, and a top level one of the placements, built again when they change.  The ray tracing
-pipeline (:mod:`~OpenGLContext.backends.vulkan.raytracing`) builds its structures with the same calls.
+level structure for each :class:`~OpenGLContext.render.device.RayGeometry` and
+:class:`~OpenGLContext.render.device.JoinedRayGeometry`, built once and kept while the geometry is,
+and a top level one of the placements, built again when they change.  The ray tracing pipeline
+(:mod:`~OpenGLContext.backends.vulkan.raytracing`) builds its structures with the same calls.
 
 A build is recorded with the device's uploads, which run ahead of the next submission, so making a
 structure waits for nothing.
@@ -18,10 +19,12 @@ from typing import Any, Optional, cast
 import numpy as np
 from OpenGL import vk
 
-from OpenGLContext.render.device import Buffer, BufferUsage, DeviceUnavailable, PosedRayGeometry, RayBlock, RayColumns, RayGeometry, RayPlacement, RayScene
+from OpenGLContext.render.device import (
+    Buffer, BufferUsage, DeviceUnavailable, JoinedRayGeometry, PosedRayGeometry, RayBlock, RayColumns, RayGeometry, RayPlacement, RayScene,
+)
 
-__all__ = ['BUILD_INPUT', 'INSTANCE', 'Structure', 'TopLevel', 'VulkanRayScene', 'bottom_level', 'instance_records', 'posed_level', 'refit_levels', 'scratch_alignment',
-           'top_level']
+__all__ = ['BUILD_INPUT', 'INSTANCE', 'Structure', 'TopLevel', 'VulkanRayScene', 'bottom_level', 'instance_records', 'joined_level', 'posed_level', 'refit_levels',
+           'scratch_alignment', 'top_level']
 
 #: The instances a top level structure has room for when the scene first has fewer.
 MINIMUM_INSTANCES = 64
@@ -47,18 +50,25 @@ def _aligned(value: int, alignment: int) -> int:
 
 
 class Structure:
-    """An acceleration structure and the buffers it is built from and lives in, its build recorded as it is made."""
+    """An acceleration structure and the buffers it is built from and lives in, its build recorded as it is made.
 
-    def __init__(self, device: Any, kind: int, geometry: Any, count: int, inputs: Sequence[Any], build: bool = True, updatable: bool = False) -> None:
+    A bottom level of several geometries is given ``parts``, the triangles of each: ``geometry`` describes every one of them, their triangles
+    one after another in its index buffer, and ``count`` is their sum.
+    """
+
+    def __init__(self, device: Any, kind: int, geometry: Any, count: int, inputs: Sequence[Any], build: bool = True, updatable: bool = False,
+                 parts: Sequence[int] = ()) -> None:
         handle = device.handle
+        #: The triangles of each geometry of a structure of several, () of a structure of one.
+        self.parts = tuple(parts)
         alignment = device.scratch_alignment
         flags = vk.VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
         if updatable:
             flags |= vk.VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR
         info = vk.VkAccelerationStructureBuildGeometryInfoKHR(
-            type=kind, flags=flags, mode=vk.VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR, pGeometries=[geometry])
+            type=kind, flags=flags, mode=vk.VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR, pGeometries=[geometry] * max(len(self.parts), 1))
         sizes = vk.vkGetAccelerationStructureBuildSizesKHR(
-            handle, vk.VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, info, [count])
+            handle, vk.VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, info, list(self.parts) or [count])
         self.device = device
         #: What the build reads, which the structure keeps while it can be built again: its instances and the bottom levels they name.
         self.inputs: tuple[Any, ...] = tuple(inputs)
@@ -98,7 +108,12 @@ class Structure:
     def rebuild(self, count: int) -> None:
         """Record the build of the structure from its inputs, ``count`` primitives of them, with the device's uploads, which run ahead of the next submission."""
         device = self.device
-        ranges = vk.VkAccelerationStructureBuildRangeInfoKHR(primitiveCount=count)
+        ranges: Any = vk.VkAccelerationStructureBuildRangeInfoKHR(primitiveCount=count)
+        if self.parts:
+            # Each geometry reads its own stretch of the one index buffer, 12 bytes a triangle.
+            first = np.concatenate([[0], np.cumsum(self.parts[:-1])])
+            ranges = [vk.VkAccelerationStructureBuildRangeInfoKHR(primitiveCount=triangles, primitiveOffset=12 * int(at))
+                      for triangles, at in zip(self.parts, first, strict=True)]
         commands = device.timeline.uploads()
         device.barrier(commands)
         vk.vkCmdBuildAccelerationStructuresKHR(commands, 1, [self._info], [ranges])
@@ -119,6 +134,17 @@ def bottom_level(device: Any, positions: np.ndarray, indices: np.ndarray) -> tup
     made = Structure(device, vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, _triangles(vertices.address, len(positions), corners), len(indices),
                      (vertices, corners))
     return made, vertices, corners
+
+
+def joined_level(device: Any, geometry: JoinedRayGeometry) -> Structure:
+    """The structure of the parts of ``geometry``, one geometry of it each, in their order, so that a hit's geometry index is its part's."""
+    positions = np.concatenate([part.positions for part in geometry.parts])
+    first = np.cumsum([0] + [len(part.positions) for part in geometry.parts[:-1]])
+    indices = np.concatenate([part.indices + np.uint32(at) for part, at in zip(geometry.parts, first, strict=True)])
+    vertices = device.create_buffer(BufferUsage.STORAGE, data=positions, device_address=True, extra_usage=BUILD_INPUT)
+    corners = device.create_buffer(BufferUsage.STORAGE, data=indices, device_address=True, extra_usage=BUILD_INPUT)
+    return Structure(device, vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, _triangles(vertices.address, len(positions), corners), len(indices),
+                     (vertices, corners), parts=[len(part.indices) for part in geometry.parts])
 
 
 def posed_level(device: Any, geometry: PosedRayGeometry) -> Structure:
@@ -250,7 +276,7 @@ class VulkanRayScene(RayScene):
         if not device.ray_queries:
             raise DeviceUnavailable('%s traces no rays' % (device.description,))
         self.device = device
-        self._below: weakref.WeakKeyDictionary[RayGeometry, Structure] = weakref.WeakKeyDictionary()
+        self._below: weakref.WeakKeyDictionary[RayGeometry | JoinedRayGeometry, Structure] = weakref.WeakKeyDictionary()
         #: The instance records the structure was built from, which name its bottom levels by their addresses.
         self._signature = b''
         #: The top level structure, None before the scene is first set, and what it is built in; counts of the changes of what it holds.
@@ -283,7 +309,23 @@ class VulkanRayScene(RayScene):
         """Whether the time allowed for making structures, counted from the first the call made, has gone; the call makes one at least."""
         return self.build_seconds is not None and self._built > 0 and time.perf_counter() - self._building > self.build_seconds
 
-    def _bottom_level(self, geometry: RayGeometry) -> Structure:
+    def built(self, geometry: JoinedRayGeometry) -> bool:
+        return geometry in self._below
+
+    def prepare(self, geometries: Sequence[JoinedRayGeometry]) -> int:
+        self.device.alive()
+        self._built = 0
+        left = 0
+        for geometry in geometries:
+            if geometry in self._below:
+                continue
+            if self._out_of_time():
+                left += 1
+                continue
+            self._below[geometry] = self._bottom_level(geometry)
+        return left
+
+    def _bottom_level(self, geometry: RayGeometry | JoinedRayGeometry) -> Structure:
         """The bottom level structure of ``geometry``, counted against the time the call has to make them.
 
         A posed geometry's is built from the buffer that holds its positions, any other's from its own.
@@ -291,6 +333,8 @@ class VulkanRayScene(RayScene):
         if not self._built:
             self._building = time.perf_counter()
         self._built += 1
+        if isinstance(geometry, JoinedRayGeometry):
+            return joined_level(self.device, geometry)
         if isinstance(geometry, PosedRayGeometry):
             return posed_level(self.device, geometry)
         return bottom_level(self.device, geometry.positions, geometry.indices)[0]

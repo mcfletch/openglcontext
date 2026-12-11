@@ -167,6 +167,11 @@ Choosing the renderer
        sampled lights) a copy of each masked mesh that keeps the share of its triangles the picture keeps, as opaque triangles. ``coarse`` also gives the
        shadow rays the thinned copies, so that a leaf casts the shadow of a whole card. ``off`` (or ``0``) places such surfaces as opaque triangles.
        See :ref:`vulkan-foliage-rays`.
+   * - ``OPENGLCONTEXT_RAY_JOIN``
+     - ``1`` or ``0``
+     - ``1``
+     - Meshes of the ray scene that have one transform and one mask are traced as one structure, which is faster where they overlap
+       and draws the same picture. See :ref:`vulkan-joined-rays`.
    * - ``OPENGLCONTEXT_EMISSIVE_LIGHTS``
      - ``1`` or ``0``
      - ``0``

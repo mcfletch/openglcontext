@@ -564,6 +564,8 @@ OpenGLContext/
 │   │                 # quads over each line's ink
 │   ├── webgpurays.py # What a frame's rays meet: the ray scene, the hit records and the
 │   │                 # table of textures -- no API import -- docs/vulkan.rst#vulkan-ray-reflections
+│   ├── rayjoin.py    # Which placements of the ray scene are traced as the parts of one
+│   │                 # structure, no API import
 │   ├── webgpurayshadows.py  # rayTracedShadows: the block the lit surface traces with
 │   │                 # -- docs/vulkan.rst#vulkan-ray-shadows
 │   ├── webgpurayreflections.py  # rayTracedReflections: the trace of

@@ -976,3 +976,163 @@ def test_the_loading_slice_lasts_until_every_structure_has_been_made_once_and_no
         assert rays.scene.build_seconds == webgpurays.BUILD_SECONDS
         rays.update([(Mesh(), place(1)), *[(Mesh(), place(2 + number)) for number in range(tile + 1)]])
         assert rays.drained
+
+
+# -- placements joined into one structure -------------------------------------
+
+
+def records_of(rays, placement):
+    """``(first vertex, first index)`` that the record of each part of the joined ``placement`` names."""
+    return [held(rays, placement.data + number) for number in range(len(placement.geometry.parts))]
+
+
+def starts_of(rays, meshes, placement):
+    """Where the buffers hold the mesh of each part of the joined ``placement``."""
+    by_geometry = {rays.geometry(mesh): mesh for mesh in meshes}
+    return [rays._meshes.starts[by_geometry[part]] for part in placement.geometry.parts]
+
+
+def meshes_at_one_place(count=3):
+    return [Mesh(triangles=number + 1) for number in range(count)], [material(metallic=0.1 * number) for number in range(count)]
+
+
+def still(token, meshes, shown, at=0):
+    return webgpurays.Fixed(token, lambda: [(mesh, place(at)) for mesh in meshes],
+                            lambda: [(mesh, place(at), each) for mesh, each in zip(meshes, shown)])
+
+
+def test_fixed_placements_at_one_transform_are_traced_as_one_structure_a_frame_after_they_are_placed(rays):
+    meshes, shown = meshes_at_one_place()
+    rays.update([], [], still(1, meshes, shown))
+    assert len(instances(rays)) == 3
+    for _ in range(3):
+        rays.update([], [], still(1, meshes, shown))
+    assert len(instances(rays)) == 1
+    [placement] = rays._placed_block.placements
+    assert records_of(rays, placement) == starts_of(rays, meshes, placement)
+    metallic = [np.frombuffer(rays.records.read(16, (placement.data + number) * webgpurays.RECORD_BYTES + 16), np.float32)[3] for number in range(3)]
+    order = [[rays.geometry(mesh) for mesh in meshes].index(part) for part in placement.geometry.parts]
+    assert metallic == pytest.approx([0.1 * number for number in order])
+
+
+def test_a_frame_after_the_join_builds_nothing(rays):
+    meshes, shown = meshes_at_one_place()
+    for _ in range(4):
+        rays.update([], [], still(1, meshes, shown))
+    serial, version = rays.serial, rays.version
+    for _ in range(3):
+        rays.update([], [], still(1, meshes, shown))
+    assert (rays.serial, rays.version) == (serial, version)
+
+
+def test_rays_told_not_to_join_trace_each_placement(device):
+    rays = webgpurays.FrameRays(device, white=texture(device), joined=False)
+    meshes, shown = meshes_at_one_place()
+    for _ in range(4):
+        rays.update([], [], still(1, meshes, shown))
+    assert len(instances(rays)) == 3
+
+
+def test_what_a_frame_adds_of_its_own_is_placed_by_itself(rays):
+    meshes, shown = meshes_at_one_place()
+    added = Mesh(triangles=5)
+    for _ in range(4):
+        rays.update([], [(added, place(0), material())], still(1, meshes, shown))
+    assert len(instances(rays)) == 2
+
+
+def test_a_fixed_set_that_gains_a_mesh_keeps_every_mesh_traced_while_the_new_structure_is_made(rays):
+    meshes, shown = meshes_at_one_place()
+    for _ in range(4):
+        rays.update([], [], still(1, meshes, shown))
+    more, with_more = [*meshes, Mesh(triangles=7)], [*shown, material(metallic=0.9)]
+    rays.update([], [], still(2, more, with_more))
+    assert len(instances(rays)) == 4 and rays.scene.pending == 0
+    for _ in range(4):
+        rays.update([], [], still(2, more, with_more))
+    [placement] = rays._placed_block.placements
+    assert len(placement.geometry.parts) == 4 and records_of(rays, placement) == starts_of(rays, more, placement)
+
+
+def test_a_join_whose_records_have_no_room_waits_for_a_larger_buffer(rays, monkeypatch):
+    monkeypatch.setattr(webgpurays, 'RECORD_ROOM', 1)
+    monkeypatch.setattr(webgpurays, 'RECORD_SPARE', 1)
+    meshes, shown = meshes_at_one_place()
+    for _ in range(8):
+        rays.update([], [], still(1, meshes, shown))
+    [placement] = rays._placed_block.placements
+    assert records_of(rays, placement) == starts_of(rays, meshes, placement)
+    assert rays.records.size >= 6 * webgpurays.RECORD_BYTES
+
+
+def moving_pairs(meshes, shown, places, token=1):
+    """Each of ``places`` holds an entry of every mesh: ``places`` is a list of x, one for each entry."""
+    entries = [webgpurays.MovedEntry(mesh, True, None, each) for _ in range(len(places) // len(meshes)) for mesh, each in zip(meshes, shown)]
+    return webgpurays.Moved(token, lambda: entries, lambda: np.stack([place(x) for x in places]))
+
+
+def test_moving_placements_that_move_together_are_one_instance_each(rays):
+    meshes, shown = meshes_at_one_place()
+    for _ in range(4):
+        rays.update([], [], moving=moving_pairs(meshes, shown, [1, 1, 1, 5, 5, 5]))
+    found = instances(rays)
+    assert len(found) == 2
+    rays.update([], [], moving=moving_pairs(meshes, shown, [2, 2, 2, 6, 6, 6]))
+    found = instances(rays)
+    assert len(found) == 2 and sorted(found['transform'][:, 0, 3].tolist()) == [2.0, 6.0]
+    columns = rays._moved.columns
+    for data, joined in zip(columns.data, columns.geometries):
+        placement = webgpurays.RayPlacement(joined, np.eye(4), data=int(data))
+        assert records_of(rays, placement) == starts_of(rays, meshes, placement)
+
+
+def test_moving_placements_that_part_are_traced_where_each_of_them_is(rays):
+    meshes, shown = meshes_at_one_place()
+    for _ in range(4):
+        rays.update([], [], moving=moving_pairs(meshes, shown, [1, 1, 1]))
+    assert len(instances(rays)) == 1
+    rays.update([], [], moving=moving_pairs(meshes, shown, [1, 1, 3]))
+    found = instances(rays)
+    assert sorted(found['transform'][:, 0, 3].tolist()) == [1.0, 1.0, 3.0]
+    for _ in range(4):
+        rays.update([], [], moving=moving_pairs(meshes, shown, [1, 1, 3]))
+    # the two that stayed together are joined again; the one that left is not joined with them when it comes back
+    assert len(instances(rays)) == 2
+    for _ in range(4):
+        rays.update([], [], moving=moving_pairs(meshes, shown, [1, 1, 1]))
+    assert len(instances(rays)) == 2
+
+
+def test_masked_meshes_are_joined_apart_from_their_thinned_copies(device):
+    rays = webgpurays.FrameRays(device, white=texture(device), alpha_thinned=True)
+    maps = (texture(device),) + (None,) * 5
+    picture = np.full((2, 2, 4), 255, np.uint8)
+    picture[0, 0, 3] = 0
+    webgpurays.note_alpha(maps[0], picture)
+    meshes = [Mesh(), Mesh(triangles=2)]
+    shown = [masked(0.5, textures=maps), masked(0.25, textures=maps)]
+    for _ in range(4):
+        rays.update([], [], still(1, meshes, shown))
+    assert sorted((each.masked, len(each.geometry.parts)) for each in rays._placed_block.placements) == [(False, 2), (True, 2)]
+
+
+def test_the_copies_of_records_go_with_any_record_they_copy(rays):
+    meshes, shown = meshes_at_one_place()
+    for _ in range(4):
+        rays.update([], [], still(1, meshes, shown))
+    held_records = rays._held
+    [(slots, first)] = held_records._runs.items()
+    held_records.forget_mesh(meshes[0])
+    assert not held_records._runs and set(range(first, first + len(slots))) <= set(held_records._free_slots)
+
+
+def test_meshes_that_no_frame_places_any_longer_are_not_kept_for_their_joins(rays):
+    meshes, shown = meshes_at_one_place()
+    for _ in range(4):
+        rays.update([], [], still(1, meshes, shown))
+    for _ in range(2):
+        rays.update([], [], moving=moving_pairs(meshes, shown, [1, 1, 1]))
+    assert list(rays._joins._sets) == ['moving']
+    for _ in range(2):
+        rays.update([])
+    assert not rays._joins._sets
