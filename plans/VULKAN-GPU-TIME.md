@@ -798,3 +798,28 @@ on the Radeon.  A point of the hero near lights is reached by 103 of them on ave
 
 The threads of a wave step through the union of their cells' lights, so that each light is read through an address they share.  Radeon 8060S, the
 reflections' trace on the hero: 3.27 ms for every light, 3.40 with each thread walking its own cell, 2.80 with the wave's union.
+
+## The lit pass's light loop (branch vk-gpu6)
+
+A selecting pixel's loop does not walk its tile's list: it takes the lights with a ray of their own (8 on the hero) and the 12 its block's record
+names.  `light_select` is what walks the tile lists, 147 lights a tile on average on the hero.
+
+Parts of the loop switched off in turn on the RTX 3060 Ti, hero path, the lit pass's ms:
+
+| the loop | lit pass |
+|---|---|
+| as it is | 11.44 |
+| none | 1.21 |
+| without the lights with a ray of their own | 10.87 |
+| without shadow lookups | 8.57 |
+| a light's read and its attenuation, no BRDF | 7.30 |
+| rounds with no light read | 2.84 |
+| as it is, helper lanes taking no round | 8.35 |
+
+A helper lane takes no round (`IsHelperLane()` in `_lit_shade.slang`).  The device enables `shaderDemoteToHelperInvocation` for it.  The shader's
+registers on the Radeon are the same with it, and the picture is unchanged.
+
+Tried and left out, each of them a step of vector registers on the Radeon (96 to 108, 14 waves a SIMD in place of 16):
+
+- Reading the shadow mask once for all of a pixel's lights, as two texels or packed into two words.  The lit pass took 5.71 ms against 5.28.
+- A round for each light with a ray of its own, in place of 32 rounds that test a bit each.
