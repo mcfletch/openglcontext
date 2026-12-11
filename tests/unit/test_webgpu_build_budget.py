@@ -1,7 +1,7 @@
 """A frame makes the statics of the shapes it has not drawn before for as long as the budget allows, and no shape costs it more than the one it was in."""
 import pytest
 
-from OpenGLContext.passes import webgpupass
+from OpenGLContext.passes import webgpupass, webgpurays
 from OpenGLContext.passes.webgpupass import STATIC_FREE, STATIC_FREE_SECONDS, STATIC_SECONDS, _BuildBudget
 
 
@@ -39,9 +39,10 @@ def test_shapes_that_are_remade_are_held_to_half_of_the_same():
     assert made == 1
 
 
-def test_a_loading_frame_builds_to_its_own_budget_as_before():
+def test_a_loading_frame_builds_for_a_twentieth_of_a_second_so_that_ten_frames_a_second_are_drawn():
     made, _budget = made_in_a_frame(0.02, free=webgpupass.LOADING_FREE, seconds=webgpupass.LOADING_SECONDS)
-    assert made == 13
+    assert made == 3
+    assert webgpurays.LOADING_BUILD_SECONDS == webgpupass.LOADING_SECONDS
 
 
 @pytest.mark.parametrize('cost', [0.0001, 0.001, 0.005, 0.03])
@@ -91,3 +92,22 @@ def test_shapes_that_arrive_after_the_first_frames_and_take_ten_milliseconds_eac
             per_frame.append(len(built))
     assert sum(per_frame) > 5, per_frame
     assert max(per_frame) <= 3, per_frame
+
+
+def test_a_loading_frame_builds_for_as_long_as_the_rest_of_the_frame_takes():
+    """A scene whose frames take long to draw, of ten thousand shapes, builds for half of each frame."""
+    pace, least = webgpupass._LoadingPace(), webgpupass.LOADING_SECONDS
+    now = 10.0
+    assert pace.seconds(now) == least
+    for rest, expected in ((0.12, 0.12), (0.01, least), (60.0, webgpupass.LOADING_STRETCH * least), (0.2, 0.2)):
+        built = 0.03
+        pace.built(built)
+        now += built + rest
+        assert pace.seconds(now) == pytest.approx(expected)
+
+
+def test_a_loading_slice_of_nothing_stays_nothing(monkeypatch):
+    monkeypatch.setattr(webgpupass, 'LOADING_SECONDS', 0.0)
+    pace = webgpupass._LoadingPace()
+    pace.seconds(1.0)
+    assert pace.seconds(5.0) == 0.0

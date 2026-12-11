@@ -1337,8 +1337,8 @@ number of meshes, materials and textures a scene may have is not limited by this
 drawn once its draw is made, and a scene of several hundred shapes is whole after a few dozen
 frames.
 
-The pictures of a shape's maps are read, named and uploaded in the frame that makes it, unless a loader made them ready
-(``passes/webgpuprepare.py``).  A picture's name is a hash of its texels, which is made in eight parts on threads for a picture of
+The pictures of a shape's maps are read, named and uploaded in the frame that makes it, unless a loader or the loading phase below made
+them ready (``passes/webgpuprepare.py``).  A picture's name is a hash of its texels, which is made in eight parts on threads for a picture of
 4 MiB or more: a 4096 by 4096 picture of four channels takes 7 ms to name where one hash takes 48.
 
 ``Context.shapesPreparing()`` is the number of shapes still to be made, and a bounded run asks for
@@ -1347,9 +1347,16 @@ that draws a fixed number of frames and reads the last has the shapes made by th
 count is 0 and returns that frame; ``tests/unit/test_webgpu_many_meshes.py`` draws a hundred
 different meshes each way.
 
-Until the pass has drawn a frame with every shape its scene had, no frame shows what is already on screen, and the frames are slices of a
-quarter of a second (``webgpupass.LOADING_SECONDS``) that hold what they make each time: a glTF scene of ten thousand shapes, each with a
-mesh and a material of its own, is drawn in under half a minute.
+Until the pass has drawn a frame with every shape its scene had, no frame shows what is already on screen, and each frame builds for a
+slice of 50 ms (``webgpupass.LOADING_SECONDS``) and holds what it made.  Where the rest of a frame takes longer than that, the slice is as
+long as the rest, up to 250 ms (``LOADING_STRETCH`` times the slice).  A glTF scene of ten thousand shapes, each with a mesh and a material
+of its own, is drawn in under half a minute.
+
+In the loading phase, worker threads (``webgpuprepare.Ahead``, up to four) decode and digest the pictures of 128 by 128 texels or more
+(``LARGE_PICTURE``), and pack and bound the static meshes of 4,096 vertices or more (``LARGE_MESH``).  Half of each slice, at most, goes to
+asking the shapes what they read.  A frame builds a shape when its pictures and triangles are ready: it waits for the first shape it makes,
+and for the others only while its slice lasts.  Smaller meshes and pictures are read by the frame, which takes it no longer than handing
+them over would.
 
 .. _vulkan-static-store:
 
@@ -1397,7 +1404,9 @@ the mirrors among the shapes (``scene_mirrors``) are kept while the shapes and p
 
 A view's walk of its shapes is kept while nothing the store's shapes are drawn from changes
 (:ref:`vulkan-build-pace`), crowds drawn from their columns among them: a frame asks the shapes that are not in the store or a
-crowd and no others.
+crowd and no others.  Shapes a frame left to be made later are among those it asks, so the frames over which a tile's shapes are made
+ask for those shapes and not for the whole scene.  A shape the store holds that is made again, because its material or geometry was set,
+ends the kept walk.
 
 The native loop is the Rust crate ``native/render_core`` (``opengl_render_core``).  It is installed with
 ``pip install ./native/render_core`` where a Rust toolchain (``rustup``) is present, which builds it with ``maturin``; a

@@ -692,12 +692,34 @@ STATIC_SECONDS = 0.004
 STATIC_FREE = 16
 STATIC_FREE_SECONDS = 0.016
 #: The same for the frames before the pass has drawn all of the shapes it was first given, when no frame time is kept for what is already
-#: on screen: a loading phase builds in slices of this many seconds, and holds what it has built in each frame.
-LOADING_SECONDS = 0.25
+#: on screen: a loading phase builds in slices of at least this many seconds, and holds what it has built in each frame.  Where the rest of a
+#: frame takes longer than that, a slice is as long as the rest, up to :data:`LOADING_STRETCH` times this, so that a scene which takes long
+#: to draw spends half of its load building (:class:`_LoadingPace`).
+LOADING_SECONDS = 0.05
+LOADING_STRETCH = 5
 LOADING_FREE = 1
 #: A shape new to a store that holds some is held on every this-many frames, so that what is made of the whole set (the shape walk, the ray
 #: block, the shadow casters) is made again once for a tile's shapes and not for each one as its static is made.
 HOLD_EVERY = 8
+
+
+class _LoadingPace:
+    """The seconds each frame of a loading phase builds for: as long as the rest of the frame before took, within
+    :data:`LOADING_SECONDS` and :data:`LOADING_STRETCH` times that."""
+
+    def __init__(self) -> None:
+        self._began: Optional[float] = None
+        self._built = 0.0
+
+    def seconds(self, now: float) -> float:
+        """The slice of a frame whose walk starts at ``now``, in the seconds of :func:`time.perf_counter`."""
+        rest = 0.0 if self._began is None else now - self._began - self._built
+        self._began, self._built = now, 0.0
+        return max(LOADING_SECONDS, min(rest, LOADING_STRETCH * LOADING_SECONDS))
+
+    def built(self, seconds: float) -> None:
+        """Count the seconds the walk spent building, which are not part of the rest of its frame."""
+        self._built += seconds
 
 
 class _BuildBudget:
@@ -714,6 +736,21 @@ class _BuildBudget:
         self.deferred = 0
         #: How many of the deferred shapes have no static at all, so are not in the frame.
         self.unbuilt = 0
+
+    def patience(self, remake: bool = False) -> Optional[float]:
+        """The seconds the frame may wait for a shape's pictures and triangles: all it takes for the first static it makes of a kind, so that
+        a frame makes progress, and what is left of its slice after."""
+        part = 1 if remake else 0
+        if self.built[part] < 1:
+            return None
+        return max(0.0, self.seconds * (0.5 if remake else 1.0) - self.spent[part])
+
+    def waited(self, seconds: float, remake: bool = False) -> None:
+        """Count ``seconds`` spent waiting for a shape that was then left for a later frame."""
+        self.spent[1 if remake else 0] += seconds
+        self.deferred += 1
+        if not remake:
+            self.unbuilt += 1
 
     def allows(self, remake: bool = False) -> bool:
         """Whether another static may be made now, a new shape's or a remade one's; counts the shape left for a later frame where not.
@@ -1657,8 +1694,11 @@ class WebGPUPass:
         self._posed_stamp = -1
         #: The static pooled shapes held as columns, and those the last ``shape_draws`` drew from them with their runs' draws.
         self._store = webgpustore.StaticStore()
-        #: Whether the pass has yet to draw a frame with all the shapes it was given, which it builds in longer slices (:data:`LOADING_SECONDS`).
+        #: Whether the pass has yet to draw a frame with all the shapes it was given, which it builds in longer slices (:data:`LOADING_SECONDS`),
+        #: and the threads that read ahead of it while it has.
         self._loading = True
+        self._loading_pace = _LoadingPace()
+        self._ahead: Optional[webgpuprepare.Ahead] = None
         #: The nodes bound to the context, and the walk they were found by.
         self._bound: weakref.WeakSet[Any] = weakref.WeakSet()
         self._bound_at: Optional[tuple[int, int]] = None
@@ -4259,7 +4299,13 @@ class WebGPUPass:
         # Each shape of the frame is asked of the store: whether it holds an entry made for this place and for the static the shape has now.
         stored, find, static_of = self._stored, self._store.find, self.context.cache.getData
         loading = self._loading
-        budget = _BuildBudget(LOADING_SECONDS if loading else STATIC_SECONDS, LOADING_FREE if loading else STATIC_FREE)
+        budget = _BuildBudget(self._loading_pace.seconds(time.perf_counter()) if loading else STATIC_SECONDS,
+                              LOADING_FREE if loading else STATIC_FREE)
+        if loading:
+            # Up to half of the slice goes to telling the workers what the shapes read, until all of them have been asked.
+            began = time.perf_counter()
+            self.read_ahead(shapes, budget.seconds / 2)
+            budget.spent[0] += time.perf_counter() - began
         holds_some = len(self._store) > 0
         # The entries a frame's first view found are the entries of its other views (a mirror's): a shape is asked once a frame.
         structure = self._scene_walk.generation
@@ -4399,10 +4445,13 @@ class WebGPUPass:
             self.pose_stored()
         if loading and shapes and not budget.deferred and not self._levels.warming:
             self._loading = False
+            self.stop_reading_ahead()
         self._unbuilt = budget.unbuilt
         notice = getattr(self.context, 'notePreparing', None)
         if notice is not None:
             notice(budget.unbuilt + self._levels.warming)
+        if loading:
+            self._loading_pace.built(sum(budget.spent))
         if budget.deferred or self._levels.warming:
             self.request_redraw()
         # The walk is kept with the shapes it left for a later frame among those it asks again, so the frames that make a tile's shapes ask
@@ -4461,6 +4510,18 @@ class WebGPUPass:
                 each.caster = each.may_cast and each.kind in ('mesh', 'line', 'point') and static.casts
                 draws.append(each)
         return draws
+
+    def read_ahead(self, shapes: list, seconds: float) -> None:
+        """Have the pictures and triangles of a loading view's ``shapes`` made on worker threads
+        (:class:`~OpenGLContext.passes.webgpuprepare.Ahead`), spending ``seconds`` on asking them what they read."""
+        if self._ahead is None:
+            self._ahead = webgpuprepare.Ahead()
+        self._ahead.start(map(_SHAPE, shapes), self._meshes.__contains__, seconds)
+
+    def stop_reading_ahead(self) -> None:
+        if self._ahead is not None:
+            self._ahead.close()
+            self._ahead = None
 
     def pose_stored(self) -> None:
         """Keep the static store's skinned figures posed: the poses the CPU holds placed in the palette where they changed, and each record's first joint
@@ -5630,6 +5691,9 @@ class WebGPUPass:
         if budget is not None and not budget.allows(last is not None):
             return last
         began = time.perf_counter()
+        if budget is not None and self._ahead is not None and not self._ahead.ready(shape, budget.patience(last is not None)):
+            budget.waited(time.perf_counter() - began, last is not None)
+            return last
         made = self.build_static(device, shape)
         made.volume = self.volume_of(shape)
         made.bounded = made.volume is not None

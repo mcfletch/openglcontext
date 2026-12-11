@@ -60,7 +60,7 @@ _COVERAGE_SIDE = 256
 BUILD_SECONDS = 0.003
 #: The same for the frames before the pass has drawn all that it was first given (:data:`~OpenGLContext.passes.webgpupass.LOADING_SECONDS`): a
 #: loading phase builds in slices of this many seconds.
-LOADING_BUILD_SECONDS = 0.25
+LOADING_BUILD_SECONDS = 0.05
 
 #: The vertices of meshes new to the hit buffers that a frame takes in, and at least one mesh: the rest come in the frames after it.
 NEW_VERTICES = 120_000
