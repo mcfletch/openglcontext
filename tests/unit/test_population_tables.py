@@ -11,7 +11,7 @@ from OpenGLContext.character.population import Population
 from OpenGLContext.character.routes import Route
 from OpenGLContext.loaders.gltf import parse_gltf
 from OpenGLContext.passes.renderpass import webgpu_pass
-from OpenGLContext.scenegraph.basenodes import DirectionalLight
+from OpenGLContext.scenegraph.basenodes import DirectionalLight, Transform
 from OpenGLContext.testing.glcontext import vulkan_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit._character_assets import character_glb
@@ -37,8 +37,10 @@ def document():
 
 
 def cast(document, rider=False):
-    """Two figures standing, one with an overlay on its leg, and two walkers on a route; with ``rider``, a rider beside them."""
-    population = Population(routes=[Route([(0.0, -10.0), (0.0, -100.0)])], schedule=PoseSchedule(seed=7))
+    """Two figures standing, one with an overlay on its leg, and two walkers on a route; with ``rider``, a rider beside them, riding a
+    route of its own."""
+    population = Population(routes=[Route([(0.0, -10.0), (0.0, -100.0)]), Route([(2.0, -6.0), (2.0, -100.0)])],
+                            schedule=PoseSchedule(seed=7))
     models, nodes = [], []
     for index in range(2):
         model, node = figure(document, x=index - 1.0, z=-4.0)
@@ -53,7 +55,7 @@ def cast(document, rider=False):
         nodes.append(node)
     if rider:
         model, node = figure(document, x=2.0, z=-6.0)
-        population.add_rider(model, node, base='raise', pedal='kick', legs=('rightUpperLeg',))
+        population.add_rider(model, node, base='raise', pedal='kick', legs=('rightUpperLeg',), route=1, wheels=[Transform()])
         models.append(model)
         nodes.append(node)
     return population, models, nodes
@@ -114,13 +116,38 @@ def test_a_frame_posed_from_the_tables_reads_no_mixer(document, monkeypatch):
         assert not visited
 
 
-def test_a_rider_is_posed_from_its_mixer_beside_the_figures_of_the_tables(document, monkeypatch):
-    tabled, population = posed(document, monkeypatch, True, rider=True)
+def test_a_rider_pedalling_is_posed_from_the_tables_with_the_palettes_its_mixer_gives(document):
+    population, models, nodes = cast(document, rider=True)
     rider = len(population) - 1
-    assert population._position[rider] == -1 and (population._position[:rider] >= 0).all()
-    mixed, _population = posed(document, monkeypatch, False, rider=True)
-    for one, other in zip(tabled, mixed, strict=True):
-        assert np.abs(one - other).max() < 1e-5
+    wheel = population._riders[rider].wheels[0]
+    children = [*nodes, DirectionalLight(direction=(0.0, -1.0, -1.0))]
+    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off') as context:
+        for _ in range(4):
+            population.update(0.13, mode=context)
+            drawn_image(context)
+        assert (population._position >= 0).all(), 'the rider is posed from tables too'
+        assert wheel.rotation[3] == pytest.approx((-population.travel[rider] / 0.34) % (2 * np.pi), abs=1e-6)
+        pedalling = palettes(context, models)[-1]
+        mixer = models[rider].mixer
+        population._write_mixers(np.array([rider]))        # the mixer is given what the tables were
+        assert mixer.layer('pedal').weight == 1.0
+        mixer.apply()
+        (skin, _slots, _bind, _slot), = mixer._skin_plans  # noqa: SLF001 the mixer offers no public list of its skin plans
+        assert np.abs(pedalling - np.asarray(skin.meshes[0].skin_matrices, 'f4')).max() < 1e-5
+        mixer.layer('pedal').weight = 0.0
+        mixer.apply()
+        assert np.abs(pedalling - np.asarray(skin.meshes[0].skin_matrices, 'f4')).max() > 1e-3, 'the pedals have moved the leg'
+        # A vehicle that has not moved since the last pose has its pedals stilled.
+        population.walkers.pace[:] = 0.0
+        for _ in range(40):
+            population.update(0.13, mode=context)
+            drawn_image(context)
+        mixer.layer('pedal').weight = 0.0
+        population._write_mixers(np.array([rider]))
+        assert mixer.layer('pedal').weight == 0.0
+        mixer.apply()
+        assert np.abs(palettes(context, models)[-1] - np.asarray(skin.meshes[0].skin_matrices, 'f4')).max() < 1e-5
+        assert not context.windowsystem.device.messages
 
 
 def test_a_figure_that_joins_is_posed_from_tables_made_again(document, monkeypatch):

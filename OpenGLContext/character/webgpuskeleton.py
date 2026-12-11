@@ -438,6 +438,8 @@ class WebGPUSkeleton(SkeletonCompute):
     leaves the palettes on the device.
     """
 
+    blends_additive = True
+
     def __init__(self, device: Device, parents: np.ndarray, joints_per_figure: int) -> None:
         super().__init__(joints_per_figure)
         self.device = device

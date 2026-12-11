@@ -82,8 +82,9 @@ class _Targets(NamedTuple):
 class PlayTables(NamedTuple):
     """What figures play, as the tables the device's blend reads (:meth:`Crowd.play_tables`), with the track and layer each row was made from.
 
-    ``tracks`` is ``(T, 4)`` float32 rows of ``(clip, time, weight, 0)``, ``layers`` ``(L, 4)`` float32 rows of ``(first track, tracks, mask,
-    weight)``, ``spans`` ``(N, 2)`` int32 rows of ``(first layer, layers)``, one for each figure in order, and ``masks`` the joint bits of each
+    ``tracks`` is ``(T, 4)`` float32 rows of ``(clip, time, weight, reference)``, where ``reference`` is the time an additive layer's
+    difference is taken from and 0 on other layers; ``layers`` ``(L, 4)`` float32 rows of ``(first track, tracks, mask, weight)``, with the
+    number of tracks negative for an additive layer; ``spans`` ``(N, 2)`` int32 rows of ``(first layer, layers)``, one for each figure in order, and ``masks`` the joint bits of each
     mask a layer names, or None.  ``track_of`` and ``layer_of`` are the :class:`~OpenGLContext.character.mixer.Track` and
     :class:`~OpenGLContext.character.mixer.Layer` of each row of ``tracks`` and ``layers``.
     """
@@ -497,7 +498,7 @@ class Crowd:
 
         False -- and the caller does it all in numpy -- unless every figure of
         the group is doing what the blend shader reads: layers in order, each
-        masked or not, and none of them additive. What the scenegraph reads of
+        masked or not, and additive only where the device adds them. What the scenegraph reads of
         the result is worked out here afterwards, for those joints only.
         """
         skeleton = self._compute_skeleton()
@@ -525,9 +526,9 @@ class Crowd:
     # -- the same work, from tables the caller keeps ----------------------
     def play_tables(self, members: Sequence[Member], mode: Any) -> Optional[PlayTables]:
         """What ``members`` play, as the tables the blend of ``mode``'s device reads; None where the crowd poses on the processor there or a
-        member plays what the blend does not read (an additive layer, a clip the device was not given).
+        member plays what the blend does not read (a clip the device was not given, an additive layer where the device adds none).
 
-        Every layer that is not additive and has tracks of a weight above zero has a row, whatever its own weight, so a caller that keeps the
+        Every layer that has tracks of a weight above zero has a row, whatever its own weight, so a caller that keeps the
         tables writes a layer's weight (a walker's walk) and a track's time into their rows and the rows stay where they are.
         """
         self._mode = mode
@@ -550,16 +551,17 @@ class Crowd:
                 playing = [track for track in layer.tracks if track.weight > 0]
                 if not playing:
                     continue
-                if layer.additive:
+                additive = layer.additive
+                if additive and not skeleton.blends_additive:
                     return None
                 start = len(tracks)
                 for track in playing:
                     clip = clip_index.get(track.clip.name)
                     if clip is None:
                         return None
-                    tracks.append((clip, track.time, track.weight, 0.0))
+                    tracks.append((clip, track.time, track.weight, track.reference if additive else 0.0))
                     track_of.append(track)
-                layers.append((start, len(playing), masks.index(layer), layer.weight))
+                layers.append((start, -len(playing) if additive else len(playing), masks.index(layer), layer.weight))
                 layer_of.append(layer)
             spans.append((first, len(layers) - first))
         return PlayTables(np.asarray(tracks, dtype=np.float32).reshape(-1, 4), np.asarray(layers, dtype=np.float32).reshape(-1, 4),
@@ -696,7 +698,8 @@ class Crowd:
             for layer in member.mixer.layers:
                 if not layer.weight or not layer.tracks:
                     continue
-                if layer.additive:
+                additive = layer.additive
+                if additive and not skeleton.blends_additive:
                     return None
                 start = len(tracks)
                 for track in layer.tracks:
@@ -705,10 +708,11 @@ class Crowd:
                     clip = clip_index.get(track.clip.name)
                     if clip is None:
                         return None
-                    tracks.append((clip, track.time, track.weight, 0.0))
-                if len(tracks) == start:
+                    tracks.append((clip, track.time, track.weight, track.reference if additive else 0.0))
+                count = len(tracks) - start
+                if not count:
                     continue
-                layers.append((start, len(tracks) - start,
+                layers.append((start, -count if additive else count,
                                masks.index(layer), layer.weight))
             spans.append((first, len(layers) - first))
         return tracks, layers, spans, masks.rows()

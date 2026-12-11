@@ -213,6 +213,9 @@ class SkeletonCompute(abc.ABC):
     owns.  :attr:`ok` is false where it could not be built, and the crowd then composes on the processor.
     """
 
+    #: Whether :meth:`blend` applies additive layers; where it does not, a figure with one is blended on the processor.
+    blends_additive = False
+
     def __init__(self, joints_per_figure: int) -> None:
         self.joints_per_figure = int(joints_per_figure)
         self.ok = False
@@ -241,9 +244,11 @@ class SkeletonCompute(abc.ABC):
               masks: Optional[np.ndarray] = None) -> bool:
         """Sample and blend every figure's clips into the pose buffer.
 
-        ``tracks`` is every ``(clip, time, weight)`` being played, run
+        ``tracks`` is every ``(clip, time, weight, reference)`` being played, run
         together; ``layers`` is ``(first track, track count, mask, weight)``
-        for each layer, in the order they are applied; ``spans`` says which
+        for each layer, in the order they are applied, the count negative for an
+        additive layer (:attr:`blends_additive`), whose tracks are taken as their
+        difference from the ``reference`` time; ``spans`` says which
         layers belong to each figure. ``masks`` is a bit per joint per distinct
         mask, one row a mask. False where there is nothing to blend from.
         """
