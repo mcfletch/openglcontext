@@ -21,7 +21,15 @@ from typing import Any, Optional
 
 import numpy as np
 
+from OpenGLContext import renderoptions
 from OpenGLContext.scenegraph import lod
+
+try:
+    import opengl_render_core as _native
+except ImportError:
+    _native = None
+#: The native loop (``native/render_core``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``lod_levels`` chooses no levels.
+NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
 
 __all__ = ['WARM_PATIENCE', 'LevelChoice']
 
@@ -34,8 +42,8 @@ WARM_PATIENCE = 300
 class LevelChoice:
     """The level of each LOD node, chosen from the viewers of a frame, and what the last choice was made from.
 
-    A set of :class:`~OpenGLContext.scenegraph.lod.LOD` and :class:`~OpenGLContext.scenegraph.lod.ScreenCoverageLOD` nodes is chosen for in array
-    expressions over columns of what the nodes say (:class:`LevelColumns`), made again where a field that decides a level was set.  ``columns`` False
+    A set of :class:`~OpenGLContext.scenegraph.lod.LOD` and :class:`~OpenGLContext.scenegraph.lod.ScreenCoverageLOD` nodes is chosen for in one
+    pass (``native/render_core``, or array expressions) over columns of what the nodes say (:class:`LevelColumns`), made again where a field that decides a level was set.  ``columns`` False
     asks each node alone, which a set holding a node of another kind is.
     """
 
@@ -284,15 +292,23 @@ class LevelColumns:
         by_distance = self._held(self._by_distance(distance), self._by_distance(distance / (1.0 + self.band)), current, shown)
         return np.where(self.coverage, by_coverage, by_distance)
 
+    def levels_seen(self, worlds: np.ndarray, viewer: 'lod.Viewer', current: np.ndarray, shown: np.ndarray) -> np.ndarray:
+        """The level each node would draw for ``viewer``, as ``worlds`` place the nodes (:meth:`levels_for` at the distances and scales they are seen at)."""
+        view = np.ascontiguousarray(viewer.modelview, 'd')
+        native = getattr(NATIVE, 'lod_levels', None)
+        if native is not None:
+            found: np.ndarray = native(np.ascontiguousarray(worlds, 'd'), view, float(viewer.tangent), bool(viewer.orthographic), self.centres,
+                                       self.coverage, self.levels, self.band, self.radius, self.thresholds, self.empty, current, shown)
+            return found
+        modelviews = worlds @ view
+        distances = lod.viewer_distances(self.centres, modelviews)
+        return self.levels_for(distances, lod.uniform_scales(modelviews), viewer.tangents(distances), current, shown)
+
     def choose(self, worlds: np.ndarray, viewers: Sequence['lod.Viewer']) -> bool:
         """Show each node the finest level any of ``viewers`` asks for, as ``worlds`` place the nodes; whether any node changed level."""
         current = np.fromiter(map(_WHICH, self.nodes), dtype=np.int64, count=len(self.nodes))
         shown = np.fromiter(map(_SHOWN, self.nodes), dtype=bool, count=len(self.nodes))
-        answers = []
-        for viewer in viewers:
-            modelviews = worlds @ np.asarray(viewer.modelview, 'd')
-            distances = lod.viewer_distances(self.centres, modelviews)
-            answers.append(self.levels_for(distances, lod.uniform_scales(modelviews), viewer.tangents(distances), current, shown))
+        answers = [self.levels_seen(worlds, viewer, current, shown) for viewer in viewers]
         levels = answers[0]
         for later in answers[1:]:
             drawn = np.where(levels == lod.CULLED, later, np.where(later == lod.CULLED, levels, np.minimum(levels, later)))
