@@ -5,8 +5,10 @@
 (:mod:`~OpenGLContext.passes.webgpurays`): which lights cast, and how far a ray
 starts off a surface.  :class:`ShadowMask` traces the shadows of the surfaces a
 view's prepass drew (``shaders/slang/rt_shadow_mask.slang``), one ray a pixel
-however often it is drawn over, for the colour passes to read.  It names no
-graphics API.
+however often it is drawn over, for the colour passes to read.  The rays of the
+first lights start off a surface found from the depth alone, and those of the
+rest off the vertex normal the prepass writes for them (:data:`NORMAL_ENTRY`).
+It names no graphics API.
 """
 from __future__ import annotations
 
@@ -24,7 +26,8 @@ from OpenGLContext.render.device import (
     Texture, TextureBinding, TextureFormat, TextureUsage,
 )
 
-__all__ = ['BIAS', 'FILTER_STEPS', 'GROUP', 'MASK_LIGHTS', 'MASKED_LIGHTS', 'OWN_RAYS', 'REACH', 'RayShadows', 'SampledShadows', 'ShadowMask', 'casting_mask', 'mark_sampled']
+__all__ = ['BIAS', 'CUTOUT_INSTANCED_NORMAL_ENTRY', 'CUTOUT_NORMAL_ENTRY', 'FILTER_STEPS', 'GROUP', 'MASK_LIGHTS', 'MASKED_LIGHTS', 'NORMAL_ENTRY', 'NORMAL_FORMAT',
+           'OWN_RAYS', 'REACH', 'RayShadows', 'SampledShadows', 'ShadowMask', 'casting_mask', 'mark_sampled']
 
 #: The bind group of the lit pipelines that trace, group 4: the ray scene, the block, the first texture of the mask the shadow pass traced, the
 #: sampled shadows, the light selection, the mask's second texture and the alpha test's records and textures.
@@ -49,14 +52,20 @@ _MASK_GROUP = (
 _VIEW_BYTES = 64 + 16
 #: How far a ray starts off its surface, in world units.
 BIAS = 0.005
-#: The lights a shadow mask can hold, a channel each of its two textures of four (``MASKED_LIGHTS`` of ``_ray_shadow.slang``).
+#: The lights a shadow mask holds, a channel each of its two textures of four (``MASKED_LIGHTS`` of ``_ray_shadow.slang``).
 MASKED_LIGHTS = 8
-#: The lights a frame's shadow mask holds where the definition's ``rayTracedMaskLights`` names none: the lit surface traces the rays of the
-#: lights with a ray of their own past them.
+#: The lights the shadow mask traces from the depth alone where the definition's ``rayTracedMaskLights`` names none: it traces those after them
+#: from the surfaces' vertex normals.
 MASK_LIGHTS = 4
 #: The lights that are given a ray of their own, in the order of the lamps: the shadow mask's channels.  A frame with more of them than its mask
 #: holds has its surfaces trace the others themselves, in pipelines made for it.
 OWN_RAYS = 8
+#: The attachment a depth prepass writes the surfaces' vertex normals into, octahedral, and the fragment entries of ``pbr_lit.slang`` that write
+#: it: for a draw that cannot discard, and for one that may, of one and an instanced group.
+NORMAL_FORMAT = TextureFormat.RG16_FLOAT
+NORMAL_ENTRY = 'fragment_depth_normal'
+CUTOUT_NORMAL_ENTRY = 'fragment_depth_cutout_normal'
+CUTOUT_INSTANCED_NORMAL_ENTRY = 'fragment_instanced_depth_cutout_normal'
 _DIRECTIONAL = 1
 _KIND, _SAMPLED = 0, 22
 #: How far a ray toward a directional light goes.
@@ -124,16 +133,16 @@ class RayShadows:
             self._selection = records
             self._selected += 1
 
-    def update(self, mask: int, seed: int = 0, through: bool = False, coarse: bool = False, masked: int = MASK_LIGHTS) -> None:
+    def update(self, mask: int, seed: int = 0, through: bool = False, coarse: bool = False, from_depth: int = MASK_LIGHTS) -> None:
         """The ``mask`` of the lights that trace toward the casters, the frame's number ``seed`` the sampled shadows' choices are made with, and
         whether the frame has translucent surfaces, whose far side the shadow mask then traces from the light.
 
         With ``coarse`` the rays toward the lights meet the copies of the masked meshes (``OPENGLCONTEXT_RAY_ALPHA=coarse``) in place of the meshes.
-        ``masked`` is the lights the shadow mask holds, 1 to :data:`MASKED_LIGHTS`.
+        ``from_depth`` is the lights the shadow mask traces from the depth alone, 0 to :data:`MASKED_LIGHTS`.
         """
         block = np.zeros(8, np.float32)
         block[:4] = np.array([mask, seed & 0xFFFFFFFF, int(through), int(coarse)], np.uint32).view(np.float32)
-        block[4:7] = (BIAS, REACH, min(max(int(masked), 1), MASKED_LIGHTS))
+        block[4:7] = (BIAS, REACH, min(max(int(from_depth), 0), MASKED_LIGHTS))
         self.block.write(block)
 
     def bindings(self, mask: Texture, sampled: Texture, second: Texture) -> list[Any]:
@@ -144,13 +153,16 @@ class RayShadows:
 
 
 class ShadowMask:
-    """The shadow pass of a view: two textures of what the lights with a ray of their own reach of each surface its prepass drew, which is read
-    from the depth alone, the first four lights in the channels of the first and the next four in the second."""
+    """The shadow pass of a view: two textures of what the lights with a ray of their own reach of each surface its prepass drew, the first
+    four lights in the channels of the first and the next four in the second."""
 
     def __init__(self, device: Device) -> None:
         self._device = device
-        self._pass = ComputeScreenPass(device, 'rt_shadow_mask', 'mask_compute', 2, (DEPTH,), _VIEW_BYTES, further=_MASK_GROUP)
+        self._pass = ComputeScreenPass(device, 'rt_shadow_mask', 'mask_compute', 2, (DEPTH, COLOUR), _VIEW_BYTES, further=_MASK_GROUP)
         self._frame = device.create_buffer(BufferUsage.UNIFORM, webgpuscene.FRAME_BYTES)
+        self._normals: Optional[Texture] = None
+        #: What the pass binds for the normals of a frame whose lights are all traced from the depth.
+        self._no_normals = device.create_texture(1, 1, NORMAL_FORMAT, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         self._texture: Optional[Texture] = None
         self._second: Optional[Texture] = None
         self._group: Optional[tuple[tuple[tuple[int, int], Buffer], BindGroup]] = None
@@ -165,18 +177,29 @@ class ShadowMask:
         """The second texture of the mask the last frame traced, the lights of the four channels after; None before one has."""
         return self._second
 
+    def normals_for(self, size: tuple[int, int]) -> Texture:
+        """The attachment a prepass of ``size`` texels writes its surfaces' vertex normals into, made again where the size changed."""
+        if self._normals is None or (self._normals.width, self._normals.height) != size:
+            self._normals = self._device.create_texture(*size, NORMAL_FORMAT, TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC)
+            self._pass.release()
+        return self._normals
+
     def debug_textures(self) -> dict[str, Texture]:
         """The mask's textures by name, for :mod:`~OpenGLContext.passes.webgpudebug`; empty before a frame has traced one."""
         if self._texture is None or self._second is None:
             return {}
-        return {'mask': self._texture, 'mask-second': self._second}
+        found = {'mask': self._texture, 'mask-second': self._second}
+        if self._normals is not None:
+            found['normals'] = self._normals
+        return found
 
     def run(self, frame: Frame, depth: Texture, projection: np.ndarray, frame_block: bytes, shadows: RayShadows,
-            lights: Buffer) -> Texture:
+            lights: Buffer, normals: Optional[Texture] = None) -> Texture:
         """Record the pass over the prepass's ``depth``; the mask's first texture, the size of the view's targets (:attr:`second` is the other).
 
         ``projection`` is the row-vector projection the frame is drawn with, ``frame_block`` the view's ``Frame`` block and
-        ``lights`` the frame's light buffer.
+        ``lights`` the frame's light buffer.  ``normals`` is the texture of :meth:`normals_for` that the prepass wrote, which a frame
+        with more lights of a ray of their own than are traced from the depth passes.
         """
         size = (depth.width, depth.height)
         if self._texture is None or self._second is None or (self._texture.width, self._texture.height) != size:
@@ -190,7 +213,7 @@ class ShadowMask:
                 BufferBinding(2, self._frame, size=webgpuscene.FRAME_BYTES), BufferBinding(3, lights), *shadows.rays.alpha_bindings(4)]))
         block = (webgpuscene.matrix_bytes(np.linalg.inv(np.asarray(projection, dtype=np.float64)))
                  + np.array([1.0 / size[0], 1.0 / size[1], 0.0, 0.0], np.float32).tobytes())
-        self._pass.run(frame, (self._texture, self._second), block, (depth,), further=self._group[1])
+        self._pass.run(frame, (self._texture, self._second), block, (depth, self._no_normals if normals is None else normals), further=self._group[1])
         return self._texture
 
 

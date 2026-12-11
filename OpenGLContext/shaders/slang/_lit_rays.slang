@@ -11,7 +11,7 @@
 // 1 for the pipelines of a view whose pixels are shaded by a selection of the lights that reach them (light_select.slang, which sampleLightsFrom limits).
 [[vk::constant_id(5)]] const uint SELECTION = 0u;
 
-// 1 for the pipelines of a frame with more lights of a ray of their own than its shadow mask holds (masked_lights), whose surfaces trace the
+// 1 for the pipelines of a frame with more lights of a ray of their own than its shadow mask holds (MASKED_LIGHTS), whose surfaces trace the
 // rays of the others themselves; a pipeline without it holds no ray query.
 [[vk::constant_id(6)]] const uint PAST_MASK = 0u;
 
@@ -65,7 +65,7 @@ void trace_own_rays(float3 eye, float3 normal) {
     for (uint channel = 0u; pending != 0u; channel++) {
         uint index = firstbitlow(pending);
         pending &= pending - 1u;
-        if (channel < masked_lights(ray_shadows)) continue;
+        if (channel < MASKED_LIGHTS) continue;
         Light light = view_light(index);
         float3 toward;
         if (light_attenuation(light, eye, toward) <= 0.0) continue;
@@ -82,7 +82,7 @@ float traced_shadow(uint index, float3 eye, float3 normal, bool far_side = false
     if (SHADOW_MASK != 0u) {
         // The mask's texel this surface covers, its rows from the top as the target's are, or the surface's own ray past the mask's lights.
         uint channel = mask_channel(ray_shadows.casting.x, index);
-        if (channel >= masked_lights(ray_shadows)) return (traced_bits & (1u << index)) != 0u ? 1.0 : 0.0;
+        if (channel >= MASKED_LIGHTS) return (traced_bits & (1u << index)) != 0u ? 1.0 : 0.0;
         float4 clip = mul(frame.projection, float4(eye, 1.0));
         uint width, height;
         shadow_mask.GetDimensions(width, height);
