@@ -117,6 +117,31 @@ void fragment_instanced_depth_cutout(VertexOutput input, bool front : SV_IsFront
     shade(input, front, instances[input.instance], false);
 }
 
+// The vertex normal on the side the surface is seen from, octahedral, as the lit surface's own shadow rays start off it.  The depth
+// prepass writes it for a frame with lights the shadow pass traces from it (rt_shadow_mask.slang).
+float2 seen_normal_code(VertexOutput input, bool front_face) {
+    float3 n = dot(input.normal, input.normal) > 1e-12 ? normalize(input.normal) : float3(0.0, 0.0, 1.0);
+    return encode_normal_octahedral(STREAM != 0u || front_face ? n : -n);
+}
+
+[shader("fragment")]
+float2 fragment_depth_normal(VertexOutput input, bool front : SV_IsFrontFace) : SV_Target {
+    return seen_normal_code(input, front);
+}
+
+// The same for a draw that discards, which shades as fragment_depth_cutout does.
+[shader("fragment")]
+float2 fragment_depth_cutout_normal(VertexOutput input, bool front : SV_IsFrontFace) : SV_Target {
+    shade(input, front, object, false);
+    return seen_normal_code(input, front);
+}
+
+[shader("fragment")]
+float2 fragment_instanced_depth_cutout_normal(VertexOutput input, bool front : SV_IsFrontFace) : SV_Target {
+    shade(input, front, instances[input.instance], false);
+    return seen_normal_code(input, front);
+}
+
 GBufferOutput gbuffer_output() {
     GBufferOutput result;
     result.colour = float4(g_colour, 1.0);

@@ -1612,12 +1612,14 @@ class WebGPUPass:
         #: whether it is a later pass: 1 for a pass of the view after it, 2 for the pass of those draws, which tests ``LESS_EQUAL`` against what
         #: the first wrote and does not write it.
         self._depth_only = False
+        #: Whether the depth pass being encoded writes the surfaces' vertex normals, for the shadow pass.
+        self._writing_normals = False
         self._primed = 0
         #: Whether the pass being encoded draws the lit surfaces into the frame's colour and the G-buffer at once.
         self._lit_gbuffer = False
         self._shadow_mask: Optional[webgpurayshadows.ShadowMask] = None
-        #: The lights the frame's shadow mask holds (``rayTracedMaskLights``).
-        self._masked_lights = webgpurayshadows.MASK_LIGHTS
+        #: The lights the frame's shadow mask traces from the depth alone (``rayTracedMaskLights``).
+        self._depth_lights = webgpurayshadows.MASK_LIGHTS
         self._sampled_prepass: Optional[Texture] = None
         self._sampled_shadows: Optional[webgpurayshadows.SampledShadows] = None
         #: The compute passes that bin the lights of a frame's views into tiles.
@@ -1917,9 +1919,9 @@ class WebGPUPass:
         if self._traced:
             if self._rays is None:
                 self._rays = webgpurayshadows.RayShadows(rays)
-            self._masked_lights = min(max(int(renderoptions.number(self.context, 'rayTracedMaskLights', renderoptions.env_number_once(
-                'OPENGLCONTEXT_RAY_MASK_LIGHTS', webgpurayshadows.MASK_LIGHTS))), 1), webgpurayshadows.MASKED_LIGHTS)
-            self._rays.update(self._ray_mask, self._frames, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse', self._masked_lights)
+            self._depth_lights = min(max(int(renderoptions.number(self.context, 'rayTracedMaskLights', renderoptions.env_number_once(
+                'OPENGLCONTEXT_RAY_MASK_LIGHTS', webgpurayshadows.MASK_LIGHTS))), 0), webgpurayshadows.MASKED_LIGHTS)
+            self._rays.update(self._ray_mask, self._frames, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse', self._depth_lights)
 
     def posed_rays(self, device: Device, main: '_Planned', rays: webgpurays.FrameRays
                    ) -> tuple[list[webgpustore.Entry], Optional[webgpurayfigures.Posed]]:
@@ -2034,7 +2036,7 @@ class WebGPUPass:
         """Put the flags that say what the pass being encoded is where a frame starts, whatever the frame before did."""
         self._hdr = self._scattering = self._gbuffering = self._weighing = self._moving = False
         self._prepassing = self._masking = self._selecting = False
-        self._depth_only = self._lit_gbuffer = False
+        self._depth_only = self._lit_gbuffer = self._writing_normals = False
         self._primed = 0
         #: The shadow mask the colour passes being encoded read, None while none are.
         self._mask_read: Optional[Texture] = None
@@ -6313,7 +6315,7 @@ class WebGPUPass:
                shaded,
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
                self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed and (1 + self.traced_past_mask), self._sighting, draw.tabled,
-               (self._depth_only or self._moving) and draw.discards, self._depth_only, self._primed * draw.prepassed, self._lit_gbuffer,
+               (self._depth_only or self._moving) and draw.discards, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer,
                self._weathered, self._selecting and draw.prepassed, omitted)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
@@ -6473,13 +6475,17 @@ class WebGPUPass:
                     depth=DepthState(write=False, compare=CompareFunction.LESS_EQUAL))
             if self._depth_only and lit:
                 # The depth of what a later pass shows over it, the nearest kept: the vertex stage alone, or for a draw that may discard
-                # the fragment stage with no colour to write.
-                if not draw.discards:
-                    entries, color, extra, constants = (entries[0], None), None, (), {}
-                else:
-                    entries = (entries[0], webgpugbuffer.CUTOUT_INSTANCED_ENTRY if draw.instanced else webgpugbuffer.CUTOUT_ENTRY)
-                    color, extra = None, ()
+                # the fragment stage with no colour to write.  A prepass the shadow pass wants normals from writes them as its colour.
+                color, extra = webgpurayshadows.NORMAL_FORMAT if self._writing_normals else None, ()
+                if draw.discards:
+                    if self._writing_normals:
+                        fragment = webgpurayshadows.CUTOUT_INSTANCED_NORMAL_ENTRY if draw.instanced else webgpurayshadows.CUTOUT_NORMAL_ENTRY
+                    else:
+                        fragment = webgpugbuffer.CUTOUT_INSTANCED_ENTRY if draw.instanced else webgpugbuffer.CUTOUT_ENTRY
+                    entries = (entries[0], fragment)
                     constants.update(webgpugbuffer.CONSTANTS)
+                else:
+                    entries, constants = (entries[0], webgpurayshadows.NORMAL_ENTRY if self._writing_normals else None), {}
                 state = PipelineState(
                     topology=topology, cull=state.cull, front_face=state.front_face,
                     depth=DepthState(write=True, compare=CompareFunction.LESS))
@@ -6855,7 +6861,13 @@ class WebGPUPass:
     @property
     def traced_past_mask(self) -> bool:
         """Whether the frame has more lights with a ray of their own than the shadow mask holds, whose rays the surfaces trace themselves."""
-        return bin(self._ray_mask).count('1') > self._masked_lights
+        return bin(self._ray_mask).count('1') > webgpurayshadows.MASKED_LIGHTS
+
+    @property
+    def mask_reads_normals(self) -> bool:
+        """Whether the frame has more lights with a ray of their own than the shadow mask traces from the depth, so that its prepass writes the
+        surfaces' vertex normals for the rest."""
+        return bin(self._ray_mask).count('1') > self._depth_lights
 
     def prepasses(self, device: Device, stack: list[_Planned]) -> bool:
         """Whether the frame of the parts ``stack`` draws its opaque surfaces into the G-buffer first, for the shadows
@@ -6870,22 +6882,23 @@ class WebGPUPass:
         The colour pass tests ``LESS_EQUAL`` against this depth, and writes the G-buffer as it shades (:meth:`encode_lit_gbuffer`).
         """
         meshes = [each for each in plan.gbuffer_draws if each.kind == 'mesh']
+        if self._shadow_mask is None:
+            self._shadow_mask = webgpurayshadows.ShadowMask(device)
+        normals = self._shadow_mask.normals_for((depth.width, depth.height)) if self.mask_reads_normals else None
         self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
-        self._depth_only = True
+        self._depth_only, self._writing_normals = True, normals is not None
         try:
-            with begin_pass(frame, None, depth, clear=None) as encoder:
+            with begin_pass(frame, normals, depth, clear=None if normals is None else (0.0, 0.0, 0.0, 0.0)) as encoder:
                 self.encode(device, encoder, meshes, plan.frame_slot, maps, cubes)
         finally:
-            self._depth_only = False
+            self._depth_only = self._writing_normals = False
             self._shadow_slot = self._shadow_off_slot
         for each in meshes:
             each.prepassed = True
         self.bin_lights_behind(device, frame, plan, depth)
         assert self._light_store is not None
-        if self._shadow_mask is None:
-            self._shadow_mask = webgpurayshadows.ShadowMask(device)
         assert self._rays is not None
-        mask = self._shadow_mask.run(frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights)
+        mask = self._shadow_mask.run(frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights, normals)
         self._sampled_prepass = None
         sampled = bool(plan.view_lights.rows[:, 22].any())
         if sampled or plan.view_lights.selects:
@@ -7417,12 +7430,13 @@ class WebGPUPass:
         return (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
                 draw.pick, draw.wire, self._scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow', self._gbuffering,
                 self._prepassing, self._masking and draw.prepassed, self._sighting,
-                self._moving, draw.tabled, self._depth_only, self._primed * draw.prepassed, self._lit_gbuffer)
+                self._moving, draw.tabled, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer)
 
     def run_flags(self) -> tuple:
         """What a pipeline of the static store's runs depends on that the pass changes from one of its passes to the next."""
         return (self._hdr, self._scattering, self._gbuffering, self._moving, self._traced, self._weighing,
-                self._prepassing, self._masking, self._selecting, self._sighting, self._depth_only, self._primed, self._lit_gbuffer)
+                self._prepassing, self._masking, self._masking and self.traced_past_mask, self._selecting, self._sighting, self._depth_only,
+                self._writing_normals, self._primed, self._lit_gbuffer)
 
     def run_plan(self, device: Device, system: Any, draw: _Draw) -> RunPlan:
         """The plan of the run ``draw``, made for the pass being encoded and kept with the bind groups."""

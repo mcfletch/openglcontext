@@ -195,8 +195,8 @@ Choosing the renderer
    * - ``OPENGLCONTEXT_RAY_MASK_LIGHTS``
      - ``4`` or ``8``
      - ``4``
-     - The default of the definition's ``rayTracedMaskLights``: the lights with a ray of their own whose shadows the shadow pass traces ahead of
-       the colour passes; the lit surface traces the others. See :ref:`vulkan-ray-shadows`.
+     - The default of the definition's ``rayTracedMaskLights``: the lights with a ray of their own whose shadows the shadow pass traces from
+       the depth alone. It traces the others from the vertex normals the depth prepass writes. See :ref:`vulkan-ray-shadows`.
    * - ``OPENGLCONTEXT_RAY_FIGURES``
      - ``1`` or ``0``
      - ``1``
