@@ -182,6 +182,11 @@ Choosing the renderer
      - ``24``
      - The default of the definition's ``sampleLightsFrom``: the number of lights listed for a tile past which the pixels of an ``api='vulkan'`` view
        with traced shadows are shaded by a selection of them, 0 for never. See :ref:`vulkan-light-selection`.
+   * - ``OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE``
+     - ``1`` or ``2``
+     - ``1``
+     - The default of the definition's ``sampleLightsShare``: 2 makes the selection for half the blocks each frame. See
+       :ref:`vulkan-light-selection`.
    * - ``OPENGLCONTEXT_VOLUMETRIC_FOG``
      - ``1`` or ``0``
      - ``0``

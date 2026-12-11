@@ -110,6 +110,11 @@ struct BlockSelection {
     float3 rest_back_sampled;
 };
 
+// A view whose records are made for half its blocks a frame (sampleLightsShare 2): the record of a pixel's nearest block may be a frame
+// old and of another surface, and half of those about it are this frame's.  Each of the four then weighs a little however far it is, so
+// that one at the pixel's distance is taken and the pixel does not walk every light of its tile.
+[[vk::constant_id(11)]] const uint SHARED_SELECTION = 0u;
+
 BlockSelection block_selection(float2 pixel, float z) {
     BlockSelection result;
     result.found = false;
@@ -130,7 +135,9 @@ BlockSelection block_selection(float2 pixel, float z) {
             uint record = (uint(block.y) * uint(limit.x + 1) + uint(block.x)) * RECORD_WORDS;
             float depth = asfloat(selection[record + AT_REST + 3u]);
             if (depth <= 0.0) continue;
-            float w = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y) * exp(-abs(depth - z) / (0.03 * z + 0.02)) + 1e-5;
+            float near = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y);
+            if (SHARED_SELECTION != 0u) near += 0.05;
+            float w = near * exp(-abs(depth - z) / (0.03 * z + 0.02)) + 1e-5;
             result.rest += w * float3(asfloat(selection[record + AT_REST]), asfloat(selection[record + AT_REST + 1u]), asfloat(selection[record + AT_REST + 2u]));
             result.rest_sampled += w * float3(asfloat(selection[record + AT_REST_SAMPLED]), asfloat(selection[record + AT_REST_SAMPLED + 1u]),
                                               asfloat(selection[record + AT_REST_SAMPLED + 2u]));

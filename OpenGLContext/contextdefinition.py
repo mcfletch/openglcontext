@@ -328,6 +328,12 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_SAMPLE_LIGHTS_FROM
     sampleLightsFrom = field.newField( "sampleLightsFrom", "SFInt32", 1,
                                        lambda: int(renderoptions.env_number('OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', 24)))
+    #: How many frames the lights of a block of 2 by 2 pixels are chosen once in: 1 chooses for every block every frame, 2 for half of
+    #: them, in a checkerboard that swaps each frame, the others keeping the choice of the frame before.
+    #: See docs/vulkan.rst#vulkan-light-selection
+    #: env: OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE
+    sampleLightsShare = field.newField( "sampleLightsShare", "SFInt32", 1,
+                                        lambda: int(renderoptions.env_number('OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE', 1)))
     #: Volumetric fog and light shafts, on a device with compute (api='vulkan'): the scene's bound Fog is a medium
     #: in a camera-aligned grid that the sun and the local lights are scattered in, with the visibility the shadow
     #: maps or the traced shadows give. It replaces the Fog's fade by distance. See docs/vulkan.rst

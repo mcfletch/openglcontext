@@ -262,15 +262,16 @@ class SampledShadows:
         return {'filtered': self._result, 'normals': self._textures[2]}
 
     def run(self, frame: Frame, depth: Texture, projection: np.ndarray, frame_block: bytes, shadows: RayShadows,
-            lights: Buffer, tiles: Buffer, sampled: bool = True) -> Optional[Texture]:
+            lights: Buffer, tiles: Buffer, sampled: bool = True, share: int = 1, count: int = 0) -> Optional[Texture]:
         """Record the passes; the texture of the filtered shares, half the size of ``depth``, or None where ``sampled`` is false.
 
         ``projection`` is the row-vector projection the frame is drawn with, ``frame_block`` the view's ``Frame`` block, and ``lights`` and
         ``tiles`` the frame's light buffer and tile buffer.  The pass that chooses the lights of each 2 by 2 pixels
         (:class:`~OpenGLContext.passes.webgpulightselect.LightSelect`) runs first, and its records are what the sampled lights' rays are
-        traced from; they are left in ``shadows.selection`` for the lit surfaces.
+        traced from; they are left in ``shadows.selection`` for the lit surfaces.  A ``share`` of 2 chooses for half the blocks a frame,
+        of a view of ``count`` lights.
         """
-        records = self._select.run(frame, depth, projection, frame_block, shadows.block, self._frame, lights, tiles)
+        records = self._select.run(frame, depth, projection, frame_block, shadows.block, self._frame, lights, tiles, share, count)
         shadows.selection = records
         if not sampled:
             return None

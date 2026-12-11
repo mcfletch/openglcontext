@@ -1608,6 +1608,8 @@ class WebGPUPass:
         self._gbuffer: Optional[webgpugbuffer.GBufferTextures] = None
         self._gbuffering = False
         self._prepassing = self._masking = self._sighting = self._selecting = False
+        #: How many frames a block's record of lights is made once in (``sampleLightsShare``).
+        self._select_share = 1
         #: Whether any view of the frame being drawn reads a shadow map (:meth:`upload`).
         self._mapped = True
         #: Whether the pass being encoded writes only the depth of the draws that a later pass of the view shows over it (a mirror view's), and
@@ -1923,6 +1925,8 @@ class WebGPUPass:
                 self._rays = webgpurayshadows.RayShadows(rays)
             self._depth_lights = min(max(int(renderoptions.number(self.context, 'rayTracedMaskLights', renderoptions.env_number_once(
                 'OPENGLCONTEXT_RAY_MASK_LIGHTS', webgpurayshadows.MASK_LIGHTS))), 0), webgpurayshadows.MASKED_LIGHTS)
+            self._select_share = int(renderoptions.number(self.context, 'sampleLightsShare', renderoptions.env_number_once(
+                'OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE', 1)))
             self._rays.update(self._ray_mask, self._frames, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse', self._depth_lights)
 
     def posed_rays(self, device: Device, main: '_Planned', rays: webgpurays.FrameRays
@@ -6319,7 +6323,7 @@ class WebGPUPass:
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
                self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed and (1 + self.traced_past_mask), self._sighting, draw.tabled,
                (self._depth_only or self._moving) and draw.discards, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer,
-               self._weathered, self._selecting and draw.prepassed, omitted, self._mapped)
+               self._weathered, self._selecting and draw.prepassed and self._select_share, omitted, self._mapped)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -6433,6 +6437,8 @@ class WebGPUPass:
                 constants['SHADOW_MASK'] = 1.0
                 if self._selecting:
                     constants['SELECTION'] = 1.0
+                    if self._select_share > 1:
+                        constants['SHARED_SELECTION'] = 1.0
                 if self.traced_past_mask:
                     constants['PAST_MASK'] = 1.0
             if self._gbuffering:
@@ -6912,7 +6918,8 @@ class WebGPUPass:
             if self._sampled_shadows is None:
                 self._sampled_shadows = webgpurayshadows.SampledShadows(device)
             self._sampled_prepass = self._sampled_shadows.run(
-                frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights, self._light_store.tiles, sampled)
+                frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights, self._light_store.tiles, sampled,
+                self._select_share, len(plan.view_lights.rows))
         return mask
 
     def encode_lit_gbuffer(self, device: Device, frame: Frame, plan: _Planned, target: Texture, depth: Texture, draws: list[_Draw],
@@ -7442,7 +7449,7 @@ class WebGPUPass:
     def run_flags(self) -> tuple:
         """What a pipeline of the static store's runs depends on that the pass changes from one of its passes to the next."""
         return (self._hdr, self._scattering, self._gbuffering, self._moving, self._traced, self._weighing,
-                self._prepassing, self._masking, self._masking and self.traced_past_mask, self._selecting, self._sighting, self._depth_only,
+                self._prepassing, self._masking, self._masking and self.traced_past_mask, self._selecting and self._select_share, self._sighting, self._depth_only,
                 self._writing_normals, self._primed, self._lit_gbuffer, self._mapped)
 
     def run_plan(self, device: Device, system: Any, draw: _Draw) -> RunPlan:
