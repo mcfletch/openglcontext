@@ -99,11 +99,6 @@ A pass writes a texture or buffer that a later pass reads. The textures that mat
      - render
      - depth of the opaque lit surfaces, 0 near and 1 far
      - depth prepass
-   * - ``shadow-normals``
-     - RG16F
-     - render
-     - the vertex normals the shadow mask starts the rays of the fifth to eighth lights off; written where there are more than four
-     - depth prepass
    * - ``gbuffer.*`` (six)
      - RGBA8, RG16F, RGBA8, RGBA16F, RGBA16F, RGBA8
      - render
@@ -112,7 +107,7 @@ A pass writes a texture or buffer that a later pass reads. The textures that mat
    * - ``shadow-mask``
      - RGBA8
      - render
-     - the share of each of the first four lights with a ray of their own that reaches the surface; ``shadow-mask-second`` holds the next four
+     - the share of each of the first four lights with a ray of their own that reaches the surface; ``shadow-mask-second`` holds the next four where ``rayTracedMaskLights`` is 8
      - shadow mask
    * - ``sampled-shadows.filtered``
      - RGBA16F

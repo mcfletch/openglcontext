@@ -223,9 +223,13 @@ void offer_hit_lights(inout LightSelection selection, uint count, LitPoint p, fl
         int3 dims = int3(int(light_grid[GRID_DIMS]), int(light_grid[GRID_DIMS + 1u]), int(light_grid[GRID_DIMS + 2u]));
         int3 at = clamp(int3(floor((p.eye - origin) * scale)), int3(0), dims - int3(1));
         uint first = GRID_HEADER + uint((at.z * dims.y + at.y) * dims.x + at.x) * words;
+        // The threads that are here together step through the lights of all their cells and each takes its own cell's, so that a light is read
+        // through an address they share.
         for (uint word = 0u; word < words; word++) {
-            for (uint bits = light_grid[first + word]; bits != 0u; bits &= bits - 1u) {
-                offer_hit_light(selection, word * 32u + firstbitlow(bits), p, n_eye);
+            uint mine = light_grid[first + word];
+            for (uint bits = WaveActiveBitOr(mine); bits != 0u; bits &= bits - 1u) {
+                uint bit = firstbitlow(bits);
+                if ((mine & (1u << bit)) != 0u) offer_hit_light(selection, word * 32u + bit, p, n_eye);
             }
         }
         return;

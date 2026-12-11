@@ -15,6 +15,9 @@
 // rays of the others themselves; a pipeline without it holds no ray query.
 [[vk::constant_id(6)]] const uint PAST_MASK = 0u;
 
+// DIAGNOSTIC (OPENGLCONTEXT_LIT_DIAG): what the light loop leaves out.
+[[vk::constant_id(41)]] const uint LIT_DIAG = 0u;
+
 [[vk::binding(0, 4)]] RaytracingAccelerationStructure ray_scene;
 // The hit records, vertices, indices and textures and the sampler that reads them, bindings 6 to 10 (_ray_alpha.slang).
 #define RAY_ALPHA_GROUP 4

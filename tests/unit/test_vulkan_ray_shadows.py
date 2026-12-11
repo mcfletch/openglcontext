@@ -12,8 +12,7 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.passes import webgpurayshadows  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
-    Appearance, Box, Coordinate, DirectionalLight, IndexedFaceSet, NavigationInfo, Normal, PixelTexture, PointLight, Shape,
-    Transform, Viewpoint,
+    Appearance, Box, DirectionalLight, NavigationInfo, PixelTexture, PointLight, Shape, Transform, Viewpoint,
 )
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable, webgpu_unavailable  # noqa: E402 after the skip
@@ -306,65 +305,22 @@ def test_the_shadow_pass_draws_what_each_surface_tracing_draws(monkeypatch):
     assert (second == 255).all()
 
 
-def mask_reads(monkeypatch):
-    """Whether each frame drawn from here on had the shadow pass read the surfaces' normals, and whether its surfaces traced rays themselves."""
-    from OpenGLContext.passes.webgpupass import WebGPUPass
-
-    found = []
-    kept = WebGPUPass.encode_prepass
-
-    def encode(self, *given):
-        found.append((self.mask_reads_normals, self.traced_past_mask))
-        return kept(self, *given)
-
-    monkeypatch.setattr(WebGPUPass, 'encode_prepass', encode)
-    return found
-
-
-@pytest.mark.parametrize('from_depth', [4, 8], ids=['four from the depth', 'eight from the depth'])
-def test_the_shadow_pass_traces_every_light_with_a_ray_of_its_own(from_depth, monkeypatch):
-    """The lights past those traced from the depth (``rayTracedMaskLights``) are traced from the normals the prepass writes, and are
-    in the second texture of the mask: the surfaces that read it trace none."""
+def test_the_lights_past_the_first_four_are_in_the_second_texture_of_a_mask_of_eight(monkeypatch):
+    """With ``rayTracedMaskLights`` 8 every light with a ray of its own (``OWN_RAYS``) has a channel of the mask, so that the surfaces that read it trace none."""
     assert webgpurayshadows.OWN_RAYS <= webgpurayshadows.MASKED_LIGHTS
-    found = mask_reads(monkeypatch)
-    ahead, inline, (first, second) = traced_pictures(lambda: [*scene(sun()), *lamps(7)], monkeypatch, rayTracedMaskLights=from_depth)
-    assert found and set(found) == {(from_depth < 8, False)}
+    ahead, inline, (first, second) = traced_pictures(lambda: [*scene(sun()), *lamps(7)], monkeypatch, rayTracedMaskLights=8)
     assert (np.abs(ahead - inline).max(axis=2) > 24).mean() < 0.01
     assert (first[..., 3] == 0).any()
     assert all((second[..., channel] == 0).any() for channel in range(4))
 
 
-def test_a_frame_of_four_lights_or_fewer_writes_no_normals_in_its_prepass(monkeypatch):
+def test_a_mask_of_four_leaves_the_lights_past_them_to_the_surfaces(monkeypatch):
+    """By default the mask holds four lights, and the lit surface traces the rest, as it does with no shadow pass."""
     assert webgpurayshadows.MASK_LIGHTS == 4
-    found = mask_reads(monkeypatch)
-    _ahead, _inline, (_first, second) = traced_pictures(lambda: [*scene(sun()), *lamps(3)], monkeypatch)
-    assert found and set(found) == {(False, False)}
-    assert (second == 255).all()
-
-
-def tilted_floor():
-    """A floor whose triangles face up and whose vertex normals lean far to +x, under five lamps of which the last is far to -x:
-    that lamp is in front of the triangles and behind the surface their normals describe."""
-    lean = (math.sin(math.radians(80.0)), math.cos(math.radians(80.0)), 0.0)
-    floor = IndexedFaceSet(
-        coord=Coordinate(point=[(-6.0, 0.0, -6.0), (-6.0, 0.0, 6.0), (6.0, 0.0, 6.0), (6.0, 0.0, -6.0)]),
-        coordIndex=[0, 1, 2, 3, -1], normal=Normal(vector=[lean] * 4), normalIndex=[0, 1, 2, 3, -1])
-    return [
-        Viewpoint(position=(0.0, 8.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2)),
-        NavigationInfo(headlight=False),
-        *lamps(4),
-        PointLight(location=(-20.0, 1.0, 0.0), intensity=40.0, attenuation=(0.0, 0.0, 1.0), radius=100.0, shadows=True),
-        Shape(geometry=floor, appearance=white()),
-    ]
-
-
-def test_a_light_past_those_traced_from_the_depth_starts_its_ray_off_the_vertex_normal(monkeypatch):
-    """The lit surface's own ray is blocked by its surface where the light is behind its vertex normal; the shadow pass's ray from the
-    prepass's normals answers the same, where a normal taken from the depth would find the light above the floor."""
-    ahead, inline, (_first, second) = traced_pictures(tilted_floor, monkeypatch)
-    middle = second[SIZE[1] // 2, SIZE[0] // 2]
-    assert middle[0] == 0, middle
+    ahead, inline, (first, second) = traced_pictures(lambda: [*scene(sun()), *lamps(7)], monkeypatch)
     assert (np.abs(ahead - inline).max(axis=2) > 24).mean() < 0.01
+    assert (first[..., 3] == 0).any()
+    assert (second == 255).all()
 
 
 def two_materials():
