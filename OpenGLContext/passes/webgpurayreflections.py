@@ -15,6 +15,7 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGLContext.passes import webgpuscene
+from OpenGLContext.passes.webgpulightgrid import LightGrid
 from OpenGLContext.passes.webgpurays import HIT_TEXTURES, FrameRays
 from OpenGLContext.passes.webgpurayshadows import BIAS, REACH
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ComputeScreenPass
@@ -54,6 +55,9 @@ class TracedFrame(NamedTuple):
     seed: int = 0
     #: The tile lists of the views' lights (:mod:`~OpenGLContext.passes.webgpulights`), which the frame block's ``light_info`` places; water reads them.
     tiles: Optional[Buffer] = None
+    #: The view's lights as the light buffer holds them (:func:`~OpenGLContext.passes.webgpulights.rows_of`), which the reflections make their
+    #: grid of lights from (:mod:`~OpenGLContext.passes.webgpulightgrid`).
+    light_rows: Optional[np.ndarray] = None
 
 
 def view_block(model_view: np.ndarray, projection: np.ndarray, traced_height: int, casting: int, seed: int = 0,
@@ -86,6 +90,8 @@ LAYOUT = (
     BindingLayout(11, BindingKind.STORAGE, _FRAGMENT),
     BindingLayout(12, BindingKind.STORAGE, _FRAGMENT),
 )
+#: The reflections' group 2: :data:`LAYOUT` and the grid of the view's lights.
+_REFLECTION_LAYOUT = (*LAYOUT, BindingLayout(len(LAYOUT), BindingKind.STORAGE, _FRAGMENT))
 
 
 def hit_bindings(traced: TracedFrame, view: Buffer, frame: Buffer, sampler: Sampler) -> list[Any]:
@@ -115,11 +121,12 @@ class RayReflections:
     def __init__(self, device: Device, block_bytes: int) -> None:
         self._device = device
         inputs = (DEPTH, COLOUR, COLOUR, SAMPLED, COLOUR, COLOUR)
-        self._pass = ComputeScreenPass(device, 'rt_reflect', 'trace_compute', 1, inputs, block_bytes, filter='linear', further=LAYOUT)
+        self._pass = ComputeScreenPass(device, 'rt_reflect', 'trace_compute', 1, inputs, block_bytes, filter='linear', further=_REFLECTION_LAYOUT)
         #: The checkerboard of :attr:`share` 2: its traced pixels side by side, and them put in their places.
         self._compact = ComputeScreenPass(device, 'rt_reflect', 'compact_trace_compute', 1, inputs, block_bytes, filter='linear',
-                                          further=LAYOUT)
-        self._expand = ComputeScreenPass(device, 'rt_reflect', 'expand_compute', 1, inputs, block_bytes, filter='linear', further=LAYOUT)
+                                          further=_REFLECTION_LAYOUT)
+        self._expand = ComputeScreenPass(device, 'rt_reflect', 'expand_compute', 1, inputs, block_bytes, filter='linear', further=_REFLECTION_LAYOUT)
+        self._grid = LightGrid(device)
         self._halved: Optional[Texture] = None
         self._view = device.create_buffer(BufferUsage.UNIFORM, VIEW_BYTES)
         self._frame = device.create_buffer(BufferUsage.UNIFORM, webgpuscene.FRAME_BYTES)
@@ -136,9 +143,11 @@ class RayReflections:
         """
         self._view.write(view_block(model_view, projection, output.height, traced.casting, traced.seed))
         self._frame.write(traced.frame_block)
-        key = (traced.rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones, traced.lights)
+        first = int(np.frombuffer(traced.frame_block, dtype=np.uint32, count=1, offset=webgpuscene.LIGHT_INFO_OFFSET)[0])
+        grid = self._grid.run(frame, traced.lights, traced.light_rows, first)
+        key = (traced.rays.serial, traced.irradiance, traced.prefilter, traced.environment_sampler, traced.zones, traced.lights, grid)
         if self._group is None or self._group[0] != key:
-            bindings = hit_bindings(traced, self._view, self._frame, self._sampler)
+            bindings = [*hit_bindings(traced, self._view, self._frame, self._sampler), BufferBinding(len(LAYOUT), grid)]
             self._group = (key, self._pass.group(bindings), self._compact.group(bindings), self._expand.group(bindings))
         # The passes that read no compact target are given the normals in its place.
         if share < 2:
@@ -156,5 +165,6 @@ class RayReflections:
         """Forget the bind groups, which hold what they were made for."""
         self._group = None
         self._halved = None
+        self._grid.release()
         for each in (self._pass, self._compact, self._expand):
             each.release()

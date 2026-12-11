@@ -2013,7 +2013,7 @@ class WebGPUPass:
         assert self._zone_buffer is not None and self._light_store is not None
         return webgpurayreflections.TracedFrame(
             self.scene_rays(device), plan.frame_block, self._ray_mask, irradiance, prefilter, sampler, self._zone_buffer,
-            self._light_store.lights, self._frames, self._light_store.tiles)
+            self._light_store.lights, self._frames, self._light_store.tiles, plan.view_lights.rows)
 
     def __call__(self, context: Any) -> bool:
         """Draw the context's frame; False where there was none to draw.

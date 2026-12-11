@@ -373,7 +373,10 @@ Shading a hit
 
 A frame with 8 lights or fewer lights a hit with all of them. A frame with more uses the 3 lights that give the point the most light and 2 chosen
 among the rest by weight, each standing for its share (``SELECT_TOP`` = 3, ``SELECT_PICKS`` = 2 in ``rt_reflect.slang``; see
-:ref:`vulkan-light-selection`). A light that has a ray of its own gets a shadow ray from the hit. The weather wets the hit as it wets the
+:ref:`vulkan-light-selection`). The choice weighs every light that can reach the hit. In a frame of 64 lights or more those are found in a grid: a
+compute pass (``light_grid.slang``, ``passes/webgpulightgrid.py``) lists for each of at most 4096 cells in eye space the lights whose range or radius
+reaches it, a bit a light, and the hit walks the bits of its cell in the order of the light buffer. A light that gives a point nothing is not weighed in
+either case, so the picture is the same. A light that has a ray of its own gets a shadow ray from the hit. The weather wets the hit as it wets the
 surfaces on screen: ``wet_surface`` changes the albedo, the roughness and, in a puddle, the normal. The texture level a hit reads is chosen from
 the ray's footprint, which widens with the distance from the camera and with the lobe's roughness.
 

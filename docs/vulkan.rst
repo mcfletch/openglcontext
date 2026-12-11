@@ -568,6 +568,9 @@ is what a ray finds.
   (:ref:`vulkan-sampled-shadows`) lighting it whole. A frame with 8 lights or fewer lights a hit by all of them; a frame with more
   lights it by the 3 that give it the most light and 2 chosen among the others by the light each gives it, each chosen light standing for its share of the
   others and lit with the chance that the others are of the whole light (2 and 2 for the bounce light of :ref:`vulkan-ray-gi`).
+  In a frame of 64 lights or more, a compute pass lists for each cell of a grid about the lights those whose range or radius reaches it
+  (``shaders/slang/light_grid.slang``), and a reflection's hit weighs the lights of its cell alone. The picture is the same as weighing
+  every light; a light with neither a range nor a radius is in every cell, so give the lamps of a scene with many of them one.
 * A ray that leaves the scene keeps the environment the reflecting surface was
   lit with, which ambient occlusion then leaves as it is.
 * A surface reflects with or without an environment light.
