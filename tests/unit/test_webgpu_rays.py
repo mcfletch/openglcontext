@@ -1,5 +1,5 @@
 """What the rays of a frame meet (``passes/webgpurays.py``): hit records, hit vertices and the frame's ray scene."""
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 
 import numpy as np
 import pytest
@@ -944,6 +944,7 @@ def _frame_ends(unbuilt, pending):
     from OpenGLContext.passes.webgpupass import WebGPUPass
     rays = None if pending is None else SimpleNamespace(scene=SimpleNamespace(pending=pending))
     stand_in = SimpleNamespace(_temporal=None, _occlusion=None, _traced_bounce=None, _unbuilt=unbuilt, _levels=SimpleNamespace(warming=0), _scene_rays=rays)
+    stand_in.unmade = MethodType(WebGPUPass.unmade, stand_in)
     context = _Context()
     WebGPUPass.ask_for_convergence(stand_in, context)
     return context
