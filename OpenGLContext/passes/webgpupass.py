@@ -3030,7 +3030,8 @@ class WebGPUPass:
             more_lights=0 if emitted is None else len(emitted), weather=self.weather_block(walked))
         view_lights = webgpulights.view_lights(
             lights, frame_clip, webgpuscene.frame_area(frame_view, target_size),
-            more=emitted_rows, select_from=int(renderoptions.number(context, 'sampleLightsFrom', webgpulights.SELECT_FROM)),
+            more=emitted_rows, select_from=int(renderoptions.number(context, 'sampleLightsFrom', renderoptions.env_number_once(
+                'OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', webgpulights.SELECT_FROM))),
             on_device=webgpulightbin.supported(device))
         opaque: list[_Draw] = []
         glass: list[_Draw] = []
