@@ -943,3 +943,40 @@ The RTX 3060 Ti's hero takes 18.5 ms of GPU time: lit 6.9, `light_select` 2.2, r
 | shade the lit pass at 2 by 1 (variable rate shading) | 2 to 2.5 (estimate) | softer texture detail | not started |
 | render scale under 0.5 | about 2.5 at 0.45 (estimate) | softer; changes what the target is measured at | not started |
 | shade 9 of the 12 selected lights | about 0.2 (estimate; 0.2 on the Radeon) | grain on the wet road, 0.84 mean levels | left out |
+
+## Walks before and after the branch
+
+Radeon 8060S, 3840 by 2160 from 1080p with the ray options on, 30 second walks, `bfc1bb11` against `8a754226` with no new option set.  Each is the
+mean of two alternated runs, the underpass of four.  Frame mean / p99 / CPU median / GPU median, ms.
+
+| path | before | after |
+|---|---|---|
+| hero | 21.10 / 26.55 / 15.70 / 19.98 | 20.45 / 26.78 / 15.87 / 17.87 |
+| hero with GI | 24.07 / 29.33 / 16.48 / 22.84 | 22.20 / 28.04 / 16.60 / 21.01 |
+| garden | 21.14 / 32.56 / 11.29 / 20.73 | 21.27 / 31.62 / 11.49 / 20.88 |
+| underpass | 19.07 / 22.65 / 14.36 / 17.06 | 19.13 / 22.58 / 14.40 / 17.19 |
+| quay | 20.70 / 24.05 / 14.73 / 19.09 | 20.44 / 23.99 / 14.81 / 18.80 |
+
+The passes that changed, ms, from `scripts/gpu_pass_profile.py` on the same walks:
+
+| path | lit pass | ray reflections | shadow mask | resolve | every pass |
+|---|---|---|---|---|---|
+| hero | 6.23 to 4.79 | 3.30 to 2.73 | 0.34 to 0.76 | 1.25 to 1.08 | 21.62 to 19.81 |
+| hero with GI | 6.07 to 4.69 | 3.22 to 2.73 | 0.33 to 0.86 | 1.23 to 1.09 | 24.48 to 23.05 |
+| garden | 1.38 to 1.30 | 2.63 to 2.66 | 3.00 to 3.01 | 1.20 to 1.07 | 19.68 to 19.51 |
+| underpass | 1.51 to 1.47 | 1.71 to 1.69 | 1.71 to 1.72 | 1.18 to 1.05 | 17.63 to 17.46 |
+| quay | 1.55 to 1.50 | 1.13 to 1.13 | 1.73 to 1.72 | 1.19 to 1.05 | 19.64 to 19.45 |
+
+The options, one run each:
+
+| setting | hero: mean / p99 / GPU | garden: mean / p99 / GPU |
+|---|---|---|
+| none | 20.32 / 26.65 / 17.93 | 21.10 / 35.98 / 20.63 |
+| `OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE=2` | 20.32 / 25.61 / 17.14 | 21.11 / 30.73 / 20.70 |
+| `OPENGLCONTEXT_RAY_REFLECTION_SHARE=2` | 20.12 / 25.76 / 16.66 | 20.17 / 30.76 / 19.63 |
+| `OPENGLCONTEXT_FOG_HALO_LIGHTS=4` | 20.19 / 26.26 / 18.14 | 21.00 / 31.15 / 20.56 |
+| those three | 20.03 / 25.89 / 15.38 | 20.21 / 32.66 / 19.72 |
+| `OPENGLCONTEXT_RAY_MASK_LIGHTS=8` | 20.52 / 26.07 / 18.34 | 21.33 / 33.16 / 20.91 |
+| `OPENGLCONTEXT_RAY_ALPHA=coarse` | 20.56 / 27.08 / 18.29 | 19.45 / 30.21 / 18.89 |
+
+On the hero the frame's mean moves little as the GPU's time falls: with the three options the GPU takes 15.4 ms, the CPU 15.6 and the frame 20.0.
