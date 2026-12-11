@@ -1444,6 +1444,8 @@ class Texture(abc.ABC):
     width: int
     height: int
     format: TextureFormat
+    #: What the texture was made to be used as.
+    usage: TextureUsage
     #: The array layers, or 0 for a plain 2D texture.
     layers: int
     #: Whether a bind group presents the layers as cube maps, six to a cube, in the order +x, -x, +y, -y, +z, -z.

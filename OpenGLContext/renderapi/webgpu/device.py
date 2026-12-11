@@ -255,12 +255,13 @@ class _Buffer(Buffer):
 class _Texture(Texture):
     def __init__(self, device: 'WebGPUDevice', wgpu_texture: Any,
                  width: int, height: int, format: TextureFormat, layers: int = 0, mip_levels: int = 1,
-                 cube: bool = False, depth: int = 0) -> None:
+                 cube: bool = False, depth: int = 0, usage: TextureUsage = TextureUsage.RENDER | TextureUsage.COPY_SRC) -> None:
         self._device = device
         self.wgpu = wgpu_texture
         self.width = width
         self.height = height
         self.format = format
+        self.usage = usage
         self.layers = layers
         self.mip_levels = mip_levels
         self.cube = cube
@@ -954,7 +955,7 @@ class WebGPUDevice(Device):
         allocated = gl_layers(layers, cube) if self.opengl else layers
         texture = self.wgpu.create_texture(size=(width, height, max(allocated, depth, 1)), format=format.value, usage=flags,
                                            mip_level_count=mip_levels, dimension='3d' if depth else '2d')
-        return _Texture(self, texture, width, height, format, layers, mip_levels, cube, depth)
+        return _Texture(self, texture, width, height, format, layers, mip_levels, cube, depth, usage)
 
     def create_sampler(self, filter: str = 'linear', wrap: str = 'repeat',
                        compare: Optional[str] = None, *, min_filter: Optional[str] = None,
