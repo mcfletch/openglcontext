@@ -980,3 +980,92 @@ The options, one run each:
 | `OPENGLCONTEXT_RAY_ALPHA=coarse` | 20.56 / 27.08 / 18.29 | 19.45 / 30.21 / 18.89 |
 
 On the hero the frame's mean moves little as the GPU's time falls: with the three options the GPU takes 15.4 ms, the CPU 15.6 and the frame 20.0.
+
+## Meshes of one transform traced as one structure (branch vk-gpu7)
+
+A ray goes into the bottom level structure of every instance whose box it crosses.  The showcase places a tree as several meshes (leaves,
+bark, trunk) at one transform, and a town block as many meshes at one transform, so a ray went through several overlapping structures.
+`passes/rayjoin.py` groups the placements that have one transform, mask and alpha mode, by cell (256 units) and up to 262,144 triangles,
+and the device builds one structure with a geometry for each (`JoinedRayGeometry`).  A hit's record is the instance's index plus the
+geometry index.  It is on by default; `OPENGLCONTEXT_RAY_JOIN=0` turns it off.
+
+### Walks
+
+Radeon 8060S, 3840 by 2160 from 1080p with the ray options on, 30 second walks, `8cd5fcd3` against the branch, one run each, alternated.
+Frame mean / p99 / GPU mean, ms.
+
+| path | before | after |
+|---|---|---|
+| garden | 21.35 / 32.04 / 20.38 | 18.40 / 31.40 / 17.32 |
+| quay | 20.93 / 26.23 / 18.64 | 18.39 / 22.36 / 16.39 |
+| underpass | 19.12 / 22.18 / 17.48 | 17.56 / 21.39 / 14.97 |
+| hero | 19.60 / 25.62 / 18.00 | 19.28 / 26.58 / 15.82 |
+| hero with GI | 22.65 / 30.02 / 20.85 | 20.94 / 28.74 / 17.92 |
+
+Two earlier rounds with joining agree on the GPU's time within 1 ms.  Their p99 moved by up to 5 ms between runs of the same code, as
+another session loaded the machine.
+
+The options on the garden, one run each:
+
+| setting | frame mean / p99 / GPU mean |
+|---|---|
+| none | 18.40 / 31.40 / 17.32 |
+| `OPENGLCONTEXT_RAY_REFLECTION_SHARE=2` | 17.55 / 31.09 / 16.40 |
+| `OPENGLCONTEXT_RAY_ALPHA=coarse` | 17.21 / 30.33 / 15.92 |
+| both | 16.69 / 30.52 / 15.08 |
+
+### Passes
+
+Radeon 8060S, the same size and options, `scripts/gpu_pass_profile.py`, `8cd5fcd3` against `be261bbe`, ms.
+
+| pass | garden | quay | underpass | hero |
+|---|---|---|---|---|
+| GI trace | 3.64 to 2.68 | 2.78 to 1.94 | 3.03 to 2.17 | |
+| water trace | | 3.82 to 2.88 | 0.96 to 0.78 | |
+| shadow mask | 2.97 to 2.43 | 1.74 to 1.22 | 1.63 to 1.31 | 0.88 to 0.52 |
+| ray reflections | 2.65 to 1.89 | 1.15 to 0.81 | 1.61 to 1.17 | 2.75 to 1.95 |
+| sampled shadows | | | | 1.93 to 1.19 |
+| GI cache | 1.08 to 0.77 | 0.82 to 0.54 | 0.79 to 0.56 | |
+| fog inject | 0.99 to 0.73 | 0.71 to 0.50 | 0.61 to 0.49 | |
+| ray occlusion | 0.47 to 0.34 | 0.40 to 0.32 | 0.36 to 0.33 | 0.45 to 0.29 |
+| water G-buffer | | 0.84 to 0.61 | 0.74 to 0.53 | |
+| every pass | 19.54 to 16.60 | 19.68 to 16.17 | 17.19 to 14.81 | 17.96 to 15.67 |
+
+### The picture
+
+Settled 1920 by 1080 stills, mean difference in 8-bit levels, with the difference between two runs of `8cd5fcd3` beside it.
+
+| view | joined against not | two runs of the same code | pixels over 8 levels, joined |
+|---|---|---|---|
+| garden | 0.005 | 0.025 | 0.000% |
+| quay | 0.083 | 0.025 | 0.143% |
+| underpass | 0.044 | 0.132 | 0.016% |
+| hero | 0.017 | 0.011 | 0.005% |
+
+The quay's differences are in the water's reflection of the far bank's palm leaves.  A ray tests three masked candidates and takes the
+next as opaque, and one structure offers the leaf cards in another order than several do.
+
+### What it costs
+
+The structures of the meshes by themselves are kept beside the joined ones.  Bottom level structures: garden 314 MB to 476 MB, quay
+549 MB to 981 MB, hero 279 MB to 532 MB.
+
+The CPU's frame is unchanged where the placed set holds still (the quay's walk: `FrameRays.update` 1.1 ms with joining, 1.2 without).
+On the garden's walk the set of moving meshes changes about 18 times in 30 seconds, and making its columns takes about 6 ms in place of
+3.6.  A set is made once more when the joined structures it wants are all built.  Making it again after each frame that built some took 8
+frames of 10 to 14 ms in 30 seconds, and the walk's p99 was 32.9 ms against 31.7 without joining (three runs of each).
+
+### Tried and left out
+
+- Opaque and masked meshes of one transform in one structure, each geometry with its own opaque flag, the opaque ones in both the exact
+  instance and the thinned one.  Garden, every pass, 16.69 and 16.71 to 16.44 and 16.64; quay 16.54 to 16.75.
+- Culling a work group's lights before `light_select` scans them.  The pass on the Radeon's hero takes 1.05 ms with it and 1.09 without.
+- `RADV_PERFTEST=cswave32`: no change.
+
+### What is left
+
+- The shadow rays' alpha test.  With every leaf card opaque the garden's shadow mask takes 0.99 ms in place of 2.32, so about 1.3 ms of
+  it is the test.  `OPENGLCONTEXT_RAY_ALPHA=coarse` takes 1.4 ms off the garden and changes the picture by 8.8 mean levels.
+- The garden at 17.3 ms and the hero with GI at 17.9 are the furthest from 15.
+- The temporal resolve, 1.05 ms at 3840 by 2160, as a compute pass that reads each texel of the neighbourhood once.  Not tried.
+- Releasing a part's own structure once the joined one is built, for the memory.  A part traced by itself again would need it built again.
