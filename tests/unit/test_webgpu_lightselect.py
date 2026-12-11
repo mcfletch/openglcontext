@@ -147,6 +147,20 @@ class TestEquivalence:
         exact = frames(scenes.lit_floor(scenes.lamps(12, side=10.0, radius=5.0, intensity=1.5)), 1, sampleLightsFrom=0)[0]
         assert np.abs(selected - exact).max() == 0
 
+    def test_lamps_of_a_short_reach_are_all_shaded_where_they_reach(self):
+        """Each lamp's range ends within a metre of it, so a work group of the selection leaves most of its tile's lamps out of its blocks,
+        and no point is reached by more lamps than a record keeps as they are: the picture is that of every lamp shaded, but at the
+        edges of the ranges."""
+        def short():
+            lamps = scenes.lamps(30, side=10.0, height=0.5, radius=100.0, intensity=1.5)
+            for lamp in lamps:
+                lamp._gltf_range = 1.0
+            return scenes.lit_floor(lamps, boxes_count=0)
+        selected = frames(short(), 1, sampleLightsFrom=8)[0]
+        exact = frames(short(), 1, sampleLightsFrom=0)[0]
+        assert exact.mean() > 30.0, exact.mean()
+        assert np.abs(selected - exact).mean() < 0.3, np.abs(selected - exact).mean()
+
     def test_two_hundred_lights_selected_are_within_two_levels_of_all_of_them_shaded(self):
         """The mean of the frames, which averages the choice among the lights, against every light shaded: under 2 levels of 255 on average."""
         selected = np.mean(frames(crowd(), 16, sampleLightsFrom=24), axis=0)
@@ -169,6 +183,14 @@ class TestEquivalence:
     def test_the_choice_is_made_again_each_frame(self):
         first, second = frames(crowd(), 2, sampleLightsFrom=24)
         assert 0.0 < np.abs(first - second).mean()
+
+
+@pytest.mark.usefixtures('available')
+def test_the_environment_names_the_length_of_a_list_that_is_sampled_from(monkeypatch):
+    exact = frames(crowd(), 1, sampleLightsFrom=0)[0]
+    monkeypatch.setenv('OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', '0')
+    renderoptions.reset_env_cache()
+    assert np.array_equal(frames(crowd(), 1)[0], exact)
 
 
 class TestTilesMadeOnTheDevice:
