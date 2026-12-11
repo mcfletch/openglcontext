@@ -1,7 +1,7 @@
 # Simplifications of the Vulkan frame
 
-**Status:** notes written 2026-12-08 with the rendering guide on branch `docs-passes`. Notes 2, 5, 8 and 10 are made on branch `vk-gpu4`, and note 1 as the
-option `rayTracedMaskLights` 8 (`VULKAN-GPU-TIME.md`, "Waves, tile depths and the prepass's fragments").
+**Status:** notes written 2026-12-08 with the rendering guide on branch `docs-passes`. Notes 2, 5, 8 and 10 are made on branch `vk-gpu4`
+(`VULKAN-GPU-TIME.md`, "Waves, tile depths and the prepass's fragments"), and note 1 on branch `vk-gpu6` ("Lights five to eight in the shadow mask").
 
 ## Goal
 

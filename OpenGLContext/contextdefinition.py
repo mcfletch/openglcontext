@@ -288,9 +288,10 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_RAY_REFLECTION_SHARE
     rayTracedReflectionShare = field.newField( "rayTracedReflectionShare", "SFInt32", 1,
                                                lambda: int(renderoptions.env_number('OPENGLCONTEXT_RAY_REFLECTION_SHARE', 1)))
-    #: The lights with a ray of their own (rayTracedShadows) whose shadows the shadow pass traces ahead of the colour passes, 4 or 8: the lit
-    #: surface traces the rays of the others itself.  8 takes the rays out of the lit pass, and the mask, which finds a surface from the depth,
-    #: shadows the lights five to eight a little differently. See docs/vulkan.rst#vulkan-ray-shadows
+    #: The lights with a ray of their own (rayTracedShadows) whose shadows the shadow pass traces from the depth alone, 4 or 8.  It traces
+    #: the others from the vertex normals the depth prepass writes into an attachment of their own.  8 leaves that attachment out, and shadows
+    #: the lights five to eight a little differently, since their surface's normal is then found from the depth about it.
+    #: See docs/vulkan.rst#vulkan-ray-shadows
     #: env: OPENGLCONTEXT_RAY_MASK_LIGHTS
     rayTracedMaskLights = field.newField( "rayTracedMaskLights", "SFInt32", 1,
                                           lambda: int(renderoptions.env_number('OPENGLCONTEXT_RAY_MASK_LIGHTS', 4)))
