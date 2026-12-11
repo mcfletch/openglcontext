@@ -75,6 +75,9 @@ RECORD_BYTES = 12 * 16
 VERTEX_ROOM, INDEX_ROOM, RECORD_ROOM = 1 << 16, 3 << 16, 1 << 8
 #: How many calls to :meth:`_HitMeshes.place` a mesh may go unplaced before its room in the hit buffers is given to meshes that arrive.
 STALE = 90
+#: The bytes of hit vertices kept in memory for meshes whose room was given up.  A mesh that is placed again (a level of detail, a tile that
+#: comes back into view) is written from them; making the vertices of one again takes about 0.2 ms.
+SPARE_BYTES = 64 << 20
 #: The maps a hit samples, as their places in :data:`~OpenGLContext.passes.webgpuscene.MAP_CHANNELS`.
 _MAPS = (0, 1, 4)
 #: Where the rows of the texture transforms and the material's flag bits (``Mapping.x3d.x``) are in a ``Mapping`` block.
@@ -599,6 +602,37 @@ _UNPLACED = np.eye(4, dtype=np.float32)
 _UNPLACED_BYTES = _UNPLACED.tobytes()
 
 
+class _SpareRows:
+    """The hit vertices of meshes that are not in the hit buffers, up to :data:`SPARE_BYTES` of them, the oldest dropped first.
+
+    A mesh's vertices are dropped with the mesh.
+    """
+
+    def __init__(self) -> None:
+        self._rows: dict[weakref.ref, np.ndarray] = {}
+        #: The bytes held.
+        self.bytes = 0
+
+    def keep(self, mesh: Any, rows: np.ndarray) -> None:
+        """Hold ``rows`` as the hit vertices of ``mesh``."""
+        key = weakref.ref(mesh, self._drop)
+        self._drop(key)
+        self._rows[key] = rows
+        self.bytes += rows.nbytes
+        while self.bytes > SPARE_BYTES:
+            self._drop(next(iter(self._rows)))
+
+    def take(self, mesh: Any) -> Optional[np.ndarray]:
+        """The hit vertices held for ``mesh``, which are then no longer held; None where there are none."""
+        return self._drop(weakref.ref(mesh))
+
+    def _drop(self, key: weakref.ref) -> Optional[np.ndarray]:
+        rows = self._rows.pop(key, None)
+        if rows is not None:
+            self.bytes -= rows.nbytes
+        return rows
+
+
 class FrameRays:
     """The ray scene of one device's frames, and the records and buffers a hit is shaded from."""
 
@@ -624,7 +658,9 @@ class FrameRays:
         self._nothing: Optional[Buffer] = None
         self._sampler: Optional[Sampler] = None
         self._geometry: weakref.WeakKeyDictionary[Any, RayGeometry] = weakref.WeakKeyDictionary()
+        #: The hit vertices of the meshes in the hit buffers, and of those whose room was given up.
         self._vertices: weakref.WeakKeyDictionary[Any, np.ndarray] = weakref.WeakKeyDictionary()
+        self._spare = _SpareRows()
         self._meshes = _HitMeshes(device)
         self._held: Optional[_HitRecords] = None
         #: The vertices of the meshes a frame takes in as new, the meshes it took in, and how many it left for the frames after it.
@@ -1010,11 +1046,13 @@ class FrameRays:
         """The hit vertices of ``mesh`` and its indices."""
         rows = self._vertices.get(mesh)
         if rows is None:
-            rows = getattr(mesh, 'hit_rows', None)
+            rows = self._spare.take(mesh)
             if rows is None:
-                rows = hit_vertices(mesh.arrays)
-            else:
-                mesh.hit_rows = None
+                rows = getattr(mesh, 'hit_rows', None)
+                if rows is None:
+                    rows = hit_vertices(mesh.arrays)
+                else:
+                    mesh.hit_rows = None
             self._vertices[mesh] = rows
         geometry = self.geometry(mesh)
         assert geometry is not None
@@ -1036,7 +1074,9 @@ class FrameRays:
         grown, self._meshes.grown = self._meshes.grown, False
         for gone in self._meshes.evicted:
             held.forget_mesh(gone)
-            self._vertices.pop(gone, None)
+            rows = self._vertices.pop(gone, None)
+            if rows is not None:
+                self._spare.keep(gone, rows)
             self._arrivals.discard(gone)
         self._meshes.evicted.clear()
         new = [entry for entry in wanted if not held.holds(entry)]

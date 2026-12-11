@@ -408,6 +408,68 @@ def test_a_mesh_whose_room_was_taken_counts_as_arriving_when_it_is_placed_again(
     assert not any(each in rays._arrivals for each in first)
 
 
+def count_hit_vertices(monkeypatch):
+    """The arrays :func:`webgpurays.hit_vertices` is called with from here on."""
+    made = []
+    inner = webgpurays.hit_vertices
+
+    def counted(arrays, *more):
+        made.append(arrays)
+        return inner(arrays, *more)
+
+    monkeypatch.setattr(webgpurays, 'hit_vertices', counted)
+    return made
+
+
+def test_a_mesh_whose_room_was_taken_is_written_again_without_its_vertices_being_made_again(rays, monkeypatch):
+    monkeypatch.setattr(webgpurays, 'VERTEX_ROOM', 9)
+    monkeypatch.setattr(webgpurays, 'INDEX_ROOM', 9)
+    monkeypatch.setattr(webgpurays, 'STALE', 0)
+    first = [Mesh() for _ in range(3)]
+    shown = [(each, place(number), material()) for number, each in enumerate(first)]
+    rays.update([], shown)
+    rays.update([], [(Mesh(), place(number), material()) for number in range(2)])
+    assert not any(each in rays._meshes.starts for each in first)
+    made = count_hit_vertices(monkeypatch)
+    rays.update([], shown)
+    assert not made
+    for each in first:
+        start, _index = rays._meshes.starts[each]
+        assert np.array_equal(vertex_at(rays, start + 1), webgpurays.hit_vertices(each.arrays)[1])
+
+
+def test_the_vertices_kept_of_meshes_whose_room_was_taken_are_bounded(rays, monkeypatch):
+    monkeypatch.setattr(webgpurays, 'VERTEX_ROOM', 9)
+    monkeypatch.setattr(webgpurays, 'INDEX_ROOM', 9)
+    monkeypatch.setattr(webgpurays, 'STALE', 0)
+    of_one_mesh = 3 * 4 * webgpurays.VERTEX_FLOATS
+    monkeypatch.setattr(webgpurays, 'SPARE_BYTES', of_one_mesh)
+    first = [Mesh() for _ in range(3)]
+    shown = [(each, place(number), material()) for number, each in enumerate(first)]
+    rays.update([], shown)
+    rays.update([], [(Mesh(), place(number), material()) for number in range(2)])
+    assert rays._spare.bytes == of_one_mesh
+    made = count_hit_vertices(monkeypatch)
+    rays.update([], shown)
+    assert len(made) == 2
+
+
+def test_the_vertices_kept_of_a_mesh_go_with_the_mesh():
+    import gc
+
+    spare = webgpurays._SpareRows()
+    kept, gone = Mesh(), Mesh()
+    spare.keep(kept, np.zeros(4, np.float32))
+    spare.keep(gone, np.zeros(8, np.float32))
+    assert spare.bytes == 48
+    del gone
+    gc.collect()
+    assert spare.bytes == 16
+    assert spare.take(kept) is not None
+    assert spare.take(kept) is None
+    assert spare.bytes == 0
+
+
 def test_meshes_placed_in_the_frame_are_not_given_up_for_those_that_arrive(rays, monkeypatch):
     monkeypatch.setattr(webgpurays, 'VERTEX_ROOM', 9)
     monkeypatch.setattr(webgpurays, 'INDEX_ROOM', 9)
