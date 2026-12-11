@@ -303,6 +303,28 @@ Limits:
 * Instanced tree meshes of a vegetation layer stand in the ray scene as proxies (:ref:`vegetation-rays`); clumps, billboards and terrain do not.
 * Blended surfaces are not in the ray scene and so cast no traced shadow.
 
+.. _vulkan-joined-rays:
+
+Meshes traced as one
+~~~~~~~~~~~~~~~~~~~~
+
+The ray scene joins meshes that have one transform and one mask into one structure (``JoinedRayGeometry``,
+``OpenGLContext.passes.rayjoin``): the leaves, bark and trunk of a swaying tree become one instance of each mask, and the still surfaces
+of a block of a town a few. The picture is the same. A hit's record is the placement's first record plus the geometry index of the
+hit (``committed_record`` in ``_ray_alpha.slang``).
+
+* The still meshes and the meshes that moved lately are joined. What a frame places of its own (posed figures among them) is not.
+* Meshes are joined where their centres are in one cell of 256 units, up to 262,144 triangles a structure, so that a tile that
+  arrives or leaves makes the structures of its own cell again and no others.
+* A frame that first places a set of meshes traces each by itself. The joined structures are built in the frames after it, within the
+  time a frame has for building (3 ms), and traced from the frame after the last of them is built.
+* Moving meshes whose transforms come apart are traced one by one from that frame on, and those that left are not joined again.
+* The structures of the meshes by themselves are kept beside the joined ones. The bottom level structures of the showcase's garden
+  take 476 MB with joining and 314 MB without, those of the bridge quay 981 MB and 549 MB, and those of the hero scene 532 MB and 279 MB.
+
+On the Radeon 8060S at 3840 by 2160 from 1080p with the ray options on, joining takes 2 to 3 ms off the GPU's frame on the showcase's
+walks. ``OPENGLCONTEXT_RAY_JOIN=0`` traces every mesh by itself.
+
 .. _vulkan-lights:
 
 Lights
@@ -1316,6 +1338,23 @@ refits every frame builds each anew now and then.
    # ... a compute pass writes the posed positions into buffer ...
    scene.refit([figure])
    scene.set([RayPlacement(figure, transform)])
+
+A ``JoinedRayGeometry`` is two ``RayGeometry`` or more in one frame, placed by
+one placement. A ray goes into the structure of every placement whose box it
+crosses, so parts that overlap are traced faster joined than placed one by one.
+A shader reads which part a ray met as the geometry index of the hit
+(``CommittedGeometryIndex()`` in Slang), and the primitive index counts the
+triangles of that part. ``scene.prepare(geometries)`` builds their structures
+ahead of the ``set`` that places them, within ``scene.build_seconds``, and
+returns how many are left; ``scene.built(geometry)`` says whether one is made.
+
+.. code-block:: python
+
+   from OpenGLContext.render.device import JoinedRayGeometry
+
+   tree = JoinedRayGeometry([trunk, bark, leaves])
+   if not scene.prepare([tree]):
+       scene.set([RayPlacement(tree, transform, data=first_record)])
 
 A ``BindingKind.TEXTURE_TABLE`` slot holds an array of 2D textures that a shader
 picks from by any index it computes. The slot's ``count`` is at most

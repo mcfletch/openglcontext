@@ -91,7 +91,18 @@ static const uint ALPHA_BUDGET_SECONDARY = 3u;
 static const float ALPHA_FOOTPRINT = 0.004;
 static const float ALPHA_TEXELS = 256.0;
 
-// Whether the candidate triangle `primitive` of placement `instance`, hit `ray_t` along its ray at barycentric coordinates `weights`, is
+// The hit record of the candidate a ray query offers, and of the hit it committed.  A placement's custom index is the record of its
+// geometry; of geometry joined from several meshes (JoinedRayGeometry) it is the record of the first, the records of the others after
+// it, and the geometry index of a hit says which of them it met.
+uint candidate_record<let flags : RAY_FLAG>(inout RayQuery<flags> query) {
+    return query.CandidateInstanceID() + query.CandidateGeometryIndex();
+}
+
+uint committed_record<let flags : RAY_FLAG>(inout RayQuery<flags> query) {
+    return query.CommittedInstanceID() + query.CommittedGeometryIndex();
+}
+
+// Whether the candidate triangle `primitive` of the record `instance`, hit `ray_t` along its ray at barycentric coordinates `weights`, is
 // kept by its material's alpha test.  `tested` counts the candidates tested, and `budget` is how many a ray tests.
 bool alpha_keeps(uint instance, uint primitive, float2 weights, float ray_t, inout uint tested, uint budget) {
     uint cutoff = records[instance].sets.w;
@@ -125,7 +136,7 @@ void proceed_masked<let flags : RAY_FLAG>(inout RayQuery<flags> query, uint budg
     uint tested = 0u;
     while (query.Proceed()) {
         if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE
-            && alpha_keeps(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics(),
+            && alpha_keeps(candidate_record(query), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics(),
                            query.CandidateTriangleRayT(), tested, budget)) {
             query.CommitNonOpaqueTriangleHit();
         }

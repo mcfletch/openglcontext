@@ -38,7 +38,7 @@ __all__ = [
     'ALL_LAYERS', 'APIUnavailable', 'AccelerationBinding', 'Attachment', 'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
     'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'ColorOps', 'CompareFunction',
     'ComputePassEncoder', 'ComputePipelineDescription', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
-    'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'GpuTimer', 'IndexFormat', 'LoadOp',
+    'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'GpuTimer', 'IndexFormat', 'JoinedRayGeometry', 'LoadOp',
     'MESH_ROW_WIDTH', 'MeshDraw', 'MeshPlan', 'MeshSet', 'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PosedRayGeometry', 'PrimitiveTopology', 'Program',
     'ProgramDescription', 'RayBlock', 'RayColumns', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages', 'SourceProgram',
@@ -1205,9 +1205,27 @@ class PosedRayGeometry(RayGeometry):
             raise ValueError('a buffer that holds %d positions has none past %d for %d from %d' % (held, held - 1, len(self.positions), self.first))
 
 
+class JoinedRayGeometry:
+    """Two :class:`RayGeometry` or more, in one frame, that a device builds one structure over and one placement places.
+
+    Rays meet it faster than the same parts placed one by one where the parts overlap.  A shader tells which part a ray met by the
+    geometry index of the hit, the part's place in ``parts``; the primitive index counts the triangles of that part.
+    """
+
+    __slots__ = ('parts', '__weakref__')
+
+    def __init__(self, parts: Sequence[RayGeometry]) -> None:
+        found = tuple(parts)
+        if len(found) < 2:
+            raise ValueError('a joined geometry has two parts or more')
+        if any(isinstance(part, PosedRayGeometry) for part in found):
+            raise ValueError('a posed geometry is placed by itself')
+        self.parts = found
+
+
 @dataclass(frozen=True, eq=False)
 class RayPlacement:
-    """A :class:`RayGeometry` placed in the world by the row-vector 4x4 ``transform``.
+    """A :class:`RayGeometry` or :class:`JoinedRayGeometry` placed in the world by the row-vector 4x4 ``transform``.
 
     ``data`` (24 bits) is what a shader reads of the placement a ray hits. ``mask`` (8 bits) says which rays meet it:
     those whose own mask shares a bit with it.  A ``masked`` placement is not opaque: a ray query offers each of its triangles
@@ -1215,7 +1233,7 @@ class RayPlacement:
     triangles commit as they are met.
     """
 
-    geometry: RayGeometry
+    geometry: RayGeometry | JoinedRayGeometry
     transform: np.ndarray
     data: int = 0
     mask: int = 0xFF
@@ -1254,7 +1272,7 @@ class RayColumns:
 
     __slots__ = ('data', 'geometries', 'masked', 'masks', 'transforms', 'version', '__weakref__')
 
-    def __init__(self, geometries: Sequence['RayGeometry'], masks: Sequence[int] | np.ndarray, data: Sequence[int] | np.ndarray,
+    def __init__(self, geometries: Sequence['RayGeometry | JoinedRayGeometry'], masks: Sequence[int] | np.ndarray, data: Sequence[int] | np.ndarray,
                  masked: Sequence[bool] | np.ndarray | None = None) -> None:
         count = len(geometries)
         if len(masks) != count or len(data) != count or (masked is not None and len(masked) != count):
@@ -1296,6 +1314,17 @@ class RayScene(abc.ABC):
     pending = 0
     #: Counts the changes of what the scene holds, whether or not they make it another structure.
     version = 0
+
+    def built(self, geometry: JoinedRayGeometry) -> bool:
+        """Whether the structure of ``geometry`` is made, so that a :meth:`set` that places it makes none."""
+        return False
+
+    def prepare(self, geometries: Sequence[JoinedRayGeometry]) -> int:
+        """Make the structures of ``geometries`` ahead of a :meth:`set` that places them, within :attr:`build_seconds`; how many are left to make.
+
+        A scene that builds no joined geometry makes none.
+        """
+        return len(geometries)
 
     @abc.abstractmethod
     def set(self, placements: Sequence[RayPlacement], fixed: Optional[RayBlock] = None, moving: Optional[RayColumns] = None) -> bool:

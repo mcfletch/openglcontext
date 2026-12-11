@@ -355,7 +355,7 @@ bool drawn_before(float3 position, out float3 colour) {
 }
 
 
-// What the ray query met, in the world: the placement `instance` (its custom index), triangle `primitive` and barycentric
+// What the ray query met, in the world: the record `instance` (committed_record), triangle `primitive` and barycentric
 // coordinates `weights`, with the matrices of the placement, for a ray along `direction`.  The normals face the ray.
 Hit build_hit(uint instance, uint primitive, float2 weights, float3x4 placed, float3x4 unplaced, float3 direction) {
     Hit hit;
@@ -383,7 +383,7 @@ Hit build_hit(uint instance, uint primitive, float2 weights, float3x4 placed, fl
     return hit;
 }
 
-// What a ray query committed to: the placement, the triangle and the barycentric coordinates of the hit with the matrices of the placement,
+// What a ray query committed to: the hit record, the triangle and the barycentric coordinates of the hit with the matrices of the placement,
 // how far along the ray it is and where in the world.  A hit whose colour the frame before gives (drawn_before) needs no more; build_hit
 // reads the rest for a hit that is shaded.
 struct Committed {
@@ -408,7 +408,7 @@ bool trace_hit(RayDesc ray, uint mask, out Committed met) {
     query.TraceRayInline(ray_scene, RAY_FLAG_NONE, mask, ray);
     proceed_masked(query, ALPHA_BUDGET_SECONDARY);
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return false;
-    met.instance = query.CommittedInstanceID();
+    met.instance = committed_record(query);
     met.primitive = query.CommittedPrimitiveIndex();
     met.weights = query.CommittedTriangleBarycentrics();
     met.placed = query.CommittedObjectToWorld3x4();
