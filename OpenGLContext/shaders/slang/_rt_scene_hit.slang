@@ -188,6 +188,12 @@ float light_weight(Light light, uint index, LitPoint p, float3 n_eye) {
     return dot(light.color.rgb, float3(0.3, 0.59, 0.11)) * light.kind.y * attenuation * n_dot_l;
 }
 
+#ifdef HIT_LIGHT_GRID
+#include "_light_grid.slang"
+// The grid of the view's lights (light_grid.slang), where HIT_LIGHT_GRID is defined by the module that includes this.
+[[vk::binding(13, 2)]] StructuredBuffer<uint> light_grid;
+#endif
+
 // The pixel of the water pass's thread, which `shade_hit` without a context takes for the pixel whose ray this is.
 static uint2 hit_pixel = uint2(0u, 0u);
 
@@ -201,13 +207,40 @@ float3 limited_sample(float3 radiance, float limit) {
     return radiance * min(1.0, limit / max(luminance, 1e-4));
 }
 
+// Light `index` offered to the choice among the lights of the point.
+void offer_hit_light(inout LightSelection selection, uint index, LitPoint p, float3 n_eye) {
+    offer_to_selection(selection, index, light_weight(light_list[frame.light_info.x + index], index, p, n_eye));
+}
+
+// The lights that can reach the point, offered in the order of the light buffer: those of its cell of the view's light grid where there is one,
+// and otherwise all `count`.  A light the grid leaves out of a cell weighs nothing there, so the choice is the same either way.
+void offer_hit_lights(inout LightSelection selection, uint count, LitPoint p, float3 n_eye) {
+#ifdef HIT_LIGHT_GRID
+    uint words = light_grid[GRID_WORDS];
+    if (words != 0u) {
+        float3 origin = asfloat(uint3(light_grid[GRID_ORIGIN], light_grid[GRID_ORIGIN + 1u], light_grid[GRID_ORIGIN + 2u]));
+        float3 scale = asfloat(uint3(light_grid[GRID_SCALE], light_grid[GRID_SCALE + 1u], light_grid[GRID_SCALE + 2u]));
+        int3 dims = int3(int(light_grid[GRID_DIMS]), int(light_grid[GRID_DIMS + 1u]), int(light_grid[GRID_DIMS + 2u]));
+        int3 at = clamp(int3(floor((p.eye - origin) * scale)), int3(0), dims - int3(1));
+        uint first = GRID_HEADER + uint((at.z * dims.y + at.y) * dims.x + at.x) * words;
+        for (uint word = 0u; word < words; word++) {
+            for (uint bits = light_grid[first + word]; bits != 0u; bits &= bits - 1u) {
+                offer_hit_light(selection, word * 32u + firstbitlow(bits), p, n_eye);
+            }
+        }
+        return;
+    }
+#endif
+    for (uint i = 0u; i < count; i++) offer_hit_light(selection, i, p, n_eye);
+}
+
 // The point lit by the strongest SELECT_TOP of the `count` lights and SELECT_PICKS chosen among the rest by their weights, each standing for its
 // share of the rest (_light_select.slang): where the lights that matter are few the sum is the lights' own, and where they are many it is
 // a sample of them whose error the filter and the frames average out.
 float3 sampled_light_terms(uint count, LitPoint p) {
     float3 n_eye = normalize(mul(ray_view.world_to_eye, float4(p.n, 0.0)).xyz);
     LightSelection selection = begin_selection(p.pixel, ray_view.casting.y);
-    for (uint i = 0u; i < count; i++) offer_to_selection(selection, i, light_weight(light_list[frame.light_info.x + i], i, p, n_eye));
+    offer_hit_lights(selection, count, p, n_eye);
     // The chosen lights stand for the rest, which is a small part of the light where a few lights dominate: a chosen light is then lit with
     // the chance that the rest is of the whole and its share is raised to match, so that the expected light is the same.
     float keep = selection.total > 0.0 ? min(4.0 * selection.rest / selection.total, 1.0) : 1.0;

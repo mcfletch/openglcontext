@@ -478,9 +478,6 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
         }
     }
 #endif
-#if RAY_SHADOWS
-    if (selecting) rounds = 32u;  // DIAGNOSTIC: only the lights with a ray of their own are shaded
-#endif
     for (uint k = 0u; k < rounds; k++) {
 #if RAY_SHADOWS
         LightSlot slot = light_slot(selecting, block, walk, k, rounds);
