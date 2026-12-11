@@ -8,7 +8,7 @@ turn and holds the answer to the walk made afresh
 import pytest
 
 from OpenGLContext.passes import webgpuscene
-from OpenGLContext.scenegraph import basenodes, grouping
+from OpenGLContext.scenegraph import basenodes, grouping, unattached
 from OpenGLContext.scenegraph.lod import LOD
 from OpenGLContext.testing.memo import check_memo_inputs
 from OpenGLContext.testing.scaling import check_scaling
@@ -82,7 +82,8 @@ class TestTheWalkIsKept:
         assert _lights(walk.walked(nodes)) == [] and len(sorted_lights) == 1
         sorted_lights.clear()
         shape.geometry = basenodes.Sphere()
-        assert shape in _shapes(walk.walked(nodes)) and len(sorted_lights) == 1
+        # The light is in another top-level node, whose lists stand.
+        assert shape in _shapes(walk.walked(nodes)) and sorted_lights == []
 
     def test_a_shape_at_the_end_of_a_joint_hierarchy_is_found_with_its_path(self):
         deep = _box()
@@ -182,11 +183,12 @@ class TestAFrameReadsNoFieldThatWasNotSet:
 
     @staticmethod
     def counted(monkeypatch):
+        """A counter of the candidates that were asked what they say."""
         reads = [0]
         original = webgpuscene._Structure.said_by_nodes
 
         def counting(self):
-            reads[0] += 1
+            reads[0] += len(self.candidates)
             return original(self)
 
         monkeypatch.setattr(webgpuscene._Structure, 'said_by_nodes', counting)
@@ -199,7 +201,7 @@ class TestAFrameReadsNoFieldThatWasNotSet:
         first = walk.walked(nodes)
         for _frame in range(3):
             assert _shapes(walk.walked(nodes)) == _shapes(first)
-        assert reads[0] == 1
+        assert reads[0] == 4 + 1
 
     @pytest.mark.parametrize('edit', ['geometry set', 'geometry deleted', 'light off'])
     def test_a_field_set_reads_them_again(self, monkeypatch, edit):
@@ -215,7 +217,7 @@ class TestAFrameReadsNoFieldThatWasNotSet:
         else:
             light.on = False
         walked = walk.walked(nodes)
-        assert reads[0] == 2
+        assert reads[0] == 2 * 2
         assert (_shapes(walked), _lights(walked)) == (_shapes(webgpuscene.walk(nodes)), _lights(webgpuscene.walk(nodes)))
 
     def test_a_geometry_that_is_no_field_is_asked_every_frame(self):
@@ -332,3 +334,150 @@ class TestAHiddenNodeIsNotWalked:
         assert [node for node, _path in walk.walked(nodes).shapes] == [shown, hidden]
         group.visible = False
         assert [node for node, _path in walk.walked(nodes).shapes] == [shown]
+
+
+class _Streaming(basenodes.Group):
+    """A group whose children come and go, as a streamed world's tiles do."""
+
+    walksByChild = True
+
+
+def _tile(shapes=3, depth=4):
+    """A streamed tile: ``shapes`` chains of ``depth`` Transforms, each with a shape at its end."""
+    return basenodes.Group(children=[_joints(depth, _box()) for _ in range(shapes)])
+
+
+def _answers(walked):
+    """What a walk found, as the nodes of its shapes and lights and of the paths that lead to them."""
+    return ([(node, list(path)) for node, path in walked.shapes], [(node, list(path)) for node, path in walked.lights])
+
+
+def _as_afresh(walk, nodes):
+    found = walk.walked(nodes)
+    assert _answers(found) == _answers(webgpuscene.walk(nodes))
+    return found
+
+
+class TestAStreamingGroupWalksOnlyWhatChanged:
+    def _world(self, tiles=5):
+        held = [_tile() for _ in range(tiles)]
+        group = _Streaming(children=held)
+        nodes = [basenodes.Transform(children=[_box(), group, basenodes.PointLight()]), _box()]
+        walk = webgpuscene.SceneWalk()
+        walk.walked(nodes)
+        return walk, nodes, group, held
+
+    def test_a_tile_that_arrives_is_the_only_one_walked(self, visits):
+        walk, nodes, group, held = self._world()
+        group.children = [*held, _tile()]
+        visits[0] = 0
+        walk.walked(nodes)
+        # The transform, the group, and the new tile with its chains.
+        assert visits[0] <= 2 + 1 + 3 * 4
+        _as_afresh(walk, nodes)
+
+    def test_a_tile_that_leaves_has_no_other_walked(self, visits):
+        walk, nodes, group, held = self._world()
+        group.children = held[1:]
+        visits[0] = 0
+        walk.walked(nodes)
+        assert visits[0] <= 2
+        assert len(_as_afresh(walk, nodes).shapes) == 2 + 4 * 3
+
+    def test_the_shapes_are_in_the_order_a_walk_made_afresh_has_them(self):
+        walk, nodes, group, held = self._world()
+        group.children = [held[3], _tile(), held[0], held[1]]
+        _as_afresh(walk, nodes)
+
+    def test_a_kept_tile_keeps_its_paths(self):
+        walk, nodes, group, held = self._world()
+        before = {id(node): path for node, path in walk.walked(nodes).shapes}
+        group.children = [*held, _tile()]
+        after = walk.walked(nodes).shapes
+        assert sum(before.get(id(node)) is path for node, path in after) == len(before)
+
+    def test_a_tile_that_leaves_and_comes_back_is_walked_again(self):
+        walk, nodes, group, held = self._world()
+        group.children = held[1:]
+        walk.walked(nodes)
+        held[0].children.append(_box())
+        group.children = held
+        assert len(_as_afresh(walk, nodes).shapes) == 2 + 5 * 3 + 1
+
+    def test_a_node_added_inside_a_tile_is_found(self):
+        walk, nodes, group, held = self._world()
+        held[2].children[0].children.append(_box())
+        assert len(_as_afresh(walk, nodes).shapes) == 2 + 5 * 3 + 1
+
+    def test_a_node_hidden_inside_a_tile_is_left_out(self):
+        walk, nodes, group, held = self._world()
+        held[2].children[0].visible = False
+        assert len(_as_afresh(walk, nodes).shapes) == 2 + 5 * 3 - 1
+
+    def test_a_change_inside_a_tile_is_found_when_another_tile_arrives_in_the_same_frame(self):
+        walk, nodes, group, held = self._world()
+        held[2].children.append(_box())
+        group.children = [*held, _tile()]
+        assert len(_as_afresh(walk, nodes).shapes) == 2 + 6 * 3 + 1
+
+    def test_a_switch_inside_a_tile_is_asked_each_frame(self):
+        walk, nodes, group, held = self._world()
+        switch = basenodes.Switch(choice=[_box(), _joints(1, _box())], whichChoice=0)
+        held[1].children.append(switch)
+        walk.walked(nodes)
+        switch.whichChoice = 1
+        _as_afresh(walk, nodes)
+        # And in the frame a tile arrives, with the choice made before it.
+        switch.whichChoice = 0
+        group.children = [*held, _tile()]
+        _as_afresh(walk, nodes)
+
+    def test_a_level_chosen_inside_a_tile_is_followed(self):
+        walk, nodes, group, held = self._world()
+        node = LOD(level=[_box(), _joints(1, _box())], range=[10.0])
+        held[1].children.append(node)
+        walk.walked(nodes)
+        assert node.show(1)
+        group.children = [*held, _tile()]
+        _as_afresh(walk, nodes)
+
+    def test_a_streaming_group_inside_another_is_followed(self):
+        inner = _Streaming(children=[_tile(1)])
+        outer = _Streaming(children=[_tile(), basenodes.Group(children=[inner])])
+        nodes = [outer]
+        walk = webgpuscene.SceneWalk()
+        walk.walked(nodes)
+        inner.children = [*inner.children, _tile(2)]
+        assert len(_as_afresh(walk, nodes).shapes) == 3 + 1 + 2
+
+    def test_a_streaming_group_that_was_empty_inside_another_is_followed(self):
+        inner = _Streaming(children=[])
+        outer = _Streaming(children=[_tile(), basenodes.Group(children=[inner])])
+        nodes = [outer]
+        walk = webgpuscene.SceneWalk()
+        walk.walked(nodes)
+        inner.children = [_tile(2)]
+        assert len(_as_afresh(walk, nodes).shapes) == 3 + 2
+
+    def test_a_tile_that_arrives_is_the_only_one_asked_what_it_says(self, monkeypatch):
+        walk, nodes, group, held = self._world()
+        reads = TestAFrameReadsNoFieldThatWasNotSet.counted(monkeypatch)
+        with unattached.building():     # as a tile loader makes it, so that no field of the scene counts as set
+            arrived = _tile()
+        group.children = [*held, arrived]
+        walk.walked(nodes)
+        # The new tile's shapes, and what is outside the group: the box and the light before and after it, and the box at the top.
+        assert reads[0] <= 3 + 3
+        _as_afresh(walk, nodes)
+
+    def test_a_geometry_taken_from_a_shape_of_a_kept_tile_is_seen(self):
+        walk, nodes, group, held = self._world()
+        held[3].children[0].children[0].children[0].children[0].children[0].geometry = None
+        group.children = [*held, _tile()]
+        assert len(_as_afresh(walk, nodes).shapes) == 2 + 6 * 3 - 1
+
+    def test_the_tiles_terrain_is_a_streaming_group(self):
+        from OpenGLContext.scenegraph.tilesterrain import TilesTerrain
+
+        assert TilesTerrain.walksByChild
+        assert not basenodes.Group.walksByChild

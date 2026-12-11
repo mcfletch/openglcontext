@@ -14,6 +14,7 @@ from __future__ import annotations
 import functools
 import itertools
 import operator
+import threading
 import weakref
 from collections.abc import Callable, Iterable, Iterator, Sequence, Sized
 from dataclasses import dataclass, field, fields, replace
@@ -25,11 +26,12 @@ from OpenGLContext.move import navigationinfo
 from OpenGLContext.passes import webgpulayers, webgpumaterial, webgpuweather
 from OpenGLContext.passes.drawrecords import DrawRecords
 from OpenGLContext.render.device import MipmapMode, VertexAttribute, VertexFormat, VertexLayout, VertexStep, WrapMode
-from OpenGLContext.scenegraph import meshdata, texturemapping
+from OpenGLContext.scenegraph import meshdata, texturemapping, unattached
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGLContext.scenegraph.layering import Placed
 from OpenGLContext.scenegraph.textureprojector import is_projector
 from vrml import field as vrmlfield
+from vrml import olist
 from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3dnodes
 
@@ -1190,7 +1192,13 @@ class Walked:
     layers: list[tuple[Any, Any]] = field(default_factory=list)
 
 
-def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict, dynamic: list) -> Iterator[tuple[Any, Any]]:
+def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict, dynamic: list,
+              split: bool) -> Iterator[tuple[Any, Any, Optional[Sequence[Any]]]]:
+    """``(node, path, None)`` of every node under ``nodes``, parents before their children.
+
+    With ``split``, a group whose children are walked one at a time (``walksByChild``) comes with those children as
+    the third item and they are not gone into.
+    """
     for node in nodes:
         if isinstance(node, x3dnodes.X3DBoundedObject) and not node.visible:
             continue    # X3D's `visible` (KHR_node_visibility): the node and what is under it are out of the frame
@@ -1202,13 +1210,18 @@ def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict, dynami
         else:
             path = parent + node
         fresh[key] = (parent, node, path)
-        yield node, path
         rendered = getattr(node, 'renderedChildren', None)
-        if rendered is not None:
-            children = rendered()
-            if _chooses_children(type(node)):
-                dynamic.append((node, tuple(children)))
-            yield from _children(children, path, kept, fresh, dynamic)
+        if rendered is None:
+            yield node, path, None
+            continue
+        children = rendered()
+        if _chooses_children(type(node)):
+            dynamic.append((node, tuple(children)))
+        if split and getattr(node, 'walksByChild', False):
+            yield node, path, children
+        else:
+            yield node, path, None
+            yield from _children(children, path, kept, fresh, dynamic, split)
 
 
 #: Sent when any node's X3D ``visible`` is set, which puts the node and what is under it in the walk or out of it.
@@ -1292,9 +1305,13 @@ class _Structure:
     watched: set[Any] = field(default_factory=set)
     #: ``(node, name)`` of each candidate whose ``name`` is not such a field, which every frame asks.
     polled: list[tuple[Any, str]] = field(default_factory=list)
-    #: What :func:`_resolve` made of the candidates and what it read of them to make it: which have a geometry, which lights are on, the lists,
-    #: and the count of sets with the polled answers it was read at.
-    resolved: Optional[tuple[list[bool], list[Any], Walked, Any]] = None
+    #: The structures this one is made of end to end, where it was merged from several.
+    parts: Sequence[_Structure] = ()
+    #: What :func:`_chosen` made of the candidates and what it read of them to make it: which have a geometry and which lights are on (None where
+    #: the lists were made from those of the parts), the lists, and the count of sets with the polled answers it was read at.
+    chosen: Optional[tuple[Optional[list[bool]], Optional[list[Any]], Walked, Any]] = None
+    #: The lists :func:`_resolve` answered last, with what :func:`_chosen` answered them from.
+    resolved: Optional[tuple[Walked, Walked]] = None
 
     @functools.cached_property
     def nodes(self) -> list[Any]:
@@ -1334,52 +1351,140 @@ class _Structure:
         return shown, lit
 
 
-def _walk_part(node: Any, root: Any, paths: dict, fresh: dict) -> _Structure:
-    """The walk of one top-level ``node``: what each node under it is, and its path.  ``paths`` are the last walk's, ``fresh`` receives this one's."""
-    fixed = Walked()
-    candidates: list[tuple[Any, Any, Optional[str]]] = []
-    dynamic: list[tuple[Any, tuple]] = []
-    bindable: list[Any] = []
-    kinds = _KINDS
-    shapes: list[Any] = []
-    lights: list[Any] = []
-    for found, path in _children([node], root, paths, fresh, dynamic):
+class _Gathered:
+    """What a walk has found in a run of nodes, from which it makes their :class:`_Structure`."""
+
+    def __init__(self) -> None:
+        self.fixed = Walked()
+        self.candidates: list[tuple[Any, Any, Optional[str]]] = []
+        self.bindable: list[Any] = []
+        self.shapes: list[Any] = []
+        self.lights: list[Any] = []
+
+    def add(self, found: Any, path: Any) -> None:
+        """Take in one node of the walk."""
         if isinstance(found, Placed):
-            fixed.placed.append(path)
+            self.fixed.placed.append(path)
         cls = type(found)
+        kinds = _KINDS
         if cls not in kinds:
             kinds[cls] = _kind_of(cls)
         name = kinds[cls]
         if hasattr(found, 'bind'):
-            bindable.append(found)
+            self.bindable.append(found)
         # A candidate with no geometry attribute is a light, which has no ``geometry`` to be told of.
         if hasattr(found, 'geometry'):
-            shapes.append(found)
-            candidates.append((found, path, name))
+            self.shapes.append(found)
+            self.candidates.append((found, path, name))
             if name == 'lights':
-                lights.append(found)
+                self.lights.append(found)
         elif name == 'lights':
-            lights.append(found)
-            candidates.append((found, path, name))
+            self.lights.append(found)
+            self.candidates.append((found, path, name))
         elif name is not None:
-            getattr(fixed, name).append((found, path) if name in _WITH_NODE else path)
-    made = _Structure(fixed, candidates, dynamic, bindable)
-    made.read(shapes, set(map(type, shapes)), 'geometry')
-    made.read(lights, set(map(type, lights)), 'on')
-    return made
+            getattr(self.fixed, name).append((found, path) if name in _WITH_NODE else path)
+
+    def structure(self, dynamic: list[tuple[Any, tuple]]) -> _Structure:
+        made = _Structure(self.fixed, self.candidates, dynamic, self.bindable)
+        made.read(self.shapes, set(map(type, self.shapes)), 'geometry')
+        made.read(self.lights, set(map(type, self.lights)), 'on')
+        return made
+
+
+def _walk_part(node: Any, parent: Any, paths: dict, fresh: dict, subtrees: Optional[_Subtrees] = None) -> _Structure:
+    """The walk of one ``node`` under the path ``parent``: what each node under it is, and its path.  ``paths`` are the last walk's,
+    ``fresh`` receives this one's.  With ``subtrees``, the children of a group that is walked by child are taken from there."""
+    parts: list[_Structure] = []
+    dynamic: list[tuple[Any, tuple]] = []
+    gathered = _Gathered()
+    for found, path, streamed in _children([node], parent, paths, fresh, dynamic, subtrees is not None):
+        gathered.add(found, path)
+        if streamed is not None:
+            assert subtrees is not None
+            subtrees.groups += 1
+            # What was gathered so far comes before the group's children in the walk's order, and what follows them after.
+            parts.append(gathered.structure([]))
+            gathered = _Gathered()
+            parts.extend(subtrees.walked(child, path, paths, fresh) for child in streamed)
+    last = gathered.structure(dynamic)
+    return last if not parts else _merge([*parts, last])
+
+
+class _Subtree(NamedTuple):
+    """The walk of one child of a group that is walked by child."""
+
+    parent: Any
+    node: Any
+    part: _Structure
+    #: The entries of the table of paths for the nodes under it.
+    paths: dict
+
+
+class _Subtrees:
+    """The walks of the children of the scene's streaming groups, kept from one walk to the next.
+
+    A kept one is answered while its group's path is the one it was walked under and every node in it that chooses its
+    children still chooses the same.  A change to the structure anywhere but in a streaming group's own children
+    forgets them all (:attr:`StructureWatch.elsewhere`), and one that holds a streaming group of its own is not kept,
+    that group's changes not being counted there.
+    """
+
+    def __init__(self) -> None:
+        self._held: dict[tuple[int, int], _Subtree] = {}
+        self._asked: dict[tuple[int, int], _Subtree] = {}
+        #: How many streaming groups the walks have gone into.
+        self.groups = 0
+
+    def walked(self, node: Any, parent: Any, paths: dict, fresh: dict) -> _Structure:
+        """The walk of ``node``, a child of the streaming group at the path ``parent``."""
+        key = (id(parent), id(node))
+        found = self._held.get(key)
+        # The entry holds its parent and node, so a key that is now another object's address is not taken for this one's
+        if found is not None and found.parent is parent and found.node is node and found.part.current():
+            fresh.update(found.paths)
+            self._asked[key] = found
+            return found.part
+        own: dict = {}
+        before = self.groups
+        part = _walk_part(node, parent, paths, own, self)
+        fresh.update(own)
+        if self.groups == before:
+            self._asked[key] = _Subtree(parent, node, part, own)
+        return part
+
+    def forget(self) -> None:
+        """Walk every child again when it is next asked for."""
+        self._held = {}
+
+    def keep(self, whole: bool) -> None:
+        """Hold what was asked for since the last call; ``whole`` where the walk was of the whole scene, so that nothing else is held."""
+        if whole:
+            self._held = self._asked
+        else:
+            self._held.update(self._asked)
+        self._asked = {}
+
+
+def _extend(walked: Walked, more: Walked) -> None:
+    """Put what the lists of ``more`` hold at the end of those of ``walked``."""
+    for name in _WALKED_LISTS:
+        found = getattr(more, name)
+        if found:
+            getattr(walked, name).extend(found)
 
 
 def _merge(parts: Sequence[_Structure]) -> _Structure:
     """The structure of the nodes whose walks are ``parts``, in their order."""
     fixed = Walked()
-    for each in fields(Walked):
-        getattr(fixed, each.name).extend(item for part in parts for item in getattr(part.fixed, each.name))
-    return _Structure(fixed, [item for part in parts for item in part.candidates], [item for part in parts for item in part.dynamic],
-                      [item for part in parts for item in part.bindable], set().union(*(part.watched for part in parts)),
-                      [item for part in parts for item in part.polled])
+    for each in parts:
+        _extend(fixed, each.fixed)
+    joined = itertools.chain.from_iterable
+    return _Structure(fixed, list(joined(part.candidates for part in parts)), list(joined(part.dynamic for part in parts)),
+                      list(joined(part.bindable for part in parts)), set().union(*(part.watched for part in parts)),
+                      list(joined(part.polled for part in parts)), tuple(parts))
 
 
-def _structure_parts(nodes: Iterable[Any], paths: dict) -> list[_Structure]:
+def _structure_parts(nodes: Iterable[Any], paths: dict, subtrees: Optional[_Subtrees] = None) -> list[_Structure]:
     """The walk of each of ``nodes``.  ``paths`` is the table of the last walk's paths, replaced by this one's."""
     from OpenGLContext.scenegraph import nodepath
 
@@ -1387,7 +1492,9 @@ def _structure_parts(nodes: Iterable[Any], paths: dict) -> list[_Structure]:
     if root is None:    # an empty path is false, so not `or`
         root = nodepath.NodePath([])
     fresh: dict = {'root': root}
-    parts = [_walk_part(node, root, paths, fresh) for node in nodes]
+    parts = [_walk_part(node, root, paths, fresh, subtrees) for node in nodes]
+    if subtrees is not None:
+        subtrees.keep(whole=True)
     paths.clear()
     paths.update(fresh)
     return parts
@@ -1398,26 +1505,31 @@ def _structure(nodes: Iterable[Any], paths: dict) -> _Structure:
     return _merge(_structure_parts(nodes, paths))
 
 
-def _resolve(structure: _Structure, sets: Optional[int] = None) -> Walked:
-    """The :class:`Walked` of a frame: the structure's lists, and the shapes and lights as the nodes say they are now.
+def _asked(structure: _Structure, sets: Optional[int]) -> Any:
+    """What says whether ``structure``'s lists are still the ones to answer: the count of sets, and what the candidates with no field that
+    sends one answer now; None without a count."""
+    if sets is None:
+        return None
+    return sets, [bool(getattr(node, name, None)) for node, name in structure.polled]
 
-    What the nodes say is which have a geometry and which lights are on.  ``sets`` is the count of the sets of the fields that say it
-    (:attr:`StructureWatch.sets`): while it and the answers of the candidates that have no such field are what the last frame read, the
-    lists are the last frame's and no other node is asked.  Without it every candidate is asked.  The lists are made again where an
-    answer is another.
-    """
-    at = None
-    if sets is not None:
-        at = (sets, [bool(getattr(node, name, None)) for node, name in structure.polled])
-    held = structure.resolved
+
+def _chosen(structure: _Structure, sets: Optional[int], at: Any) -> Walked:
+    """The lists the candidates of ``structure`` make, as the nodes say they are now; those answered before where ``at`` (:func:`_asked`) is
+    what it was.  A structure made of parts makes them from its parts', so that a part that was walked before asks nothing of its nodes."""
+    held = structure.chosen
     if held is not None and at is not None and held[3] == at:
-        return _copy(held[2])
+        return held[2]
+    if structure.parts and sets is not None:
+        found = Walked()
+        for part in structure.parts:
+            _extend(found, _chosen(part, sets, _asked(part, sets)))
+        structure.chosen = (None, None, found, at)
+        return found
     shown, lit = structure.said_by_nodes()
     if held is not None and held[0] == shown and held[1] == lit:
-        structure.resolved = (shown, lit, held[2], at)
-        return _copy(held[2])
-    fixed = structure.fixed
-    found = _copy(fixed)
+        structure.chosen = (shown, lit, held[2], at)
+        return held[2]
+    found = Walked()
     for (node, path, name), has_geometry in zip(structure.candidates, shown, strict=True):
         if has_geometry:    # an empty field is NULL, which is false
             found.shapes.append((node, path))
@@ -1434,8 +1546,25 @@ def _resolve(structure: _Structure, sets: Optional[int] = None) -> Walked:
                 found.projectors.append((node, path))
         elif getattr(node, 'on', False):
             found.lights.append((node, path))
-    structure.resolved = (shown, lit, _copy(found), at)
+    structure.chosen = (shown, lit, found, at)
     return found
+
+
+def _resolve(structure: _Structure, sets: Optional[int] = None) -> Walked:
+    """The :class:`Walked` of a frame: the structure's lists, and the shapes and lights as the nodes say they are now.
+
+    What the nodes say is which have a geometry and which lights are on.  ``sets`` is the count of the sets of the fields that say it
+    (:attr:`StructureWatch.sets`): while it and the answers of the candidates that have no such field are what the last frame read, the
+    lists are the last frame's and no other node is asked.  Without it every candidate is asked.  The lists are made again where an
+    answer is another.
+    """
+    chosen = _chosen(structure, sets, _asked(structure, sets))
+    held = structure.resolved
+    if held is None or held[1] is not chosen:
+        found = _copy(structure.fixed)
+        _extend(found, chosen)
+        held = structure.resolved = (found, chosen)
+    return _copy(held[0])
 
 
 def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
@@ -1452,30 +1581,41 @@ def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
     return _resolve(_structure(nodes, paths if paths is not None else {}))
 
 
+#: The messages a change to a group's list of children sends.
+_CHILD_LIST_SIGNALS = (olist.OList.NEW_CHILD_EVT, olist.OList.DEL_CHILD_EVT)
+
+
 class StructureWatch:
     """A count of the changes to the scene's structure: children added or removed, children replaced, a node shown or hidden.
 
+    :attr:`elsewhere` counts those of them that are anything but a change to the children of a group walked by child
+    (:attr:`~OpenGLContext.scenegraph.grouping.Grouping.walksByChild`).
+
     These are the messages the GL pass's observer of the scenegraph acts on, but for a Switch or LOD choosing, which :class:`SceneWalk` finds by asking
-    each node that chooses.  :attr:`sets` counts apart the sets of the fields :meth:`follow` was given.  Receivers are held weakly, so the
+    each node that chooses.  :attr:`sets` counts apart the sets of the fields :meth:`follow` was given.  What a thread sends while it makes nodes no
+    scene holds (:func:`~OpenGLContext.scenegraph.unattached.building`) is counted in neither.  Receivers are held weakly, so the
     watch disconnects as it is collected.
     """
 
     def __init__(self) -> None:
         from pydispatch import dispatcher  # noqa: PLC0415 kept with its use
-        from vrml import olist  # noqa: PLC0415 kept with its use
 
         from OpenGLContext.scenegraph import switch  # noqa: PLC0415 kept with its use
 
         self.generation = 0
+        self.elsewhere = 0
         #: How many times a followed field was set or deleted, on any node.
         self.sets = 0
         self._followed: set[Any] = set()
-        for signal in (olist.OList.NEW_CHILD_EVT, olist.OList.DEL_CHILD_EVT, switch.CHILDREN_CHANGE_SIGNAL, VISIBLE_SIGNAL):
+        for signal in (*_CHILD_LIST_SIGNALS, switch.CHILDREN_CHANGE_SIGNAL, VISIBLE_SIGNAL):
             dispatcher.connect(self.changed, signal=signal)
 
-    def changed(self, **_named: Any) -> None:
+    def changed(self, signal: Any = None, sender: Any = None, **_named: Any) -> None:
         """Count a change to the structure."""
-        self.generation += 1
+        if not unattached.is_building():
+            self.generation += 1
+            if not (signal in _CHILD_LIST_SIGNALS and getattr(sender, 'walksByChild', False)):
+                self.elsewhere += 1
 
     def follow(self, watched: Iterable[Any]) -> None:
         """Count from now on in :attr:`sets` each set and deletion of the ``watched`` fields."""
@@ -1490,7 +1630,8 @@ class StructureWatch:
 
     def was_set(self, **_named: Any) -> None:
         """Count a set of a followed field."""
-        self.sets += 1
+        if not unattached.is_building():
+            self.sets += 1
 
 
 class SceneWalk:
@@ -1499,7 +1640,9 @@ class SceneWalk:
     A walk visits every node of the scene, a joint hierarchy's included.  A scene whose nodes are not being added, removed or shown or hidden has the
     same paths from frame to frame, so the walk is kept while the structure's changes (:class:`StructureWatch`) have not moved and the scene's own
     nodes are the ones it was made from.  A node that chooses its children by more than its children field (a Switch, a LOD) is asked each frame, and
-    the walk of the top-level node that holds one that chose another child is made again, and no other.  Which of the kept paths are shapes with a
+    the walk of the top-level node that holds one that chose another child is made again, and no other.  Where the only changes are to the children of
+    streaming groups (:attr:`~OpenGLContext.scenegraph.grouping.Grouping.walksByChild`), the children walked before are taken as they were walked
+    (:class:`_Subtrees`).  Which of the kept paths are shapes with a
     geometry and lights that are on is read again after a ``geometry`` or ``on`` field was set (:meth:`StructureWatch.follow`).
     """
 
@@ -1513,6 +1656,8 @@ class SceneWalk:
         self._nodes: tuple = ()
         self._generation = -1
         self._rebuilds = 0
+        self._subtrees = _Subtrees()
+        self._elsewhere = -1
 
     @property
     def generation(self) -> tuple[int, int]:
@@ -1533,7 +1678,8 @@ class SceneWalk:
             # The generation is read first: a message the walk itself provokes is a change to walk again for.
             self._generation = self._watch.generation
             self._rebuilds += 1
-            self._parts = _structure_parts(held, self._paths)
+            self._forget_what_changed()
+            self._parts = _structure_parts(held, self._paths, self._subtrees)
             self._choosing = [number for number, part in enumerate(self._parts) if part.dynamic]
             structure = self._structure = _merge(self._parts)
             self._watch.follow(structure.watched)
@@ -1542,14 +1688,33 @@ class SceneWalk:
             stale = [number for number in self._choosing if not self._parts[number].current()]
             if stale:
                 self._rebuilds += 1
+                self._forget_what_changed()
                 fresh: dict = {}
                 for number in stale:
-                    self._parts[number] = _walk_part(held[number], self._paths['root'], self._paths, fresh)
+                    self._parts[number] = _walk_part(held[number], self._paths['root'], self._paths, fresh, self._subtrees)
+                self._subtrees.keep(whole=False)
                 self._paths.update(fresh)
                 self._choosing = [number for number, part in enumerate(self._parts) if part.dynamic]
                 structure = self._structure = _merge(self._parts)
                 self._watch.follow(structure.watched)
         return _resolve(structure, self._watch.sets)
+
+    def _forget_what_changed(self) -> None:
+        """Forget the kept children of the streaming groups where the structure changed in any way but in a streaming group's own children."""
+        if self._elsewhere != self._watch.elsewhere:
+            self._elsewhere = self._watch.elsewhere
+            self._subtrees.forget()
+
+
+def _decode(image: Any) -> None:
+    """Read the pixels of a PIL picture that has only been opened, by one thread at a time.
+
+    Two texture nodes may hold one picture, and a thread reading ahead of the frame and the frame itself may ask for it at once.
+    """
+    load = getattr(image, 'load', None)
+    if load is not None:
+        with image.__dict__.setdefault('_oglc_decoding', threading.Lock()):
+            load()
 
 
 def texture_texels(node: Any) -> Optional[np.ndarray]:
@@ -1565,6 +1730,7 @@ def texture_texels(node: Any) -> Optional[np.ndarray]:
     if image is not None and not hasattr(image, 'convert') and hasattr(image, 'pil'):
         image = image.pil()     # a Basis Universal file: its first level, decoded
     if image is not None and hasattr(image, 'convert'):
+        _decode(image)
         texels = np.asarray(image.convert('RGBA'), dtype=np.uint8)
         if not getattr(node, 'TOP_FIRST', False):
             texels = texels[::-1]
