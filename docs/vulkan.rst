@@ -1397,7 +1397,9 @@ directional light's shadow maps (``native/render_core/src/shadow.rs``, the arith
 ``passes/shadowmath.py``), which every graphics API's shadow planning calls, and lists the lights
 that cover each tile of a view with many lights (``native/render_core/src/lights.rs``, the
 arithmetic of ``bin_rows`` in ``passes/webgpulights.py``: 395 lights over 8160 tiles take
-0.3 ms where NumPy takes 6.4).
+0.3 ms where NumPy takes 6.4).  It also places the lights of glowing shapes (``emitters_of`` in
+``passes/webgpuemitters.py``), which a frame with a moving glowing shape does again, and sizes the
+grid a reflection's hit finds its lights in (``shape_of`` in ``passes/webgpulightgrid.py``).
 
 The draws that are not runs of the store, a skinned figure's, a shape that blends, a car's shapes, and those of the shadow maps, are recorded
 together too (``RenderPassEncoder.draw_mesh_rows``, ``record_mesh_rows`` in ``native/render_core/src/record.rs``): what a
