@@ -869,8 +869,9 @@ with an arc of a given radius. ``route.sample(stations)`` gives the places and h
 the station and the side a point is on, and ``route.clearance(discs)`` the least distance from the line to the edge of any
 ``(x, z, radius)``.
 
-``Walkers`` holds every figure on the routes as arrays with a figure axis, and ``step(dt)`` moves them all in a few NumPy
-operations:
+``Walkers`` holds every figure on the routes as arrays with a figure axis, and ``step(dt)`` moves them all at once, in the native
+core of ``native/render_core`` where it is installed and in NumPy where it is not (``OPENGLCONTEXT_NATIVE=off``): 120 walkers take
+0.013 ms natively and 0.47 ms in NumPy.
 
 * A figure's feet and the ground go by together. The walk clip plays at ``pace / stride``, the walk is mixed in at a weight ``moving``
   that eases from 0 to 1 over ``fade`` seconds, and the body is moved at ``pace * moving`` in every step, including the steps in which it

@@ -24,6 +24,9 @@ At the end of an open route a figure stops, waits for a time drawn from ``pause`
 A closed route goes round for ever, and a route whose ``ends`` is ``'wrap'`` (a street longer than the scene, whose ends nobody sees)
 starts the figure again at its other end.  Figures on one route and going one way do not pass through one another: the one behind
 walks at the speed the gap to the one ahead allows.  Figures going opposite ways keep to their own right-hand lanes.
+
+Where the native core (``native/render_core``) is installed, :meth:`Walkers.step` runs there; ``OPENGLCONTEXT_NATIVE=off`` keeps it
+in NumPy.
 """
 from __future__ import annotations
 
@@ -33,9 +36,17 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext import entropy
+from OpenGLContext import entropy, renderoptions
 
-__all__ = ['Route', 'TURNING', 'WAITING', 'WALKING', 'Walkers']
+try:
+    import opengl_render_core as _native
+except ImportError:
+    _native = None
+
+__all__ = ['NATIVE', 'Route', 'TURNING', 'WAITING', 'WALKING', 'Walkers']
+
+#: The native step of :class:`Walkers` (``native/render_core``, ``walkers.rs``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``.
+NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else getattr(_native, 'walkers_step', None)
 
 #: Walking along the route.
 WALKING = 0
@@ -242,6 +253,8 @@ class Walkers:
         self.turned = np.zeros(0, dtype=bool)
         self._pending: list[tuple[int, float, int, float, float]] = []
         self._fresh = 0
+        #: The routes as the arrays the native step reads, made at its first step.
+        self._packed: Optional[tuple[np.ndarray, np.ndarray, np.ndarray]] = None
 
     def __len__(self) -> int:
         return len(self.state) + len(self._pending)
@@ -314,6 +327,9 @@ class Walkers:
             self._fresh = 0
         if not count:
             return
+        if NATIVE is not None:
+            self._step_native(step)
+            return
         self.timer -= step
         self._wait_over()
         self._turn(step)
@@ -322,6 +338,21 @@ class Walkers:
         self._cross(step)
         self._arrive()
         self._place(np.arange(count), initial=False, moved=True)
+
+    def _step_native(self, dt: float) -> None:
+        """:meth:`step` in the native core, which moves the walkers one at a time over the same arrays."""
+        if self._packed is None:
+            self._packed = (
+                np.concatenate([np.column_stack([route._joined[:-1], route._delta, route.stations[:-1], route.lengths, route.headings])
+                                for route in self.routes]),
+                np.cumsum([0, *[len(route.lengths) for route in self.routes]], dtype=np.int64),
+                np.column_stack([self._lengths, self._closed, self._wraps]).astype('d'))
+        # A step makes these anew, so that what a caller holds of the step before is left as it was.
+        self.station, self.side, self.speed = self.station.copy(), self.side.copy(), self.speed.copy()
+        arrived = NATIVE(dt, self, *self._packed, self.route, self.lane, self.pace, self.station, self.direction, self.side, self.position,
+                         self.heading, self.goal, self.moving, self.speed, self.timer, self.state, self.walked, self.turned)
+        if arrived:
+            self.timer[arrived] = self._rng.uniform(self._pause[0], self._pause[1], len(arrived))
 
     # -- the decisions -----------------------------------------------------
     def _remaining(self) -> np.ndarray:
