@@ -1,5 +1,5 @@
 {
- "digest": "180fecfaeecabc5556c68125509714d16278cef6cb714434a42e6fc50ccf13f0",
+ "digest": "be924231fa89ce7e12cdc94c37a6bf6f43071c32b4908ce76dde5a332f9db3a3",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -38,6 +38,9 @@
    "constants": []
   },
   "light_bin": {
+   "constants": []
+  },
+  "light_grid": {
    "constants": []
   },
   "light_select": {

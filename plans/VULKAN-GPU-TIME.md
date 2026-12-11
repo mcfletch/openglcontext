@@ -774,3 +774,27 @@ Radeon 8060S, hero path, 3840 by 2160 from 1080p with every ray option, the tree
 
 Settled stills of the hero view differ from the tree before by a mean of 0.034 levels with 0.09% of pixels over 8, and with the bounce light by 0.026 and
 0.08%.  Two stills of the tree before differ by 0.026 and 0.08%, and by 0.027 and 0.08% with the bounce light.
+
+On an RTX 3060 Ti the change is neutral: 27.70 ms of GPU time against 27.66 over three alternated runs of the hero path, the lit pass 11.20 against
+11.45, the shadow mask 0.72 against 0.27, the depth prepass 0.29 against 0.45.  The lit pass's time there is the light loop's.
+
+## The reflection hits' light grid (branch vk-gpu6)
+
+On the RTX 3060 Ti the hero is the one showcase scene over the frame budget, and its emissive lights are why: without them the GPU takes 14.89 ms in
+place of 27.67.  The hero has about 450 lights with them.  A traced reflection's hit weighed every one of them to choose the five it is shaded by, and
+there the walk was nearly the whole of the trace's time:
+
+| 3060 Ti, hero path, ms | every pass | reflections' trace |
+|---|---|---|
+| every light weighed | 27.60 | 6.39 |
+| no lights at a hit | 21.84 | 0.45 |
+| walk made, nothing shaded | 28.03 | 6.77 |
+| light grid, a thread walking its own cell | 22.84 | 1.24 |
+
+`light_grid.slang` makes a grid over the reach of the view's lights ahead of the trace (`passes/webgpulightgrid.py`): up to 4096 cells, each a bit
+for every light that reaches it.  A hit weighs the lights of its cell, in the order of the light buffer.  A light left out of a cell weighs nothing
+there, so the choice a hit makes is the one it made before.  The grid is made where the view has 64 lights or more.  It takes 0.09 ms on the 3060 Ti and 0.03 ms
+on the Radeon.  A point of the hero near lights is reached by 103 of them on average, and its cell lists 130.
+
+The threads of a wave step through the union of their cells' lights, so that each light is read through an address they share.  Radeon 8060S, the
+reflections' trace on the hero: 3.27 ms for every light, 3.40 with each thread walking its own cell, 2.80 with the wave's union.
