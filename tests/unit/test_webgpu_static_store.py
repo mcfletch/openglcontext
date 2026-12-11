@@ -190,6 +190,26 @@ def test_a_shape_removed_gives_back_the_place_of_its_texture(monkeypatch):
         assert table.places_used == 3 and table.rows_used == 3
 
 
+@pytest.mark.parametrize('traced', [False, True])
+def test_a_run_with_maps_of_its_own_beside_tabled_runs_binds_its_own_groups(monkeypatch, traced):
+    """A clearcoat map keeps a shape out of the table, so its run reads one bind group fewer than a tabled run."""
+    monkeypatch.setenv('OPENGLCONTEXT_MAP_TABLE', '1')
+    renderoptions.reset_env_cache()
+    coated = basenodes.Appearance(material=PhysicalMaterial(
+        baseColor=(1.0, 1.0, 1.0), roughness=0.4, metallic=0.0, clearcoat=1.0,
+        clearcoatTexture=basenodes.PixelTexture(image=[1, 1, 3, 0xFFFFFF])),
+        texture=basenodes.PixelTexture(image=[1, 1, 3, 0x808080]))
+    own = basenodes.Transform(translation=(3.0, 2.0, 0.0), children=[basenodes.Shape(geometry=triangle(0.0, 0.0), appearance=coated)])
+    traces = dict(rayTracedShadows=True, rayTracedReflections=True) if traced else {}
+    with scene_context([*textured_field(), own], size=SIZE, api='vulkan', software=True, ibl='off', **traces) as context:
+        drawn(context)
+        picture = drawn(context)
+        pool = webgpu_pass(context)
+        assert len(pool._stored_runs) == 2
+        assert sorted(run.tabled for run in pool._stored_runs) == [False, True]
+    assert picture.max() > 60
+
+
 def test_a_shape_outside_the_view_is_held_and_not_drawn():
     children = field()
     far = basenodes.Transform(translation=(4000.0, 0.0, 0.0),
