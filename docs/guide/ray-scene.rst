@@ -703,7 +703,8 @@ A world that arrives in pieces cannot build its whole ray scene in one frame. Th
   slice is ``LOADING_BUILD_SECONDS`` = 50 ms. Geometry that arrives after that, as a world streams in, is built in 3 ms slices. The context reports pending structures with the shapes still
   preparing (``shapesPreparing``), so a settled capture draws on until they are built.
 * ``NEW_VERTICES`` = 120,000. A frame writes the hit vertices of at least one new mesh and of as many more as keep the sum under that. ``waiting`` counts the meshes it left for the frames after it.
-* The shapes' own draws are made at a pace too: the first, then up to 16 more while the frame has spent under 16 ms and as many as fit in 4 ms (:ref:`vulkan-build-pace`).
+* The shapes' own draws are made at a pace too: the first, then up to 16 more while the frame has spent under 8 ms and as many as fit in 4 ms. A frame after one that left meshes ``waiting`` or ``pending`` makes one new shape
+  (:ref:`vulkan-build-pace`).
 
 ``upload_rays`` requests another frame while ``pending`` or ``waiting`` is not 0, so a still camera still finishes the scene. The fog's ``settling`` flag and the bounce light's count of frames to converge
 both read ``pending`` and ``waiting``: ``Context.framesToConverge`` asks for 400 frames (``BOUNCE_FRAMES``) after the scene last changes.
