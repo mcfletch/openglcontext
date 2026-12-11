@@ -14,6 +14,7 @@ from __future__ import annotations
 import functools
 import itertools
 import operator
+import threading
 import weakref
 from collections.abc import Callable, Iterable, Iterator, Sequence, Sized
 from dataclasses import dataclass, field, fields, replace
@@ -1705,6 +1706,17 @@ class SceneWalk:
             self._subtrees.forget()
 
 
+def _decode(image: Any) -> None:
+    """Read the pixels of a PIL picture that has only been opened, by one thread at a time.
+
+    Two texture nodes may hold one picture, and a thread reading ahead of the frame and the frame itself may ask for it at once.
+    """
+    load = getattr(image, 'load', None)
+    if load is not None:
+        with image.__dict__.setdefault('_oglc_decoding', threading.Lock()):
+            load()
+
+
 def texture_texels(node: Any) -> Optional[np.ndarray]:
     """A texture node's image as ``(height, width, 4)`` uint8, bottom row first unless the node stores the top first.
 
@@ -1718,6 +1730,7 @@ def texture_texels(node: Any) -> Optional[np.ndarray]:
     if image is not None and not hasattr(image, 'convert') and hasattr(image, 'pil'):
         image = image.pil()     # a Basis Universal file: its first level, decoded
     if image is not None and hasattr(image, 'convert'):
+        _decode(image)
         texels = np.asarray(image.convert('RGBA'), dtype=np.uint8)
         if not getattr(node, 'TOP_FIRST', False):
             texels = texels[::-1]

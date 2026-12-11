@@ -953,6 +953,11 @@ class PBRMesh(x3d.X3DGeometryNode):
                 self._volume = boundingvolume.AABoundingBox.fromPoints(self.positions)
         return self._volume
 
+    def adopt_bounding_volume(self, positions: Any, volume: Any) -> None:
+        """Keep ``volume``, measured from ``positions`` on another thread, as the mesh's bounds where it has none and its positions are still those."""
+        if self._volume is None and self.positions is positions:
+            self._volume = volume
+
     def bounded_by_joints(self) -> bool:
         """Whether the joints alone place the vertices (no morph, surface deformer or simulation moves them as well), so that the pose bounds the mesh (:meth:`posed_extent`)."""
         return not (self.morph_targets or self._surface_deformer is not None or self._simulated)

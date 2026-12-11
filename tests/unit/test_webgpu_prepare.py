@@ -1,4 +1,6 @@
 """What the device pass reads of a streamed shape is read when the shape is primed, off the frame that draws it (``passes/webgpuprepare.py``)."""
+import threading
+
 import numpy as np
 import pytest
 from PIL import Image
@@ -8,8 +10,8 @@ from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.glcontext import api_unavailable, vulkan_unavailable
+from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
 from tests.unit import webgpu_scenes as scenes
 
 
@@ -100,6 +102,185 @@ class TestWithNoDevice:
         group, _shape, _texture = tile()
         assert priming.prime(group) == 1
         assert 'broken' in caplog.text
+
+
+def held_up(monkeypatch, held):
+    """Have reading the picture of the texture node ``held`` wait for the event returned."""
+    release = threading.Event()
+    inner = webgpuscene.texture_texels
+
+    def waiting(node):
+        found = inner(node)
+        if node is held:
+            assert release.wait(30), 'the picture was never released'
+        return found
+
+    monkeypatch.setattr(webgpuscene, 'texture_texels', waiting)
+    return release
+
+
+def hand_over_everything(monkeypatch):
+    """Have :class:`~OpenGLContext.passes.webgpuprepare.Ahead` read meshes and pictures however small."""
+    monkeypatch.setattr(webgpuprepare, 'LARGE_MESH', 0)
+    monkeypatch.setattr(webgpuprepare, 'LARGE_PICTURE', 0)
+
+
+@pytest.fixture
+def ahead(monkeypatch):
+    hand_over_everything(monkeypatch)
+    made = webgpuprepare.Ahead()
+    yield made
+    made.close()
+
+
+class TestAhead:
+    def test_the_picture_and_triangles_of_a_shape_are_made_on_another_thread(self, ahead, monkeypatch):
+        from OpenGLContext.scenegraph import boundingvolume
+
+        threads = []
+        inner = webgpuscene.texture_texels
+        monkeypatch.setattr(webgpuscene, 'texture_texels', lambda node: threads.append(threading.current_thread()) or inner(node))
+        _group, shape, texture = tile()
+        ahead.start([shape])
+        assert ahead.ready(shape, None)
+        assert threads and threading.current_thread() not in threads
+        monkeypatch.setattr(boundingvolume.AABoundingBox, 'fromPoints', None)
+        assert shape.geometry.boundingVolume().getPoints() is not None
+        assert webgpuprepare.take_picture(texture).texels.shape == (8, 8, 4)
+        assert webgpuprepare.take_triangles(shape.geometry).packed[1] == 4
+
+    def test_a_shape_whose_picture_is_still_being_read_is_not_ready(self, ahead, monkeypatch):
+        _group, shape, texture = tile()
+        release = held_up(monkeypatch, texture)
+        ahead.start([shape])
+        assert not ahead.ready(shape, 0.0)
+        release.set()
+        assert ahead.ready(shape, None)
+        assert webgpuprepare.take_picture(texture) is not None
+
+    def test_a_picture_set_while_the_one_before_it_was_being_read_is_not_taken(self, ahead, monkeypatch):
+        _group, shape, texture = tile()
+        reading = threading.Event()
+        release = threading.Event()
+        inner = webgpuscene.texture_texels
+
+        def waiting(node):
+            found = inner(node)
+            reading.set()
+            assert release.wait(30)
+            return found
+
+        monkeypatch.setattr(webgpuscene, 'texture_texels', waiting)
+        ahead.start([shape])
+        assert reading.wait(30)
+        texture.image = picture((0, 255, 0))
+        release.set()
+        assert ahead.ready(shape, None)
+        assert webgpuprepare.take_picture(texture) is None
+
+    def test_shapes_that_share_a_picture_have_it_read_once(self, ahead, monkeypatch):
+        read = []
+        inner = webgpuscene.texture_texels
+        monkeypatch.setattr(webgpuscene, 'texture_texels', lambda node: read.append(node) or inner(node))
+        _group, first, texture = tile()
+        _group, second, _same = tile(texture=texture)
+        ahead.start([first, second])
+        ahead.start([first, second])
+        assert ahead.ready(first, None) and ahead.ready(second, None)
+        assert read == [texture]
+
+    def test_a_picture_that_cannot_be_read_leaves_the_shape_to_the_frame(self, ahead, monkeypatch, caplog):
+        def broken(node):
+            raise ValueError('broken picture')
+
+        monkeypatch.setattr(webgpuscene, 'texture_texels', broken)
+        _group, shape, texture = tile()
+        ahead.start([shape])
+        assert ahead.ready(shape, None)
+        assert webgpuprepare.take_picture(texture) is None
+        assert 'broken picture' in caplog.text
+
+    def test_a_shape_that_was_not_started_is_ready(self, ahead):
+        _group, shape, _texture = tile()
+        assert ahead.ready(shape, 0.0)
+
+    def test_a_small_mesh_and_a_small_picture_are_left_for_the_frame(self, ahead, monkeypatch):
+        """Handing one over takes the drawing thread as long as reading it, and the workers hold the interpreter's lock while it draws."""
+        monkeypatch.undo()
+        _group, shape, texture = tile()
+        ahead.start([shape])
+        assert ahead.ready(shape, None)
+        assert webgpuprepare.take_picture(texture) is None
+        assert webgpuprepare.take_triangles(shape.geometry) is None
+
+    def test_a_mesh_and_a_picture_of_the_size_worth_handing_over_are_read(self, ahead, monkeypatch):
+        monkeypatch.undo()
+        positions = np.random.default_rng(1).random((webgpuprepare.LARGE_MESH, 3)).astype(np.float32)
+        mesh = PBRMesh(positions=positions, indices=np.arange(len(positions) // 3 * 3, dtype=np.uint32), unique=True)
+        mesh.static = True
+        side = int(np.ceil(np.sqrt(webgpuprepare.LARGE_PICTURE)))
+        texture = ImageDataTexture(image=Image.new('RGBA', (side, side), (200, 40, 40, 255)))
+        shape = basenodes.Shape(geometry=mesh, appearance=basenodes.Appearance(material=PhysicalMaterial(baseTexture=texture)))
+        ahead.start([shape])
+        assert ahead.ready(shape, None)
+        assert webgpuprepare.take_picture(texture) is not None
+        assert webgpuprepare.take_triangles(mesh) is not None
+
+    @pytest.mark.parametrize('side', [1, 128], ids=['small', 'large'])
+    def test_a_picture_held_as_an_sfimage_is_measured_by_its_pixels(self, ahead, monkeypatch, side):
+        monkeypatch.undo()
+        texture = basenodes.PixelTexture(image=[side, side, 3] + [0xff0000] * (side * side))
+        _group, shape, _texture = tile(texture=texture)
+        ahead.start([shape])
+        assert ahead.ready(shape, None)
+        assert (webgpuprepare.take_picture(texture) is not None) == (side == 128)
+
+    def test_a_start_that_has_no_time_goes_one_shape_further_each_call(self, ahead):
+        """Asking a shape what it reads for the first time takes a fraction of a millisecond, so a scene of ten thousand is not asked in one frame."""
+        made = [tile() for _ in range(3)]
+        shapes = [shape for _group, shape, _texture in made]
+
+        def read():
+            assert all(ahead.ready(shape, None) for shape in shapes)
+            return [webgpuprepare.take_picture(texture) is not None for _group, _shape, texture in made]
+
+        ahead.start(shapes, seconds=0.0)
+        assert read() == [True, False, False]
+        ahead.start(shapes, seconds=0.0)
+        assert read() == [False, True, False]
+        ahead.start(shapes)
+        assert read() == [False, False, True]
+
+    def test_a_shape_primed_already_has_nothing_to_wait_for(self, ahead, monkeypatch):
+        _group, shape, texture = tile()
+        webgpuprepare.prepare(shape)
+        forbid_reading(monkeypatch)
+        ahead.start([shape])
+        assert ahead.ready(shape, 0.0)
+        assert webgpuprepare.take_picture(texture) is not None
+
+
+class TestWhileAViewLoads:
+    @pytest.fixture(autouse=True)
+    def available(self, monkeypatch):
+        reason = vulkan_unavailable(prefer='software')
+        if reason:
+            pytest.skip(reason)
+        monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
+
+    def test_a_frame_is_drawn_without_the_shape_whose_picture_is_still_being_read(self, monkeypatch):
+        hand_over_everything(monkeypatch)
+        near, _shape, _texture = tile(-1.2)
+        far, _shape, slow = tile(1.2, texture=ImageDataTexture(image=picture((40, 200, 40))))
+        release = held_up(monkeypatch, slow)
+        with scene_context([scenes.sun(), near, far], size=(64, 64), api='vulkan', software=True, ibl='off') as context:
+            found = drawn_image(context)
+            assert context.shapesPreparing() == 1
+            assert found[..., 0].max() > 40 and not (found[..., 1] > found[..., 0] + 40).any()
+            release.set()
+            found = settled_image(context)
+            assert (found[..., 1] > found[..., 0] + 40).any()
+            assert not context.windowsystem.device.messages
 
 
 class TestInTheFrame:
