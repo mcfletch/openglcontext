@@ -98,13 +98,14 @@ def sky_for(probe: Optional[Any], walked: Any) -> atmosphere.SkyLight:
 
 def plan_for(context: Any, device: Device, walked: Any, rows: np.ndarray, headlight: bool, casting: int,
              exposure: float, model_view: np.ndarray, projection: np.ndarray, drawn: np.ndarray, more: Optional[np.ndarray] = None,
-             sky: atmosphere.SkyLight = atmosphere.NO_SKY, rays: bool = False) -> Optional[FogPlan]:
+             sky: atmosphere.SkyLight = atmosphere.NO_SKY, rays: bool = False, halos: Optional[int] = None) -> Optional[FogPlan]:
     """The fog of the frame being planned, or None where it has none: the option is off, the device cannot run it or no Fog is bound.
 
     ``walked`` is the walk of the scene, ``rows`` the frame's lamps in the light buffer (``headlight`` whether the last is the headlight),
     ``more`` the rows that follow them there (the emissive shapes') and ``casting`` a bit for each lamp that has a ray of its own.
     ``model_view`` and ``projection`` are the camera's, with no jitter, and ``drawn`` the projection the frame is drawn with.
     ``sky`` is the environment the haze beyond the grid is read from (:func:`sky_for`) and ``rays`` whether the frame traces its shadows.
+    ``halos`` is how many lamps have a halo of their own, None for what ``volumetricFogHaloLights`` says.
     """
     if not renderoptions.flag(context, 'volumetricFog', renderoptions.env_flag_once('OPENGLCONTEXT_VOLUMETRIC_FOG', False)):
         return None
@@ -117,8 +118,9 @@ def plan_for(context: Any, device: Device, walked: Any, rows: np.ndarray, headli
     density = max(renderoptions.number(context, 'volumetricFogDensity', 1.0), 0.0)
     if density <= 0.0:
         return None
-    halos = int(renderoptions.number(context, 'volumetricFogHaloLights', renderoptions.env_number_once(
-        'OPENGLCONTEXT_FOG_HALO_LIGHTS', fogvolume.HALO_LIGHTS)))
+    if halos is None:
+        halos = int(renderoptions.number(context, 'volumetricFogHaloLights', renderoptions.env_number_once(
+            'OPENGLCONTEXT_FOG_HALO_LIGHTS', fogvolume.HALO_LIGHTS)))
     return FogPlan(medium, fogvolume.grid_of(context), density,
                    fogvolume.halo_split(fogvolume.fog_lights(rows, headlight, casting, more), casting, rays, halos),
                    exposure, np.asarray(model_view, dtype=np.float64),

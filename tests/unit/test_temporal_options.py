@@ -17,6 +17,8 @@ FIELDS = {
     'screenSpaceReflections': ('OPENGLCONTEXT_SSR', False),
     'screenSpaceGI': ('OPENGLCONTEXT_SSGI', False),
     'ssrMaxRoughness': ('OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 0.6),
+    'qualityLadder': ('OPENGLCONTEXT_QUALITY_LADDER', False),
+    'litShadingRate': ('OPENGLCONTEXT_LIT_SHADING_RATE', '1x1'),
 }
 
 

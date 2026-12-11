@@ -46,6 +46,8 @@ class TemporalDriver:
         self.target_milliseconds = TARGET_MILLISECONDS
         #: The render scale's controller while ``dynamicResolution`` is on and the frame is ``taau``, else None.
         self.dynamic: Optional[DynamicResolution] = None
+        #: Whether the quality ladder gives :attr:`dynamic` its readings, in place of the pass's own measurement.
+        self.governed = False
         #: Makes the object that blends a frame into the history; the GL one unless a test gives another.
         self._make_resolve = make_resolve
         self._resolver: Any = None

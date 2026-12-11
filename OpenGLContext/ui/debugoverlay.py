@@ -430,6 +430,8 @@ def render_provider(context: Any) -> Provider:
                 ('instanced', '%d in %d groups' % (stats.instances,
                                                    stats.instanceGroups)),
             ])
+            if getattr(stats, 'qualityRung', None) is not None:
+                found.append(('quality', stats.qualityRung))
             # A scene with no mirror in it has no rows of zeroes to read.
             mirrored = mirrored or bool(getattr(stats, 'mirrorViews', 0))
             if mirrored:
