@@ -4269,6 +4269,8 @@ class WebGPUPass:
             settled = next((each for each in self._settled if each.holds(shapes, hidden, started, structure, drawn)), None)
         rest: list[tuple[Any, Any]] = []
         recording = holding
+        #: The matrices of the shapes the store comes to hold in this walk.
+        arrivals: list[Any] = []
         movers: list[webgpustore.Entry] = []
         places: list[Any] = []
         if holding:
@@ -4370,6 +4372,10 @@ class WebGPUPass:
                             bounded = bounded and static.bounded
                             continue
                         tail = webgpuskin.joint_scope(static.tail if static.stored_tail is None else static.stored_tail, base)
+                    if entry is not None:
+                        # An entry held anew changes what another view's kept walk made of it, which that count tells it.  A shape the store
+                        # had none of changes nothing a kept walk holds: the walk has it among the shapes it asks again.
+                        self._changes.bump()
                     entry = self._store.hold(shape, static, matrix, key, path, tail=tail, posed=static.skin is not None)
                     if static.skin is not None:
                         entry.pose_version = self.pose_stamp(static.skin)
@@ -4380,7 +4386,7 @@ class WebGPUPass:
                         rest.pop()
                     self._changes.watch_path(path)
                     self._changes.watch(node for node, _image in static.pictures)
-                    self._changes.bump()
+                    arrivals.append(matrix)
                     bounded = bounded and static.bounded
                     continue
                 entries.append((shape, static, matrix, path))
@@ -4399,9 +4405,12 @@ class WebGPUPass:
             notice(budget.unbuilt + self._levels.warming)
         if budget.deferred or self._levels.warming:
             self.request_redraw()
-        elif settled is None and holding and self._changes.generation == started:
-            latest = _Settled(list(shapes), frozenset(hidden), started, structure, list(self._stored), known, rest, worlds, bounded,
-                              self._store.watching, drawn)
+        # The walk is kept with the shapes it left for a later frame among those it asks again, so the frames that make a tile's shapes ask
+        # for those and not for the whole scene.  A kept walk is made again where it came to hold more.
+        if holding and self._changes.generation == started and (settled is None or len(self._stored) != len(settled.stored)):
+            latest = _Settled(list(shapes), frozenset(hidden), started, structure, list(self._stored), known, rest,
+                              worlds if settled is None else [*settled.worlds, *arrivals], bounded, self._store.watching, drawn)
+            latest.age = 0 if settled is None else settled.age
             # A view with the same shapes hidden has its answer replaced, so that shapes it no longer walks are let go.
             self._settled = [latest, *[each for each in self._settled if each.hidden != latest.hidden][:1]]
         # The scenegraph answers a path's transform from the matrix object it gave last, which
