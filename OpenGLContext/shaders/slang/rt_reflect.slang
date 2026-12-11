@@ -87,6 +87,8 @@ float4 trace_at(float2 clip) {
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return float4(0.0);
 
     float distance = query.CommittedRayT();
+    // DIAGNOSTIC: the ray is traced and its hit is not shaded
+    if (distance >= 0.0) return float4(float3(distance * 0.001), 1.0);
     float3 position = ray.Origin + ray.Direction * distance;
 
     float3 radiance;
