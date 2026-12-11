@@ -876,3 +876,27 @@ mean levels, and two stills of that build by 0.030.
 
 `fog_apply`'s time is its halo lights: 0.70 ms with the hero's eight, 0.23 with none, each of them 8 samples along every pixel's ray.  Leaving out a
 halo whose range ends short of the ray saves nothing, so the hero's reach its rays.
+
+## A limit on the fog's halo lights (branch vk-gpu6)
+
+`volumetricFogHaloLights` (`OPENGLCONTEXT_FOG_HALO_LIGHTS`, 8) limits the lights `fog_apply` integrates along each ray; the others scatter in the
+grid.  Radeon 8060S, hero path, two rounds:
+
+| halo lights | `fog_apply`, ms | settled still against 8: mean levels | pixels over 8 levels |
+|---|---|---|---|
+| 8 | 0.69 | | |
+| 4 | 0.40 | 0.17 | 0.4% |
+| 0 | 0.23 | 0.28 | 0.7% |
+
+## Fewer selected lights shaded a pixel, tried and left out
+
+Shading 9 or 6 of a record's 12 lights (6 strongest and 3 picks, or 4 and 2).  Radeon 8060S, hero path:
+
+| shaded | lit pass, ms | `light_select`, ms | settled still against 12: mean levels | pixels over 8 levels |
+|---|---|---|---|---|
+| 12 | 4.73 | 1.06 | | |
+| 9 | 4.60 | 0.99 | 0.84 | 3.8% |
+| 6 | 4.68 | 0.95 | 1.77 | 7.6% |
+
+The wet road shows grain: the specular light of the lights that leave the strongest is estimated from the picks.
+

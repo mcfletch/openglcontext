@@ -342,6 +342,11 @@ class ContextDefinition( node.Node ):
     volumetricFogGrid = field.newField( "volumetricFogGrid", "MFInt32", 1, lambda: [160, 88, 64])
     #: A scale on the extinction of the Fog node's medium, 1 for the node as authored.
     volumetricFogDensity = field.newField( "volumetricFogDensity", "SFFloat", 1, 1.0)
+    #: The most lights of the volumetric fog whose glow is integrated along each view ray at the pixel's own resolution, 0 to 8. The others
+    #: scatter in the grid, whose cells make a softer, blockier halo and cost less. See docs/vulkan.rst#vulkan-fog-halos
+    #: env: OPENGLCONTEXT_FOG_HALO_LIGHTS
+    volumetricFogHaloLights = field.newField( "volumetricFogHaloLights", "SFInt32", 1,
+                                              lambda: int(renderoptions.env_number('OPENGLCONTEXT_FOG_HALO_LIGHTS', 8)))
     #: Draw the scene's ``Weather`` node (api='vulkan' and api='webgpu'): wet
     #: surfaces and puddles, which the traced reflections share, and falling
     #: rain lit by the scene's lights.  A scene with no Weather draws as
@@ -828,6 +833,7 @@ class ContextDefinition( node.Node ):
         'volumetricFog': {'label': 'Volumetric fog'},
         'volumetricFogRange': {'label': 'Fog grid range (m)', 'minimum': 10.0, 'maximum': 1000.0, 'step': 10.0},
         'volumetricFogDensity': {'label': 'Fog density scale', 'minimum': 0.0, 'maximum': 10.0, 'step': 0.1},
+        'volumetricFogHaloLights': {'label': 'Sharp fog halos', 'minimum': 0, 'maximum': 8, 'step': 1},
         'debugView': {'label': 'Debug view',
                       'options': renderoptions.CHOICES['debugView'],
                       'optionLabels': renderoptions.LABELS['debugView']},
@@ -864,7 +870,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'debugView', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

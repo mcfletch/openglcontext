@@ -117,8 +117,10 @@ def plan_for(context: Any, device: Device, walked: Any, rows: np.ndarray, headli
     density = max(renderoptions.number(context, 'volumetricFogDensity', 1.0), 0.0)
     if density <= 0.0:
         return None
+    halos = int(renderoptions.number(context, 'volumetricFogHaloLights', renderoptions.env_number_once(
+        'OPENGLCONTEXT_FOG_HALO_LIGHTS', fogvolume.HALO_LIGHTS)))
     return FogPlan(medium, fogvolume.grid_of(context), density,
-                   fogvolume.halo_split(fogvolume.fog_lights(rows, headlight, casting, more), casting, rays),
+                   fogvolume.halo_split(fogvolume.fog_lights(rows, headlight, casting, more), casting, rays, halos),
                    exposure, np.asarray(model_view, dtype=np.float64),
                    np.asarray(projection, dtype=np.float64), np.asarray(drawn, dtype=np.float64), sky)
 
