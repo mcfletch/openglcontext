@@ -560,9 +560,12 @@ at the ceiling, and takes one GPU time in milliseconds at a time:
 
 .. literalinclude:: ../../OpenGLContext/passes/dynamicresolution.py
    :language: python
-   :pyobject: DynamicResolution.observe
+   :pyobject: FrameTimeSteps.take
    :lineno-match:
-   :caption: OpenGLContext/passes/dynamicresolution.py, DynamicResolution.observe
+   :caption: OpenGLContext/passes/dynamicresolution.py, FrameTimeSteps.take
+
+``DynamicResolution.observe`` gives ``take`` the readings of frames drawn at the current scale. The quality ladder of a Vulkan context
+counts its readings the same way (:ref:`vulkan-quality-ladder`), and moves this scale itself while it is on.
 
 The rules:
 

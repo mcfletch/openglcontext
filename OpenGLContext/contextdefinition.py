@@ -627,6 +627,18 @@ class ContextDefinition( node.Node ):
     #: OPENGLCONTEXT_DYNAMIC_RESOLUTION). See docs/lighting-pipeline.rst.
     dynamicResolution = field.newField( "dynamicResolution", "SFBool", 1,
                                         lambda: renderoptions.option_default('dynamicResolution'))
+    #: Draw at full quality while the GPU holds the frame time, and give way a step at a time while it does not: first
+    #: sampleLightsShare 2, rayTracedReflectionShare 2 and volumetricFogHaloLights 4, then litShadingRate 2x1 as well, on
+    #: api='vulkan' (env: OPENGLCONTEXT_QUALITY_LADDER). A setting the definition or the shell names is left as it is, and
+    #: a run whose frames are read back is drawn at full quality. See docs/vulkan.rst#vulkan-quality-ladder.
+    qualityLadder = field.newField( "qualityLadder", "SFBool", 1,
+                                    lambda: renderoptions.option_default('qualityLadder'))
+    #: The pixels one run of the lit surfaces' fragment shader covers: "1x1" every pixel, "2x1" a pair side by side or
+    #: "2x2" four, with depth and edges still at every pixel. It acts on the opaque surfaces of a frame that traces its
+    #: shadows, on a Vulkan device with pipeline fragment shading rates (env: OPENGLCONTEXT_LIT_SHADING_RATE).
+    #: See docs/vulkan.rst#vulkan-shading-rate.
+    litShadingRate = field.newField( "litShadingRate", "SFString", 1,
+                                     lambda: renderoptions.option_default('litShadingRate'))
     #: Added to the mip bias a resolve from a lower resolution applies to material textures,
     #: log2(renderScale); negative sharpens (env: OPENGLCONTEXT_TEXTURE_LOD_BIAS).
     textureLodBias = field.newField( "textureLodBias", "SFFloat", 1,
@@ -821,6 +833,10 @@ class ContextDefinition( node.Node ):
                        'optionLabels': renderoptions.LABELS['temporalAA']},
         'renderScale': {'label': 'Render scale', 'minimum': 0.5, 'maximum': 1.0, 'step': 0.05},
         'dynamicResolution': {'label': 'Render scale follows the frame time'},
+        'qualityLadder': {'label': 'Quality follows the frame time'},
+        'litShadingRate': {'label': 'Shading rate',
+                           'options': renderoptions.CHOICES['litShadingRate'],
+                           'optionLabels': renderoptions.LABELS['litShadingRate']},
         'textureLodBias': {'label': 'Texture sharpening', 'minimum': -2.0, 'maximum': 1.0, 'step': 0.25},
         'ambientOcclusion': {'label': 'Ambient occlusion',
                              'options': renderoptions.CHOICES['ambientOcclusion'],
@@ -876,7 +892,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'litShadingRate', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

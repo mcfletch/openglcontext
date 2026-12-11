@@ -75,6 +75,7 @@ from OpenGLContext import frustum, gcpacing, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
     shadowcascades, webgpucrowd, webgpurays, webgpurayfigures, webgpurayshadows, webgpurayreflections, webgpurayocclusion, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuraygi, webgpuframehistory, webgpulights, webgpulightbin, webgpulightstore, webgpuemitters, webgpuweather, webgpucasters)
+from OpenGLContext.passes import webgpuquality
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes import webgpufog
 from OpenGLContext.passes import bloomkernel
@@ -91,7 +92,7 @@ from OpenGLContext.render.device import (
 from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.passes import webgputext
-from OpenGLContext.passes import quality
+from OpenGLContext.passes import fogvolume, quality
 from OpenGLContext.passes import priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpustore, webgpuwatch, webgpuwater
 from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, rayproxy, texturemapping
@@ -1551,7 +1552,7 @@ class WebGPUPass:
 
     #: The attributes ``__init__`` sets and a new device leaves as they are: the context, what the frames cost, the log of what was said and the
     #: controllers that follow the frame rate.  Every other attribute is set by :meth:`_reset_device_state`.
-    PERSISTENT = ('context', 'stats', 'layer_draw_counts', 'shadow_passes_drawn', '_cascade_count', '_frames', '_noted', '_ibl_controller')
+    PERSISTENT = ('context', 'stats', 'layer_draw_counts', 'shadow_passes_drawn', '_cascade_count', '_frames', '_noted', '_ibl_controller', '_quality')
 
     def __init__(self, context: Any) -> None:
         self.context = context
@@ -1566,6 +1567,8 @@ class WebGPUPass:
         self._frames = 0
         #: Moves the environment mode between ``full`` and ``analytic`` by the frame rate, for ``ibl`` ``auto``.
         self._ibl_controller: Optional[Any] = None
+        #: The quality ladder (``qualityLadder``), which the settings it may change are read through.
+        self._quality = webgpuquality.QualityPacer()
         # A streamed world's shapes are read on its loader thread, ahead of the frame that draws them.
         priming.also_prepare(webgpuprepare.prepare)
         self._reset_device_state()
@@ -1672,6 +1675,7 @@ class WebGPUPass:
         #: scale the views of the frame being drawn were planned at.
         self._mirror_timer: Optional[GpuTimer] = None
         self._mirror_tag = 1.0
+        self._quality.forget_device()
         self._held_worlds: list = []
         self._viewpoint_keys: list[tuple] = []
         self._viewpoint_paths: list[Any] = []
@@ -2014,9 +2018,9 @@ class WebGPUPass:
                 self._rays = webgpurayshadows.RayShadows(rays)
             self._depth_lights = min(max(int(renderoptions.number(self.context, 'rayTracedMaskLights', renderoptions.env_number_once(
                 'OPENGLCONTEXT_RAY_MASK_LIGHTS', webgpurayshadows.MASK_LIGHTS))), 0), webgpurayshadows.MASKED_LIGHTS)
-            self._select_share = int(renderoptions.number(self.context, 'sampleLightsShare', renderoptions.env_number_once(
-                'OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE', 1)))
-            self._rays.update(self._ray_mask, self._frames, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse', self._depth_lights)
+            self._select_share = self._quality.number(self.context, 'sampleLightsShare', 1)
+            self._rays.update(self._ray_mask, self._frames, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse', self._depth_lights,
+                              shared=self._select_share > 1)
 
     def posed_rays(self, device: Device, main: '_Planned', rays: webgpurays.FrameRays
                    ) -> tuple[list[webgpustore.Entry], Optional[webgpurayfigures.Posed]]:
@@ -2153,11 +2157,16 @@ class WebGPUPass:
         self._traced_figures = self._traced and self.traced_figures(context)
         self._weathered = webgpuweather.enabled(context)
         self._ray_mask = 0
+        self._quality.begin(context, device, None if self._temporal is None else self._temporal.driver, loading=self.unmade() > 0)
         planned = self.prepare(context)
+        # Read by the developer overlay.
+        context.renderStats = self.stats
+        self.stats.qualityRung = self._quality.rung
         self.upload(device, planned)
         if self._traced or (planned.stack or [planned])[0].traces_surfaces:
             self.upload_rays(device, planned)
         frame = device.begin_frame()
+        self._quality.start(frame)
         self.bin_lights(device, frame, planned)
         self.begin_sight(device, frame, planned.stack or [planned])
         maps = self.shadow_maps(device, planned.shadows)
@@ -2353,6 +2362,7 @@ class WebGPUPass:
         self.end_sight(frame, (planned.stack or [planned])[0])
         if self._frames % GROUP_FRAMES == 0:
             self.let_go_groups()
+        self._quality.stop(frame, 1.0 if self._temporal is None else self._temporal.driver.plan.effective_scale)
         device.submit(frame)
         gcpacing.collect_between_frames()
         self.remember_shadows(planned)
@@ -2366,12 +2376,17 @@ class WebGPUPass:
         context.presentFrame()
         return True
 
+    def unmade(self) -> int:
+        """How many shapes, levels of detail and ray structures are still to be made."""
+        pending = 0 if self._scene_rays is None else self._scene_rays.scene.pending
+        return self._unbuilt + self._levels.warming + pending
+
     def ask_for_convergence(self, context: Any) -> None:
         """Tell the context how many more frames a still camera wants for the history to converge, and how many shapes and ray structures are still to be made; ask for the next frame if either is more than 0."""
         pending = 0 if self._scene_rays is None else self._scene_rays.scene.pending
         preparing = getattr(context, 'notePreparing', None)
         if preparing is not None:
-            preparing(self._unbuilt + self._levels.warming + pending)
+            preparing(self.unmade())
         wanted = self._temporal.converging() if self._temporal is not None else 0
         if self._occlusion is not None:
             wanted = max(wanted, self._occlusion.converging)
@@ -2651,6 +2666,11 @@ class WebGPUPass:
             batch.read.release()
             self.deliver_batch(batch._replace(read=webgpupick.PickRead(None, [False] * len(batch.events))))
 
+
+    @property
+    def quality_ladder(self) -> webgpuquality.QualityPacer:
+        """The quality ladder of the pass (``qualityLadder``), whose ``target_milliseconds`` an application may set."""
+        return self._quality
 
     def note(self, key: str, message: str, level: int = logging.INFO) -> None:
         """Say once that something the scene asks for is not drawn."""
@@ -3102,7 +3122,8 @@ class WebGPUPass:
         fogged = None
         if main and not self._capturing and webgpufog.supported(device):
             fogged = webgpufog.plan_for(context, device, walked, lights, headlight, self._ray_mask, lit_exposure, model_view, projection, clip_projection,
-                                        more=emitted_rows, sky=webgpufog.sky_for(self._lit_by, walked), rays=self._traced)
+                                        more=emitted_rows, sky=webgpufog.sky_for(self._lit_by, walked), rays=self._traced,
+                                        halos=self._quality.number(context, 'volumetricFogHaloLights', fogvolume.HALO_LIGHTS))
         if fogged is not None:
             fog = webgpufog.NO_FOG
         shades_water = main and not self._capturing and self._water_traced and any(webgpuwater.eligible(each) for each in draws)
@@ -6455,7 +6476,7 @@ class WebGPUPass:
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
                self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed and (1 + self.traced_past_mask), self._sighting, draw.tabled,
                (self._depth_only or self._moving) and draw.discards, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer,
-               self._weathered, self._selecting and draw.prepassed and self._select_share, omitted, self._mapped)
+               self._weathered, self._selecting and draw.prepassed, omitted, self._mapped)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -6569,8 +6590,6 @@ class WebGPUPass:
                 constants['SHADOW_MASK'] = 1.0
                 if self._selecting:
                     constants['SELECTION'] = 1.0
-                    if self._select_share > 1:
-                        constants['SHARED_SELECTION'] = 1.0
                 if self.traced_past_mask:
                     constants['PAST_MASK'] = 1.0
             if self._gbuffering:
@@ -7061,6 +7080,10 @@ class WebGPUPass:
         The G-buffer's attachments start the pass cleared: a pixel no opaque lit draw owns keeps surface class 0.  The depth is read-only:
         the prepass left the depth the pass tests against, and a draw that may write depth is shaded for fragments behind the surface that
         shows, where one that may not shades each visible pixel once.
+
+        At a ``litShadingRate`` other than 1x1 the surfaces that discard nothing are shaded once for each block of pixels.  A fragment
+        that is discarded takes every pixel of its block with it, and the prepass left depth pixel by pixel, so the others are shaded at
+        every pixel.
         """
         gbuffer = self.gbuffer_for(device, (depth.width, depth.height))
         gbuffer.written += 1
@@ -7069,6 +7092,15 @@ class WebGPUPass:
             with begin_pass(frame, target, depth, clear=None, keep_depth=True, extra_colors=gbuffer.attachments, rect=rect,
                             depth_read_only=True,
                             extra_clears=[(0.0, 0.0, 0.0, 0.0)] * len(gbuffer.attachments)) as encoder:
+                rate = self._quality.shading_rate(self.context)
+                if rate != (1, 1) and device.coarse_shading:
+                    encoder.set_shading_rate(*rate)
+                    self.encode(device, encoder, [each for each in draws if not each.discards], plan.frame_slot, maps, cubes,
+                                backwards=backwards)
+                    encoder.set_shading_rate(1, 1)
+                    draws = [each for each in draws if each.discards]
+                elif rate != (1, 1):
+                    self.note('shading-rate', 'litShadingRate is not applied: the device has no fragment shading rate')
                 self.encode(device, encoder, draws, plan.frame_slot, maps, cubes, backwards=backwards)
         finally:
             self._lit_gbuffer = self._weighing = False
@@ -7163,8 +7195,7 @@ class WebGPUPass:
                 frame, lit, depth, gbuffer, plan.clip_projection, plan.model_view,
                 float(renderoptions.option_number(context, 'ssrMaxRoughness')), number=number,
                 traced_frame=self.traced_frame(device, plan) if plan.traced_reflections else None,
-                share=int(renderoptions.number(context, 'rayTracedReflectionShare',
-                                               renderoptions.env_number_once('OPENGLCONTEXT_RAY_REFLECTION_SHARE', 1))))
+                share=self._quality.number(context, 'rayTracedReflectionShare', 1))
         elif self._reflections is not None:
             self._reflections.release()
             self._reflections = None
@@ -7581,7 +7612,7 @@ class WebGPUPass:
     def run_flags(self) -> tuple:
         """What a pipeline of the static store's runs depends on that the pass changes from one of its passes to the next."""
         return (self._hdr, self._scattering, self._gbuffering, self._moving, self._traced, self._weighing,
-                self._prepassing, self._masking, self._masking and self.traced_past_mask, self._selecting and self._select_share, self._sighting, self._depth_only,
+                self._prepassing, self._masking, self._masking and self.traced_past_mask, self._selecting, self._sighting, self._depth_only,
                 self._writing_normals, self._primed, self._lit_gbuffer, self._mapped)
 
     def run_plan(self, device: Device, system: Any, draw: _Draw) -> RunPlan:
