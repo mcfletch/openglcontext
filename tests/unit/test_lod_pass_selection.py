@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import _flat
+from OpenGLContext.passes.levelchoice import LevelColumns
 from OpenGLContext.scenegraph import lod
 from OpenGLContext.scenegraph.transform import Transform
 
@@ -170,6 +171,19 @@ def _movable_pass(paths, field_of_view=60.0):
     return rendering
 
 
+def _views_worked_out(monkeypatch):
+    """A list gaining the number of nodes each time a view's levels are worked out, in the native core or in NumPy."""
+    seen = []
+    real = LevelColumns.levels_seen
+
+    def counted(self, worlds, *arguments):
+        seen.append(len(worlds))
+        return real(self, worlds, *arguments)
+
+    monkeypatch.setattr(LevelColumns, 'levels_seen', counted)
+    return seen
+
+
 class TestChoosingForEveryNodeInOnePass:
     """A frame decides a level for every level-of-detail node in the scene.
 
@@ -209,10 +223,7 @@ class TestChoosingForEveryNodeInOnePass:
         """The answer is last frame's answer, and reaching it costs a compare."""
         nodes = self._coverage_nodes(3)
         rendering = _movable_pass([_MovablePath([n]) for n in nodes])
-        seen = []
-        real = lod.uniform_scales
-        monkeypatch.setattr(lod, 'uniform_scales',
-                            lambda m: seen.append(len(m)) or real(m))
+        seen = _views_worked_out(monkeypatch)
 
         for _frame in range(5):
             rendering.selectLevels(_at(4.0))
@@ -222,10 +233,7 @@ class TestChoosingForEveryNodeInOnePass:
     def test_a_moved_camera_chooses_again(self, monkeypatch):
         nodes = self._coverage_nodes(2)
         rendering = _movable_pass([_MovablePath([n]) for n in nodes])
-        seen = []
-        real = lod.uniform_scales
-        monkeypatch.setattr(lod, 'uniform_scales',
-                            lambda m: seen.append(len(m)) or real(m))
+        seen = _views_worked_out(monkeypatch)
 
         rendering.selectLevels(_at(4.0))
         rendering.selectLevels(_at(4.0))

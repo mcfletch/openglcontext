@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import _flat
+from OpenGLContext.passes.levelchoice import LevelColumns
 from OpenGLContext.scenegraph import lod
 from OpenGLContext.scenegraph.transform import Transform
 from OpenGLContext.passes.shadowmath import ortho_matrix
@@ -164,13 +165,23 @@ class TestTheLensOfACamera:
         assert viewer.tangent == pytest.approx(0.5)
 
 
+def _views_worked_out(monkeypatch):
+    """A list gaining the number of nodes each time a view's levels are worked out, in the native core or in NumPy."""
+    seen = []
+    real = LevelColumns.levels_seen
+
+    def counted(self, worlds, *arguments):
+        seen.append(len(worlds))
+        return real(self, worlds, *arguments)
+
+    monkeypatch.setattr(LevelColumns, 'levels_seen', counted)
+    return seen
+
+
 class TestTheMemo:
     def test_a_still_layout_works_nothing_out_again(self, monkeypatch):
         rendering = _pass([_coverage_node()])
-        seen = []
-        real = lod.uniform_scales
-        monkeypatch.setattr(lod, 'uniform_scales',
-                            lambda m: seen.append(len(m)) or real(m))
+        seen = _views_worked_out(monkeypatch)
         viewers = [_perspective(4.0), _perspective(40.0)]
         for _frame in range(3):
             rendering.chooseLevels(viewers)
@@ -178,10 +189,7 @@ class TestTheMemo:
 
     def test_moving_any_view_chooses_again(self, monkeypatch):
         rendering = _pass([_coverage_node()])
-        seen = []
-        real = lod.uniform_scales
-        monkeypatch.setattr(lod, 'uniform_scales',
-                            lambda m: seen.append(len(m)) or real(m))
+        seen = _views_worked_out(monkeypatch)
         rendering.chooseLevels([_perspective(4.0), _perspective(40.0)])
         rendering.chooseLevels([_perspective(4.0), _perspective(41.0)])
         assert len(seen) == 4
