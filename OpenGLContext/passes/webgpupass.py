@@ -826,17 +826,37 @@ class _Settled:
         if (changed != self.changed or hidden != self.hidden or drawn != self.drawn or self.age >= self.REASK or len(self.worlds) > self.MATRICES * len(shapes) + 16
                 or not all(entry.static.current() for entry in self.watching())):
             return None
-        before = _paths_by_shape(self.shapes)
-        now = _paths_by_shape(shapes)
-        arrived = [each for each in shapes if not _is_in(each, before)]
-        left = [each for each in self.shapes if not _is_in(each, now)]
+        arrived = _missing_from(shapes, self.shapes)
+        left = _missing_from(self.shapes, shapes)
         if len(left) + len(arrived) > self.PATCHED * len(shapes):
             return None
         leaving = _paths_by_shape(left)
-        gone = {entry for shape, _path in left if (entry := self.known.get(shape)) is not None}
-        known = {shape: entry for shape, entry in self.known.items() if shape not in leaving}
-        return _Patch([entry for entry in self.stored if entry not in gone], known, [each for each in self.rest if not _is_in(each, leaving)],
-                      list(self.worlds), arrived, self.bounded)
+        known = dict(self.known)
+        gone = {entry for shape in leaving if (entry := known.pop(shape, None)) is not None}
+        rest = [each for each in self.rest if each[0] not in leaving or not _is_in(each, leaving)]
+        return _Patch(list(itertools.filterfalse(gone.__contains__, self.stored)), known, rest, list(self.worlds), arrived, self.bounded)
+
+
+_SHAPE, _PATH = operator.itemgetter(0), operator.itemgetter(1)
+
+
+def _contents(pairs: Sequence[tuple[Any, Any]]) -> Iterator[tuple[int, int]]:
+    """The identities of the shape and the path of each of ``pairs``."""
+    return zip(map(id, map(_SHAPE, pairs)), map(id, map(_PATH, pairs)), strict=True)
+
+
+def _missing_from(pairs: Sequence[tuple[Any, Any]], others: Sequence[tuple[Any, Any]]) -> list[tuple[Any, Any]]:
+    """Those of ``pairs`` whose shape ``others`` have not got at that path, in their order; shapes and paths are compared by identity.
+
+    A kept walk gives its frames the same pair objects, which are set aside without being opened; only a pair that is not among
+    ``others`` is looked for by what it holds.
+    """
+    held = set(map(id, others))
+    unlike = list(itertools.compress(pairs, map(operator.not_, map(held.__contains__, map(id, pairs)))))
+    if not unlike:
+        return unlike
+    same = set(_contents(unlike)).intersection(_contents(others))
+    return [each for each in unlike if (id(each[0]), id(each[1])) not in same]  # noqa: OGC131 pairs and others hold the objects
 
 
 def _paths_by_shape(pairs: Iterable[tuple[Any, Any]]) -> dict[Any, list[Any]]:

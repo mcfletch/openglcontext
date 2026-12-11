@@ -1888,6 +1888,17 @@ children by more than its children field (a ``Switch``, an ``Inline``, a node th
 lights from the kept paths, since a shape is drawn while it has a geometry and a light while it is on.  A joint hierarchy of Transforms with no shape is visited by the
 walk that is made, and by no frame that follows it.
 
+A group whose ``walksByChild`` is true has its children walked one at a time, and the walk of a child is kept while its group's path is the
+same and nothing under it changes.  ``TilesTerrain`` is such a group: a tile that arrives or leaves costs the walk of that tile and of what
+is outside the group, and the other tiles are neither visited nor asked what they hold.  A change to the structure anywhere other than a
+streaming group's own list of children walks every child again.  Set it on a group of your own whose children come and go while the
+others stay as they are::
+
+    class Chunks(Group):
+        walksByChild = True
+
+Nodes made on a loading thread, in a block of ``unattached.building()``, change no scene's walk (:ref:`building-off-the-scene`).
+
 .. _webgpu-skinning:
 
 Skinned meshes
