@@ -278,7 +278,7 @@ float3 shade_hit(Hit hit, float3 position, float3 direction, float width, HitCon
     // The frame's lights are in eye space, so the surface is taken there to be lit.
     float3 eye = mul(ray_view.world_to_eye, float4(position, 1.0)).xyz;
     LitPoint lit = { position, eye, n, v, albedo, f0, metallic, roughness, n_dot_v, record.geometry.w, hit_transmission(record), context.pixel, context.casts };
-    uint count = uint(frame.display.w + 0.5);
+    uint count = 0u;  // DIAGNOSTIC: a reflection hit has no lights
     if (count <= EXACT_LIGHTS) {
         for (uint i = 0u; i < count; i++) colour = colour + light_term(light_list[frame.light_info.x + i], i, lit);
     } else {
