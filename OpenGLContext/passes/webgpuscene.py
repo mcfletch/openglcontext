@@ -37,7 +37,7 @@ from vrml.x3d import nodes as x3dnodes
 
 __all__ = [
     'BACKGROUND_LAYOUT', 'FRAME_BYTES', 'LAYER_LIGHTS', 'LIGHT_BYTES', 'LIGHT_INFO_OFFSET', 'LampTable', 'LightRecord', 'NO_TILES', 'OBJECT_BYTES', 'VERTEX_FLOATS',
-    'VERTEX_LAYOUT', 'Walked', 'has_headlight', 'light_records', 'matrix_bytes',
+    'VERTEX_LAYOUT', 'Walked', 'has_headlight', 'light_records', 'matrix_bytes', 'KEPT_INVERSES', 'inverse_of',
     'normal_matrix_bytes', 'pack_frame', 'pack_object', 'scene_ambient', 'texture_texels',
     'vertex_data', 'walk', 'webgpu_clip', 'background_mesh', 'fog_parameters',
     'strip_triangles', 'without_translation', 'line_vertices', 'point_vertices',
@@ -135,6 +135,29 @@ def webgpu_clip(projection: Any) -> np.ndarray:
 def matrix_bytes(matrix: Any) -> bytes:
     """A row-vector matrix as the float32 bytes WGSL reads as its column-vector transpose."""
     return np.ascontiguousarray(matrix, dtype=np.float32).tobytes()
+
+
+#: The most inverses :func:`inverse_of` keeps: a frame asks for those of a few cameras and projections.
+KEPT_INVERSES = 64
+_INVERSES: dict[tuple[str, tuple[int, ...], bytes], np.ndarray] = {}
+
+
+def inverse_of(matrix: Any) -> np.ndarray:
+    """The inverse of ``matrix``, read-only, kept for the next caller that asks for the same one.
+
+    The passes of a frame each invert its camera and its projection; the first to ask works one out, and the others are
+    answered by the matrix's bytes.  ``numpy.linalg.LinAlgError`` where it has none.
+    """
+    asked = np.asarray(matrix)
+    key = (asked.dtype.char, asked.shape, asked.tobytes())
+    found = _INVERSES.get(key)
+    if found is None:
+        found = np.linalg.inv(asked)
+        found.flags.writeable = False
+        if len(_INVERSES) >= KEPT_INVERSES:
+            _INVERSES.clear()
+        _INVERSES[key] = found
+    return found
 
 
 def normal_matrix_bytes(model_view: Any) -> bytes:

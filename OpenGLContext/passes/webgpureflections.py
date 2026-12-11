@@ -73,7 +73,7 @@ def block(projection: np.ndarray, eye_to_previous: np.ndarray, size: tuple[int, 
     the filter runs over them and ``checkerboard`` that half the pixels trace a frame.
     """
     matrix = np.asarray(projection, dtype=np.float64)
-    return (webgpuscene.matrix_bytes(np.linalg.inv(matrix)) + webgpuscene.matrix_bytes(matrix)
+    return (webgpuscene.matrix_bytes(webgpuscene.inverse_of(matrix)) + webgpuscene.matrix_bytes(matrix)
             + webgpuscene.matrix_bytes(eye_to_previous) + np.array([
                 (max_roughness, thickness, float(number % 64), reach),
                 (1.0 / size[0], 1.0 / size[1], 1.0 / traced[0], 1.0 / traced[1]),

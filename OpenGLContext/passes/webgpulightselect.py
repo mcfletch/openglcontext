@@ -118,7 +118,7 @@ class LightSelect:
             self._groups.clear()
             self.serial += 1
         frame_buffer.write(frame_block)
-        block = (webgpuscene.matrix_bytes(np.linalg.inv(np.asarray(projection, dtype=np.float64)))
+        block = (webgpuscene.matrix_bytes(webgpuscene.inverse_of(np.asarray(projection, dtype=np.float64)))
                  + np.array([1.0 / size[0], 1.0 / size[1], across, down], np.float32).tobytes())
         self._view.write(block)
         half = self._alternation.next(share, (self.serial, across, down, count))

@@ -1186,3 +1186,40 @@ class TestLampTable:
         again = scene.LightRecord.from_row(np.frombuffer(record.pack(), np.float32))
         assert np.allclose(np.frombuffer(again.pack(), np.float32), np.frombuffer(record.pack(), np.float32))
         assert again.sampled and again.kind == 3
+
+
+class TestInverseOf:
+    @staticmethod
+    def camera(x=1.0, dtype=np.float64):
+        matrix = np.array([[0.0, 1.0, 0.0, 0.0], [-1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 2.0, 0.0], [x, 2.0, 3.0, 1.0]], dtype)
+        return matrix
+
+    @pytest.mark.parametrize('dtype', [np.float64, np.float32])
+    def test_it_is_numpys_inverse_in_the_type_asked(self, dtype):
+        matrix = self.camera(dtype=dtype)
+        made = scene.inverse_of(matrix)
+        assert made.dtype == dtype
+        assert np.array_equal(made, np.linalg.inv(matrix))
+
+    def test_an_equal_matrix_is_inverted_once(self):
+        assert scene.inverse_of(self.camera(5.0)) is scene.inverse_of(self.camera(5.0))
+
+    def test_a_matrix_changed_in_place_has_its_new_inverse(self):
+        matrix = self.camera(6.0)
+        scene.inverse_of(matrix)
+        matrix[3, 0] = 7.0
+        assert np.array_equal(scene.inverse_of(matrix), np.linalg.inv(matrix))
+
+    def test_the_answer_cannot_be_written_to(self):
+        with pytest.raises(ValueError):
+            scene.inverse_of(self.camera(8.0))[0, 0] = 1.0
+
+    def test_a_matrix_with_no_inverse_raises_each_time(self):
+        for _ in range(2):
+            with pytest.raises(np.linalg.LinAlgError):
+                scene.inverse_of(np.zeros((4, 4)))
+
+    def test_no_more_than_the_kept_number_are_held(self):
+        for step in range(3 * scene.KEPT_INVERSES):
+            scene.inverse_of(self.camera(100.0 + step))
+        assert len(scene._INVERSES) <= scene.KEPT_INVERSES

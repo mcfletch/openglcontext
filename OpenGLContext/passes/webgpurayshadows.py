@@ -211,7 +211,7 @@ class ShadowMask:
             self._group = ((shadows.serial, lights), self._pass.group([
                 AccelerationBinding(0, shadows.rays.scene), BufferBinding(1, shadows.block, size=_BLOCK_BYTES),
                 BufferBinding(2, self._frame, size=webgpuscene.FRAME_BYTES), BufferBinding(3, lights), *shadows.rays.alpha_bindings(4)]))
-        block = (webgpuscene.matrix_bytes(np.linalg.inv(np.asarray(projection, dtype=np.float64)))
+        block = (webgpuscene.matrix_bytes(webgpuscene.inverse_of(np.asarray(projection, dtype=np.float64)))
                  + np.array([1.0 / size[0], 1.0 / size[1], 0.0, 0.0], np.float32).tobytes())
         self._pass.run(frame, (self._texture, self._second), block, (depth, self._no_normals if normals is None else normals), further=self._group[1])
         return self._texture
@@ -290,7 +290,7 @@ class SampledShadows:
                 AccelerationBinding(0, shadows.rays.scene), BufferBinding(1, shadows.block, size=_BLOCK_BYTES),
                 BufferBinding(2, self._frame, size=webgpuscene.FRAME_BYTES), BufferBinding(3, lights), BufferBinding(4, tiles),
                 BufferBinding(5, records), *shadows.rays.alpha_bindings(6)]))
-        inverse = webgpuscene.matrix_bytes(np.linalg.inv(np.asarray(projection, dtype=np.float64)))
+        inverse = webgpuscene.matrix_bytes(webgpuscene.inverse_of(np.asarray(projection, dtype=np.float64)))
         texel = np.array([1.0 / size[0], 1.0 / size[1], half[0], half[1]], np.float32).tobytes()
         self._sample.run(frame, (first, normals), inverse + texel, (depth,), further=self._group[1])
         source, target = first, second

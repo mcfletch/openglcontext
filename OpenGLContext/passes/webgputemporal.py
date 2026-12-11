@@ -93,7 +93,7 @@ def resolve_settings(frame: temporalaa.FramePlan, current: np.ndarray, previous:
     reproject = np.identity(4)
     if usable:
         assert previous is not None
-        reproject = np.linalg.inv(current) @ previous
+        reproject = webgpuscene.inverse_of(current) @ previous
     speed = camera_motion_pixels(reproject, (width, height)) if usable else 0.0
     weight = 1.0 / min(max(frame.index, 0) + 1, max(1, history_length))
     sigma = kernel_sigma(inside_width / width)

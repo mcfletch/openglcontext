@@ -4058,7 +4058,7 @@ class WebGPUPass:
             context, 'iblStudioFill', renderoptions.env_number('OPENGLCONTEXT_IBL_STUDIO_FILL', ibl.STUDIO_FILL)))
         return ((ibl.MODE_CODE[mode], intensity, ibl.fill_scale(mode, probe, scene_lit, studio),
                  0.0 if probe is None else probe.max_lod),
-                np.linalg.inv(camera))
+                webgpuscene.inverse_of(camera))
 
     def adapted_mode(self, context: Any, requested: str, base: str) -> str:
         """``base``, the mode the definition asks for, as the frame rate lets it be drawn this frame.
