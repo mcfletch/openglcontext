@@ -101,19 +101,23 @@ class TestComposingSkeletonsOnTheDevice:
         with scene_context(scene_of(models), size=SIZE, api='webgpu', ibl='off') as context:
             drawn_image(context)
             device = context.windowsystem.device
-            submit = device.submit
+            submit, submit_with_next = device.submit, device.submit_with_next
             counted = []
 
             def spy(frame, **named):
                 counted.append(named.get('counted', True))
                 return submit(frame, **named)
 
-            device.submit = spy
+            def spy_with_next(frame):
+                counted.append(False)
+                return submit_with_next(frame)
+
+            device.submit, device.submit_with_next = spy, spy_with_next
             try:
                 for _ in range(3):
                     crowd.update(1 / 60.0, mode=context)
             finally:
-                del device.submit
+                del device.submit, device.submit_with_next
             assert counted, 'the crowd made no submission'
             assert not any(counted), 'a pose is compute work for the frame that draws it, and holds no place among the frames in flight'
 

@@ -305,7 +305,7 @@ class StaticStore:
             return
         worlds = np.asarray(matrices, dtype=np.float64).reshape(count, 4, 4)
         slots = np.fromiter((entry.slot for entry in entries), np.int64, count)
-        turned = np.linalg.det(worlds[:, :3, :3]) < 0.0
+        turned = webgpuscene.mirrored(worlds)
         changed = turned != self._turned[slots]
         first = np.fromiter((entry.moved_at != frame for entry in entries), np.bool_, count)
         self._before[slots[first]] = self._worlds[slots[first]]
