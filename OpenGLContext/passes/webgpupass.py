@@ -3171,7 +3171,7 @@ class WebGPUPass:
         blended.sort(key=lambda d: d.depth)
         planned = _Planned(solid + glass + blended, frame_block)
         if node_frame is not None:
-            node_frame.lighting = lambda: (planned.frame_block, self._light_store.lights, self._light_store.tiles) if self._light_store is not None else None
+            node_frame.lighting = self._lighting_of(planned)
         planned.view_lights = view_lights
         planned.steps = self.plan_steps(solid, glass, blended)
         planned.part = part
@@ -3517,6 +3517,22 @@ class WebGPUPass:
     def projector_texture(self, device: Device) -> Texture:
         """The array of the projectors' pictures, or a one-texel stand-in while no projector has cast."""
         return self._projector_images if self._projector_images is not None else self.white_array(device)
+
+    def _lighting_of(self, planned: _Planned) -> Callable[[], Optional[tuple[bytes, Buffer, Buffer]]]:
+        """:attr:`~OpenGLContext.passes.webgpunodes.NodeFrame.lighting` for the view ``planned``.
+
+        The plan holds the frame it is asked through, so the answer refers to the plan weakly: a frame's plan is freed
+        when the frame is done, with nothing left for the garbage collector.
+        """
+        held = weakref.ref(planned)
+
+        def lighting() -> Optional[tuple[bytes, Buffer, Buffer]]:
+            plan, store = held(), self._light_store
+            if plan is None or store is None:
+                return None
+            return plan.frame_block, store.lights, store.tiles
+
+        return lighting
 
     def plan_steps(self, solid: list[_Draw], glass: list[_Draw], blended: list[_Draw]) -> list[_Step]:
         """The colour passes that draw a frame: ``solid`` first, then the glass, then the blended draws.
