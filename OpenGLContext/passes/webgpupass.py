@@ -7440,8 +7440,17 @@ class WebGPUPass:
                     plan = self.run_plan(device, system, draw)
                 assert isinstance(plan, RunPlan)
                 plan.used = self._frames
-                if shared is None:
-                    shared = self.shared_groups(device, plan.pipeline, draw, frames, shadows, maps, cubes, frame_index)
+                # One call records runs that read the same shared groups: a tabled run reads the table's group as well.
+                reads = common.get(('runs', self.draw_kind(draw), draw.blended, draw.pick, draw.tabled))
+                if reads is None:
+                    reads = common[('runs', self.draw_kind(draw), draw.blended, draw.pick, draw.tabled)] = self.shared_groups(
+                        device, plan.pipeline, draw, frames, shadows, maps, cubes, frame_index)
+                if reads is not shared:
+                    if pending:
+                        assert shared is not None
+                        encoder.draw_runs(shared, pending)
+                        pending, current, bound = [], None, None
+                    shared = reads
                 assert draw.parts is not None and self._indirect is not None
                 pending.append((plan, draw.mapping_offset, self._indirect,
                                 draw.parts_back_at if backwards else draw.parts_at, len(draw.parts)))
