@@ -1092,3 +1092,82 @@ At 0798833d: the Vulkan, WebGPU, character, LOD, showcase, crowd, shadow, ray an
 glass pictures of `test_vulkan_parity.py`, which need the `tests/reference_images` submodule, passed with it in place (the file 448 passed); the 14
 `serial` tests alone, passed; `gltf_regression --api vulkan` 155 match, 4 waived, none regressed (the Parthenon views with `--parthenon`); ruff,
 `oglc-check` and mypy clean on the files changed.
+
+## The town's slow frames and the walkers, ninth pass, 2026-12-11
+
+Branch `vk-cpu9`, from bfc1bb11.  Radeon 8060S, 4K from 1080p, three ray options.  Neither target is met: the hero's draw call CPU is 15.8 ms
+against 12, and the town's p99 is 35.6 ms against 33.
+
+### What the town's slow frames do
+
+A 40 s walk of the base draws 4385 frames, 69 of them over 33 ms.  The mean slow frame takes 42 ms, with 33 ms of the main thread's CPU, 9.5 ms
+of GPU and 28 ms of the other threads' CPU (1.1 ms in a frame near the median).  The slow frames are the ones in which tiles arrive.
+
+- A tile loader thread's parsing sent messages that the scene walk, the mirror list and the LOD list took for changes to the scene, so each was
+  made again while the thread parsed.  The walk was made again in 617 frames of the 40 s; with the fix, 241.
+- Each tile that arrived or left made the walk of every tile again.  The walk's total over the 40 s: 1873 ms at the base, 473 ms at the head.
+
+What is still in the slow frames, by how often each is the largest excess over its median: `shape_draws` walking every shape in a frame that
+holds new ones, `build_static` (its budget allows 16 ms a frame), `create_buffer` and `create_bind_group` for what a tile brings, the ray scene
+reading and gathering its meshes, generation 1 collections (about 6 ms each) and waits for the interpreter lock while a loader thread runs.
+Three settings changed nothing beyond the spread between runs: the collector's thresholds, one loader thread, a 0.1 ms switch interval.
+
+The town's p99 varies by 2 ms or more between runs of the same code.
+
+### What changed
+
+- `scenegraph.unattached.building()` marks a thread as making nodes that are not in a scene; the structure watch, the mirror list and the LOD
+  list ignore what it sends.  The 3D Tiles uploader parses and primes each tile inside it.
+- A group with `walksByChild` (`TilesTerrain`) has its children's walks kept apart: a tile that arrives or leaves costs the walk of that tile.
+  80 tiles of 40 shapes after one arrives: 22.3 to 1.3 ms.
+- `_Settled.patched` compares the shape and path pairs by object first: 3000 shapes with 40 changed, 2.5 to 0.9 ms.
+- `Walkers.step` runs in the Rust core (`walkers_step`): 120 walkers, 0.47 to 0.013 ms.  It is outside the draw call: the main loop's CPU per
+  frame in the hero went from 20.2 to 19.3 ms in one pair of stage profiles, the draw call's did not move.
+
+### Before and after
+
+bfc1bb11 against the head, each with its own build of the Rust core, `benchall.py` and `worldbench.py` (25 s settling, 30 s of the walk, 40 s in
+the town), load under 2.5 at the start of each run.  Times in ms a frame, base to head.
+
+| walk | frame mean | p99 | draw call CPU median | GPU median |
+|---|---|---|---|---|
+| hero, GI off | 21.0 to 21.3 | 26.4 to 26.6 | 15.7 to 15.8 | 19.7 to 20.0 |
+| hero, GI on | 24.0 to 24.0 | 28.5 to 28.2 | 16.6 to 16.7 | 22.6 to 22.7 |
+| garden | 21.1 to 21.3 | 31.4 to 30.6 | 11.2 to 11.2 | 20.7 to 20.9 |
+| underpass | 19.4 to 19.3 | 22.6 to 22.6 | 14.3 to 14.3 | 17.9 to 17.8 |
+| quay | 20.8 to 21.4 | 24.0 to 24.4 | 14.9 to 14.8 | 19.0 to 19.7 |
+| town, six pairs | 13.7 to 13.8 | 35.5 to 35.6 | 10.3 to 10.3 | 8.5 to 8.5 |
+
+The town's figures are the means of six pairs with the order alternated.  Its p99 ran from 34.5 to 37.1 ms at the base and 33.6 to 36.7 at the head.
+Its p95 is lower at the head in all six (23.9 to 23.2 ms in the mean), and it has 56 frames over 33 ms against 59.  The other walks are one pair
+each, and nothing that changed is in their draw call.
+
+Stills of the hero, the garden and the underpass at three points of each path on a stepped clock, base twice and head once.  In all nine, the
+head's mean difference from the base is within 0.013 levels of 255 of the difference between the two runs of the base.
+
+### Left for 12 ms
+
+Hero GI off, stage times at the head, ms a frame: `_prepare_part` 2.4 outside the stages under it; events 1.4, most of it `pydispatch` sending to
+the receivers of the interpolators' routes; `shape_draws` 1.2 and `place_moved` 0.8; `FrameRays.update` 1.0; the screen-space, fog and bloom
+passes' recording 1.7; `encode` 1.1 and `encode_prepass` 0.75; `level_walk` 0.6; `submit` 1.6 of wall time, part of it a wait for the GPU.
+
+No one item is more than 2.4 ms.  The candidates, in the order of what they hold:
+
+- Command recording for the screen-space, prepass and fog passes in the core, as the lit draws are (about 3 ms together).
+- Signal delivery for routed values without `pydispatch` per receiver, or interpolators written to transforms as one array (1.4 ms).
+- Path matrices of moved nodes in the core (`place_moved`: 0.8 ms in the hero, 3 ms in the garden).
+
+### Left for the town
+
+- The static builds' 16 ms allowance per frame (`STATIC_FREE_SECONDS`).  Lowering it changes when a tile's shapes appear, so it is an option to
+  add, off by default.
+- Holding a new shape in the store moves the change generation, so the frame walks every shape.  Adding the held shapes to the kept walk would
+  keep the frame at the cost of the new ones.
+- On Vulkan an unmounted tile logs `Tile GL resources cannot be freed deterministically: no GL context is current at release`.
+
+### Gates
+
+At b5cb2acd: `gltf_regression --api vulkan --parthenon` 157 match, 2 waived, none regressed; the walk, tiles, LOD, mirror, still-frame and
+scaling tests 1219 passed; the population, walker, showcase cast and Rust core tests 211 passed; the first 400 of the 1410 files of `tests/unit`
+(to `test_hdr_loader.py`) 8791 passed, 185 skipped, 10 xfailed; ruff, `oglc-check` and mypy clean on the files changed.  Not run here: the rest
+of `tests/unit`, the `serial` tests, clippy.
