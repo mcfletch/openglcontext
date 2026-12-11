@@ -123,7 +123,8 @@ float optical_depth(float extinction, float falloff, float base, float height, f
 
 float henyey_greenstein(float cosine, float g) {
     float g2 = g * g;
-    return (1.0 - g2) / (4.0 * FOG_PI * pow(max(1.0 + g2 - 2.0 * g * cosine, 1e-4), 1.5));
+    float x = max(1.0 + g2 - 2.0 * g * cosine, 1e-4);
+    return (1.0 - g2) / (4.0 * FOG_PI * x * sqrt(x));
 }
 
 // The grid's position, in cell units, of the point of the ray `ray` (one metre of depth long) at `depth` metres of depth.

@@ -864,3 +864,15 @@ Radeon 8060S, hero path, `light_select` with parts of its scan switched off:
 
 A tile lists 146 lights on average and 47% of them reach a given block; 40% are out of reach of the box about a work group's blocks.  Culling
 them for each group would save about 0.05 ms here, where reading a light and finding it out of reach is the cheap part of the scan.
+
+## The resolve's kernel and the fog's phase function (branch vk-gpu6)
+
+The temporal upscaler's gather weighs 16 samples by a Gaussian of their distance, which is the product of one along each axis: 4 weights for the
+columns and 4 for the rows, in place of 32 calls of `exp` a pixel for 9.  The fog's Henyey-Greenstein phase is `x * sqrt(x)` in place of
+`pow(x, 1.5)`.
+
+Radeon 8060S, hero path: the resolve 1.21 to 1.06 ms, `fog_apply` 0.70 to 0.68.  Settled stills differ from the build before by 0.032 and 0.037
+mean levels, and two stills of that build by 0.030.
+
+`fog_apply`'s time is its halo lights: 0.70 ms with the hero's eight, 0.23 with none, each of them 8 samples along every pixel's ray.  Leaving out a
+halo whose range ends short of the ray saves nothing, so the hero's reach its rays.
