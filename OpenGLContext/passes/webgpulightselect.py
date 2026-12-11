@@ -76,12 +76,15 @@ class Alternation:
 
 
 class LightSelect:
-    """The compute pass that makes a view's records, and the buffer it writes them to."""
+    """The compute pass that makes a view's records, and the buffer it writes them to.
+
+    Its pipelines for every block and for each half of them are all made with it, so a change of ``sampleLightsShare`` compiles nothing.
+    """
 
     def __init__(self, device: Device) -> None:
         self._device = device
         #: The pipelines that choose for every block (0) and for each half of them (1 and 2).
-        self._pipelines: dict[int, Pipeline] = {}
+        self._pipelines = tuple(self._compiled(half) for half in range(3))
         self._alternation = Alternation()
         self._view = device.create_buffer(BufferUsage.UNIFORM, _VIEW_BYTES)
         self._records: Optional[Buffer] = None
@@ -95,11 +98,9 @@ class LightSelect:
         return self._records
 
     def _compiled(self, half: int) -> Pipeline:
-        if half not in self._pipelines:
-            self._pipelines[half] = self._device.create_compute_pipeline(ComputePipelineDescription(
-                slang.module_program(self._device, 'light_select', compute='select_lights'), (_VIEW, _LIGHTS, _DEPTH),
-                {'HALF': float(half)} if half else {}))
-        return self._pipelines[half]
+        return self._device.create_compute_pipeline(ComputePipelineDescription(
+            slang.module_program(self._device, 'light_select', compute='select_lights'), (_VIEW, _LIGHTS, _DEPTH),
+            {'HALF': float(half)} if half else {}))
 
     def run(self, frame: Frame, depth: Texture, projection: np.ndarray, frame_block: bytes, casting: Buffer, frame_buffer: Buffer,
             lights: Buffer, tiles: Buffer, share: int = 1, count: int = 0) -> Buffer:
@@ -122,7 +123,7 @@ class LightSelect:
                  + np.array([1.0 / size[0], 1.0 / size[1], across, down], np.float32).tobytes())
         self._view.write(block)
         half = self._alternation.next(share, (self.serial, across, down, count))
-        pipeline = self._compiled(half)
+        pipeline = self._pipelines[half]
         key = (self.serial, half, casting, frame_buffer, lights, tiles, depth)
         found = self._groups.get(key)
         if found is None:

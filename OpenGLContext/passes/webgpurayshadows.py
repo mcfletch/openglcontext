@@ -133,16 +133,19 @@ class RayShadows:
             self._selection = records
             self._selected += 1
 
-    def update(self, mask: int, seed: int = 0, through: bool = False, coarse: bool = False, from_depth: int = MASK_LIGHTS) -> None:
+    def update(self, mask: int, seed: int = 0, through: bool = False, coarse: bool = False, from_depth: int = MASK_LIGHTS,
+               shared: bool = False) -> None:
         """The ``mask`` of the lights that trace toward the casters, the frame's number ``seed`` the sampled shadows' choices are made with, and
         whether the frame has translucent surfaces, whose far side the shadow mask then traces from the light.
 
         With ``coarse`` the rays toward the lights meet the copies of the masked meshes (``OPENGLCONTEXT_RAY_ALPHA=coarse``) in place of the meshes.
         ``from_depth`` is the lights the shadow mask traces from the depth alone, 0 to :data:`MASKED_LIGHTS`.
+        ``shared`` says the records of the lights each block of pixels chose are made for half the blocks a frame (``sampleLightsShare``
+        2), so a surface weighs the records about its own as well.
         """
         block = np.zeros(8, np.float32)
         block[:4] = np.array([mask, seed & 0xFFFFFFFF, int(through), int(coarse)], np.uint32).view(np.float32)
-        block[4:7] = (BIAS, REACH, min(max(int(from_depth), 0), MASKED_LIGHTS))
+        block[4:8] = (BIAS, REACH, min(max(int(from_depth), 0), MASKED_LIGHTS), float(shared))
         self.block.write(block)
 
     def bindings(self, mask: Texture, sampled: Texture, second: Texture) -> list[Any]:

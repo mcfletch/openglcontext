@@ -513,6 +513,9 @@ OpenGLContext/
 │   ├── dynamicresolution.py # The render scale that follows the GPU's frame
 │   │                 # time, stepping among presets -- no GL
 │   │                 # -- docs/lighting-pipeline.rst#temporal-upscaling
+│   ├── qualityladder.py # The quality settings that give way when the GPU cannot hold
+│   │                 # the frame time, and which of the ladder or dynamic resolution
+│   │                 # moves -- no GL -- docs/vulkan.rst#vulkan-quality-ladder
 │   ├── materialpool.py # The material blocks of a context in the pages of one
 │   │                 # pool, read by an index -- docs/renderpasses.rst#material-pool
 │   ├── uploadbudget.py # The time a frame may spend making GL objects --
@@ -599,6 +602,9 @@ OpenGLContext/
 │   ├── webgpucasters.py  # The single casters of a frame's shadow maps as columns, and the
 │   │                 # casters a map sees with their object blocks made in a few array
 │   │                 # calls -- no device -- docs/vulkan.rst#vulkan-static-store
+│   ├── webgpuquality.py  # The quality ladder in the device pass: the GPU timer of the
+│   │                 # whole frame and the settings the frame is drawn with
+│   │                 # -- docs/vulkan.rst#vulkan-quality-ladder
 │   ├── webgputemporal.py  # temporalAA on WebGPU: the scene target, the history and the
 │   │                 # resolve, with shaders/slang/taa_resolve.slang -- docs/renderapi.rst#webgpu-temporal
 │   ├── webgpugbuffer.py  # The G-buffer on WebGPU: its five attachments and the entries of

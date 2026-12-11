@@ -1496,6 +1496,97 @@ The nodes a route runs through are polled and bound as the GL pass does it: a ``
 scene is bound to the context when the walk of the scene finds it, so a ``TimeSensor`` routed through a
 ``PositionInterpolator`` into a transform's ``set_translation`` drives the shapes under that transform.
 
+.. _vulkan-quality-ladder:
+
+Quality that follows the frame time
+-----------------------------------
+
+``qualityLadder`` (``OPENGLCONTEXT_QUALITY_LADDER``, off by default) lowers settings while the GPU takes longer than its frame time, and
+puts them back when it has room again. ``oglc-showcase`` has it on.
+
+.. code-block:: python
+
+   ContextDefinition(api='vulkan', qualityLadder=True)
+
+A frame starts on the ``full`` rung. Each rung below it changes what the one above did not:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 14 66 20
+
+   * - Rung
+     - Settings
+     - GPU time beside ``full``
+   * - ``full``
+     - The definition's own.
+     - 1.00
+   * - ``shared``
+     - ``sampleLightsShare`` 2 (:ref:`vulkan-light-selection`), ``rayTracedReflectionShare`` 2 (:ref:`vulkan-ray-reflections`),
+       ``volumetricFogHaloLights`` 4 (:ref:`vulkan-fog-halos`).
+     - 0.82
+   * - ``coarse``
+     - The above and ``litShadingRate`` ``'2x1'`` (:ref:`vulkan-shading-rate`).
+     - 0.74
+
+The ladder predicts a climb by the times beside ``full``. They are from ``oglc-showcase``'s ``hero`` view at 3840 by 2160 drawn from
+1920 by 1080. An RTX 3060 Ti took 19.2 ms of GPU time at ``full`` and 15.9 on ``shared``. A Radeon 8060S took 17.8 ms at ``full``,
+15.7 on ``shared`` and 15.1 on ``coarse``. The two lower rungs differed from ``full`` by 1.1 and 1.5 mean levels of 255, where two frames
+at ``full`` differ by 0.9.
+
+The target is 15 ms of GPU time, a 60 Hz frame with 1.7 ms to spare. An application sets another on the pass, and ``dynamicResolution``
+follows it:
+
+.. code-block:: python
+
+   from OpenGLContext.passes.renderpass import webgpu_pass
+
+   webgpu_pass(context).quality_ladder.target_milliseconds = 30.0
+
+* A frame is timed on the GPU from its first command to its last. A time arrives two or three frames after the frame it is of.
+* 6 times in a row over the target move the ladder down, to the first rung whose predicted time fits.
+* 90 times in a row at which the rung above is predicted under 85% of the target move the ladder up one rung.
+* A climb that is taken back within 90 times doubles the wait for the next climb, up to 2880.
+* A frame whose CPU time is as long as its GPU time moves nothing down. The CPU time is that of preparing and recording the frame; what
+  an application does between frames is not in it.
+* Times taken while a scene is still loading are left out.
+
+A change of rung makes no pipeline: the shares are values the shaders read, and the shading rate is set in the command buffer. In the
+view above on the 8060S, the longest of the six frames after each of 12 changes took 20.5 ms, and 1 frame in 100 between changes took
+longer than 20.9 ms.
+
+A setting the definition or the environment names is left as it is, and a rung with nothing left to change is dropped. A field of a
+definition counts as named once it is set or read. A run whose frames are read back (``OPENGLCONTEXT_AUTO_EXIT_FRAMES``, a settled capture,
+a recording) is drawn at full quality.
+
+With ``dynamicResolution`` (:ref:`temporal-upscaling`) on as well, one controller moves both. Over the target, the ladder goes to its last
+rung first and the render scale drops after that. Under it, the render scale returns to ``renderScale`` first and the ladder climbs after.
+
+``context.renderStats.qualityRung`` is the rung of the last frame, None while the ladder is off, and the developer overlay shows it as
+``quality``. Each change is logged at ``info``. The arithmetic is
+:mod:`OpenGLContext.passes.qualityladder`; the Vulkan pass's side is :mod:`OpenGLContext.passes.webgpuquality`.
+
+.. _vulkan-shading-rate:
+
+Shading the lit surfaces once for two pixels
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``litShadingRate`` (``OPENGLCONTEXT_LIT_SHADING_RATE``) is the pixels one run of the lit surface's fragment shader covers: ``'1x1'``
+(the default), ``'2x1'`` or ``'2x2'``. Which pixels a triangle covers is still decided pixel by pixel, so silhouettes are as sharp; the
+colour and the G-buffer of the pixels of a block are one value. On a Radeon 8060S, ``2x1`` took 0.6 ms off the GPU time of the ``hero``
+view on the ``shared`` rung. ``2x2`` saves more and shows more: on an RTX 3060 Ti, with every lit surface coarse, it saved 2.9 ms to the
+2.1 of ``2x1``, and differed from full rate by 2.1 mean levels of 255 to 1.3.
+
+It needs a device with ``VK_KHR_fragment_shading_rate`` (``device.coarse_shading``); lavapipe has none, and a device without it shades
+every pixel and says so once in the log.
+
+Limits:
+
+* It applies to the opaque surfaces of a frame that draws a prepass, which is a frame of one view with traced shadows
+  (:ref:`vulkan-ray-shadows`). Other views, and the passes of blended and transmissive surfaces, shade every pixel.
+* A surface that may discard (an alpha mask, an unfilled fill, a clip plane) is shaded at every pixel, since a discarded fragment takes
+  its whole block with it. Shading those coarsely too saved 0.4 ms more in the view above and differed from ``full`` by 2.6 mean levels
+  in place of 1.5.
+
 .. _vulkan-speed:
 
 Speed

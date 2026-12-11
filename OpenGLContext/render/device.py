@@ -1457,6 +1457,17 @@ class RenderPassEncoder(abc.ABC):
     def set_scissor(self, x: int, y: int, width: int, height: int) -> None:
         """Write nothing outside the rectangle ``(x, y, width, height)`` of the target, counted in pixels from its top left."""
 
+    def set_shading_rate(self, width: int, height: int) -> None:
+        """Run the fragment stage once for each ``width`` by ``height`` pixels of the draws from here.
+
+        Which pixels a triangle covers and the depth test stay pixel by pixel, and the one colour is written to each pixel covered.  A
+        fragment stage that discards does so for every pixel of its block.  A pass starts at 1 by 1.  A device with
+        :attr:`Device.coarse_shading` takes 2 by 1 and 2 by 2; :class:`DeviceUnavailable` is raised for a rate other than 1 by 1
+        where it has not.
+        """
+        if (width, height) != (1, 1):
+            raise DeviceUnavailable('this device shades every pixel')
+
     @abc.abstractmethod
     def set_pipeline(self, pipeline: Pipeline) -> None:
         """Draw with ``pipeline`` from here."""
@@ -1920,6 +1931,8 @@ class Device(abc.ABC):
     generates_mipmaps: bool = False
     #: Whether :meth:`RenderPassEncoder.draw_indexed_indirect_many` is one command, whose records may name a first instance.
     multi_draw: bool = False
+    #: Whether :meth:`RenderPassEncoder.set_shading_rate` takes a rate other than 1 by 1.
+    coarse_shading: bool = False
 
     @property
     def lost(self) -> Optional[str]:

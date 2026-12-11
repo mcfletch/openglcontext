@@ -312,6 +312,21 @@ class TestBuiltInProviders:
         assert rows['instanced'] == '90 in 3 groups'
         assert 'mirror views' not in rows
 
+    def test_the_render_provider_names_the_rung_of_the_quality_ladder_while_it_runs(self):
+        stats = RenderStats()
+
+        class Context:
+            contextDefinition = ContextDefinition()
+            coreProfile = True
+            renderStats = stats
+
+        provider = render_provider(Context())
+        assert 'quality' not in dict(provider())
+        stats.qualityRung = 'shared'
+        assert dict(provider())['quality'] == 'shared'
+        stats.reset()
+        assert stats.qualityRung is None
+
     def test_the_render_provider_reports_the_mirror_views_a_frame_drew(self):
         stats = RenderStats()
         stats.mirrorViews, stats.mirrorDraws, stats.mirrorTexels = 3, 5, 4096

@@ -42,7 +42,7 @@ log = logging.getLogger(__name__)
 
 __all__ = ['hidden_window', 'fullscreen_window',
            'definition', 'flag', 'choice', 'number', 'option_flag', 'option_choice', 'option_number', 'option_default',
-           'LIGHTING_OPTIONS', 'env_flag', 'env_choice',
+           'LIGHTING_OPTIONS', 'was_set', 'env_flag', 'env_choice',
            'env_number', 'env_text', 'env_flag_once', 'env_number_once',
            'env_choice_once', 'env_once', 'env_text_once', 'reset_env_cache', 'set_env',
            'default_env', 'scoped_env', 'environment', 'rendering_settings',
@@ -82,6 +82,7 @@ ENVIRONMENT: tuple[str, ...] = (
     'OPENGLCONTEXT_PROFILE', 'OPENGLCONTEXT_API', 'OPENGLCONTEXT_BACKEND', 'OPENGLCONTEXT_RENDERER',
     'OPENGLCONTEXT_LIGHTING',
     'OPENGLCONTEXT_VOLUMETRIC_FOG', 'OPENGLCONTEXT_FOG_HALO_LIGHTS',
+    'OPENGLCONTEXT_QUALITY_LADDER', 'OPENGLCONTEXT_LIT_SHADING_RATE',
     'OPENGLCONTEXT_RAY_TRACING', 'OPENGLCONTEXT_RAY_SHADOWS', 'OPENGLCONTEXT_RAY_MASK_LIGHTS', 'OPENGLCONTEXT_RAY_FIGURES', 'OPENGLCONTEXT_RAY_REFLECTIONS', 'OPENGLCONTEXT_RAY_REFLECTION_SHARE', 'OPENGLCONTEXT_RAY_OCCLUSION', 'OPENGLCONTEXT_RAY_ALPHA', 'OPENGLCONTEXT_RAY_WATER', 'OPENGLCONTEXT_WATER_REFLECTION_SHARE', 'OPENGLCONTEXT_WATER_REFLECTION_REACH', 'OPENGLCONTEXT_WATER_REFLECTION_RIPPLE', 'OPENGLCONTEXT_WATER_REFLECTION_SCALE', 'OPENGLCONTEXT_RAY_GI', 'OPENGLCONTEXT_RAY_GI_RANGE', 'OPENGLCONTEXT_RAY_GI_RAYS', 'OPENGLCONTEXT_RAY_GI_INTENSITY', 'OPENGLCONTEXT_RAY_GI_CELL', 'OPENGLCONTEXT_RAY_GI_REFERENCE', 'OPENGLCONTEXT_RAY_GI_FAR', 'OPENGLCONTEXT_EMISSIVE_LIGHTS', 'OPENGLCONTEXT_EMISSIVE_THRESHOLD', 'OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', 'OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE', 'OPENGLCONTEXT_WEATHER', 'OPENGLCONTEXT_SHADOWS', 'OPENGLCONTEXT_SHADOWS_SOFT',
     'OPENGLCONTEXT_SHADOW_CASCADES', 'OPENGLCONTEXT_SHADOW_DISTANCE',
     'OPENGLCONTEXT_SHADOW_FAR_INTERVAL',
@@ -235,6 +236,7 @@ CHOICES: dict[str, tuple[str, ...]] = {
     'multiview': ('auto', 'vertex', 'geometry', 'sequential'),
     'temporalAA': ('off', 'taa', 'taau'),
     'ambientOcclusion': ('off', 'gtao'),
+    'litShadingRate': ('1x1', '2x1', '2x2'),
     'debugView': DEBUG_VIEWS,
     'renderer': ('pbr','vrml97'),
     'lighting': ('auto', 'x3d', 'engine'),
@@ -253,6 +255,7 @@ LABELS: dict[str, tuple[str, ...]] = {
     'multiview': ('Automatic', 'Vertex shader', 'Geometry shader', 'One view at a time'),
     'temporalAA': ('Off', 'Temporal anti-aliasing', 'Temporal upscaling'),
     'ambientOcclusion': ('Off', 'Ground-truth occlusion'),
+    'litShadingRate': ('Every pixel', 'Pairs of pixels', 'Blocks of four'),
     'debugView': DEBUG_VIEW_LABELS,
     'renderer': ('Physically Based','VRML97'),
     'lighting': ('By the scene', 'X3D', 'Engine'),
@@ -313,6 +316,14 @@ def _value(source: Any, name: str) -> Any:
     if not isinstance(declared, field.Field) or not declared.fhas(found):
         return None
     return getattr(found, name, None)
+
+
+def was_set(source: Any, name: str, variable: str) -> bool:
+    """Whether the application or the shell chose the option ``name``: its field has a value of its own, or ``variable`` is set.
+
+    A field of a definition has a value of its own once it is given one or read.
+    """
+    return _value(source, name) is not None or bool(env_text(variable))
 
 
 def flag(source: Any, name: str, default: bool) -> bool:
@@ -569,6 +580,8 @@ LIGHTING_OPTIONS: dict[str, tuple[str, str, Any, Optional[tuple[float, float]]]]
     'ssrMaxRoughness': ('OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 'number', 0.6, (0.0, 1.0)),
     'probeGrid': ('OPENGLCONTEXT_PROBE_GRID', 'flag', True, None),
     'debugView': ('OPENGLCONTEXT_DEBUG_VIEW', 'choice', 'off', None),
+    'qualityLadder': ('OPENGLCONTEXT_QUALITY_LADDER', 'flag', False, None),
+    'litShadingRate': ('OPENGLCONTEXT_LIT_SHADING_RATE', 'choice', '1x1', None),
 }
 
 
