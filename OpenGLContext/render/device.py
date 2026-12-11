@@ -2047,6 +2047,15 @@ class Device(abc.ABC):
         compute passes and of a window's present copy, which the frame they belong to paces.
         """
 
+    def submit_with_next(self, frame: Frame) -> None:
+        """Run what ``frame`` recorded no later than the next submission, and before what is submitted or written after it.
+
+        The frame is not one of the picture (it is submitted as :meth:`submit` does with ``counted`` False) and what the next
+        submission reads is written by it: the skeleton and ray-geometry compute passes.  A device that can runs it inside
+        the next submission, which spares the host a submission of its own; a read of what it wrote, or a wait for the device, runs it.
+        """
+        self.submit(frame, counted=False)
+
     @abc.abstractmethod
     def read_texture(self, texture: Texture, layer: int = 0, level: int = 0,
                      region: Optional[tuple[int, int, int, int]] = None) -> np.ndarray:

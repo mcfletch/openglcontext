@@ -701,6 +701,16 @@ class TestInstanceRecords:
         stack = np.stack([np.eye(4), np.diag([-1.0, 1.0, 1.0, 1.0]), np.diag([-1.0, -1.0, 1.0, 1.0])])
         assert scene.mirrored(stack).tolist() == [False, True, False]
 
+    def test_a_stack_of_random_matrices_is_told_as_numpys_determinant_tells_it(self):
+        generator = np.random.default_rng(11)
+        stack = generator.normal(size=(500, 4, 4))
+        assert scene.mirrored(stack).tolist() == (np.linalg.det(stack[:, :3, :3]) < 0.0).tolist()
+
+    def test_a_matrix_with_no_volume_is_not_a_mirror(self):
+        flat = np.eye(4)
+        flat[1, 1] = 0.0
+        assert scene.mirrored(flat).tolist() == [False]
+
     def test_a_mirror_reverses_the_winding_and_nothing_else_does(self):
         assert scene.turned_front_face('ccw', True) == 'cw'
         assert scene.turned_front_face('cw', True) == 'ccw'
@@ -1223,3 +1233,52 @@ class TestInverseOf:
         for step in range(3 * scene.KEPT_INVERSES):
             scene.inverse_of(self.camera(100.0 + step))
         assert len(scene._INVERSES) <= scene.KEPT_INVERSES
+
+
+class TestIndirectRecords:
+    """The indirect draw records of a frame's multi-draws: each draw's, then the same in the reverse order."""
+
+    @staticmethod
+    def made(sizes, firsts, seed=3):
+        generator = np.random.default_rng(seed)
+        return [generator.integers(0, 1000, size=(size, 5), dtype=np.uint32) for size in sizes], firsts
+
+    @staticmethod
+    def reference(parts, firsts):
+        packed, at, offsets = [], 0, []
+        for records, first in zip(parts, firsts, strict=True):
+            records = records.copy()
+            records[:, 4] += first
+            offsets.append(at)
+            at += 2 * records.nbytes
+            packed.append(records.tobytes())
+            packed.append(records[::-1].tobytes())
+        return b''.join(packed), offsets
+
+    def test_they_are_each_draws_records_then_the_same_reversed_with_their_first_instance_added(self):
+        parts, firsts = self.made([3, 1, 4, 2], [0, 3, 4, 8])
+        data, offsets = scene.indirect_records(parts, firsts)
+        expected, expected_offsets = self.reference(parts, firsts)
+        assert data == expected
+        assert offsets == expected_offsets
+
+    def test_no_draws_are_no_records(self):
+        assert scene.indirect_records([], []) == (b'', [])
+
+    def test_a_second_frame_of_the_same_sizes_is_made_from_its_own_records_and_firsts(self):
+        for seed, firsts in ((3, [0, 3, 4, 8]), (7, [2, 9, 10, 40])):
+            parts, firsts = self.made([3, 1, 4, 2], firsts, seed=seed)
+            data, offsets = scene.indirect_records(parts, firsts)
+            expected, expected_offsets = self.reference(parts, firsts)
+            assert (data, offsets) == (expected, expected_offsets)
+
+    def test_the_offsets_answered_are_the_callers_to_change(self):
+        parts, firsts = self.made([2, 3], [0, 2])
+        scene.indirect_records(parts, firsts)[1].append(99)
+        assert scene.indirect_records(parts, firsts)[1] == [0, 2 * 2 * scene.RECORD_BYTES]
+
+    def test_the_arrays_it_is_given_are_not_changed(self):
+        parts, firsts = self.made([2, 2], [5, 9])
+        before = [each.copy() for each in parts]
+        scene.indirect_records(parts, firsts)
+        assert all(np.array_equal(one, two) for one, two in zip(parts, before, strict=True))

@@ -6895,17 +6895,12 @@ class WebGPUPass:
         """Write the indirect records of the multi-draws ``runs``, each in order and last first, once their instances are placed."""
         if not runs:
             return
-        packed = []
-        at = 0
-        for draw in runs:
-            assert draw.parts is not None
-            records = draw.parts.copy()
-            records[:, 4] += draw.first_instance
-            draw.parts_at, draw.parts_back_at = at, at + records.nbytes
-            at += 2 * records.nbytes
-            packed.append(records.tobytes())
-            packed.append(records[::-1].tobytes())
-        data = b''.join(packed)
+        parts = [draw.parts for draw in runs]
+        found = [each for each in parts if each is not None]
+        assert len(found) == len(parts), 'a multi-draw has its records'
+        data, offsets = webgpuscene.indirect_records(found, [draw.first_instance for draw in runs])
+        for draw, records, offset in zip(runs, found, offsets, strict=True):
+            draw.parts_at, draw.parts_back_at = offset, offset + webgpuscene.RECORD_BYTES * len(records)
         if self._indirect is None or self._indirect.size < len(data):
             self._indirect = device.create_buffer(BufferUsage.INDIRECT, size=max(len(data), 2 * (
                 self._indirect.size if self._indirect else 0)))
