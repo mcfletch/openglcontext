@@ -1069,3 +1069,125 @@ frames of 10 to 14 ms in 30 seconds, and the walk's p99 was 32.9 ms against 31.7
 - The garden at 17.3 ms and the hero with GI at 17.9 are the furthest from 15.
 - The temporal resolve, 1.05 ms at 3840 by 2160, as a compute pass that reads each texel of the neighbourhood once.  Not tried.
 - Releasing a part's own structure once the joined one is built, for the memory.  A part traced by itself again would need it built again.
+
+## The cost of the emissive lights (branch vk-lights)
+
+The hero path with `emissiveLights` on has 411 lights from glowing shapes besides the scene's own.  Radeon 8060S, 3840 by 2160 from 1080p, full
+quality (`OPENGLCONTEXT_QUALITY_LADDER=0`), GPU ms a frame, mean of a 30 s walk:
+
+| | GPU mean |
+|---|---|
+| all 411 lights | 15.94 |
+| `--no-emissive` | 13.32 |
+
+On the RTX 3060 Ti another agent measured the hero at 17.79 ms of GPU time, and 12.36 without the emissive lights.
+
+### The cost does not follow the number of lights
+
+Lights kept, strongest by power first (`LIGHTS_KEEP`), and lights under a power left out (`LIGHTS_MINPOWER`):
+
+| lights | GPU mean | note |
+|---|---|---|
+| 411 | 15.94 | |
+| 200 | 15.57 | |
+| 163 (power 0.4 and over) | 15.69 | 248 lights dropped |
+| 100 | 15.12 | |
+
+348 of the 411 lights carry under 1% of the strongest light's power, and dropping 248 of them takes 0.25 ms of the 2.64 the emissive lights cost.
+Runs of one tree at the same settings differ by 0.1 to 0.5 ms on this machine (a load of 7 and the CPU's use of the shared memory).
+
+Every rule that removes or merges lights changes the picture by more than the noise of two runs.  Settled stills at 1280 by 720 on the software
+Vulkan device against a first still of the base tree; two stills of the base tree differ by 0.030 mean levels and 0.007% of pixels over 8 levels on
+the hero, 0.003 and 0.000% on the canopy:
+
+| rule | lights | hero: mean levels, pixels over 8 | canopy |
+|---|---|---|---|
+| power under 0.05 dropped | 311 | 0.29, 0.63% | 0.18, 0.23% |
+| power under 0.2 dropped | | 0.60, 1.8% | 0.80, 2.5% |
+| power under 0.4 dropped | 163 | 0.62, 1.9% | 2.0, 4.6% |
+| reach under 12 m dropped | 269 | 0.56, 1.65% | 0.77, 2.4% |
+| reach under 20 m dropped | | 0.61, 1.8% | 1.86, 3.5% |
+| a part to at most 0.03 of the shape's reach | | 1.9, 8.8% | 3.9, 28% |
+| a part to at most 0.05 of the shape's reach | 164 | 5.6, 43% | 5.4, 36% |
+
+A footprint test of each light against the view does not separate them: every light reaches at least 100 pixels at 1080p.
+
+### Where the time goes
+
+Per-pass profile of the hero (`gpuprofshowcase.py`; its units sum to 5.4 for a frame the benchmark measures at 16, so ratios carry over and the
+values do not):
+
+| | lit pass | rays of the reflections | sampled shadows | light selection | fog | frame |
+|---|---|---|---|---|---|---|
+| all lights | 1.86 | 0.64 | 0.41 | 0.38 | 0.24 | 5.44 |
+| `--no-emissive` | 1.16 | 0.59 | 0.33 | 0.35 | 0.19 | 4.55 |
+
+The lit pass is three quarters of the difference.  Switches in the lit pass, on the hero:
+
+| | lit pass |
+|---|---|
+| nothing switched | 1.86 |
+| the selected lights not shaded (a floor of 1 on the share of a pixel's light) | 1.69 |
+| no light loop for the selected pixels | 1.55 |
+| no light loop and no read of the blocks' records | 0.64 |
+| lights not sampled (`Emitters.rows(sampled=False)`) | 1.83 |
+| lights of a source radius of 1 mm | 1.85 |
+
+Shading the 12 selected lights is 0.17 of it.  The records are read for each pixel from the four blocks about it, weighed by the nearness of their
+surface to the pixel's, and a pixel for which all four weigh less than 1e-4 (the four blocks lie at least a quarter of the pixel's distance
+nearer or farther) walks every light of its tile.  Those are the pixels of lines a pixel or two wide: the lattice of the tower, the wires and
+the poles, the edges of the palm fronds.  Each pays for the tile's list, and a work group of 64 pixels pays for the longest.  Taking the nearest block's
+record for them, `sampleLightsNearest`, takes the lit pass from 1.86 to 1.33 against 1.16 for a frame without the emissive lights.
+
+Reading the records four words at a time and leaving out the far side's irradiance for a surface that lets no light through: 1.87, no change.
+
+### What `sampleLightsNearest` costs
+
+Hero path, GPU ms a frame, mean of a 30 s walk, two runs of each alternated in one hold of the benchmark lock (a load of 7 to 8 from other work, the
+GPU's busy reading 33 to 35 during a hero run and 2 to 3 after it, and 51 to 54 during the runs of the other three paths):
+
+| path | off | on |
+|---|---|---|
+| hero | 16.23, 16.20 | 14.94, 15.03 |
+| hero with GI | 18.62, 18.84 | 17.55, 17.51 |
+| quay | 16.81 | 16.82 |
+| underpass | 15.25 | 15.34 |
+| garden | 17.41 | 17.47 |
+
+Frame times of the hero: 17.06 and 16.94 ms off, 15.93 and 15.84 on.  The hero's emissive lights cost 2.6 ms of GPU time here, and the option takes 1.2 ms of it.
+
+Once the machine was quiet (a load of 0.5 to 1.2, the busy reading 38 to 40 during a run and 1 to 2 after it), two runs of each of the hero: GPU mean
+15.73 and 15.65 ms off, 14.48 and 14.36 on, a frame mean of 16.95 ms in all four (the window presents at 60 Hz).
+
+Settled stills at 1280 by 720 on the software Vulkan device, the mean level difference and the share of pixels over 8 levels against the
+first still of the base tree (two stills of the base tree in the brackets):
+
+| view | on | base twice |
+|---|---|---|
+| hero | 0.063, 0.126% | 0.030, 0.007% |
+| hero with GI | 0.045, 0.122% | 0.003, 0.001% |
+| underpass | 0.043, 0.001% | 0.045, 0.001% |
+| quay | 0.036, 0.001% | 0.043, 0.001% |
+| garden | 0.010, 0.000% | 0.020, 0.000% |
+| station canopy, close | 0.005, 0.002% | 0.003, 0.000% |
+| station edge, close | 0.006, 0.002% | 0.010, 0.000% |
+
+The differences are on the lines described above: a pixel there is lit by the lights chosen for the surface behind it and not by its own tile's lights, up
+to 142 levels on one pixel of the hero; 0.021% of the hero's pixels differ by more than 30 levels, where two stills of the base tree differ by 0.001%.  The option is off
+by default for that reason.
+
+### Tried and left out
+
+- A floor on the share of a pixel's light a selected light must carry to be shaded of its own, in `light_select.slang` (an experiment, no option).  A floor of 1/128 changes
+  no still (hero 0.037 mean levels and 0.011% over 8) and the hero takes 16.09 and 16.22 ms of GPU time with it off and on; a floor of 1 takes the lit
+  pass from 1.86 to 1.69.
+- Capping the parts of a shape by its reach, and dropping the shapes whose reach is under a number of metres (the table above).
+- Reading the records as vectors.
+
+### What is left
+
+- The rounds of the lit pass's loop for the selected pixels are 32 tests of the own-ray lights' bits and 12 record slots; 0.14 of the lit pass is the
+  rounds that name no light.  Iterating the set bits and the slots that hold a light is a change that gives the same picture.
+- A pixel that no block shows could be given a record of its own from a short scan of its tile, as `light_select` makes one for a block, in place of
+  the nearest block's.  The lit shader would hold a second selection's registers.
+- The sampled shadows take 0.08 and the reflections' traces 0.05 more with the emissive lights, and the fog 0.05.

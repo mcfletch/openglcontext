@@ -1703,6 +1703,8 @@ class WebGPUPass:
         self._prepassing = self._masking = self._sighting = self._selecting = False
         #: How many frames a block's record of lights is made once in (``sampleLightsShare``).
         self._select_share = 1
+        #: Whether a pixel that no block of the selection shows takes the nearest block's record (``sampleLightsNearest``).
+        self._select_nearest = False
         #: Whether any view of the frame being drawn reads a shadow map (:meth:`upload`).
         self._mapped = True
         #: Whether the pass being encoded writes only the depth of the draws that a later pass of the view shows over it (a mirror view's), and
@@ -2028,6 +2030,7 @@ class WebGPUPass:
             self._depth_lights = min(max(int(renderoptions.number(self.context, 'rayTracedMaskLights', renderoptions.env_number_once(
                 'OPENGLCONTEXT_RAY_MASK_LIGHTS', webgpurayshadows.MASK_LIGHTS))), 0), webgpurayshadows.MASKED_LIGHTS)
             self._select_share = self._quality.number(self.context, 'sampleLightsShare', 1)
+            self._select_nearest = renderoptions.flag(self.context, 'sampleLightsNearest', renderoptions.env_flag_once('OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST', False))
             self._rays.update(self._ray_mask, self._frames, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse', self._depth_lights,
                               shared=self._select_share > 1)
 
@@ -6501,7 +6504,7 @@ class WebGPUPass:
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
                self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed and (1 + self.traced_past_mask), self._sighting, draw.tabled,
                (self._depth_only or self._moving) and draw.discards, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer,
-               self._weathered, self._selecting and draw.prepassed, omitted, self._mapped)
+               self._weathered, self._selecting and draw.prepassed and (1 + self._select_nearest), omitted, self._mapped)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.devicewindow import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -6614,7 +6617,7 @@ class WebGPUPass:
                 depth = DepthState(write=not self._lit_gbuffer, compare=CompareFunction.LESS_EQUAL)
                 constants['SHADOW_MASK'] = 1.0
                 if self._selecting:
-                    constants['SELECTION'] = 1.0
+                    constants['SELECTION'] = 2.0 if self._select_nearest else 1.0
                 if self.traced_past_mask:
                     constants['PAST_MASK'] = 1.0
             if self._gbuffering:
