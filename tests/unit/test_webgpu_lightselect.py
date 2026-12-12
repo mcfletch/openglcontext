@@ -288,6 +288,45 @@ class TestHalfTheBlocksAFrame:
         assert np.array_equal(frames(crowd(), 1, sampleLightsFrom=24)[0], named)
 
 
+def thin_walls():
+    """Two walls 2 cm thick and 6 m tall that cross, seen from above as lines a pixel or two wide at three metres, over a floor nine metres off,
+    under 200 lamps.
+
+    A pixel of a line between the corner pixels of the blocks has the floor in all the blocks about it, so no block's surface matches the wall's.
+    """
+    walls = [scenes.Transform(translation=place, children=[scenes.Shape(geometry=scenes.Box(size=size), appearance=scenes.stone())])
+             for place, size in (((0.3, 3.0, 0.03), (8.0, 6.0, 0.02)), ((-0.05, 3.0, 0.3), (0.02, 6.0, 8.0)))]
+    return [*crowd(), *walls]
+
+
+@pytest.mark.usefixtures('available')
+class TestSurfaceNoBlockShows:
+    """``sampleLightsNearest``: a pixel whose surface none of the four nearest blocks shows (the blocks all lie on a surface at least a quarter
+    of the pixel's distance nearer or farther) takes the nearest of them in place of shading every light of its tile."""
+
+    def test_the_definition_and_the_environment_name_the_choice(self, monkeypatch):
+        assert ContextDefinition().sampleLightsNearest is False
+        assert ContextDefinition(sampleLightsNearest=True).sampleLightsNearest is True
+        monkeypatch.setenv('OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST', '1')
+        renderoptions.reset_env_cache()
+        assert ContextDefinition().sampleLightsNearest is True
+
+    def test_without_the_choice_the_picture_is_that_of_the_default(self):
+        assert np.array_equal(frames(thin_walls(), 1, sampleLightsFrom=24, sampleLightsNearest=False)[0],
+                              frames(thin_walls(), 1, sampleLightsFrom=24)[0])
+
+    def test_the_choice_changes_the_pixels_of_a_line_between_blocks(self):
+        nearest = frames(thin_walls(), 1, sampleLightsFrom=24, sampleLightsNearest=True)[0]
+        plain = frames(thin_walls(), 1, sampleLightsFrom=24)[0]
+        assert np.abs(nearest - plain).max() > 0
+
+    def test_the_choice_moves_the_picture_by_less_than_a_level_on_average(self):
+        nearest = np.mean(frames(thin_walls(), 4, sampleLightsFrom=24, sampleLightsNearest=True), axis=0)
+        plain = np.mean(frames(thin_walls(), 4, sampleLightsFrom=24), axis=0)
+        assert np.abs(nearest - plain).mean() < 1.0, np.abs(nearest - plain).mean()
+        assert abs(nearest.mean() - plain.mean()) < 0.5
+
+
 class TestTilesMadeOnTheDevice:
     """The lists of the tiles a view's lights reach, made by ``light_bin.slang`` and by ``bin_rows``, give the picture the same lights."""
 
