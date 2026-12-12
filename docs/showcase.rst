@@ -434,6 +434,22 @@ lights beside them, which ``rayTracedGI`` gathers (:ref:`vulkan-ray-gi`).
    $ oglc-bridge --at quay:9 --no-gi
    $ oglc-bridge --at quay:9 --reference 6
 
+Modelled cars
+-------------
+
+``--cars DIR`` on ``oglc-showcase`` and ``oglc-bridge`` draws the cars from modelled glTF files in ``DIR``, one file for each
+model at ``DIR/<model>/<model>.glb`` or ``DIR/<model>.glb``, in place of the procedural cars. The models are ``coupe50``, ``wagon79``,
+``cargovan75`` and ``fullvan75`` (the cars of the ``blender-vehicles`` repository, whose ``tools/run.py --export`` writes them to
+``out/<model>/``). A ``sedan`` is a ``coupe50`` or a ``wagon79``, an ``suv`` a ``wagon79`` or a ``fullvan75`` and a ``pickup`` a
+``cargovan75`` or a ``fullvan75``, chosen by the car's seed; a model missing from ``DIR`` leaves its kinds to the models that are
+there. The police car and the car with underglow stay procedural. A car file is read once for each paint, and the cars of one model
+and colour share its nodes. The headlamps and tail lamps glow where the scene lights its cars; the files carry ``MSFT_lod``
+levels, which draw from the distance a car covers on screen.
+
+.. code-block:: console
+
+   $ oglc-bridge --cars ~/cars --at quay:9
+
 What is in it
 -------------
 
