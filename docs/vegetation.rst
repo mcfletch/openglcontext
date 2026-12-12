@@ -694,8 +694,9 @@ What the sway is, in :func:`~OpenGLContext.scenegraph.vegetation.wind.sway`:
 
 ``sway(position, time, wind, stiffness)`` answers the rotation vectors (``(n, 3)``, radians) of any number of plants and
 ``rotations_about(rotations, pivots)`` their row-vector matrices, for a program that moves plants its own way. The limit is the rate and the
-size of the groups: each group that moves is a shape the static store moves (:ref:`vulkan-static-store`) and a change of the ray scene, and the 122 groups of
-``oglc-garden`` at 24 Hz cost 11 ms of the frame's CPU time (27.0 ms of the thread against 15.6 ms with the groups still); leaves flutter with no motion of their own, and grass, flowers and
+size of the groups: each group that moves is a shape the static store moves (:ref:`vulkan-static-store`) and a change of the ray scene. The 122 groups of
+``oglc-garden`` at 24 Hz, 50 of them in a frame at 60 frames a second, cost 1.4 ms of a frame to set and 2.0 ms to place, and the ray scene's moving set is made
+again when a group comes within ``reach`` or rests, which takes 1.6 ms for 440 entries; leaves flutter with no motion of their own, and grass, flowers and
 shrubs do not sway.
 
 .. _vegetation-rays:

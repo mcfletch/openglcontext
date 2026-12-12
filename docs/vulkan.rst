@@ -1526,6 +1526,12 @@ made for a moving shape in a frame that moves it.  What a frame asks of every he
 moved lately, its column) is asked of the entries of a kept walk once while the walk is kept (``_Settled.token``, ``moving`` and ``slots`` in
 ``passes/webgpupass.py``).
 
+A shape that comes to move, or comes to rest, changes the token of the set, and the set is made again.  A set made again asks only the entries
+the one before did not hold (``FrameRays._moved_items``, by entry and whether reflections show it), and keeps the placement of each row, by its geometry, mask and
+record (``FrameRays._unplaced``), while the thinning of masked meshes and the shares noted of their pictures are as they were.  ``FrameRays.update`` on
+440 entries, one of which comes to move, takes 1.6 ms where it took 9.3, against 0.6 ms for a frame whose set is unchanged.  An entry gathered while a mesh waited for room in the hit buffers, or
+before its picture's alpha was counted, is gathered again by the next frame.
+
 A skinned figure is held by the static store on a device that makes multi-draws (``WebGPUPass.storable``, ``webgpustore.Entry.posed``).  Its mesh is
 on a page of skinned meshes, whose third vertex buffer holds each vertex's joints and weights (``webgpumeshpool.Page.skin``), and its record names the
 first joint of its range of the joint palette in the last float of its material half.  The figures of one page and one set of maps (the table's, where it

@@ -1493,3 +1493,112 @@ in the preflight environment; that is the one finding, and it is on the unchange
 pydispatcher: 40 tests passed, ruff and mypy clean.  pyvrml97: 1887 passed outside `tests/test_x3d_corpus.py`, ruff and mypy clean; the
 corpus file reached 98% in 25 minutes with no failure and was stopped by the limit set for it.  Not run here: the rest of `tests/unit` and the
 glTF roster.
+
+## The main thread's frame, fourteenth pass, 2026-12-12
+
+Branch `vk-cpu14`, from `vk-round13` (04f78e9e), with branches of the same name in pyvrml97 (from `vk-cpu13`) and pydispatcher (from
+`vk-cpu13`).  Radeon 8060S, 4K from 1080p, three ray options.
+
+### Result
+
+Ladder on, 3840x2160 from 1920x1080, frame mean / p99 / `cpu_median` (the time of `OnDraw`) in ms.  Head is `vk-cpu14`, base is
+`vk-round13`; the tip column is the brief's.  Round 1 ran with a load average of 1 to 3 on both sides unless noted.
+
+| scene | head round 1 | head round 2 | base round 1 | tip |
+|---|---|---|---|---|
+| hero | 16.27 / 18.87 / 14.09 | 16.41 / 19.04 / 14.21 | 17.59 / 21.83 / 15.08 (load to 3.8) | 16.78 / 19.0 / 14.67 |
+| underpass | 15.88 / 18.22 / 13.64 | not run | 16.56 / 19.32 / 14.26 | 16.60 |
+| quay | 16.33 / 19.30 / 13.82 | not run | 17.29 / 20.77 / 14.80 (load 2.8) | 17.13 |
+| hero GI | 17.17 / 21.03 / 14.94 | not run | 18.21 / 24.21 / 15.59 | 17.41 / 19.8 / 15.3 |
+| garden | 16.54 / 29.70 / 12.33 | 17.12 / 28.55 / 12.24 (load to 7.7) | 16.68 / 30.40 / 11.09 | 16.55 / 29.2 / 11.0 |
+
+Discarded as disturbed by other work on the machine: base hero round 2 (load to 15.6, 16.70 / 22.00) and a first head garden round 2 (load
+to 15.6, 25.73), which the head garden figure of round 2 above replaces.  The garden base gave 16.86 / 30.65 / 11.22 in a second run and
+17.77 / 30.20 / 10.88 in a third (load to 4.0).
+
+- Hero, underpass and quay are under 16.4 ms in round 1 (hero 16.41 in round 2, 0.01 over).  Hero GI is 17.17, 0.77 over: its GPU time is
+  15.5 ms and its main thread 17.0 ms.
+- The garden's mean is set by the GPU (`gpu_med` 16.4), not the main thread.  Its frames over 33 ms went from 10 to 14 on the base to 1
+  to 4 on the head; p99 went from 30.2 to 30.4 to 28.6 to 29.7, against 25 aimed at.  The draw median rose from 11.1 to 12.3 because the
+  wind work of the rest of a frame is spread over every frame; the main thread's mean CPU is unchanged at 15.7 to 15.9.
+- Full quality (ladder off) was not run.  Round 2 of underpass, quay and hero GI was not run: the machine's load average stayed above 3.
+
+Picture: settled stills of the mesh-plan scene (plain, shadows, traced, TAA, moving) on llvmpipe, base against head at the last commit:
+largest difference 0 and 0 pixels over 8 levels in all five.
+
+### Where the 14.7 ms of CPU became a 16.8 ms interval
+
+The benchmark's `cpu_median` is the time of `OnDraw` alone.  The interval is the main thread's whole loop, and the process has one thread
+(process CPU, main-thread CPU and interval agree), so every millisecond of the interval is Python on the main thread.  Measured with
+`pace.py` on the hero, ladder on (ms a frame):
+
+| part | hero | garden |
+|---|---|---|
+| draw (`OnDraw`) | 15.46 | 11.19 (median) |
+| idle phases (events, `Population.update`, dogs, `WindSway`, `OnIdle`) | 2.15 | 2.24 (median), 3.4 with the wind spread |
+| rest of the loop | 0.05 | |
+| of which `vkQueueSubmit` | 0.09 | |
+| of which device submit, all | 0.38 | |
+| of which `begin_frame` | 0.14 | |
+| of which fence waits | 0.004 | 0.70 |
+| of which GC | 0.011 | |
+| swapchain acquire and present | none (offscreen) | |
+
+No wait explains the gap: the idle phases do.  The garden's median CPU is 13.5 ms and its mean 16.1: the difference is the frames in which
+the wind or the ray scene's moving set did their work.
+
+### What changed
+
+- `WindSway.update` sets each group at its own offset in the period of `1 / rate` (golden-ratio offsets), so a frame sets about 50 of the
+  122 groups of `oglc-garden` and none sets them all; before, every third frame set about 110 in 7 to 8 ms and the others none.
+  `update(every=True)` sets all (the garden's `settle`).
+- `FrameRays._moved_set` keeps each entry's gathered placements from one set to the next, and `_make_columns` keeps each row's placement
+  by geometry, mask, record number and record.  A token change that adds entries asks only the entries it has not seen.  Entries gathered
+  while a mesh waited for room, or before their picture's alpha was counted, are gathered again.  `rayjoin.groups_of` measures a geometry
+  once for the call.
+- `RenderPassEncoder.draw_run_rows` and `record_run_rows`: the runs of the static store are rows of five integers over registered run plans,
+  and one native call records the runs of a pass between draws of another kind, binding the shared groups again where their list changes.
+  `encode` adds a row for each run in place of a ten-element tuple and a dictionary update.
+- pydispatcher `tap(receiver)`: a receiver of every signal is called as `receiver(signal, sender)` with no `robustApply`; `webgpuwatch.Changes`
+  is one.  A Transform rotation set with two `Changes` watching: 15.2 us to 10.2.
+- pyvrml97 `localMatrices` of a rotation about a centre has the `TurnedAndMoved` pair: 9.4 us to 2.0.  Every swaying group has a centre.
+
+### Tests, red then green
+
+Each test was run with the change taken out (a copy of the tree with the file of the base) and failed, then passed with the change.
+
+| change | tests | red |
+|---|---|---|
+| `WindSway` groups in turn | `test_vegetation_wind.py`: `test_the_groups_are_set_in_turn_over_the_frames_and_not_all_in_one`, `test_every_group_is_set_where_every_is_asked_for` | 2 failed |
+| moving set asks the unseen entries | `test_webgpu_rays.py::test_a_moving_set_made_again_asks_only_the_entries_it_has_not_seen` | failed |
+| moving set keeps placements | `test_webgpu_rays.py::test_a_moving_set_made_again_makes_the_placements_of_the_entries_it_has_made`; `test_a_moving_set_made_again_thins_a_masked_mesh_once_its_picture_is_counted` guards the thinning and passes either way | failed |
+| `groups_of` measures once | `test_ray_join.py::test_a_geometry_of_many_rows_is_measured_once` | failed |
+| `Changes` as a tap | `test_webgpu_moving_statics.py` | failed with the watch taken out |
+| run rows | `test_vulkan_run_rows.py` (8) | 2 failed with the implementation stashed |
+| pydispatcher `tap` | `tests/test_send_receivers.py` (5) | 5 failed |
+| pyvrml97 centre | `tests/test_transform_composition.py`: a rotation about a centre made with no matrices | failed |
+
+Rendering subset, `tests/unit` files `test_webgpu*`, `test_vulkan*`, `test_slang*`, `test_temporal*`, `test_quality*`, `test_render*`,
+`test_backend*`, `test_ray_join`, `test_vegetation_wind`, `test_showcase_garden` (208 files), `-n 3 -m "not serial"`, on llvmpipe
+(`OPENGLCONTEXT_WEBGPU_ADAPTER=llvmpipe`, the container's default WebGPU adapter being the radeonsi OpenGL one, which draws no G-buffer):
+
+- Native on: 6176 passed, 282 skipped, 4 xfailed, 8 failed.
+- `OPENGLCONTEXT_NATIVE=off`: 6137 passed, 296 skipped, 4 xfailed, 22 failed; 14 of the failures were `test_render_core*.py`, which call the
+  native loop, and are skipped where it is off since `8fbc6de1`.
+- The 8 that remain are the same on `vk-round13`: 4 `test_vulkan_parity` glass cases (the `tests/reference_images` submodule is not
+  checked out in the worktree), `test_a_noise_generator_draws_the_same_noise_on_a_gpu_and_a_cpu[webgpu]`, two `TestBillboardsInADrawingInALayerSet`
+  cases and `test_a_full_probe_is_built_once_and_lights_the_scene_it_is_asked_for`.  They are not fixed here.
+
+ruff and `oglc-check` clean on the files changed, mypy clean but for the `OpenGL.vk` import it cannot resolve, clippy clean on the native
+crate; `cargo fmt` is not installed here and was not run.
+
+### Left for 16.7 ms
+
+- Garden p99 is 28.6 to 29.7 against 25: the rebuild of the moving set is 1.6 ms on 440 entries in the micro-benchmark where it was 9.3, and
+  what remains of the slow frames was not taken apart again after the placements were kept.
+- Hero GI is 0.77 ms over 16.4: GPU 15.5 ms and main thread 17.0 ms.
+- Screen-space and prepass commands are not recorded in the native core.  `ScreenPass.run` measures 7.3 us of its own; the cost is spread over
+  the Python around it, in a flat profile of functions under 0.5 ms each.
+- Full quality and round 2 of three scenes were not measured.
+- pydispatcher `tap` and the pyvrml97 centre path are needed for the figures above; `Changes` falls back to `connect` without a tap, so the
+  floor on pydispatcher stays where it is and a release brings both.
