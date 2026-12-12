@@ -16,7 +16,7 @@ The frame in one diagram
    :alt: The passes of one frame in seven groups, with rails for the resources that cross groups.
    :width: 100%
 
-   One frame of the showcase hero with the ray options and the bounce light on, recorded by ``python -m docbuild.framegraph --record``
+   One frame of the showcase hero with the ray options and the bounce light on, recorded by ``scripts/record_frame_passes.py`` of openglcontext-raytrace-demo
    (a Vulkan device, 640 by 360, ``temporalAA='taau'`` at ``renderScale=0.5``). The table below lists what each box reads and writes.
 
 A box is one pass or a run of passes of one kind. A rail joins the first and the last pass that touch one resource, with a dot at each.

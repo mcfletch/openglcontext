@@ -878,7 +878,7 @@ core of ``native/render_core`` where it is installed and in NumPy where it is no
 
 * A figure's feet and the ground go by together. The walk clip plays at ``pace / stride``, the walk is mixed in at a weight ``moving``
   that eases from 0 to 1 over ``fade`` seconds, and the body is moved at ``pace * moving`` in every step, including the steps in which it
-  speeds up, slows down or is held back. ``tests/unit/test_showcase_cast.py`` measures the soles of the roster's figures against the ground
+  speeds up, slows down or is held back. ``tests/test_cast.py`` of openglcontext-raytrace-demo measures the soles of the roster's figures against the ground
   while they walk and holds them to under 30 per cent of the walking speed.
 * Figures going one way along a route do not pass through each other: a figure walks at the speed the gap to the one ahead allows
   (0.7 m of gap is kept, and a figure more than 3.7 m behind is not held back). Figures going opposite ways keep to their own right-hand
