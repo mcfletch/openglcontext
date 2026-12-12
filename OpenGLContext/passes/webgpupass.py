@@ -84,7 +84,7 @@ from OpenGLContext.backends.common.passdraws import PassDraws
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, BlendState, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode,
-    DepthState, Device, DeviceUnavailable, Frame, FrontFace, GpuTimer, IndexFormat, MESH_ROW_WIDTH, MeshPlan, MeshSet, OcclusionQueries, Pipeline, PrimitiveTopology, RunPlan,
+    DepthState, Device, DeviceUnavailable, Frame, FrontFace, GpuTimer, IndexFormat, MESH_ROW_WIDTH, MeshPlan, MeshSet, OcclusionQueries, Pipeline, PrimitiveTopology, RUN_ROW_WIDTH, RunPlan,
     RenderPassEncoder, Sampler, SamplerBinding, ShaderStages, SourceProgram, Texture, TextureBinding, TextureFormat, TextureUsage,
     VertexLayout,
 )
@@ -7413,9 +7413,14 @@ class WebGPUPass:
         current: Optional[Pipeline] = None
         bound: Optional[_Mesh] = None    # the mesh the pass's vertex and index buffers hold
         verbs = PassDraws(encoder)
-        shared: Optional[list[tuple[int, BindGroup, tuple[int, ...]]]] = None
         common: dict[tuple, list[tuple[int, BindGroup, tuple[int, ...]]]] = {}
-        pending: list[tuple[RunPlan, int, Buffer, int, int]] = []
+        # The runs of the static store are rows in the same way (``RenderPassEncoder.draw_run_rows``): a row of ``runs`` names its plan by its
+        # place in ``run_table``, and the groups it reads by theirs in ``run_lists``.
+        runs: list[int] = []
+        run_table: list[RunPlan] = []
+        run_slots: dict[RunPlan, int] = {}
+        run_lists: list[list[tuple[int, BindGroup, tuple[int, ...]]]] = []
+        run_listed: dict[tuple, int] = {}
         # Draws of meshes that have a plan are recorded together as rows (see ``RenderPassEncoder.draw_mesh_rows``), each with the groups its
         # pipeline reads: ``lists`` are those, ``listed`` where each is, ``table`` the plans the rows name and ``slots`` where each is.
         rows: list[int] = []
@@ -7423,6 +7428,16 @@ class WebGPUPass:
         slots: dict[MeshPlan, int] = {}
         lists: list[list[tuple[int, BindGroup, tuple[int, ...]]]] = []
         listed: dict[tuple, int] = {}
+
+        def record_runs() -> None:
+            if runs:
+                assert self._indirect is not None
+                encoder.draw_run_rows(run_lists, run_table, np.array(runs, dtype=np.int64).reshape(-1, RUN_ROW_WIDTH), self._indirect)
+                runs.clear()
+                run_table.clear()
+                run_slots.clear()
+                run_lists.clear()
+                run_listed.clear()
 
         def record_meshes() -> None:
             if rows:
@@ -7448,25 +7463,25 @@ class WebGPUPass:
                     plan = self.run_plan(device, system, draw)
                 assert isinstance(plan, RunPlan)
                 plan.used = self._frames
-                # One call records runs that read the same shared groups: a tabled run reads the table's group as well.
-                reads = common.get(('runs', self.draw_kind(draw), draw.blended, draw.pick, draw.tabled))
-                if reads is None:
-                    reads = common[('runs', self.draw_kind(draw), draw.blended, draw.pick, draw.tabled)] = self.shared_groups(
-                        device, plan.pipeline, draw, frames, shadows, maps, cubes, frame_index)
-                if reads is not shared:
-                    if pending:
-                        assert shared is not None
-                        encoder.draw_runs(shared, pending)
-                        pending, current, bound = [], None, None
-                    shared = reads
-                assert draw.parts is not None and self._indirect is not None
-                pending.append((plan, draw.mapping_offset, self._indirect,
-                                draw.parts_back_at if backwards else draw.parts_at, len(draw.parts)))
+                # A tabled run reads the table's group as well as the shared ones.
+                reads_key = ('runs', self.draw_kind(draw), draw.blended, draw.pick, draw.tabled)
+                at = run_listed.get(reads_key)
+                if at is None:
+                    reads = common.get(reads_key)
+                    if reads is None:
+                        reads = common[reads_key] = self.shared_groups(device, plan.pipeline, draw, frames, shadows, maps, cubes, frame_index)
+                    at = run_listed[reads_key] = len(run_lists)
+                    run_lists.append(reads)
+                slot = run_slots.get(plan)
+                if slot is None:
+                    slot = run_slots[plan] = len(run_table)
+                    run_table.append(plan)
+                assert draw.parts is not None
+                runs.extend((slot, at, draw.mapping_offset, draw.parts_back_at if backwards else draw.parts_at, len(draw.parts)))
                 continue
-            if pending:
-                assert shared is not None
-                encoder.draw_runs(shared, pending)
-                pending, current, bound = [], None, None
+            if runs:
+                record_runs()
+                current = bound = None
             if draw.kind == 'shadow_set':
                 assert isinstance(draw, _CasterRun)
                 record_meshes()
@@ -7554,9 +7569,7 @@ class WebGPUPass:
             if counted is not None:
                 assert self._sight is not None
                 encoder.end_occlusion(self._sight, counted)
-        if pending:
-            assert shared is not None
-            encoder.draw_runs(shared, pending)
+        record_runs()
         record_meshes()
 
     #: Whether the draws of meshes with a plan are recorded together (:meth:`mesh_plan`); a device that records them in one call is faster for it.

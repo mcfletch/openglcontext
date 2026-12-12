@@ -266,6 +266,7 @@ fn opengl_render_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(record::record_meshes, m)?)?;
     m.add_function(wrap_pyfunction!(record::record_mesh_set, m)?)?;
     m.add_function(wrap_pyfunction!(record::record_mesh_rows, m)?)?;
+    m.add_function(wrap_pyfunction!(record::record_run_rows, m)?)?;
     m.add_function(wrap_pyfunction!(record::register_plan, m)?)?;
     m.add_function(wrap_pyfunction!(record::release_plans, m)?)?;
     m.add_function(wrap_pyfunction!(record::held_plans, m)?)?;

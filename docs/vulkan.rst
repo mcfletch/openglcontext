@@ -1454,6 +1454,12 @@ graphics API's pass chooses the levels of its level-of-detail nodes in it too
 (``native/render_core/src/lod.rs``, ``passes/levelchoice.py``): 400 nodes take 10 microseconds where
 NumPy takes 130.
 
+The runs of the store are rows too (``RenderPassEncoder.draw_run_rows``, ``record_run_rows``): a row of five integers names the run's ``RunPlan`` by its
+place in the pass's table of plans, the list of shared groups it reads, its mapping offset, and the byte offset and number of its records in the frame's
+indirect buffer, and one call records the runs of a pass between draws of another kind, binding the shared groups again where the list changes. A
+plan is registered under a number with ``register_plan``, as a mesh plan is, with its vertex buffers (vertices, extras and the joints and weights of a
+skinned run, in the slots they take). A device with no ``record_run_rows``, and a device whose audit is on, record each list of rows with ``draw_runs``.
+
 The draws that are not runs of the store, a skinned figure's, a shape that blends, a car's shapes, and those of the shadow maps, are recorded
 together too (``RenderPassEncoder.draw_mesh_rows``, ``record_mesh_rows`` in ``native/render_core/src/record.rs``): what a
 draw binds that does not change from frame to frame (its pipeline, its group at index 1, its vertex and index buffers) is a

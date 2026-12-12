@@ -163,7 +163,7 @@ Light select
 
 Mesh plan and run plan
    What a draw binds that does not change from frame to frame: pipeline, bind group and vertex and index buffers. A ``MeshPlan`` is made once for a mesh draw and a ``RunPlan``
-   for a run of the static store, and both are kept by the pass. The encoder's ``draw_meshes`` and ``draw_runs`` take a list of draws over plans. The code is in
+   for a run of the static store, and both are kept by the pass. The encoder's ``draw_meshes`` and ``draw_runs`` take a list of draws over plans, and ``draw_mesh_rows`` and ``draw_run_rows`` rows of integers that name the plans. The code is in
    ``render/device.py`` and ``WebGPUPass.run_plan`` in ``passes/webgpupass.py``. See :doc:`geometry`.
 
 .. _guide-glossary-motion-vectors:

@@ -182,7 +182,7 @@ store) and keeps it with the bind groups:
 The key of a plan includes the pass's flags (``run_flags``): whether the pass is the prepass, the lit pass with the G-buffer, the motion
 pass or a mirror's sight, among others. A draw has one plan for each kind of pass that draws it, and the pipeline of that pass is built
 once. ``WebGPUPass.encode`` then adds one record of offsets and draw arguments for each draw to a list and calls
-``encoder.draw_meshes`` or ``encoder.draw_runs`` once. A device with the native recorder (``record_meshes`` and ``record_runs`` in
+``encoder.draw_meshes`` or ``encoder.draw_runs`` once (or ``draw_mesh_rows`` and ``draw_run_rows``, which take the records as rows of integers). A device with the native recorder (``record_meshes``, ``record_runs`` and ``record_run_rows`` in
 ``native/render_core/src/record.rs``) records the list into the command buffer in one call and skips the binds the draw before made. A
 device without it binds each draw itself, and the picture is the same (``tests/unit/test_vulkan_mesh_plans.py``).
 
