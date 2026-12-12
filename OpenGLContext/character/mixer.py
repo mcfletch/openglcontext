@@ -436,18 +436,26 @@ class AnimationMixer:
         for layer in self.layers:
             layer._settle(step)
 
-    def apply(self) -> None:
+    def apply(self, adjust: Optional[Callable[[tuple[np.ndarray, np.ndarray, np.ndarray]], None]] = None) -> None:
         """Pose the model from where the tracks stand, without moving them on.
 
         Separate from :meth:`update` so a caller holding the clock still -- a
         capture, a paused game, a posed still -- can put the model where its
         tracks say it is without time passing.
+
+        ``adjust`` is called with the blended pose, the translation, rotation
+        and scale arrays of :meth:`pose` with one row per rig slot, before it
+        is written and skinned; it edits the arrays in place. A game turning a
+        head toward a target, or a still placing a hand on a phone, does it
+        there and the skin follows.
         """
         pose = self.pose()
         weights: dict[int, np.ndarray] = {}
         for layer in self.layers:
             if layer.weight and layer.tracks:
                 self._apply_layer(layer, pose, weights)
+        if adjust is not None:
+            adjust(pose)
         self._write(pose, weights)
         self._reskin(pose)
 

@@ -135,7 +135,10 @@ its last frame and sets ``track.finished``.
 Blending is computed per node and per animated property, so masks, layer
 weights and cross-fades combine without depending on each other.
 ``mixer.apply()`` poses the model without advancing time, for a capture or a
-paused game.
+paused game. ``mixer.apply(adjust)`` calls ``adjust(pose)`` with the blended
+translation, rotation and scale arrays (one row per rig slot, indexed through
+``mixer.rig.slot_of``) before the pose is written and skinned, so a turned head
+or a hand placed on a prop is edited into the pose in place.
 
 ``mixer.reset()`` stops every layer at once and restores the rest pose. Use it
 when a character respawns. A dead character holds its death pose until
@@ -884,6 +887,9 @@ core of ``native/render_core`` where it is installed and in NumPy where it is no
   walks back, crossing to its new side at ``side_rate`` metres a second. A route made with ``ends='wrap'`` starts the figure again at its
   other end, for a street longer than the scene. A closed route goes round.
 * Heading is measured from +Z, as ``Wander``'s is; ``Population(facing=math.pi)`` turns the node for a model that faces -Z at rest.
+* A population answers questions about its rows: ``is_driven(row)`` and ``driven_rows()`` for the figures a route moves,
+  ``walker_of(row)`` for a figure's index in ``population.walkers`` (-1 for none), ``is_carried(row)`` for a rider moved by its
+  vehicle, and ``track(row)`` for the base-layer track the figure's clip plays on.
 
 Level of detail
 ^^^^^^^^^^^^^^^
