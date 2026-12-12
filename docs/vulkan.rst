@@ -464,6 +464,16 @@ takes a neighbour's. In the first view of ``oglc-showcase`` at 3840 by 2160 from
 place of 1.06 and the lit pass 4.6 in place of 4.8, and a settled frame is 1.03 mean levels from one with every light shaded, against 1.00
 with a share of 1. Every block is made again in a frame that changes the view's size or the number of its lights.
 
+A pixel takes the record of its block and of the three blocks next to it by their distance from it and by how near their surface is to its own, which the
+depth of each block's corner pixel gives. A pixel on a line a pixel or two wide (a wire, a lattice, the edge of a leaf) lies between the corner pixels, and
+its four blocks show the surface behind it. Where all four blocks lie at least a quarter of the pixel's distance nearer or farther, the pixel
+is shaded by every light of its tile in the way of a view that selects nothing, which costs a full evaluation of the material for each light that reaches it,
+and a work group of pixels pays for the dearest of them. ``sampleLightsNearest`` (``OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST``, off by default) shades such a
+pixel by the lights of the nearest block instead; the pixel is then lit by lights chosen for another surface. On the hero path of ``oglc-showcase`` at 3840 by 2160 from 1080p
+on a Radeon 8060S a frame takes 15.0 ms of GPU time in place of 16.2, and a settled still differs from one without the option by 0.06 mean levels of 255
+with 0.13 per cent of its pixels over 8 levels, where two stills without it differ by 0.03 and 0.007 per cent. The garden, the quay and the underpass
+take the same time with it and look the same. The differing pixels are those of the lines: up to 142 levels on one pixel of the hero, and 0.02 per cent of its pixels by more than 30.
+
 Limits:
 
 * The pass runs where traced shadows draw a prepass. The views that draw no prepass (mirrors, generated textures, blended and transmissive surfaces),

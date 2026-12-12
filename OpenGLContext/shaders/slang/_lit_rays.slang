@@ -8,7 +8,8 @@
 // 1 for the pipelines of the surfaces the shadow mask was traced for.
 [[vk::constant_id(2)]] const uint SHADOW_MASK = 0u;
 
-// 1 for the pipelines of a view whose pixels are shaded by a selection of the lights that reach them (light_select.slang, which sampleLightsFrom limits).
+// 1 for the pipelines of a view whose pixels are shaded by a selection of the lights that reach them (light_select.slang, which sampleLightsFrom limits),
+// 2 where a pixel that no block shows takes the nearest block's record (sampleLightsNearest).
 [[vk::constant_id(5)]] const uint SELECTION = 0u;
 
 // 1 for the pipelines of a frame with more lights of a ray of their own than its shadow mask holds (MASKED_LIGHTS), whose surfaces trace the
@@ -150,7 +151,8 @@ BlockSelection block_selection(float2 pixel, float z) {
             }
         }
     }
-    if (total <= 1e-4) return result;
+    // A pixel whose four blocks all weigh next to nothing walks every light of its tile, unless the pipeline takes the nearest block.
+    if (total <= (SELECTION == 2u ? 0.0 : 1e-4)) return result;
     result.rest /= total;
     result.rest_sampled /= total;
     result.rest_back /= total;

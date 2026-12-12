@@ -355,6 +355,14 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE
     sampleLightsShare = field.newField( "sampleLightsShare", _UnstoredInt32, 1,
                                         lambda: int(renderoptions.env_number('OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE', 1)))
+    #: With sampleLightsFrom, the pixels that no block of the selection shows: a pixel is shaded from the records of the four blocks nearest it, weighed by how
+    #: near their surface is to its own, and one whose four blocks all lie on surfaces a quarter of its distance or more nearer or farther (the line of a wire,
+    #: the edge of a leaf, a lattice against the sky) has no block that shows its surface. True shades such a pixel by the lights of the nearest block in place
+    #: of every light of its tile, which costs the pixel a full evaluation of the material for each light, so a scene with thin structure in front of
+    #: lights is drawn faster; the pixel is then lit by lights chosen for another surface. See docs/vulkan.rst#vulkan-light-selection
+    #: env: OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST
+    sampleLightsNearest = field.newField( "sampleLightsNearest", "SFBool", 1,
+                                          lambda: renderoptions.env_flag('OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST', False))
     #: Volumetric fog and light shafts, on a device with compute (api='vulkan'): the scene's bound Fog is a medium
     #: in a camera-aligned grid that the sun and the local lights are scattered in, with the visibility the shadow
     #: maps or the traced shadows give. It replaces the Fog's fade by distance. See docs/vulkan.rst

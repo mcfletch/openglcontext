@@ -192,6 +192,11 @@ Choosing the renderer
      - ``1``
      - The default of the definition's ``sampleLightsShare``: 2 makes the selection for half the blocks each frame. See
        :ref:`vulkan-light-selection`.
+   * - ``OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``sampleLightsNearest``: 1 shades a pixel that no block of the selection shows by the lights of the nearest block,
+       where 0 shades it by every light of its tile. See :ref:`vulkan-light-selection`.
    * - ``OPENGLCONTEXT_QUALITY_LADDER``
      - ``1`` or ``0``
      - ``0``
