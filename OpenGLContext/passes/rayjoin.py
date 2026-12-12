@@ -54,10 +54,14 @@ def groups_of(geometries: Sequence[RayGeometry], keys: Sequence[Optional[Hashabl
     A row whose key is None, or whose geometry is posed, is not joined.  The rows of a group are in the order their geometries were first seen.
     """
     together: dict[tuple[Hashable, tuple[int, ...]], list[tuple[int, int, int]]] = {}
+    # Many rows share a geometry: each is measured once for the call.
+    measured: dict[RayGeometry, _Shape] = {}
     for row, (geometry, key) in enumerate(zip(geometries, keys, strict=True)):
         if key is None or isinstance(geometry, PosedRayGeometry):
             continue
-        shape = _shape(geometry)
+        shape = measured.get(geometry)
+        if shape is None:
+            shape = measured[geometry] = _shape(geometry)
         if shape.triangles < TRIANGLES:
             together.setdefault((key, shape.cell), []).append((shape.number, row, shape.triangles))
     groups: list[list[int]] = []
