@@ -46,6 +46,15 @@ def test_rows_with_one_key_are_joined_and_a_row_with_another_or_none_is_not():
     assert rayjoin.groups_of(rows, ['a', 'b', 'a', None, None]) == [[0, 2]]
 
 
+def test_a_geometry_of_many_rows_is_measured_once(monkeypatch):
+    measured = []
+    inner = rayjoin._shape
+    monkeypatch.setattr(rayjoin, '_shape', lambda geometry: measured.append(geometry) or inner(geometry))
+    first, second = card(), card(1)
+    assert rayjoin.groups_of([first, second, first, second, first], ['a'] * 5) == [[0, 2, 4, 1, 3]]
+    assert len(measured) == 2
+
+
 def test_rows_centred_in_different_cells_are_not_joined():
     far = 3 * rayjoin.CELL
     rows = [card(), card(far), card(1), card(far + 1)]

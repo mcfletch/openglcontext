@@ -143,6 +143,43 @@ def test_the_groups_are_set_a_rate_a_second_and_when_they_have_moved():
     assert again.update(0.0) == 0
 
 
+def swaying_groups(count, **named):
+    sway = sway_of(Weather(windDirection=(1.0, 0.0, 0.0), windSpeed=6.0), threshold=0.0, **named)
+    groups = [basenodes.Transform() for _ in range(count)]
+    for number, group in enumerate(groups):
+        sway.add(group, (3.0 * number, 4.0))
+    return sway, groups
+
+
+def test_the_groups_are_set_in_turn_over_the_frames_and_not_all_in_one():
+    sway, _groups = swaying_groups(60, rate=20.0)
+    assert sway.update(0.0) == 60
+    sets = [sway.update(frame / 60.0) for frame in range(1, 61)]
+    assert max(sets) <= 30
+    assert sum(sets) == pytest.approx(60 * 20.0, abs=60)
+
+
+def test_a_group_is_set_about_a_rate_a_second_whichever_frame_it_falls_in():
+    sway, groups = swaying_groups(24, rate=10.0)
+    counts = [0] * len(groups)
+    seen = [tuple(group.rotation) for group in groups]
+    sway.update(0.0)
+    for frame in range(1, 121):
+        sway.update(frame / 60.0)
+        for number, group in enumerate(groups):
+            if tuple(group.rotation) != seen[number]:
+                seen[number] = tuple(group.rotation)
+                counts[number] += 1
+    assert all(18 <= count <= 22 for count in counts)
+
+
+def test_every_group_is_set_where_every_is_asked_for():
+    sway, _groups = swaying_groups(20, rate=10.0)
+    assert sway.update(0.0) == 20
+    assert sway.update(0.11, every=True) == 20
+    assert sway.update(0.12) == 0
+
+
 def test_only_the_groups_within_reach_of_the_eye_sway():
     near, far = basenodes.Transform(), basenodes.Transform()
     sway = sway_of(Weather(windDirection=(1.0, 0.0, 0.0), windSpeed=6.0, clock=3.0), reach=20.0)
