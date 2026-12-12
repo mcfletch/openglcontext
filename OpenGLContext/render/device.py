@@ -40,7 +40,7 @@ __all__ = [
     'ComputePassEncoder', 'ComputePipelineDescription', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
     'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'GpuTimer', 'IndexFormat', 'JoinedRayGeometry', 'LoadOp',
     'MESH_ROW_WIDTH', 'MeshDraw', 'MeshPlan', 'MeshSet', 'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PosedRayGeometry', 'PrimitiveTopology', 'Program',
-    'ProgramDescription', 'RayBlock', 'RayColumns', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
+    'ProgramDescription', 'RayBlock', 'RayColumns', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'RUN_ROW_WIDTH', 'Sampler',
     'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages', 'SourceProgram',
     'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Swizzle', 'TargetIncomplete', 'Texture', 'TextureBinding',
     'TextureDescription', 'TextureDimension', 'TextureFormat', 'TextureKind', 'TextureTableBinding', 'TextureTarget', 'TextureUsage',
@@ -1572,6 +1572,24 @@ class RenderPassEncoder(abc.ABC):
             self.set_index_buffer(plan.indices)
             self.draw_indexed_indirect_many(indirect, at, count)
 
+    def draw_run_rows(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], plans: Sequence['RunPlan'], rows: np.ndarray,
+                      indirect: Buffer) -> None:
+        """Draw the rows of ``rows`` (``(n, RUN_ROW_WIDTH)`` integers), one multi-draw each, in order, as :meth:`draw_runs` draws.
+
+        A row is the position of the run's plan in ``plans``, the list of ``shared`` groups it reads, the mapping offset, and the byte offset and
+        number of its records in the ``indirect`` buffer.  A device records them in one command where it can.
+        """
+        found: list[tuple[RunPlan, int, Buffer, int, int]] = []
+        listed = -1
+        for plan, wanted, mapping_offset, at, count in rows.tolist():
+            if wanted != listed and found:
+                self.draw_runs(shared[listed], found)
+                found = []
+            listed = wanted
+            found.append((plans[plan], mapping_offset, indirect, at, count))
+        if found:
+            self.draw_runs(shared[listed], found)
+
     def draw_meshes(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], draws: Sequence['MeshDraw']) -> None:
         """Bind and draw each of ``draws``, one indexed draw of a mesh each, in order.
 
@@ -1721,6 +1739,10 @@ class RunPlan:
     prepared: Any = None
     #: The joints and weights of a run of skinned meshes, bound after ``extras``; None for meshes that are not skinned.
     skin: Optional[Buffer] = None
+    #: The number a device that records runs natively registered the plan under.
+    registered: Optional[int] = None
+    #: What a frame that draws the plan keeps alive, which a device that records natively has made once.
+    resources: Any = None
 
 
 @dataclass(eq=False)
@@ -1749,6 +1771,8 @@ class MeshPlan:
 
 #: The columns of a row of :meth:`RenderPassEncoder.draw_mesh_rows`.
 MESH_ROW_WIDTH = 10
+#: The columns of a row of :meth:`RenderPassEncoder.draw_run_rows`.
+RUN_ROW_WIDTH = 5
 
 
 class MeshDraw(NamedTuple):

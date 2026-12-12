@@ -1454,6 +1454,12 @@ graphics API's pass chooses the levels of its level-of-detail nodes in it too
 (``native/render_core/src/lod.rs``, ``passes/levelchoice.py``): 400 nodes take 10 microseconds where
 NumPy takes 130.
 
+The runs of the store are rows too (``RenderPassEncoder.draw_run_rows``, ``record_run_rows``): a row of five integers names the run's ``RunPlan`` by its
+place in the pass's table of plans, the list of shared groups it reads, its mapping offset, and the byte offset and number of its records in the frame's
+indirect buffer, and one call records the runs of a pass between draws of another kind, binding the shared groups again where the list changes. A
+plan is registered under a number with ``register_plan``, as a mesh plan is, with its vertex buffers (vertices, extras and the joints and weights of a
+skinned run, in the slots they take). A device with no ``record_run_rows``, and a device whose audit is on, record each list of rows with ``draw_runs``.
+
 The draws that are not runs of the store, a skinned figure's, a shape that blends, a car's shapes, and those of the shadow maps, are recorded
 together too (``RenderPassEncoder.draw_mesh_rows``, ``record_mesh_rows`` in ``native/render_core/src/record.rs``): what a
 draw binds that does not change from frame to frame (its pipeline, its group at index 1, its vertex and index buffers) is a
@@ -1519,6 +1525,12 @@ same, and a frame writes their places from the store's world matrices with one a
 made for a moving shape in a frame that moves it.  What a frame asks of every held shape (whether it casts, whether it is in the ray scene, which
 moved lately, its column) is asked of the entries of a kept walk once while the walk is kept (``_Settled.token``, ``moving`` and ``slots`` in
 ``passes/webgpupass.py``).
+
+A shape that comes to move, or comes to rest, changes the token of the set, and the set is made again.  A set made again asks only the entries
+the one before did not hold (``FrameRays._moved_items``, by entry and whether reflections show it), and keeps the placement of each row, by its geometry, mask and
+record (``FrameRays._unplaced``), while the thinning of masked meshes and the shares noted of their pictures are as they were.  ``FrameRays.update`` on
+440 entries, one of which comes to move, takes 1.6 ms where it took 9.3, against 0.6 ms for a frame whose set is unchanged.  An entry gathered while a mesh waited for room in the hit buffers, or
+before its picture's alpha was counted, is gathered again by the next frame.
 
 A skinned figure is held by the static store on a device that makes multi-draws (``WebGPUPass.storable``, ``webgpustore.Entry.posed``).  Its mesh is
 on a page of skinned meshes, whose third vertex buffer holds each vertex's joints and weights (``webgpumeshpool.Page.skin``), and its record names the

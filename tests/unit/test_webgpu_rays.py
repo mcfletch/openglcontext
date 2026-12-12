@@ -1104,6 +1104,88 @@ def test_moving_placements_that_part_are_traced_where_each_of_them_is(rays):
     assert len(instances(rays)) == 2
 
 
+def gathers_in(rays, monkeypatch):
+    """The calls of ``rays._gather``, recorded."""
+    calls = []
+    inner = rays._gather
+
+    def counted(*arguments, **keywords):
+        calls.append(1)
+        return inner(*arguments, **keywords)
+
+    monkeypatch.setattr(rays, '_gather', counted)
+    return calls
+
+
+def settled_places(rays, moving):
+    """The x of each instance of ``rays`` after four frames of ``moving``."""
+    for _ in range(4):
+        rays.update([], [], moving=moving)
+    return sorted(instances(rays)['transform'][:, 0, 3].tolist())
+
+
+def test_a_moving_set_made_again_asks_only_the_entries_it_has_not_seen(rays, monkeypatch):
+    meshes, shown = meshes_at_one_place()
+    for _ in range(4):
+        rays.update([], [], moving=moving_pairs(meshes, shown, [1, 1, 1, 5, 5, 5]))
+    calls = gathers_in(rays, monkeypatch)
+    # Each update asks once for the frame's own placements.
+    rays.update([], [], moving=moving_pairs(meshes, shown, [1, 1, 1, 5, 5, 5], token=2))
+    assert len(calls) == 1
+    extra = webgpurays.MovedEntry(Mesh(triangles=9), True, None, material(metallic=0.7))
+    entries = [*moving_pairs(meshes, shown, [1, 1, 1, 5, 5, 5]).entries(), extra]
+    places = [1, 1, 1, 5, 5, 5, 9]
+    calls.clear()
+    rays.update([], [], moving=webgpurays.Moved(3, lambda: entries, lambda: np.stack([place(x) for x in places])))
+    assert len(calls) == 2
+
+
+def test_a_moving_set_made_again_places_what_a_set_made_at_once_places(rays):
+    meshes, shown = meshes_at_one_place()
+    settled_places(rays, moving_pairs(meshes, shown, [1, 1, 1, 5, 5, 5], token=1))
+    again = settled_places(rays, moving_pairs(meshes, shown, [2, 2, 2, 6, 6, 6, 7, 7, 7], token=2))
+    alone = webgpurays.FrameRays(rays.device, white=texture(rays.device))
+    alone.scene.build_seconds = 1e9
+    assert again == settled_places(alone, moving_pairs(meshes, shown, [2, 2, 2, 6, 6, 6, 7, 7, 7], token=2))
+    assert again == [2.0, 6.0, 7.0]
+
+
+def test_a_moving_set_made_again_makes_the_placements_of_the_entries_it_has_made(rays, monkeypatch):
+    meshes, shown = meshes_at_one_place()
+    for _ in range(4):
+        rays.update([], [], moving=moving_pairs(meshes, shown, [1, 1, 1, 5, 5, 5], token=1))
+    made = []
+    inner = rays._placements_at
+    monkeypatch.setattr(rays, '_placements_at', lambda *given, **named: made.append(given[0]) or inner(*given, **named))
+    rays.update([], [], moving=moving_pairs(meshes, shown, [1, 1, 1, 5, 5, 5], token=2))
+    assert made == []
+    entries = [*moving_pairs(meshes, shown, [1, 1, 1, 5, 5, 5]).entries(), webgpurays.MovedEntry(Mesh(triangles=9), True, None, material(metallic=0.7))]
+    places = [1, 1, 1, 5, 5, 5, 9]
+    rays.update([], [], moving=webgpurays.Moved(3, lambda: entries, lambda: np.stack([place(x) for x in places])))
+    assert len(made) == 1
+
+
+def test_a_moving_set_made_again_thins_a_masked_mesh_once_its_picture_is_counted(device):
+    rays = webgpurays.FrameRays(device, white=texture(device), alpha_thinned=True)
+    rays.scene.build_seconds = 1e9
+    maps = (texture(device),) + (None,) * 5
+    shown = masked(0.5, textures=maps)
+    entries = [webgpurays.MovedEntry(Mesh(triangles=2), True, shown, shown)]
+
+    def moving(token):
+        return webgpurays.Moved(token, lambda: entries, lambda: np.stack([place(1)]))
+
+    for _ in range(4):
+        rays.update([], [], moving=moving(1))
+    assert len(rays._moved.columns) == 1
+    picture = np.full((2, 2, 4), 255, np.uint8)
+    picture[0, 0, 3] = 0
+    webgpurays.note_alpha(maps[0], picture)
+    for _ in range(4):
+        rays.update([], [], moving=moving(2))
+    assert len(rays._moved.columns) == 2
+
+
 def test_masked_meshes_are_joined_apart_from_their_thinned_copies(device):
     rays = webgpurays.FrameRays(device, white=texture(device), alpha_thinned=True)
     maps = (texture(device),) + (None,) * 5

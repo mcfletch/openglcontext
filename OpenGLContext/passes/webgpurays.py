@@ -721,6 +721,17 @@ class FrameRays:
         self._fixed: Optional[tuple[Any, bool, dict, dict]] = None
         #: What the last :class:`Moved` was made into, the columns and version the scene was last set with, and the records wanted by it and the fixed placements together.
         self._moved: Optional[_MovedSet] = None
+        #: What each moving entry placed when the last :class:`Moved` was made into a set, by the entry and whether reflections see it: a set made
+        #: again for a token that adds or drops a few entries asks only those of the rest.
+        #: What each row of the moving set was placed as at the origin, by its geometry, mask, record number and record, from the set before: the rows of a set made again that the last had are not placed again.
+        self._unplaced: dict[tuple[Any, ...], list[RayPlacement]] = {}
+        #: Whether copies are thinned and how many shares of pictures are noted, which the placements depend on besides their rows.
+        self._unplaced_state: tuple[Any, ...] = ()
+        #: Counts the shares of geometries' pictures noted, which a thinned copy of a placement is made from.
+        self._coverage_version = 0
+        #: Counts the times a material's share was asked for before its picture's alpha was counted: what was gathered then is gathered again.
+        self._coverage_unknown = 0
+        self._moved_items: dict[tuple[MovedEntry, bool], tuple[tuple[tuple[RayGeometry, int, Optional[tuple[Any, ...]]], ...], tuple[tuple[Any, ...], ...]]] = {}
         self._placed_moving: Optional[tuple[RayColumns, int]] = None
         self._base: Optional[tuple[dict, dict, dict]] = None
         #: Where the records and meshes stood when a frame last settled on its fixed placements, and what it added to them.
@@ -909,19 +920,35 @@ class FrameRays:
         wanted: dict[tuple[Any, ...], None] = {}
         placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]] = {}
         entries = moving.entries()
+        earlier = self._moved_items
+        found_now: dict[tuple[MovedEntry, bool], Any] = {}
         for index, entry in enumerate(entries):
             if entry.posed is not None:
                 items.append((index, entry.posed, *self._posed_caster(entry, wanted)))
                 continue
-            placed.clear()
-            casters = [(entry.mesh, _UNPLACED, entry.cast_material)] if entry.cast else []
-            shown = [(entry.mesh, _UNPLACED, entry.seen_material)] if seen else None
-            self._gather(casters, shown, placed, wanted)
-            items.extend((index, geometry, mask, record) for (geometry, _world), (mask, record) in placed.items())
+            gathered = found_now.get((entry, seen))
+            if gathered is None:
+                gathered = earlier.get((entry, seen))
+                if gathered is not None:
+                    found_now[entry, seen] = gathered
+            if gathered is None:
+                asked = (self.waiting, self._coverage_unknown)
+                placed.clear()
+                needs: dict[tuple[Any, ...], None] = {}
+                casters = [(entry.mesh, _UNPLACED, entry.cast_material)] if entry.cast else []
+                shown = [(entry.mesh, _UNPLACED, entry.seen_material)] if seen else None
+                self._gather(casters, shown, placed, needs)
+                gathered = (tuple((geometry, mask, record) for (geometry, _world), (mask, record) in placed.items()), tuple(needs))
+                # What was left out for want of room, or placed before its picture's alpha was counted, is asked for again by the next frame, not kept.
+                if (self.waiting, self._coverage_unknown) == asked:
+                    found_now[entry, seen] = gathered
+            items.extend((index, geometry, mask, record) for geometry, mask, record in gathered[0])
+            wanted.update(dict.fromkeys(gathered[1]))
         made = _MovedSet(key, items, wanted)
         made.count = len(entries)
         # What was left out is asked for again by the next frame, not kept out until the token moves.
         self._moved = made if self.waiting == before else None
+        self._moved_items = found_now
         return made, True
 
     def _posed_caster(self, entry: MovedEntry, wanted: dict[tuple[Any, ...], None]) -> tuple[int, Optional[tuple[Any, ...]]]:
@@ -959,12 +986,22 @@ class FrameRays:
         rows: list[RayPlacement] = []
         owners: list[int] = []
         recorded: list[bool] = []
+        state = (self.alpha_thinned, self._coverage_version)
+        earlier = self._unplaced if state == self._unplaced_state else {}
+        placed: dict[tuple[Any, ...], list[RayPlacement]] = {}
         for index, geometry, mask, record in made.items:
             number = 0 if record is None or slot is None else slot(record)
-            found = self._placements_at(geometry, _UNPLACED_BYTES, mask, number, record)
+            name = (geometry, mask, number, record)
+            found = placed.get(name)
+            if found is None:
+                found = earlier.get(name)
+                if found is None:
+                    found = self._placements_at(geometry, _UNPLACED_BYTES, mask, number, record)
+                placed[name] = found
             rows.extend(found)
             owners.extend([index] * len(found))
             recorded.extend([record is not None and slot is not None] * len(found))
+        self._unplaced, self._unplaced_state = placed, state
         made.groups = []
         follow: list[int] = []
         lead: list[int] = []
@@ -1143,8 +1180,10 @@ class FrameRays:
             return
         share = coverage_of(material)
         if share is None:
+            self._coverage_unknown += 1
             return
         self._coverage.setdefault(geometry, []).append((material.tail, material.resources, share))
+        self._coverage_version += 1
 
     def _coverage_of(self, geometry: RayGeometry, entry: Optional[tuple[Any, ...]]) -> Optional[float]:
         """The share of its picture that the masked material of ``entry`` keeps, noted for ``geometry``; None where none was."""
