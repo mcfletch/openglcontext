@@ -721,6 +721,9 @@ class FrameRays:
         self._fixed: Optional[tuple[Any, bool, dict, dict]] = None
         #: What the last :class:`Moved` was made into, the columns and version the scene was last set with, and the records wanted by it and the fixed placements together.
         self._moved: Optional[_MovedSet] = None
+        #: What each moving entry placed when the last :class:`Moved` was made into a set, by the entry and whether reflections see it: a set made
+        #: again for a token that adds or drops a few entries asks only those of the rest.
+        self._moved_items: dict[tuple[MovedEntry, bool], tuple[tuple[tuple[RayGeometry, int, Optional[tuple[Any, ...]]], ...], tuple[tuple[Any, ...], ...]]] = {}
         self._placed_moving: Optional[tuple[RayColumns, int]] = None
         self._base: Optional[tuple[dict, dict, dict]] = None
         #: Where the records and meshes stood when a frame last settled on its fixed placements, and what it added to them.
@@ -909,19 +912,35 @@ class FrameRays:
         wanted: dict[tuple[Any, ...], None] = {}
         placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]] = {}
         entries = moving.entries()
+        earlier = self._moved_items
+        found_now: dict[tuple[MovedEntry, bool], Any] = {}
         for index, entry in enumerate(entries):
             if entry.posed is not None:
                 items.append((index, entry.posed, *self._posed_caster(entry, wanted)))
                 continue
-            placed.clear()
-            casters = [(entry.mesh, _UNPLACED, entry.cast_material)] if entry.cast else []
-            shown = [(entry.mesh, _UNPLACED, entry.seen_material)] if seen else None
-            self._gather(casters, shown, placed, wanted)
-            items.extend((index, geometry, mask, record) for (geometry, _world), (mask, record) in placed.items())
+            gathered = found_now.get((entry, seen))
+            if gathered is None:
+                gathered = earlier.get((entry, seen))
+                if gathered is not None:
+                    found_now[entry, seen] = gathered
+            if gathered is None:
+                asked = self.waiting
+                placed.clear()
+                needs: dict[tuple[Any, ...], None] = {}
+                casters = [(entry.mesh, _UNPLACED, entry.cast_material)] if entry.cast else []
+                shown = [(entry.mesh, _UNPLACED, entry.seen_material)] if seen else None
+                self._gather(casters, shown, placed, needs)
+                gathered = (tuple((geometry, mask, record) for (geometry, _world), (mask, record) in placed.items()), tuple(needs))
+                # What was left out for want of room is asked for again by the next frame, not kept.
+                if self.waiting == asked:
+                    found_now[entry, seen] = gathered
+            items.extend((index, geometry, mask, record) for geometry, mask, record in gathered[0])
+            wanted.update(dict.fromkeys(gathered[1]))
         made = _MovedSet(key, items, wanted)
         made.count = len(entries)
         # What was left out is asked for again by the next frame, not kept out until the token moves.
         self._moved = made if self.waiting == before else None
+        self._moved_items = found_now
         return made, True
 
     def _posed_caster(self, entry: MovedEntry, wanted: dict[tuple[Any, ...], None]) -> tuple[int, Optional[tuple[Any, ...]]]:
