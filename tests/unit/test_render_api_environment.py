@@ -14,8 +14,16 @@ from OpenGLContext import apioption, renderoptions
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.render import api as render_api
 from OpenGLContext.render import backend as render_backend
+from tests.unit.test_render_backend import no_open_activation
 
 LOG = 'OpenGLContext.render.api'
+
+
+@pytest.fixture(autouse=True)
+def nothing_activated():
+    """The cases here read the API a thread with no context gets, which an activation left open by another module answers for."""
+    with no_open_activation():
+        yield
 
 
 @pytest.fixture
