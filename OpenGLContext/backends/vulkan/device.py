@@ -1693,6 +1693,36 @@ def _registered(plan: MeshPlan) -> int:
     return found
 
 
+def _registered_run(plan: RunPlan) -> int:
+    """The number the native recorder keeps the run ``plan`` under, registered the first time it is asked and given back when the plan is let go.
+
+    A run binds its vertices, its extras and its joints and weights, each that it has in the next slot.
+    """
+    found = plan.registered
+    if found is None:
+        assert NATIVE is not None
+        assert isinstance(plan.pipeline, _VulkanPipeline) and isinstance(plan.group, _VulkanBindGroup)
+        assert isinstance(plan.vertices, VulkanBuffer) and isinstance(plan.indices, VulkanBuffer)
+        handles = [int(plan.vertices.handle)]
+        for each in (plan.extras, plan.skin):
+            if each is not None:
+                assert isinstance(each, VulkanBuffer)
+                handles.append(int(each.handle))
+        found = plan.registered = NATIVE.register_plan(
+            int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), handles, int(plan.indices.handle))
+        weakref.finalize(plan, _release_plan, found).atexit = False
+    return found
+
+
+def _run_resources(plan: RunPlan) -> dict[Any, None]:
+    """What a frame that draws the run ``plan`` keeps until it has run: the pipeline, the group, the buffers."""
+    found: dict[Any, None] = plan.resources
+    if found is None:
+        found = plan.resources = dict.fromkeys(each for each in (plan.pipeline, plan.group, plan.vertices, plan.indices, plan.extras, plan.skin)
+                                               if each is not None)
+    return found
+
+
 def _resources_of(plan: MeshPlan) -> dict[Any, None]:
     """What a frame that draws ``plan`` keeps until it has run: the pipeline, the group, the buffers."""
     found: dict[Any, None] = plan.resources
@@ -1801,6 +1831,36 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         if device.audit is not None:
             device.audit.uses(self.commands, ints_of_native(made, common))
         NATIVE.record_runs(int(device.instance), int(device.handle), int(self.commands), common, made, device.most_draws)
+        self.pipeline, self.groups, self.unbound = None, {}, set()
+        self.vertex_buffers, self.index_buffer = {}, None
+
+    def draw_run_rows(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], plans: Sequence[RunPlan], rows: np.ndarray,
+                      indirect: Buffer) -> None:
+        record = getattr(NATIVE, 'record_run_rows', None)
+        if record is None or not len(rows) or self.frame.device.audit is not None:
+            super().draw_run_rows(shared, plans, rows, indirect)
+            return
+        assert isinstance(indirect, VulkanBuffer)
+        frame = self.frame
+        device = frame.device
+        kept, planned = frame.kept, frame.planned
+        numbers = []
+        for plan in plans:
+            numbers.append(_registered_run(plan))
+            if plan not in planned:
+                planned.add(plan)
+                kept.update(_run_resources(plan))
+        kept[indirect] = None
+        common = []
+        for each in shared:
+            listed = []
+            for index, group, offsets in each:
+                assert isinstance(group, _VulkanBindGroup)
+                listed.append((index, int(group.set), list(offsets)))
+                frame.hold_group(group)
+            common.append(listed)
+        record(int(device.instance), int(device.handle), int(self.commands), common, np.asarray(numbers, dtype=np.uint32),
+               np.ascontiguousarray(rows, dtype=np.int64), int(indirect.handle), device.most_draws)
         self.pipeline, self.groups, self.unbound = None, {}, set()
         self.vertex_buffers, self.index_buffer = {}, None
 
@@ -2093,8 +2153,8 @@ class _VulkanFrame(Frame):
         self.commands: Any = device.begin_commands()
         #: What the recorded commands name, each once, held until they have run.
         self.kept: dict[object, None] = {}
-        #: The mesh plans whose resources are in :attr:`kept`.
-        self.planned: set[MeshPlan] = set()
+        #: The mesh and run plans whose resources are in :attr:`kept`.
+        self.planned: set[MeshPlan | RunPlan] = set()
         self.readbacks: list[_VulkanReadback] = []
         self.timers: list[Any] = []
         #: The passes begun in this command buffer, for the quirk that a pass after a certain one is preceded by a reset pass.
