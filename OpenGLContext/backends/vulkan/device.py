@@ -1846,7 +1846,8 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         kept, planned = frame.kept, frame.planned
         numbers = []
         for plan in plans:
-            numbers.append(_registered_run(plan))
+            number = plan.registered
+            numbers.append(_registered_run(plan) if number is None else number)
             if plan not in planned:
                 planned.add(plan)
                 kept.update(_run_resources(plan))
