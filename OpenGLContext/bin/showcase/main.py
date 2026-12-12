@@ -14,11 +14,20 @@ from pathlib import Path
 from collections.abc import Callable
 from typing import Any, Optional
 
-__all__ = ['PATHS', 'arguments', 'main', 'path_file', 'play']
+__all__ = ['PATHS', 'arguments', 'car_models', 'main', 'path_file', 'play']
 
 #: The camera paths, by the key that plays each.
 PATHS: dict[str, str] = {'1': 'hero', '2': 'walk', '3': 'drive'}
 _DIRECTORY = Path(__file__).parent / 'paths'
+
+
+def car_models(directory: Optional[str]) -> Any:
+    """The :class:`~OpenGLContext.bin.showcase.assets.gltfcars.CarModels` of ``directory``, or None where no directory is named."""
+    if not directory:
+        return None
+    from OpenGLContext.bin.showcase.assets.gltfcars import CarModels  # noqa: PLC0415 only a run that names a directory reads the files
+
+    return CarModels(directory)
 
 
 def path_file(name: str) -> Path:
@@ -50,6 +59,7 @@ def build_parser() -> Any:
     parser.add_argument('--no-weather', action='store_true', help='start without the weather option')
     parser.add_argument('--omit', default='', metavar='PARTS', help="leave out parts of the scene, to measure them: a comma list of litter, midrise, people, planters, sway")
     parser.add_argument('--no-traffic', action='store_true', help='leave out the cars that drive the road')
+    parser.add_argument('--cars', metavar='DIR', help='draw the cars from the modelled .glb files in DIR (<model>/<model>.glb) where there is a model for them')
     parser.add_argument('--gi', action='store_true', help='start with traced global illumination, which costs about 27 ms a frame at 4K from 1080p')
     parser.add_argument('--no-fog', action='store_true', help='start with no volumetric fog')
     parser.add_argument('--fog-density', type=float, default=1.0, help='a scale on the haze\'s extinction')
@@ -205,7 +215,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             showcase.press('n', definition)
 
     return play(options, definition_fields(options),
-                lambda: Showcase(options.detail, traffic=not options.no_traffic, omit=[part for part in options.omit.split(',') if part]), PATHS,
+                lambda: Showcase(options.detail, traffic=not options.no_traffic, omit=[part for part in options.omit.split(',') if part], models=car_models(options.cars)), PATHS,
                 title='OpenGLContext showcase', setup=setup)
 
 

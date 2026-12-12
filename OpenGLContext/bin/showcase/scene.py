@@ -62,12 +62,15 @@ class Showcase:
         'p': 'change the prices on the totem',
     }
 
-    def __init__(self, detail: float = 1.0, seed: int = 1, *, towers: int = 14, traffic: bool = True, omit: Iterable[str] = ()) -> None:
+    def __init__(self, detail: float = 1.0, seed: int = 1, *, towers: int = 14, traffic: bool = True, omit: Iterable[str] = (), models: Any = None) -> None:
         from OpenGLContext.scenegraph.hdrbackground import HDRBackground
 
         self.detail = detail
         self.seed = seed
         self.traffic = traffic
+        #: The :class:`~OpenGLContext.bin.showcase.assets.gltfcars.CarModels` the cars are drawn from where they have a model, or None for the procedural cars.
+        self.models = models
+        self.models_made: list[Any] = models.made if models is not None else []
         #: Parts of the scene to leave out, for measuring what each costs: 'litter', 'midrise', 'people', 'planters', 'sway'.
         self.omit = frozenset(omit)
         self.m = Materials()
@@ -101,7 +104,7 @@ class Showcase:
         self.cast = Cast(routes_of(layout.WALKS),
                          ground=lambda x, z: np.array([layout.ground_height(float(a), float(b)) for a, b in zip(x, z, strict=True)]))
         self.cast.adopt(self.placed)
-        self.children += flatten.flatten([asset for asset in self.placed if asset not in self.cast.moving])
+        self.children += flatten.flatten([asset for asset in self.placed if asset not in self.cast.moving and asset not in self.models_made])
 
     @staticmethod
     def viewpoint(name: str, seconds: float = 0.0) -> Any:
@@ -146,7 +149,7 @@ class Showcase:
         return asset
 
     def _populate(self) -> None:
-        from OpenGLContext.bin.showcase.assets import cars, people, props, vegetation
+        from OpenGLContext.bin.showcase.assets import gltfcars, people, props, vegetation
 
         # pumps on the islands, one each side of each end, facing the cars
         for k, (x, z, _) in enumerate(self.station.pump_places):
@@ -164,15 +167,15 @@ class Showcase:
                 self.lamp_intensity += [float(light.intensity) for light in lamp.lights]
 
         # parked and standing cars
-        self._place(cars.car('lowrider', paint='#1d6b3c', seed=1, underglow='#20ff60'), -10.5, -1.4, math.pi / 2)
-        self._place(cars.car('suv', paint='#5a5d66', seed=2), 6.5, -7.0, -math.pi / 2)
-        self._place(cars.car('pickup', paint='#8a3b20', seed=3), 17.0, -8.6, 0.35)
-        self._place(cars.car('police', paint='#e8e8ec', seed=4), -32.0, layout.KERB_FAR - 0.9, -math.pi / 2, y=layout.ROAD_FLOOR)
-        self._place(cars.car('sedan', paint='#2a3f7a', seed=5), 24.0, layout.KERB_FAR - 0.9, math.pi / 2, y=layout.ROAD_FLOOR)
-        self._place(cars.car('suv', paint='#d8d8d0', seed=6, lights_on=False), -54.0, layout.KERB_FAR - 0.9, -math.pi / 2, y=layout.ROAD_FLOOR)
+        self._place(gltfcars.car_of(self.models, 'lowrider', paint='#1d6b3c', seed=1, underglow='#20ff60'), -10.5, -1.4, math.pi / 2)
+        self._place(gltfcars.car_of(self.models, 'suv', paint='#5a5d66', seed=2), 6.5, -7.0, -math.pi / 2)
+        self._place(gltfcars.car_of(self.models, 'pickup', paint='#8a3b20', seed=3), 17.0, -8.6, 0.35)
+        self._place(gltfcars.car_of(self.models, 'police', paint='#e8e8ec', seed=4), -32.0, layout.KERB_FAR - 0.9, -math.pi / 2, y=layout.ROAD_FLOOR)
+        self._place(gltfcars.car_of(self.models, 'sedan', paint='#2a3f7a', seed=5), 24.0, layout.KERB_FAR - 0.9, math.pi / 2, y=layout.ROAD_FLOOR)
+        self._place(gltfcars.car_of(self.models, 'suv', paint='#d8d8d0', seed=6, lights_on=False), -54.0, layout.KERB_FAR - 0.9, -math.pi / 2, y=layout.ROAD_FLOOR)
         if self.traffic:
-            self._drive(cars.car('suv', paint='#b81e2d', seed=7), 13.6, 90.0, -90.0, 46.0)
-            self._drive(cars.car('sedan', paint='#d9b020', seed=8), 18.3, -90.0, 90.0, 52.0)
+            self._drive(gltfcars.car_of(self.models, 'suv', paint='#b81e2d', seed=7), 13.6, 90.0, -90.0, 46.0)
+            self._drive(gltfcars.car_of(self.models, 'sedan', paint='#d9b020', seed=8), 18.3, -90.0, 90.0, 52.0)
 
         # people and a dog
         for seed, pose, x, z, yaw in ((1, 'stand', -5.6, -2.6, math.pi), (2, 'wait', -27.0, 3.6, 2.67), (3, 'sit', -25.0, layout.KERB_NEAR - 0.3, math.pi),

@@ -88,12 +88,15 @@ class Bridge:
         'e': 'exposure down and up',
     }
 
-    def __init__(self, detail: float = 1.0, seed: int = 1, *, traffic: bool = True, omit: Iterable[str] = (), time: int = 0, towers: int = 16) -> None:
+    def __init__(self, detail: float = 1.0, seed: int = 1, *, traffic: bool = True, omit: Iterable[str] = (), time: int = 0, towers: int = 16, models: Any = None) -> None:
         from OpenGLContext.scenegraph.hdrbackground import HDRBackground
 
         self.detail = detail
         self.seed = seed
         self.traffic = traffic
+        #: The :class:`~OpenGLContext.bin.showcase.assets.gltfcars.CarModels` the cars are drawn from where they have a model, or None for the procedural cars.
+        self.models = models
+        self.models_made: list[Any] = models.made if models is not None else []
         self.omit = frozenset(omit)
         self.rng = np.random.default_rng(seed)
         self.m = Materials()
@@ -133,7 +136,7 @@ class Bridge:
         self.cast = Cast(routes_of(bridgewalks.WALKS),
                          ground=lambda x, z: np.array([bridgeplan.ground_height(float(v)) for v in z]))
         self.cast.adopt(self.placed + self.moving)
-        self.children += flatten.flatten([asset for asset in self.placed if asset not in self.cast.moving])
+        self.children += flatten.flatten([asset for asset in self.placed if asset not in self.cast.moving and asset not in self.models_made])
 
     def start(self, context: Any) -> None:
         """Step the people each frame on ``context``, posed on its device and by what its camera sees."""
@@ -483,7 +486,7 @@ class Bridge:
         return asset
 
     def _populate(self) -> None:
-        from OpenGLContext.bin.showcase.assets import cars, lamps, people, props, vegetation
+        from OpenGLContext.bin.showcase.assets import gltfcars, lamps, people, props, vegetation
 
         plan = bridgeplan
         rng = self.rng
@@ -495,15 +498,15 @@ class Bridge:
         for x, kind, colour, seed in ((-96.0, 'sedan', '#2a3f7a', 1), (-82.0, 'suv', '#d8d8d0', 2), (-61.0, 'pickup', '#8a3b20', 3), (-50.0, 'sedan', '#a8a8ac', 4),
                                        (-19.0, 'suv', '#1d6b3c', 5), (-5.0, 'sedan', '#c8c0a0', 6), (21.0, 'police', '#e8e8ec', 7), (40.0, 'suv', '#5a5d66', 8),
                                        (64.0, 'sedan', '#9c1c26', 9), (88.0, 'pickup', '#d9b020', 10)):
-            self._place(cars.car(kind, paint=colour, seed=seed, lights_on=False), x, plan.STREET[0] + 1.35, -math.pi / 2)
+            self._place(gltfcars.car_of(self.models, kind, paint=colour, seed=seed, lights_on=False), x, plan.STREET[0] + 1.35, -math.pi / 2)
         # cars on the highway deck, stopped in a queue on one carriageway
         if 'highway' not in self.omit:
             for k, (kind, colour) in enumerate((('sedan', '#d9d9d9'), ('suv', '#303338'), ('sedan', '#7a1a1a'), ('pickup', '#ececec'), ('suv', '#2b4a6a'))):
                 x = self.plan.carriageways[1][0] + 2.0 + 4.0 * (k % 3)
-                self._place(cars.car(kind, paint=colour, seed=20 + k, lights_on=False), x, 8.0 + 9.0 * k, math.pi, y=self.plan.top + 0.03)
+                self._place(gltfcars.car_of(self.models, kind, paint=colour, seed=20 + k, lights_on=False), x, 8.0 + 9.0 * k, math.pi, y=self.plan.top + 0.03)
         if self.traffic:
-            self._drive(cars.car('sedan', paint='#e0e0e0', seed=31, lights_on=False), -EXTENT, EXTENT, 34.0, plan.STREET[0] + 4.7)
-            self._drive(cars.car('suv', paint='#b81e2d', seed=32, lights_on=False), EXTENT, -EXTENT, 38.0, plan.STREET[1] - 4.7)
+            self._drive(gltfcars.car_of(self.models, 'sedan', paint='#e0e0e0', seed=31, lights_on=False), -EXTENT, EXTENT, 34.0, plan.STREET[0] + 4.7)
+            self._drive(gltfcars.car_of(self.models, 'suv', paint='#b81e2d', seed=32, lights_on=False), EXTENT, -EXTENT, 38.0, plan.STREET[1] - 4.7)
         # people: on the promenade and the quay, under the highway, with umbrellas of shade nowhere
         if 'people' not in self.omit:
             spots = ((1, 'stand', -33.0, -8.0, 0.5), (2, 'wait', -27.0, -8.7, 2.5), (3, 'phone', -12.0, -8.0, 1.2), (4, 'walk', -1.5, -8.7, -1.6), (5, 'walk', 2.5, -8.0, 1.6),

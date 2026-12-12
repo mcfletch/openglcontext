@@ -36,6 +36,7 @@ def build_parser() -> Any:
     parser.add_argument('--time', type=int, choices=range(len(TIMES)), default=0, help='the time of day to start at: ' + ', '.join('%d %s' % (k, n) for k, (n, _) in enumerate(TIMES)))
     parser.add_argument('--omit', default='', metavar='PARTS', help='leave out parts of the scene, to measure them: a comma list of people, skyline, palms, highway, flora, dress, facades, films')
     parser.add_argument('--no-traffic', action='store_true', help='leave out the cars and bicycles that move')
+    parser.add_argument('--cars', metavar='DIR', help='draw the cars from the modelled .glb files in DIR (<model>/<model>.glb) where there is a model for them')
     apioption.add_api_argument(parser)
     return parser
 
@@ -69,8 +70,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     """Open the bridge scene in a window; ``--help`` prints the keys and exits."""
     options = arguments(argv)
     from OpenGLContext.bin.showcase.bridge import Bridge  # noqa: PLC0415 only the window needs the scene
-    from OpenGLContext.bin.showcase.main import play  # noqa: PLC0415 only the window needs it
+    from OpenGLContext.bin.showcase.main import car_models, play  # noqa: PLC0415 only the window needs it
 
     return play(options, definition_fields(options),
-                lambda: Bridge(options.detail, traffic=not options.no_traffic, omit=[part for part in options.omit.split(',') if part], time=options.time), PATHS,
+                lambda: Bridge(options.detail, traffic=not options.no_traffic, omit=[part for part in options.omit.split(',') if part], time=options.time,
+                              models=car_models(options.cars)), PATHS,
                 title='OpenGLContext bridge')
