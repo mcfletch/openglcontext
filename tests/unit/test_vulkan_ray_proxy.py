@@ -6,11 +6,13 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.scenegraph import basenodes, surfaces  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import Appearance, Box, Shape, Transform  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.rayproxy import RayProxy  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
-from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image  # noqa: E402 after the skip
+from tests.helpers.pooled_shapes import static_shape  # noqa: E402 after the skip
 from tests.unit.test_vulkan_ray_shadows import SHADED, SIZE, scene, sun  # noqa: E402 after the skip
 
 
@@ -77,10 +79,7 @@ def test_a_proxy_stands_in_for_a_drawn_shape_that_is_not_visible_to_rays():
 
 
 def stored_occluder(**fields):
-    from OpenGLContext.bin.showcase import build  # noqa: PLC0415 only this test builds a pooled shape
-    from OpenGLContext.scenegraph import surfaces  # noqa: PLC0415 as above
-
-    shape = build.static_shape(surfaces.moved(surfaces.block((2.0, 0.2, 2.0)), (0.0, 2.0, 0.0)), PhysicalMaterial(baseColor=(0.8, 0.1, 0.1), roughness=0.9))
+    shape = static_shape(surfaces.moved(surfaces.block((2.0, 0.2, 2.0)), (0.0, 2.0, 0.0)), PhysicalMaterial(baseColor=(0.8, 0.1, 0.1), roughness=0.9))
     for name, value in fields.items():
         setattr(shape, name, value)
     return shape
@@ -96,21 +95,17 @@ def test_a_pooled_shape_that_is_not_visible_to_rays_is_shadowed_by_the_maps_inst
 
 
 def test_the_ray_scene_does_not_change_when_a_level_of_detail_does():
-    from OpenGLContext.bin.showcase import build  # noqa: PLC0415 only this test builds pooled shapes
-    from OpenGLContext.scenegraph import basenodes, surfaces  # noqa: PLC0415 as above
-    from OpenGLContext.testing.scenes import settled_image  # noqa: PLC0415 as above
-
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
 
     def level(size):
-        shape = build.static_shape(surfaces.moved(surfaces.block((size, 0.2, size)), (0.0, 2.0, 0.0)), PhysicalMaterial(baseColor=(0.8, 0.1, 0.1), roughness=0.9))
+        shape = static_shape(surfaces.moved(surfaces.block((size, 0.2, size)), (0.0, 2.0, 0.0)), PhysicalMaterial(baseColor=(0.8, 0.1, 0.1), roughness=0.9))
         shape.visibleToRays = False
         return shape
 
     chain = basenodes.LOD(level=[level(2.0), level(1.0)], range=[30.0])
-    stand_in = RayProxy(children=[build.static_shape(surfaces.moved(surfaces.block((2.0, 0.2, 2.0)), (0.0, 2.0, 0.0)), PhysicalMaterial(baseColor=(0.8, 0.8, 0.8)))])
+    stand_in = RayProxy(children=[static_shape(surfaces.moved(surfaces.block((2.0, 0.2, 2.0)), (0.0, 2.0, 0.0)), PhysicalMaterial(baseColor=(0.8, 0.8, 0.8)))])
     with scene_context(floor_scene(chain, stand_in), size=SIZE, api='vulkan', software=True, ibl='off', rayTracedShadows=True) as context:
         settled_image(context)
         rays = context._webgpuPass._scene_rays
