@@ -1,23 +1,17 @@
-"""A population of the roster's figures drawn: two frames of an animated figure differ, a frozen one does not, and a still scene's frames make nothing.
+"""A population of skinned figures drawn: two frames of an animated figure differ, a frozen one does not, and a still scene's frames make nothing.
 
 The Vulkan tests draw on whichever device the machine has (a software one is enough); the still-frame test counts GL calls.
 """
-import math
-
 import numpy as np
 import pytest
 
-from OpenGLContext.bin.showcase.assets import figures
-from OpenGLContext.character import CharacterModel
 from OpenGLContext.character.animationlod import AnimationLOD, PoseSchedule, ViewCone
 from OpenGLContext.character.population import Population
-from OpenGLContext.loaders.gltf import load_gltf, parse_gltf
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import vulkan_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.testing.stillframe import check_still_frame
-
-pytestmark = pytest.mark.skipif(not figures.present(), reason='the roster of figures is not generated')
+from tests.helpers.rigged_figure import IDLE, figure_document, figure_model, placed_figure
 
 EYE = (0.0, 1.5, 3.0)
 SIZE = (160, 120)
@@ -25,13 +19,11 @@ SIZE = (160, 120)
 
 def _two_figures(near_x=-1.0, far_x=1.0):
     """A figure 4 m from the eye and another 14 m from it, each in its own transform, under a sun."""
-    name = figures.present()[0].name
-    document = parse_gltf(figures.figure_path(name))
+    document = figure_document()
     nodes, models = [], []
     for x, z in ((near_x, -1.0), (far_x, -11.0)):
-        model = CharacterModel(load_gltf(document=document))
-        node = basenodes.Transform(translation=(x, 0.0, z), rotation=(0.0, 1.0, 0.0, math.pi), children=[model.group])
-        nodes.append(node)
+        model = figure_model(document)
+        nodes.append(placed_figure(model, x, z))
         models.append(model)
     floor = basenodes.Shape(geometry=basenodes.Box(size=(40.0, 0.1, 40.0)), appearance=basenodes.Appearance(material=basenodes.Material(diffuseColor=(0.6, 0.6, 0.6))))
     children = [basenodes.DirectionalLight(direction=(-0.3, -1.0, -0.4), intensity=3.0), floor, basenodes.Viewpoint(position=EYE, orientation=(0.0, 1.0, 0.0, 0.0), fieldOfView=0.9), *nodes]
@@ -41,7 +33,7 @@ def _two_figures(near_x=-1.0, far_x=1.0):
 def _population(nodes, models, bands):
     population = Population(lod=AnimationLOD(bands=bands, margin=0.0), schedule=PoseSchedule(seed=1))
     for model, node in zip(models, nodes, strict=True):
-        population.add_idle(model, node, 'Idle_Loop')
+        population.add_idle(model, node, IDLE)
     return population
 
 
@@ -121,5 +113,6 @@ def test_an_animated_population_makes_no_object_and_compiles_nothing_in_a_frame_
         def frame():
             population.update(1 / 60.0, EYE, view, mode=context)
             context.OnDraw(force=1)
-        work = check_still_frame(frame, warmup=4, uploads=meshes * 2)
+        # A frame that poses figures writes six shared buffers (palettes and slots) whatever the meshes; each mesh adds two.
+        work = check_still_frame(frame, warmup=4, uploads=max(6, meshes * 2))
     assert work.allocations == 0 and work.compiles == 0
