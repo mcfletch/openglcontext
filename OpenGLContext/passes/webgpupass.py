@@ -2033,7 +2033,7 @@ class WebGPUPass:
             self._depth_lights = min(max(int(renderoptions.number(self.context, 'rayTracedMaskLights', renderoptions.env_number_once(
                 'OPENGLCONTEXT_RAY_MASK_LIGHTS', webgpurayshadows.MASK_LIGHTS))), 0), webgpurayshadows.MASKED_LIGHTS)
             self._select_share = self._quality.number(self.context, 'sampleLightsShare', 1)
-            self._select_nearest = renderoptions.flag(self.context, 'sampleLightsNearest', renderoptions.env_flag_once('OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST', False))
+            self._select_nearest = self._quality.flag(self.context, 'sampleLightsNearest', False)
             self._rays.update(self._ray_mask, self._frames, self._translucent(main), renderoptions.ray_alpha_mode() == 'coarse', self._depth_lights,
                               shared=self._select_share > 1)
 

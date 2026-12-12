@@ -86,6 +86,10 @@ class _UnstoredInt32( _UnstoredDefault, fieldtypes.SFInt32 ):
     fieldType = 'SFInt32'
 
 
+class _UnstoredBool( _UnstoredDefault, fieldtypes.SFBool ):
+    fieldType = 'SFBool'
+
+
 class _UnstoredString( _UnstoredDefault, fieldtypes.SFString ):
     fieldType = 'SFString'
 
@@ -361,7 +365,7 @@ class ContextDefinition( node.Node ):
     #: of every light of its tile, which costs the pixel a full evaluation of the material for each light, so a scene with thin structure in front of
     #: lights is drawn faster; the pixel is then lit by lights chosen for another surface. See docs/vulkan.rst#vulkan-light-selection
     #: env: OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST
-    sampleLightsNearest = field.newField( "sampleLightsNearest", "SFBool", 1,
+    sampleLightsNearest = field.newField( "sampleLightsNearest", _UnstoredBool, 1,
                                           lambda: renderoptions.env_flag('OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST', False))
     #: Volumetric fog and light shafts, on a device with compute (api='vulkan'): the scene's bound Fog is a medium
     #: in a camera-aligned grid that the sun and the local lights are scattered in, with the visibility the shadow
@@ -657,7 +661,7 @@ class ContextDefinition( node.Node ):
     dynamicResolution = field.newField( "dynamicResolution", "SFBool", 1,
                                         lambda: renderoptions.option_default('dynamicResolution'))
     #: Draw at full quality while the GPU holds the frame time, and give way a step at a time while it does not: first
-    #: sampleLightsShare 2, rayTracedReflectionShare 2 and volumetricFogHaloLights 4, then litShadingRate 2x1 as well, on
+    #: sampleLightsShare 2, sampleLightsNearest, rayTracedReflectionShare 2 and volumetricFogHaloLights 4, then litShadingRate 2x1 as well, on
     #: api='vulkan' (env: OPENGLCONTEXT_QUALITY_LADDER). A setting the application assigns or the shell names is left as
     #: it is, and a run whose frames are read back is drawn at full quality. See docs/vulkan.rst#vulkan-quality-ladder.
     qualityLadder = field.newField( "qualityLadder", "SFBool", 1,

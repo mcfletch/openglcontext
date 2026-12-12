@@ -194,8 +194,8 @@ class TestWhatARungChanges:
 
     def test_with_every_setting_named_there_is_nothing_below_full(self, readings):
         readings(100.0)
-        with lit(qualityLadder=True, sampleLightsShare=1, rayTracedReflectionShare=1, volumetricFogHaloLights=8,
-                 litShadingRate='1x1') as context:
+        with lit(qualityLadder=True, sampleLightsShare=1, sampleLightsNearest=False, rayTracedReflectionShare=1,
+                 volumetricFogHaloLights=8, litShadingRate='1x1') as context:
             draw(context, ENOUGH)
             assert context.renderStats.qualityRung == 'full'
 

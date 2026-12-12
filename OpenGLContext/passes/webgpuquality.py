@@ -32,6 +32,7 @@ __all__ = ['VARIABLES', 'QualityPacer', 'Reading', 'fragment_size']
 #: The environment variable of each setting the ladder may change.
 VARIABLES: Mapping[str, str] = MappingProxyType({
     'sampleLightsShare': 'OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE',
+    'sampleLightsNearest': 'OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST',
     'rayTracedReflectionShare': 'OPENGLCONTEXT_RAY_REFLECTION_SHARE',
     'volumetricFogHaloLights': 'OPENGLCONTEXT_FOG_HALO_LIGHTS',
     'litShadingRate': 'OPENGLCONTEXT_LIT_SHADING_RATE',
@@ -96,6 +97,13 @@ class QualityPacer:
         if found is not None:
             return int(found)
         return int(renderoptions.number(context, name, renderoptions.env_number_once(VARIABLES[name], default)))
+
+    def flag(self, context: Any, name: str, default: bool) -> bool:
+        """The switch ``name`` of the frame: the ladder's where it changes it, else the definition's, else the shell's."""
+        found = self.settings.get(name)
+        if found is not None:
+            return bool(found)
+        return renderoptions.flag(context, name, renderoptions.env_flag_once(VARIABLES[name], default))
 
     def shading_rate(self, context: Any) -> tuple[int, int]:
         """The ``litShadingRate`` of the frame, as :func:`fragment_size` has it."""

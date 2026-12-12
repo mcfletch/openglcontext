@@ -328,7 +328,7 @@ each frame (:ref:`vulkan-light-selection`).
 
 A pixel reads its own block's record and those of the three blocks beside it, weighed by distance and by how near their surface is to its own. A pixel on a line one or two
 pixels wide has no block that shows its surface, and shades every light of its tile as an unselected view does, the dearest case in a view of many lights.
-``sampleLightsNearest=True`` (``OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST``) gives such a pixel the nearest block's record.
+``sampleLightsNearest=True`` (``OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST``) gives such a pixel the nearest block's record; the quality ladder sets it on its ``shared`` rung.
 
 The estimator and why the weights are 1/p
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
