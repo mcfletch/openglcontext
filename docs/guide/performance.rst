@@ -106,7 +106,7 @@ The GL passes have a timer of their own with the same name, ``passes/gputimer.Gp
 The pass profile
 ~~~~~~~~~~~~~~~~
 
-``scripts/gpu_pass_profile.py`` runs ``oglc-showcase`` (or ``garden_main`` or ``bridge_main`` of ``OpenGLContext.bin.showcase``, chosen by ``GPU_PROFILE_MAIN``) with
+``scripts/gpu_pass_profile.py`` of openglcontext-raytrace-demo runs ``oglc-showcase`` (or ``garden_main`` or ``bridge_main`` of ``openglcontext_raytrace_demo``, chosen by ``GPU_PROFILE_MAIN``) with
 timestamps written around every pass of the frame. It patches the device and does not change what the engine draws. Its parts:
 
 * Each frame is given a query pool of 4096 timestamps, from a ring of four (``STAMPS``, ``RING``). The pool of a frame is read when the ring comes round to it.
@@ -116,12 +116,6 @@ timestamps written around every pass of the frame. It patches the device and doe
   A pass that sets no pipeline through the encoder is named ``(none)``.
 * The passes named by ``GPU_PROFILE_DETAIL`` (by default ``encode_lit_gbuffer,encode_prepass``) get a stamp after every draw call and a pipeline statistics query.
   The query counts the assembled vertices, the vertex shader invocations, the clipped primitives and the fragment shader invocations of the pass.
-
-.. literalinclude:: ../../scripts/gpu_pass_profile.py
-   :language: python
-   :pyobject: install_pass
-   :lineno-match:
-   :caption: scripts/gpu_pass_profile.py, install_pass
 
 After ``GPU_PROFILE_SETTLE`` seconds of frames (20) it measures ``GPU_PROFILE_SECONDS`` of them (20), prints the table, and writes the JSON. The report holds:
 
@@ -728,7 +722,7 @@ name is absent with the option off.
 How the figures were made
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-``scripts/frame_figures.py`` makes the pictures of this guide. Each job opens one context on a showcase scene and draws frames until the context needs no more (a settled still, :ref:`below <guide-performance-settled>`). It writes
+``scripts/frame_figures.py`` of openglcontext-raytrace-demo makes the pictures of this guide. Each job opens one context on a showcase scene and draws frames until the context needs no more (a settled still, :ref:`below <guide-performance-settled>`). It writes
 JPEGs of four kinds:
 
 * a picture of every target ``webgpudebug`` names, ``<target>.jpg``, with its legend in ``legends.json``;

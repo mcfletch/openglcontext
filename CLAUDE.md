@@ -145,14 +145,6 @@ OpenGLContext/
 │   ├── harbour.py    # The canal oglc-water-demo is set in: quays, houses,
 │   │                 # a bridge, lamps and a boat with a lofted hull; scenery,
 │   │                 # not a command -- docs/water.rst#water-demo-traced
-│   ├── showcase/     # oglc-showcase: the Vulkan renderer's showcase, a petrol station at dusk
-│   │                 # (scene, ground, station, signs, skyline, mast, textures, camera paths);
-│   │                 # oglc-bridge: a street and canal in full sun under a highway on piers
-│   │                 # (bridge, bridge_main, bridgeplan, viaduct, bridgemap, daytown, bridgefacade,
-│   │                 # bridgeflora, bridgeplanting, bridgedress, bridgedecals);
-│   │                 # oglc-garden: a park in the afternoon with a swaying canopy
-│   │                 # (garden, garden_main, gardenmap, camera paths garden_*.json);
-│   │                 # assets/ is the content library all three are dressed from -- docs/showcase.rst
 │   ├── gi_demo.py    # oglc-gi-demo: a neon-lit alley at night and keys for traced
 │   │                 # global illumination, reflections and bloom -- docs/vulkan.rst#gi-demo
 │   ├── gi_alley.py   # The alley oglc-gi-demo lights with its glowing surfaces; scenery,
