@@ -3,6 +3,10 @@
 Decision: the petrol-station, bridge, garden and day-town scenes leave the
 engine package and become the project `openglcontext-raytrace-demo`.
 
+The new project is not part of OpenGLContext and is licensed CC0 (decided
+2026-12-12), unlike the BSD engine packages. Nothing the scenes need stays
+behind in the engine except through public API.
+
 ## What moves
 
 `OpenGLContext/bin/showcase/` is 12.8k lines in 28 modules and an `assets/`
@@ -13,9 +17,9 @@ plus `paths/*.json` camera paths.
 | Moves | Stays in OpenGLContext |
 |---|---|
 | scenes: station, layout, bridge*, garden*, daytown, skyline, cast, mast, viaduct, ground, signs, flatten | every engine capability the scenes call: scenegraph facade, interiors, vegetation wind, character routes, animation LOD, population, WaterStyle, Weather, device pass, Rust core |
-| `assets/` and `paths/` | |
+| `assets/` and `paths/`, `assets/gltfcars.py` (the modelled cars read from `.glb` files, `--cars DIR`) | |
 | commands `oglc-showcase`, `oglc-bridge`, `oglc-garden` | |
-| the 14 `tests/unit/test_showcase*.py` files | |
+| the 15 `tests/unit/test_showcase*.py` files, `test_showcase_gltfcars.py` among them | |
 | `docs/showcase.rst`, `plans/RT-SHOWCASE-SCENE.md` | |
 
 ## What the engine tests use from it
@@ -51,3 +55,13 @@ pooled shapes from engine API, so the engine suite no longer imports a demo.
 5. Replace the engine test imports with helper fixtures.
 6. Re-point the docs and the three commands; run the engine unit suite and the
    new project's suite.
+
+## Cars
+
+The modelled cars are the `.glb` files `blender-vehicles` writes (a separate
+repository, a submodule of the workspace). Its scripts are GPL-3.0-or-later
+because they drive Blender's API; the models are not bound by that. The
+project reads the files from a directory (`--cars DIR`) and holds none of them
+in git. Open: the licence of the `.glb` files, which the project would
+distribute under CC0 if their author licenses them so, and how they reach a
+user (a content pack from `release-assets.py`, `docs/contentpacks.rst`).
