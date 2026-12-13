@@ -459,6 +459,66 @@ class TestRefusals:
             choose_adapter([(object(), Properties())], 'nonesuch')
 
 
+class TestWhichAdapterIsTaken:
+    """With nothing asked, a discrete GPU is taken before an integrated one, and either before a CPU rasteriser."""
+
+    @staticmethod
+    def adapter(kind, name):
+        class Properties:
+            deviceType, deviceName = kind, name
+
+        return (name, Properties())
+
+    def test_a_discrete_gpu_before_an_integrated_one_whatever_the_enumeration_order(self, monkeypatch):
+        monkeypatch.delenv(vulkan_device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv('LIBGL_ALWAYS_SOFTWARE', raising=False)
+        integrated = self.adapter(1, b'Intel(R) UHD Graphics 630')
+        discrete = self.adapter(2, b'NVIDIA GeForce GTX 1650')
+        assert choose_adapter([integrated, discrete])[0] == discrete[0]
+        assert choose_adapter([discrete, integrated])[0] == discrete[0]
+
+    def test_an_integrated_gpu_before_a_cpu_rasteriser(self, monkeypatch):
+        monkeypatch.delenv(vulkan_device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv('LIBGL_ALWAYS_SOFTWARE', raising=False)
+        cpu = self.adapter(4, b'llvmpipe')
+        integrated = self.adapter(1, b'AMD Radeon Graphics')
+        assert choose_adapter([cpu, integrated])[0] == integrated[0]
+
+    def test_devices_of_one_kind_keep_the_order_the_driver_listed_them_in(self, monkeypatch):
+        monkeypatch.delenv(vulkan_device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv('LIBGL_ALWAYS_SOFTWARE', raising=False)
+        first = self.adapter(2, b'GPU one')
+        second = self.adapter(2, b'GPU two')
+        assert choose_adapter([first, second])[0] == first[0]
+
+    def test_a_name_still_takes_the_integrated_gpu(self, monkeypatch):
+        monkeypatch.delenv(vulkan_device.ADAPTER_VARIABLE, raising=False)
+        integrated = self.adapter(1, b'Intel(R) UHD Graphics 630')
+        discrete = self.adapter(2, b'NVIDIA GeForce GTX 1650')
+        assert choose_adapter([discrete, integrated], 'intel')[0] == integrated[0]
+
+
+class TestAFenceThatNeverSignals:
+    def test_the_device_is_lost_and_the_wait_raises(self, monkeypatch):
+        required()
+        made = VulkanDevice.create(ray_tracing=False)
+        try:
+            color = made.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
+            frame = made.begin_frame()
+            with frame.render_pass(color):
+                pass
+            made.submit(frame)
+            monkeypatch.setattr(vulkan_device.vk, 'vkWaitForFences', lambda *args: vulkan_device.vk.VK_TIMEOUT)
+            with pytest.raises(vulkan_device.vk.VkError):
+                made.timeline.wait_for(made.timeline.submitted)
+            assert made.lost is not None and 'did not finish' in made.lost
+            with pytest.raises(DeviceClosed):
+                made.alive()
+        finally:
+            monkeypatch.undo()
+            made.close()
+
+
 WGSL = """
 override LEVEL: u32 = 1u;
 struct Frame { tint: vec4<f32> }

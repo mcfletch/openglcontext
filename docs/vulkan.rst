@@ -1798,9 +1798,12 @@ Choosing the device
 
 ``OPENGLCONTEXT_VULKAN_ADAPTER`` names it: ``software`` (lavapipe),
 ``hardware``, or text found in the device name, joined by ``:``.
-``LIBGL_ALWAYS_SOFTWARE=1`` asks for software. With nothing asked, a GPU is
-taken before a CPU rasteriser. ``OPENGLCONTEXT_VULKAN_VALIDATION=1`` enables
-the Khronos validation layer; its errors are logged and collect in
+``LIBGL_ALWAYS_SOFTWARE=1`` asks for software. With nothing asked, a discrete
+GPU is taken before an integrated one and either before a CPU rasteriser;
+devices of one kind keep the order the driver lists them in. A submission that
+has not finished after 30 seconds counts as a lost device: the window system
+makes a new one, as it does for ``VK_ERROR_DEVICE_LOST``.
+``OPENGLCONTEXT_VULKAN_VALIDATION=1`` enables the Khronos validation layer; its errors are logged and collect in
 ``context.windowsystem.device.messages``.
 
 .. _vulkan-audit:
