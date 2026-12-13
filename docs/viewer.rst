@@ -644,6 +644,8 @@ that is not the viewer makes its world in a ``with pacing.loading():`` block of 
 collector off and freezes what it holds as it ends, and calls ``pacing.frame(ready)`` once a frame, which freezes the objects the
 first frames make (the device pass's statics and textures) on the 120th frame in a row that was ``ready`` (``not context.wantsMoreFrames()``)
 and does the pacing and the thread switch interval again. ``oglc-showcase`` does both.
+The device pass frees the plan of a frame by reference counting when the frame is done, with rain and other layer nodes in the
+scene too, so the collector has no draws of past frames to find (0.01 ms of collection a frame in the showcase's hero walk).
 ``gcpacing.Pacing(between_frames=True)``, or ``OPENGLCONTEXT_GC_BETWEEN_FRAMES=1``, makes the collections of a paced program at the frame boundary: the device
 pass calls ``gcpacing.collect_between_frames()`` once a frame as the frame is submitted, while the GPU works, and the collector's own threshold is set
 to fifty thousand (``gcpacing.BETWEEN_FRAMES``) so that no collection starts inside the stages that plan and record a frame.  The young generation is

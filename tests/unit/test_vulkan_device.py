@@ -299,17 +299,16 @@ class TestComputeAndCopies:
         device.submit(frame)
         assert list(np.frombuffer(copied.read(16), np.uint32)) == [0, 2, 4, 6]
 
-    def test_what_a_frame_names_many_times_is_held_once(self, device, monkeypatch):
+    def test_what_a_frame_names_many_times_is_held_once(self, device):
         values = device.create_buffer(BufferUsage.STORAGE, data=np.arange(4, dtype=np.uint32))
         copied = device.create_buffer(BufferUsage.COPY_DST, 16)
-        marked = []
-        mark = vulkan_device._mark_used
-        monkeypatch.setattr(vulkan_device, '_mark_used', lambda each, number: marked.append(each) or mark(each, number))
         frame = device.begin_frame()
         for _ in range(20):
             frame.copy_buffer(values, copied, 16)
+        assert sorted(map(id, frame.kept)) == sorted(map(id, (values, copied)))
+        number = device.timeline.next_number
         device.submit(frame)
-        assert sorted(map(id, marked)) == sorted(map(id, (values, copied)))
+        assert values.used == copied.used == number
         assert list(np.frombuffer(copied.read(16), np.uint32)) == [0, 1, 2, 3]
 
     def test_texels_are_read_back_with_a_frame(self, device):
@@ -1135,3 +1134,75 @@ def test_a_render_pass_makes_its_barriers_in_one_call_at_each_end(device, monkey
     before, after = made
     assert before[4] == 1 and before[8] >= 2 and after[4] == 0 and after[8] == before[8]
     assert device.read_texture(color).shape == (8, 8, 4)
+
+
+#: Writes the column and row of the point the fragment stage ran at, which is the middle of what one run covers.
+POSITION = """#version 450
+layout(location = 0) out vec4 result;
+void main() { result = vec4(floor(gl_FragCoord.xy) / 255.0, 0.0, 1.0); }
+"""
+
+
+class TestShadingRate:
+    def passes(self, device, *rates):
+        """The picture of a quad drawn in each of a frame's passes, one for each of ``rates``; None sets no rate."""
+        pipeline = pipeline_of(device, POSITION, groups=())
+        verts = device.create_buffer(BufferUsage.VERTEX, data=quad(0.5, (1, 1, 1, 1)))
+        indices = device.create_buffer(BufferUsage.INDEX, data=INDICES)
+        frame = device.begin_frame()
+        drawn = []
+        for rate in rates:
+            color = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+            depth = device.create_texture(8, 8, TextureFormat.DEPTH24, TextureUsage.RENDER)
+            with frame.render_pass(color, depth, clear=(0.0, 0.0, 0.0, 1.0)) as pass_:
+                if rate is not None:
+                    pass_.set_shading_rate(*rate)
+                pass_.set_pipeline(pipeline)
+                pass_.set_vertex_buffer(0, verts)
+                pass_.set_index_buffer(indices)
+                pass_.draw_indexed(len(INDICES))
+            drawn.append(color)
+        device.submit(frame)
+        return [device.read_texture(each).astype(int) for each in drawn]
+
+    @staticmethod
+    def pairs_alike(line):
+        return all(line[at] == line[at + 1] for at in range(0, len(line), 2))
+
+    def test_every_pixel_is_shaded_unless_a_pass_says_otherwise(self, device):
+        picture, = self.passes(device, None)
+        assert list(picture[0, :, 0]) == list(range(8))
+        assert list(picture[:, 0, 1]) == list(range(8))
+
+    def test_two_by_one_shades_once_for_each_pair_across(self, device):
+        if not device.coarse_shading:
+            pytest.skip('the device has no fragment shading rate')
+        picture, = self.passes(device, (2, 1))
+        across, down = picture[0, :, 0], picture[:, 0, 1]
+        assert self.pairs_alike(across) and len(set(across)) == 4, across
+        assert len(set(down)) == 8, down
+
+    def test_two_by_two_shades_once_for_each_block_of_four(self, device):
+        if not device.coarse_shading:
+            pytest.skip('the device has no fragment shading rate')
+        picture, = self.passes(device, (2, 2))
+        across, down = picture[0, :, 0], picture[:, 0, 1]
+        assert self.pairs_alike(across) and self.pairs_alike(down)
+        assert len(set(across)) == len(set(down)) == 4
+
+    def test_a_pass_starts_at_every_pixel_whatever_the_one_before_it_set(self, device):
+        if not device.coarse_shading:
+            pytest.skip('the device has no fragment shading rate')
+        coarse, after = self.passes(device, (2, 1), None)
+        assert len(set(coarse[0, :, 0])) == 4
+        assert list(after[0, :, 0]) == list(range(8))
+
+    def test_one_by_one_is_accepted_by_every_device(self, device, monkeypatch):
+        monkeypatch.setattr(device, 'coarse_shading', False)
+        picture, = self.passes(device, (1, 1))
+        assert list(picture[0, :, 0]) == list(range(8))
+
+    def test_a_device_without_a_fragment_shading_rate_refuses_another(self, device, monkeypatch):
+        monkeypatch.setattr(device, 'coarse_shading', False)
+        with pytest.raises(DeviceUnavailable):
+            self.passes(device, (2, 1))

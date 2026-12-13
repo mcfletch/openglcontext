@@ -46,6 +46,8 @@ class TemporalDriver:
         self.target_milliseconds = TARGET_MILLISECONDS
         #: The render scale's controller while ``dynamicResolution`` is on and the frame is ``taau``, else None.
         self.dynamic: Optional[DynamicResolution] = None
+        #: Whether the quality ladder gives :attr:`dynamic` its readings, in place of the pass's own measurement.
+        self.governed = False
         #: Makes the object that blends a frame into the history; the GL one unless a test gives another.
         self._make_resolve = make_resolve
         self._resolver: Any = None
@@ -127,7 +129,7 @@ class TemporalDriver:
         fov = float(frustum[0]) if frustum else 0.0
         current = np.asarray(view.modelproj, dtype='d')
         previous = self._view_projection
-        moved = previous is None or previous.shape != current.shape or not np.allclose(previous, current, rtol=0, atol=1e-9)
+        moved = previous is None or previous.shape != current.shape or not bool((np.abs(previous - current) <= 1e-9).all())
         cuts = int(getattr(view.camera, 'cuts', 0))
         cut, self._cuts = cuts != self._cuts, cuts
         planned = self.plan.begin_frame(size, fov, 'one', self._scene_number(scene), cut=cut, moved=moved)

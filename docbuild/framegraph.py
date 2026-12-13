@@ -110,7 +110,7 @@ CATALOGUE: tuple[Entry, ...] = (
     _e('fog-grid', 'Fog grid', 'media', 'guide/media', ['webgpufog.apply'], ['depth', 'lights', 'ray scene', 'environment'], ['fog cells'], 'two compute dispatches'),
     _e('fog-apply', 'Fog apply', 'media', 'guide/media', ['fog_apply:apply_fragment'], ['lit colour', 'depth', 'fog cells'], ['lit colour']),
     _e('motion', 'Motion', 'present', 'guide/geometry', ['webgpupass.encode_motion'], ['depth'], ['motion'], 'drawn only where a shape moved on its own'),
-    _e('temporal-resolve', 'Temporal resolve', 'present', 'guide/temporal', ['taa_resolve:resolve_fragment'], ['lit colour', 'depth', 'motion', 'history'], ['history', 'resolved']),
+    _e('temporal-resolve', 'Temporal resolve', 'present', 'guide/temporal', ['taa_resolve:resolve_fragment', 'taa_compute:resolve_compute'], ['lit colour', 'depth', 'motion', 'history'], ['history', 'resolved']),
     _e('bloom-bright', 'Bloom bright pass', 'present', 'guide/post', ['bloom:bright_fragment'], ['resolved'], ['glow']),
     _e('bloom-blur', 'Bloom blur', 'present', 'guide/post', ['bloom:blur_fragment'], ['glow'], ['glow']),
     _e('bloom-composite', 'Composite and tone map', 'present', 'guide/post', ['bloom:composite_fragment'], ['resolved', 'glow'], ['output']),

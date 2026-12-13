@@ -93,6 +93,9 @@ QUERY_EXTENSIONS = ('VK_KHR_acceleration_structure', 'VK_KHR_ray_query', 'VK_KHR
 RAY_TRACING_EXTENSIONS = (
     'VK_KHR_acceleration_structure', 'VK_KHR_ray_tracing_pipeline', 'VK_KHR_deferred_host_operations',
 )
+#: What a fragment shading rate other than every pixel needs, and the two combiners that leave the rate a pass sets as it is.
+SHADING_RATE_EXTENSION = 'VK_KHR_fragment_shading_rate'
+_KEEP_PIPELINE_RATE = [vk.VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR] * 2
 
 _FILTER_WORDS = {'nearest': FilterMode.NEAREST, 'linear': FilterMode.LINEAR}
 _WRAP_WORDS = {'repeat': WrapMode.REPEAT, 'clamp': WrapMode.CLAMP_TO_EDGE, 'mirror': WrapMode.MIRROR_REPEAT}
@@ -219,6 +222,10 @@ class VulkanDevice(Device):
         self.timestamp_period = float(limits.timestampPeriod)
         self.command_pool = vk.vkCreateCommandPool(self.handle, vk.VkCommandPoolCreateInfo(
             queueFamilyIndex=self.family, flags=vk.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT))
+        # What every command buffer is allocated and begun with, made once.
+        self._allocation = vk.VkCommandBufferAllocateInfo(
+            commandPool=self.command_pool, level=vk.VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount=1)
+        self._beginning = vk.VkCommandBufferBeginInfo(flags=vk.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)
         self.timeline = Timeline(self)
         mode = auditing.audit_mode(audit)
         if mode:
@@ -362,6 +369,10 @@ class VulkanDevice(Device):
             chain.append(vk.VkPhysicalDeviceRayTracingPipelineFeaturesKHR(rayTracingPipeline=True))
         if self.ray_queries:
             chain.append(vk.VkPhysicalDeviceRayQueryFeaturesKHR(rayQuery=True))
+        self.coarse_shading = SHADING_RATE_EXTENSION in names and _shades_coarsely(self.physical)
+        if self.coarse_shading:
+            extensions.append(SHADING_RATE_EXTENSION)
+            chain.append(vk.VkPhysicalDeviceFragmentShadingRateFeaturesKHR(pipelineFragmentShadingRate=True))
         for first, second in zip(chain, chain[1:]):
             first.pNext = second
         return vk.vkCreateDevice(self.physical, vk.VkDeviceCreateInfo(
@@ -536,10 +547,8 @@ class VulkanDevice(Device):
 
     def begin_commands(self) -> Any:
         """A command buffer being recorded."""
-        [commands] = vk.vkAllocateCommandBuffers(self.handle, vk.VkCommandBufferAllocateInfo(
-            commandPool=self.command_pool, level=vk.VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount=1))
-        vk.vkBeginCommandBuffer(commands, vk.VkCommandBufferBeginInfo(
-            flags=vk.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT))
+        [commands] = vk.vkAllocateCommandBuffers(self.handle, self._allocation)
+        vk.vkBeginCommandBuffer(commands, self._beginning)
         if self.audit is not None:
             self.audit.begin(commands)
         return commands
@@ -858,8 +867,10 @@ class VulkanDevice(Device):
                 depthCompareOp=formats.COMPARE[depth.compare] if depth is not None else vk.VK_COMPARE_OP_ALWAYS),
             pColorBlendState=vk.VkPipelineColorBlendStateCreateInfo(
                 pAttachments=[blend] * len(description.color_formats)),
+            # The shading rate is the pass's to set (set_shading_rate), so a change of it makes no pipeline.
             pDynamicState=vk.VkPipelineDynamicStateCreateInfo(
-                pDynamicStates=[vk.VK_DYNAMIC_STATE_VIEWPORT, vk.VK_DYNAMIC_STATE_SCISSOR]),
+                pDynamicStates=[vk.VK_DYNAMIC_STATE_VIEWPORT, vk.VK_DYNAMIC_STATE_SCISSOR]
+                + ([vk.VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR] if self.coarse_shading else [])),
             layout=pipeline.layout)
         [handle] = vk.vkCreateGraphicsPipelines(self.handle, 0, 1, [info])
         pipeline.handle = handle
@@ -1049,6 +1060,30 @@ class VulkanDevice(Device):
         return _VulkanOcclusion(self, count)
 
     def submit(self, frame: Frame, *, counted: bool = True) -> None:
+        commands, kept = self._taken(frame)
+        assert isinstance(frame, _VulkanFrame)
+        number = self.timeline.next_number
+        try:
+            if self.audit is not None:
+                self.audit.label = frame.site
+            self.timeline.submit([commands], kept, frame=counted)
+        except BaseException:
+            for timer in frame.timers:
+                timer.cancel()
+            raise
+        self._numbered(frame, number)
+        if counted:
+            self.timeline.wait_for_frames(self.frames_in_flight)
+
+    def submit_with_next(self, frame: Frame) -> None:
+        commands, kept = self._taken(frame)
+        assert isinstance(frame, _VulkanFrame)
+        # Before the timeline takes it, which may submit at once.
+        self._numbered(frame, self.timeline.next_number)
+        self.timeline.follow(commands, kept)
+
+    def _taken(self, frame: Frame) -> tuple[Any, list[object]]:
+        """``(commands, resources)`` of ``frame``, which records nothing more; its resources are marked as used by the next submission."""
         self.alive()
         assert isinstance(frame, _VulkanFrame)
         commands, frame.commands = frame.commands, None
@@ -1058,22 +1093,21 @@ class VulkanDevice(Device):
         kept, frame.kept = list(frame.kept), {}
         frame.planned = set()
         number = self.timeline.next_number
+        # _mark_used, written out: a frame names hundreds of resources, nearly all buffers.
         for each in kept:
-            _mark_used(each, number)
-        try:
-            if self.audit is not None:
-                self.audit.label = frame.site
-            self.timeline.submit([commands], kept, frame=counted)
-        except BaseException:
-            for timer in frame.timers:
-                timer.cancel()
-            raise
+            if type(each) is VulkanBuffer:
+                each.used = number
+            else:
+                _mark_used(each, number)
+        return commands, kept
+
+    @staticmethod
+    def _numbered(frame: _VulkanFrame, number: int) -> None:
+        """Tell the read-backs and timers of ``frame`` that submission ``number`` runs it."""
         for readback in frame.readbacks:
             readback.number = number
         for timer in frame.timers:
             timer.submitted(number)
-        if counted:
-            self.timeline.wait_for_frames(self.frames_in_flight)
 
     def read_texture(self, texture: Texture, layer: int = 0, level: int = 0,
                      region: Optional[tuple[int, int, int, int]] = None) -> np.ndarray:
@@ -1107,6 +1141,13 @@ class _Block:
     view: Any
 
 
+def _shades_coarsely(physical: Any) -> bool:
+    """Whether ``physical``, which has :data:`SHADING_RATE_EXTENSION`, takes a fragment shading rate set by a pipeline."""
+    found = vk.VkPhysicalDeviceFragmentShadingRateFeaturesKHR()
+    vk.vkGetPhysicalDeviceFeatures2(physical, vk.VkPhysicalDeviceFeatures2(pNext=found))
+    return bool(found.pipelineFragmentShadingRate)
+
+
 def _texture_table_size(physical: Any, limits: Any) -> int:
     """The most textures one slot of ``physical`` holds for a shader to index freely; 0 where it indexes none so."""
     found = vk.VkPhysicalDeviceVulkan12Features()
@@ -1125,7 +1166,7 @@ def _mark_used(resource: object, number: int) -> None:
     elif isinstance(resource, _VulkanBindGroup):
         resource.used = number
         for buffer in resource.buffers:
-            _mark_used(buffer, number)
+            buffer.used = number
 
 
 def _destroyer(destroy: Callable[..., Any], device: Any, handle: Any) -> Callable[[], None]:
@@ -1652,6 +1693,36 @@ def _registered(plan: MeshPlan) -> int:
     return found
 
 
+def _registered_run(plan: RunPlan) -> int:
+    """The number the native recorder keeps the run ``plan`` under, registered the first time it is asked and given back when the plan is let go.
+
+    A run binds its vertices, its extras and its joints and weights, each that it has in the next slot.
+    """
+    found = plan.registered
+    if found is None:
+        assert NATIVE is not None
+        assert isinstance(plan.pipeline, _VulkanPipeline) and isinstance(plan.group, _VulkanBindGroup)
+        assert isinstance(plan.vertices, VulkanBuffer) and isinstance(plan.indices, VulkanBuffer)
+        handles = [int(plan.vertices.handle)]
+        for each in (plan.extras, plan.skin):
+            if each is not None:
+                assert isinstance(each, VulkanBuffer)
+                handles.append(int(each.handle))
+        found = plan.registered = NATIVE.register_plan(
+            int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), handles, int(plan.indices.handle))
+        weakref.finalize(plan, _release_plan, found).atexit = False
+    return found
+
+
+def _run_resources(plan: RunPlan) -> dict[Any, None]:
+    """What a frame that draws the run ``plan`` keeps until it has run: the pipeline, the group, the buffers."""
+    found: dict[Any, None] = plan.resources
+    if found is None:
+        found = plan.resources = dict.fromkeys(each for each in (plan.pipeline, plan.group, plan.vertices, plan.indices, plan.extras, plan.skin)
+                                               if each is not None)
+    return found
+
+
 def _resources_of(plan: MeshPlan) -> dict[Any, None]:
     """What a frame that draws ``plan`` keeps until it has run: the pipeline, the group, the buffers."""
     found: dict[Any, None] = plan.resources
@@ -1679,6 +1750,17 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         if found is None:
             found = _remember(key, [vk.VkRect2D(vk.VkOffset2D(x, y), vk.VkExtent2D(width, height))])
         vk.vkCmdSetScissor(self.commands, 0, 1, found)
+
+    def set_shading_rate(self, width: int, height: int) -> None:
+        if not self.frame.device.coarse_shading:
+            super().set_shading_rate(width, height)
+            return
+        key = ('rate', width, height)
+        found = _AREAS.get(key)
+        if found is None:
+            found = _remember(key, [vk.VkExtent2D(width, height)])
+        # The rate set here is the whole of it: no rate a primitive or an attachment names changes it.
+        vk.vkCmdSetFragmentShadingRateKHR(self.commands, found[0], _KEEP_PIPELINE_RATE)
 
     def set_vertex_buffer(self, slot: int, buffer: Buffer) -> None:
         assert isinstance(buffer, VulkanBuffer)
@@ -1749,6 +1831,37 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         if device.audit is not None:
             device.audit.uses(self.commands, ints_of_native(made, common))
         NATIVE.record_runs(int(device.instance), int(device.handle), int(self.commands), common, made, device.most_draws)
+        self.pipeline, self.groups, self.unbound = None, {}, set()
+        self.vertex_buffers, self.index_buffer = {}, None
+
+    def draw_run_rows(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], plans: Sequence[RunPlan], rows: np.ndarray,
+                      indirect: Buffer) -> None:
+        record = getattr(NATIVE, 'record_run_rows', None)
+        if record is None or not len(rows) or self.frame.device.audit is not None:
+            super().draw_run_rows(shared, plans, rows, indirect)
+            return
+        assert isinstance(indirect, VulkanBuffer)
+        frame = self.frame
+        device = frame.device
+        kept, planned = frame.kept, frame.planned
+        numbers = []
+        for plan in plans:
+            number = plan.registered
+            numbers.append(_registered_run(plan) if number is None else number)
+            if plan not in planned:
+                planned.add(plan)
+                kept.update(_run_resources(plan))
+        kept[indirect] = None
+        common = []
+        for each in shared:
+            listed = []
+            for index, group, offsets in each:
+                assert isinstance(group, _VulkanBindGroup)
+                listed.append((index, int(group.set), list(offsets)))
+                frame.hold_group(group)
+            common.append(listed)
+        record(int(device.instance), int(device.handle), int(self.commands), common, np.asarray(numbers, dtype=np.uint32),
+               np.ascontiguousarray(rows, dtype=np.int64), int(indirect.handle), device.most_draws)
         self.pipeline, self.groups, self.unbound = None, {}, set()
         self.vertex_buffers, self.index_buffer = {}, None
 
@@ -2041,8 +2154,8 @@ class _VulkanFrame(Frame):
         self.commands: Any = device.begin_commands()
         #: What the recorded commands name, each once, held until they have run.
         self.kept: dict[object, None] = {}
-        #: The mesh plans whose resources are in :attr:`kept`.
-        self.planned: set[MeshPlan] = set()
+        #: The mesh and run plans whose resources are in :attr:`kept`.
+        self.planned: set[MeshPlan | RunPlan] = set()
         self.readbacks: list[_VulkanReadback] = []
         self.timers: list[Any] = []
         #: The passes begun in this command buffer, for the quirk that a pass after a certain one is preceded by a reset pass.
@@ -2276,6 +2389,7 @@ class _VulkanFrame(Frame):
         vk.vkCmdBeginRendering(commands, info)
         try:
             encoder.set_area(0, 0, width, height)
+            encoder.set_shading_rate(1, 1)
             yield encoder
         finally:
             vk.vkCmdEndRendering(commands)
@@ -2290,7 +2404,7 @@ class _VulkanFrame(Frame):
 
 #: The global memory barrier of :meth:`VulkanDevice.barrier`, made when first needed.
 _MEMORY_BARRIER: Optional[list[Any]] = None
-#: The viewports and scissor rectangles made, by what they say; the few sizes a program draws at.
+#: The viewports, scissor rectangles and fragment sizes made, by what they say; the few sizes a program draws at.
 _AREAS: dict[tuple[Any, ...], list[Any]] = {}
 
 

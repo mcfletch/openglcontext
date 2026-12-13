@@ -5,6 +5,7 @@ no graphics API is involved.
 """
 
 import threading
+from contextlib import contextmanager
 
 import pytest
 
@@ -33,12 +34,59 @@ class FakeBackend:
         return DriverReport(self.version, ('GL_KHR_debug',), None, self.limits)
 
 
+@contextmanager
+def no_open_activation():
+    """Run the body with no activation open in the process, then put back the ones that were.
+
+    A test that builds a context and does not close it leaves an activation that answers for every
+    thread of the process until the context is collected, so a test of what the backend is with
+    nothing activated cannot assume the process starts that way.
+    """
+    thread_activation = getattr(render_backend._local, 'activation', None)
+    with render_backend._entered_lock:
+        entered = list(render_backend._entered)
+        newest = render_backend._newest
+        render_backend._entered[:] = []
+        render_backend._newest = None
+    render_backend._local.activation = None
+    try:
+        yield
+    finally:
+        render_backend._local.activation = thread_activation
+        with render_backend._entered_lock:
+            render_backend._entered[:] = entered
+            render_backend._newest = newest
+
+
 @pytest.fixture(autouse=True)
 def clean_activation():
     capabilities.reset_detected()
-    yield
+    with no_open_activation():
+        yield
     render_backend._local.activation = None
     capabilities.reset_detected()
+
+
+class TestNoOpenActivation:
+    def test_an_activation_open_before_is_not_seen_inside_and_is_back_after(self, monkeypatch):
+        monkeypatch.delenv('OPENGLCONTEXT_API', raising=False)
+        left_open = render_backend.activate(FakeBackend(api='gles'))
+        assert render_backend.current().api == 'gles'
+        with no_open_activation():
+            assert render_backend._process_backend() is None
+            assert render_backend.current().api == 'gl'
+        assert render_backend.current().api == 'gles'
+        left_open.close()
+
+    def test_one_left_open_by_another_thread_is_not_seen_inside(self, monkeypatch):
+        monkeypatch.delenv('OPENGLCONTEXT_API', raising=False)
+        held = []
+        worker = threading.Thread(target=lambda: held.append(render_backend.activate(FakeBackend(api='gles'))))
+        worker.start()
+        worker.join()
+        with no_open_activation():
+            assert render_backend.current().api == 'gl'
+        held[0].close()
 
 
 class TestDetectThroughTheBackend:

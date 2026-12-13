@@ -160,6 +160,19 @@ class TestTheCommand:
         fields = showcase_main.definition_fields(showcase_main.arguments(['--no-rays', '--no-fog', '--render-scale', '0.5']))
         assert 'rayTracedShadows' not in fields and not fields['volumetricFog'] and fields['renderScale'] == 0.5
 
+    def test_quality_gives_way_to_the_frame_rate(self, monkeypatch):
+        monkeypatch.delenv('OPENGLCONTEXT_QUALITY_LADDER', raising=False)
+        assert showcase_main.definition_fields(showcase_main.arguments([]))['qualityLadder'] is True
+
+    @pytest.mark.parametrize('line', [['--full-quality'], ['--at', 'hero:6']])
+    def test_full_quality_and_a_still_are_drawn_whatever_the_frame_rate(self, line, monkeypatch):
+        monkeypatch.delenv('OPENGLCONTEXT_QUALITY_LADDER', raising=False)
+        assert showcase_main.definition_fields(showcase_main.arguments(line))['qualityLadder'] is False
+
+    def test_the_shell_switches_the_quality_ladder_off(self, monkeypatch):
+        monkeypatch.setenv('OPENGLCONTEXT_QUALITY_LADDER', '0')
+        assert showcase_main.definition_fields(showcase_main.arguments([]))['qualityLadder'] is False
+
     @pytest.mark.parametrize('name', sorted(showcase_main.PATHS.values()))
     def test_each_camera_path_runs_twenty_seconds_and_stays_off_the_ground(self, name):
         path = CameraPath.read(showcase_main.path_file(name))
@@ -353,6 +366,7 @@ def test_one_frame_is_drawn_lit_by_its_neon_on_a_vulkan_device():
     fields = showcase_main.definition_fields(showcase_main.arguments([]))
     fields.pop('api'), fields.pop('windowsystem', None)
     fields['temporalAA'] = 'off'
+    fields['qualityLadder'] = False    # the picture is the same however fast the machine draws it
     with scene_context(local.children, size=(192, 108), api='vulkan', software=True, **fields) as context:
         image = settled_image(context, limit=300)
         assert not context.windowsystem.device.messages

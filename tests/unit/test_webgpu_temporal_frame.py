@@ -235,8 +235,12 @@ COMBINATIONS = [
 ]
 
 
+@pytest.mark.usefixtures('built_at_once')
 class TestWithTheOtherFrameOptions:
-    """A resolved frame is the frame the option being off draws, to within what the jitter and the history change."""
+    """A resolved frame is the frame the option being off draws, to within what the jitter and the history change.
+
+    The scene is made whole in the first frame, which is the one frame the option-off picture is.
+    """
 
     def lit(self, **definition):
         count = definition.pop('count', 1)

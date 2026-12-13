@@ -86,7 +86,7 @@ def _display(frame: NodeFrame) -> bytes:
 def rain_block(frame: NodeFrame, weather: Any, clock: float) -> bytes:
     """The ``Rain`` block of ``rain.slang`` for ``weather`` seen through ``frame`` at ``clock`` seconds."""
     view = np.asarray(frame.model_view, np.float64)
-    camera = np.linalg.inv(view)[3, :3]
+    camera = webgpuscene.inverse_of(view)[3, :3]
     wind_x, wind_z = weather.wind
     rows = np.zeros((5, 4), np.float32)
     rows[0] = (*camera, max(float(weather.rainRadius), 1.0))
