@@ -82,6 +82,8 @@ def test_the_native_grid_is_the_numpy_grid(monkeypatch, seed, count):
 
 def test_the_native_core_makes_the_grid_where_it_is_there(monkeypatch):
     native = pytest.importorskip('opengl_render_core')
+    if not hasattr(native, 'light_grid_shape'):
+        pytest.skip('the installed opengl_render_core is built without light_grid_shape')
     asked = []
 
     class Native:

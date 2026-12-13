@@ -453,7 +453,8 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
     // lights its 2 x 2 block's record names (light_select.slang): the strongest of the others and a few chosen among the rest, each of
     // those standing for its share.  The diffuse light of the rest is the sum of their irradiance times the diffuse colour, with the
     // shadow of the sampled ones taken away as it is for the others; the chosen lights give the rest's specular light alone.
-    bool selecting = SHADOW_MASK != 0u && SELECTION != 0u && selects_from(frame.light_info.w, GBUFFER_ONLY != 0u ? 0u : walk.listed);
+    bool selecting = SHADOW_MASK != 0u && SELECTION != 0u && max(f0.r, max(f0.g, f0.b)) <= SELECT_SPECULAR
+                     && selects_from(frame.light_info.w, GBUFFER_ONLY != 0u ? 0u : walk.listed);
     BlockSelection block;
     block.found = false;
     if (selecting) {
