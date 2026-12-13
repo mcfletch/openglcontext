@@ -101,19 +101,23 @@ class TestComposingSkeletonsOnTheDevice:
         with scene_context(scene_of(models), size=SIZE, api='webgpu', ibl='off') as context:
             drawn_image(context)
             device = context.windowsystem.device
-            submit = device.submit
+            submit, submit_with_next = device.submit, device.submit_with_next
             counted = []
 
             def spy(frame, **named):
                 counted.append(named.get('counted', True))
                 return submit(frame, **named)
 
-            device.submit = spy
+            def spy_with_next(frame):
+                counted.append(False)
+                return submit_with_next(frame)
+
+            device.submit, device.submit_with_next = spy, spy_with_next
             try:
                 for _ in range(3):
                     crowd.update(1 / 60.0, mode=context)
             finally:
-                del device.submit
+                del device.submit, device.submit_with_next
             assert counted, 'the crowd made no submission'
             assert not any(counted), 'a pose is compute work for the frame that draws it, and holds no place among the frames in flight'
 
@@ -154,7 +158,8 @@ class TestComposingSkeletonsOnTheDevice:
 
 
 class TestBlendingClipsOnTheDevice:
-    def drive(self, tmp_path, tracks=2, interpolation='LINEAR', equipped=0, masked=0, figures=5, alternate=False, blends=None):
+    def drive(self, tmp_path, tracks=2, interpolation='LINEAR', equipped=0, masked=0, figures=5, alternate=False, blends=None,
+              added=0):
         models = models_of(crowd_character_glb(joints=57, vertices=256, clips=6, interpolation=interpolation),
                            tmp_path, figures)
         crowd = Crowd()
@@ -172,6 +177,15 @@ class TestBlendingClipsOnTheDevice:
                 layer = model.mixer.layer('upper', mask=upper, weight=0.8 if index % 2 else 1.0)
                 layer.play(names[(index + 2) % len(names)])
                 layer.tracks[0].time = 0.09 * index
+            if added:
+                legs = frozenset(range(20, model.mixer.rig.n))
+                pedal = model.mixer.layer('pedal', mask=legs, weight=0.0 if index == 2 else 0.5 + 0.1 * index, additive=True)
+                for position in range(added):
+                    pedal.play(names[(index + 3 + position) % len(names)], fade=0.5 if position else 0.0,
+                               reference=0.2 * position + 0.1)
+                for position, track in enumerate(pedal.tracks):
+                    track.weight = 0.8 - 0.25 * position
+                    track.time = 0.11 * index + 0.05 * position
             if equipped:
                 rig = model.mixer.rig
                 attach(rig.transforms[min(equipped, rig.n - 1)], Transform())
@@ -224,6 +238,13 @@ class TestBlendingClipsOnTheDevice:
     @pytest.mark.parametrize('tracks', [1, 2])
     def test_a_layer_masked_to_part_of_the_body_matches_too(self, tracks, tmp_path):
         models, read = self.drive(tmp_path, tracks, masked=30)
+        for name, value in self.worst(models, read).items():
+            assert value < 1e-5, name
+
+    @pytest.mark.parametrize('interpolation', ['LINEAR', 'CUBICSPLINE'])
+    @pytest.mark.parametrize('added', [1, 2])
+    def test_an_additive_layer_adds_the_difference_from_its_reference_frame_as_the_numpy_blend_does(self, added, interpolation, tmp_path):
+        models, read = self.drive(tmp_path, 2, interpolation, added=added)
         for name, value in self.worst(models, read).items():
             assert value < 1e-5, name
 

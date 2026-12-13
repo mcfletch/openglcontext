@@ -153,3 +153,48 @@ class TestRows:
         made = emitters.emitters_of(worlds, np.zeros((1000, 3)), np.full((1000, 3), 0.5), np.full((1000, 3), 3.0))
         made.rows(np.eye(4))
         assert time.perf_counter() - started < 0.05
+
+
+def scattered_shapes(seed, count):
+    """``count`` shapes turned, scaled, mirrored and placed at random, about a third of them dim, some cubes and some strips."""
+    rng = np.random.default_rng(seed)
+    worlds = np.tile(np.eye(4), (count, 1, 1))
+    turned, _ = np.linalg.qr(rng.normal(size=(count, 3, 3)))
+    worlds[:, :3, :3] = turned * rng.uniform(0.1, 4.0, (count, 3, 1))
+    worlds[:, 3, :3] = rng.uniform(-50.0, 50.0, (count, 3))
+    halves = rng.uniform(0.0, 1.0, (count, 3)) * rng.choice([0.05, 1.0, 20.0], (count, 3))
+    halves[::7] = 0.5
+    colours = rng.uniform(0.0, 4.0, (count, 3)).astype(np.float32)
+    colours[::3] *= 0.1
+    return worlds, rng.uniform(-1.0, 1.0, (count, 3)), halves, colours
+
+
+class TestNativeEmitters:
+    @pytest.mark.parametrize('seed, count', [(1, 1), (2, 9), (3, 300)])
+    def test_the_native_lights_are_the_numpy_lights(self, monkeypatch, seed, count):
+        native = pytest.importorskip('opengl_render_core')
+        shapes = scattered_shapes(seed, count)
+        monkeypatch.setattr(emitters, 'NATIVE', None)
+        expected = emitters.emitters_of(*shapes, threshold=1.0)
+        monkeypatch.setattr(emitters, 'NATIVE', native)
+        made = emitters.emitters_of(*shapes, threshold=1.0)
+        if expected is None:
+            assert made is None
+            return
+        assert len(made) == len(expected)
+        for name in ('position', 'colour', 'intensity', 'source', 'near'):
+            assert np.allclose(getattr(made, name), getattr(expected, name), rtol=1e-12, atol=1e-12), name
+
+    def test_the_native_core_places_the_lights_where_it_is_there(self, monkeypatch):
+        native = pytest.importorskip('opengl_render_core')
+        asked = []
+
+        class Native:
+            @staticmethod
+            def emitter_lights(*arguments):
+                asked.append(len(arguments[0]))
+                return native.emitter_lights(*arguments)
+
+        monkeypatch.setattr(emitters, 'NATIVE', Native)
+        assert len(found()) == 1
+        assert asked == [1]

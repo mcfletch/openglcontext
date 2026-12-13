@@ -16,18 +16,27 @@ floor is the square of twice that radius, so a point nearer a light than its par
 the lights of a strip from showing as spots on a surface beside it.  A point is lit from the distance ``d`` less :data:`NEAR` of the shape's smallest
 extent (the attenuation is ``1 / (d - r)^2``), because a body is nearer a point that faces it than its centre is.
 
-Everything here is NumPy over columns and names no device.
+Everything here is arithmetic over columns and names no device.  The lights are placed by ``native/render_core`` where it is
+installed, and in NumPy otherwise.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 
+from OpenGLContext import renderoptions
 from OpenGLContext.passes.webgpulights import (
     AMBIENT, ATTENUATION, COLOUR, FLOOR, INTENSITY, KIND, POSITION, RADIUS, RANGE, ROW_FLOATS)
+
+try:
+    import opengl_render_core as _native
+except ImportError:
+    _native = None
+#: The native loop (``native/render_core``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``emitter_lights`` places no lights.
+NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
 
 __all__ = ['CUTOFF', 'MAX_PARTS', 'NEAR', 'RANGE_RATIO', 'THRESHOLD', 'Emitters', 'emitters_of', 'joined']
 
@@ -118,12 +127,17 @@ def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emi
     glowing = np.nonzero(np.isfinite(emissive).all(axis=1) & (emissive.max(axis=1) >= threshold))[0]
     if not len(glowing):
         return None
-    worlds = np.asarray(worlds, dtype=np.float64)[glowing]
-    colour = np.asarray(emissive, dtype=np.float64)[glowing]
+    worlds = np.ascontiguousarray(np.asarray(worlds, dtype=np.float64)[glowing])
+    colour = np.ascontiguousarray(np.asarray(emissive, dtype=np.float64)[glowing])
+    centres = np.ascontiguousarray(np.asarray(centres, dtype=np.float64)[glowing])
+    halves = np.ascontiguousarray(np.asarray(halves, dtype=np.float64)[glowing])
+    placed = getattr(NATIVE, 'emitter_lights', None)
+    if placed is not None:
+        return Emitters(*placed(worlds, centres, halves, colour, MAX_PARTS, NEAR))
     scale = np.linalg.norm(worlds[:, :3, :3], axis=2)
     axes = worlds[:, :3, :3] / np.maximum(scale[:, :, None], 1e-12)
-    full = 2.0 * np.asarray(halves, dtype=np.float64)[glowing] * scale
-    place = np.einsum('ni,nij->nj', np.concatenate([np.asarray(centres, dtype=np.float64)[glowing], np.ones((len(glowing), 1))], axis=1), worlds)[:, :3]
+    full = 2.0 * halves * scale
+    place = np.einsum('ni,nij->nj', np.concatenate([centres, np.ones((len(glowing), 1))], axis=1), worlds)[:, :3]
     order = np.argsort(full, axis=1)
     longest, middle = order[:, 2], order[:, 1]
     rows = np.arange(len(glowing))

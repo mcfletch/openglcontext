@@ -167,6 +167,11 @@ Choosing the renderer
        sampled lights) a copy of each masked mesh that keeps the share of its triangles the picture keeps, as opaque triangles. ``coarse`` also gives the
        shadow rays the thinned copies, so that a leaf casts the shadow of a whole card. ``off`` (or ``0``) places such surfaces as opaque triangles.
        See :ref:`vulkan-foliage-rays`.
+   * - ``OPENGLCONTEXT_RAY_JOIN``
+     - ``1`` or ``0``
+     - ``1``
+     - Meshes of the ray scene that have one transform and one mask are traced as one structure, which is faster where they overlap
+       and draws the same picture. See :ref:`vulkan-joined-rays`.
    * - ``OPENGLCONTEXT_EMISSIVE_LIGHTS``
      - ``1`` or ``0``
      - ``0``
@@ -182,11 +187,36 @@ Choosing the renderer
      - ``24``
      - The default of the definition's ``sampleLightsFrom``: the number of lights listed for a tile past which the pixels of an ``api='vulkan'`` view
        with traced shadows are shaded by a selection of them, 0 for never. See :ref:`vulkan-light-selection`.
+   * - ``OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE``
+     - ``1`` or ``2``
+     - ``1``
+     - The default of the definition's ``sampleLightsShare``: 2 makes the selection for half the blocks each frame. See
+       :ref:`vulkan-light-selection`.
+   * - ``OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``sampleLightsNearest``: 1 shades a pixel that no block of the selection shows by the lights of the nearest block,
+       where 0 shades it by every light of its tile. See :ref:`vulkan-light-selection`.
+   * - ``OPENGLCONTEXT_QUALITY_LADDER``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``qualityLadder``: an ``api='vulkan'`` context lowers settings while the GPU takes longer than
+       its frame time. See :ref:`vulkan-quality-ladder`.
+   * - ``OPENGLCONTEXT_LIT_SHADING_RATE``
+     - ``1x1``, ``2x1`` or ``2x2``
+     - ``1x1``
+     - The default of the definition's ``litShadingRate``: the pixels one run of an ``api='vulkan'`` context's lit fragment shader
+       covers. See :ref:`vulkan-shading-rate`.
    * - ``OPENGLCONTEXT_VOLUMETRIC_FOG``
      - ``1`` or ``0``
      - ``0``
      - The default of the definition's ``volumetricFog``: an ``api='vulkan'`` context scatters the scene's Fog in a grid of cells
        lit by the frame's lights. See :ref:`vulkan-volumetric-fog`.
+   * - ``OPENGLCONTEXT_FOG_HALO_LIGHTS``
+     - ``0`` to ``8``
+     - ``8``
+     - The default of the definition's ``volumetricFogHaloLights``: the most lights of the volumetric fog whose glow is integrated at each
+       pixel instead of in the grid. See :ref:`vulkan-fog-halos`.
    * - ``OPENGLCONTEXT_WEATHER``
      - ``1`` or ``0``
      - ``0``

@@ -99,7 +99,8 @@ def built_at_once(monkeypatch):
     """
     from OpenGLContext.passes import webgpupass, webgpurays  # noqa: PLC0415 kept with its use
 
-    for module, name in ((webgpupass, 'LOADING_SECONDS'), (webgpupass, 'STATIC_SECONDS'), (webgpurays, 'BUILD_SECONDS')):
+    for module, name in ((webgpupass, 'LOADING_SECONDS'), (webgpupass, 'STATIC_SECONDS'), (webgpupass, 'STATIC_BUSY_SECONDS'),
+                         (webgpurays, 'BUILD_SECONDS')):
         monkeypatch.setattr(module, name, 1e9)
 
 

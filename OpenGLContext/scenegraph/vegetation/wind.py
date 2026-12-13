@@ -106,13 +106,17 @@ def rotations_about(rotations: np.ndarray, pivots: np.ndarray) -> np.ndarray:
     return matrices
 
 
+#: The turn of the golden ratio, which spreads the groups' turns in a period evenly however many there are.
+_STAGGER = 0.6180339887498949
+
+
 class _Part:
     """One group that sways: its transform, the world place its sway is worked from and the stiffness that scales it."""
 
-    __slots__ = ('apply', 'position', 'stiffness')
+    __slots__ = ('position', 'stiffness', 'transform')
 
-    def __init__(self, apply: Callable[[np.ndarray], None], position: Sequence[float], stiffness: float) -> None:
-        self.apply = apply
+    def __init__(self, transform: Any, position: Sequence[float], stiffness: float) -> None:
+        self.transform = transform
         self.position = (float(position[0]), float(position[1]))
         self.stiffness = float(stiffness)
 
@@ -123,7 +127,9 @@ class WindSway:
     Each group is a ``Transform`` that stands for a part of a plant, such as a trunk's turn about its base or a crown's about the top of
     the trunk, and :meth:`add` takes its ground place (the sway is worked from where the plant is, so a gust reaches plants one after
     another) and its stiffness.  :meth:`update` sets the rotation of every group the wind has moved by more than ``threshold`` radians since
-    it was set, no more than ``rate`` times a second: a group's field is set as seldom as the picture can show it.
+    it was set, each group about ``rate`` times a second: a group's field is set as seldom as the picture can show it.  The first call sets
+    every group; after it the groups take their turns at offsets of a period, so that a frame sets about ``rate`` over the frame rate of them
+    and none is a frame that sets them all.
 
     ``weather`` is the :class:`~OpenGLContext.scenegraph.weather.Weather` whose ``windDirection`` and ``windSpeed`` are the wind; the clock is
     the one it keeps (``clock`` holds it still).  A scene with none has still air.  ``reach`` limits the sway to the groups within that many metres of the
@@ -139,6 +145,11 @@ class WindSway:
         self._positions = np.zeros((0, 2))
         self._stiffness = np.zeros(0)
         self._set = np.zeros((0, 3))
+        #: The turn of the world's rotation into each group's frame, and the clock time each group is next set at.
+        self._into = np.zeros((0, 3, 3))
+        self._next = np.zeros(0)
+        #: The part of a period after the first set that each group is set again at.
+        self._offset = np.zeros(0)
         self._last = -math.inf
         #: How many fields the last :meth:`update` set.
         self.moved = 0
@@ -155,17 +166,14 @@ class WindSway:
         pivot = tuple(float(v) for v in pivot)
         cos, sin = math.cos(-yaw), math.sin(-yaw)
         into = np.array([[cos, 0.0, sin], [0.0, 1.0, 0.0], [-sin, 0.0, cos]])
-
-        def apply(vector: np.ndarray) -> None:
-            local = into @ vector
-            angle = float(np.linalg.norm(local))
-            transform.rotation = (0.0, 1.0, 0.0, 0.0) if angle < 1e-12 else (*(local / angle), angle)
-
         transform.center = pivot
-        self._parts.append(_Part(apply, position, stiffness))
+        self._offset = np.append(self._offset, (len(self._parts) * _STAGGER) % 1.0)
+        self._parts.append(_Part(transform, position, stiffness))
         self._positions = np.vstack([self._positions, [position[0], position[1]]])
         self._stiffness = np.append(self._stiffness, stiffness)
         self._set = np.vstack([self._set, np.zeros(3)])
+        self._into = np.concatenate([self._into, into[None]])
+        self._next = np.append(self._next, -math.inf)
         return transform
 
     def wind(self) -> tuple[float, float]:
@@ -177,18 +185,34 @@ class WindSway:
         seconds = engine_time if self.weather is None else self.weather.time_at(engine_time)
         return seconds % PERIOD
 
-    def update(self, engine_time: float, eye: Optional[Sequence[float]] = None) -> int:
-        """Set the groups' rotations for ``engine_time`` seconds, and answer how many were set; none where less than a period of ``rate`` has passed since the last."""
-        if not self._parts or (engine_time - self._last) * self.rate < 1.0 and engine_time >= self._last:
+    def update(self, engine_time: float, eye: Optional[Sequence[float]] = None, *, every: bool = False) -> int:
+        """Set the rotations of the groups that are due at ``engine_time`` seconds and have moved, or of every group where ``every``; how many were set."""
+        if not self._parts:
             return 0
+        if every or engine_time < self._last:
+            # Asked for, or the clock went back: every group is due again.
+            self._next[:] = -math.inf
         self._last = engine_time
-        time = self.clock(engine_time)
-        rotations = sway(self._positions, time, self.wind(), self._stiffness)
-        moving = np.linalg.norm(rotations - self._set, axis=1) > self.threshold
+        due = np.flatnonzero(self._next <= engine_time)
+        if not len(due):
+            self.moved = 0
+            return 0
+        period = 1.0 / self.rate
+        before = self._next[due]
+        first = np.isinf(before)
+        before = np.where(first, engine_time, before)
+        # A group is next set a period after the turn it was due at, or, the first time, at its offset in the period after that.
+        self._next[due] = np.where(first, engine_time + period * (1.0 + self._offset[due]), before + period * (np.floor((engine_time - before) / period) + 1.0))
         if self.reach is not None and eye is not None:
-            moving &= np.hypot(self._positions[:, 0] - eye[0], self._positions[:, 1] - eye[2]) <= self.reach
-        for number in np.flatnonzero(moving):
-            self._parts[number].apply(rotations[number])
-        self._set[moving] = rotations[moving]
-        self.moved = int(moving.sum())
+            due = due[np.hypot(self._positions[due, 0] - eye[0], self._positions[due, 1] - eye[2]) <= self.reach]
+        rotations = sway(self._positions[due], self.clock(engine_time), self.wind(), self._stiffness[due])
+        moving = np.linalg.norm(rotations - self._set[due], axis=1) > self.threshold
+        chosen, rotations = due[moving], rotations[moving]
+        self._set[chosen] = rotations
+        # Each rotation vector in the frame of its group, as the axis and the angle a field holds.
+        local = np.einsum('nij,nj->ni', self._into[chosen], rotations)
+        angles = np.linalg.norm(local, axis=1)
+        for number, axis, angle in zip(chosen.tolist(), (local / np.where(angles < 1e-12, 1.0, angles)[:, None]).tolist(), angles.tolist(), strict=True):
+            self._parts[number].transform.rotation = (0.0, 1.0, 0.0, 0.0) if angle < 1e-12 else (*axis, angle)
+        self.moved = len(chosen)
         return self.moved

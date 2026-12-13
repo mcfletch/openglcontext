@@ -29,7 +29,7 @@ from vrml.vrml97 import basenodes, nodetypes
 
 from vrml import cache
 
-from OpenGLContext.scenegraph import boundingvolume
+from OpenGLContext.scenegraph import boundingvolume, unattached
 from OpenGLContext.scenegraph.grouping import of_types
 from OpenGLContext.scenegraph.switch import SWITCH_CHANGE_SIGNAL
 
@@ -571,7 +571,8 @@ def level_generation() -> int:
 
 def _levels_changed(*_args: Any, **_named: Any) -> None:
     global _level_changes
-    _level_changes += 1
+    if not unattached.is_building():
+        _level_changes += 1
 
 
 def watch_level_field(owner: type, name: str) -> None:

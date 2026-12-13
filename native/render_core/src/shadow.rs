@@ -216,8 +216,8 @@ fn cascade(corners: &[Vec3; 8], direction: Vec3, texel_snap: f64, boxes: &[f64])
                 across[column] += centre[k] * turn[k * 4 + column];
             }
         }
-        for axis in 0..2 {
-            across[axis] = ((across[axis] / texel).floor() + GRID_PHASE) * texel;
+        for value in across.iter_mut().take(2) {
+            *value = ((*value / texel).floor() + GRID_PHASE) * texel;
         }
         for column in 0..3 {
             let mut sum = 0.0;
@@ -313,6 +313,9 @@ fn frustum_corners_world<'py>(
     }))
 }
 
+/// A light's view and projection matrices.
+type ViewAndProjection<'py> = (Bound<'py, PyArray2<f32>>, Bound<'py, PyArray2<f32>>);
+
 /// The light view and orthographic projection, each `(4, 4)` float32, of the cascade that fits the slice `corners`, `(8, 3)`.
 #[pyfunction]
 #[pyo3(signature = (corners, direction, texel_snap, boxes=None))]
@@ -322,7 +325,7 @@ fn directional_cascade<'py>(
     direction: [f64; 3],
     texel_snap: f64,
     boxes: Option<PyReadonlyArray3<'py, f64>>,
-) -> PyResult<(Bound<'py, PyArray2<f32>>, Bound<'py, PyArray2<f32>>)> {
+) -> PyResult<ViewAndProjection<'py>> {
     let flat = corners.as_slice()?;
     let mut held = [[0.0; 3]; 8];
     if flat.len() != 24 {

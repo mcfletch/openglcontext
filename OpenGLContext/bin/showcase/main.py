@@ -43,6 +43,7 @@ def build_parser() -> Any:
     parser.add_argument('--loop', action='store_true', help='play the camera path again when it ends')
     parser.add_argument('--at', metavar='PATH:SECONDS', help='hold the camera at a time of a path, for a still, e.g. hero:6')
     parser.add_argument('--detail', type=float, default=1.0, help='the scale of the generated maps; under 1 builds faster')
+    parser.add_argument('--full-quality', action='store_true', help='draw at full quality however long the GPU takes (qualityLadder off); --at does too')
     parser.add_argument('--no-rays', action='store_true', help='start with no traced shadows, reflections or occlusion')
     parser.add_argument('--emissive-threshold', type=float, default=3.0, help='the emissive radiance from which a shape is a light')
     parser.add_argument('--no-emissive', action='store_true', help='start with emissive shapes giving no light')
@@ -75,6 +76,8 @@ def definition_fields(options: Any) -> dict[str, Any]:
         volumetricFogRange=220.0, volumetricFogDensity=options.fog_density)
     if not options.no_rays:
         fields.update(rayTracedShadows=True, rayTracedReflections=True, rayTracedOcclusion=True, rayTracedGI=options.gi)
+    # Settings give way where the GPU cannot hold the frame time; a still is the picture at full quality.
+    fields['qualityLadder'] = not (options.full_quality or options.at) and renderoptions.env_flag('OPENGLCONTEXT_QUALITY_LADDER', True)
     fields.update(apioption.definition_fields(api))
     if renderoptions.env_text('OPENGLCONTEXT_BACKEND').strip():
         # a run that names its window system (the offscreen 'vulkan' one, say) is not given a GLFW window over it

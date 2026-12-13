@@ -94,9 +94,9 @@ def test_the_pass_log_lists_the_passes_of_the_frame_in_order(frame):
     passes = log.frame_with(5)
     names = [each.name for each in passes]
     assert 'rt_shadow_mask:mask_compute' in names
-    assert names.index('rt_shadow_mask:mask_compute') < names.index('taa_resolve:resolve_fragment') < names.index('bloom:composite_fragment')
-    resolve = passes[names.index('taa_resolve:resolve_fragment')]
-    assert resolve.kind == 'render' and resolve.size == SIZE
+    assert names.index('rt_shadow_mask:mask_compute') < names.index('taa_compute:resolve_compute') < names.index('bloom:composite_fragment')
+    resolve = passes[names.index('taa_compute:resolve_compute')]
+    assert resolve.kind == 'compute' and resolve.size == SIZE
 
 
 def test_the_normal_view_decodes_the_octahedral_code():

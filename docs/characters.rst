@@ -869,8 +869,9 @@ with an arc of a given radius. ``route.sample(stations)`` gives the places and h
 the station and the side a point is on, and ``route.clearance(discs)`` the least distance from the line to the edge of any
 ``(x, z, radius)``.
 
-``Walkers`` holds every figure on the routes as arrays with a figure axis, and ``step(dt)`` moves them all in a few NumPy
-operations:
+``Walkers`` holds every figure on the routes as arrays with a figure axis, and ``step(dt)`` moves them all at once, in the native
+core of ``native/render_core`` where it is installed and in NumPy where it is not (``OPENGLCONTEXT_NATIVE=off``): 120 walkers take
+0.013 ms natively and 0.47 ms in NumPy.
 
 * A figure's feet and the ground go by together. The walk clip plays at ``pace / stride``, the walk is mixed in at a weight ``moving``
   that eases from 0 to 1 over ``fade`` seconds, and the body is moved at ``pace * moving`` in every step, including the steps in which it
@@ -919,6 +920,8 @@ due are visited, to set the time and weight of their tracks and the place of the
 differs from what it was last written with. A frozen figure's palette is not written and its pose version does not move, so the pass
 that draws it finds nothing changed (a shadow map holding it is not drawn again for it). The joint matrices a mesh's bounds are
 worked out from are refreshed on the processor when a figure is first posed and then every ``bounds_interval`` seconds (4) it is posed.
+At most ``bounds_budget`` figures (2) are refreshed in one update, the ones that have waited longest first; a figure posed for the
+first time is always refreshed.
 
 On a device the crowds of one ``update`` dispatch their skeleton passes into one frame that is submitted once
 (``gpuskeleton.skeleton_batch``).  On a WebGPU or Vulkan device the crowds whose rigs are laid out alike (figures of
@@ -928,11 +931,14 @@ runs them together, each figure posed from its own build's rest (``webgpuskeleto
 ``oglc-showcase`` poses the figures of about seven builds a frame with one set of dispatches. ``Crowd.update(dt, mode=, members=, bounds=)`` takes the figures to pose, so that a caller that has
 chosen them pays for those and no others.
 
-On a WebGPU or Vulkan device a population holds each crowd's blend as tables of its own (``Crowd.play_tables``): a row per track
-with its clip, time and weight, a row per layer and a span of layers per figure. The tables are made when a figure joins or the clips
-a figure plays change, and in a frame the population writes the due figures' clip times and walk weights into them as columns and
-hands them to ``Crowd.pose_tables``, so no figure's mixer is read. A figure on a ride, a crowd with an additive layer, and a frame that
-refreshes a figure's bounds are posed from the mixers.
+On a WebGPU or Vulkan device a population holds the blend of all the crowds of one rig layout as one set of tables
+(``crowd.JoinedCrowds``): a row per track with its clip, time and weight, a row per layer and a span of layers per figure. The tables are
+made when a figure joins or the clips a figure plays change, and in a frame the population writes the due figures' clip times and walk
+weights into them as columns and dispatches them once per rig layout, so no figure's mixer is read. A crowd whose tables cannot be joined
+with the others of its layout keeps tables of its own. On OpenGL each crowd has its own tables (``Crowd.play_tables`` and
+``Crowd.pose_tables``). A rider's pedals are an additive layer, so on a WebGPU or Vulkan device its time and weight are columns too, from
+the distance its vehicle has gone; on OpenGL a rider is posed from its mixer. A figure whose bounds are being refreshed is posed from its
+mixer on every API.
 
 Cost
 ^^^^
@@ -1281,11 +1287,11 @@ clips with nothing attached to its joints, the whole pose is computed there
 from the keyframes. The clips are uploaded once, and each frame sends only
 what each figure is playing: a clip, a time and a weight per track, sixteen
 bytes. 250 figures then cost about a millisecond of CPU time together. All
-three glTF interpolation modes are supported, including cubic spline. A
-figure doing more than plain clips (a masked or additive layer, morph weights,
-or an attachment whose transform is read) is blended in numpy instead, with
-the same result, more slowly. ``OPENGLCONTEXT_GPU_BLEND=0`` blends every
-figure in numpy.
+three glTF interpolation modes are supported, including cubic spline, as are
+cross-fades and masked layers. The WebGPU and Vulkan blend also applies
+additive layers; on OpenGL a figure with an additive layer is blended in numpy.
+So is a figure whose clips drive morph weights, with the same result, more
+slowly. ``OPENGLCONTEXT_GPU_BLEND=0`` blends every figure in numpy.
 
 A device blends the figures of an update in one pass whatever each is playing, since the blend reads each figure's layers and tracks from tables: the
 figures of a crowd that walk, stand and play a layer of their own are one set of tables, one compute pass and one submission, not one of each for every

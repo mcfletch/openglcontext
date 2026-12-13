@@ -51,6 +51,50 @@ def test_lights_that_never_end_have_no_grid():
     assert webgpulightgrid.shape_of(rows(sun, everywhere)) is None
 
 
+def scattered_rows(seed, count):
+    """Rows of ``count`` lights about a view: some off, some directional, some that never end and one at no finite place."""
+    rng = np.random.default_rng(seed)
+    made = np.zeros((count, webgpulights.ROW_FLOATS), np.float32)
+    made[:, webgpulights.KIND] = rng.integers(0, 4, count)
+    made[:, webgpulights.POSITION] = rng.uniform(-1.0, 1.0, (count, 3)) * rng.uniform(0.0, 200.0, 3)
+    made[:, webgpulights.RANGE] = rng.choice([0.0, 3.0], count)
+    made[:, webgpulights.RADIUS] = rng.choice([0.0, 5.0], count)
+    if count > 3:
+        made[3, webgpulights.POSITION] = (np.nan, 0.0, 0.0)
+    return made
+
+
+@pytest.mark.parametrize('seed, count', [(1, 1), (2, 5), (3, 70), (4, 400), (5, 1500)])
+def test_the_native_grid_is_the_numpy_grid(monkeypatch, seed, count):
+    native = pytest.importorskip('opengl_render_core')
+    made = scattered_rows(seed, count)
+    monkeypatch.setattr(webgpulightgrid, 'NATIVE', None)
+    expected = webgpulightgrid.shape_of(made)
+    monkeypatch.setattr(webgpulightgrid, 'NATIVE', native)
+    found = webgpulightgrid.shape_of(made)
+    if expected is None:
+        assert found is None
+        return
+    assert found.dims == expected.dims
+    assert found.origin == pytest.approx(expected.origin, rel=1e-12)
+    assert found.cell == pytest.approx(expected.cell, rel=1e-12)
+
+
+def test_the_native_core_makes_the_grid_where_it_is_there(monkeypatch):
+    native = pytest.importorskip('opengl_render_core')
+    asked = []
+
+    class Native:
+        @staticmethod
+        def light_grid_shape(*arguments):
+            asked.append(len(arguments[0]))
+            return native.light_grid_shape(*arguments)
+
+    monkeypatch.setattr(webgpulightgrid, 'NATIVE', Native)
+    webgpulightgrid.shape_of(row_of_lamps((10.0, 3.0, 10.0)))
+    assert asked
+
+
 class RecordingDevice:
     """A device that makes buffers which record what is written to them."""
 

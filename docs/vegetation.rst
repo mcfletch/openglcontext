@@ -678,7 +678,10 @@ group is what a ray scene follows exactly.
 ``add(transform, position, stiffness, yaw=0.0, pivot=(0, 0, 0))`` takes the group, the ground place (x, z) its sway is worked from, a
 stiffness (a plant of 2 leans half as far as one of 1) and the turn about +Y of the frame the group is in; ``update(seconds, eye)`` sets the
 groups' rotations. A group is set when the wind has moved it by 0.0005 radians since it was set, no more than ``rate`` times a second (24 by
-default), and only within ``reach`` metres of ``eye`` where ``reach`` is given. A scene with no ``Weather`` has still air.
+default), and only within ``reach`` metres of ``eye`` where ``reach`` is given. The groups take turns: each is set at its own offset within a
+period of ``1 / rate`` seconds, spread evenly over the groups, so a frame sets the groups that fall due in it, about ``rate`` over the frame
+rate of the whole, and no frame sets them all. The first call sets every group, and so does ``update(seconds, eye, every=True)``, which a still
+for a picture of the scene uses. A scene with no ``Weather`` has still air.
 
 What the sway is, in :func:`~OpenGLContext.scenegraph.vegetation.wind.sway`:
 
@@ -691,8 +694,9 @@ What the sway is, in :func:`~OpenGLContext.scenegraph.vegetation.wind.sway`:
 
 ``sway(position, time, wind, stiffness)`` answers the rotation vectors (``(n, 3)``, radians) of any number of plants and
 ``rotations_about(rotations, pivots)`` their row-vector matrices, for a program that moves plants its own way. The limit is the rate and the
-size of the groups: each group that moves is a shape the static store moves (:ref:`vulkan-static-store`) and a change of the ray scene, and the 122 groups of
-``oglc-garden`` at 24 Hz cost 11 ms of the frame's CPU time (27.0 ms of the thread against 15.6 ms with the groups still); leaves flutter with no motion of their own, and grass, flowers and
+size of the groups: each group that moves is a shape the static store moves (:ref:`vulkan-static-store`) and a change of the ray scene. The 122 groups of
+``oglc-garden`` at 24 Hz, 50 of them in a frame at 60 frames a second, cost 1.4 ms of a frame to set and 2.0 ms to place, and the ray scene's moving set is made
+again when a group comes within ``reach`` or rests, which takes 1.6 ms for 440 entries; leaves flutter with no motion of their own, and grass, flowers and
 shrubs do not sway.
 
 .. _vegetation-rays:

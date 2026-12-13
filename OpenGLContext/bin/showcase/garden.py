@@ -366,7 +366,7 @@ class Garden:
     def settle(self, engine_time: float = 0.0, eye: Any = None) -> int:
         """Set the swaying groups for ``engine_time`` seconds at once, for a still or a test; the number of groups set."""
         self.cast.settle(engine_time, eye=eye)
-        return self.sway.update(engine_time, eye if eye is not None else self._eye())
+        return self.sway.update(engine_time, eye if eye is not None else self._eye(), every=True)
 
     def press(self, key: str, definition: Any) -> str:
         """Apply ``key`` to the scene and ``definition``; a line saying what it now is, or an empty one for a key the scene does not use."""

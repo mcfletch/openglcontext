@@ -513,6 +513,9 @@ OpenGLContext/
 │   ├── dynamicresolution.py # The render scale that follows the GPU's frame
 │   │                 # time, stepping among presets -- no GL
 │   │                 # -- docs/lighting-pipeline.rst#temporal-upscaling
+│   ├── qualityladder.py # The quality settings that give way when the GPU cannot hold
+│   │                 # the frame time, and which of the ladder or dynamic resolution
+│   │                 # moves -- no GL -- docs/vulkan.rst#vulkan-quality-ladder
 │   ├── materialpool.py # The material blocks of a context in the pages of one
 │   │                 # pool, read by an index -- docs/renderpasses.rst#material-pool
 │   ├── uploadbudget.py # The time a frame may spend making GL objects --
@@ -561,6 +564,8 @@ OpenGLContext/
 │   │                 # quads over each line's ink
 │   ├── webgpurays.py # What a frame's rays meet: the ray scene, the hit records and the
 │   │                 # table of textures -- no API import -- docs/vulkan.rst#vulkan-ray-reflections
+│   ├── rayjoin.py    # Which placements of the ray scene are traced as the parts of one
+│   │                 # structure, no API import
 │   ├── webgpurayshadows.py  # rayTracedShadows: the block the lit surface traces with
 │   │                 # -- docs/vulkan.rst#vulkan-ray-shadows
 │   ├── webgpurayreflections.py  # rayTracedReflections: the trace of
@@ -599,8 +604,13 @@ OpenGLContext/
 │   ├── webgpucasters.py  # The single casters of a frame's shadow maps as columns, and the
 │   │                 # casters a map sees with their object blocks made in a few array
 │   │                 # calls -- no device -- docs/vulkan.rst#vulkan-static-store
+│   ├── webgpuquality.py  # The quality ladder in the device pass: the GPU timer of the
+│   │                 # whole frame and the settings the frame is drawn with
+│   │                 # -- docs/vulkan.rst#vulkan-quality-ladder
 │   ├── webgputemporal.py  # temporalAA on WebGPU: the scene target, the history and the
-│   │                 # resolve, with shaders/slang/taa_resolve.slang -- docs/renderapi.rst#webgpu-temporal
+│   │                 # resolve, with shaders/slang/taa_resolve.slang (a draw) or
+│   │                 # taa_compute.slang (Vulkan's compute pass, which writes the
+│   │                 # bloom's bright pass too) -- docs/renderapi.rst#webgpu-temporal
 │   ├── webgpugbuffer.py  # The G-buffer on WebGPU: its five attachments and the entries of
 │   │                 # pbr_lit.slang that write them -- docs/renderapi.rst#webgpu-screen-space
 │   ├── webgpumotion.py  # The motion of the shapes that move on their own on WebGPU: which

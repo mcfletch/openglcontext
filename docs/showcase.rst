@@ -310,6 +310,11 @@ mode, ``p`` the prices. ``1``, ``2`` and ``3`` play the crane, walk and drive ca
 second 6 of a path for a still, ``--loop`` repeats a path, and ``--no-rays``, ``--no-fog``, ``--no-emissive``, ``--no-weather``,
 ``--no-traffic``, ``--emissive-threshold`` and ``--exposure`` change what is drawn.
 
+The quality ladder is on (:ref:`vulkan-quality-ladder`): while the GPU takes longer than 15 ms a frame, the lights of half the pixels'
+blocks and half the reflection rays are traced each frame, fewer lamps have halos in the fog, and then the lit surfaces are shaded once
+for two pixels. ``--full-quality`` or ``OPENGLCONTEXT_QUALITY_LADDER=0`` turns it off, which a benchmark of the full frame needs, and
+``--at`` turns it off too.
+
 Building for the pass
 ~~~~~~~~~~~~~~~~~~~~~
 

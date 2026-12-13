@@ -133,16 +133,19 @@ class RayShadows:
             self._selection = records
             self._selected += 1
 
-    def update(self, mask: int, seed: int = 0, through: bool = False, coarse: bool = False, from_depth: int = MASK_LIGHTS) -> None:
+    def update(self, mask: int, seed: int = 0, through: bool = False, coarse: bool = False, from_depth: int = MASK_LIGHTS,
+               shared: bool = False) -> None:
         """The ``mask`` of the lights that trace toward the casters, the frame's number ``seed`` the sampled shadows' choices are made with, and
         whether the frame has translucent surfaces, whose far side the shadow mask then traces from the light.
 
         With ``coarse`` the rays toward the lights meet the copies of the masked meshes (``OPENGLCONTEXT_RAY_ALPHA=coarse``) in place of the meshes.
         ``from_depth`` is the lights the shadow mask traces from the depth alone, 0 to :data:`MASKED_LIGHTS`.
+        ``shared`` says the records of the lights each block of pixels chose are made for half the blocks a frame (``sampleLightsShare``
+        2), so a surface weighs the records about its own as well.
         """
         block = np.zeros(8, np.float32)
         block[:4] = np.array([mask, seed & 0xFFFFFFFF, int(through), int(coarse)], np.uint32).view(np.float32)
-        block[4:7] = (BIAS, REACH, min(max(int(from_depth), 0), MASKED_LIGHTS))
+        block[4:8] = (BIAS, REACH, min(max(int(from_depth), 0), MASKED_LIGHTS), float(shared))
         self.block.write(block)
 
     def bindings(self, mask: Texture, sampled: Texture, second: Texture) -> list[Any]:
@@ -211,7 +214,7 @@ class ShadowMask:
             self._group = ((shadows.serial, lights), self._pass.group([
                 AccelerationBinding(0, shadows.rays.scene), BufferBinding(1, shadows.block, size=_BLOCK_BYTES),
                 BufferBinding(2, self._frame, size=webgpuscene.FRAME_BYTES), BufferBinding(3, lights), *shadows.rays.alpha_bindings(4)]))
-        block = (webgpuscene.matrix_bytes(np.linalg.inv(np.asarray(projection, dtype=np.float64)))
+        block = (webgpuscene.matrix_bytes(webgpuscene.inverse_of(np.asarray(projection, dtype=np.float64)))
                  + np.array([1.0 / size[0], 1.0 / size[1], 0.0, 0.0], np.float32).tobytes())
         self._pass.run(frame, (self._texture, self._second), block, (depth, self._no_normals if normals is None else normals), further=self._group[1])
         return self._texture
@@ -262,15 +265,16 @@ class SampledShadows:
         return {'filtered': self._result, 'normals': self._textures[2]}
 
     def run(self, frame: Frame, depth: Texture, projection: np.ndarray, frame_block: bytes, shadows: RayShadows,
-            lights: Buffer, tiles: Buffer, sampled: bool = True) -> Optional[Texture]:
+            lights: Buffer, tiles: Buffer, sampled: bool = True, share: int = 1, count: int = 0) -> Optional[Texture]:
         """Record the passes; the texture of the filtered shares, half the size of ``depth``, or None where ``sampled`` is false.
 
         ``projection`` is the row-vector projection the frame is drawn with, ``frame_block`` the view's ``Frame`` block, and ``lights`` and
         ``tiles`` the frame's light buffer and tile buffer.  The pass that chooses the lights of each 2 by 2 pixels
         (:class:`~OpenGLContext.passes.webgpulightselect.LightSelect`) runs first, and its records are what the sampled lights' rays are
-        traced from; they are left in ``shadows.selection`` for the lit surfaces.
+        traced from; they are left in ``shadows.selection`` for the lit surfaces.  A ``share`` of 2 chooses for half the blocks a frame,
+        of a view of ``count`` lights.
         """
-        records = self._select.run(frame, depth, projection, frame_block, shadows.block, self._frame, lights, tiles)
+        records = self._select.run(frame, depth, projection, frame_block, shadows.block, self._frame, lights, tiles, share, count)
         shadows.selection = records
         if not sampled:
             return None
@@ -289,7 +293,7 @@ class SampledShadows:
                 AccelerationBinding(0, shadows.rays.scene), BufferBinding(1, shadows.block, size=_BLOCK_BYTES),
                 BufferBinding(2, self._frame, size=webgpuscene.FRAME_BYTES), BufferBinding(3, lights), BufferBinding(4, tiles),
                 BufferBinding(5, records), *shadows.rays.alpha_bindings(6)]))
-        inverse = webgpuscene.matrix_bytes(np.linalg.inv(np.asarray(projection, dtype=np.float64)))
+        inverse = webgpuscene.matrix_bytes(webgpuscene.inverse_of(np.asarray(projection, dtype=np.float64)))
         texel = np.array([1.0 / size[0], 1.0 / size[1], half[0], half[1]], np.float32).tobytes()
         self._sample.run(frame, (first, normals), inverse + texel, (depth,), further=self._group[1])
         source, target = first, second

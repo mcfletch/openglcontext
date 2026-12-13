@@ -1,5 +1,5 @@
 {
- "digest": "e3f5d8b9ddaabf217bb6e19c17352678764a4f6553cbd1e4a42553c5fca4c713",
+ "digest": "f61906426e00127893ccc66b21e4d78e09328a81753522c3db3020df65654807",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -44,7 +44,13 @@
    "constants": []
   },
   "light_select": {
-   "constants": []
+   "constants": [
+    [
+     "HALF",
+     10,
+     "uint"
+    ]
+   ]
   },
   "mirrors": {
    "constants": []
@@ -906,6 +912,9 @@
    "constants": []
   },
   "ssr_trace": {
+   "constants": []
+  },
+  "taa_compute": {
    "constants": []
   },
   "taa_resolve": {

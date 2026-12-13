@@ -190,6 +190,26 @@ def test_a_shape_removed_gives_back_the_place_of_its_texture(monkeypatch):
         assert table.places_used == 3 and table.rows_used == 3
 
 
+@pytest.mark.parametrize('traced', [False, True])
+def test_a_run_with_maps_of_its_own_beside_tabled_runs_binds_its_own_groups(monkeypatch, traced):
+    """A clearcoat map keeps a shape out of the table, so its run reads one bind group fewer than a tabled run."""
+    monkeypatch.setenv('OPENGLCONTEXT_MAP_TABLE', '1')
+    renderoptions.reset_env_cache()
+    coated = basenodes.Appearance(material=PhysicalMaterial(
+        baseColor=(1.0, 1.0, 1.0), roughness=0.4, metallic=0.0, clearcoat=1.0,
+        clearcoatTexture=basenodes.PixelTexture(image=[1, 1, 3, 0xFFFFFF])),
+        texture=basenodes.PixelTexture(image=[1, 1, 3, 0x808080]))
+    own = basenodes.Transform(translation=(3.0, 2.0, 0.0), children=[basenodes.Shape(geometry=triangle(0.0, 0.0), appearance=coated)])
+    traces = dict(rayTracedShadows=True, rayTracedReflections=True) if traced else {}
+    with scene_context([*textured_field(), own], size=SIZE, api='vulkan', software=True, ibl='off', **traces) as context:
+        drawn(context)
+        picture = drawn(context)
+        pool = webgpu_pass(context)
+        assert len(pool._stored_runs) == 2
+        assert sorted(run.tabled for run in pool._stored_runs) == [False, True]
+    assert picture.max() > 60
+
+
 def test_a_shape_outside_the_view_is_held_and_not_drawn():
     children = field()
     far = basenodes.Transform(translation=(4000.0, 0.0, 0.0),
@@ -244,7 +264,7 @@ def test_a_frame_in_which_nothing_changed_asks_the_store_nothing():
         assert len(webgpu_pass(context)._stored) == 9
 
 
-def test_a_shape_moved_is_placed_from_its_transform_and_one_changed_is_asked_for_again():
+def test_a_shape_moved_is_placed_from_its_transform_and_one_changed_is_asked_for_again(built_at_once):
     children = field()
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
         drawn(context, 3)
@@ -290,6 +310,39 @@ def test_a_tabled_shape_drawn_one_at_a_time_has_no_row_in_its_state_slot(monkeyp
         single = drawn(context, 3)
         assert len(webgpu_pass(context)._stored_runs) == 0
     assert np.abs(held - single).max() <= 1
+
+
+@pytest.mark.parametrize('hold_every', [1, 4], ids=['held-as-made', 'held-in-groups'])
+def test_the_frames_that_follow_an_arrival_ask_the_store_only_for_the_shapes_still_waiting(monkeypatch, hold_every):
+    from OpenGLContext.passes import webgpupass
+
+    monkeypatch.setattr(webgpupass, 'STATIC_FREE', 4)
+    monkeypatch.setattr(webgpupass, 'STATIC_FREE_SECONDS', 1e9)
+    monkeypatch.setattr(webgpupass, 'STATIC_SECONDS', 0.0)
+    monkeypatch.setattr(webgpupass, 'LOADING_FREE', 40)
+    monkeypatch.setattr(webgpupass, 'LOADING_SECONDS', 0.0)
+    monkeypatch.setattr(webgpupass, 'HOLD_EVERY', hold_every)
+    shapes = [basenodes.Shape(geometry=triangle(0.05 * n, 0.0, 0.04), appearance=colour(n % 9)) for n in range(40)]
+    more = [basenodes.Shape(geometry=triangle(0.05 * n, 1.0, 0.04), appearance=colour(n % 9)) for n in range(40)]
+    sun = scenes.sun()
+    with scene_context([sun, *shapes], size=SIZE, api='vulkan', software=True, ibl='off') as context:
+        drawn(context, 3)
+        pool = webgpu_pass(context)
+        store = pool._store
+        context.getSceneGraph().children.extend(more)
+        drawn(context, 1)
+        for _ in range(60):
+            waiting = 80 - len(pool._stored)
+            assert asks(context, store) <= waiting
+            if not waiting:
+                break
+        assert len(pool._stored) == 80
+        assert asks(context, store, 3) == 0
+        after = drawn(context)
+        # a walk made from nothing finds what the kept one holds
+        pool._settled = []
+        assert np.array_equal(drawn(context), after)
+        assert len(pool._stored) == 80
 
 
 def test_the_shapes_a_scene_starts_with_are_made_in_long_slices_and_those_that_arrive_later_in_short_ones(monkeypatch):

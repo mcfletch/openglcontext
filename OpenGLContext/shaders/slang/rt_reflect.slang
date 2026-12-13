@@ -93,7 +93,7 @@ float4 trace_at(float2 clip) {
 
     float3 radiance;
     if (!drawn_before(position, radiance)) {
-        Hit hit = build_hit(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
+        Hit hit = build_hit(committed_record(query), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
                             query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), ray.Direction);
         // The footprint widens with the distance from the camera, by the angle of a pixel and by the lobe of the roughness.
         float width = (-p.z + distance) * ray_view.reach.w + distance * roughness * roughness;

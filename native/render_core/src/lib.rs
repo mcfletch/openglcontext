@@ -6,8 +6,10 @@
 //! `OpenGLContext/passes/webgpustore.py`, which tests compare it with.
 
 mod lights;
+mod lod;
 mod record;
 mod shadow;
+mod walkers;
 
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyIndexError, PyValueError};
@@ -72,6 +74,7 @@ fn normal_matrix(modelview: &[f32; 16]) -> [f32; 16] {
 
 /// Whether the sphere `sphere` (centre and radius in the shape's own space) of the shape placed by `world` is outside any of
 /// the `planes` (`a, b, c, d` of a world-space plane, positive inside), after the shape's greatest scale.
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // a comparison with no number is false, and its negation is what is wanted
 fn outside(world: &[f64], sphere: &[f64], planes: &[f64]) -> bool {
     let (x, y, z) = (sphere[0], sphere[1], sphere[2]);
     let centre = [
@@ -108,6 +111,7 @@ fn bytes_of(values: &[f32]) -> &[u8] {
 }
 
 /// The columns of `view_runs` have a row for each of `count` shapes, and a slot is one of them.
+#[allow(clippy::too_many_arguments)] // the length of each column
 fn check_columns(
     count: usize, tails: usize, ranges: usize, group: usize, turned: usize, spheres: usize, view: usize, planes: usize, slots: &[i64],
 ) -> PyResult<()> {
@@ -262,12 +266,15 @@ fn opengl_render_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(record::record_meshes, m)?)?;
     m.add_function(wrap_pyfunction!(record::record_mesh_set, m)?)?;
     m.add_function(wrap_pyfunction!(record::record_mesh_rows, m)?)?;
+    m.add_function(wrap_pyfunction!(record::record_run_rows, m)?)?;
     m.add_function(wrap_pyfunction!(record::register_plan, m)?)?;
     m.add_function(wrap_pyfunction!(record::release_plans, m)?)?;
     m.add_function(wrap_pyfunction!(record::held_plans, m)?)?;
     m.add_function(wrap_pyfunction!(record::forget_device, m)?)?;
     m.add_function(wrap_pyfunction!(record::loaded_devices, m)?)?;
     lights::register(m)?;
+    lod::register(m)?;
     shadow::register(m)?;
+    walkers::register(m)?;
     Ok(())
 }

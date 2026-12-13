@@ -69,7 +69,7 @@ def view_block(model_view: np.ndarray, projection: np.ndarray, traced_height: in
     matrix = np.asarray(model_view, dtype=np.float64)
     pixel = 2.0 / (abs(float(np.asarray(projection)[1][1])) * max(traced_height, 1))
     reach = np.array([BIAS, REACH, reflection_reach, pixel], np.float32)
-    return (webgpuscene.matrix_bytes(matrix) + webgpuscene.matrix_bytes(np.linalg.inv(matrix))
+    return (webgpuscene.matrix_bytes(matrix) + webgpuscene.matrix_bytes(webgpuscene.inverse_of(matrix))
             + np.array([casting, seed & 0xFFFFFFFF, 0, 0], np.uint32).tobytes() + reach.tobytes())
 
 

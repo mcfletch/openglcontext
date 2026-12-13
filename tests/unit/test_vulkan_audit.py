@@ -343,6 +343,51 @@ class TestAccelerationStructureInputs:
 
 
 
+class TestCompaction:
+    """A structure that was copied into a smaller one is held by the submission that copies it, and by nothing after it."""
+
+    @staticmethod
+    def scene_with_a_structure_to_move(device):
+        from OpenGLContext.render.device import RayGeometry, RayPlacement
+
+        if not device.ray_queries:
+            pytest.skip('%s offers no ray queries' % (device.description,))
+        line = np.linspace(-0.4, 0.4, 41, dtype=np.float32)
+        x, y = np.meshgrid(line, line)
+        positions = np.stack([x, y, np.zeros_like(x)], -1).reshape(-1, 3)
+        low = (np.arange(40)[:, None] * 41 + np.arange(40)[None, :]).ravel()
+        indices = np.concatenate([np.stack([low, low + 1, low + 42], 1), np.stack([low, low + 42, low + 41], 1)]).astype(np.uint32)
+        mesh = RayGeometry(positions, indices)
+        scene = device.create_ray_scene()
+        scene.set([RayPlacement(mesh, np.eye(4), data=1)])
+        scene.compact()
+        device.wait_idle()
+        return scene, mesh
+
+    def test_the_structure_that_was_copied_lives_until_the_submission_that_copies_it_has_run(self, device):
+        scene, mesh = self.scene_with_a_structure_to_move(device)
+        source = weakref.ref(scene._below[mesh])
+        assert scene.compact() == 1
+        assert scene._below[mesh] is not source()
+        gc.collect()
+        assert source() is not None, 'the uploads that copy it hold it'
+        device.submit(device.begin_frame(), counted=False)
+        device.wait_idle()
+        gc.collect()
+        device.wait_idle()
+        assert source() is None
+        assert not device.audit.violations
+
+    def test_a_source_destroyed_before_the_submission_that_copies_it_is_refused(self, device):
+        scene, mesh = self.scene_with_a_structure_to_move(device)
+        assert scene.compact() == 1
+        # What holds the uploads' resources, taken away as the frame before would have done.
+        device.timeline._upload_kept.clear()  # noqa: SLF001 the list the uploads hold what they use in
+        gc.collect()
+        with pytest.raises(auditing.LifetimeError):
+            device.submit(device.begin_frame(), counted=False)
+
+
 class TestWhatUsingAResourceReads:
     def test_a_bind_group_is_read_with_its_buffers_and_a_structure_without_the_buffers_it_was_built_from(self, device):
         inputs = device.create_buffer(BufferUsage.STORAGE, 64)

@@ -14,7 +14,8 @@ struct RayShadows {
     // shadow mask traces from where the light is
     uint4 casting;
     // x: how far a ray starts off the surface, y: how far a ray toward a directional light goes, in world units, z: the lights the shadow mask
-    // traces from the depth alone, at most MASKED_LIGHTS (rayTracedMaskLights); it traces the ones after from the surfaces' normals
+    // traces from the depth alone, at most MASKED_LIGHTS (rayTracedMaskLights); it traces the ones after from the surfaces' normals,
+    // w: 1 where the records of the lights each block of pixels chose are made for half the blocks a frame (sampleLightsShare 2)
     float4 reach;
 };
 

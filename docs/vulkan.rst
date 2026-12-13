@@ -303,6 +303,29 @@ Limits:
 * Instanced tree meshes of a vegetation layer stand in the ray scene as proxies (:ref:`vegetation-rays`); clumps, billboards and terrain do not.
 * Blended surfaces are not in the ray scene and so cast no traced shadow.
 
+.. _vulkan-joined-rays:
+
+Meshes traced as one
+~~~~~~~~~~~~~~~~~~~~
+
+The ray scene joins meshes that have one transform and one mask into one structure (``JoinedRayGeometry``,
+``OpenGLContext.passes.rayjoin``): the leaves, bark and trunk of a swaying tree become one instance of each mask, and the still surfaces
+of a block of a town a few. The picture is the same. A hit's record is the placement's first record plus the geometry index of the
+hit (``committed_record`` in ``_ray_alpha.slang``).
+
+* The still meshes and the meshes that moved lately are joined. What a frame places of its own (posed figures among them) is not.
+* Meshes are joined where their centres are in one cell of 256 units, up to 262,144 triangles a structure, so that a tile that
+  arrives or leaves makes the structures of its own cell again and no others.
+* A frame that first places a set of meshes traces each by itself. The joined structures are built in the frames after it, within the
+  time a frame has for building (3 ms), and traced from the frame after the last of them is built.
+* Moving meshes whose transforms come apart are traced one by one from that frame on, and those that left are not joined again.
+* The structures of the meshes by themselves are kept beside the joined ones, since a cell that changes is traced mesh by mesh until
+  its joined structures are built again. Both are compacted (:ref:`vulkan-compaction`). The bottom level structures of the showcase's
+  garden take 317 MB (220 MB of the meshes by themselves and 97 MB of the joined), those of the bridge quay 616 MB (353 MB and 263 MB).
+
+On the Radeon 8060S at 3840 by 2160 from 1080p with the ray options on, joining takes 2 to 3 ms off the GPU's frame on the showcase's
+walks. ``OPENGLCONTEXT_RAY_JOIN=0`` traces every mesh by itself.
+
 .. _vulkan-lights:
 
 Lights
@@ -433,6 +456,23 @@ the mean of many by 2.4 levels, against 2.5 where every light is shaded and the 
 (395 lights) the difference from the frame that shades every light is 1.2 levels of 255 on average, where two frames that shade every light differ by
 0.6, and the frame is 0.7 per cent darker. Where a frame has no temporal anti-aliasing, the choice among the lights is noise in the picture; the
 temporal resolve averages it.
+
+``sampleLightsShare`` 2 (``OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE``, 1 by default) makes the records of half the blocks each frame, one half of a
+checkerboard and then the other; a block passed over keeps the record the frame before made, so the choice of lights lags a moving camera
+or light by a frame there. The pixels weigh the blocks about their own a little more, so that one whose own record is of another surface
+takes a neighbour's. In the first view of ``oglc-showcase`` at 3840 by 2160 from 1080p on a Radeon 8060S the selection takes 0.58 ms in
+place of 1.06 and the lit pass 4.6 in place of 4.8, and a settled frame is 1.03 mean levels from one with every light shaded, against 1.00
+with a share of 1. Every block is made again in a frame that changes the view's size or the number of its lights.
+
+A pixel takes the record of its block and of the three blocks next to it by their distance from it and by how near their surface is to its own, which the
+depth of each block's corner pixel gives. A pixel on a line a pixel or two wide (a wire, a lattice, the edge of a leaf) lies between the corner pixels, and
+its four blocks show the surface behind it. Where all four blocks lie at least a quarter of the pixel's distance nearer or farther, the pixel
+is shaded by every light of its tile in the way of a view that selects nothing, which costs a full evaluation of the material for each light that reaches it,
+and a work group of pixels pays for the dearest of them. ``sampleLightsNearest`` (``OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST``, off by default and on in the ``shared`` rung of :ref:`vulkan-quality-ladder`) shades such a
+pixel by the lights of the nearest block instead; the pixel is then lit by lights chosen for another surface. On the hero path of ``oglc-showcase`` at 3840 by 2160 from 1080p
+on a Radeon 8060S a frame takes 15.0 ms of GPU time in place of 16.2, and a settled still differs from one without the option by 0.06 mean levels of 255
+with 0.13 per cent of its pixels over 8 levels, where two stills without it differ by 0.03 and 0.007 per cent. The garden, the quay and the underpass
+take the same time with it and look the same. The differing pixels are those of the lines: up to 142 levels on one pixel of the hero, and 0.02 per cent of its pixels by more than 30.
 
 Limits:
 
@@ -797,6 +837,10 @@ cells near the eye are small.
    * - ``volumetricFogDensity``
      - 1
      - A scale on the Fog's extinction, 0 and up.
+   * - ``volumetricFogHaloLights``
+     - 8
+     - The most lights whose glow is integrated at each pixel (:ref:`vulkan-fog-halos`), 0 to 8
+       (env: ``OPENGLCONTEXT_FOG_HALO_LIGHTS``).
 
 Each frame is three passes between the lit colour and the temporal resolve
 (``shaders/slang/fog_inject.slang``, ``fog_integrate.slang``, ``fog_apply.slang``):
@@ -879,6 +923,11 @@ cone attenuation. The glow about a lamp and the wedge of a headlamp are then as 
 of 12 pixels at 1080p gives a blocky halo. A light whose visibility is read stays in the grid: a traced ray where the frame traces
 its shadows (the first four lights that cast, and sampled lights), or the shadow map of a lamp that casts where it does not, and a
 directional light, whose shafts through a gap between shapes are the grid's, shadowed.
+
+``volumetricFogHaloLights`` lowers the number of halo lights, 0 for none. The lights past it scatter in the grid, shadowed as the grid's
+lights are: their halos are softer and follow the cells, and the apply pass takes no samples for them. In the first view of
+``oglc-showcase`` at 3840 by 2160 from 1080p on a Radeon 8060S, the apply pass takes 0.69 ms with 8, 0.40 with 4 and 0.23 with 0. A
+settled frame with 4 differs from the one with 8 by 0.17 levels of 255 on average, and the one with 0 by 0.28.
 
 The halo lights are not shadowed, so a headlamp's cone shows behind a pillar that stands in it. A light of the emissive shapes is a
 point light of the radius of its source, and the closest a sample comes to it is 0.3 metres.
@@ -1301,6 +1350,23 @@ refits every frame builds each anew now and then.
    scene.refit([figure])
    scene.set([RayPlacement(figure, transform)])
 
+A ``JoinedRayGeometry`` is two ``RayGeometry`` or more in one frame, placed by
+one placement. A ray goes into the structure of every placement whose box it
+crosses, so parts that overlap are traced faster joined than placed one by one.
+A shader reads which part a ray met as the geometry index of the hit
+(``CommittedGeometryIndex()`` in Slang), and the primitive index counts the
+triangles of that part. ``scene.prepare(geometries)`` builds their structures
+ahead of the ``set`` that places them, within ``scene.build_seconds``, and
+returns how many are left; ``scene.built(geometry)`` says whether one is made.
+
+.. code-block:: python
+
+   from OpenGLContext.render.device import JoinedRayGeometry
+
+   tree = JoinedRayGeometry([trunk, bark, leaves])
+   if not scene.prepare([tree]):
+       scene.set([RayPlacement(tree, transform, data=first_record)])
+
 A ``BindingKind.TEXTURE_TABLE`` slot holds an array of 2D textures that a shader
 picks from by any index it computes. The slot's ``count`` is at most
 :py:attr:`Device.texture_table_size`, which is 0 where the device binds none and
@@ -1332,18 +1398,21 @@ Building a scene over frames
 ----------------------------
 
 A shape's draw is made from its mesh, material and maps the first time a frame asks for it.  A frame
-makes that for the first shape that has none, for up to 16 more while it has spent under 16 ms, and for as many more as fit in 4 ms
+makes that for the first shape that has none, for up to 16 more while it has spent under 8 ms, and for as many more as fit in 4 ms
 (``STATIC_FREE``, ``STATIC_FREE_SECONDS`` and ``STATIC_SECONDS`` in ``passes/webgpupass.py``), and leaves the others for the
 frames that follow, so a world that arrives does not stop the frame it arrives in: shapes that take 25 ms each to make,
 a mesh and several maps of a megapixel or more, are one to a frame, where sixteen of them would be a frame of 400 ms.  Shapes the pass
 holds as columns (:ref:`vulkan-static-store`) join the columns on every eighth frame once it holds
-any, which also leaves a few frames between a tile's shapes being made and being drawn.  The
+any, which also leaves a few frames between a tile's shapes being made and being drawn.  The views of a frame, its mirrors' among them,
+share the allowance.  A frame that takes shapes into the columns, and one after a frame whose ray scene left meshes to take in, makes
+one new shape (``STATIC_BUSY_SECONDS`` is what it has after that one, 0), so that a frame does not do both kinds of work for a tile.
+A shape whose field was set is made again at the same pace in every frame.  The
 number of meshes, materials and textures a scene may have is not limited by this: every shape is
 drawn once its draw is made, and a scene of several hundred shapes is whole after a few dozen
 frames.
 
-The pictures of a shape's maps are read, named and uploaded in the frame that makes it, unless a loader made them ready
-(``passes/webgpuprepare.py``).  A picture's name is a hash of its texels, which is made in eight parts on threads for a picture of
+The pictures of a shape's maps are read, named and uploaded in the frame that makes it, unless a loader or the loading phase below made
+them ready (``passes/webgpuprepare.py``).  A picture's name is a hash of its texels, which is made in eight parts on threads for a picture of
 4 MiB or more: a 4096 by 4096 picture of four channels takes 7 ms to name where one hash takes 48.
 
 ``Context.shapesPreparing()`` is the number of shapes still to be made, and a bounded run asks for
@@ -1352,9 +1421,16 @@ that draws a fixed number of frames and reads the last has the shapes made by th
 count is 0 and returns that frame; ``tests/unit/test_webgpu_many_meshes.py`` draws a hundred
 different meshes each way.
 
-Until the pass has drawn a frame with every shape its scene had, no frame shows what is already on screen, and the frames are slices of a
-quarter of a second (``webgpupass.LOADING_SECONDS``) that hold what they make each time: a glTF scene of ten thousand shapes, each with a
-mesh and a material of its own, is drawn in under half a minute.
+Until the pass has drawn a frame with every shape its scene had, no frame shows what is already on screen, and each frame builds for a
+slice of 50 ms (``webgpupass.LOADING_SECONDS``) and holds what it made.  Where the rest of a frame takes longer than that, the slice is as
+long as the rest, up to 250 ms (``LOADING_STRETCH`` times the slice).  A glTF scene of ten thousand shapes, each with a mesh and a material
+of its own, is drawn in under half a minute.
+
+In the loading phase, worker threads (``webgpuprepare.Ahead``, up to four) decode and digest the pictures of 128 by 128 texels or more
+(``LARGE_PICTURE``), and pack and bound the static meshes of 4,096 vertices or more (``LARGE_MESH``).  Half of each slice, at most, goes to
+asking the shapes what they read.  A frame builds a shape when its pictures and triangles are ready: it waits for the first shape it makes,
+and for the others only while its slice lasts.  Smaller meshes and pictures are read by the frame, which takes it no longer than handing
+them over would.
 
 .. _vulkan-static-store:
 
@@ -1371,7 +1447,18 @@ directional light's shadow maps (``native/render_core/src/shadow.rs``, the arith
 ``passes/shadowmath.py``), which every graphics API's shadow planning calls, and lists the lights
 that cover each tile of a view with many lights (``native/render_core/src/lights.rs``, the
 arithmetic of ``bin_rows`` in ``passes/webgpulights.py``: 395 lights over 8160 tiles take
-0.3 ms where NumPy takes 6.4).
+0.3 ms where NumPy takes 6.4).  It also places the lights of glowing shapes (``emitters_of`` in
+``passes/webgpuemitters.py``), which a frame with a moving glowing shape does again, and sizes the
+grid a reflection's hit finds its lights in (``shape_of`` in ``passes/webgpulightgrid.py``).  Every
+graphics API's pass chooses the levels of its level-of-detail nodes in it too
+(``native/render_core/src/lod.rs``, ``passes/levelchoice.py``): 400 nodes take 10 microseconds where
+NumPy takes 130.
+
+The runs of the store are rows too (``RenderPassEncoder.draw_run_rows``, ``record_run_rows``): a row of five integers names the run's ``RunPlan`` by its
+place in the pass's table of plans, the list of shared groups it reads, its mapping offset, and the byte offset and number of its records in the frame's
+indirect buffer, and one call records the runs of a pass between draws of another kind, binding the shared groups again where the list changes. A
+plan is registered under a number with ``register_plan``, as a mesh plan is, with its vertex buffers (vertices, extras and the joints and weights of a
+skinned run, in the slots they take). A device with no ``record_run_rows``, and a device whose audit is on, record each list of rows with ``draw_runs``.
 
 The draws that are not runs of the store, a skinned figure's, a shape that blends, a car's shapes, and those of the shadow maps, are recorded
 together too (``RenderPassEncoder.draw_mesh_rows``, ``record_mesh_rows`` in ``native/render_core/src/record.rs``): what a
@@ -1402,7 +1489,9 @@ the mirrors among the shapes (``scene_mirrors``) are kept while the shapes and p
 
 A view's walk of its shapes is kept while nothing the store's shapes are drawn from changes
 (:ref:`vulkan-build-pace`), crowds drawn from their columns among them: a frame asks the shapes that are not in the store or a
-crowd and no others.
+crowd and no others.  Shapes a frame left to be made later are among those it asks, so the frames over which a tile's shapes are made
+ask for those shapes and not for the whole scene.  A shape the store holds that is made again, because its material or geometry was set,
+ends the kept walk.
 
 The native loop is the Rust crate ``native/render_core`` (``opengl_render_core``).  It is installed with
 ``pip install ./native/render_core`` where a Rust toolchain (``rustup``) is present, which builds it with ``maturin``; a
@@ -1437,6 +1526,12 @@ made for a moving shape in a frame that moves it.  What a frame asks of every he
 moved lately, its column) is asked of the entries of a kept walk once while the walk is kept (``_Settled.token``, ``moving`` and ``slots`` in
 ``passes/webgpupass.py``).
 
+A shape that comes to move, or comes to rest, changes the token of the set, and the set is made again.  A set made again asks only the entries
+the one before did not hold (``FrameRays._moved_items``, by entry and whether reflections show it), and keeps the placement of each row, by its geometry, mask and
+record (``FrameRays._unplaced``), while the thinning of masked meshes and the shares noted of their pictures are as they were.  ``FrameRays.update`` on
+440 entries, one of which comes to move, takes 1.6 ms where it took 9.3, against 0.6 ms for a frame whose set is unchanged.  An entry gathered while a mesh waited for room in the hit buffers, or
+before its picture's alpha was counted, is gathered again by the next frame.
+
 A skinned figure is held by the static store on a device that makes multi-draws (``WebGPUPass.storable``, ``webgpustore.Entry.posed``).  Its mesh is
 on a page of skinned meshes, whose third vertex buffer holds each vertex's joints and weights (``webgpumeshpool.Page.skin``), and its record names the
 first joint of its range of the joint palette in the last float of its material half.  The figures of one page and one set of maps (the table's, where it
@@ -1467,6 +1562,98 @@ drew for that long is made again.
 The nodes a route runs through are polled and bound as the GL pass does it: a ``TimeSensor`` or a ``KeySensor`` in the
 scene is bound to the context when the walk of the scene finds it, so a ``TimeSensor`` routed through a
 ``PositionInterpolator`` into a transform's ``set_translation`` drives the shapes under that transform.
+
+.. _vulkan-quality-ladder:
+
+Quality that follows the frame time
+-----------------------------------
+
+``qualityLadder`` (``OPENGLCONTEXT_QUALITY_LADDER``, off by default) lowers settings while the GPU takes longer than its frame time, and
+puts them back when it has room again. ``oglc-showcase`` has it on.
+
+.. code-block:: python
+
+   ContextDefinition(api='vulkan', qualityLadder=True)
+
+A frame starts on the ``full`` rung. Each rung below it changes what the one above did not:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 14 66 20
+
+   * - Rung
+     - Settings
+     - GPU time beside ``full``
+   * - ``full``
+     - The definition's own.
+     - 1.00
+   * - ``shared``
+     - ``sampleLightsShare`` 2 and ``sampleLightsNearest`` (:ref:`vulkan-light-selection`), ``rayTracedReflectionShare`` 2
+       (:ref:`vulkan-ray-reflections`), ``volumetricFogHaloLights`` 4 (:ref:`vulkan-fog-halos`).
+     - 0.82
+   * - ``coarse``
+     - The above and ``litShadingRate`` ``'2x1'`` (:ref:`vulkan-shading-rate`).
+     - 0.74
+
+The ladder predicts a climb by the times beside ``full``. They are from ``oglc-showcase``'s ``hero`` view at 3840 by 2160 drawn from
+1920 by 1080. An RTX 3060 Ti took 19.2 ms of GPU time at ``full`` and 15.9 on ``shared``. A Radeon 8060S took 17.8 ms at ``full``,
+15.7 on ``shared`` and 15.1 on ``coarse``. The two lower rungs differed from ``full`` by 1.1 and 1.5 mean levels of 255, where two frames
+at ``full`` differ by 0.9.
+
+The target is 15 ms of GPU time, a 60 Hz frame with 1.7 ms to spare. An application sets another on the pass, and ``dynamicResolution``
+follows it:
+
+.. code-block:: python
+
+   from OpenGLContext.passes.renderpass import webgpu_pass
+
+   webgpu_pass(context).quality_ladder.target_milliseconds = 30.0
+
+* A frame is timed on the GPU from its first command to its last. A time arrives two or three frames after the frame it is of.
+* 6 times in a row over the target move the ladder down, to the first rung whose predicted time fits.
+* 90 times in a row at which the rung above is predicted under 85% of the target move the ladder up one rung.
+* A climb that is taken back within 90 times doubles the wait for the next climb, up to 2880.
+* A frame whose CPU time is as long as its GPU time moves nothing down. The CPU time is that of preparing and recording the frame; what
+  an application does between frames is not in it.
+* Times taken while a scene is still loading are left out.
+
+A change of rung makes no pipeline: the shares are values the shaders read, and the shading rate is set in the command buffer. In the
+view above on the 8060S, the longest of the six frames after each of 12 changes took 20.5 ms, and 1 frame in 100 between changes took
+longer than 20.9 ms.
+
+A setting the application assigns or the environment names is left as it is, and a rung with nothing left to change is dropped.
+Assigning means giving it to the definition's constructor or setting the field, to any value, the default included. Reading a field, or
+opening the settings screen, leaves it with the ladder. A run whose frames are read back (``OPENGLCONTEXT_AUTO_EXIT_FRAMES``, a settled
+capture, a recording) is drawn at full quality.
+
+With ``dynamicResolution`` (:ref:`temporal-upscaling`) on as well, one controller moves both. Over the target, the ladder goes to its last
+rung first and the render scale drops after that. Under it, the render scale returns to ``renderScale`` first and the ladder climbs after.
+
+``context.renderStats.qualityRung`` is the rung of the last frame, None while the ladder is off, and the developer overlay shows it as
+``quality``. Each change is logged at ``info``. The arithmetic is
+:mod:`OpenGLContext.passes.qualityladder`; the Vulkan pass's side is :mod:`OpenGLContext.passes.webgpuquality`.
+
+.. _vulkan-shading-rate:
+
+Shading the lit surfaces once for two pixels
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``litShadingRate`` (``OPENGLCONTEXT_LIT_SHADING_RATE``) is the pixels one run of the lit surface's fragment shader covers: ``'1x1'``
+(the default), ``'2x1'`` or ``'2x2'``. Which pixels a triangle covers is still decided pixel by pixel, so silhouettes are as sharp; the
+colour and the G-buffer of the pixels of a block are one value. On a Radeon 8060S, ``2x1`` took 0.6 ms off the GPU time of the ``hero``
+view on the ``shared`` rung. ``2x2`` saves more and shows more: on an RTX 3060 Ti, with every lit surface coarse, it saved 2.9 ms to the
+2.1 of ``2x1``, and differed from full rate by 2.1 mean levels of 255 to 1.3.
+
+It needs a device with ``VK_KHR_fragment_shading_rate`` (``device.coarse_shading``); lavapipe has none, and a device without it shades
+every pixel and says so once in the log.
+
+Limits:
+
+* It applies to the opaque surfaces of a frame that draws a prepass, which is a frame of one view with traced shadows
+  (:ref:`vulkan-ray-shadows`). Other views, and the passes of blended and transmissive surfaces, shade every pixel.
+* A surface that may discard (an alpha mask, an unfilled fill, a clip plane) is shaded at every pixel, since a discarded fragment takes
+  its whole block with it. Shading those coarsely too saved 0.4 ms more in the view above and differed from ``full`` by 2.6 mean levels
+  in place of 1.5.
 
 .. _vulkan-speed:
 
@@ -1546,7 +1733,7 @@ Each render or compute pass costs the thread about 45 microseconds to record wha
 its bind groups.  The crane shot of ``oglc-showcase`` at 3840 by 2160 from 1080p with every ray option on records 33 passes
 (49 with the bounce light traced): the prepass and the lit pass that writes the G-buffer as it shades, six passes of the traced
 shadow mask and the filters of the sampled shadows, the passes of the screen-space options (the trace of the traced reflections, the
-resolves and the corrections), the fog's grid, the temporal resolve, and the bloom, which is a bright pass, two blurs and a composite.  The
+resolves and the corrections), the fog's grid, the temporal resolve, and the bloom, which is a bright pass (written by the resolve where it is a compute pass, :ref:`vulkan-post-passes`), two blurs and a composite.  The
 lit pass clears the G-buffer's attachments as it begins.  The pyramid of the depth, which the trace through the depth buffer and
 the traced bounce light read, is made to its last level (nine passes) for those and to its first level (one pass) where the
 reflections are traced by ray query and nothing else reads the levels above it.
@@ -1555,6 +1742,30 @@ The bloom blurs its glow, at half the size of the output, along each axis in one
 times, is one convolution with a kernel that reaches 20 texels either side of the centre, which a pass reads in 11 linearly filtered taps
 (``passes/bloomkernel.py``).  A glow target under 160 texels across or high takes the five applications one by one, since the clamp of each at
 the target's edge shows in a target that small.
+
+.. _vulkan-post-passes:
+
+The temporal resolve as a compute pass
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+On a device that runs SPIR-V (Vulkan) the temporal resolve is a compute pass that also writes the bloom's bright pass.
+
+* ``shaders/slang/taa_compute.slang`` resolves a group of 8 by 8 pixels. It reads the scene's colour and depth for the group and a
+  border of two texels once into group shared memory, where the 3 by 3 neighbourhoods of the colour box and of the nearest depth are
+  read from, in place of nine texture reads a pixel. The arithmetic is ``shaders/slang/_taa.slang``, which ``taa_resolve.slang`` (the
+  fragment resolve of the other devices) includes too, so the two write the same history. A frame whose scene target is larger than the
+  history is resolved by the draw.
+* The glow target is half the window's size, so each of its texels is the mean of a 2 by 2 square of the resolved picture. The threads
+  of the even rows and columns read their square's resolved colours from group shared memory and write
+  ``colour * clamp((luminance - threshold) / max(threshold, 0.001), 0, 1)`` into the bloom's bright target, and the bright draw does not
+  run. The window's output must be an even number of texels each way and ``bloom`` on.
+* The bright target is a texture of its own with storage usage, and the blur writes the two textures that the composite reads: a
+  texture written by a compute shader is read more slowly by a shader that samples it, on Radeon drivers, and only the composite samples
+  the glow's last blur.
+
+The passes take 0.15 ms less than the resolve and the bright draw did, on the garden's walk at 3840 by 2160 from 1080p. The picture
+matches the draw path's to within one level of 255 in a few texels, from the order the half precision sums are made in
+(``tests/unit/test_vulkan_resolve_glow.py``).
 
 The filters of the half-size passes (the traced reflections, occlusion and bounce light) weigh each neighbouring texel by how near its surface is to the
 pixel's plane and how alike its normal and roughness are.  One pass ahead of them writes what they need to know of each texel as two half-size textures, the
@@ -1723,7 +1934,11 @@ readback, GPU timers and surfaces. ``submit`` does not wait: up to two frames
 run while the next is recorded. ``submit(frame, counted=False)`` leaves a submission out of that
 count, for compute poses and uploads that are not a picture: it takes no place among the frames in
 flight, and the host does not wait for the previous picture because of it. The scene's frame is the counted
-submission. The submissions of the skin palette (the poses of a frame, and the copy that fills a buffer
+submission. ``submit_with_next(frame)`` takes such a frame without submitting it: the device runs it inside the next submission,
+after the uploads recorded before it and ahead of those recorded after, so a frame of compute poses and the scene's frame go to the
+queue in one ``vkQueueSubmit``. It counts nothing among the frames in flight. The device submits at once where more than
+``MOST_WAITING`` (8) frames wait, and a wait for the device (``wait_idle``, a read-back) submits them. A device without the
+call (every other one) submits the frame with ``counted=False``. The submissions of the skin palette (the poses of a frame, and the copy that fills a buffer
 grown to hold more joints), those of a crowd's skeleton compute passes and a window's present copy are
 not counted: the picture is the scene's submission, a pose is paced by the frame that draws it, and a window has the same
 two pictures in flight as an offscreen context. Uploads made by the device itself are not frames either. A frame that is dropped without being submitted (the recording of a
@@ -1818,6 +2033,23 @@ or depth texture is refused with ``ValueError``.
 A mesh's acceleration structure is built once and kept while the ``RayMesh``
 object is; the top level structure is rebuilt when an instance, its place or
 its material changes.
+
+.. _vulkan-compaction:
+
+Compacting acceleration structures
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Bottom level structures of geometry that does not move are built with ``ALLOW_COMPACTION``. A build writes the size the structure would
+need if it were compacted into a query pool, and ``RayScene.compact()`` (called once a frame from ``FrameRays.update``) reads the sizes
+of the builds that have finished, copies each structure into a buffer of that size with ``vkCmdCopyAccelerationStructureKHR`` in
+``COMPACT`` mode, and moves what refers to it: the top level structure's instances, the joined structures' lists and the block and
+column caches that hold the addresses. The structure it replaced is released after the submission that last used it has finished. One batch moves
+in a frame, and the top level structure is rebuilt in place, so a frame that compacts traces what it would have without. Meshes that
+are posed each frame are not compacted. The call answers the number of structures it moved.
+
+Radeon drivers shrink a structure by about 30 per cent: the garden's bottom level structures take 458 MB before and 317 MB after, the
+bridge quay's 875 MB and 616 MB. A driver that answers the built size (lavapipe) moves each structure into a buffer of the same size.
+The ray passes trace 2 to 5 per cent faster over the smaller structures.
 
 The glTF roster on Vulkan
 -------------------------

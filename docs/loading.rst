@@ -633,6 +633,28 @@ Nothing is different when the subtree is drawn: what ``prime`` made is held on t
 same signals as when the frame makes it, and a node whose volume needs a render mode (text) is left to the
 frame. The loader of a streamed 3D Tiles world calls it on each tile it parses (:ref:`tile-priming`).
 
+.. _building-off-the-scene:
+
+Nodes made on a loading thread
+------------------------------
+
+Making a node sends the messages that setting its fields and adding its children send. A render pass acts on them: it walks the scene
+again, looks for its mirrors again and chooses levels of detail again. A thread that makes nodes no scene holds yet says so with
+``OpenGLContext.scenegraph.unattached.building()``, and what it sends inside the block changes nothing that is drawn:
+
+.. code-block:: python
+
+   from OpenGLContext.passes import priming
+   from OpenGLContext.scenegraph import unattached
+
+   with unattached.building():      # on a loading thread
+       model = load_model(path)
+       priming.prime(model)
+   self.renderQueue.call(scene.children.append, model)
+
+The block is for the calling thread alone. Leave it before a node is put into a scene: adding the model to a scene's children is the change
+the pass has to see. The loader of a streamed 3D Tiles world parses each tile inside it.
+
 .. _background-uploads:
 
 Uploading from a loading thread
