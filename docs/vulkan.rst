@@ -471,6 +471,12 @@ the mean of many by 2.4 levels, against 2.5 where every light is shaded and the 
 0.6, and the frame is 0.7 per cent darker. Where a frame has no temporal anti-aliasing, the choice among the lights is noise in the picture; the
 temporal resolve averages it.
 
+A surface whose reflectance at normal incidence is above 0.15 in any colour channel, which is a metal (a dielectric's is 0.04 to 0.08), is shaded by
+every light that reaches it, selected from or not. All of a metal's light is specular, and a record weighs the lights without the material, so a few
+chosen lights stand for the others badly: a frame of a brushed metal column between two neon strips under 40 bulbs differs from the mean of many frames by 42.8
+levels of 255 with the choice, and by 0.4 with every light shaded (``TestMetal`` in ``tests/unit/test_webgpu_lightselect.py``). Such a pixel pays a full
+evaluation of the material for each light of its tile. The limit is ``SELECT_SPECULAR`` of ``_light_select.slang``.
+
 ``sampleLightsShare`` 2 (``OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE``, 1 by default) makes the records of half the blocks each frame, one half of a
 checkerboard and then the other; a block passed over keeps the record the frame before made, so the choice of lights lags a moving camera
 or light by a frame there. The pixels weigh the blocks about their own a little more, so that one whose own record is of another surface

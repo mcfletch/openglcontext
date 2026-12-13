@@ -18,6 +18,13 @@
 #define SELECT_PICKS 4
 #endif
 
+// The brightest channel of a surface's reflectance at normal incidence above which it shades every light that reaches it.  A choice among the
+// lights weighs them without the material and stands for the rest by a few, which estimates a dielectric well (its specular light is 4 per cent
+// of the light) and a metal, whose light is all specular, by a few lights of many: the picture of a rough metal is then grain.
+#ifndef SELECT_SPECULAR
+#define SELECT_SPECULAR 0.15
+#endif
+
 bool selects_from(uint light_info_w, uint count) {
     uint from = light_info_w >> 24u;
     return from > 0u && count > from;

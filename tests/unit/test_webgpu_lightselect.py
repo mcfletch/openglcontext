@@ -207,6 +207,32 @@ class TestEquivalence:
 
 
 @pytest.mark.usefixtures('available')
+class TestMetal:
+    """A brushed metal column between two neon strips under 40 bulbs: all of its light is specular, which the choice among the lights
+    estimates from a few of them, so the frames of a metal are many levels from their mean unless the metal is shaded by every light."""
+    SIZE = (192, 144)
+
+    def pictures(self, count=12, **definition):
+        return frames(scenes.galvanised_column(), count, size=self.SIZE, emissiveLights=True, emissiveLightThreshold=3.0, **definition)
+
+    @staticmethod
+    def column(picture):
+        height, width = picture.shape[:2]
+        return picture[height // 8:7 * height // 8, 3 * width // 8:5 * width // 8]
+
+    def test_a_frame_of_a_metal_under_many_lights_is_within_a_level_and_a_half_of_the_mean_of_many(self):
+        pictures = [self.column(each) for each in self.pictures(sampleLightsFrom=24)]
+        mean = np.mean(pictures, axis=0)
+        noise = np.mean([np.sqrt(np.mean((each - mean) ** 2)) for each in pictures[:4]])
+        assert noise < 1.5, noise
+
+    def test_the_metal_is_as_bright_as_with_every_light_shaded(self):
+        selected = np.mean([self.column(each) for each in self.pictures(sampleLightsFrom=24)], axis=0)
+        exact = np.mean([self.column(each) for each in self.pictures(sampleLightsFrom=0)], axis=0)
+        assert abs(selected.mean() - exact.mean()) < 1.0, (selected.mean(), exact.mean())
+
+
+@pytest.mark.usefixtures('available')
 def test_the_environment_names_the_length_of_a_list_that_is_sampled_from(monkeypatch):
     exact = frames(crowd(), 1, sampleLightsFrom=0)[0]
     monkeypatch.setenv('OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', '0')

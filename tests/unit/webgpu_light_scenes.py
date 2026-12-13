@@ -116,6 +116,29 @@ def lit_column(bulbs=40):
     ]
 
 
+def galvanised_column(bulbs=40):
+    """A galvanised column of brushed metal, whose roughness runs in streaks, between a red and a blue neon strip and under ``bulbs``
+    coloured bulbs, seen from 2 m: a surface that is all specular light, under more lights than a pixel shades one by one."""
+    from OpenGLContext.scenegraph import surfaces
+    rng = np.random.default_rng(13)
+    metal = surfaces.pbr_material(surfaces.brushed_metal(256, (0.55, 0.57, 0.58), 0.55), roughness=1.0, metallic=1.0)
+    found = [Viewpoint(position=(0.0, 1.5, 1.6), orientation=(0.0, 1.0, 0.0, 0.0)), NavigationInfo(headlight=False)]
+    for index in range(bulbs):
+        x, z = float(rng.uniform(-2.5, 2.5)), float(rng.uniform(-3.0, 1.5))
+        colour = (1.0, 0.25, 0.2) if index % 3 == 0 else (0.2, 0.5, 1.0) if index % 3 == 1 else (0.9, 0.8, 0.2)
+        found.append(PointLight(location=(x, 2.6, z), color=colour, intensity=100.0 / bulbs, attenuation=(0.0, 0.0, 1.0), radius=30.0))
+        found.append(Transform(translation=(x, 2.6, z), children=[Shape(geometry=Sphere(radius=0.08), appearance=neon_appearance(colour, 2.0),
+                                                                           castShadow=False)]))
+    found.append(Transform(translation=(0.0, -0.1, 0.0), children=[
+        Shape(geometry=Box(size=(30.0, 0.2, 30.0)), appearance=Appearance(material=PhysicalMaterial(baseColor=(0.2, 0.2, 0.22), metallic=0.0,
+                                                                                                   roughness=0.8)))]))
+    found.append(surfaces.shape(surfaces.cylinder(0.3, 3.0, sides=32, repeat=1.0), metal, translation=(0.0, 1.5, -0.5)))
+    for x, colour in ((-0.7, (1.0, 0.1, 0.05)), (0.7, (0.1, 0.2, 1.0))):
+        found.append(Transform(translation=(x, 1.6, -0.5), children=[
+            Shape(geometry=Box(size=(0.08, 2.8, 0.08)), appearance=neon_appearance(colour, 9.0))]))
+    return found
+
+
 def ripple(size=128, tilt=0.15, seed=3):
     """A tangent-space normal map of smooth random ripples, as a texture: ``tilt`` is how far the normals lean at most."""
     from PIL import Image, ImageFilter
