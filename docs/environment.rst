@@ -100,7 +100,7 @@ Choosing the renderer
        ``webgpuAdapter`` applies, and then ``LIBGL_ALWAYS_SOFTWARE`` selects software.
    * - ``OPENGLCONTEXT_VULKAN_ADAPTER``
      - ``software``, ``hardware`` or part of a device's name, joined by ``:``
-     - a GPU before a CPU rasteriser
+     - a discrete GPU, then an integrated one, then a CPU rasteriser
      - The device an ``api='vulkan'`` context draws on. With it unset,
        ``LIBGL_ALWAYS_SOFTWARE`` selects software. See :doc:`vulkan`.
    * - ``OPENGLCONTEXT_VULKAN_QUIRKS``

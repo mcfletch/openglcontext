@@ -209,6 +209,9 @@ class Timeline:
         while self.completed < number and self._pending:
             try:
                 found = vk.vkWaitForFences(self.device.handle, 1, [self._pending[0].fence], True, _WAIT)
+                if found == vk.VK_TIMEOUT:
+                    # A submission that has not finished in this long is a hung device, which cannot be told from a lost one.
+                    self.device.note_lost('submission %d did not finish in %d s' % (self._pending[0].number, _WAIT // 10 ** 9))
                 if found != vk.VK_SUCCESS:
                     raise vk.VkError(found, 'vkWaitForFences')
             except vk.VkErrorDeviceLost as err:
