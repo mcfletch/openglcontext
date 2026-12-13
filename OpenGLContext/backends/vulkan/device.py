@@ -122,18 +122,31 @@ def _is_software(properties: Any) -> bool:
     return bool(properties.deviceType == vk.VK_PHYSICAL_DEVICE_TYPE_CPU)
 
 
+#: How soon a device kind is taken when nothing is asked: a discrete GPU, an integrated one, a virtual one, anything else, a CPU rasteriser.
+_KIND_ORDER = (
+    int(vk.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU), int(vk.VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU),
+    int(vk.VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU), int(vk.VK_PHYSICAL_DEVICE_TYPE_OTHER), int(vk.VK_PHYSICAL_DEVICE_TYPE_CPU),
+)
+
+
+def _kind_rank(properties: Any) -> int:
+    kind = int(properties.deviceType)
+    return _KIND_ORDER.index(kind) if kind in _KIND_ORDER else len(_KIND_ORDER)
+
+
 def choose_adapter(candidates: Sequence[tuple[Any, Any]], prefer: str = '') -> tuple[Any, Any]:
     """The ``(physical device, properties)`` to use among ``candidates``; :class:`DeviceUnavailable` naming them otherwise.
 
     ``prefer`` is words joined by ``:``: ``software`` (a CPU rasteriser), ``hardware`` (anything
     else) or text in a device name.  :data:`ADAPTER_VARIABLE` outranks it, and with neither,
-    ``LIBGL_ALWAYS_SOFTWARE`` asks for ``software``.  With nothing asked, a GPU is taken before a
-    CPU rasteriser.
+    ``LIBGL_ALWAYS_SOFTWARE`` asks for ``software``.  With nothing asked, a discrete GPU is taken
+    before an integrated one and either before a CPU rasteriser; devices of one kind keep the order
+    the driver lists them in.
     """
     asked = (renderoptions.env_text(ADAPTER_VARIABLE) or prefer).strip().lower()
     if not asked and renderoptions.env_flag('LIBGL_ALWAYS_SOFTWARE', False):
         asked = 'software'
-    pool = sorted(candidates, key=lambda candidate: _is_software(candidate[1]))
+    pool = sorted(candidates, key=lambda candidate: _kind_rank(candidate[1]))
     for word in filter(None, asked.split(':')):
         if word == 'software':
             pool = [each for each in pool if _is_software(each[1])]
