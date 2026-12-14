@@ -1109,7 +1109,7 @@ class _SceneBuilder:
         """
         # Asked for once: a mesh the cache does not hold is decoded, and its
         # hooks run, on every call.
-        finest = self.mesh_shapes(node.mesh, world, node_casts)
+        finest = self.mesh_shapes(node.mesh, world, node_casts, _shadow_only(node), _collides(node))
         levels: list = [Transform(children=[shape for shape, _bounds in finest])]
         for shape, bounds in finest:
             self._record_part(world, shape, bounds)

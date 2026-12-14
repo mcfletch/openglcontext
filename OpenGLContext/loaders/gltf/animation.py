@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import logging
 import math
+from bisect import bisect_right
 from collections.abc import Callable, Iterable, Sequence
+from functools import partial
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
@@ -103,15 +105,25 @@ def vrml_to_quat_xyzw(rotation: Sequence[float]) -> np.ndarray:
     return np.concatenate([axis * math.sin(half), [math.cos(half)]])
 
 
-def quat_xyzw_to_vrml(q: np.ndarray) -> tuple[float, float, float, float]:
-    """glTF quaternion [x,y,z,w] -> VRML97 axis-angle (x, y, z, radians)."""
-    x, y, z, w = quat_normalize(q)
+def quat_xyzw_to_vrml(q: "Sequence[float] | np.ndarray") -> tuple[float, float, float, float]:
+    """glTF quaternion [x,y,z,w] -> VRML97 axis-angle (x, y, z, radians).
+
+    Written in scalar arithmetic: the player calls it for every rotation it
+    writes in a frame, where building arrays costs more than the arithmetic.
+    A quaternion of no length is the identity, and one that turns by nothing
+    (or a whole turn) names the field's default axis.
+    """
+    x, y, z, w = q
+    length = math.sqrt(x * x + y * y + z * z + w * w)
+    if length:
+        x, y, z, w = x / length, y / length, z / length, w / length
+    else:
+        x, y, z, w = 0.0, 0.0, 0.0, 1.0
     w = max(-1.0, min(1.0, w))
-    angle = 2.0 * math.acos(w)
     s = math.sqrt(max(0.0, 1.0 - w * w))
     if s < 1e-8:
         return (0.0, 1.0, 0.0, 0.0)
-    return (x / s, y / s, z / s, float(angle))
+    return (float(x / s), float(y / s), float(z / s), 2.0 * math.acos(w))
 
 
 # ----------------------------------------------------------------------
@@ -220,6 +232,34 @@ def quat_xyzw_to_vrml_rows(q: np.ndarray) -> np.ndarray:
 _INTERP = ('STEP', 'LINEAR', 'CUBICSPLINE')
 
 
+def _unit(row: Sequence[float]) -> list[float]:
+    """``row`` scaled to unit length; a zero row is the identity rotation."""
+    length = math.sqrt(sum(v * v for v in row))
+    return [v / length for v in row] if length else [0.0, 0.0, 0.0, 1.0]
+
+
+def _slerp(a: Sequence[float], b: Sequence[float], u: float) -> tuple[float, float, float, float]:
+    """:func:`quat_slerp` of two unit quaternions in scalar arithmetic."""
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    dot = ax * bx + ay * by + az * bz + aw * bw
+    if dot < 0.0:
+        bx, by, bz, bw, dot = -bx, -by, -bz, -bw, -dot
+    if dot > 0.9995:
+        s0, s1 = 1.0 - u, u
+    else:
+        theta0 = math.acos(max(-1.0, min(1.0, dot)))
+        theta = theta0 * u
+        sin0 = math.sin(theta0)
+        s0 = math.sin(theta0 - theta) / sin0
+        s1 = math.sin(theta) / sin0
+    x, y, z, w = s0 * ax + s1 * bx, s0 * ay + s1 * by, s0 * az + s1 * bz, s0 * aw + s1 * bw
+    length = math.sqrt(x * x + y * y + z * z + w * w)
+    if not length:
+        return (0.0, 0.0, 0.0, 1.0)
+    return (x / length, y / length, z / length, w / length)
+
+
 class Sampler(object):
     """One animation sampler: keyframe times + output values + interpolation.
 
@@ -238,10 +278,47 @@ class Sampler(object):
             interpolation = 'LINEAR'
         self.interpolation = interpolation
         self.is_rotation = is_rotation
+        #: The keys as plain numbers, made the first time :meth:`sample` is asked.
+        self._plain: Optional[tuple[list[float], list[tuple[float, ...]]]] = None
 
     @property
     def duration(self) -> float:
         return float(self.times[-1]) if len(self.times) else 0.0
+
+    def sample(self, t: float) -> Sequence[float]:
+        """The value at ``t``, as a sequence of floats that is not to be changed.
+
+        The value :meth:`evaluate` answers, found in scalar arithmetic over the
+        keys held as plain numbers: a frame of a few hundred channels spends
+        most of its time in what an array costs to make, not in the
+        interpolation. A cubic spline is answered by :meth:`evaluate`.
+        """
+        if self.interpolation == 'CUBICSPLINE' or not len(self.times):
+            return list(self.evaluate(t).tolist())
+        plain = self._plain
+        if plain is None:
+            plain = self._plain = self._plain_keys()
+        times, keys = plain
+        if t <= times[0] or len(times) == 1:
+            return keys[0]
+        if t >= times[-1]:
+            return keys[-1]
+        i = bisect_right(times, t) - 1
+        span = times[i + 1] - times[i]
+        u = (t - times[i]) / span if span > 0 else 0.0
+        if u == 0.0 or self.interpolation == 'STEP':
+            return keys[i]
+        a, b = keys[i], keys[i + 1]
+        if self.is_rotation:
+            return _slerp(a, b, u)
+        return tuple([p + (q - p) * u for p, q in zip(a, b)])
+
+    def _plain_keys(self) -> tuple[list[float], list[tuple[float, ...]]]:
+        """The key times and the key values as plain numbers; rotations are made unit length."""
+        rows = self.values.tolist()
+        if self.is_rotation:
+            rows = [_unit(row) for row in rows]
+        return self.times.tolist(), [tuple(row) for row in rows]
 
     def _segment(self, t: float) -> tuple[int, float]:
         """Return (i, u): the segment start index i and the [0,1] fraction u."""
@@ -265,14 +342,7 @@ class Sampler(object):
         i, u = self._segment(t)
         if self.interpolation == 'CUBICSPLINE':
             return self._eval_cubic(i, u, t)
-        if n == 1 or u == 0.0:
-            return np.array(self._key(i))
-        if self.interpolation == 'STEP':
-            return np.array(self._key(i))
-        a, b = self._key(i), self._key(i + 1)
-        if self.is_rotation:
-            return quat_slerp(a, b, u)
-        return np.asarray(a + (b - a) * u)
+        return np.array(self.sample(t))
 
     # -- helpers ----------------------------------------------------------
     def _key(self, i: int) -> np.ndarray:
@@ -431,6 +501,27 @@ class Skin(object):
             mesh.set_skin_matrices(mats)
 
 
+def _transform_writer(xform: Any, path: str) -> Optional[Callable[[Sequence[float]], None]]:
+    """The call that puts a sampled translation, rotation or scale on ``xform``, or None for another path.
+
+    The value is handed over as a single-precision array, which the field
+    takes as it is; a tuple would be converted element by element.
+    """
+    if path == 'translation':
+        def write_translation(value: Sequence[float]) -> None:
+            xform.translation = np.array(value, 'f')
+        return write_translation
+    if path == 'scale':
+        def write_scale(value: Sequence[float]) -> None:
+            xform.scale = np.array(value, 'f')
+        return write_scale
+    if path == 'rotation':
+        def write_rotation(value: Sequence[float]) -> None:
+            xform.rotation = np.array(quat_xyzw_to_vrml(value), 'f')
+        return write_rotation
+    return None
+
+
 class Player(object):
     """Applies an :class:`Animation` onto bound scenegraph nodes each frame.
 
@@ -454,6 +545,8 @@ class Player(object):
         self.compute_worlds = compute_worlds
         #: Pointer channels whose setter raised; held, so each is skipped.
         self._failed_pointers: set[PointerChannel] = set()
+        #: What :meth:`evaluate` calls each frame, and the channel counts it was made for.
+        self._compiled: Optional[tuple[tuple[int, int], list[tuple[Callable[[float], Sequence[float]], Callable[[Sequence[float]], None]]]]] = None
 
     @property
     def duration(self) -> float:
@@ -468,29 +561,50 @@ class Player(object):
     def evaluate(self, t: float) -> None:
         """Sample at ``t`` (looped), write bound nodes, then re-skin."""
         tt = self.time(t)
-        sampled = self.animation.evaluate(tt)
-        for node_index, paths in sampled.items():
-            xform = self.node_transforms.get(node_index)
-            for path, value in paths.items():
-                if path == 'weights':
-                    self._apply_weights(node_index, value)
-                elif xform is not None:
-                    self._apply_trs(xform, path, value)
+        compiled = self._compiled
+        if compiled is None or compiled[0] != self._shape():
+            compiled = self._compile()
+        for sample, write in compiled[1]:
+            write(sample(tt))
         # KHR_animation_pointer: drive arbitrary properties through resolved
         # setters. A setter that raises is reported once and not driven again:
         # it names a fixed property, so it would fail the same way every frame,
         # and the other channels keep playing.
+        failed = self._failed_pointers
         for pc in self.animation.pointer_channels:
-            if pc in self._failed_pointers:
+            if pc in failed:
                 continue
             try:
-                pc.setter(pc.sampler.evaluate(tt))
+                pc.setter(pc.sampler.sample(tt))
             except Exception:
-                self._failed_pointers.add(pc)
+                failed.add(pc)
                 log.exception(
                     'animation %r: pointer %s cannot be set; it is no longer '
                     'animated', self.animation.name, pc.pointer)
         self.update_skins()
+
+    def _shape(self) -> tuple[int, int]:
+        return len(self.animation.channels), len(self.animation.pointer_channels)
+
+    def _compile(self) -> tuple[tuple[int, int], list[tuple[Callable[[float], Sequence[float]], Callable[[Sequence[float]], None]]]]:
+        """Pair each channel's sampler with the write that puts its value on its node.
+
+        Done once, on the first frame and again when the animation gains or
+        loses a channel, so a frame is one call of each pair: the node, its
+        field and the kind of value are settled here, not looked up per frame.
+        A channel for a node the scene did not build is left out.
+        """
+        pairs: list[tuple[Callable[[float], Sequence[float]], Callable[[Sequence[float]], None]]] = []
+        for channel in self.animation.channels:
+            if channel.path == 'weights':
+                pairs.append((channel.sampler.sample, partial(self._apply_weights, channel.node_index)))
+                continue
+            xform = self.node_transforms.get(channel.node_index)
+            write = None if xform is None else _transform_writer(xform, channel.path)
+            if write is not None:
+                pairs.append((channel.sampler.sample, write))
+        self._compiled = (self._shape(), pairs)
+        return self._compiled
 
     def update_skins(self) -> None:
         """Recompute joint matrices from the current joint transforms and apply."""
@@ -500,15 +614,7 @@ class Player(object):
         for skin in self.skins:
             skin.apply(worlds)
 
-    def _apply_trs(self, xform: Any, path: str, value: np.ndarray) -> None:
-        if path == 'translation':
-            xform.translation = (float(value[0]), float(value[1]), float(value[2]))
-        elif path == 'scale':
-            xform.scale = (float(value[0]), float(value[1]), float(value[2]))
-        elif path == 'rotation':
-            xform.rotation = quat_xyzw_to_vrml(value)
-
-    def _apply_weights(self, node_index: int, value: np.ndarray) -> None:
+    def _apply_weights(self, node_index: int, value: Sequence[float]) -> None:
         for setter in self.node_morph.get(node_index, ()):
             setter(np.asarray(value, dtype='f'))
 

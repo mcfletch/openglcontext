@@ -28,6 +28,11 @@ vertex array objects, a font's display lists -- are kept in a
 :class:`ContextNames`, which holds each owner's names per context and deletes
 them in the context that issued them, both when the owner is collected and
 when the context is torn down.
+
+A context made to share another's objects (a background upload thread's) ends
+without taking them with it.  Whoever destroys it calls
+:func:`hand_over`, and the textures it made are the other
+context's to delete from then on.
 """
 from __future__ import annotations
 
@@ -285,6 +290,11 @@ class ContextNames:
     When a context is torn down (:func:`context_lost`) every owner's names for
     it are deleted and forgotten.
 
+    ``shared`` says the names are of objects that contexts made to share hold
+    in common (textures and buffers; not vertex arrays or framebuffers), so
+    they outlive a sharing context that made them
+    (:func:`hand_over`).
+
     Made once per kind of name, at module level: it registers with
     :func:`on_context_lost`, which holds it for the life of the process.
 
@@ -292,9 +302,6 @@ class ContextNames:
 
         lists = _LISTS.entries(font)          # this context's, made on first use
 
-    ``shared`` says that contexts which share objects share these names, so that
-    those made in a context that ends are handed to one that shares them
-    (:func:`hand_over`).
     """
 
     def __init__(self, attribute: str, delete: Callable[[Any], None],

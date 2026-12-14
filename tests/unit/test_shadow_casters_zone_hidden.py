@@ -39,3 +39,15 @@ def test_every_node_casts_where_a_zone_hides_none():
     kept, hidden, gathered = two_shapes()
     found = Pass(gathered)
     assert [record[5] for record in found._shadowCasterRecords()] == [kept, hidden]
+
+
+def test_the_casters_are_kept_while_the_zones_hide_the_same_nodes():
+    kept, hidden, gathered = two_shapes()
+    found = Pass(gathered)
+    found._zoneHidden = frozenset([hidden])
+    first = found._shadowCasterRecords()
+    assert found._shadowCasterRecords() is first
+    found._zoneHidden = frozenset([kept])
+    assert [record[5] for record in found._shadowCasterRecords()] == [hidden]
+    found._zoneHidden = frozenset()
+    assert [record[5] for record in found._shadowCasterRecords()] == [kept, hidden]

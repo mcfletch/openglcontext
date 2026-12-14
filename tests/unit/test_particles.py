@@ -753,3 +753,85 @@ class TestTheClockItStepsBy:
             clock.restore()
 
         assert counts[0] == counts[1]
+
+
+class TestAPictureWithAnUp:
+    """``upright``, for a sprite such as a flame, whose picture has a top."""
+
+    def test_particles_are_born_at_random_turns_by_default(self):
+        e = particles.ParticleEmitter(rate=100.0, spin=0.0, seed=1)
+        e.simulate(0.1)
+        assert np.ptp(e.pool.rotation[:e.pool.live]) > 0.5
+
+    def test_an_upright_emitters_particles_are_born_unturned(self):
+        e = particles.ParticleEmitter(rate=100.0, spin=0.0, upright=True, seed=1)
+        e.simulate(0.1)
+        assert e.pool.live and not e.pool.rotation[:e.pool.live].any()
+
+    def test_an_upright_sprite_reads_its_picture_the_right_way_up(self):
+        # four corners: lower left, lower right, upper right, upper left; the
+        # picture's first row is t = 0, so the bottom of the particle is t = 1
+        frames = particles.ParticleEmitter(upright=True).look().frames
+        assert np.allclose(frames, [[(0, 1), (1, 1), (1, 0), (0, 0)]])
+
+    def test_an_emitter_that_asks_for_neither_has_no_frames(self):
+        assert particles.ParticleEmitter().look().frames is None
+
+
+class TestASpriteSheet:
+    """``sheetColumns`` by ``sheetRows`` pictures in one texture; each particle keeps one."""
+
+    def test_there_is_a_frame_for_each_cell_counted_along_the_rows_from_the_top(self):
+        frames = particles.ParticleEmitter(sheetColumns=2, sheetRows=2).look().frames
+        assert np.shape(frames) == (4, 4, 2)
+        assert np.allclose(frames[0], [(0, .5), (.5, .5), (.5, 0), (0, 0)])
+        assert np.allclose(frames[1], [(.5, .5), (1, .5), (1, 0), (.5, 0)])
+        assert np.allclose(frames[2], [(0, 1), (.5, 1), (.5, .5), (0, .5)])
+
+    def test_particles_take_different_cells_and_keep_them(self):
+        e = particles.ParticleEmitter(rate=400.0, lifetime=10.0, sheetColumns=2, sheetRows=2, seed=3)
+        e.simulate(0.1)
+        first = e.frameOf()
+        assert set(first.tolist()) == {0, 1, 2, 3}
+        e.enabled = False
+        e.simulate(0.1)
+        assert np.array_equal(e.frameOf(), first)
+
+    def test_a_sheet_is_held_to_the_frames_a_system_can_step_through(self):
+        look = particles.ParticleEmitter(sheetColumns=8, sheetRows=8).look()
+        assert len(look.frames) == particles.MAX_FRAMES
+
+
+class TestAlreadyBurning:
+    """``prewarm``: the seconds an emitter has been going when it is first drawn."""
+
+    def drawn_once(self, **named):
+        e = particles.ParticleEmitter(rate=100.0, lifetime=1.0, lifetimeVariation=0.0, seed=2, **named)
+        e._advance((0.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+        return e
+
+    def test_without_it_the_first_frame_is_empty(self):
+        assert self.drawn_once().particleCount == 0
+
+    def test_with_it_the_first_frame_has_a_steady_system(self):
+        e = self.drawn_once(prewarm=2.0)
+        assert e.particleCount == pytest.approx(100, abs=5)
+        assert np.ptp(e.pool.position[:e.particleCount, 1]) > 0.5
+
+    def test_it_is_applied_once(self):
+        e = self.drawn_once(prewarm=2.0)
+        ages = e.pool.age[:e.particleCount].copy()
+        e._advance((0.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+        assert np.allclose(e.pool.age[:len(ages)], ages, atol=0.05)
+
+
+class TestStartingOver:
+    def test_restart_drops_what_is_in_the_air_and_owes_the_burst_again(self):
+        e = particles.ParticleEmitter(rate=0.0, burst=8, lifetime=10.0)
+        e.simulate(0.1)
+        assert e.particleCount == 8
+        e.burst = 3
+        e.restart()
+        assert e.particleCount == 0
+        e.simulate(0.1)
+        assert e.particleCount == 3

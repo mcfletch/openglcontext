@@ -338,9 +338,11 @@ burst. See :doc:`../particles`.
    * - ``texture``
      - string
      - none
-     - A sprite image, as a URI relative to the document. Read only for a
-       document loaded from a directory, and refused if it names a file
-       outside that directory; otherwise the particles are soft dots.
+     - A sprite image. A ``data:image/...`` URI carries it inside the
+       document, at most 8 MiB and 4096 pixels on a side. A URI relative to
+       the document is read only for a document loaded from a directory, and
+       refused if it names a file outside that directory. Without a sprite
+       the particles are soft dots.
    * - any emitter field
      - as the field
      - the preset's
@@ -349,7 +351,8 @@ burst. See :doc:`../particles`.
        ``endSize``, ``sizeVariation``, ``spin``, ``spinVariation``,
        ``alpha``, ``endAlpha``, ``burst``, ``seed``, ``direction``,
        ``gravity``, ``color``, ``endColor``, ``worldSpace``, ``enabled``,
-       ``burstOnStart`` and ``blending`` (``additive`` or ``alpha``), set
+       ``burstOnStart``, ``upright``, ``sheetColumns``, ``sheetRows``,
+       ``prewarm`` and ``blending`` (``additive`` or ``alpha``), set
        before ``scale`` and
        ``density`` apply. Each number is held to the field's range after
        both multiply it, so ``maxParticles`` is at most 20000.

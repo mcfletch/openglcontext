@@ -38,6 +38,7 @@ Secure fetching of external assets is delegated to the shared
     scene                 walk the node graph -> GLTFScene (lights, cameras, skins)
     loader                load_gltf / load_gltf_url public entry points
     writer                meshes/materials -> a written .glb
+    animationwriter       the animation the writer writes: Animation, spin, swing, flicker ...
     samples               Khronos glTF-Sample-Assets catalogue helpers
 
 This module is the package's public API. It re-exports the entry points and the
@@ -51,6 +52,9 @@ from OpenGLContext.loaders.gltf.loader import (
 )
 from OpenGLContext.loaders.gltf.scene import GLTFScene
 from OpenGLContext.loaders.gltf.transforms import look_orientation
+from OpenGLContext.loaders.gltf.animationwriter import (
+    Animation, AnimationChannel, bob, flicker, pulse, scroll, spin, swing,
+)
 from OpenGLContext.loaders.gltf.writer import (
     EncodedImage, GlobalSound, GLTFWriter, InstanceSet,
     SceneNode, ZoneNode, camera_node, write_glb, zone_box,
@@ -74,6 +78,14 @@ __all__ = [
     "SharedDocument",
     "write_glb",
     "GLTFWriter",
+    "Animation",
+    "AnimationChannel",
+    "bob",
+    "flicker",
+    "pulse",
+    "scroll",
+    "spin",
+    "swing",
     "SceneNode",
     "camera_node",
     "ZoneNode",

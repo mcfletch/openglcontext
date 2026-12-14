@@ -9,10 +9,13 @@ reads it back with :func:`OpenGLContext.loaders.gltf.load_gltf`. No GL: what
 the tag makes is an emitter's fields, and those are numbers. Drawing one is
 ``test_gltf_particle_hooks_gl.py``.
 """
+import base64
+import io
 import logging
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from OpenGLContext.loaders import gltf
 from OpenGLContext.loaders.gltf import hooks
@@ -273,3 +276,53 @@ def test_a_sprite_beside_the_document_is_read_from_there(tmp_path):
 def test_the_emitters_url_is_not_authorable():
     _scene, (emitter,) = _loaded({'kind': 'fire', 'externalURL': ['x.wrl']})
     assert list(emitter.externalURL) == []
+
+
+# --- a sprite carried inside the document ---------------------------------------
+
+def _png(size=(4, 4)):
+    stream = io.BytesIO()
+    Image.new('RGBA', size, (255, 128, 0, 255)).save(stream, format='PNG')
+    return 'data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode('ascii')
+
+
+def test_a_sprite_written_into_the_tag_is_read_from_a_document_of_bytes():
+    uri = _png()
+    _scene, (emitter,) = _loaded({'kind': 'fire', 'texture': uri})
+    assert emitter.texture == uri
+    assert particles.sprite_source(emitter.texture).size == (4, 4)
+
+
+@pytest.mark.parametrize('uri', [
+    'data:text/plain;base64,aGVsbG8=', 'data:image/png;base64,aGVsbG8=', 'data:image/png',
+    _png((5000, 1)),
+])
+def test_a_written_sprite_that_is_no_picture_of_a_sensible_size_is_refused(uri, caplog):
+    with caplog.at_level(logging.WARNING):
+        _scene, (emitter,) = _loaded({'kind': 'fire', 'texture': uri})
+    assert emitter.texture == ''
+    assert 'texture' in caplog.text
+
+
+def test_a_tag_may_ask_for_an_upright_sheet_already_burning():
+    _scene, (emitter,) = _loaded({'kind': 'fire', 'upright': True, 'sheetColumns': 2, 'sheetRows': 2, 'prewarm': 3.0})
+    assert emitter.upright
+    assert (emitter.sheetColumns, emitter.sheetRows) == (2, 2)
+    assert emitter.prewarm == 3.0
+
+
+def test_the_sheet_and_the_prewarm_are_held_to_their_ranges():
+    _scene, (emitter,) = _loaded({'kind': 'fire', 'sheetColumns': 1000, 'sheetRows': 0, 'prewarm': 1e9})
+    assert (emitter.sheetColumns, emitter.sheetRows) == (16, 1)
+    assert emitter.prewarm == 30.0
+
+
+@pytest.mark.parametrize('hook, count', [
+    ({'kind': 'sparks', 'rate': 0, 'burst': 60}, 60),
+    ({'kind': 'fire', 'rate': 0, 'burst': 5, 'density': 2.0}, 10),
+    ({'kind': 'fire', 'rate': 0, 'burst': 5, 'burstOnStart': False}, 0),
+])
+def test_the_burst_a_tag_asks_for_goes_off_when_the_file_is_drawn(hook, count):
+    _scene, (emitter,) = _loaded(hook)
+    emitter.simulate(0.01)
+    assert emitter.particleCount == count

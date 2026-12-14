@@ -123,7 +123,7 @@ from OpenGLContext.passes.probegridpass import ProbeGridMixin
 from OpenGLContext.passes.clippass import ClipPlanesMixin
 from OpenGLContext.passes.generatedtextures import GeneratedTexturesMixin
 from OpenGLContext.passes.projectorpass import ProjectorsMixin
-from OpenGLContext.scenegraph.textureprojector import is_projector
+from OpenGLContext.passes.lightclusterpass import ClusteredLightsMixin, shading_lights
 
 # MRT draw-buffer index carrying the packed object id (attachment 1).
 OBJECT_ID_ATTACHMENT = 1
@@ -877,7 +877,7 @@ def _lamp_distance(lamp: tuple[Any, Any, Any]) -> float:
     return float(numpy.linalg.norm(eye[:3] / (eye[3] or 1.0)))
 
 
-class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, LayeringPassMixin, MultiviewPassMixin,
+class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, LayeringPassMixin, MultiviewPassMixin,
                 ProbeGridMixin, ZonesMixin, ClipPlanesMixin,
                 GeneratedTexturesMixin, ProjectorsMixin, SelectionMixin, SGObserver ):
     """Flat rendering pass with a single function to render scenegraph
@@ -1165,7 +1165,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         shader.use(lit=True)  # Ensure shader is bound before setting uniforms
         light_paths = self.layerPaths(nodetypes.Light)
         ceiling = self.maxLights(shader.MAX_LIGHTS)
-        lamps = self.sceneLamps(matrix, ceiling)
+        # More lights than slots are listed by cell (lightclusterpass), and
+        # the slots hold what a list cannot.
+        listed = self.listLights(shader, matrix)
+        lamps = self.sceneLamps(matrix, ceiling) if listed is None else listed.lamps
         for slot, (light_node, _path, light_matrix) in enumerate(lamps):
             configure_light_from_node(shader, slot, light_node, light_matrix)
         light_count = len(lamps)
@@ -1174,16 +1177,18 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         bound_paths = [path for _node, path, _matrix in lamps]
         lit = [(light_node, light_matrix) for light_node, _path, light_matrix in lamps]
         self.boundLights = bound
+        self.boundPaths = bound_paths
         self.setupProjectors(light_paths)
         self.lightScopes = self.lightScopes.following(
-            lightscope.scoped_lights(bound_paths) + self.projectorScopes()
-            + self.environmentScopes())
+            lightscope.scoped_lights(bound_paths) + (() if listed is None else listed.scopes)
+            + self.projectorScopes() + self.environmentScopes())
         # What a shape drawn by an X3D shader sets its lights from
         # (scenegraph.x3dshaders): each light with its eye-space matrix, in
         # slot order, whether the headlight follows them, and the view.
         self.shaderLights = lit
         self.shaderViewMatrix = matrix
-        self.shaderHeadlight = self.hasHeadlight(light_count) and light_count < ceiling
+        self.shaderHeadlight = (self.hasHeadlight(light_count) and light_count < ceiling
+                                if listed is None else listed.headlight)
 
         if self.shaderHeadlight:
             # Directional along the view, given in eye space.
@@ -1200,16 +1205,14 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         takes its position and direction to eye space as ``glLightfv`` does.
         At most ``ceiling``; lights that are off, image-based lights and
         texture projectors are left out. Of more lights than that, the
-        directional ones bind first and then the nearest to the camera, so a
-        row of lamps along a corridor lights the part of it in view.
+        directional ones bind first and then the nearest to the camera. A
+        program that lists lights by cell is given every light another way
+        (:meth:`~OpenGLContext.passes.lightclusterpass.ClusteredLightsMixin.listLights`);
+        this is what a program without that binds.
         """
-        lamps: list[tuple[Any, Any, Any]] = []
-        for path in self.layerPaths(nodetypes.Light):
-            light_node = path[-1]
-            if isinstance(light_node, x3dnodes.EnvironmentLight) or is_projector(light_node):
-                continue
-            if getattr(light_node, 'on', False):
-                lamps.append((light_node, path, dot(path.transformMatrix(), matrix)))
+        lamps: list[tuple[Any, Any, Any]] = [
+            (path[-1], path, dot(path.transformMatrix(), matrix))
+            for path in shading_lights(self.layerPaths(nodetypes.Light))]
         if len(lamps) > ceiling:
             lamps = sorted(lamps, key=_lamp_distance)[:ceiling]
         return lamps
@@ -2177,7 +2180,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
             self.chooseLevels( [
                 lod.Viewer( matrix, lod.viewer_tangent( self.fieldOfView() ) ) ] )
 
-    def chooseLevels( self, viewers: Sequence['lod.Viewer'] ) -> None:
+    def chooseLevels( self, viewers: Sequence['lod.Viewer'], hidden: frozenset[Any] = frozenset() ) -> None:
         """Let every LOD node draw the finest level any of ``viewers`` asks for.
 
         :meth:`selectLevels` is the one-camera case. A frame drawn through
@@ -2186,9 +2189,11 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         drawn, so the closest view gets the detail it needs.
 
         Each viewer costs one product of the stacked world matrices and two
-        array expressions, as a single camera does.
+        array expressions, as a single camera does. A node under one of
+        ``hidden``, the nodes a zone hides from every view, keeps the level it has.
         """
-        self.levels.choose( self.paths.get( lod.Levelled, () ), viewers, self._pathGeneration )
+        paths = self.zoneShownLevels( self.paths.get( lod.Levelled, () ), hidden, self._pathGeneration )
+        self.levels.choose( paths, viewers, (self._pathGeneration, hidden) )
 
     def faceBillboards( self, modelview: Any ) -> None:
         """Turn every Billboard toward the camera whose modelview is ``modelview``
@@ -2324,21 +2329,22 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                                          gathered.matrices, gathered.own)
         if not paths:
             return []
-        hidden = self._zoneHidden
-        inputs = None
-        if not hidden:
-            projection, viewport = getattr( self, 'projection', None ), getattr( self, 'viewport', None )
-            inputs = (asarray( matrix, 'd' ).tobytes(), asarray( self.frustum.planes, 'd' ).tobytes(),
-                      None if among is None else asarray( among ).tobytes(),
-                      None if projection is None else asarray( projection, 'd' ).tobytes(),
-                      None if viewport is None else tuple( viewport ))
-            memos = self._recordMemo
-            held = None if memos is None else memos.get( inputs )
-            if memos is not None and held is not None and held[0] is gathered:
-                self.visiblePlacements = held[2]
-                memos[inputs] = memos.pop( inputs )
-                return held[1]
+        projection, viewport = getattr( self, 'projection', None ), getattr( self, 'viewport', None )
+        inputs = (asarray( matrix, 'd' ).tobytes(), asarray( self.frustum.planes, 'd' ).tobytes(),
+                  None if among is None else asarray( among ).tobytes(),
+                  None if projection is None else asarray( projection, 'd' ).tobytes(),
+                  None if viewport is None else tuple( viewport ),
+                  self._zoneHidden)
+        memos = self._recordMemo
+        held = None if memos is None else memos.get( inputs )
+        if memos is not None and held is not None and held[0] is gathered:
+            self.visiblePlacements = held[2]
+            memos[inputs] = memos.pop( inputs )
+            return held[1]
         drawing = gathered.drawing if among is None else gathered.drawing & among
+        shown = self.zoneShown( gathered )
+        if shown is not None:
+            drawing = drawing & shown
         extents = gathered.derive( 'extents', functools.partial( self._extentsOf, gathered.points ) )
         keep = self._frustumSurvivors( matrices, gathered.points, gathered.bounded, drawing, extents,
                                        gathered.derive( 'placed', lambda: frustum.place_boxes( extents[0], extents[1], matrices ) ) )
@@ -2352,8 +2358,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         modelviews = ( kept @ asarray( matrix, 'd' ) ).astype( 'f' )
         toRender = RenderSet()
         layouts = self._layoutMemo
-        layout = None if layouts is None or inputs is None else layouts.get( inputs[2:] )
-        if (layouts is not None and inputs is not None and layout is not None and layout.gathered is gathered
+        layout = None if layouts is None else layouts.get( inputs[2:] )
+        if (layouts is not None and layout is not None and layout.gathered is gathered
                 and layout.inputs == inputs[2:] and numpy.array_equal( layout.keep, keep )):
             # The frustum keeps the paths it kept, and every key is one a state holds: what the
             # records are made of other than their modelviews is what the frame before made.
@@ -2382,13 +2388,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         dynamic = False
         # A key made from a shape's fields and the view is the window depth of its origin, from its world
         # matrix and the projection: neither moves with the camera, so the walk keeps the keys it has made.
-        viewKeys = None if inputs is None else gathered.derive( ( 'viewKeys', inputs[3], inputs[4] ), dict )
-        # The surviving paths, by position in `keep`: all of them, or those a zone leaves visible.
+        viewKeys = gathered.derive( ( 'viewKeys', inputs[3], inputs[4] ), dict )
+        # The surviving paths, by position in `keep`.
         indices: list[int] = keep.tolist()
         placed: list[int] = list( range( len( indices ) ) )
-        if hidden:
-            placed = [at for at in placed if self.zoneVisible( paths[indices[at]] )]
-            indices = [indices[at] for at in placed]
         keys = [fixed[index] for index in indices]
         dropped: set[int] = set()
         for at in [at for at, key in enumerate( keys ) if key is None or key is byView]:
@@ -2412,7 +2415,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                     every = node.instancePlacements()
                     # The entry holds the path, the placements kept and which rows of the set they are.
                     seen[id(path)] = (path, every if len(rows) == len(every) else every[rows], rows)  # noqa: OGC131 the entry holds the path
-            if key is byView and within is None and viewKeys is not None:
+            if key is byView and within is None:
                 key = viewKeys.get( index )
                 if key is None:
                     key = viewKeys[index] = node.sortKey( self, tmatrix )
@@ -2443,9 +2446,9 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         toRender.rows = rows
         toRender.blended = blended
         toRender.depths = depths
-        if inputs is not None and not dynamic:
-            # Every key is one a state holds, and nothing is asked of a node or a zone, so these
-            # records are what the same walk, view and frustum make again.
+        if not dynamic:
+            # Every key is one a state holds and nothing is asked of a node, so these records are
+            # what the same walk, view, frustum and hidden set make again.
             self._keepRecords( inputs, gathered, toRender, seen )
             if not seen and not dropped:
                 self._keepLayout( _Layout( gathered, inputs[2:], keep, placed, keys, columns, order, rows, blended,
@@ -2851,6 +2854,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         # compiled depends on which pipeline will sample it.
         if self.use_shaders:
             self.shader_program = self.getShaderProgram()
+            # A scene with more lights than the slots has programs of its own.
+            self.prepareLightClusters(self.shader_program)
             self.shader_program.compile()
             # Reset the per-frame program-bind cache so a skip can
             # never be based on a program another pass/frame left bound.

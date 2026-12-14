@@ -9,6 +9,7 @@ from OpenGLContext.audio import settings as audiosettings
 from OpenGLContext.render import api as render_api
 from OpenGLContext.physics import settings as physicssettings
 from OpenGLContext.passes import quality, shading as shadingmodes, tonemapping
+from OpenGLContext.passes.lightchoice import MAX_SHADED_LIGHTS
 from OpenGLContext.passes.oit import default_enabled as _default_oit
 
 
@@ -447,11 +448,14 @@ class ContextDefinition( node.Node ):
     #: (env: OPENGLCONTEXT_SHADOW_FAR_INTERVAL).
     shadowFarInterval = field.newField( "shadowFarInterval", "SFInt32", 1,
                                         lambda: int(renderoptions.env_number('OPENGLCONTEXT_SHADOW_FAR_INTERVAL', 1, integer=True)))
-    #: Lights the shader will bind in one frame. Lower is faster in a scene
-    #: with many lights; the shader's own ceiling still applies.
+    #: The most lights a frame is shaded by, the headlight among them. The PBR
+    #: pass lists the point and spot lights of a scene with more than 8 by cell,
+    #: so each surface is shaded by the lights that reach it; at 8 or fewer, and
+    #: in a pass that cannot list them, the lights nearest the camera are bound.
+    #: Lower is faster in a scene with many lights.
     #: (env: OPENGLCONTEXT_MAXIMUM_LIGHTS)
     maximumLights = field.newField( "maximumLights", "SFInt32", 1,
-                                    lambda: int(renderoptions.env_number('OPENGLCONTEXT_MAXIMUM_LIGHTS', 8, integer=True)) )
+                                    lambda: int(renderoptions.env_number('OPENGLCONTEXT_MAXIMUM_LIGHTS', MAX_SHADED_LIGHTS, integer=True)) )
 
     #: HDR bloom post-process (env: OPENGLCONTEXT_BLOOM).
     bloom = field.newField( "bloom", "SFBool", 1,
@@ -816,8 +820,8 @@ class ContextDefinition( node.Node ):
                            'maximum': 1000.0, 'step': 10.0},
         'shadowFarInterval': {'label': 'Far shadow interval', 'minimum': 1,
                               'maximum': 4, 'step': 1},
-        'maximumLights': {'label': 'Lights', 'minimum': 0, 'maximum': 8,
-                          'step': 1},
+        'maximumLights': {'label': 'Lights', 'minimum': 0, 'maximum': MAX_SHADED_LIGHTS,
+                          'step': 4},
         'bloom': {'label': 'Bloom'},
         'toneMapping': {'label': 'Tone mapping',
                         'options': tonemapping.TONE_MAPPING_CHOICES,
