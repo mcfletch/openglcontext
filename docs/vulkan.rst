@@ -1638,7 +1638,9 @@ proportion to its square. ``dynamicResolution`` assigned to the definition, to a
 ``False`` keeps the scale at ``renderScale`` with the ladder running.
 
 ``context.renderStats.qualityRung`` is the rung of the last frame, None while the ladder is off, and the developer overlay shows it as
-``quality``. Each change is logged at ``info``. The arithmetic is
+``quality``. Each change of rung and of render scale is logged at ``info`` with the GPU time that caused it. The log also says, once each
+time it holds, when a frame stays over the target on the last rung at the lowest scale (with the GPU and CPU times), when the CPU took as long as the GPU to make a frame and so
+holds the ladder where it is, and when readings wait because the scene is still making shapes. The arithmetic is
 :mod:`OpenGLContext.passes.qualityladder`; the Vulkan pass's side is :mod:`OpenGLContext.passes.webgpuquality`.
 
 .. _vulkan-shading-rate:
