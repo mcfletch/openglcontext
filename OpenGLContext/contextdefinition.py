@@ -657,8 +657,9 @@ class ContextDefinition( node.Node ):
                                   lambda: renderoptions.option_default('renderScale'))
     #: Move ``renderScale`` among its presets by the GPU's frame time, so a ``taau`` frame is drawn as large
     #: as the frame budget allows; ``renderScale`` is then the largest scale it uses (env:
-    #: OPENGLCONTEXT_DYNAMIC_RESOLUTION). See docs/lighting-pipeline.rst.
-    dynamicResolution = field.newField( "dynamicResolution", "SFBool", 1,
+    #: OPENGLCONTEXT_DYNAMIC_RESOLUTION). Where it is not assigned and ``qualityLadder`` runs, the scale is the ladder's last step.
+    #: See docs/lighting-pipeline.rst.
+    dynamicResolution = field.newField( "dynamicResolution", _UnstoredBool, 1,
                                         lambda: renderoptions.option_default('dynamicResolution'))
     #: Draw at full quality while the GPU holds the frame time, and give way a step at a time while it does not: first
     #: sampleLightsShare 2, sampleLightsNearest, rayTracedReflectionShare 2 and volumetricFogHaloLights 4, then litShadingRate 2x1 as well, on

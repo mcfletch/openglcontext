@@ -113,6 +113,44 @@ def pipelines_made(device):
     return made
 
 
+class TestTheScaleJoinsTheLadder:
+    """A ``taau`` frame of a context with ``qualityLadder`` on is drawn at a render scale that follows the GPU's time, as the last step of the ladder."""
+
+    @staticmethod
+    def scale(context):
+        held = webgpu_pass(context)
+        return held._temporal.driver.plan.effective_scale if held._temporal else 1.0
+
+    def test_the_scale_drops_after_the_last_rung_with_no_dynamic_resolution_named(self, readings):
+        with lit(qualityLadder=True, temporalAA='taau') as context:
+            readings(100.0, scale=lambda: self.scale(context))
+            draw(context, 2)
+            assert self.scale(context) == pytest.approx(1.0)
+            draw(context, 4 * ENOUGH)
+            assert context.renderStats.qualityRung == 'shared'
+            assert self.scale(context) == pytest.approx(0.5)
+
+    def test_a_dynamic_resolution_the_application_turned_off_holds_the_scale(self, readings):
+        with lit(qualityLadder=True, temporalAA='taau', dynamicResolution=False) as context:
+            readings(100.0, scale=lambda: self.scale(context))
+            draw(context, 4 * ENOUGH)
+            assert context.renderStats.qualityRung == 'shared'
+            assert self.scale(context) == pytest.approx(1.0)
+
+    def test_a_frame_that_is_read_back_is_drawn_at_the_render_scale(self, readings, monkeypatch):
+        readings(100.0)
+        with lit(qualityLadder=True, temporalAA='taau', renderScale=0.75) as context:
+            monkeypatch.setattr(type(context), 'renderingForCapture', property(lambda self: True))
+            draw(context, 4 * ENOUGH)
+            assert context.renderStats.qualityRung is None
+            assert self.scale(context) == pytest.approx(0.75)
+
+    def test_a_context_without_the_ladder_holds_the_scale(self, readings):
+        with lit(temporalAA='taau') as context:
+            draw(context, 4 * ENOUGH)
+            assert self.scale(context) == pytest.approx(1.0)
+
+
 @pytest.mark.usefixtures('software', 'built_at_once')
 class TestWhetherItRuns:
     def test_it_is_off_unless_asked_for(self, readings):
