@@ -1235,6 +1235,23 @@ unit suite the difference is inside the run-to-run spread. OpenGLContext's
 suite runs with ``fail``, and its ``pyproject.toml`` lists which modules open
 files and why.
 
+.. _testing-vehicle:
+
+A car to drive
+~~~~~~~~~~~~~~
+
+``OpenGLContext.testing.vehicle`` makes a :ref:`car <gltf-vehicles>` in code,
+with every vehicle extension and no meshes, so it loads with no GL context and
+no model file. ``car_document()`` returns the glTF JSON, to edit as a test
+needs, and ``glb()`` packs it:
+
+.. code-block:: python
+
+   from OpenGLContext.loaders.gltf.vehicle import load_vehicle
+   from OpenGLContext.testing.vehicle import car_document, glb
+
+   model = load_vehicle( glb( car_document() ) )
+
 .. _audio-testing-calls:
 
 Sounds a game plays
