@@ -793,8 +793,11 @@ class WebGPUDevice(Device):
         self.software = is_software(adapter)
         #: Whether the device has timestamp queries and a queue that gives their period, which a GpuTimer needs.
         self.timestamps = 'timestamp-query' in adapter.features
-        self.wgpu: Any = adapter.request_device_sync(
-            required_limits=_wanted_limits(adapter.limits), required_features=['timestamp-query'] if self.timestamps else [])
+        try:
+            self.wgpu: Any = adapter.request_device_sync(
+                required_limits=_wanted_limits(adapter.limits), required_features=['timestamp-query'] if self.timestamps else [])
+        except Exception as err:  # noqa: BLE001 wgpu raises its own errors for an adapter that makes no device
+            raise DeviceUnavailable('%s gives no device: %s' % (self.description, err)) from err
         self._stamp_target: Optional[_Texture] = None
         self._timestamp_period = 1.0
         if self.timestamps:

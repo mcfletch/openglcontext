@@ -14,7 +14,8 @@ __all__ = ['KIT', 'bind_context', 'context_identity', 'forget_context', 'release
 
 #: The resource objects over ``OpenGL.GLES3``.
 KIT = ResourceKit(GLES3, immediate.read_texture_rgba, immediate.read_buffer, fixed_function=False,
-               explicit_image_size=True, vbo_module=vbo, api_error=GLError)
+               explicit_image_size=True, vbo_module=vbo, api_error=GLError,
+                  copies_add_alpha=False)
 
 
 def share_context(handle: Hashable, with_handle: Hashable) -> None:

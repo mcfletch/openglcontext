@@ -126,7 +126,9 @@ fourth API this way and makes a context with it, with no GPU.
 Errors where an API cannot run derive from ``render.device.APIUnavailable``
 (``DeviceUnavailable`` and ``WindowSystemUnavailable``). ``ContextDefinition.apiFallback``
 lists the APIs a context tries, in order, where ``api`` raises one
-(:ref:`rendering-apis-fallback`).
+(:ref:`rendering-apis-fallback`).  A WebGPU adapter that wgpu lists and cannot make a
+device on raises ``DeviceUnavailable`` naming it: wgpu's OpenGL backend is one where the
+driver gives it a context with no compute shaders.
 
 OpenGL ES
 ~~~~~~~~~
@@ -894,7 +896,8 @@ also carry the verbs a draw loop uses:
 - ``Texture.bind(unit)`` and ``unbind``, ``specify`` (define a level of a texture with no
   immutable storage), ``specify_compressed``, ``write``, ``write_compressed``,
   ``generate_mipmaps`` and ``try_generate_mipmaps`` (False where the format has no chain to make),
-  ``copy_from_framebuffer``, ``copy_to`` (image to image where the context has it), ``read``,
+  ``copy_from_framebuffer`` (a texture with alpha copied from a framebuffer without it gets
+  an alpha of one, on ES through a blit), ``copy_to`` (image to image where the context has it), ``read``,
   ``set_sampling(SamplerDescription)``, ``set_swizzle``, ``set_mip_range`` and ``attach_buffer``
   (a texel buffer).
 - ``Sampler.bind(unit)``.
