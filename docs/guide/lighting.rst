@@ -860,7 +860,7 @@ Debugging
 
 The frame's targets are in :ref:`frame-debug-targets`. For this chapter: ``shadow-mask``, ``sampled-shadows.filtered``, ``sampled-shadows.normals`` and ``webgpudebug.light_counts``. ``PassLog.attach(context.windowsystem.device)`` lists the passes of a frame, and
 ``python docs/guide/examples/lighting_shadow_mask.py --lamps 12`` prints a frame's passes in order: the prepass (an ``rg16float`` pass, the normals it writes), the three light-binning dispatches (the depth of each tile, the counter, the lists), the mask, the selection, the sampled pass with its four filter steps, a pass that clears
-the colour target, and the lit pass with its six extra attachments. ``scripts/gpu_pass_profile.py`` prints the GPU time of each pass.
+the colour target, and the lit pass with its six extra attachments. ``scripts/gpu_pass_profile.py`` of openglcontext-raytrace-demo prints the GPU time of each pass.
 
 .. _guide-lighting-try:
 

@@ -10,6 +10,10 @@ A context made with ``api='vulkan'`` draws on a Vulkan 1.3 device through
 shaders as ``api='webgpu'``, or by ray tracing where ``rayTracing`` is on. It
 renders offscreen, with the finished frame read back, or into a GLFW window.
 
+The measurements on this page and in the rendering guide are taken on the scenes of the separate project
+``openglcontext-raytrace-demo``: ``oglc-showcase`` (a petrol station at dusk), ``oglc-bridge`` (a street and canal under a
+highway) and ``oglc-garden`` (a park).
+
 Requirements
 ------------
 
@@ -254,7 +258,7 @@ A leaf lets light through when its material has ``diffuseTransmission`` (KHR_mat
 
 Cost, on a Radeon 8060S at 3840 by 2160 from 1920 by 1080 with every ray feature on: the card's time by pass (timestamps around each pass, runs of 15
 seconds, three for the garden and two for the hero), each run's passes scaled to the clock of the run it is compared with by the time of the passes that no ray
-option changes. The garden's walk (:ref:`showcase-garden`), in ms with ``exact`` and ``thinned``:
+option changes. The garden's walk (``oglc-garden`` of openglcontext-raytrace-demo), in ms with ``exact`` and ``thinned``:
 
 .. list-table::
    :header-rows: 1
@@ -1129,8 +1133,8 @@ surface it cannot be seen from is dark. A small bright emitter is hit by few ray
 and the frames only partly remove: the filter spreads it into a mottle, which changes from frame to frame. With ``emissiveLights`` on, the emitter is a lamp, sampled by a ray toward it, and the surfaces
 about it are lit without grain; ``oglc-gi-demo`` turns it on and ``e`` switches it to show the difference.
 
-``oglc-gi-demo`` is an alley lit by neon alone (:ref:`gi-demo`); ``oglc-bridge`` is a street and a canal in full sun under a highway, whose underside is
-lit by the sunlit ground beside it (:ref:`showcase-bridge`).
+``oglc-gi-demo`` is an alley lit by neon alone (:ref:`gi-demo`); ``oglc-bridge`` of openglcontext-raytrace-demo is a street and a canal in full sun under a highway, whose underside is
+lit by the sunlit ground beside it.
 
 Ambient occlusion
 ~~~~~~~~~~~~~~~~~
@@ -1787,7 +1791,7 @@ rays of the 3 x 3 pixels about it cuts them from the history, which settled a bo
 Radeon 8060S at 3840 by 2160 from 1920 by 1080 the filters of the reflections and the occlusion take 1.0 and 0.8 ms of the hero path without the guides and
 0.5 and 0.15 ms with them.
 
-``scripts/gpu_pass_profile.py`` runs ``oglc-showcase`` and prints the GPU time of each pass of its frame, of each draw call of the prepass and the lit pass,
+``scripts/gpu_pass_profile.py`` of openglcontext-raytrace-demo runs ``oglc-showcase`` and prints the GPU time of each pass of its frame, of each draw call of the prepass and the lit pass,
 and the fragment shader invocations of those two passes, which a pass that shades fragments behind the surface that shows counts more of than the
 frame has pixels.  A camera path loops and a frame's cost follows the camera's place on it, so the settle time and the measured time are counted from
 the start of the path: two runs measure the same stretch of it.  The pass names carry the Slang module of the pipeline.
