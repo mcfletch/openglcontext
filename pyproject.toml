@@ -137,9 +137,6 @@ oglc-mirrors = "OpenGLContext.bin.mirrors_demo:main"
 oglc-raytrace = "OpenGLContext.bin.raytrace_demo:main"
 oglc-lighting-lab = "OpenGLContext.bin.lighting_lab:main"
 oglc-forecourt = "OpenGLContext.bin.forecourt:main"
-oglc-showcase = "OpenGLContext.bin.showcase.main:main"
-oglc-bridge = "OpenGLContext.bin.showcase.bridge_main:main"
-oglc-garden = "OpenGLContext.bin.showcase.garden_main:main"
 oglc-fog-demo = "OpenGLContext.bin.fog_demo:main"
 oglc-weather-demo = "OpenGLContext.bin.weather_demo:main"
 oglc-water-demo = "OpenGLContext.bin.water_demo:main"
@@ -220,8 +217,6 @@ OpenGLContext = [
     # `oglc-x3d-movie` open, and the film `oglc-x3d-movie` records, and the
     # packaged shader `oglc-x3d-shaders` reads.
     "bin/*.x3d", "bin/*.glsl",
-    # The camera paths of `oglc-showcase` and `oglc-bridge`.
-    "bin/showcase/paths/*.json",
     # The exception to the rule above: the demos' packaging recipe is read
     # rather than opened -- a PyInstaller spec, a build script and the
     # distribution a .deb is built from -- and it ships so that somebody who
