@@ -656,6 +656,8 @@ adding options of the application's own, read back from ``build.options``),
 does not build, such as other people's packages), ``bundle`` (also write the
 registry and its preview pictures as one zip, see :ref:`bundles`), ``store``
 (the store ``--install`` writes into, ``ContentStore(namespace)`` by default),
+``register`` (``--install`` also records the registry in that store, so that a
+program that shipped no registry can find the packs),
 ``remote`` (the git remote tags are pushed to, ``origin`` by default),
 ``notes`` and ``description``.
 
@@ -738,6 +740,43 @@ tarball cut off at a member boundary reads as a valid, shorter archive: the
 missing files are simply absent, and no error is raised. A compressed one at
 least fails to decompress. With a digest, a short download is refused instead
 of producing content that renders wrongly later.
+
+.. _contentpacks-vehicles:
+
+Vehicle packs
+~~~~~~~~~~~~~
+A vehicle pack holds :ref:`glTF cars <gltf-vehicles>` and an index of them,
+``vehicles.json``, at its top:
+
+.. code-block:: json
+
+   {"vehicles": [
+       {"name": "wagon79", "title": "Estate wagon, 1979",
+        "file": "wagon79.glb", "preview": "wagon79.jpg"}
+   ]}
+
+``name`` and ``file`` are required; ``file`` and ``preview`` are paths inside
+the pack. All vehicle packs are installed in one store, so a game finds the
+cars whoever published them. The publisher's release command uses it:
+
+.. code-block:: python
+
+   from OpenGLContext.contentpacks import publish, vehicles
+
+   RELEASE = publish.Release(
+       namespace='my-cars', declare=declare, url=URL, catalog=CATALOG,
+       into=INTO, store=vehicles.vehicle_store, register=True )
+
+and a game asks for what is there:
+
+.. code-block:: python
+
+   for car in vehicles.installed_vehicles():
+       print( car.name, car.title, car.model )
+
+``installed_vehicles()`` returns one ``InstalledVehicle`` for each car of each
+installed vehicle pack, ordered by name. Where two packs name one car, the
+first has it. An index or entry that cannot be read is logged and left out.
 
 .. _bundle-tags:
 

@@ -572,6 +572,7 @@ loader = [
     "OpenGLContext/scenegraph/vegetation/cover.py",
     "OpenGLContext/contentpacks/catalog.py",
     "OpenGLContext/contentpacks/pack.py",
+    "OpenGLContext/contentpacks/vehicles.py",
     "OpenGLContext/move/bindingstore.py",
     "OpenGLContext/events/synthetic.py",
     "OpenGLContext/telemetry/replay.py",
