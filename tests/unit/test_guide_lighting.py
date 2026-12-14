@@ -166,6 +166,7 @@ def test_the_traced_mask_holds_the_plates_shadow_on_the_floor() -> None:
 
 
 def test_a_frame_with_many_casting_lights_records_the_lighting_passes_in_the_order_the_page_gives() -> None:
+    pytest.importorskip('opengl_render_core', reason='the page lists the frame as the native recorder makes it (native/render_core)')
     pytest.importorskip('OpenGL.vk')
     from OpenGLContext.testing.glcontext import vulkan_unavailable
 

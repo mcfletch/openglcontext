@@ -27,7 +27,8 @@ def device():
     reason = vulkan_unavailable()
     if reason:
         pytest.skip(reason)
-    made = VulkanDevice.create(audit='on')
+    # Stream buffers the host writes in place, as on a device with one kind of memory, which these tests are of
+    made = VulkanDevice.create(audit='on', placement='unified')
     yield made
     made.close()
 
@@ -365,7 +366,7 @@ class TestLogMode:
         reason = vulkan_unavailable()
         if reason:
             pytest.skip(reason)
-        logging_device = VulkanDevice.create(ray_tracing=False, audit='log')
+        logging_device = VulkanDevice.create(ray_tracing=False, audit='log', placement='unified')
         try:
             buffer = logging_device.create_buffer(BufferUsage.VERTEX, 64, hint=BufferHint.STREAM)
             frame = logging_device.begin_frame()

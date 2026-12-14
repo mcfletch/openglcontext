@@ -568,10 +568,10 @@ class ProgramConformance:
 
     def test_a_link_the_driver_refuses_is_a_program_error_of_stage_link(self, conformance: ConformanceTarget) -> None:
         family = conformance.family()
-        vertex = VERTEX.replace('void main', 'out vec3 passed;\nvoid main').replace('gl_Position =', 'passed = vec3(0.0); gl_Position =')
-        fragment = '#version 330 core\nin vec4 passed;\nout vec4 colour;\nvoid main() { colour = passed; }\n'
+        # A function declared and never defined compiles, and every driver refuses it at the link
+        fragment = '#version 330 core\nfloat missing();\nout vec4 colour;\nvoid main() { colour = vec4(missing()); }\n'
         with pytest.raises(ProgramError) as refused:
-            family.create_program(stage_description((ShaderStage.VERTEX, vertex), (ShaderStage.FRAGMENT, fragment)))
+            family.create_program(stage_description((ShaderStage.VERTEX, VERTEX), (ShaderStage.FRAGMENT, fragment)))
         assert refused.value.stage == 'link'
         assert refused.value.log.strip()
 

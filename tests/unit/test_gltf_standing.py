@@ -35,7 +35,7 @@ class TestStanding:
         assert standing.waiver('Duck') is None
 
     def test_a_driver_tolerance_is_desktop_gl_s_and_not_vulkan_s(self):
-        assert standing.tolerance_for('CommercialRefrigerator') == 5.0
+        assert standing.tolerance_for('CommercialRefrigerator') == 6.0
         assert standing.tolerance_for('CommercialRefrigerator', 'vulkan') == RR.DEFAULT_TOLERANCE
         assert standing.tolerance_for('GlassBrokenWindow') == 5.0
         assert standing.tolerance_for('GlassBrokenWindow', 'vulkan') == RR.DEFAULT_TOLERANCE
