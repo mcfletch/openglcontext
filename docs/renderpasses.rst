@@ -392,6 +392,14 @@ What it saves depends on which of the CPU and the GPU limits the frame. At
 GPU time and the frame from 19.7 to 13.6 ms where the GPU is the limit; where
 the CPU's draw submission is, the frame time does not change.
 
+``api='vulkan'`` on a device with no ray queries draws the pre-pass for a frame of one view whose screen-space options want the G-buffer
+(:ref:`ambient-occlusion`, :ref:`screen-space-reflections` and the other screen-space options), unless ``depthPrepass`` or
+``OPENGLCONTEXT_DEPTH_PREPASS`` is set: there the default is on. Each pixel is then lit once, and the lit pass writes the G-buffer as it
+shades, where otherwise a pass of its own draws the G-buffer after it. The lights behind each tile's nearest surface are left out of the
+tile's list (:ref:`vulkan-lights`). On a Radeon 8060S at 1920 by 1080 in ``oglc-showcase``, with no ray queries, fog or weather, the
+hero view takes 10.1 ms of GPU time in place of 20.5 and the garden 5.1 in place of 6.9; a settled frame differs from the one without it
+by under one level of 255 on average. A device with ray queries draws the pre-pass for its shadow mask whatever the option says.
+
 .. _upload-budget:
 
 Upload Budget

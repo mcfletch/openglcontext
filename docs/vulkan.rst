@@ -481,7 +481,7 @@ take the same time with it and look the same. The differing pixels are those of 
 Limits:
 
 * The pass runs where traced shadows draw a prepass. The views that draw no prepass (mirrors, generated textures, blended and transmissive surfaces),
-  and a context with no ray queries, shade every light that reaches a pixel.
+  and a context with no ray queries (which draws a prepass only for its G-buffer, :ref:`depth-prepass`), shade every light that reaches a pixel.
 * A light's scope (X3D's ``global`` field) leaves a light out of the shading of the draws it names, as it does for every light, but the draw's
   selection is made without it: a light the scope leaves out is one of the chosen lights a draw is given and shades nothing.
 * The lights that are not selected from are the ones with a ray of their own (:ref:`vulkan-sampled-shadows`), at most 8 of them, and directional lights
