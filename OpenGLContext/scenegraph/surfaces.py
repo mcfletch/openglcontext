@@ -22,7 +22,7 @@ bake the same surfaces into a model.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -37,7 +37,7 @@ __all__ = [
     'sandstone', 'wood',
     'brushed_metal', 'knurled', 'normal_map', 'to_srgb', 'images', 'pbr_material',
     'MapRecipe', 'recipe', 'prefetch',
-    'Geometry', 'panel', 'polygon', 'block', 'prism', 'cylinder', 'sphere', 'moved',
+    'Geometry', 'geometry_arrays', 'geometry_from', 'panel', 'polygon', 'block', 'prism', 'cylinder', 'sphere', 'moved',
     'placed', 'merge', 'shape',
 ]
 
@@ -352,15 +352,17 @@ class MapRecipe:
     that finds the key reads the images from one file where it would run the generator; editing a module the generator is
     made of, or naming another argument, makes another key.  ``depends`` lists the modules the function calls that are not
     its own, since only those named are part of the key.  The arguments are numbers, strings, bytes, tuples, lists, dicts and
-    NumPy arrays; anything else raises ``TypeError`` when the key is made.
+    NumPy arrays; anything else raises ``TypeError`` when the key is made.  ``extra`` is more of the key, for what the
+    function reads that is neither an argument nor a module: the file of a font, with its size and date, is one.
     """
 
     def __init__(self, function: Callable[..., Maps], args: Sequence[Any] = (), kwargs: dict[str, Any] | None = None,
-                 depends: Sequence[ModuleType | str] = ()) -> None:
+                 depends: Sequence[ModuleType | str] = (), extra: Any = ()) -> None:
         self.function = function
         self.args = tuple(args)
         self.kwargs = dict(kwargs or {})
         self.depends = tuple(depends)
+        self.extra = extra
 
     def maps(self) -> Maps:
         """The maps, made by calling the function."""
@@ -373,7 +375,7 @@ class MapRecipe:
         from OpenGLContext import diskcache
 
         own = sys.modules[self.function.__module__]
-        return diskcache.key_of('surface-images', self.function.__module__, self.function.__qualname__, self.args, self.kwargs, float(relief),
+        return diskcache.key_of('surface-images', self.function.__module__, self.function.__qualname__, self.args, self.kwargs, float(relief), self.extra,
                                 diskcache.fingerprint(own, sys.modules[__name__], *self.depends))
 
     def images(self, relief: float = 2.0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -465,6 +467,16 @@ class Geometry(NamedTuple):
     texcoords: np.ndarray
     tangents: np.ndarray
     indices: np.ndarray
+
+
+def geometry_arrays(name: str, geometry: Geometry) -> dict[str, np.ndarray]:
+    """``geometry``'s arrays keyed ``'<name>.<field>'``, to go in an entry of :mod:`OpenGLContext.diskcache` beside other geometries' under other names."""
+    return {'%s.%s' % (name, field): np.asarray(getattr(geometry, field)) for field in Geometry._fields}
+
+
+def geometry_from(arrays: Mapping[str, np.ndarray], name: str) -> Geometry:
+    """The :class:`Geometry` that :func:`geometry_arrays` made ``arrays`` from under ``name``; ``KeyError`` where an array is missing."""
+    return Geometry(*(arrays['%s.%s' % (name, field)] for field in Geometry._fields))
 
 
 def _down(texcoords: np.ndarray) -> np.ndarray:

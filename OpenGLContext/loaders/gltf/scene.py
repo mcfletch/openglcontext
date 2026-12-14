@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
@@ -699,8 +699,10 @@ class _SceneBuilder:
     """
 
     def __init__(self, g: "pygltflib.GLTF2", resolver: Resolver,
-                 pointer_time: Optional[float] = None, pool: Any = None) -> None:
+                 pointer_time: Optional[float] = None, pool: Any = None,
+                 clips: Optional[Collection[str]] = None) -> None:
         self.g = g
+        self.clips = clips
         unread = unread_required(g)
         if unread:
             log.warning("glTF document lists in extensionsRequired %s, which this "
@@ -1372,7 +1374,7 @@ class _SceneBuilder:
         animations = _build_animations(g, self.resolver, PointerTargets(
             g, node_transforms=self.node_transforms, node_morph=self.node_morph,
             appearances=self.appearances, lights=self.light_nodes,
-            viewpoints=by_camera, image_lights=self.image_lights))
+            viewpoints=by_camera, image_lights=self.image_lights), self.clips)
         scene = GLTFScene(root, center, radius,
                           camera=(poses[0] if poses else None), cameras=poses,
                           viewpoints=viewpoints, sceneGraph=self.scene_graph,
@@ -1413,5 +1415,6 @@ class _SceneBuilder:
 
 
 def _build_scene(g: "pygltflib.GLTF2", resolver: Resolver,
-                 pointer_time: Optional[float] = None, pool: Any = None) -> GLTFScene:
-    return _SceneBuilder(g, resolver, pointer_time, pool).run()
+                 pointer_time: Optional[float] = None, pool: Any = None,
+                 clips: Optional[Collection[str]] = None) -> GLTFScene:
+    return _SceneBuilder(g, resolver, pointer_time, pool, clips).run()
