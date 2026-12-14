@@ -1027,6 +1027,13 @@ not ask), and WebGPU on the software adapter (``OPENGLCONTEXT_WEBGPU_ADAPTER=sof
 block, which outranks an adapter the definition or the run's environment names).  Where the run's
 GL is a CPU rasteriser already, desktop GL is drawn as it would be without the keyword.
 
+The CPU rasterisers are Mesa's: llvmpipe for GL and lavapipe for WebGPU and Vulkan (the
+``mesa-vulkan-drivers`` package on Debian and Ubuntu).  The tests that compile GLSL for Vulkan
+need ``glslangValidator`` (``glslang-tools``).  The tests of the guide's pass listings need
+the native recorder, ``pip install ./native/render_core`` (a Rust build), and skip without it.  The glTF baselines are in the
+``tests/reference_images`` submodule, which ``git submodule update`` brings to the commit this
+checkout records.
+
 A test that compares the pictures of two APIs asks for it on both sides, so that the comparison is
 between two devices of one class.  A GPU's driver draws a few pixels of a picture differently from
 another driver and from a CPU rasteriser: where a point sprite lands, which side of a zone's edge a
