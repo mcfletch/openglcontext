@@ -1,4 +1,5 @@
 """The quality ladder that follows the GPU's frame time, on synthetic readings (no GPU)."""
+import logging
 import random
 from types import SimpleNamespace
 
@@ -231,6 +232,130 @@ class TestWithDynamicResolution:
         governor, resolution = QualityGovernor(QualityLadder(TARGET, drop_after=1)), DynamicResolution(TARGET)
         governor.observe(30.0, 4.0, 'full', 0.5, resolution)
         assert governor.ladder.rung.name == 'full'
+
+
+class TestWhatThePacerSays:
+    """The pacer logs each move of the ladder and the render scale, and says once when it can go no lower."""
+
+    @staticmethod
+    def pacer(caplog):
+        """A pacer on a device that can shade coarsely, a temporal driver with dynamic resolution, and a timer fed by ``give``."""
+        timer = SimpleNamespace(poll=lambda: None, reading=0, milliseconds=None, idle=True, tag=None)
+        device = SimpleNamespace(coarse_shading=True, create_timer=lambda: timer)
+        driver = SimpleNamespace(governed=False, target_milliseconds=TARGET, dynamic=DynamicResolution(TARGET))
+        pacer = QualityPacer()
+        context = SimpleNamespace(contextDefinition=ContextDefinition(qualityLadder=True))
+
+        def give(gpu, cpu=4.0, frames=1, loading=False):
+            for _ in range(frames):
+                timer.reading += 1
+                timer.milliseconds = gpu
+                timer.tag = (cpu, pacer.rung, driver.dynamic.scale)
+                pacer.begin(context, device, driver, loading=loading)
+
+        caplog.set_level(logging.INFO, logger='OpenGLContext.passes.webgpuquality')
+        pacer.begin(context, device, driver)
+        return pacer, driver, give
+
+    @staticmethod
+    def said(caplog, text):
+        return [each.getMessage() for each in caplog.records if text in each.getMessage()]
+
+    def test_each_change_of_render_scale_is_logged_with_the_time_that_moved_it(self, caplog, unpinned):
+        pacer, driver, give = self.pacer(caplog)
+        give(98.2, frames=20)
+        assert driver.dynamic.scale == 0.5
+        found = self.said(caplog, 'quality ladder: render scale')
+        assert len(found) == 1, found
+        assert found[0] == 'quality ladder: render scale 1.00 to 0.50 (the GPU took 98.2 ms, the target is 15.0 ms)'
+
+    def test_a_climb_of_the_render_scale_is_logged(self, caplog, unpinned):
+        pacer, driver, give = self.pacer(caplog)
+        give(98.2, frames=20)
+        give(2.0, frames=200)
+        assert [each.split(' (')[0] for each in self.said(caplog, 'quality ladder: render scale')][1:2] == ['quality ladder: render scale 0.50 to 0.59']
+
+    def test_the_lowest_settings_over_the_target_are_said_once_with_both_times(self, caplog, unpinned):
+        pacer, driver, give = self.pacer(caplog)
+        give(98.2, frames=20)
+        give(40.0, cpu=12.0, frames=30)
+        found = self.said(caplog, 'lowest')
+        assert found == ['quality ladder: at its lowest settings and render scale 0.50 the GPU takes 98.2 ms, over the target of 15.0 ms (the CPU took 4.0 ms)']
+
+    def test_the_lowest_settings_are_said_again_after_a_time_under_the_target(self, caplog, unpinned):
+        pacer, driver, give = self.pacer(caplog)
+        give(98.2, frames=20)
+        give(40.0, frames=10)
+        give(14.0, frames=3)
+        give(40.0, frames=10)
+        assert len(self.said(caplog, 'lowest')) == 2
+
+    def test_a_frame_the_cpu_holds_up_is_said_once(self, caplog, unpinned):
+        pacer, driver, give = self.pacer(caplog)
+        give(98.2, frames=20)
+        give(30.0, cpu=50.0, frames=30)
+        found = self.said(caplog, 'the CPU')
+        assert any('holds' in each and '50.0 ms' in each for each in found), found
+        assert len([each for each in found if 'holds' in each]) == 1
+
+    def test_readings_taken_while_shapes_are_being_made_are_said_once_and_move_nothing(self, caplog, unpinned):
+        pacer, driver, give = self.pacer(caplog)
+        give(98.2, frames=40, loading=True)
+        assert driver.dynamic.scale == 1.0 and pacer.rung == 'full'
+        assert len(self.said(caplog, 'still making shapes')) == 1
+
+    def test_nothing_is_said_while_the_frame_is_under_the_target(self, caplog, unpinned):
+        pacer, driver, give = self.pacer(caplog)
+        give(9.0, frames=50)
+        assert not [each for each in caplog.records if each.name.endswith('webgpuquality') and each.levelno >= logging.INFO]
+
+
+class TestWhereTheFrameStaysOverTheTarget:
+    """A frame of a scene whose cost is mostly per pixel, on a device with no ray queries: the rungs save little and the scale saves the rest."""
+
+    def run(self, governor, resolution, cost, readings, cpu=4.0):
+        held = []
+        for _ in range(readings):
+            rung, scale = governor.ladder.rung.name, resolution.scale
+            governor.observe(cost(rung, scale), cpu, rung, scale, resolution)
+            held.append((governor.ladder.rung.name, resolution.scale))
+        return held
+
+    @staticmethod
+    def hero(rung, scale):
+        """98 ms at full quality and full scale, 12 ms of it not following the scale."""
+        return 12.0 + 86.0 * scale * scale * {'full': 1.0, 'shared': 0.95, 'coarse': 0.9}[rung]
+
+    def test_a_frame_far_over_the_target_reaches_the_lowest_scale_in_nine_readings(self):
+        governor, resolution = QualityGovernor(QualityLadder(TARGET)), DynamicResolution(TARGET)
+        held = self.run(governor, resolution, self.hero, 40)
+        assert held[8] == ('coarse', 0.5)
+        assert held[7] != ('coarse', 0.5)
+        assert set(held[8:]) == {('coarse', 0.5)}
+
+    def test_a_frame_the_cpu_makes_in_fifty_milliseconds_stays_at_the_lowest_scale_and_takes_fifty(self):
+        governor, resolution = QualityGovernor(QualityLadder(TARGET)), DynamicResolution(TARGET)
+        held = self.run(governor, resolution, self.hero, 60, cpu=50.0)
+        assert held[-1] == ('coarse', 0.5)
+        assert self.hero(*held[-1]) < 50.0
+
+    def test_a_frame_time_that_falls_raises_the_scale_one_step_at_a_time_and_holds_it(self):
+        """The depth prepass makes the lit pass cheaper: the scale comes back as far as the new cost allows and then stays."""
+        governor, resolution = QualityGovernor(QualityLadder(TARGET)), DynamicResolution(TARGET)
+        self.run(governor, resolution, self.hero, 40)
+        assert resolution.scale == 0.5
+
+        def cheaper(rung, scale):
+            return 3.0 + 24.0 * scale * scale * {'full': 1.0, 'shared': 0.95, 'coarse': 0.9}[rung]
+
+        held = self.run(governor, resolution, cheaper, 600)
+        scales = [scale for _rung, scale in held]
+        assert scales[-1] > 0.5
+        assert cheaper(*held[-1]) <= TARGET
+        moves = [index for index in range(1, len(scales)) if scales[index] != scales[index - 1]]
+        assert all(scales[index] > scales[index - 1] for index in moves)
+        assert all(later - earlier >= 30 for earlier, later in zip(moves, moves[1:]))
+        assert set(scales[moves[-1]:]) == {scales[-1]}
 
 
 @pytest.fixture

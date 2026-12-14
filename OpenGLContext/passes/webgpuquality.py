@@ -21,6 +21,7 @@ from types import MappingProxyType
 from typing import Any, NamedTuple, Optional
 
 from OpenGLContext import renderoptions
+from OpenGLContext.passes.dynamicresolution import DynamicResolution
 from OpenGLContext.passes.qualityladder import SETTINGS, QualityGovernor, QualityLadder, rungs_for
 from OpenGLContext.passes.temporaldriver import TARGET_MILLISECONDS, TemporalDriver
 from OpenGLContext.render.device import Device, Frame, GpuTimer
@@ -72,6 +73,8 @@ class QualityPacer:
         self.governor: Optional[QualityGovernor] = None
         self._allowed: frozenset[str] = frozenset()
         self._started = 0.0
+        #: Whether the last reading was over the target with nothing left to lower, and whether the CPU held it up: said once while it lasts.
+        self._said_lowest = self._said_held = self._said_loading = False
         self.forget_device()
 
     def forget_device(self) -> None:
@@ -145,13 +148,37 @@ class QualityPacer:
         if resolution is not None:
             resolution.target = target
         found = self.reading()
-        if found is None or loading:
+        if found is None:
             return
+        if loading:
+            if not self._said_loading:
+                log.info('quality ladder: readings wait while the scene is still making shapes (the GPU took %.1f ms)', found.gpu_milliseconds)
+            self._said_loading = True
+            return
+        self._said_loading = False
         before = ladder.rung.name
+        scale_before = None if resolution is None else resolution.scale
         self.governor.observe(*found, resolution=resolution)
         if ladder.rung.name != before:
             log.info('quality ladder: %s to %s (the GPU took %.1f ms, the target is %.1f ms)',
                      before, ladder.rung.name, found.gpu_milliseconds, target)
+        if resolution is not None and resolution.scale != scale_before:
+            log.info('quality ladder: render scale %.2f to %.2f (the GPU took %.1f ms, the target is %.1f ms)',
+                     scale_before, resolution.scale, found.gpu_milliseconds, target)
+        self._say_limits(ladder, resolution, found, target)
+
+    def _say_limits(self, ladder: QualityLadder, resolution: Optional[DynamicResolution], found: Reading, target: float) -> None:
+        """Log once each time a frame stays over the target with nothing left to lower, and once each time the CPU is what holds it up."""
+        over = found.gpu_milliseconds > target
+        lowest = over and found.rung == ladder.rungs[-1].name and (resolution is None or found.scale <= resolution.steps[0] + 1e-6)
+        held = over and found.cpu_milliseconds >= found.gpu_milliseconds
+        if lowest and not self._said_lowest:
+            log.info('quality ladder: at its lowest settings%s the GPU takes %.1f ms, over the target of %.1f ms (the CPU took %.1f ms)',
+                     '' if resolution is None else ' and render scale %.2f' % resolution.scale, found.gpu_milliseconds, target, found.cpu_milliseconds)
+        if held and not self._said_held:
+            log.info('quality ladder: holds, the CPU took %.1f ms to make a frame the GPU finished in %.1f ms, over the target of %.1f ms',
+                     found.cpu_milliseconds, found.gpu_milliseconds, target)
+        self._said_lowest, self._said_held = lowest, held
 
     def reading(self) -> Optional[Reading]:
         """The frame the GPU has finished since the last call, or None."""
