@@ -1,4 +1,6 @@
 """oglc-bridge: the bridge scene without a window, its camera paths and command line, one frame on a software device and the bounce light on a device with ray tracing."""
+import json
+import struct
 from pathlib import Path
 
 import numpy as np
@@ -420,3 +422,38 @@ class TestThePeople:
                 radius = float(max(high[0] - low[0], high[2] - low[2])) / 2.0
                 if 0.1 < radius < 2.5 and (round(ox, 3), round(oz, 3)) not in seats:
                     assert np.hypot(x - ox, z - oz) > 0.8 * radius + 0.25, ('in a prop', x, z, ox, oz)
+
+
+def _triangle(path):
+    """A glTF binary of one triangle."""
+    points = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], '<f4').tobytes()
+    document = {
+        'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': [{'mesh': 0}],
+        'meshes': [{'primitives': [{'attributes': {'POSITION': 0}}]}],
+        'buffers': [{'byteLength': len(points)}], 'bufferViews': [{'buffer': 0, 'byteLength': len(points)}],
+        'accessors': [{'bufferView': 0, 'componentType': 5126, 'count': 3, 'type': 'VEC3', 'min': [0, 0, 0], 'max': [1, 1, 0]}]}
+    text = json.dumps(document).encode()
+    text += b' ' * (-len(text) % 4)
+    chunks = struct.pack('<II', len(text), 0x4E4F534A) + text + struct.pack('<II', len(points), 0x004E4942) + points
+    path.write_bytes(struct.pack('<III', 0x46546C67, 2, 12 + len(chunks)) + chunks)
+    return path
+
+
+class TestParking:
+
+    def test_a_model_is_parked_on_the_ground_where_asked_and_turned_to_its_heading(self, scene, tmp_path):
+        parked = scene.park(str(_triangle(tmp_path / 'car.glb')), 4.0, -16.0, 90.0)
+        assert parked in scene.children and parked in scene.placed
+        assert tuple(parked.translation) == pytest.approx((4.0, bridgeplan.ground_height(-16.0), -16.0))
+        assert tuple(parked.rotation) == pytest.approx((0.0, 1.0, 0.0, np.pi / 2))
+
+    @pytest.mark.parametrize('given,expected', [
+        ('car.glb', ('car.glb', None)),
+        ('car.glb@4,-16,90', ('car.glb', (4.0, -16.0, 90.0))),
+        ('an@odd/name.glb', ('an@odd/name.glb', None)),
+    ])
+    def test_the_command_line_says_what_to_park_and_optionally_where(self, given, expected):
+        assert bridge_main.arguments(['--park', given]).park == [expected]
+
+    def test_nothing_is_parked_unless_asked(self):
+        assert bridge_main.arguments([]).park == []

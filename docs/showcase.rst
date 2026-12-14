@@ -559,6 +559,13 @@ path for a still, ``--loop`` repeats a path.
      -
      - As ``oglc-showcase`` (``--omit`` takes ``people``, ``skyline``, ``palms``, ``highway``, ``flora``, ``dress``, ``facades`` and ``films``).
 
+.. list-table::
+   :widths: 30 70
+
+   * - ``--park FILE[@X,Z,HEADING]``
+     - Stand a glTF model in the scene, such as a car: at ``X``, ``Z`` metres with its front (+Z) turned ``HEADING`` degrees from +z,
+       by default on the street under the highway (3, -16, 112). The model's origin is where it meets the ground. Repeat for more.
+
 ``Bridge`` (``OpenGLContext/bin/showcase/bridge.py``) holds no GL and builds in about 30 seconds at ``--detail 1``; ``--detail 0.5`` halves
 the resolution of the maps and builds in 20.
 

@@ -482,6 +482,14 @@ class Bridge:
         self.placed.append(asset)
         return asset
 
+    def park(self, path: str, x: float, z: float, heading: float) -> Any:
+        """Stand the glTF model at ``path`` on the ground at ``(x, z)``, its front (+Z) turned ``heading`` degrees about the
+        vertical from +z; returns the node placed. The model's origin is taken to be where it meets the ground."""
+        from OpenGLContext.loaders.gltf.loader import load_gltf  # noqa: PLC0415 only a parked model needs the loader
+
+        holder = basenodes.Transform(children=[load_gltf(path).group])
+        return self._place(holder, x, z, math.radians(heading))
+
     def _populate(self) -> None:
         from OpenGLContext.bin.showcase.assets import cars, lamps, people, props, vegetation
 
