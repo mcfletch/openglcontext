@@ -857,7 +857,7 @@ Debugging
 No target of the frame shows the ray scene. What shows it is the counters of ``FrameRays``: ``scene.version``, ``serial``, ``scene.pending`` and ``waiting``. A frame that does not settle has a ``pending`` or
 ``waiting`` above 0. ``PassLog.attach(context.windowsystem.device)`` lists a frame's passes, and the traced passes (``rt_*``) show where rays are traced. ``OPENGLCONTEXT_RAY_ALPHA=off`` isolates the alpha test:
 a picture that changes between ``off`` and ``exact`` has a masked mesh in it. ``visibleToRays`` false on a shape removes it from the scene. The targets of the traced passes are in :ref:`frame-debug-targets`.
-``scripts/gpu_pass_profile.py`` prints the GPU time of each pass.
+``scripts/gpu_pass_profile.py`` of openglcontext-raytrace-demo prints the GPU time of each pass.
 
 .. _guide-ray-scene-try:
 
@@ -869,7 +869,7 @@ Try it
 #. Call ``refit_against_rebuild`` with a ``spread`` of 0.2 and 1.0 and find the move at which a refit stops paying.
 #. ``python docs/guide/examples/rays_scene.py --size 32``. Add ``--hardware`` on a GPU with ray queries.
 #. In ``rays_scene.py`` give ``scene_changes`` a second ``RayGeometry`` and read how many bottom levels the calls build.
-#. ``oglc-garden`` with ``OPENGLCONTEXT_RAY_ALPHA=off``, ``exact`` and ``thinned``, rays on. Compare the shadows under the trees, then the frame time with ``scripts/gpu_pass_profile.py``.
+#. ``oglc-garden`` with ``OPENGLCONTEXT_RAY_ALPHA=off``, ``exact`` and ``thinned``, rays on. Compare the shadows under the trees, then the frame time with ``scripts/gpu_pass_profile.py`` of openglcontext-raytrace-demo.
 #. ``oglc-showcase`` with ``OPENGLCONTEXT_RAY_SHADOWS=1``. A shape with ``visibleToRays`` false disappears from the traced shadows and reappears in the shadow maps where it casts.
 
 References

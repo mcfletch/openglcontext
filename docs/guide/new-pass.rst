@@ -120,11 +120,11 @@ A pass of the frame has the same parts, held by ``WebGPUPass`` and recorded in `
    ``webgpudebug.TARGETS`` says what each holds and how ``picture`` draws it (:ref:`frame-debug-targets`).
 6. Its entry in the catalogue of passes. ``docbuild/framegraph.py`` names each pass the frame records; a pass it does not name stops
    ``tests/unit/test_frame_graph.py``. Add an ``Entry`` with the program name the pass log shows (``module:entry``), the group, the resources it reads and writes
-   and the chapter that describes it, then record the frame again and make the diagram:
+   and the chapter that describes it, then record the frame again with ``scripts/record_frame_passes.py`` of openglcontext-raytrace-demo and make the diagram:
 
    .. code-block:: bash
 
-      python -m docbuild.framegraph --record docs/guide/frame-passes.json
+      python record_frame_passes.py docs/guide/frame-passes.json    # in openglcontext-raytrace-demo/scripts
       python -m docbuild.framegraph --write
 
 7. A test. Draw a tiny scene with the option on, on the software device, and assert what the pass changes. The pattern is

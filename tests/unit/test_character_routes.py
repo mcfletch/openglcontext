@@ -111,6 +111,16 @@ class TestWalkers:
         run(walkers, 4.0)
         assert (walkers.position[0, 1] - before) / 4.0 == pytest.approx(1.4, rel=0.01)
 
+    def test_a_walker_whose_pace_is_zero_stays_put_with_no_walk_weight(self):
+        walkers = Walkers([straight(100.0)])
+        walkers.add(0, 5.0, pace=1.4)
+        run(walkers, 2.0)
+        walkers.pace[:] = 0.0
+        stopped = walkers.position[0].copy()
+        run(walkers, 3.0)
+        assert walkers.moving[0] == pytest.approx(0.0, abs=1e-6)
+        assert walkers.speed[0] == 0.0 and np.allclose(walkers.position[0], stopped, atol=0.5)
+
     def test_the_ground_speed_is_pace_times_the_walk_weight_at_every_step(self):
         """The feet carry ``pace * moving`` under the body, so the body must move at exactly that."""
         walkers = Walkers([straight(100.0)])

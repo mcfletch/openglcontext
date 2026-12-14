@@ -321,11 +321,10 @@ and nothing is drawn until a shape wears them.
 .. code-block:: python
 
    from OpenGLContext.scenegraph import lettering, surfaces
-   from OpenGLContext.bin.showcase import build
 
    word = lettering.channel_letters('ORRIN', height=0.6, depth=0.2)      # capitals 0.6 m tall, letters 0.2 m deep
-   face = build.static_shape(word.face, lit_acrylic)
-   returns = build.static_shape(word.walls, chrome)
+   face = surfaces.shape(word.face, lit_acrylic)
+   returns = surfaces.shape(word.walls, chrome)
 
 The letters face +z, with the baseline at ``y = 0`` and the line centred on ``x = 0`` (``justify='BEGIN'`` and ``'END'`` set
 the left and right edges there instead). The front face is at ``z = depth / 2``. ``tracking`` is the space between letters in

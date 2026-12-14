@@ -8,11 +8,11 @@ from OpenGLContext.character.population import Population
 from OpenGLContext.passes.renderpass import webgpu_pass
 from OpenGLContext.testing.glcontext import vulkan_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_population_render import EYE, SIZE, _two_figures, figures
+from tests.helpers.rigged_figure import IDLE
+from tests.unit.test_population_render import EYE, SIZE, _two_figures
 
 # The pictures of two drawings are compared frame for frame, so each scene is whole from its first frame however loaded the machine is.
-pytestmark = [pytest.mark.skipif(not figures.present(), reason='the roster of figures is not generated'),
-              pytest.mark.usefixtures('built_at_once')]
+pytestmark = pytest.mark.usefixtures('built_at_once')
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +30,7 @@ def _drawn(stored, steps=(0.0,) * 6, **definition):
     children, nodes, models = _two_figures()
     population = Population(lod=AnimationLOD(bands=((40.0, 0.0),), margin=0.0), schedule=PoseSchedule(seed=1))
     for model, node in zip(models, nodes, strict=True):
-        population.add_idle(model, node, 'Idle_Loop')
+        population.add_idle(model, node, IDLE)
     view = ViewCone.from_camera(EYE, (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), 0.9, SIZE[0] / SIZE[1])
     pictures = []
     definition = {'temporalAA': 'off', **definition}
