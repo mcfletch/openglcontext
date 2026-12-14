@@ -987,6 +987,18 @@ throw:
 The keyframes then set how far the wheel can turn, and the code sets only how
 far through that range it is. The artist controls the limits of the movement.
 
+.. _gltf-mark-static:
+
+``scene.mark_static()`` says that the meshes of the model keep their vertex
+arrays, and returns how many meshes it marked. A static mesh is drawn from the
+shared mesh pool (:ref:`mesh-pool`) and, in the Vulkan renderer,
+held in the static store, so a model made of many parts (a car's body, glass,
+wheels and lamps) costs no per-frame preparation while its nodes stand still or
+move as rigid bodies. A wheel turning or a door swinging moves the node and not
+the mesh. Meshes with skin joints or morph targets are left as they are. Call it
+on a model whose meshes the application does not edit, before the model is
+first drawn.
+
 .. _gltf-variants:
 
 Material variants
