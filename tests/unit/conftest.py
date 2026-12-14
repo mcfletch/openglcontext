@@ -25,6 +25,22 @@ from OpenGLContext.passes import ibl, pbrpass, quality, shadersource, shadowcaps
 
 
 @pytest.fixture(autouse=True)
+def private_generated_cache(tmp_path, monkeypatch) -> Iterator[None]:
+    """Point the generated-data cache at a directory of the test's own.
+
+    ``OpenGLContext.diskcache`` keeps what a function generated in the user's
+    cache directory. A test that reached it there would read an earlier run's
+    entry, and would leave its own in the account running the suite.
+    """
+    from OpenGLContext import diskcache
+
+    monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path / 'cache'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'cache'))
+    monkeypatch.setattr(diskcache, '_DEFAULTS', {})
+    yield
+
+
+@pytest.fixture(autouse=True)
 def reset_environment_memos() -> Iterator[None]:
     """Clear the cached environment and driver reads before and after each test.
 

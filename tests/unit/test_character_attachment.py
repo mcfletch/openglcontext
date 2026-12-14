@@ -7,6 +7,8 @@ import pygltflib
 from OpenGLContext.character import attachment as at
 from OpenGLContext.character.humanoid import Humanoid
 from OpenGLContext.loaders import gltf
+from OpenGLContext.loaders.gltf import animation
+from OpenGLContext.loaders.gltf.animation import compute_world_matrices
 from OpenGLContext.scenegraph.transform import Transform
 
 from ._character_assets import GRIP, held_glb, skeleton_glb
@@ -100,3 +102,41 @@ class TestMounting:
         scene = gltf.load_gltf(held_glb(socket='socket_back'))
         assert at.mounted(scene, 'grip') is scene.group
         assert at.mounted(scene, 'back') is not scene.group
+
+
+class TestBonePosition:
+    """Where a bone is, asked of the bones above it and no others."""
+
+    @staticmethod
+    def posed_rig():
+        human = Humanoid.from_scene(gltf.load_gltf(skeleton_glb()))
+        human.transform('rightUpperArm').rotation = (0.0, 0.0, 1.0, 0.7)
+        human.transform('leftUpperLeg').translation = (0.2, 0.1, -0.1)
+        human.transform('hips').scale = (1.0, 1.5, 1.0)
+        return human
+
+    def test_every_bone_is_where_the_whole_tree_puts_it(self):
+        human = self.posed_rig()
+        worlds = compute_world_matrices(human.roots, human.children, human.transforms)
+        for bone, index in human.bones.items():
+            want = np.array([0.0, 0.0, 0.0, 1.0]) @ worlds[index]
+            assert np.allclose(human.position(bone), want[:3]), bone
+
+    def test_a_bone_reads_the_joints_above_it_and_no_others(self, monkeypatch):
+        human = self.posed_rig()
+        reads = []
+        real = animation._node_local_rv
+        monkeypatch.setattr(animation, '_node_local_rv', lambda node: reads.append(node) or real(node))
+        human.position('rightHand')
+        # Hips, spine, chest, upper arm, lower arm, hand.
+        assert len(reads) == 6
+
+    def test_a_bone_the_rig_does_not_have_has_no_position(self):
+        assert self.posed_rig().position('tail') is None
+
+    def test_a_node_outside_the_tree_has_no_world_matrix(self):
+        assert animation.world_matrix([0], {0: [1]}, {}, 5) is None
+        assert np.allclose(animation.world_matrix([0], {0: [1]}, {}, 1), np.eye(4))
+
+    def test_a_ring_of_nodes_with_no_root_is_not_followed_forever(self):
+        assert animation.world_matrix([0], {1: [2], 2: [1]}, {}, 1) is None

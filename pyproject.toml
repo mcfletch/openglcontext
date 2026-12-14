@@ -447,6 +447,7 @@ open_audit_sanctioned = [
     "OpenGLContext.loaders.resolver",
     "OpenGLContext.contentpacks",
     "OpenGLContext.atomicfiles",
+    "OpenGLContext.diskcache",  # its entries, in the user's cache directory
     "OpenGLContext.loaders.hdr",
     "OpenGLContext.loaders.hdri",
     # the engine's Vulkan shader sources, and the temporary files its compiler reads

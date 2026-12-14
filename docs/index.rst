@@ -220,6 +220,10 @@ Features
   - :doc:`Content packs <contentpacks>`: levels and art an application
     downloads after it is installed
 
+  - :doc:`Cached generated data <diskcache>`: textures, skies and meshes a
+    program makes with NumPy, read back from the user's cache directory on
+    later runs
+
   - :doc:`GLinting Steel <glisteel>` and its :doc:`track editor
     <glisteel-editor>`, a racing game that uses all of the above
 
@@ -399,6 +403,7 @@ Documentation
    baking
    osmcity
    contentpacks
+   diskcache
    untrusted
 
 .. toctree::

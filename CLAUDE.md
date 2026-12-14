@@ -1016,6 +1016,9 @@ OpenGLContext/
 ├── atomicfiles.py    # A file or directory written whole or not at all:
 │                     # staged beside its path, moved in with one rename, and
 │                     # a lock for two processes writing the same one
+├── diskcache.py      # What a function generated, kept between runs in the user's
+│                     # cache directory: keys from the arguments and the source,
+│                     # whole-or-nothing entries of NumPy arrays -- no GL -- docs/diskcache.rst
 ├── gpuupload.py      # UploadThread: GL work made on a thread of its own through a
 │                     # context sharing the window's -- docs/loading.rst#background-uploads
 ├── gcpacing.py       # Collecting once and freezing what a loaded program holds, so
