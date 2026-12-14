@@ -470,3 +470,42 @@ class TestFittedCardWidth:
     def test_the_width_is_a_fraction_of_the_mesh_height(self, tmp_path):
         tall = self.species(tmp_path, foliage_width=0.8, card_alpha=1.0, height=2.0)
         assert tall.fitted_card_width() == pytest.approx(0.79 / 2.0, abs=0.04)
+
+
+class TestChosenInTheBackground:
+    """A ``background`` field chooses its next set on a worker and keeps drawing the last one."""
+
+    def _rows(self, field):
+        return np.concatenate(list(field.near._pending.values()))  # noqa: SLF001 the rows the near rung has staged for its next draw
+
+    def _moved(self, **named):
+        field = _field(count=600, near_radius=60.0, background=True, **named)
+        field.update((0.0, 0.0, 0.0))
+        first = self._rows(field)
+        field.near.stage({})
+        return field, first
+
+    def test_the_first_set_is_there_at_once(self) -> None:
+        _field_, first = self._moved()
+        assert len(first)
+
+    def test_the_next_set_arrives_on_a_later_update(self) -> None:
+        field, _first = self._moved()
+        field.update((200.0, 0.0, 0.0))
+        field.wait()
+        field.update((200.0, 0.0, 0.0))
+        drawn = self._rows(field)
+        assert len(drawn) and float(np.hypot(drawn[:, 0] - 200.0, drawn[:, 2]).max()) <= 60.0
+
+    def test_the_update_that_asks_stages_nothing(self) -> None:
+        field, _first = self._moved()
+        field.update((200.0, 0.0, 0.0))
+        assert not field.near._pending  # noqa: SLF001 nothing staged yet
+
+    def test_replanting_drops_what_was_being_chosen(self) -> None:
+        field, _first = self._moved()
+        field.update((200.0, 0.0, 0.0))
+        positions, yaws, heights, _kind = _forest(10, spread=20.0)
+        field.replant(positions, yaws, heights)
+        field.update((0.0, 0.0, 0.0))
+        assert len(self._rows(field)) == 10
