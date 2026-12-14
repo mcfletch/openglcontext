@@ -14,6 +14,10 @@ from tests.unit import test_vulkan_mesh_plans as meshes  # noqa: E402 after the 
 
 SIZE = meshes.SIZE
 
+# The pictures compared here hold every shape from their first frame: temporal anti-aliasing keeps what each frame drew, and the pass builds in
+# slices of wall-clock time.
+pytestmark = pytest.mark.usefixtures('built_at_once')
+
 
 @pytest.fixture
 def available(monkeypatch):
