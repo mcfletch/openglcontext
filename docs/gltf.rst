@@ -1048,6 +1048,10 @@ as it was built. ``car.tuning()`` gives the pedals and steering alone. Both take
 replacement fields as keyword arguments, and ``grip_scale`` multiplies the
 file's tyre grip, which is a real tyre's, for livelier handling.
 
+The steering wheel turns at half a turn a second, so a car with more turns lock
+to lock answers more slowly. The front wheels' lock falls with speed until full
+lock asks 1.2 times the sideways force the tyres give.
+
 Each frame the model is posed from the simulation:
 
 ``pose_wheel( number, centre, steer, spin )``
