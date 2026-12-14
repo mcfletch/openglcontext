@@ -444,7 +444,7 @@ Pooled Static Meshes
 With ``ContextDefinition.meshPool`` (``OPENGLCONTEXT_MESH_POOL``, off by
 default) a mesh that never changes is marked ``static`` (``PBRMesh.static``; the tile
 loader sets it on each tile's meshes, with ``unique``, since no other node
-repeats a tile's mesh and its arrays need not be read to look for a copy). A
+repeats a tile's mesh and its arrays need not be read to look for a copy). ``GLTFScene.mark_static()`` sets it on the rigid meshes of a loaded model (:ref:`gltf-mark-static`). A
 static indexed triangle mesh with no skin, no morph targets and no attributes
 of its own to name has its vertices and indices placed in a ``MeshPool``
 (:mod:`OpenGLContext.scenegraph.meshpool`): large buffers behind one vertex

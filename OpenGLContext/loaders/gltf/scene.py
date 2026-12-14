@@ -291,6 +291,24 @@ class GLTFScene(object):
             return None
         return self.sceneGraph.getDEF(name)
 
+    def mark_static(self) -> int:
+        """Say that each mesh of the model keeps its vertex arrays, and return how many meshes it marked.
+
+        A static mesh is drawn from the shared mesh pool and held by the Vulkan renderer's static store, so
+        the model's parts cost nothing per frame while they stand still or move as rigid bodies (a wheel
+        turning, a door swinging). Call it for a model whose meshes the application does not edit.
+        A mesh with skin joints or morph targets is left as it is.
+        """
+        from OpenGLContext.scenegraph.walk import reachable
+        marked = 0
+        for node in reachable(self.group):
+            geometry = getattr(node, 'geometry', None)
+            if (isinstance(geometry, PBRMesh) and not geometry.static
+                    and geometry.skin_joints is None and not geometry.is_deformable):
+                geometry.static = True
+                marked += 1
+        return marked
+
     def player(self, index: int = 0, loop: bool = True) -> "Optional[Player]":
         """A :class:`~OpenGLContext.loaders.gltf.animation.Player` bound to animation ``index``.
 
