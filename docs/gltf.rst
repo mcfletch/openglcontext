@@ -911,6 +911,12 @@ A skinned mesh deforms its own copy, so one instance's pose never affects
 another. A plain ``load_gltf( "model.glb" )`` decodes its own arrays and needs
 no document.
 
+A file that holds a library of animation clips builds all of them by default.
+``load_gltf( ..., clips=["Walk_Loop", "Idle_Loop"] )`` builds the clips of those
+names and reads no keyframes for the rest; a name the file does not have builds
+nothing, and ``clips=[]`` builds none. The selection applies to a build from a
+document as to a build from a file.
+
 .. _gltf-material-pool:
 
 Materials shared between documents

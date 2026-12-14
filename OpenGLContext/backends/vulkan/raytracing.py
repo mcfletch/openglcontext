@@ -177,6 +177,7 @@ class RayTracer:
         [pipeline] = vk.vkCreateRayTracingPipelinesKHR(handle, 0, device.pipeline_cache, 1, [vk.VkRayTracingPipelineCreateInfoKHR(
             pStages=stages, pGroups=groups, maxPipelineRayRecursionDepth=1, layout=layout)])
         device.own(self, lambda: vk.vkDestroyPipeline(handle, pipeline))
+        device.pipeline_made()
         self._pipeline = pipeline
 
     def _create_binding_table(self, properties: Any) -> None:

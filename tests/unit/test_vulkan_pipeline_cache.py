@@ -152,3 +152,60 @@ class TestPipelinesCompiledThroughIt:
         pipeline_of(device)
         assert device.save_pipeline_cache()
         assert len(pipelinecache.load(device.properties)) == device._cache_baseline
+
+
+class TestSavedBeforeTheProcessEnds:
+    """A bounded run ends through ``processexit.flush_and_exit``, which skips ``close()``."""
+
+    @staticmethod
+    def grown(device, monkeypatch):
+        blob = blob_for(device.properties, b'compiled shaders')
+        monkeypatch.setattr(vk, 'vkGetPipelineCacheData', lambda handle, cache: blob)
+        return blob
+
+    def test_the_exit_path_stores_the_cache(self, device, monkeypatch):
+        from OpenGLContext import processexit
+
+        blob = self.grown(device, monkeypatch)
+        monkeypatch.setattr('os._exit', lambda code: None)
+        processexit.flush_and_exit(0)
+        assert pipelinecache.load(device.properties) == blob
+
+    def test_a_closed_device_is_no_longer_called_at_exit(self, device):
+        from OpenGLContext import processexit
+
+        assert any(hook.callback() == device.save_pipeline_cache for hook in processexit._HOOKS)
+        device.close()
+        assert not any(hook.callback() == device.save_pipeline_cache for hook in processexit._HOOKS)
+
+    def test_the_cache_is_stored_once_pipelines_stop_being_made(self, device, monkeypatch):
+        import shutil
+
+        if not (shutil.which('glslangValidator') or shutil.which('glslang')):
+            pytest.skip('no GLSL to SPIR-V compiler')
+        from tests.unit.test_vulkan_device import pipeline_of
+
+        pipeline_of(device)
+        blob = self.grown(device, monkeypatch)
+        device.pipeline_quiet = 3600.0
+        device.submit(device.begin_frame())
+        assert pipelinecache.load(device.properties) == b''  # pipelines were made a moment ago
+        device.pipeline_quiet = 0.0
+        device.submit(device.begin_frame())
+        assert pipelinecache.load(device.properties) == blob
+
+    def test_a_quiet_cache_that_did_not_grow_is_asked_for_once(self, device, monkeypatch):
+        import shutil
+
+        if not (shutil.which('glslangValidator') or shutil.which('glslang')):
+            pytest.skip('no GLSL to SPIR-V compiler')
+        from tests.unit.test_vulkan_device import pipeline_of
+
+        pipeline_of(device)
+        asked = []
+        real = vk.vkGetPipelineCacheData
+        monkeypatch.setattr(vk, 'vkGetPipelineCacheData', lambda handle, cache: asked.append(1) or real(handle, cache))
+        device.pipeline_quiet = 0.0
+        for _ in range(3):
+            device.submit(device.begin_frame())
+        assert len(asked) == 1

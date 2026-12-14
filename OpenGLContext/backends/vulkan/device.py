@@ -31,6 +31,7 @@ import collections
 import dataclasses
 import itertools
 import logging
+import time
 import weakref
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -40,7 +41,7 @@ import numpy as np
 from OpenGL import vk
 from OpenGL.vk import debug
 
-from OpenGLContext import renderoptions
+from OpenGLContext import processexit, renderoptions
 from OpenGLContext.backends.vulkan import formats, shaders
 from OpenGLContext.backends.vulkan import audit as auditing
 from OpenGLContext.backends.vulkan import pipelinecache
@@ -172,6 +173,8 @@ class VulkanDevice(Device):
     shader_language = 'spirv'
     #: How many submitted frames may be running or waiting to when :meth:`submit` returns.
     frames_in_flight = 2
+    #: Seconds without a new pipeline after which a submitted frame stores the pipeline cache (:meth:`save_pipeline_cache`).
+    pipeline_quiet = 2.0
 
     def __init__(self, instance: Any, messenger: Any, physical: Any, properties: Any,
                  ray_tracing: bool, surface_platforms: frozenset[str] = frozenset(),
@@ -225,6 +228,11 @@ class VulkanDevice(Device):
         self.queue = vk.vkGetDeviceQueue(self.handle, self.family, 0)
         #: What the driver compiled the pipelines it made with, read from the last run's and written back at :meth:`close`.
         self.pipeline_cache, self._cache_baseline = self._create_pipeline_cache()
+        self._pipelines_made = 0
+        self._pipelines_stored = 0
+        self._last_pipeline = time.monotonic()
+        # A bounded run ends the process through flush_and_exit, which skips close().
+        processexit.at_exit(self.save_pipeline_cache)
         self.scratch_alignment = scratch_alignment(self) if ray_tracing or ray_queries else 1
         families = vk.vkGetPhysicalDeviceQueueFamilyProperties(physical)
         #: Whether the queue writes the timestamps a GPU timer reads.
@@ -496,13 +504,20 @@ class VulkanDevice(Device):
         cache = vk.vkCreatePipelineCache(self.handle, info)
         return cache, len(bytes(vk.vkGetPipelineCacheData(self.handle, cache)))
 
+    def pipeline_made(self) -> None:
+        """Note that a pipeline was made through the cache, which is then stored once no more follow (:attr:`pipeline_quiet`)."""
+        self._pipelines_made += 1
+        self._last_pipeline = time.monotonic()
+
     def save_pipeline_cache(self) -> bool:
         """Store what the driver has compiled for the next run; False where the cache has not grown since it was made or last stored, or the write failed.
 
-        :meth:`close` calls it. A program that may end without closing the device calls it once its pipelines are made.
+        It runs when :attr:`pipeline_quiet` seconds pass with no pipeline made, which a submitted frame checks, when
+        the process ends through :func:`OpenGLContext.processexit.flush_and_exit`, and at :meth:`close`.
         """
         if self._closed or self._lost is not None:
             return False
+        self._pipelines_stored = self._pipelines_made
         data = bytes(vk.vkGetPipelineCacheData(self.handle, self.pipeline_cache))
         if len(data) <= self._cache_baseline:
             return False
@@ -518,6 +533,7 @@ class VulkanDevice(Device):
         if self._lost is None:
             vk.vkDeviceWaitIdle(self.handle)
             self.save_pipeline_cache()
+        processexit.forget(self.save_pipeline_cache)
         self._closed = True
         self.timeline.close()
         for serial in sorted(self._live, reverse=True):
@@ -848,6 +864,7 @@ class VulkanDevice(Device):
             stage=program.stage(ShaderStage.COMPUTE, description.constants), layout=pipeline.layout)])
         pipeline.handle = handle
         self.own(pipeline, _destroyer(vk.vkDestroyPipeline, self.handle, handle))
+        self.pipeline_made()
         if self.audit is not None:
             self.audit.alias(handle, pipeline)
         return pipeline
@@ -915,6 +932,7 @@ class VulkanDevice(Device):
         [handle] = vk.vkCreateGraphicsPipelines(self.handle, self.pipeline_cache, 1, [info])
         pipeline.handle = handle
         self.own(pipeline, _destroyer(vk.vkDestroyPipeline, self.handle, handle))
+        self.pipeline_made()
         if self.audit is not None:
             self.audit.alias(handle, pipeline)
         return pipeline
@@ -1114,6 +1132,8 @@ class VulkanDevice(Device):
         self._numbered(frame, number)
         if counted:
             self.timeline.wait_for_frames(self.frames_in_flight)
+        if self._pipelines_made != self._pipelines_stored and time.monotonic() - self._last_pipeline >= self.pipeline_quiet:
+            self.save_pipeline_cache()
 
     def submit_with_next(self, frame: Frame) -> None:
         commands, kept = self._taken(frame)

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
@@ -899,9 +899,13 @@ def _pointer_node_trs(pointer: Any) -> Optional[int]:
 
 
 def _build_animations(g: "pygltflib.GLTF2", resolver: Resolver,
-                      targets: Optional[PointerTargets] = None) -> list:
+                      targets: Optional[PointerTargets] = None,
+                      clips: Optional[Collection[str]] = None) -> list:
     """Parse ``g.animations`` into :class:`Animation` objects: TRS and weights
     channels, and the KHR_animation_pointer channels ``targets`` resolves.
+
+    ``clips`` limits the result to the animations of those names; the keyframes
+    of the others are not read.
 
     A pointer naming a property this engine does not drive is reported once
     and its channel left out; the clip's other channels play.
@@ -910,6 +914,8 @@ def _build_animations(g: "pygltflib.GLTF2", resolver: Resolver,
     unresolved: set[str] = set()
     out: list = []
     for anim in (getattr(g, 'animations', None) or []):
+        if clips is not None and getattr(anim, 'name', None) not in clips:
+            continue
         channels: list = []
         pointer_channels: list = []
         samplers = getattr(anim, 'samplers', None) or []
