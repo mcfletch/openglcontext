@@ -544,7 +544,8 @@ How much work per frame
      - yes/no
      - off
      - Move the render scale among 0.5, 0.588, 0.667, 0.8 and 1.0 by the GPU's frame time, with
-       ``OPENGLCONTEXT_RENDER_SCALE`` as the largest. It acts on ``taau`` frames.
+       ``OPENGLCONTEXT_RENDER_SCALE`` as the largest. It acts on ``taau`` frames. With ``OPENGLCONTEXT_QUALITY_LADDER`` on and this unset, the
+       scale is the ladder's last step; setting it to no holds the scale.
    * - ``OPENGLCONTEXT_TEXTURE_LOD_BIAS``
      - number
      - 0

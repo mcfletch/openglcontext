@@ -1626,8 +1626,12 @@ Assigning means giving it to the definition's constructor or setting the field, 
 opening the settings screen, leaves it with the ladder. A run whose frames are read back (``OPENGLCONTEXT_AUTO_EXIT_FRAMES``, a settled
 capture, a recording) is drawn at full quality.
 
-With ``dynamicResolution`` (:ref:`temporal-upscaling`) on as well, one controller moves both. Over the target, the ladder goes to its last
-rung first and the render scale drops after that. Under it, the render scale returns to ``renderScale`` first and the ladder climbs after.
+On a ``taau`` frame (:ref:`temporal-upscaling`) the render scale is the last step of the ladder, and one controller moves both. Over the
+target, the ladder goes to its last rung first and the render scale drops after that, to 0.5 at the lowest. Under it, the render scale
+returns to ``renderScale`` first and the ladder climbs after. The rungs save 18% and 26% of the GPU time of a scene whose cost is ray
+queries and the lights of each pixel; a scene on a device with no ray queries is mostly lit surfaces, which only the scale reduces, in
+proportion to its square. ``dynamicResolution`` assigned to the definition, to any value, or named in the environment, is left as it is:
+``False`` keeps the scale at ``renderScale`` with the ladder running.
 
 ``context.renderStats.qualityRung`` is the rung of the last frame, None while the ladder is off, and the developer overlay shows it as
 ``quality``. Each change is logged at ``info``. The arithmetic is
