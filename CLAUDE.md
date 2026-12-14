@@ -210,6 +210,8 @@ OpenGLContext/
 │   ├── application.py  # One application's packs: its registry, its store,
 │   │                 # the first-run fetch and where its art is now
 │   ├── publish.py    # The release command every release-assets.py runs
+│   ├── vehicles.py   # The cars of the installed vehicle packs
+│   │                 # -- docs/contentpacks.rst#contentpacks-vehicles
 │   └── bundletags.py # The annotated git tag of each archive a release
 │                     # builds, named content-<archive>-v<N> -- docs/contentpacks.rst#bundle-tags
 ├── packs.json        # The content packs this project publishes: the
@@ -299,6 +301,9 @@ OpenGLContext/
 │   │   │             # -- docs/gltf.rst#gltf-material-pool
 │   │   ├── variants.py  # KHR_materials_variants: GLTFScene.select_variant
 │   │   │             # -- docs/gltf.rst#gltf-variants
+│   │   ├── vehicle.py   # A car in a glTF: its vehicle extensions as engine
+│   │   │             # tuning and wheels, and its wheels, steering wheel,
+│   │   │             # needles and lamps posed -- no GL -- docs/gltf.rst#gltf-vehicles
 │   │   └── notices.py   # asset.copyright, exporter extras and
 │   │                 # KHR_xmp_json_ld packets, as Notice records
 │   └── tiles3d/      # Streamed OGC 3D Tiles -- docs/tiles3d.rst
