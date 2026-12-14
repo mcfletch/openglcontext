@@ -5,6 +5,23 @@ from typing import Any, Optional
 
 __all__ = ['PATHS', 'arguments', 'definition_fields', 'main']
 
+#: Where a parked model stands when the command line does not say: ``(x, z, heading)``, on the street under the highway.
+PARKED_AT = (3.0, -16.0, 112.0)
+
+
+def _parked(given: str) -> tuple[str, Optional[tuple[float, float, float]]]:
+    """``FILE`` or ``FILE@X,Z,HEADING`` as the file and where it goes, None where not said."""
+    path, at, place = given.rpartition('@')
+    if at:
+        try:
+            x, z, heading = (float(v) for v in place.split(','))
+        except ValueError:
+            pass
+        else:
+            return path, (x, z, heading)
+    return given, None
+
+
 #: The camera paths, by the key that plays each.
 PATHS: dict[str, str] = {'1': 'underpass', '2': 'quay', '3': 'rise', '4': 'canal', '5': 'lawn'}
 
@@ -35,6 +52,8 @@ def build_parser() -> Any:
     parser.add_argument('--exposure', type=float, default=0.7, help='the exposure the frame is tone mapped at')
     parser.add_argument('--time', type=int, choices=range(len(TIMES)), default=0, help='the time of day to start at: ' + ', '.join('%d %s' % (k, n) for k, (n, _) in enumerate(TIMES)))
     parser.add_argument('--omit', default='', metavar='PARTS', help='leave out parts of the scene, to measure them: a comma list of people, skyline, palms, highway, flora, dress, facades, films')
+    parser.add_argument('--park', action='append', default=[], type=_parked, metavar='FILE[@X,Z,HEADING]',
+                        help='stand a glTF model in the scene, such as a car: at X,Z metres, its front turned HEADING degrees from +z (default %g,%g,%g)' % PARKED_AT)
     parser.add_argument('--no-traffic', action='store_true', help='leave out the cars and bicycles that move')
     apioption.add_api_argument(parser)
     return parser
@@ -71,6 +90,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     from OpenGLContext.bin.showcase.bridge import Bridge  # noqa: PLC0415 only the window needs the scene
     from OpenGLContext.bin.showcase.main import play  # noqa: PLC0415 only the window needs it
 
-    return play(options, definition_fields(options),
-                lambda: Bridge(options.detail, traffic=not options.no_traffic, omit=[part for part in options.omit.split(',') if part], time=options.time), PATHS,
-                title='OpenGLContext bridge')
+    def scene() -> Bridge:
+        made = Bridge(options.detail, traffic=not options.no_traffic, omit=[part for part in options.omit.split(',') if part], time=options.time)
+        for path, place in options.park:
+            made.park(path, *(place or PARKED_AT))
+        return made
+
+    return play(options, definition_fields(options), scene, PATHS, title='OpenGLContext bridge')
