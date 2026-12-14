@@ -1810,6 +1810,30 @@ makes a new one, as it does for ``VK_ERROR_DEVICE_LOST``.
 ``OPENGLCONTEXT_VULKAN_VALIDATION=1`` enables the Khronos validation layer; its errors are logged and collect in
 ``context.windowsystem.device.messages``.
 
+.. _vulkan-pipeline-cache:
+
+The pipeline cache
+------------------
+
+A driver compiles a pipeline's shaders when the pipeline is made. Every pipeline
+of a device is made through a ``VkPipelineCache``, which the device loads at
+creation from the blob the last run on the same driver stored, and writes back at
+``close()`` where the driver has added to it (``VulkanDevice.save_pipeline_cache()``
+does the same at any time, for a program that may end without closing the
+device). A second run of a program compiles the pipelines the first one made in
+the time the driver takes to read them.
+
+The blob is an entry of the ``vulkan-pipelines`` namespace of
+:doc:`diskcache`, named by the vendor, device id, driver version and pipeline
+cache UUID the device reports, so another GPU or a driver update reads another
+entry. A blob whose header is not this device's is not given to the driver.
+``diskcache.disable()`` turns storing and reading off. A software rasteriser such
+as lavapipe puts nothing in the driver's cache, and stores nothing.
+
+Mesa drivers also keep their compiled shaders in ``mesa_shader_cache`` under the
+same cache directory, so a program that sets ``XDG_CACHE_HOME`` to a new
+directory starts both afresh.
+
 .. _vulkan-audit:
 
 Auditing a device
