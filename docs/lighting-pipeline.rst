@@ -184,7 +184,8 @@ milliseconds are the world's draw and the resolve, which leaves out the shadow m
 A driver or context with no timer queries reads nothing, and the scale stays at ``renderScale``.
 
 On an ``api='vulkan'`` context with ``qualityLadder`` on, the ladder's controller moves the scale from the whole frame's GPU time, and
-lowers other settings before the scale (:ref:`vulkan-quality-ladder`).
+lowers other settings before the scale (:ref:`vulkan-quality-ladder`). The scale follows the frame time there without
+``dynamicResolution`` being on, unless it is assigned or named in the environment.
 
 Drawing on demand
 ~~~~~~~~~~~~~~~~~
