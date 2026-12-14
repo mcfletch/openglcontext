@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import operator
 import weakref
-from collections.abc import Sequence
+from collections.abc import Hashable, Sequence
 from typing import Any, Optional
 
 import numpy as np
@@ -51,14 +51,14 @@ class LevelChoice:
         self.warm = warm
         self.columns = True
         self._columns: Optional[LevelColumns] = None
-        self._choice: Optional[tuple[tuple[int, int], list[Any], bytes]] = None
+        self._choice: Optional[tuple[tuple[Hashable, int], list[Any], bytes]] = None
         self._failed: Optional['weakref.WeakSet[Any]'] = None
         #: The level each node is showing in its warm-up, by node, and how many further calls the longest warm-up takes.
         self._warming: 'weakref.WeakKeyDictionary[Any, int]' = weakref.WeakKeyDictionary()
         self._rounds = 0
         self._waited = 0
         #: The generation the nodes were last looked at for ones new to the warm-up, and the nodes of the first choice, the only ones warmed.
-        self._seen_generation: Optional[int] = None
+        self._seen_generation: Optional[Hashable] = None
         self._scope: 'Optional[weakref.WeakSet[Any]]' = None
 
     @property
@@ -66,10 +66,10 @@ class LevelChoice:
         """The calls of :meth:`choose` that the levels still to be shown take, 0 once every node has shown each of its levels."""
         return self._rounds
 
-    def choose(self, paths: Sequence[Any], viewers: Sequence['lod.Viewer'], generation: int, ready: bool = True) -> bool:
+    def choose(self, paths: Sequence[Any], viewers: Sequence['lod.Viewer'], generation: Hashable, ready: bool = True) -> bool:
         """Let every LOD node at ``paths`` draw the finest level any of ``viewers`` asks for; whether any node changed level.
 
-        ``generation`` is a count that moves when the scene's paths do.  Each viewer costs one product of the stacked world matrices and two array
+        ``generation`` changes when ``paths`` are other ones, as a count of changes to the scene's paths does.  Each viewer costs one product of the stacked world matrices and two array
         expressions, as a single camera does.  A frame whose matrices, cameras and level fields are those of the last choice makes none.
         ``ready`` says the pass has made what the last frame drew, which a warming node waits for before it shows its next level.
         """
@@ -170,7 +170,7 @@ class LevelChoice:
             pass                    # a node that cannot be referred to weakly
         log.warning('could not place an LOD node: %s', err)
 
-    def _already_chosen(self, viewers: Sequence['lod.Viewer'], own: list[Any], generation: int) -> bool:
+    def _already_chosen(self, viewers: Sequence['lod.Viewer'], own: list[Any], generation: Hashable) -> bool:
         """Whether this frame's levels are the ones already chosen.
 
         Nothing moved, no camera did either and no field deciding a level was set (:func:`~OpenGLContext.scenegraph.lod.level_generation`), so every

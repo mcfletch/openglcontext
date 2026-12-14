@@ -36,6 +36,7 @@ from __future__ import annotations
 
 from OpenGLContext.passes.drawingsize import output_viewport, pixel_scale
 from OpenGLContext.render import immediate
+import io
 import logging
 import math
 from collections.abc import Sequence
@@ -43,6 +44,8 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 import numpy as np
+from PIL import Image
+from OpenGLContext.loaders.resolver import decode_data_uri
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import BlendState, FrontFace, PrimitiveTopology
 from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA
@@ -71,7 +74,8 @@ __all__ = [
     'MAX_STEP', 'MIN_LIFETIME', 'INSTANCE_POSITION', 'INSTANCE_SIZE',
     'INSTANCE_ROTATION', 'INSTANCE_LIFE', 'INSTANCE_RANDOM', 'INSTANCE_FRAME',
     'INSTANCE_COLOR', 'INSTANCE_VELOCITY', 'INSTANCE_FLOATS', 'CORNERS', 'DRAWS', 'WIDE_LINE',
-    'OPAQUE_CUTOFF', 'BLENDED_CUTOFF',
+    'OPAQUE_CUTOFF', 'BLENDED_CUTOFF', 'PREWARM_STEP', 'SPRITE_BYTES', 'SPRITE_SIDE',
+    'sheet_frames', 'sprite_source',
 ]
 
 log = logging.getLogger(__name__)
@@ -118,7 +122,56 @@ WIDE_LINE = (PrimitiveTopology.TRIANGLE_STRIP, 0, 4)
 #: Systems a frame may draw before the block's ring starts over.
 _RING_RECORDS = 32
 
+#: The step, in seconds, an emitter's :attr:`~ParticleEmitter.prewarm` is
+#: simulated in.
+PREWARM_STEP = 1.0 / 30.0
+
+#: The most bytes and the longest side, in pixels, of a sprite written into an
+#: emitter's ``texture`` as a ``data:`` URI.
+SPRITE_BYTES = 8 * 1024 * 1024
+SPRITE_SIDE = 4096
+
 Color4 = tuple[float, float, float, float]
+
+
+def sprite_source(texture: str) -> str | Image.Image:
+    """What an emitter's ``texture`` is loaded from: its path, or the picture in a ``data:`` URI.
+
+    Raises:
+        ValueError: for a ``data:`` URI that does not hold a picture, or one
+            larger than :data:`SPRITE_BYTES` or :data:`SPRITE_SIDE`.
+    """
+    if not texture.startswith('data:'):
+        return texture
+    if not texture.startswith('data:image/'):
+        raise ValueError('a data: URI that is not an image')
+    data = decode_data_uri(texture, max_bytes=SPRITE_BYTES)
+    try:
+        picture = Image.open(io.BytesIO(data))
+        if max(picture.size) > SPRITE_SIDE:
+            raise ValueError('a sprite of %dx%d pixels; the longest side allowed is %d' % (*picture.size, SPRITE_SIDE))
+        picture.load()
+    except (OSError, Image.DecompressionBombError) as error:
+        raise ValueError('a data: URI that does not decode as a picture: %s' % error) from error
+    return picture
+
+
+def sheet_frames(columns: int, rows: int) -> np.ndarray:
+    """The texture coordinates of each cell of a sheet of ``columns`` by ``rows`` pictures.
+
+    An ``(n, 4, 2)`` array, the cells counted along the rows from the top of
+    the picture and at most :data:`MAX_FRAMES` of them, each as its lower left,
+    lower right, upper right and upper left corners. The first row of a
+    texture is ``t = 0``, so the bottom of a cell has the larger ``t``.
+    """
+    columns, rows = max(1, int(columns)), max(1, int(rows))
+    frames = []
+    for cell in range(min(columns * rows, MAX_FRAMES)):
+        row, column = divmod(cell, columns)
+        left, right = column / columns, (column + 1) / columns
+        top, bottom = row / rows, (row + 1) / rows
+        frames.append(((left, bottom), (right, bottom), (right, top), (left, top)))
+    return np.array(frames, dtype=np.float32)
 
 
 @dataclass(frozen=True)
@@ -439,10 +492,23 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
     colorKey = field.newField('colorKey', 'MFFloat', 1, list)
     colorRamp = field.newField('colorRamp', 'SFNode', 1, node.NULL)
 
-    #: A sprite for each particle.  Without one, particles are soft round dots
+    #: A sprite for each particle: the path of a picture, or the picture itself
+    #: as a ``data:image/...`` URI.  Without one, particles are soft round dots
     #: computed in the shader, which is enough for sparks, glows and embers and
     #: costs no asset.
     texture = field.newField('texture', 'SFString', 1, '')
+    #: Whether particles are born unturned, with the top of the sprite upward,
+    #: for a picture that has a top, such as a flame.  Otherwise each starts at
+    #: a random turn.
+    upright = field.newField('upright', 'SFBool', 1, False)
+    #: The pictures across and down a sprite sheet.  Each particle shows one
+    #: cell, chosen at birth, so a sheet of different flames or puffs gives a
+    #: system that does not repeat itself.  At most :data:`MAX_FRAMES` cells.
+    sheetColumns = field.newField('sheetColumns', 'SFInt32', 1, 1)
+    sheetRows = field.newField('sheetRows', 'SFInt32', 1, 1)
+    #: Seconds the system has already been running when it is first drawn, so a
+    #: fire in a scene is burning in the first frame.
+    prewarm = field.newField('prewarm', 'SFFloat', 1, 0.0)
     #: ``sprite`` for a quad facing the camera, ``line`` for a streak along the
     #: particle's velocity as long as its size.
     shape = field.newField('shape', 'SFString', 1, 'sprite')
@@ -486,17 +552,36 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
                      'optionLabels': ('Light (additive)', 'Smoke (alpha)')},
         'enabled': {'label': 'Emitting'},
         'burstOnStart': {'label': 'Burst on start'},
+        'upright': {'label': 'Keep the sprite upright'},
+        'sheetColumns': {'label': 'Sheet columns', 'minimum': 1,
+                         'maximum': MAX_FRAMES, 'step': 1},
+        'sheetRows': {'label': 'Sheet rows', 'minimum': 1,
+                      'maximum': MAX_FRAMES, 'step': 1},
+        'prewarm': {'label': 'Already running for', 'minimum': 0.0,
+                    'maximum': 30.0, 'step': 0.5, 'suffix': 's'},
     }
 
     def __init__(self, **named: Any) -> None:
         super(ParticleEmitter, self).__init__(**named)
         self._pool: Optional[ParticlePool] = None
+        self._gl: Any = None
+        self._texture: Optional[resources.TextureObject] = None
+        self.restart()
+
+    def restart(self) -> None:
+        """Start the system over from the fields as they are now.
+
+        The particles in the air are dropped. The next step releases the
+        opening :attr:`burst`, where :attr:`burstOnStart` says to, and the next
+        frame drawn runs the :attr:`prewarm`. A loader that sets fields on a
+        new emitter calls this once it has set them.
+        """
+        self._pool = None
         self._emission = Emission()
         if self.burstOnStart:
             self._emission.burst(self.burst)
         self._clock = StepClock(longest=math.inf)
-        self._gl: Any = None
-        self._texture: Optional[resources.TextureObject] = None
+        self._warm = False
 
     # ------------------------------------------------------------------
     # Simulation
@@ -562,7 +647,8 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         # the particles already in the air rather than only the next ones.
         style = dict(lifetime=self.lifetime, lifetime_variation=self.lifetimeVariation,
                      size=1.0, size_variation=self.sizeVariation,
-                     spin=self.spin, spin_variation=self.spinVariation)
+                     spin=self.spin, spin_variation=self.spinVariation,
+                     turned=not self.upright)
         sampler = getattr(self.source, 'particleSource', None) if self.source else None
         source = sampler() if sampler is not None else None
         if source is None:
@@ -624,8 +710,16 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         worth per frame drawn and a recording steps it the same way, and a
         simulation that read real time would be the one thing in the scene not
         following.  See OpenGLContext.events.systemtime.
+
+        The first step runs the :attr:`prewarm` seconds, from where the emitter
+        then stands.
         """
         elapsed = self._clock.step(systemtime.systemTime())
+        if not self._warm:
+            self._warm = True
+            steps = math.ceil(max(float(self.prewarm), 0.0) / PREWARM_STEP)
+            for _ in range(steps):
+                self.simulate(float(self.prewarm) / steps, origin=origin, direction=direction, frame=frame)
         self.simulate(elapsed, origin=origin, direction=direction, frame=frame)
 
     # ------------------------------------------------------------------
@@ -694,7 +788,20 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         blending = self.blending if self.blending in ('additive', 'alpha') else 'additive'
         return ParticleLook(shape=shape, size_range=life['sizeRange'],
                             start_color=life['startColor'], end_color=life['endColor'],
-                            texture=self._texture, blending=blending)
+                            texture=self._texture, blending=blending, frames=self._sheet())
+
+    def _sheet(self) -> Optional[np.ndarray]:
+        """The frames of the sprite, for an upright or sheeted one; None for the whole picture as it lies."""
+        if not self.upright and self.sheetColumns <= 1 and self.sheetRows <= 1:
+            return None
+        return sheet_frames(self.sheetColumns, self.sheetRows)
+
+    def frameOf(self) -> np.ndarray:
+        """The cell of the sprite sheet each living particle shows."""
+        frames = self._sheet()
+        count = 1 if frames is None else len(frames)
+        pool = self.pool
+        return np.minimum((pool.random[:pool.live] * count).astype(np.int32), count - 1)
 
     # ------------------------------------------------------------------
     # Rendering
@@ -804,9 +911,9 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         texture = None
         if self.texture:
             try:
-                texture = texture_rgba(self.texture, clamp=True)
+                texture = texture_rgba(sprite_source(self.texture), clamp=True)
             except Exception as error:
-                log.warning('particle texture %r not loaded: %s', self.texture, error)
+                log.warning('particle texture %r not loaded: %s', self.texture[:64], error)
         self._texture = texture
         self._gl = renderer
 
@@ -820,7 +927,9 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         # ones have not, and want the whole model-view. Choosing the matrix here
         # keeps the shader free of a branch it would take per vertex.
         view = mode.getModelView() if self.worldSpace else mode.matrix
-        self._gl.draw(pool.instances(colors=colors), self.look(), mode, view)
+        look = self.look()
+        frames = self.frameOf() if look.frames is not None else None
+        self._gl.draw(pool.instances(colors=colors, frames=frames), look, mode, view)
 
     def dispose(self) -> None:
         """Release the GL objects this emitter owns."""

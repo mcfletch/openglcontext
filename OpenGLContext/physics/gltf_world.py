@@ -12,7 +12,7 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 from vrml.x3d import nodes as x3d
 
-from OpenGLContext.scenegraph import coordinates
+from OpenGLContext.scenegraph import coordinates, lod
 
 
 def _local_matrix(node: Any) -> np.ndarray:
@@ -181,7 +181,8 @@ def iter_meshes(node: Any, world_matrix: Optional[np.ndarray] = None,
     """Each node at or under ``node`` that draws a mesh, with its world matrix.
 
     A disabled X3D ``Collision`` group's subtree is left out and an enabled
-    one's proxy stands in for its children. ``skip(node)`` true leaves that
+    one's proxy stands in for its children. A level-of-detail node is met as its
+    finest level, whichever level is being drawn. ``skip(node)`` true leaves that
     node's whole subtree out without reading it. Instanced geometry reached by
     several transforms is met once per instance, and a node inside itself is
     met once; a shape whose ``collides`` is false (foliage cards, anything the
@@ -214,7 +215,11 @@ def iter_meshes(node: Any, world_matrix: Optional[np.ndarray] = None,
     geom = getattr(node, 'geometry', None)
     if geom is not None and getattr(node, 'collides', True):
         yield MeshSite(node, groups, world, geom)
-    for child in getattr(node, 'children', None) or ():
+    if isinstance(node, lod.Levelled):
+        children = node.levelNodes()[:1]
+    else:
+        children = getattr(node, 'children', None) or ()
+    for child in children:
         yield from iter_meshes(child, world, groups, ancestry, skip, tagged)
 
 

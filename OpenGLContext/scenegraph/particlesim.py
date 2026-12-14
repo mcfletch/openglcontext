@@ -200,7 +200,7 @@ class ParticlePool:
              spread: float = 0.0, speed_variation: float = 0.0,
              lifetime: float = 1.0, lifetime_variation: float = 0.0,
              size: float = 1.0, size_variation: float = 0.0,
-             spin: float = 0.0, spin_variation: float = 0.0) -> int:
+             spin: float = 0.0, spin_variation: float = 0.0, turned: bool = True) -> int:
         """Bring up to ``count`` new particles into being at one point; return how many.
 
         Fewer than asked for means the pool is full.  It is not an error and it
@@ -210,7 +210,8 @@ class ParticlePool:
 
         ``spread`` is the half-angle of a cone about ``velocity``, in radians;
         zero gives a perfectly straight jet.  ``*_variation`` values are
-        fractions -- 0.5 means "plus or minus half".
+        fractions -- 0.5 means "plus or minus half".  ``turned`` is as for
+        :meth:`spawn`.
         """
         count = min(int(count), self.capacity - self.live)
         if count <= 0:
@@ -226,7 +227,7 @@ class ParticlePool:
         return self.spawn(positions, velocities, lifetime=lifetime,
                           lifetime_variation=lifetime_variation, size=size,
                           size_variation=size_variation, spin=spin,
-                          spin_variation=spin_variation)
+                          spin_variation=spin_variation, turned=turned)
 
     def spawn(self, positions: Any, velocities: Any, lifetime: float = 1.0,
               lifetime_variation: float = 0.0, size: float = 1.0,

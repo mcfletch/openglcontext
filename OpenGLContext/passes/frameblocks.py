@@ -14,11 +14,13 @@ from typing import Any, Callable, Optional
 
 import numpy as np
 
+from OpenGLContext.passes.lightchoice import GROUP_SHIFT
 from OpenGLContext.render import blocks, uniforms
 
 __all__ = [
     'SharedLights', 'commit_clip_planes', 'commit_fog', 'commit_oit', 'commit_view_route',
-    'restore_lights', 'set_light', 'set_lights_off', 'set_num_lights', 'set_scene_ambient',
+    'restore_lights', 'set_clusters', 'set_light', 'set_lights_off', 'set_no_clusters',
+    'set_num_lights', 'set_scene_ambient',
     'snapshot_lights',
 ]
 
@@ -136,9 +138,61 @@ def set_scene_ambient(ambient: Sequence[float], before: Before = None) -> None:
 
 
 def set_lights_off(mask: int, before: Before = None) -> None:
-    """Switch off the lights, projectors and environment scopes whose bits are set in ``mask``, for the next draws."""
+    """Switch off the lights, projectors and environment scopes whose bits are set in ``mask``, for the next draws.
+
+    The bits from :data:`~OpenGLContext.passes.lightchoice.GROUP_SHIFT` up are the groups of
+    the lights listed by cell, which are in the ``ClusterBlock``.
+    """
     state = _lights()
-    state.set('lightsOff', int(mask))
+    state.set('lightsOff', _signed(mask))
+    state.commit(before)
+    groups = int(mask) >> GROUP_SHIFT
+    clusters = _clusters()
+    # The block is made only for a context that lists lights.
+    if groups or clusters.buffer is not None:
+        clusters.set('localLightsOff', [_signed(groups >> shift) for shift in (0, 32, 64, 96)])
+        clusters.commit(before)
+
+
+def _signed(bits: int) -> int:
+    """The low 32 bits of ``bits`` as the signed integer with the same bits."""
+    low = int(bits) & 0xFFFFFFFF
+    return low - 0x100000000 if low & 0x80000000 else low
+
+
+# -- lights listed by cell ------------------------------------------------------------------------
+
+def _clusters() -> uniforms.BlockState:
+    return uniforms.shared_blocks().state(blocks.CLUSTERS)
+
+
+def set_clusters(grid_from_eye: np.ndarray, eye_from_grid: np.ndarray, low: Sequence[int] | np.ndarray,
+                 high: Sequence[int] | np.ndarray, bits: Sequence[int], base: Sequence[int],
+                 cells_per_unit: float, eye_scale: float, slots: int, everywhere: int,
+                 headlight: int, before: Before = None) -> None:
+    """Say where the draws that follow find the lights listed by cell.
+
+    The matrices are the engine's, for row vectors, between eye space and world units from the
+    grid's origin.  ``low`` and ``high`` are the first and last cells with lights and ``bits`` the
+    bucket number's bits for each axis; ``base`` is the texels the records, the everywhere list,
+    the headers and the lists start at.  The first ``slots`` slots of the ``LightBlock`` and the
+    ``headlight`` slot (-1 for none) light every fragment; ``everywhere`` listed lights do too.
+    """
+    state = _clusters()
+    state.set('gridFromEye', np.asarray(grid_from_eye, np.float32))
+    state.set('eyeFromGrid', np.asarray(eye_from_grid, np.float32))
+    state.set('clusterLow', [int(low[0]), int(low[1]), int(low[2]), int(slots)])
+    state.set('clusterHigh', [int(high[0]), int(high[1]), int(high[2]), int(everywhere)])
+    state.set('clusterBits', [int(bits[0]), int(bits[1]), int(bits[2]), int(headlight)])
+    state.set('clusterBase', [int(v) for v in base])
+    state.set('clusterScale', [cells_per_unit, eye_scale, 1.0, 0.0])
+    state.commit(before)
+
+
+def set_no_clusters(before: Before = None) -> None:
+    """Light the draws that follow from the ``LightBlock``'s slots alone."""
+    state = _clusters()
+    state.set('clusterScale', [0.0, 0.0, 0.0, 0.0])
     state.commit(before)
 
 

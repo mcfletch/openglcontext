@@ -369,11 +369,10 @@ Lighting and shadows
        cascade in every frame whose camera, casters or light changed; above ``1`` they are drawn in turn and used again while the
        slice each serves stays inside it. See :ref:`drawing the far cascades less often <shadows-far-interval>`.
    * - ``OPENGLCONTEXT_MAXIMUM_LIGHTS``
-     - integer 0 to 8
-     - ``8``
-     - The number of lights the shader binds in one frame, the headlight
-       among them. A lower value is faster in a scene with many lights. The shader's own maximum still
-       applies.
+     - integer 0 to 1024
+     - ``1024``
+     - The most lights a frame is shaded by, the headlight among them. A lower
+       value is faster in a scene with many lights. See :ref:`many-lights`.
    * - ``OPENGLCONTEXT_SHADER_FEATURES``
      - ``auto``, ``all``, ``none``, or a list
      - ``auto``
