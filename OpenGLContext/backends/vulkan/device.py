@@ -43,6 +43,7 @@ from OpenGL.vk import debug
 from OpenGLContext import renderoptions
 from OpenGLContext.backends.vulkan import formats, shaders
 from OpenGLContext.backends.vulkan import audit as auditing
+from OpenGLContext.backends.vulkan import pipelinecache
 from OpenGLContext.backends.vulkan import quirks as driver_quirks
 from OpenGLContext.backends.vulkan.audit import ints_of as ints_of_native
 from OpenGLContext.backends.vulkan.acceleration import VulkanRayScene, scratch_alignment
@@ -222,6 +223,8 @@ class VulkanDevice(Device):
         self.family = self._queue_family(physical)
         self.handle = self._create_device(ray_tracing)
         self.queue = vk.vkGetDeviceQueue(self.handle, self.family, 0)
+        #: What the driver compiled the pipelines it made with, read from the last run's and written back at :meth:`close`.
+        self.pipeline_cache, self._cache_baseline = self._create_pipeline_cache()
         self.scratch_alignment = scratch_alignment(self) if ray_tracing or ray_queries else 1
         families = vk.vkGetPhysicalDeviceQueueFamilyProperties(physical)
         #: Whether the queue writes the timestamps a GPU timer reads.
@@ -486,13 +489,36 @@ class VulkanDevice(Device):
         for destroy in self.take_retired():
             destroy()
 
+    def _create_pipeline_cache(self) -> tuple[Any, int]:
+        """The device's pipeline cache, holding what the last run on this driver stored; and the size the driver reports for it."""
+        data = pipelinecache.load(self.properties)
+        info = vk.VkPipelineCacheCreateInfo(initialDataSize=len(data), pInitialData=data) if data else vk.VkPipelineCacheCreateInfo()
+        cache = vk.vkCreatePipelineCache(self.handle, info)
+        return cache, len(bytes(vk.vkGetPipelineCacheData(self.handle, cache)))
+
+    def save_pipeline_cache(self) -> bool:
+        """Store what the driver has compiled for the next run; False where the cache has not grown since it was made or last stored, or the write failed.
+
+        :meth:`close` calls it. A program that may end without closing the device calls it once its pipelines are made.
+        """
+        if self._closed or self._lost is not None:
+            return False
+        data = bytes(vk.vkGetPipelineCacheData(self.handle, self.pipeline_cache))
+        if len(data) <= self._cache_baseline:
+            return False
+        saved = pipelinecache.save(self.properties, data)
+        if saved:
+            self._cache_baseline = len(data)
+        return saved
+
     def close(self) -> None:
         """Wait for the device, destroy everything made on it, and the instance; calling it again does nothing."""
         if self._closed:
             return
-        self._closed = True
         if self._lost is None:
             vk.vkDeviceWaitIdle(self.handle)
+            self.save_pipeline_cache()
+        self._closed = True
         self.timeline.close()
         for serial in sorted(self._live, reverse=True):
             self._live.pop(serial)()
@@ -504,6 +530,7 @@ class VulkanDevice(Device):
             vk.vkDestroyDescriptorSetLayout(self.handle, layout)
         self._set_layouts.clear()
         self._programs.clear()
+        vk.vkDestroyPipelineCache(self.handle, self.pipeline_cache)
         self.memory.close()
         vk.vkDestroyCommandPool(self.handle, self.command_pool)
         forget = getattr(NATIVE, 'forget_device', None)
@@ -817,7 +844,7 @@ class VulkanDevice(Device):
         program = self._program_of(description.program)
         pipeline = _VulkanPipeline(description.bind_groups, vk.VK_PIPELINE_BIND_POINT_COMPUTE)
         pipeline.layout = self._pipeline_layout(pipeline)
-        [handle] = vk.vkCreateComputePipelines(self.handle, 0, 1, [vk.VkComputePipelineCreateInfo(
+        [handle] = vk.vkCreateComputePipelines(self.handle, self.pipeline_cache, 1, [vk.VkComputePipelineCreateInfo(
             stage=program.stage(ShaderStage.COMPUTE, description.constants), layout=pipeline.layout)])
         pipeline.handle = handle
         self.own(pipeline, _destroyer(vk.vkDestroyPipeline, self.handle, handle))
@@ -885,7 +912,7 @@ class VulkanDevice(Device):
                 pDynamicStates=[vk.VK_DYNAMIC_STATE_VIEWPORT, vk.VK_DYNAMIC_STATE_SCISSOR]
                 + ([vk.VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR] if self.coarse_shading else [])),
             layout=pipeline.layout)
-        [handle] = vk.vkCreateGraphicsPipelines(self.handle, 0, 1, [info])
+        [handle] = vk.vkCreateGraphicsPipelines(self.handle, self.pipeline_cache, 1, [info])
         pipeline.handle = handle
         self.own(pipeline, _destroyer(vk.vkDestroyPipeline, self.handle, handle))
         if self.audit is not None:

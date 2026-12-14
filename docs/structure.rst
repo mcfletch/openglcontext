@@ -297,6 +297,11 @@ simulation packages update.
      - Data an application downloads instead of shipping: the registry, the
        store, safe extraction and the polled download.
      - :doc:`Content packs <contentpacks>`
+   * - ``diskcache``
+     - What a function generated, kept in the user's cache directory between
+       runs: a content-addressed store of NumPy arrays, and the decorator and
+       procedural-surface recipes that use it.
+     - :doc:`Cached generated data <diskcache>`
    * - ``context``
      - The context class, the main loop, the profile and the context
        definition.
