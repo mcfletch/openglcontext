@@ -37,7 +37,7 @@ CLEARANCE = 0.25
 #: m/s2, for the sideways force a car's tyres can give.
 GRAVITY = 9.81
 #: How fast a driver turns the steering wheel, in radians a second.
-WHEEL_RATE = math.pi
+WHEEL_RATE = 1.5 * math.pi
 #: What full lock asks of the tyres at speed, as a multiple of what they give.
 LOCK_GRIP = 1.2
 #: A speed dial's units, as multiples of metres a second.
