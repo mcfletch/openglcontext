@@ -96,6 +96,13 @@ Most of the cost of a four-kilometre forest is in the far cards, so
 - neither - the cards are chosen by distance only. Use this for an orbiting or
   top-down view.
 
+Choosing again reads every tree in the table, which in a forest of hundreds of
+thousands takes longer than a frame has. ``background=True``, given to the field
+or set on it, chooses on a worker thread: the last set stays drawn and the first
+``update`` after the next one is ready shows it. The first set, and the one after
+``replant()`` or ``lit_by()``, are chosen at once. Leave it off for a capture that
+has to come out the same twice.
+
 The margin around the view grows with distance. A frustum plane meets the
 ground in a straight line, and cutting the cards exactly at the view shows a
 straight edge in the forest whenever the view and the selection disagree
