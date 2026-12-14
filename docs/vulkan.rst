@@ -440,7 +440,7 @@ light that reaches a pixel) has its pixels shaded by a selection of its lights i
 evaluation of the material, so a pixel that a hundred lights reach spends its time on the hundred, most of which add less than a level of
 255 each.
 
-In a view that draws a prepass (one view, with shadows traced), a compute pass
+In a view whose shadows are traced, and which draws a prepass, a compute pass
 (``shaders/slang/light_select.slang``, ``passes/webgpulightselect.py``) runs after it and makes a record for each 2 by 2 pixels from the lights of the
 block's tile. Each light is weighed by the brightness it gives a rough surface at the block's corner pixel, with the normal of the triangle there (from
 the depth about the pixel) and no material. The record holds:
@@ -498,7 +498,7 @@ With ``rayTracedShadows`` on, the first 8 lights that cast, directional lights f
 their own from the shadow mask. Every other point or spot light that casts has a sampled shadow, which costs a
 fixed number of rays a pixel however many lights reach it.
 
-A view that draws a prepass (one view, with shadows traced) traces the sampled shadows once for each 2 by 2 pixels after it, in a pass of their own
+A view whose shadows are traced, and which draws a prepass, traces the sampled shadows once for each 2 by 2 pixels after it, in a pass of their own
 (``shaders/slang/rt_shadow_sampled.slang``), and filters them. The lights it traces are chosen by the compute pass of :ref:`vulkan-light-selection`,
 which weighs the sampled lights of the pixel's tile by the brightness each gives the pixel without its material, from the normal of the triangle
 (found from the depth about the pixel, as the shadow mask finds it). The two brightest trace a ray each. The others are one choice, made by their weights
@@ -1660,7 +1660,7 @@ every pixel and says so once in the log.
 Limits:
 
 * It applies to the opaque surfaces of a frame that draws a prepass, which is a frame of one view with traced shadows
-  (:ref:`vulkan-ray-shadows`). Other views, and the passes of blended and transmissive surfaces, shade every pixel.
+  (:ref:`vulkan-ray-shadows`) or with screen-space options (:ref:`depth-prepass`). Other views, and the passes of blended and transmissive surfaces, shade every pixel.
 * A surface that may discard (an alpha mask, an unfilled fill, a clip plane) is shaded at every pixel, since a discarded fragment takes
   its whole block with it. Shading those coarsely too saved 0.4 ms more in the view above and differed from ``full`` by 2.6 mean levels
   in place of 1.5.
