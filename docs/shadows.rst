@@ -235,6 +235,11 @@ depth that is drawn once, and a map that sees none of the shapes that move is ke
 (:ref:`vulkan-traced-maps`). The skinned figures the static store holds are in the ray scene in their pose in such a frame, and in no map
 (:ref:`vulkan-ray-figures`).
 
+A WebGPU or Vulkan frame whose maps hold every caster, and in which no layer node casts, keeps its maps by the same narrower key: a map that sees none of the
+casters that move (the shapes whose world matrix changed in the last 30 frames, the posed figures, lines and points) is kept while the casters that stand still
+do not change. A shape that begins to move leaves the columns of casters that stand still, which are made again once; a shape that has stood still for 30 frames joins
+them again. A map that sees a moving caster is drawn again.
+
 With :doc:`several views <multiview>` in one window, the slices are fitted to
 the active view's camera, and every view reads the same maps. Where the active
 view shows nothing that casts a shadow, they are fitted to the first view that

@@ -1123,6 +1123,8 @@ _COMPUTED = operator.attrgetter('skin_is_computed')
 _CASTS = operator.attrgetter('static.casts')
 _MESH = operator.attrgetter('mesh')
 _WORLD = operator.attrgetter('world')
+#: The frames a shadow caster stands still before it is one of the steady columns again.
+STILL_FRAMES = 30
 
 
 def _split_figures(casters: list[_Draw]) -> tuple[list[_Draw], list[_Draw]]:
@@ -1758,8 +1760,9 @@ class WebGPUPass:
         self._stored_snapshot: Optional[_Settled] = None
         #: The mirror cache and water state the last frame's mirrors were found under, its shapes and paths end to end, and the mirrors.
         self._mirrors_found: Optional[tuple[Any, bool, list[Any], tuple[Any, ...], tuple[Any, ...]]] = None
-        #: The meshes, worlds and columns of the shadow casters that stand still, and what the columns were made under.
-        self._steady_casters: Optional[tuple[tuple[bool, int], list[Any], list[Any], webgpucasters.CasterColumns]] = None
+        #: The meshes, worlds and columns of the shadow casters that stand still, what the columns were made under, and for each caster how many frames it has stood
+        #: still (up to :data:`STILL_FRAMES`) and whether it is in the columns.
+        self._steady_casters: Optional[tuple[tuple[bool, int], list[Any], list[Any], webgpucasters.CasterColumns, np.ndarray, np.ndarray]] = None
         #: The casters of the static store's figures as columns, with the casters and the palette stamp they were made from, and each figure's pose version and box.
         self._figure_casters: Optional[_FigureCasters] = None
         #: The store's casters a traced frame's maps hold, with the list of casters they were chosen from (:meth:`stored_map_casters`).
@@ -3753,8 +3756,11 @@ class WebGPUPass:
         maps, cubes = self.shadow_textures(plan)
         size = self._part_size
         steady = moving = None
-        if policy.reach_only:
+        if policy.reach_only or not planned.node_casters:
             # The first set of columns is the casters that are one draw each of a mesh at a place; the others, and the lines and points, are what moves.
+            # A frame whose maps are all of the shapes in the columns (no layer node casts) keeps a map that sees none of what moves.
+            if made.drawn is webgpushadow._UNSET:
+                made.drawn = self.shadow_casting(planned, crowd_boxes())
             steady, streams = made.drawn[1][0], made.drawn[2]
             moving = np.concatenate([*(each.boxes for each in made.drawn[1][1:]), streams])
         keys = webgpushadow.map_keys(plan, made, size, steady, moving)
@@ -3933,8 +3939,8 @@ class WebGPUPass:
         alone = [d for d in casters if d.clipped or d.waved]
         casters = [d for d in casters if not d.clipped and not d.waved]
         # What stands still, a mesh at a place, is made into columns once for as long as the same meshes are at the same places; the rest is made each frame.
-        steady = self.steady_casters([d for d in casters if d.skin is None and d.placements is None])
-        casters = [d for d in casters if d.skin is not None or d.placements is not None]
+        steady, moved = self.steady_casters([d for d in casters if d.skin is None and d.placements is None])
+        casters = [*(d for d in casters if d.skin is not None or d.placements is not None), *moved]
         groups: list[tuple[Any, list[_Draw]]] = []
         if self.instancing_enabled():
             groups, casters = webgpuscene.caster_groups(casters, self.instance_minimum())
@@ -4025,23 +4031,37 @@ class WebGPUPass:
         self._figure_casters = held
         return columns
 
-    def steady_casters(self, plain: list[_Draw]) -> webgpucasters.CasterColumns:
-        """The columns of the casters ``plain``, which are one draw each of a mesh at a place: kept while the same meshes are at the same places and instancing is as it was.
+    def steady_casters(self, plain: list[_Draw]) -> tuple[webgpucasters.CasterColumns, list[_Draw]]:
+        """The columns of those of the casters ``plain`` (one draw each of a mesh at a place) that have stood still for :data:`STILL_FRAMES` frames, and the others.
 
-        A caster placed again has another world array (a path's matrix is the same object until it changes), so a frame in which a few casters moved makes these again and
-        a frame in which none did asks nothing of them.
+        The columns are kept while the same meshes are at the same places and instancing is as it was.  A caster placed again has another world array (a path's matrix is the
+        same object until it changes), and from then on is one of the casters answered second, made into columns with the frame's moving casters, until it has stood still
+        for the frames again.  The columns are made again where a caster joins or leaves them, so a car that drives past does not make them again each frame.
         """
         settings = (self.instancing_enabled(), self.instance_minimum())
         meshes = list(map(_MESH, plain))
         worlds = list(map(_WORLD, plain))
         held = self._steady_casters
-        if (held is not None and held[0] == settings and len(held[1]) == len(plain) and all(map(operator.is_, held[1], meshes))
-                and all(map(operator.is_, held[2], worlds))):
-            return held[3]
+        count = len(plain)
+        quiet = np.full(count, STILL_FRAMES, dtype=np.int32)
+        if held is not None and held[0] == settings and len(held[1]) == count and all(map(operator.is_, held[1], meshes)):
+            moved = np.fromiter(map(operator.is_not, held[2], worlds), dtype=bool, count=count)
+            quiet = np.minimum(np.where(moved, 0, held[4] + 1), STILL_FRAMES).astype(np.int32)
+            still = quiet >= STILL_FRAMES
+            if np.array_equal(still, held[5]):
+                self._steady_casters = (settings, meshes, worlds, held[3], quiet, still)
+                return held[3], list(itertools.compress(plain, ~still))
+        still = quiet >= STILL_FRAMES
+        made = self.steady_columns(list(itertools.compress(plain, still)), settings)
+        self._steady_casters = (settings, meshes, worlds, made, quiet, still)
+        return made, list(itertools.compress(plain, ~still))
+
+    def steady_columns(self, steady: list[_Draw], settings: tuple[bool, int]) -> webgpucasters.CasterColumns:
+        """The shadow columns of the casters ``steady``: those of a mesh that at least ``settings[1]`` share are batches where instancing is on, the rest one row each."""
         groups: list[tuple[Any, list[_Draw]]] = []
-        singles = plain
+        singles = steady
         if settings[0]:
-            groups, singles = webgpuscene.caster_groups(plain, settings[1])
+            groups, singles = webgpuscene.caster_groups(steady, settings[1])
         batches = []
         for mesh, members in groups:
             stacked = np.asarray([_world_of(d) for d in members], dtype=np.float64).reshape(-1, 4, 4)
@@ -4055,9 +4075,7 @@ class WebGPUPass:
             if template is None:
                 template = templates[d.mesh] = _shadow_draw(d, b'')
             rows.append((template, (d.mesh, False, False, False), _world_of(d), box, b''))
-        made = webgpucasters.CasterColumns.of(rows, batches)
-        self._steady_casters = (settings, meshes, worlds, made)
-        return made
+        return webgpucasters.CasterColumns.of(rows, batches)
 
     def environment(self, context: Any, document: bool, scene_lit: bool, camera: np.ndarray, walked: Any
                     ) -> tuple[tuple[int, float, float, float], np.ndarray]:
