@@ -624,7 +624,9 @@ class ContextDefinition( node.Node ):
         lambda: renderoptions.env_flag('OPENGLCONTEXT_BACKGROUND_UPLOADS', False))
     #: Write the opaque surfaces' depth before lighting them, so a covered
     #: fragment never reaches the lit fragment shader (env:
-    #: OPENGLCONTEXT_DEPTH_PREPASS). See docs/renderpasses.rst.
+    #: OPENGLCONTEXT_DEPTH_PREPASS). Off by default on the OpenGL APIs; api='vulkan'
+    #: on a device with no ray queries draws it, unless this is set, for a frame
+    #: whose screen-space options want the G-buffer. See docs/renderpasses.rst#depth-prepass
     depthPrepass = field.newField( "depthPrepass", "SFBool", 1,
                                    lambda: renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS', False))
     #: Skin a rigged figure in the vertex shader rather than on the CPU
