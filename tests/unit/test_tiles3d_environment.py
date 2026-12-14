@@ -6,7 +6,9 @@ import pytest
 from OpenGLContext.loaders.tiles3d.environment import environment_nodes
 from OpenGLContext.scenegraph.background import Background
 from OpenGLContext.scenegraph.fog import Fog
+from OpenGLContext.scenegraph.hdrbackground import HDRBackground
 from OpenGLContext.scenegraph.light import DirectionalLight
+from OpenGLContext.scenegraph.weather import Weather
 from OpenGLContext.viewer.adapters.tiles import TilesAdapter
 
 DUSK = {'environment': {
@@ -47,6 +49,48 @@ def test_the_adapter_mounts_what_the_root_document_names(tmp_path):
         assert {Background, DirectionalLight, Fog} <= kinds
     finally:
         adapter.shutdown()
+
+
+def test_a_fog_carries_the_fields_of_its_medium():
+    record = {'color': [0.1, 0.12, 0.2], 'range': 200.0, 'extinction': 0.02, 'heightFalloff': 0.04, 'baseHeight': 3.0,
+              'anisotropy': 0.3, 'ambientIntensity': 0.2, 'aerialPerspective': 0.5, 'aerialDistanceScale': 2.0,
+              'hazeSource': 'color', 'sunGlow': 0.0}
+    haze, = environment_nodes({'environment': {'fog': record}})
+    for name in ('extinction', 'heightFalloff', 'baseHeight', 'anisotropy', 'ambientIntensity', 'aerialPerspective',
+                 'aerialDistanceScale', 'sunGlow'):
+        assert getattr(haze, name) == pytest.approx(record[name]), name
+    assert haze.hazeSource == 'color'
+
+
+def test_a_fog_field_that_cannot_be_used_keeps_its_default():
+    haze, = environment_nodes({'environment': {'fog': {
+        'color': [0.1, 0.1, 0.2], 'range': 100.0, 'extinction': -1, 'heightFalloff': 'high', 'hazeSource': 'moon'}}})
+    assert (haze.extinction, haze.heightFalloff, haze.hazeSource) == (0.0, 0.0, 'sky')
+
+
+def test_a_weather_record_makes_a_weather_node():
+    weather, = environment_nodes({'environment': {'weather': {
+        'wetness': 0.7, 'puddles': 0.4, 'overcast': 0.3, 'rainIntensity': 0.0, 'puddleScale': 2.0}}})
+    assert isinstance(weather, Weather)
+    assert (weather.wetness, weather.puddles, weather.overcast, weather.puddleScale) == pytest.approx((0.7, 0.4, 0.3, 2.0))
+
+
+@pytest.mark.parametrize('record', ['wet', {}, {'wetness': 2.0}, {'wetness': 'very'}])
+def test_a_weather_record_with_nothing_usable_is_left_out(record):
+    assert environment_nodes({'environment': {'weather': record}}) == []
+
+
+def test_a_dusk_record_paints_the_sky_in_place_of_the_colour_bands():
+    record = {'dusk': {'night': 1.0, 'cloud': 0.3, 'brightness': 0.5, 'width': 64}, 'sky': [[0.1, 0.1, 0.2]]}
+    sky, = environment_nodes({'environment': record})
+    assert isinstance(sky, HDRBackground)
+    assert sky._equirect.shape == (32, 64, 3)
+
+
+@pytest.mark.parametrize('record', ['night', {'width': 7}, {'width': 100000}, {'night': 'late'}])
+def test_a_dusk_record_that_cannot_be_painted_leaves_the_colour_bands(record):
+    sky, = environment_nodes({'environment': {'dusk': record, 'sky': [[0.1, 0.1, 0.2]]}})
+    assert isinstance(sky, Background)
 
 
 class TestADatasetSaysHowMuchMemoryItNeeds:
