@@ -34,6 +34,12 @@ AIR_DENSITY = 1.225
 MASS_HEIGHT = 0.38
 #: The clearance under the box a chassis collides as, in metres.
 CLEARANCE = 0.25
+#: m/s2, for the sideways force a car's tyres can give.
+GRAVITY = 9.81
+#: How fast a driver turns the steering wheel, in radians a second.
+WHEEL_RATE = math.pi
+#: What full lock asks of the tyres at speed, as a multiple of what they give.
+LOCK_GRIP = 1.2
 #: A speed dial's units, as multiples of metres a second.
 SPEED_UNITS = {'km/h': 3.6, 'mph': 2.2369363}
 
@@ -106,12 +112,23 @@ class VehicleDescription:
     dials: tuple[Dial, ...]
     lamps: dict[str, Lamp]
 
+    @property
+    def wheelbase(self) -> float:
+        """Front axle to rear axle, in metres."""
+        return self.wheels[2].position[2] - self.wheels[0].position[2]
+
     def tuning(self, **changes: Any) -> CarTuning:
-        """The car's pedals and wheel as a :class:`~OpenGLContext.physics.vehicles.CarTuning`; ``changes`` replace its fields."""
+        """The car's pedals and wheel as a :class:`~OpenGLContext.physics.vehicles.CarTuning`; ``changes`` replace its fields.
+
+        The steering wheel turns at :data:`WHEEL_RATE`, and the lock falls with
+        speed until full lock asks :data:`LOCK_GRIP` times what the tyres give.
+        """
+        lock = max(wheel.max_steer for wheel in self.wheels)
+        falloff = math.sqrt(LOCK_GRIP * self.grip * GRAVITY * self.wheelbase / lock) if lock > 0.0 else 0.0
         tuning = CarTuning(
             engine_force=self.drive_force, brake_force=self.brake_force, base_speed=self.power / self.drive_force,
             drag=0.5 * AIR_DENSITY * self.drag_area, rolling_resistance=self.rolling_resistance,
-            maximum_steer=max(wheel.max_steer for wheel in self.wheels), steer_speed=3.0, steer_falloff_speed=14.0,
+            maximum_steer=lock, steer_speed=WHEEL_RATE / (self.steering_turns * math.pi), steer_falloff_speed=falloff,
             holding=min(6000.0, self.brake_force))
         return replace(tuning, **changes)
 

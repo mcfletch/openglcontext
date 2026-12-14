@@ -60,6 +60,20 @@ class TestDriving:
         assert tuning.drag == pytest.approx(0.5 * 1.225 * 0.8)
         assert tuning.maximum_steer == pytest.approx(0.6)
 
+    def test_the_steering_wheel_turns_no_faster_than_half_a_turn_a_second(self):
+        car = _described()
+        turned = car.tuning().steer_speed * car.steering_turns * 2.0 * math.pi / 2.0     # radians a second at the wheel
+        assert turned == pytest.approx(math.pi)
+
+    def test_full_lock_at_speed_asks_little_more_than_the_tyres_give(self):
+        car = _described()
+        tuning = car.tuning()
+        wheelbase = car.wheels[2].position[2] - car.wheels[0].position[2]
+        for speed in (15.0, 30.0, 60.0):
+            asked = speed * speed * math.tan(tuning.steer_lock(speed)) / wheelbase
+            assert asked <= 1.25 * car.grip * GRAVITY
+        assert tuning.steer_lock(3.0) > 0.8 * tuning.maximum_steer          # nearly all of it for parking
+
     def test_the_wheels_hang_so_the_car_rests_at_its_built_height(self):
         car = _described()
         for wheel, made in zip(car.wheels, car.car_wheels(GRAVITY)):
