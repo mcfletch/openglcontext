@@ -92,7 +92,7 @@ def render_scene(monkeypatch):
 def built_at_once(monkeypatch):
     """The Vulkan and WebGPU pass makes the shapes and the ray scene of a context in its first frame.
 
-    The pass builds in slices of wall-clock time (``webgpupass.LOADING_SECONDS``, ``STATIC_SECONDS`` and ``webgpurays.BUILD_SECONDS``), so how many
+    The pass builds in slices of wall-clock time (``webgpupass.LOADING_SECONDS``, ``STATIC_SECONDS``, and ``webgpurays``' ``BUILD_SECONDS`` and ``LOADING_BUILD_SECONDS``), so how many
     frames are drawn before the scene is whole depends on the load of the machine.  A picture that settles over frames after the scene is whole
     (the bounce light of ``rayTracedGI``) is not the same picture for every number of frames before it, so a test that measures one builds
     at once and draws the same frames on every run.
@@ -100,7 +100,7 @@ def built_at_once(monkeypatch):
     from OpenGLContext.passes import webgpupass, webgpurays  # noqa: PLC0415 kept with its use
 
     for module, name in ((webgpupass, 'LOADING_SECONDS'), (webgpupass, 'STATIC_SECONDS'), (webgpupass, 'STATIC_BUSY_SECONDS'),
-                         (webgpurays, 'BUILD_SECONDS')):
+                         (webgpurays, 'BUILD_SECONDS'), (webgpurays, 'LOADING_BUILD_SECONDS')):
         monkeypatch.setattr(module, name, 1e9)
 
 
