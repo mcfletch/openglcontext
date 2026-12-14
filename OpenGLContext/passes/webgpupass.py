@@ -1703,7 +1703,7 @@ class WebGPUPass:
         #: The G-buffer the last frame wrote for the screen-space passes, None where it wrote none, and whether the pass being encoded writes it.
         self._gbuffer: Optional[webgpugbuffer.GBufferTextures] = None
         self._gbuffering = False
-        self._prepassing = self._masking = self._sighting = self._selecting = False
+        self._prepassing = self._masking = self._sighting = self._selecting = self._over_prepass = False
         #: How many frames a block's record of lights is made once in (``sampleLightsShare``).
         self._select_share = 1
         #: Whether a pixel that no block of the selection shows takes the nearest block's record (``sampleLightsNearest``).
@@ -2149,7 +2149,7 @@ class WebGPUPass:
     def _begin_encoding(self) -> None:
         """Put the flags that say what the pass being encoded is where a frame starts, whatever the frame before did."""
         self._hdr = self._scattering = self._gbuffering = self._weighing = self._moving = False
-        self._prepassing = self._masking = self._selecting = False
+        self._prepassing = self._masking = self._selecting = self._over_prepass = False
         self._depth_only = self._lit_gbuffer = self._writing_normals = False
         self._primed = 0
         #: The shadow mask the colour passes being encoded read, None while none are.
@@ -2298,8 +2298,9 @@ class WebGPUPass:
                 else:
                     sampling = step.kind == 'sampled'
                     self._reading_depth = depth if sampling else None
-                    self._masking, self._mask_read, self._sampled_read = prepassed, mask, self._sampled_prepass if prepassed else None
-                    self._selecting = prepassed and plan.view_lights.selects
+                    self._over_prepass = prepassed
+                    self._masking, self._mask_read, self._sampled_read = prepassed and self._traced, mask, self._sampled_prepass if prepassed else None
+                    self._selecting = prepassed and self._traced and plan.view_lights.selects
                     try:
                         draws = _over_prepass(step.draws) if prepassed else step.draws
                         lit = [each for each in draws if each.prepassed and each.kind == 'mesh'] if prepassed and first else []
@@ -2322,7 +2323,7 @@ class WebGPUPass:
                     finally:
                         self._reading_depth = None
                         self._masking, self._mask_read, self._sampled_read = False, None, None
-                        self._selecting = False
+                        self._selecting = self._over_prepass = False
                 first = False
         self._reading_backdrop = None
         self._reading_scatter = None
@@ -6509,7 +6510,7 @@ class WebGPUPass:
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
                shaded,
                draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving,
-               self._traced, self._weighing, self._prepassing, self._masking and draw.prepassed and (1 + self.traced_past_mask), self._sighting, draw.tabled,
+               self._traced, self._weighing, self._prepassing, self._over_prepass and draw.prepassed and (1 + (self._masking and self.traced_past_mask)), self._sighting, draw.tabled,
                (self._depth_only or self._moving) and draw.discards, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer,
                self._weathered, self._selecting and draw.prepassed and (1 + self._select_nearest), omitted, self._mapped)
         if key not in self._pipelines:
@@ -6619,9 +6620,10 @@ class WebGPUPass:
                 constants['SHADOW_MAPS'] = 0.0
             if draw.lit_stream:
                 constants['STREAM'] = 1.0
-            if self._masking and draw.prepassed:
-                # At the depth the prepass left, reading the shadows traced for it.
+            if self._over_prepass and draw.prepassed:
+                # At the depth the prepass left, reading the shadows traced for it where there are any.
                 depth = DepthState(write=not self._lit_gbuffer, compare=CompareFunction.LESS_EQUAL)
+            if self._masking and draw.prepassed:
                 constants['SHADOW_MASK'] = 1.0
                 if self._selecting:
                     constants['SELECTION'] = 2.0 if self._select_nearest else 1.0
@@ -7064,21 +7066,26 @@ class WebGPUPass:
         return bin(self._ray_mask).count('1') > self._depth_lights
 
     def prepasses(self, device: Device, stack: list[_Planned]) -> bool:
-        """Whether the frame of the parts ``stack`` draws its opaque surfaces into the G-buffer first, for the shadows
-        to be traced once for each before the colour passes: a frame of one part whose shadows are traced."""
-        return (self._traced and len(stack) == 1 and stack[0].part is None
-                and any(each.kind == 'mesh' for each in stack[0].gbuffer_draws)
-                and webgpugbuffer.lit_unsupported_reason(device) is None)
+        """Whether the frame of the parts ``stack`` draws its opaque surfaces' depth first, so that each pixel is lit once and writes the G-buffer as it is:
+        a frame of one part whose shadows are traced, for them to be traced once for each surface before the colour passes, or one whose screen-space options
+        want the G-buffer where the definition's ``depthPrepass`` is on."""
+        if not (len(stack) == 1 and stack[0].part is None and any(each.kind == 'mesh' for each in stack[0].gbuffer_draws)
+                and webgpugbuffer.lit_unsupported_reason(device) is None):
+            return False
+        return self._traced or (stack[0].screen_space and renderoptions.flag(self.context, 'depthPrepass', renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS', True)))
 
-    def encode_prepass(self, device: Device, frame: Frame, plan: _Planned, depth: Texture, maps: Texture, cubes: Texture) -> Texture:
-        """Record the depth of the opaque lit surfaces of ``plan`` into ``depth``, and the shadows traced for them; the shadow mask.
+    def encode_prepass(self, device: Device, frame: Frame, plan: _Planned, depth: Texture, maps: Texture, cubes: Texture) -> Optional[Texture]:
+        """Record the depth of the opaque lit surfaces of ``plan`` into ``depth``, and the shadows traced for them; the shadow mask, which a frame with no
+        traced shadows has none of.
 
         The colour pass tests ``LESS_EQUAL`` against this depth, and writes the G-buffer as it shades (:meth:`encode_lit_gbuffer`).
         """
         meshes = [each for each in plan.gbuffer_draws if each.kind == 'mesh']
-        if self._shadow_mask is None:
-            self._shadow_mask = webgpurayshadows.ShadowMask(device)
-        normals = self._shadow_mask.normals_for((depth.width, depth.height)) if self.mask_reads_normals else None
+        normals = None
+        if self._traced:
+            if self._shadow_mask is None:
+                self._shadow_mask = webgpurayshadows.ShadowMask(device)
+            normals = self._shadow_mask.normals_for((depth.width, depth.height)) if self.mask_reads_normals else None
         self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
         self._depth_only, self._writing_normals = True, normals is not None
         try:
@@ -7090,10 +7097,13 @@ class WebGPUPass:
         for each in meshes:
             each.prepassed = True
         self.bin_lights_behind(device, frame, plan, depth)
+        self._sampled_prepass = None
+        if not self._traced:
+            return None
         assert self._light_store is not None
         assert self._rays is not None
+        assert self._shadow_mask is not None
         mask = self._shadow_mask.run(frame, depth, plan.clip_projection, plan.frame_block, self._rays, self._light_store.lights, normals)
-        self._sampled_prepass = None
         sampled = bool(plan.view_lights.rows[:, 22].any())
         if sampled or plan.view_lights.selects:
             if self._sampled_shadows is None:
@@ -7661,13 +7671,13 @@ class WebGPUPass:
         """What the bind groups of ``draw`` are keyed by besides what they show: the state of the pass and of the draw that makes its pipeline."""
         return (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
                 draw.pick, draw.wire, self._scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow', self._gbuffering,
-                self._prepassing, self._masking and draw.prepassed, self._sighting,
+                self._prepassing, self._over_prepass and draw.prepassed, self._sighting,
                 self._moving, draw.tabled, self._depth_only, self._writing_normals, self._primed * draw.prepassed, self._lit_gbuffer)
 
     def run_flags(self) -> tuple:
         """What a pipeline of the static store's runs depends on that the pass changes from one of its passes to the next."""
         return (self._hdr, self._scattering, self._gbuffering, self._moving, self._traced, self._weighing,
-                self._prepassing, self._masking, self._masking and self.traced_past_mask, self._selecting, self._sighting, self._depth_only,
+                self._prepassing, self._masking, self._over_prepass, self._masking and self.traced_past_mask, self._selecting, self._sighting, self._depth_only,
                 self._writing_normals, self._primed, self._lit_gbuffer, self._mapped)
 
     def run_plan(self, device: Device, system: Any, draw: _Draw) -> RunPlan:
