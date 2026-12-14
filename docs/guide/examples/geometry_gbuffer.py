@@ -4,9 +4,9 @@ The scene is a sphere and a small box in front of a wall, seen from the front.  
 draws it and nothing else.  ``draw`` returns what ``OpenGLContext.passes.webgpudebug`` reads back: the passes of the last frame, the normals
 decoded from their octahedral codes, the depth the prepass wrote and the motion texture.
 
-With ``rays`` (the default) the frame traces its shadows and occlusion, which gives it a depth prepass and a lit pass that writes the G-buffer
-as it shades.  Without it the frame asks for ``ambientOcclusion='gtao'`` alone, has no prepass, and the G-buffer is a pass of its own after the
-colour passes.
+With ``rays`` (the default) the frame traces its shadows and occlusion; without it the frame asks for ``ambientOcclusion='gtao'`` alone.  Either
+way it has a depth prepass and a lit pass that writes the G-buffer as it shades.  With ``rays`` and ``prepass`` both off (``depthPrepass``) the
+G-buffer is a pass of its own after the colour passes.
 
 Run it: ``python docs/guide/examples/geometry_gbuffer.py`` (add ``--hardware`` for the GPU, ``--size 256 256`` for a larger frame)
 """
@@ -65,14 +65,17 @@ def scene() -> tuple[list[Any], Transform]:
     return nodes, mover
 
 
-def draw(size: tuple[int, int] = (64, 64), software: bool = True, rays: bool = True, frames: int = 5, step: float = 0.15) -> Capture:
+def draw(size: tuple[int, int] = (64, 64), software: bool = True, rays: bool = True, prepass: bool = True, frames: int = 5,
+         step: float = 0.15) -> Capture:
     """Draw ``frames`` frames of :func:`scene` at ``size`` on a Vulkan context and read the last frame's targets.
 
     The frame is drawn at half ``size`` and resolved up to it (``temporalAA='taau'``, which the scene-depth and motion targets need).  The box
-    moves ``step`` metres along x before each frame.  ``software`` asks for the CPU rasteriser; ``rays`` turns on traced shadows and occlusion.
+    moves ``step`` metres along x before each frame.  ``software`` asks for the CPU rasteriser; ``rays`` turns on traced shadows and occlusion;
+    ``prepass`` is the context's ``depthPrepass``, which a traced frame draws whatever it says.
     """
     nodes, mover = scene()
     options: dict[str, Any] = dict(rayTracedShadows=True, rayTracedOcclusion=True) if rays else dict(ambientOcclusion='gtao')
+    options['depthPrepass'] = prepass
     with scene_context(nodes, size=size, api='vulkan', software=software, ibl='off', temporalAA='taau', renderScale=0.5,
                        environment={'OPENGLCONTEXT_DEBUG_TARGETS': '1'}, **options) as context:
         device = context.windowsystem.device
@@ -120,14 +123,15 @@ def main(argv: Optional[list[str]] = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--size', type=int, nargs=2, default=(64, 64), metavar=('WIDTH', 'HEIGHT'))
     parser.add_argument('--hardware', action='store_true', help='draw on the GPU in place of the CPU rasteriser')
-    parser.add_argument('--no-rays', action='store_true', help='draw without traced shadows: the G-buffer is a pass of its own')
+    parser.add_argument('--no-rays', action='store_true', help='draw without traced shadows, with ambient occlusion from the screen')
+    parser.add_argument('--no-prepass', action='store_true', help='with --no-rays, draw no depth prepass: the G-buffer is a pass of its own')
     parser.add_argument('--counts', action='store_true', help='print the draws of a grid of boxes with instancing on and off, and stop')
     arguments = parser.parse_args(argv)
     if arguments.counts:
         for instanced in (True, False):
             print('instancing %-5s %s' % (instanced, draw_counts(instanced=instanced, software=not arguments.hardware)))
         return
-    result = draw(tuple(arguments.size), software=not arguments.hardware, rays=not arguments.no_rays)
+    result = draw(tuple(arguments.size), software=not arguments.hardware, rays=not arguments.no_rays, prepass=not arguments.no_prepass)
     for number, (name, size, format, extra, depth) in enumerate(result.passes, 1):
         print('%2d %-34s %-12s %-14s extra colours %d%s' % (number, name, size, format, extra, ', depth' if depth else ''))
     height, width = result.depth.shape

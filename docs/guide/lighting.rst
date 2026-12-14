@@ -271,7 +271,7 @@ gives the group its count and each lane its place in the list. The pass costs at
 
 A pixel's walk is the number of lights of its tile and the word where the list starts, or every light of the view where there are no lists. ``view_light`` reads the light by the index the list gives.
 
-A view that draws a depth prepass (one view whose shadows are traced) is binned after it. A work group for each tile first finds the largest depth of the tile's pixels
+A view that draws a depth prepass (:ref:`guide-geometry-prepass`) is binned after it. A work group for each tile first finds the largest depth of the tile's pixels
 (``tile_depths``), and a light whose sphere of reach starts farther from the eye than that depth (with a margin of a thousandth) is left out of the tile's list: every surface the
 tile shows, and every blended surface, drop of rain or sheet of water drawn in front of them, is then farther from the light than its reach. A light behind a wall is out of the
 lists of the tiles the wall covers. The length word of a tile holds the list's length in its low 16 bits and, in its high 16, the lights the rectangle alone lists, and a pixel
