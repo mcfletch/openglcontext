@@ -24,6 +24,36 @@ from OpenGLContext import renderoptions
 from OpenGLContext.passes import ibl, pbrpass, quality, shadersource, shadowcaps
 
 
+@pytest.fixture(scope='session', autouse=True)
+def session_generated_cache(tmp_path_factory) -> Iterator[None]:
+    """Point the generated-data cache at a directory of the session's own.
+
+    ``OpenGLContext.diskcache`` keeps what a function generated, and the Vulkan
+    devices the module-scoped fixtures make keep their compiled pipelines, in
+    the user's cache directory. A test that reached it there would read an
+    earlier run's entry, and would leave its own in the account running the suite.
+    """
+    from OpenGLContext import diskcache
+
+    directory = str(tmp_path_factory.mktemp('cache'))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv('XDG_CACHE_HOME', directory)
+        patch.setenv('LOCALAPPDATA', directory)
+        patch.setattr(diskcache, '_DEFAULTS', {})
+        yield
+
+
+@pytest.fixture(autouse=True)
+def private_generated_cache(tmp_path, monkeypatch, session_generated_cache) -> Iterator[None]:
+    """Give each test a generated-data cache of its own, empty when it starts."""
+    from OpenGLContext import diskcache
+
+    monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path / 'cache'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'cache'))
+    monkeypatch.setattr(diskcache, '_DEFAULTS', {})
+    yield
+
+
 @pytest.fixture(autouse=True)
 def reset_environment_memos() -> Iterator[None]:
     """Clear the cached environment and driver reads before and after each test.

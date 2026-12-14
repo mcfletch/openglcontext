@@ -37,7 +37,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext.loaders.gltf.animation import compute_world_matrices
+from OpenGLContext.loaders.gltf.animation import world_matrix
 
 __all__ = [
     'HUMAN_BONES', 'REQUIRED_BONES', 'BONE_PARENT', 'FINGERS', 'FAMILIES',
@@ -426,14 +426,14 @@ class Humanoid:
     def position(self, bone: str) -> Optional[np.ndarray]:
         """Where ``bone`` is in the model's own space, as it is posed now.
 
-        None if the rig has no such bone. Recomputed from the current joint
-        transforms on each call, so it answers for the frame it is asked in.
+        None if the rig has no such bone. Recomputed from the current transforms
+        of the bone and the bones above it on each call, so it answers for the
+        frame it is asked in.
         """
         index = self.bones.get(bone)
         if index is None:
             return None
-        worlds = compute_world_matrices(self.roots, self.children, self.transforms)
-        world = worlds.get(index)
+        world = world_matrix(self.roots, self.children, self.transforms, index)
         if world is None:
             return None
         return np.asarray((np.array([0.0, 0.0, 0.0, 1.0]) @ world)[:3])

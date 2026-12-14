@@ -401,6 +401,29 @@ def compute_world_matrices(roots: Iterable[int], children: dict,
     return worlds
 
 
+def world_matrix(roots: Iterable[int], children: dict,
+                 node_transforms: dict, index: int) -> Optional[np.ndarray]:
+    """Row-vector world matrix of the node ``index``, from the Transforms above it and its own.
+
+    The same matrix :func:`compute_world_matrices` gives that node, made from the
+    nodes between it and its root instead of every node of the tree. None where
+    ``index`` is not in the tree.
+    """
+    parents = {child: parent for parent, kids in children.items() for child in kids}
+    chain = [index]
+    while chain[-1] in parents:
+        chain.append(parents[chain[-1]])
+        if len(chain) > len(parents) + 1:
+            return None  # a cycle: no root above it
+    if chain[-1] not in set(roots):
+        return None
+    world = np.eye(4)
+    for node in reversed(chain):
+        xform = node_transforms.get(node)
+        world = (_node_local_rv(xform) if xform is not None else np.eye(4)) @ world
+    return world
+
+
 class Skin(object):
     """Linear-blend skin: assembles per-joint matrices and drives its meshes.
 

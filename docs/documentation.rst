@@ -541,6 +541,11 @@ Worlds and content
   run needs, thumbnails for third-party content before it is downloaded, and
   ``OPENGLCONTEXT_CONTENT`` for packaged, offline or CI runs.
 
+- :doc:`Cached generated data <diskcache>` -- what a function generated, kept
+  in the user's cache directory: keys made from the arguments and the source
+  of the generator, procedural surfaces as recipes, the sky, and the Vulkan
+  pipeline cache.
+
 - :doc:`Loading content you did not write <untrusted>` -- what a model, world
   or texture from another source is allowed to reach: the containment every
   loader resolves references through, what each loader confines, and what is

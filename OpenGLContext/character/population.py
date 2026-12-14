@@ -190,6 +190,26 @@ class Population:
     def __len__(self) -> int:
         return len(self.nodes)
 
+    def is_driven(self, row: int) -> bool:
+        """Whether the figure at ``row`` is moved along a route by :attr:`walkers`."""
+        return bool(self._driven[row])
+
+    def driven_rows(self) -> np.ndarray:
+        """The rows of the figures moved along a route, ascending, as an int array."""
+        return np.flatnonzero(self._driven)
+
+    def walker_of(self, row: int) -> int:
+        """The index in :attr:`walkers` of the figure at ``row``; -1 for a figure not moved along a route."""
+        return self._walker_of[row]
+
+    def is_carried(self, row: int) -> bool:
+        """Whether the figure at ``row`` is a rider with no route, moved by whatever carries it."""
+        return row in self._carried
+
+    def track(self, row: int) -> Any:
+        """The base-layer :class:`~OpenGLContext.character.mixer.Track` the figure at ``row`` plays its clip on."""
+        return self._tracks[row]
+
     # -- membership --------------------------------------------------------
     def _admit(self, model: Any, node: Any, kind: int, place: tuple[float, float], height: float, heading: float, track: Any,
                gait: Optional[Gait], offset: float, rate: float, duration: float, stride: float) -> int:
