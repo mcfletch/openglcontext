@@ -78,7 +78,7 @@ SIBLING_COMMANDS = {
     'oglc-bake-plants': 'openglcontext-editor',
     'oglc-bake-lightmaps': 'openglcontext-editor',
     'oglc-check': 'openglcontext-checks',
-    'oglc-town': 'opengl_towns',
+    'oglc-town': 'openglcontext-towns',
 }
 
 #: Paths the documentation names inside a sibling package's own checkout, in a
