@@ -131,8 +131,15 @@ up to four. NumPy releases the interpreter lock for the arithmetic that makes up
 most of a surface, so a first run takes a fraction of the time one at a time
 does.
 
-A generator that draws text, which depends on the fonts of the machine, is not
-a good recipe: the key does not name the font.
+A generator that reads something that is neither an argument nor a module puts
+it in ``MapRecipe(..., extra=...)``, which is part of the key. A generator that
+draws text names the file of its font there, with its size and date, so a
+different face or an edited one makes new textures.
+
+Geometry kept the same way is stored as the arrays of its fields:
+``geometry_arrays(name, geometry)`` returns a dictionary whose keys are
+``name.positions``, ``name.normals`` and so on, ready for a ``diskcache`` entry,
+and ``geometry_from(arrays, name)`` returns the ``Geometry`` of those keys.
 
 Sizing a surface
 ~~~~~~~~~~~~~~~~

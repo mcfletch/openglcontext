@@ -134,3 +134,45 @@ class TestPrefetch:
             raise RuntimeError('the generator failed')
         with pytest.raises(RuntimeError, match='generator failed'):
             surfaces.prefetch([surfaces.MapRecipe(broken)])
+
+
+class TestGeometryAsArrays:
+    """A mesh kept in a disk cache entry's arrays and made again from them."""
+
+    @staticmethod
+    def geometry():
+        return surfaces.moved(surfaces.sphere(1.0, 6), (1.0, 2.0, 3.0))
+
+    def test_a_geometry_is_made_again_from_its_arrays(self):
+        geometry = self.geometry()
+        arrays = surfaces.geometry_arrays('part', geometry)
+        back = surfaces.geometry_from(arrays, 'part')
+        for name in surfaces.Geometry._fields:
+            assert np.array_equal(getattr(back, name), getattr(geometry, name)), name
+            assert getattr(back, name).dtype == getattr(geometry, name).dtype, name
+
+    def test_two_geometries_keep_their_own_arrays_under_their_names(self):
+        a, b = self.geometry(), surfaces.block((1, 2, 3))
+        arrays = {**surfaces.geometry_arrays('a', a), **surfaces.geometry_arrays('b', b)}
+        assert np.array_equal(surfaces.geometry_from(arrays, 'a').positions, a.positions)
+        assert np.array_equal(surfaces.geometry_from(arrays, 'b').positions, b.positions)
+
+    def test_the_arrays_survive_the_disk_cache(self, tmp_path):
+        cache = diskcache.DiskCache(str(tmp_path))
+        geometry = self.geometry()
+        key = cache.key('geometry')
+        cache.store(key, diskcache.Entry(surfaces.geometry_arrays('g', geometry)))
+        back = surfaces.geometry_from(cache.load(key).arrays, 'g')
+        assert np.array_equal(back.indices, geometry.indices)
+
+
+class TestWhatElseTheMapsDependOn:
+    def test_another_extra_part_is_another_key(self):
+        a = surfaces.MapRecipe(surfaces.brick, (16,), {}, (), extra=('font', 'a.ttf', 100))
+        b = surfaces.MapRecipe(surfaces.brick, (16,), {}, (), extra=('font', 'a.ttf', 101))
+        none = surfaces.MapRecipe(surfaces.brick, (16,), {}, ())
+        assert len({a.key(), b.key(), none.key()}) == 3
+
+    def test_the_same_extra_part_is_the_same_key(self):
+        a = surfaces.MapRecipe(surfaces.brick, (16,), {}, (), extra=('font', 'a.ttf', 100))
+        assert a.key() == surfaces.MapRecipe(surfaces.brick, (16,), {}, (), extra=('font', 'a.ttf', 100)).key()
