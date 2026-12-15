@@ -186,6 +186,36 @@ class TestAvailableEverywhere:
 
 # -- switching between the avatar and the free-fly camera --------------------
 
+class TestNearPlaneWhileWalking:
+    """The near plane stays inside the capsule, so a wall that stops the avatar is never cut away by it."""
+
+    @pytest.mark.parametrize('fov', [45.0, 60.0, 90.0, 110.0])
+    def test_the_corners_of_the_plane_are_inside_the_default_radius(self, fov):
+        radius = 0.3
+        near = physicswalk.walk_near_plane(radius, fov, aspect=16.0 / 9.0)
+        corner = near * np.sqrt(1.0 + np.tan(np.radians(fov) / 2.0) ** 2 * (1.0 + (16.0 / 9.0) ** 2))
+        assert corner <= 0.5 * radius + 1e-9
+
+    def test_a_wider_window_does_not_bring_the_corners_out(self):
+        near = physicswalk.walk_near_plane(0.3, 60.0, aspect=32.0 / 9.0)
+        assert near * np.sqrt(1.0 + np.tan(np.radians(30.0)) ** 2 * (1.0 + (32.0 / 9.0) ** 2)) <= 0.3
+
+    def test_walking_pulls_a_far_near_plane_in_and_flying_restores_it(self):
+        host = _started()
+        host.platform = ViewPlatform(near=2.0)
+        host.enablePhysics(True)
+        radius = host.physicsPlatform.managed.capabilities.radius
+        assert host.platform.frustum[2] < radius
+        host.enablePhysics(False)
+        assert host.platform.frustum[2] == 2.0
+
+    def test_a_near_plane_already_inside_is_left_alone(self):
+        host = _started()
+        host.platform = ViewPlatform(near=0.01)
+        host.enablePhysics(True)
+        assert host.platform.frustum[2] == 0.01
+
+
 class TestEnableAndDisable:
     def test_enabling_hands_the_camera_to_the_avatar(self):
         host = _started()
