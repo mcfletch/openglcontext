@@ -53,6 +53,8 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 
+from OpenGLContext.move.walkpace import PaceGovernor, walk_pace_at
+from OpenGLContext.scenegraph.zone import WALK_PACE
 from OpenGLContext.move.modes import (
     FLY_SPEED, RUN_SPEED, WALK_SPEED, walk_fly_modes,
 )
@@ -303,7 +305,9 @@ class PhysicsWalkMixin(object):
                         self.physicsCookWait)
         from OpenGLContext.physics.zones import scene_zones  # noqa: PLC0415 every physics import waits for walking
 
-        physics.zones_changed(scene_zones(scene))
+        placed = scene_zones(scene)
+        physics.zones_changed(placed)
+        self.walkPaceZones = [zone for zone in placed if zone.setting(WALK_PACE) is not None]
         return bounds
 
     @staticmethod
@@ -770,7 +774,26 @@ class PhysicsWalkMixin(object):
         if (not self.physicsWalking or self.physicsPlatform is None
                 or self._walkMovesToAViewpoint()):
             return
+        self.paceWalk(dt)
         self.updateNavigation(dt)
+
+    #: The zones that set a walk pace (:class:`~OpenGLContext.scenegraph.zone.ZoneWalkPace`), as the scene had them when the world was built.
+    walkPaceZones: list[Any] = []
+    _paceGovernor: Optional[PaceGovernor] = None
+
+    def paceWalk(self, dt: float) -> None:
+        """Ease the walking modes' speeds to the pace of the zone the avatar stands in; no zone sets one, no speed changes."""
+        platform = self.physicsPlatform
+        if platform is None or platform.managed is None or (not self.walkPaceZones and self._paceGovernor is None):
+            return
+        declared = getattr(getattr(self, 'contextDefinition', None), 'navigation', None)
+        if declared is None:
+            return
+        if self._paceGovernor is None:
+            self._paceGovernor = PaceGovernor()
+        feet = platform.managed.position
+        target = walk_pace_at(self.walkPaceZones, (float(feet[0]), float(feet[1]) + 0.9, float(feet[2])))
+        self._paceGovernor.apply(declared.movingModes(), target, dt)
 
     def _walkCamera(self) -> None:
         """Put the camera at the avatar's eye once the world has stepped it."""
@@ -806,6 +829,7 @@ class PhysicsWalkMixin(object):
         if dt is None:
             dt = min(now - self._physicsLast, self.physicsMaxStep)
         self._physicsLast = now
+        self.paceWalk(dt)
         self.updateNavigation(dt)
         platform.update(dt)
         self.resolvePhysicsStep()
