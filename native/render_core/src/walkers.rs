@@ -240,7 +240,8 @@ fn walkers_step(
         for i in 0..count {
             let wanted = match state[i] {
                 WALKING => {
-                    let share = caps[i] / pace[i];
+                    // A walker whose pace is zero goes nowhere, so its walk has no weight.
+                    let share = if pace[i] > 0.0 { caps[i] / pace[i] } else { 0.0 };
                     if share.is_nan() || share < 1.0 {
                         share
                     } else {
