@@ -236,7 +236,9 @@ class PunctualLight:
     candela for a point or spot light and lux for a directional one, as the
     extension defines it; ``range`` is the distance in metres past which the
     light is zero, None for no limit. The angles are those of a spot light's
-    cone, in radians.
+    cone, in radians. ``cast_shadows`` is the extension's ``castShadows``:
+    True or False writes it, and None leaves it out, so that a directional light
+    casts shadows and a point or spot light does not.
     """
 
     kind: str = 'point'
@@ -246,6 +248,7 @@ class PunctualLight:
     inner_cone: float = 0.0
     outer_cone: float = math.pi / 4
     name: Optional[str] = None
+    cast_shadows: Optional[bool] = None
 
 
 def camera_node(name: str, eye: Sequence[float], target: Sequence[float], yfov: float = 0.96,
@@ -1315,6 +1318,8 @@ class GLTFWriter:
             entry['name'] = light.name
         if light.range is not None:
             entry['range'] = float(light.range)
+        if light.cast_shadows is not None:
+            entry['castShadows'] = bool(light.cast_shadows)
         if light.kind == 'spot':
             entry['spot'] = {'innerConeAngle': float(light.inner_cone),
                              'outerConeAngle': float(light.outer_cone)}

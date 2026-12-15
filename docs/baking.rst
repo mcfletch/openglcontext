@@ -146,7 +146,9 @@ A pointer channel puts ``KHR_animation_pointer`` in ``extensionsUsed``. It is
 not listed as required: a reader without it shows the scene still. Two nodes
 that carry equal ``PunctualLight`` values share one glTF light, and the writer
 refuses to animate the light of one of them; name each animated light
-(``PunctualLight(name=...)``). A material's ``emissiveFactor`` is 0 to 1, so a
+(``PunctualLight(name=...)``). ``PunctualLight(cast_shadows=True)`` writes the
+extension's ``castShadows`` for a point or spot light, which otherwise casts
+none; the renderer makes shadow maps for the first four lights that cast. A material's ``emissiveFactor`` is 0 to 1, so a
 channel over it that goes past 1 is refused; scale
 ``extensions/KHR_materials_emissive_strength/emissiveStrength`` to go brighter.
 

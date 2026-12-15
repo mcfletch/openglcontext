@@ -10,6 +10,7 @@ from OpenGLContext.loaders.gltf import loader
 from OpenGLContext.loaders.gltf.writer import (
     GLTFWriter, PunctualLight, SceneNode, ZoneNode, zone_box,
 )
+from OpenGLContext.loaders.gltf.scene import _light_node  # noqa: PLC2701 one KHR_lights_punctual entry built without a document around it
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.zone import LIGHTS, VISIBILITY
 
@@ -109,6 +110,16 @@ class TestPunctualLights:
         writer.add_node(SceneNode(name='spot', light=PunctualLight('spot', outer_cone=0.6, inner_cone=0.2)))
         entry = writer.document()['extensions']['KHR_lights_punctual']['lights'][0]
         assert entry['spot'] == {'innerConeAngle': 0.2, 'outerConeAngle': 0.6}
+
+    def test_a_point_light_says_whether_it_casts_shadows(self):
+        writer = GLTFWriter()
+        writer.add_node(SceneNode(name='fire', light=PunctualLight('point', cast_shadows=True)))
+        writer.add_node(SceneNode(name='candle', light=PunctualLight('point', cast_shadows=False)))
+        writer.add_node(SceneNode(name='lamp', light=PunctualLight('point')))
+        entries = writer.document()['extensions']['KHR_lights_punctual']['lights']
+        assert [entry.get('castShadows') for entry in entries] == [True, False, None]
+        casting = [bool(_light_node(entry, np.eye(4)).shadows) for entry in entries]
+        assert casting == [True, False, False]
 
     def test_a_zone_lights_what_is_inside(self):
         writer, lamp = self._lit()
