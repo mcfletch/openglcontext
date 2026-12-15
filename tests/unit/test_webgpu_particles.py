@@ -103,3 +103,30 @@ class TestTheDrawOfAFrame:
         moved = basenodes.Transform(translation=(0, 0, -2), children=[box])
         found = picture([scenes.particle_view(), moved, system])
         assert found[32, 32, 1] < 20
+
+
+class TestASystemOutOfSight:
+    """A system with a sphere it stays in is left alone while that sphere is out of the view."""
+
+    def emitter(self, position):
+        from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+        fire = ParticleEmitter(rate=200.0, lifetime=1.0, speed=1.0, size=0.2, prewarm=0.5)
+        return fire, basenodes.Transform(translation=position, children=[fire])
+
+    def test_one_behind_the_camera_is_neither_stepped_nor_drawn(self):
+        behind, placed = self.emitter((0, 0, 60))
+        ahead, shown = self.emitter((0, 0, 0))
+        picture([scenes.particle_view(), placed, shown])
+        assert ahead.pool.live > 0
+        assert behind.pool.live == 0
+
+    def test_its_sphere_holds_its_reach_and_its_living_particles(self):
+        fire, _ = self.emitter((0, 0, 0))
+        matrix = np.identity(4)
+        matrix[3, :3] = (5.0, 0.0, 0.0)
+        centre, radius = fire.worldSphere(matrix)
+        assert centre.tolist() == [5.0, 0.0, 0.0]
+        assert radius >= 1.0
+        fire.pool.spawn(np.array([(25.0, 0.0, 0.0)]), np.zeros((1, 3)), lifetime=10.0)
+        assert fire.worldSphere(matrix)[1] >= 20.0
