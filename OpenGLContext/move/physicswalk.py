@@ -47,6 +47,7 @@ See [docs/physics.rst](../../docs/physics.rst) and
 ``plans/PHYSICS-COLLISION.md`` §Phase 5.
 """
 import logging
+import math
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -64,13 +65,30 @@ if TYPE_CHECKING:
     from OpenGLContext.physics.types import CharacterCapabilities
     from OpenGLContext.physics.x3dcollision import CollisionReporter
 
-__all__ = ['FLOORS', 'HEADROOM', 'PASS', 'PhysicsWalkMixin', 'clearance', 'floor_below', 'floors_below',
-           'yaw_from_orientation']
+__all__ = ['FLOORS', 'HEADROOM', 'NEAR_SHARE', 'PASS', 'PhysicsWalkMixin', 'clearance', 'floor_below', 'floors_below',
+           'walk_near_plane', 'yaw_from_orientation']
 
 log = logging.getLogger(__name__)
 
 #: World bounds as ``(lo, hi)`` corner arrays.
 Bounds = tuple[Any, Any]
+
+
+#: The share of the capsule's radius that the nearest corner of the near plane may reach: a wall that stops the capsule is
+#: never closer to the eye than the radius, so the plane stays well inside it.
+NEAR_SHARE = 0.5
+#: The widest picture the near plane is sized for (21:9), so that a window resized wider does not bring its corners out of the capsule.
+WIDEST_ASPECT = 21.0 / 9.0
+
+
+def walk_near_plane(radius: float, fov_degrees: float, aspect: float = WIDEST_ASPECT) -> float:
+    """The near-plane distance at which the plane's corners are :data:`NEAR_SHARE` of ``radius`` from the eye.
+
+    The plane's corner is ``near`` times ``sqrt(1 + tan(fov / 2)**2 * (1 + aspect**2))`` from the eye, ``fov_degrees`` being
+    the vertical angle; a wall the capsule has stopped at is ``radius`` away, so a plane nearer than this shows nothing of its far side.
+    """
+    reach = math.tan(math.radians(fov_degrees) / 2.0) ** 2 * (1.0 + max(aspect, WIDEST_ASPECT) ** 2)
+    return NEAR_SHARE * float(radius) / math.sqrt(1.0 + reach)
 
 
 def yaw_from_orientation(orientation: Sequence[float]) -> float:
@@ -461,7 +479,9 @@ class PhysicsWalkMixin(object):
                 self.movementManager = None
             self.bindPhysicsInput()
             self.physicsWalking = True
+            self.clipForWalking()
         else:
+            self.restoreFlyClipping()
             if self.movementManager is None \
                     and self._freeManager is not None:
                 self._freeManager.bind(self)
@@ -470,6 +490,29 @@ class PhysicsWalkMixin(object):
         self.onPhysicsModeChanged()
         self.triggerRedraw(1)
         return True
+
+    #: The near plane the camera had before walking pulled it in; None while walking has not.
+    _flyNear: Optional[float] = None
+
+    def clipForWalking(self) -> None:
+        """Pull the camera's near plane inside the capsule (:func:`walk_near_plane`), keeping the free-fly one to restore."""
+        platform, avatar = getattr(self, 'platform', None), self.physicsPlatform
+        frustum = getattr(platform, 'frustum', None)
+        if frustum is None or avatar is None or avatar.managed is None:
+            return
+        fov, _aspect, near, _far = frustum
+        walking = walk_near_plane(avatar.managed.capabilities.radius, fov)
+        if near > walking:
+            if self._flyNear is None:
+                self._flyNear = near
+            platform.setClipping(near=walking)
+
+    def restoreFlyClipping(self) -> None:
+        """Give the camera the near plane it had before walking."""
+        platform = getattr(self, 'platform', None)
+        if platform is not None and self._flyNear is not None:
+            platform.setClipping(near=self._flyNear)
+        self._flyNear = None
 
     def togglePhysics(self, event: Any = None) -> None:
         """Switch between walking and free-fly."""
