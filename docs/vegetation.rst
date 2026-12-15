@@ -226,6 +226,17 @@ blocks, and one waits for another only for a block that other is scattering at t
 moment.
 
 The scatter is the expensive half of the work and makes no GL calls.
+A control map says where cover grows a texel at a time, which over a large
+landscape is wider than a lane. ``vegetation.roadside.RoadClearance`` keeps
+plants off a road by its own line: given each road's centreline and the metres
+either side to clear, it is a ``holes`` mask. ``either()`` joins it to another,
+such as the mouths of tunnels:
+
+.. code-block:: python
+
+   from OpenGLContext.scenegraph.vegetation.roadside import RoadClearance, either
+   cover.holes = either(tunnel_mouths, RoadClearance([(centreline, 6.0)], closed=True))
+
 ``GroundCover(..., background=True)`` runs it on a worker thread
 (``vegetation.streaming.BackgroundCompute``): ``update`` hands the near scatter (the
 geometry and the cards) and the far scatter to two workers and stages what they
