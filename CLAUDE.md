@@ -1983,11 +1983,8 @@ Many tests are interactive demos that display OpenGL content.
 The automated test suite runs all test scripts in subprocesses with coverage collection:
 
 ```bash
-# Run all tests with visual regression and HTML report
-/workspaces/OpenGL-dev/.venv/bin/python -m pytest tests/test_all_scripts.py::TestVisualRegression -v
-
-# Run all tests (including non-visual functionality tests)
-/workspaces/OpenGL-dev/.venv/bin/python -m pytest tests/test_all_scripts.py::TestAllScripts -v
+# Run every script once, comparing the frames of those that draw with the reference images
+/workspaces/OpenGL-dev/.venv/bin/python -m pytest tests/test_all_scripts.py::TestScripts -v
 
 # View the HTML report after tests complete
 open tests/report.html
@@ -2005,8 +2002,8 @@ The test infrastructure provides:
 
 Scripts are categorized for appropriate testing:
 
-- **Visual scripts**: Produce graphical output, included in visual regression (`TestVisualRegression`)
-- **Non-visual scripts**: Functionality tests with stdout output (glget.py, boundingvolume.py, etc.) - run via `TestAllScripts`
+- **Visual scripts**: Produce graphical output; `TestScripts` compares their frame with a reference image
+- **Non-visual scripts**: Functionality tests with stdout output (glget.py, boundingvolume.py, etc.) - `TestScripts` checks that they run
 - **Platform-specific**: Windows-only (WGL), wxPython, pygame scripts with automatic skip logic
 - **Randomized**: Scripts whose captured frame does not follow from the scene,
   marked with `expect_visual_diff` and run for their exit status. A capture
@@ -2097,9 +2094,11 @@ On a headless runner provide a target explicitly:
 
 Reference images are compared with a **percentage tolerance** (default 2% of
 pixels, per-channel delta > 5), not byte-for-byte, because cross-GPU
-rasterization, anti-aliasing and gamma differ. For byte-stable references pin a
-software rasterizer (llvmpipe / `LIBGL_ALWAYS_SOFTWARE=1`) in CI so every run
-uses the same renderer. `OPENGLCONTEXT_CAPTURE_DELAY` (seconds) makes the
+rasterization, anti-aliasing and gamma differ. The references are drawn on a
+GPU: on a CPU rasteriser the scripts and the glTF views are drawn and their
+comparisons skipped (`skip_without_gpu` in `OpenGLContext.testing.plugin`; a
+whole test that needs a GPU is marked `gpu`).
+`OPENGLCONTEXT_CAPTURE_DELAY` (seconds) makes the
 pre-capture stabilization wait more generous on slow CI; capture also waits for
 a minimum frame count, so it is a floor, not the only readiness signal.
 

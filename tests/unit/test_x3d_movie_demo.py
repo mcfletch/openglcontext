@@ -124,6 +124,7 @@ def test_a_film_process_that_hangs_is_given_up_on(tmp_path, monkeypatch):
         x3d_movie.make_film(str(tmp_path / 'film.mp4'), timeout=5)
 
 
+@pytest.mark.gpu('the hardware encoder reads the frames a GPU draws')
 def test_the_film_is_recorded_by_the_hardware_encoder(tmp_path):
     import pyopengl_video
     from pyopengl_video.playback import Movie
