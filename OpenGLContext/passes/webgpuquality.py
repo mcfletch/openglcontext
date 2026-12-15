@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from types import MappingProxyType
 from typing import Any, NamedTuple, Optional
 
@@ -37,6 +37,7 @@ VARIABLES: Mapping[str, str] = MappingProxyType({
     'rayTracedReflectionShare': 'OPENGLCONTEXT_RAY_REFLECTION_SHARE',
     'volumetricFogHaloLights': 'OPENGLCONTEXT_FOG_HALO_LIGHTS',
     'litShadingRate': 'OPENGLCONTEXT_LIT_SHADING_RATE',
+    'emissiveMergeDistance': 'OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE',
 })
 
 _NOTHING: Mapping[str, Any] = MappingProxyType({})
@@ -101,6 +102,13 @@ class QualityPacer:
             return int(found)
         return int(renderoptions.number(context, name, renderoptions.env_number_once(VARIABLES[name], default)))
 
+    def measure(self, context: Any, name: str, default: float) -> float:
+        """The setting ``name`` of the frame as a number that need not be whole, found as :meth:`number` finds one."""
+        found = self.settings.get(name)
+        if found is not None:
+            return float(found)
+        return renderoptions.number(context, name, renderoptions.env_number_once(VARIABLES[name], default))
+
     def flag(self, context: Any, name: str, default: bool) -> bool:
         """The switch ``name`` of the frame: the ladder's where it changes it, else the definition's, else the shell's."""
         found = self.settings.get(name)
@@ -113,11 +121,13 @@ class QualityPacer:
         return fragment_size(self.settings.get('litShadingRate') or renderoptions.option_choice(context, 'litShadingRate'))
 
     # -- a frame ------------------------------------------------------------
-    def begin(self, context: Any, device: Device, driver: Optional[TemporalDriver], loading: bool = False) -> None:
+    def begin(self, context: Any, device: Device, driver: Optional[TemporalDriver], loading: bool = False,
+              without: Container[str] = frozenset()) -> None:
         """At the start of a frame: whether the ladder runs, and where the reading that has arrived moves it.
 
         ``driver`` is the pass's temporal anti-aliasing, whose dynamic resolution the ladder's controller moves while it runs.  A reading
-        taken while the scene is ``loading`` is left out.
+        taken while the scene is ``loading`` is left out.  ``without`` names settings that would change nothing in this frame; no rung
+        holds them.
         """
         self._started = time.perf_counter()
         self._timing = False
@@ -134,7 +144,7 @@ class QualityPacer:
             self.governor = None
             return
         target = self.target_milliseconds or (TARGET_MILLISECONDS if driver is None else driver.target_milliseconds)
-        allowed = frozenset(name for name in SETTINGS if not renderoptions.was_set(context, name, VARIABLES[name])
+        allowed = frozenset(name for name in SETTINGS if name not in without and not renderoptions.was_set(context, name, VARIABLES[name])
                             and (name != 'litShadingRate' or device.coarse_shading))
         if self.governor is None or allowed != self._allowed:
             ladder = QualityLadder(target, rungs_for(allowed))

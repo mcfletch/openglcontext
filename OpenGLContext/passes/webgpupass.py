@@ -2175,7 +2175,10 @@ class WebGPUPass:
         self._traced_figures = self._traced and self.traced_figures(context)
         self._weathered = webgpuweather.enabled(context)
         self._ray_mask = 0
-        self._quality.begin(context, device, None if self._temporal is None else self._temporal.driver, loading=self.unmade() > 0)
+        # Lights are merged where there are lamps and no traced shadows: with them a pixel shades a selection, whose cost does not follow the number.
+        unmerged = self._traced or self.lamp_threshold(context) <= 0.0
+        self._quality.begin(context, device, None if self._temporal is None else self._temporal.driver, loading=self.unmade() > 0,
+                            without={'emissiveMergeDistance'} if unmerged else frozenset())
         planned = self.prepare(context)
         # Read by the developer overlay.
         context.renderStats = self.stats
@@ -3141,6 +3144,10 @@ class WebGPUPass:
         options = self.screen_space_options(context) if main and not self._capturing else (False, False, False)
         screen_space = any(options)
         emitted = self.emissive_lights(context, draws, crowd_draws)
+        if emitted is not None:
+            apart = self._quality.measure(context, 'emissiveMergeDistance', 0.0)
+            if apart > 0.0:
+                emitted = emitted.merged_beyond(np.linalg.inv(np.asarray(model_view, dtype=np.float64))[3, :3], apart)
         emitted_rows = None if emitted is None else emitted.rows(model_view, sampled=self._traced)
         fogged = None
         if main and not self._capturing and webgpufog.supported(device):

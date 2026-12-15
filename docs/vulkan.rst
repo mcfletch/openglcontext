@@ -565,6 +565,45 @@ Limits:
 * A skinned, waved, transparent or crowd shape lights nothing.
 * The lights count with the scene's: a frame with 8 lights and a glowing sign has more than 8, and is tiled.
 
+.. _vulkan-distant-lights:
+
+Distant lamps as one
+~~~~~~~~~~~~~~~~~~~~
+
+With ``emissiveMergeDistance`` set (``OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE``, metres, 0 by default) the lights of glowing shapes farther
+from the camera than that are made one light for each cell of a grid fixed to the world, a fifth of the distance on a side.
+
+* The merged light is at the centre of what its members give, has their summed intensity and colour, and a source radius that takes them in.
+* Its reach is just enough to take in its members' reaches, so a tile that listed several of them lists one.
+* A cell is merged when the whole of it is beyond the distance, and lit by its own lights again when the camera comes within it.
+* The scene's own lights are not merged.
+
+The last rung of :ref:`vulkan-quality-ladder` sets it to 20 in a frame with no traced shadows. A frame that traces its shadows shades a
+selection of each pixel's lights (:ref:`vulkan-light-selection`), and its ladder leaves the distance alone.
+
+``oglc-showcase``'s ``hero`` path at 1920 by 1080 on a Radeon 8060S with no ray queries, fog or weather, 331 lamps, the median one 47 m
+from the camera, and stills at three times of the path:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 46 18 36
+
+   * - Lamps beyond 20 m
+     - GPU ms a frame
+     - Mean difference from every lamp, levels of 255
+   * - Each shaded
+     - 9.8
+     - 0 (two runs differ by 0.02)
+   * - Merged, cells of 4 m
+     - 6.9
+     - 0.8 to 0.9
+   * - Merged, cells of 7 m
+     - 6.5
+     - 2.2 to 2.8
+   * - Left out
+     - 5.7
+     - 13 to 16
+
 .. _vulkan-forecourt:
 
 Demo: a forecourt at dusk
@@ -1598,11 +1637,16 @@ A frame starts on the ``full`` rung. Each rung below it changes what the one abo
    * - ``coarse``
      - The above and ``litShadingRate`` ``'2x1'`` (:ref:`vulkan-shading-rate`).
      - 0.74
+   * - ``distant``
+     - The above and ``emissiveMergeDistance`` 20 (:ref:`vulkan-distant-lights`), in a frame with ``emissiveLights`` on and no traced
+       shadows.
+     - 0.52
 
 The ladder predicts a climb by the times beside ``full``. They are from ``oglc-showcase``'s ``hero`` view at 3840 by 2160 drawn from
 1920 by 1080. An RTX 3060 Ti took 19.2 ms of GPU time at ``full`` and 15.9 on ``shared``. A Radeon 8060S took 17.8 ms at ``full``,
 15.7 on ``shared`` and 15.1 on ``coarse``. The two lower rungs differed from ``full`` by 1.1 and 1.5 mean levels of 255, where two frames
-at ``full`` differ by 0.9.
+at ``full`` differ by 0.9. The ``distant`` rung's time is from the same view at 1920 by 1080 with no ray queries, fog or weather on
+the 8060S, where merging took a frame from 9.8 to 6.9 ms.
 
 The target is 15 ms of GPU time, a 60 Hz frame with 1.7 ms to spare. An application sets another on the pass, and ``dynamicResolution``
 follows it:
