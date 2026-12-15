@@ -429,8 +429,8 @@ Limits:
   what its tile's lights cost.
 * Shadow maps are made for the first 4 lights that cast, directional lights first; a traced frame skips a light that no shape its maps hold is within reach of (:ref:`vulkan-traced-maps`).
 * The definition's ``maximumLights`` limits the OpenGL passes; this pass does not read it.
-* A ``ParticleEmitter`` whose reach is outside the view is neither stepped nor drawn, and one under 40 pixels of radius on screen is
-  stepped every fourth frame.
+* A ``ParticleEmitter`` whose reach is outside the view is neither stepped nor drawn, and one under 150 pixels of radius on screen is
+  stepped every third frame.
 
 .. _vulkan-light-selection:
 

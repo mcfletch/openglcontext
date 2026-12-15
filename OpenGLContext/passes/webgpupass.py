@@ -5854,6 +5854,8 @@ class WebGPUPass:
         """Whether ``shape`` has a bounding volume with points, which is what the GL pass asks of each shape before it trims its projection."""
         from OpenGLContext.scenegraph import boundingvolume  # noqa: PLC0415 kept with its use
 
+        if hasattr(shape, 'worldSphere'):
+            return True     # an emitter always has a reach, and asking its box every frame costs as much as drawing it
         try:
             shape.boundingVolume(self).getPoints()
         except (AttributeError, boundingvolume.UnboundedObject):

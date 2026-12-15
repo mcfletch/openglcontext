@@ -106,6 +106,13 @@ def random_directions(rng: Any, count: int) -> np.ndarray:
     return np.stack([rings * np.cos(angles), rings * np.sin(angles), heights], axis=1)
 
 
+def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """The cross product of two 3-vectors, without ``np.cross``'s handling of stacks of them, which costs a burst most of its time."""
+    ax, ay, az = a.tolist()
+    bx, by, bz = b.tolist()
+    return np.array([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx])
+
+
 def cone_directions(rng: Any, axis: Vector, angle: float, count: int) -> np.ndarray:
     """``count`` unit vectors within ``angle`` radians of ``axis``.
 
@@ -127,8 +134,8 @@ def cone_directions(rng: Any, axis: Vector, angle: float, count: int) -> np.ndar
     # frame; picking the world axis the direction leans on least keeps the
     # cross product well conditioned.
     helper = np.array([1.0, 0.0, 0.0]) if abs(axis[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
-    right = unit(np.cross(axis, helper))
-    up = np.cross(axis, right)
+    right = unit(_cross(axis, helper))
+    up = _cross(axis, right)
     return np.asarray(axis[None, :] * cosines[:, None]
                       + right[None, :] * (sines * np.cos(angles))[:, None]
                       + up[None, :] * (sines * np.sin(angles))[:, None])

@@ -66,9 +66,9 @@ class _Picture:
 
 
 #: A system whose reach is under this many pixels of radius on screen is stepped every :data:`FAR_INTERVAL` frames.
-FAR_PIXELS = 40.0
+FAR_PIXELS = 150.0
 #: The frames between the steps of a system small on screen.
-FAR_INTERVAL = 4
+FAR_INTERVAL = 3
 
 
 class ParticleDrawer(NodeDrawer):
