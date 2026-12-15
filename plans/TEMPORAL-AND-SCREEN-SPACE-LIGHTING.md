@@ -102,7 +102,7 @@ depth's size (no depth copy), 4K reads 10.2 ms for the wrap, 13.4 with reflectio
 12.4 with occlusion and 17.1 with all three. The phase targets of 1.0 ms for occlusion and 1.5 ms for reflections are replaced by what the passes cost at their cheapest setting: occlusion runs at half size with two slices of six steps (2.2 ms at 4K), reflections trace at half size with a pyramid, a filter and a resolve (3.2 ms). The exit that matters is the frame: with `renderScale` 0.5 all of them together cost 0.1 ms less than no option (walk table below).
 The costs fall with the area drawn, which is what `renderScale` is for.
 
-Measured on a walk (2026-11-27, same machine, `tools/walkthrough.py` over `opengl_towns/samples/tiles-breton` at 3840 x 2160,
+Measured on a walk (2026-11-27, same machine, `tools/walkthrough.py` over `openglcontext-towns/samples/tiles-breton` at 3840 x 2160,
 the whole route through the viewer, frame interval from the session telemetry, options by environment variable; nothing in the world moves
 on its own, so a resolved frame writes no motion):
 

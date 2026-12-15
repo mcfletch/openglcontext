@@ -134,7 +134,7 @@ cover's own marks: `cover-staged`, `cover-warmed` and `cover-gap`.
 
 ## Market town at 3840 x 2160 (2026-11-08)
 
-The baked market town (opengl_towns, 144 leaf tiles of 49 m, joined 2 x 2 and 4 x 4 above them) on
+The baked market town (openglcontext-towns, 144 leaf tiles of 49 m, joined 2 x 2 and 4 x 4 above them) on
 the Radeon 8060S, standing in an arcade street at 3840 x 2160 with the tile selector's default
 16 pixel error. Averages are over 150 frames after the town has loaded; a scripted run takes about
 2400 frames to load, and averaging from the first frame measures an empty scene.
@@ -714,7 +714,7 @@ range in brackets. Python calls are `cProfile` over frames 300 to 900, divided b
 | CPU time against before, each sitting, 4K | | +9.8 to +11.3 percent | 0.0 to +1.2 percent |
 
 The fix ran last in each of those sittings. Three more sittings at 1080p with the fix first and the before engine last give 11.15 (11.10 to 11.25)
-for the fix and 11.10 (11.10 to 11.16) for before, +0.0 to +0.8 percent. The hamlet walk of `opengl_towns` at 4K, develop and the fix in
+for the fix and 11.10 (11.10 to 11.16) for before, +0.0 to +0.8 percent. The hamlet walk of `openglcontext-towns` at 4K, develop and the fix in
 alternating sittings, is 11.84, 11.92 and 11.95 ms on develop and 11.99, 11.99 and 12.04 ms with the fix (+0.6 to +1.3 percent). The
 glisteel replay at 1080p is 46.69 ms on develop and 46.80 with the fix, the hill-runner demo at 4K 12.71 and 12.72 ms, the Breton walk
 12.40 and 12.38 ms (single sittings).

@@ -1,6 +1,6 @@
 # Region map and wilderness
 
-**Status:** 📋 Planned. Not started. Order of work: finish the town generator (`opengl_towns`), generate a reasonable
+**Status:** 📋 Planned. Not started. Order of work: finish the town generator (`openglcontext-towns`), generate a reasonable
 selection of NPC characters, then this. Nothing here is built.
 
 ## Why
@@ -129,7 +129,7 @@ Each phase ends with an installed `oglc-*` demo that walks the result, tests, an
 
 ## Open questions
 
-- Whether `roadnet` and `roadmesh` move from `opengl_towns` into the engine, or the track mesher imports them from there.
+- Whether `roadnet` and `roadmesh` move from `openglcontext-towns` into the engine, or the track mesher imports them from there.
 - How zone kinds map to the splat terrain's layers, and whether a zone carries its own layer set.
 - Season: whether a map has one crop state or a calendar the application sets.
 - Whether a region map covers one town or a whole world with several, and how two overlapping authored tiles resolve.

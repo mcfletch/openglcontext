@@ -578,5 +578,5 @@ PYTHONPATH=openglcontext .venv/bin/python openglcontext/plans/lighting-decisions
 
 The code-size table counts non-blank lines in the files each part owns (source, shaders, the tests named for it, its own
 documentation) and, separately, the lines in other files that mention it. Tests that exercise several parts at once are not
-attributed. The default-settings walk is `tools/walkthrough.py opengl_towns/samples/tiles-breton --size 3840x2160` with
+attributed. The default-settings walk is `tools/walkthrough.py openglcontext-towns/samples/tiles-breton --size 3840x2160` with
 `PYTHONPATH` set to each engine in turn.
