@@ -174,9 +174,10 @@ class RayTracer:
         groups.append(vk.VkRayTracingShaderGroupCreateInfoKHR(
             type=vk.VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR, generalShader=unused,
             closestHitShader=3, anyHitShader=unused, intersectionShader=unused))
-        [pipeline] = vk.vkCreateRayTracingPipelinesKHR(handle, 0, 0, 1, [vk.VkRayTracingPipelineCreateInfoKHR(
+        [pipeline] = vk.vkCreateRayTracingPipelinesKHR(handle, 0, device.pipeline_cache, 1, [vk.VkRayTracingPipelineCreateInfoKHR(
             pStages=stages, pGroups=groups, maxPipelineRayRecursionDepth=1, layout=layout)])
         device.own(self, lambda: vk.vkDestroyPipeline(handle, pipeline))
+        device.pipeline_made()
         self._pipeline = pipeline
 
     def _create_binding_table(self, properties: Any) -> None:

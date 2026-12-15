@@ -151,6 +151,62 @@ class TestTheScaleJoinsTheLadder:
             assert self.scale(context) == pytest.approx(1.0)
 
 
+@contextlib.contextmanager
+def glowing(**definition):
+    """A context drawing a street lit by a neon strip, its shadows not traced."""
+    fields = dict(temporalAA='off', bloom=False, emissiveLights=True, qualityLadder=True)
+    fields.update(definition)
+    with scene_context(scenes.neon_street(), size=SIZE, api='vulkan', software=True, ibl='off', **fields) as context:
+        yield context
+        assert not context.windowsystem.device.messages
+
+
+def merge_distances(monkeypatch):
+    """The ``emissiveMergeDistance`` each frame read from the pacer."""
+    seen = []
+    measure = webgpuquality.QualityPacer.measure
+
+    def noting(pacer, context, name, default):
+        found = measure(pacer, context, name, default)
+        if name == 'emissiveMergeDistance':
+            seen.append(found)
+        return found
+
+    monkeypatch.setattr(webgpuquality.QualityPacer, 'measure', noting)
+    return seen
+
+
+@pytest.mark.usefixtures('software', 'built_at_once')
+class TestTheLastRungMergesDistantLights:
+    def test_a_frame_with_lamps_and_no_traced_shadows_ends_on_it(self, readings, monkeypatch):
+        seen = merge_distances(monkeypatch)
+        readings(100.0)
+        with glowing() as context:
+            draw(context, ENOUGH)
+            assert context.renderStats.qualityRung == 'distant'
+        assert seen[0] == 0.0 and seen[-1] == qualityladder.MERGE_DISTANCE
+
+    def test_a_frame_with_traced_shadows_has_no_such_rung(self, readings):
+        readings(100.0)
+        with glowing(rayTracedShadows=True) as context:
+            draw(context, ENOUGH)
+            assert context.renderStats.qualityRung == 'shared'
+
+    def test_a_scene_with_the_lamps_off_has_no_such_rung(self, readings):
+        readings(100.0)
+        with glowing(emissiveLights=False) as context:
+            draw(context, ENOUGH)
+            assert context.renderStats.qualityRung == 'shared'
+
+    def test_a_distance_the_definition_names_is_left_alone(self, readings, monkeypatch):
+        seen = merge_distances(monkeypatch)
+        readings(100.0)
+        with glowing(emissiveMergeDistance=60.0) as context:
+            draw(context, ENOUGH)
+            assert context.renderStats.qualityRung == 'shared'
+        assert set(seen) == {60.0}
+
+
 @pytest.mark.usefixtures('software', 'built_at_once')
 class TestWhetherItRuns:
     def test_it_is_off_unless_asked_for(self, readings):

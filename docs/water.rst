@@ -552,7 +552,7 @@ a pixel is wider than its pattern, so they are not seen from far off.
 - ``scum`` is foam in lines along the wind about 1.3 m apart that bend with the current, broken into stretches a few metres long and flecked, 3 to 13 cm wide.
 
 A film does not know where an obstacle is, so what collects against a wall or a pier is geometry in the scene: floating shapes at the
-water's level. The cost is in :ref:`the bridge scene's measurements <showcase-bridge>`.
+water's level. The cost is in the measurements of the bridge scene of openglcontext-raytrace-demo.
 
 .. _media:
 

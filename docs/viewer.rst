@@ -682,7 +682,7 @@ the yaw and the pitch in radians) answer a time, and ``quaternion_at(t)`` is the
    platform.setPosition(list(path.eye_at(seconds)))
    platform.quaternion = path.quaternion_at(seconds)
 
-``oglc-showcase`` plays three such paths (:ref:`showcase-scene`).
+``oglc-showcase`` of the separate project openglcontext-raytrace-demo plays three such paths.
 
 .. rst-class:: technical
 

@@ -382,7 +382,9 @@ class Walkers:
 
     def _ease(self, dt: float) -> None:
         """Move each figure's walk weight towards what its state asks for."""
-        wanted = np.where(self.state == WALKING, np.minimum(1.0, self._caps() / self.pace),
+        # A figure whose pace is zero goes nowhere, so its walk has no weight.
+        share = np.divide(self._caps(), self.pace, out=np.zeros(len(self.pace)), where=self.pace > 0.0)
+        wanted = np.where(self.state == WALKING, np.minimum(1.0, share),
                           np.where(self.state == TURNING, self.turn_gait, 0.0))
         limit = dt / self.fade if self.fade > 0 else np.inf
         self.moving += np.clip(wanted - self.moving, -limit, limit)

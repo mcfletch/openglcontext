@@ -214,3 +214,28 @@ class TestTheTimesOfDay:
 def test_a_view_of_the_sky_is_a_picture():
     picture = dusksky.view_of(dusksky.dusk_panorama(128), 0.0, size=(32, 18))
     assert picture.shape == (18, 32, 3) and picture.dtype == np.uint8 and picture.max() > picture.min()
+
+
+class TestKeptPanoramas:
+    @pytest.fixture(autouse=True)
+    def private_cache(self, tmp_path, monkeypatch):
+        from OpenGLContext import diskcache
+
+        monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path))
+        monkeypatch.setattr(diskcache, '_DEFAULTS', {})
+
+    def test_a_wide_panorama_is_read_back_as_it_was_painted(self, monkeypatch):
+        painted = dusksky.dusk_panorama(1024, overcast=0.5, stars=False)
+        monkeypatch.setattr(dusksky.np, 'arcsin', lambda *a, **k: pytest.fail('painted again'))
+        again = dusksky.dusk_panorama(1024, overcast=0.5, stars=False)
+        assert again.dtype == np.float32 and again.shape == (512, 1024, 3)
+        assert np.array_equal(painted, again)
+
+    def test_another_sky_is_painted(self):
+        clear = dusksky.dusk_panorama(1024, overcast=0.0, stars=False)
+        covered = dusksky.dusk_panorama(1024, overcast=1.0, stars=False)
+        assert not np.array_equal(clear, covered)
+
+    def test_a_narrow_panorama_is_not_kept(self, tmp_path):
+        dusksky.dusk_panorama(256)
+        assert not (tmp_path / 'OpenGLContext' / 'generated' / 'sky').exists()

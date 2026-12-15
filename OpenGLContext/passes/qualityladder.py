@@ -10,6 +10,7 @@ rung         what it changes                                                    
 ``shared``   ``sampleLightsShare`` 2, ``sampleLightsNearest``, ``rayTracedReflectionShare`` 2, 0.82
              ``volumetricFogHaloLights`` 4
 ``coarse``   the above and ``litShadingRate`` 2x1                                              0.74
+``distant``  the above and ``emissiveMergeDistance`` :data:`MERGE_DISTANCE`                    0.52
 ===========  ================================================================================  =====
 
 The cost is the GPU time of a frame beside the same frame at full quality, which is what the ladder predicts
@@ -37,7 +38,7 @@ from typing import Any, NamedTuple, Optional
 
 from OpenGLContext.passes.dynamicresolution import DynamicResolution, FrameTimeSteps
 
-__all__ = ['DROP_AFTER', 'MOST_PATIENCE', 'RAISE_AFTER', 'RUNGS', 'SETTINGS', 'QualityGovernor', 'QualityLadder', 'Rung', 'rungs_for']
+__all__ = ['DROP_AFTER', 'MERGE_DISTANCE', 'MOST_PATIENCE', 'RAISE_AFTER', 'RUNGS', 'SETTINGS', 'QualityGovernor', 'QualityLadder', 'Rung', 'rungs_for']
 
 #: The readings in a row over the target that take the ladder down.
 DROP_AFTER = 6
@@ -45,6 +46,8 @@ DROP_AFTER = 6
 RAISE_AFTER = 90
 #: How many times :data:`RAISE_AFTER` a climb waits for at most, after climbs that were taken back.
 MOST_PATIENCE = 32
+#: The metres beyond which the last rung shades glowing shapes' lights that are close together as one (``emissiveMergeDistance``).
+MERGE_DISTANCE = 20.0
 
 
 class Rung(NamedTuple):
@@ -62,6 +65,7 @@ RUNGS: tuple[Rung, ...] = (
     Rung('full', MappingProxyType({}), 1.0),
     Rung('shared', MappingProxyType({'sampleLightsShare': 2, 'sampleLightsNearest': True, 'rayTracedReflectionShare': 2, 'volumetricFogHaloLights': 4}), 0.82),
     Rung('coarse', MappingProxyType({'litShadingRate': '2x1'}), 0.74),
+    Rung('distant', MappingProxyType({'emissiveMergeDistance': MERGE_DISTANCE}), 0.52),
 )
 
 #: Every setting a rung changes.

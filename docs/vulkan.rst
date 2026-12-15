@@ -10,6 +10,10 @@ A context made with ``api='vulkan'`` draws on a Vulkan 1.3 device through
 shaders as ``api='webgpu'``, or by ray tracing where ``rayTracing`` is on. It
 renders offscreen, with the finished frame read back, or into a GLFW window.
 
+The measurements on this page and in the rendering guide are taken on the scenes of the separate project
+``openglcontext-raytrace-demo``: ``oglc-showcase`` (a petrol station at dusk), ``oglc-bridge`` (a street and canal under a
+highway) and ``oglc-garden`` (a park).
+
 Requirements
 ------------
 
@@ -254,7 +258,7 @@ A leaf lets light through when its material has ``diffuseTransmission`` (KHR_mat
 
 Cost, on a Radeon 8060S at 3840 by 2160 from 1920 by 1080 with every ray feature on: the card's time by pass (timestamps around each pass, runs of 15
 seconds, three for the garden and two for the hero), each run's passes scaled to the clock of the run it is compared with by the time of the passes that no ray
-option changes. The garden's walk (:ref:`showcase-garden`), in ms with ``exact`` and ``thinned``:
+option changes. The garden's walk (``oglc-garden`` of openglcontext-raytrace-demo), in ms with ``exact`` and ``thinned``:
 
 .. list-table::
    :header-rows: 1
@@ -436,7 +440,7 @@ light that reaches a pixel) has its pixels shaded by a selection of its lights i
 evaluation of the material, so a pixel that a hundred lights reach spends its time on the hundred, most of which add less than a level of
 255 each.
 
-In a view that draws a prepass (one view, with shadows traced), a compute pass
+In a view whose shadows are traced, and which draws a prepass, a compute pass
 (``shaders/slang/light_select.slang``, ``passes/webgpulightselect.py``) runs after it and makes a record for each 2 by 2 pixels from the lights of the
 block's tile. Each light is weighed by the brightness it gives a rough surface at the block's corner pixel, with the normal of the triangle there (from
 the depth about the pixel) and no material. The record holds:
@@ -477,7 +481,7 @@ take the same time with it and look the same. The differing pixels are those of 
 Limits:
 
 * The pass runs where traced shadows draw a prepass. The views that draw no prepass (mirrors, generated textures, blended and transmissive surfaces),
-  and a context with no ray queries, shade every light that reaches a pixel.
+  and a context with no ray queries (which draws a prepass only for its G-buffer, :ref:`depth-prepass`), shade every light that reaches a pixel.
 * A light's scope (X3D's ``global`` field) leaves a light out of the shading of the draws it names, as it does for every light, but the draw's
   selection is made without it: a light the scope leaves out is one of the chosen lights a draw is given and shades nothing.
 * The lights that are not selected from are the ones with a ray of their own (:ref:`vulkan-sampled-shadows`), at most 8 of them, and directional lights
@@ -494,7 +498,7 @@ With ``rayTracedShadows`` on, the first 8 lights that cast, directional lights f
 their own from the shadow mask. Every other point or spot light that casts has a sampled shadow, which costs a
 fixed number of rays a pixel however many lights reach it.
 
-A view that draws a prepass (one view, with shadows traced) traces the sampled shadows once for each 2 by 2 pixels after it, in a pass of their own
+A view whose shadows are traced, and which draws a prepass, traces the sampled shadows once for each 2 by 2 pixels after it, in a pass of their own
 (``shaders/slang/rt_shadow_sampled.slang``), and filters them. The lights it traces are chosen by the compute pass of :ref:`vulkan-light-selection`,
 which weighs the sampled lights of the pixel's tile by the brightness each gives the pixel without its material, from the normal of the triangle
 (found from the depth about the pixel, as the shadow mask finds it). The two brightest trace a ray each. The others are one choice, made by their weights
@@ -560,6 +564,45 @@ Limits:
 * A flat shape emits a quarter of its area, as a body of that surface would.
 * A skinned, waved, transparent or crowd shape lights nothing.
 * The lights count with the scene's: a frame with 8 lights and a glowing sign has more than 8, and is tiled.
+
+.. _vulkan-distant-lights:
+
+Distant lamps as one
+~~~~~~~~~~~~~~~~~~~~
+
+With ``emissiveMergeDistance`` set (``OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE``, metres, 0 by default) the lights of glowing shapes farther
+from the camera than that are made one light for each cell of a grid fixed to the world, a fifth of the distance on a side.
+
+* The merged light is at the centre of what its members give, has their summed intensity and colour, and a source radius that takes them in.
+* Its reach is just enough to take in its members' reaches, so a tile that listed several of them lists one.
+* A cell is merged when the whole of it is beyond the distance, and lit by its own lights again when the camera comes within it.
+* The scene's own lights are not merged.
+
+The last rung of :ref:`vulkan-quality-ladder` sets it to 20 in a frame with no traced shadows. A frame that traces its shadows shades a
+selection of each pixel's lights (:ref:`vulkan-light-selection`), and its ladder leaves the distance alone.
+
+``oglc-showcase``'s ``hero`` path at 1920 by 1080 on a Radeon 8060S with no ray queries, fog or weather, 331 lamps, the median one 47 m
+from the camera, and stills at three times of the path:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 46 18 36
+
+   * - Lamps beyond 20 m
+     - GPU ms a frame
+     - Mean difference from every lamp, levels of 255
+   * - Each shaded
+     - 9.8
+     - 0 (two runs differ by 0.02)
+   * - Merged, cells of 4 m
+     - 6.9
+     - 0.8 to 0.9
+   * - Merged, cells of 7 m
+     - 6.5
+     - 2.2 to 2.8
+   * - Left out
+     - 5.7
+     - 13 to 16
 
 .. _vulkan-forecourt:
 
@@ -1129,8 +1172,8 @@ surface it cannot be seen from is dark. A small bright emitter is hit by few ray
 and the frames only partly remove: the filter spreads it into a mottle, which changes from frame to frame. With ``emissiveLights`` on, the emitter is a lamp, sampled by a ray toward it, and the surfaces
 about it are lit without grain; ``oglc-gi-demo`` turns it on and ``e`` switches it to show the difference.
 
-``oglc-gi-demo`` is an alley lit by neon alone (:ref:`gi-demo`); ``oglc-bridge`` is a street and a canal in full sun under a highway, whose underside is
-lit by the sunlit ground beside it (:ref:`showcase-bridge`).
+``oglc-gi-demo`` is an alley lit by neon alone (:ref:`gi-demo`); ``oglc-bridge`` of openglcontext-raytrace-demo is a street and a canal in full sun under a highway, whose underside is
+lit by the sunlit ground beside it.
 
 Ambient occlusion
 ~~~~~~~~~~~~~~~~~
@@ -1482,7 +1525,7 @@ and the pass's bind groups are the ones it was made from, and registered with th
 
 The casters that are one draw of a mesh at a place are columns of their own (``WebGPUPass.steady_casters``), made once for as long as the same meshes are at the same places
 (each caster's world is the one array its path's matrix is while the transform has not moved) and read by every map beside the columns of the frame's other casters (the posed
-figures, the casters of placements and the clipped and waved).  A frame in which a figure moved asks nothing of the casters that stand still.  A posed figure that is a crowd
+figures, the casters of placements and the clipped and waved, and the casters that moved in the last 30 frames, ``STILL_FRAMES``).  A frame in which a figure or a car moved asks nothing of the casters that stand still.  A posed figure that is a crowd
 of one is a single caster of a map, recorded with the other single casters, and a crowd of two or more is an instanced batch.  The scene walk
 (``webgpuscene._resolve``) reads which shapes have a geometry and which lights are on in two passes of C calls and keeps the lists of the frame before while both are as they were;
 the mirrors among the shapes (``scene_mirrors``) are kept while the shapes and paths are the objects of the frame before.
@@ -1594,11 +1637,16 @@ A frame starts on the ``full`` rung. Each rung below it changes what the one abo
    * - ``coarse``
      - The above and ``litShadingRate`` ``'2x1'`` (:ref:`vulkan-shading-rate`).
      - 0.74
+   * - ``distant``
+     - The above and ``emissiveMergeDistance`` 20 (:ref:`vulkan-distant-lights`), in a frame with ``emissiveLights`` on and no traced
+       shadows.
+     - 0.52
 
 The ladder predicts a climb by the times beside ``full``. They are from ``oglc-showcase``'s ``hero`` view at 3840 by 2160 drawn from
 1920 by 1080. An RTX 3060 Ti took 19.2 ms of GPU time at ``full`` and 15.9 on ``shared``. A Radeon 8060S took 17.8 ms at ``full``,
 15.7 on ``shared`` and 15.1 on ``coarse``. The two lower rungs differed from ``full`` by 1.1 and 1.5 mean levels of 255, where two frames
-at ``full`` differ by 0.9.
+at ``full`` differ by 0.9. The ``distant`` rung's time is from the same view at 1920 by 1080 with no ray queries, fog or weather on
+the 8060S, where merging took a frame from 9.8 to 6.9 ms.
 
 The target is 15 ms of GPU time, a 60 Hz frame with 1.7 ms to spare. An application sets another on the pass, and ``dynamicResolution``
 follows it:
@@ -1634,7 +1682,9 @@ proportion to its square. ``dynamicResolution`` assigned to the definition, to a
 ``False`` keeps the scale at ``renderScale`` with the ladder running.
 
 ``context.renderStats.qualityRung`` is the rung of the last frame, None while the ladder is off, and the developer overlay shows it as
-``quality``. Each change is logged at ``info``. The arithmetic is
+``quality``. Each change of rung and of render scale is logged at ``info`` with the GPU time that caused it. The log also says, once each
+time it holds, when a frame stays over the target on the last rung at the lowest scale (with the GPU and CPU times), when the CPU took as long as the GPU to make a frame and so
+holds the ladder where it is, and when readings wait because the scene is still making shapes. The arithmetic is
 :mod:`OpenGLContext.passes.qualityladder`; the Vulkan pass's side is :mod:`OpenGLContext.passes.webgpuquality`.
 
 .. _vulkan-shading-rate:
@@ -1654,7 +1704,7 @@ every pixel and says so once in the log.
 Limits:
 
 * It applies to the opaque surfaces of a frame that draws a prepass, which is a frame of one view with traced shadows
-  (:ref:`vulkan-ray-shadows`). Other views, and the passes of blended and transmissive surfaces, shade every pixel.
+  (:ref:`vulkan-ray-shadows`) or with screen-space options (:ref:`depth-prepass`). Other views, and the passes of blended and transmissive surfaces, shade every pixel.
 * A surface that may discard (an alpha mask, an unfilled fill, a clip plane) is shaded at every pixel, since a discarded fragment takes
   its whole block with it. Shading those coarsely too saved 0.4 ms more in the view above and differed from ``full`` by 2.6 mean levels
   in place of 1.5.
@@ -1787,7 +1837,7 @@ rays of the 3 x 3 pixels about it cuts them from the history, which settled a bo
 Radeon 8060S at 3840 by 2160 from 1920 by 1080 the filters of the reflections and the occlusion take 1.0 and 0.8 ms of the hero path without the guides and
 0.5 and 0.15 ms with them.
 
-``scripts/gpu_pass_profile.py`` runs ``oglc-showcase`` and prints the GPU time of each pass of its frame, of each draw call of the prepass and the lit pass,
+``scripts/gpu_pass_profile.py`` of openglcontext-raytrace-demo runs ``oglc-showcase`` and prints the GPU time of each pass of its frame, of each draw call of the prepass and the lit pass,
 and the fragment shader invocations of those two passes, which a pass that shades fragments behind the surface that shows counts more of than the
 frame has pixels.  A camera path loops and a frame's cost follows the camera's place on it, so the settle time and the measured time are counted from
 the start of the path: two runs measure the same stretch of it.  The pass names carry the Slang module of the pipeline.
@@ -1809,6 +1859,31 @@ has not finished after 30 seconds counts as a lost device: the window system
 makes a new one, as it does for ``VK_ERROR_DEVICE_LOST``.
 ``OPENGLCONTEXT_VULKAN_VALIDATION=1`` enables the Khronos validation layer; its errors are logged and collect in
 ``context.windowsystem.device.messages``.
+
+.. _vulkan-pipeline-cache:
+
+The pipeline cache
+------------------
+
+A driver compiles a pipeline's shaders when the pipeline is made. Every pipeline
+of a device is made through a ``VkPipelineCache``, which the device loads at
+creation from the blob the last run on the same driver stored, and writes it back
+where the driver has added to it (``VulkanDevice.save_pipeline_cache()``): in a
+submitted frame once ``pipeline_quiet`` seconds (2) pass with no pipeline made, when the
+process ends through ``OpenGLContext.processexit.flush_and_exit`` (a bounded run, which
+skips ``close()``), and at ``close()``. A second run of a program compiles the
+pipelines the first one made in the time the driver takes to read them.
+
+The blob is an entry of the ``vulkan-pipelines`` namespace of
+:doc:`diskcache` (``<cache directory>/OpenGLContext/generated/vulkan-pipelines/``), named by the vendor, device id, driver version and pipeline
+cache UUID the device reports, so another GPU or a driver update reads another
+entry. A blob whose header is not this device's is not given to the driver.
+``diskcache.disable()`` turns storing and reading off. A software rasteriser such
+as lavapipe puts nothing in the driver's cache, and stores nothing.
+
+Mesa drivers also keep their compiled shaders in ``mesa_shader_cache`` under the
+same cache directory, so a program that sets ``XDG_CACHE_HOME`` to a new
+directory starts both afresh.
 
 .. _vulkan-audit:
 

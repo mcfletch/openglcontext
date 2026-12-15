@@ -174,21 +174,28 @@ def screen_space() -> Any:
     return _drawn(rays=False)
 
 
-def test_a_frame_with_traced_shadows_draws_depth_alone_first_and_then_the_colour_and_the_six_attachments(traced: Any) -> None:
+@pytest.fixture(scope='module')
+def no_prepass() -> Any:
+    return _drawn(rays=False, prepass=False)
+
+
+@pytest.mark.parametrize('fixture', ['traced', 'screen_space'])
+def test_a_frame_with_a_prepass_draws_depth_alone_first_and_then_the_colour_and_the_six_attachments(request: Any, fixture: Any) -> None:
     from OpenGLContext.passes import webgpugbuffer
 
-    passes = traced.passes
-    depth_only = [number for number, (_name, _size, format, extra, has_depth) in enumerate(passes) if has_depth and extra == 0 and format.startswith('depth')]
+    passes = request.getfixturevalue(fixture).passes
+    # The scene's depth; a frame whose shadows are not traced draws its shadow maps into another format.
+    depth_only = [number for number, (_name, _size, format, _extra, _depth) in enumerate(passes) if format == 'depth24plus']
     lit = [number for number, each in enumerate(passes) if each[3] == len(webgpugbuffer.FORMATS)]
     assert len(depth_only) == 1 and len(lit) == 1
     assert depth_only[0] < lit[0]
     assert not [each for each in passes if each[3] == len(webgpugbuffer.FORMATS) - 1]
 
 
-def test_a_frame_without_traced_shadows_has_no_prepass_and_a_g_buffer_pass_after_the_colour_pass(screen_space: Any) -> None:
+def test_a_frame_with_the_prepass_off_draws_the_g_buffer_in_a_pass_after_the_colour_pass(no_prepass: Any) -> None:
     from OpenGLContext.passes import webgpugbuffer
 
-    passes = screen_space.passes
+    passes = no_prepass.passes
     assert not [each for each in passes if each[2] == 'depth24plus']
     assert not [each for each in passes if each[3] == len(webgpugbuffer.FORMATS)]
     colour = [number for number, each in enumerate(passes) if each[2] == 'rgba16float' and each[3] == 0 and each[4]]
@@ -240,6 +247,20 @@ def test_the_script_main_prints_the_passes(traced: Any, capsys: Any, monkeypatch
     gbuffer.main([])
     out = capsys.readouterr().out
     assert 'extra colours 6' in out and 'pixels the motion pass wrote' in out
+
+
+def test_the_script_options_name_what_the_frame_is_drawn_without(traced: Any, monkeypatch: Any) -> None:
+    gbuffer = load('geometry_gbuffer')
+    asked: list[tuple[bool, bool]] = []
+
+    def draw(*args: Any, **named: Any) -> Any:
+        asked.append((named['rays'], named['prepass']))
+        return traced
+
+    monkeypatch.setattr(gbuffer, 'draw', draw)
+    for argv in ([], ['--no-rays'], ['--no-rays', '--no-prepass']):
+        gbuffer.main(argv)
+    assert asked == [(True, True), (False, True), (False, False)]
 
 
 def test_boxes_that_draw_alike_are_one_draw_with_instancing_and_one_each_without() -> None:

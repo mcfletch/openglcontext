@@ -264,6 +264,38 @@ class TestBuilds:
         assert sorted(len(crowd) for crowd in population.crowds.values()) == [1, 2]
 
 
+class TestRowQueries:
+
+    def test_a_walker_is_driven_and_has_a_walker_index(self, document):
+        population, [(_model, _node, row)] = walkers_population(document)
+        assert population.is_driven(row)
+        assert list(population.driven_rows()) == [row]
+        assert population.walker_of(row) == 0
+
+    def test_a_standing_figure_is_not_driven_and_has_no_walker(self, document):
+        model, node = figure(document)
+        population = Population()
+        row = population.add_idle(model, node, 'raise')
+        assert not population.is_driven(row) and not population.is_carried(row)
+        assert len(population.driven_rows()) == 0
+        assert population.walker_of(row) == -1
+
+    def test_a_rider_with_no_route_is_carried_and_a_routed_one_is_driven(self, document):
+        rides = TestRiders()
+        _p, _m, _n, _w, carried = rides.rider(document)
+        assert _p.is_carried(carried) and not _p.is_driven(carried)
+        driven_population, _m, _n, _w, driven = rides.rider(document, route=0)
+        assert driven_population.is_driven(driven) and not driven_population.is_carried(driven)
+
+    def test_track_is_the_track_the_figure_plays_its_clip_on(self, document):
+        model, node = figure(document)
+        population = Population()
+        row = population.add_idle(model, node, 'raise', offset=0.25)
+        population.update(0.0)
+        assert population.track(row) is model.mixer.layer('base').tracks[0]
+        assert population.track(row).time == pytest.approx(0.25 % model.mixer.clips['raise'].duration)
+
+
 class TestRiders:
 
     def rider(self, document, route=None, y=0.3):
