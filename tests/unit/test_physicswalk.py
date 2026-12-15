@@ -216,6 +216,39 @@ class TestNearPlaneWhileWalking:
         assert host.platform.frustum[2] == 0.01
 
 
+class TestWalkPace:
+    """The walking modes' speeds follow the pace of the zone the avatar stands in."""
+
+    def _host(self):
+        from OpenGLContext.move.modes import walk_fly_modes
+        from OpenGLContext.scenegraph.zone import ZoneWalkPace
+        host = _started()
+        host.contextDefinition = ContextDefinition(navigation=Navigation(modes=walk_fly_modes(1.0)))
+        host.enablePhysics(True)
+        zone = Zone(shapeType='box', size=(1000.0, 1000.0, 1000.0))
+        zone.settings = [ZoneWalkPace(factor=0.5)]
+        matrix = np.identity(4)
+        from OpenGLContext.scenegraph.zone import placed_zones
+        host.walkPaceZones = placed_zones([(zone, matrix)])
+        return host
+
+    def test_walking_in_a_pace_zone_slows_the_walking_modes(self):
+        host = self._host()
+        walking = [mode for mode in host.contextDefinition.navigation.movingModes() if getattr(mode, 'walkSpeed', 0.0)]
+        outdoors = [mode.walkSpeed for mode in walking]
+        for _ in range(120):
+            host.paceWalk(0.05)
+        assert walking and [mode.walkSpeed for mode in walking] == pytest.approx([speed * 0.5 for speed in outdoors])
+
+    def test_a_scene_with_no_pace_zone_leaves_the_speeds_alone(self):
+        host = _started()
+        host.contextDefinition = ContextDefinition(navigation=Navigation(modes=physicswalk.walk_fly_modes(1.0)))
+        host.enablePhysics(True)
+        before = [getattr(mode, 'walkSpeed', None) for mode in host.contextDefinition.navigation.movingModes()]
+        host.paceWalk(1.0)
+        assert before == [getattr(mode, 'walkSpeed', None) for mode in host.contextDefinition.navigation.movingModes()]
+
+
 class TestEnableAndDisable:
     def test_enabling_hands_the_camera_to_the_avatar(self):
         host = _started()
