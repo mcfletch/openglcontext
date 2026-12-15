@@ -20,6 +20,8 @@ Two levels:
 * :func:`test_view_matches_baseline` -- the actual regression gate (``slow`` +
   ``visual``): render the view and fail if it diverges from its baseline beyond
   tolerance. Skips cleanly when there is no display or the model can't be fetched.
+  The baselines are drawn on a GPU, so on a CPU rasteriser the view is rendered
+  and the comparison skipped.
 * :func:`test_view_matches_baseline_on_vulkan` -- the same gate for the view drawn
   on Vulkan, against the Vulkan baseline in the ``vulkan`` folder beside desktop
   GL's (``oglc-gltf-regression --api vulkan --bless``).
@@ -42,6 +44,7 @@ from OpenGLContext.testing import renderregression as RR
 from OpenGLContext.loaders import gltf_demos
 from OpenGLContext.loaders.gltf import fastdecode
 from OpenGLContext.testing.display import display_available
+from OpenGLContext.testing.plugin import skip_without_gpu
 
 
 # What each view is held to -- its waiver and its tolerance -- is
@@ -56,6 +59,7 @@ def _tolerance_for(spec, camera, api=None):
 
 
 _BASELINE_ROOT = R.default_baseline_root()
+_BASELINE_IS_FROM_A_GPU = 'the view drew, and its baseline was drawn on a GPU'
 _HAS_DISPLAY = display_available()
 
 # The baselines live in a sibling repository rather than in this one, so a
@@ -230,6 +234,7 @@ def test_view_matches_baseline(spec, camera, tmp_path):
     rendered, stats = R.render_view(spec, camera, url, out, R.DEFAULT_SIZE,
                                     R.DEFAULT_FRAMES, R.DEFAULT_DELAY)
     assert rendered, "%s drew no frame: %s" % (slug, stats.get('error'))
+    skip_without_gpu(_BASELINE_IS_FROM_A_GPU)
 
     result, stats = RR.compare(baseline, out, diff, RR.DIFF_THRESHOLD)
     assert not RR.is_regression(result, _tolerance_for(spec, camera)), (
@@ -274,6 +279,7 @@ def test_view_matches_baseline_on_vulkan(spec, camera, tmp_path):
     diff = str(tmp_path / (slug + '_diff.png'))
     rendered, stats = R.render_view(spec, camera, url, out, R.DEFAULT_SIZE, R.DEFAULT_FRAMES, R.DEFAULT_DELAY, 'vulkan', 'vulkan')
     assert rendered, "%s drew no frame on Vulkan: %s" % (slug, stats.get('error'))
+    skip_without_gpu(_BASELINE_IS_FROM_A_GPU)
 
     result, stats = RR.compare(baseline, out, diff, RR.DIFF_THRESHOLD)
     assert not RR.is_regression(result, _tolerance_for(spec, camera, 'vulkan')), (

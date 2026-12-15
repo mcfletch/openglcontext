@@ -40,6 +40,16 @@ instead of held to a speed no CPU reaches::
 ``OPENGLCONTEXT_PERFORMANCE_TESTS=1`` runs them anyway, and ``=0`` skips them
 whatever the renderer, which is what a shared or throttled machine wants.
 
+A test whose subject a CPU rasteriser does not have -- a hardware decoder's
+frame imported as a texture, say -- is marked ``gpu`` with what it needs one
+for, and is skipped there with that reason.  A test that can do part of its
+work on either calls :func:`skip_without_gpu` before the part that cannot, as a
+comparison with a picture drawn on a GPU does after drawing its own::
+
+    @pytest.mark.gpu('the decoder gives GPU buffers')
+    def test_the_movie_is_drawn(gl_context):
+        ...
+
 **Which context the run gets is settled here**, before anything imports
 ``OpenGL``: the PyOpenGL platform from the OS, the windowing backend from what
 will actually import.  So no test module has to set either, and none may -- a
@@ -158,10 +168,28 @@ def performance_skip_reason(description: GLDescription | None,
         return '%s asks for no performance tests on this run' % (PERFORMANCE_TESTS,)
     if description is None:
         return 'there is no GL here to measure'
-    if description.software:
-        return ('%s rasterises on the CPU, so what it takes to draw a frame is '
-                'not what this measures' % (description.renderer,))
+    reason = cpu_rasteriser_reason(description)
+    if reason is not None:
+        return '%s, so what it takes to draw a frame is not what this measures' % (reason,)
     return None
+
+
+def cpu_rasteriser_reason(description: GLDescription | None) -> str | None:
+    """That ``description``'s renderer rasterises on the CPU, as a reason to skip, or ``None`` where it does not.
+
+    ``None`` is also the answer where there is no description, so a test on a machine that could not be asked
+    runs and fails on what it cannot draw.
+    """
+    if description is not None and description.software:
+        return '%s rasterises on the CPU' % (description.renderer,)
+    return None
+
+
+def skip_without_gpu(why: str) -> None:
+    """Skip the running test where the run's GL rasterises on the CPU; ``why`` says what needed the GPU."""
+    reason = cpu_rasteriser_reason(describe_gl())
+    if reason is not None:
+        pytest.skip('%s: %s' % (reason, why))
 
 
 #: How a ``gl_context`` marker's keywords are spelled in the environment. A
@@ -366,6 +394,10 @@ def pytest_configure(config: Any) -> None:
         % (PERFORMANCE_TESTS,))
     config.addinivalue_line(
         'markers',
+        'gpu(why): needs a GPU for the reason given; skipped where the run\'s '
+        'GL rasterises on the CPU')
+    config.addinivalue_line(
+        'markers',
         'gl_context(profile=..., backend=..., **options): this test is about '
         'one kind of context and no other. The options are set for the test '
         'and put back afterwards, and it is skipped where this machine cannot '
@@ -564,21 +596,26 @@ def ngg_culling() -> str:
 
 
 def pytest_collection_modifyitems(config: Any, items: list) -> None:
-    """Skip the ``performance`` tests where the renderer cannot answer them.
+    """Skip the ``performance`` and ``gpu`` tests where the renderer cannot answer them.
 
-    The reason is worked out once, and only where something is marked: a suite
-    with no performance tests in it should not open a probe window to discover
-    that it has none.
+    The renderer is asked only where something is marked: a suite with no such
+    tests in it should not open a probe window to discover that it has none.
     """
-    marked = [item for item in items if item.get_closest_marker('performance')]
-    if not marked:
+    measured = [item for item in items if item.get_closest_marker('performance')]
+    drawn = [(item, marker) for item in items if (marker := item.get_closest_marker('gpu'))]
+    if not measured and not drawn:
         return
-    reason = performance_skip_reason(describe_gl())
-    if reason is None:
-        return
-    skip = pytest.mark.skip(reason=reason)
-    for item in marked:
-        item.add_marker(skip)
+    description = describe_gl()
+    reason = performance_skip_reason(description) if measured else None
+    if reason is not None:
+        skip = pytest.mark.skip(reason=reason)
+        for item in measured:
+            item.add_marker(skip)
+    software = cpu_rasteriser_reason(description) if drawn else None
+    if software is not None:
+        for item, marker in drawn:
+            why = marker.args[0] if marker.args else 'the test needs a GPU'
+            item.add_marker(pytest.mark.skip(reason='%s: %s' % (software, why)))
 
 
 #: What collection changed, if anything, so a test can say which module did it.

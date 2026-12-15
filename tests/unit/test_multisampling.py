@@ -5,12 +5,10 @@ samples a pixel; ``OPENGLCONTEXT_MULTISAMPLING`` is its default. The frame's
 copies of the window (the glass backdrop, the opaque depth volumes stop at)
 resolve the samples first.
 """
-import sys
-
 import pytest
 
 from OpenGLContext import contextdefinition, renderoptions
-from OpenGLContext.testing.glcontext import describe_gl
+from OpenGLContext.testing.plugin import skip_without_gpu
 
 TRIANGLE = (b"<X3D version='4.0'><Scene><Viewpoint position='0 0 0'/>"
             b"<NavigationInfo headlight='false'/><Shape><Appearance>"
@@ -55,8 +53,7 @@ def test_with_samples_an_edge_is_blended(gl_context):
     image, samples = drawn(TRIANGLE, multisampleSamples=4)
     if samples == 0:
         pytest.skip('this driver gives no multisampled window')
-    if sys.platform == 'win32' and (found := describe_gl()) is not None and found.software:
-        pytest.skip("Mesa's Windows pbuffer reports its samples and does not resolve them")
+    skip_without_gpu("Mesa's CPU rasterisers report a window's samples and do not resolve them")
     assert partial(image) > 20
 
 

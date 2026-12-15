@@ -286,6 +286,9 @@ def test_closing_closes_the_player_and_the_target():
 # ------------------------------------------------------------------ drawn
 
 
+drawn_on_a_gpu = pytest.mark.gpu("a movie's frame is a GPU buffer of the hardware decoder's, which a CPU rasteriser cannot import")
+
+
 def decoder_here():
     """Skip unless this GL context can decode H.264 through pyopengl-video"""
     from pyopengl_video import decoder as decoders
@@ -333,6 +336,7 @@ RENDERERS = [
 ]
 
 
+@drawn_on_a_gpu
 @pytest.mark.parametrize('environment', RENDERERS)
 def test_its_frame_is_drawn_in_each_renderer(gl_context, clock, environment):
     clock.now = 0.6
@@ -340,6 +344,7 @@ def test_its_frame_is_drawn_in_each_renderer(gl_context, clock, environment):
     assert_colour(centre([screen(movie)], environment), COLOURS[2])
 
 
+@drawn_on_a_gpu
 @pytest.mark.parametrize('environment', RENDERERS)
 def test_it_is_drawn_inside_a_multitexture(gl_context, clock, environment):
     clock.now = 0.5
@@ -348,11 +353,13 @@ def test_it_is_drawn_inside_a_multitexture(gl_context, clock, environment):
     assert_colour(centre([screen(layered)], environment), COLOURS[6])
 
 
+@drawn_on_a_gpu
 def test_before_it_starts_the_first_frame_is_drawn(gl_context, clock):
     movie = loaded(url=[COLOURS_MOVIE], startTime=100)
     assert_colour(centre([screen(movie)]), COLOURS[0])
 
 
+@drawn_on_a_gpu
 def test_its_sampler_follows_its_fields(gl_context, clock):
     from OpenGL import GL
     from OpenGLContext.testing.scenes import scene_context
