@@ -182,6 +182,11 @@ Choosing the renderer
      - ``1``
      - The default of the definition's ``emissiveLightThreshold``: the emissive colour, in linear radiance, at which a shape lights its
        surroundings. See :ref:`vulkan-emissive-lights`.
+   * - ``OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE``
+     - metres
+     - ``0``
+     - The default of the definition's ``emissiveMergeDistance``: the distance from the camera beyond which the lights of glowing
+       shapes that are close together are shaded as one, 0 for never. See :ref:`vulkan-distant-lights`.
    * - ``OPENGLCONTEXT_SAMPLE_LIGHTS_FROM``
      - a number
      - ``24``

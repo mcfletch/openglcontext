@@ -8,13 +8,14 @@ import pytest
 from OpenGLContext import renderoptions
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.passes.dynamicresolution import DynamicResolution
-from OpenGLContext.passes.qualityladder import RUNGS, SETTINGS, QualityGovernor, QualityLadder, rungs_for
+from OpenGLContext.passes.qualityladder import MERGE_DISTANCE, RUNGS, SETTINGS, QualityGovernor, QualityLadder, rungs_for
 from OpenGLContext.passes.webgpuquality import VARIABLES, QualityPacer
 from OpenGLContext.ui import settings as settings_screen
 from OpenGLContext.ui.metrics import FontMetrics
 
 TARGET = 15.0
 SHARES = {'sampleLightsShare': 2, 'rayTracedReflectionShare': 2, 'volumetricFogHaloLights': 4, 'sampleLightsNearest': True}
+#: What the traced frames' rungs change; the last rung is a frame's without traced shadows.
 EVERYTHING = frozenset(SHARES) | {'litShadingRate'}
 
 
@@ -47,6 +48,12 @@ class TestTheRungs:
         ladder = QualityLadder(TARGET)
         ladder.reset('coarse')
         assert ladder.settings == dict(SHARES, litShadingRate='2x1')
+
+    def test_the_last_rung_merges_distant_lights_besides(self):
+        ladder = QualityLadder(TARGET)
+        ladder.reset('distant')
+        assert RUNGS[-1].name == 'distant'
+        assert ladder.settings == dict(SHARES, litShadingRate='2x1', emissiveMergeDistance=MERGE_DISTANCE)
 
     def test_a_device_with_no_shading_rate_has_no_third_rung(self):
         assert [rung.name for rung in rungs_for(frozenset(SHARES))] == ['full', 'shared']
@@ -83,13 +90,13 @@ class TestStepsDown:
 
     def test_it_goes_on_down_while_the_frame_is_over(self):
         ladder = QualityLadder(TARGET)
-        run(ladder, {'full': 19.0, 'shared': 16.0, 'coarse': 14.0}, 100)
+        run(ladder, {'full': 19.0, 'shared': 16.0, 'coarse': 14.0, 'distant': 12.0}, 100)
         assert ladder.rung.name == 'coarse'
 
     def test_a_frame_far_over_the_target_goes_to_the_bottom_at_once(self):
         ladder = QualityLadder(TARGET, drop_after=2)
         run(ladder, {'full': 40.0}, 2)
-        assert ladder.rung.name == 'coarse'
+        assert ladder.rung.name == 'distant'
 
     def test_a_reading_of_another_rung_is_left_out(self):
         ladder = QualityLadder(TARGET, drop_after=1)
@@ -108,8 +115,8 @@ class TestStepsUp:
 
     def test_it_climbs_back_to_full_when_the_load_goes(self):
         ladder = QualityLadder(TARGET)
-        run(ladder, {'full': 25.0, 'shared': 20.0, 'coarse': 17.0}, 100)
-        run(ladder, {'full': 8.0, 'shared': 7.0, 'coarse': 6.0}, 600)
+        run(ladder, {'full': 25.0, 'shared': 20.0, 'coarse': 17.0, 'distant': 15.5}, 100)
+        run(ladder, {'full': 8.0, 'shared': 7.0, 'coarse': 6.0, 'distant': 5.0}, 600)
         assert ladder.rung.name == 'full'
 
     def test_it_does_not_climb_to_a_rung_predicted_to_miss(self):
@@ -122,7 +129,7 @@ class TestNoOscillation:
     @pytest.mark.parametrize('full', [15.2, 16.0, 17.0, 18.0])
     def test_a_scene_at_the_boundary_settles_and_stays(self, full):
         ladder = QualityLadder(TARGET)
-        cost = {'full': full, 'shared': full * 0.82, 'coarse': full * 0.74}
+        cost = {'full': full, 'shared': full * 0.82, 'coarse': full * 0.74, 'distant': full * 0.65}
         held = run(ladder, cost, 3000)
         assert switches(held[-2000:]) == 0
         assert cost[held[-1]] <= TARGET
@@ -133,7 +140,7 @@ class TestNoOscillation:
         held = []
         for _ in range(5000):
             name = ladder.rung.name
-            middle = {'full': 15.3, 'shared': 12.6, 'coarse': 11.4}[name]
+            middle = {'full': 15.3, 'shared': 12.6, 'coarse': 11.4, 'distant': 10.0}[name]
             ladder.observe(middle + generator.uniform(-0.8, 0.8), name)
             held.append(ladder.rung.name)
         assert switches(held) <= 2
@@ -141,7 +148,7 @@ class TestNoOscillation:
     def test_a_rung_that_saves_more_than_predicted_is_tried_less_and_less_often(self):
         """The prediction says full quality will fit and it does not: each failed climb waits longer for the next."""
         ladder = QualityLadder(TARGET)
-        held = run(ladder, {'full': 16.5, 'shared': 8.0, 'coarse': 7.0}, 20000)
+        held = run(ladder, {'full': 16.5, 'shared': 8.0, 'coarse': 7.0, 'distant': 6.0}, 20000)
         changes = [index for index in range(1, len(held)) if held[index - 1] == 'shared' and held[index] == 'full']
         gaps = [after - before for before, after in zip(changes, changes[1:])]
         assert gaps[1] >= 1.8 * gaps[0]
@@ -151,7 +158,7 @@ class TestNoOscillation:
     def test_a_climb_that_holds_ends_the_waiting(self):
         ladder = QualityLadder(TARGET, drop_after=2, raise_after=10)
         run(ladder, {'full': 16.5, 'shared': 8.0}, 500)
-        run(ladder, {'full': 8.0, 'shared': 7.0, 'coarse': 6.0}, 2000)
+        run(ladder, {'full': 8.0, 'shared': 7.0, 'coarse': 6.0, 'distant': 5.0}, 2000)
         assert ladder.rung.name == 'full'
         run(ladder, {'full': 17.0}, 2)
         assert ladder.rung.name == 'shared'
@@ -198,22 +205,22 @@ class TestWithDynamicResolution:
 
     @staticmethod
     def cost(variable):
-        factor = {'full': 1.0, 'shared': 0.82, 'coarse': 0.74}
+        factor = {'full': 1.0, 'shared': 0.82, 'coarse': 0.74, 'distant': 0.65}
         return lambda rung, scale: 2.0 + variable * scale * scale * factor[rung]
 
     def test_quality_gives_way_before_resolution(self):
         governor, resolution = QualityGovernor(QualityLadder(TARGET)), DynamicResolution(TARGET)
         held = self.run(governor, resolution, self.cost(30.0), 400)
         first_smaller = next(index for index, (_rung, scale) in enumerate(held) if scale < 1.0)
-        assert held[first_smaller][0] == 'coarse'
-        assert held[-1][0] == 'coarse'
+        assert held[first_smaller][0] == 'distant'
+        assert held[-1][0] == 'distant'
         assert self.cost(30.0)(*held[-1]) <= TARGET
 
     def test_resolution_comes_back_before_quality(self):
         governor, resolution = QualityGovernor(QualityLadder(TARGET)), DynamicResolution(TARGET)
         self.run(governor, resolution, self.cost(30.0), 400)
         held = self.run(governor, resolution, self.cost(6.0), 2000)
-        first_better = next(index for index, (rung, _scale) in enumerate(held) if rung != 'coarse')
+        first_better = next(index for index, (rung, _scale) in enumerate(held) if rung != 'distant')
         assert held[first_better - 1][1] == 1.0
         assert held[-1] == ('full', 1.0)
 
@@ -324,19 +331,19 @@ class TestWhereTheFrameStaysOverTheTarget:
     @staticmethod
     def hero(rung, scale):
         """98 ms at full quality and full scale, 12 ms of it not following the scale."""
-        return 12.0 + 86.0 * scale * scale * {'full': 1.0, 'shared': 0.95, 'coarse': 0.9}[rung]
+        return 12.0 + 86.0 * scale * scale * {'full': 1.0, 'shared': 0.95, 'coarse': 0.9, 'distant': 0.85}[rung]
 
     def test_a_frame_far_over_the_target_reaches_the_lowest_scale_in_nine_readings(self):
         governor, resolution = QualityGovernor(QualityLadder(TARGET)), DynamicResolution(TARGET)
         held = self.run(governor, resolution, self.hero, 40)
-        assert held[8] == ('coarse', 0.5)
-        assert held[7] != ('coarse', 0.5)
-        assert set(held[8:]) == {('coarse', 0.5)}
+        assert held[8] == ('distant', 0.5)
+        assert held[7] != ('distant', 0.5)
+        assert set(held[8:]) == {('distant', 0.5)}
 
     def test_a_frame_the_cpu_makes_in_fifty_milliseconds_stays_at_the_lowest_scale_and_takes_fifty(self):
         governor, resolution = QualityGovernor(QualityLadder(TARGET)), DynamicResolution(TARGET)
         held = self.run(governor, resolution, self.hero, 60, cpu=50.0)
-        assert held[-1] == ('coarse', 0.5)
+        assert held[-1] == ('distant', 0.5)
         assert self.hero(*held[-1]) < 50.0
 
     def test_a_frame_time_that_falls_raises_the_scale_one_step_at_a_time_and_holds_it(self):
@@ -346,7 +353,7 @@ class TestWhereTheFrameStaysOverTheTarget:
         assert resolution.scale == 0.5
 
         def cheaper(rung, scale):
-            return 3.0 + 24.0 * scale * scale * {'full': 1.0, 'shared': 0.95, 'coarse': 0.9}[rung]
+            return 3.0 + 24.0 * scale * scale * {'full': 1.0, 'shared': 0.95, 'coarse': 0.9, 'distant': 0.85}[rung]
 
         held = self.run(governor, resolution, cheaper, 600)
         scales = [scale for _rung, scale in held]
