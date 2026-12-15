@@ -335,6 +335,8 @@ class ZoneNode:
     blend: float = 0.0
     environment: Optional[dict] = None
     reverb: Optional[dict] = None
+    #: How fast a walker moves inside, as a multiple of its outdoor speed (``OGLC_zone`` ``walkPace``); None for no change.
+    walk_pace: Optional[float] = None
     sounds: Sequence[GlobalSound] = ()
     mirrors: Sequence[SceneNode] = ()
     #: Nodes drawn only for a camera inside the zone (``KHR_node_visibility``
@@ -1274,6 +1276,8 @@ class GLTFWriter:
             block['environment'] = zone.environment
         if zone.reverb is not None:
             block['reverb'] = zone.reverb
+        if zone.walk_pace is not None:
+            block['walkPace'] = float(zone.walk_pace)
         if zone.mirrors:
             block.setdefault('extensions', {})['OGLC_hook'] = {
                 'mirror': {'nodes': [self._index_of(node) for node in zone.mirrors]}}

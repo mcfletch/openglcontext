@@ -42,6 +42,10 @@ own subject:
    * - ``ZoneReverb``
      - the camera
      - Everything heard carries the zone's reverb.
+   * - ``ZoneWalkPace``
+     - the walking avatar
+     - The avatar's walk and run speeds are ``factor`` times their outdoor value, eased in over a third of a second
+       (``OGLC_zone`` ``walkPace``).
    * - ``ZoneVisibility``
      - the camera
      - The named nodes are drawn (``visible`` true) or hidden (false).
