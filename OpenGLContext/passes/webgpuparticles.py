@@ -20,7 +20,7 @@ from typing import Any, Optional, cast
 import numpy as np
 
 from OpenGLContext.backends.webgpu import pipelines
-from OpenGLContext.passes import clipscope, webgpunodes, webgpuscene
+from OpenGLContext.passes import clipscope, webgpunodes, webgpuscene, webgpustore
 from OpenGLContext.passes.drawrecords import DrawRecords
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
@@ -65,8 +65,18 @@ class _Picture:
             mip_levels=None if sampler.mips else 1)
 
 
+#: A system whose reach is under this many pixels of radius on screen is stepped every :data:`FAR_INTERVAL` frames.
+FAR_PIXELS = 40.0
+#: The frames between the steps of a system small on screen.
+FAR_INTERVAL = 4
+
+
 class ParticleDrawer(NodeDrawer):
-    """Draws a system's living particles in one instanced draw."""
+    """Draws a system's living particles in one instanced draw.
+
+    A node with a ``worldSphere`` is neither stepped nor drawn while that sphere is outside the view, and one small on screen is
+    stepped every :data:`FAR_INTERVAL` frames, its particles drawn where the last step left them in between.
+    """
 
     def __init__(self, device: Device, node: Any, shared: webgpunodes.SharedResources) -> None:
         super().__init__(device, node, shared)
@@ -76,6 +86,9 @@ class ParticleDrawer(NodeDrawer):
         self._capacity = 0
         self._uploaded = -1
         self._count = 0
+        #: The look and texture of the last step, and the frame it was made in; None before one that left particles.
+        self._last: Optional[tuple[ParticleLook, Any]] = None
+        self._stepped_at = 0
         self._pipelines: dict[tuple, Pipeline] = {}
         self._groups: dict[tuple, BindGroup] = {}
         self._held: Any = None
@@ -209,13 +222,36 @@ class ParticleDrawer(NodeDrawer):
         self._rows.write(flat)
 
     # -- the draw --------------------------------------------------------------------------
+    def screen_radius(self, frame: NodeFrame, path: Any) -> Optional[float]:
+        """The radius on screen, in pixels, of the sphere the system stays in: 0 where it is outside the view, and None for a system
+        with no such sphere."""
+        sphere = getattr(self.node, 'worldSphere', None)
+        if sphere is None:
+            return None
+        centre, radius = sphere(path.transformMatrix())
+        model_view = np.asarray(frame.model_view, np.float64)
+        planes = webgpustore.frustum_planes(model_view, frame.projection)
+        if np.any(planes[:, :3] @ centre + planes[:, 3] < -radius):
+            return 0.0
+        depth = max(-float(centre @ model_view[:3, 2] + model_view[3, 2]), float(radius), 1e-6)
+        return float(radius * abs(frame.projection[1][1]) * frame.size[1] / 2.0 / depth)
+
     def draws(self, frame: NodeFrame, path: Any) -> list[NodeDraw]:
         if not getattr(self.node, 'drawn', True):
             return []
-        rows, look, view, source = self.stepped(frame, path)
-        if rows is None or not len(rows):
+        pixels = self.screen_radius(frame, path)
+        if pixels == 0.0:
             return []
-        self.upload(frame, rows)
+        if pixels is not None and pixels < FAR_PIXELS and self._last is not None and frame.serial - self._stepped_at < FAR_INTERVAL:
+            look, source = self._last
+            view = frame.model_view if getattr(self.node, 'worldSpace', False) else np.asarray(path.transformMatrix(), np.float64) @ frame.model_view
+        else:
+            rows, look, view, source = self.stepped(frame, path)
+            if rows is None or not len(rows):
+                self._last = None
+                return []
+            self.upload(frame, rows)
+            self._last, self._stepped_at = (look, source), frame.serial
         picture = self.picture(source)
         textured = source is not None and picture is not self._blank
         self.ring.begin(frame.serial)

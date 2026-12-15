@@ -815,6 +815,37 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         """
         return (True, [], 0.0, None)
 
+    def _reach(self) -> float:
+        """How far from where it starts a particle of this emitter gets, its own size included."""
+        reach = float(self.speed) * float(self.lifetime) * (1.0 + self.speedVariation)
+        reach += float(np.linalg.norm(self.gravity)) * self.lifetime ** 2 * 0.5
+        return max(reach, float(self.size)) + float(self.size)
+
+    def worldSphere(self, matrix: np.ndarray) -> tuple[np.ndarray, float]:
+        """A sphere in the world's frame holding the emitter's reach and its living particles: ``(centre, radius)``.
+
+        ``matrix`` is the emitter's world matrix (row vectors).
+        """
+        matrix = np.asarray(matrix, dtype=np.float64)
+        centre = matrix[3, :3].copy()
+        scale = float(np.linalg.norm(matrix[:3, :3], axis=1).max())
+        radius = self._reach() * scale
+        sampler = getattr(self.source, 'particleSource', None) if self.source else None
+        source = sampler() if sampler is not None else None
+        if source is not None and not source.empty:
+            start, stop = source.extent()
+            radius += float(max(np.linalg.norm(start), np.linalg.norm(stop))) * scale
+        extent = self.pool.extent()
+        if extent is not None:
+            low, high = extent
+            middle = (low + high) * 0.5
+            half = float(np.linalg.norm(high - low)) * 0.5 + max(float(self.size), float(self.endSize))
+            if not self.worldSpace:
+                middle = middle @ matrix[:3, :3] + matrix[3, :3]
+                half *= scale
+            radius = max(radius, float(np.linalg.norm(middle - centre)) + half)
+        return centre, radius
+
     def boundingVolume(self, mode: Any) -> Any:
         """A box covering both this emitter's reach and its living particles.
 
@@ -831,9 +862,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         Beyond that the box is the living particles' own extent, which is one
         pass of numpy over a packed array and shrinks again as they die.
         """
-        reach = float(self.speed) * float(self.lifetime) * (1.0 + self.speedVariation)
-        reach += float(np.linalg.norm(self.gravity)) * self.lifetime ** 2 * 0.5
-        reach = max(reach, float(self.size)) + float(self.size)
+        reach = self._reach()
         low = np.full(3, -reach)
         high = np.full(3, reach)
         sampler = getattr(self.source, 'particleSource', None) if self.source else None
