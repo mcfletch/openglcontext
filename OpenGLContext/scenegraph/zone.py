@@ -56,9 +56,9 @@ log = logging.getLogger(__name__)
 
 __all__ = [
     'Zone', 'ZoneSetting', 'ZoneEnvironment', 'ZoneLights', 'ZoneAudio',
-    'ZoneReverb', 'ZoneVisibility', 'ZoneMirrors', 'ZoneGravity',
+    'ZoneReverb', 'ZoneVisibility', 'ZoneMirrors', 'ZoneGravity', 'ZoneWalkPace',
     'PlacedZone', 'ENVIRONMENT', 'LIGHTS', 'AUDIO', 'REVERB', 'VISIBILITY',
-    'MIRRORS', 'GRAVITY', 'placed_zones', 'setting_version',
+    'MIRRORS', 'GRAVITY', 'WALK_PACE', 'placed_zones', 'setting_version',
 ]
 
 #: The key each kind of setting is decided under. The zone's own settings use
@@ -71,6 +71,7 @@ AUDIO = 'KHR_audio_emitter'
 VISIBILITY = 'KHR_node_visibility'
 MIRRORS = 'OGLC_hook.mirror'
 GRAVITY = 'OMI_physics_gravity'
+WALK_PACE = 'walkPace'
 
 
 class ZoneSetting(node.Node):
@@ -185,6 +186,19 @@ class ZoneGravity(ZoneSetting):
     center = field.newField('center', 'SFVec3f', 1, (0.0, 0.0, 0.0))
     replace = field.newField('replace', 'SFBool', 1, False)
     stop = field.newField('stop', 'SFBool', 1, False)
+
+
+class ZoneWalkPace(ZoneSetting):
+    """How fast a walker moves inside the zone, as a multiple of its outdoor speed.
+
+    ``factor`` scales the walk and run speeds of the walking avatar while it is
+    inside the zone: 0.5 is half the pace. Where zones overlap the factors are
+    mixed by each zone's share, and the zone's ``blend`` eases it in over that
+    distance beyond the shape. Free-fly is not scaled.
+    """
+    PROTO = 'ZoneWalkPace'
+    SETTING = WALK_PACE
+    factor = field.newField('factor', 'SFFloat', 1, 1.0)
 
 
 class Zone(nodetypes.Children, node.Node):
