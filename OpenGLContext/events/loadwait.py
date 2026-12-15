@@ -1,8 +1,8 @@
 """How long a bounded run waits for loads before it counts frames -- no GL
 
 A capture or an auto-exit counts the frames of the scene it is to draw, so
-the frames drawn while a scene, an Inline or a texture is still arriving are
-not among them (:meth:`OpenGLContext.context.Context.loadsPending`). A scene
+the frames drawn while a scene, an Inline, a texture or an overlay's picture is
+still arriving are not among them (:meth:`OpenGLContext.context.Context.loadsPending`). A scene
 that keeps loading -- streamed tiles, a url that never answers -- would hold
 the count still for ever, so the wait has a limit: :attr:`LoadWait.limit`
 seconds from the first frame it is asked about, ``OPENGLCONTEXT_LOAD_WAIT``

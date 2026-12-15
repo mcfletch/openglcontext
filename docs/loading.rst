@@ -170,10 +170,10 @@ loader pool and sets its ``inlined`` nodes there; the passes walk them at the
 start of the next frame.
 
 A bounded run (``OPENGLCONTEXT_AUTO_EXIT_FRAMES``, a capture) does not count a
-frame while a request is pending, or while a load on the loader pool -- an
-``Inline``, a texture a node's url names -- is under way, and its clock stands
-still, so a script that loads in ``OnInit`` is captured with its scene and
-what it names mounted. ``context.loadsPending()`` answers whether it is still
+frame while a request is pending, while a load on the loader pool -- an
+``Inline``, a texture a node's url names -- is under way, or while a picture the
+overlay draws is being decoded, and its clock stands still, so a script that
+loads in ``OnInit`` is captured with its scene and what it names mounted. ``context.loadsPending()`` answers whether it is still
 waiting, for a program that has to wait for its scenes in the same way. The
 wait lasts 30 seconds at most from the first frame
 (``OPENGLCONTEXT_LOAD_WAIT``), so a scene that keeps loading, streamed tiles
