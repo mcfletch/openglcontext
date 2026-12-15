@@ -829,8 +829,11 @@ class _Settled:
     """
 
     def __init__(self, shapes: list, hidden: Any, changed: int, structure: tuple[int, int], stored: list, known: dict, rest: list,
-                 worlds: list, bounded: bool, watching: Callable[[], Iterable[Any]], drawn: frozenset = frozenset()) -> None:
+                 worlds: list, bounded: bool, watching: Callable[[], Iterable[Any]], drawn: frozenset = frozenset(),
+                 shared: frozenset = frozenset()) -> None:
         self.shapes, self.hidden, self.changed, self.structure = shapes, hidden, changed, structure
+        #: The shapes of ``shapes`` at more than one path, which the store does not hold.
+        self.shared = shared
         #: The shapes drawn from the crowds' columns, which the walk leaves out of ``stored`` and ``rest``.
         self.drawn = drawn
         #: The shapes and their paths, each pair's two end to end, which a frame's own are compared with by identity.
@@ -911,6 +914,11 @@ class _Settled:
 
 
 _SHAPE, _PATH = operator.itemgetter(0), operator.itemgetter(1)
+
+
+def _shared_shapes(pairs: Sequence[tuple[Any, Any]]) -> frozenset:
+    """The shapes ``pairs``, ``(shape, path)``, have at more than one path."""
+    return frozenset(shape for shape, count in collections.Counter(map(_SHAPE, pairs)).items() if count > 1)
 
 
 def _contents(pairs: Sequence[tuple[Any, Any]]) -> Iterator[tuple[int, int]]:
@@ -4451,6 +4459,10 @@ class WebGPUPass:
         if holding and settled is None and first_view:
             # A frame that changed a few shapes (a LOD node's level) asks those and keeps the entries of the rest; its other views (a mirror's) read the entries of its first.
             kept = next((found for each in self._settled if (found := each.patched(shapes, hidden, started, drawn)) is not None), None)
+        # The store holds a shape in one place, so a shape at several paths (a mesh two nodes name) is drawn from its paths.
+        shared = settled.shared if settled is not None else _shared_shapes(shapes) if holding else frozenset()
+        if kept is not None and not shared.isdisjoint(kept.known):
+            kept = None     # one held has come to a second path: the whole walk finds both
         asked: Optional[tuple[int, dict[Any, Any], list[Any]]]
         if settled is not None:
             stored.extend(settled.stored)
@@ -4475,7 +4487,8 @@ class WebGPUPass:
             if hidden and any(node in hidden for node in path):
                 worlds.append(path.transformMatrix())
                 continue
-            if holding:
+            held_here = holding and shape not in shared
+            if held_here:
                 entry = known.get(shape)
                 if entry is not None:
                     stored.append(entry)
@@ -4484,7 +4497,7 @@ class WebGPUPass:
                     continue
             matrix = path.transformMatrix()
             worlds.append(matrix)
-            if holding:
+            if held_here:
                 entry = find(shape)
                 if entry is not None:
                     held = entry.static
@@ -4515,7 +4528,7 @@ class WebGPUPass:
                     self._node_shapes.append((shape, path, shape.geometry))
                     bounded = bounded and self.has_bounds(shape)
             elif static.kind != 'none' and not self.draws_nothing(shape):
-                if holding and self.storable(static, shape):
+                if held_here and self.storable(static, shape):
                     if entry is None and holds_some and not loading and self._frames % HOLD_EVERY:
                         if static.skin is not None:
                             # A figure (a level of one that came into view) is drawn alone until the frame that holds it.
@@ -4577,7 +4590,7 @@ class WebGPUPass:
         # for those and not for the whole scene.  A kept walk is made again where it came to hold more.
         if holding and self._changes.generation == started and (settled is None or len(self._stored) != len(settled.stored)):
             latest = _Settled(list(shapes), frozenset(hidden), started, structure, list(self._stored), known, rest,
-                              worlds if settled is None else [*settled.worlds, *arrivals], bounded, self._store.watching, drawn)
+                              worlds if settled is None else [*settled.worlds, *arrivals], bounded, self._store.watching, drawn, shared)
             latest.age = 0 if settled is None else settled.age
             # A view with the same shapes hidden has its answer replaced, so that shapes it no longer walks are let go.
             self._settled = [latest, *[each for each in self._settled if each.hidden != latest.hidden][:1]]

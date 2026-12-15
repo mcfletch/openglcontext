@@ -367,3 +367,21 @@ def test_the_shapes_a_scene_starts_with_are_made_in_long_slices_and_those_that_a
             drawn(context, 1)
             counts.append(len(pool._stored))
         assert counts[0] < 60 and counts[-1] == 80, counts
+
+
+def test_a_shape_placed_at_several_paths_is_drawn_at_every_one(monkeypatch):
+    """A shape used twice (a mesh two glTF nodes name, a DEF used again) is one object with a place for each path."""
+    def pictures_of():
+        shape = basenodes.Shape(geometry=triangle(0.0, 0.0), appearance=colour(4))
+        places = [basenodes.Transform(translation=(x, 0.0, 0.0), children=[shape]) for x in (-2.0, 2.0)]
+        with scene_context([scenes.sun(), *places], size=SIZE, api='vulkan', software=True, ibl='off') as context:
+            drawn(context)
+            alone = drawn(context)
+        return alone
+
+    with_store = pictures_of()
+    monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+    without = pictures_of()
+    assert np.abs(with_store - without).max() <= 1
+    half = SIZE[0] // 2
+    assert with_store[:, :half].max() > 60 and with_store[:, half:].max() > 60
