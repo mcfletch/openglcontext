@@ -6,6 +6,10 @@ channel of at least ``emissiveLightThreshold`` into point lights placed over its
 casts a traced shadow toward a point of its source, so a long strip or a wide sign lights with a soft shadow.  The shape itself is
 drawn and reflected as it was.
 
+Where a frame is to shade fewer lights, the lights farther from the eye than a distance become one for each cell of a grid over the
+world (:meth:`Emitters.merged_beyond`): the light of the members together, at the centre of it, reaching no farther than they did, so
+that the tiles that listed several list one.
+
 A shape of extents ``a``, ``b`` and ``c`` (world units, after its place's scale) emits like a convex body of radiance ``L`` over its
 surface area ``S = 2(ab + bc + ca)``: the area it shows a point is ``S / 4`` on average over directions.  The light's colour is ``L``
 and its intensity that area, so a point at distance ``d`` facing the shape is lit by ``L S / (4 d^2)``, which is the shape's
@@ -38,7 +42,7 @@ except ImportError:
 #: The native loop (``native/render_core``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``emitter_lights`` places no lights.
 NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
 
-__all__ = ['CUTOFF', 'MAX_PARTS', 'NEAR', 'RANGE_RATIO', 'THRESHOLD', 'Emitters', 'emitters_of', 'joined']
+__all__ = ['CUTOFF', 'MAX_PARTS', 'MERGE_CELL', 'NEAR', 'RANGE_RATIO', 'THRESHOLD', 'Emitters', 'emitters_of', 'joined']
 
 #: The emissive channel, in linear radiance, at which a shape lights its surroundings unless the definition's ``emissiveLightThreshold`` says otherwise.
 THRESHOLD = 1.0
@@ -48,6 +52,8 @@ MAX_PARTS = 16
 #: from nearer than its centre.  The share is the one at which the lamps of a block a metre from a wall light it as the traced bounce light
 #: of the block does (0.89 of it in ``tests/unit/test_vulkan_ray_gi.py``).
 NEAR = 0.75
+#: The side of the cells far lights are merged by, as a share of the distance they are merged beyond.
+MERGE_CELL = 0.2
 #: The columns of a row that are not in webgpulights' names.
 #: The radiance, in the units of a light's intensity, under which an emissive light is taken to reach nothing: a light of a large
 #: shape would otherwise list itself in every tile of a view that shows it, however far off, and a scene of hundreds of glowing shapes
@@ -72,9 +78,70 @@ class Emitters:
     source: np.ndarray
     #: How far the light sits inside its shape's surface toward a point that faces it, in world units: :data:`NEAR` of the shape's smallest extent.
     near: Optional[np.ndarray] = None
+    #: The farthest each light reaches, in world units, where that is nearer than its intensity would take it; None, or infinity, where it is not.
+    bound: Optional[np.ndarray] = None
 
     def __len__(self) -> int:
         return len(self.intensity)
+
+    def reaches(self) -> np.ndarray:
+        """How far each light reaches in world units: :data:`RANGE_RATIO` of the distance its radiance falls to :data:`CUTOFF`, or its ``bound``.
+
+        That distance is the one from the surface the light is measured to plus the distance to that surface.
+        """
+        near = np.zeros(len(self)) if self.near is None else np.asarray(self.near, dtype=np.float64)
+        found = RANGE_RATIO * (near + np.sqrt(np.maximum(np.max(self.colour, axis=1) * self.intensity, 0.0) / CUTOFF))
+        return found if self.bound is None else np.minimum(found, self.bound)
+
+    def merged_beyond(self, eye: np.ndarray, distance: float) -> 'Emitters':
+        """These lights with those farther than ``distance`` from ``eye`` (world space) made one for each cell; itself where that joins none.
+
+        The cells are :data:`MERGE_CELL` of ``distance`` on a side and fixed to the world, and one is merged where the whole of it is
+        farther than ``distance``.  A merged light has its members' summed intensity, the colour that keeps the sum of their colours, their
+        centre weighted by what each gives, a source that takes theirs in, and a ``bound`` at the farthest any of them reached.
+        """
+        if distance <= 0.0 or len(self) < 2:
+            return self
+        side = distance * MERGE_CELL
+        cells = np.floor(self.position / side)
+        closest = np.clip(eye, cells * side, (cells + 1.0) * side)
+        far = np.flatnonzero(np.linalg.norm(closest - eye, axis=1) > distance)
+        _, found, counts = np.unique(cells[far], axis=0, return_inverse=True, return_counts=True)
+        found = found.reshape(-1)
+        company = counts[found] >= 2
+        if not company.any():
+            return self
+        members = far[company]
+        _, group = np.unique(found[company], return_inverse=True)
+        group = group.reshape(-1)
+        size = int(group.max()) + 1
+
+        def summed(values: np.ndarray) -> np.ndarray:
+            total = np.zeros((size,) + values.shape[1:])
+            np.add.at(total, group, values)
+            return total
+
+        def largest(values: np.ndarray) -> np.ndarray:
+            most = np.zeros(size)
+            np.maximum.at(most, group, values)
+            return most
+
+        intensity, colour = self.intensity[members], self.colour[members]
+        given = np.maximum(intensity * np.max(colour, axis=1), 1e-30)
+        weight = given / summed(given)[group]
+        centre = summed(self.position[members] * weight[:, None])
+        offset = np.linalg.norm(self.position[members] - centre[group], axis=1)
+        near = np.zeros(len(self)) if self.near is None else np.asarray(self.near, dtype=np.float64)
+        total = summed(intensity)
+        kept = np.ones(len(self), dtype=bool)
+        kept[members] = False
+        bound = np.full(len(self), np.inf) if self.bound is None else self.bound
+        merged = joined(
+            Emitters(self.position[kept], self.colour[kept], self.intensity[kept], self.source[kept], near[kept], bound[kept]),
+            Emitters(centre, summed(colour * intensity[:, None]) / total[:, None], total, largest(offset + self.source[members]),
+                     summed(near[members] * weight), largest(self.reaches()[members] + offset)))
+        assert merged is not None
+        return merged
 
     def rows(self, model_view: np.ndarray, sampled: bool = True) -> np.ndarray:
         """The lights as rows of the light buffer in the eye space of the row-vector ``model_view``; ``sampled`` says they cast traced shadows."""
@@ -94,9 +161,7 @@ class Emitters:
         # The distance a point is lit from is that to the shape's surface and not to its middle, a body being nearer than its centre: (d - r)^2.
         near = np.zeros(len(self)) if self.near is None else np.asarray(self.near, dtype=np.float64) * scale
         rows[:, ATTENUATION] = np.column_stack([near * near, -2.0 * near, np.ones(len(self))])
-        # the distance at which the radiance falls to CUTOFF is that of a point source from the surface the light is measured to plus the
-        # distance to that surface, and the range is a multiple of it
-        rows[:, RANGE] = RANGE_RATIO * (near + np.sqrt(np.maximum(self.colour.max(axis=1) * rows[:, INTENSITY], 0.0) / CUTOFF))
+        rows[:, RANGE] = self.reaches() * scale
         rows[:, _SPOT] = np.column_stack([np.full(len(self), 1.57), np.full(len(self), 0.785), np.full(len(self), 1.0 if sampled else 0.0),
                                           self.source * scale])
         return rows
@@ -109,9 +174,12 @@ def joined(*parts: Optional[Emitters]) -> Optional[Emitters]:
         return None
     if len(held) == 1:
         return held[0]
+    bound = None
+    if any(each.bound is not None for each in held):
+        bound = np.concatenate([np.full(len(each), np.inf) if each.bound is None else each.bound for each in held])
     return Emitters(np.concatenate([each.position for each in held]), np.concatenate([each.colour for each in held]),
                     np.concatenate([each.intensity for each in held]), np.concatenate([each.source for each in held]),
-                    np.concatenate([np.zeros(len(each)) if each.near is None else each.near for each in held]))
+                    np.concatenate([np.zeros(len(each)) if each.near is None else each.near for each in held]), bound)
 
 
 def emitters_of(worlds: np.ndarray, centres: np.ndarray, halves: np.ndarray, emissive: np.ndarray,

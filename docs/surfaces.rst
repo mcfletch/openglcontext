@@ -101,6 +101,46 @@ material's own fields. A factor multiplies its map, so ``roughness=0.5``
 halves the map's roughness; any other field, such as ``reflector`` or
 ``emissiveColor``, is set as given.
 
+.. _surfaces-recipes:
+
+Keeping a surface between runs
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Generating a texture costs most of the time a program spends starting.
+``recipe(function, *args, **kwargs)`` names a surface by the function that makes
+its ``Maps`` and the arguments it is called with, and ``pbr_material`` takes
+that in place of the maps:
+
+.. code-block:: python
+
+    material = surfaces.pbr_material(
+        surfaces.recipe(surfaces.marble, 512, seed=7), relief=2.0)
+
+The first run makes the maps and stores the three textures ``pbr_material``
+builds (base colour, metallic-roughness, normal) in the cache of
+:doc:`diskcache`; later runs read them back. The key is the function, its
+arguments, ``relief`` and the source of the module the function is in and of
+``surfaces`` itself. A function that calls into other modules of its own names
+them in ``MapRecipe(function, args, kwargs, depends)``, which ``recipe`` builds
+without: an edit to a module in ``depends`` makes new textures. Every argument
+must be a type ``diskcache.key_of`` accepts.
+
+``prefetch(recipes, relief=2.0, workers=None)`` makes the entries a program is
+about to ask for on a pool of threads, ``workers`` defaulting to the CPU count
+up to four. NumPy releases the interpreter lock for the arithmetic that makes up
+most of a surface, so a first run takes a fraction of the time one at a time
+does.
+
+A generator that reads something that is neither an argument nor a module puts
+it in ``MapRecipe(..., extra=...)``, which is part of the key. A generator that
+draws text names the file of its font there, with its size and date, so a
+different face or an edited one makes new textures.
+
+Geometry kept the same way is stored as the arrays of its fields:
+``geometry_arrays(name, geometry)`` returns a dictionary whose keys are
+``name.positions``, ``name.normals`` and so on, ready for a ``diskcache`` entry,
+and ``geometry_from(arrays, name)`` returns the ``Geometry`` of those keys.
+
 Sizing a surface
 ~~~~~~~~~~~~~~~~
 

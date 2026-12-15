@@ -454,14 +454,18 @@ _MARGINS = np.array([[1, -1, 0, 0, 0], [0, 0, 1, -1, 0], [0, 0, 0, 0, 0], [1, 1,
 def inside_frusta(corners: Any, views: Sequence[Any], projections: Sequence[Any]) -> np.ndarray:
     """:func:`inside_frustum` for each of several maps at once: an ``(m, n)`` array, a row for each ``view`` and ``projection`` pair.
 
-    A box is out of a side when the greatest margin of its corners is negative, so each map is one product of the corners with its matrix and one maximum over them.
+    A box is out of a side when the greatest margin of its corners is negative, so each map is one product of the corners with its matrix and one maximum over them;
+    the maximum is taken as eight element-wise ones, one for each corner of every box, which a reduction over the corner axis of the whole array is several times slower than.
     """
-    boxes = np.asarray(corners, dtype=np.float64).reshape(-1, 3)
+    boxes = np.asarray(corners, dtype=np.float64).reshape(-1, 8, 3)
     count = len(views)
     matrices = np.stack([np.asarray(view, dtype=np.float64) @ np.asarray(projection, dtype=np.float64) @ _MARGINS
                          for view, projection in zip(views, projections, strict=True)]).reshape(count, 4, 5)
     linear = np.transpose(matrices[:, :3, :], (1, 0, 2)).reshape(3, count * 5)
-    margins = (boxes @ linear + matrices[:, 3, :].reshape(count * 5)).reshape(-1, 8, count, 5).max(axis=1)
+    margins = boxes[:, 0, :] @ linear
+    for corner in range(1, 8):
+        np.maximum(margins, boxes[:, corner, :] @ linear, out=margins)
+    margins = (margins + matrices[:, 3, :].reshape(count * 5)).reshape(-1, count, 5)
     out = (margins[..., :4] < 0.0).any(axis=2) | (margins[..., 4] <= 0.0)
     return np.asarray(~out.T)
 

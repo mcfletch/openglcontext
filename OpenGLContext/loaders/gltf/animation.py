@@ -23,7 +23,7 @@ from __future__ import annotations
 import logging
 import math
 from bisect import bisect_right
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -469,6 +469,29 @@ def compute_world_matrices(roots: Iterable[int], children: dict,
     for r in roots:
         walk(r, np.eye(4))
     return worlds
+
+
+def world_matrix(roots: Iterable[int], children: dict,
+                 node_transforms: dict, index: int) -> Optional[np.ndarray]:
+    """Row-vector world matrix of the node ``index``, from the Transforms above it and its own.
+
+    The same matrix :func:`compute_world_matrices` gives that node, made from the
+    nodes between it and its root instead of every node of the tree. None where
+    ``index`` is not in the tree.
+    """
+    parents = {child: parent for parent, kids in children.items() for child in kids}
+    chain = [index]
+    while chain[-1] in parents:
+        chain.append(parents[chain[-1]])
+        if len(chain) > len(parents) + 1:
+            return None  # a cycle: no root above it
+    if chain[-1] not in set(roots):
+        return None
+    world = np.eye(4)
+    for node in reversed(chain):
+        xform = node_transforms.get(node)
+        world = (_node_local_rv(xform) if xform is not None else np.eye(4)) @ world
+    return world
 
 
 class Skin(object):
@@ -982,9 +1005,13 @@ def _pointer_node_trs(pointer: Any) -> Optional[int]:
 
 
 def _build_animations(g: "pygltflib.GLTF2", resolver: Resolver,
-                      targets: Optional[PointerTargets] = None) -> list:
+                      targets: Optional[PointerTargets] = None,
+                      clips: Optional[Collection[str]] = None) -> list:
     """Parse ``g.animations`` into :class:`Animation` objects: TRS and weights
     channels, and the KHR_animation_pointer channels ``targets`` resolves.
+
+    ``clips`` limits the result to the animations of those names; the keyframes
+    of the others are not read.
 
     A pointer naming a property this engine does not drive is reported once
     and its channel left out; the clip's other channels play.
@@ -993,6 +1020,8 @@ def _build_animations(g: "pygltflib.GLTF2", resolver: Resolver,
     unresolved: set[str] = set()
     out: list = []
     for anim in (getattr(g, 'animations', None) or []):
+        if clips is not None and getattr(anim, 'name', None) not in clips:
+            continue
         channels: list = []
         pointer_channels: list = []
         samplers = getattr(anim, 'samplers', None) or []

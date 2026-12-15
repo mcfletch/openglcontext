@@ -91,6 +91,10 @@ class _UnstoredBool( _UnstoredDefault, fieldtypes.SFBool ):
     fieldType = 'SFBool'
 
 
+class _UnstoredFloat( _UnstoredDefault, fieldtypes.SFFloat ):
+    fieldType = 'SFFloat'
+
+
 class _UnstoredString( _UnstoredDefault, fieldtypes.SFString ):
     fieldType = 'SFString'
 
@@ -347,6 +351,12 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_EMISSIVE_THRESHOLD
     emissiveLightThreshold = field.newField( "emissiveLightThreshold", "SFFloat", 1,
                                              lambda: float(renderoptions.env_number('OPENGLCONTEXT_EMISSIVE_THRESHOLD', 1.0)))
+    #: The distance from the camera, in metres, beyond which the lights of glowing shapes (emissiveLights) that are close together are shaded
+    #: as one light, which reaches no farther than they did. 0 shades each one. The last rung of qualityLadder sets it in a frame whose shadows
+    #: are not traced. See docs/vulkan.rst#vulkan-distant-lights.
+    #: env: OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE
+    emissiveMergeDistance = field.newField( "emissiveMergeDistance", _UnstoredFloat, 1,
+                                            lambda: float(renderoptions.env_number('OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE', 0.0)))
     #: Past this many lights reaching a pixel, on api='vulkan' and api='webgpu', the pixel is shaded by the lights that have a shadow
     #: of their own, the strongest few of the others and a few chosen among the rest by their strength, each chosen light standing for
     #: its share of the rest; the temporal resolve averages the choice from frame to frame. 0 shades every light that reaches a pixel.
@@ -628,7 +638,9 @@ class ContextDefinition( node.Node ):
         lambda: renderoptions.env_flag('OPENGLCONTEXT_BACKGROUND_UPLOADS', False))
     #: Write the opaque surfaces' depth before lighting them, so a covered
     #: fragment never reaches the lit fragment shader (env:
-    #: OPENGLCONTEXT_DEPTH_PREPASS). See docs/renderpasses.rst.
+    #: OPENGLCONTEXT_DEPTH_PREPASS). Off by default on the OpenGL APIs; api='vulkan'
+    #: on a device with no ray queries draws it, unless this is set, for a frame
+    #: whose screen-space options want the G-buffer. See docs/renderpasses.rst#depth-prepass
     depthPrepass = field.newField( "depthPrepass", "SFBool", 1,
                                    lambda: renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS', False))
     #: Skin a rigged figure in the vertex shader rather than on the CPU
@@ -666,7 +678,8 @@ class ContextDefinition( node.Node ):
     dynamicResolution = field.newField( "dynamicResolution", _UnstoredBool, 1,
                                         lambda: renderoptions.option_default('dynamicResolution'))
     #: Draw at full quality while the GPU holds the frame time, and give way a step at a time while it does not: first
-    #: sampleLightsShare 2, sampleLightsNearest, rayTracedReflectionShare 2 and volumetricFogHaloLights 4, then litShadingRate 2x1 as well, on
+    #: sampleLightsShare 2, sampleLightsNearest, rayTracedReflectionShare 2 and volumetricFogHaloLights 4, then litShadingRate 2x1 as well, then
+    #: emissiveMergeDistance in a frame with glowing shapes' lights and no traced shadows, on
     #: api='vulkan' (env: OPENGLCONTEXT_QUALITY_LADDER). A setting the application assigns or the shell names is left as
     #: it is, and a run whose frames are read back is drawn at full quality. See docs/vulkan.rst#vulkan-quality-ladder.
     qualityLadder = field.newField( "qualityLadder", "SFBool", 1,

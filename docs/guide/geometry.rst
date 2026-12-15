@@ -328,15 +328,17 @@ How the engine does it
 
 The prepass runs where all four conditions hold:
 
-- the frame traces its shadows (``rayTracedShadows`` on, default off, on a device with ray queries, with ``shadows`` on);
+- the frame traces its shadows (``rayTracedShadows`` on, default off, on a device with ray queries, with ``shadows`` on), or a screen-space
+  option wants the G-buffer and ``depthPrepass`` is on (on for ``api='vulkan'`` unless the definition or ``OPENGLCONTEXT_DEPTH_PREPASS`` says
+  otherwise);
 - the frame has one view that is not a part of a layer stack or a split window;
 - at least one opaque lit mesh is in ``gbuffer_draws``;
 - the device can render to the six G-buffer formats, has seven colour attachments and reads depth texel by texel
   (``webgpugbuffer.lit_unsupported_reason``).
 
-The prepass exists here because the traced shadows need a depth to start from. ``encode_prepass`` writes the depth, then runs
-the shadow mask (and the sampled shadows' selection where lights are sampled) over it, once for each visible pixel, before any surface is
-shaded:
+With the depth in place the lit pass shades each visible pixel once and writes the G-buffer as it shades. ``encode_prepass`` writes the
+depth and bins the lights against it. In a frame that traces its shadows it then runs the shadow mask (and the sampled shadows' selection
+where lights are sampled) over that depth, once for each visible pixel, before any surface is shaded:
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
    :language: python
@@ -974,7 +976,8 @@ Try it
 
 1. Run ``python docs/guide/examples/geometry_gbuffer.py`` and read the pass list. Find the pass with a depth attachment and no colour, then the pass with
    six extra colours. Add ``--hardware --size 512 512`` to run on a GPU.
-2. Run it with ``--no-rays`` and compare. The G-buffer is now a pass of its own, after the colour pass.
+2. Run it with ``--no-rays`` and compare: the prepass is still there. Add ``--no-prepass``, and the G-buffer is a pass of its own, after the
+   colour pass.
 3. Run it with ``--counts``. One draw for 64 boxes becomes 64 where ``instancing`` is off. Set ``OPENGLCONTEXT_INSTANCE_MIN=100`` and
    rerun: a group smaller than the minimum stays 64 single draws.
 4. In a context of your own, set ``OPENGLCONTEXT_DEBUG_TARGETS=1`` and ``temporalAA='taau'``, draw a few frames, and read

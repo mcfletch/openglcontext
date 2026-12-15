@@ -624,7 +624,7 @@ Try it
 #. ``OPENGLCONTEXT_TONE_MAPPING=khr_pbr_neutral``, ``aces_hill`` and ``none`` on a scene with a lamp. Look at the lamp's colour at the centre of the glow.
 #. ``OPENGLCONTEXT_EXPOSURE=0.25`` and ``4``. Compare ``output`` with the frame's ``scene`` target (``OPENGLCONTEXT_DEBUG_TARGETS=1``, ``temporalAA='taa'``).
 #. ``OPENGLCONTEXT_COLOR_SPACE=srgb`` on a glTF scene: the composite stops encoding and the picture darkens.
-#. ``scripts/gpu_pass_profile.py`` prints the GPU time of the bright pass, the blurs and the composite, and the overlay's pass.
+#. ``scripts/gpu_pass_profile.py`` of openglcontext-raytrace-demo prints the GPU time of the bright pass, the blurs and the composite, and the overlay's pass.
 
 References
 ----------

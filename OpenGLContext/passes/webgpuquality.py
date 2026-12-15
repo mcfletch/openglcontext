@@ -16,11 +16,12 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from types import MappingProxyType
 from typing import Any, NamedTuple, Optional
 
 from OpenGLContext import renderoptions
+from OpenGLContext.passes.dynamicresolution import DynamicResolution
 from OpenGLContext.passes.qualityladder import SETTINGS, QualityGovernor, QualityLadder, rungs_for
 from OpenGLContext.passes.temporaldriver import TARGET_MILLISECONDS, TemporalDriver
 from OpenGLContext.render.device import Device, Frame, GpuTimer
@@ -36,6 +37,7 @@ VARIABLES: Mapping[str, str] = MappingProxyType({
     'rayTracedReflectionShare': 'OPENGLCONTEXT_RAY_REFLECTION_SHARE',
     'volumetricFogHaloLights': 'OPENGLCONTEXT_FOG_HALO_LIGHTS',
     'litShadingRate': 'OPENGLCONTEXT_LIT_SHADING_RATE',
+    'emissiveMergeDistance': 'OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE',
 })
 
 _NOTHING: Mapping[str, Any] = MappingProxyType({})
@@ -72,6 +74,8 @@ class QualityPacer:
         self.governor: Optional[QualityGovernor] = None
         self._allowed: frozenset[str] = frozenset()
         self._started = 0.0
+        #: Whether the last reading was over the target with nothing left to lower, and whether the CPU held it up: said once while it lasts.
+        self._said_lowest = self._said_held = self._said_loading = False
         self.forget_device()
 
     def forget_device(self) -> None:
@@ -98,6 +102,13 @@ class QualityPacer:
             return int(found)
         return int(renderoptions.number(context, name, renderoptions.env_number_once(VARIABLES[name], default)))
 
+    def measure(self, context: Any, name: str, default: float) -> float:
+        """The setting ``name`` of the frame as a number that need not be whole, found as :meth:`number` finds one."""
+        found = self.settings.get(name)
+        if found is not None:
+            return float(found)
+        return renderoptions.number(context, name, renderoptions.env_number_once(VARIABLES[name], default))
+
     def flag(self, context: Any, name: str, default: bool) -> bool:
         """The switch ``name`` of the frame: the ladder's where it changes it, else the definition's, else the shell's."""
         found = self.settings.get(name)
@@ -110,11 +121,13 @@ class QualityPacer:
         return fragment_size(self.settings.get('litShadingRate') or renderoptions.option_choice(context, 'litShadingRate'))
 
     # -- a frame ------------------------------------------------------------
-    def begin(self, context: Any, device: Device, driver: Optional[TemporalDriver], loading: bool = False) -> None:
+    def begin(self, context: Any, device: Device, driver: Optional[TemporalDriver], loading: bool = False,
+              without: Container[str] = frozenset()) -> None:
         """At the start of a frame: whether the ladder runs, and where the reading that has arrived moves it.
 
         ``driver`` is the pass's temporal anti-aliasing, whose dynamic resolution the ladder's controller moves while it runs.  A reading
-        taken while the scene is ``loading`` is left out.
+        taken while the scene is ``loading`` is left out.  ``without`` names settings that would change nothing in this frame; no rung
+        holds them.
         """
         self._started = time.perf_counter()
         self._timing = False
@@ -131,7 +144,7 @@ class QualityPacer:
             self.governor = None
             return
         target = self.target_milliseconds or (TARGET_MILLISECONDS if driver is None else driver.target_milliseconds)
-        allowed = frozenset(name for name in SETTINGS if not renderoptions.was_set(context, name, VARIABLES[name])
+        allowed = frozenset(name for name in SETTINGS if name not in without and not renderoptions.was_set(context, name, VARIABLES[name])
                             and (name != 'litShadingRate' or device.coarse_shading))
         if self.governor is None or allowed != self._allowed:
             ladder = QualityLadder(target, rungs_for(allowed))
@@ -145,13 +158,37 @@ class QualityPacer:
         if resolution is not None:
             resolution.target = target
         found = self.reading()
-        if found is None or loading:
+        if found is None:
             return
+        if loading:
+            if not self._said_loading:
+                log.info('quality ladder: readings wait while the scene is still making shapes (the GPU took %.1f ms)', found.gpu_milliseconds)
+            self._said_loading = True
+            return
+        self._said_loading = False
         before = ladder.rung.name
+        scale_before = None if resolution is None else resolution.scale
         self.governor.observe(*found, resolution=resolution)
         if ladder.rung.name != before:
             log.info('quality ladder: %s to %s (the GPU took %.1f ms, the target is %.1f ms)',
                      before, ladder.rung.name, found.gpu_milliseconds, target)
+        if resolution is not None and resolution.scale != scale_before:
+            log.info('quality ladder: render scale %.2f to %.2f (the GPU took %.1f ms, the target is %.1f ms)',
+                     scale_before, resolution.scale, found.gpu_milliseconds, target)
+        self._say_limits(ladder, resolution, found, target)
+
+    def _say_limits(self, ladder: QualityLadder, resolution: Optional[DynamicResolution], found: Reading, target: float) -> None:
+        """Log once each time a frame stays over the target with nothing left to lower, and once each time the CPU is what holds it up."""
+        over = found.gpu_milliseconds > target
+        lowest = over and found.rung == ladder.rungs[-1].name and (resolution is None or found.scale <= resolution.steps[0] + 1e-6)
+        held = over and found.cpu_milliseconds >= found.gpu_milliseconds
+        if lowest and not self._said_lowest:
+            log.info('quality ladder: at its lowest settings%s the GPU takes %.1f ms, over the target of %.1f ms (the CPU took %.1f ms)',
+                     '' if resolution is None else ' and render scale %.2f' % resolution.scale, found.gpu_milliseconds, target, found.cpu_milliseconds)
+        if held and not self._said_held:
+            log.info('quality ladder: holds, the CPU took %.1f ms to make a frame the GPU finished in %.1f ms, over the target of %.1f ms',
+                     found.cpu_milliseconds, found.gpu_milliseconds, target)
+        self._said_lowest, self._said_held = lowest, held
 
     def reading(self) -> Optional[Reading]:
         """The frame the GPU has finished since the last call, or None."""
