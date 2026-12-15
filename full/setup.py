@@ -14,8 +14,8 @@ if __name__ == "__main__":
         license = "BSD",
 
         install_requires = [
-            'PyOpenGL >= 3.1.1',
-            'PyOpenGL-accelerate >= 3.1.1',
+            'PyOpenGL >= 4.0.0',
+            'PyOpenGL-accelerate >= 4.0.0',
             'OpenGLContext >= 2.3.0',
             'PyVRML97 >= 2.3.0',
             'PyVRML97-accelerate >= 2.3.0',
