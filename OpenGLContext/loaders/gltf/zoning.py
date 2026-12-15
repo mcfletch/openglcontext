@@ -38,7 +38,7 @@ from OpenGLContext.loaders.documentvalues import DocumentValues, JSONObject, req
 from OpenGLContext.loaders.gltf import shapes as shapetable
 from OpenGLContext.scenegraph.zone import (
     AUDIO, GRAVITY, LIGHTS, MIRRORS, VISIBILITY, Zone, ZoneAudio,
-    ZoneEnvironment, ZoneGravity, ZoneLights, ZoneMirrors, ZoneReverb,
+    ZoneEnvironment, ZoneGravity, ZoneLights, ZoneMirrors, ZoneReverb, ZoneWalkPace,
     ZoneSetting, ZoneVisibility,
 )
 
@@ -275,6 +275,12 @@ def _reverb(block: object, values: DocumentValues) -> Optional[ZoneReverb]:
                               minimum=0.0, maximum=1.0))
 
 
+def _walk_pace(block: object, values: DocumentValues) -> Optional[ZoneWalkPace]:
+    if block is None:
+        return None
+    return ZoneWalkPace(factor=values.number(block, 1.0, 'the zone walk pace', minimum=0.01, maximum=10.0))
+
+
 class ZoneReader:
     """Reads a document's ``OGLC_zone`` blocks into :class:`Zone` nodes.
 
@@ -338,7 +344,8 @@ class ZoneReader:
                     blend=values.number(block.get('blend'), 0.0, 'the zone blend',
                                         minimum=0.0))
         own = [setting for setting in (_environment(block.get('environment'), values),
-                                       _reverb(block.get('reverb'), values))
+                                       _reverb(block.get('reverb'), values),
+                                       _walk_pace(block.get('walkPace'), values))
                if setting is not None]
         zone.settings = own
         borrowed = block.get('extensions')

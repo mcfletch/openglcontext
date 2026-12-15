@@ -98,6 +98,11 @@ Properties
      - none
      - The reverb heard while the camera is inside the zone; see
        `The reverb`_.
+   * - ``walkPace``
+     - number, 0.01 to 10
+     - none
+     - The walking avatar's speed inside the zone as a multiple of its speed outside; see
+       `The walk pace`_.
    * - ``extensions``
      - object
      - none
@@ -281,6 +286,15 @@ The reverb
 The reverb applies to everything the listener hears while the camera is
 inside the zone. Its level is scaled by the zone's weight, and where zones
 overlap the decay and damping are the zones' weighted mean.
+
+The walk pace
+-------------
+
+``walkPace`` is a number: 0.5 halves the walk and run speeds of the walking avatar while it is inside the zone, 1 leaves them. The
+walk mode eases from one factor to the next over about a third of a second, so crossing a doorway does not jump the speed, and
+``blend`` starts the change that many metres outside the shape. Where zones overlap the higher priority sets the pace and its
+share mixes with the zones below. Free-fly is not scaled. A pace is read from the scene's zones when walking starts; a zone that
+moves afterwards keeps its first place. Rooms of a building are about 0.5 to 0.6.
 
 Example: glTF 2.0
 -----------------
