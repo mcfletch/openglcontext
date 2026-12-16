@@ -32,7 +32,7 @@ from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.scenegraph.instancedgl import rgba_image
 from OpenGLContext.scenegraph.particles import (
-    CORNERS, DRAWS, WIDE_LINE, BLENDED_CUTOFF, MAX_FRAMES, OPAQUE_CUTOFF, SHAPES, ParticleLook, blend_factors)
+    CORNERS, DRAWS, WIDE_LINE, BLENDED_CUTOFF, MAX_FRAMES, OPAQUE_CUTOFF, SHAPES, ParticleLook, blend_factors, sprite_source)
 from OpenGLContext.scenegraph.particlesim import INSTANCE_FLOATS
 
 __all__ = ['ParticleDrawer']
@@ -132,7 +132,7 @@ class ParticleDrawer(NodeDrawer):
         if self._picture is None or self._held is not image:
             self._held = image
             if isinstance(source, str):
-                texels = np.ascontiguousarray(np.asarray(rgba_image(source)), dtype=np.uint8)
+                texels = np.ascontiguousarray(np.asarray(rgba_image(sprite_source(source))), dtype=np.uint8)
                 state = webgpuscene.SamplerState('linear', 'linear', 'linear', 'clamp', 'clamp', True)
             else:
                 found = webgpuscene.texture_texels(source)
