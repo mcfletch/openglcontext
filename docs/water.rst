@@ -676,12 +676,14 @@ Demo
 one bed, with a ``water_ribbon`` running behind them along a course that drops
 from one end to the other. Each pool holds a grid of floats placed on the
 surface with ``wave_height`` once a frame, so you can see the scale of the
-waves. Over one pool, ``STILL`` (left) is flat to the millimetre, ``FLOWING``
-(middle) spans 0.34 m from trough to crest, and ``CHOPPY`` (right) spans
-1.58 m. Every sheet is built with ``on_gpu=True``, so a frame costs five
+waves. Over one pool, ``STILL`` (left) is flat, ``FLOWING``
+(middle) typically spans 0.9 m from trough to crest, and ``CHOPPY`` (right)
+1.5 m. Every sheet is built with ``on_gpu=True``, so a frame costs five
 ``wave_time`` writes (the three pools, the lake and the river) and no
 uploads. Behind the river is a 180 m ``LAKE``,
-meshed by ``mesh_across``. The demo runs with ``OPENGLCONTEXT_SHADOWS=0``.
+meshed by ``mesh_across``, which stops at its limit of 33 vertices across a
+sheet that wide: the lake draws flat, with its ripple in the normals. The
+demo runs with ``OPENGLCONTEXT_SHADOWS=0``.
 
 Keys:
 
@@ -698,21 +700,17 @@ Keys:
   .. code-block:: text
 
      STILL    surface at +0.000 m (t=0.05s)
-     FLOWING  surface at -0.020 m (t=0.05s)
-     CHOPPY   surface at -0.283 m (t=0.05s)
+     FLOWING  surface at -0.009 m (t=0.05s)
+     CHOPPY   surface at -0.339 m (t=0.05s)
 
-- :kbd:`d` switches the lake between ``mesh_across`` and a fixed nine vertices
-  across, and prints how much of the swell each keeps, measured against the
-  wave field:
+- :kbd:`d` switches the lake between the mesh ``mesh_across`` returns and one
+  with its ``limit`` raised far enough to carry the whole swell, and prints how
+  much of the swell each draws:
 
   .. code-block:: text
 
-     lake 180 m across, meshed from its wavelength: 33 vertices, 1.6 samples per wave, keeps 98% of its swell
-     lake 180 m across, meshed the old way:          9 vertices, 0.4 samples per wave, keeps 47% of its swell
-
-  Nine vertices across 180 m is one every 22 m against a 9 m wave. That is
-  less than one sample per wave, below the Nyquist limit, so the wave flattens
-  and reappears as a longer wave.
+     lake 180 m across, as mesh_across meshes it:   33 vertices, draws 0% of its swell
+     lake 180 m across, with the limit raised:     204 vertices, draws 100% of its swell
 
 A minimal application with a body of water, and a check for whether the
 camera is in it:
