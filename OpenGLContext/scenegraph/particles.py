@@ -819,7 +819,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         """How far from where it starts a particle of this emitter gets, its own size included."""
         reach = float(self.speed) * float(self.lifetime) * (1.0 + self.speedVariation)
         reach += float(np.linalg.norm(self.gravity)) * self.lifetime ** 2 * 0.5
-        return max(reach, float(self.size)) + float(self.size)
+        return float(max(reach, float(self.size)) + float(self.size))
 
     def worldSphere(self, matrix: np.ndarray) -> tuple[np.ndarray, float]:
         """A sphere in the world's frame holding the emitter's reach and its living particles: ``(centre, radius)``.

@@ -566,7 +566,8 @@ def blended_ground_texture(mat_paths: Sequence[str], slope_grid: np.ndarray,
     W = np.stack([w_dirt, w_rock, w_needle], -1)
     W /= W.sum(-1, keepdims=True) + 1e-6
     out = sum(tiles[i] * W[..., i:i + 1] for i in range(len(tiles)))
-    return np.clip(out, 0, 255).astype(np.uint8)
+    ground: np.ndarray = np.clip(out, 0, 255).astype(np.uint8)
+    return ground
 
 
 def ground_patch_blended(center: Sequence[float], radius: float,

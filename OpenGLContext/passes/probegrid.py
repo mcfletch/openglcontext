@@ -286,7 +286,8 @@ def chebyshev_visibility(distance: np.ndarray, mean: np.ndarray, mean_squared: n
     denominator = variance + gap * gap
     with np.errstate(divide='ignore', invalid='ignore'):
         bound = np.where(denominator > 0.0, variance / np.where(denominator > 0.0, denominator, 1.0), 1.0)
-    return np.where(d <= m, 1.0, bound)
+    visible: np.ndarray = np.where(d <= m, 1.0, bound)
+    return visible
 
 
 def _tile_directions() -> np.ndarray:

@@ -38,7 +38,8 @@ _GUST_SHARE, _CROSS = 0.6, 0.35
 
 
 def _fraction(value: np.ndarray) -> np.ndarray:
-    return value - np.floor(value)
+    part: np.ndarray = value - np.floor(value)
+    return part
 
 
 def gust(position: np.ndarray, time: float, wind: Sequence[float]) -> np.ndarray:
@@ -52,8 +53,9 @@ def gust(position: np.ndarray, time: float, wind: Sequence[float]) -> np.ndarray
         return np.full(len(position), 0.5)
     along = (wind[0] * position[:, 0] + wind[1] * position[:, 1]) / speed
     across = (-wind[1] * position[:, 0] + wind[0] * position[:, 1]) / speed
-    return (0.5 + 0.3 * np.sin(0.21 * along + 0.13 * across - GUSTS[0] * _TURN * time)
-            + 0.2 * np.sin(0.53 * along - 0.31 * across + 1.7 - GUSTS[1] * _TURN * time))
+    travelling: np.ndarray = (0.5 + 0.3 * np.sin(0.21 * along + 0.13 * across - GUSTS[0] * _TURN * time)
+                              + 0.2 * np.sin(0.53 * along - 0.31 * across + 1.7 - GUSTS[1] * _TURN * time))
+    return travelling
 
 
 def sway(position: np.ndarray, time: float, wind: Sequence[float], stiffness: Any = 1.0) -> np.ndarray:

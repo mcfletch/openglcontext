@@ -2135,7 +2135,7 @@ class _VulkanTimer(GpuTimer):
         if found != vk.VK_SUCCESS:
             return
         self._outstanding, self._number = False, None
-        ticks = timestamp_ticks(stamps[0], stamps[1], self.device.timestamp_bits)
+        ticks = timestamp_ticks(int(stamps[0]), int(stamps[1]), self.device.timestamp_bits)
         if ticks is not None:
             self.milliseconds = float(ticks) * self.device.timestamp_period * 1e-6
             self.reading += 1
