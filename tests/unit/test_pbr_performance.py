@@ -24,6 +24,7 @@ from OpenGLContext.render.device import FrontFace
 from OpenGLContext.scenegraph import pbrmesh
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 
+from OpenGLContext.testing.glcontext import gl_available
 from OpenGLContext.testing.paths import tests_root
 TESTS_DIR = str(tests_root(__file__))
 HARNESS = os.path.join(TESTS_DIR, "helpers", "_pbr_perf_harness.py")
@@ -90,32 +91,24 @@ def test_front_face_handles_missing_matrix():
 # -- subprocess perf test (needs GL) ----------------------------------------
 
 def _run(mode, shapes=200, frames=200):
-    try:
-        proc = subprocess.run(
-            [sys.executable, HARNESS, mode, str(shapes), str(frames)],
-            timeout=300, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    except subprocess.TimeoutExpired:
-        return None
-    out = proc.stdout.decode("utf-8", "replace").strip().splitlines()
-    for line in reversed(out):
-        line = line.strip()
-        if line.startswith("{"):
-            try:
-                return json.loads(line)
-            except ValueError:
-                continue
-    return None
+    """The harness's report of one run; a harness that reports nothing fails the test with what it wrote."""
+    proc = subprocess.run(
+        [sys.executable, HARNESS, mode, str(shapes), str(frames)],
+        timeout=300, capture_output=True, encoding="utf-8", errors="replace")
+    for line in reversed(proc.stdout.splitlines()):
+        if line.strip().startswith("{"):
+            return json.loads(line)
+    pytest.fail("the PBR harness reported nothing (exit %s):\n%s" % (proc.returncode, proc.stderr[-3000:]))
 
 
 @pytest.fixture(scope="module")
 def perf_results():
+    if not gl_available():
+        pytest.skip("no OpenGL context can be made here")
     shapes = 200
     cached = _run("cached", shapes)
-    if not cached or cached.get("rendered", 0) < 20:
-        pytest.skip("OpenGL context unavailable for PBR performance test")
     uncached = _run("uncached", shapes)
-    if not uncached or uncached.get("rendered", 0) < 20:
-        pytest.skip("OpenGL context unavailable for PBR performance test")
+    assert cached["rendered"] >= 20 and uncached["rendered"] >= 20, (cached, uncached)
     return shapes, cached, uncached
 
 
