@@ -220,7 +220,7 @@ class LODAsset:
         if accessor.get('sparse') is not None or accessor.get('bufferView') is None:
             raise ValueError('accessor %d of %r is sparse; a level is read from '
                              'dense accessors only' % (index, self.path))
-        dtype = np.dtype(_component_dtype(
+        dtype: np.dtype[Any] = np.dtype(_component_dtype(
             require_whole(accessor.get('componentType'), 'componentType'))).newbyteorder('<')
         width = _type_count(require_text(accessor.get('type'), 'accessor type'))
         count = _checked_count(require_whole(accessor.get('count'), 'accessor count'),

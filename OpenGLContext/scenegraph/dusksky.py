@@ -55,7 +55,8 @@ def sky_directions(width: int, height: int) -> np.ndarray:
 
 def _smooth(a: float, b: float, x: np.ndarray | float) -> np.ndarray:
     t = np.clip((np.asarray(x) - a) / (b - a), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
+    eased: np.ndarray = t * t * (3.0 - 2.0 * t)
+    return eased
 
 
 def _rgb(*values: float) -> np.ndarray:

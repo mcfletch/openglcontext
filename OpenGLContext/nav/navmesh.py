@@ -600,7 +600,8 @@ def _welded(points: np.ndarray) -> np.ndarray:
         return np.zeros(0, dtype='i8')
     keys = np.round(np.asarray(points, dtype='d') / WELD).astype('i8')
     _unique, identity = np.unique(keys, axis=0, return_inverse=True)
-    return identity.reshape(-1)
+    flat: np.ndarray = identity.reshape(-1)
+    return flat
 
 
 def _edge(one: int, other: int) -> tuple[int, int]:

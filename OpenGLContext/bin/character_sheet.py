@@ -198,15 +198,6 @@ class SheetContext(ViewerContext):
         if self.modelTransform is not None:
             self.modelTransform.rotation = _yaw(yaw)
 
-    def wantsMoreFrames(self) -> bool:
-        """Whether the model is still arriving or a cell is still to be drawn
-
-        An offscreen main loop draws while this holds.
-        """
-        if self.loadsPending() or len(self.taken) < len(self.plan):
-            return True
-        return bool(super(SheetContext, self).wantsMoreFrames())
-
     def OnIdle(self, *arguments: Any) -> int:
         """Set up the next cell and ask for the frame that shows it."""
         result: int = super(SheetContext, self).OnIdle(*arguments)

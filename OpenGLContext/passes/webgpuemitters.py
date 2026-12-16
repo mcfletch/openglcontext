@@ -90,8 +90,10 @@ class Emitters:
         That distance is the one from the surface the light is measured to plus the distance to that surface.
         """
         near = np.zeros(len(self)) if self.near is None else np.asarray(self.near, dtype=np.float64)
-        found = RANGE_RATIO * (near + np.sqrt(np.maximum(np.max(self.colour, axis=1) * self.intensity, 0.0) / CUTOFF))
-        return found if self.bound is None else np.minimum(found, self.bound)
+        found: np.ndarray = RANGE_RATIO * (near + np.sqrt(np.maximum(np.max(self.colour, axis=1) * self.intensity, 0.0) / CUTOFF))
+        if self.bound is not None:
+            found = np.minimum(found, self.bound)
+        return found
 
     def merged_beyond(self, eye: np.ndarray, distance: float) -> 'Emitters':
         """These lights with those farther than ``distance`` from ``eye`` (world space) made one for each cell; itself where that joins none.

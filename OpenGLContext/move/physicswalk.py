@@ -502,7 +502,7 @@ class PhysicsWalkMixin(object):
         """Pull the camera's near plane inside the capsule (:func:`walk_near_plane`), keeping the free-fly one to restore."""
         platform, avatar = getattr(self, 'platform', None), self.physicsPlatform
         frustum = getattr(platform, 'frustum', None)
-        if frustum is None or avatar is None or avatar.managed is None:
+        if platform is None or frustum is None or avatar is None or avatar.managed is None:
             return
         fov, _aspect, near, _far = frustum
         walking = walk_near_plane(avatar.managed.capabilities.radius, fov)

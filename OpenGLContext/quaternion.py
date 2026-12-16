@@ -208,6 +208,8 @@ class Quaternion(object):
         else:
             # TODO: figure out why other.internal[:] returns a 0-dim array!
             target = other.internal[::]
+        sourceScale: float
+        targetScale: float
         if (1.0- cosValue) > minimalStep:
             # regular spherical linear interpolation
             angle = ar.acos( cosValue )
