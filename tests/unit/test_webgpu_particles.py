@@ -130,3 +130,20 @@ class TestASystemOutOfSight:
         assert radius >= 1.0
         fire.pool.spawn(np.array([(25.0, 0.0, 0.0)]), np.zeros((1, 3)), lifetime=10.0)
         assert fire.worldSphere(matrix)[1] >= 20.0
+
+
+class TestASpriteCarriedInTheNode:
+    def test_a_data_uri_is_decoded_and_drawn(self):
+        import base64
+        import io
+
+        from PIL import Image
+
+        from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+        stream = io.BytesIO()
+        Image.new('RGBA', (8, 8), (0, 255, 0, 255)).save(stream, format='PNG')
+        fire = ParticleEmitter(texture='data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode('ascii'), rate=60.0,
+                               speed=0.0, size=3.0, endSize=3.0, lifetime=10.0, prewarm=1.0, color=(1, 1, 1), endColor=(1, 1, 1),
+                               alpha=1.0, endAlpha=1.0, blending='alpha')
+        assert picture([scenes.particle_view(), fire])[32, 32, 1] > 150
