@@ -57,6 +57,7 @@ WindowSystem( 'webgpu', 'OpenGLContext.windowsystem.webgpu.WebGPUWindowSystem' )
 WindowSystem( 'vulkan', 'OpenGLContext.windowsystem.vulkan.VulkanWindowSystem' )
 WindowSystem( 'vulkan-glfw', 'OpenGLContext.windowsystem.vulkanwindow.VulkanGLFWWindowSystem' )
 WindowSystem( 'vulkan-pygame', 'OpenGLContext.windowsystem.vulkanpygame.VulkanPygameWindowSystem' )
+WindowSystem( 'vulkan-wx', 'OpenGLContext.windowsystem.vulkanwx.VulkanWxWindowSystem' )
 # WebGPU frames presented into a GLFW window.  A WebGPU context asks for it by naming `glfw`.
 WindowSystem( 'webgpu-glfw', 'OpenGLContext.windowsystem.webgpuwindow.WebGPUGLFWWindowSystem' )
 
@@ -90,7 +91,7 @@ RenderAPI(
         'and a PyOpenGL that has OpenGL.vk' ),
     windowsystem='vulkan',
     windowsystems={
-        'egl': 'vulkan', 'wgl': 'vulkan', 'offscreen': 'vulkan', 'glfw': 'vulkan-glfw', 'pygame': 'vulkan-pygame', 'qt': 'vulkan-qt',
+        'egl': 'vulkan', 'wgl': 'vulkan', 'offscreen': 'vulkan', 'glfw': 'vulkan-glfw', 'pygame': 'vulkan-pygame', 'qt': 'vulkan-qt', 'wx': 'vulkan-wx',
     },
 )
 

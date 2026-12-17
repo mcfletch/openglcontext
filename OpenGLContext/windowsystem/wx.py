@@ -210,7 +210,8 @@ class WxWindowSystem(WarpedPointer, WindowSystem):
         self.window = None
         self.glContext = None
         frame, self.frame = self.frame, None
-        if frame is not None:
+        # A wx object whose C++ side is gone is false, and destroying it again raises.
+        if frame:
             frame.Destroy()
 
     # -- current and presenting --------------------------------------------

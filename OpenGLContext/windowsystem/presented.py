@@ -31,6 +31,8 @@ class PresentedTargets(DeviceTargets):
     #: What the device's adapter must be able to present to, where the API asks for one (WebGPU's canvas context); None otherwise.
     canvas: Any = None
     presenter: Optional[webgpupresent.Presenter] = None
+    #: The context this window system draws for; the window system's own, declared for the resize a frame is skipped for.
+    context: Any
     definition: Any = None
 
     def presentInfo(self) -> dict[str, Any]:
@@ -75,8 +77,14 @@ class PresentedTargets(DeviceTargets):
     def swap(self) -> None:
         """Present the frame just drawn."""
         presenter, color = self.presenter, self.color
-        if presenter is not None and color is not None:
-            presenter.present(color)
+        if presenter is None or color is None:
+            return
+        if min(presenter.size) > 0 and presenter.size != (color.width, color.height):
+            # A platform resizes a window's swapchain when the window is resized, before the toolkit says so.
+            # This frame is skipped, and the next is drawn at the extent the surface has.
+            self.context.OnResize(*presenter.size)
+            return
+        presenter.present(color)
 
     def applyVSync(self, definition: Any) -> bool:
         """Wait for the refresh or not, as ``definition`` says; True where the present mode changed."""
