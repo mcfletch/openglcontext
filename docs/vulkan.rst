@@ -86,6 +86,18 @@ The other toolkits that can give a window's native handles open the same way:
    ``winId()`` and the display of Qt's native interface under the ``xcb``,
    ``wayland`` and ``windows`` platform plugins.
 
+``windowsystem='wx'``
+   A ``wx.Window`` (the ``vulkan-wx`` window system), placed in a layout like the GL
+   canvas or opened in a frame of its own. The surface is made from
+   ``Window.GetHandle()``, which wxPython answers with the X window under X11, the
+   ``wl_surface`` under Wayland and the ``HWND`` under Windows, and from GDK's
+   default display (``OpenGLContext.windowsystem.gdkinfo``). Under X11 every wx
+   window has an X window of its own, so the view shares a layout with other
+   controls. Under Wayland GTK 3 draws a frame's windows into the frame's one
+   ``wl_surface``, so the swapchain covers the whole frame and the view has to be
+   its only content. wx makes a native window only for a window that is shown, so
+   ``OPENGLCONTEXT_HIDDEN`` cannot hide it.
+
 Each is the toolkit's window system with its GL context left out and its frames
 presented through :class:`~OpenGLContext.windowsystem.presented.PresentedTargets`,
 which holds the swapchain, the present mode and the resizing every one of them
