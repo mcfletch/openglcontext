@@ -72,6 +72,25 @@ other GLFW contexts:
 Windows, X11 and Wayland windows are presented to. macOS is not: its surface
 needs a Metal layer.
 
+The other toolkits that can give a window's native handles open the same way:
+
+``windowsystem='pygame'``
+   An SDL window made without the ``OPENGL`` flag. The surface is made from the
+   handles ``SDL_GetWindowWMInfo`` reports, which ``OpenGLContext.windowsystem.sdlinfo``
+   reads through ctypes: the X window and display, the ``wl_surface`` and
+   ``wl_display``, or the ``HWND``. ``SDL_VIDEODRIVER`` chooses X11 or Wayland.
+
+``windowsystem='qt'``
+   A ``QWindow`` with the Vulkan surface type, from the ``OpenGLContext-qt``
+   distribution (the ``vulkan-qt`` window system). The surface is made from
+   ``winId()`` and the display of Qt's native interface under the ``xcb``,
+   ``wayland`` and ``windows`` platform plugins.
+
+Each is the toolkit's window system with its GL context left out and its frames
+presented through :class:`~OpenGLContext.windowsystem.presented.PresentedTargets`,
+which holds the swapchain, the present mode and the resizing every one of them
+shares.
+
 What the raster pass draws
 --------------------------
 

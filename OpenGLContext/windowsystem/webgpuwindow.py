@@ -24,9 +24,10 @@ except ImportError:
         "Install with: pip install glfw") from None
 
 import logging
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Optional, cast
 
 from OpenGLContext import renderoptions
+from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 from OpenGLContext.renderapi.webgpu.surface import WgpuSurface, canvas_context, release_canvas
 from OpenGLContext.windowsystem import pixelsize, webgpupresent
 from OpenGLContext.windowsystem.glfw import GLFWWindowSystem
@@ -100,6 +101,10 @@ class WebGPUGLFWWindowSystem(PresentedTargets, WebGPUTargets, GLFWWindowSystem):
 
     def presentInfo(self) -> dict[str, Any]:
         return webgpupresent.present_info(glfw, self.window)
+
+    def replaceDevice(self) -> Optional[WebGPUDevice]:
+        """A new device on an adapter that can present to the window's canvas, with a surface made again for it."""
+        return cast('Optional[WebGPUDevice]', super().replaceDevice())
 
     def release(self) -> None:
         """Let the surface, the device and the window go; there is no GL context to tell the caches about."""
