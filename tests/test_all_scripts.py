@@ -187,7 +187,7 @@ from OpenGLContext.testing.display import (
     OFFSCREEN_GL_PLATFORMS, display_available as _check_display_available,
 )
 from OpenGLContext.testing.gl_env import gl_subprocess_env
-from OpenGLContext.testing.glcontext import client_opens_a_window
+from OpenGLContext.testing.glcontext import client_opens_a_window, vulkan_unavailable
 from OpenGLContext.testing.plugin import skip_without_gpu
 #: The exit code a script uses to say the driver has not got the extension it
 #: was written to exercise.  Scripts have raised it for years; honouring it
@@ -232,6 +232,11 @@ def _check_glut_available():
     return _importable('OpenGL.GLUT') and client_opens_a_window()
 
 
+def _check_tk_vulkan_available():
+    """Whether a Tk widget can open here with a Vulkan surface: PyOpenGL's widget, and an X server to open it on."""
+    return _importable('OpenGL.Tk.vulkan') and client_opens_a_window()
+
+
 def _check_win32ui_available():
     """Whether pywin32's ``win32ui`` can be imported.
 
@@ -258,6 +263,7 @@ HAS_DISPLAY = _check_display_available()
 HAS_WX = _check_wx_available()
 HAS_PYGAME = _check_pygame_available()
 HAS_GLUT = _check_glut_available()
+HAS_TK_VULKAN = _check_tk_vulkan_available()
 HAS_COVERAGE = _check_coverage_available()
 HAS_WIN32UI = _check_win32ui_available()
 IS_WINDOWS = _is_windows()
@@ -720,6 +726,13 @@ NON_VISUAL_SCRIPTS = [
     'glugetstring.py',  # GLU string query
     'numpyfields.py',  # NumPy field tests
     'shader_binary.py',  # Tests shader binary retrieval, no rendering
+    # The Vulkan tutorials that call Vulkan themselves write a PNG or print what they
+    # found, and the engine does not capture a frame of them.
+    'vulkan_instance_and_device.py',
+    'vulkan_compute.py',
+    'vulkan_triangle.py',
+    'vulkan_window.py',
+    'vulkan_offscreen_frame.py',
 ]
 
 # Scripts that need longer timeouts
@@ -739,6 +752,11 @@ SLOW_SCRIPTS = {
     'x3d_splats.py': SLOW_TIMEOUT,
     'x3d_volume.py': SLOW_TIMEOUT,
 }
+
+# Scripts that need a Tk widget with a Vulkan surface, which opens on an X server.
+TK_VULKAN_SCRIPTS = [
+    'vulkan_in_a_toolkit.py',
+]
 
 # Scripts that require GLUT specifically (the GLUT backend or GLUT draw helpers
 # like glutSolidSphere, which need glutInit + an X display).
@@ -818,6 +836,14 @@ def should_skip_script(script_name: str) -> Optional[str]:
 
     if script_name in WIN32UI_SCRIPTS and not HAS_WIN32UI:
         return "pywin32 (win32ui) not available"
+
+    if script_name.startswith('vulkan_'):
+        reason = vulkan_unavailable()
+        if reason:
+            return reason
+
+    if script_name in TK_VULKAN_SCRIPTS and not HAS_TK_VULKAN:
+        return "no Tk widget with a Vulkan surface here (needs PyOpenGL's OpenGL.Tk.vulkan and an X server)"
 
     if script_name in GLUT_SCRIPTS and not HAS_GLUT:
         return "GLUT cannot open a window here (under X, run it with xvfb-run)"
