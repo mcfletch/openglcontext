@@ -30,8 +30,7 @@ What the tutorials need:
 * A Vulkan 1.3 driver and the Vulkan loader. Mesa's lavapipe draws in software.
 * ``glslangValidator`` (Debian: ``glslang-tools``), which compiles the GLSL of the
   tutorials that call Vulkan directly.
-* GLFW for the window tutorial, and a PyOpenGL that has Vulkan support for Tk
-  for the Tk one.
+* GLFW for the window tutorial, and Tk for the Tk one.
 * Pillow and NumPy.
 
 To run one on a particular device, give part of its name: ``python
