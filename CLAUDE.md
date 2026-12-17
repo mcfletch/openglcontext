@@ -1009,6 +1009,7 @@ OpenGLContext/
 │   ├── sdlinfo.py    # An SDL window's native handles through SDL_GetWindowWMInfo
 │   │                 # and ctypes: the surface's platform, window and display
 │   ├── vulkanwx.py   # api='vulkan' in a wx window with no GL context
+│   ├── vulkantk.py   # api='vulkan' in a Tk frame with no GL context
 │   ├── gdkinfo.py    # A wx (GTK 3) window's handle with GDK's display, through
 │   │                 # ctypes: the surface's platform, window and display
 │   ├── presented.py  # PresentedTargets: a device's frames presented into a

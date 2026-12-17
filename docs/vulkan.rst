@@ -98,6 +98,14 @@ The other toolkits that can give a window's native handles open the same way:
    its only content. wx makes a native window only for a window that is shown, so
    ``OPENGLCONTEXT_HIDDEN`` cannot hide it.
 
+``windowsystem='tk'``
+   A plain ``tkinter.Frame`` (the ``vulkan-tk`` window system), placed in a layout
+   like the GL frame or opened in a toplevel of its own. The surface is made from
+   the widget's native window once Tk has mapped it, through PyOpenGL's
+   ``OpenGL.Tk.vulkan.NativeWindow``: the X window and an X connection of its own
+   under X11, the ``HWND`` under Windows. Tk on Wayland runs through XWayland.
+   Needs a PyOpenGL that has ``OpenGL.Tk.vulkan``.
+
 Each is the toolkit's window system with its GL context left out and its frames
 presented through :class:`~OpenGLContext.windowsystem.presented.PresentedTargets`,
 which holds the swapchain, the present mode and the resizing every one of them

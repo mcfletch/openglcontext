@@ -314,6 +314,15 @@ class TkWindowSystem(WarpedPointer, WindowSystem):
         frame = self.window
         if frame is None:
             return
+        self.bindInput(frame)
+        # The widget's own drawing is this context's, so the frame's
+        # expose-driven render is replaced rather than left to draw a scene it
+        # knows nothing about.
+        frame.redraw = self.drawFrame     # type: ignore[method-assign]  # GLFrame's hook, replaced per instance
+        frame.reshape = self.context.OnResize     # type: ignore[method-assign]  # GLFrame's hook, replaced per instance
+
+    def bindInput(self, frame: Any) -> None:
+        """Bind the keyboard, pointer, focus and size events of ``frame`` to this window system's handlers"""
         frame.bind('<KeyPress>', self.onKeyDown)
         frame.bind('<KeyRelease>', self.onKeyUp)
         frame.bind('<FocusOut>', self.onFocusOut)
@@ -323,11 +332,6 @@ class TkWindowSystem(WarpedPointer, WindowSystem):
         frame.bind('<Motion>', self.onMouseMove)
         frame.bind('<MouseWheel>', self.onMouseWheel)
         frame.bind('<Configure>', self.onConfigure)
-        # The widget's own drawing is this context's, so the frame's
-        # expose-driven render is replaced rather than left to draw a scene it
-        # knows nothing about.
-        frame.redraw = self.drawFrame     # type: ignore[method-assign]  # GLFrame's hook, replaced per instance
-        frame.reshape = self.context.OnResize     # type: ignore[method-assign]  # GLFrame's hook, replaced per instance
 
     def drawFrame(self) -> None:
         """What the widget draws: one engine frame
