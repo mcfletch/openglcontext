@@ -843,7 +843,7 @@ def should_skip_script(script_name: str) -> Optional[str]:
             return reason
 
     if script_name in TK_VULKAN_SCRIPTS and not HAS_TK_VULKAN:
-        return "no Tk widget with a Vulkan surface here (needs PyOpenGL's OpenGL.Tk.vulkan and an X server)"
+        return "no Tk widget with a Vulkan surface here (needs OpenGL.Tk.vulkan and an X server)"
 
     if script_name in GLUT_SCRIPTS and not HAS_GLUT:
         return "GLUT cannot open a window here (under X, run it with xvfb-run)"

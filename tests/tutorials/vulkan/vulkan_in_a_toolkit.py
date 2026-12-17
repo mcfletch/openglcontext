@@ -101,7 +101,4 @@ def run():
 
 
 if __name__ == '__main__':
-    try:
-        run()
-    except ImportError as error:
-        raise SystemExit('this needs a PyOpenGL with Vulkan support for Tk: %s' % (error,)) from error
+    run()
