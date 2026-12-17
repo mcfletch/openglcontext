@@ -1005,6 +1005,12 @@ OpenGLContext/
 │   │                 # for api='vulkan' -- docs/vulkan.rst
 │   ├── vulkanwindow.py  # api='vulkan' in a GLFW window, presented to a swapchain
 │   │                 # -- docs/vulkan.rst
+│   ├── vulkanpygame.py  # api='vulkan' in a Pygame (SDL 2) window with no GL context
+│   ├── sdlinfo.py    # An SDL window's native handles through SDL_GetWindowWMInfo
+│   │                 # and ctypes: the surface's platform, window and display
+│   ├── presented.py  # PresentedTargets: a device's frames presented into a
+│   │                 # toolkit's window; the webgpu and vulkan window systems
+│   │                 # of GLFW, Pygame and Qt are built on it
 │   ├── webgpu.py     # No window, no GL: a wgpu device and offscreen targets for
 │   │                 # api='webgpu', the frame read back -- docs/backends.rst#webgpu-window-system
 │   ├── pixelsize.py  # A window asked for in pixels: the toolkit size whose framebuffer
