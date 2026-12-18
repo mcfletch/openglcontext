@@ -1102,3 +1102,41 @@ pixels, which is what two runs of one build differ by (the edges of walking figu
 - GL's per-figure 0.13 ms is Python in the shadow and lit passes; the Rust recording that Vulkan uses for its draws has no GL counterpart.
 - Vulkan's main thread is flat over per-figure Python (level choice, pose, placement, shadow planning); the next step is native recording
   of the stored figures' rows.
+
+## 2026-12-18: the stored figures as columns, and boxes in the native core
+
+Branch `vk-spike-perf2-native`, from `vk-spike-perf2` at 15545c9d.  Every figure's pose count and GPU-computed flag are rows of two
+arrays (`scenegraph/skinstate.py`, `SKIN_STATE`), the store lists its stored figures with their slots (`StaticStore.figures()`), and the
+questions the pass asked of each mesh in turn are one index into those arrays.
+
+- `pose_stored` finds the figures to pose by comparing the pose counts of all of them with the counts last posed from; a profile at 400
+  figures had 396,000 `skin_version` reads and 132,000 `skin_is_computed` reads in 60 frames, and has none.
+- `begin_frame` reads the posed entries from the figure table plus the moving set instead of iterating a `WeakSet`.
+- `shadow_casters` keys on the bytes of the world and count columns, `figure_casters` places the boxes from the store's world column and
+  refreshes only the figures whose count changed, and `stored_caster_arrays` keeps the posed figures' columns by the identity of the posed list.
+- `native/render_core/src/boxes.rs`: `world_corners` (a box's eight corners through a world matrix, in the multiply and add order of the
+  NumPy einsum, so the results are equal bit for bit) and `boxes_inside` (every box against every shadow frustum).
+  `tests/unit/test_render_core_boxes.py` compares both with the NumPy code on random, shared-box, empty and non-finite inputs.
+
+Measured with `tests/helpers/_crowd_street_harness.py vulkan N 60 size=3840x2160 slice=1`, offscreen, under `flock /tmp/gpu.lock`, the base
+and the branch alternating, two runs each, the median of the two, in milliseconds on the Radeon 8060S.  The machine was quiet (load 1.1
+to 1.7 at 200 and 400 figures; `gpu_busy_percent` read 0 to 4 there and up to 32 at the smaller counts, read just after the previous run
+ended):
+
+| Figures | frame, base | frame, branch | draw CPU, base | draw CPU, branch | GPU, base | GPU, branch |
+|---|---|---|---|---|---|---|
+| 0 | 4.53 | 4.49 | 3.85 | 3.93 | 4.03 | 4.07 |
+| 50 | 7.61 | 6.39 | 6.05 | 5.07 | 4.87 | 4.96 |
+| 100 | 9.11 | 7.33 | 7.21 | 5.48 | 5.78 | 5.59 |
+| 200 | 12.89 | 9.59 | 10.05 | 7.08 | 7.28 | 6.93 |
+| 400 | 21.98 | 13.89 | 17.57 | 10.23 | 9.48 | 9.38 |
+
+The draw CPU time per figure past the first 50 falls from about 0.033 ms to 0.015 ms.  A 30-figure capture of the base differs from a
+second capture of the base in 1.3 percent of pixels (walking figures are not deterministic at their edges), and from the branch's in the same
+amount.
+
+### What per-figure Python remains
+
+- `place_moved`: each walking figure's `Path.transformMatrix` (about 270 matrix products a frame at 400 figures; the scenegraph's own cost).
+- The population's `translation` and `rotation` field sets, which fan out through pydispatcher (about 4 ms of the 6.6 ms update at 400 figures).
+- `plan_motion` for the figures that moved, `webgpucrowd._flat`, and the Python part of `CasterColumns.seen`.

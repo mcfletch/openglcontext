@@ -1088,6 +1088,20 @@ against 7.0) and the main thread nothing.
 Past a light's radius nothing is lit, so a point light's cube is drawn from the casters inside the radius and is drawn again only
 when one of them moves or changes pose; a crowd far from the lamp leaves its cube as it is.
 
+.. _characters-figure-table:
+
+The Vulkan pass keeps its stored figures as columns, so the per-frame questions of a crowd (which figures were posed, which moved, which
+shadow casters need new bounds) are answered for every figure at once rather than by asking each mesh.  ``SKIN_STATE``
+(``OpenGLContext.scenegraph.skinstate``) holds each skinned mesh's pose count and its computed-on-the-GPU flag in two arrays,
+written by ``set_skin_matrices``, ``skin_from_gpu`` and ``release_skin_palette``; a mesh's ``skin_slot`` is its row.  The static store's
+``figures()`` lists the stored figures with their slots, and the pass compares the pose counts of all of them with the counts it last
+posed from in one array comparison.  The shadow casters of the figures take their world matrices from the store's column and key
+on the bytes of the world and count columns.
+
+Where ``opengl_render_core`` is installed, the corners of every figure's box in the world and the test of each box against each shadow
+frustum run in the native core (``world_corners`` and ``boxes_inside``); both give exactly the numbers of the NumPy code that serves as
+the fallback where the core is absent or ``OPENGLCONTEXT_NATIVE=off``.
+
 Clips made in code
 ^^^^^^^^^^^^^^^^^^
 

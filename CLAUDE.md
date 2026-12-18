@@ -861,6 +861,9 @@ OpenGLContext/
 │   │                 # day, dusk, late and night, NumPy only -- docs/pbr.rst#pbr-dusk-sky
 │   ├── physicalmaterial.py, pbrmesh.py   # The metallic/roughness material
 │   │                 # (X3D's PhysicalMaterial) and mesh
+│   ├── skinstate.py  # SKIN_STATE: every skinned mesh's pose count and whether its
+│   │                 # pose is computed on the GPU, in two arrays a pass reads
+│   │                 # for all figures at once -- no GL -- docs/characters.rst#characters-figure-table
 │   ├── unlitmaterial.py  # UnlitMaterial (X3D's): a colour drawn without
 │   │                 # lighting; KHR_materials_unlit loads as one
 │   ├── imagedata.py  # ImageDataTexture: a texture node for a decoded image
