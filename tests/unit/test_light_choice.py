@@ -23,6 +23,30 @@ class TestKept:
     def test_none_are_kept_of_a_limit_of_none(self):
         assert lightchoice.kept([True, False], [False, False], 0) == []
 
+    def test_the_most_important_are_kept_where_the_scene_gives_an_importance(self):
+        importance = np.array([1.0, 9.0, 3.0, 7.0, 2.0, 8.0])
+        assert lightchoice.kept([False] * 6, [False] * 6, 3, importance) == [1, 3, 5]
+
+    def test_the_directional_and_the_shadowed_are_kept_before_the_most_important(self):
+        importance = np.array([0.0, 9.0, 3.0, 7.0, 0.0, 8.0])
+        directional = [True, False, False, False, False, False]
+        shadowed = [False, False, False, False, True, False]
+        assert lightchoice.kept(directional, shadowed, 4, importance) == [0, 1, 4, 5]
+
+    def test_the_limit_is_the_most_kept_however_many_are_fixed(self):
+        assert lightchoice.kept([True] * 4, [False] * 4, 2, np.ones(4)) == [0, 1]
+        assert lightchoice.kept([True, False, False], [False] * 3, 1, np.ones(3)) == [0]
+
+    def test_the_lights_are_all_kept_where_the_limit_leaves_room(self):
+        assert lightchoice.kept([False] * 3, [False] * 3, 3, np.array([3.0, 1.0, 2.0])) == [0, 1, 2]
+
+    def test_how_much_a_light_matters_is_its_strength_over_the_squared_distance(self):
+        places = np.array([[3.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 6.0, 0.0]])
+        found = lightchoice.importance(places, np.array([9.0, 2.0, 36.0]), np.array([0.0, 0.0, 0.0]))
+        assert found[0] == pytest.approx(1.0)
+        assert found[2] == pytest.approx(1.0)
+        assert found[1] > 1e5, 'a light at the camera is the most important, and finite'
+
 
 class TestSlots:
     def test_the_directional_take_slots_and_the_rest_are_listed(self):

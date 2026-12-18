@@ -9,8 +9,10 @@ uploads it as a texel buffer on :data:`LIGHT_CLUSTER_UNIT` and says in the
 :mod:`~OpenGLContext.passes.lightchoice`'s answer.
 
 A light is read from its node when one of its fields is set or its transform
-moves, and the grid is built again only where a light's position or reach
-changed. A field's array edited in place, with nothing assigned, is not seen.
+moves (:class:`~OpenGLContext.passes.lighttable.LightTable`), and only that
+light's row of the listing is rewritten and uploaded; the grid is built again
+only where a light's position or reach changed. A field's array edited in place,
+with nothing assigned, is not seen.
 """
 from __future__ import annotations
 
@@ -23,12 +25,12 @@ from typing import Any, Optional, cast
 
 import numpy as np
 
-from OpenGLContext.passes import frameblocks, lightchoice, lightclusters, lightscope, shapestate
+from OpenGLContext.passes import frameblocks, lightchoice, lightclusters, lightscope
 from OpenGLContext.passes.disposal import let_go
-from OpenGLContext.passes.lightchoice import GROUP_SHIFT, MAX_SHADED_LIGHTS, LightValues
+from OpenGLContext.passes.lightchoice import GROUP_SHIFT, MAX_SHADED_LIGHTS, LightRows, LightValues
 from OpenGLContext.passes.lighttable import LightSet, LightTable, shading_lights
-from OpenGLContext.passes.pathanswers import PathAnswers
 from OpenGLContext.render import blocks, resources
+from OpenGLContext.passes.lightclusters import RECORD_TEXELS
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind
 from OpenGLContext.scenegraph import light as light_module
 from vrml.vrml97 import nodetypes
@@ -40,6 +42,12 @@ log = logging.getLogger(__name__)
 
 #: The texture unit the lit programs read the listed lights from.
 LIGHT_CLUSTER_UNIT = 41
+
+#: The most writes to the texel buffer a frame makes for the rows that changed, past which one write covers them.
+_MOST_WRITES = 16
+
+#: The bytes of an RGBA32F texel.
+_TEXEL_BYTES = 16
 
 #: The lights zones name, where there are no zones.
 _NOTHING_CONTROLLED: Mapping[Any, Any] = MappingProxyType({})
@@ -80,71 +88,45 @@ def read_light(node: Any, matrix: Any) -> LightValues:
     return recorder.values
 
 
-class _Reading:
-    """A light's values, and what they were read from
-
-    Stale once a field of the node is set, which the node's watch says
-    (:func:`~OpenGLContext.passes.shapestate.watch`).
-    """
-
-    __slots__ = ('__weakref__', 'matrix', 'range', 'stale', 'values')
-
-    values: LightValues
-
-    def __init__(self) -> None:
-        self.matrix: Any = None
-        self.range: Any = None
-        self.stale = True
-
-    def clear(self, signal: Any = None, sender: Any = None) -> None:
-        self.stale = True
-
-    def of(self, path: Any) -> LightValues:
-        """The values of the light at `path`, read again where something they come from changed"""
-        node = path[-1]
-        matrix = path.transformMatrix()
-        # A glTF animation writes a light's range as a plain attribute.
-        reach = getattr(node, '_gltf_range', None)
-        if self.stale or matrix is not self.matrix or reach != self.range:
-            self.stale = False
-            self.matrix, self.range = matrix, reach
-            self.values = read_light(node, matrix)
-        return self.values
-
-
 class ListedLights:
     """The grid and the texel buffer of a frame's listed lights, kept while they hold"""
 
     def __init__(self) -> None:
         self.grid: Optional[lightclusters.LightGrid] = None
         self.packed: Optional[lightclusters.PackedLights] = None
-        self._made: Optional[tuple[tuple[LightValues, ...], tuple[int, ...], float]] = None
-        self._places: Optional[tuple[np.ndarray, np.ndarray]] = None
+        self._made: Optional[tuple[LightRows, int, float]] = None
+        self._placed: Optional[tuple[LightRows, int, float]] = None
         self._buffer: Optional[resources.BufferObject] = None
         self._texture: Optional[resources.TextureObject] = None
         self._room = 0
 
-    def update(self, lights: tuple[LightValues, ...], groups: tuple[int, ...], view_scale: float,
-               before: Any) -> None:
-        """Have the buffer hold `lights`, each in its group, for a view of `view_scale`
+    def update(self, rows: LightRows, view_scale: float, before: Any) -> None:
+        """Have the buffer hold `rows`, for a view of `view_scale`
 
-        `before` is called ahead of a write to the buffer, which draws held
-        for the old contents are made before.
+        Where only the values of some lights changed, those lights' records are
+        written into the texels and uploaded; the grid is built again where a
+        light moved or its reach changed. `before` is called ahead of a write to the buffer, which
+        draws held for the old contents are made before.
         """
-        made = (lights, groups, view_scale)
+        made = (rows, rows.version, view_scale)
         if made == self._made:
             return
-        positions = np.array([light.position for light in lights], dtype=np.float64).reshape(-1, 3)
-        reaches = np.array([light.reach(view_scale) for light in lights], dtype=np.float64)
-        places = self._places
-        if (self.grid is None or places is None or not np.array_equal(places[0], positions)
-                or not np.array_equal(places[1], reaches)):
-            self.grid = lightclusters.LightGrid.build(positions, reaches)
-            self._places = (positions, reaches)
-        self.packed = lightclusters.pack(
-            self.grid, positions, reaches, lightchoice.records(lights, groups))
-        before()
-        self._upload(self.packed.texels)
+        touched = rows.take_touched()
+        placed = (rows, rows.place_version, view_scale)
+        packed = self.packed
+        if self.grid is None or packed is None or placed != self._placed:
+            reaches = rows.reaches(view_scale)
+            self.grid = lightclusters.LightGrid.build(rows.positions, reaches)
+            self.packed = lightclusters.pack(self.grid, rows.positions, reaches, rows.records)
+            self._placed = placed
+            before()
+            self._upload(self.packed.texels)
+        elif touched.size:
+            # The first texel of a record is the light's place, which has not changed.
+            records = packed.texels[:len(rows) * RECORD_TEXELS].reshape(-1, RECORD_TEXELS, 4)
+            records[touched, 1:] = rows.records[touched, 1:]
+            before()
+            self._upload_rows(packed.texels, touched)
         self._made = made
 
     def _upload(self, texels: np.ndarray) -> None:
@@ -157,6 +139,16 @@ class ListedLights:
             self._texture.attach_buffer(self._buffer, TextureFormat.RGBA32_FLOAT)
         if texels.nbytes:
             self._buffer.write(texels)
+
+    def _upload_rows(self, texels: np.ndarray, rows: np.ndarray) -> None:
+        """Write the records of `rows` to the buffer: a write for each run of neighbouring rows, one for all where there are many runs"""
+        assert self._buffer is not None  # a buffer was made with the texels these rows are of
+        runs = np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1)
+        if len(runs) > _MOST_WRITES:
+            runs = [rows[[0, -1]]]
+        for run in runs:
+            first, last = int(run[0]) * RECORD_TEXELS, (int(run[-1]) + 1) * RECORD_TEXELS
+            self._buffer.write(texels[first:last], offset=first * _TEXEL_BYTES)
 
     def bind(self) -> None:
         """Put the texels on :data:`LIGHT_CLUSTER_UNIT`"""
@@ -175,7 +167,7 @@ class ListedLights:
     def release(self) -> None:
         """Delete the buffer and its texture, with their context current"""
         self._free()
-        self._made = None
+        self._made = self._placed = None
 
 
 def _same(first: Sequence[Any], second: Sequence[Any]) -> bool:
@@ -183,38 +175,76 @@ def _same(first: Sequence[Any], second: Sequence[Any]) -> bool:
     return len(first) == len(second) and all(map(operator.is_, first, second))
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(eq=False)
 class _Listing:
     """What of a view's listing is the same from any camera, and what it was made from"""
 
-    #: The paths of the lights that are on, the values read from each, and
-    #: the paths of the lights with shadow maps.
+    #: The paths of the lights that are on, and the paths of the lights with shadow maps.
     made_from: tuple[Sequence[Any], ...]
     #: The light limit, whether there is a headlight, and the lights zones name.
     settings: tuple[int, bool, Mapping[Any, Any]]
     #: The paths of the lights that take the first slots.
     fixed: list[Any]
-    #: The paths of the listed lights, their values and their positions.
+    #: The paths of the listed lights and their values as arrays.
     listed: list[Any]
-    lights: tuple[LightValues, ...]
-    positions: np.ndarray
+    rows: LightRows
     #: How many slots are left for the listed lights nearest the camera.
     room: int
     #: Each listed light's group, and the light node standing for each group.
     groups: tuple[int, ...]
     group_nodes: tuple[Any, ...]
     scopes: lightscope.Scoped
-
-    def holds(self, made_from: tuple[Sequence[Any], ...],
-              settings: tuple[int, bool, Mapping[Any, Any]]) -> bool:
-        """Whether this is still the listing of lights read as `made_from`, under `settings`"""
-        return self.holds_settings(settings) and all(map(_same, made_from, self.made_from))
+    #: The light set the rows were read from and its revision, where each listed light is in the
+    #: set's paths (row by row, and by path), and the lights that were chosen to be listed but shade nothing.
+    lightset: LightSet
+    revision: int
+    pis: list[int]
+    row_of: dict[int, int]
+    shading_nothing: frozenset[int]
+    #: Where the camera was when a scene with more lights than the limit had its lights chosen for it,
+    #: and how far it may move before they are chosen again; None where every light was kept.
+    camera: Optional[np.ndarray] = None
+    hold: float = 0.0
 
     def holds_settings(self, settings: tuple[int, bool, Mapping[Any, Any]]) -> bool:
         """Whether this was made under `settings`"""
         limit, headlight, controlled = settings
         return (limit == self.settings[0] and headlight == self.settings[1]
                 and controlled is self.settings[2])
+
+    def holds_view(self, camera: Optional[np.ndarray]) -> bool:
+        """Whether the lights chosen for the camera it was made for are those for `camera`"""
+        if self.camera is None or camera is None:
+            return True
+        return bool(np.linalg.norm(camera - self.camera) <= self.hold)
+
+    def holds_lights(self, lightset: LightSet) -> bool:
+        """Whether every listed light is read in `lightset` as it is listed"""
+        values = lightset.values
+        return all(map(operator.is_, map(values.__getitem__, self.pis), self.rows.lights))
+
+    def catch_up(self, lightset: LightSet) -> bool:
+        """Rewrite the rows of the lights `lightset` has read again since, False where that cannot be done
+
+        It cannot where the set does not know what changed, or a light that shaded nothing now does.
+        """
+        if self.revision == lightset.revision:
+            return True
+        changed = lightset.changes_since(self.revision)
+        if changed is None:
+            return False
+        values = lightset.values
+        rows = []
+        for n in changed:
+            row = self.row_of.get(n)
+            if row is not None:
+                rows.append(row)
+            elif n in self.shading_nothing and values[n].kind != lightchoice.OFF:
+                return False
+        if rows:
+            self.rows.rewrite(rows, [values[n] for n in map(self.pis.__getitem__, rows)])
+        self.revision = lightset.revision
+        return True
 
 
 @dataclass(frozen=True)
@@ -239,13 +269,9 @@ class ClusteredLightsMixin:
     #: slots are not to be written over.
     listingLights = False
 
-    _lightReadings: Optional[PathAnswers[_Reading]] = None
     _lightSets: Optional[LightTable] = None
     _listedLights: Optional[ListedLights] = None
     _listing: Optional[_Listing] = None
-    #: The list of the lights that are on the listing was made for, which a light set answers as the
-    #: same list while none of its lights changes.
-    _listedFrom: Optional[Sequence[Any]] = None
     #: Set where the driver or the shader cannot list lights, once it is said.
     _listingRefused = False
     _groupsWarned = False
@@ -253,14 +279,14 @@ class ClusteredLightsMixin:
     def disposeResources(self) -> None:
         """Release the listed lights' buffer, and forget what was read of them"""
         let_go(self, '_listedLights')
-        self._listing = self._lightReadings = None
+        self._listing = None
         super().disposeResources()  # type: ignore[misc]  # the pass's chain of mixins ends in one
 
     def lightSet(self) -> LightSet:
         """The lights of the layer being drawn, the same set while none has been added, removed, edited or moved"""
         table = self._lightSets
         if table is None:
-            table = self._lightSets = LightTable()
+            table = self._lightSets = LightTable(read_light)
         host = cast(Any, self)
         return table.sync(host.layerPaths(nodetypes.Light), getattr(host, "_pathGeneration", None))
 
@@ -302,81 +328,87 @@ class ClusteredLightsMixin:
         if not getattr(shader, 'clustered', False):
             return None
         host = cast(Any, self)
-        eligible = self.lightSet().shading
+        lightset = self.lightSet()
+        eligible = lightset.shading
         limit = host.maxLights(MAX_SHADED_LIGHTS)
         headlight = bool(host.hasHeadlight(min(len(eligible), limit)))
         if limit <= blocks.MAX_LIGHTS or len(eligible) + headlight <= blocks.MAX_LIGHTS:
             frameblocks.set_no_clusters(before=shader.flushDraws)
             return None
         headlight = headlight and len(eligible) < limit
-        listing = self._listingOf(eligible, limit, headlight)
-        self.lightGroups = listing.group_nodes
         view = np.asarray(matrix, dtype='d')
         camera = np.linalg.pinv(view)[3, :3]
+        listing = self._listingOf(lightset, limit, headlight, camera)
+        self.lightGroups = listing.group_nodes
         near = lightchoice.nearest(
-            np.linalg.norm(listing.positions - camera, axis=1), listing.room)
+            np.linalg.norm(listing.rows.positions - camera, axis=1), listing.room)
         slots = listing.fixed + [listing.listed[n] for n in near]
-        self._commitListed(shader, view, listing.lights, listing.groups,
+        self._commitListed(shader, view, listing.rows,
                            fixed=len(listing.fixed), headlight=len(slots) if headlight else -1)
         lamps = [(path[-1], path, np.dot(path.transformMatrix(), matrix)) for path in slots]
         self.listingLights = True
         return SlotLights(lamps, headlight, listing.scopes)
 
-    def _listingOf(self, eligible: list[Any], limit: int, headlight: bool) -> _Listing:
+    def _listingOf(self, lightset: LightSet, limit: int, headlight: bool,
+                   camera: Optional[np.ndarray] = None) -> _Listing:
         """The part of the listing that is the same from any camera
 
-        Kept until a light is read again, a light comes or goes, the zones
-        naming lights are placed again, or other lights have the shadow maps.
+        Kept until a light comes or goes, the zones naming lights are placed again, or other
+        lights have the shadow maps. A light read again has its row rewritten. Where there are
+        more lights than `limit`, the lights kept are the most important to `camera` (the
+        strongest for their distance) and are chosen again once the camera has moved a quarter of
+        the way to the nearest light left out.
         """
         host = cast(Any, self)
+        eligible = lightset.shading
         mapped = [binding.get('path') for binding in getattr(host, '_shadow_bindings', None) or ()]
         controlled = getattr(self, '_controlledLights', None) or _NOTHING_CONTROLLED
         settings = (limit, headlight, controlled)
         held = self._listing
-        # The light set's list is the same list while no light changed, which no light need be asked.
-        if (held is not None and self._listedFrom is eligible and held.holds_settings(settings)
-                and _same(mapped, held.made_from[2])):
-            return held
-        values = [self._lightValues(path) for path in eligible]
-        made_from = (eligible, values, mapped)
-        if held is not None and held.holds(made_from, settings):
-            # The same lights read from another set: the next frame finds this listing by the list it is given.
-            self._listedFrom = eligible
-            return held
-
+        if (held is not None and held.holds_settings(settings) and held.holds_view(camera)
+                and _same(mapped, held.made_from[1])):
+            if held.lightset is lightset:
+                if held.catch_up(lightset):
+                    return held
+            elif _same(eligible, held.made_from[0]) and held.holds_lights(lightset):
+                # The same lights read alike from another set: the next frame finds this listing by that set.
+                held.lightset, held.revision = lightset, lightset.revision
+                return held
+        shading = lightset.shading_rows
+        values = [lightset.values[n] for n in shading]
         directional = [isinstance(path[-1], light_module.DirectionalLight) for path in eligible]
         shadowed = [any(path is each for each in mapped) for path in eligible]
-        chosen = lightchoice.kept(directional, shadowed, limit - headlight)
+        shading_places = lightset.places[shading]
+        strength = None
+        if camera is not None and len(eligible) > limit - headlight:
+            strength = lightchoice.importance(shading_places, lightset.strengths[shading], camera)
+        chosen = lightchoice.kept(directional, shadowed, limit - headlight, strength)
+        hold = 0.0
+        if strength is not None:
+            left_out = np.ones(len(eligible), dtype=bool)
+            left_out[chosen] = False
+            hold = 0.25 * float(np.linalg.norm(shading_places[left_out] - camera, axis=1).min())
         plan = lightchoice.plan_slots([directional[n] for n in chosen],
                                       [shadowed[n] for n in chosen],
                                       blocks.MAX_LIGHTS - headlight)
         listed = [chosen[n] for n in plan.listed if values[chosen[n]].kind != lightchoice.OFF]
         paths = [eligible[n] for n in listed]
-        lights = tuple(values[n] for n in listed)
+        lights = [values[n] for n in listed]
         groups = self._groupLights(paths, controlled)
         scopes: lightscope.Scoped = ()
         for number, n in enumerate(groups.first):
             scopes += lightscope.scoped_lights([paths[n]], first=GROUP_SHIFT + number)
-        self._listedFrom = eligible
+        pis = [int(shading[n]) for n in listed]
         held = self._listing = _Listing(
-            made_from, settings,
+            (eligible, mapped), settings,
             fixed=[eligible[chosen[n]] for n in plan.fixed],
-            listed=paths, lights=lights, room=plan.room,
-            positions=np.array([light.position for light in lights], dtype='d').reshape(-1, 3),
+            listed=paths, rows=LightRows(lights, groups.of), room=plan.room,
             groups=groups.of, group_nodes=tuple(paths[n][-1] for n in groups.first),
-            scopes=scopes)
+            scopes=scopes, lightset=lightset, revision=lightset.revision, pis=pis,
+            row_of={n: row for row, n in enumerate(pis)},
+            shading_nothing=frozenset(int(shading[n]) for n in chosen if values[n].kind == lightchoice.OFF),
+            camera=None if strength is None else np.array(camera, dtype=np.float64), hold=hold)
         return held
-
-    def _lightValues(self, path: Any) -> LightValues:
-        readings = self._lightReadings
-        if readings is None:
-            readings = self._lightReadings = PathAnswers()
-        found = readings.get(path)
-        if found is None:
-            found = _Reading()
-            shapestate.watch(cast(Any, found), path[-1])
-            readings.set(path, found)
-        return found.of(path)
 
     def _groupLights(self, paths: Sequence[Any],
                      controlled: Mapping[Any, Any]) -> lightchoice.Groups:
@@ -392,15 +424,15 @@ class ClusteredLightsMixin:
                         lightchoice.MAX_GROUPS)
         return groups
 
-    def _commitListed(self, shader: Any, view: np.ndarray, lights: tuple[LightValues, ...],
-                      groups: tuple[int, ...], fixed: int, headlight: int) -> None:
-        """Upload `lights` and say in the ClusterBlock where the view's draws find them"""
+    def _commitListed(self, shader: Any, view: np.ndarray, rows: LightRows,
+                      fixed: int, headlight: int) -> None:
+        """Upload `rows` and say in the ClusterBlock where the view's draws find them"""
         # The length of a world unit in eye space, as _eye_radius measures it.
         scale = round(float(np.linalg.norm(view[:3, :3], axis=1).max()), 6)
         held = self._listedLights
         if held is None:
             held = self._listedLights = ListedLights()
-        held.update(lights, groups, scale, shader.flushDraws)
+        held.update(rows, scale, shader.flushDraws)
         held.bind()
         grid, packed = held.grid, held.packed
         assert grid is not None and packed is not None  # update made them
