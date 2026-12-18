@@ -997,6 +997,7 @@ class GroupMemo:
         for group, indices in self.groups:
             group.members = [records[i] for i in indices]
             group.stack = None if stack is None else stack[indices]
+            group.world = None
             made.append(group)
         return made, [records[i] for i in self.singles]
 
