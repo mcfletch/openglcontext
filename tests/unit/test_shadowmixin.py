@@ -393,6 +393,16 @@ class TestCubeFaceClearing:
         assert self.draws == []                    # but nothing drawn
         assert binding is not None
 
+    def test_a_light_with_a_radius_culls_by_its_reach(self):
+        reaches = []
+        m = self._mixin(cull_result=['occ'])
+        m._cullOccluders = lambda _tr, _v, _p, reach=None: reaches.append(reach) or ['occ']
+        light = PointLight(location=(0, 5, 0), attenuation=(1, 0, 0), intensity=1.0, radius=12.0)
+        m._caster_points = np.array([[0, 0, 0], [1, 1, 1]], dtype='d')
+        m._renderPoint(_FakePath(np.eye(4)), light, 0, 0, CAPS)
+        assert len(reaches) == 6
+        assert all(np.allclose(reach[0], (0.0, 5.0, 0.0)) and reach[1] == pytest.approx(12.0) for reach in reaches)
+
     def test_all_six_faces_bound_and_drawn_with_occluders(self):
         m = self._mixin(cull_result=['occ'])       # a caster in every face
         self._render(m)
@@ -638,6 +648,46 @@ class TestCullOccludersTogether:
                                    _record(far, self._box()))
         kept = ShadowMapMixin()._cullOccluders([empty, everywhere, gone], view, proj)
         assert kept == [everywhere]
+
+
+class TestCullOccludersByReach:
+    """A point light lights nothing past its radius, so a caster whose box is wholly past it casts into no lit surface."""
+
+    def _light(self):
+        view = shadowmath.look_at_matrix((0, 0, 0), (0, 0, -1))
+        proj = shadowmath.perspective_matrix(np.pi / 2, 1.0, 0.1, 200.0)
+        return view, proj
+
+    def _at(self, z, size=1.0, x=0.0):
+        moved = np.eye(4)
+        moved[3, :3] = (x, 0.0, z)
+        return _record(moved, AABoundingBox(center=(0, 0, 0), size=(size, size, size)))
+
+    def test_a_box_wholly_beyond_the_radius_is_dropped(self):
+        near, edge, beyond = self._at(-5.0), self._at(-9.8), self._at(-30.0)
+        kept = ShadowMapMixin()._cullOccluders([near, edge, beyond], *self._light(), reach=((0.0, 0.0, 0.0), 10.0))
+        assert kept == [near, edge]
+
+    def test_the_box_is_measured_by_its_nearest_point_not_its_centre(self):
+        straddling = self._at(-12.0, size=6.0)
+        kept = ShadowMapMixin()._cullOccluders([straddling, self._at(-60.0)], *self._light(), reach=((0.0, 0.0, 0.0), 10.0))
+        assert kept == [straddling]
+
+    def test_a_scaled_box_reaches_by_its_scaled_extent(self):
+        moved = np.diag([8.0, 8.0, 8.0, 1.0])
+        moved[3, :3] = (0.0, 0.0, -12.0)
+        big = _record(moved, AABoundingBox(center=(0, 0, 0), size=(1.0, 1.0, 1.0)))
+        kept = ShadowMapMixin()._cullOccluders([big, self._at(-60.0)], *self._light(), reach=((0.0, 0.0, 0.0), 10.0))
+        assert kept == [big]
+
+    def test_a_volume_of_another_kind_is_kept(self):
+        everywhere = _record(np.eye(4), UnboundedVolume())
+        kept = ShadowMapMixin()._cullOccluders([everywhere, self._at(-60.0)], *self._light(), reach=((0.0, 0.0, 0.0), 10.0))
+        assert kept == [everywhere]
+
+    def test_no_reach_keeps_what_the_frustum_keeps(self):
+        records = [self._at(-5.0), self._at(-60.0)]
+        assert ShadowMapMixin()._cullOccluders(records, *self._light()) == records
 
 
 class TestTheLocalBoxMemo:

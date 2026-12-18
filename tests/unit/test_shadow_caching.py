@@ -461,6 +461,15 @@ class TestSpotMapReuse:
         assert b is not None
         assert self.depths == 1 and self.binds == 1
 
+    def test_a_spot_with_a_radius_culls_by_its_reach(self):
+        m = self._mixin()
+        reaches = []
+        m._cullOccluders = lambda tr, _v, _p, reach=None: reaches.append(reach) or list(tr)
+        path = _StableSpotPath(np.eye(4))
+        path[0].radius = 9.0
+        m._renderSpot(path, path[0], 0, 0)
+        assert len(reaches) == 1 and reaches[0][1] == pytest.approx(9.0)
+
     def test_static_scene_reuses_map(self):
         m = self._mixin()
         path = _StableSpotPath(np.eye(4))
