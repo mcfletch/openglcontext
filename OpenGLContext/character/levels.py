@@ -104,9 +104,11 @@ def add_level(model: Any, source: Any, distance: float,
             getattr(scene, 'name', source))
         return False
     ranges = _ranges(model, distance)
-    for fine, coarse in pair_skins(model.scene, scene) or ():
-        if not _adopt(model, fine, coarse, scene, ranges):
-            return False
+    parts = _parts(model, pair_skins(model.scene, scene) or (), scene)
+    if parts is None:
+        return False
+    for group in _by_place(parts):
+        _adopt(group, ranges)
     return True
 
 
@@ -122,45 +124,71 @@ def _ranges(model: Any, distance: float) -> Sequence[float]:
     return [float(distance)]
 
 
-def _adopt(model: Any, fine: Any, coarse: Any, scene: Any,
-           ranges: Sequence[float]) -> bool:
-    """Put one skin's coarse meshes under the fine one's node, behind an LOD.
+class _Part:
+    """One skinned part of the figure: its node, the node its coarse level hangs from, and the two skins."""
 
-    Where the coarse level has no counterpart (``coarse`` is None) the far level of the part is empty.
-    """
-    node = model.scene.node_transforms.get(int(fine.mesh_node))
-    if coarse is None:
-        if node is None or not node.children:
-            return node is not None
-        node.children = [LOD(level=[Group(children=list(node.children)), Group(children=[])], range=list(ranges))]
-        return True
-    other = scene.node_transforms.get(int(coarse.mesh_node))
-    if node is None or other is None:
-        log.warning('level of detail refused: a skinned mesh has no node')
-        return False
-    if not _placed_alike(node, other):
+    def __init__(self, node: Any, other: Any, fine: Any, coarse: Any) -> None:
+        self.node, self.other, self.fine, self.coarse = node, other, fine, coarse
+
+
+def _parts(model: Any, paired: Sequence[tuple[Any, Any]], scene: Any) -> Optional[list[_Part]]:
+    """The parts of the figure with a level to take, or None where one cannot be (the level is refused whole)."""
+    parts = []
+    for fine, coarse in paired:
+        node = model.scene.node_transforms.get(int(fine.mesh_node))
+        other = None if coarse is None else scene.node_transforms.get(int(coarse.mesh_node))
+        if node is None or (coarse is not None and other is None):
+            log.warning('level of detail refused: a skinned mesh has no node')
+            return None
         # The joint matrices cancel the mesh node's own transform, so a coarse
         # mesh drawn under the fine node has to have been modelled about the
         # same origin. Two exports of one rig are; anything else would be drawn
         # displaced.
-        log.warning('level of detail refused: the meshes are placed differently')
-        return False
-    fine_children = list(node.children)
-    coarse_children = list(other.children)
-    if not fine_children or not coarse_children:
-        return False
-    node.children = [LOD(
-        level=[Group(children=fine_children), Group(children=coarse_children)],
-        range=list(ranges))]
+        if other is not None and not _placed_alike(node, other):
+            log.warning('level of detail refused: the meshes are placed differently')
+            return None
+        if not node.children or (other is not None and not other.children):
+            return None
+        parts.append(_Part(node, other, fine, coarse))
+    return parts
+
+
+def _by_place(parts: Sequence[_Part]) -> list[list[_Part]]:
+    """The parts that stand where the first one stands, then each of the rest on its own.
+
+    Parts placed alike are one body at one distance, so one LOD node chooses
+    for all of them; the renderer asks each LOD node of a frame which level it
+    shows, and a figure of five parts would otherwise be asked five times.
+    """
+    first = parts[0]
+    together = [part for part in parts if _placed_alike(first.node, part.node)]
+    rest = [[part] for part in parts if part not in together]
+    return [together, *rest]
+
+
+def _adopt(parts: Sequence[_Part], ranges: Sequence[float]) -> None:
+    """Put the parts' meshes behind one LOD under the first part's node.
+
+    The far level holds the coarse meshes of the parts that have one; a part
+    the coarse level leaves out draws nothing there.
+    """
+    host = parts[0].node
+    near = [child for part in parts for child in part.node.children]
+    far = [child for part in parts if part.other is not None for child in part.other.children]
+    for part in parts[1:]:
+        part.node.children = []
+    host.children = [LOD(level=[Group(children=near), Group(children=far)], range=list(ranges))]
     # Both levels are posed by the skin that was already being posed, so the
     # pose is computed once however many levels a figure carries -- and they
     # read one joint palette between them, since what they are handed is the
     # same matrices.
-    peer = fine.meshes[0] if fine.meshes else None
-    for mesh in coarse.meshes:
-        mesh._palette_peer = peer
-    fine.meshes = list(fine.meshes) + list(coarse.meshes)
-    return True
+    for part in parts:
+        if part.coarse is None:
+            continue
+        peer = part.fine.meshes[0] if part.fine.meshes else None
+        for mesh in part.coarse.meshes:
+            mesh._palette_peer = peer
+        part.fine.meshes = list(part.fine.meshes) + list(part.coarse.meshes)
 
 
 def _placed_alike(one: Any, other: Any, tolerance: float = 1e-5) -> bool:
