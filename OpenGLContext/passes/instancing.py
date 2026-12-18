@@ -667,7 +667,7 @@ class InstanceGroup:
     placement set is among them.
     """
 
-    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'stack', 'table', 'world')
+    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'rows', 'stack', 'table', 'master', 'world')
 
     def __init__(self, key: Any, geometry: Any, appearance: Any,
                  members: list) -> None:
@@ -686,6 +686,15 @@ class InstanceGroup:
         self.needs: Optional[tuple[int, frozenset[str]]] = None
         #: The world matrices of the members stacked, which a shadow pass places them from in each cascade.
         self.world: Optional[np.ndarray] = None
+        #: For a group cut from another's (:meth:`subset`), that group and the rows of its members this one holds.
+        self.master: Optional[InstanceGroup] = None
+        self.rows: Optional[np.ndarray] = None
+
+    def subset(self, rows: Sequence[int]) -> 'InstanceGroup':
+        """The group of the members at ``rows``, which draws what those members would as a group of their own."""
+        cut = InstanceGroup(self.key, self.geometry, self.appearance, [self.members[row] for row in rows])
+        cut.master, cut.rows = self, np.asarray(rows, dtype=np.intp)
+        return cut
 
     def __len__(self) -> int:
         return sum(instance_counts(self.members))
@@ -829,6 +838,22 @@ def _placements_before(record: tuple, placements: np.ndarray, before: Any,
         found: np.ndarray = before[rows]
         return found
     return np.asarray(before) if len(before) == len(placements) else placements
+
+
+def group_world(group: InstanceGroup) -> np.ndarray:
+    """The world matrices of a group's instances as an ``(N,4,4)`` array, made once for the group.
+
+    A group cut from another's takes its rows of the other's, which lasts while the casters stand still.
+    """
+    world = group.world
+    if world is None:
+        master = group.master
+        if master is not None and group.rows is not None and not stand_for_sets(master.members):
+            world = group_world(master)[group.rows]
+        else:
+            world = instance_matrices(group.members, index=2)
+        group.world = world
+    return world
 
 
 def instance_joint_bases(mode: Any, group: Any) -> Optional[dict[Any, int]]:
