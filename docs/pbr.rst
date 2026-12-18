@@ -295,7 +295,11 @@ without bloom from then on.
 
 On software rasterizers, or with ``OPENGLCONTEXT_TRANSMISSION=blend``, glass
 uses alpha blending instead of refraction. The variable takes ``auto`` (the
-default), ``full``, ``blend`` or ``off``.
+default), ``full``, ``blend`` or ``off``. In ``full``, glass refracts a copy of
+the opaque picture, read back as light: the tone curve and the exposure the
+picture was drawn with are taken out before the glass tints it. A frame drawn
+for bloom or the screen-space lighting copies it in half floats, so a bright
+light behind glass stays brighter than white through it.
 
 Where Materials Come From
 -------------------------

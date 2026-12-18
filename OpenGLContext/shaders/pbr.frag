@@ -833,6 +833,14 @@ vec3 fogged(vec3 color) {
 
 #include "_untoned_inc.glsl"
 
+// A texel of the transmission backdrop as light before cameraExposure, which the
+// lit colour is multiplied by: a frame drawn as linear HDR for the bloom composite
+// holds the exposed light, a frame drawn for the display holds it through the tone
+// curve and encoded, which untoned() takes back out.
+vec3 backdropLight(vec3 c) {
+    return (hdrOutput ? c : untoned(c)) / max(cameraExposure, 1e-6);
+}
+
 // A colour as it is displayed, as it is written out: itself, or its
 // untoned() value for bloom.
 vec3 shown(vec3 color) {
@@ -1620,14 +1628,14 @@ void shadeFragment() {
                 vec3 refrC = refract(-V, N, 1.0 / max(iors[c], 1.0001));
                 vec4 clipC = projectionMatrix * vec4(vPosition + refrC * max(thick, 1e-3), 1.0);
                 vec2 uvC = clamp((clipC.xy / clipC.w) * 0.5 + 0.5, 0.0, 1.0);
-                bg[c] = toLinear(textureLod(transmissionTexture, uvC, mip).rgb)[c];
+                bg[c] = backdropLight(textureLod(transmissionTexture, uvC, mip).rgb)[c];
             }
         } else {
             vec3 refr = refract(-V, N, 1.0 / max(ior, 1.0001));
             vec3 exitPos = vPosition + refr * max(thick, 1e-3);
             vec4 clip = projectionMatrix * vec4(exitPos, 1.0);
             vec2 backUV = clamp((clip.xy / clip.w) * 0.5 + 0.5, 0.0, 1.0);
-            bg = toLinear(textureLod(transmissionTexture, backUV, mip).rgb);
+            bg = backdropLight(textureLod(transmissionTexture, backUV, mip).rgb);
         }
         // Energy conservation: transmitted light is what the specular reflection did
         // NOT take, so weight the backdrop by (1 - specular reflectance). Without this

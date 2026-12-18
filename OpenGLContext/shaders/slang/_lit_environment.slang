@@ -41,15 +41,17 @@ float3 planar_reflected(float3 eye, float3 probe, float3 n, float rough) {
 
 // --- KHR_materials_transmission ---
 
-// The backdrop at the screen position of the eye-space point `at`, as the light the lit side was drawn with.
+// The backdrop at the screen position of the eye-space point `at`, as light before the exposure, which the lit surface
+// multiplies its colour by.  A frame drawn as linear HDR for the bloom composite holds the exposed light; a frame drawn
+// for the display holds it through the tone curve and encoded, which untoned() takes back out.
 float3 backdrop_at(float3 at, float mip) {
     float4 clip = mul(frame.projection, float4(at, 1.0));
     float2 ndc = clip.xy / clip.w;
     float2 pixel = frame.area.xy + float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * frame.area.zw;
     float2 uv = clamp(pixel / frame.target_size.xy, float2(0.0), float2(1.0));
     float3 texel = backdrop_map.SampleLevel(environment_sampler, uv, mip).rgb;
-    if (frame.display.z > 0.5) texel = srgb_to_linear(texel);
-    return texel;
+    float3 light = frame.extras.w > 0.5 ? texel : untoned(texel);
+    return light / max(frame.display.x, 1e-6);
 }
 
 // What a ray through the surface brings, the backdrop read where the refracted ray leaves a volume of the draw's

@@ -2164,7 +2164,7 @@ class WebGPUPass:
                 self._reading_scatter = scattered
             for step in plan.steps:
                 if step.kind == 'backdrop':
-                    backdrop = self.backdrop_for(device, target.width, target.height)
+                    backdrop = self.backdrop_for(device, target.width, target.height, webgpuglass.backdrop_format(target.format))
                     backdrop.record(frame, target)
                     self._reading_backdrop = backdrop
                     continue
@@ -5805,10 +5805,11 @@ class WebGPUPass:
             self._oit = webgpuoit.Targets(device, width, height)
         return self._oit
 
-    def backdrop_for(self, device: Device, width: int, height: int) -> webgpuglass.Backdrop:
-        """The backdrop for a target of this size, made again when the size changes."""
-        if self._backdrop is None or self._backdrop.size != (width, height):
-            self._backdrop = webgpuglass.Backdrop(device, width, height)
+    def backdrop_for(self, device: Device, width: int, height: int,
+                     format: TextureFormat = webgpuglass.BACKDROP_FORMAT) -> webgpuglass.Backdrop:
+        """The backdrop for a target of this size, in ``format``; made again when either changes."""
+        if self._backdrop is None or self._backdrop.size != (width, height) or self._backdrop.format != format:
+            self._backdrop = webgpuglass.Backdrop(device, width, height, format)
             self._groups.clear()
         return self._backdrop
 
