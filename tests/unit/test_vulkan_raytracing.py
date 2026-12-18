@@ -219,6 +219,14 @@ class TestTheContext:
         drawn = context.backend.drawing_pass(context)
         assert len(drawn.instances) == 1 and len(drawn.lights) == 1
 
+    def test_each_frame_is_presented(self, context):
+        presented = []
+        present = context.presentFrame
+        context.presentFrame = lambda *args, **kwargs: (presented.append(1), present(*args, **kwargs))[1]
+        context.sg = scene()
+        context.OnDraw(force=1)
+        assert presented == [1]
+
     def test_a_scene_with_no_light_gets_a_headlight(self, context):
         context.sg = sceneGraph(children=[
             Viewpoint(position=(0.0, 0.0, 6.0)),
