@@ -1103,7 +1103,8 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             self.skinning_supported = palette_supported()
             skin_defines = ['#define PBR_SKINNING %d'
                             % (1 if self.skinning_supported else 0),
-                            '#define PBR_GBUFFER %d' % (1 if self.gbuffer else 0)]
+                            '#define PBR_GBUFFER %d' % (1 if self.gbuffer else 0),
+                            '#define PBR_DRAW_RECORDS %d' % (1 if drawruns.draw_runs_supported() else 0)]
             self._defines = (ext_defines, skin_defines)
             # validate=False: PBR + shadow samplers of several targets default to
             # unit 0 at link time; real units are assigned before drawing.

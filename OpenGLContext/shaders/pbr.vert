@@ -14,11 +14,9 @@
 #endif
 
 // A run of draws made with one multi-draw call reads each draw's modelview, the one a frame ago and its
-// material from a record (OpenGLContext/passes/drawruns.py), found by gl_DrawID. The part is there where the
-// driver has the extension.
-#ifdef GL_ARB_shader_draw_parameters
-#define PBR_DRAW_RECORDS 1
-#else
+// material from a record (OpenGLContext/passes/drawruns.py), found by gl_DrawID. The pass defines
+// PBR_DRAW_RECORDS as 1 where the driver has shader draw parameters.
+#ifndef PBR_DRAW_RECORDS
 #define PBR_DRAW_RECORDS 0
 #endif
 
