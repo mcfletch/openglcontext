@@ -34,6 +34,7 @@ from OpenGLContext.passes.shadowmath import (
     SHADOW_DEPTH_BIAS, SHADOW_MAX_RESOLUTION, SHADOW_POLYGON_OFFSET_FACTOR, SHADOW_POLYGON_OFFSET_UNITS, SHADOW_MIN_RESOLUTION, casts_shadow, light_depth_bias,
     per_light_shadow_resolution, shadow_intensity,
 )
+from OpenGLContext.passes.lighttable import LightSet
 from OpenGLContext.passes.shadowcaps import ShadowCapabilities
 from OpenGLContext.passes.shadowpool import _CascadeControllerMixin, _ShadowMapPoolMixin
 from vrml.vrml97 import nodetypes
@@ -66,6 +67,21 @@ def spot_shadow_kind(cutoff: float, caps: Any) -> str:
     """
     wide = 2.0 * float(cutoff) * SPOT_FOV_MARGIN > SPOT_PERSPECTIVE_LIMIT
     return 'point' if wide and caps is not None and caps.has_cube_shadow else 'spot'
+
+
+def _casting_column(walked: Any) -> np.ndarray:
+    """Whether the node of each path of the walk ``walked`` is drawn into the shadow maps, as a boolean array
+
+    The walk's nodes are all shapes or neutral nodes. A shape's answer is its state's, held for the walk;
+    a neutral node says for itself each time, as no state holds its answer.
+    """
+    casts = walked.column('casts', casts_shadow)
+    loose = walked.derive('neutral', lambda: [at for at, node in enumerate(walked.nodes) if shapestate.neutral(node)])
+    if loose:
+        casts = casts.copy()
+        for at in loose:
+            casts[at] = casts_shadow(walked.nodes[at])
+    return casts  # type: ignore[no-any-return]  # the walk's column is typed Any
 
 
 def _local_box(volume: Any, box_visible: Any) -> Optional[tuple[Any, Any]]:
@@ -129,6 +145,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         def batchingFunctions(self) -> Batchers: ...
         def layerPaths(self, kind: type, layer: Any = ...) -> Sequence[Any]: ...
         def shadowCandidates(self) -> Sequence[Any]: ...
+        def lightSet(self) -> LightSet: ...
         def layerMask(self, gathered: Any, frame: Any = None) -> Optional[np.ndarray]: ...
 
     use_shadows: bool = False
@@ -164,6 +181,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     _caster_posed: Optional[tuple[list, list]] = None
     #: The caster pool the last walk made, with the layer mask it was made for: ``(walk, mask, records)``.
     _caster_pool: Optional[tuple[Any, tuple[Optional[bytes], frozenset[Any]], list]] = None
+    #: The candidate lights the casting ones were found among, whether cube maps were available, and the casting ones.
+    _caster_lights: Optional[tuple[Any, bool, list[tuple[int, Any]]]] = None
     _caster_points_raw: Optional[np.ndarray] = None
     _caster_aabb: Optional[np.ndarray] = None
     #: Each directional light's last cascades, by slot, made on first use: what
@@ -295,12 +314,10 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         # Each map's pass puts the framebuffer and viewport it found back from the
         # state cache's memo, so the batch asks the driver for nothing per cascade
         # or cube face.
-        for light_index, path in enumerate(self.shadowCandidates()):
+        for light_index, path in self._shadowCasters(caps):
             light_node = path[-1]
             if slot >= max_slots:
                 break
-            if not self._castsShadow(light_node, caps):
-                continue
             if frusta is not None and zoned is not None \
                     and not zoned(light_node, frusta):
                 continue
@@ -323,17 +340,25 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         walked = getattr(toRender, 'walked', None)
         if walked is None or not shapestate.all_columnar(toRender):
             return [r for r in toRender if casts_shadow(r[5])]
-        casts = walked.column('casts', casts_shadow)
-        loose = walked.derive('neutral', lambda: [at for at, node in enumerate(walked.nodes) if shapestate.neutral(node)])
-        if loose:
-            # A neutral node says for itself each time, as no state holds its answer.
-            casts = casts.copy()
-            for at in loose:
-                casts[at] = casts_shadow(walked.nodes[at])
+        casts = _casting_column(walked)
         if casts.all():
             return list(toRender)
         rows = cast(Any, toRender).rows      # a record set that has a walk has its rows in it
         return [toRender[at] for at in np.flatnonzero(casts[rows]).tolist()]
+
+    def _shadowCasters(self, caps: ShadowCapabilities) -> list[tuple[int, Any]]:
+        """Each candidate light that casts a shadow, as ``(its index among the candidates, its path)``
+
+        Made again only for another list of candidates, which a scene that lists its lights by cell
+        answers as the same list while none of its lights changes.
+        """
+        candidates = self.shadowCandidates()
+        held = self._caster_lights
+        if held is not None and held[0] is candidates and held[1] == caps.has_cube_shadow:
+            return held[2]
+        found = [(index, path) for index, path in enumerate(candidates) if self._castsShadow(path[-1], caps)]
+        self._caster_lights = (candidates, caps.has_cube_shadow, found)
+        return found
 
     def _arrayUse(self, caps: ShadowCapabilities, max_slots: int) -> tuple[int, int]:
         """The layers of the shared depth array the lights that cast a shadow use, and how many lights use it
@@ -348,12 +373,10 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         needed = 0
         lights = 0
         slot = 0
-        for path in self.shadowCandidates():
+        for _light_index, path in self._shadowCasters(caps):
             light_node = path[-1]
             if slot >= max_slots:
                 break
-            if not self._castsShadow(light_node, caps):
-                continue
             if isinstance(light_node, light_module.DirectionalLight):
                 used = ceiling
             elif isinstance(light_node, light_module.SpotLight):
@@ -937,8 +960,9 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         where its own map is built instead, since it converts against that map's
         projection.
         """
-        casters = [p[-1] for p in self.layerPaths(nodetypes.Light)
-                   if getattr(p[-1], 'on', True) and self._castsShadow(p[-1], caps)]
+        casters = self.lightSet().derived(('casting lights', caps.has_cube_shadow), lambda: [
+            p[-1] for p in self.layerPaths(nodetypes.Light)
+            if getattr(p[-1], 'on', True) and self._castsShadow(p[-1], caps)])
         resolution = per_light_shadow_resolution(casters, self.shadow_resolution)
         maps_unallocated = (self._shared_array is None
                             and self._shared_cube_array is None
@@ -998,11 +1022,22 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         if held is not None and held[0] is gathered and held[1] == inputs:
             return held[2]
         shown = self.zoneShown(gathered) if hidden else None
-        records = []
-        for index, (path, node, tmatrix, bvolume) in enumerate(zip(
-                gathered.paths, gathered.nodes, gathered.own, gathered.volumes)):
-            if casts_shadow(node) and (among is None or among[index]) and (shown is None or shown[index]):
-                records.append((None, None, tmatrix, bvolume, path, node))
+        derive = getattr(gathered, 'derive', None)
+        if derive is not None and derive('columnar', lambda: all(shapestate.has_state(node) or shapestate.neutral(node)
+                                                                 for node in gathered.nodes)):
+            # The walk holds what each node answers, so a frame whose casters are the same asks no node.
+            wanted = _casting_column(gathered)
+            for narrowing in (among, shown):
+                if narrowing is not None:
+                    wanted = wanted & np.asarray(narrowing, dtype=bool)
+            paths, nodes, own, volumes = gathered.paths, gathered.nodes, gathered.own, gathered.volumes
+            records = [(None, None, own[at], volumes[at], paths[at], nodes[at]) for at in np.flatnonzero(wanted).tolist()]
+        else:
+            records = []
+            for index, (path, node, tmatrix, bvolume) in enumerate(zip(
+                    gathered.paths, gathered.nodes, gathered.own, gathered.volumes)):
+                if casts_shadow(node) and (among is None or among[index]) and (shown is None or shown[index]):
+                    records.append((None, None, tmatrix, bvolume, path, node))
         self._caster_pool = (gathered, inputs, records)
         return records
 
