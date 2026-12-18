@@ -176,3 +176,18 @@ class TestManySystemsInAFrame:
     def test_a_frame_shows_what_each_system_shows_alone(self):
         together = picture(self.scene())
         assert (together != picture([scenes.particle_view(), scenes.sun()])).any()
+
+    def test_a_system_small_on_screen_is_measured_when_it_is_stepped(self, monkeypatch):
+        from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+        fire = ParticleEmitter(rate=30.0, lifetime=1.0, speed=1.0, size=0.2, prewarm=0.5)
+        spheres, steps = [], []
+        real_sphere, real_advance = fire.worldSphere, fire._advance
+        monkeypatch.setattr(fire, 'worldSphere', lambda matrix: (spheres.append(1), real_sphere(matrix))[1])
+        monkeypatch.setattr(fire, '_advance', lambda *a, **k: (steps.append(1), real_advance(*a, **k))[1])
+        far = basenodes.Transform(translation=(0, 0, -150), children=[fire])
+        with scene_context([scenes.particle_view(), far], size=SIZE, api='webgpu', ibl='off') as context:
+            for _ in range(9):
+                drawn_image(context)
+        assert 0 < len(steps) < 9
+        assert len(spheres) <= len(steps) + 1

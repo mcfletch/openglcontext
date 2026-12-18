@@ -89,6 +89,9 @@ class ParticleDrawer(NodeDrawer):
         #: The look and texture of the last step, and the frame it was made in; None before one that left particles.
         self._last: Optional[tuple[ParticleLook, Any]] = None
         self._stepped_at = 0
+        #: Steps made so far, and the sphere last measured with the world matrix and step count it was measured at; it holds while neither changes.
+        self._steps = 0
+        self._sphere: Optional[tuple[Any, int, np.ndarray, float]] = None
         self._pipelines: dict[tuple, Pipeline] = {}
         self._groups: dict[tuple, BindGroup] = {}
         self._held: Any = None
@@ -106,6 +109,7 @@ class ParticleDrawer(NodeDrawer):
             origin, direction = node._pose(mode)
             world = node._worldMatrix(mode) if node.worldSpace else None
             node._advance(origin, direction, world)
+            self._steps += 1
             if not node.pool.live:
                 return None, node.look(), frame.model_view, None
             ramp = node.colorRampAt()
@@ -269,7 +273,13 @@ class ParticleDrawer(NodeDrawer):
         sphere = getattr(self.node, 'worldSphere', None)
         if sphere is None:
             return None
-        centre, radius = sphere(path.transformMatrix())
+        matrix = path.transformMatrix()
+        held = self._sphere
+        if held is not None and held[0] is matrix and held[1] == self._steps:
+            centre, radius = held[2], held[3]
+        else:
+            centre, radius = sphere(matrix)
+            self._sphere = (matrix, self._steps, centre, radius)
         model_view, planes, scale = frame.shared('particle-view-volume', lambda: self.view_volume(frame))
         if np.any(planes[:, :3] @ centre + planes[:, 3] < -radius):
             return 0.0
