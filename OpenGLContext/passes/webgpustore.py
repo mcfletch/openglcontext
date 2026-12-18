@@ -9,9 +9,10 @@ names no graphics API.
 """
 from __future__ import annotations
 
+import functools
 import operator
 import weakref
-from collections.abc import Hashable, Iterable, Sequence
+from collections.abc import Hashable, Iterable, Iterator, Sequence
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
@@ -170,11 +171,26 @@ def _release(store: 'weakref.ref[StaticStore]', slot: int) -> None:
         held._free.append(slot)
 
 
+def _path_gone(store: 'weakref.ref[StaticStore]', shape: 'weakref.ref[Any]', number: int, _gone: Any) -> None:
+    """Let go of the entry of a shape at a path that was collected: nothing finds it again, since a path made again is a path of its own."""
+    held, owner = store(), shape()
+    if held is None or owner is None:
+        return
+    entries = held._at.get(owner)
+    found = None if entries is None else entries.get(number)
+    if entries is not None and found is not None and found.path() is None:
+        del entries[number]
+        held._let_go(found)
+
+
 class StaticStore:
     """The static shapes of one device, each in a column of its own for as long as its entry lives."""
 
     def __init__(self) -> None:
         self._entries: weakref.WeakKeyDictionary[Any, Entry] = weakref.WeakKeyDictionary()
+        #: The entries of the shapes the scene has at more than one path, each shape's by the identity of the path it is drawn at; a shape is in
+        #: this or in ``_entries``.  The entry holds its path weakly, which is what makes the identity the entry's own.
+        self._at: weakref.WeakKeyDictionary[Any, dict[int, Entry]] = weakref.WeakKeyDictionary()
         self._free: list[int] = []
         self._used = 0
         #: The run of each key in use, the keys of the runs, how many columns each has, and the runs not in use.
@@ -207,7 +223,7 @@ class StaticStore:
         self._grow(_START)
 
     def __len__(self) -> int:
-        return len(self._entries)
+        return self._used - len(self._free)
 
     def _grow(self, capacity: int) -> None:
         def larger(held: Any, shape: tuple, kind: Any) -> np.ndarray:
@@ -227,12 +243,27 @@ class StaticStore:
         self._group = larger(getattr(self, '_group', None), (), np.int64)
         self._turned = larger(getattr(self, '_turned', None), (), np.bool_)
 
-    def find(self, shape: Any) -> Any:
-        """The entry of ``shape``, or None where it is not held."""
-        return self._entries.get(shape)
+    def find(self, shape: Any, at: Any = None) -> Any:
+        """The entry of ``shape``, or None where it is not held; with ``at``, a path, the entry of ``shape`` drawn at that path."""
+        return self._found(shape, at)
+
+    def _found(self, shape: Any, at: Any) -> Any:
+        if at is None:
+            return self._entries.get(shape)
+        found = self._at.get(shape)
+        if found is None:
+            return None
+        entry = found.get(id(at))  # noqa: OGC131 the entry holds its path weakly and the lookup checks it is this one
+        return entry if entry is not None and entry.path() is at else None
+
+    def entries(self) -> Iterator[Entry]:
+        """Every entry held, those of the shapes at one path and those of the shapes at several."""
+        yield from self._entries.values()
+        for held in self._at.values():
+            yield from held.values()
 
     def hold(self, shape: Any, static: Any, matrix: Any, key: tuple, path: Any = None, tail: Optional[bytes] = None,
-             posed: bool = False) -> Entry:
+             posed: bool = False, at: Any = None) -> Entry:
         """``shape`` drawn by ``static`` placed by the path matrix ``matrix``, in the run of ``key``.
 
         ``static`` has a pooled mesh; ``key`` names what a run shares, the mesh's page first.  A shape held already is
@@ -241,9 +272,25 @@ class StaticStore:
         material half of the shape's record where it is not the static's, and ``posed`` says the shape is a skinned figure:
         it is then drawn in the runs of the entries that move while it is held (:attr:`Entry.posed`), and its bounding sphere is
         :data:`POSED_REACH` times its mesh's, so a pose that reaches past the rest pose is not left out of a view.
+
+        ``at`` is the path of a shape the scene has at more than one path: the entry is that path's (:meth:`find`), and the shape's entry of
+        the one path it had before, if it had one, is let go.  A shape held with no ``at`` lets go of the entries it had by path.
         """
         self.generation += 1
-        entry = self._entries.get(shape)
+        entry = self._found(shape, at)
+        if at is not None:
+            self._let_go(self._entries.pop(shape, None))
+            held = self._at.get(shape)
+            if held is None:
+                held = self._at[shape] = {}
+            elif entry is None:
+                # What a path that was made again left, with a path that is gone.
+                for number in [number for number, other in held.items() if other.path() is None]:
+                    self._let_go(held.pop(number))
+        else:
+            for other in self._at.pop(shape, {}).values():
+                self._let_go(other)
+            entry = self._entries.get(shape)
         if entry is None:
             if self._free:
                 slot = self._free.pop()
@@ -251,7 +298,11 @@ class StaticStore:
                 slot, self._used = self._used, self._used + 1
                 if slot >= len(self._worlds):
                     self._grow(2 * len(self._worlds))
-            entry = self._entries[shape] = Entry(slot, static, matrix, np.asarray(matrix, dtype=np.float64))
+            entry = Entry(slot, static, matrix, np.asarray(matrix, dtype=np.float64))
+            if at is None:
+                self._entries[shape] = entry
+            else:
+                held[id(at)] = entry  # noqa: OGC131 the entry holds its path weakly and find checks it is this one
             weakref.finalize(entry, _release, weakref.ref(self), slot)
         else:
             entry.static, entry.matrix, entry.world = static, matrix, np.asarray(matrix, dtype=np.float64)
@@ -260,6 +311,8 @@ class StaticStore:
         entry.key = key
         if path is not None:
             self.attach(entry, path)
+        if at is not None:
+            entry.path = weakref.ref(at, functools.partial(_path_gone, weakref.ref(self), weakref.ref(shape), id(at)))  # noqa: OGC131 the callback checks the entry's path is gone
         slot, mesh = entry.slot, static.mesh
         self._worlds[slot] = self._before[slot] = entry.world
         entry.tail = (static.tail if static.stored_tail is None else static.stored_tail) if tail is None else tail
@@ -433,7 +486,7 @@ class StaticStore:
         """
         key = (self.generation, float(threshold), None if live is None else (len(live), token))
         if self._emitters is None or self._emitters[0] != key:
-            held = self._entries.values() if live is None else live
+            held = self.entries() if live is None else live
             self._emitters = (key, self._emitters_of([entry for entry in held if not entry.dynamic], threshold))
             # An entry starts or stops being one that moved lately with a new generation, so which they are is found once for the key.
             self._movers = self.dynamic_entries() if live is None else [entry for entry in live if entry.dynamic]
@@ -453,6 +506,12 @@ class StaticStore:
         """Let go of ``shape``."""
         self.generation += 1
         self._entries.pop(shape, None)
+        self._at.pop(shape, None)
+
+    def _let_go(self, entry: Optional[Entry]) -> None:
+        """Take the column of an entry the store no longer finds out of its run; the column is given back when the entry is collected."""
+        if entry is not None:
+            self._leave(entry.slot)
 
     def _leave(self, slot: int) -> None:
         """Take the column ``slot`` out of its run, forgetting the run's key where it held the last of its columns."""

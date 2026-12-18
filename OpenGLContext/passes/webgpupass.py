@@ -912,9 +912,14 @@ class _Settled:
             return None
         leaving = _paths_by_shape(left)
         known = dict(self.known)
-        gone = {entry for shape in leaving if (entry := known.pop(shape, None)) is not None}
+        gone = set()
+        for shape, paths in leaving.items():
+            for path in paths if shape in self.shared else (None,):
+                if (entry := known.pop(shape if path is None else (shape, id(path)), None)) is not None:  # noqa: OGC131 the walk holds the path
+                    gone.add(entry)
         rest = [each for each in self.rest if each[0] not in leaving or not _is_in(each, leaving)]
-        return _Patch(list(itertools.filterfalse(gone.__contains__, self.stored)), known, rest, list(self.worlds), arrived, self.bounded)
+        return _Patch(list(itertools.filterfalse(gone.__contains__, self.stored)), known, rest, list(self.worlds), arrived, self.bounded,
+                      self.shared)
 
 
 _SHAPE, _PATH = operator.itemgetter(0), operator.itemgetter(1)
@@ -967,6 +972,7 @@ class _Patch(NamedTuple):
     worlds: list
     walk: list
     bounded: bool
+    shared: frozenset
 
 
 class _Static:
@@ -3798,7 +3804,8 @@ class WebGPUPass:
                 made.arrays = webgpushadow.box_arrays([made.drawn[2], *(columns.boxes for columns in made.drawn[1])])
             else:
                 known = planned.stored_by_shape
-                loose = [each for each in walked.shapes if each[0] not in planned.crowd_shapes and each[0] not in known]
+                loose = [each for each in walked.shapes if each[0] not in planned.crowd_shapes and each[0] not in known
+                         and (each[0], id(each[1])) not in known]  # noqa: OGC131 the walk holds the path
                 made.arrays = webgpushadow.join_arrays(
                     self.stored_caster_arrays(planned),
                     webgpushadow.caster_arrays(webgpushadow.caster_records([*loose, *planned.layer_casters], _TextMode(context)), crowd_boxes(),
@@ -4524,8 +4531,8 @@ class WebGPUPass:
             kept = next((found for each in self._settled if (found := each.patched(shapes, hidden, started, drawn)) is not None), None)
         # The store holds a shape in one place, so a shape at several paths (a mesh two nodes name) is drawn from its paths.
         shared = settled.shared if settled is not None else _shared_shapes(shapes) if holding else frozenset()
-        if kept is not None and not shared.isdisjoint(kept.known):
-            kept = None     # one held has come to a second path: the whole walk finds both
+        if kept is not None and kept.shared != shared:
+            kept = None     # a shape has come to a second path, or is left at one: the whole walk finds the entries it has now
         asked: Optional[tuple[int, dict[Any, Any], list[Any]]]
         if settled is not None:
             stored.extend(settled.stored)
@@ -4550,9 +4557,12 @@ class WebGPUPass:
             if hidden and any(node in hidden for node in path):
                 worlds.append(path.transformMatrix())
                 continue
-            held_here = holding and shape not in shared
+            held_here = holding
+            # A shape at several paths has an entry for each, named by the path's identity (the walk keeps its paths while it is kept).
+            at = path if shape in shared else None
+            held_as: Any = shape if at is None else (shape, id(path))  # noqa: OGC131 the walk holds the path and the entry checks it
             if held_here:
-                entry = known.get(shape)
+                entry = known.get(held_as)
                 if entry is not None:
                     stored.append(entry)
                     if not entry.static.bounded:
@@ -4561,7 +4571,7 @@ class WebGPUPass:
             matrix = path.transformMatrix()
             worlds.append(matrix)
             if held_here:
-                entry = find(shape)
+                entry = find(shape, at)
                 if entry is not None:
                     held = entry.static
                     if static_of(shape, _STATIC_KEY) is held and held.current():
@@ -4572,7 +4582,7 @@ class WebGPUPass:
                                 self._changes.watch_path(path)
                             movers.append(entry)
                             places.append(matrix)
-                        known[shape] = entry
+                        known[held_as] = entry
                         stored.append(entry)
                         if not held.bounded:
                             bounded = False
@@ -4617,10 +4627,10 @@ class WebGPUPass:
                         # An entry held anew changes what another view's kept walk made of it, which that count tells it.  A shape the store
                         # had none of changes nothing a kept walk holds: the walk has it among the shapes it asks again.
                         self._changes.bump()
-                    entry = self._store.hold(shape, static, matrix, key, path, tail=tail, posed=static.skin is not None)
+                    entry = self._store.hold(shape, static, matrix, key, path, tail=tail, posed=static.skin is not None, at=at)
                     if static.skin is not None:
                         entry.pose_version = self.pose_stamp(static.skin)
-                    known[shape] = entry
+                    known[held_as] = entry
                     self._stored.append(entry)
                     self._store.watch(entry, static.waits())
                     if recording:

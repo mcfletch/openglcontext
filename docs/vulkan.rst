@@ -1482,8 +1482,10 @@ them over would.
 Static meshes in few draws
 --------------------------
 
-The store holds a shape in one place. A shape at more than one path (a glTF mesh that several nodes name, a ``DEF``
-used again) is left out of the store and drawn from each of its paths, instanced with the others that share its mesh.
+A shape at more than one path (a glTF mesh that several nodes name, a ``DEF`` used again) has a column for each of its
+paths, found by the path's identity (``StaticStore.find(shape, at)``). A path made again by a walk of the scene is a new
+entry, and the entry of a path that is collected is let go with it. A shape that comes to a second path, or is left at
+one, is held again as the walk finds it.
 
 Opaque meshes a loader marks ``static`` are kept as columns (``passes/webgpustore.py``)
 and drawn as multi-draws: one call for each page of the shared mesh pool, set of

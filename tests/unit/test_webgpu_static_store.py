@@ -246,7 +246,7 @@ def asks(context, store, frames=1):
     """How many times the store was asked for a shape's entry over ``frames`` frames."""
     asked = []
     find = store.find
-    store.find = lambda shape: asked.append(shape) or find(shape)
+    store.find = lambda shape, at=None: asked.append(shape) or find(shape, at)
     try:
         for _ in range(frames):
             drawn(context, 1)

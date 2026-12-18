@@ -73,7 +73,7 @@ def test_a_frame_that_changes_one_level_asks_the_store_about_that_node_and_not_t
     node = basenodes.LOD(level=pooled_levels(), range=[10.0, 20.0])
     asked = []
     find = webgpustore.StaticStore.find
-    monkeypatch.setattr(webgpustore.StaticStore, 'find', lambda self, shape: asked.append(shape) or find(self, shape))
+    monkeypatch.setattr(webgpustore.StaticStore, 'find', lambda self, shape, at=None: asked.append(shape) or find(self, shape, at))
     with scene_context([scenes.seen_from(5.0), scenes.sun(), *crowd, node], size=SIZE, api='vulkan', software=True, ibl='off', tessellationLOD=False) as context:
         assert is_red(centre(settled_image(context)))
         asked.clear()
