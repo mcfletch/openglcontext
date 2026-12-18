@@ -1140,3 +1140,90 @@ amount.
 - `place_moved`: each walking figure's `Path.transformMatrix` (about 270 matrix products a frame at 400 figures; the scenegraph's own cost).
 - The population's `translation` and `rotation` field sets, which fan out through pydispatcher (about 4 ms of the 6.6 ms update at 400 figures).
 - `plan_motion` for the figures that moved, `webgpucrowd._flat`, and the Python part of `CasterColumns.seen`.
+
+## 2026-12-18: arrival frames, the staging buffers and the fixed floor
+
+Branch `vk-spike-perf2`.  Four items: the walking stutter, the Vulkan start-up stalls, native recording, and the floor of a frame with
+little in view.  Native recording is the section above.
+
+### Walking stutter
+
+On a walk through the town, about one frame in eight runs 52 to 60 ms against 12 to 15 ms for the others.  The slow frames are the ones
+(`HOLD_EVERY`) that take the shapes made since the last such frame into the static store.  Profiled slow minus fast, in milliseconds:
+
+| Stage | Excess | Of which |
+|---|---|---|
+| `plan_shadows` | 7.5 to 11 | `caster_records` 2.8 to 3.5, `caster_arrays` 1.7, `shadow_casting` 1.8, `shadow_layer_draws` 1.7 |
+| `upload_rays` | 7 to 8 | `_block_of` 1.7, `_set` 1 to 2.4 (BLAS builds), `_gather` 0.6 to 1.8, `_placements_of` 1 |
+| `shape_draws` | 8 | `build_static` 5.4: about 1.4 ms per new shape (`map_textures`, `picture_texture`, mipmaps) |
+| `walked`, `node_draws`, `level_walk` | 8.5 | the shape walk, asked again over every shape once the tree has new members |
+| garbage collection | 2.4 to 5 | young collections inside the stages above |
+
+Counts of per-shape calls in a hold frame at 40 and 160 shapes (`groups_of` 96 and 336, `caster_records` 88 and 328, `_write_records` 96 and
+336) show each consumer working over every shape the scene holds.
+
+`webgpushadow.CasterRows` keeps each caster's world points and box while its world matrix and volume are the same objects, so a hold frame
+works out the rows of the shapes that arrived and not of every caster.  `tests/unit/test_webgpu_caster_rows.py` counts `CasterRows.made` for a
+scene of 16 and of 64 stored and loose shapes with four arrivals: the same number of rows in both.  On the town walk, paired and
+alternating, `plan_shadows` in slow frames fell from 12.1 and 13.2 ms to 10.5 and 10.7.  The totals of the walk did not separate from
+the noise of a machine at load 11 to 15 (median frame 23.2 and 22.0 ms on the base, 22.4 and 22.4 on the branch; p95 51.8 and 42.9 on the base,
+47.8 and 43.6 on the branch).
+
+Still O(shapes) in a hold frame: `caster_records` (validation of every caster), `steady_columns` and `shadow_casting`, the ray scene's
+`_gather`, `_block_of`, `_placements_of` and `_write_records`, and the shape walk.  Each rebuilds from every shape when the store's token
+moves.  Making them incremental needs the token to say which shapes were appended, so that a consumer extends what it holds: the stored
+arrays by the prefix they extend, the ray block by an unjoined tail of placements consolidated at intervals, `CasterColumns` as a set per
+batch of arrivals, and the walk by the subtrees that changed.  Staggering the consumers over the frames after a hold spreads the same work
+over three slower frames and does not reduce it.
+
+### Start-up stalls
+
+A stall trace of the first 12 seconds (`OPENGLCONTEXT_STALL_MS=60`, `OPENGLCONTEXT_STALL_TRACE`) put most of the time in the staging
+buffers `picture_texture` takes from `Timeline.stage`: each new 4 MB buffer was zero-filled by `VulkanBuffer.__init__`.  Staging
+buffers are created with `clear=False`, since a copy writes what it reads (`tests/unit/test_vulkan_device.py`).  The rest is the 64 MB
+memory blocks, `create_texture`, and the creation of one bottom-level structure per mesh (five buffers, about 0.9 ms) in
+`acceleration._create`; the first static of a scene costs about 78 ms on a cold device.  `tests/unit/test_webgpu_shadow_reuse.py` counts
+frames from the end of loading (`Frames.load`), since a first shape over the 50 ms loading slice leaves the next to the following frame.
+
+### The floor
+
+The crowd street with no figures is GPU bound (frame 4.5, GPU 4.1, draw CPU 4.0 ms at 3840x2160 from half).  With one option off at a
+time, `tests/helpers/_crowd_street_harness.py` `without=` (GPU ms): none 4.12, fog 4.10, weather 4.19, bloom 3.63, ray occlusion 3.60, SSR 2.90.
+SSR, bloom and ray occlusion cost 1.25, 0.5 and 0.5 ms; fog and weather cost nothing measurable there.  All five off leave 2.21 ms; temporal
+upscaling off at the same render scale costs 4.5 ms more.  The wood camera is CPU bound with a flat profile (`prepare` 2.8, screen-space
+encode 1.9 of which the reflection apply is 1.3, the HUD's `drawTrees` about 1, fog 0.7, 48 `render_pass` calls about 1.2 ms in a 10 ms
+profiled frame).  Nothing was cut.
+
+### Numbers
+
+Offscreen at 3840x2160 on the Radeon 8060S, under `flock /tmp/gpu.lock`, the base (`vk-spike` 15545c9d) and the branch alternating, two
+runs each, median of the two.  The machine was shared: load 10 to 17, `gpu_busy_percent` 0 to 87 before a run, so the town figures are
+about 40 to 60 percent above those of an idle machine and are comparable with each other.
+
+| Camera | Vulkan frame, base | Vulkan frame, branch | GL OnDraw, base | GL OnDraw, branch |
+|---|---|---|---|---|
+| lane | 20.7 | 20.7 | 35.4 | 33.4 |
+| ring | 23.2 | 23.5 | 27.9 | 27.5 |
+| fields | 10.2 | 9.9 | 12.0 | 9.2 |
+| wood | 8.9 | 8.8 | 5.3 | 5.3 |
+| hearth | 24.7 | 24.7 | 27.5 | 27.5 |
+
+The crowd street (Vulkan, `size=3840x2160 slice=1`, 60 frames), frame and draw CPU in milliseconds:
+
+| Figures | frame, base | frame, branch | draw CPU, base | draw CPU, branch |
+|---|---|---|---|---|
+| 0 | 5.1 | 5.2 | 4.6 | 4.4 |
+| 50 | 11.2 | 11.3 | 9.5 | 9.1 |
+| 100 | 17.3 | 12.5 | 14.8 | 10.1 |
+| 200 | 23.0 | 14.2 | 19.9 | 11.0 |
+| 400 | 34.8 | 21.6 | 29.9 | 17.0 |
+
+GPU time is the same on both (4.6 to 4.8 at 0 figures, 9.9 to 12.5 at 400).  The crowd rows are the fork's columns, which the camera table does
+not exercise: the town has no stored figures.
+
+### What is left
+
+- Arrival frames in the town stay at 40 to 50 ms until the consumers above take appended shapes.
+- The town at lane, ring and hearth is 21 to 25 ms on Vulkan and 28 to 35 ms on GL on this machine; 60 fps needs the frame under 16.7 ms with
+  headroom.  The steady frame is CPU bound in the walk and the draw recording.
+- The crowd at 400 figures is 21.6 ms against a GPU time of 10 to 12.
