@@ -383,6 +383,27 @@ class TestTheWalkFollowsTheScene:
         quiet.chosen = [second]
         assert _shapes(walk.walked([quiet])) == [second]
 
+    def test_a_still_scene_does_not_ask_its_switches_and_levels_what_they_draw(self, monkeypatch):
+        switch = basenodes.Switch(choice=[_box(), _box()], whichChoice=0)
+        levels = [LOD(level=[_box(), _box()], range=[10.0]) for _ in range(5)]
+        nodes = [switch, *levels]
+        walk = webgpuscene.SceneWalk()
+        walk.walked(nodes)
+        walk.walked(nodes)
+        asked = []
+        for cls in (basenodes.Switch, LOD):
+            original = cls.renderedChildren
+            monkeypatch.setattr(cls, 'renderedChildren', lambda self, *a, _o=original, **k: asked.append(self) or _o(self, *a, **k))
+        for _ in range(3):
+            walk.walked(nodes)
+        assert asked == []
+        switch.whichChoice = 1
+        assert _shapes(walk.walked(nodes))[0] is switch.choice[1]
+        levels[2].show(1)
+        asked.clear()
+        walk.walked(nodes)
+        assert asked, 'a level that changed is asked'
+
     def test_a_scene_with_other_nodes_is_walked_again(self):
         walk = webgpuscene.SceneWalk()
         first, second = _box(), _box()
