@@ -1316,7 +1316,11 @@ Ray tracing
 
 With ``rayTracing`` on (``Context(api='vulkan', rayTracing=True)``, or
 ``OPENGLCONTEXT_RAY_TRACING=1``) every light casts a traced shadow, and smooth
-metals reflect the scene around them.
+metals reflect the scene around them. The tracer draws the frame in place of the
+raster pass, so ``rayTracedShadows``, ``rayTracedReflections``, ``rayTracedGI``
+and ``emissiveLights``, which add rays to the raster pass, have no effect while
+``rayTracing`` is on; with it off they draw the textured raster frame with those
+rays.
 
 .. code-block:: console
 
