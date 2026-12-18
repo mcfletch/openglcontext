@@ -912,9 +912,14 @@ class _Settled:
             return None
         leaving = _paths_by_shape(left)
         known = dict(self.known)
-        gone = {entry for shape in leaving if (entry := known.pop(shape, None)) is not None}
+        gone = set()
+        for shape, paths in leaving.items():
+            for path in paths if shape in self.shared else (None,):
+                if (entry := known.pop(shape if path is None else (shape, id(path)), None)) is not None:  # noqa: OGC131 the walk holds the path
+                    gone.add(entry)
         rest = [each for each in self.rest if each[0] not in leaving or not _is_in(each, leaving)]
-        return _Patch(list(itertools.filterfalse(gone.__contains__, self.stored)), known, rest, list(self.worlds), arrived, self.bounded)
+        return _Patch(list(itertools.filterfalse(gone.__contains__, self.stored)), known, rest, list(self.worlds), arrived, self.bounded,
+                      self.shared)
 
 
 _SHAPE, _PATH = operator.itemgetter(0), operator.itemgetter(1)
@@ -967,6 +972,7 @@ class _Patch(NamedTuple):
     worlds: list
     walk: list
     bounded: bool
+    shared: frozenset
 
 
 class _Static:
@@ -1152,6 +1158,19 @@ class _PosedCasting:
         self.skin_slots = SKIN_STATE.slots(self.skins)
         self.versions = np.full(len(casting), -1, dtype=np.int64)
         self.local = np.zeros((len(casting), 8, 3))
+
+
+class _LampFacts(NamedTuple):
+    """What a frame works out of its lamps that their nodes' fields and the rows' slots decide: the slots that cast a ray of their own, the scoped
+    lights by slot with the ancestors they light under, and the light node bound to each of the first slots."""
+
+    key: tuple[int, int]
+    dedicated: int
+    scoped: tuple[tuple[int, Any], ...]
+    slot_lights: tuple[Any, ...]
+    #: The lights that cast a shadow and the side of the maps they ask for.
+    casting: tuple[Any, ...]
+    resolution: int
 
 
 class _CastFigures:
@@ -1893,6 +1912,8 @@ class WebGPUPass:
         self._light_store: Optional[webgpulightstore.LightStore] = None
         #: The scene's lamps as rows of the light buffer, kept from frame to frame.
         self._lamp_table = webgpuscene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
+        self._lamp_facts: Optional[_LampFacts] = None
+        self._lamp_objects: Optional[tuple[tuple[int, int], list[Any]]] = None
         #: Which layer of the probe each zone's environment is in, the cube each capturing zone is drawn into, the zone being captured
         #: now, the cubes the probe's arrays are made to hold, and the nodes the zones hide from the frame's camera.
         self._zone_layers: Optional[webgpuzones.ProbeLayers] = None
@@ -3115,6 +3136,24 @@ class WebGPUPass:
                 scope.enter_context(webgpuparts.camera_context(part, window))
             return self._prepare_part(context, scene, walked, part, navigation, window, platform, shadows, reads_shadows)
 
+    def lamp_facts(self, lamps: list, slots: dict[int, int]) -> _LampFacts:
+        """The facts of ``lamps`` that no camera moves (:class:`_LampFacts`), made again where the lamp table made its rows again or a light's field was set."""
+        key = (self._lamp_table.epoch, webgpushadow.lights_generation())
+        held = self._lamp_facts
+        if held is not None and held.key == key:
+            return held
+        limit = webgpulights.SCOPED_LIGHTS
+        slot_lights: list[Any] = [None] * limit
+        for lamp, slot in slots.items():
+            if slot < limit:
+                slot_lights[slot] = lamps[lamp][0]
+        scoped = tuple((slots[slot], ancestors) for slot, ancestors in lightscope.scoped_lights([path for _node, path, _matrix in lamps])
+                       if slots.get(slot, limit) < limit)
+        casting = tuple(node for node, _path, _matrix in lamps if getattr(node, 'shadows', True))
+        resolution = shadowmath.per_light_shadow_resolution(list(casting), webgpushadow.DEFAULT_RESOLUTION)
+        held = self._lamp_facts = _LampFacts(key, webgpurayshadows.casting_mask(lamps, slots), scoped, tuple(slot_lights), casting, resolution)
+        return held
+
     def _prepare_part(self, context: Any, scene: Any, walked: Any, part: Optional[webgpuparts.Part], navigation: Any,
                       window: tuple[int, int], platform: Any, shadows: bool, reads_shadows: bool) -> '_Planned':
         device = self._device
@@ -3139,17 +3178,15 @@ class WebGPUPass:
         headlight = webgpuscene.has_headlight(len(lamps), x3d_lit, navigation)
         lights, slots = self._lamp_table.rows(walked.lights, headlight, model_view)
         shadowing = renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True))
-        dedicated = webgpurayshadows.casting_mask(lamps, slots)
+        facts = self.lamp_facts(lamps, slots)
+        dedicated = facts.dedicated
         if self._traced:
             webgpurayshadows.mark_sampled(lamps, slots, lights, dedicated)
         if self._main_part and shadowing:
             self._ray_mask = dedicated
         # A light whose ``global`` is false lights only the descendants of its parent: each draw is told the lights it is outside.
         projector_block, projector_scopes = self.projectors(device, walked)
-        self._scopes = lightscope.ScopeMasks(tuple(
-            (slots[slot], ancestors)
-            for slot, ancestors in lightscope.scoped_lights([path for _node, path, _matrix in lamps]) if slots.get(slot, webgpulights.SCOPED_LIGHTS) < webgpulights.SCOPED_LIGHTS
-        ) + projector_scopes)
+        self._scopes = lightscope.ScopeMasks(facts.scoped + projector_scopes)
         sky = self.environment(context, shown.document, bool(lamps), model_view, walked)
         self._environment_scope = self.environment_scopes(walked)
         glow = renderoptions.flag(context, 'bloom', renderoptions.env_flag_once('OPENGLCONTEXT_BLOOM', False))
@@ -3159,10 +3196,7 @@ class WebGPUPass:
         sky_draws = [] if fill is not None else self.background_draws(device, walked, model_view, shown.exposure)
 
         self._flip_winding = part is not None and part.clip == 'flipped'
-        slot_lights: list[Any] = [None] * webgpulights.SCOPED_LIGHTS
-        for lamp, slot in slots.items():
-            if slot < webgpulights.SCOPED_LIGHTS:
-                slot_lights[slot] = lamps[lamp][0]
+        slot_lights = facts.slot_lights
         self._sources = self.local_sources(walked)
         self._zones.view(model_view, slot_lights)
         if not self._capturing:
@@ -3759,16 +3793,18 @@ class WebGPUPass:
             planned.map_crowd_casters = [batch for batch in planned.crowd_casters if batch.skin is not None]
         planned.cast_figures = self.cast_figures(stored_cast)
         planned.cast_others = loose_cast + planned.cast_figures.others
-        casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
+        facts = self._lamp_facts
+        assert facts is not None, 'the lamps are asked of before the shadows are planned'
+        casting = facts.casting
         if not casting or not (planned.map_casters or planned.node_casters or planned.map_crowd_casters):
             memory.unshadowed()
             return
-        resolution = shadowmath.per_light_shadow_resolution(casting, webgpushadow.DEFAULT_RESOLUTION)
+        resolution = facts.resolution
         cascades = self.shadow_cascades(context)
         soft = renderoptions.flag(context, 'shadowsSoft', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS_SOFT', False))
         distance = renderoptions.number(context, 'shadowDistance', 0.0)
         settings = (resolution, cascades, soft, distance, self.instancing_enabled(), self.instance_minimum())
-        lit_by = self.shadow_lamps(lamps, casting, model_view, projection, settings)
+        lit_by = self.shadow_lamps(lamps, model_view, projection, settings)
         made_of = self.shadow_casters(planned)
         kept = memory.last
         unchanged = kept is not None and memory.casters is not None and made_of.same(kept.casters)
@@ -3798,7 +3834,8 @@ class WebGPUPass:
                 made.arrays = webgpushadow.box_arrays([made.drawn[2], *(columns.boxes for columns in made.drawn[1])])
             else:
                 known = planned.stored_by_shape
-                loose = [each for each in walked.shapes if each[0] not in planned.crowd_shapes and each[0] not in known]
+                loose = [each for each in walked.shapes if each[0] not in planned.crowd_shapes and each[0] not in known
+                         and (each[0], id(each[1])) not in known]  # noqa: OGC131 the walk holds the path
                 made.arrays = webgpushadow.join_arrays(
                     self.stored_caster_arrays(planned),
                     webgpushadow.caster_arrays(webgpushadow.caster_records([*loose, *planned.layer_casters], _TextMode(context)), crowd_boxes(),
@@ -3923,14 +3960,23 @@ class WebGPUPass:
         assert device is not None
         return self.shadow_maps(device, plan), self.shadow_cubes(device, plan)
 
-    def shadow_lamps(self, lamps: list, casting: list, model_view: np.ndarray, projection: np.ndarray, settings: tuple) -> webgpushadow.MapInputs:
-        """What the frame's shadow plan is made from besides its casters: the lamps, the camera that cascades are fitted to, and the settings."""
-        objects: list[Any] = []
-        for node, path, _matrix in lamps:
-            objects.append(node)
-            if getattr(node, 'shadows', True):
-                webgpushadow.watch_light(node)
-                objects.append(path.transformMatrix())
+    def shadow_lamps(self, lamps: list, model_view: np.ndarray, projection: np.ndarray, settings: tuple) -> webgpushadow.MapInputs:
+        """What the frame's shadow plan is made from besides its casters: the lamps, the camera that cascades are fitted to, and the settings.
+
+        The lamps' nodes and the matrices of the places of those that cast are made again where the lamp table's rows or places were.
+        """
+        key = (self._lamp_table.epoch, self._lamp_table.placed_version)
+        held = self._lamp_objects
+        if held is not None and held[0] == key:
+            objects = held[1]
+        else:
+            objects = []
+            for node, path, _matrix in lamps:
+                objects.append(node)
+                if getattr(node, 'shadows', True):
+                    webgpushadow.watch_light(node)
+                    objects.append(path.transformMatrix())
+            self._lamp_objects = (key, objects)
         return webgpushadow.MapInputs(objects, [webgpushadow.lights_generation(), settings, model_view.tobytes(), projection.tobytes()])
 
     def shadow_casters(self, planned: '_Planned') -> webgpushadow.MapInputs:
@@ -4524,8 +4570,8 @@ class WebGPUPass:
             kept = next((found for each in self._settled if (found := each.patched(shapes, hidden, started, drawn)) is not None), None)
         # The store holds a shape in one place, so a shape at several paths (a mesh two nodes name) is drawn from its paths.
         shared = settled.shared if settled is not None else _shared_shapes(shapes) if holding else frozenset()
-        if kept is not None and not shared.isdisjoint(kept.known):
-            kept = None     # one held has come to a second path: the whole walk finds both
+        if kept is not None and kept.shared != shared:
+            kept = None     # a shape has come to a second path, or is left at one: the whole walk finds the entries it has now
         asked: Optional[tuple[int, dict[Any, Any], list[Any]]]
         if settled is not None:
             stored.extend(settled.stored)
@@ -4550,9 +4596,12 @@ class WebGPUPass:
             if hidden and any(node in hidden for node in path):
                 worlds.append(path.transformMatrix())
                 continue
-            held_here = holding and shape not in shared
+            held_here = holding
+            # A shape at several paths has an entry for each, named by the path's identity (the walk keeps its paths while it is kept).
+            at = path if shape in shared else None
+            held_as: Any = shape if at is None else (shape, id(path))  # noqa: OGC131 the walk holds the path and the entry checks it
             if held_here:
-                entry = known.get(shape)
+                entry = known.get(held_as)
                 if entry is not None:
                     stored.append(entry)
                     if not entry.static.bounded:
@@ -4561,7 +4610,7 @@ class WebGPUPass:
             matrix = path.transformMatrix()
             worlds.append(matrix)
             if held_here:
-                entry = find(shape)
+                entry = find(shape, at)
                 if entry is not None:
                     held = entry.static
                     if static_of(shape, _STATIC_KEY) is held and held.current():
@@ -4572,7 +4621,7 @@ class WebGPUPass:
                                 self._changes.watch_path(path)
                             movers.append(entry)
                             places.append(matrix)
-                        known[shape] = entry
+                        known[held_as] = entry
                         stored.append(entry)
                         if not held.bounded:
                             bounded = False
@@ -4617,10 +4666,10 @@ class WebGPUPass:
                         # An entry held anew changes what another view's kept walk made of it, which that count tells it.  A shape the store
                         # had none of changes nothing a kept walk holds: the walk has it among the shapes it asks again.
                         self._changes.bump()
-                    entry = self._store.hold(shape, static, matrix, key, path, tail=tail, posed=static.skin is not None)
+                    entry = self._store.hold(shape, static, matrix, key, path, tail=tail, posed=static.skin is not None, at=at)
                     if static.skin is not None:
                         entry.pose_version = self.pose_stamp(static.skin)
-                    known[shape] = entry
+                    known[held_as] = entry
                     self._stored.append(entry)
                     self._store.watch(entry, static.waits())
                     if recording:

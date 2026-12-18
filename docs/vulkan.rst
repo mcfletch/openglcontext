@@ -379,6 +379,11 @@ takes 0.03 ms for 400 lights and 0.2 ms for 3,000. The binning pass takes 0.2 ms
 that bins on the host, the lists cost the number of (light, tile) pairs they hold: for lights of 4 m reach spread over the view, so that 75 reach
 a tile at 300 lights and 700 at 3,000, 3.0 ms at 300 lights and 45 ms at 3,000 for a 1920 by 1080 view.
 
+What a frame works out of its lamps without the camera (which slots cast a ray of their own, the lights whose ``global`` is false and what
+they light under, the lights that cast a shadow and the size of the maps they ask for, and the matrices of their places) is made again where the
+lamp table made its rows again, a transform above a lamp moved or a light's field was set, and is the same objects otherwise. A frame whose
+camera moves over the same lamps asks each lamp for none of it.
+
 With traced shadows on, a frame at 1920 by 1080 of the same floor and boxes takes this many milliseconds of the graphics card's time and of the
 CPU (median of 60 frames, Radeon 8060S). In the first scene the lights are spread, one to each 8.4 square metres of floor with a reach of 4 m, as above;
 in the second 40 by 40 metres of floor lie under all the lights, each reaching 8 m, so that about an eighth of them reach a pixel:
@@ -1482,8 +1487,10 @@ them over would.
 Static meshes in few draws
 --------------------------
 
-The store holds a shape in one place. A shape at more than one path (a glTF mesh that several nodes name, a ``DEF``
-used again) is left out of the store and drawn from each of its paths, instanced with the others that share its mesh.
+A shape at more than one path (a glTF mesh that several nodes name, a ``DEF`` used again) has a column for each of its
+paths, found by the path's identity (``StaticStore.find(shape, at)``). A path made again by a walk of the scene is a new
+entry, and the entry of a path that is collected is let go with it. A shape that comes to a second path, or is left at
+one, is held again as the walk finds it.
 
 Opaque meshes a loader marks ``static`` are kept as columns (``passes/webgpustore.py``)
 and drawn as multi-draws: one call for each page of the shared mesh pool, set of
