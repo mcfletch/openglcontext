@@ -794,6 +794,114 @@ class TestPointMapReuse:
         assert self.depths == 6
 
 
+class TestPointMapOfCastersInReach:
+    """A point light with a radius lights nothing past it, so its cube follows the casters inside the radius and not the rest of the scene."""
+
+    def _mixin(self, radius=10.0):
+        self.radius = radius
+        self.path = None
+        self.near = self._at(-3.0)
+        self.far = self._at(-60.0)
+        m = ShadowMapMixin()
+        m.frustum = None
+        m.shader_program = types.SimpleNamespace(shadow_cube_array=False, MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
+        m.shadow_cube_resolution = 256
+        m._lightInView = lambda _pos, _node: True
+        m._cullOccluders = lambda tr, _v, _p, reach=None: list(tr)
+        self.depths = 0
+        m._renderDepth = lambda _occ, _v, _p: setattr(self, 'depths', self.depths + 1)
+        m._map_cube = lambda _slot: types.SimpleNamespace(texture=5, bind_face=lambda _face, _size=None: True, unbind=lambda: None)
+        self._place(m)
+        return m
+
+    @staticmethod
+    def _at(z, node=None):
+        moved = np.eye(4)
+        moved[3, :3] = (0.0, 0.0, z)
+        return _record(moved, AABoundingBox(center=(0, 0, 0), size=(1.0, 1.0, 1.0)), node)
+
+    def _place(self, m):
+        m._toRender_cache = [self.near, self.far]
+        m._caster_points = np.array([[0, 0, -60.0], [0, 0, -3.0]], dtype='d')
+        m._caster_sig = (id(self.near[2]), id(self.far[2]))
+
+    def _draw(self, m):
+        path = self.path = getattr(self, 'path', None) or _StablePointPath(np.eye(4))
+        path[0].radius = self.radius
+        return m._renderPoint(path, path[0], 0, 0, CAPS)
+
+    def test_a_caster_past_the_radius_moving_leaves_the_cube(self):
+        m = self._mixin()
+        self._draw(m)
+        self.far = self._at(-61.0)
+        self._place(m)
+
+        self._draw(m)
+
+        assert self.depths == 6
+
+    def test_a_caster_inside_the_radius_moving_redraws_the_cube(self):
+        m = self._mixin()
+        self._draw(m)
+        self.near = self._at(-4.0)
+        self._place(m)
+
+        self._draw(m)
+
+        assert self.depths == 12
+
+    def test_a_caster_coming_inside_the_radius_redraws_the_cube(self):
+        m = self._mixin()
+        self._draw(m)
+        self.far = self._at(-5.0)
+        self._place(m)
+
+        self._draw(m)
+
+        assert self.depths == 12
+
+    def test_a_pose_inside_the_radius_redraws_the_cube(self):
+        figure = types.SimpleNamespace(geometry=types.SimpleNamespace(skin_joints=[0], skin_version=1))
+        m = self._mixin()
+        self.near = self._at(-3.0, figure)
+        self._place(m)
+        self._draw(m)
+        figure.geometry.skin_version = 2
+
+        self._draw(m)
+
+        assert self.depths == 12
+
+    def test_a_pose_past_the_radius_leaves_the_cube(self):
+        figure = types.SimpleNamespace(geometry=types.SimpleNamespace(skin_joints=[0], skin_version=1))
+        m = self._mixin()
+        self.far = self._at(-60.0, figure)
+        self._place(m)
+        self._draw(m)
+        figure.geometry.skin_version = 2
+
+        self._draw(m)
+
+        assert self.depths == 6
+
+    def test_a_light_without_a_radius_follows_the_whole_scene(self):
+        m = self._mixin(radius=float('inf'))
+        self._draw(m)
+        self.far = self._at(-61.0)
+        self._place(m)
+
+        self._draw(m)
+
+        assert self.depths == 12
+
+    def test_the_depth_range_is_fitted_to_the_casters_inside_the_radius(self):
+        m = self._mixin()
+
+        binding = self._draw(m)
+
+        assert binding['far'] < 15.0
+
+
 class TestSpotSlotOwnership:
     """Finding 2: the depth-map cache is keyed by the physical layer, not the
     light. A light that leaves the view frees its slot to another light; when it
