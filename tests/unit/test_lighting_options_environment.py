@@ -29,6 +29,7 @@ SETTINGS = {
     'probeGrid': (False, 'OPENGLCONTEXT_PROBE_GRID'),
     'debugView': ('shadow', 'OPENGLCONTEXT_DEBUG_VIEW'),
     'qualityLadder': (True, 'OPENGLCONTEXT_QUALITY_LADDER'),
+    'qualityTarget': (9.5, 'OPENGLCONTEXT_QUALITY_TARGET_MS'),
     'litShadingRate': ('2x1', 'OPENGLCONTEXT_LIT_SHADING_RATE'),
 }
 

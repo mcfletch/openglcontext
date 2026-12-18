@@ -67,8 +67,8 @@ class QualityPacer:
     """The quality ladder of one pass."""
 
     def __init__(self) -> None:
-        #: The milliseconds of GPU time a frame is to take; None for dynamic resolution's target,
-        #: :data:`~OpenGLContext.passes.temporaldriver.TARGET_MILLISECONDS` unless that was changed.
+        #: The milliseconds of GPU time a frame is to take; None for the definition's ``qualityTarget`` where that is assigned or named by the
+        #: shell, else dynamic resolution's target, :data:`~OpenGLContext.passes.temporaldriver.TARGET_MILLISECONDS` unless that was changed.
         self.target_milliseconds: Optional[float] = None
         #: The controller while the ladder runs, else None.
         self.governor: Optional[QualityGovernor] = None
@@ -143,7 +143,12 @@ class QualityPacer:
         if not running:
             self.governor = None
             return
-        target = self.target_milliseconds or (TARGET_MILLISECONDS if driver is None else driver.target_milliseconds)
+        if self.target_milliseconds:
+            target = self.target_milliseconds
+        elif renderoptions.was_set(context, 'qualityTarget', 'OPENGLCONTEXT_QUALITY_TARGET_MS'):
+            target = float(renderoptions.option_number(context, 'qualityTarget'))
+        else:
+            target = TARGET_MILLISECONDS if driver is None else driver.target_milliseconds
         allowed = frozenset(name for name in SETTINGS if name not in without and not renderoptions.was_set(context, name, VARIABLES[name])
                             and (name != 'litShadingRate' or device.coarse_shading))
         if self.governor is None or allowed != self._allowed:
