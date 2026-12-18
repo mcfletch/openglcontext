@@ -91,6 +91,27 @@ def test_irradiance_carries_the_environment_hue():
 
 
 @pytest.mark.usefixtures('gl_context')
+def test_a_sun_brighter_than_a_half_float_holds_leaves_the_light_its_hue():
+    """A panorama's sun past 65504 in one channel is held at that, not made infinite in that channel alone."""
+    env = np.full((64, 128, 3), 0.5, dtype=np.float32)
+    env[10:12, 60:62] = (71680.0, 60000.0, 50000.0)
+    ibl.set_equirect_env(env)
+    probe = ibl.IBLProbe()
+    try:
+        if not probe.ensure_built():
+            pytest.skip("IBL probe build failed on this driver")
+        for texture in (probe.env, probe.irradiance):
+            for face in range(6):
+                texels = _read_cube_face(texture, face, 0)
+                assert np.isfinite(texels).all(), 'face %d is not finite' % face
+        side = _read_cube_face(probe.irradiance, 0, 0).mean(axis=(0, 1))
+        assert side[0] < 2.0 * side[2], side.tolist()
+    finally:
+        probe.release()
+        ibl.set_equirect_env(None)
+
+
+@pytest.mark.usefixtures('gl_context')
 def test_shared_include_compiles_both_shaders():
     """Both hdr_background.frag (skybox) and ibl_equirect.frag (reflection) compile
     through the shared _cubemap_inc.glsl dirToEquirect, so they can't desync."""
