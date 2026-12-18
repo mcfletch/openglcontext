@@ -828,6 +828,8 @@ class LampTable:
         self._age = 0
         #: The ``(lamp's index, row)`` of the lamps of that frame under each node of their paths, made when a node of the scene first moves.
         self._below: Optional[dict[Any, list[tuple[int, int]]]] = None
+        #: A count that moves when the rows are made again from the lamps' nodes: what is worked out from the lamps' fields and the rows' slots is the same while it is.
+        self.epoch = 0
 
     def _template(self, node: Any) -> Optional[np.ndarray]:
         """The row of ``node`` with its position, direction and radius in its own coordinates, None for a light that is off."""
@@ -901,6 +903,7 @@ class LampTable:
                 for _node, path in lamps:
                     changes.watch_path(path)
             base, worlds, slots = self._make(lamps)
+            self.epoch += 1
             if changes is not None:
                 self._placed = (list(lamps), base, worlds, slots, changes.generation)
                 self._age, self._below = 0, None
