@@ -2077,8 +2077,10 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         super().disposeResources()
 
     def drawRunsOn(self, shader: Any, id_map: Optional[dict]) -> bool:
-        """Whether the opaque loop draws neighbouring meshes of a pool with one call each: ``drawRuns``, a driver that can, and a lit program that has the records' part"""
+        """Whether the opaque loop draws neighbouring meshes of a pool with one call each: ``drawRuns`` and ``meshPool``, a driver that can, and a lit program that has the records' part"""
         if id_map is not None or not renderoptions.flag(self, 'drawRuns', renderoptions.env_flag_once('OPENGLCONTEXT_DRAW_RUNS', True)):
+            return False
+        if not renderoptions.flag(self, 'meshPool', renderoptions.env_flag('OPENGLCONTEXT_MESH_POOL', False)):
             return False
         return bool(drawruns.draw_runs_supported() and shader.program and shader._get_location('drawRecords', shader.program) != -1)
 
