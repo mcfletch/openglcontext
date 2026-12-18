@@ -9,9 +9,10 @@ names no graphics API.
 """
 from __future__ import annotations
 
+import functools
 import operator
 import weakref
-from collections.abc import Hashable, Iterable, Sequence
+from collections.abc import Hashable, Iterable, Iterator, Sequence
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
@@ -19,8 +20,9 @@ from vrml.vrml97 import nodetypes
 
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import webgpuemitters, webgpuscene
+from OpenGLContext.scenegraph.skinstate import SKIN_STATE
 
-__all__ = ['NATIVE', 'POSED_REACH', 'REST_FRAMES', 'Entry', 'Run', 'StaticStore', 'frustum_planes']
+__all__ = ['NATIVE', 'POSED_REACH', 'REST_FRAMES', 'Entry', 'Figures', 'Run', 'StaticStore', 'frustum_planes']
 
 try:
     import opengl_render_core as _native
@@ -66,6 +68,8 @@ class Entry:
         self.pose_version: Any = None
         #: The path :meth:`place` found, with the reference to the entry's path it was found for.
         self._place: Optional[tuple[Any, Any]] = None
+        #: Counts the holds and moves that gave the entry another static or place: what was made of the entry for one count is good for as long as it is.
+        self.serial = 0
 
     def place(self) -> Any:
         """The path that ends at the last transforming node of the entry's path, or None where the entry has no path.
@@ -124,6 +128,43 @@ def frustum_planes(model_view: np.ndarray, projection: np.ndarray, pad: float = 
     return np.ascontiguousarray(planes / np.where(length > 0.0, length, 1.0) + np.array([0.0, 0.0, 0.0, pad]))
 
 
+class Figures:
+    """The skinned entries of a store as arrays, in the order of their columns, for as long as the set of them is the same.
+
+    ``slots`` are the entries' columns and ``skin_slots`` the slots of their meshes in
+    :data:`~OpenGLContext.scenegraph.skinstate.SKIN_STATE`, so that a frame reads every figure's pose count and compute flag with
+    one indexing each (:meth:`versions`, :meth:`computed`) and finds the entries that need looking at.  ``posed_at`` is the
+    pose count each entry's record was last made for.  The entries are held weakly: a figure that goes away ends the
+    table at the store's next change of generation.
+    """
+
+    def __init__(self, entries: Sequence[Entry], generation: int) -> None:
+        self.generation = generation
+        self.slots = np.fromiter((entry.slot for entry in entries), np.int64, len(entries))
+        self.skin_slots = SKIN_STATE.slots([entry.static.skin for entry in entries])
+        self.posed_at = np.fromiter((-1 if entry.pose_version is None else entry.pose_version for entry in entries), np.int64, len(entries))
+        self._entries = [weakref.ref(entry) for entry in entries]
+
+    def __len__(self) -> int:
+        return len(self.slots)
+
+    def entry(self, index: int) -> Entry:
+        """The entry at ``index``."""
+        found = self._entries[index]()
+        assert found is not None, 'a figure table is made again when an entry is let go'
+        return found
+
+    def versions(self) -> np.ndarray:
+        """The ``skin_version`` of each figure's mesh."""
+        found: np.ndarray = SKIN_STATE.versions[self.skin_slots]
+        return found
+
+    def computed(self) -> np.ndarray:
+        """Whether a compute shader poses each figure's mesh."""
+        found: np.ndarray = SKIN_STATE.computed[self.skin_slots]
+        return found
+
+
 def _release(store: 'weakref.ref[StaticStore]', slot: int) -> None:
     """Give back the column ``slot`` of a collected entry."""
     held = store()
@@ -132,11 +173,26 @@ def _release(store: 'weakref.ref[StaticStore]', slot: int) -> None:
         held._free.append(slot)
 
 
+def _path_gone(store: 'weakref.ref[StaticStore]', shape: 'weakref.ref[Any]', number: int, _gone: Any) -> None:
+    """Let go of the entry of a shape at a path that was collected: nothing finds it again, since a path made again is a path of its own."""
+    held, owner = store(), shape()
+    if held is None or owner is None:
+        return
+    entries = held._at.get(owner)
+    found = None if entries is None else entries.get(number)
+    if entries is not None and found is not None and found.path() is None:
+        del entries[number]
+        held._let_go(found)
+
+
 class StaticStore:
     """The static shapes of one device, each in a column of its own for as long as its entry lives."""
 
     def __init__(self) -> None:
         self._entries: weakref.WeakKeyDictionary[Any, Entry] = weakref.WeakKeyDictionary()
+        #: The entries of the shapes the scene has at more than one path, each shape's by the identity of the path it is drawn at; a shape is in
+        #: this or in ``_entries``.  The entry holds its path weakly, which is what makes the identity the entry's own.
+        self._at: weakref.WeakKeyDictionary[Any, dict[int, Entry]] = weakref.WeakKeyDictionary()
         self._free: list[int] = []
         self._used = 0
         #: The run of each key in use, the keys of the runs, how many columns each has, and the runs not in use.
@@ -154,8 +210,9 @@ class StaticStore:
         #: Counts the calls that placed entries, so that what was made from their places is made again.
         self.placed = 0
         self._moving: weakref.WeakSet[Entry] = weakref.WeakSet()
-        #: The entries of skinned figures (:attr:`Entry.posed`).
+        #: The entries of skinned figures (:attr:`Entry.posed`), and the arrays of them made for a generation.
         self._posed: weakref.WeakSet[Entry] = weakref.WeakSet()
+        self._figures: Optional[Figures] = None
         #: The entries whose statics are made of something that can arrive with no field being set, which a frame looks at (:meth:`watching`).
         self._watched: weakref.WeakSet[Entry] = weakref.WeakSet()
         #: The entries under each transforming node of their paths.
@@ -168,7 +225,7 @@ class StaticStore:
         self._grow(_START)
 
     def __len__(self) -> int:
-        return len(self._entries)
+        return self._used - len(self._free)
 
     def _grow(self, capacity: int) -> None:
         def larger(held: Any, shape: tuple, kind: Any) -> np.ndarray:
@@ -188,12 +245,27 @@ class StaticStore:
         self._group = larger(getattr(self, '_group', None), (), np.int64)
         self._turned = larger(getattr(self, '_turned', None), (), np.bool_)
 
-    def find(self, shape: Any) -> Any:
-        """The entry of ``shape``, or None where it is not held."""
-        return self._entries.get(shape)
+    def find(self, shape: Any, at: Any = None) -> Any:
+        """The entry of ``shape``, or None where it is not held; with ``at``, a path, the entry of ``shape`` drawn at that path."""
+        return self._found(shape, at)
+
+    def _found(self, shape: Any, at: Any) -> Any:
+        if at is None:
+            return self._entries.get(shape)
+        found = self._at.get(shape)
+        if found is None:
+            return None
+        entry = found.get(id(at))  # noqa: OGC131 the entry holds its path weakly and the lookup checks it is this one
+        return entry if entry is not None and entry.path() is at else None
+
+    def entries(self) -> Iterator[Entry]:
+        """Every entry held, those of the shapes at one path and those of the shapes at several."""
+        yield from self._entries.values()
+        for held in self._at.values():
+            yield from held.values()
 
     def hold(self, shape: Any, static: Any, matrix: Any, key: tuple, path: Any = None, tail: Optional[bytes] = None,
-             posed: bool = False) -> Entry:
+             posed: bool = False, at: Any = None) -> Entry:
         """``shape`` drawn by ``static`` placed by the path matrix ``matrix``, in the run of ``key``.
 
         ``static`` has a pooled mesh; ``key`` names what a run shares, the mesh's page first.  A shape held already is
@@ -202,9 +274,25 @@ class StaticStore:
         material half of the shape's record where it is not the static's, and ``posed`` says the shape is a skinned figure:
         it is then drawn in the runs of the entries that move while it is held (:attr:`Entry.posed`), and its bounding sphere is
         :data:`POSED_REACH` times its mesh's, so a pose that reaches past the rest pose is not left out of a view.
+
+        ``at`` is the path of a shape the scene has at more than one path: the entry is that path's (:meth:`find`), and the shape's entry of
+        the one path it had before, if it had one, is let go.  A shape held with no ``at`` lets go of the entries it had by path.
         """
         self.generation += 1
-        entry = self._entries.get(shape)
+        entry = self._found(shape, at)
+        if at is not None:
+            self._let_go(self._entries.pop(shape, None))
+            held = self._at.get(shape)
+            if held is None:
+                held = self._at[shape] = {}
+            elif entry is None:
+                # What a path that was made again left, with a path that is gone.
+                for number in [number for number, other in held.items() if other.path() is None]:
+                    self._let_go(held.pop(number))
+        else:
+            for other in self._at.pop(shape, {}).values():
+                self._let_go(other)
+            entry = self._entries.get(shape)
         if entry is None:
             if self._free:
                 slot = self._free.pop()
@@ -212,15 +300,22 @@ class StaticStore:
                 slot, self._used = self._used, self._used + 1
                 if slot >= len(self._worlds):
                     self._grow(2 * len(self._worlds))
-            entry = self._entries[shape] = Entry(slot, static, matrix, np.asarray(matrix, dtype=np.float64))
+            entry = Entry(slot, static, matrix, np.asarray(matrix, dtype=np.float64))
+            if at is None:
+                self._entries[shape] = entry
+            else:
+                held[id(at)] = entry  # noqa: OGC131 the entry holds its path weakly and find checks it is this one
             weakref.finalize(entry, _release, weakref.ref(self), slot)
         else:
             entry.static, entry.matrix, entry.world = static, matrix, np.asarray(matrix, dtype=np.float64)
             entry.caster = entry.seen = None
+            entry.serial += 1
             self._leave(entry.slot)
         entry.key = key
         if path is not None:
             self.attach(entry, path)
+        if at is not None:
+            entry.path = weakref.ref(at, functools.partial(_path_gone, weakref.ref(self), weakref.ref(shape), id(at)))  # noqa: OGC131 the callback checks the entry's path is gone
         slot, mesh = entry.slot, static.mesh
         self._worlds[slot] = self._before[slot] = entry.world
         entry.tail = (static.tail if static.stored_tail is None else static.stored_tail) if tail is None else tail
@@ -305,7 +400,7 @@ class StaticStore:
             return
         worlds = np.asarray(matrices, dtype=np.float64).reshape(count, 4, 4)
         slots = np.fromiter((entry.slot for entry in entries), np.int64, count)
-        turned = np.linalg.det(worlds[:, :3, :3]) < 0.0
+        turned = webgpuscene.mirrored(worlds)
         changed = turned != self._turned[slots]
         first = np.fromiter((entry.moved_at != frame for entry in entries), np.bool_, count)
         self._before[slots[first]] = self._worlds[slots[first]]
@@ -314,6 +409,7 @@ class StaticStore:
         self.placed += 1
         for number, (entry, matrix) in enumerate(zip(entries, matrices, strict=True)):
             entry.matrix, entry.world, entry.moved_at = matrix, np.asarray(matrix, dtype=np.float64), frame
+            entry.serial += 1
             drawn = entry.caster
             if drawn is not None:
                 if changed[number]:
@@ -335,10 +431,19 @@ class StaticStore:
 
     def begin_frame(self) -> None:
         """Say that the frame about to be planned begins: the entries that moved lately and the posed ones are where they were a frame ago until :meth:`move` moves them."""
-        moving = [*self._moving, *self._posed]
-        if moving:
-            slots = np.fromiter(map(_SLOT, moving), np.int64, len(moving))
-            self._before[slots] = self._worlds[slots]
+        figures = self.figures().slots
+        if self._moving:
+            moving = np.fromiter(map(_SLOT, self._moving), np.int64, len(self._moving))
+            self._before[moving] = self._worlds[moving]
+        if len(figures):
+            self._before[figures] = self._worlds[figures]
+
+    def figures(self) -> Figures:
+        """The skinned entries as arrays (:class:`Figures`), made again where an entry was held or let go."""
+        held = self._figures
+        if held is None or held.generation != self.generation:
+            held = self._figures = Figures(self.posed_entries(), self.generation)
+        return held
 
     def worlds_at(self, slots: np.ndarray) -> np.ndarray:
         """The places of the columns ``slots`` now, ``(n, 4, 4)``."""
@@ -385,7 +490,7 @@ class StaticStore:
         """
         key = (self.generation, float(threshold), None if live is None else (len(live), token))
         if self._emitters is None or self._emitters[0] != key:
-            held = self._entries.values() if live is None else live
+            held = self.entries() if live is None else live
             self._emitters = (key, self._emitters_of([entry for entry in held if not entry.dynamic], threshold))
             # An entry starts or stops being one that moved lately with a new generation, so which they are is found once for the key.
             self._movers = self.dynamic_entries() if live is None else [entry for entry in live if entry.dynamic]
@@ -405,6 +510,12 @@ class StaticStore:
         """Let go of ``shape``."""
         self.generation += 1
         self._entries.pop(shape, None)
+        self._at.pop(shape, None)
+
+    def _let_go(self, entry: Optional[Entry]) -> None:
+        """Take the column of an entry the store no longer finds out of its run; the column is given back when the entry is collected."""
+        if entry is not None:
+            self._leave(entry.slot)
 
     def _leave(self, slot: int) -> None:
         """Take the column ``slot`` out of its run, forgetting the run's key where it held the last of its columns."""

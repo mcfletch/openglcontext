@@ -50,6 +50,10 @@ struct SelectBlock {
 
 #include "_select_records.slang"
 
+// Which blocks the pass chooses for (``sampleLightsShare`` 2): 0 every block, 1 or 2 one half of a checkerboard, whose dispatch is half
+// as wide.  A block passed over keeps the record the frame before made.
+[[vk::constant_id(10)]] const uint HALF = 0u;
+
 static const uint SAMPLED_TOP = 2u;
 
 float weight_of(float3 irradiance) {
@@ -140,8 +144,10 @@ void scan_lights(LightWalk walk, float3 p, float3 n, float3 view, float n_dot_v,
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
-void select_lights(uint3 block : SV_DispatchThreadID) {
+void select_lights(uint3 thread : SV_DispatchThreadID) {
     uint2 counts = uint2(select_view.sizes.zw);
+    uint2 block = thread.xy;
+    if (HALF != 0u) block.x = thread.x * 2u + ((thread.y + HALF) & 1u);
     if (block.x >= counts.x || block.y >= counts.y) return;
     uint at = (block.y * counts.x + block.x) * RECORD_WORDS;
     // The block stands for the corner of its 2 x 2 pixels, and is counted from the top as the sampled shadows are.

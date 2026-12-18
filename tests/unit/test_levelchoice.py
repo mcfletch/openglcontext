@@ -2,6 +2,7 @@
 import logging
 
 import numpy as np
+import pytest
 
 from OpenGLContext.passes import levelchoice
 from OpenGLContext.passes.levelchoice import LevelChoice
@@ -227,3 +228,47 @@ class TestTheWholeSetAtOnce:
         mine, plain = Own(level=[Transform(), Transform(), Transform()], range=[1.0, 2.0]), node()
         LevelChoice().choose([Path(mine), Path(plain)], [viewer(1.5)], 1)
         assert (mine.whichLevel, plain.whichLevel) == (2, 0)
+
+
+class TestNativeLevels:
+    """``native/render_core``'s ``lod_levels`` is the arithmetic of ``LevelColumns.levels_for`` over a viewer."""
+
+    @staticmethod
+    def columns(random, count=200):
+        made = [TestTheWholeSetAtOnce.pair(random, index) for index in range(count)]
+        found = levelchoice.LevelColumns.of([nodes[0] for nodes, _place in made], lod.level_generation())
+        return found, np.asarray([place for _nodes, place in made], 'd')
+
+    @pytest.mark.parametrize('orthographic', [False, True])
+    def test_the_native_levels_are_the_numpy_levels(self, monkeypatch, orthographic):
+        native = pytest.importorskip('opengl_render_core')
+        random = np.random.default_rng(11)
+        columns, worlds = self.columns(random)
+        # a node at the viewer's own place and one that is nowhere
+        worlds[1, 3, :3] = 0.0
+        worlds[2, 3, 0] = np.nan
+        for step in range(40):
+            viewer = TestTheWholeSetAtOnce.viewer_at(random, orthographic)
+            current = random.integers(-1, 4, len(columns.nodes))
+            current = np.where(current >= columns.levels, columns.levels - 1, current)
+            shown = random.random(len(columns.nodes)) < 0.7
+            monkeypatch.setattr(levelchoice, 'NATIVE', None)
+            expected = columns.levels_seen(worlds, viewer, current, shown)
+            monkeypatch.setattr(levelchoice, 'NATIVE', native)
+            assert columns.levels_seen(worlds, viewer, current, shown).tolist() == expected.tolist(), step
+
+    def test_the_native_core_chooses_where_it_is_there(self, monkeypatch):
+        native = pytest.importorskip('opengl_render_core')
+        asked = []
+
+        class Native:
+            @staticmethod
+            def lod_levels(*arguments):
+                asked.append(len(arguments[0]))
+                return native.lod_levels(*arguments)
+
+        monkeypatch.setattr(levelchoice, 'NATIVE', Native)
+        found = node()
+        LevelChoice().choose([Path(found)], [viewer(15.0)], 1)
+        assert asked == [1]
+        assert found.whichLevel == 1

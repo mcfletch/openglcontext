@@ -27,6 +27,7 @@ from __future__ import annotations
 import abc
 import enum
 import re
+import weakref
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
@@ -38,9 +39,9 @@ __all__ = [
     'ALL_LAYERS', 'APIUnavailable', 'AccelerationBinding', 'Attachment', 'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
     'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'ColorOps', 'CompareFunction',
     'ComputePassEncoder', 'ComputePipelineDescription', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
-    'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'GpuTimer', 'IndexFormat', 'LoadOp',
+    'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'GpuTimer', 'IndexFormat', 'JoinedRayGeometry', 'LoadOp',
     'MESH_ROW_WIDTH', 'MeshDraw', 'MeshPlan', 'MeshSet', 'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PosedRayGeometry', 'PrimitiveTopology', 'Program',
-    'ProgramDescription', 'RayBlock', 'RayColumns', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
+    'ProgramDescription', 'RayBlock', 'RayColumns', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'RUN_ROW_WIDTH', 'Sampler',
     'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages', 'SourceProgram',
     'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Swizzle', 'TargetIncomplete', 'Texture', 'TextureBinding',
     'TextureDescription', 'TextureDimension', 'TextureFormat', 'TextureKind', 'TextureTableBinding', 'TextureTarget', 'TextureUsage',
@@ -1205,9 +1206,27 @@ class PosedRayGeometry(RayGeometry):
             raise ValueError('a buffer that holds %d positions has none past %d for %d from %d' % (held, held - 1, len(self.positions), self.first))
 
 
+class JoinedRayGeometry:
+    """Two :class:`RayGeometry` or more, in one frame, that a device builds one structure over and one placement places.
+
+    Rays meet it faster than the same parts placed one by one where the parts overlap.  A shader tells which part a ray met by the
+    geometry index of the hit, the part's place in ``parts``; the primitive index counts the triangles of that part.
+    """
+
+    __slots__ = ('parts', '__weakref__')
+
+    def __init__(self, parts: Sequence[RayGeometry]) -> None:
+        found = tuple(parts)
+        if len(found) < 2:
+            raise ValueError('a joined geometry has two parts or more')
+        if any(isinstance(part, PosedRayGeometry) for part in found):
+            raise ValueError('a posed geometry is placed by itself')
+        self.parts = found
+
+
 @dataclass(frozen=True, eq=False)
 class RayPlacement:
-    """A :class:`RayGeometry` placed in the world by the row-vector 4x4 ``transform``.
+    """A :class:`RayGeometry` or :class:`JoinedRayGeometry` placed in the world by the row-vector 4x4 ``transform``.
 
     ``data`` (24 bits) is what a shader reads of the placement a ray hits. ``mask`` (8 bits) says which rays meet it:
     those whose own mask shares a bit with it.  A ``masked`` placement is not opaque: a ray query offers each of its triangles
@@ -1215,7 +1234,7 @@ class RayPlacement:
     triangles commit as they are met.
     """
 
-    geometry: RayGeometry
+    geometry: RayGeometry | JoinedRayGeometry
     transform: np.ndarray
     data: int = 0
     mask: int = 0xFF
@@ -1232,16 +1251,36 @@ class RayBlock:
     """Placements that a scene keeps what it made of while it is given the same block again.
 
     A caller whose scene is mostly placements that do not change from frame to frame makes one block of them, and gives it to
-    :meth:`RayScene.set` beside the few that do.
+    :meth:`RayScene.set` beside the few that do.  Where some of them arrive or leave, :meth:`extended` makes the block that follows
+    from this one, and a scene that holds what it made of this one makes only what arrived.
     """
 
-    __slots__ = ('placements', '__weakref__')
+    __slots__ = ('added', 'parent', 'placements', 'removed', '__weakref__')
 
     def __init__(self, placements: Sequence['RayPlacement']) -> None:
         self.placements = tuple(placements)
+        #: The block this one was extended from, held weakly, and the placements it adds to that block's and takes from them; None and empty for a
+        #: block made whole.
+        self.parent: Optional[weakref.ref[RayBlock]] = None
+        self.added: tuple[RayPlacement, ...] = ()
+        self.removed: tuple[RayPlacement, ...] = ()
 
     def __len__(self) -> int:
         return len(self.placements)
+
+    def extended(self, added: Sequence['RayPlacement'], removed: Sequence['RayPlacement']) -> 'RayBlock':
+        """The block of this block's placements but ``removed``, with ``added`` after them.
+
+        ``removed`` are placements of this block, by identity; ``ValueError`` where one is not.
+        """
+        held = dict.fromkeys(self.placements)
+        for each in removed:
+            if each not in held:
+                raise ValueError('a placement removed from a block is one of its placements')
+            del held[each]
+        made = RayBlock([*held, *added])
+        made.parent, made.added, made.removed = weakref.ref(self), tuple(added), tuple(removed)
+        return made
 
 
 class RayColumns:
@@ -1254,7 +1293,7 @@ class RayColumns:
 
     __slots__ = ('data', 'geometries', 'masked', 'masks', 'transforms', 'version', '__weakref__')
 
-    def __init__(self, geometries: Sequence['RayGeometry'], masks: Sequence[int] | np.ndarray, data: Sequence[int] | np.ndarray,
+    def __init__(self, geometries: Sequence['RayGeometry | JoinedRayGeometry'], masks: Sequence[int] | np.ndarray, data: Sequence[int] | np.ndarray,
                  masked: Sequence[bool] | np.ndarray | None = None) -> None:
         count = len(geometries)
         if len(masks) != count or len(data) != count or (masked is not None and len(masked) != count):
@@ -1297,12 +1336,32 @@ class RayScene(abc.ABC):
     #: Counts the changes of what the scene holds, whether or not they make it another structure.
     version = 0
 
+    def built(self, geometry: JoinedRayGeometry) -> bool:
+        """Whether the structure of ``geometry`` is made, so that a :meth:`set` that places it makes none."""
+        return False
+
+    def prepare(self, geometries: Sequence[JoinedRayGeometry]) -> int:
+        """Make the structures of ``geometries`` ahead of a :meth:`set` that places them, within :attr:`build_seconds`; how many are left to make.
+
+        A scene that builds no joined geometry makes none.
+        """
+        return len(geometries)
+
     @abc.abstractmethod
     def set(self, placements: Sequence[RayPlacement], fixed: Optional[RayBlock] = None, moving: Optional[RayColumns] = None) -> bool:
         """Place the scene's geometry: those of ``fixed``, those of ``moving`` and then ``placements``; True where the scene is another structure than it was, after which bind groups naming the scene are made again.
 
-        :attr:`version` counts every change of what the scene holds.
+        :attr:`version` counts every change of what the scene holds.  A ``fixed`` block :meth:`RayBlock.extended` from the block the scene was
+        last set with may be placed by making only what it adds; the order of the instances of a scene is not part of what it holds.
         """
+
+    def compact(self) -> int:
+        """Copy the structures of geometry the scene has built into the room they need, where the device can say how much that is; how many were copied.
+
+        The device is asked what room a structure needs after it is built, and answers once the work that builds it has run, so a structure is copied by a
+        call some frames after the one that built it.  The scene holds the same geometry afterwards and :attr:`version` is as it was.
+        """
+        return 0
 
     def posed_buffer(self, count: int) -> Buffer:
         """A storage buffer of ``count`` positions of three floats, which a compute pass writes and :class:`PosedRayGeometry` is built from."""
@@ -1407,6 +1466,8 @@ class Texture(abc.ABC):
     width: int
     height: int
     format: TextureFormat
+    #: What the texture was made to be used as.
+    usage: TextureUsage
     #: The array layers, or 0 for a plain 2D texture.
     layers: int
     #: Whether a bind group presents the layers as cube maps, six to a cube, in the order +x, -x, +y, -y, +z, -z.
@@ -1456,6 +1517,17 @@ class RenderPassEncoder(abc.ABC):
     @abc.abstractmethod
     def set_scissor(self, x: int, y: int, width: int, height: int) -> None:
         """Write nothing outside the rectangle ``(x, y, width, height)`` of the target, counted in pixels from its top left."""
+
+    def set_shading_rate(self, width: int, height: int) -> None:
+        """Run the fragment stage once for each ``width`` by ``height`` pixels of the draws from here.
+
+        Which pixels a triangle covers and the depth test stay pixel by pixel, and the one colour is written to each pixel covered.  A
+        fragment stage that discards does so for every pixel of its block.  A pass starts at 1 by 1.  A device with
+        :attr:`Device.coarse_shading` takes 2 by 1 and 2 by 2; :class:`DeviceUnavailable` is raised for a rate other than 1 by 1
+        where it has not.
+        """
+        if (width, height) != (1, 1):
+            raise DeviceUnavailable('this device shades every pixel')
 
     @abc.abstractmethod
     def set_pipeline(self, pipeline: Pipeline) -> None:
@@ -1521,6 +1593,24 @@ class RenderPassEncoder(abc.ABC):
                 self.set_vertex_buffer(1 if plan.extras is None else 2, plan.skin)
             self.set_index_buffer(plan.indices)
             self.draw_indexed_indirect_many(indirect, at, count)
+
+    def draw_run_rows(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], plans: Sequence['RunPlan'], rows: np.ndarray,
+                      indirect: Buffer) -> None:
+        """Draw the rows of ``rows`` (``(n, RUN_ROW_WIDTH)`` integers), one multi-draw each, in order, as :meth:`draw_runs` draws.
+
+        A row is the position of the run's plan in ``plans``, the list of ``shared`` groups it reads, the mapping offset, and the byte offset and
+        number of its records in the ``indirect`` buffer.  A device records them in one command where it can.
+        """
+        found: list[tuple[RunPlan, int, Buffer, int, int]] = []
+        listed = -1
+        for plan, wanted, mapping_offset, at, count in rows.tolist():
+            if wanted != listed and found:
+                self.draw_runs(shared[listed], found)
+                found = []
+            listed = wanted
+            found.append((plans[plan], mapping_offset, indirect, at, count))
+        if found:
+            self.draw_runs(shared[listed], found)
 
     def draw_meshes(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], draws: Sequence['MeshDraw']) -> None:
         """Bind and draw each of ``draws``, one indexed draw of a mesh each, in order.
@@ -1671,6 +1761,10 @@ class RunPlan:
     prepared: Any = None
     #: The joints and weights of a run of skinned meshes, bound after ``extras``; None for meshes that are not skinned.
     skin: Optional[Buffer] = None
+    #: The number a device that records runs natively registered the plan under.
+    registered: Optional[int] = None
+    #: What a frame that draws the plan keeps alive, which a device that records natively has made once.
+    resources: Any = None
 
 
 @dataclass(eq=False)
@@ -1699,6 +1793,8 @@ class MeshPlan:
 
 #: The columns of a row of :meth:`RenderPassEncoder.draw_mesh_rows`.
 MESH_ROW_WIDTH = 10
+#: The columns of a row of :meth:`RenderPassEncoder.draw_run_rows`.
+RUN_ROW_WIDTH = 5
 
 
 class MeshDraw(NamedTuple):
@@ -1920,6 +2016,8 @@ class Device(abc.ABC):
     generates_mipmaps: bool = False
     #: Whether :meth:`RenderPassEncoder.draw_indexed_indirect_many` is one command, whose records may name a first instance.
     multi_draw: bool = False
+    #: Whether :meth:`RenderPassEncoder.set_shading_rate` takes a rate other than 1 by 1.
+    coarse_shading: bool = False
 
     @property
     def lost(self) -> Optional[str]:
@@ -2004,6 +2102,15 @@ class Device(abc.ABC):
         are the submissions of the skin palette (the poses of the frame and the copy that fills a grown buffer), of a crowd's skeleton
         compute passes and of a window's present copy, which the frame they belong to paces.
         """
+
+    def submit_with_next(self, frame: Frame) -> None:
+        """Run what ``frame`` recorded no later than the next submission, and before what is submitted or written after it.
+
+        The frame is not one of the picture (it is submitted as :meth:`submit` does with ``counted`` False) and what the next
+        submission reads is written by it: the skeleton and ray-geometry compute passes.  A device that can runs it inside
+        the next submission, which spares the host a submission of its own; a read of what it wrote, or a wait for the device, runs it.
+        """
+        self.submit(frame, counted=False)
 
     @abc.abstractmethod
     def read_texture(self, texture: Texture, layer: int = 0, level: int = 0,

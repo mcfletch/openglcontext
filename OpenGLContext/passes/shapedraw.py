@@ -15,9 +15,10 @@ vertex array, the cull state, the two matrices and the draw. A run of shapes
 that differ only in their material block costs one block bind each.
 
 The shapes drawn this way are the opaque ones that are one mesh drawn by the lit
-program, in a frame that has nothing to say for each shape (no picking, zones,
-scoped lights, local fog, clip planes, planar reflections or baked light grid).
-Every other shape goes through ``Shape.Render``, which sets all of that for itself.
+program, in a frame that has nothing to say for each shape (no picking, scoped lights, local fog, clip
+planes or baked light grid). The zones reaching a shape and the planar reflections it reads are
+set by the pass before its draw. Every other shape goes through ``Shape.Render``, which sets all
+of that for itself.
 :func:`plan_run` says which shapes of a run are drawn from their records, and
 :meth:`ShapeDrawMixin.draw_planned` draws one.
 """
@@ -31,7 +32,7 @@ import numpy as np
 from vrml.x3d import loadsensor
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import materialpool, shapestate
+from OpenGLContext.passes import drawruns, materialpool, shapestate
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render.device import CullMode, FrontFace, IndexFormat, PrimitiveTopology, TextureKind
 
@@ -159,12 +160,14 @@ class Piece:
     have been compared with.
     """
 
-    __slots__ = ('checked', 'draw', 'gpu', 'mesh', 'solid', 'vertex_array', 'vertex_colors')
+    __slots__ = ('checked', 'draw', 'gpu', 'mesh', 'slot', 'solid', 'vertex_array', 'vertex_colors')
 
-    def __init__(self, mesh: Any, gpu: Any, draw: Callable[[], None]) -> None:
+    def __init__(self, mesh: Any, gpu: Any, draw: Callable[[], None], slot: Any = None) -> None:
         self.mesh = mesh
         self.gpu = gpu
-        self.vertex_array = gpu.vertex_array
+        #: Where the mesh is in a pool, whose vertex array every mesh of the pool is drawn through; None for a mesh with its own.
+        self.slot = slot
+        self.vertex_array = gpu.vertex_array if slot is None else slot.pool.vao
         self.draw = draw
         self.solid = bool(mesh.solid)
         self.vertex_colors = mesh.colors is not None
@@ -202,20 +205,23 @@ class ShapeDraw:
         self.packed = -1
         #: The material's block: its slot in the pool, or the buffer of its own where materials are not pooled.
         self.ubo: Any = None
-        self._pieces: dict[int, Optional[Piece]] = {}
+        self._pieces: dict[tuple[int, bool], Optional[Piece]] = {}
         self._fits: dict[Any, Optional[Fit]] = {}
         self._fit_units: Any = None
         self._fit_last: Optional[Fit] = None
 
-    def piece(self, level: int, make: Callable[[int], Any]) -> Optional[Piece]:
-        """The piece at ``level``; ``make(level)`` answers for a level not yet asked: a piece, None for a mesh the pass does not draw, or :data:`DEFER`"""
+    def piece(self, level: int, make: Callable[[int], Any], pooled: bool = False) -> Optional[Piece]:
+        """The piece at ``level``; ``make(level)`` answers for a level not yet asked: a piece, None for a mesh the pass does not draw, or :data:`DEFER`
+
+        ``pooled`` says whether the pass draws meshes in a pool from records, which ``make`` answers for.
+        """
         try:
-            return self._pieces[level]
+            return self._pieces[level, pooled]
         except KeyError:
             made = make(level)
             if made is DEFER:
                 return None
-            self._pieces[level] = made
+            self._pieces[level, pooled] = made
             found: Optional[Piece] = made
             return found
 
@@ -290,10 +296,11 @@ def frame_allows(owner: Any, shader: Any, id_map: Optional[dict]) -> bool:
     """Whether a pass's run of opaque shapes may be drawn from records
 
     The run needs a lit program that can, no picking, and nothing for a draw to be told per shape:
-    no zones, scoped lights, local fog, clip planes or baked light grid, no
+    no scoped lights, local fog, clip planes or baked light grid, no
     views drawn together, no tessellated patches and a frame that has not spent its time for making GL objects.
     The shapes of a frame with planar reflections that are not mirrors are drawn from records;
-    :func:`plan_run` leaves the mirrors to ``Shape.Render``.
+    :func:`plan_run` leaves the mirrors to ``Shape.Render``. The zones reaching each shape are set by the
+    pass before the shape's draw, as a frame with zones draws every shape.
     """
     if (id_map is not None or not hasattr(shader, 'draw_planned') or not shader.program
             or not records_enabled(owner)):
@@ -301,7 +308,7 @@ def frame_allows(owner: Any, shader: Any, id_map: Optional[dict]) -> bool:
     uploads = getattr(owner, 'uploads', None)
     return not (
         (uploads is not None and uploads.over)
-        or getattr(owner, '_zones', None) or getattr(owner, 'lightScopes', None)
+        or getattr(owner, 'lightScopes', None)
         or getattr(owner, 'localFogs', None) or getattr(owner, 'clipPlanes', None)
         or getattr(owner, '_lightGrid', None) is not None
         or getattr(owner, 'viewCopies', 0) or getattr(owner, 'patchVertices', None)
@@ -322,16 +329,21 @@ class Planned(NamedTuple):
     negative: bool
     #: What the geometry draws itself from, for a shape that is not one mesh.
     own: Any = None
+    #: Where the material's block is, for a mesh in a pool: the page of the material pool or the buffer of its own, and the index of its record.
+    page: Any = None
+    material_index: int = 0
 
 
 def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, records: Any,
-             own_only: bool = False) -> list[Optional[Planned]]:
+             own_only: bool = False, pooled: bool = False) -> list[Optional[Planned]]:
     """For each ``(index, record)`` of ``singles``, what to draw it from, or None for a shape ``Shape.Render`` draws
 
     ``records`` are the run's :class:`~OpenGLContext.passes.drawrecords.DrawRecords`, whose rows are the
     shapes' in order. The level of detail of the shapes that have one is worked out together. With
     ``own_only`` only the shapes whose geometry draws itself (:mod:`~OpenGLContext.passes.selfdraw`) are planned.
     A shape that reads a planar reflection (a mirror) is left to ``Shape.Render``, which sets the lookup it reads.
+    With ``pooled`` a mesh in a pool is planned too, with where its material is (:mod:`~OpenGLContext.passes.drawruns`);
+    without it such a mesh is drawn by ``Shape.Render``, which holds its draw for the one beside it.
     """
     from OpenGLContext.scenegraph import tessellationlod  # noqa: PLC0415 kept with its use
 
@@ -392,14 +404,18 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
         if draw.radius is not None and lod_on and seen_from_many:
             continue
         waiting = uploads is not None and uploads.over
-        piece = draw.piece(levels.get(at, 0), functools.partial(shader.make_piece, draw, mode=owner, waiting=waiting))
+        piece = draw.piece(levels.get(at, 0), functools.partial(shader.make_piece, draw, mode=owner, waiting=waiting, pooled=pooled), pooled)
         if piece is None:
             continue
         variant = selection.variant_for_needs(draw.needs) if selection is not None else None
         fit = draw.fit(variant if variant is not None else units, functools.partial(shader.make_fit, draw, owner, waiting, variant))
         if fit is None:
             continue
-        found[at] = Planned(draw, look, fit, piece, state_of(look, fit, piece.vertex_colors), variant, negative[at])
+        page, index = None, 0
+        if piece.slot is not None:
+            block = shader.draw_material(draw, look, owner)
+            page, index = (block.page, block.index) if isinstance(block, materialpool.Slot) else (block, 0)
+        found[at] = Planned(draw, look, fit, piece, state_of(look, fit, piece.vertex_colors), variant, negative[at], None, page, index)
     return found
 
 
@@ -422,6 +438,8 @@ class ShapeDrawMixin:
     _own_leave: Optional[Callable[[], None]] = None
     #: Whether an own draw has bound a program other than the lit one, or left state for :meth:`_end_own` to put back.
     _own_bound = False
+    #: Whether the lit program is set to read its matrices from the frame's draw records, which a draw of any other kind turns off first.
+    _records_on = False
 
     if TYPE_CHECKING:
         # What the program this is mixed into provides, declared for a checker.
@@ -470,6 +488,7 @@ class ShapeDrawMixin:
         def set_vertex_color(self, enabled: bool) -> None: ...
         def set_fog_depths(self, owner: Any, depths: Any) -> None: ...
         def set_skinning(self, base: Optional[int], program: Any = None, instanced: bool = False) -> None: ...
+        def set_record_draws(self, base: Optional[int], program: Optional[int] = None) -> None: ...
         def set_texgen(self, generator: Any, modelview: Any = None) -> None: ...
         def set_wave(self, style: Any, when: float = 0.0, program: Any = None, spacing: float = 0.0) -> None: ...
 
@@ -585,8 +604,11 @@ class ShapeDrawMixin:
         borrowing = pbrpass.SLOT_BRDF in slots.layers
         return Fit(tuple((unit, tex) for _channel, unit, tex in found), sampled, slots, borrowing)
 
-    def make_piece(self, draw: ShapeDraw, level: int, mode: Any = None, waiting: bool = False) -> Any:
-        """The :class:`Piece` of ``draw``'s mesh at ``level``; None for a mesh drawn by ``Shape.Render``, :data:`DEFER` while the frame's time for making GL objects is spent"""
+    def make_piece(self, draw: ShapeDraw, level: int, mode: Any = None, waiting: bool = False, pooled: bool = False) -> Any:
+        """The :class:`Piece` of ``draw``'s mesh at ``level``; None for a mesh drawn by ``Shape.Render``, :data:`DEFER` while the frame's time for making GL objects is spent
+
+        A mesh in a pool is drawn by ``Shape.Render`` unless ``pooled`` says the pass draws such meshes from records.
+        """
         mesh = draw.meshes(level) if draw.meshes is not None else None
         if (mesh is None or mesh.positions is None or not len(mesh.positions) or mesh.is_deformable
                 or mesh.skin_joints is not None or mesh.fog_depths is not None):
@@ -595,9 +617,14 @@ class ShapeDrawMixin:
             return DEFER
         gpu = mesh._gpu(mode)
         topology = _TOPOLOGIES.get(int(gpu.draw_mode))
-        if gpu.slot is not None or gpu.vertex_array is None or topology is None:
+        slot = gpu.slot
+        if topology is None or (slot is None and gpu.vertex_array is None) or (slot is not None and (not pooled or slot.pool.vao is None)):
             return None
         backend = render_backend.current_gl()
+        if slot is not None:
+            draw_call = functools.partial(backend.draw_elements, topology, slot.index_count, IndexFormat.UINT32,
+                                          slot.first_index, 1, slot.base_vertex)
+            return Piece(mesh, gpu, draw_call, slot)
         if gpu.indexed:
             draw_call = functools.partial(backend.draw_elements, topology, gpu.count, IndexFormat.UINT32)
         else:
@@ -632,17 +659,22 @@ class ShapeDrawMixin:
         self.set_texgen(None)
         self.set_wave(None)
 
-    def bind_look(self, draw: ShapeDraw, look: Look, fit: Fit, mode: Any = None) -> None:
-        """Bind the material block and the maps of ``look``, and note what the program holds"""
+    def draw_material(self, draw: ShapeDraw, look: Look, mode: Any = None) -> Any:
+        """The block of ``look``'s material: its slot in the material pool, or the buffer of its own where materials are not pooled"""
         generation = shapestate.generation()
         pooled = materialpool.pooled_now(mode)
         if draw.packed != generation or draw.ubo is None or pooled is not isinstance(draw.ubo, materialpool.Slot):
             draw.ubo = self.material_slot(look.material) if pooled else self._material_ubo(look.material)
             draw.packed = generation
-        if pooled:
-            self.use_material_slot(draw.ubo)
+        return draw.ubo
+
+    def bind_look(self, draw: ShapeDraw, look: Look, fit: Fit, mode: Any = None) -> None:
+        """Bind the material block and the maps of ``look``, and note what the program holds"""
+        block = self.draw_material(draw, look, mode)
+        if isinstance(block, materialpool.Slot):
+            self.use_material_slot(block)
         else:
-            self.use_material_buffer(draw.ubo)
+            self.use_material_buffer(block)
         if fit.binds:
             trusted = self._boundTextures is _REPLAY
             held: dict[int, int] = (self._unit_binds or {}) if trusted else {}
@@ -712,6 +744,7 @@ class ShapeDrawMixin:
             return
         if self._own_bound:
             self._end_own()
+        self._leave_records()
         queue = self.drawQueue
         if queue is not None and queue.slots:
             queue.flush()
@@ -727,6 +760,40 @@ class ShapeDrawMixin:
         self.pipeline.set_cull(CullMode.BACK if piece.solid else CullMode.NONE,
                                front_face(planned.negative, mirrored))
         piece.draw()
+
+    def draw_run(self, rows: Sequence[Planned], first_row: int, mirrored: bool, mode: Any) -> None:
+        """Draw ``rows``, meshes in one pool that the program is set up for alike (:func:`~OpenGLContext.passes.drawruns.form_runs`), with one multi-draw call
+
+        The vertex shader reads each draw's matrices and material from the frame's draw records, by the
+        draw's place in the call; row ``first_row`` of the records is the first of ``rows``.
+        """
+        if self._own_bound:
+            self._end_own()
+        queue = self.drawQueue
+        if queue is not None and queue.slots:
+            queue.flush()
+        head = rows[0]
+        assert head.fit is not None and head.piece is not None and head.state is not None
+        self.set_up_draw(head.draw, head.look, head.fit, head.state, mode)
+        program = self.program
+        for planned in rows:
+            piece = planned.piece
+            assert piece is not None
+            if program not in piece.checked:
+                piece.checked.add(program)
+                piece.mesh.checkInputs(piece.gpu, self, mode)
+        self.bind_own_vertex_array(head.piece.vertex_array)
+        self.pipeline.set_cull(CullMode.BACK if head.piece.solid else CullMode.NONE, front_face(head.negative, mirrored))
+        self.set_record_draws(first_row, program)
+        self._records_on = True
+        counts, firsts, bases = drawruns.run_arguments(rows)
+        render_backend.current_gl().multi_draw_elements(PrimitiveTopology.TRIANGLE_LIST, counts, firsts, IndexFormat.UINT32, bases)
+
+    def _leave_records(self) -> None:
+        """Have the lit program read its matrices from its uniforms again, for the draws that are not of a run"""
+        if self._records_on:
+            self._records_on = False
+            self.set_record_draws(None, self.program)
 
     def bind_coverage_page(self, texture: int) -> None:
         """Bind the atlas page ``texture`` as the base colour map of the draws that follow, unless a draw from a record left it bound there
@@ -777,6 +844,7 @@ class ShapeDrawMixin:
         records. The lit program is bound again, and the phase of the draws left, when a draw of
         another kind follows or the run ends (:meth:`end_planned`).
         """
+        self._leave_records()
         queue = self.drawQueue
         if queue is not None and queue.slots:
             queue.flush()
@@ -834,6 +902,7 @@ class ShapeDrawMixin:
         """
         if self._own_bound:
             self._end_own()
+        self._leave_records()
         if self._replay_vao is not None:
             self._replay_vao.unbind()
             self._replay_vao = None

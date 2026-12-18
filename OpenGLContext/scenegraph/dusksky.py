@@ -19,7 +19,10 @@ from typing import Any
 
 import numpy as np
 
-from OpenGLContext import noise
+from OpenGLContext import diskcache, noise
+
+#: The width from which a panorama is kept in the user's cache directory (:mod:`OpenGLContext.diskcache`): a smaller one is made faster than it is read.
+_CACHED_WIDTH = 1024
 
 __all__ = ['TIMES', 'dusk_panorama', 'irradiance', 'panorama_for', 'sky_directions', 'view_of']
 
@@ -52,7 +55,8 @@ def sky_directions(width: int, height: int) -> np.ndarray:
 
 def _smooth(a: float, b: float, x: np.ndarray | float) -> np.ndarray:
     t = np.clip((np.asarray(x) - a) / (b - a), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
+    eased: np.ndarray = t * t * (3.0 - 2.0 * t)
+    return eased
 
 
 def _rgb(*values: float) -> np.ndarray:
@@ -97,6 +101,7 @@ def _day_sky(elevation: np.ndarray, theta: np.ndarray, sun_height: float) -> np.
     return np.asarray(sky + glare + disc)
 
 
+@diskcache.cached_array('sky', noise, worth=lambda arguments: arguments['width'] >= _CACHED_WIDTH)
 def dusk_panorama(width: int = 2048, *, night: float = 0.0, sun_azimuth: float = 0.35, sun_elevation: float = -2.0,
                   cloud: float = 0.55, seed: int = 7, stars: bool = True, brightness: float = 1.0, haze: float = 0.3,
                   overcast: float = 0.0) -> np.ndarray:
@@ -109,6 +114,8 @@ def dusk_panorama(width: int = 2048, *, night: float = 0.0, sun_azimuth: float =
     sky is covered by a low deck of cloud, 0 to 1: the wisps of ``cloud`` thin out as it rises and at 1 the whole sky above the horizon is
     the deck.  ``stars`` shows the stars from a
     sun 6 degrees under the horizon on.  ``brightness`` multiplies the whole sky, for a scene whose exposure is set by its lamps.
+
+    A panorama of 1024 columns or more is kept in the user's cache directory under its arguments and read from there by a later run.
     """
     night = float(np.clip(night, 0.0, 1.0))
     haze = float(np.clip(haze, 0.0, 1.0))

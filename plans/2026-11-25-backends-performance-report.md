@@ -1,6 +1,6 @@
 # Backends change, performance comparison
 
-**One workload is still over +3%: the opengl_towns breton walk has the same CPU ms per frame but a heavier tail (p95 +6%, p99 +3.6%, frames over 16.7 ms 4% to 9%, worst frame 80 to 198 ms), caused by tile-arrival frames that do more per-shape setup. twig-bb is fixed (-0.9% at 1080p, +0.6% at 4K); nothing is over 10%.**
+**One workload is still over +3%: the openglcontext-towns breton walk has the same CPU ms per frame but a heavier tail (p95 +6%, p99 +3.6%, frames over 16.7 ms 4% to 9%, worst frame 80 to 198 ms), caused by tile-arrival frames that do more per-shape setup. twig-bb is fixed (-0.9% at 1080p, +0.6% at 4K); nothing is over 10%.**
 
 ## What was compared
 
@@ -84,4 +84,4 @@ Open: the share of breton frames over 16.7 ms is 7.2% against 4.9% before-towns 
 
 ## Verification of the final tip
 
-`develop` 50dfa71f, run from a clean detached worktree in the real session (hardware GPU, hidden GLFW window): `tests/unit -m "not serial"` 24379 passed, 232 skipped, 0 failed; `-m serial` 29 passed, 1 skipped; opengl_towns 692 passed and mypy clean against that engine; ruff, `oglc-check` and mypy on `OpenGLContext` (853 files) clean.
+`develop` 50dfa71f, run from a clean detached worktree in the real session (hardware GPU, hidden GLFW window): `tests/unit -m "not serial"` 24379 passed, 232 skipped, 0 failed; `-m serial` 29 passed, 1 skipped; openglcontext-towns 692 passed and mypy clean against that engine; ruff, `oglc-check` and mypy on `OpenGLContext` (853 files) clean.

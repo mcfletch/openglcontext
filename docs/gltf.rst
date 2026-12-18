@@ -911,6 +911,12 @@ A skinned mesh deforms its own copy, so one instance's pose never affects
 another. A plain ``load_gltf( "model.glb" )`` decodes its own arrays and needs
 no document.
 
+A file that holds a library of animation clips builds all of them by default.
+``load_gltf( ..., clips=["Walk_Loop", "Idle_Loop"] )`` builds the clips of those
+names and reads no keyframes for the rest; a name the file does not have builds
+nothing, and ``clips=[]`` builds none. The selection applies to a build from a
+document as to a build from a file.
+
 .. _gltf-material-pool:
 
 Materials shared between documents
@@ -980,6 +986,18 @@ throw:
 
 The keyframes then set how far the wheel can turn, and the code sets only how
 far through that range it is. The artist controls the limits of the movement.
+
+.. _gltf-mark-static:
+
+``scene.mark_static()`` says that the meshes of the model keep their vertex
+arrays, and returns how many meshes it marked. A static mesh is drawn from the
+shared mesh pool (:ref:`mesh-pool`) and, in the Vulkan renderer,
+held in the static store, so a model made of many parts (a car's body, glass,
+wheels and lamps) costs no per-frame preparation while its nodes stand still or
+move as rigid bodies. A wheel turning or a door swinging moves the node and not
+the mesh. Meshes with skin joints or morph targets are left as they are. Call it
+on a model whose meshes the application does not edit, before the model is
+first drawn.
 
 .. _gltf-variants:
 

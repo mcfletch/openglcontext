@@ -28,6 +28,8 @@ SETTINGS = {
     'ssrMaxRoughness': (0.25, 'OPENGLCONTEXT_SSR_MAX_ROUGHNESS'),
     'probeGrid': (False, 'OPENGLCONTEXT_PROBE_GRID'),
     'debugView': ('shadow', 'OPENGLCONTEXT_DEBUG_VIEW'),
+    'qualityLadder': (True, 'OPENGLCONTEXT_QUALITY_LADDER'),
+    'litShadingRate': ('2x1', 'OPENGLCONTEXT_LIT_SHADING_RATE'),
 }
 
 
@@ -58,7 +60,7 @@ def test_a_field_somebody_wrote_outranks_the_variable(name):
     if isinstance(value, bool):
         other = not value
     elif isinstance(value, str):
-        other = 'off'
+        other = renderoptions.CHOICES[name][0]
     elif isinstance(value, int):
         other = value + 1
     else:

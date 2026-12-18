@@ -5,6 +5,7 @@ import pytest
 from OpenGLContext.passes import webgpustore
 
 core = pytest.importorskip('opengl_render_core')
+pytestmark = pytest.mark.skipif(webgpustore.NATIVE is None, reason='OPENGLCONTEXT_NATIVE is off')
 
 
 class Shape:

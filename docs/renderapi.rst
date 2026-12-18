@@ -1894,6 +1894,22 @@ children by more than its children field (a ``Switch``, an ``Inline``, a node th
 lights from the kept paths, since a shape is drawn while it has a geometry and a light while it is on.  A joint hierarchy of Transforms with no shape is visited by the
 walk that is made, and by no frame that follows it.
 
+A group whose ``walksByChild`` is true has its children walked one at a time, and the walk of a child is kept while its group's path is the
+same and nothing under it changes.  ``TilesTerrain`` is such a group: a tile that arrives or leaves costs the walk of that tile and of what
+is outside the group, and the other tiles are neither visited nor asked what they hold.  A change to the structure anywhere other than a
+streaming group's own list of children walks every child again.  Set it on a group of your own whose children come and go while the
+others stay as they are::
+
+    class Chunks(Group):
+        walksByChild = True
+
+A node that chooses its rendered children (a ``LOD``, a ``Switch``) has the children it chose walked as a part of their own, so that choosing
+others costs the walk of those and not of the group that holds the node: a town of hundreds of LOD nodes in one tile re-walks only the levels
+that changed.  The parts of a walk are merged sixteen at a time (``webgpuscene.BUNCH``), which keeps the lists a change remakes to the
+bunch it is in.
+
+Nodes made on a loading thread, in a block of ``unattached.building()``, change no scene's walk (:ref:`building-off-the-scene`).
+
 .. _webgpu-skinning:
 
 Skinned meshes
@@ -1941,6 +1957,9 @@ as well, so that it fits and culls nothing.  The memory records a frame once the
 A skinned caster's ``skin_version`` is among the casters' inputs, so its maps follow the pose the processor holds (every frame for figures the processor poses, every ``Crowd.BOUNDS_INTERVAL`` frames
 for figures a compute pass poses).  A clipped or waving caster, or a layer node with no ``shadow_key``, makes the casters' inputs unequal to any other: its maps are drawn in every frame.
 ``WebGPUPass.shadow_passes_drawn`` counts the depth passes a frame encoded.
+The world points and the box of each caster, which the maps are fitted and culled by, are rows kept in ``webgpushadow.CasterRows`` for as long as the caster's world matrix object and
+bounding volume are the same objects.  A frame whose casters differ from the frame before's by the shapes a tile brought works out the rows of those shapes and joins them to the rest; a shape that moved,
+or whose volume was replaced, has its row worked out again.  ``CasterRows.made`` counts the rows worked out.
 A directional light's cascades are counted by ``shadowcascades.CascadeCount`` from ``context.frameCounter.recentFps()`` (one, two with sustained headroom), the GL pass's thresholds; ``shadowCascades`` pins the count.
 
 A ``Crowd`` composes its figures' skeletons and palettes in compute passes (``character/webgpuskeleton.py`` with the Slang modules ``skeleton_world``,
@@ -1948,7 +1967,7 @@ A ``Crowd`` composes its figures' skeletons and palettes in compute passes (``ch
 joint of each skin writes ``inverse_bind * world * inverse(world of the mesh node)`` straight into the joint palette, and the blend samples the clips for every figure.  The palette is the
 device's ``SkinPalette``: ``reserve`` gives a mesh a range for a pass to fill (``PBRMesh.skin_from_gpu``), the draw reads the range without writing it (``joint_base``), and a palette that outgrows its buffer
 copies the filled ranges to the new buffer on the device (``Frame.copy_buffer``).  The inverse of the mesh node's world is the affine inverse of the 3 by 3 block, since a world matrix is built from translations, rotations and scales.
-Each call that dispatches submits a frame of its own, so the queue runs it before the frame that draws; these submissions are not counted among the frames in flight (``Device.submit(frame, counted=False)``), so the host does not wait for the previous picture before it records the next one; inside ``gpuskeleton.skeleton_batch(mode)`` (which a ``Population`` opens round the crowds it poses) the passes of every crowd are recorded into one frame that is submitted when the block ends, and a crowd that dispatches twice in one block (two groups of figures doing different things) starts a frame for the second.  A crowd that blends on the device in the block puts its blend and palettes off to the block's end, where the crowds of one rig layout and one palette run together: one skeleton holds their clips, rest poses and skins end to end, written again where the crowds or their descriptions change, and the figures' rows of ``figure_layers`` name the first joint of each one's rest pose.  A crowd's blend, worlds and palettes are one frame, and the tables only the host writes (layers, figure layers, masks, targets and mesh slots) are written again only where their contents differ from the last write.  The blend binds ten storage buffers to a stage; a device with a lower ``storage_stage_limit`` blends in numpy.
+Each call that dispatches records a frame of its own and hands it to ``Device.submit_with_next``, so the queue runs it before the frame that draws (the Vulkan device in the same submission as the frame that draws, the WebGPU device at once); these submissions are not counted among the frames in flight (``Device.submit(frame, counted=False)``), so the host does not wait for the previous picture before it records the next one; inside ``gpuskeleton.skeleton_batch(mode)`` (which a ``Population`` opens round the crowds it poses) the passes of every crowd are recorded into one frame that is submitted when the block ends, and a crowd that dispatches twice in one block (two groups of figures doing different things) starts a frame for the second.  A crowd that blends on the device in the block puts its blend and palettes off to the block's end, where the crowds of one rig layout and one palette run together: one skeleton holds their clips, rest poses and skins end to end, written again where the crowds or their descriptions change, and the figures' rows of ``figure_layers`` name the first joint of each one's rest pose.  A crowd's blend, worlds and palettes are one frame, and the tables only the host writes (layers, figure layers, masks, targets and mesh slots) are written again only where their contents differ from the last write.  The blend binds ten storage buffers to a stage; a device with a lower ``storage_stage_limit`` blends in numpy.
 ``OPENGLCONTEXT_GPU_SKELETON=0`` and ``OPENGLCONTEXT_GPU_BLEND=0`` apply as on GL.  The palettes and the blended pose match the numpy ones within 1e-5 for a 57-joint rig, a shallow rig,
 masked layers, two clips at unequal weights, linear and cubic-spline clips and a figure carrying something (``tests/unit/test_webgpu_skeleton.py``).
 
@@ -2269,7 +2288,7 @@ quad of ``size`` pixels for a point (WebGPU has no point size; the attenuation a
 across a line wider than a pixel.  The particle is its texture, a soft round dot or its flat colour, times its colour between the two ends of its life, with the
 texture's frames and transform, and a fragment at or below the alpha cutoff is discarded.  A system whose Material is lit by X3D's rules is shaded by X3D's Phong equation under the
 frame's lights (``NodeFrame.lights``), a quad along its +z and a sprite facing the viewer.  An additive or alpha-blended system is depth tested and writes no depth and is ordered
-farthest first with the blended shapes; an opaque system writes depth.  A system's rows are written once a frame however many parts the frame draws.
+farthest first with the blended shapes; an opaque system writes depth.  A system's rows are written once a frame however many parts the frame draws.  The view's frustum planes, the packed lights, the clip matrix and the camera's matrices are made once for a frame (``NodeFrame.shared``) however many systems it draws, a system's block bytes are kept while its look, the size of the part and the count of lights stay as they were, and a system's sphere is measured when the system is stepped.  A system whose sphere has a radius under ``FAR_PIXELS`` (150) pixels on screen is stepped every ``FAR_INTERVAL``-th (third) frame, as :ref:`stepping` says for GL.  Emitters of one look that the frame draws (four or more) are one ``Swarm`` there: one pool, one step, one upload and one draw, as :ref:`particle-swarms` says.
 
 Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 96 by 96 on llvmpipe and lavapipe): fifteen engine and X3D scenes (additive, alpha-blended and ramped sprites, a
 system in a transform, textured sprites, sprites before a box, quads, translucent sprites, quads under a point light, a texture and a moved texture, points, wide lines) are
@@ -2389,7 +2408,8 @@ Temporal anti-aliasing and upscaling
 ``temporalAA`` of ``taa`` or ``taau`` with ``renderScale`` (:ref:`temporal-aa`) is drawn by
 :mod:`OpenGLContext.passes.webgputemporal`. The frame plan, the Halton jitter and the settings of the resolve
 (the colour box's width, the Gaussian's deviation of 0.24 window pixels and the history length) are the GL
-resolve's; the resolve is ``shaders/slang/taa_resolve.slang``.
+resolve's; the resolve is ``shaders/slang/taa_resolve.slang``, a draw, and on a device that runs SPIR-V ``shaders/slang/taa_compute.slang``,
+which also writes the bloom's bright pass (:ref:`vulkan-post-passes`).
 
 * The frame is drawn into an RGBA16F target and a depth target of ``renderScale`` times the window's size.
   The jitter is on the clip matrix of the ``Frame`` block and of the layer nodes' ``NodeFrame``; shadow fitting,

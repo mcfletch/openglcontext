@@ -76,7 +76,7 @@ def test_the_work_of_a_still_frame_does_not_grow_with_the_shapes_that_stand_stil
     """Counted are the asks a frame makes of the store for a shape and of a path for its matrix."""
     calls = []
     find, original = StaticStore.find, NodePath.transformMatrix
-    monkeypatch.setattr(StaticStore, 'find', lambda self, shape: calls.append(1) or find(self, shape))
+    monkeypatch.setattr(StaticStore, 'find', lambda self, shape, at=None: calls.append(1) or find(self, shape, at))
     monkeypatch.setattr(NodePath, 'transformMatrix', lambda self, *given, **named: calls.append(1) or original(self, *given, **named))
     with contextlib.ExitStack() as stack:
         def prepare(n):

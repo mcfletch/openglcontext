@@ -143,14 +143,19 @@ def glyph_contours(font: str | Path, character: str, steps: int = 4) -> tuple[li
     from fontTools.ttLib import TTFont
 
     with TTFont(str(font), lazy=True) as face:
-        cmap = face.getBestCmap()
-        name = cmap.get(ord(character))
-        if name is None:
-            raise KeyError('%r has no glyph for %r' % (str(font), character))
-        glyph_set = face.getGlyphSet()
-        advance = float(face['hmtx'][name][0])
-        scale = float(face['head'].unitsPerEm)
-        rings = [_tidy(ring) for ring in _flatten(glyph_set, name, steps)]
+        return _contours_in(face, str(font), character, steps)
+
+
+def _contours_in(face: Any, label: str, character: str, steps: int) -> tuple[list[np.ndarray], float, float]:
+    """:func:`glyph_contours` of an open ``face``, which ``label`` names in the error for a character it has no glyph for."""
+    cmap = face.getBestCmap()
+    name = cmap.get(ord(character))
+    if name is None:
+        raise KeyError('%r has no glyph for %r' % (label, character))
+    glyph_set = face.getGlyphSet()
+    advance = float(face['hmtx'][name][0])
+    scale = float(face['head'].unitsPerEm)
+    rings = [_tidy(ring) for ring in _flatten(glyph_set, name, steps)]
     rings = [ring for ring in rings if len(ring) >= 3 and abs(_area(ring)) > 1e-6]
     if not rings:
         return [], advance, scale
@@ -213,29 +218,29 @@ def channel_letters(
     from opengl_extrusions.tessellate import tessellate
 
     path = find_font(font)
-    with TTFont(str(path), lazy=True) as face:
-        units = float(face['head'].unitsPerEm)
-        cap = float(getattr(face['OS/2'], 'sCapHeight', 0) or 0.72 * units)
-    scale = height / cap
     cursor = 0.0
     fronts: list[Geometry] = []
     walls: list[Geometry] = []
     backs: list[Geometry] = []
     glyphs = 0
-    for character in text:
-        try:
-            contours, advance, _ = glyph_contours(path, character, steps)
-        except KeyError:
-            contours, advance = [], 0.5 * units
-        rings = [ring * scale + np.array([cursor, 0.0]) for ring in contours]
-        cursor += advance * scale + tracking * height
-        if not rings:
-            continue
-        glyphs += 1
-        fronts.append(_cap(rings, depth / 2.0, +1.0, repeat, tessellate))
-        backs.append(_cap(rings, -depth / 2.0, -1.0, repeat, tessellate))
-        if depth > 0.0:
-            walls.append(_walls(rings, depth, smooth, repeat))
+    with TTFont(str(path), lazy=True) as face:
+        units = float(face['head'].unitsPerEm)
+        cap = float(getattr(face['OS/2'], 'sCapHeight', 0) or 0.72 * units)
+        scale = height / cap
+        for character in text:
+            try:
+                contours, advance, _ = _contours_in(face, str(path), character, steps)
+            except KeyError:
+                contours, advance = [], 0.5 * units
+            rings = [ring * scale + np.array([cursor, 0.0]) for ring in contours]
+            cursor += advance * scale + tracking * height
+            if not rings:
+                continue
+            glyphs += 1
+            fronts.append(_cap(rings, depth / 2.0, +1.0, repeat, tessellate))
+            backs.append(_cap(rings, -depth / 2.0, -1.0, repeat, tessellate))
+            if depth > 0.0:
+                walls.append(_walls(rings, depth, smooth, repeat))
     width = max(cursor - tracking * height, 0.0)
     shift = {'MIDDLE': -width / 2.0, 'BEGIN': 0.0, 'END': -width}[justify.upper()]
     return Lettering(_shifted(fronts, shift), _shifted(walls, shift), _shifted(backs, shift), width, height, glyphs)

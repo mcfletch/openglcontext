@@ -109,7 +109,7 @@ def test_a_frame_in_which_shapes_move_asks_the_store_for_none_of_them_and_holds_
             drawn_image(context)
         store = webgpu_pass(context)._store
         find, hold = store.find, store.hold
-        monkeypatch.setattr(store, 'find', lambda shape: asked.append(shape) or find(shape))
+        monkeypatch.setattr(store, 'find', lambda shape, at=None: asked.append(shape) or find(shape, at))
         monkeypatch.setattr(store, 'hold', lambda *given: held.append(given) or hold(*given))
         for frame in range(4):
             step(places, frame)
@@ -154,7 +154,7 @@ def test_the_work_of_a_frame_in_which_three_shapes_move_does_not_grow_with_the_s
     """Counted are the asks a frame makes of the store for a shape and of a path for its matrix."""
     calls = []
     find, original = StaticStore.find, NodePath.transformMatrix
-    monkeypatch.setattr(StaticStore, 'find', lambda self, shape: calls.append(1) or find(self, shape))
+    monkeypatch.setattr(StaticStore, 'find', lambda self, shape, at=None: calls.append(1) or find(self, shape, at))
     monkeypatch.setattr(NodePath, 'transformMatrix', lambda self, *given, **named: calls.append(1) or original(self, *given, **named))
     with contextlib.ExitStack() as stack:
         def prepare(n):
@@ -218,3 +218,23 @@ def test_the_work_of_a_frame_grows_with_the_shapes_that_move_and_no_faster(monke
 
         found = check_scaling(prepare, n=4, most=4.6, measure='count')
     assert found.costs[0] > 0
+
+
+def test_the_changes_of_a_scene_count_the_signals_of_their_nodes_with_no_argument_matching(monkeypatch):
+    """A ``Changes`` hears every signal: it is a tap where the dispatcher has taps, and so costs no ``robustApply`` a signal."""
+    from pydispatch import dispatcher, robustapply
+
+    if not hasattr(dispatcher, 'tap'):
+        pytest.skip('the dispatcher installed has no taps')
+    from OpenGLContext.passes import webgpuwatch
+
+    node = basenodes.Transform()
+    changes = webgpuwatch.Changes()
+    changes.watch([node])
+    matched = []
+    original = robustapply.robustApply
+    monkeypatch.setattr(robustapply, 'robustApply', lambda receiver, *given, **named: matched.append(receiver) or original(receiver, *given, **named))
+    before = changes.generation
+    dispatcher.send(signal='anything', sender=node)
+    assert changes.generation == before + 1
+    assert not [each for each in matched if getattr(each, '__self__', None) is changes]

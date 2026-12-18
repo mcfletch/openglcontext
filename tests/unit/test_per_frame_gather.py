@@ -14,7 +14,7 @@ from vrml.vrml97 import nodepath as vrml_nodepath
 
 from OpenGLContext import frustum
 from OpenGLContext.passes._flat import FlatPass
-from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.scenegraph import basenodes, particles
 from OpenGLContext.frustum import boxes_outside
 from OpenGLContext.passes import _flat, flatcore, instancing
 from OpenGLContext.scenegraph.instancedshape import InstancedShape
@@ -202,6 +202,22 @@ class TestTheShadowPoolReadsTheGather:
         records = passing._shadowCasterRecords()
 
         assert len(records) == 2
+
+    def test_a_particle_emitter_is_left_out(self):
+        """An emitter is blended and never enters a shadow map.
+
+        Its bounding volume follows its living particles, so an emitter in the
+        pool gives the pool a new signature every frame and every depth map is
+        drawn again.
+        """
+        passing, moves = self._pass(2)
+        moves[0].children.append(particles.ParticleEmitter(rate=10.0, lifetime=100.0))
+        passing.renderSet(np.eye(4, dtype='f'))
+
+        casters = [record[5] for record in passing._shadowCasterRecords()]
+
+        assert len(casters) == 2
+        assert not any(isinstance(node, particles.ParticleEmitter) for node in casters)
 
     def test_a_pool_asked_before_any_gather_works_the_scene_out_itself(self):
         passing, _moves = self._pass(3)

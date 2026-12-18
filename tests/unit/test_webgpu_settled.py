@@ -1,8 +1,10 @@
 """A walk of the scene's shapes the pass kept, and what a walk that changed a few of them shares with it (no GL)."""
 import operator
+import random
 
 import pytest
 
+from OpenGLContext.passes import webgpupass
 from OpenGLContext.passes.webgpupass import _Settled, same_pairs
 
 
@@ -91,6 +93,56 @@ def test_a_walk_with_crowds_is_kept_while_the_same_shapes_are_drawn_from_the_col
     assert base.holds(base.shapes, None, 3, (1, 1), frozenset({base.shapes[1][0]})) is False, 'another crowd is'
     assert base.patched([*base.shapes[1:], (Thing('t'), Thing('q'))], None, 3, crowd) is not None
     assert base.patched([*base.shapes[1:], (Thing('t'), Thing('q'))], None, 3, frozenset()) is None
+
+
+def test_pairs_made_again_for_the_same_shapes_at_the_same_paths_are_no_change():
+    base = settled()
+    again = [(shape, path) for shape, path in base.shapes[:5]]
+    patch = base.patched([*again, *base.shapes[5:], (Thing('t'), Thing('q'))], None, 3)
+    assert patch is not None and [shape.name for shape, _path in patch.walk] == ['t']
+    assert len(patch.stored) == len(base.stored) and len(patch.rest) == 2
+
+
+@pytest.mark.parametrize('seed', range(8))
+def test_what_arrived_and_what_left_are_what_comparing_every_shape_and_path_finds(seed):
+    rng = random.Random(seed)
+    base = settled(count=200, loose=20)
+    shapes = list(base.shapes)
+    for _ in range(rng.randrange(1, 12)):
+        change = rng.choice(['gone', 'new', 'moved', 'made again', 'swapped', 'twice'])
+        at = rng.randrange(len(shapes))
+        if change == 'gone':
+            del shapes[at]
+        elif change == 'new':
+            shapes.insert(at, (Thing('n'), Thing('np')))
+        elif change == 'moved':
+            shapes[at] = (shapes[at][0], Thing('elsewhere'))
+        elif change == 'made again':
+            shapes[at] = (shapes[at][0], shapes[at][1])
+        elif change == 'swapped':
+            other = rng.randrange(len(shapes))
+            shapes[at], shapes[other] = shapes[other], shapes[at]
+        else:
+            shapes.append((shapes[at][0], shapes[at][1]))
+    before = {(id(shape), id(path)) for shape, path in base.shapes}
+    now = {(id(shape), id(path)) for shape, path in shapes}
+    arrived = [each for each in shapes if (id(each[0]), id(each[1])) not in before]
+    left = {each[0] for each in base.shapes if (id(each[0]), id(each[1])) not in now}
+    patch = base.patched(shapes, None, 3)
+    assert patch is not None
+    assert len(patch.walk) == len(arrived) and all(a is b for a, b in zip(patch.walk, arrived, strict=True))
+    assert patch.known == {shape: entry for shape, entry in base.known.items() if shape not in left}
+    assert patch.stored == [entry for entry in base.stored if entry not in {base.known.get(shape) for shape in left}]
+    assert patch.rest == [each for each in base.rest if each[0] not in left]
+
+
+def test_a_patch_opens_the_shapes_that_changed_and_not_the_others(monkeypatch):
+    opened = [0]
+    original = webgpupass._is_in
+    monkeypatch.setattr(webgpupass, '_is_in', lambda *a: opened.__setitem__(0, opened[0] + 1) or original(*a))
+    base = settled(count=2000, loose=200)
+    assert base.patched([*base.shapes[10:], *((Thing('t'), Thing('q')) for _ in range(10))], None, 3) is not None
+    assert opened[0] <= 40
 
 
 class Counted:

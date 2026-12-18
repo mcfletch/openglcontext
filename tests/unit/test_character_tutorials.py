@@ -99,9 +99,8 @@ def test_the_fox_walks_the_pulled_route_rests_and_sets_off_again(gl_context, nav
         assert np.linalg.norm(np.asarray(hero.position)[[0, 2]] - goal) < 0.5
         run.seconds(run.module.REST - 1.0)
         assert hero.arrived                                     # still resting
-        run.seconds(2.0)
-        assert run.module.walked(run.context._last[1]) > 2 * run.module.SPEED
-        assert not hero.arrived                                 # off to a random point
+        # Off to a random point, which may be a step away and soon reached
+        assert run.until(lambda: not hero.arrived, seconds=2.0)
         assert 'OnIdle' not in vars(run.module.TestContext)
 
 

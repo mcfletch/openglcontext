@@ -40,7 +40,7 @@ def block(projection: np.ndarray, eye_to_previous: np.ndarray, size: tuple[int, 
     the frame before, and ``usable`` says that there is one.
     """
     matrix = np.asarray(projection, dtype=np.float64)
-    return (webgpuscene.matrix_bytes(np.linalg.inv(matrix)) + webgpuscene.matrix_bytes(eye_to_previous) + np.array([
+    return (webgpuscene.matrix_bytes(webgpuscene.inverse_of(matrix)) + webgpuscene.matrix_bytes(eye_to_previous) + np.array([
         (radius, float(number % 64), 1.0 if usable else 0.0, NEW_FRAME),
         (1.0 / size[0], 1.0 / size[1], 1.0 / traced[0], 1.0 / traced[1]),
         (matrix[0][0], matrix[1][1], 0.0, 0.0)], dtype=np.float32).tobytes())

@@ -1277,8 +1277,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         self.sceneLoader = SceneLoader(owner=self, queue=self.renderQueue)
 
     def loadsPending(self) -> bool:
-        """Whether a scene, or a url a node of it names (an Inline, a texture),
-        is still being loaded or waits to be delivered
+        """Whether a scene, a url a node of it names (an Inline, a texture) or a
+        picture the overlay draws is still being loaded or waits to be delivered
 
         What a bounded run (a capture, an auto-exit) waits out before it counts
         another frame, for :attr:`loadWait`'s limit at most
@@ -1286,7 +1286,9 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         """
         from OpenGLContext.loaders import background  # noqa: PLC0415 the pool's module, imported as loads begin
         loader = getattr(self, 'sceneLoader', None)
-        loading = bool(loader is not None and loader.pending) or background.pending() > 0
+        overlay = getattr(self, '_overlayRenderer', None)
+        loading = (bool(loader is not None and loader.pending) or background.pending() > 0
+                   or bool(overlay is not None and overlay.pictures.pending))
         wait = self.__dict__.get('loadWait')
         if wait is None:
             wait = self.__dict__['loadWait'] = LoadWait(

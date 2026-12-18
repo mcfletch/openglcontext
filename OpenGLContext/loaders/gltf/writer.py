@@ -22,9 +22,12 @@ What is written is the subset the engine's PBR path reads: mesh primitives with
 position/normal/UV/tangent/colour attributes, metallic-roughness materials with
 their five texture channels and the ``KHR_materials_*`` factors, embedded PNG
 images with their samplers, a node hierarchy, GPU instancing, and Gaussian
-splats as ``KHR_gaussian_splatting`` primitives. Skinning,
-animation and morph targets are not written; a document that needs them is
-authored elsewhere.
+splats as ``KHR_gaussian_splatting`` primitives, and keyframe animation
+(:class:`Animation`, :func:`spin`, :func:`swing`, :func:`flicker` and the other
+helpers of :mod:`OpenGLContext.loaders.gltf.animationwriter`) of node transforms and,
+through ``KHR_animation_pointer``, of light and material properties. Skinning
+and morph targets are not written; a document that needs them is authored
+elsewhere.
 
 Sources: the glTF 2.0 specification (§3 the asset, §4 the binary container,
 §5 concepts) and the Khronos extension registry.
@@ -33,6 +36,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import struct
 from dataclasses import dataclass, field as dataclass_field
@@ -44,6 +48,10 @@ import numpy as np
 from OpenGLContext import __version__ as _engine_version
 from OpenGLContext.loaders.documentvalues import bounded
 from OpenGLContext.loaders.gltf import hooks as _hooks
+from OpenGLContext.loaders.gltf.animationwriter import (
+    EXTENSION as _POINTER_EXTENSION, LIGHT_PATHS, TRANSFORM_PATHS,
+    Animation, AnimationChannel,
+)
 from OpenGLContext.loaders.gltf.splats import splat_primitive
 from OpenGLContext.loaders.gltf import variants as variantsext
 from OpenGLContext.loaders.resolver import contained_source
@@ -202,6 +210,45 @@ class SceneNode:
     #: A perspective camera this node carries: ``{'yfov': radians, 'znear': m, 'zfar': m}``, the
     #: far plane optional. A document with a camera is shown where it was authored.
     camera: Optional[dict] = None
+    #: False writes ``KHR_node_visibility`` with ``visible`` false: the node and
+    #: everything under it start hidden, and a zone's visibility block, an
+    #: animation or the application shows it.
+    visible: bool = True
+    #: A ``KHR_lights_punctual`` light this node carries.
+    light: Optional["PunctualLight"] = None
+    #: An ``OGLC_zone`` this node is: the node's own transform places the
+    #: zone's shape, and a zone under a hidden node is not in force.
+    zone: Optional["ZoneNode"] = None
+    #: The coarser levels of this node's mesh, in decreasing detail, as ``MSFT_lod``
+    #: names them: the nodes are written as this node's alternatives, not as
+    #: children, and are drawn where this node is. ``lod_coverage`` is
+    #: ``MSFT_screencoverage``, one figure for this node and one for each level,
+    #: decreasing; None writes :func:`~OpenGLContext.loaders.gltf.lod.halving_coverage`.
+    lod: Sequence["SceneNode"] = dataclass_field(default_factory=list)
+    lod_coverage: Optional[Sequence[float]] = None
+
+
+@dataclass(frozen=True)
+class PunctualLight:
+    """A ``KHR_lights_punctual`` light for :attr:`SceneNode.light`.
+
+    ``kind`` is ``point``, ``spot`` or ``directional``. ``intensity`` is in
+    candela for a point or spot light and lux for a directional one, as the
+    extension defines it; ``range`` is the distance in metres past which the
+    light is zero, None for no limit. The angles are those of a spot light's
+    cone, in radians. ``cast_shadows`` is the extension's ``castShadows``:
+    True or False writes it, and None leaves it out, so that a directional light
+    casts shadows and a point or spot light does not.
+    """
+
+    kind: str = 'point'
+    color: Sequence[float] = (1.0, 1.0, 1.0)
+    intensity: float = 1.0
+    range: Optional[float] = None
+    inner_cone: float = 0.0
+    outer_cone: float = math.pi / 4
+    name: Optional[str] = None
+    cast_shadows: Optional[bool] = None
 
 
 def camera_node(name: str, eye: Sequence[float], target: Sequence[float], yfov: float = 0.96,
@@ -288,8 +335,19 @@ class ZoneNode:
     blend: float = 0.0
     environment: Optional[dict] = None
     reverb: Optional[dict] = None
+    #: How fast a walker moves inside, as a multiple of its outdoor speed (``OGLC_zone`` ``walkPace``); None for no change.
+    walk_pace: Optional[float] = None
     sounds: Sequence[GlobalSound] = ()
     mirrors: Sequence[SceneNode] = ()
+    #: Nodes drawn only for a camera inside the zone (``KHR_node_visibility``
+    #: with ``visible`` true), and nodes hidden from one (``visible`` false).
+    #: They are named by identity and resolved when the document is made, so
+    #: they may be written after the zone.
+    shows: Sequence[SceneNode] = ()
+    hides: Sequence[SceneNode] = ()
+    #: Nodes carrying a :class:`PunctualLight` that light what is inside the zone
+    #: and nothing outside it (``KHR_lights_punctual``).
+    lights: Sequence[SceneNode] = ()
 
 
 # --- accessors and buffer layout ----------------------------------------------
@@ -568,6 +626,18 @@ class GLTFWriter:
         self._directory: Optional[str] = None
         #: KHR_materials_variants names, in the order the meshes first map them.
         self._variant_names: list[str] = []
+        #: KHR_lights_punctual lights, in the order the nodes first carry them.
+        self._lights: list[dict] = []
+        #: Meshes of several primitives, by the identity of each primitive; the
+        #: primitives are held so that an identity is not reused.
+        self._group_index: dict[tuple[int, ...], tuple[list, int]] = {}
+        #: Zone blocks that name nodes, filled in by :meth:`document` once every
+        #: node has an index.
+        self._zone_links: list[tuple[dict, ZoneNode]] = []
+        self._animations: list[dict] = []
+        #: Accessors already written for a time or value array, by its bytes, so
+        #: channels that share keys share the accessor.
+        self._animation_accessors: dict[tuple[str, bytes], int] = {}
 
     # -- meshes ----------------------------------------------------------------
 
@@ -589,6 +659,10 @@ class GLTFWriter:
             cached = self._mesh_index.get(primitives_source[0])
             if cached is not None:
                 return cached
+        else:
+            held = self._group_index.get(tuple(id(m) for m in primitives_source))
+            if held is not None and name is None:
+                return held[1]
         entry: dict[str, Any] = {
             'primitives': [self._primitive(m, buffer) for m in primitives_source]}
         if name:
@@ -597,6 +671,8 @@ class GLTFWriter:
         index = len(self._meshes) - 1
         if len(primitives_source) == 1:
             self._mesh_index.set(primitives_source[0], index)
+        elif name is None:
+            self._group_index[tuple(id(m) for m in primitives_source)] = (primitives_source, index)
         return index
 
     def _primitive(self, mesh: Primitive, buffer: Optional[str] = None) -> dict:
@@ -1014,13 +1090,115 @@ class GLTFWriter:
             self._roots.append(index)
         return index
 
-    def _index_of(self, node: SceneNode) -> int:
+    # -- animation -------------------------------------------------------------
+
+    def add_animation(self, animation: Animation) -> int:
+        """Write an :class:`~OpenGLContext.loaders.gltf.animationwriter.Animation`; return its index.
+
+        The nodes and materials its channels name are the ones already written to
+        this document, so write them first. A channel is written as its keys (a
+        SCALAR float accessor of times and one of values) and the target glTF
+        gives it: a node's own ``translation``, ``rotation`` or ``scale``, or a
+        ``KHR_animation_pointer``, which the document then lists in
+        ``extensionsUsed``. A material written in several alpha modes or
+        sidednesses is several glTF materials, and a pointer channel drives each.
+        ``ValueError`` names a channel whose target is not in the document, a
+        light shared with another node, or a property no pointer can address.
+        """
+        animation.check()
+        channels: list[dict] = []
+        samplers: list[dict] = []
+        for channel in animation.channels:
+            sampler: dict[str, Any] = {'input': self._animation_accessor('times', channel.times, 'SCALAR'),
+                       'output': self._animation_accessor(
+                           'values', channel.values, _VECTOR_KIND[channel.values.shape[1]])}
+            if channel.interpolation != 'LINEAR':
+                sampler['interpolation'] = channel.interpolation
+            samplers.append(sampler)
+            for target in self._animation_targets(channel):
+                channels.append({'sampler': len(samplers) - 1, 'target': target})
+        entry: dict[str, Any] = {'channels': channels, 'samplers': samplers}
+        if animation.name:
+            entry['name'] = animation.name
+        self._animations.append(entry)
+        return len(self._animations) - 1
+
+    def _animation_accessor(self, role: str, array: np.ndarray, kind: str) -> int:
+        """The float accessor of an animation's times or values, written once for equal arrays."""
+        data = np.ascontiguousarray(array, dtype='<f4')
+        key = (kind + role, data.tobytes())
+        found = self._animation_accessors.get(key)
+        if found is None:
+            found = self._buffer.add_accessor(data, kind, FLOAT, bounds=(role == 'times'))
+            self._animation_accessors[key] = found
+        return found
+
+    def _animation_targets(self, channel: AnimationChannel) -> list[dict]:
+        """The ``target`` objects a channel is written with: one, or one for each glTF material."""
+        target, path = channel.target, channel.path
+        if path.startswith('/'):
+            if target is not None:
+                raise ValueError("%s is a JSON pointer, which names its own target; its target is None"
+                                 % (channel._label(),))
+            return [self._pointer_target(path)]
+        if isinstance(target, SceneNode):
+            node = self._index_of(target, 'an animation channel names %r,')
+            if path in TRANSFORM_PATHS:
+                return [{'node': node, 'path': path}]
+            if path in LIGHT_PATHS and target.light is not None:
+                return [self._pointer_target('/extensions/KHR_lights_punctual/lights/%d/%s'
+                                             % (self._light_of(node, target), path))]
+            return [self._pointer_target('/nodes/%d/%s' % (node, path))]
+        if target is None:
+            raise ValueError("%s has no target: name a node or a material, or give a JSON pointer"
+                             % (channel._label(),))
+        variants = self._material_index.get(target)
+        if not variants:
+            raise ValueError("%s names a material that is not in this document; write the mesh that "
+                             "uses it first" % (channel._label(),))
+        indices = sorted(variants.values())
+        if path == 'emissiveFactor' and float(channel.values.max()) > 1.0 + 1e-9:
+            raise ValueError("%s reaches %.3g, and a material's emissiveFactor is 0 to 1; scale "
+                             "extensions/KHR_materials_emissive_strength/emissiveStrength to go brighter"
+                             % (channel._label(), float(channel.values.max())))
+        if 'KHR_texture_transform' in path:
+            for index in indices:
+                self._ensure_texture_transform(index, path)
+        return [self._pointer_target('/materials/%d/%s' % (index, path)) for index in indices]
+
+    def _pointer_target(self, pointer: str) -> dict:
+        self._extensions_used.add(_POINTER_EXTENSION)
+        return {'path': 'pointer', 'extensions': {_POINTER_EXTENSION: {'pointer': pointer}}}
+
+    def _light_of(self, index: int, node: SceneNode) -> int:
+        """The glTF light of the node at ``index``, which no other node may carry."""
+        light = self._nodes[index]['extensions']['KHR_lights_punctual']['light']
+        carriers = sum(1 for entry in self._nodes
+                       if entry.get('extensions', {}).get('KHR_lights_punctual', {}).get('light') == light)
+        if carriers > 1:
+            raise ValueError("the light of node %r is also the light of %d other nodes, so animating it "
+                             "would change them all; give each animated light a name of its own"
+                             % (node.name, carriers - 1))
+        return int(light)
+
+    def _ensure_texture_transform(self, material: int, pointer: str) -> None:
+        """Give the texture ``pointer`` names a ``KHR_texture_transform``, which a pointer to its offset needs to find."""
+        tokens = [token for token in pointer.split('/') if token]
+        info: Any = self._materials[material]
+        for token in tokens[:tokens.index('extensions')]:
+            info = info.get(token) if isinstance(info, dict) else None
+        if not isinstance(info, dict):
+            raise ValueError("material %d has no texture at %r to move" % (material, pointer))
+        info.setdefault('extensions', {}).setdefault('KHR_texture_transform', {})
+        self._extensions_used.add('KHR_texture_transform')
+
+    def _index_of(self, node: SceneNode, who: str = 'a zone names %r, a mirror, light or node to show,') -> int:
         """The index ``node`` was written at; a ValueError where it was not written to this document."""
         for written, index in self._written:
             if written is node:
                 return index
-        raise ValueError("a zone's mirror %r is not a node of this document; write it first"
-                         % (node.name,))
+        raise ValueError("%s which is not a node of this document; write it first"
+                         % (who % (node.name,),))
 
     def add_lod(self, levels: Sequence[SceneNode],
                 coverage: Optional[Sequence[float]] = None, *,
@@ -1073,8 +1251,22 @@ class GLTFWriter:
 
         The zone's shape joins the document's ``KHR_implicit_shapes`` table and
         each sound it plays the ``KHR_audio_emitter`` arrays, a sound several
-        zones play once.
+        zones play once. A zone inside a hierarchy is a :class:`SceneNode` with
+        ``zone`` set, which this method does not write.
         """
+        block = self._zone_block(zone)
+        self._nodes.append({
+            'name': zone.name,
+            'translation': [float(v) for v in zone.translation],
+            'rotation': [float(v) for v in zone.rotation],
+            'extensions': {'OGLC_zone': block}})
+        index = len(self._nodes) - 1
+        if root:
+            self._roots.append(index)
+        return index
+
+    def _zone_block(self, zone: ZoneNode) -> dict:
+        """The ``OGLC_zone`` block of ``zone``, its shape and sounds written to the document."""
         block: dict[str, Any] = {'shape': len(self._shapes),
                                  'priority': int(zone.priority),
                                  'blend': float(zone.blend)}
@@ -1084,6 +1276,8 @@ class GLTFWriter:
             block['environment'] = zone.environment
         if zone.reverb is not None:
             block['reverb'] = zone.reverb
+        if zone.walk_pace is not None:
+            block['walkPace'] = float(zone.walk_pace)
         if zone.mirrors:
             block.setdefault('extensions', {})['OGLC_hook'] = {
                 'mirror': {'nodes': [self._index_of(node) for node in zone.mirrors]}}
@@ -1096,15 +1290,47 @@ class GLTFWriter:
                 emitters.append(self._sounds.index(sound))
             block.setdefault('extensions', {})['KHR_audio_emitter'] = {'emitters': emitters}
             self._extensions_used.add('KHR_audio_emitter')
-        self._nodes.append({
-            'name': zone.name,
-            'translation': [float(v) for v in zone.translation],
-            'rotation': [float(v) for v in zone.rotation],
-            'extensions': {'OGLC_zone': block}})
-        index = len(self._nodes) - 1
-        if root:
-            self._roots.append(index)
-        return index
+        if zone.shows and zone.hides:
+            raise ValueError("zone %r shows and hides nodes: a zone has one "
+                             "KHR_node_visibility block, so make two zones" % (zone.name,))
+        if zone.shows or zone.hides or zone.lights:
+            self._zone_links.append((block, zone))
+            if zone.shows or zone.hides:
+                self._extensions_used.add('KHR_node_visibility')
+            if zone.lights:
+                self._extensions_used.add('KHR_lights_punctual')
+        return block
+
+    def _link_zones(self) -> None:
+        """Name the nodes zones show, hide and light, now every node has its index."""
+        for block, zone in self._zone_links:
+            extensions = block.setdefault('extensions', {})
+            if zone.shows or zone.hides:
+                extensions['KHR_node_visibility'] = {
+                    'nodes': [self._index_of(node) for node in (zone.shows or zone.hides)],
+                    'visible': bool(zone.shows)}
+            if zone.lights:
+                extensions['KHR_lights_punctual'] = {
+                    'nodes': [self._index_of(node) for node in zone.lights]}
+
+    def _add_light(self, light: PunctualLight) -> int:
+        """The index of ``light`` in the document's ``KHR_lights_punctual`` array."""
+        entry: dict[str, Any] = {'type': light.kind,
+                                 'color': [float(v) for v in light.color],
+                                 'intensity': float(light.intensity)}
+        if light.name:
+            entry['name'] = light.name
+        if light.range is not None:
+            entry['range'] = float(light.range)
+        if light.cast_shadows is not None:
+            entry['castShadows'] = bool(light.cast_shadows)
+        if light.kind == 'spot':
+            entry['spot'] = {'innerConeAngle': float(light.inner_cone),
+                             'outerConeAngle': float(light.outer_cone)}
+        if entry not in self._lights:
+            self._lights.append(entry)
+        self._extensions_used.add('KHR_lights_punctual')
+        return self._lights.index(entry)
 
     def _document_extensions(self) -> dict:
         """The document-level blocks: material variant names, and what the zones
@@ -1118,6 +1344,8 @@ class GLTFWriter:
                 'variants': [{'name': name} for name in self._variant_names]}
         if self._shapes:
             extensions['KHR_implicit_shapes'] = {'shapes': self._shapes}
+        if self._lights:
+            extensions['KHR_lights_punctual'] = {'lights': self._lights}
         if self._sounds:
             extensions['KHR_audio_emitter'] = {
                 'audio': [{'uri': sound.uri, 'mimeType': sound.mime_type}
@@ -1158,6 +1386,26 @@ class GLTFWriter:
             entry['camera'] = len(self._cameras)
             self._cameras.append({'type': 'perspective', 'perspective': perspective,
                                   **({'name': node.name} if node.name else {})})
+        if not node.visible:
+            entry.setdefault('extensions', {})['KHR_node_visibility'] = {'visible': False}
+            self._extensions_used.add('KHR_node_visibility')
+        if node.light is not None:
+            entry.setdefault('extensions', {})['KHR_lights_punctual'] = {
+                'light': self._add_light(node.light)}
+        if node.zone is not None:
+            entry.setdefault('extensions', {})['OGLC_zone'] = self._zone_block(node.zone)
+        coverage_entry: Optional[list] = None
+        if node.lod:
+            from OpenGLContext.loaders.gltf import lod as _lod
+            stated = (_lod.halving_coverage(len(node.lod) + 1) if node.lod_coverage is None
+                      else [float(value) for value in node.lod_coverage])
+            if len(stated) != len(node.lod) + 1:
+                raise ValueError("%d levels need %d coverage figures, not %d"
+                                 % (len(node.lod) + 1, len(node.lod) + 1, len(stated)))
+            ids = [self.add_node(level, root=False) for level in node.lod]
+            entry.setdefault('extensions', {})[_lod.EXTENSION] = {'ids': ids}
+            self._extensions_used.add(_lod.EXTENSION)
+            coverage_entry = stated
         if node.instances is not None:
             entry.setdefault('extensions', {})['EXT_mesh_gpu_instancing'] = \
                 self._instancing(node.instances)
@@ -1167,6 +1415,9 @@ class GLTFWriter:
             entry.setdefault('extensions', {}).update(hook)
             self._extensions_used.update(hook)
         self._carry_extras(entry, node.extras)
+        if coverage_entry is not None:
+            from OpenGLContext.loaders.gltf import lod as _lod
+            entry.setdefault('extras', {})[_lod.COVERAGE] = coverage_entry
         if node.children:
             entry['children'] = [self.add_node(child, root=False)
                                  for child in node.children]
@@ -1189,6 +1440,7 @@ class GLTFWriter:
 
     def document(self) -> dict:
         """The glTF JSON document, with the binary chunk left implicit."""
+        self._link_zones()
         doc: dict[str, Any] = {
             'asset': {'version': '2.0', 'generator': self._generator},
             'scene': 0,
@@ -1204,6 +1456,8 @@ class GLTFWriter:
                 doc[key] = value
         if self._extensions_used:
             doc['extensionsUsed'] = sorted(self._extensions_used)
+        if self._animations:
+            doc['animations'] = self._animations
         if self._extensions_required:
             doc['extensionsRequired'] = sorted(self._extensions_required)
         extensions = self._document_extensions()
@@ -1304,13 +1558,15 @@ def _pack_glb(document: dict, blob: bytes) -> bytes:
 
 
 def write_glb(content: MeshLike | Iterable[MeshLike],
-              path: Optional[str] = None, generator: str = GENERATOR) -> bytes:
+              path: Optional[str] = None, generator: str = GENERATOR,
+              animations: Iterable[Animation] = ()) -> bytes:
     """Write meshes or nodes as a ``.glb`` and return the bytes.
 
     ``content`` is a :class:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh`, a
     :class:`~OpenGLContext.scenegraph.gaussiansplats.GaussianSplats`, a
     :class:`SceneNode`, a :class:`ZoneNode` (written after the nodes, so it may name
     their mirrors), or any iterable of them; a bare mesh is placed at the origin. With ``path``, the bytes are also written there.
+    ``animations`` are written after the nodes, which their channels name.
     """
     items = ([content] if isinstance(content, (PBRMesh, GaussianSplats, SceneNode, ZoneNode))
              else list(content))
@@ -1319,6 +1575,8 @@ def write_glb(content: MeshLike | Iterable[MeshLike],
         writer.add_node(item if isinstance(item, SceneNode) else SceneNode(mesh=item))
     for zone in (i for i in items if isinstance(i, ZoneNode)):
         writer.add_zone(zone)
+    for animation in animations:
+        writer.add_animation(animation)
     if path is not None:
         return writer.write(path)
     return writer.to_glb()

@@ -58,6 +58,8 @@ TARGETS: dict[str, Target] = dict([
     _t('scene-depth', 'the depth the prepass wrote and the lit pass tested against; 0 at the near plane, 1 at the far plane', 'render', 'depth', 'depth prepass'),
     _t('shadow-maps', 'the depth of the shadow maps, one array layer for each cascade or spot light (the layer argument of read); 0 near the light, 1 far', 'own',
        'depth', 'shadow maps'),
+    _t('shadow-normals', 'the view-space vertex normal of each surface, octahedral, in a frame with more than four lights with a ray of their own', 'render',
+       'normal', 'depth prepass'),
     _t('shadow-mask', 'for each of the first four lights with a ray of their own, the share of its light that reaches the surface: red to alpha', 'render', 'unit',
        'shadow mask'),
     _t('shadow-mask-second', 'for each of the fifth to eighth lights with a ray of their own, the share of its light that reaches the surface: red to alpha',

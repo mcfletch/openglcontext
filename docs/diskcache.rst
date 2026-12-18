@@ -1,0 +1,86 @@
+.. _diskcache:
+
+Caching generated data
+======================
+
+``OpenGLContext.diskcache`` keeps what a function generated -- a texture
+made with NumPy, a sky, a mesh -- in the user's cache directory, so the next
+run of the program reads it back instead of making it again. Reading an entry
+is one file read per array and no arithmetic, so a program that generates its
+scenery starts in the time it takes to read the files.
+
+Where entries are kept
+----------------------
+
+``<cache directory>/OpenGLContext/generated/<namespace>/<key>.oglcgen``. The
+cache directory is ``%LOCALAPPDATA%`` on Windows and ``$XDG_CACHE_HOME``, or
+``~/.cache``, elsewhere (``OpenGLContext.userpaths.cachedirectory``). Each
+namespace is limited to 8 GiB; the least recently read entries are removed
+past that, when the first entry of a run is written.
+
+``diskcache.disable()`` makes every cache keep nothing and find nothing, and
+``diskcache.enable()`` puts it back. Deleting the directory loses nothing that
+cannot be made again.
+
+An entry is written whole or not at all (``OpenGLContext.atomicfiles``), so
+two processes writing one key leave one complete entry. A file that is
+truncated, damaged or holds another key is removed and counts as a miss; a
+directory that cannot be written leaves the program running, uncached.
+
+What a key is made of
+---------------------
+
+``key_of(*parts)`` is a digest of numbers, strings, bytes, ``None``, tuples,
+lists, dicts, sets, dataclasses and NumPy arrays and scalars, nested. The same
+parts give the same key in every process. A part of another type raises
+``TypeError``: a key built from an object's address would name a different
+entry on every run.
+
+``fingerprint(*sources)`` is a digest of the source of modules, packages
+(every ``.py`` under them) or dotted names. Put it in a key and an edit to the
+generator, or to a module it calls, names a new entry.
+
+Caching a function's array
+--------------------------
+
+.. code-block:: python
+
+    from OpenGLContext import diskcache, noise
+
+    @diskcache.cached_array('terrain', noise)
+    def hills(size, seed=0):
+        ...                      # returns a NumPy array
+
+The key is the function's name, its arguments with their defaults applied, and
+the fingerprint of the function's module and of the modules named after the
+namespace (``noise`` here). ``worth=`` takes a function of the bound arguments
+that returns whether this call is worth keeping; ``dusk_panorama`` keeps only
+panoramas 1024 texels wide or more.
+
+Caching several arrays
+----------------------
+
+``DiskCache`` is the store itself:
+
+.. code-block:: python
+
+    cache = diskcache.default('my-game')          # shared, under the user's cache directory
+    entry = cache.fetch(cache.key('level', 3, diskcache.fingerprint(my_module)),
+                        lambda: diskcache.Entry({'heights': heights}, meta={'size': 512}))
+
+``Entry.arrays`` maps names to NumPy arrays of any numeric dtype and shape.
+``Entry.meta`` is a structure of dicts, lists, tuples, strings, numbers,
+``bool`` and ``None``. ``load`` and ``store`` are ``fetch``'s two halves.
+
+Procedural surfaces
+-------------------
+
+A material named by the function that makes its maps is cached as the three
+textures ``pbr_material`` builds from them. See :ref:`surfaces-recipes`.
+
+Compiled pipelines
+------------------
+
+The Vulkan backend keeps the driver's compiled pipelines in the namespace
+``vulkan-pipelines``, one entry per device and driver version. See
+:ref:`vulkan-pipeline-cache`.

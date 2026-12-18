@@ -75,7 +75,7 @@ class RayOcclusion:
         """
         rays_found = self._fit(gbuffer.size)
         model_view = np.asarray(traced.model_view, dtype=np.float64)
-        self._view.write(webgpuscene.matrix_bytes(np.linalg.inv(model_view)) + np.array([BIAS, 0, 0, 0], np.float32).tobytes())
+        self._view.write(webgpuscene.matrix_bytes(webgpuscene.inverse_of(model_view)) + np.array([BIAS, 0, 0, 0], np.float32).tobytes())
         if self._group is None or self._group[0] != traced.rays.serial:
             self._group = (traced.rays.serial, self._trace.group([
                 AccelerationBinding(0, traced.rays.scene), BufferBinding(1, self._view, size=_VIEW_BYTES), *traced.rays.alpha_bindings(2)]))

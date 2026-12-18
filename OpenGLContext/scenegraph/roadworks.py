@@ -502,7 +502,8 @@ def tunnel_lamps(points: Any, tunnel: Optional[TunnelProfile] = None,
     wanted = (np.arange(count) + 0.5) * (length / count)
     at = np.clip(np.searchsorted(station, wanted), 0, len(line) - 1)
     height = float(tunnel.clearance) - float(tunnel.lamp_drop)
-    return line[at] + up[at] * height
+    lamps: np.ndarray = line[at] + up[at] * height
+    return lamps
 
 
 #: How far in front of a portal the road's own space is cleared of ground, as a
@@ -764,7 +765,8 @@ def bore_shade(points: Any, tunnel: Optional[TunnelProfile] = None) -> np.ndarra
     station = _station(line)
     daylight = _daylight(station, tunnel)
     pool = _lamp_pool(line, station, tunnel)
-    return np.clip(daylight + float(tunnel.lamp_glow) * pool, 0.0, 1.0)
+    lit: np.ndarray = np.clip(daylight + float(tunnel.lamp_glow) * pool, 0.0, 1.0)
+    return lit
 
 
 def bore_sky(points: Any, tunnel: Optional[TunnelProfile] = None) -> np.ndarray:

@@ -303,7 +303,7 @@ class FigureRays:
         self._rewritten = True
 
     def _dispatch(self, palette: webgpuskin.SkinPalette) -> None:
-        """Run the compute pass that writes the posed positions, in a frame of its own submitted now: what the ray scene refits next runs after it."""
+        """Run the compute pass that writes the posed positions, in a frame of its own that runs ahead of the next submission, with what the ray scene refits after it."""
         device = self.device
         if self._pipeline is None:
             self._pipeline = device.create_compute_pipeline(
@@ -323,7 +323,7 @@ class FigureRays:
             encoder.set_pipeline(self._pipeline)
             encoder.set_bind_group(0, held[1])
             encoder.dispatch(-(-self._extent // GROUP))
-        device.submit(frame, counted=False)
+        device.submit_with_next(frame)
 
 
 def _same(one: Any, other: Any) -> bool:

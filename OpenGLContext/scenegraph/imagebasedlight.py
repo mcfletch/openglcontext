@@ -124,7 +124,8 @@ def decode_rgbd(pixels: np.ndarray) -> np.ndarray:
     """
     values = np.asarray(pixels, dtype='d') / 255.0
     if values.shape[-1] == 4:
-        return values[..., :3] / np.maximum(values[..., 3:4], 1.0 / 255.0)
+        linear: np.ndarray = values[..., :3] / np.maximum(values[..., 3:4], 1.0 / 255.0)
+        return linear
     return values[..., :3]
 
 

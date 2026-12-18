@@ -147,6 +147,9 @@ through a slice than the slice is thick, which the integration pass accounts for
    * - ``volumetricFogDensity``
      - 1
      - A scale on the Fog's extinction, 0 and up.
+   * - ``volumetricFogHaloLights``
+     - 8
+     - The most lights whose glow is drawn at the pixel's resolution (:ref:`vulkan-fog-halos`), 0 to 8.
 
 Each cell is four floats (16 bytes): 14.4 MB for the default grid, 43 MB for the three buffers the passes keep (two ping-pong copies of the cells and the
 integrated copy, ``docs/vulkan.rst``). The Fog's fields (extinction, colour, anisotropy, height falloff and the rest) are in the table of :ref:`vulkan-volumetric-fog`.

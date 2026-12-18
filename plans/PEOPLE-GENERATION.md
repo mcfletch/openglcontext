@@ -69,7 +69,7 @@ crowd = people_crowd(people, context=ctx)    # a few draws, not a hundred
 | `contentpacks` | `OpenGLContext/contentpacks/` | Where multi-hundred-megabyte data lives |
 | `VRMC_vrm_animation` reader, BVH channels | `character/humanoid.py`, `character/hanim.py` | The clip-only format a captured motion can be written in |
 | Blender 4.5.14 | `/usr/local/bin/blender` | Authoring and baking; MPFB is not installed |
-| `opengl_towns` regional styles | `english`, `fantasy`, `german`, `breton`, `italian` | The styles a wardrobe and a population are keyed on; they name looks, not historical places |
+| `openglcontext-towns` regional styles | `english`, `fantasy`, `german`, `breton`, `italian` | The styles a wardrobe and a population are keyed on; they name looks, not historical places |
 
 **The MakeHuman pack in `blender-asset-packs/`** holds 517 files, all marked CC0 in
 `packs/makehuman_system_assets.json` (the `.mhclo` headers say "explicitly released as CC0 in
@@ -111,7 +111,7 @@ The design assumes four things this container has not established:
 
 | # | Decision | Recommendation | Why |
 |---|---|---|---|
-| D1 | Where the generator lives | New repository `opengl_people` (NumPy, glTF out, no GL), beside `opengl_towns` and `opengl_extrusions`. The engine gets only the glue. | A game that wants random villagers at load time imports a component, not an editor. Matches how every other renderer-agnostic component is packaged |
+| D1 | Where the generator lives | New repository `opengl_people` (NumPy, glTF out, no GL), beside `openglcontext-towns` and `opengl_extrusions`. The engine gets only the glue. | A game that wants random villagers at load time imports a component, not an editor. Matches how every other renderer-agnostic component is packaged |
 | D2 | Where motion capture lives | New repository `opengl_motion`, separate from D1 | Different optional dependencies (an ONNX or MediaPipe runtime), different release cadence, useful without the generator |
 | D3 | The shape space | The MakeHuman `hm08` base mesh and its targets, applied by our own NumPy code reading the CC0 data files | No GPL code is read or run at generation time, the whole path runs without Blender, one person takes milliseconds and the maths is unit-testable. Blender stays an authoring tool, as it is for `arsenal.py` |
 | D4 | The visible body | The `hm08` body itself, rigged to the VRM skeleton with `bodyfit.py` and carrying the existing UAL clips. The Quaternius bodies remain available as a second body source if the M1 comparison says they are needed | Every MakeHuman asset (skins, hair, eyes, proxies, garments) is bound to `hm08`. A Quaternius body needs a wrap binding to `hm08`, and every garment's offsets were computed against the `hm08` surface, so they would intersect where the surfaces differ. Children and the old are real `hm08` targets, not a scaled adult. This departs from the brief's "start from the Quaternius models", and M1 produces the side-by-side that settles it |
@@ -196,7 +196,7 @@ the root `CLAUDE.md` project list. The editor repository is `openglcontext-peopl
 | `distinct` | float 0 to 1 | Spread of the face detail targets: how far from average this face is |
 | `markings` | list of kit patterns with colour | Freckles, stripes, spots, scales, tattoos, scars, war paint; the decal layer a `crest` uses |
 | `features` | per-part parameters | Ear length and point, horn count, length and curl, tusk size, set by the folk and overridable |
-| `grime` | float 0 to 1 | Dirt and wear on skin and cloth. Follows the squalor setting `opengl_towns` already carries |
+| `grime` | float 0 to 1 | Dirt and wear on skin and cloth. Follows the squalor setting `openglcontext-towns` already carries |
 
 ### Overrides
 
@@ -226,7 +226,7 @@ Overrides win over everything the sampler or the wardrobe chose, and apply to on
   the first rows, and the rest are filled from published population statistics in M2 and reviewed.
 - Tendencies are probabilities, never rules. Any combination can be requested, for one person or for the
   whole population, and a request's explicit values outrank a table.
-- Region sets the starting distributions: names the five `opengl_towns` styles, each with its own mix of
+- Region sets the starting distributions: names the five `openglcontext-towns` styles, each with its own mix of
   ancestry weights, hair colours, tones and fashions, as data a world author can replace.
 - Folk are a quota like any other: `folk={'human': .70, 'elf': .10, 'dwarf': .10, 'halfling': .05,
   'orc': .05}` gives exact counts. Palettes and tendencies are then drawn from each person's folk. An
@@ -1109,7 +1109,7 @@ Open:
 2. D1 and D2: two new repositories, or one.
 3. D7: person as a record first and a node in M7, or a node from the start.
 4. The initial profession list and the styles to cover first. This plan proposes `fantasy` and `english`
-   first, then the other three `opengl_towns` styles.
+   first, then the other three `openglcontext-towns` styles.
 5. The default coverage of the base layer under cut-away garments, and whether it is a per-world or a
    per-person setting.
 6. Whether children are in scope for crowds. The targets cover them; the wardrobe and the locomotion

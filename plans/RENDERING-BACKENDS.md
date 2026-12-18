@@ -2547,7 +2547,7 @@ Red and green: the agreement tests failed on the four sine hashes (`noise genera
 
 State of `develop` at `4a6c5c1e`, local only:
 
-- Full preflight: every project passes except `opengl_towns`, whose typecheck imports `OpenGLContext.passes.mirrorprobe` from the unmerged `river-probe` branch and whose `spikes/lod_pop_baseline.py` has an OGC121 finding. `openglcontext` passes 5 of 5 gates (tag `preflight/openglcontext` at `8f18809`; three commits of test fixes follow it, so run `tools/preflight.py openglcontext` again before releasing).
+- Full preflight: every project passes except `openglcontext-towns`, whose typecheck imports `OpenGLContext.passes.mirrorprobe` from the unmerged `river-probe` branch and whose `spikes/lod_pop_baseline.py` has an OGC121 finding. `openglcontext` passes 5 of 5 gates (tag `preflight/openglcontext` at `8f18809`; three commits of test fixes follow it, so run `tools/preflight.py openglcontext` again before releasing).
 - ES suite on the final tip: 3 failures of 23720; `test_multisampling` and `test_the_film_is_recorded_by_the_hardware_encoder` need a GPU and pass on one, the third is fixed in `4a6c5c1e`.
 
 Steps for the release, in the order `tools/release.py` takes them:

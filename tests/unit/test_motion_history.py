@@ -160,3 +160,33 @@ def test_the_placements_kept_are_a_copy_that_a_change_in_place_does_not_reach():
     held[:, 3, 0] += 1.0
     history.begin_frame(np.identity(4))
     assert history.previous_placements('a', held)[:, 3, 0].tolist() == [1.0, 2.0]
+
+
+def test_asked_in_several_calls_a_frame_is_found_by_key_in_the_next():
+    history = MotionHistory()
+    history.begin_frame(np.identity(4))
+    history.previous(['a', 'b'], np.stack([moved(1.0), moved(2.0)]))
+    history.previous(['c'], moved(3.0)[None])
+    history.begin_frame(np.identity(4))
+    result = history.previous(['c', 'a', 'b'], np.stack([moved(30.0), moved(10.0), moved(20.0)]))
+    assert result[:, 3, 0] == pytest.approx([3.0, 1.0, 2.0])
+
+
+def test_a_key_asked_twice_in_a_frame_is_remembered_by_its_last_matrix():
+    history = MotionHistory()
+    history.begin_frame(np.identity(4))
+    history.previous(['a'], moved(1.0)[None])
+    history.previous(['a'], moved(4.0)[None])
+    history.begin_frame(np.identity(4))
+    assert history.previous_of('a', moved(9.0))[3, 0] == pytest.approx(4.0)
+
+
+def test_a_matrix_the_caller_changes_after_asking_is_remembered_as_it_was():
+    history = MotionHistory()
+    history.begin_frame(np.identity(4))
+    now = np.stack([moved(1.0)])
+    answered = history.previous(['a'], now)
+    now[:] = moved(99.0)
+    answered[:] = moved(77.0)
+    history.begin_frame(np.identity(4))
+    assert history.previous_of('a', moved(5.0))[3, 0] == pytest.approx(1.0)

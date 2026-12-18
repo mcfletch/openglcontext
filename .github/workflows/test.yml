@@ -64,7 +64,7 @@ jobs:
             libxxf86vm1 libxext6
 
       - name: Install OpenGLContext and its test dependencies
-        # --pre because the stack below this one (PyOpenGL 4.0.0a, PyVRML97
+        # --pre because the stack below this one (PyVRML97
         # 2.3.4b, TTFQuery 2.0.1a, simpleparse 3.0.0a, omi_audio 0.2.0a) is
         # published only as pre-releases, which the resolver otherwise skips
         # and then reports as unavailable.

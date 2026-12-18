@@ -50,7 +50,7 @@ from OpenGLContext.loaders.gltf.animation import (
 
 log = logging.getLogger(__name__)
 
-__all__ = ['Crowd', 'Member', 'PlayTables']
+__all__ = ['Crowd', 'JoinedCrowds', 'Member', 'PlayTables']
 
 
 class Member:
@@ -82,8 +82,9 @@ class _Targets(NamedTuple):
 class PlayTables(NamedTuple):
     """What figures play, as the tables the device's blend reads (:meth:`Crowd.play_tables`), with the track and layer each row was made from.
 
-    ``tracks`` is ``(T, 4)`` float32 rows of ``(clip, time, weight, 0)``, ``layers`` ``(L, 4)`` float32 rows of ``(first track, tracks, mask,
-    weight)``, ``spans`` ``(N, 2)`` int32 rows of ``(first layer, layers)``, one for each figure in order, and ``masks`` the joint bits of each
+    ``tracks`` is ``(T, 4)`` float32 rows of ``(clip, time, weight, reference)``, where ``reference`` is the time an additive layer's
+    difference is taken from and 0 on other layers; ``layers`` ``(L, 4)`` float32 rows of ``(first track, tracks, mask, weight)``, with the
+    number of tracks negative for an additive layer; ``spans`` ``(N, 2)`` int32 rows of ``(first layer, layers)``, one for each figure in order, and ``masks`` the joint bits of each
     mask a layer names, or None.  ``track_of`` and ``layer_of`` are the :class:`~OpenGLContext.character.mixer.Track` and
     :class:`~OpenGLContext.character.mixer.Layer` of each row of ``tracks`` and ``layers``.
     """
@@ -97,6 +98,7 @@ class PlayTables(NamedTuple):
 
 
 _COMPUTED = operator.attrgetter('skin_is_computed')
+_MESHES = operator.attrgetter('meshes')
 
 
 class Crowd:
@@ -496,7 +498,7 @@ class Crowd:
 
         False -- and the caller does it all in numpy -- unless every figure of
         the group is doing what the blend shader reads: layers in order, each
-        masked or not, and none of them additive. What the scenegraph reads of
+        masked or not, and additive only where the device adds them. What the scenegraph reads of
         the result is worked out here afterwards, for those joints only.
         """
         skeleton = self._compute_skeleton()
@@ -524,9 +526,9 @@ class Crowd:
     # -- the same work, from tables the caller keeps ----------------------
     def play_tables(self, members: Sequence[Member], mode: Any) -> Optional[PlayTables]:
         """What ``members`` play, as the tables the blend of ``mode``'s device reads; None where the crowd poses on the processor there or a
-        member plays what the blend does not read (an additive layer, a clip the device was not given).
+        member plays what the blend does not read (a clip the device was not given, an additive layer where the device adds none).
 
-        Every layer that is not additive and has tracks of a weight above zero has a row, whatever its own weight, so a caller that keeps the
+        Every layer that has tracks of a weight above zero has a row, whatever its own weight, so a caller that keeps the
         tables writes a layer's weight (a walker's walk) and a track's time into their rows and the rows stay where they are.
         """
         self._mode = mode
@@ -549,16 +551,17 @@ class Crowd:
                 playing = [track for track in layer.tracks if track.weight > 0]
                 if not playing:
                     continue
-                if layer.additive:
+                additive = layer.additive
+                if additive and not skeleton.blends_additive:
                     return None
                 start = len(tracks)
                 for track in playing:
                     clip = clip_index.get(track.clip.name)
                     if clip is None:
                         return None
-                    tracks.append((clip, track.time, track.weight, 0.0))
+                    tracks.append((clip, track.time, track.weight, track.reference if additive else 0.0))
                     track_of.append(track)
-                layers.append((start, len(playing), masks.index(layer), layer.weight))
+                layers.append((start, -len(playing) if additive else len(playing), masks.index(layer), layer.weight))
                 layer_of.append(layer)
             spans.append((first, len(layers) - first))
         return PlayTables(np.asarray(tracks, dtype=np.float32).reshape(-1, 4), np.asarray(layers, dtype=np.float32).reshape(-1, 4),
@@ -613,6 +616,13 @@ class Crowd:
             note(targets[:, 3])
         self.groups = 1
         return True
+
+    def tables_key(self, mode: Any) -> Any:
+        """What the crowds whose figures one :class:`JoinedCrowds` can pose have in common on ``mode``'s device; None where this crowd
+        poses on the processor there."""
+        self._mode = mode
+        skeleton = self._compute_skeleton()
+        return None if skeleton is None else skeleton.join_key()
 
     @property
     def palette(self) -> Any:
@@ -688,7 +698,8 @@ class Crowd:
             for layer in member.mixer.layers:
                 if not layer.weight or not layer.tracks:
                     continue
-                if layer.additive:
+                additive = layer.additive
+                if additive and not skeleton.blends_additive:
                     return None
                 start = len(tracks)
                 for track in layer.tracks:
@@ -697,10 +708,11 @@ class Crowd:
                     clip = clip_index.get(track.clip.name)
                     if clip is None:
                         return None
-                    tracks.append((clip, track.time, track.weight, 0.0))
-                if len(tracks) == start:
+                    tracks.append((clip, track.time, track.weight, track.reference if additive else 0.0))
+                count = len(tracks) - start
+                if not count:
                     continue
-                layers.append((start, len(tracks) - start,
+                layers.append((start, -count if additive else count,
                                masks.index(layer), layer.weight))
             spans.append((first, len(layers) - first))
         return tracks, layers, spans, masks.rows()
@@ -872,6 +884,77 @@ class Crowd:
                 mixer._write_slot(int(slot), translations[at], rotations[at],
                                   scales[at])
                 at += 1
+
+
+class JoinedCrowds:
+    """Figures posed from tables kept from frame to frame, any of them with one call (:meth:`pose`).
+
+    :meth:`of` makes one from the figures of a crowd, or of several crowds whose :meth:`Crowd.tables_key` is the same: figures of other
+    builds on one rig layout, which one set of dispatches poses.  The figures are numbered in the order they were given, crowd after crowd.
+    The caller writes the times and weights of a frame into :attr:`tables` (``tracks[:, 1]`` and ``layers[:, 3]``), as with
+    :meth:`Crowd.play_tables`, and nothing is read from the figures' mixers.
+    """
+
+    def __init__(self, parts: Sequence[tuple[Crowd, Sequence[Member]]], made: Sequence[PlayTables], player: Any) -> None:
+        self.parts = [(crowd, list(members)) for crowd, members in parts]
+        self.members = [member for _crowd, members in self.parts for member in members]
+        #: Which of :attr:`parts` each figure is of.
+        self._part = np.repeat(np.arange(len(self.parts)), [len(members) for _crowd, members in self.parts])
+        self._player = player
+        masks = player.masks
+        #: The tables of all the figures; a layer's mask is its row of ``masks``.
+        self.tables = PlayTables(player.tracks, player.layers, player.spans[:, :2], masks,
+                                 [track for each in made for track in each.track_of], [layer for each in made for layer in each.layer_of])
+        #: The figures whose joints something outside the rig reads.
+        self.readers = np.array([len(member.mixer.writable_slots()) > 0 for member in self.members], dtype=bool)
+        self.palette = self.parts[0][0].palette
+        self._stamp = getattr(self.palette, 'stamp', None)
+        self._skins = [skin for member in self.members for skin, _slots, _bind, _slot in member.mixer._skin_plans]
+        self._meshes = list(map(_MESHES, self._skins))
+
+    @classmethod
+    def of(cls, parts: Sequence[tuple[Crowd, Sequence[Member]]], mode: Any) -> Optional['JoinedCrowds']:
+        """The figures of ``parts``, each ``(crowd, its members)``, posed together on ``mode``'s device; None where a crowd has no tables
+        there (:meth:`Crowd.play_tables`) or the device does not join them."""
+        made: list[PlayTables] = []
+        described: list[tuple[Any, PlayTables, np.ndarray]] = []
+        for crowd, members in parts:
+            tables = crowd.play_tables(members, mode)
+            targets = None if tables is None else crowd.member_targets(members, mode)
+            if tables is None or targets is None:
+                return None
+            made.append(tables)
+            described.append((crowd._compute_skeleton(), tables, targets))
+        player = described[0][0].player(described)
+        return None if player is None else cls(parts, made, player)
+
+    def current(self) -> bool:
+        """Whether the palette's ranges and the skins' meshes are those the tables were made with."""
+        stamp = self._stamp
+        for crowd, _members in self.parts:
+            palette = crowd.palette
+            if palette is not self.palette or getattr(palette, 'stamp', None) != stamp:
+                return False
+        return all(map(operator.is_, map(_MESHES, self._skins), self._meshes))
+
+    def pose(self, figures: np.ndarray) -> bool:
+        """Blend and skin the figures numbered ``figures``; False where the device did not, and the caller poses them with
+        :meth:`Crowd.update`."""
+        bases = self._player.pose(figures, self.palette.buffer)
+        if bases is None:
+            return False
+        note = getattr(self.palette, 'note_written', None)
+        if note is not None:
+            note(bases)
+        return True
+
+    def write_read_joints(self, figures: np.ndarray) -> None:
+        """Put the joints something outside the rig reads of the figures numbered ``figures`` onto the scenegraph, from their mixers."""
+        parts = self._part[figures]
+        for number, (crowd, _members) in enumerate(self.parts):
+            chosen = figures[parts == number]
+            if len(chosen):
+                crowd._write_read_joints([self.members[figure] for figure in chosen.tolist()])
 
 
 # ======================================================================

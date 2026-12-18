@@ -39,7 +39,7 @@ def resolve_block(drawn: np.ndarray, eye_to_previous: Optional[np.ndarray], size
     ``accumulate`` whether it blends its result with the frame before, for the modules that take them.
     """
     previous = np.identity(4) if eye_to_previous is None else eye_to_previous
-    return (webgpuscene.matrix_bytes(np.linalg.inv(np.asarray(drawn, dtype=np.float64))) + webgpuscene.matrix_bytes(previous)
+    return (webgpuscene.matrix_bytes(webgpuscene.inverse_of(np.asarray(drawn, dtype=np.float64))) + webgpuscene.matrix_bytes(previous)
             + np.array([(1.0 / size[0], 1.0 / size[1], 0.0, 0.0),
                         (0.0 if eye_to_previous is None else 1.0, weight, float(stride), 1.0 if accumulate else 0.0)], dtype=np.float32).tobytes())
 
@@ -179,9 +179,9 @@ class RayFilter:
         assert self._textures is not None
         written, previous = self._textures[self._write], self._textures[1 - self._write]
         model_view = np.asarray(model_view, dtype=np.float64)
-        eye_to_world = np.linalg.inv(model_view)
+        eye_to_world = webgpuscene.inverse_of(model_view)
         camera = model_view @ np.asarray(projection, dtype=np.float64)
-        moved = self._camera is None or not np.allclose(camera, self._camera, rtol=0.0, atol=1e-7)
+        moved = self._camera is None or not bool((np.abs(camera - self._camera) <= 1e-7).all())
         changed = self._serial != serial
         self._still = 0 if moved or changed else self._still + 1
         eye_to_previous = None if self._camera is None else eye_to_world @ self._camera

@@ -31,6 +31,7 @@ import collections
 import dataclasses
 import itertools
 import logging
+import time
 import weakref
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -40,9 +41,10 @@ import numpy as np
 from OpenGL import vk
 from OpenGL.vk import debug
 
-from OpenGLContext import renderoptions
+from OpenGLContext import processexit, renderoptions
 from OpenGLContext.backends.vulkan import formats, shaders
 from OpenGLContext.backends.vulkan import audit as auditing
+from OpenGLContext.backends.vulkan import pipelinecache
 from OpenGLContext.backends.vulkan import quirks as driver_quirks
 from OpenGLContext.backends.vulkan.audit import ints_of as ints_of_native
 from OpenGLContext.backends.vulkan.acceleration import VulkanRayScene, scratch_alignment
@@ -93,6 +95,9 @@ QUERY_EXTENSIONS = ('VK_KHR_acceleration_structure', 'VK_KHR_ray_query', 'VK_KHR
 RAY_TRACING_EXTENSIONS = (
     'VK_KHR_acceleration_structure', 'VK_KHR_ray_tracing_pipeline', 'VK_KHR_deferred_host_operations',
 )
+#: What a fragment shading rate other than every pixel needs, and the two combiners that leave the rate a pass sets as it is.
+SHADING_RATE_EXTENSION = 'VK_KHR_fragment_shading_rate'
+_KEEP_PIPELINE_RATE = [vk.VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR] * 2
 
 _FILTER_WORDS = {'nearest': FilterMode.NEAREST, 'linear': FilterMode.LINEAR}
 _WRAP_WORDS = {'repeat': WrapMode.REPEAT, 'clamp': WrapMode.CLAMP_TO_EDGE, 'mirror': WrapMode.MIRROR_REPEAT}
@@ -119,18 +124,31 @@ def _is_software(properties: Any) -> bool:
     return bool(properties.deviceType == vk.VK_PHYSICAL_DEVICE_TYPE_CPU)
 
 
+#: How soon a device kind is taken when nothing is asked: a discrete GPU, an integrated one, a virtual one, anything else, a CPU rasteriser.
+_KIND_ORDER = (
+    int(vk.VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU), int(vk.VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU),
+    int(vk.VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU), int(vk.VK_PHYSICAL_DEVICE_TYPE_OTHER), int(vk.VK_PHYSICAL_DEVICE_TYPE_CPU),
+)
+
+
+def _kind_rank(properties: Any) -> int:
+    kind = int(properties.deviceType)
+    return _KIND_ORDER.index(kind) if kind in _KIND_ORDER else len(_KIND_ORDER)
+
+
 def choose_adapter(candidates: Sequence[tuple[Any, Any]], prefer: str = '') -> tuple[Any, Any]:
     """The ``(physical device, properties)`` to use among ``candidates``; :class:`DeviceUnavailable` naming them otherwise.
 
     ``prefer`` is words joined by ``:``: ``software`` (a CPU rasteriser), ``hardware`` (anything
     else) or text in a device name.  :data:`ADAPTER_VARIABLE` outranks it, and with neither,
-    ``LIBGL_ALWAYS_SOFTWARE`` asks for ``software``.  With nothing asked, a GPU is taken before a
-    CPU rasteriser.
+    ``LIBGL_ALWAYS_SOFTWARE`` asks for ``software``.  With nothing asked, a discrete GPU is taken
+    before an integrated one and either before a CPU rasteriser; devices of one kind keep the order
+    the driver lists them in.
     """
     asked = (renderoptions.env_text(ADAPTER_VARIABLE) or prefer).strip().lower()
     if not asked and renderoptions.env_flag('LIBGL_ALWAYS_SOFTWARE', False):
         asked = 'software'
-    pool = sorted(candidates, key=lambda candidate: _is_software(candidate[1]))
+    pool = sorted(candidates, key=lambda candidate: _kind_rank(candidate[1]))
     for word in filter(None, asked.split(':')):
         if word == 'software':
             pool = [each for each in pool if _is_software(each[1])]
@@ -155,6 +173,8 @@ class VulkanDevice(Device):
     shader_language = 'spirv'
     #: How many submitted frames may be running or waiting to when :meth:`submit` returns.
     frames_in_flight = 2
+    #: Seconds without a new pipeline after which a submitted frame stores the pipeline cache (:meth:`save_pipeline_cache`).
+    pipeline_quiet = 2.0
 
     def __init__(self, instance: Any, messenger: Any, physical: Any, properties: Any,
                  ray_tracing: bool, surface_platforms: frozenset[str] = frozenset(),
@@ -187,6 +207,7 @@ class VulkanDevice(Device):
         self._retired: collections.deque[int] = collections.deque()
         self._lost: Optional[str] = None
         self._closed = False
+        self._leaked = False
         #: What frames collected without being submitted had recorded, put here as they are collected, which may be on any thread.
         self._abandoned: collections.deque[_OpenFrame] = collections.deque()
         #: The record of what the device's resources are and which submissions use them, None unless ``OPENGLCONTEXT_VULKAN_AUDIT`` is on.
@@ -206,6 +227,13 @@ class VulkanDevice(Device):
         self.family = self._queue_family(physical)
         self.handle = self._create_device(ray_tracing)
         self.queue = vk.vkGetDeviceQueue(self.handle, self.family, 0)
+        #: What the driver compiled the pipelines it made with, read from the last run's and written back at :meth:`close`.
+        self.pipeline_cache, self._cache_baseline = self._create_pipeline_cache()
+        self._pipelines_made = 0
+        self._pipelines_stored = 0
+        self._last_pipeline = time.monotonic()
+        # A bounded run ends the process through flush_and_exit, which skips close().
+        processexit.at_exit(self.save_pipeline_cache)
         self.scratch_alignment = scratch_alignment(self) if ray_tracing or ray_queries else 1
         families = vk.vkGetPhysicalDeviceQueueFamilyProperties(physical)
         #: Whether the queue writes the timestamps a GPU timer reads.
@@ -219,6 +247,10 @@ class VulkanDevice(Device):
         self.timestamp_period = float(limits.timestampPeriod)
         self.command_pool = vk.vkCreateCommandPool(self.handle, vk.VkCommandPoolCreateInfo(
             queueFamilyIndex=self.family, flags=vk.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT))
+        # What every command buffer is allocated and begun with, made once.
+        self._allocation = vk.VkCommandBufferAllocateInfo(
+            commandPool=self.command_pool, level=vk.VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount=1)
+        self._beginning = vk.VkCommandBufferBeginInfo(flags=vk.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)
         self.timeline = Timeline(self)
         mode = auditing.audit_mode(audit)
         if mode:
@@ -343,7 +375,8 @@ class VulkanDevice(Device):
         offered.robustBufferAccess = False
         names = {each.extensionName.decode()
                  for each in vk.vkEnumerateDeviceExtensionProperties(self.physical, None)}
-        vulkan13 = vk.VkPhysicalDeviceVulkan13Features(dynamicRendering=True, synchronization2=True)
+        # shaderDemoteToHelperInvocation, which every Vulkan 1.3 device has, lets a fragment shader ask whether it is a helper lane.
+        vulkan13 = vk.VkPhysicalDeviceVulkan13Features(dynamicRendering=True, synchronization2=True, shaderDemoteToHelperInvocation=True)
         vulkan12 = vk.VkPhysicalDeviceVulkan12Features(
             bufferDeviceAddress=True, shaderSampledImageArrayNonUniformIndexing=self.texture_table_size > 0,
             pNext=vulkan13)
@@ -361,6 +394,10 @@ class VulkanDevice(Device):
             chain.append(vk.VkPhysicalDeviceRayTracingPipelineFeaturesKHR(rayTracingPipeline=True))
         if self.ray_queries:
             chain.append(vk.VkPhysicalDeviceRayQueryFeaturesKHR(rayQuery=True))
+        self.coarse_shading = SHADING_RATE_EXTENSION in names and _shades_coarsely(self.physical)
+        if self.coarse_shading:
+            extensions.append(SHADING_RATE_EXTENSION)
+            chain.append(vk.VkPhysicalDeviceFragmentShadingRateFeaturesKHR(pipelineFragmentShadingRate=True))
         for first, second in zip(chain, chain[1:]):
             first.pNext = second
         return vk.vkCreateDevice(self.physical, vk.VkDeviceCreateInfo(
@@ -375,6 +412,11 @@ class VulkanDevice(Device):
         if self._messenger is None:
             return []
         return ['%s: %s' % (message.name, message.text) for message in self._messenger.messages]
+
+    @property
+    def leaked(self) -> bool:
+        """Whether :meth:`close` left the device and what was made on it undestroyed, because a submission was still running."""
+        return self._leaked
 
     @property
     def lost(self) -> Optional[str]:
@@ -461,13 +503,55 @@ class VulkanDevice(Device):
         for destroy in self.take_retired():
             destroy()
 
+    def _create_pipeline_cache(self) -> tuple[Any, int]:
+        """The device's pipeline cache, holding what the last run on this driver stored; and the size the driver reports for it."""
+        data = pipelinecache.load(self.properties)
+        info = vk.VkPipelineCacheCreateInfo(initialDataSize=len(data), pInitialData=data) if data else vk.VkPipelineCacheCreateInfo()
+        cache = vk.vkCreatePipelineCache(self.handle, info)
+        return cache, len(bytes(vk.vkGetPipelineCacheData(self.handle, cache)))
+
+    def pipeline_made(self) -> None:
+        """Note that a pipeline was made through the cache, which is then stored once no more follow (:attr:`pipeline_quiet`)."""
+        self._pipelines_made += 1
+        self._last_pipeline = time.monotonic()
+
+    def save_pipeline_cache(self) -> bool:
+        """Store what the driver has compiled for the next run; False where the cache has not grown since it was made or last stored, or the write failed.
+
+        It runs when :attr:`pipeline_quiet` seconds pass with no pipeline made, which a submitted frame checks, when
+        the process ends through :func:`OpenGLContext.processexit.flush_and_exit`, and at :meth:`close`.
+        """
+        if self._closed or self._lost is not None:
+            return False
+        self._pipelines_stored = self._pipelines_made
+        data = bytes(vk.vkGetPipelineCacheData(self.handle, self.pipeline_cache))
+        if len(data) <= self._cache_baseline:
+            return False
+        saved = pipelinecache.save(self.properties, data)
+        if saved:
+            self._cache_baseline = len(data)
+        return saved
+
     def close(self) -> None:
-        """Wait for the device, destroy everything made on it, and the instance; calling it again does nothing."""
+        """Wait for the device, destroy everything made on it, and the instance; calling it again does nothing.
+
+        A device noted lost may only be slow: a wait that ran out is noted as a loss, and the queue goes on with its
+        submissions.  Its pending submissions get as long again as a wait for one lasts (30 s) to finish,
+        or for the driver to report the device gone.  Where one is still running after that, nothing is destroyed, since
+        the driver crashes on the destruction of what a running submission uses, and the device is :attr:`leaked`.
+        """
         if self._closed:
             return
-        self._closed = True
         if self._lost is None:
             vk.vkDeviceWaitIdle(self.handle)
+            self.save_pipeline_cache()
+        processexit.forget(self.save_pipeline_cache)
+        if self._lost is not None and not self.timeline.settle():
+            self._closed = self._leaked = True
+            log.error('%s is left undestroyed: a submission is still running after the device was lost (%s)',
+                      self.description, self._lost)
+            return
+        self._closed = True
         self.timeline.close()
         for serial in sorted(self._live, reverse=True):
             self._live.pop(serial)()
@@ -479,6 +563,7 @@ class VulkanDevice(Device):
             vk.vkDestroyDescriptorSetLayout(self.handle, layout)
         self._set_layouts.clear()
         self._programs.clear()
+        vk.vkDestroyPipelineCache(self.handle, self.pipeline_cache)
         self.memory.close()
         vk.vkDestroyCommandPool(self.handle, self.command_pool)
         forget = getattr(NATIVE, 'forget_device', None)
@@ -535,10 +620,8 @@ class VulkanDevice(Device):
 
     def begin_commands(self) -> Any:
         """A command buffer being recorded."""
-        [commands] = vk.vkAllocateCommandBuffers(self.handle, vk.VkCommandBufferAllocateInfo(
-            commandPool=self.command_pool, level=vk.VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount=1))
-        vk.vkBeginCommandBuffer(commands, vk.VkCommandBufferBeginInfo(
-            flags=vk.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT))
+        [commands] = vk.vkAllocateCommandBuffers(self.handle, self._allocation)
+        vk.vkBeginCommandBuffer(commands, self._beginning)
         if self.audit is not None:
             self.audit.begin(commands)
         return commands
@@ -794,10 +877,11 @@ class VulkanDevice(Device):
         program = self._program_of(description.program)
         pipeline = _VulkanPipeline(description.bind_groups, vk.VK_PIPELINE_BIND_POINT_COMPUTE)
         pipeline.layout = self._pipeline_layout(pipeline)
-        [handle] = vk.vkCreateComputePipelines(self.handle, 0, 1, [vk.VkComputePipelineCreateInfo(
+        [handle] = vk.vkCreateComputePipelines(self.handle, self.pipeline_cache, 1, [vk.VkComputePipelineCreateInfo(
             stage=program.stage(ShaderStage.COMPUTE, description.constants), layout=pipeline.layout)])
         pipeline.handle = handle
         self.own(pipeline, _destroyer(vk.vkDestroyPipeline, self.handle, handle))
+        self.pipeline_made()
         if self.audit is not None:
             self.audit.alias(handle, pipeline)
         return pipeline
@@ -857,12 +941,15 @@ class VulkanDevice(Device):
                 depthCompareOp=formats.COMPARE[depth.compare] if depth is not None else vk.VK_COMPARE_OP_ALWAYS),
             pColorBlendState=vk.VkPipelineColorBlendStateCreateInfo(
                 pAttachments=[blend] * len(description.color_formats)),
+            # The shading rate is the pass's to set (set_shading_rate), so a change of it makes no pipeline.
             pDynamicState=vk.VkPipelineDynamicStateCreateInfo(
-                pDynamicStates=[vk.VK_DYNAMIC_STATE_VIEWPORT, vk.VK_DYNAMIC_STATE_SCISSOR]),
+                pDynamicStates=[vk.VK_DYNAMIC_STATE_VIEWPORT, vk.VK_DYNAMIC_STATE_SCISSOR]
+                + ([vk.VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR] if self.coarse_shading else [])),
             layout=pipeline.layout)
-        [handle] = vk.vkCreateGraphicsPipelines(self.handle, 0, 1, [info])
+        [handle] = vk.vkCreateGraphicsPipelines(self.handle, self.pipeline_cache, 1, [info])
         pipeline.handle = handle
         self.own(pipeline, _destroyer(vk.vkDestroyPipeline, self.handle, handle))
+        self.pipeline_made()
         if self.audit is not None:
             self.audit.alias(handle, pipeline)
         return pipeline
@@ -1048,6 +1135,32 @@ class VulkanDevice(Device):
         return _VulkanOcclusion(self, count)
 
     def submit(self, frame: Frame, *, counted: bool = True) -> None:
+        commands, kept = self._taken(frame)
+        assert isinstance(frame, _VulkanFrame)
+        number = self.timeline.next_number
+        try:
+            if self.audit is not None:
+                self.audit.label = frame.site
+            self.timeline.submit([commands], kept, frame=counted)
+        except BaseException:
+            for timer in frame.timers:
+                timer.cancel()
+            raise
+        self._numbered(frame, number)
+        if counted:
+            self.timeline.wait_for_frames(self.frames_in_flight)
+        if self._pipelines_made != self._pipelines_stored and time.monotonic() - self._last_pipeline >= self.pipeline_quiet:
+            self.save_pipeline_cache()
+
+    def submit_with_next(self, frame: Frame) -> None:
+        commands, kept = self._taken(frame)
+        assert isinstance(frame, _VulkanFrame)
+        # Before the timeline takes it, which may submit at once.
+        self._numbered(frame, self.timeline.next_number)
+        self.timeline.follow(commands, kept)
+
+    def _taken(self, frame: Frame) -> tuple[Any, list[object]]:
+        """``(commands, resources)`` of ``frame``, which records nothing more; its resources are marked as used by the next submission."""
         self.alive()
         assert isinstance(frame, _VulkanFrame)
         commands, frame.commands = frame.commands, None
@@ -1057,22 +1170,21 @@ class VulkanDevice(Device):
         kept, frame.kept = list(frame.kept), {}
         frame.planned = set()
         number = self.timeline.next_number
+        # _mark_used, written out: a frame names hundreds of resources, nearly all buffers.
         for each in kept:
-            _mark_used(each, number)
-        try:
-            if self.audit is not None:
-                self.audit.label = frame.site
-            self.timeline.submit([commands], kept, frame=counted)
-        except BaseException:
-            for timer in frame.timers:
-                timer.cancel()
-            raise
+            if type(each) is VulkanBuffer:
+                each.used = number
+            else:
+                _mark_used(each, number)
+        return commands, kept
+
+    @staticmethod
+    def _numbered(frame: _VulkanFrame, number: int) -> None:
+        """Tell the read-backs and timers of ``frame`` that submission ``number`` runs it."""
         for readback in frame.readbacks:
             readback.number = number
         for timer in frame.timers:
             timer.submitted(number)
-        if counted:
-            self.timeline.wait_for_frames(self.frames_in_flight)
 
     def read_texture(self, texture: Texture, layer: int = 0, level: int = 0,
                      region: Optional[tuple[int, int, int, int]] = None) -> np.ndarray:
@@ -1106,6 +1218,13 @@ class _Block:
     view: Any
 
 
+def _shades_coarsely(physical: Any) -> bool:
+    """Whether ``physical``, which has :data:`SHADING_RATE_EXTENSION`, takes a fragment shading rate set by a pipeline."""
+    found = vk.VkPhysicalDeviceFragmentShadingRateFeaturesKHR()
+    vk.vkGetPhysicalDeviceFeatures2(physical, vk.VkPhysicalDeviceFeatures2(pNext=found))
+    return bool(found.pipelineFragmentShadingRate)
+
+
 def _texture_table_size(physical: Any, limits: Any) -> int:
     """The most textures one slot of ``physical`` holds for a shader to index freely; 0 where it indexes none so."""
     found = vk.VkPhysicalDeviceVulkan12Features()
@@ -1124,7 +1243,7 @@ def _mark_used(resource: object, number: int) -> None:
     elif isinstance(resource, _VulkanBindGroup):
         resource.used = number
         for buffer in resource.buffers:
-            _mark_used(buffer, number)
+            buffer.used = number
 
 
 def _destroyer(destroy: Callable[..., Any], device: Any, handle: Any) -> Callable[[], None]:
@@ -1651,6 +1770,36 @@ def _registered(plan: MeshPlan) -> int:
     return found
 
 
+def _registered_run(plan: RunPlan) -> int:
+    """The number the native recorder keeps the run ``plan`` under, registered the first time it is asked and given back when the plan is let go.
+
+    A run binds its vertices, its extras and its joints and weights, each that it has in the next slot.
+    """
+    found = plan.registered
+    if found is None:
+        assert NATIVE is not None
+        assert isinstance(plan.pipeline, _VulkanPipeline) and isinstance(plan.group, _VulkanBindGroup)
+        assert isinstance(plan.vertices, VulkanBuffer) and isinstance(plan.indices, VulkanBuffer)
+        handles = [int(plan.vertices.handle)]
+        for each in (plan.extras, plan.skin):
+            if each is not None:
+                assert isinstance(each, VulkanBuffer)
+                handles.append(int(each.handle))
+        found = plan.registered = NATIVE.register_plan(
+            int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), handles, int(plan.indices.handle))
+        weakref.finalize(plan, _release_plan, found).atexit = False
+    return found
+
+
+def _run_resources(plan: RunPlan) -> dict[Any, None]:
+    """What a frame that draws the run ``plan`` keeps until it has run: the pipeline, the group, the buffers."""
+    found: dict[Any, None] = plan.resources
+    if found is None:
+        found = plan.resources = dict.fromkeys(each for each in (plan.pipeline, plan.group, plan.vertices, plan.indices, plan.extras, plan.skin)
+                                               if each is not None)
+    return found
+
+
 def _resources_of(plan: MeshPlan) -> dict[Any, None]:
     """What a frame that draws ``plan`` keeps until it has run: the pipeline, the group, the buffers."""
     found: dict[Any, None] = plan.resources
@@ -1678,6 +1827,17 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         if found is None:
             found = _remember(key, [vk.VkRect2D(vk.VkOffset2D(x, y), vk.VkExtent2D(width, height))])
         vk.vkCmdSetScissor(self.commands, 0, 1, found)
+
+    def set_shading_rate(self, width: int, height: int) -> None:
+        if not self.frame.device.coarse_shading:
+            super().set_shading_rate(width, height)
+            return
+        key = ('rate', width, height)
+        found = _AREAS.get(key)
+        if found is None:
+            found = _remember(key, [vk.VkExtent2D(width, height)])
+        # The rate set here is the whole of it: no rate a primitive or an attachment names changes it.
+        vk.vkCmdSetFragmentShadingRateKHR(self.commands, found[0], _KEEP_PIPELINE_RATE)
 
     def set_vertex_buffer(self, slot: int, buffer: Buffer) -> None:
         assert isinstance(buffer, VulkanBuffer)
@@ -1748,6 +1908,37 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         if device.audit is not None:
             device.audit.uses(self.commands, ints_of_native(made, common))
         NATIVE.record_runs(int(device.instance), int(device.handle), int(self.commands), common, made, device.most_draws)
+        self.pipeline, self.groups, self.unbound = None, {}, set()
+        self.vertex_buffers, self.index_buffer = {}, None
+
+    def draw_run_rows(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], plans: Sequence[RunPlan], rows: np.ndarray,
+                      indirect: Buffer) -> None:
+        record = getattr(NATIVE, 'record_run_rows', None)
+        if record is None or not len(rows) or self.frame.device.audit is not None:
+            super().draw_run_rows(shared, plans, rows, indirect)
+            return
+        assert isinstance(indirect, VulkanBuffer)
+        frame = self.frame
+        device = frame.device
+        kept, planned = frame.kept, frame.planned
+        numbers = []
+        for plan in plans:
+            number = plan.registered
+            numbers.append(_registered_run(plan) if number is None else number)
+            if plan not in planned:
+                planned.add(plan)
+                kept.update(_run_resources(plan))
+        kept[indirect] = None
+        common = []
+        for each in shared:
+            listed = []
+            for index, group, offsets in each:
+                assert isinstance(group, _VulkanBindGroup)
+                listed.append((index, int(group.set), list(offsets)))
+                frame.hold_group(group)
+            common.append(listed)
+        record(int(device.instance), int(device.handle), int(self.commands), common, np.asarray(numbers, dtype=np.uint32),
+               np.ascontiguousarray(rows, dtype=np.int64), int(indirect.handle), device.most_draws)
         self.pipeline, self.groups, self.unbound = None, {}, set()
         self.vertex_buffers, self.index_buffer = {}, None
 
@@ -1961,7 +2152,7 @@ class _VulkanTimer(GpuTimer):
         if found != vk.VK_SUCCESS:
             return
         self._outstanding, self._number = False, None
-        ticks = timestamp_ticks(stamps[0], stamps[1], self.device.timestamp_bits)
+        ticks = timestamp_ticks(int(stamps[0]), int(stamps[1]), self.device.timestamp_bits)
         if ticks is not None:
             self.milliseconds = float(ticks) * self.device.timestamp_period * 1e-6
             self.reading += 1
@@ -2040,8 +2231,8 @@ class _VulkanFrame(Frame):
         self.commands: Any = device.begin_commands()
         #: What the recorded commands name, each once, held until they have run.
         self.kept: dict[object, None] = {}
-        #: The mesh plans whose resources are in :attr:`kept`.
-        self.planned: set[MeshPlan] = set()
+        #: The mesh and run plans whose resources are in :attr:`kept`.
+        self.planned: set[MeshPlan | RunPlan] = set()
         self.readbacks: list[_VulkanReadback] = []
         self.timers: list[Any] = []
         #: The passes begun in this command buffer, for the quirk that a pass after a certain one is preceded by a reset pass.
@@ -2275,6 +2466,7 @@ class _VulkanFrame(Frame):
         vk.vkCmdBeginRendering(commands, info)
         try:
             encoder.set_area(0, 0, width, height)
+            encoder.set_shading_rate(1, 1)
             yield encoder
         finally:
             vk.vkCmdEndRendering(commands)
@@ -2289,7 +2481,7 @@ class _VulkanFrame(Frame):
 
 #: The global memory barrier of :meth:`VulkanDevice.barrier`, made when first needed.
 _MEMORY_BARRIER: Optional[list[Any]] = None
-#: The viewports and scissor rectangles made, by what they say; the few sizes a program draws at.
+#: The viewports, scissor rectangles and fragment sizes made, by what they say; the few sizes a program draws at.
 _AREAS: dict[tuple[Any, ...], list[Any]] = {}
 
 

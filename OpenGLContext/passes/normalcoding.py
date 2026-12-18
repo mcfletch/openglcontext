@@ -23,7 +23,8 @@ _SNORM16 = 32767.0
 def _fold(code: np.ndarray) -> np.ndarray:
     """The reflection of the octahedron's lower half into the square's corners (an involution)."""
     sign = np.where(code >= 0.0, 1.0, -1.0)
-    return (1.0 - np.abs(code[..., ::-1])) * sign
+    folded: np.ndarray = (1.0 - np.abs(code[..., ::-1])) * sign
+    return folded
 
 
 def encode(normals: np.ndarray) -> np.ndarray:

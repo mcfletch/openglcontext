@@ -76,6 +76,8 @@ number of views; the steps after them run once for each view.
     size, copied from the depth buffer the first time a view's transparent
     phase asks, or 0 where the copy failed. X3D volumes stop their rays there
     (:ref:`x3d-volume-rendering`).
+    Particle emitters of one look drawn together are one entry, a swarm
+    (:ref:`particle-swarms`).
 
 - Bloom - when bloom is on, blur the bright parts of each view within its own
   rectangle and composite the glow onto the frame.
@@ -392,6 +394,14 @@ What it saves depends on which of the CPU and the GPU limits the frame. At
 GPU time and the frame from 19.7 to 13.6 ms where the GPU is the limit; where
 the CPU's draw submission is, the frame time does not change.
 
+``api='vulkan'`` on a device with no ray queries draws the pre-pass for a frame of one view whose screen-space options want the G-buffer
+(:ref:`ambient-occlusion`, :ref:`screen-space-reflections` and the other screen-space options), unless ``depthPrepass`` or
+``OPENGLCONTEXT_DEPTH_PREPASS`` is set: there the default is on. Each pixel is then lit once, and the lit pass writes the G-buffer as it
+shades, where otherwise a pass of its own draws the G-buffer after it. The lights behind each tile's nearest surface are left out of the
+tile's list (:ref:`vulkan-lights`). On a Radeon 8060S at 1920 by 1080 in ``oglc-showcase``, with no ray queries, fog or weather, the
+hero view takes 10.1 ms of GPU time in place of 20.5 and the garden 5.1 in place of 6.9; a settled frame differs from the one without it
+by under one level of 255 on average. A device with ray queries draws the pre-pass for its shadow mask whatever the option says.
+
 .. _upload-budget:
 
 Upload Budget
@@ -436,7 +446,7 @@ Pooled Static Meshes
 With ``ContextDefinition.meshPool`` (``OPENGLCONTEXT_MESH_POOL``, off by
 default) a mesh that never changes is marked ``static`` (``PBRMesh.static``; the tile
 loader sets it on each tile's meshes, with ``unique``, since no other node
-repeats a tile's mesh and its arrays need not be read to look for a copy). A
+repeats a tile's mesh and its arrays need not be read to look for a copy). ``GLTFScene.mark_static()`` sets it on the rigid meshes of a loaded model (:ref:`gltf-mark-static`). A
 static indexed triangle mesh with no skin, no morph targets and no attributes
 of its own to name has its vertices and indices placed in a ``MeshPool``
 (:mod:`OpenGLContext.scenegraph.meshpool`): large buffers behind one vertex
@@ -703,10 +713,12 @@ the level of detail of the quadrics in a run is worked out in one NumPy call fro
 The shapes drawn this way are those whose geometry says it is one draw of a mesh (``meshDraw(mode)``:
 ``PBRMesh``, the nodes that draw through ``MeshDrawn`` and ``LevelledMesh``, and the swept geometry), with no
 texture layers, generated texture coordinates, wave or skin, and whose appearance brings no program and
-names no blend or depth mode, in a frame with nothing to say for each shape: no picking, zones, scoped lights,
+names no blend or depth mode, in a frame with nothing to say for each shape: no picking, scoped lights,
 local fog, clip planes, baked light grid, views drawn together or tessellated patches,
 and time left in the frame's upload budget. Every other shape, and every shape of a frame that has any of
-those, is drawn through ``Shape.Render``. The first shape each lit program draws in a run is set up as a
+those, is drawn through ``Shape.Render``. A frame with :doc:`zones <zones>` draws from records: the pass
+gives each shape the zones that reach it (``applyZones``) after the program's first shape of the run has set
+them, as ``Shape.Render`` does. The first shape each lit program draws in a run is set up as a
 shape through ``Shape.Render`` is, which leaves the program holding what a frame with nothing per shape needs
 of it.
 
@@ -768,6 +780,34 @@ GPU wait than binding a buffer for each, because a uniform set for each draw cos
 with an ``Appearance`` each waits the same with the pool on and off. The pool is off for that reason; it serves a driver
 where a buffer bind costs more than a uniform set.
 
+.. _draw-runs:
+
+Draw runs
+~~~~~~~~~
+
+With ``ContextDefinition.drawRuns`` (``OPENGLCONTEXT_DRAW_RUNS``, on by default) the opaque lit pass draws neighbouring
+meshes of a pool with one ``glMultiDrawElementsBaseVertex`` call. It acts where ``meshPool`` is on, and ``materialPool``
+lets a run span materials. The driver needs ``GL_ARB_shader_draw_parameters`` (GL 4.6 core), the ``multi_draw`` and
+``base_vertex`` capabilities and a combined texture unit count above 42; without them the pass draws one shape at a time.
+
+Two shapes are in one run when the lit program is set up for them alike: the same ``DrawState``, the same textures on the
+same units, the same program variant, the same pool, the same ``solid`` flag and winding, the same material page, and the
+same zones and light scope. The modelview matrix, the modelview of the frame before and the material index of every draw
+of the frame are written once into a texel buffer on unit 42 (nine ``RGBA32F`` texels a draw, :mod:`OpenGLContext.passes.drawruns`),
+and the vertex shader reads its draw's record by ``gl_DrawIDARB``. The normal matrix and the eye in model space are derived in
+the vertex shader, as for an instanced group. A run holds at most 2048 draws.
+
+A frame is drawn one shape at a time where it picks, has scoped lights, local fog, clip planes, a baked light grid,
+culled faces or texture projectors, draws several views together or tessellated patches, has spent its upload budget, or
+runs temporal visibility. The mirrors of a frame with planar reflections are drawn through ``Shape.Render`` as before.
+``drawRuns=False`` draws every frame that way.
+
+A run costs about what one draw costs, so the saving is in the number of groups of draws that share their texture binds and
+program state, not in the number of draws. On a Radeon 8060S at 3840 by 2160, a street scene of 688 shapes went from 486 draws
+to 168 and from 17.5 to 15.7 ms of ``OnDraw``; two scenes of 385 and 502 shapes went from 340 and 362 draws to 128 and 157
+with no change in the frame time. ``meshPool`` and ``materialPool`` are off by default, and an application sets both to have
+runs.
+
 .. _draw-cost:
 
 Work per Shape
@@ -800,6 +840,28 @@ No ``import`` statement runs for each shape. A program that imports PySide6 has 
 Python code of PySide6's, 5 calls for each, so a statement in a function a shape runs adds that to every shape of a
 frame; the modules the shape's draw path uses are imported where the module is. The calls of the import machinery are
 left out of the counts above, and ``test_a_shape_runs_no_import_statement_in_a_frame`` counts the statements.
+
+.. _light-cost:
+
+Work per Light
+--------------
+
+A scene's lights are held in a ``LightTable`` (``passes/lighttable.py``), which answers the same ``LightSet`` for as long
+as no light is added, removed, switched on or off or has a field outside the value fields set on it. A frame whose lights
+did not change costs 2 microseconds for 1000 lights and for 4000: the pass names the generation of its paths, and the table
+reads a flag, the generation and a holder that vrml's cache clears when the matrix of any light's path is cleared.
+
+The set holds what each light shades with (``values``), where it is (``places``) and how strongly it shines
+(``strengths``). Setting ``color``, ``intensity``, ``ambientIntensity``, ``location``, ``direction``, ``attenuation``,
+``radius``, ``beamWidth`` or ``cutOffAngle`` of a light, or moving a transform above it, reads that light's row again and
+counts the set's ``revision`` up; ``changes_since(revision)`` names the rows. The light listing (:ref:`many-lights`)
+rewrites those rows, uploads the records it rewrote, and makes its grid again only where a light moved or its reach
+changed. A flicker costs 13 microseconds a light, 1.3 ms for 100 lamps whatever the number of lights, and draws no shadow map
+again. ``tests/unit/test_light_table.py``, ``tests/unit/test_light_listing.py`` and ``tests/unit/test_many_lights_gl.py`` hold
+the rows read, the rows written and the picture a flicker leaves.
+
+The same holds for the shadow casters (a pool made from the walk's ``casts`` column, kept while the candidates are the same
+list) and for ``MotionHistory`` (rows found by one lookup for each shape).
 
 .. _temporal-visibility:
 

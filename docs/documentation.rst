@@ -125,16 +125,11 @@ Installing the package puts these commands on your path:
 ``oglc-lighting-lab``
    The hall with a polished floor and metal spheres, with keys for temporal anti-aliasing, ambient occlusion
    and screen-space reflections. See :doc:`Temporal rendering <lighting-pipeline>`.
-``oglc-showcase``
-   The Vulkan renderer's showcase: a petrol station at dusk with a sloped neon canopy, a lattice mast carrying a giant tyre and a
-   neon arrow, a tyre shop, street lamps, cars, people, palms and a skyline in haze, with every feature on. See :ref:`the
-   scene <showcase-scene>`.
-``oglc-bridge``
-   A street and a canal in full sun under a highway on piers, drawn with traced global illumination: the underside of the
-   deck and the ground beneath it are lit by what the sun lights beside them. See :ref:`the bridge scene <showcase-bridge>`.
-``oglc-garden``
-   A park in the afternoon with palms, broad-leaved trees, flowering borders and a pond, drawn with traced shadows through the leaves, traced bounce light
-   and trees that sway in the wind: leaves are alpha tested by every ray and glow with the sun behind them. See :ref:`the garden scene <showcase-garden>`.
+``oglc-showcase``, ``oglc-bridge`` and ``oglc-garden``
+   The petrol station at dusk, the street and canal under a highway, and the park in the afternoon, each drawn with every
+   Vulkan feature on. They are the separate, CC0-licensed project ``openglcontext-raytrace-demo``, which also holds the
+   scenes' content library of cars, vegetation, people, street furniture and signs. The engine pages cite its frame
+   measurements.
 ``oglc-forecourt``
    A petrol forecourt at dusk lit by a neon strip, a sign and 120 coloured bulbs, with emissive lights
    and traced shadows on ``api='vulkan'``. See :ref:`the forecourt <vulkan-forecourt>`.
@@ -423,9 +418,6 @@ Rendering
   post-processing, animation on the GPU), with the pass list as a diagram, the targets each pass writes as figures, what each costs, the
   alternatives, and guides to adding a pass and debugging a frame.
 
-- :doc:`Showcase assets <showcase>` - the library of cars, vegetation, people, street furniture and signs
-  the Vulkan showcase scene is built from, their lights, materials and contact sheets.
-
 - :doc:`Rendering APIs <renderapi>` - the engineering reference: the ``api`` field (desktop OpenGL,
   OpenGL ES 3 and WebGPU), the render package and the backends, the device
   description every pass asks what a driver can do, the shader dialect that
@@ -540,6 +532,11 @@ Worlds and content
   a download that does not block the frame loop, digests, the base pack a first
   run needs, thumbnails for third-party content before it is downloaded, and
   ``OPENGLCONTEXT_CONTENT`` for packaged, offline or CI runs.
+
+- :doc:`Cached generated data <diskcache>` -- what a function generated, kept
+  in the user's cache directory: keys made from the arguments and the source
+  of the generator, procedural surfaces as recipes, the sky, and the Vulkan
+  pipeline cache.
 
 - :doc:`Loading content you did not write <untrusted>` -- what a model, world
   or texture from another source is allowed to reach: the containment every

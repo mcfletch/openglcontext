@@ -35,7 +35,7 @@ def _read(name):
 def test_the_phong_terms_are_written_once():
     phong = _read('_phong_inc.glsl')
     assert 'calcAttenuation' in phong and 'calcSpotEffect' in phong
-    assert 'vec3 phongLights(' in phong and 'shadows[i]' in phong
+    assert 'vec3 phongLights(' in phong and 'shadows[slot]' in phong
 
 
 @pytest.mark.parametrize('name', ['vrml97_lighting.frag', 'vrml97_vertex_color.frag', 'pbr.frag'])

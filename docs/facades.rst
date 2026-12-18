@@ -155,5 +155,5 @@ Cost
 Geometry is drawn through the pass's pooled store of static meshes. The cost is in vertices: four for each quad, 48 bytes each. The showcase's
 skyline (150 blocks and a row of mid-rise buildings) is three levels of 486,000, 297,000 and 47,500 triangles in 107 cells, which is 1.66
 million vertices and 80 MB, all of them resident. A view draws one level of each cell it can see: 82,000 to 108,000 triangles of the skyline on the
-showcase's camera paths, and a ray scene that holds the flat level has 47,500. The figures are in :ref:`showcase-scene`. Setting ``castShadow``
+showcase's camera paths, and a ray scene that holds the flat level has 47,500. The figures are those of the petrol station of openglcontext-raytrace-demo. Setting ``castShadow``
 false on the shapes of ``reveal``, ``frame``, ``glass`` and ``room`` leaves their quads out of the shadow maps.

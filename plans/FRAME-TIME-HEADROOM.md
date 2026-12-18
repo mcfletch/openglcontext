@@ -134,7 +134,7 @@ cover's own marks: `cover-staged`, `cover-warmed` and `cover-gap`.
 
 ## Market town at 3840 x 2160 (2026-11-08)
 
-The baked market town (opengl_towns, 144 leaf tiles of 49 m, joined 2 x 2 and 4 x 4 above them) on
+The baked market town (openglcontext-towns, 144 leaf tiles of 49 m, joined 2 x 2 and 4 x 4 above them) on
 the Radeon 8060S, standing in an arcade street at 3840 x 2160 with the tile selector's default
 16 pixel error. Averages are over 150 frames after the town has loaded; a scripted run takes about
 2400 frames to load, and averaging from the first frame measures an empty scene.
@@ -714,7 +714,7 @@ range in brackets. Python calls are `cProfile` over frames 300 to 900, divided b
 | CPU time against before, each sitting, 4K | | +9.8 to +11.3 percent | 0.0 to +1.2 percent |
 
 The fix ran last in each of those sittings. Three more sittings at 1080p with the fix first and the before engine last give 11.15 (11.10 to 11.25)
-for the fix and 11.10 (11.10 to 11.16) for before, +0.0 to +0.8 percent. The hamlet walk of `opengl_towns` at 4K, develop and the fix in
+for the fix and 11.10 (11.10 to 11.16) for before, +0.0 to +0.8 percent. The hamlet walk of `openglcontext-towns` at 4K, develop and the fix in
 alternating sittings, is 11.84, 11.92 and 11.95 ms on develop and 11.99, 11.99 and 12.04 ms with the fix (+0.6 to +1.3 percent). The
 glisteel replay at 1080p is 46.69 ms on develop and 46.80 with the fix, the hill-runner demo at 4K 12.71 and 12.72 ms, the Breton walk
 12.40 and 12.38 ms (single sittings).
@@ -861,3 +861,753 @@ upload a tile's textures).
   is limited by the main thread at that rate, and the frames have not been profiled.
 - A loader thread running `prime` shares the interpreter with the render thread while it runs. The frames it overlaps take its share of
   the interpreter's time instead of one long frame.
+
+## The hero town's lamp-lit lanes, on GL and Vulkan (2026-12-18)
+
+The hero town of `openglcontext-towns` (997 lights, 81 particle emitters for flames, zones, tiles streamed through `oglc-view`)
+ran at 5 to 7 fps on GL and 15 to 20 fps on Vulkan on `vk-spike`. The numbers are from offscreen runs at 3840 x 2160 with the
+`slice-view` settings (Vulkan, render scale 0.5, temporal upscaling, volumetric fog, weather, bloom, ray occlusion, SSR) on the
+Radeon 8060S, GL through EGL, under the bench lock, medians over 10 to 20 s after a 30 s settle.
+
+The machine's state moves the numbers. Another job (a local language model) held the GPU at 97 percent busy and the CPU cores for
+the first measurements; every stage of a frame, GL and Vulkan, took about twice as long then, and the main thread's CPU time was
+inflated with it (the process CPU equals the frame time in both states). The tables are from a run with that job finished: GPU busy
+0 at the start of each run, the engine's unit suite running on 5 of 32 cores. The before and after of each camera were run in the
+same state, one after the other.
+
+### Causes
+
+- Shadow maps redrawn every frame. A `ParticleEmitter`'s `boundingVolume` follows its living particles and is a new object each
+  frame. The shadow pass's caster signature is made from the caster volumes, so with 81 emitters in the caster pool the signature
+  changed every frame, and every cube face of both point lights, the directional cascades and the grouping cache were rebuilt
+  although `RenderTransparent` draws nothing in a shadow pass. `ParticleEmitter.castShadow` is False.
+- Shape records refused by zones. `shapedraw.frame_allows` returned False for every frame whose pass had zones, so every shape of the
+  scene took `Shape.Render` (about 87 us a draw against 26 us from a record). The pass applies the zones that reach each shape before
+  its draw from a record, as it does before `Shape.Render`.
+- Per-emitter work in the Vulkan particle drawer, 114 emitters a frame: the view's frustum planes (`np.stack`, `np.linalg.norm`), the
+  light records' `pack`, the clip matrix, the normal matrix and the look's rows were made again for each emitter. The frame makes
+  the planes, lights, clip matrix and camera matrices once (`NodeFrame.shared`), the drawer keeps its block's bytes while its look
+  stays, and a sphere is measured when the emitter is stepped. `ParticleEmitter.worldSphere` takes lengths without
+  `np.linalg.norm`.
+- Every emitter stepped at every GL draw. The Vulkan drawer steps an emitter whose sphere has a radius under 150 pixels every third
+  frame; the GL emitter had no such rule. `StepThrottle` and `screen_radius` in `scenegraph/particles.py` are the rule and the measure,
+  and both APIs use them. The lane's emitters have a median radius of 45 pixels, and 42 percent of their draws step.
+- `ParticleEmitter.boundingVolume` (114 calls a frame) works on six scalars instead of NumPy arrays, and `ramp_colors` answers one
+  shared empty ramp.
+
+### Numbers
+
+Median frame time in ms, GL (`OnDraw`) and Vulkan (frame interval), `vk-spike` 9ed7ec12 against `vk-spike-perf`:
+
+| camera | GL before | GL after | Vulkan before | Vulkan after |
+| --- | --- | --- | --- | --- |
+| lane | 95.9 | 44.9 | 31.4 | 23.8 |
+| ring | 82.0 | 32.1 | 26.8 | 22.5 |
+| fields | 11.8 | 9.1 | 9.3 | 9.2 |
+| wood (forest edge) | 4.9 | 5.0 | 7.8 | 7.8 |
+| hearth (inside the tavern) | 94.3 | 31.2 | 26.7 | 23.3 |
+
+GL stages, ms, before and after:
+
+| camera | shadows | opaque | transparent | gather |
+| --- | --- | --- | --- | --- |
+| lane | 42.5 to 4.7 | 23.1 to 12.9 | 14.5 to 14.6 | 5.0 to 4.6 |
+| ring | 43.7 to 4.3 | 15.7 to 7.8 | 9.0 to 6.8 | 4.5 to 4.2 |
+| hearth | 56.7 to 4.1 | 18.9 to 10.4 | 6.1 to 5.2 | 3.9 to 3.5 |
+
+In the loaded state of the first measurements the lane was 166 to 201 ms on GL and 59 to 62 ms on Vulkan before, 96 ms and 40 ms
+after. Settled captures at 1920 x 1080 after 240 frames (a fixed frame count, so the jitter phase of temporal upscaling is the same)
+are byte-identical between `vk-spike` and `vk-spike-perf` at the lane and the hearth, GL and Vulkan, and byte-identical with the
+step rule set to throttle every emitter: the flames contribute nothing to those four pictures.
+
+The tests that hold the changes are `tests/unit/test_per_frame_gather.py` (an emitter is not a shadow caster),
+`tests/unit/test_shape_draw.py` (a frame with a zone draws from records, and as it draws without them),
+`tests/unit/test_webgpu_particles.py` (the planes and lights are made once for many systems, a distant system is measured when it is
+stepped), `tests/unit/test_particles.py` (the throttle, the radius on screen, the emitter's box) and
+`tests/unit/test_x3d_particles_gl.py` (a distant emitter steps every third draw and a near one every draw).
+
+### What is left
+
+- Neither API reaches 60 fps at the lane or the ring on this machine. Vulkan is 23.8 ms of main-thread time at the lane. In a cProfile
+  of the loaded state the 114 emitters a frame were a third of it (each a `ParticleDrawer.draws`: stepping about a third of them, the
+  sphere, the block, one instanced draw each). A pass that gathers the emitters of one look into one instanced draw would take the per-emitter record
+  and ring writes out.
+- GL at the lane is 44.9 ms: 14.6 ms the 81 emitters, 12.9 ms opaque for 551 draws, 4.7 ms shadows, 4.6 ms gather, and the lights
+  (`shading_lights()` runs over 997 lights three times a frame).
+- The lane's Vulkan frame has a 48 ms maximum in 425 frames in one run and no frame over twice the median in the others; no dip to
+  15 fps appeared with the GPU idle.
+
+## Emitters gathered by look, and the walk of a streamed town (2026-12-18, second pass)
+
+The target for the hero town is 60 fps on both APIs at the lane, the ring street and the hearth at 4K with the `slice-view` settings,
+with room left for animated characters, simulation and combat. This pass takes the particle emitters, the Vulkan main-thread frame and
+the frames that stutter while a camera walks through streaming tiles. It builds on the section above (`vk-spike-perf` 7466c8db).
+
+### What changed
+
+- Emitters of one look are one swarm (`scenegraph/particleswarm.py`). Four or more emitters drawn in a frame that share their look
+  (`ParticleEmitter.swarmKey`: the fields that shape a particle, a world-space emitter with no `source`, `physics` or `colorRamp`)
+  are replaced in that frame's draw by a `Swarm`, a node holding the particles of all of them in one `ParticlePool`. Each member emits
+  from where it stands (`ParticlePool.emit_many`, rows of one array: counts, positions, cone directions), the swarm is stepped and
+  uploaded once, and it is drawn in one instanced draw. On GL the swarm replaces its members in
+  `FlatPass.shaderRenderTransparent` (a record at the mean depth of the members); on WebGPU and Vulkan `WebGPUPass.node_draws` asks
+  `swarms_of(pass).gather_nodes`. A swarm's step rule is the emitters' (`StepThrottle`), measured by its nearest member, and
+  the first step of each drawer is staggered so far systems do not all step on one frame. The roster of a swarm (members, their
+  matrices, rates and owed particles) is kept while no member's fields or path matrix change, so a still frame costs one
+  comparison per member.
+- The lane has 114 emitters in 8 swarms of 38, 15, 10, 10, 8, 8, 8 and 7 members and about 10 emitters left single or in pairs, so
+  18 drawers where there were 114. The settled picture at 1920 x 1080 after 240 frames is byte-identical before and after at the
+  lane and the hearth, GL and Vulkan.
+- A node that chooses its rendered children (a `LOD`, a `Switch`) has the children it chose walked as a part of their own
+  (`webgpuscene._selection`, `_renewed`). A town is one streamed tile of 2,249 shapes with 378 `LOD` nodes: any one changing level
+  re-walked the whole tile (7.3 ms, 257 times in 30 s of walking). It now walks the level it changed to. Parts are merged sixteen at
+  a time (`webgpuscene.BUNCH`) and `_chosen` slices the kept answers of the candidates no field announces, so a change remakes the
+  lists of its own bunch. `SceneWalk.walked` on the frames that had a level change: 8.0 ms, now 2.0 ms.
+
+### Numbers
+
+Median frame time in ms, a pair of runs back to back on the 8060S offscreen (EGL for GL, `OPENGLCONTEXT_BACKEND=offscreen` for
+Vulkan), 4K, `slice-view` settings. `vk-spike` 9ed7ec12 against `vk-spike-perf` 7459f8f4. Other agents were running on the machine
+(load 1.8 to 6, `gpu_busy_percent` 48 to 81 at the start of the runs after the first), so the figures carry that noise; the pairs
+were taken one after the other for each camera.
+
+| camera | GL before | GL after | Vulkan before | Vulkan after |
+| --- | --- | --- | --- | --- |
+| lane | 73.5 | 34.8 | 27.3 | 18.2 |
+| ring | 96.5 | 20.3 | 19.0 | 16.6 |
+| fields | 8.0 | 5.8 | 11.3 | 11.8 |
+| wood (forest edge) | 5.2 | 4.1 | 7.6 | 7.6 |
+| hearth (inside the tavern) | 71.1 | 21.9 | 18.8 | 17.6 |
+
+Gap to 16.6 ms (60 fps), after: Vulkan lane +1.6, ring 0.0, hearth +1.0; GL lane +18.2, ring +3.7, hearth +5.3. The Vulkan
+p95 is 22.7 ms at the lane and 20.4 ms at the hearth, and no frame is over twice the median standing at a camera. GL's remainder is
+in the opaque pass (12.0 ms at the lane for 551 draws), the lights (`setupViewLighting` and `setupShaderLights`, 6.2 ms at the lane)
+and the gather (4.3 ms); those are the GL pass's own and are not changed here. The swarms took the lane's transparent stage on GL
+from 12.6 to 5.1 ms.
+
+Vulkan at the lane, ms of main-thread time per stage on a standing camera, after the swarms: `draw_frame` 18.0, `prepare` 11.3,
+`node_draws` 4.2 to 4.6 (18 drawers, 3.9 to 4.2 of it in `ParticleDrawer.draws`, of which stepping 2.0 to 2.3 and the swarms'
+`advance` 1.1 to 1.4), `shape_draws` 1.6 to 1.9, `upload_rays` 1.1 to 1.5, the scene walk 0.85, `level_walk` 0.76, `plan_shadows`
+0.66, `collapse` 0.63; encode and submit about 5.5 together. No item is above a quarter of the frame.
+
+### The walk
+
+Standing at a camera there is no stutter. Walking the route `0.2,4.2,153` to `0,4.2,10` at 3 m/s (`--walk-route`), the
+median is 15.1 to 15.8 ms and about 9 percent of frames (one in eight, 33 to 48 ms) are slow. Per-stage means of the slow frames against the
+fast ones before the walk change: `level_walk` 8.1 against 0.5, `plan_shadows` 9.4 against 1.5, `upload_rays` 4.6 against 1.3,
+`shape_draws` 3.8 against 1.8. The scene walk part is fixed (`level_walk` 1.9 on the slow frames). The rest happens on the frames whose set of shadow casters differs
+from the last frame's (about 200 of 1,940 asked, by one to six casters, as shapes are made and enter the static store every `HOLD_EVERY`
+(8) frames), and each consumer of the set of shapes remakes what it holds over all of them: the shadow casters (`caster_records` over
+the 695 casters that are not in the store, then `steady_columns` and `caster_arrays`), the ray block and the shape draws. `OPENGLCONTEXT_LEVEL_INTERVAL=3` (choosing levels every third frame)
+left the number of slow frames unchanged (127, 138 at 3, 152 at 4), so level changes are not what triggers them, and the option was not kept.
+
+The startup loads (the first 12 s) are separate: `VulkanDevice.__init__`, `picture_texture`, `rayjoin` and `acceleration._create`
+stall for 100 to 976 ms each.
+
+### Tests
+
+- `tests/unit/test_particle_swarm.py`, `TestEmittersOfOneLook` in `tests/unit/test_x3d_particles_gl.py` and in
+  `tests/unit/test_webgpu_particles.py`, and `TestEmissionFromManyPlaces` in `tests/unit/test_particles.py`: which emitters gather, what the swarm emits, adopts and
+  steps, that a member that moves, is edited or leaves is followed, that a swarm is drawn once for its members, and the throttle.
+- `TestALevelChangingWalksOnlyTheLevel` in `tests/unit/test_webgpu_scene_walk.py`: a building changing level in a tile of forty visits the
+  new level's nodes and no other (counted by `ChildrenTypedField.byType`), the walk after any sequence of level changes is the walk
+  made afresh, bunches of 2, 3 and 16.
+
+- `tests/unit/test_webgpu_ambient_occlusion_frame.py` draws its frames settled (`settled_image`): the first frame of a context holds
+  the shapes made so far, so a single drawn frame was a picture of how far the pass had got.
+
+The unit suite on 7459f8f4 plus that change: 29,757 passed in the parallel pass, 25 in the serial pass (8 skipped under llvmpipe, which the
+timing tests do not accept). The five failures and two errors of the parallel pass were the host's Wayland compositor going away during the run
+(the socket refuses connections; two workers died with it) and the worktree's script subprocess importing the main checkout's engine
+for `water_demo`; the tests that need a desktop GL context pass under Xvfb with llvmpipe, and `water_demo` with `PYTHONPATH` set to the worktree.
+
+### What is left
+
+- Vulkan at the lane is 18.2 ms and at the hearth 17.6. A further 2 ms comes from the per-item cost of loose shapes (`shape_draws`
+  evaluates the 218 loose draws each frame; `upload_rays` and `plan_shadows` re-read them), from the 18 particle drawers and the swarms'
+  per-step NumPy calls (about 0.15 ms a swarm), or from stepping and sorting on the GPU.
+- The hold frame: making the shadow casters, the ray block and the shape draws incremental over the set of shapes would remove the
+  slow frame of the walk (+15 ms every eighth frame). The caster records of the shapes outside the store are the largest part (40 percent).
+- GL at the lane needs 18 ms more: opaque, lights, gather and shadows, the GL pass's own.
+
+## A population of animated people in the lamp-lit street, on GL and Vulkan (2026-12-18)
+
+Branch `vk-spike-perf-crowd` from `vk-spike-perf` 5bb7b047. The measure is `tests/helpers/_crowd_street_harness.py`: 120 m of street, 60
+point lamps (two cast shadows), a moon with three cascades, the hero town's slice settings with the quality ladder off, 3840 x 2160 drawn from
+half that, offscreen on a Radeon 8060S (GL through EGL, Vulkan offscreen), figures from the roster's twelve builds (10,000 triangles, 53
+joints, 5 skinned meshes each), 60 percent walking, the pose rate of `AnimationLOD`. Each build also has a 1,000-triangle level past 12 m.
+The GPU was shared with other agents (busy 0 to 50 percent before runs, load 1 to 8); each figure is the best of the runs made, `after`
+of up to four and `before` of two.
+
+### Where a figure's cost was
+
+- GL, per figure 0.31 to 0.33 ms of the main thread and 0.05 to 0.09 ms of GPU. The shadow stage was 75 to 80 percent of it. Each cube
+  face and each cascade took the casters that reach it, and grouped them again: `build_instance_groups`, then `instance_joint_bases`
+  (`skin_claim` per member) and the world matrices per view. 14 views a frame, 177,000 `skin_claim` calls in 40 frames at 200 figures.
+- GL, a fixed cost with the first figures. 0 to 50 figures took the frame from 5.3 to 30.6 ms: a walking figure changes the caster set
+  every frame, so the cube maps of both shadow lamps and the street's casters in them were drawn again every frame.
+- Vulkan, per figure 0.09 to 0.11 ms of the main thread and 0.05 to 0.06 ms of GPU, flat over `LevelChoice.choose`,
+  `_Structure.current`, `pose_stored`, `place_moved`, the shadow planning and the field events of moved walkers. A figure had one
+  `LOD` node per skinned part, 5.5 on average, and each of them was asked for its level, its path and its children.
+- The GPU is not the limit on either API at these counts. At 1,000 figures the GPU time of the frame is 55 to 60 ms with 10,000-triangle meshes
+  and 7 to 10 ms with the 1,000-triangle level at 12 m (the machine was busy at the first figure and idle at the second, so the two are not
+  one measurement of the same hardware). The 10,000-triangle mesh costs about 2 ms of GPU at 200 figures.
+
+### What changed
+
+- `character.levels`: the coarse level pairs parts by node name (a level may leave a part out, as the 1,000-triangle build drops the
+  hair mesh and paints the scalp), and the parts standing where the first part stands share one `LOD` node.
+- Shadow views cut their instance groups from the grouping of the frame's casters (`InstanceGroup.subset`, `group_world`), take the
+  joint bases of the frame's group once a frame (`_jointBases`), and the grouping of the frame's casters is kept while the shapes are
+  the same (`GroupMemo`).
+- A point light with a radius draws only the casters not wholly past it into its cube, fits the depth range to them, and keeps the cube
+  while those casters and their poses are as they were (`_ReachState`).
+
+### Numbers
+
+Frame time in ms, 3840 x 2160 from half that, 1,000-triangle levels past 12 m. GL is the sustained frame (the CPU of `OnDraw` plus the
+wait), Vulkan the sustained frame interval.
+
+| figures | GL before | GL after | Vulkan before | Vulkan after |
+| --- | --- | --- | --- | --- |
+| 0 | 5.3 | 5.1 | 4.6 | 4.5 |
+| 50 | 30.6 | 20.0 | 7.7 | 6.9 |
+| 100 | 44.0 | 23.5 | 14.6 | 8.2 |
+| 200 | 59.7 | 35.3 | 16.9 | 12.4 |
+| 300 | | 49.3 | | 17.4 |
+| 400 | 116.0 | 67.0 | 38.3 | 23.4 |
+| 1000 | 241.1 | 149.0 | 80.4 | 64.9 |
+
+GL stages at 200 figures, ms, before and after: shadows 34.5 to 17.8, opaque 11.9 to 9.6, gather 1.8 to 1.4. At 1,000 figures: shadows 171.2
+to 85.9, opaque 33.9 to 36.5, gather 6.6 to 6.0. Vulkan main thread at 1,000 figures: 72.9 to 57.8 ms of draw and 6.4 to 5.8 of update; the GPU
+time of the frame is 7.2 to 7.3.
+
+A settled capture of 40 figures through llvmpipe, with the cube reuse and the subset grouping on and off, differs by 0.05 to 0.3 percent of the
+pixels, which is what two runs of one build differ by (the edges of walking figures).
+
+### Where the budget lands
+
+- Vulkan holds 16.6 ms to about 280 figures here: 4.5 ms for the street, about 0.045 ms of the main thread for each figure after the
+  first hundred. The GPU is 5.5 ms there.
+- GL holds 16.6 ms to about 35 figures: 5.1 ms for the street, about 15 ms for the first figures (the shadow maps drawn again every frame),
+  then 0.13 ms a figure. At 1,000 figures GL is 149 ms and 58 percent of it is the shadow stage.
+
+### What is left
+
+- GL shadows draw a build's meshes as one instanced draw each into every view: 12 builds x 5 skinned parts x 2 levels is up to 120
+  draws a view, and 14 views a frame. A figure's parts are separate meshes with their own materials, so the draws do not merge. A multi-draw
+  into the shadow views, or the parts of a figure in one mesh with a material per vertex range, would take the per-draw overhead out.
+- Directional cascades and spot lights fit and key their maps on the whole caster set; the point-light rule (casters inside the radius)
+  applies to them with a spot's cone and a cascade's volume.
+- GL's per-figure 0.13 ms is Python in the shadow and lit passes; the Rust recording that Vulkan uses for its draws has no GL counterpart.
+- Vulkan's main thread is flat over per-figure Python (level choice, pose, placement, shadow planning); the next step is native recording
+  of the stored figures' rows.
+
+## 2026-12-18: the stored figures as columns, and boxes in the native core
+
+Branch `vk-spike-perf2-native`, from `vk-spike-perf2` at 15545c9d.  Every figure's pose count and GPU-computed flag are rows of two
+arrays (`scenegraph/skinstate.py`, `SKIN_STATE`), the store lists its stored figures with their slots (`StaticStore.figures()`), and the
+questions the pass asked of each mesh in turn are one index into those arrays.
+
+- `pose_stored` finds the figures to pose by comparing the pose counts of all of them with the counts last posed from; a profile at 400
+  figures had 396,000 `skin_version` reads and 132,000 `skin_is_computed` reads in 60 frames, and has none.
+- `begin_frame` reads the posed entries from the figure table plus the moving set instead of iterating a `WeakSet`.
+- `shadow_casters` keys on the bytes of the world and count columns, `figure_casters` places the boxes from the store's world column and
+  refreshes only the figures whose count changed, and `stored_caster_arrays` keeps the posed figures' columns by the identity of the posed list.
+- `native/render_core/src/boxes.rs`: `world_corners` (a box's eight corners through a world matrix, in the multiply and add order of the
+  NumPy einsum, so the results are equal bit for bit) and `boxes_inside` (every box against every shadow frustum).
+  `tests/unit/test_render_core_boxes.py` compares both with the NumPy code on random, shared-box, empty and non-finite inputs.
+
+Measured with `tests/helpers/_crowd_street_harness.py vulkan N 60 size=3840x2160 slice=1`, offscreen, under `flock /tmp/gpu.lock`, the base
+and the branch alternating, two runs each, the median of the two, in milliseconds on the Radeon 8060S.  The machine was quiet (load 1.1
+to 1.7 at 200 and 400 figures; `gpu_busy_percent` read 0 to 4 there and up to 32 at the smaller counts, read just after the previous run
+ended):
+
+| Figures | frame, base | frame, branch | draw CPU, base | draw CPU, branch | GPU, base | GPU, branch |
+|---|---|---|---|---|---|---|
+| 0 | 4.53 | 4.49 | 3.85 | 3.93 | 4.03 | 4.07 |
+| 50 | 7.61 | 6.39 | 6.05 | 5.07 | 4.87 | 4.96 |
+| 100 | 9.11 | 7.33 | 7.21 | 5.48 | 5.78 | 5.59 |
+| 200 | 12.89 | 9.59 | 10.05 | 7.08 | 7.28 | 6.93 |
+| 400 | 21.98 | 13.89 | 17.57 | 10.23 | 9.48 | 9.38 |
+
+The draw CPU time per figure past the first 50 falls from about 0.033 ms to 0.015 ms.  A 30-figure capture of the base differs from a
+second capture of the base in 1.3 percent of pixels (walking figures are not deterministic at their edges), and from the branch's in the same
+amount.
+
+### What per-figure Python remains
+
+- `place_moved`: each walking figure's `Path.transformMatrix` (about 270 matrix products a frame at 400 figures; the scenegraph's own cost).
+- The population's `translation` and `rotation` field sets, which fan out through pydispatcher (about 4 ms of the 6.6 ms update at 400 figures).
+- `plan_motion` for the figures that moved, `webgpucrowd._flat`, and the Python part of `CasterColumns.seen`.
+
+## 2026-12-18: arrival frames, the staging buffers and the fixed floor
+
+Branch `vk-spike-perf2`.  Four items: the walking stutter, the Vulkan start-up stalls, native recording, and the floor of a frame with
+little in view.  Native recording is the section above.
+
+### Walking stutter
+
+On a walk through the town, about one frame in eight runs 52 to 60 ms against 12 to 15 ms for the others.  The slow frames are the ones
+(`HOLD_EVERY`) that take the shapes made since the last such frame into the static store.  Profiled slow minus fast, in milliseconds:
+
+| Stage | Excess | Of which |
+|---|---|---|
+| `plan_shadows` | 7.5 to 11 | `caster_records` 2.8 to 3.5, `caster_arrays` 1.7, `shadow_casting` 1.8, `shadow_layer_draws` 1.7 |
+| `upload_rays` | 7 to 8 | `_block_of` 1.7, `_set` 1 to 2.4 (BLAS builds), `_gather` 0.6 to 1.8, `_placements_of` 1 |
+| `shape_draws` | 8 | `build_static` 5.4: about 1.4 ms per new shape (`map_textures`, `picture_texture`, mipmaps) |
+| `walked`, `node_draws`, `level_walk` | 8.5 | the shape walk, asked again over every shape once the tree has new members |
+| garbage collection | 2.4 to 5 | young collections inside the stages above |
+
+Counts of per-shape calls in a hold frame at 40 and 160 shapes (`groups_of` 96 and 336, `caster_records` 88 and 328, `_write_records` 96 and
+336) show each consumer working over every shape the scene holds.
+
+`webgpushadow.CasterRows` keeps each caster's world points and box while its world matrix and volume are the same objects, so a hold frame
+works out the rows of the shapes that arrived and not of every caster.  `tests/unit/test_webgpu_caster_rows.py` counts `CasterRows.made` for a
+scene of 16 and of 64 stored and loose shapes with four arrivals: the same number of rows in both.  On the town walk, paired and
+alternating, `plan_shadows` in slow frames fell from 12.1 and 13.2 ms to 10.5 and 10.7.  The totals of the walk did not separate from
+the noise of a machine at load 11 to 15 (median frame 23.2 and 22.0 ms on the base, 22.4 and 22.4 on the branch; p95 51.8 and 42.9 on the base,
+47.8 and 43.6 on the branch).
+
+Still O(shapes) in a hold frame: `caster_records` (validation of every caster), `steady_columns` and `shadow_casting`, the ray scene's
+`_gather`, `_block_of`, `_placements_of` and `_write_records`, and the shape walk.  Each rebuilds from every shape when the store's token
+moves.  Making them incremental needs the token to say which shapes were appended, so that a consumer extends what it holds: the stored
+arrays by the prefix they extend, the ray block by an unjoined tail of placements consolidated at intervals, `CasterColumns` as a set per
+batch of arrivals, and the walk by the subtrees that changed.  Staggering the consumers over the frames after a hold spreads the same work
+over three slower frames and does not reduce it.
+
+### Start-up stalls
+
+A stall trace of the first 12 seconds (`OPENGLCONTEXT_STALL_MS=60`, `OPENGLCONTEXT_STALL_TRACE`) put most of the time in the staging
+buffers `picture_texture` takes from `Timeline.stage`: each new 4 MB buffer was zero-filled by `VulkanBuffer.__init__`.  Staging
+buffers are created with `clear=False`, since a copy writes what it reads (`tests/unit/test_vulkan_device.py`).  The rest is the 64 MB
+memory blocks, `create_texture`, and the creation of one bottom-level structure per mesh (five buffers, about 0.9 ms) in
+`acceleration._create`; the first static of a scene costs about 78 ms on a cold device.  `tests/unit/test_webgpu_shadow_reuse.py` counts
+frames from the end of loading (`Frames.load`), since a first shape over the 50 ms loading slice leaves the next to the following frame.
+
+### The floor
+
+The crowd street with no figures is GPU bound (frame 4.5, GPU 4.1, draw CPU 4.0 ms at 3840x2160 from half).  With one option off at a
+time, `tests/helpers/_crowd_street_harness.py` `without=` (GPU ms): none 4.12, fog 4.10, weather 4.19, bloom 3.63, ray occlusion 3.60, SSR 2.90.
+SSR, bloom and ray occlusion cost 1.25, 0.5 and 0.5 ms; fog and weather cost nothing measurable there.  All five off leave 2.21 ms; temporal
+upscaling off at the same render scale costs 4.5 ms more.  The wood camera is CPU bound with a flat profile (`prepare` 2.8, screen-space
+encode 1.9 of which the reflection apply is 1.3, the HUD's `drawTrees` about 1, fog 0.7, 48 `render_pass` calls about 1.2 ms in a 10 ms
+profiled frame).  Nothing was cut.
+
+### Numbers
+
+Offscreen at 3840x2160 on the Radeon 8060S, under `flock /tmp/gpu.lock`, the base (`vk-spike` 15545c9d) and the branch alternating, two
+runs each, median of the two.  The machine was shared: load 10 to 17, `gpu_busy_percent` 0 to 87 before a run, so the town figures are
+about 40 to 60 percent above those of an idle machine and are comparable with each other.
+
+| Camera | Vulkan frame, base | Vulkan frame, branch | GL OnDraw, base | GL OnDraw, branch |
+|---|---|---|---|---|
+| lane | 20.7 | 20.7 | 35.4 | 33.4 |
+| ring | 23.2 | 23.5 | 27.9 | 27.5 |
+| fields | 10.2 | 9.9 | 12.0 | 9.2 |
+| wood | 8.9 | 8.8 | 5.3 | 5.3 |
+| hearth | 24.7 | 24.7 | 27.5 | 27.5 |
+
+The crowd street (Vulkan, `size=3840x2160 slice=1`, 60 frames), frame and draw CPU in milliseconds:
+
+| Figures | frame, base | frame, branch | draw CPU, base | draw CPU, branch |
+|---|---|---|---|---|
+| 0 | 5.1 | 5.2 | 4.6 | 4.4 |
+| 50 | 11.2 | 11.3 | 9.5 | 9.1 |
+| 100 | 17.3 | 12.5 | 14.8 | 10.1 |
+| 200 | 23.0 | 14.2 | 19.9 | 11.0 |
+| 400 | 34.8 | 21.6 | 29.9 | 17.0 |
+
+GPU time is the same on both (4.6 to 4.8 at 0 figures, 9.9 to 12.5 at 400).  The crowd rows are the fork's columns, which the camera table does
+not exercise: the town has no stored figures.
+
+### What is left
+
+- Arrival frames in the town stay at 40 to 50 ms until the consumers above take appended shapes.
+- The town at lane, ring and hearth is 21 to 25 ms on Vulkan and 28 to 35 ms on GL on this machine; 60 fps needs the frame under 16.7 ms with
+  headroom.  The steady frame is CPU bound in the walk and the draw recording.
+- The crowd at 400 figures is 21.6 ms against a GPU time of 10 to 12.
+
+## GL lights and shadows: rows, not rebuilds (2026-12-18)
+
+The GL frame of the hero town at 3840 x 2160 from half that, on the quiet RTX machine under EGL (`gpu_busy_percent` 0 to 37 at the start of each
+run, load average 1.1 to 3.7). Medians of the stage timers over a settled run, ms, two runs each, `vk-spike` 15545c9d against this branch.
+
+### What changed
+
+- `LightTable` keeps the scene's lights as arrays from frame to frame (`passes/lighttable.py`). A frame with no light change compares no path;
+  a changed value field re-reads that row; a structural change makes the set again and reuses the rows whose matrix is the same object.
+- `LightRows` (`passes/lightchoice.py`) holds the listed lights as arrays and the packed records. A light that changed is a row rewritten and
+  uploaded as a run of neighbouring rows, not a list rebuilt.
+- Past `maximumLights` the lights are chosen by strength over squared distance to the camera, and the choice is made again when the camera
+  moves a quarter of the distance to the nearest light left out.
+- The shadow caster pool is cut from the walk's casts column and the casting lights are memoised per set. A flicker of intensity or colour
+  draws no shadow face again.
+- `MotionHistory` finds rows by one dict lookup per key. `_eye_radius` reads plain floats.
+
+### Numbers
+
+| stage | lane before | lane after | ring before | ring after | hearth before | hearth after |
+| --- | --- | --- | --- | --- | --- | --- |
+| OnDraw | 25.7 | 23.5 | 22.9 | 18.7 | 25.1 | 21.9 |
+| renderFrameShadows | 3.5 | 1.4 | 4.1 | 1.6 | 4.5 | 2.4 |
+| shaderRenderOpaque | 8.8 | 9.5 | 6.0 | 6.1 | 8.5 | 8.5 |
+| shaderRenderTransparent | 3.8 | 3.8 | 2.3 | 2.3 | 2.7 | 2.6 |
+| gatherPaths | 3.2 | 3.5 | 3.5 | 3.4 | 2.9 | 3.0 |
+| prepareViews | 4.6 | 5.1 | 4.9 | 4.9 | 4.5 | 4.6 |
+| setupViewLighting | 2.6 | 0.8 | 2.5 | 0.8 | 1.8 | 0.8 |
+| setupShaderLights | 2.3 | 0.5 | 2.2 | 0.5 | 1.5 | 0.5 |
+| GPU frame | 14.0 | 13.9 | 11.9 | 12.2 | 11.0 | 11.2 |
+
+CPU per frame falls 2.2, 4.2 and 3.2 ms. The GPU frame does not change. Fields and wood have no light list to speak of and were not measured.
+
+Per-frame light cost with no GL (`min` of 30 frames, three listing requests a frame), microseconds:
+
+| case | before | after |
+| --- | --- | --- |
+| still, 1000 lights | 1942 | 2 |
+| still, 4000 lights | 8360 | 2 |
+| 100 lights flickering of 1000 | 4389 | 1342 |
+| 100 lights flickering of 4000 | 12067 | 1327 |
+| 10 lights flickering of 1000 | | 143 |
+
+A flicker costs about 13 us a light (6.6 us of it reading the light's values) and does not depend on the number of lights in the scene. At the
+lane, 100 flickering lamps took OnDraw from 36.3 to 23.7 ms against 22.0 with none.
+
+### Light measurements
+
+- Authored ranges equal the radii: lane 3 m at the minimum, 5 m at the median and 90th percentile, 22 m at the maximum. The engine's falloff
+  reach at 1/255 is 9.7 to 83 m, median 19. The authored range is always the smaller, so deriving an effective radius from intensity would
+  shrink nothing in this town.
+- Lights within the frustum plus their radius: lane 914 of 997, ring 601 of 831, hearth 232 of 521.
+- Lights reaching a surface point, exact against the cell list the shader walks (2.5 m cells, 4096 cells at most): lane median 10 and 31,
+  ring 4 and 28, hearth 12 and 21. Capping the list to 8 lights leaves the GPU opaque time unchanged, so the cell list is not what limits
+  the GPU frame here.
+
+### Correctness
+
+Settled llvmpipe captures of the lane and the hearth differ between two runs of the same build by 0.26 to 1.5 percent of the pixels (flames,
+streaming) and between this branch and `vk-spike` by 0.8 to 1.4 percent. Mean brightness is equal. The comparison cannot be exact because
+the capture is not repeatable; the tests that pin the light rows, the listing, the caster pool and the shadow reuse are in
+`tests/unit/test_light_table.py`, `test_light_listing.py`, `test_light_choice.py` and `test_shadow_caching.py`.
+
+### What is left
+
+- The gap to 16.6 ms is 7 ms at the lane, 2 at the ring and 5 at the hearth. The GPU frame is 14 ms at the lane.
+- 114 emitters are re-walked every frame because their entries are volatile, and each builds a new bounding box node, so `GatheredPaths` is
+  rebuilt every frame. That is most of the 3 ms of gather. A cheap `boundingVolume` on the emitter, or a walk that keeps the table's
+  identity when only volatile entries changed, removes it.
+- Opaque draws about 10 us each in `plan_run` and `draw_planned`. A multi-draw or indirect path for static geometry would need a native GL
+  recording; the mesh pool measured slower and was dropped.
+- Shadow cascades and spot lights still key their maps on the whole caster set.
+- Light merging with distance-based detail is not built; lights are no longer the dominant cost.
+
+## GL shadow volumes and per-view draws, 2026-12-18
+
+Branch `vk-spike-perf-gl-shadow`, from `vk-spike-perf-gl` bdeec49b. Two changes to the shadow pass and the measurements that say what each moved.
+
+### Spot lights and cascades key their maps on the casters in their volume
+
+A spot map and each cascade layer were kept while the whole caster set stood still, so one moving caster anywhere drew the spot and every cascade
+again. They are now drawn from `_castersWithin(pool, view, proj, reach)`, the casters whose boxes reach the cone (within the light's radius) or the
+cascade's fitted volume, and kept by what those casters were: their world matrices, volumes and poses (`_ReachState`, the key the point-light
+cubes use). The spot's near and far planes are fitted to the casters inside the cone, so a cone that holds none is a cleared layer with no depth
+draw. A cascade's near plane is extended only by casters over its footprint, so a caster outside every footprint changes no view or projection.
+
+Depth draws for one frame in which one caster moves (`tests/unit/test_shadow_caching.py`):
+
+| caster | spot, before | spot, after | cascades, before | cascades, after |
+| --- | --- | --- | --- | --- |
+| outside the cone, outside the near cascade | 1 | 0 | 3 | the cascades that reach it |
+| inside the cone and the near cascade | 1 | 1 | 3 | 3 |
+| pose changes outside the cone | 1 | 0 | 3 | the cascades that reach it |
+
+The test classes are `TestSpotMapOfCastersInItsCone` and `TestCascadeLayersFollowTheirCasters`.
+
+### Depth-pass state is set once for a run of groups
+
+`_renderDepthGroups` sets the depth program's matrices, instancing and wave uniforms once for the batches of a map and skinning where one batch is
+skinned and the next is not; the draws leave instancing and skinning off for the singles that follow. Uniform calls per frame at 1000 figures
+(13 depth passes, 372 batch draws):
+
+| call | per frame, before | per frame, after |
+| --- | --- | --- |
+| `set_matrices` | 525 | 160 |
+| `set_instancing` | 878 | 148 |
+| `set_skinning` | 897 | 174 |
+
+`_JointClaims` claims every figure of the frame's casters in the palette once and writes their poses in one call. A figure with no pose to draw
+leaves unskinned only the batches it is a member of: the claim of a group that holds one used to return before the figures ahead of it were
+written, so a view of posed figures cut from a crowd that held an unposed one was drawn in the rest pose. `TestJointBasesAreClaimedOncePerFrame`
+and `TestDepthGroupsSetTheProgramOnce` hold both.
+
+### What it moved
+
+Crowd street on GL (`tests/helpers/_crowd_street_harness.py`, 3840x2160 drawn from half that, the slice settings), Radeon 8060S, offscreen EGL.
+Other agents' work held the machine's load average between 2.3 and 17 during the runs and `gpu_busy_percent` between 3 and 40 before each run, so a
+run's wall time varies by up to 30 percent with when it ran. The table is the least of four interleaved runs of each tree (base, item 2 alone, item 2
+and the state change) and the median in brackets; frame and shadow stage in ms.
+
+| figures | frame, base | frame, item 2 | frame, item 2 and state | shadows, base | shadows, item 2 | shadows, item 2 and state |
+| --- | --- | --- | --- | --- | --- | --- |
+| 100 | 35.7 (39.2) | 34.4 (42.7) | 33.5 (40.9) | 17.0 (19.3) | 16.7 (20.6) | 15.3 (19.8) |
+| 200 | 50.5 (63.1) | 48.5 (66.2) | 48.4 (63.0) | 26.4 (33.9) | 25.8 (36.5) | 24.9 (33.8) |
+| 1000 | 161.3 (193.0) | 167.8 (211.7) | 165.6 (193.5) | 99.6 (121.8) | 107.5 (139.4) | 105.7 (125.3) |
+
+An earlier set of two interleaved rounds each, at 0, 50, 100, 200, 400 and 1000 figures and a quieter machine, read base 5.3, 24.1, 31.1, 49.5, 75.5,
+157.8 ms and item 2 5.3, 21.7, 31.2, 46.1, 70.3, 157.3 ms. The two sets agree that the street does not move: in the street every
+figure walks through every volume, so each of the 13 depth passes a frame has a mover in it and is drawn again, with or without the volume keys.
+The keys are for a world of still scenery with a few movers, and the town (lane 1.3 to 1.4 ms of shadow stage, ring 1.6, hearth 2.5, the same on base and
+on this branch) has little left to save in the stage.
+
+### Where the shadow stage's time is at 1000 figures
+
+cProfile of the street at 1000 figures (profiled ms a frame; the profile and the load inflate it by about a third). The shadow stage is 152 of the frame's 235:
+
+| part | ms a frame |
+| --- | --- |
+| batch draws into the 13 views (372 a frame) | 42 |
+| `_castersWithin`: the cull of the pool by a view's volume | 27 |
+| `_refreshCasterData`: the pool's boxes and corners, once a frame | 26 |
+| `_subsetGrouping`: a view's batches cut from the frame's | 13 |
+| `_ReachState`: the key of a view's casters | 12 |
+| `_visibleCasters` | 9 |
+| `_cascadeCasters` | 8 |
+
+The GPU side of the stage is small: 15 ms of GPU time for the whole frame at 1000 figures. The stage is Python bookkeeping per caster per view, not
+draw calls: a batch draw is about 118 profiled microseconds, 20 of them the instanced draw with its packing and upload, 28 the world matrices of a
+cut group and the rest the joint bases.
+
+### What is left
+
+- The colour pass (`pbrpass.py`) claims the same figures' palette ranges again through `instance_joint_bases`, 11k `skin_claim` calls a frame at 1000
+  figures. `_JointClaims` held on the frame, used by both passes, makes one claim of it.
+- The per-view selection (`_castersWithin`, `_subsetGrouping`, `_ReachState`, about 52 of the 152 ms) loops over records in Python. A cull that
+  returns pool indices and a group index and row array for the pool would cut a view's batches with a sort and a `subset`, and a key made of the
+  indices and the pool's version would replace `_ReachState`'s walk over each record.
+- A batch draw uploads its instance buffer once for each view because the members differ by view. One per-frame buffer of every batch's world
+  matrices, with the light's view as a uniform and a base instance for each batch's slice, uploads once a frame; it is a change to `draw_instanced_mesh`
+  and the instance mesh in `instancing.py`.
+
+## 2026-12-18: the gather of a scene with burning emitters
+
+The GL gather stage (`FlatPass.gatherPaths`) cost about 3 ms at lane, ring and hearth.  The town's 114 flame emitters (swarms now) answered
+a new `AABoundingBox` from `boundingVolume` on every ask, so the walk held none of their entries (`kept` is false while the node's cached
+volume is not the volume it answered) and made a new `GatheredPaths` each frame, which dropped everything derived from the last one.
+
+`ParticleEmitter.boundingVolume` answers the node's cached volume, made with a quarter of its own size added on each side
+(`VOLUME_SLACK`), as the same object while the reach and the living particles stay inside it.  `_fit_volume` runs where the pool changes
+(`simulate`, `burst_at`, `restart`, `Swarm.advance`, the swarm's roster) and drops the volume where the pool has left it or fills under a
+quarter of it (`VOLUME_SHRINK`), so the walk, which no longer asks a kept entry, is asked again for exactly the frames that need it.
+`tests/unit/test_frame_cost_particles.py` holds that a walk of burning emitters is the walk it made and asks no entry again.
+
+Measured with `stage.py` (the GL stage timings of the slice at 3840x2160 offscreen on EGL, under `flock /tmp/gpu.lock`), `vk-spike`
+d4b7cf9e against the branch, alternating, two runs each, the mean of the two, in milliseconds.  Load was 2 to 5 and `gpu_busy_percent` 3
+to 54 before each run:
+
+| Camera | gatherPaths, base | gatherPaths, branch | OnDraw, base | OnDraw, branch |
+|---|---|---|---|---|
+| lane | 3.33 | 0.29 | 22.2 | 18.2 |
+| ring | 3.17 | 0.29 | 16.8 | 12.8 |
+| fields | 0.96 | 0.04 | 5.9 | 5.3 |
+| wood | 0.03 | 0.03 | 4.5 | 4.7 |
+| hearth | 2.81 | 0.21 | 21.0 | 15.1 |
+
+Hearth's two branch runs read 12.8 and 17.4 ms of OnDraw; the others agree within 1 ms.
+
+## 2026-12-18: shared shapes in the store, and lamp facts kept
+
+Branch `vk-spike-perf3`, from `vk-spike` b2e77ac4.  The Vulkan town cameras were CPU bound at 21 to 25 ms (`OnDraw` median 20 to 25 ms).
+
+### What the frame was doing
+
+A cProfile of 60 lane frames (profiled time runs about 1.55 times wall time) put 32.9 ms profiled in a frame, 20 of them in `_prepare_part`.  The
+store excluded every Shape node used at more than one path (`_shared_shapes`): 86 shapes at 496 of the lane's 1082 pairs.  Those went through the
+generic per-frame path as 218 loose `mesh_draw`s, each walked, keyed and recorded in Python every frame.
+
+### Changes
+
+- `StaticStore` holds a shape at several paths as an entry for each path (`hold(shape, ..., at=path)`, `find(shape, at)`).  The entry holds its
+  path weakly and is let go when the path is collected; a shape that comes to a second path, or is left at one, is held again by the walk.
+  Loose draws at the lane fell from 218 to 9 and stored entries rose from 438 to 647; draws recorded fell from 98 to 72.
+  `tests/unit/test_webgpu_store_shared.py`.
+- `LampTable.epoch` and `placed_version` count the times the lamp rows were made again and a lamp's place changed.  The casting mask, the
+  scoped lights, the light bound to each slot, the casting lights with the size of their maps and the lamps' share of the shadow inputs are
+  kept while those counts and `lights_generation()` are, where each was worked out over all 997 lamps every frame.
+  `tests/unit/test_webgpu_lamp_facts.py` counts the calls of `casting_mask` and `scoped_lights` over still and moving-camera frames and
+  holds that a light whose `shadows` or `global` is set, and one under a transform that moves, are asked again.
+
+### Measured
+
+`vktime.py` at 3840x2160 on the 8060S offscreen under `flock /tmp/gpu.lock`, `vk-spike` against the branch, alternating, two runs each, frame
+median in milliseconds.  Load was 10 to 13 and `gpu_busy_percent` 3 to 88 before the runs, which means other processes used the GPU during most
+of them.  Fields and wood agree between base and branch within the spread of the runs.
+
+| Camera | Base | Branch | Branch CPU ms | Draws, base to branch |
+|---|---|---|---|---|
+| lane | 20.8, 20.2 | 15.7, 16.0 (second run on the `shared` rung) | 15.8, 16.2 | 98 to 72 |
+| ring | 23.0, 22.2 | 14.1, 14.3 | 14.3, 14.6 | 109 to 61 |
+| fields | 10.1, 10.0 | 9.7, 10.1 | 8.9, 8.7 | 29 |
+| wood | 8.9, 8.7 | 8.7, 8.9 | 5.7, 5.7 | 10 |
+| hearth | 24.0, 24.6 | 14.3, 15.0 | 14.6, 15.1 | 116 to 54 |
+
+The crowd street (`_crowd_street_harness.py`, 60 lamps, 3840x2160, frame ms, two runs each):
+
+| Figures | Base | Branch |
+|---|---|---|
+| 0 | 5.6, 5.3 | 5.3, 5.4 |
+| 50 | 12.3, 11.5 | 9.2, 10.2 |
+| 100 | 12.6, 13.3 | 12.2, 13.3 |
+| 200 | 15.3, 16.9 | 16.3, 16.6 |
+| 400 | 23.2, 24.6 | 23.0, 21.7 |
+
+The street holds 113 shapes, so what the store change removes is not in it; 100 to 400 figures agree within the spread, and the cost a figure
+adds (about 0.04 ms of CPU each) is the crowd's.  Walking the route (`vkwalk2.py`, lane, 36 s after 8 s of settling) took a median of 23.2 and
+22.3 ms a frame on the base and 18.0 and 16.9 on the branch; the 95th percentile stayed at 43 to 48 ms on both.
+
+### Frames where shapes arrive
+
+Walking, 11 to 14 percent of frames take 1.4 times the median or more, and these frames were 12 ms of CPU in `upload_rays` against 0.13 ms in
+the others, 7 to 10 ms in `plan_shadows` and 5 to 6 ms each in `shape_draws` and `node_draws`.  A profile of the slow `upload_rays` calls
+(126 of 1513, 21 ms profiled each) puts 0.65 s of 2.68 s in `_gather`, 1.0 s in `_block_of` (0.43 in `_placements_at`, 0.44 in the joins) and 0.4 s in the scene's
+`_place`.  Each is a pass over every fixed placement when the token of the fixed set moves, where the set changed by the shapes that arrived or
+left.  This is not done: the ray block, the joins and `RayBlock` take a list of all placements, and making them incremental changes the device's
+`RayBlock`, which `rayjoin.groups_of` and the scene's `set` also depend on.
+
+### What is left
+
+- The lane, ring and hearth are 14 to 16 ms against 10 to 12 wanted.  The profile of a lane frame is now 21.6 ms profiled, of which particles
+  4.2 (18 emitters asked for their radius, 9 stepped), `webgpuscene.current` 1.5 (378 LOD nodes asked for their rendered children), the level
+  choice 1.3 (378 paths' matrices), light rows 0.75, zones 0.7, local sources 0.7 and reflection apply 0.65.
+- Incremental ray block and joins for arrivals, as above.
+- Startup stalls and the Vulkan floor (SSR 1.25 ms, bloom 0.5, ray occlusion 0.5 of GPU time on an empty street) are as the 2026-12-18 pass 2
+  section left them.
+
+## 2026-12-18: the opaque pass drawn in runs
+
+The opaque pass draws one planned shape at a time: `set_up_draw`, three matrix writes, a vertex array bind and a draw, about 10 microseconds
+of Python for each of the 450 to 550 draws of lane and hearth.  Static meshes in a pool share one vertex array, so neighbours the lit program is
+set up alike for can be one `glMultiDrawElementsBaseVertex` call if the vertex shader finds each draw's own matrices by `gl_DrawIDARB`.
+
+`OpenGLContext/passes/drawruns.py` forms the runs and holds the records.  A run is two or more neighbouring rows of the frame's order with the
+same `DrawState`, texture binds, program variant, pool, `solid` flag, winding, material page and zone key (`zoneKey` in `zonepass.py`).  The
+modelview, the modelview of the frame before and the material index of every draw of the frame are packed once into a texel buffer on unit 42,
+nine RGBA32F texels a draw; `pbr.vert` reads them by draw id and derives the normal matrix and the local eye as the instanced path does.
+`ShapeDrawMixin.draw_run` draws a run and `_flat._shaderRenderOpaque` takes the rows of a run in one step.  The option is `drawRuns`
+(`OPENGLCONTEXT_DRAW_RUNS`, on by default) and acts where `meshPool` is on; `materialPool` lets a run span materials.  The tests are
+`tests/unit/test_draw_runs.py` (forming runs and records, no GL) and `tests/unit/test_draw_runs_gl.py` (runs formed, the frame equal to the frame
+drawn one draw at a time to within one level, a mirrored placement, a zone's edge).
+
+### Numbers
+
+Real GPU (Radeon 8060S), 3840x2160 offscreen EGL with the town's `SLICE_SETTINGS`, `stage6.py` under `flock /tmp/gpu.lock`.  Base is `vk-spike`
+b2e77ac4 with the pools off (their default); branch is this tree with `OPENGLCONTEXT_MESH_POOL=1 OPENGLCONTEXT_MATERIAL_POOL=1`.  Alternating,
+two runs each, mean of the two, milliseconds; load 1.8 to 5.6; `gpu_busy_percent` read 3 to 52 before each run, the higher ones being the previous
+run's own tail.
+
+| Camera | draws, base | draws, branch | OnDraw, base | OnDraw, branch | opaque, base | opaque, branch | GPU frame, base | GPU frame, branch |
+|---|---|---|---|---|---|---|---|---|
+| lane | 486 | 168 | 17.45 | 15.65 | 8.44 | 7.21 | 14.15 | 14.33 |
+| ring | 340 | 128 | 11.70 | 12.40 | 4.63 | 4.99 | 12.28 | 12.46 |
+| hearth | 362 | 157 | 17.35 | 17.35 | 8.22 | 8.11 | 11.42 | 11.27 |
+| fields | 85 | 61 | 5.45 | 5.50 | 1.88 | 2.10 | 9.55 | 9.55 |
+| wood | 41 | 38 | 4.75 | 4.70 | 1.43 | 1.59 | 8.78 | 8.74 |
+
+The lane gains 1.8 ms of OnDraw.  Ring and hearth do not move although their draws fall by more than half, and ring, fields and wood read
+0.05 to 0.7 ms higher with the pools on.  The two runs of each hearth pair differ by 2 ms, which is more than any gain here.  Draws are not what
+the time is spent on: a run costs about what a single draw costs, because `set_up_draw`, the texture binds and the program state are paid for each
+distinct set of them, and the lane holds 116 distinct texture sets in 446 draws.
+
+### Where the opaque pass's time is now
+
+cProfile of 10 frames, with the profiler's inflation (about 2.5x), in milliseconds a frame:
+
+| Part | lane | hearth |
+|---|---|---|
+| instanced groups (`_drawInstanceGroup`) | 3.9 (18 groups) | 5.5 (26 groups) |
+| `plan_run` | 3.1 | 2.6 |
+| `draw_run` (runs) | 2.9 (68) | 2.2 (54) |
+| `draw_planned` (single draws) | 1.9 (68) | 2.3 (56) |
+| `variantdraw.ordered` | 2.0 | 1.6 |
+| `formDrawRuns` | 1.2 | 1.0 |
+
+Within an instanced group `configure_appearance` is 64 microseconds and `_instanceMotionBase` 40 microseconds, profiled.
+
+### What is left
+
+- A group of draws costs what a draw costs, so fewer groups is the lever: texture sets that differ would have to be one draw, which is
+  `GL_ARB_bindless_texture` handles or a texture array indexed from the record.  radeonsi lists `GL_ARB_bindless_texture`,
+  `GL_ARB_shader_draw_parameters` and `GL_ARB_multi_draw_indirect`.
+- `plan_run` rebuilds each row's `Planned` every frame the order changes; the row is a function of the shape's state generation, its level and
+  the variant, and a memo on them removes about 1 ms.
+- Instanced groups pay 100 microseconds of setup a group, mostly `configure_appearance` and `_instanceMotionBase`; groups with the same
+  program state can share the setup.
+- The town's settings turn `meshPool` and `materialPool` on for runs to act; the defaults stay off.
+
+## 2026-12-18: pass 4, frames where shapes arrive and a walk that does not ask its LOD nodes
+
+Branch `vk-spike-perf4` from `vk-spike` e05bddf9.  Timed on the Radeon 8060S offscreen under `flock /tmp/gpu.lock`, two alternating rounds of base
+(`vk-spike`) and branch, 3840x2160 with the town's `SLICE_SETTINGS`.  Other users shared the machine: `gpu_busy_percent` was 3 to 85 and the load
+average 2 to 15 across the runs, so differences under about 1 ms are inside the spread.
+
+### What landed
+
+- `webgpuscene.current`: a kept walk asked 378 LOD nodes what they render on every frame (1.5 ms profiled).  A `Switch` and an `LOD` announce a
+  change of choice (`SWITCH_CHANGE_SIGNAL`), so the walk counts the announcements and asks those nodes only after one was counted; any other node that chooses its
+  children is asked each frame.
+- Fixed ray placements in parts.  `Fixed.in_parts` takes one part per held entry of the static store, keyed by the entry and its `serial`; the
+  frame gathers the parts it does not hold, drops the ones that went, and builds the block with `RayBlock.extended(added, removed)`.  The Vulkan scene
+  places only the difference when it holds the block's parent.  Arrivals are joined among themselves (`rayjoin`), and a placement that leaves a join leaves
+  the rest of it traced one by one (`RayJoins.release`).  The median `upload_rays` of a frame where shapes arrive fell from 11.1 ms to 0.9 ms
+  (hero-town lane walk, 103 and 142 arrival frames).
+- `FrameZones.hidden_at` keeps the nodes zones hide while the zones and the camera point are the same.
+
+### Paired numbers
+
+Frame ms, median, base round 1 and 2, then branch round 1 and 2 (GPU ms of the same runs after the slash).  Every row is on the full rung.
+
+| Camera | Base | Branch |
+|---|---|---|
+| lane | 17.9, 15.4 (GPU 11.8, 13.0) | 17.9, 15.2 (GPU 11.8, 14.3) |
+| ring | 15.8, 14.0 (10.5, 11.5) | 14.8, 13.9 (10.5, 12.8) |
+| fields | 12.1, 9.5 (8.6, 8.7) | 11.5, 9.8 (8.6, 9.7) |
+| wood | 7.7, 7.9 (7.5, 7.7) | 7.7, 8.9 (7.7, 8.8) |
+| hearth | 16.7, 14.0 (11.0, 11.8) | 16.5, 13.7 (11.0, 12.9) |
+
+The steady cameras did not move: the two changes act on frames where shapes arrive and on walks that ask LOD nodes, and the camera frames hold still.  The two
+rounds differ by 2 to 3 ms in both builds, with `gpu_busy_percent` between 3 and 85 at their starts.
+
+Walking the route (`vkwalk2.py`, lane, 36 s after 8 s of settling), base then branch, two rounds each:
+
+| | Base | Branch |
+|---|---|---|
+| frame median | 16.8, 18.0 ms | 16.1, 16.1 ms |
+| CPU of a frame under 1.4 times the median (`total`) | 14.4, 15.3 ms | 11.8, 11.8 ms |
+| `node_draws` of those frames | 3.2, 3.5 ms | 2.1, 2.2 ms |
+| `upload_rays` of the slower frames | 7.9, 10.3 ms | 3.7, 3.9 ms |
+| `plan_shadows` of the slower frames | 10.6, 10.7 ms | 8.7, 8.8 ms |
+| frames drawn in the 36 s | 1821, 1695 | 2148, 2190 |
+
+The crowd street at 200 figures (frame ms; load 3 to 15 over the runs): base 11.9, 11.6, 11.8, 10.0, 14.4; branch 12.3, 15.8, 9.3, 17.0, 10.8.  The spread is wider
+than any difference, and neither change touches the street, which holds 113 shapes and no LOD nodes.  At 0, 50, 100 and 400 figures the first round gave 4.5, 6.4, 8.6 and 15.2 on the base and 4.5, 6.0, 6.8 and 16.9 on the branch, and the second round's load
+was 9 on the branch's runs.
+
+### What the profile and the GPU stages say
+
+- The lane is not CPU-bound alone.  With the ladder's target raised to 100 ms (so that the rung stays full), a frame of the lane is 14.2 ms of GPU
+  (lit pass 4.6, screen-space 3.4, fog 1.8, depth pre-pass 1.35, bloom 0.8, the rest shadows, rays and TAA), against 14 to 15 ms of CPU.  Switching an
+  option off at the lane takes this much from the GPU frame: ray occlusion 1.6 ms, volumetric fog 1.3, SSR 1.0, bloom 0.9, weather 0.6.
+- The quality ladder's target is 15 ms (`quality_ladder.target_milliseconds`).  A GPU time that falls below it is spent back as higher rungs, so a frame time
+  of 10 to 12 ms needs both a lower target and the CPU and GPU costs under it.
+- Particles are 4.9 ms of the 18.8 ms profiled of a lane frame (about a quarter of the CPU).  Sixteen systems are drawn: ten single emitters
+  with 3 to 21 live particles, stepped every third frame, and eight swarms, five of which have a member near enough to step every frame (one of them
+  holds 4277 particles).  A step is about 30 numpy calls on arrays of a few hundred rows, so its cost is the calls: 0.27 ms profiled each, 9 of them a frame.  A
+  native step that also returns the extent would remove about a third of that.
+- Level choice is 0.7 ms profiled, with `lod_levels` already native; what is left is the 378 matrices read for the choice.
+
+### What is left
+
+- Particles: a native step and extent, or a step rate chosen from the pixels a swarm covers (its near members are the ones that force every frame).
+- The floor: ray occlusion, fog, SSR and bloom as above, and an engine setting for the ladder's target so that a game says what frame time it wants.
+- Zones `place` (66 matrices and keys a frame), local sources and the light rows, each under 0.5 ms real.
+- Startup stalls (64 MB blocks, textures, BLAS creation) were not looked at in this pass.

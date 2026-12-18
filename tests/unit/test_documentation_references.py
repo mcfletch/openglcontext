@@ -78,15 +78,20 @@ SIBLING_COMMANDS = {
     'oglc-bake-plants': 'openglcontext-editor',
     'oglc-bake-lightmaps': 'openglcontext-editor',
     'oglc-check': 'openglcontext-checks',
-    'oglc-town': 'opengl_towns',
+    'oglc-town': 'openglcontext-towns',
+    'oglc-showcase': 'openglcontext-raytrace-demo',
+    'oglc-bridge': 'openglcontext-raytrace-demo',
+    'oglc-garden': 'openglcontext-raytrace-demo',
 }
 
 #: Paths the documentation names inside a sibling package's own checkout, in a
 #: sentence that says which package.  ``docs/audio.rst`` describes the tests
-#: that live in ``omi_audio``.
+#: that live in ``omi_audio``, and ``docs/characters.rst`` the one of
+#: ``openglcontext-raytrace-demo``.
 SIBLING_PATHS = {
     'tests/test_device.py',
     'tests/test_clip.py',
+    'tests/test_cast.py',
 }
 
 

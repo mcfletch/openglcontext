@@ -1,6 +1,6 @@
 {
  "compiler": "2026.24.2",
- "digest": "bf5faade03353c50436a49c6ff11b71b0d4aa6d12237cb314af1202729497748",
+ "digest": "6c19cad693e1f6859f110cb94130b04b60ae61cda99f696816ede90b52917764",
  "modules": {
   "ao_apply": {
    "constants": []
@@ -41,8 +41,17 @@
   "light_bin": {
    "constants": []
   },
-  "light_select": {
+  "light_grid": {
    "constants": []
+  },
+  "light_select": {
+   "constants": [
+    [
+     "HALF",
+     10,
+     "uint"
+    ]
+   ]
   },
   "mirrors": {
    "constants": []
@@ -94,6 +103,11 @@
      "uint"
     ],
     [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -135,6 +149,11 @@
     [
      "PAST_MASK",
      6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
      "uint"
     ],
     [
@@ -182,6 +201,11 @@
      "uint"
     ],
     [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -223,6 +247,11 @@
     [
      "PAST_MASK",
      6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
      "uint"
     ],
     [
@@ -270,6 +299,11 @@
      "uint"
     ],
     [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -311,6 +345,11 @@
     [
      "PAST_MASK",
      6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
      "uint"
     ],
     [
@@ -358,6 +397,11 @@
      "uint"
     ],
     [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -399,6 +443,11 @@
     [
      "PAST_MASK",
      6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
      "uint"
     ],
     [
@@ -446,6 +495,11 @@
      "uint"
     ],
     [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -487,6 +541,11 @@
     [
      "PAST_MASK",
      6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
      "uint"
     ],
     [
@@ -534,6 +593,11 @@
      "uint"
     ],
     [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -575,6 +639,11 @@
     [
      "PAST_MASK",
      6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
      "uint"
     ],
     [
@@ -622,6 +691,11 @@
      "uint"
     ],
     [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -663,6 +737,11 @@
     [
      "PAST_MASK",
      6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
      "uint"
     ],
     [
@@ -710,6 +789,11 @@
      "uint"
     ],
     [
+     "SHADOW_MAPS",
+     7,
+     "uint"
+    ],
+    [
      "WEATHER",
      40,
      "uint"
@@ -751,6 +835,11 @@
     [
      "PAST_MASK",
      6,
+     "uint"
+    ],
+    [
+     "SHADOW_MAPS",
+     7,
      "uint"
     ],
     [
@@ -824,6 +913,9 @@
    "constants": []
   },
   "ssr_trace": {
+   "constants": []
+  },
+  "taa_compute": {
    "constants": []
   },
   "taa_resolve": {

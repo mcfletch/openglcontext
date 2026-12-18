@@ -35,7 +35,7 @@ def block(projection: np.ndarray, size: tuple[int, int], half: tuple[int, int], 
     """
     matrix = np.asarray(projection, dtype=np.float64)
     width, height = size
-    return webgpuscene.matrix_bytes(np.linalg.inv(matrix)) + np.array([
+    return webgpuscene.matrix_bytes(webgpuscene.inverse_of(matrix)) + np.array([
         (radius, FALLOFF, float(frame % 64), intensity),
         (1.0 / width, 1.0 / height, 1.0 / half[0], 1.0 / half[1]),
         (matrix[0][0], matrix[1][1], 0.0, 0.0)], dtype=np.float32).tobytes()

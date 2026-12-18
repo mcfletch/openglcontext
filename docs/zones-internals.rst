@@ -259,9 +259,12 @@ are the same, so the questions a view asks from its camera share it.
   ``reverb`` (``omi_audio.reverb``: a comb-filter reverb on the whole mix)
   from the zones' levels, decays and dampings mixed by their shares.
 - ``zoneHiddenAt`` gives the nodes hidden from a camera. ``prepareViews``
-  sets it for each view before culling it, and ``renderSet`` leaves out a
-  record with a hidden node on its path; the active view's set stands for the
-  frame's other draws (shadows, mirrors, captures).
+  sets it for each view before culling it; the active view's set stands for
+  the frame's other draws (shadows, mirrors, captures). ``zoneShown`` turns a
+  set into a mask over the walk's paths, kept for the last ``ZONE_MASKS``
+  sets, and ``renderSet`` applies it with the frustum test. The set is part of
+  the key of the record and shadow-caster caches. An LOD node hidden from
+  every view of a frame is not asked to choose a level.
 - ``mirrorAllowed`` is handed to the ``ReflectionPlanner`` as its ``allowed``
   predicate while any zone has a mirror setting, and a mirror it refuses is
   not planned.

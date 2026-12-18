@@ -100,7 +100,7 @@ Choosing the renderer
        ``webgpuAdapter`` applies, and then ``LIBGL_ALWAYS_SOFTWARE`` selects software.
    * - ``OPENGLCONTEXT_VULKAN_ADAPTER``
      - ``software``, ``hardware`` or part of a device's name, joined by ``:``
-     - a GPU before a CPU rasteriser
+     - a discrete GPU, then an integrated one, then a CPU rasteriser
      - The device an ``api='vulkan'`` context draws on. With it unset,
        ``LIBGL_ALWAYS_SOFTWARE`` selects software. See :doc:`vulkan`.
    * - ``OPENGLCONTEXT_VULKAN_QUIRKS``
@@ -167,6 +167,11 @@ Choosing the renderer
        sampled lights) a copy of each masked mesh that keeps the share of its triangles the picture keeps, as opaque triangles. ``coarse`` also gives the
        shadow rays the thinned copies, so that a leaf casts the shadow of a whole card. ``off`` (or ``0``) places such surfaces as opaque triangles.
        See :ref:`vulkan-foliage-rays`.
+   * - ``OPENGLCONTEXT_RAY_JOIN``
+     - ``1`` or ``0``
+     - ``1``
+     - Meshes of the ray scene that have one transform and one mask are traced as one structure, which is faster where they overlap
+       and draws the same picture. See :ref:`vulkan-joined-rays`.
    * - ``OPENGLCONTEXT_EMISSIVE_LIGHTS``
      - ``1`` or ``0``
      - ``0``
@@ -177,16 +182,46 @@ Choosing the renderer
      - ``1``
      - The default of the definition's ``emissiveLightThreshold``: the emissive colour, in linear radiance, at which a shape lights its
        surroundings. See :ref:`vulkan-emissive-lights`.
+   * - ``OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE``
+     - metres
+     - ``0``
+     - The default of the definition's ``emissiveMergeDistance``: the distance from the camera beyond which the lights of glowing
+       shapes that are close together are shaded as one, 0 for never. See :ref:`vulkan-distant-lights`.
    * - ``OPENGLCONTEXT_SAMPLE_LIGHTS_FROM``
      - a number
      - ``24``
      - The default of the definition's ``sampleLightsFrom``: the number of lights listed for a tile past which the pixels of an ``api='vulkan'`` view
        with traced shadows are shaded by a selection of them, 0 for never. See :ref:`vulkan-light-selection`.
+   * - ``OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE``
+     - ``1`` or ``2``
+     - ``1``
+     - The default of the definition's ``sampleLightsShare``: 2 makes the selection for half the blocks each frame. See
+       :ref:`vulkan-light-selection`.
+   * - ``OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``sampleLightsNearest``: 1 shades a pixel that no block of the selection shows by the lights of the nearest block,
+       where 0 shades it by every light of its tile. See :ref:`vulkan-light-selection`.
+   * - ``OPENGLCONTEXT_QUALITY_LADDER``
+     - ``1`` or ``0``
+     - ``0``
+     - The default of the definition's ``qualityLadder``: an ``api='vulkan'`` context lowers settings while the GPU takes longer than
+       its frame time. See :ref:`vulkan-quality-ladder`.
+   * - ``OPENGLCONTEXT_LIT_SHADING_RATE``
+     - ``1x1``, ``2x1`` or ``2x2``
+     - ``1x1``
+     - The default of the definition's ``litShadingRate``: the pixels one run of an ``api='vulkan'`` context's lit fragment shader
+       covers. See :ref:`vulkan-shading-rate`.
    * - ``OPENGLCONTEXT_VOLUMETRIC_FOG``
      - ``1`` or ``0``
      - ``0``
      - The default of the definition's ``volumetricFog``: an ``api='vulkan'`` context scatters the scene's Fog in a grid of cells
        lit by the frame's lights. See :ref:`vulkan-volumetric-fog`.
+   * - ``OPENGLCONTEXT_FOG_HALO_LIGHTS``
+     - ``0`` to ``8``
+     - ``8``
+     - The default of the definition's ``volumetricFogHaloLights``: the most lights of the volumetric fog whose glow is integrated at each
+       pixel instead of in the grid. See :ref:`vulkan-fog-halos`.
    * - ``OPENGLCONTEXT_WEATHER``
      - ``1`` or ``0``
      - ``0``
@@ -195,8 +230,8 @@ Choosing the renderer
    * - ``OPENGLCONTEXT_RAY_MASK_LIGHTS``
      - ``4`` or ``8``
      - ``4``
-     - The default of the definition's ``rayTracedMaskLights``: the lights with a ray of their own whose shadows the shadow pass traces ahead of
-       the colour passes; the lit surface traces the others. See :ref:`vulkan-ray-shadows`.
+     - The default of the definition's ``rayTracedMaskLights``: the lights with a ray of their own whose shadows the shadow pass traces from
+       the depth alone. It traces the others from the vertex normals the depth prepass writes. See :ref:`vulkan-ray-shadows`.
    * - ``OPENGLCONTEXT_RAY_FIGURES``
      - ``1`` or ``0``
      - ``1``
@@ -340,11 +375,10 @@ Lighting and shadows
        cascade in every frame whose camera, casters or light changed; above ``1`` they are drawn in turn and used again while the
        slice each serves stays inside it. See :ref:`drawing the far cascades less often <shadows-far-interval>`.
    * - ``OPENGLCONTEXT_MAXIMUM_LIGHTS``
-     - integer 0 to 8
-     - ``8``
-     - The number of lights the shader binds in one frame, the headlight
-       among them. A lower value is faster in a scene with many lights. The shader's own maximum still
-       applies.
+     - integer 0 to 1024
+     - ``1024``
+     - The most lights a frame is shaded by, the headlight among them. A lower
+       value is faster in a scene with many lights. See :ref:`many-lights`.
    * - ``OPENGLCONTEXT_SHADER_FEATURES``
      - ``auto``, ``all``, ``none``, or a list
      - ``auto``
@@ -515,7 +549,8 @@ How much work per frame
      - yes/no
      - off
      - Move the render scale among 0.5, 0.588, 0.667, 0.8 and 1.0 by the GPU's frame time, with
-       ``OPENGLCONTEXT_RENDER_SCALE`` as the largest. It acts on ``taau`` frames.
+       ``OPENGLCONTEXT_RENDER_SCALE`` as the largest. It acts on ``taau`` frames. With ``OPENGLCONTEXT_QUALITY_LADDER`` on and this unset, the
+       scale is the ladder's last step; setting it to no holds the scale.
    * - ``OPENGLCONTEXT_TEXTURE_LOD_BIAS``
      - number
      - 0
@@ -588,6 +623,11 @@ How much work per frame
      - off
      - Keep a streamed world's static meshes in shared buffers and draw runs of them in one call. See
        :ref:`mesh-pool`.
+   * - ``OPENGLCONTEXT_DRAW_RUNS``
+     - yes/no
+     - on
+     - Draw neighbouring meshes of a pool in the opaque pass with one multi-draw call, each draw reading its matrices from a
+       table. Acts where ``OPENGLCONTEXT_MESH_POOL`` is on. See :ref:`draw-runs`.
    * - ``OPENGLCONTEXT_INSTANCE_MIN``
      - integer
      - ``4``
@@ -751,8 +791,8 @@ The window, capture and the interface
    * - ``OPENGLCONTEXT_LOAD_WAIT``
      - seconds
      - ``30``
-     - The longest a bounded run waits for its scene and the urls its nodes
-       name to load before it counts frames. See :doc:`Loading <loading>`.
+     - The longest a bounded run waits for its scene, the urls its nodes name
+       and the overlay's pictures to load before it counts frames. See :doc:`Loading <loading>`.
    * - ``OPENGLCONTEXT_CAPTURE_START``
      - seconds
      - ``0``

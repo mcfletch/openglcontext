@@ -76,7 +76,8 @@ def _salted(seed: np.uint32, salt: int) -> np.uint32:
     # Mixed as a one-element array: array arithmetic wraps silently, where
     # numpy's scalar arithmetic reports the wrap the hash is made of.
     mixed = _mix32(np.array([salt & 0xFFFFFFFF], np.uint32))[0]
-    return np.uint32(seed ^ mixed)
+    hashed: np.uint32 = np.uint32(seed ^ mixed)
+    return hashed
 
 
 def _cell_hash(I: np.ndarray, J: np.ndarray, seed: np.uint32) -> np.ndarray:
@@ -125,7 +126,8 @@ def world_noise(x: np.ndarray, z: np.ndarray, metres: float,
            + _cell_hash(i + 1, j, seed) * sx)
     high = (_cell_hash(i, j + 1, seed) * (1.0 - sx)
             + _cell_hash(i + 1, j + 1, seed) * sx)
-    return low * (1.0 - sz) + high * sz
+    value: np.ndarray = low * (1.0 - sz) + high * sz
+    return value
 
 
 class Patches:

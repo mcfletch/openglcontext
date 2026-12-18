@@ -100,7 +100,8 @@ class ProjectionJitter:
         shift[3, 1] = 2.0 * dy / size[1]
         matrix = np.asarray(projection)
         result = np.asarray(matrix, dtype='d') @ shift
-        return result.astype(matrix.dtype if matrix.dtype.kind == 'f' else 'f')
+        shifted: np.ndarray = result.astype(matrix.dtype if matrix.dtype.kind == 'f' else 'f')
+        return shifted
 
 
 @dataclass(frozen=True)

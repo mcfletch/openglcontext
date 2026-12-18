@@ -6,7 +6,7 @@ Simplifications
 .. rst-class:: introduction
 
 Some passes of the frame look unneeded, two look mergeable, and some write a resource that nothing reads. This page lists them with where each is, why it
-looks unneeded, what it would save and what the change would risk. Notes 2, 5, 8 and 10 are made and note 1 is the option ``rayTracedMaskLights`` 8;
+looks unneeded, what it would save and what the change would risk. Notes 1, 2, 5, 8 and 10 are made;
 each of those says what it measured. The others are not made. A saving marked "not measured" is an upper bound read off the
 cost tables or worked out from the sizes. The same notes are in ``plans/FRAME-SIMPLIFICATION.md`` with their status.
 
@@ -121,16 +121,11 @@ The notes
 1. Lights past the mask's four channels are traced in the lit pass
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The shadow mask (``rt_shadow_mask:mask_compute``) traces the first four lights that cast, into four channels. ``OWN_RAYS`` in
-``webgpurayshadows.py`` is eight, so the lights five to eight trace their shadow ray in the lit pass, ahead of the material's arithmetic.
-Three paths decide "is this light visible from this pixel": the mask, the lit pass's own rays and the sampled shadows. The measured cost
-is in ``plans/VULKAN-GPU-TIME.md``: with four own-ray lights in place of eight the lit pass takes 5.2 ms in place of 6.4 ms, 1.2 ms less, and
-lights five to eight are then sampled. That figure includes the change in the picture, so it is not the saving of moving the four rays to a second
-mask texture, which keeps the picture. The lit pass would hold no ray query registers, and the second mask would take its rays at one pass's overhead
-plus the rays themselves. Risk: a second RGBA8 texture and a bind slot, and the rays' cost moves to the mask without leaving the frame.
-Made as the option ``rayTracedMaskLights`` 8: the mask's second texture holds lights five to eight and the lit pass traces none. It takes 0.33 ms from the hero's
-lit pass and mask together (``plans/VULKAN-GPU-TIME.md``), and the mask, which finds the surface from the depth, shadows those lights a little differently
-from the surface's own rays, past the noise of a still, so four stays the default.
+Made. ``OWN_RAYS`` in ``webgpurayshadows.py`` is eight, and the shadow mask (``rt_shadow_mask:mask_compute``) holds all eight in the four
+channels of each of two textures, so the lit pass traces no ray. The mask traces the first four lights from the depth alone. It starts the
+rays of the lights five to eight off the surface's vertex normal, which the depth prepass writes into an ``RG16F`` attachment, because a
+normal found from the depth shadows them differently from the surface's own rays. On a Radeon 8060S the hero's lit pass takes 1.07 ms less,
+the mask 0.43 ms more and the prepass 0.04 ms more (``plans/VULKAN-GPU-TIME.md``).
 
 2. Tile lists with no depth range
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

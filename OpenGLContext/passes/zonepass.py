@@ -30,6 +30,7 @@ from vrml.x3d import nodes as x3dnodes
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes.disposal import PassResources, let_go
+from OpenGLContext.passes.lightchoice import GROUP_SHIFT
 from OpenGLContext.passes import lightscope
 from OpenGLContext.render import state as render_state
 from OpenGLContext.passes.zonelayers import (
@@ -50,6 +51,10 @@ __all__ = ['ENVIRONMENT_SCOPE_BIT', 'ZonesMixin']
 #: The bit of the lit program's ``lightsOff`` set for a draw outside a scoped
 #: EnvironmentLight's group (``ENVIRONMENT_SCOPE_BIT`` in pbr.frag).
 ENVIRONMENT_SCOPE_BIT = 24
+
+
+#: How many sets of hidden nodes have their path masks kept.
+ZONE_MASKS = 8
 
 
 class _ObjectZones:
@@ -233,6 +238,7 @@ class ZonesMixin(PassResources):
         let_go(self, '_probeTarget')
         let_go(self, '_probeAtlas')
         self._probeRequests = None
+        self._zoneMasks = self._zoneLevels = None
         super().disposeResources()
 
     # -- once a frame --------------------------------------------------------
@@ -333,7 +339,7 @@ class ZonesMixin(PassResources):
         if any(kept is not None and len(kept) > self.KEPT_LIMIT
                for kept in (self._zoneObjects, self._zoneGroups)):
             self._forgetObjects()
-        bound = tuple(self.boundLights)
+        bound = tuple(self.boundLights) + tuple(getattr(self, 'lightGroups', ()))
         if not _same(bound, self._boundLightsSeen):
             # Which light is in which slot decides the mask and nothing else,
             # so the objects keep their zones and only remake their masks.
@@ -371,8 +377,7 @@ class ZonesMixin(PassResources):
             held = objects[id(path)]
         if held.slots != self._slotVersion:
             held.slots = self._slotVersion
-            held.mask = (zonelayers.light_mask(held.lights, self.boundLights,
-                                               self._controlledLights)
+            held.mask = (self._lightMask(held.lights)
                          if self._controlledLights or self._lightZones else 0)
         if held.reach is not None and held.reach.limited:
             cell = self._zoneCell
@@ -391,6 +396,16 @@ class ZonesMixin(PassResources):
                 held.pack = zonelayers.pack_reach(held.reach, layers)
             held.version = self._probeVersion
         return held.pack, held.mask
+
+    def _lightMask(self, decision: tuple[frozenset[Any], bool]) -> int:
+        """The lights `decision` switches off: a bit a slot, and from
+        :data:`~OpenGLContext.passes.lightchoice.GROUP_SHIFT` up a bit for each
+        group of the lights listed by cell"""
+        mask = zonelayers.light_mask(decision, self.boundLights, self._controlledLights)
+        groups = getattr(self, 'lightGroups', ())
+        if groups:
+            mask |= zonelayers.light_mask(decision, groups, self._controlledLights) << GROUP_SHIFT
+        return mask
 
     def _current(self, held: Optional['_ObjectZones'], tmatrix: Any, bvolume: Any) -> bool:
         """Whether ``held`` still answers for an object placed by ``tmatrix``, bounded by ``bvolume``.
@@ -483,8 +498,7 @@ class ZonesMixin(PassResources):
             held = _ObjectZones(path, matrix, bounds, self._zoneEpoch, cell, kept, found)
             if lit:
                 held.lights = zonelayers.light_decision(lighting[index])
-                held.mask = zonelayers.light_mask(held.lights, self.boundLights,
-                                                  self._controlledLights)
+                held.mask = self._lightMask(held.lights)
             held.slots = self._slotVersion
             if bounded[index]:
                 x, y, z = centres[index].tolist()
@@ -560,6 +574,11 @@ class ZonesMixin(PassResources):
         if not self._zones:
             self._applyLightsOff(shader, scope, program)
             return
+        pack, mask = self._zonesOf(path, tmatrix, bvolume)
+        self._applyZoneState(shader, pack, mask | scope, program)
+
+    def _zonesOf(self, path: Any, tmatrix: Any, bvolume: Any) -> tuple[Optional[ZonePack], int]:
+        """The pack of the zones reaching an object and the lights it is outside the scope of, for a pass that has zones"""
         objects = self._zoneObjects
         held = None
         if objects is not None:
@@ -573,10 +592,16 @@ class ZonesMixin(PassResources):
                          and held.cell != self._zoneCell)):
             # The common case -- an object that has not moved since its zones
             # were packed -- in as few steps as it can be.
-            pack, mask = held.pack, held.mask
-        else:
-            pack, mask = self.zoneState(path, tmatrix, bvolume)
-        self._applyZoneState(shader, pack, mask | scope, program)
+            return held.pack, held.mask
+        return self.zoneState(path, tmatrix, bvolume)
+
+    def zoneKey(self, path: Any, tmatrix: Any, bvolume: Any) -> Hashable:
+        """What :meth:`applyZones` would hand the program for an object: equal for two objects given the same zones and lights off"""
+        scope = self.lightScopes.mask(path)
+        if not self._zones:
+            return scope
+        pack, mask = self._zonesOf(path, tmatrix, bvolume)
+        return (None if pack is None else pack.key, mask | scope)
 
     def applyZonesToGroup(self, shader: Any, members: Sequence[Any],
                           program: Any = None, *, key: Hashable) -> None:
@@ -1287,6 +1312,10 @@ class ZonesMixin(PassResources):
     # -- what the camera sees ------------------------------------------------
     #: The nodes zones hide from the view being culled.
     _zoneHidden: frozenset[Any] = frozenset()
+    #: :meth:`zoneShown`'s masks, by the hidden set each was made for: the walk's nodes and a bool for each path.
+    _zoneMasks: Optional[dict[frozenset[Any], tuple[Any, np.ndarray]]] = None
+    #: :meth:`zoneShownLevels`' last answer, with the path generation and hidden set it was made for.
+    _zoneLevels: Optional[tuple[tuple[int, frozenset[Any]], list[Any]]] = None
 
     def zoneHiddenAt(self, point: Optional[Any]) -> frozenset[Any]:
         """The nodes the zones hide from a camera at ``point``.
@@ -1300,12 +1329,37 @@ class ZonesMixin(PassResources):
             return frozenset()
         return zonelayers.hidden_nodes(self._zones, lambda: self.zoneWeightsAt(point))
 
-    def zoneVisible(self, path: Any) -> bool:
-        """Whether no node of ``path`` is hidden from the view being culled."""
+    def zoneShown(self, gathered: Any) -> Optional[np.ndarray]:
+        """A bool for each path of ``gathered``, False where a hidden node is on it, or None where nothing is hidden.
+
+        A mask is kept for each set of hidden nodes, so a camera that stays where it is, or crosses back and
+        forth over a zone's surface, asks about no path again until the walk is of other paths.
+        """
         hidden = self._zoneHidden
         if not hidden:
-            return True
-        return not any(node in hidden for node in path)
+            return None
+        masks = self._zoneMasks
+        if masks is None:
+            masks = self._zoneMasks = {}
+        held = masks.pop(hidden, None)
+        if held is None or held[0] is not gathered.nodes:
+            held = (gathered.nodes, np.fromiter(map(hidden.isdisjoint, gathered.paths), bool, len(gathered.paths)))
+        masks[hidden] = held
+        while len(masks) > ZONE_MASKS:
+            del masks[next(iter(masks))]
+        return held[1]
+
+    def zoneShownLevels(self, paths: Sequence[Any], hidden: frozenset[Any], generation: int) -> Sequence[Any]:
+        """Those of ``paths`` with no node of ``hidden`` on them.
+
+        ``generation`` is the pass's count of changes to its paths; the answer is kept until it or ``hidden`` changes.
+        """
+        if not hidden:
+            return paths
+        held = self._zoneLevels
+        if held is None or held[0] != (generation, hidden):
+            held = self._zoneLevels = ((generation, hidden), [path for path in paths if hidden.isdisjoint(path)])
+        return held[1]
 
     def mirrorsZoned(self) -> bool:
         """Whether any zone has a say over which mirrors draw a reflection."""

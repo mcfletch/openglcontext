@@ -8,7 +8,10 @@ compiler.
 """
 
 import gc
+import os
 import shutil
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -17,6 +20,7 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import formats as vulkan_formats  # noqa: E402 after the skip
+from OpenGLContext.backends.vulkan import submission  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.device import VulkanDevice, choose_adapter  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.debug.passlog import PassLog  # noqa: E402 after the skip
@@ -299,17 +303,16 @@ class TestComputeAndCopies:
         device.submit(frame)
         assert list(np.frombuffer(copied.read(16), np.uint32)) == [0, 2, 4, 6]
 
-    def test_what_a_frame_names_many_times_is_held_once(self, device, monkeypatch):
+    def test_what_a_frame_names_many_times_is_held_once(self, device):
         values = device.create_buffer(BufferUsage.STORAGE, data=np.arange(4, dtype=np.uint32))
         copied = device.create_buffer(BufferUsage.COPY_DST, 16)
-        marked = []
-        mark = vulkan_device._mark_used
-        monkeypatch.setattr(vulkan_device, '_mark_used', lambda each, number: marked.append(each) or mark(each, number))
         frame = device.begin_frame()
         for _ in range(20):
             frame.copy_buffer(values, copied, 16)
+        assert sorted(map(id, frame.kept)) == sorted(map(id, (values, copied)))
+        number = device.timeline.next_number
         device.submit(frame)
-        assert sorted(map(id, marked)) == sorted(map(id, (values, copied)))
+        assert values.used == copied.used == number
         assert list(np.frombuffer(copied.read(16), np.uint32)) == [0, 1, 2, 3]
 
     def test_texels_are_read_back_with_a_frame(self, device):
@@ -458,6 +461,173 @@ class TestRefusals:
 
         with pytest.raises(DeviceUnavailable, match='A GPU'):
             choose_adapter([(object(), Properties())], 'nonesuch')
+
+
+class TestWhichAdapterIsTaken:
+    """With nothing asked, a discrete GPU is taken before an integrated one, and either before a CPU rasteriser."""
+
+    @staticmethod
+    def adapter(kind, name):
+        class Properties:
+            deviceType, deviceName = kind, name
+
+        return (name, Properties())
+
+    def test_a_discrete_gpu_before_an_integrated_one_whatever_the_enumeration_order(self, monkeypatch):
+        monkeypatch.delenv(vulkan_device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv('LIBGL_ALWAYS_SOFTWARE', raising=False)
+        integrated = self.adapter(1, b'Intel(R) UHD Graphics 630')
+        discrete = self.adapter(2, b'NVIDIA GeForce GTX 1650')
+        assert choose_adapter([integrated, discrete])[0] == discrete[0]
+        assert choose_adapter([discrete, integrated])[0] == discrete[0]
+
+    def test_an_integrated_gpu_before_a_cpu_rasteriser(self, monkeypatch):
+        monkeypatch.delenv(vulkan_device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv('LIBGL_ALWAYS_SOFTWARE', raising=False)
+        cpu = self.adapter(4, b'llvmpipe')
+        integrated = self.adapter(1, b'AMD Radeon Graphics')
+        assert choose_adapter([cpu, integrated])[0] == integrated[0]
+
+    def test_devices_of_one_kind_keep_the_order_the_driver_listed_them_in(self, monkeypatch):
+        monkeypatch.delenv(vulkan_device.ADAPTER_VARIABLE, raising=False)
+        monkeypatch.delenv('LIBGL_ALWAYS_SOFTWARE', raising=False)
+        first = self.adapter(2, b'GPU one')
+        second = self.adapter(2, b'GPU two')
+        assert choose_adapter([first, second])[0] == first[0]
+
+    def test_a_name_still_takes_the_integrated_gpu(self, monkeypatch):
+        monkeypatch.delenv(vulkan_device.ADAPTER_VARIABLE, raising=False)
+        integrated = self.adapter(1, b'Intel(R) UHD Graphics 630')
+        discrete = self.adapter(2, b'NVIDIA GeForce GTX 1650')
+        assert choose_adapter([discrete, integrated], 'intel')[0] == integrated[0]
+
+
+class TestAFenceThatNeverSignals:
+    def test_the_device_is_lost_and_the_wait_raises(self, monkeypatch):
+        required()
+        made = VulkanDevice.create(ray_tracing=False)
+        try:
+            color = made.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
+            frame = made.begin_frame()
+            with frame.render_pass(color):
+                pass
+            made.submit(frame)
+            monkeypatch.setattr(vulkan_device.vk, 'vkWaitForFences', lambda *args: vulkan_device.vk.VK_TIMEOUT)
+            with pytest.raises(vulkan_device.vk.VkError):
+                made.timeline.wait_for(made.timeline.submitted)
+            assert made.lost is not None and 'did not finish' in made.lost
+            with pytest.raises(DeviceClosed):
+                made.alive()
+        finally:
+            monkeypatch.undo()
+            made.close()
+
+
+#: Occupies the queue for about a second on the CPU rasteriser: 256 groups of 64 invocations, each looping.
+BUSY = '''
+import numpy as np
+from OpenGLContext.backends.vulkan.device import VulkanDevice
+from OpenGLContext.render.device import (
+    BindingKind, BindingLayout, BufferBinding, BufferUsage, ComputePipelineDescription, ProgramDescription, ShaderStage,
+    ShaderStages, ShaderStageSource, SourceProgram)
+
+LOOP = """#version 450
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0, std430) buffer Values { uint values[]; };
+void main() {
+    uint x = gl_GlobalInvocationID.x;
+    for (uint i = 0u; i < 60000u; i++) { x = x * 1664525u + 1013904223u; }
+    values[gl_GlobalInvocationID.x & 255u] = x;
+}
+"""
+device = VulkanDevice.create('software')
+pipeline = device.create_compute_pipeline(ComputePipelineDescription(
+    program=SourceProgram(ProgramDescription((ShaderStageSource(ShaderStage.COMPUTE, LOOP),))),
+    bind_groups=((BindingLayout(0, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),),)))
+values = device.create_buffer(BufferUsage.STORAGE, data=np.zeros(256, dtype=np.uint32))
+group = device.create_bind_group(pipeline, 0, [BufferBinding(0, values)])
+frame = device.begin_frame()
+with frame.compute_pass() as pass_:
+    pass_.set_pipeline(pipeline)
+    pass_.set_bind_group(0, group)
+    pass_.dispatch(256)
+device.submit(frame)
+device.note_lost('submission 1 did not finish in 30 s')
+device.close()
+print('closed', device.leaked)
+'''
+
+
+class TestClosingADeviceNotedLost:
+    """A wait that ran out notes the device lost though its queue may only be slow, and the driver faults on the destruction of what a running submission uses."""
+
+    @staticmethod
+    def made_with_a_submission_pending():
+        required()
+        made = VulkanDevice.create('software', ray_tracing=False)
+        color = made.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
+        frame = made.begin_frame()
+        with frame.render_pass(color):
+            pass
+        made.submit(frame)
+        return made
+
+    def test_a_queue_still_busy_at_the_close_is_waited_for(self):
+        reason = vulkan_unavailable(prefer='software')
+        if reason or not (shutil.which('glslangValidator') or shutil.which('glslang')):
+            pytest.skip(reason or 'no GLSL to SPIR-V compiler')
+        run = subprocess.run([sys.executable, '-X', 'faulthandler', '-c', BUSY], capture_output=True, text=True, timeout=300,
+                             check=False, env={**os.environ, vulkan_device.ADAPTER_VARIABLE: 'software'})
+        assert run.returncode == 0, (run.returncode, run.stderr[-1500:])
+        assert run.stdout.split() == ['closed', 'False']
+
+    def test_a_submission_that_does_not_finish_leaves_the_device_undestroyed(self, monkeypatch):
+        made = self.made_with_a_submission_pending()
+        made.note_lost('submission 1 did not finish in 30 s')
+        destroyed = []
+        with monkeypatch.context() as patch:
+            patch.setattr(submission, '_WAIT', 10 ** 7)
+            patch.setattr(vulkan_device.vk, 'vkWaitForFences', lambda *args: vulkan_device.vk.VK_TIMEOUT)
+            patch.setattr(vulkan_device.vk, 'vkDestroyDevice', destroyed.append)
+            made.close()
+            made.close()
+        assert made.leaked
+        assert made.closing
+        assert not destroyed
+        # What the leak left is closed for the run's sake, as a wait that finished would have.
+        made._closed = made._leaked = False
+        made.close()
+        assert not made.leaked
+
+    def test_a_device_the_driver_reports_gone_is_destroyed(self, monkeypatch):
+        made = self.made_with_a_submission_pending()
+        # The driver ends the work of a device it reports gone; this one is only said to be, so its work ends here.
+        vulkan_device.vk.vkDeviceWaitIdle(made.handle)
+        made.note_lost('VK_ERROR_DEVICE_LOST')
+        destroyed = []
+        real = vulkan_device.vk.vkDestroyDevice
+
+        def gone(*args):
+            raise vulkan_device.vk.error_class(vulkan_device.vk.VK_ERROR_DEVICE_LOST)(
+                vulkan_device.vk.VK_ERROR_DEVICE_LOST, 'vkWaitForFences')
+
+        def destroy(handle):
+            destroyed.append(handle)
+            real(handle)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(vulkan_device.vk, 'vkWaitForFences', gone)
+            patch.setattr(vulkan_device.vk, 'vkDestroyDevice', destroy)
+            made.close()
+        assert not made.leaked
+        assert len(destroyed) == 1
+
+    def test_a_submission_that_was_only_slow_is_waited_for_and_the_device_destroyed(self):
+        made = self.made_with_a_submission_pending()
+        made.note_lost('submission 1 did not finish in 30 s')
+        made.close()
+        assert not made.leaked
+        assert made.closing
 
 
 WGSL = """
@@ -849,7 +1019,8 @@ class TestMemory:
                     for _ in range(50)]
         for number, texture in enumerate(textures):
             texture.write(np.full((64, 64, 4), number, np.uint8))
-        assert device.memory.blocks - before <= 1
+        # One block holds the images and one the staging for their writes; a device that has staged before already has the second.
+        assert device.memory.blocks - before <= 2
         for number, texture in enumerate(textures):
             assert device.read_texture(texture)[10, 10, 0] == number
 
@@ -1135,3 +1306,94 @@ def test_a_render_pass_makes_its_barriers_in_one_call_at_each_end(device, monkey
     before, after = made
     assert before[4] == 1 and before[8] >= 2 and after[4] == 0 and after[8] == before[8]
     assert device.read_texture(color).shape == (8, 8, 4)
+
+
+#: Writes the column and row of the point the fragment stage ran at, which is the middle of what one run covers.
+POSITION = """#version 450
+layout(location = 0) out vec4 result;
+void main() { result = vec4(floor(gl_FragCoord.xy) / 255.0, 0.0, 1.0); }
+"""
+
+
+class TestShadingRate:
+    def passes(self, device, *rates):
+        """The picture of a quad drawn in each of a frame's passes, one for each of ``rates``; None sets no rate."""
+        pipeline = pipeline_of(device, POSITION, groups=())
+        verts = device.create_buffer(BufferUsage.VERTEX, data=quad(0.5, (1, 1, 1, 1)))
+        indices = device.create_buffer(BufferUsage.INDEX, data=INDICES)
+        frame = device.begin_frame()
+        drawn = []
+        for rate in rates:
+            color = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+            depth = device.create_texture(8, 8, TextureFormat.DEPTH24, TextureUsage.RENDER)
+            with frame.render_pass(color, depth, clear=(0.0, 0.0, 0.0, 1.0)) as pass_:
+                if rate is not None:
+                    pass_.set_shading_rate(*rate)
+                pass_.set_pipeline(pipeline)
+                pass_.set_vertex_buffer(0, verts)
+                pass_.set_index_buffer(indices)
+                pass_.draw_indexed(len(INDICES))
+            drawn.append(color)
+        device.submit(frame)
+        return [device.read_texture(each).astype(int) for each in drawn]
+
+    @staticmethod
+    def pairs_alike(line):
+        return all(line[at] == line[at + 1] for at in range(0, len(line), 2))
+
+    def test_every_pixel_is_shaded_unless_a_pass_says_otherwise(self, device):
+        picture, = self.passes(device, None)
+        assert list(picture[0, :, 0]) == list(range(8))
+        assert list(picture[:, 0, 1]) == list(range(8))
+
+    def test_two_by_one_shades_once_for_each_pair_across(self, device):
+        if not device.coarse_shading:
+            pytest.skip('the device has no fragment shading rate')
+        picture, = self.passes(device, (2, 1))
+        across, down = picture[0, :, 0], picture[:, 0, 1]
+        assert self.pairs_alike(across) and len(set(across)) == 4, across
+        assert len(set(down)) == 8, down
+
+    def test_two_by_two_shades_once_for_each_block_of_four(self, device):
+        if not device.coarse_shading:
+            pytest.skip('the device has no fragment shading rate')
+        picture, = self.passes(device, (2, 2))
+        across, down = picture[0, :, 0], picture[:, 0, 1]
+        assert self.pairs_alike(across) and self.pairs_alike(down)
+        assert len(set(across)) == len(set(down)) == 4
+
+    def test_a_pass_starts_at_every_pixel_whatever_the_one_before_it_set(self, device):
+        if not device.coarse_shading:
+            pytest.skip('the device has no fragment shading rate')
+        coarse, after = self.passes(device, (2, 1), None)
+        assert len(set(coarse[0, :, 0])) == 4
+        assert list(after[0, :, 0]) == list(range(8))
+
+    def test_one_by_one_is_accepted_by_every_device(self, device, monkeypatch):
+        monkeypatch.setattr(device, 'coarse_shading', False)
+        picture, = self.passes(device, (1, 1))
+        assert list(picture[0, :, 0]) == list(range(8))
+
+    def test_a_device_without_a_fragment_shading_rate_refuses_another(self, device, monkeypatch):
+        monkeypatch.setattr(device, 'coarse_shading', False)
+        with pytest.raises(DeviceUnavailable):
+            self.passes(device, (2, 1))
+
+
+def test_staging_memory_is_made_without_clearing_it(device, monkeypatch):
+    """A staging buffer is written by the upload that needs it: clearing the whole of it first is a megabyte of writes for each new one."""
+    made = []
+    inner = device.create_buffer
+
+    def spy(usage, *given, **named):
+        made.append((usage, named.get('clear', True)))
+        return inner(usage, *given, **named)
+
+    texture = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST | TextureUsage.COPY_SRC)
+    device.timeline._free.clear()
+    monkeypatch.setattr(device, 'create_buffer', spy)
+    picture = np.arange(8 * 8 * 4, dtype=np.uint8).reshape(8, 8, 4)
+    texture.write(picture)
+    staged = [clear for usage, clear in made if usage == BufferUsage.COPY_SRC]
+    assert staged == [False]
+    assert np.array_equal(device.read_texture(texture), picture)

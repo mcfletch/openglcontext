@@ -18,6 +18,10 @@ from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
 
 SIZE = (96, 96)
 
+# The pictures compared here hold every shape from their first frame: temporal anti-aliasing keeps what each frame drew, and the pass builds in
+# slices of wall-clock time.
+pytestmark = pytest.mark.usefixtures('built_at_once')
+
 
 @pytest.fixture(autouse=True)
 def available(monkeypatch):
@@ -46,6 +50,13 @@ def picture(**definition):
         image = drawn_image(context).astype(int)
         assert not context.windowsystem.device.messages
     return image
+
+
+@pytest.mark.parametrize('definition', [{}, {'rayTracedShadows': True, 'rayTracedOcclusion': True}], ids=['plain', 'traced'])
+def test_the_scene_pictured_here_is_whole_after_its_first_frame(definition):
+    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
+        drawn_image(context)
+        assert context.shapesPreparing() == 0
 
 
 @pytest.mark.parametrize('definition', [{}, {'shadows': True}, {'rayTracedShadows': True, 'rayTracedOcclusion': True}, {'temporalAA': 'taa'}],

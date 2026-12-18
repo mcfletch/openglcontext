@@ -133,7 +133,8 @@ so the light a probe holds does not depend on which way the camera that stands a
 how many times the grid is baked. The first pass is lit by the environment and the
 scene's lights, and each later one by the grid the pass before made, which adds the light bouncing once more off the
 surfaces. ``size`` is the width of a capture's face; ``before_frame(point)`` and ``frames_before`` let a world that
-streams in around the camera arrive before a capture; ``progress(done, total)`` is called after each probe of each
+streams in around the camera arrive before a capture, and before the grid's probes are tested for standing inside a solid,
+which is done with the camera at the grid's middle; ``progress(done, total)`` is called after each probe of each
 bounce. The grid keeps the last pass's data.
 
 A probe that stands inside a solid, a grid laid over a building whose walls some probes fall in, is not captured: a

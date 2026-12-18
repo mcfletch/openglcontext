@@ -52,7 +52,7 @@ def _decimate_ribbons(P: np.ndarray, N: np.ndarray, UV: np.ndarray, idx: np.ndar
     def find(a: int) -> int:
         while parent[a] != a:
             parent[a] = parent[parent[a]]
-            a = parent[a]
+            a = int(parent[a])
         return a
     for t in tris:                                   # union blades = connected components
         ra = find(t[0])

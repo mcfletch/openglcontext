@@ -145,14 +145,6 @@ OpenGLContext/
 │   ├── harbour.py    # The canal oglc-water-demo is set in: quays, houses,
 │   │                 # a bridge, lamps and a boat with a lofted hull; scenery,
 │   │                 # not a command -- docs/water.rst#water-demo-traced
-│   ├── showcase/     # oglc-showcase: the Vulkan renderer's showcase, a petrol station at dusk
-│   │                 # (scene, ground, station, signs, skyline, mast, textures, camera paths);
-│   │                 # oglc-bridge: a street and canal in full sun under a highway on piers
-│   │                 # (bridge, bridge_main, bridgeplan, viaduct, bridgemap, daytown, bridgefacade,
-│   │                 # bridgeflora, bridgeplanting, bridgedress, bridgedecals);
-│   │                 # oglc-garden: a park in the afternoon with a swaying canopy
-│   │                 # (garden, garden_main, gardenmap, camera paths garden_*.json);
-│   │                 # assets/ is the content library all three are dressed from -- docs/showcase.rst
 │   ├── gi_demo.py    # oglc-gi-demo: a neon-lit alley at night and keys for traced
 │   │                 # global illumination, reflections and bloom -- docs/vulkan.rst#gi-demo
 │   ├── gi_alley.py   # The alley oglc-gi-demo lights with its glowing surfaces; scenery,
@@ -287,6 +279,9 @@ OpenGLContext/
 │   ├── objimages.py  # The picture arithmetic a material's maps need:
 │   │                 # channel packing, bump to normal map, alpha merge
 │   ├── gltf/         # glTF 2.0 / GLB
+│   │   ├── animationwriter.py  # Animation and AnimationChannel for the
+│   │   │             # writer, and spin, swing, bob, pulse, flicker, scroll
+│   │   │             # -- docs/baking.rst#writing-animation
 │   │   ├── lod.py    # MSFT_lod: a node's coarser levels, and when each is
 │   │   │             # worth drawing -- docs/gltf.rst#lod. Making them is
 │   │   │             # openglcontext-editor's job, not the engine's
@@ -371,6 +366,9 @@ OpenGLContext/
 │   │                 # target -- docs/renderpasses.rst
 │   ├── drawrecords.py # The modelview and normal matrices of a run of draws, made
 │   │                 # for all of them in NumPy and read by row -- no GL -- docs/renderapi.rst
+│   ├── drawruns.py   # Neighbouring pooled meshes drawn with one multi-draw call: which
+│   │                 # rows form a run, and the texel buffer of each draw's matrices and
+│   │                 # material index -- docs/renderpasses.rst#draw-runs
 │   ├── pbrpass.py    # Metallic/roughness uber-shader -- docs/ubershader.rst
 │   ├── shaderfeatures.py # Which optional parts of the PBR program a
 │   │                 # material needs, no GL -- docs/ubershader.rst
@@ -412,6 +410,19 @@ OpenGLContext/
 │   ├── projectorpass.py     # The frame's texture projectors and their pictures
 │   ├── lightscope.py # Which lights light a draw: X3D/VRML97 light scope as
 │   │                 # a per-draw lightsOff mask -- no GL -- docs/x3d.rst
+│   ├── lightclusters.py # More lights than the shader has slots: the point and spot
+│   │                 # lights listed by the cells of a grid over the world -- no GL
+│   │                 # -- docs/pbr.rst#many-lights
+│   ├── lightchoice.py # Which of many lights take the slots (the most important
+│   │                 # to the camera past the limit), the groups the rest are
+│   │                 # switched off in, and LightRows, the listed lights as
+│   │                 # arrays rewritten by row -- no GL
+│   ├── lighttable.py # A scene's lights kept from frame to frame: the LightSet
+│   │                 # with each light's values, rewritten by row where a value
+│   │                 # field is set or a light moves -- no GL
+│   │                 # -- docs/renderpasses.rst#light-cost
+│   ├── lightclusterpass.py # The pass's side: reading the lights, the texel buffer
+│   │                 # they are uploaded in, the ClusterBlock
 │   ├── reflection.py # Planar reflections' arithmetic: which surfaces are
 │   │                 # mirrors, their planes, a mirror's camera -- docs/reflections.rst
 │   ├── layerpass.py  # The pass's side of X3D's layers: a view drawn as its
@@ -518,6 +529,9 @@ OpenGLContext/
 │   ├── dynamicresolution.py # The render scale that follows the GPU's frame
 │   │                 # time, stepping among presets -- no GL
 │   │                 # -- docs/lighting-pipeline.rst#temporal-upscaling
+│   ├── qualityladder.py # The quality settings that give way when the GPU cannot hold
+│   │                 # the frame time, and which of the ladder or dynamic resolution
+│   │                 # moves -- no GL -- docs/vulkan.rst#vulkan-quality-ladder
 │   ├── materialpool.py # The material blocks of a context in the pages of one
 │   │                 # pool, read by an index -- docs/renderpasses.rst#material-pool
 │   ├── uploadbudget.py # The time a frame may spend making GL objects --
@@ -566,6 +580,8 @@ OpenGLContext/
 │   │                 # quads over each line's ink
 │   ├── webgpurays.py # What a frame's rays meet: the ray scene, the hit records and the
 │   │                 # table of textures -- no API import -- docs/vulkan.rst#vulkan-ray-reflections
+│   ├── rayjoin.py    # Which placements of the ray scene are traced as the parts of one
+│   │                 # structure, no API import
 │   ├── webgpurayshadows.py  # rayTracedShadows: the block the lit surface traces with
 │   │                 # -- docs/vulkan.rst#vulkan-ray-shadows
 │   ├── webgpurayreflections.py  # rayTracedReflections: the trace of
@@ -604,8 +620,13 @@ OpenGLContext/
 │   ├── webgpucasters.py  # The single casters of a frame's shadow maps as columns, and the
 │   │                 # casters a map sees with their object blocks made in a few array
 │   │                 # calls -- no device -- docs/vulkan.rst#vulkan-static-store
+│   ├── webgpuquality.py  # The quality ladder in the device pass: the GPU timer of the
+│   │                 # whole frame and the settings the frame is drawn with
+│   │                 # -- docs/vulkan.rst#vulkan-quality-ladder
 │   ├── webgputemporal.py  # temporalAA on WebGPU: the scene target, the history and the
-│   │                 # resolve, with shaders/slang/taa_resolve.slang -- docs/renderapi.rst#webgpu-temporal
+│   │                 # resolve, with shaders/slang/taa_resolve.slang (a draw) or
+│   │                 # taa_compute.slang (Vulkan's compute pass, which writes the
+│   │                 # bloom's bright pass too) -- docs/renderapi.rst#webgpu-temporal
 │   ├── webgpugbuffer.py  # The G-buffer on WebGPU: its five attachments and the entries of
 │   │                 # pbr_lit.slang that write them -- docs/renderapi.rst#webgpu-screen-space
 │   ├── webgpumotion.py  # The motion of the shapes that move on their own on WebGPU: which
@@ -854,6 +875,9 @@ OpenGLContext/
 │   │                 # day, dusk, late and night, NumPy only -- docs/pbr.rst#pbr-dusk-sky
 │   ├── physicalmaterial.py, pbrmesh.py   # The metallic/roughness material
 │   │                 # (X3D's PhysicalMaterial) and mesh
+│   ├── skinstate.py  # SKIN_STATE: every skinned mesh's pose count and whether its
+│   │                 # pose is computed on the GPU, in two arrays a pass reads
+│   │                 # for all figures at once -- no GL -- docs/characters.rst#characters-figure-table
 │   ├── unlitmaterial.py  # UnlitMaterial (X3D's): a colour drawn without
 │   │                 # lighting; KHR_materials_unlit loads as one
 │   ├── imagedata.py  # ImageDataTexture: a texture node for a decoded image
@@ -925,6 +949,8 @@ OpenGLContext/
 │   ├── particles.py  # Emitters, presets, one instanced draw -- docs/particles.rst
 │   ├── particlesim.py  # The particle pool, emission sources, physics models
 │   │                 # and ramps, stepped as arrays -- no GL
+│   ├── particleswarm.py  # Emitters of one look gathered into one pool, stepped
+│   │                 # and drawn once; Swarm, Swarms -- docs/particles.rst#particle-swarms
 │   ├── x3dparticles.py  # X3D's ParticleSystem, emitters and physics models
 │   │                 # on the engine's particles -- docs/particles.rst
 │   ├── particlehooks.py  # The fire, smoke and sparks OGLC_hook kinds
@@ -1013,6 +1039,9 @@ OpenGLContext/
 ├── atomicfiles.py    # A file or directory written whole or not at all:
 │                     # staged beside its path, moved in with one rename, and
 │                     # a lock for two processes writing the same one
+├── diskcache.py      # What a function generated, kept between runs in the user's
+│                     # cache directory: keys from the arguments and the source,
+│                     # whole-or-nothing entries of NumPy arrays -- no GL -- docs/diskcache.rst
 ├── gpuupload.py      # UploadThread: GL work made on a thread of its own through a
 │                     # context sharing the window's -- docs/loading.rst#background-uploads
 ├── gcpacing.py       # Collecting once and freezing what a loaded program holds, so
@@ -1975,11 +2004,8 @@ Many tests are interactive demos that display OpenGL content.
 The automated test suite runs all test scripts in subprocesses with coverage collection:
 
 ```bash
-# Run all tests with visual regression and HTML report
-/workspaces/OpenGL-dev/.venv/bin/python -m pytest tests/test_all_scripts.py::TestVisualRegression -v
-
-# Run all tests (including non-visual functionality tests)
-/workspaces/OpenGL-dev/.venv/bin/python -m pytest tests/test_all_scripts.py::TestAllScripts -v
+# Run every script once, comparing the frames of those that draw with the reference images
+/workspaces/OpenGL-dev/.venv/bin/python -m pytest tests/test_all_scripts.py::TestScripts -v
 
 # View the HTML report after tests complete
 open tests/report.html
@@ -1997,8 +2023,8 @@ The test infrastructure provides:
 
 Scripts are categorized for appropriate testing:
 
-- **Visual scripts**: Produce graphical output, included in visual regression (`TestVisualRegression`)
-- **Non-visual scripts**: Functionality tests with stdout output (glget.py, boundingvolume.py, etc.) - run via `TestAllScripts`
+- **Visual scripts**: Produce graphical output; `TestScripts` compares their frame with a reference image
+- **Non-visual scripts**: Functionality tests with stdout output (glget.py, boundingvolume.py, etc.) - `TestScripts` checks that they run
 - **Platform-specific**: Windows-only (WGL), wxPython, pygame scripts with automatic skip logic
 - **Randomized**: Scripts whose captured frame does not follow from the scene,
   marked with `expect_visual_diff` and run for their exit status. A capture
@@ -2089,9 +2115,11 @@ On a headless runner provide a target explicitly:
 
 Reference images are compared with a **percentage tolerance** (default 2% of
 pixels, per-channel delta > 5), not byte-for-byte, because cross-GPU
-rasterization, anti-aliasing and gamma differ. For byte-stable references pin a
-software rasterizer (llvmpipe / `LIBGL_ALWAYS_SOFTWARE=1`) in CI so every run
-uses the same renderer. `OPENGLCONTEXT_CAPTURE_DELAY` (seconds) makes the
+rasterization, anti-aliasing and gamma differ. The references are drawn on a
+GPU: on a CPU rasteriser the scripts and the glTF views are drawn and their
+comparisons skipped (`skip_without_gpu` in `OpenGLContext.testing.plugin`; a
+whole test that needs a GPU is marked `gpu`).
+`OPENGLCONTEXT_CAPTURE_DELAY` (seconds) makes the
 pre-capture stabilization wait more generous on slow CI; capture also waits for
 a minimum frame count, so it is a floor, not the only readiness signal.
 

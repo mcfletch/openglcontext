@@ -16,19 +16,100 @@ follow the scene's size, so it over-predicts the climb and under-predicts the fa
 controller from stepping up into a miss and the second is corrected by the next readings.
 
 The controller holds no GL and takes milliseconds from its caller, so a test feeds it a cost model.
+
+:class:`FrameTimeSteps` is the counting of readings on its own, which
+:class:`~OpenGLContext.passes.qualityladder.QualityLadder` moves the quality settings by.
 """
 from __future__ import annotations
 
 from collections.abc import Sequence
 
-__all__ = ['PRESETS', 'DynamicResolution']
+__all__ = ['PRESETS', 'DynamicResolution', 'FrameTimeSteps']
 
 #: The scales it steps among: the performance, balanced and quality presets of ``renderScale``, and
 #: two steps between quality and the window's size.
 PRESETS: tuple[float, ...] = (0.5, 0.588, 0.667, 0.8, 1.0)
 
 
-class DynamicResolution:
+class FrameTimeSteps:
+    """A setting held on one of ``count`` steps, step 0 the cheapest, moved by the GPU's frame time.
+
+    ``target`` is the milliseconds a frame is to take.  It starts on the dearest step.  A subclass says what
+    a frame is predicted to take on another step (:meth:`_predicted`).
+    """
+
+    def __init__(self, target: float, count: int, drop_after: int, raise_after: int, headroom: float) -> None:
+        if target <= 0.0:
+            raise ValueError('the target frame time is more than 0 milliseconds, not %r' % (target,))
+        self.target = float(target)
+        self.drop_after = max(1, int(drop_after))
+        self.raise_after = max(1, int(raise_after))
+        self.headroom = float(headroom)
+        self._count = count
+        self._index = count - 1
+        self._over = 0
+        self._under = 0
+        self._changed = False
+
+    @property
+    def at_top(self) -> bool:
+        """Whether it is on the dearest step."""
+        return self._index == self._count - 1
+
+    @property
+    def at_bottom(self) -> bool:
+        """Whether it is on the cheapest step."""
+        return self._index == 0
+
+    def take(self, milliseconds: float) -> None:
+        """Count one reading of a frame drawn on the current step, and move where the count says to."""
+        if milliseconds > self.target:
+            self._under = 0
+            self._over += 1
+            if self._over >= self.drop_after:
+                self._move(self._fitting(milliseconds))
+            return
+        self._over = 0
+        if not self.at_top and self._predicted(milliseconds, self._index + 1) <= self.target * self.headroom:
+            self._under += 1
+            if self._under >= self._readings_to_climb():
+                self._move(self._index + 1)
+        else:
+            self._under = 0
+
+    def forget(self) -> None:
+        """Start the counts of readings in a row again."""
+        self._over = self._under = 0
+
+    def changed(self) -> bool:
+        """Whether the step has moved since this was last asked."""
+        found, self._changed = self._changed, False
+        return found
+
+    def _readings_to_climb(self) -> int:
+        """The readings in a row with room for the next step up that it takes to go there."""
+        return self.raise_after
+
+    def _predicted(self, milliseconds: float, index: int) -> float:
+        """What a frame that took ``milliseconds`` on the current step is predicted to take on step ``index``."""
+        raise NotImplementedError
+
+    def _fitting(self, milliseconds: float) -> int:
+        """The dearest step below the current one that the reading predicts under the target; the cheapest if none."""
+        for index in range(self._index - 1, -1, -1):
+            if self._predicted(milliseconds, index) <= self.target:
+                return index
+        return 0
+
+    def _move(self, index: int) -> None:
+        index = max(0, min(self._count - 1, index))
+        self.forget()
+        if index != self._index:
+            self._index = index
+            self._changed = True
+
+
+class DynamicResolution(FrameTimeSteps):
     """A render scale held among ``presets``, moved by the GPU's frame time.
 
     ``target`` is the milliseconds a frame is to take; ``ceiling`` and ``floor`` bound the scale. A
@@ -38,20 +119,11 @@ class DynamicResolution:
     def __init__(self, target: float, ceiling: float = 1.0, floor: float = 0.5,
                  presets: Sequence[float] = PRESETS, drop_after: int = 3, raise_after: int = 30,
                  headroom: float = 0.85) -> None:
-        if target <= 0.0:
-            raise ValueError('the target frame time is more than 0 milliseconds, not %r' % (target,))
         if ceiling < floor:
             raise ValueError('the ceiling %r is below the floor %r' % (ceiling, floor))
-        self.target = float(target)
-        self.drop_after = max(1, int(drop_after))
-        self.raise_after = max(1, int(raise_after))
-        self.headroom = float(headroom)
         self.steps: tuple[float, ...] = tuple(sorted({step for step in presets if floor <= step <= ceiling}
                                                       | {float(ceiling)}))
-        self._index = len(self.steps) - 1
-        self._over = 0
-        self._under = 0
-        self._changed = False
+        super().__init__(target, len(self.steps), drop_after, raise_after, headroom)
 
     @property
     def scale(self) -> float:
@@ -60,47 +132,15 @@ class DynamicResolution:
 
     def observe(self, milliseconds: float, scale: float) -> float:
         """Take one reading of the GPU's frame time, drawn at ``scale``; answers the scale to draw at next."""
-        if abs(scale - self.scale) > 1e-6 or milliseconds < 0.0:
-            return self.scale
-        if milliseconds > self.target:
-            self._under = 0
-            self._over += 1
-            if self._over >= self.drop_after:
-                self._move(self._fitting(milliseconds))
-            return self.scale
-        self._over = 0
-        if self._index + 1 < len(self.steps) and self._predicted(milliseconds, self._index + 1) <= self.target * self.headroom:
-            self._under += 1
-            if self._under >= self.raise_after:
-                self._move(self._index + 1)
-        else:
-            self._under = 0
+        if abs(scale - self.scale) <= 1e-6 and milliseconds >= 0.0:
+            self.take(milliseconds)
         return self.scale
-
-    def changed(self) -> bool:
-        """Whether the scale has moved since this was last asked."""
-        found, self._changed = self._changed, False
-        return found
 
     def reset(self, scale: float) -> None:
         """Hold the step nearest ``scale`` and forget the readings in progress."""
         self._index = min(range(len(self.steps)), key=lambda index: abs(self.steps[index] - scale))
-        self._over = self._under = 0
+        self.forget()
 
     def _predicted(self, milliseconds: float, index: int) -> float:
-        """What a frame that took ``milliseconds`` at the current step is predicted to take at step ``index``."""
+        """What a frame that took ``milliseconds`` at the current scale is predicted to take at step ``index``'s."""
         return milliseconds * (self.steps[index] / self.scale) ** 2
-
-    def _fitting(self, milliseconds: float) -> int:
-        """The largest step below the current one that the reading predicts under the target; the smallest if none."""
-        for index in range(self._index - 1, -1, -1):
-            if self._predicted(milliseconds, index) <= self.target:
-                return index
-        return 0
-
-    def _move(self, index: int) -> None:
-        index = max(0, min(len(self.steps) - 1, index))
-        self._over = self._under = 0
-        if index != self._index:
-            self._index = index
-            self._changed = True

@@ -807,11 +807,11 @@ vec2 envBRDFApprox(float NdotV, float rough) {
 
 // Spot cone falloff. smoothstep between the outer cutoff and inner beam gives a
 // soft edge (matches most glTF viewers); VRML97 tolerates either shape.
-float spotAttenuation(int i, vec3 L) {
-    vec3 spotDir = normalize(lightDirection[i]);
+float spotAttenuation(SceneLight light, vec3 L) {
+    vec3 spotDir = normalize(light.direction);
     float cosA = dot(-L, spotDir);
-    float cutoff = cos(lightCutOffAngle[i]);   // outer cone (half-angle)
-    float beam = cos(lightBeamWidth[i]);       // inner cone (half-angle)
+    float cutoff = cos(light.cutOffAngle);   // outer cone (half-angle)
+    float beam = cos(light.beamWidth);       // inner cone (half-angle)
     // Reference KHR_lights_punctual angular falloff: a clamped linear ramp squared
     // (t*t), not smoothstep -- a slightly crisper edge that matches the sample viewer.
     float t = clamp((cosA - cutoff) / max(beam - cutoff, 1e-4), 0.0, 1.0);
@@ -1309,37 +1309,39 @@ void shadeFragment() {
     vec3 LoSheen = vec3(0.0);          // KHR_materials_sheen, accumulated separately
     float shadowWeight = 0.0;          // for debugView: the light facing the surface, and the part of it unshadowed
     float shadowSeen = 0.0;
-    for (int i = 0; i < MAX_LIGHTS; i++) {
-        if (i >= numLights) break;
-        if (lightType[i] == LIGHT_OFF) continue;
-        if ((lightsOff & (1 << i)) != 0) continue;   // a zone's light, off for this draw
+    LightWalk walk = walkLights(vPosition);
+    for (int n = 0; n < walk.count; n++) {
+        SceneLight light;
+        int slot;
+        if (!walkLight(walk, n, vPosition, light, slot)) continue;
 
         vec3 L; float atten = 1.0;
-        if (lightType[i] == LIGHT_DIRECTIONAL) {
-            L = normalize(-lightDirection[i]);
+        if (light.kind == LIGHT_DIRECTIONAL) {
+            L = normalize(-light.direction);
         } else {
-            vec3 lv = lightPosition[i].xyz - vPosition;
+            vec3 lv = light.position - vPosition;
             float dist = length(lv);
             L = lv / max(dist, 1e-4);
-            vec3 a = lightAttenuation[i];
+            vec3 a = light.attenuation;
             atten = 1.0 / max(a.x + a.y * dist + a.z * dist * dist,
-                              max(lightAttenuationFloor[i], 1e-4));
+                              max(light.attenuationFloor, 1e-4));
             // KHR_lights_punctual range window: clamp(1-(d/range)^4,0,1)/d^2, applied
             // ONCE (the reference windows the inverse-square a single time, not w*w).
-            if (lightRange[i] > 0.0) {
-                atten *= clamp(1.0 - pow(dist / lightRange[i], 4.0), 0.0, 1.0);
+            if (light.range > 0.0) {
+                atten *= clamp(1.0 - pow(dist / light.range, 4.0), 0.0, 1.0);
             }
             // VRML97/X3D radius: nothing past it is lit.
-            if (lightRadius[i] > 0.0 && dist > lightRadius[i]) atten = 0.0;
-            if (lightType[i] == LIGHT_SPOT) atten *= spotAttenuation(i, L);
+            if (light.radius > 0.0 && dist > light.radius) atten = 0.0;
+            if (light.kind == LIGHT_SPOT) atten *= spotAttenuation(light, L);
         }
         float NdotL = max(dot(N, L), 0.0);
         if (atten <= 0.0) continue;
-        vec3 radianceBase = lightColor[i] * lightIntensity[i] * atten * lightShadow[i];
+        float shade = slot < 0 ? 1.0 : lightShadow[slot];
+        vec3 radianceBase = light.color * light.intensity * atten * shade;
         if (debugView == 6) {
-            float facing = dot(lightColor[i] * lightIntensity[i] * atten, vec3(0.2126, 0.7152, 0.0722)) * NdotL;
+            float facing = dot(light.color * light.intensity * atten, vec3(0.2126, 0.7152, 0.0722)) * NdotL;
             shadowWeight += facing;
-            shadowSeen += facing * lightShadow[i];
+            shadowSeen += facing * shade;
         }
 
         // KHR_materials_diffuse_transmission: light entering the far side scatters

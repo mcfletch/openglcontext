@@ -3,31 +3,27 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
+from OpenGLContext.scenegraph import basenodes, surfaces  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image  # noqa: E402 after the skip
+from tests.helpers.pooled_shapes import static_shape  # noqa: E402 after the skip
 from tests.unit import webgpu_lod_scenes as scenes  # noqa: E402 after the skip
 from tests.unit.test_webgpu_lod import SIZE, centre, is_green, is_red  # noqa: E402 after the skip
 
 
 def pooled_levels():
     """Three levels that are pooled static meshes, which the pass holds in its store a few frames after it first walks them."""
-    from OpenGLContext.bin.showcase import build  # noqa: PLC0415 only these tests build pooled shapes
-    from OpenGLContext.scenegraph import surfaces  # noqa: PLC0415 as above
 
     def level(size, colour):
-        return build.static_shape(surfaces.block(size), basenodes.PhysicalMaterial(baseColor=colour, metallic=0.0, roughness=0.6))
+        return static_shape(surfaces.block(size), basenodes.PhysicalMaterial(baseColor=colour, metallic=0.0, roughness=0.6))
 
     return [level((1.6, 1.6, 1.6), (0.9, 0.15, 0.1)), level((1.8, 1.8, 1.8), (0.1, 0.8, 0.2)), level((2.0, 2.0, 2.0), (0.15, 0.3, 0.95))]
 
 
 def still_shapes():
     """Two dozen pooled shapes far behind the others: shapes the scene has, whichever level a node chooses."""
-    from OpenGLContext.bin.showcase import build  # noqa: PLC0415 only these tests build pooled shapes
-    from OpenGLContext.scenegraph import surfaces  # noqa: PLC0415 as above
-
     material = basenodes.PhysicalMaterial(baseColor=(0.5, 0.5, 0.5), metallic=0.0, roughness=0.6)
-    return [basenodes.Transform(translation=(-3.0 + 0.5 * n, -1.4, -12.0), children=[build.static_shape(surfaces.block((0.3, 0.3, 0.3 + 0.01 * n)), material)])
+    return [basenodes.Transform(translation=(-3.0 + 0.5 * n, -1.4, -12.0), children=[static_shape(surfaces.block((0.3, 0.3, 0.3 + 0.01 * n)), material)])
             for n in range(24)]
 
 
@@ -54,11 +50,9 @@ def test_a_glowing_level_that_is_not_drawn_lights_nothing():
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    from OpenGLContext.bin.showcase import build  # noqa: PLC0415 a pooled shape is what the store holds
-    from OpenGLContext.scenegraph import surfaces  # noqa: PLC0415 as above
 
     children = lights.neon_street()
-    neon = build.static_shape(surfaces.block((5.0, 0.08, 0.08)), lights.neon_appearance((1.0, 0.15, 0.1), 6.0).material)
+    neon = static_shape(surfaces.block((5.0, 0.08, 0.08)), lights.neon_appearance((1.0, 0.15, 0.1), 6.0).material)
     chain = basenodes.LOD(level=[basenodes.Group(), basenodes.Transform(translation=(0.0, 1.6, -1.0), children=[neon])], range=[1000.0])
     children[3] = chain
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', emissiveLights=True) as context:
@@ -70,9 +64,7 @@ def test_a_glowing_level_that_is_not_drawn_lights_nothing():
 
 
 def test_a_frame_that_changes_one_level_asks_the_store_about_that_node_and_not_the_whole_scene(monkeypatch):
-    from OpenGLContext.bin.showcase import build  # noqa: PLC0415 only these tests build pooled shapes
-    from OpenGLContext.passes import webgpustore  # noqa: PLC0415 as above
-    from OpenGLContext.scenegraph import surfaces  # noqa: PLC0415 as above
+    from OpenGLContext.passes import webgpustore  # noqa: PLC0415 only this test reads the store
 
     reason = vulkan_unavailable(prefer='software')
     if reason:
@@ -81,7 +73,7 @@ def test_a_frame_that_changes_one_level_asks_the_store_about_that_node_and_not_t
     node = basenodes.LOD(level=pooled_levels(), range=[10.0, 20.0])
     asked = []
     find = webgpustore.StaticStore.find
-    monkeypatch.setattr(webgpustore.StaticStore, 'find', lambda self, shape: asked.append(shape) or find(self, shape))
+    monkeypatch.setattr(webgpustore.StaticStore, 'find', lambda self, shape, at=None: asked.append(shape) or find(self, shape, at))
     with scene_context([scenes.seen_from(5.0), scenes.sun(), *crowd, node], size=SIZE, api='vulkan', software=True, ibl='off', tessellationLOD=False) as context:
         assert is_red(centre(settled_image(context)))
         asked.clear()

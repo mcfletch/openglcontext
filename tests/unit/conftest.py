@@ -24,6 +24,36 @@ from OpenGLContext import renderoptions
 from OpenGLContext.passes import ibl, pbrpass, quality, shadersource, shadowcaps
 
 
+@pytest.fixture(scope='session', autouse=True)
+def session_generated_cache(tmp_path_factory) -> Iterator[None]:
+    """Point the generated-data cache at a directory of the session's own.
+
+    ``OpenGLContext.diskcache`` keeps what a function generated, and the Vulkan
+    devices the module-scoped fixtures make keep their compiled pipelines, in
+    the user's cache directory. A test that reached it there would read an
+    earlier run's entry, and would leave its own in the account running the suite.
+    """
+    from OpenGLContext import diskcache
+
+    directory = str(tmp_path_factory.mktemp('cache'))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv('XDG_CACHE_HOME', directory)
+        patch.setenv('LOCALAPPDATA', directory)
+        patch.setattr(diskcache, '_DEFAULTS', {})
+        yield
+
+
+@pytest.fixture(autouse=True)
+def private_generated_cache(tmp_path, monkeypatch, session_generated_cache) -> Iterator[None]:
+    """Give each test a generated-data cache of its own, empty when it starts."""
+    from OpenGLContext import diskcache
+
+    monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path / 'cache'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'cache'))
+    monkeypatch.setattr(diskcache, '_DEFAULTS', {})
+    yield
+
+
 @pytest.fixture(autouse=True)
 def reset_environment_memos() -> Iterator[None]:
     """Clear the cached environment and driver reads before and after each test.
@@ -92,14 +122,15 @@ def render_scene(monkeypatch):
 def built_at_once(monkeypatch):
     """The Vulkan and WebGPU pass makes the shapes and the ray scene of a context in its first frame.
 
-    The pass builds in slices of wall-clock time (``webgpupass.LOADING_SECONDS``, ``STATIC_SECONDS`` and ``webgpurays.BUILD_SECONDS``), so how many
+    The pass builds in slices of wall-clock time (``webgpupass.LOADING_SECONDS``, ``STATIC_SECONDS``, and ``webgpurays``' ``BUILD_SECONDS`` and ``LOADING_BUILD_SECONDS``), so how many
     frames are drawn before the scene is whole depends on the load of the machine.  A picture that settles over frames after the scene is whole
     (the bounce light of ``rayTracedGI``) is not the same picture for every number of frames before it, so a test that measures one builds
     at once and draws the same frames on every run.
     """
     from OpenGLContext.passes import webgpupass, webgpurays  # noqa: PLC0415 kept with its use
 
-    for module, name in ((webgpupass, 'LOADING_SECONDS'), (webgpupass, 'STATIC_SECONDS'), (webgpurays, 'BUILD_SECONDS')):
+    for module, name in ((webgpupass, 'LOADING_SECONDS'), (webgpupass, 'STATIC_SECONDS'), (webgpupass, 'STATIC_BUSY_SECONDS'),
+                         (webgpurays, 'BUILD_SECONDS'), (webgpurays, 'LOADING_BUILD_SECONDS')):
         monkeypatch.setattr(module, name, 1e9)
 
 

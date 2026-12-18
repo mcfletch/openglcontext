@@ -43,6 +43,8 @@ static const float INV_PI = 0.31830988618379;
 // A reflection of a light is as sharp as the surface is smooth, so a hit shades more of its lights than the bounce light does.
 #define SELECT_TOP 3
 #define SELECT_PICKS 2
+// A hit weighs the lights of its cell of the light grid (passes/webgpulightgrid.py).
+#define HIT_LIGHT_GRID
 #include "_rt_scene_hit.slang"
 
 // The roughness from which a reflection is a sample of an estimate: the rays of a lobe that wide are filtered over 5 or more rays.
@@ -91,7 +93,7 @@ float4 trace_at(float2 clip) {
 
     float3 radiance;
     if (!drawn_before(position, radiance)) {
-        Hit hit = build_hit(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
+        Hit hit = build_hit(committed_record(query), query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
                             query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), ray.Direction);
         // The footprint widens with the distance from the camera, by the angle of a pixel and by the lobe of the roughness.
         float width = (-p.z + distance) * ray_view.reach.w + distance * roughness * roughness;
