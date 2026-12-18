@@ -433,6 +433,10 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
 
     PROTO = 'ParticleEmitter'
 
+    #: An emitter is left out of the shadow maps. Its bounding volume follows its living particles, so
+    #: were it a caster, every frame would give the shadow pass a new caster set and redraw every map.
+    castShadow = False
+
     #: Particles born per second.  Fractions accumulate, so a rate below one a
     #: frame still emits.
     rate = field.newField('rate', 'SFFloat', 1, 50.0)
