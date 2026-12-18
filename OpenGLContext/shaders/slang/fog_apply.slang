@@ -232,16 +232,35 @@ float2 cone_interval(Light light, float3 direction, float end) {
     return near < far ? float2(near, far) : float2(0.0, 0.0);
 }
 
+// The part of the ray from the eye along `direction` to the distance `end` within the reach of `light`, the smaller of its radius and
+// its range that is above 0, as (near, far); near is far where the ray passes outside it.  A light with neither has the whole ray.
+// atmosphere.reach_interval in NumPy.
+float2 reach_interval(Light light, float3 direction, float end) {
+    float reach = light.kind.z > 0.0 ? (light.attenuation.w > 0.0 ? min(light.kind.z, light.attenuation.w) : light.kind.z) : light.attenuation.w;
+    if (reach <= 0.0) return float2(0.0, end);
+    float along = dot(light.position.xyz, direction);
+    float half_squared = reach * reach - (dot(light.position.xyz, light.position.xyz) - along * along);
+    if (half_squared <= 0.0) return float2(0.0, 0.0);
+    float half_chord = sqrt(half_squared);
+    float near = max(along - half_chord, 0.0);
+    float far = min(along + half_chord, end);
+    return near < far ? float2(near, far) : float2(0.0, 0.0);
+}
+
 // The light the halo lights scatter toward the eye along a ray of direction `direction` (eye space) to the distance `end`: the medium's
 // extinction at each sample, the light's radiance there for its distance and cone, the phase function and the transmittance back to the
-// eye, at samples spaced by equal steps of the angle the light sees along the ray.  atmosphere.light_scatter in NumPy.
+// eye, at samples spaced by equal steps of the angle the light sees along the ray, over the part of the ray in the light's cone and
+// within its reach.  atmosphere.light_scatter in NumPy.
 float3 halo_light(float3 direction, float end, float3 world_direction) {
     int count = min(int(apply.halo.x + 0.5), 8);
     float3 total = float3(0.0);
     float extinction0 = apply.halo.y;
     for (int i = 0; i < count; i++) {
         Light light = apply.halos[i];
-        float2 span = cone_interval(light, direction, end);
+        float2 span = reach_interval(light, direction, end);
+        if (span.y <= span.x) continue;
+        float2 cone = cone_interval(light, direction, end);
+        span = float2(max(span.x, cone.x), min(span.y, cone.y));
         if (span.y <= span.x) continue;
         float along = dot(light.position.xyz, direction);
         float closest = max(sqrt(max(dot(light.position.xyz, light.position.xyz) - along * along, 0.0)), HALO_MIN_DISTANCE);

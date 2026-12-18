@@ -111,6 +111,31 @@ def test_the_definition_and_the_environment_limit_the_lights_integrated_along_th
     assert set(seen) == {halos}
 
 
+def halo_quadrature(position, radius, direction, extinction, end, steps=20_000):
+    """What a lamp of constant attenuation that reaches ``radius`` metres scatters along a ray through a medium of no anisotropy, by the midpoint rule."""
+    t = (np.arange(steps) + 0.5) * end / steps
+    inside = np.linalg.norm(np.asarray(position)[None, :] - t[:, None] * direction[None, :], axis=1) <= radius
+    return float((inside * extinction * np.exp(-extinction * t) / (4.0 * math.pi)).sum() * end / steps)
+
+
+def test_a_lamp_s_halo_is_the_light_it_scatters_inside_its_reach():
+    """A lamp reaching 3 m beside the view's axis, before a black wall: each pixel's light is the integral of what the lamp scatters to it.
+
+    The rows are those whose rays pass the lamp a metre or more away.
+    """
+    position, radius, extinction, intensity = (0.6, 0.0, -10.0), 3.0, 0.2, 4.0
+    lamp = PointLight(location=position, radius=radius, attenuation=(1.0, 0.0, 0.0), intensity=intensity)
+    picture = drawn(scene(wall(30.0, emissive=(0.0, 0.0, 0.0)), lamp, fog=Fog(extinction=extinction, ambientIntensity=0.0, anisotropy=0.0)),
+                    shadows=False)
+    scale = math.tan(0.785398 / 2.0)
+    for row in (20, 44):
+        for column in range(16, 52, 3):
+            x, y = ((column + 0.5) / SIZE[0] * 2.0 - 1.0) * scale, (1.0 - (row + 0.5) / SIZE[1] * 2.0) * scale
+            direction = np.array([x, y, -1.0]) / math.sqrt(x * x + y * y + 1.0)
+            expected = intensity * halo_quadrature(position, radius, direction, extinction, 29.9 * math.sqrt(x * x + y * y + 1.0))
+            assert picture[row, column] == pytest.approx(expected, rel=0.06, abs=0.001), (row, column)
+
+
 def test_the_environment_sets_how_many_halo_lights_a_definition_starts_with(monkeypatch):
     monkeypatch.setenv('OPENGLCONTEXT_FOG_HALO_LIGHTS', '2')
     assert contextdefinition.ContextDefinition().volumetricFogHaloLights == 2
