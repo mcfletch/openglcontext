@@ -60,7 +60,7 @@ fn flip_row_0( pixel_0 : vec2<i32>) -> vec2<i32>
 fn octahedral_fold_0( code_0 : vec2<f32>) -> vec2<f32>
 {
     var _S3 : vec2<f32> = vec2<f32>(1.0f);
-    return (_S3 - abs(code_0.yx)) * select(vec2<f32>(-1.0f), _S3, code_0 >= vec2<f32>(0.0f));
+    return (_S3 - abs(code_0.yx)) * select(vec2<f32>(-1.0f), _S3, (code_0 >= vec2<f32>(0.0f)));
 }
 
 fn decode_normal_octahedral_0( code_1 : vec2<f32>) -> vec3<f32>
@@ -68,7 +68,7 @@ fn decode_normal_octahedral_0( code_1 : vec2<f32>) -> vec3<f32>
     var n_0 : vec3<f32> = vec3<f32>(code_1, 1.0f - abs(code_1.x) - abs(code_1.y));
     var _S4 : f32 = n_0.z;
     var n_1 : vec3<f32>;
-    if(_S4 < 0.0f)
+    if((_S4 < 0.0f))
     {
         n_1 = vec3<f32>(octahedral_fold_0(n_0.xy), _S4);
     }
@@ -115,7 +115,7 @@ fn surface_step_0( inverse_projection_2 : mat4x4<f32>,  texel_0 : vec2<f32>,  pi
         return forward_0;
     }
     var _S9 : vec3<f32>;
-    if((abs(forward_0.z)) < (abs(backward_0.z)))
+    if(((abs(forward_0.z)) < (abs(backward_0.z))))
     {
         _S9 = forward_0;
     }
@@ -129,15 +129,15 @@ fn surface_step_0( inverse_projection_2 : mat4x4<f32>,  texel_0 : vec2<f32>,  pi
 fn geometric_normal_0( inverse_projection_3 : mat4x4<f32>,  texel_1 : vec2<f32>,  pixel_4 : vec2<i32>,  p_3 : vec3<f32>,  shading_0 : vec3<f32>) -> vec3<f32>
 {
     var found_0 : vec3<f32> = cross(surface_step_0(inverse_projection_3, texel_1, pixel_4, vec2<i32>(i32(1), i32(0)), p_3), surface_step_0(inverse_projection_3, texel_1, pixel_4, vec2<i32>(i32(0), i32(1)), p_3));
-    if((dot(found_0, found_0)) < 9.99999968265522539e-21f)
+    if(((dot(found_0, found_0)) < 9.99999968265522539e-21f))
     {
         return shading_0;
     }
     var found_1 : vec3<f32> = normalize(found_0);
     var _S10 : vec3<f32>;
-    if((dot(found_1, shading_0)) < 0.0f)
+    if(((dot(found_1, shading_0)) < 0.0f))
     {
-        _S10 = (vec3<f32>(0) - (found_1));
+        _S10 = - found_1;
     }
     else
     {
@@ -166,33 +166,33 @@ fn upsample_centre_0( inverse_projection_4 : mat4x4<f32>,  texel_2 : vec2<f32>, 
 fn upsample_weight_0( centre_1 : UpsampleCentre_0,  inverse_projection_5 : mat4x4<f32>,  texel_3 : vec2<f32>,  other_0 : vec2<i32>) -> f32
 {
     var position_1 : vec3<f32> = view_position_0(inverse_projection_5, (vec2<f32>(other_0) + vec2<f32>(0.5f)) * texel_3, depth_at_0(other_0));
-    return exp(- abs(dot(position_1 - centre_1.position_0, centre_1.flat_normal_0)) / (0.00999999977648258f * centre_1.distance_0 + 0.00999999977648258f)) * pow(max(dot(centre_1.flat_normal_0, geometric_normal_0(inverse_projection_5, texel_3, other_0, position_1, view_normal_at_0(other_0))), 0.0f), 8.0f);
+    return exp(- abs(dot(position_1 - centre_1.position_0, centre_1.flat_normal_0)) / (0.0099999997764825821f * centre_1.distance_0 + 0.0099999997764825821f)) * pow(max(dot(centre_1.flat_normal_0, geometric_normal_0(inverse_projection_5, texel_3, other_0, position_1, view_normal_at_0(other_0))), 0.0f), 8.0f);
 }
 
 fn multi_bounce_0( visibility_0 : f32,  albedo_0 : f32) -> f32
 {
-    return max(visibility_0, ((visibility_0 * (2.04040002822875977f * albedo_0 - 0.33239999413490295f) + (-4.79510021209716797f * albedo_0 + 0.64170002937316895f)) * visibility_0 + (2.75519990921020508f * albedo_0 + 0.69029998779296875f)) * visibility_0);
+    return max(visibility_0, ((visibility_0 * (2.0404000282287598f * albedo_0 - 0.33239999413490295f) + (-4.795100212097168f * albedo_0 + 0.64170002937316895f)) * visibility_0 + (2.7551999092102051f * albedo_0 + 0.69029998779296875f)) * visibility_0);
 }
 
 fn cap_overlap_0( a_0 : f32,  b_0 : f32,  delta_0 : f32) -> f32
 {
     var low_0 : f32 = abs(a_0 - b_0);
-    var whole_0 : f32 = 6.28318548202514648f * (1.0f - cos(min(a_0, b_0)));
+    var whole_0 : f32 = 6.2831854820251465f * (1.0f - cos(min(a_0, b_0)));
     var _S12 : f32 = a_0 + b_0;
-    if(delta_0 >= _S12)
+    if((delta_0 >= _S12))
     {
         return 0.0f;
     }
     var t_0 : f32;
-    if(delta_0 > low_0)
+    if((delta_0 > low_0))
     {
-        t_0 = (delta_0 - low_0) / max(_S12 - low_0, 0.00009999999747379f);
+        t_0 = (delta_0 - low_0) / max(_S12 - low_0, 9.9999997473787516e-05f);
     }
     else
     {
         t_0 = 0.0f;
     }
-    return smoothstep(0.0f, 1.0f, 1.0f - t_0) * whole_0 / max(6.28318548202514648f * (1.0f - cos(b_0)), 0.00009999999747379f);
+    return smoothstep(0.0f, 1.0f, 1.0f - t_0) * whole_0 / max(6.2831854820251465f * (1.0f - cos(b_0)), 9.9999997473787516e-05f);
 }
 
 struct pixelOutput_0
@@ -217,13 +217,13 @@ fn apply_fragment( _S13 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -
     var kind_0 : f32 = surface_0.z * 255.0f;
     var depth_1 : f32 = (textureLoad((scene_depth_0), ((_S15)).xy, ((_S15)).z));
     var _S16 : bool;
-    if(kind_0 < 0.5f)
+    if((kind_0 < 0.5f))
     {
         _S16 = true;
     }
     else
     {
-        _S16 = depth_1 >= 1.0f;
+        _S16 = (depth_1 >= 1.0f);
     }
     if(_S16)
     {
@@ -246,9 +246,9 @@ fn apply_fragment( _S13 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -
     var bent_0 : vec3<f32> = _S24;
     var total_0 : f32 = 0.0f;
     var dy_0 : i32 = i32(0);
-    for(;;)
+    loop
     {
-        if(dy_0 < i32(2))
+        if((dy_0 < i32(2)))
         {
         }
         else
@@ -256,9 +256,9 @@ fn apply_fragment( _S13 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -
             break;
         }
         var dx_0 : i32 = i32(0);
-        for(;;)
+        loop
         {
-            if(dx_0 < i32(2))
+            if((dx_0 < i32(2)))
             {
             }
             else
@@ -284,7 +284,7 @@ fn apply_fragment( _S13 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -
             {
                 _S25 = _S23.y;
             }
-            var w_0 : f32 = specular_visible_0 * _S25 * upsample_weight_0(_S18, mat4x4<f32>(ao_0.inverse_projection_0.data_0[i32(0)][i32(0)], ao_0.inverse_projection_0.data_0[i32(1)][i32(0)], ao_0.inverse_projection_0.data_0[i32(2)][i32(0)], ao_0.inverse_projection_0.data_0[i32(3)][i32(0)], ao_0.inverse_projection_0.data_0[i32(0)][i32(1)], ao_0.inverse_projection_0.data_0[i32(1)][i32(1)], ao_0.inverse_projection_0.data_0[i32(2)][i32(1)], ao_0.inverse_projection_0.data_0[i32(3)][i32(1)], ao_0.inverse_projection_0.data_0[i32(0)][i32(2)], ao_0.inverse_projection_0.data_0[i32(1)][i32(2)], ao_0.inverse_projection_0.data_0[i32(2)][i32(2)], ao_0.inverse_projection_0.data_0[i32(3)][i32(2)], ao_0.inverse_projection_0.data_0[i32(0)][i32(3)], ao_0.inverse_projection_0.data_0[i32(1)][i32(3)], ao_0.inverse_projection_0.data_0[i32(2)][i32(3)], ao_0.inverse_projection_0.data_0[i32(3)][i32(3)]), ao_0.sizes_0.xy, source_0) + 0.00000999999974738f;
+            var w_0 : f32 = specular_visible_0 * _S25 * upsample_weight_0(_S18, mat4x4<f32>(ao_0.inverse_projection_0.data_0[i32(0)][i32(0)], ao_0.inverse_projection_0.data_0[i32(1)][i32(0)], ao_0.inverse_projection_0.data_0[i32(2)][i32(0)], ao_0.inverse_projection_0.data_0[i32(3)][i32(0)], ao_0.inverse_projection_0.data_0[i32(0)][i32(1)], ao_0.inverse_projection_0.data_0[i32(1)][i32(1)], ao_0.inverse_projection_0.data_0[i32(2)][i32(1)], ao_0.inverse_projection_0.data_0[i32(3)][i32(1)], ao_0.inverse_projection_0.data_0[i32(0)][i32(2)], ao_0.inverse_projection_0.data_0[i32(1)][i32(2)], ao_0.inverse_projection_0.data_0[i32(2)][i32(2)], ao_0.inverse_projection_0.data_0[i32(3)][i32(2)], ao_0.inverse_projection_0.data_0[i32(0)][i32(3)], ao_0.inverse_projection_0.data_0[i32(1)][i32(3)], ao_0.inverse_projection_0.data_0[i32(2)][i32(3)], ao_0.inverse_projection_0.data_0[i32(3)][i32(3)]), ao_0.sizes_0.xy, source_0) + 9.9999997473787516e-06f;
             var _S26 : vec3<i32> = vec3<i32>(at_0.x, _S19.y - at_0.y, i32(0));
             var taken_0 : vec4<f32> = (textureLoad((occlusion_0), ((_S26)).xy, ((_S26)).z));
             var _S27 : f32 = visibility_1 + w_0 * taken_0.w;
@@ -299,7 +299,7 @@ fn apply_fragment( _S13 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -
         dy_0 = dy_0 + i32(1);
     }
     var visibility_2 : f32 = pow(clamp(visibility_1 / total_0, 0.0f, 1.0f), ao_0.params_0.w);
-    if((dot(bent_0, bent_0)) > 9.99999993922529029e-09f)
+    if(((dot(bent_0, bent_0)) > 9.99999993922529029e-09f))
     {
         bent_0 = normalize(bent_0);
     }
@@ -308,14 +308,14 @@ fn apply_fragment( _S13 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -
         bent_0 = n_2;
     }
     var position_2 : vec3<f32> = view_position_0(mat4x4<f32>(ao_0.inverse_projection_0.data_0[i32(0)][i32(0)], ao_0.inverse_projection_0.data_0[i32(1)][i32(0)], ao_0.inverse_projection_0.data_0[i32(2)][i32(0)], ao_0.inverse_projection_0.data_0[i32(3)][i32(0)], ao_0.inverse_projection_0.data_0[i32(0)][i32(1)], ao_0.inverse_projection_0.data_0[i32(1)][i32(1)], ao_0.inverse_projection_0.data_0[i32(2)][i32(1)], ao_0.inverse_projection_0.data_0[i32(3)][i32(1)], ao_0.inverse_projection_0.data_0[i32(0)][i32(2)], ao_0.inverse_projection_0.data_0[i32(1)][i32(2)], ao_0.inverse_projection_0.data_0[i32(2)][i32(2)], ao_0.inverse_projection_0.data_0[i32(3)][i32(2)], ao_0.inverse_projection_0.data_0[i32(0)][i32(3)], ao_0.inverse_projection_0.data_0[i32(1)][i32(3)], ao_0.inverse_projection_0.data_0[i32(2)][i32(3)], ao_0.inverse_projection_0.data_0[i32(3)][i32(3)]), (_S20 + _S21) * ao_0.sizes_0.xy, depth_1);
-    var visibility_3 : f32 = mix(1.0f, visibility_2, smoothstep(0.0f, 0.11999999731779099f, dot(n_2, normalize((vec3<f32>(0) - (position_2))))));
+    var visibility_3 : f32 = mix(1.0f, visibility_2, smoothstep(0.0f, 0.11999999731779099f, dot(n_2, normalize(- position_2))));
     var bent_1 : vec3<f32> = normalize(mix(n_2, bent_0, vec3<f32>(smoothstep(0.0f, 0.30000001192092896f, 1.0f - visibility_3))));
     var diffuse_visible_0 : f32 = multi_bounce_0(visibility_3, surface_0.w);
-    if(kind_0 < 4.5f)
+    if((kind_0 < 4.5f))
     {
         var r_0 : vec3<f32> = reflect(normalize(position_2), n_2);
-        var lobe_0 : f32 = clamp(1.57079637050628662f * surface_0.x, 0.05000000074505806f, 1.57079637050628662f);
-        specular_visible_0 = clamp(cap_overlap_0(asin(sqrt(clamp(visibility_3, 0.0f, 1.0f))), lobe_0, acos(clamp(dot(bent_1, r_0), -1.0f, 1.0f))) / max(cap_overlap_0(1.57079637050628662f, lobe_0, acos(clamp(dot(n_2, r_0), -1.0f, 1.0f))), 0.00100000004749745f), 0.0f, 1.0f);
+        var lobe_0 : f32 = clamp(1.5707963705062866f * surface_0.x, 0.05000000074505806f, 1.5707963705062866f);
+        specular_visible_0 = clamp(cap_overlap_0(asin(sqrt(clamp(visibility_3, 0.0f, 1.0f))), lobe_0, acos(clamp(dot(bent_1, r_0), -1.0f, 1.0f))) / max(cap_overlap_0(1.5707963705062866f, lobe_0, acos(clamp(dot(n_2, r_0), -1.0f, 1.0f))), 0.0010000000474974513f), 0.0f, 1.0f);
     }
     else
     {

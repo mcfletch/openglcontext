@@ -264,7 +264,8 @@ Choosing the renderer
      - a path or a command name
      - ``slangc`` on ``PATH``
      - The compiler of the engine's Slang modules, run where a source is newer
-       than its translation. See :ref:`Slang modules <webgpu-slang>`.
+       than its translation; it must be the release ``slang.COMPILER_VERSION``
+       names. See :ref:`Slang modules <webgpu-slang>`.
    * - ``OPENGLCONTEXT_BACKEND``
      - ``glfw``, ``glut``, ``pygame``, ``tk``, ``wx``, ``qt``, ``egl``,
        ``wgl``, ``offscreen``, or the name a third-party window system

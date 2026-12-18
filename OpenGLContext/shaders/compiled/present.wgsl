@@ -44,7 +44,7 @@ struct pixelOutput_1
 fn present_srgb_fragment(@builtin(position) position_2 : vec4<f32>) -> pixelOutput_1
 {
     var c_0 : vec3<f32> = shown_0(position_2);
-    var _S4 : pixelOutput_1 = pixelOutput_1( vec4<f32>(select(pow((c_0 + vec3<f32>(0.05499999970197678f)) / vec3<f32>(1.0549999475479126f), vec3<f32>(2.40000009536743164f)), c_0 / vec3<f32>(12.92000007629394531f), c_0 <= vec3<f32>(0.04044999927282333f)), 1.0f) );
+    var _S4 : pixelOutput_1 = pixelOutput_1( vec4<f32>(select(pow((c_0 + vec3<f32>(0.054999999701976776f)) / vec3<f32>(1.0549999475479126f), vec3<f32>(2.4000000953674316f)), c_0 / vec3<f32>(12.920000076293945f), (c_0 <= vec3<f32>(0.040449999272823334f))), 1.0f) );
     return _S4;
 }
 

@@ -1531,7 +1531,10 @@ line number in a compile error is the number in that file.
 Slang modules: the lit surface (``shaders/slang/pbr_lit.slang`` and the ``_lit_*.slang`` files it includes) and the bloom
 (``bloom.slang``) are written in Slang, which :mod:`OpenGLContext.render.slang` translates to WGSL for WebGPU and SPIR-V for
 Vulkan.  The translations are built into ``shaders/compiled`` by ``python -m OpenGLContext.render.slang``; where a source is newer
-than they are, ``slangc`` compiles it as it is asked for.  ``pbr_lit`` has a variant for each value of ``LAYERS`` and
+than they are, ``slangc`` compiles it as it is asked for.  Every translation is made by one ``slangc`` release,
+``slang.COMPILER_VERSION``, which ``shaders/compiled/manifest.json`` records: a ``slangc`` that reports another release is
+refused, by the build and by a compile on demand, since two releases translate one source differently.  The releases are at
+https://github.com/shader-slang/slang/releases.  ``pbr_lit`` has a variant for each value of ``LAYERS`` and
 ``BLOCKERS`` (``passes.webgpupass.lit_defines``), and says ``// invariant: position``: its positions are invariant in both
 languages, since the G-buffer and motion passes test depth equal against the colour pass's.
 

@@ -31,14 +31,9 @@ struct Skeleton_std140_0
 
 @binding(1) @group(0) var<storage, read_write> pose_0 : array<vec4<f32>>;
 
-fn rsqrt_0( x_0 : f32) -> f32
-{
-    return 1.0f / sqrt(x_0);
-}
-
 fn moves_this_joint_0( mask_0 : i32,  slot_0 : i32) -> bool
 {
-    if(mask_0 < i32(0))
+    if((mask_0 < i32(0)))
     {
         return true;
     }
@@ -63,19 +58,19 @@ fn segment_of_0( first_0 : i32,  count_0 : i32,  t_0 : f32) -> Segment_0
 {
     var found_0 : Segment_0 = Segment_x24init_0(i32(0), 0.0f);
     var _S2 : bool;
-    if(count_0 < i32(2))
+    if((count_0 < i32(2)))
     {
         _S2 = true;
     }
     else
     {
-        _S2 = t_0 <= key_times_0[first_0];
+        _S2 = (t_0 <= key_times_0[first_0]);
     }
     if(_S2)
     {
         return found_0;
     }
-    if(t_0 >= key_times_0[first_0 + count_0 - i32(1)])
+    if((t_0 >= key_times_0[first_0 + count_0 - i32(1)]))
     {
         found_0.index_0 = count_0 - i32(1);
         return found_0;
@@ -83,9 +78,9 @@ fn segment_of_0( first_0 : i32,  count_0 : i32,  t_0 : f32) -> Segment_0
     var _S3 : i32 = count_0 - i32(1);
     var low_0 : i32 = i32(0);
     var high_0 : i32 = _S3;
-    for(;;)
+    loop
     {
-        if((low_0 + i32(1)) < high_0)
+        if(((low_0 + i32(1)) < high_0))
         {
         }
         else
@@ -93,7 +88,7 @@ fn segment_of_0( first_0 : i32,  count_0 : i32,  t_0 : f32) -> Segment_0
             break;
         }
         var mid_0 : i32 = (low_0 + high_0) / i32(2);
-        if(key_times_0[first_0 + mid_0] <= t_0)
+        if((key_times_0[first_0 + mid_0] <= t_0))
         {
             low_0 = mid_0;
         }
@@ -105,7 +100,7 @@ fn segment_of_0( first_0 : i32,  count_0 : i32,  t_0 : f32) -> Segment_0
     found_0.index_0 = low_0;
     var _S4 : i32 = first_0 + low_0;
     var span_0 : f32 = key_times_0[_S4 + i32(1)] - key_times_0[_S4];
-    if(span_0 > 0.0f)
+    if((span_0 > 0.0f))
     {
         found_0.fraction_0 = (t_0 - key_times_0[_S4]) / span_0;
     }
@@ -115,9 +110,9 @@ fn segment_of_0( first_0 : i32,  count_0 : i32,  t_0 : f32) -> Segment_0
 fn normalize_rotation_0( q_0 : vec4<f32>) -> vec4<f32>
 {
     var n_0 : f32 = dot(q_0, q_0);
-    if(n_0 > 0.0f)
+    if((n_0 > 0.0f))
     {
-        return q_0 * vec4<f32>(rsqrt_0(n_0));
+        return q_0 * vec4<f32>(inverseSqrt(n_0));
     }
     return vec4<f32>(0.0f, 0.0f, 0.0f, 1.0f);
 }
@@ -144,9 +139,9 @@ fn slerp_rotation_0( start_0 : vec4<f32>,  finish_0 : vec4<f32>,  u_0 : f32) -> 
     var d_0 : f32 = dot(a_0, b_0);
     var d_1 : f32;
     var b_1 : vec4<f32>;
-    if(d_0 < 0.0f)
+    if((d_0 < 0.0f))
     {
-        var _S5 : vec4<f32> = (vec4<f32>(0) - (b_0));
+        var _S5 : vec4<f32> = - b_0;
         d_1 = - d_0;
         b_1 = _S5;
     }
@@ -155,7 +150,7 @@ fn slerp_rotation_0( start_0 : vec4<f32>,  finish_0 : vec4<f32>,  u_0 : f32) -> 
         d_1 = d_0;
         b_1 = b_0;
     }
-    if(d_1 > 0.99949997663497925f)
+    if((d_1 > 0.99949997663497925f))
     {
         return normalize_rotation_0(a_0 + vec4<f32>(u_0) * (b_1 - a_0));
     }
@@ -170,7 +165,7 @@ fn sample_channel_0( channel_1 : i32,  t_1 : f32,  is_rotation_0 : bool) -> vec4
     var entry_1 : vec4<i32> = channels_0[channel_1];
     var count_1 : i32 = entry_1.x;
     var interpolation_1 : i32 = entry_1.w;
-    if(count_1 <= i32(0))
+    if((count_1 <= i32(0)))
     {
         return vec4<f32>(0.0f);
     }
@@ -185,13 +180,13 @@ fn sample_channel_0( channel_1 : i32,  t_1 : f32,  is_rotation_0 : bool) -> vec4
         }
         else
         {
-            _S7 = t_1 <= key_times_0[_S6];
+            _S7 = (t_1 <= key_times_0[_S6]);
         }
         if(_S7)
         {
             return key_values_0[entry_1.z + i32(1)];
         }
-        if(t_1 >= key_times_0[_S6 + count_1 - i32(1)])
+        if((t_1 >= key_times_0[_S6 + count_1 - i32(1)]))
         {
             return key_values_0[entry_1.z + i32(3) * (count_1 - i32(1)) + i32(1)];
         }
@@ -246,7 +241,7 @@ fn blend_pose(@builtin(global_invocation_id) id_0 : vec3<u32>)
 {
     var path_0 : i32;
     var index_2 : i32 = i32(id_0.x);
-    if(index_2 >= (skeleton_0.figures_0 * skeleton_0.joints_per_figure_0))
+    if((index_2 >= (skeleton_0.figures_0 * skeleton_0.joints_per_figure_0)))
     {
         return;
     }
@@ -256,9 +251,9 @@ fn blend_pose(@builtin(global_invocation_id) id_0 : vec3<u32>)
     var _S13 : u32 = u32((stack_0.z + slot_1) * i32(3));
     var value_0 : array<vec4<f32>, i32(3)>;
     var path_1 : i32 = i32(0);
-    for(;;)
+    loop
     {
-        if(path_1 < i32(3))
+        if((path_1 < i32(3)))
         {
         }
         else
@@ -269,9 +264,9 @@ fn blend_pose(@builtin(global_invocation_id) id_0 : vec3<u32>)
         path_1 = path_1 + i32(1);
     }
     var layer_at_0 : i32 = i32(0);
-    for(;;)
+    loop
     {
-        if(layer_at_0 < (stack_0.y))
+        if((layer_at_0 < (stack_0.y)))
         {
         }
         else
@@ -288,9 +283,9 @@ fn blend_pose(@builtin(global_invocation_id) id_0 : vec3<u32>)
         var total_0 : array<f32, i32(3)>;
         var touched_0 : array<bool, i32(3)>;
         path_1 = i32(0);
-        for(;;)
+        loop
         {
-            if(path_1 < i32(3))
+            if((path_1 < i32(3)))
             {
             }
             else
@@ -305,9 +300,9 @@ fn blend_pose(@builtin(global_invocation_id) id_0 : vec3<u32>)
         var _S14 : i32 = i32(layer_0.x);
         var _S15 : i32 = i32(layer_0.y);
         var k_0 : i32 = i32(0);
-        for(;;)
+        loop
         {
-            if(k_0 < _S15)
+            if((k_0 < _S15))
             {
             }
             else
@@ -318,15 +313,15 @@ fn blend_pose(@builtin(global_invocation_id) id_0 : vec3<u32>)
             var _S16 : i32 = i32(played_0.x);
             var _S17 : f32 = played_0.y;
             var weight_0 : f32 = played_0.z;
-            if(weight_0 <= 0.0f)
+            if((weight_0 <= 0.0f))
             {
                 k_0 = k_0 + i32(1);
                 continue;
             }
             path_0 = i32(0);
-            for(;;)
+            loop
             {
-                if(path_0 < i32(3))
+                if((path_0 < i32(3)))
                 {
                 }
                 else
@@ -334,14 +329,15 @@ fn blend_pose(@builtin(global_invocation_id) id_0 : vec3<u32>)
                     break;
                 }
                 var channel_2 : i32 = channel_of_0[(_S16 * skeleton_0.joints_per_figure_0 + slot_1) * i32(3) + path_0];
-                if(channel_2 < i32(0))
+                if((channel_2 < i32(0)))
                 {
                     path_0 = path_0 + i32(1);
                     continue;
                 }
                 var is_rotation_1 : bool = path_0 == i32(1);
                 var sampled_0 : vec4<f32> = sample_channel_0(channel_2, _S17, is_rotation_1);
-                if(!touched_0[path_0])
+                var _S18 : i32 = path_0;
+                if(!touched_0[_S18])
                 {
                     blended_0[path_0] = sampled_0;
                 }
@@ -358,15 +354,15 @@ fn blend_pose(@builtin(global_invocation_id) id_0 : vec3<u32>)
                     }
                 }
                 total_0[path_0] = total_0[path_0] + weight_0;
-                touched_0[path_0] = true;
+                touched_0[_S18] = true;
                 path_0 = path_0 + i32(1);
             }
             k_0 = k_0 + i32(1);
         }
         path_0 = i32(0);
-        for(;;)
+        loop
         {
-            if(path_0 < i32(3))
+            if((path_0 < i32(3)))
             {
             }
             else
@@ -379,7 +375,7 @@ fn blend_pose(@builtin(global_invocation_id) id_0 : vec3<u32>)
                 continue;
             }
             var strength_0 : f32 = layer_0.w * min(1.0f, total_0[path_0]);
-            if(strength_0 >= 1.0f)
+            if((strength_0 >= 1.0f))
             {
                 value_0[path_0] = blended_0[path_0];
             }
@@ -398,18 +394,18 @@ fn blend_pose(@builtin(global_invocation_id) id_0 : vec3<u32>)
         }
         layer_at_0 = layer_at_0 + i32(1);
     }
-    var _S18 : u32 = u32(index_2 * i32(3));
+    var _S19 : u32 = u32(index_2 * i32(3));
     path_1 = i32(0);
-    for(;;)
+    loop
     {
-        if(path_1 < i32(3))
+        if((path_1 < i32(3)))
         {
         }
         else
         {
             break;
         }
-        pose_0[_S18 + u32(path_1)] = value_0[path_1];
+        pose_0[_S19 + u32(path_1)] = value_0[path_1];
         path_1 = path_1 + i32(1);
     }
     return;

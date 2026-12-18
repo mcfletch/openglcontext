@@ -85,9 +85,9 @@ fn hiz_base( _S5 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -> pixel
     var _S10 : i32 = box_1.first_0.y;
     var nearest_0 : f32 = 1.0f;
     var y_0 : i32 = _S10;
-    for(;;)
+    loop
     {
-        if(y_0 <= (box_1.last_0.y))
+        if((y_0 <= (box_1.last_0.y)))
         {
         }
         else
@@ -95,26 +95,26 @@ fn hiz_base( _S5 : pixelInput_0, @builtin(position) clip_1 : vec4<f32>) -> pixel
             break;
         }
         var x_0 : i32 = box_1.first_0.x;
-        for(;;)
+        loop
         {
-            if(x_0 <= (box_1.last_0.x))
+            if((x_0 <= (box_1.last_0.x)))
             {
             }
             else
             {
                 break;
             }
-            var at_0 : vec2<i32> = min(vec2<i32>(x_0, y_0), parent_1 - _S9);
-            var _S11 : vec3<i32> = vec3<i32>(at_0.x, _S7 - i32(1) - at_0.y, i32(0));
-            var _S12 : f32 = min(nearest_0, (textureLoad((depth_source_0), ((_S11)).xy, ((_S11)).z)));
-            var _S13 : i32 = x_0 + i32(1);
-            nearest_0 = _S12;
-            x_0 = _S13;
+            var _S11 : vec2<i32> = min(vec2<i32>(x_0, y_0), parent_1 - _S9);
+            var _S12 : vec3<i32> = vec3<i32>(_S11.x, _S7 - i32(1) - _S11.y, i32(0));
+            var _S13 : f32 = min(nearest_0, (textureLoad((depth_source_0), ((_S12)).xy, ((_S12)).z)));
+            var _S14 : i32 = x_0 + i32(1);
+            nearest_0 = _S13;
+            x_0 = _S14;
         }
         y_0 = y_0 + i32(1);
     }
-    var _S14 : pixelOutput_0 = pixelOutput_0( vec4<f32>(nearest_0, 0.0f, 0.0f, 1.0f) );
-    return _S14;
+    var _S15 : pixelOutput_0 = pixelOutput_0( vec4<f32>(nearest_0, 0.0f, 0.0f, 1.0f) );
+    return _S15;
 }
 
 struct pixelOutput_1
@@ -128,22 +128,22 @@ struct pixelInput_1
 };
 
 @fragment
-fn hiz_reduce( _S15 : pixelInput_1, @builtin(position) clip_2 : vec4<f32>) -> pixelOutput_1
+fn hiz_reduce( _S16 : pixelInput_1, @builtin(position) clip_2 : vec4<f32>) -> pixelOutput_1
 {
-    var _S16 : vec2<i32> = vec2<i32>(clip_2.xy);
+    var _S17 : vec2<i32> = vec2<i32>(clip_2.xy);
     var width_1 : u32;
     var height_1 : u32;
     {var dim = textureDimensions((pyramid_0));((width_1)) = dim.x;((height_1)) = dim.y;};
     var parent_2 : vec2<i32> = vec2<i32>(i32(width_1), i32(height_1));
-    var _S17 : vec2<i32> = parent_2 / vec2<i32>(i32(2));
-    var _S18 : vec2<i32> = vec2<i32>(i32(1));
-    var box_2 : Footprint_0 = footprint_0(_S16, parent_2, max(_S17, _S18));
-    var _S19 : i32 = box_2.first_0.y;
+    var _S18 : vec2<i32> = parent_2 / vec2<i32>(i32(2));
+    var _S19 : vec2<i32> = vec2<i32>(i32(1));
+    var box_2 : Footprint_0 = footprint_0(_S17, parent_2, max(_S18, _S19));
+    var _S20 : i32 = box_2.first_0.y;
     var nearest_1 : f32 = 1.0f;
-    var y_1 : i32 = _S19;
-    for(;;)
+    var y_1 : i32 = _S20;
+    loop
     {
-        if(y_1 <= (box_2.last_0.y))
+        if((y_1 <= (box_2.last_0.y)))
         {
         }
         else
@@ -151,24 +151,24 @@ fn hiz_reduce( _S15 : pixelInput_1, @builtin(position) clip_2 : vec4<f32>) -> pi
             break;
         }
         var x_1 : i32 = box_2.first_0.x;
-        for(;;)
+        loop
         {
-            if(x_1 <= (box_2.last_0.x))
+            if((x_1 <= (box_2.last_0.x)))
             {
             }
             else
             {
                 break;
             }
-            var _S20 : vec3<i32> = vec3<i32>(min(vec2<i32>(x_1, y_1), parent_2 - _S18), i32(0));
-            var _S21 : f32 = min(nearest_1, (textureLoad((pyramid_0), ((_S20)).xy, ((_S20)).z)).x);
-            var _S22 : i32 = x_1 + i32(1);
-            nearest_1 = _S21;
-            x_1 = _S22;
+            var _S21 : vec3<i32> = vec3<i32>(min(vec2<i32>(x_1, y_1), parent_2 - _S19), i32(0));
+            var _S22 : f32 = min(nearest_1, (textureLoad((pyramid_0), ((_S21)).xy, ((_S21)).z)).x);
+            var _S23 : i32 = x_1 + i32(1);
+            nearest_1 = _S22;
+            x_1 = _S23;
         }
         y_1 = y_1 + i32(1);
     }
-    var _S23 : pixelOutput_1 = pixelOutput_1( vec4<f32>(nearest_1, 0.0f, 0.0f, 1.0f) );
-    return _S23;
+    var _S24 : pixelOutput_1 = pixelOutput_1( vec4<f32>(nearest_1, 0.0f, 0.0f, 1.0f) );
+    return _S24;
 }
 

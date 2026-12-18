@@ -27,7 +27,7 @@ struct _MatrixStorage_float4x4_ColMajorstd430_0
 fn pose_vertices(@builtin(global_invocation_id) id_0 : vec3<u32>)
 {
     var index_0 : u32 = id_0.x;
-    if(index_0 >= (record_0.count_0))
+    if((index_0 >= (record_0.count_0)))
     {
         return;
     }
@@ -40,7 +40,7 @@ fn pose_vertices(@builtin(global_invocation_id) id_0 : vec3<u32>)
     var _S2 : u32 = source_0.x;
     var position_0 : vec3<f32> = rest_0[_S2].xyz;
     var position_1 : vec3<f32>;
-    if(_S1 > u32(0))
+    if((_S1 > u32(0)))
     {
         var first_0 : u32 = _S1 - u32(1);
         var _S3 : u32 = u32(2) * _S2;
