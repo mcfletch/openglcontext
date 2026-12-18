@@ -158,10 +158,11 @@ class ComputeScreenPass(_Pass):
         self._targets: dict[tuple[Any, ...], BindGroup] = {}
 
     def run(self, frame: Frame, outputs: Sequence[Texture], block: bytes, inputs: Sequence[Texture],
-            further: Optional[BindGroup] = None) -> None:
+            further: Optional[BindGroup] = None, threads: Optional[tuple[int, int]] = None) -> None:
         """Record the dispatch into ``frame``: ``block`` is the uniform block, and ``outputs``, of one size, are written.
 
-        A pass run again in one frame writes the block it wrote, so the dispatches of the frame read the last.
+        ``threads`` is the threads across and down, one a texel of the outputs where it is None; an entry that writes several texels
+        a thread is run with fewer.  A pass run again in one frame writes the block it wrote, so the dispatches of the frame read the last.
         """
         turn = self._write_block(frame, block)
         key = (turn, *outputs)
@@ -179,7 +180,8 @@ class ComputeScreenPass(_Pass):
             encoder.set_bind_group(1, images)
             if further is not None:
                 encoder.set_bind_group(2, further)
-            encoder.dispatch((outputs[0].width + GROUP_SIZE - 1) // GROUP_SIZE, (outputs[0].height + GROUP_SIZE - 1) // GROUP_SIZE, 1)
+            across, down = threads if threads is not None else (outputs[0].width, outputs[0].height)
+            encoder.dispatch((across + GROUP_SIZE - 1) // GROUP_SIZE, (down + GROUP_SIZE - 1) // GROUP_SIZE, 1)
 
     def release(self) -> None:
         super().release()

@@ -5,6 +5,9 @@
 // visibility in alpha and the bent normal, the mean open direction in view space, in rgb as 0.5 + 0.5 * direction.
 // ao_resolve.slang filters the grain of so few rays.
 //
+// `checkerboard_compute` traces half the pixels a frame, in a checkerboard that swaps each frame: a thread traces one pixel of a pair
+// side by side in a row and writes UNTRACED to the other, which ao_resolve.slang fills from the pixels about it and the frames before.
+//
 // Pixels are counted from the bottom as _gbuffer_view.slang says.
 //
 // spirv only
@@ -36,10 +39,15 @@ static const int RAYS = 1;
 // The surfaces that occlude: those the rays that are samples of an estimate meet (_ray_alpha.slang, webgpurays.THINNED_SEEN).
 static const uint SEEN = THINNED_SEEN;
 static const float GOLDEN = 0.618034;
+// What a pixel the checkerboard does not trace this frame holds: no bent normal of unit length encodes to three zeros.
+static const float4 UNTRACED = float4(0.0, 0.0, 0.0, 0.0);
 
 [[vk::binding(1, 0)]] [[vk::image_format("rgba8")]] RWTexture2D<float4> occlusion;
 
-float4 trace_at(float2 clip) {
+// The rays of the pixel of the half-size target at `clip`, whose directions are drawn from the noise at `noise_at` in the frame
+// `frame_noise` of the sequence: a pixel's own place and frame where every pixel traces, and where a checkerboard does, its place
+// among the pixels that trace and the count of the frames it has traced, so that they draw from the noise as a whole grid would.
+float4 trace_at(float2 clip, float2 noise_at, float frame_noise) {
     int half_height = (depth_size().y + 1) / 2;
     int2 pixel = int2(int(clip.x), half_height - 1 - int(clip.y)) * 2;
     float depth = depth_at(pixel);
@@ -56,9 +64,7 @@ float4 trace_at(float2 clip) {
     if (abs(n.z) < 0.99) up = float3(0.0, 0.0, 1.0);
     float3 tangent = normalize(cross(up, n));
     float3 bitangent = cross(n, tangent);
-    float2 at = float2(clip.x, float(half_height) - clip.y);
-    float frame_noise = ao.params.z;
-    float2 start = float2(gradient_noise(at + 5.588238 * frame_noise), gradient_noise(at.yx * 1.3 + 7.31 * frame_noise + 19.0));
+    float2 start = float2(gradient_noise(noise_at + 5.588238 * frame_noise), gradient_noise(noise_at.yx * 1.3 + 7.31 * frame_noise + 19.0));
 
     // The surface is found from the depth buffer, whose precision falls with distance, so the rays start further off it there.
     float3 origin_eye = p + flat_normal * max(occlusion_rays.reach.x, 0.001 * -p.z);
@@ -97,5 +103,19 @@ float4 trace_at(float2 clip) {
 [numthreads(8, 8, 1)]
 void trace_compute(uint3 id : SV_DispatchThreadID) {
     if (outside(occlusion, id.xy)) return;
-    occlusion[id.xy] = trace_at(texel_centre(id.xy));
+    float2 clip = texel_centre(id.xy);
+    occlusion[id.xy] = trace_at(clip, float2(clip.x, float((depth_size().y + 1) / 2) - clip.y), ao.params.z);
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void checkerboard_compute(uint3 id : SV_DispatchThreadID) {
+    uint width, height;
+    occlusion.GetDimensions(width, height);
+    if (id.y >= height) return;
+    uint parity = (id.y + uint(ao.params.z)) & 1u;
+    uint2 traced = uint2(2u * id.x + parity, id.y);
+    uint2 skipped = uint2(2u * id.x + 1u - parity, id.y);
+    if (traced.x < width) occlusion[traced] = trace_at(texel_centre(traced), float2(texel_centre(id.xy).x, float(height) - texel_centre(id.xy).y), floor(ao.params.z * 0.5));
+    if (skipped.x < width) occlusion[skipped] = UNTRACED;
 }

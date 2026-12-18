@@ -158,6 +158,11 @@ Choosing the renderer
      - ``0``
      - The default of the definition's ``rayTracedOcclusion``: an ``api='vulkan'``
        context traces ambient occlusion in its raster pass. See :ref:`vulkan-ray-occlusion`.
+   * - ``OPENGLCONTEXT_RAY_OCCLUSION_SHARE``
+     - ``1`` or ``2``
+     - ``1``
+     - The default of the definition's ``rayTracedOcclusionShare``: with ``2`` half the pixels of the traced occlusion trace a frame, in
+       a checkerboard that swaps each frame, which the filter fills in. See :ref:`vulkan-ray-occlusion`.
    * - ``OPENGLCONTEXT_RAY_ALPHA``
      - ``1``, ``0``, ``off``, ``exact``, ``thinned`` or ``coarse``
      - ``1`` (``thinned``)

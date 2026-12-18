@@ -35,6 +35,7 @@ VARIABLES: Mapping[str, str] = MappingProxyType({
     'sampleLightsShare': 'OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE',
     'sampleLightsNearest': 'OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST',
     'rayTracedReflectionShare': 'OPENGLCONTEXT_RAY_REFLECTION_SHARE',
+    'rayTracedOcclusionShare': 'OPENGLCONTEXT_RAY_OCCLUSION_SHARE',
     'volumetricFogHaloLights': 'OPENGLCONTEXT_FOG_HALO_LIGHTS',
     'litShadingRate': 'OPENGLCONTEXT_LIT_SHADING_RATE',
     'emissiveMergeDistance': 'OPENGLCONTEXT_EMISSIVE_MERGE_DISTANCE',

@@ -782,9 +782,17 @@ decides, and the log says why once.
   search sees whatever of them is in view.
 * Alpha-masked meshes occlude as their thinned copies do (:ref:`vulkan-foliage-rays`): the share of their cards that the picture's alpha keeps, whole.
 
+``rayTracedOcclusionShare`` 2 (``OPENGLCONTEXT_RAY_OCCLUSION_SHARE=2``) traces half the pixels of the half-size target a frame, in a
+checkerboard that swaps each frame; a thread traces one pixel of a pair side by side in a row. The filter fills a pixel the frame does not
+trace from the pixels about it and the frames before, and holds the frame before to the rays of the 5 by 5 pixels about a pixel rather than
+the 3 by 3. A pixel's rays follow the sequence they follow at 1, one for each frame the pixel traces, and a still view settles to the
+picture of 1 (``tests/unit/test_vulkan_ray_occlusion.py``). A narrow face seen at a slant, a few pixels of the half-size target across,
+keeps more grain. The quality ladder's ``shared`` rung sets it (:ref:`vulkan-quality-ladder`).
+
 On a Radeon 8060S at 1920 by 1080, in a street of the ``opengl_towns`` fantasy
 city, the rays take 2.2 ms of the graphics card's time a frame and their filter
-1.2 ms.
+1.2 ms. In the lane of the hero town at 1920 by 1080, the rays take 0.82 to 0.99 ms at a share of 1 and 0.49 to 0.55 ms at 2,
+and at the hearth 0.55 ms and 0.30 ms.
 
 .. _vulkan-volumetric-fog:
 
@@ -1678,7 +1686,8 @@ A frame starts on the ``full`` rung. Each rung below it changes what the one abo
      - 1.00
    * - ``shared``
      - ``sampleLightsShare`` 2 and ``sampleLightsNearest`` (:ref:`vulkan-light-selection`), ``rayTracedReflectionShare`` 2
-       (:ref:`vulkan-ray-reflections`), ``volumetricFogHaloLights`` 4 (:ref:`vulkan-fog-halos`).
+       (:ref:`vulkan-ray-reflections`), ``rayTracedOcclusionShare`` 2 (:ref:`vulkan-ray-occlusion`), ``volumetricFogHaloLights`` 4
+       (:ref:`vulkan-fog-halos`).
      - 0.82
    * - ``coarse``
      - The above and ``litShadingRate`` ``'2x1'`` (:ref:`vulkan-shading-rate`).

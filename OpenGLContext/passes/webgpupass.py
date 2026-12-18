@@ -7456,7 +7456,7 @@ class WebGPUPass:
                       if plan.traced_occlusion else None)
             corrected = self._occlusion.apply(frame, corrected if corrected is not None else lit, depth, gbuffer, plan.clip_projection,
                                               radius, 1.0, number, ambient_specular=probe_specular, ambient_diffuse=probe_diffuse,
-                                              traced=traced)
+                                              traced=traced, share=self._quality.number(context, 'rayTracedOcclusionShare', 1))
         elif self._occlusion is not None:
             self._occlusion.release()
             self._occlusion = None

@@ -76,10 +76,11 @@ class WebGPUAmbientOcclusion:
         return 0 if self._rays is None else self._rays.converging
 
     def search(self, frame: Frame, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray, radius: float,
-               number: int = 0, traced: Optional[TracedOcclusion] = None) -> Texture:
+               number: int = 0, traced: Optional[TracedOcclusion] = None, share: int = 1) -> Texture:
         """Record the search; the visibility (alpha) and bent normal (rgb) of the frame at half its size, valid until the next call.
 
-        ``traced`` is what the occlusion is traced with by ray query, None for the search in the depth buffer.
+        ``traced`` is what the occlusion is traced with by ray query, None for the search in the depth buffer; with ``share`` 2 half its
+        pixels trace a frame.
         """
         occlusion, _corrected = self._fit(gbuffer.size)
         packed = block(projection, gbuffer.size, (occlusion.width, occlusion.height), radius, 1.0, number)
@@ -91,17 +92,17 @@ class WebGPUAmbientOcclusion:
             return occlusion
         if self._rays is None:
             self._rays = RayOcclusion(self._device, BLOCK_BYTES)
-        return self._rays.search(frame, depth, gbuffer, packed, projection, traced)
+        return self._rays.search(frame, depth, gbuffer, packed, projection, traced, share)
 
     def apply(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
               radius: float = DEFAULT_RADIUS, intensity: float = 1.0, number: int = 0, ambient_specular: Optional[Texture] = None,
-              ambient_diffuse: Optional[Texture] = None, traced: Optional[TracedOcclusion] = None) -> Texture:
+              ambient_diffuse: Optional[Texture] = None, traced: Optional[TracedOcclusion] = None, share: int = 1) -> Texture:
         """Record the search and the correction; ``scene`` with the occlusion taken out of its image-based light, valid until the next call.
 
         ``ambient_specular`` and ``ambient_diffuse`` are the image-based light to scale where it is not the G-buffer's: what is left of it
-        once reflections and bounce light have replaced part.
+        once reflections and bounce light have replaced part.  ``share`` is :meth:`search`'s.
         """
-        occlusion = self.search(frame, depth, gbuffer, projection, radius, number, traced)
+        occlusion = self.search(frame, depth, gbuffer, projection, radius, number, traced, share)
         self._found = occlusion
         _occlusion, corrected = self._fit(gbuffer.size)
         self._correct.run(

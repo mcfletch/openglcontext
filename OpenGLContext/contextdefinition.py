@@ -337,6 +337,11 @@ class ContextDefinition( node.Node ):
     #: env: OPENGLCONTEXT_RAY_OCCLUSION
     rayTracedOcclusion = field.newField( "rayTracedOcclusion", "SFBool", 1,
                                          lambda: renderoptions.env_flag('OPENGLCONTEXT_RAY_OCCLUSION', False))
+    #: How many pixels of the traced occlusion share a frame's rays (``rayTracedOcclusion``): 1 traces each pixel of the half-size target
+    #: every frame, 2 half of them, in a checkerboard that swaps each frame, which the filter fills in. See docs/vulkan.rst#vulkan-ray-occlusion
+    #: env: OPENGLCONTEXT_RAY_OCCLUSION_SHARE
+    rayTracedOcclusionShare = field.newField( "rayTracedOcclusionShare", _UnstoredInt32, 1,
+                                              lambda: int(renderoptions.env_number('OPENGLCONTEXT_RAY_OCCLUSION_SHARE', 1)))
     #: Light the surroundings of the shapes whose material glows, on api='vulkan'
     #: and api='webgpu': a shape with an emissive colour (the factor times its
     #: strength, in linear radiance) of at least emissiveLightThreshold in a
@@ -684,7 +689,7 @@ class ContextDefinition( node.Node ):
     dynamicResolution = field.newField( "dynamicResolution", _UnstoredBool, 1,
                                         lambda: renderoptions.option_default('dynamicResolution'))
     #: Draw at full quality while the GPU holds the frame time, and give way a step at a time while it does not: first
-    #: sampleLightsShare 2, sampleLightsNearest, rayTracedReflectionShare 2 and volumetricFogHaloLights 4, then litShadingRate 2x1 as well, then
+    #: sampleLightsShare 2, sampleLightsNearest, rayTracedReflectionShare 2, rayTracedOcclusionShare 2 and volumetricFogHaloLights 4, then litShadingRate 2x1 as well, then
     #: emissiveMergeDistance in a frame with glowing shapes' lights and no traced shadows, on
     #: api='vulkan' (env: OPENGLCONTEXT_QUALITY_LADDER). A setting the application assigns or the shell names is left as
     #: it is, and a run whose frames are read back is drawn at full quality. See docs/vulkan.rst#vulkan-quality-ladder.
