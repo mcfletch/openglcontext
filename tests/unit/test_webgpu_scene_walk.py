@@ -178,6 +178,97 @@ class TestAChoiceWalksOnlyWhatHoldsIt:
             assert [p[-1] for p in walked.levelled] == [p[-1] for p in fresh.levelled]
 
 
+def _building():
+    """A building: its walls, and a LOD of a detailed level and a plain one."""
+    levels = [basenodes.Group(children=[_box(), _box(), _box()]), basenodes.Group(children=[_box()])]
+    chain = LOD(level=levels, range=[10.0])
+    return basenodes.Group(children=[_box(), chain]), chain
+
+
+class TestALevelChangingWalksOnlyTheLevel:
+    """A town is one top-level node holding many LOD nodes: one of them changing level walks the level it changed to and no more of the town."""
+
+    def _town(self, buildings=40, streamed=False):
+        made = [_building() for _ in range(buildings)]
+        chains = [chain for _group, chain in made]
+        group = basenodes.Group(children=[each for each, _chain in made])
+        top = _Streaming(children=[group]) if streamed else group
+        nodes = [top, basenodes.PointLight(location=(0, 3, 0))]
+        walk = webgpuscene.SceneWalk()
+        walk.walked(nodes)
+        return walk, nodes, chains
+
+    @pytest.mark.parametrize('streamed', [False, True])
+    def test_one_building_changing_level_visits_the_new_level_and_no_other_building(self, visits, streamed):
+        walk, nodes, chains = self._town(streamed=streamed)
+        chains[17].show(1)
+        visits[0] = 0
+        walked = walk.walked(nodes)
+        assert 0 < visits[0] <= 3
+        assert len(_shapes(walked)) == 40 * 4 - 2
+        assert _answers(walked) == _answers(webgpuscene.walk(nodes))
+
+    @pytest.mark.parametrize('streamed', [False, True])
+    def test_a_walk_after_levels_changed_and_changed_back_is_the_walk_made_afresh(self, streamed):
+        walk, nodes, chains = self._town(buildings=12, streamed=streamed)
+        for step in range(30):
+            chains[(step * 7) % 12].show(step % 2)
+            chains[(step * 5 + 1) % 12].show((step // 2) % 2)
+            _as_afresh(walk, nodes)
+
+    def test_several_buildings_changing_level_in_one_frame_visit_only_their_levels(self, visits):
+        walk, nodes, chains = self._town()
+        for number in (3, 11, 29):
+            chains[number].show(1)
+        visits[0] = 0
+        walk.walked(nodes)
+        assert 0 < visits[0] <= 9
+        assert _answers(walk.walked(nodes)) == _answers(webgpuscene.walk(nodes))
+
+    def test_a_level_that_holds_a_level_choosing_node_is_followed_down(self, visits):
+        inner = LOD(level=[_box(), basenodes.Group(children=[_box(), _box()])], range=[10.0])
+        outer = LOD(level=[basenodes.Group(children=[inner, _box()]), _box()], range=[10.0])
+        nodes = [basenodes.Group(children=[_building()[0] for _ in range(20)] + [outer])]
+        walk = webgpuscene.SceneWalk()
+        walk.walked(nodes)
+        inner.show(1)
+        visits[0] = 0
+        found = _as_afresh(walk, nodes)
+        assert len(_shapes(found)) == 20 * 4 + 3
+        outer.show(1)
+        _as_afresh(walk, nodes)
+        inner.show(0)
+        outer.show(0)
+        _as_afresh(walk, nodes)
+
+    def test_a_kept_building_keeps_its_paths_when_another_changes_level(self):
+        walk, nodes, chains = self._town()
+        before = {id(node): path for node, path in walk.walked(nodes).shapes}
+        chains[5].show(1)
+        after = walk.walked(nodes).shapes
+        assert len(after) == 40 * 4 - 2
+        assert sum(before.get(id(node)) is path for node, path in after) == len(after) - 1
+
+    @pytest.mark.parametrize('bunch', [2, 3, 16])
+    def test_the_parts_of_a_tile_are_merged_in_bunches_that_make_the_walk_made_afresh(self, monkeypatch, visits, bunch):
+        monkeypatch.setattr(webgpuscene, 'BUNCH', bunch)
+        walk, nodes, chains = self._town(buildings=37)
+        for step in range(40):
+            chains[(step * 11) % 37].show(step % 2)
+            visits[0] = 0
+            _as_afresh(walk, nodes)
+        chains[3].show(1 - chains[3].whichLevel)
+        visits[0] = 0
+        walk.walked(nodes)
+        assert 0 < visits[0] <= 3
+
+    def test_the_levels_a_walk_has_are_the_levels_the_nodes_show(self):
+        walk, nodes, chains = self._town(buildings=6)
+        chains[2].show(1)
+        found = walk.walked(nodes)
+        assert [path[-1] for path in found.levelled] == chains
+
+
 class TestAFrameReadsNoFieldThatWasNotSet:
     """Whether a shape has a geometry and a light is on is read of every candidate only after one of those fields was set."""
 
