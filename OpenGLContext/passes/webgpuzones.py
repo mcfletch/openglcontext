@@ -102,6 +102,8 @@ class FrameZones:
         self._camera_at: Optional[np.ndarray] = None
         self._cell_at: tuple[int, ...] = ()
         self._weights: Optional[tuple[Any, tuple[float, ...], dict[PlacedZone, float]]] = None
+        #: The nodes hidden at the last camera point asked, with the zones' epoch and the point.
+        self._hidden: Optional[tuple[int, tuple[float, ...], frozenset[Any]]] = None
         self._warned = False
 
     def __bool__(self) -> bool:
@@ -264,7 +266,13 @@ class FrameZones:
         """The nodes the zones hide from a camera at ``point``."""
         if point is None or not self.zones:
             return frozenset()
-        return zonelayers.hidden_nodes(self.zones, lambda: self.weights_at(point))
+        where = tuple(float(value) for value in np.asarray(point, dtype='d')[:3])
+        kept = self._hidden
+        if kept is not None and kept[0] == self.epoch and kept[1] == where:
+            return kept[2]
+        hidden = zonelayers.hidden_nodes(self.zones, lambda: self.weights_at(point))
+        self._hidden = (self.epoch, where, hidden)
+        return hidden
 
     def mirrors_zoned(self) -> bool:
         """Whether any zone has a say over which mirrors draw a reflection."""
