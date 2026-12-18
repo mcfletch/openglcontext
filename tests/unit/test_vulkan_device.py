@@ -1266,3 +1266,22 @@ class TestShadingRate:
         monkeypatch.setattr(device, 'coarse_shading', False)
         with pytest.raises(DeviceUnavailable):
             self.passes(device, (2, 1))
+
+
+def test_staging_memory_is_made_without_clearing_it(device, monkeypatch):
+    """A staging buffer is written by the upload that needs it: clearing the whole of it first is a megabyte of writes for each new one."""
+    made = []
+    inner = device.create_buffer
+
+    def spy(usage, *given, **named):
+        made.append((usage, named.get('clear', True)))
+        return inner(usage, *given, **named)
+
+    texture = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST | TextureUsage.COPY_SRC)
+    device.timeline._free.clear()
+    monkeypatch.setattr(device, 'create_buffer', spy)
+    picture = np.arange(8 * 8 * 4, dtype=np.uint8).reshape(8, 8, 4)
+    texture.write(picture)
+    staged = [clear for usage, clear in made if usage == BufferUsage.COPY_SRC]
+    assert staged == [False]
+    assert np.array_equal(device.read_texture(texture), picture)

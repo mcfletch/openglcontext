@@ -141,7 +141,7 @@ class Timeline:
         if not self._staging or offset + size > self._staging[-1].size:
             found = next((each for each in self._free if each.size >= size), None)
             if found is None:
-                found = self.device.create_buffer(BufferUsage.COPY_SRC, max(size, STAGING_SIZE))
+                found = self.device.create_buffer(BufferUsage.COPY_SRC, max(size, STAGING_SIZE), clear=False)
             else:
                 self._free.remove(found)
             self._staging.append(found)
