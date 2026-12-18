@@ -68,6 +68,8 @@ class Entry:
         self.pose_version: Any = None
         #: The path :meth:`place` found, with the reference to the entry's path it was found for.
         self._place: Optional[tuple[Any, Any]] = None
+        #: Counts the holds and moves that gave the entry another static or place: what was made of the entry for one count is good for as long as it is.
+        self.serial = 0
 
     def place(self) -> Any:
         """The path that ends at the last transforming node of the entry's path, or None where the entry has no path.
@@ -307,6 +309,7 @@ class StaticStore:
         else:
             entry.static, entry.matrix, entry.world = static, matrix, np.asarray(matrix, dtype=np.float64)
             entry.caster = entry.seen = None
+            entry.serial += 1
             self._leave(entry.slot)
         entry.key = key
         if path is not None:
@@ -406,6 +409,7 @@ class StaticStore:
         self.placed += 1
         for number, (entry, matrix) in enumerate(zip(entries, matrices, strict=True)):
             entry.matrix, entry.world, entry.moved_at = matrix, np.asarray(matrix, dtype=np.float64), frame
+            entry.serial += 1
             drawn = entry.caster
             if drawn is not None:
                 if changed[number]:
