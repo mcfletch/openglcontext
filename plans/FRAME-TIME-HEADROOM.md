@@ -1327,3 +1327,71 @@ to 54 before each run:
 | hearth | 2.81 | 0.21 | 21.0 | 15.1 |
 
 Hearth's two branch runs read 12.8 and 17.4 ms of OnDraw; the others agree within 1 ms.
+
+## 2026-12-18: shared shapes in the store, and lamp facts kept
+
+Branch `vk-spike-perf3`, from `vk-spike` b2e77ac4.  The Vulkan town cameras were CPU bound at 21 to 25 ms (`OnDraw` median 20 to 25 ms).
+
+### What the frame was doing
+
+A cProfile of 60 lane frames (profiled time runs about 1.55 times wall time) put 32.9 ms profiled in a frame, 20 of them in `_prepare_part`.  The
+store excluded every Shape node used at more than one path (`_shared_shapes`): 86 shapes at 496 of the lane's 1082 pairs.  Those went through the
+generic per-frame path as 218 loose `mesh_draw`s, each walked, keyed and recorded in Python every frame.
+
+### Changes
+
+- `StaticStore` holds a shape at several paths as an entry for each path (`hold(shape, ..., at=path)`, `find(shape, at)`).  The entry holds its
+  path weakly and is let go when the path is collected; a shape that comes to a second path, or is left at one, is held again by the walk.
+  Loose draws at the lane fell from 218 to 9 and stored entries rose from 438 to 647; draws recorded fell from 98 to 72.
+  `tests/unit/test_webgpu_store_shared.py`.
+- `LampTable.epoch` and `placed_version` count the times the lamp rows were made again and a lamp's place changed.  The casting mask, the
+  scoped lights, the light bound to each slot, the casting lights with the size of their maps and the lamps' share of the shadow inputs are
+  kept while those counts and `lights_generation()` are, where each was worked out over all 997 lamps every frame.
+  `tests/unit/test_webgpu_lamp_facts.py` counts the calls of `casting_mask` and `scoped_lights` over still and moving-camera frames and
+  holds that a light whose `shadows` or `global` is set, and one under a transform that moves, are asked again.
+
+### Measured
+
+`vktime.py` at 3840x2160 on the 8060S offscreen under `flock /tmp/gpu.lock`, `vk-spike` against the branch, alternating, two runs each, frame
+median in milliseconds.  Load was 10 to 13 and `gpu_busy_percent` 3 to 88 before the runs, which means other processes used the GPU during most
+of them.  Fields and wood agree between base and branch within the spread of the runs.
+
+| Camera | Base | Branch | Branch CPU ms | Draws, base to branch |
+|---|---|---|---|---|
+| lane | 20.8, 20.2 | 15.7, 16.0 (second run on the `shared` rung) | 15.8, 16.2 | 98 to 72 |
+| ring | 23.0, 22.2 | 14.1, 14.3 | 14.3, 14.6 | 109 to 61 |
+| fields | 10.1, 10.0 | 9.7, 10.1 | 8.9, 8.7 | 29 |
+| wood | 8.9, 8.7 | 8.7, 8.9 | 5.7, 5.7 | 10 |
+| hearth | 24.0, 24.6 | 14.3, 15.0 | 14.6, 15.1 | 116 to 54 |
+
+The crowd street (`_crowd_street_harness.py`, 60 lamps, 3840x2160, frame ms, two runs each):
+
+| Figures | Base | Branch |
+|---|---|---|
+| 0 | 5.6, 5.3 | 5.3, 5.4 |
+| 50 | 12.3, 11.5 | 9.2, 10.2 |
+| 100 | 12.6, 13.3 | 12.2, 13.3 |
+| 200 | 15.3, 16.9 | 16.3, 16.6 |
+| 400 | 23.2, 24.6 | 23.0, 21.7 |
+
+The street holds 113 shapes, so what the store change removes is not in it; 100 to 400 figures agree within the spread, and the cost a figure
+adds (about 0.04 ms of CPU each) is the crowd's.  Walking the route (`vkwalk2.py`, lane, 36 s after 8 s of settling) took a median of 23.2 and
+22.3 ms a frame on the base and 18.0 and 16.9 on the branch; the 95th percentile stayed at 43 to 48 ms on both.
+
+### Frames where shapes arrive
+
+Walking, 11 to 14 percent of frames take 1.4 times the median or more, and these frames were 12 ms of CPU in `upload_rays` against 0.13 ms in
+the others, 7 to 10 ms in `plan_shadows` and 5 to 6 ms each in `shape_draws` and `node_draws`.  A profile of the slow `upload_rays` calls
+(126 of 1513, 21 ms profiled each) puts 0.65 s of 2.68 s in `_gather`, 1.0 s in `_block_of` (0.43 in `_placements_at`, 0.44 in the joins) and 0.4 s in the scene's
+`_place`.  Each is a pass over every fixed placement when the token of the fixed set moves, where the set changed by the shapes that arrived or
+left.  This is not done: the ray block, the joins and `RayBlock` take a list of all placements, and making them incremental changes the device's
+`RayBlock`, which `rayjoin.groups_of` and the scene's `set` also depend on.
+
+### What is left
+
+- The lane, ring and hearth are 14 to 16 ms against 10 to 12 wanted.  The profile of a lane frame is now 21.6 ms profiled, of which particles
+  4.2 (18 emitters asked for their radius, 9 stepped), `webgpuscene.current` 1.5 (378 LOD nodes asked for their rendered children), the level
+  choice 1.3 (378 paths' matrices), light rows 0.75, zones 0.7, local sources 0.7 and reflection apply 0.65.
+- Incremental ray block and joins for arrivals, as above.
+- Startup stalls and the Vulkan floor (SSR 1.25 ms, bloom 0.5, ray occlusion 0.5 of GPU time on an empty street) are as the 2026-12-18 pass 2
+  section left them.
