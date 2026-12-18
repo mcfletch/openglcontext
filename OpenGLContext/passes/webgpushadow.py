@@ -462,6 +462,9 @@ def inside_frusta(corners: Any, views: Sequence[Any], projections: Sequence[Any]
     matrices = np.stack([np.asarray(view, dtype=np.float64) @ np.asarray(projection, dtype=np.float64) @ _MARGINS
                          for view, projection in zip(views, projections, strict=True)]).reshape(count, 4, 5)
     linear = np.transpose(matrices[:, :3, :], (1, 0, 2)).reshape(3, count * 5)
+    native = webgpuscene.NATIVE
+    if native is not None and hasattr(native, 'boxes_inside') and count:
+        return np.asarray(native.boxes_inside(np.ascontiguousarray(boxes), np.ascontiguousarray(linear), np.ascontiguousarray(matrices[:, 3, :].reshape(count * 5))))
     margins = boxes[:, 0, :] @ linear
     for corner in range(1, 8):
         np.maximum(margins, boxes[:, corner, :] @ linear, out=margins)

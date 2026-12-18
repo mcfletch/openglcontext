@@ -19,8 +19,9 @@ from vrml.vrml97 import nodetypes
 
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import webgpuemitters, webgpuscene
+from OpenGLContext.scenegraph.skinstate import SKIN_STATE
 
-__all__ = ['NATIVE', 'POSED_REACH', 'REST_FRAMES', 'Entry', 'Run', 'StaticStore', 'frustum_planes']
+__all__ = ['NATIVE', 'POSED_REACH', 'REST_FRAMES', 'Entry', 'Figures', 'Run', 'StaticStore', 'frustum_planes']
 
 try:
     import opengl_render_core as _native
@@ -124,6 +125,43 @@ def frustum_planes(model_view: np.ndarray, projection: np.ndarray, pad: float = 
     return np.ascontiguousarray(planes / np.where(length > 0.0, length, 1.0) + np.array([0.0, 0.0, 0.0, pad]))
 
 
+class Figures:
+    """The skinned entries of a store as arrays, in the order of their columns, for as long as the set of them is the same.
+
+    ``slots`` are the entries' columns and ``skin_slots`` the slots of their meshes in
+    :data:`~OpenGLContext.scenegraph.skinstate.SKIN_STATE`, so that a frame reads every figure's pose count and compute flag with
+    one indexing each (:meth:`versions`, :meth:`computed`) and finds the entries that need looking at.  ``posed_at`` is the
+    pose count each entry's record was last made for.  The entries are held weakly: a figure that goes away ends the
+    table at the store's next change of generation.
+    """
+
+    def __init__(self, entries: Sequence[Entry], generation: int) -> None:
+        self.generation = generation
+        self.slots = np.fromiter((entry.slot for entry in entries), np.int64, len(entries))
+        self.skin_slots = SKIN_STATE.slots([entry.static.skin for entry in entries])
+        self.posed_at = np.fromiter((-1 if entry.pose_version is None else entry.pose_version for entry in entries), np.int64, len(entries))
+        self._entries = [weakref.ref(entry) for entry in entries]
+
+    def __len__(self) -> int:
+        return len(self.slots)
+
+    def entry(self, index: int) -> Entry:
+        """The entry at ``index``."""
+        found = self._entries[index]()
+        assert found is not None, 'a figure table is made again when an entry is let go'
+        return found
+
+    def versions(self) -> np.ndarray:
+        """The ``skin_version`` of each figure's mesh."""
+        found: np.ndarray = SKIN_STATE.versions[self.skin_slots]
+        return found
+
+    def computed(self) -> np.ndarray:
+        """Whether a compute shader poses each figure's mesh."""
+        found: np.ndarray = SKIN_STATE.computed[self.skin_slots]
+        return found
+
+
 def _release(store: 'weakref.ref[StaticStore]', slot: int) -> None:
     """Give back the column ``slot`` of a collected entry."""
     held = store()
@@ -154,8 +192,9 @@ class StaticStore:
         #: Counts the calls that placed entries, so that what was made from their places is made again.
         self.placed = 0
         self._moving: weakref.WeakSet[Entry] = weakref.WeakSet()
-        #: The entries of skinned figures (:attr:`Entry.posed`).
+        #: The entries of skinned figures (:attr:`Entry.posed`), and the arrays of them made for a generation.
         self._posed: weakref.WeakSet[Entry] = weakref.WeakSet()
+        self._figures: Optional[Figures] = None
         #: The entries whose statics are made of something that can arrive with no field being set, which a frame looks at (:meth:`watching`).
         self._watched: weakref.WeakSet[Entry] = weakref.WeakSet()
         #: The entries under each transforming node of their paths.
@@ -335,10 +374,19 @@ class StaticStore:
 
     def begin_frame(self) -> None:
         """Say that the frame about to be planned begins: the entries that moved lately and the posed ones are where they were a frame ago until :meth:`move` moves them."""
-        moving = [*self._moving, *self._posed]
-        if moving:
-            slots = np.fromiter(map(_SLOT, moving), np.int64, len(moving))
-            self._before[slots] = self._worlds[slots]
+        figures = self.figures().slots
+        if self._moving:
+            moving = np.fromiter(map(_SLOT, self._moving), np.int64, len(self._moving))
+            self._before[moving] = self._worlds[moving]
+        if len(figures):
+            self._before[figures] = self._worlds[figures]
+
+    def figures(self) -> Figures:
+        """The skinned entries as arrays (:class:`Figures`), made again where an entry was held or let go."""
+        held = self._figures
+        if held is None or held.generation != self.generation:
+            held = self._figures = Figures(self.posed_entries(), self.generation)
+        return held
 
     def worlds_at(self, slots: np.ndarray) -> np.ndarray:
         """The places of the columns ``slots`` now, ``(n, 4, 4)``."""
