@@ -111,13 +111,13 @@ The design assumes four things this container has not established:
 
 | # | Decision | Recommendation | Why |
 |---|---|---|---|
-| D1 | Where the generator lives | New repository `opengl_people` (NumPy, glTF out, no GL), beside `openglcontext-towns` and `opengl_extrusions`. The engine gets only the glue. | A game that wants random villagers at load time imports a component, not an editor. Matches how every other renderer-agnostic component is packaged |
+| D1 | Where the generator lives | New repository `openglcontext-people` (NumPy, glTF out, no GL), beside `openglcontext-towns` and `opengl_extrusions`. The engine gets only the glue. | A game that wants random villagers at load time imports a component, not an editor. Matches how every other renderer-agnostic component is packaged |
 | D2 | Where motion capture lives | New repository `opengl_motion`, separate from D1 | Different optional dependencies (an ONNX or MediaPipe runtime), different release cadence, useful without the generator |
 | D3 | The shape space | The MakeHuman `hm08` base mesh and its targets, applied by our own NumPy code reading the CC0 data files | No GPL code is read or run at generation time, the whole path runs without Blender, one person takes milliseconds and the maths is unit-testable. Blender stays an authoring tool, as it is for `arsenal.py` |
 | D4 | The visible body | The `hm08` body itself, rigged to the VRM skeleton with `bodyfit.py` and carrying the existing UAL clips. The Quaternius bodies remain available as a second body source if the M1 comparison says they are needed | Every MakeHuman asset (skins, hair, eyes, proxies, garments) is bound to `hm08`. A Quaternius body needs a wrap binding to `hm08`, and every garment's offsets were computed against the `hm08` surface, so they would intersect where the surfaces differ. Children and the old are real `hm08` targets, not a scaled adult. This departs from the brief's "start from the Quaternius models", and M1 produces the side-by-side that settles it |
 | D5 | Unique versus shared geometry | One generator, two modes. Unique mode bakes any value. Crowd mode quantises build parameters to a lattice of shape classes so that people in one class share a mesh, and varies colour, hair, clothing and height per person | Instancing needs shared rest-pose geometry; a population wants 100 different people. Hero characters and the player's avatar use unique mode |
 | D6 | Appearance variation | Skin tone, ancestry and facial shape are separate parameters. Defaults tie them together; any request can break the tie | A tone range wider than the 23 shipped skin textures, and a world whose peoples are invented, need continuous tone. Correlations are data, not rules |
-| D7 | Is a person a node or a record | A plain frozen record with a JSON form and JSON Schema in `opengl_people`. The editor's pages are built from the schema by a new schema page builder in `ui/generate.py`. A scenegraph node wrapping the same fields, so X3D can carry a person, is added in the engine in M7 | The generator has no scenegraph dependency, and the schema carries the ranges, units and descriptions a page needs. The node rule in the workspace applies once the engine consumes a person at run time |
+| D7 | Is a person a node or a record | A plain frozen record with a JSON form and JSON Schema in `openglcontext_people`. The editor's pages are built from the schema by a new schema page builder in `ui/generate.py`. A scenegraph node wrapping the same fields, so X3D can carry a person, is added in the engine in M7 | The generator has no scenegraph dependency, and the schema carries the ranges, units and descriptions a page needs. The node rule in the workspace applies once the engine consumes a person at run time |
 | D8 | Pose-estimation models | MediaPipe Pose Landmarker as the default backend, RTMW (through ONNX Runtime, no PyTorch) as the whole-body backend, both optional extras. SMPL-family models and AGPL detectors are excluded | Licence, dependency weight, and a body model whose licence forbids commercial use cannot be a dependency here |
 | D9 | Clothing rules | Fantasy styling. No historical constraint and no gender constraint in any rule; garments expose cut parameters; commoners draw from a small garment set; named characters use an `Outfit` record | The audience expects the fantasy look of the period, and a crowd of commoners in two or three garment sets costs few draws |
 | D10 | Non-human folk | Designed in, built after the human pipeline (M8). A `folk` weight vector, with each folk a data record over about 25 generic shape modifiers, parametric parts, palettes and tendencies. One biped skeleton for all. Tails and wings are deferred | Every clip, garment and crowd mechanism then works on every folk, mixed heritage is a blend, and a world author adds a folk without code. Body plans that change the skeleton are out of scope, and so are wings |
@@ -126,8 +126,8 @@ The design assumes four things this container has not established:
 ## Layout
 
 ```
-opengl_people/                      NumPy only. Optional extras: none at run time.
-  src/opengl_people/
+openglcontext-people/                NumPy only. Optional extras: none at run time.
+  src/openglcontext_people/
     spec.py          PersonSpec, the vocabularies, validation, JSON Schema, describe()
     population.py    Population: quotas, conditional tendencies, affiliations, seeds
     tendencies.toml  the correlation tables, with sources
@@ -243,8 +243,8 @@ Overrides win over everything the sampler or the wardrobe chose, and apply to on
 
 The engine ships no LLM client. It ships what makes a model's output usable:
 
-- `opengl_people.schema()` returns the JSON Schema for a `PopulationRequest` and a `PersonSpec`;
-- `opengl_people.describe()` returns the vocabulary as text for a system prompt: every enumerated value
+- `openglcontext_people.schema()` returns the JSON Schema for a `PopulationRequest` and a `PersonSpec`;
+- `openglcontext_people.describe()` returns the vocabulary as text for a system prompt: every enumerated value
   with a one-line meaning, every numeric field with its unit and range, and two worked requests;
 - `validate(data)` returns every error at once, each with the path, the value given and the values
   allowed, and for a misspelt name the closest allowed one, so a caller can pass the list back to the
@@ -742,7 +742,7 @@ thin shell around it.
 - `docs/characters.rst`: a section on populations beside "A crowd that walks about".
 - `docs/structure.rst`, the directory map in `openglcontext/CLAUDE.md`, and `plans/PROJECT-PLAN.md` (a row
   for this plan, added with this commit).
-- Root `CLAUDE.md`: entries for `opengl_people`, `opengl_motion` and `openglcontext-people-editor` when the repositories exist.
+- Root `CLAUDE.md`: entries for `openglcontext_people`, `opengl_motion` and `openglcontext-people-editor` when the repositories exist.
 - The editor's README, a chapter "Editing a person" in `docs/people.rst`, and panel screenshots made by the
   documentation-images tool from the running application.
 - The demo `oglc-people` is an installed command: a market square of 100 commoners with the brief's hair
@@ -759,7 +759,7 @@ Sizes are relative: S a few days, M about a week, L two weeks or more.
 | M | What | Size | Gate |
 |---|---|---|---|
 | M0 | Confirm the four facts. Fetch the target set; record licence text. Read the `.target` and `.mhclo` formats from files. List which MakeHuman detail targets already give ears, nose, brow, jaw, eyes and limb proportions. Read the engine for per-instance variation and rest-pose variation. Measure 100 unique against 100 instanced figures. Fetch the pose models and record weights licences | S | Go or stop on licences; D5's lattice size from the measurement |
-| M1 | `opengl_people` repository, `LiveFigure`, and the first version of `oglc-people-editor` with shape sliders and the animation dock. `shape/`; macros tested at corners; reference body rigged once in Blender; `gltf.py` writes one figure; it loads, plays a UAL clip, appears on a character sheet. A Quaternius body bound to `hm08` for the comparison | L | G1: D4 decided from the side-by-side sheets and the cost of the binding |
+| M1 | `openglcontext-people` repository, `LiveFigure`, and the first version of `oglc-people-editor` with shape sliders and the animation dock. `shape/`; macros tested at corners; reference body rigged once in Blender; `gltf.py` writes one figure; it loads, plays a UAL clip, appears on a character sheet. A Quaternius body bound to `hm08` for the comparison | L | G1: D4 decided from the side-by-side sheets and the cost of the binding |
 | M2 | `spec.py`, `population.py`, `tendencies.toml`, schema, `describe()`, `validate()`. A population of bare bodies with the correct quotas. A Claude API example in the docs | M | Distribution tests pass; a model fills in the schema from the sentence in the brief |
 | M3 | Skin, eyes, eyebrows, grime; hair kit and the hair card generator; beards; ageing and greying | L | A sheet of 24 faces and heads in varied colouring |
 | M4 | Garment binding; fit pass; painted layer; shells; first kit of about 12 pieces; the wardrobe tables for the `fantasy` and `english` styles; the `Outfit` record and its schema; wealth and professions; affiliation, accent, crest, hat overrides | L, then more for the other regions | Sheets of every profession at every wealth; fit test at extremes |
@@ -796,11 +796,11 @@ in parallel.
 ## Spike results (2026-11-07)
 
 The spike was a window with 41 sliders and a live MakeHuman body on the engine's overlay UI, covering
-the shape space (D3) and the editor's slider path (D11). It has moved to the `opengl_people`
+the shape space (D3) and the editor's slider path (D11). It has moved to the `openglcontext_people`
 repository (2026-11-07, a checkout in the workspace root with no remote yet); its README is
-[opengl_people/README.md](../../opengl_people/README.md). The modules built so far: `bodyshape`,
+[openglcontext-people/README.md](../../openglcontext-people/README.md). The modules built so far: `bodyshape`,
 `clothing`, `rigging`, `clips`, `motion`, `figure`, `skins`, `export` and `generate`, with the editor
-in `editor/` and the commands `opengl-people`, `opengl-people-fetch` and `oglc-people-editor`. The
+in `editor/` and the commands `oglc-people`, `oglc-people-fetch` and `oglc-people-editor`. The
 layout above is the target; `spec`, `population`, `wardrobe` and `folk` are not started.
 
 - Fact 1 is settled. The base mesh, the targets and `macro.json` are CC0 1.0: MPFB's `LICENSE.md`
@@ -840,14 +840,14 @@ layout above is the target; `spec`, `population`, `wardrobe` and `folk` are not 
   hips' travel scaled by hip height.
 - A generated figure is an engine `CharacterModel`. The exported `.glb` loads with the `Humanoid`
   resolved and all clips present, the engine's skinned positions agree with the editor's CPU skinning
-  to 4e-7 m, and `oglc-view` plays it on the GPU path. `opengl_people/tests/test_export.py` holds this.
+  to 4e-7 m, and `oglc-view` plays it on the GPU path. `openglcontext-people/tests/test_export.py` holds this.
 - CPU skinning of body, eyes, hair, outfit and shoes (25,000 vertices) takes about 5 ms, so a
   slider moves a figure that is walking. That is the work `LiveFigure` takes onto the GPU.
 - Open from the spike: a hat does not trim the hair under it; foot contact on bodies of other leg
   lengths is not measured; garments have no colour variants; loading a garment costs 100 ms, so
   the editor reads them on a thread at start.
 
-Usability notes from using it are in the `opengl_people` README: unitless height, linked ancestry
+Usability notes from using it are in the `openglcontext_people` README: unitless height, linked ancestry
 controls, a tab bar widget, presets, units and named ends on sliders, undo and save.
 
 ## Clothing assets: licence audit (2026-11-08)
@@ -901,7 +901,7 @@ What the CC0 packs hold, against the wardrobe in this plan:
 
 ## Made-to-order clothing: the first boot (2026-11-08)
 
-`opengl_people.tailoring` and `.wardrobe` build a garment from a pack garment. The first recipe,
+`openglcontext_people.tailoring` and `.wardrobe` build a garment from a pack garment. The first recipe,
 `boots_calf_laced`, starts from `madmanny_tight_leather_boots` (CC-BY, 928 vertices): it is cut to a named
 height, its leather is tinted, and laces with a knot and two tails are bound to it.
 
@@ -1115,7 +1115,7 @@ Open:
 6. Whether children are in scope for crowds. The targets cover them; the wardrobe and the locomotion
    (shorter stride, faster cadence) need their own rows.
 7. Whether a live webcam preview is wanted in M6b or only files.
-8. Where the authoring Blender scripts live: `grass-clumps/` with the others, or inside `opengl_people`.
+8. Where the authoring Blender scripts live: `grass-clumps/` with the others, or inside `openglcontext_people`.
 9. Whether the editor offers a text box that sends a description to an LLM through a callable the user
     supplies (off by default, no client shipped), or only takes pasted JSON.
 10. Whether an in-game customiser panel is part of this plan or waits for the first game that needs it. The
