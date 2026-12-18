@@ -235,6 +235,10 @@ def blend_factors(name: str) -> Optional[BlendState]:
     return BLEND_MODES[name]
 
 
+#: What an emitter with no colour ramp answers: the same empty ramp each time, since a ramp is read and never written.
+NO_RAMP = ColorRamp([], [])
+
+
 def ramp_colors(keys: Any, colorNode: Any) -> ColorRamp:
     """A ramp of the colours of a ``Color`` or ``ColorRGBA`` node at ``keys``
 
@@ -242,7 +246,7 @@ def ramp_colors(keys: Any, colorNode: Any) -> ColorRamp:
     """
     values = getattr(colorNode, 'color', None) if colorNode else None
     if values is None or not len(values):
-        return ColorRamp([], [])
+        return NO_RAMP
     return ColorRamp(np.asarray(keys, dtype=np.float64), np.asarray(values, dtype=np.float64))
 
 
@@ -873,24 +877,24 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         pass of numpy over a packed array and shrinks again as they die.
         """
         reach = self._reach()
-        low = np.full(3, -reach)
-        high = np.full(3, reach)
+        low = [-reach] * 3
+        high = [reach] * 3
         sampler = getattr(self.source, 'particleSource', None) if self.source else None
         source = sampler() if sampler is not None else None
         if source is not None and not source.empty:
             start, stop = source.extent()
-            low = np.minimum(low, start - reach)
-            high = np.maximum(high, stop + reach)
+            low = [min(held, float(value) - reach) for held, value in zip(low, start)]
+            high = [max(held, float(value) + reach) for held, value in zip(high, stop)]
         extent = self.pool.extent()
         if extent is not None:
             # The particles' own size counts: a sprite is drawn about its
             # centre, so a burst exactly on the frustum edge is still visible.
             margin = max(float(self.size), float(self.endSize))
-            low = np.minimum(low, extent[0] - margin)
-            high = np.maximum(high, extent[1] + margin)
+            low = [min(held, float(value) - margin) for held, value in zip(low, extent[0])]
+            high = [max(held, float(value) + margin) for held, value in zip(high, extent[1])]
         return boundingvolume.AABoundingBox(
-            size=tuple(float(value) for value in (high - low)),
-            center=tuple(float(value) for value in (low + high) * 0.5))
+            size=tuple(top - bottom for bottom, top in zip(low, high)),
+            center=tuple((bottom + top) * 0.5 for bottom, top in zip(low, high)))
 
     def Render(self, mode: Any = None) -> int:
         """Nothing: an effect is blended, so it is drawn in the transparent pass."""
