@@ -1861,7 +1861,11 @@ Choosing the device
 GPU is taken before an integrated one and either before a CPU rasteriser;
 devices of one kind keep the order the driver lists them in. A submission that
 has not finished after 30 seconds counts as a lost device: the window system
-makes a new one, as it does for ``VK_ERROR_DEVICE_LOST``.
+makes a new one, as it does for ``VK_ERROR_DEVICE_LOST``. A device that counts as lost on the wait alone may only
+be slow, so closing it waits for its pending submissions another 30 seconds. A submission still running after that
+leaves the device undestroyed, since the driver faults on destroying what a running submission uses:
+``VulkanDevice.leaked`` is true, an error is logged, and the device's memory is returned when the process ends.
+A device the driver reports as gone (``VK_ERROR_DEVICE_LOST``) has no work running and is destroyed at once.
 ``OPENGLCONTEXT_VULKAN_VALIDATION=1`` enables the Khronos validation layer; its errors are logged and collect in
 ``context.windowsystem.device.messages``.
 
@@ -2048,7 +2052,8 @@ A buffer, texture, pipeline, bind group or acceleration structure is destroyed o
 submission that was recorded before the next one has run: the collector queues the destruction and the next submission
 carries it, so nothing the GPU may still read is freed. The destructions of one submission all run: a destruction that
 raises does not stop the ones after it, and the first error is raised once they have run. ``VulkanDevice.close()``
-waits for the device and destroys what is left in the reverse of the order it was made.
+waits for the device and destroys what is left in the reverse of the order it was made. A device counted as lost is
+waited for up to 30 seconds and left undestroyed if a submission is still running (``VulkanDevice.leaked``).
 
 .. _vulkan-memory-placement:
 
