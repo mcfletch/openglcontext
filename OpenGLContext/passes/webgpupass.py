@@ -1160,6 +1160,16 @@ class _PosedCasting:
         self.local = np.zeros((len(casting), 8, 3))
 
 
+class _LampFacts(NamedTuple):
+    """What a frame works out of its lamps that their nodes' fields and the rows' slots decide: the slots that cast a ray of their own, the scoped
+    lights by slot with the ancestors they light under, and the light node bound to each of the first slots."""
+
+    key: tuple[int, int]
+    dedicated: int
+    scoped: tuple[tuple[int, Any], ...]
+    slot_lights: tuple[Any, ...]
+
+
 class _CastFigures:
     """The casters of the static store's posed figures among ``casters`` and the others, each in their order, with the columns of the figures
     and the slots of their meshes: made once for as long as the list ``casters`` is the same one, which the walk keeps while it answers frames."""
@@ -1899,6 +1909,7 @@ class WebGPUPass:
         self._light_store: Optional[webgpulightstore.LightStore] = None
         #: The scene's lamps as rows of the light buffer, kept from frame to frame.
         self._lamp_table = webgpuscene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
+        self._lamp_facts: Optional[_LampFacts] = None
         #: Which layer of the probe each zone's environment is in, the cube each capturing zone is drawn into, the zone being captured
         #: now, the cubes the probe's arrays are made to hold, and the nodes the zones hide from the frame's camera.
         self._zone_layers: Optional[webgpuzones.ProbeLayers] = None
@@ -3121,6 +3132,22 @@ class WebGPUPass:
                 scope.enter_context(webgpuparts.camera_context(part, window))
             return self._prepare_part(context, scene, walked, part, navigation, window, platform, shadows, reads_shadows)
 
+    def lamp_facts(self, lamps: list, slots: dict[int, int]) -> _LampFacts:
+        """The facts of ``lamps`` that no camera moves (:class:`_LampFacts`), made again where the lamp table made its rows again or a light's field was set."""
+        key = (self._lamp_table.epoch, webgpushadow.lights_generation())
+        held = self._lamp_facts
+        if held is not None and held.key == key:
+            return held
+        limit = webgpulights.SCOPED_LIGHTS
+        slot_lights: list[Any] = [None] * limit
+        for lamp, slot in slots.items():
+            if slot < limit:
+                slot_lights[slot] = lamps[lamp][0]
+        scoped = tuple((slots[slot], ancestors) for slot, ancestors in lightscope.scoped_lights([path for _node, path, _matrix in lamps])
+                       if slots.get(slot, limit) < limit)
+        held = self._lamp_facts = _LampFacts(key, webgpurayshadows.casting_mask(lamps, slots), scoped, tuple(slot_lights))
+        return held
+
     def _prepare_part(self, context: Any, scene: Any, walked: Any, part: Optional[webgpuparts.Part], navigation: Any,
                       window: tuple[int, int], platform: Any, shadows: bool, reads_shadows: bool) -> '_Planned':
         device = self._device
@@ -3145,17 +3172,15 @@ class WebGPUPass:
         headlight = webgpuscene.has_headlight(len(lamps), x3d_lit, navigation)
         lights, slots = self._lamp_table.rows(walked.lights, headlight, model_view)
         shadowing = renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True))
-        dedicated = webgpurayshadows.casting_mask(lamps, slots)
+        facts = self.lamp_facts(lamps, slots)
+        dedicated = facts.dedicated
         if self._traced:
             webgpurayshadows.mark_sampled(lamps, slots, lights, dedicated)
         if self._main_part and shadowing:
             self._ray_mask = dedicated
         # A light whose ``global`` is false lights only the descendants of its parent: each draw is told the lights it is outside.
         projector_block, projector_scopes = self.projectors(device, walked)
-        self._scopes = lightscope.ScopeMasks(tuple(
-            (slots[slot], ancestors)
-            for slot, ancestors in lightscope.scoped_lights([path for _node, path, _matrix in lamps]) if slots.get(slot, webgpulights.SCOPED_LIGHTS) < webgpulights.SCOPED_LIGHTS
-        ) + projector_scopes)
+        self._scopes = lightscope.ScopeMasks(facts.scoped + projector_scopes)
         sky = self.environment(context, shown.document, bool(lamps), model_view, walked)
         self._environment_scope = self.environment_scopes(walked)
         glow = renderoptions.flag(context, 'bloom', renderoptions.env_flag_once('OPENGLCONTEXT_BLOOM', False))
@@ -3165,10 +3190,7 @@ class WebGPUPass:
         sky_draws = [] if fill is not None else self.background_draws(device, walked, model_view, shown.exposure)
 
         self._flip_winding = part is not None and part.clip == 'flipped'
-        slot_lights: list[Any] = [None] * webgpulights.SCOPED_LIGHTS
-        for lamp, slot in slots.items():
-            if slot < webgpulights.SCOPED_LIGHTS:
-                slot_lights[slot] = lamps[lamp][0]
+        slot_lights = facts.slot_lights
         self._sources = self.local_sources(walked)
         self._zones.view(model_view, slot_lights)
         if not self._capturing:
