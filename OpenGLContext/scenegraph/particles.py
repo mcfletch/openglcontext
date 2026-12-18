@@ -39,6 +39,8 @@ from OpenGLContext.render import immediate
 import io
 import logging
 import math
+import operator
+import types
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -49,6 +51,7 @@ from OpenGLContext.loaders.resolver import decode_data_uri
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import BlendState, FrontFace, PrimitiveTopology
 from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA
+from pydispatch import dispatcher
 from vrml import field, node
 from vrml.vrml97 import nodetypes
 
@@ -65,13 +68,13 @@ from OpenGLContext.scenegraph.particlesim import (
     INSTANCE_COLOR, INSTANCE_FLOATS, INSTANCE_FRAME, INSTANCE_LIFE, INSTANCE_POSITION,
     INSTANCE_RANDOM, INSTANCE_ROTATION, INSTANCE_SIZE, INSTANCE_VELOCITY,
     MAX_STEP, MIN_LIFETIME, ColorRamp, Emission, ParticleModel, ParticlePool,
-    StepClock, launch,
+    StepClock, cone_directions_rows, launch,
 )
 
 __all__ = [
     'BLEND_MODES', 'SHAPES', 'MAX_FRAMES', 'ParticleLook', 'ParticleRenderer',
     'ParticleEmitter', 'ParticlePool', 'PRESETS', 'preset', 'ramp_colors',
-    'FAR_INTERVAL', 'FAR_PIXELS', 'NO_RAMP', 'StepThrottle', 'screen_radius',
+    'FAR_INTERVAL', 'FAR_PIXELS', 'NO_RAMP', 'cone_directions_rows', 'StepThrottle', 'screen_radius',
     'MAX_STEP', 'MIN_LIFETIME', 'INSTANCE_POSITION', 'INSTANCE_SIZE',
     'INSTANCE_ROTATION', 'INSTANCE_LIFE', 'INSTANCE_RANDOM', 'INSTANCE_FRAME',
     'INSTANCE_COLOR', 'INSTANCE_VELOCITY', 'INSTANCE_FLOATS', 'CORNERS', 'DRAWS', 'WIDE_LINE',
@@ -280,6 +283,19 @@ class StepThrottle:
             return True
         self.skipped += 1
         return False
+
+
+#: The fields two emitters share when their particles can be one :class:`~OpenGLContext.scenegraph.particleswarm.Swarm`'s: everything
+#: that decides how a particle moves, ages and looks. Where an emitter is, which way it points and how fast it emits are its own.
+SWARM_FIELDS = (
+    'lifetime', 'lifetimeVariation', 'speed', 'speedVariation', 'spread', 'gravity', 'drag', 'size', 'endSize', 'sizeVariation',
+    'spin', 'spinVariation', 'color', 'endColor', 'alpha', 'endAlpha', 'texture', 'upright', 'sheetColumns', 'sheetRows',
+    'shape', 'blending',
+)
+
+
+#: The values of :data:`SWARM_FIELDS` of an emitter, read together.
+_SWARM_VALUES = operator.attrgetter(*SWARM_FIELDS)
 
 
 class ParticleRenderer:
@@ -612,6 +628,15 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         self._gl: Any = None
         self._texture: Optional[resources.TextureObject] = None
         self.restart()
+        dispatcher.connect(self._noticeSet, signal=dispatcher.Any, sender=self)
+
+    #: How many times a field of the emitter was set, or a burst or a restart made it start over; what
+    #: :meth:`swarmKey` and a swarm's arrays are kept against.
+    _sets = 0
+    _keyed: Optional[tuple[int, Optional[tuple[Any, ...]]]] = None
+
+    def _noticeSet(self) -> None:
+        self._sets += 1
 
     def restart(self) -> None:
         """Start the system over from the fields as they are now.
@@ -621,6 +646,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         frame drawn runs the :attr:`prewarm`. A loader that sets fields on a
         new emitter calls this once it has set them.
         """
+        self._sets += 1
         self._pool = None
         self._emission = Emission()
         if self.burstOnStart:
@@ -631,6 +657,8 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         #: The sphere last measured with the world matrix and the step count it was measured at; it holds while neither changes.
         self._sphere: Optional[tuple[Any, int, np.ndarray, float]] = None
         self._steps = 0
+        #: The world matrix last posed from, with the origin and direction it gave.
+        self._posed: Optional[tuple[Any, np.ndarray, Optional[np.ndarray]]] = None
 
     # ------------------------------------------------------------------
     # Simulation
@@ -651,6 +679,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
 
     def fire(self) -> None:
         """Release another burst on the next step.  An explosion, a muzzle flash."""
+        self._sets += 1
         self._emission.burst(self.burst)
 
     def burst_at(self, position: Vector, direction: Optional[Vector] = None,
@@ -678,6 +707,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         wanted = int(self.burst if count is None else count)
         if wanted <= 0:
             return 0
+        self._sets += 1
         return self._emit(wanted, position, direction)
 
     def _emit(self, count: int, position: Vector,
@@ -765,12 +795,18 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         """
         self._steps += 1
         elapsed = self._clock.step(systemtime.systemTime())
-        if not self._warm:
-            self._warm = True
-            steps = math.ceil(max(float(self.prewarm), 0.0) / PREWARM_STEP)
-            for _ in range(steps):
-                self.simulate(float(self.prewarm) / steps, origin=origin, direction=direction, frame=frame)
+        self._run_prewarm(origin, direction, frame)
         self.simulate(elapsed, origin=origin, direction=direction, frame=frame)
+
+    def _run_prewarm(self, origin: Vector, direction: Optional[Vector],
+                     frame: Optional[np.ndarray] = None) -> None:
+        """Run the :attr:`prewarm` seconds into the pool, once, from where the emitter stands."""
+        if self._warm:
+            return
+        self._warm = True
+        steps = math.ceil(max(float(self.prewarm), 0.0) / PREWARM_STEP)
+        for _ in range(steps):
+            self.simulate(float(self.prewarm) / steps, origin=origin, direction=direction, frame=frame)
 
     # ------------------------------------------------------------------
     # Appearance over a particle's life
@@ -965,6 +1001,38 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
             centre, radius = self.worldSphere(matrix)
             self._sphere = (matrix, self._steps, centre, radius)
         return screen_radius(centre, radius, np.asarray(view, np.float64), projection, float(output_viewport(mode)[3]))
+
+    def swarmKey(self) -> Optional[tuple[Any, ...]]:
+        """What this emitter's particles share with those of another emitter drawn in the same frame, or None for an emitter that
+        keeps its own.
+
+        Two emitters with equal keys have particles that are made, moved and drawn alike, so their particles can be one pool
+        stepped and drawn once (:mod:`~OpenGLContext.scenegraph.particleswarm`). An emitter that is off, simulates in its own
+        space, takes its positions from a ``source`` node or its forces from ``physics`` nodes, or colours its particles by a
+        ramp, keeps its own.
+        """
+        if not self.drawn or self.failed:
+            return None
+        held = self._keyed
+        if held is None or held[0] != self._sets:
+            held = self._keyed = (self._sets, self._look_key())
+        return held[1]
+
+    def _look_key(self) -> Optional[tuple[Any, ...]]:
+        """:meth:`swarmKey` from the fields as they are now."""
+        if not self.enabled or not self.worldSpace or self.source or self.physics or self.colorRamp:
+            return None
+        return tuple(value.tobytes() if type(value) is np.ndarray else value for value in _SWARM_VALUES(self))
+
+    def swarmPose(self, path: Any) -> tuple[np.ndarray, Optional[np.ndarray]]:
+        """Where the emitter emits from and the way it throws, in world space; made again only when the path's matrix changes."""
+        matrix = path.transformMatrix()
+        held = self._posed
+        if held is not None and held[0] is matrix:
+            return held[1], held[2]
+        origin, direction = self._pose(types.SimpleNamespace(renderPath=path))
+        self._posed = (matrix, origin, direction)
+        return origin, direction
 
     def _worldMatrix(self, mode: Any) -> Optional[np.ndarray]:
         """This node's accumulated model matrix, without the camera.
