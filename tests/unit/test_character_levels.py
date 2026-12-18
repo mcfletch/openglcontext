@@ -30,6 +30,19 @@ def coarse():
     return parse_gltf(skinned_bar_glb(rings=3))
 
 
+def _with_parts(rings, names):
+    """The skinned bar split into parts named ``names``: one node and one skin each, over the rig's two joints."""
+    data = pygltflib.GLTF2.load_from_bytes(skinned_bar_glb(rings=rings))
+    bar, skin = data.nodes[2], data.skins[0]
+    data.nodes, data.skins = data.nodes[:2], []
+    data.scenes[0].nodes = [0]
+    for name in names:
+        data.skins.append(pygltflib.Skin(joints=list(skin.joints), inverseBindMatrices=skin.inverseBindMatrices, skeleton=skin.skeleton))
+        data.nodes.append(pygltflib.Node(name=name, mesh=bar.mesh, skin=len(data.skins) - 1))
+        data.scenes[0].nodes.append(len(data.nodes) - 1)
+    return parse_gltf(b''.join(data.save_to_bytes()))
+
+
 def _model(document):
     return CharacterModel(load_gltf(document=document))
 
@@ -68,6 +81,38 @@ class TestTakingALevel:
         far = _skinned_under(node.level[1])
 
         assert len(near[0].positions) > len(far[0].positions)
+
+
+class TestALevelOfDifferentParts:
+    """A coarse export may leave a part out (a hat, hair painted into the skin) and a figure is still one body."""
+
+    def test_a_part_the_coarse_level_lacks_is_not_drawn_at_range(self):
+        model = _model(_with_parts(8, ('Bar', 'Cap')))
+
+        assert model.add_level(None, 20.0, document=_with_parts(3, ('Bar',))) is True
+
+        far = {name: _skinned_under(node.level[1]) for name, node in zip(('Bar', 'Cap'), _lods(model.group), strict=True)}
+        assert len(far['Bar']) == 1
+        assert far['Cap'] == []
+
+    def test_parts_are_paired_by_name_whatever_their_order(self):
+        model = _model(_with_parts(8, ('Bar', 'Cap')))
+
+        assert model.add_level(None, 20.0, document=_with_parts(3, ('Cap',))) is True
+
+        bar, cap = _lods(model.group)
+        assert _skinned_under(bar.level[1]) == []
+        assert len(_skinned_under(cap.level[1])) == 1
+
+    def test_a_part_the_figure_has_no_place_for_refuses_the_level(self):
+        model = _model(_with_parts(8, ('Bar', 'Cap')))
+
+        assert model.add_level(None, 20.0, document=_with_parts(3, ('Bar', 'Wing'))) is False
+        assert _lods(model.group) == []
+
+    def test_the_levels_match_where_parts_are_left_out(self):
+        assert levels_match(load_gltf(document=_with_parts(8, ('Bar', 'Cap'))), load_gltf(document=_with_parts(3, ('Bar',))))
+        assert not levels_match(load_gltf(document=_with_parts(8, ('Bar',))), load_gltf(document=_with_parts(3, ('Bar', 'Cap'))))
 
 
 class TestTheRendererReachesTheLevelItDraws:
