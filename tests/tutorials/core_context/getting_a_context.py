@@ -95,4 +95,16 @@ There are a large number of settings you can control through
 
     $ OPENGLCONTEXT_BACKEND=pygame python getting_a_context.py
     $ OPENGLCONTEXT_BACKEND=glut python getting_a_context.py
+
+The graphics API is chosen the same way. The scenegraph and the nodes do not
+change, so every tutorial that draws a scene runs on OpenGL ES or Vulkan as it
+runs on desktop OpenGL::
+
+    $ OPENGLCONTEXT_API=gles python getting_a_context.py
+    $ OPENGLCONTEXT_API=vulkan python getting_a_context.py
+
+A program that wants one API whatever the environment says names it in its
+definition, with ``'api': 'vulkan'``. :doc:`Choosing a graphics API
+</rendering-apis>` lists the APIs and what each one leaves out, and the
+:doc:`Vulkan guide </vulkan>` covers the Vulkan renderer.
 '''

@@ -164,15 +164,10 @@ PATHS = [
     ),
     TutorialPath(
         'Vulkan',
-        """Drawing with Vulkan: a context that draws through it, one with no
-        window, one inside a Tk application, and then Vulkan called directly with
-        the 1.3 API: devices, memory and compute, a triangle drawn with dynamic
-        rendering, and a window with a swapchain.""",
+        """Vulkan called directly with the 1.3 API: devices, memory and compute, a
+        triangle drawn with dynamic rendering, and a window with a swapchain.""",
         'vulkan',
         [
-            'vulkan_getting_a_context',
-            'vulkan_offscreen_frame',
-            'vulkan_in_a_toolkit',
             'vulkan_instance_and_device',
             'vulkan_compute',
             'vulkan_triangle',

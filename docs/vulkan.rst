@@ -14,9 +14,9 @@ The measurements on this page and in the rendering guide are taken on the scenes
 ``openglcontext-raytrace-demo``: ``oglc-showcase`` (a petrol station at dusk), ``oglc-bridge`` (a street and canal under a
 highway) and ``oglc-garden`` (a park).
 
-The :doc:`Vulkan tutorials <tutorials/vulkan/index>` walk through a context that draws
-with Vulkan, a frame rendered with no window, a view inside Tk, and the Vulkan API
-called directly.
+The :doc:`Vulkan tutorials <tutorials/vulkan/index>` call the Vulkan API directly: a device,
+compute, a triangle and a window with a swapchain. Any of the engine's tutorials draws with
+Vulkan when ``OPENGLCONTEXT_API=vulkan`` is set.
 
 Requirements
 ------------
