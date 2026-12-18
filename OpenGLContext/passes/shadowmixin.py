@@ -110,8 +110,68 @@ class _CasterBoxes:
         self.centres, self.halves, self.matrices = centres, halves, matrices
 
 
+class _JointClaims:
+    """The palette ranges a frame's figures hold, claimed from the frame's casters once however many views draw them.
+
+    A figure with no pose to draw has no range, and a group holding one is drawn unskinned; the claim of
+    the others is still taken, so a view of posed figures is not drawn in the rest pose because the crowd
+    it was cut from also holds a figure that is not posed.
+    """
+
+    def __init__(self) -> None:
+        self._bases: dict[Any, Optional[int]] = {}
+        #: The groups claimed from, held so that an ``id`` is never another group's.
+        self._claimed: dict[int, tuple[Any, Optional[dict[Any, int]]]] = {}
+
+    def bases_of(self, mode: Any, group: Any) -> Optional[dict[Any, int]]:
+        """The joint base of each figure of ``group`` by geometry, or None if one of them has none."""
+        owner = group.master if group.master is not None else group
+        held = self._claimed.get(id(owner))
+        if held is None:
+            held = self._claimed[id(owner)] = (owner, self._claim(mode, owner))
+        if held[1] is not None or owner is group:
+            return held[1]
+        bases: dict[Any, int] = {}
+        for record in group.members:
+            geometry = record[5].geometry
+            base = self._bases[geometry]
+            if base is None:
+                return None
+            bases[geometry] = base
+        return bases
+
+    def _claim(self, mode: Any, owner: Any) -> Optional[dict[Any, int]]:
+        """Claim every figure of ``owner`` not claimed yet and write their poses into the palette in one call."""
+        from OpenGLContext.scenegraph import skinning
+        pending: list = []
+        for record in owner.members:
+            geometry = record[5].geometry
+            if geometry in self._bases:
+                continue
+            claimed = geometry.skin_claim(mode)
+            if claimed is None:
+                self._bases[geometry] = None
+                continue
+            base, matrices = claimed
+            self._bases[geometry] = base
+            if matrices is not None:
+                pending.append((base, matrices))
+        if pending:
+            palette = skinning.palette_for(mode)
+            if palette is not None:
+                palette.write_runs(pending)
+        found: dict[Any, int] = {}
+        for record in owner.members:
+            geometry = record[5].geometry
+            base = self._bases[geometry]
+            if base is None:
+                return None
+            found[geometry] = base
+        return found
+
+
 class _ReachState:
-    """What a point light's cube was drawn from where the light has a radius: the casters inside it, as the objects that place and bound them, and their poses.
+    """What a depth map was drawn from where it follows the casters inside a volume (a point light's radius, a spot's cone, a cascade): those casters as the objects that place and bound them, and their poses.
 
     The objects are held, so an equal answer means the same objects and not an address a later object has been given.
     """
@@ -274,8 +334,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     _depth_group_memo: Optional[Any] = None
     #: The frame's casters, what their grouping was made for, the grouping's groups and where each record is in them.
     _depth_pool_index: Optional[tuple[list, tuple, list, dict[int, tuple[int, int]]]] = None
-    #: The joint bases of the frame's casters' groups, by group: see :meth:`_jointBases`.
-    _depth_bases: Optional[dict[int, tuple[Any, Optional[dict[Any, int]]]]] = None
+    #: The palette ranges the frame's figures were claimed into: see :meth:`_jointBases`.
+    _depth_bases: Optional['_JointClaims'] = None
 
     # -- public hooks ------------------------------------------------------
     def renderShadowMaps(self, toRender: list) -> None:
@@ -563,12 +623,21 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         if direction is None:
             return None
         cutoff = float(getattr(light_node, 'cutOffAngle', 0.785))
-        # Fit near/far to the full caster pool, not the camera-visible
-        # occluders, so the depth range -- and thus the shadow -- is camera-stable.
+        # The map follows the casters inside the cone and the light's radius: its depth range is fitted
+        # to them, and it is drawn again when one of them changes and not when another caster does. The cone is
+        # found with the view fitted to every caster, whose side planes are the same whatever near and far
+        # are fitted. Nothing here reads the camera, so the shadow does not move with it.
         caster_points = self._caster_points
-        if caster_points is None:
+        pool = self._toRender_cache
+        if caster_points is None or pool is None:
             return None
+        reach = self._lightReach(light_node, pos, tmatrix)
         view, proj = self._spotViewProjection(pos, direction, cutoff, caster_points)
+        inside = self._castersWithin(pool, view, proj, reach)
+        if inside is not pool and inside:
+            points = self._casterWorldGeometry(inside)[0]
+            if points is not None:
+                view, proj = self._spotViewProjection(pos, direction, cutoff, points)
         smap = self._shared_map()
         layer = slot * self.shader_program.MAX_CASCADES
         # R2: the spot depth map is camera-independent, so skip the depth pass when
@@ -576,21 +645,20 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         # binding keeps the light's own matrices, and bindShadowUniforms folds in
         # the camera of each view it is drawn for.
         drawn_from = (view.tobytes(), proj.tobytes(), self.shadow_resolution)
-        if not self._depthMapFresh(light_node, drawn_from, (smap.texture, layer)):
+        state = _ReachState(inside, self._reachExtra())
+        if not self._depthMapFresh(light_node, drawn_from, (smap.texture, layer), state):
             # What a directional light left in the layer is gone.
             self._directional_memo.pop((smap.texture, layer), None)
             whole = self._clearsWholeArray(smap)
             bind = smap.keep_layer if whole else smap.bind_layer
             if not bind(layer, self.shadow_resolution, self._array_layers()):
                 return None
-            reach = self._lightReach(light_node, pos, tmatrix)
-            occluders = (self._cullOccluders(self._toRender_cache, view, proj) if reach is None
-                         else self._cullOccluders(self._toRender_cache, view, proj, reach=reach))
             try:
-                self._renderDepth(occluders, view.astype('f'), proj.astype('f'))
+                if inside:
+                    self._renderDepth(inside, view.astype('f'), proj.astype('f'))
             finally:
                 smap.unbind()
-            self._markDepthRendered(light_node, drawn_from, (smap.texture, layer))
+            self._markDepthRendered(light_node, drawn_from, (smap.texture, layer), state)
         return {'kind': 'spot', 'slot': slot, 'light_index': light_index,
                 'light': (view, proj),
                 'bias': shadowmath.depth_bias_terms(
@@ -687,32 +755,46 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         occluders = self._cullOccluders(self._toRender_cache, cull_view, cull_proj)
         # R4: partition the shared occluder set into instanced groups + singles
         # once, and reuse it for every cascade (each cascade still packs its own
-        # light-space modelviews, but the group membership is identical).
-        grouping = self._depthGrouping(occluders)
+        # light-space modelviews, but the group membership is identical). It is
+        # made when a cascade draws it.
+        grouping = None
         # R6: then each cascade is drawn with the casters that reach its own volume: the near cascade of a streamed world is a few
         # tiles, and drawing the whole union into it leaves the GPU to clip what the frame already paid to submit
-        reach = self._cascadeCasters(occluders, [(view, proj) for view, proj, _far, reused in cascades if not reused])
-        reach_iter = iter(reach)
+        reach_iter = iter(self._cascadeCasters(occluders, [(view, proj) for view, proj, _far, reused in cascades if not reused]))
+        # A layer holds what it was drawn from while its own volume and the casters reaching it are as they were, so a
+        # caster moving in one cascade's volume leaves the others as they are.
+        extra = self._reachExtra()
+        plan: list[Optional[tuple[list, Any, _ReachState, tuple[Any, int], bool]]] = []
+        for c, (view, proj, _far, reused) in enumerate(cascades):
+            if reused:
+                plan.append(None)
+                continue
+            reaching = next(reach_iter)
+            key = (smap.texture, base_layer + c)
+            drawn_from = (view.tobytes(), proj.tobytes(), self.shadow_resolution)
+            state = _ReachState(reaching, extra)
+            plan.append((reaching, drawn_from, state, key, self._depthMapFresh(light_node, drawn_from, key, state)))
         lights = []
         cascade_splits = []
         biases = []
         texel_bias = light_depth_bias(light_node)
         try:
-            # What a spot or another light left in the layers is gone.
-            if self._depth_map_cache:
-                self._depth_map_cache.pop((smap.texture, base_layer), None)
-            whole = not any(reused for _view, _proj, _far, reused in cascades) and self._clearsWholeArray(smap)
-            for c, (view, proj, far_d, reused) in enumerate(cascades):
-                if not reused:
+            whole = all(entry is not None and not entry[4] for entry in plan) and self._clearsWholeArray(smap)
+            for c, (view, proj, far_d, _reused) in enumerate(cascades):
+                entry = plan[c]
+                if entry is not None and not entry[4]:
+                    reaching, drawn_from, state, key, _fresh = entry
                     bind = smap.keep_layer if whole else smap.bind_layer
                     if not bind(base_layer + c, self.shadow_resolution, self._array_layers()):
                         return None
-                    reaching = next(reach_iter)
                     if len(reaching) == len(occluders):
+                        if grouping is None:
+                            grouping = self._depthGrouping(occluders)
                         cascade_occluders, cascade_grouping = occluders, grouping
                     else:
                         cascade_occluders, cascade_grouping = reaching, self._depthGrouping(reaching)
                     self._renderDepth(cascade_occluders, view, proj, grouping=cascade_grouping)
+                    self._markDepthRendered(light_node, drawn_from, key, state)
                 lights.append((view, proj))
                 cascade_splits.append(far_d)
                 # Each cascade fits its own box, so a world bias is a different share
@@ -854,9 +936,12 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         if boxes.boxed:
             inside[np.asarray(boxes.boxed)[self._beyondReach(boxes, reach)]] = False
         records = [pool[index] for index in np.flatnonzero(inside).tolist()]
+        return self._casterWorldGeometry(records)[0], _ReachState(records, self._reachExtra())
+
+    def _reachExtra(self) -> Any:
+        """What besides the casters a depth map drawn from the casters inside a volume shows: the ClipPlanes and where they are"""
         planes = getattr(self, 'clipPlanes', None)
-        extra = (planes, planes.world.tobytes()) if planes else None
-        return self._casterWorldGeometry(records)[0], _ReachState(records, extra)
+        return (planes, planes.world.tobytes()) if planes else None
 
     def _renderCubeFaces(self, smap: Any, pos: np.ndarray, proj: np.ndarray,
                          slot: int, cube_array: bool,
@@ -948,10 +1033,21 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         """Keep only occluders whose bounds intersect the light's frustum.
 
         Shrinks the depth pass: an occluder outside the light frustum cannot cast
-        into this shadow map. Falls back to the full list if anything is unsure.
+        into this shadow map. Falls back to the full list if anything is unsure,
+        or if no occluder is inside.
+
+        ``reach`` is a light's position and radius, as for :meth:`_castersWithin`.
+        """
+        kept = self._castersWithin(toRender, light_view, light_proj, reach)
+        return toRender if not kept else kept
+
+    def _castersWithin(self, toRender: list, light_view: np.ndarray, light_proj: np.ndarray,
+                       reach: Optional[tuple[np.ndarray, float]] = None) -> list:
+        """The occluders whose bounds intersect the light's frustum, none of them where none does; all of them where it cannot tell.
+
         A box's decision is its own ``visible`` answer, made for every box at
         once by :func:`OpenGLContext.frustum.boxes_outside`; any other kind of
-        volume is asked itself.
+        volume is asked itself. A record with no volume is kept.
 
         ``reach`` is a light's position and radius. Nothing past the radius is lit, and a
         caster has to lie between the light and a lit surface to shadow it, so a box wholly past
@@ -981,8 +1077,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                         keep[index] = False
         if all(keep):
             return toRender
-        out = [record for record, kept in zip(toRender, keep) if kept]
-        return out if out else toRender
+        return [record for record, kept in zip(toRender, keep) if kept]
 
     @staticmethod
     def _beyondReach(boxes: '_CasterBoxes', reach: tuple[np.ndarray, float]) -> np.ndarray:
@@ -1437,75 +1532,94 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         from OpenGLContext.passes.instancing import instance_matrices
         return instance_matrices(members, index=2, after=light_view)
 
-    def _renderDepthGroup(self, group: Any, shader: Any, depth_prog: Any,
-                          light_view: np.ndarray) -> None:
-        """Write a whole InstanceGroup into the shadow map in one instanced draw.
+    def _renderDepthGroups(self, groups: list, shader: Any, depth_prog: Any, light_view: np.ndarray) -> None:
+        """Write each of ``groups`` into the shadow map, one instanced draw apiece.
+
+        The depth program's instancing, wave, skinning and matrix uniforms are set once for the run, and
+        skinning again only where one group is skinned and the next is not. The draws leave the program
+        with instancing and skinning off, which the singles that follow read.
+        """
+        if not groups:
+            return
+        clip = getattr(self, 'applyClipPlanes', None)
+        skinning = getattr(shader, 'set_skinning', None)
+        waving = getattr(shader, 'set_wave', None)
+        from OpenGLContext.passes.instancing import draw_instanced_mesh
+        skinned: Optional[bool] = None
+        armed = False
+        try:
+            for group in groups:
+                try:
+                    if not armed:
+                        shader.use_depth()
+                        if clip is not None:
+                            clip(shader, None, None)
+                        # projectionMatrix is the light's; the modelview is each instance's own, read from its attributes.
+                        shader.set_matrices(light_view, self.projection, program=depth_prog)
+                        shader.set_instancing(True, program=depth_prog)
+                        if waving is not None:
+                            # A batch is never water, and the wave of the last caster of the frame before is still set on the program.
+                            waving(None, program=depth_prog)
+                        armed, skinned = True, None
+                    placed = self._placeDepthGroup(group, light_view)
+                    if placed is None:
+                        continue
+                    wants = placed[2] is not None
+                    if skinning is not None and wants != skinned:
+                        skinning(0 if wants else None, program=depth_prog, instanced=True)
+                        skinned = wants
+                    draw_instanced_mesh(*placed[:2], [0] * len(placed[1]), joint_bases=placed[2])
+                except Exception as err:
+                    # What the failed draw left on the program is not known, so the next group sets it all again.
+                    armed = False
+                    self.renderFailed('instanced shadow depth', group, err)
+        finally:
+            if armed:
+                shader.set_instancing(False, program=depth_prog)
+            if skinning is not None and skinned:
+                # The uniform outlives the draws that set it, and the caster after them -- a batch of crates,
+                # a single ground quad -- reads a per-instance joint base nothing has bound.
+                skinning(None, program=depth_prog)
+
+    def _placeDepthGroup(self, group: Any, light_view: np.ndarray) -> Optional[tuple[Any, np.ndarray, Optional[list[int]]]]:
+        """What drawing a whole InstanceGroup into the shadow map takes: its mesh, the members' modelviews and joint bases.
 
         The per-instance modelview is in LIGHT space (tmatrix * light_view), so the
-        depth shader's instanced branch places each caster correctly. Ids/materials
+        depth shader's instanced branch places each caster correctly. Ids and materials
         are irrelevant to a depth pass, so they pack 0.
 
         A skinned batch also carries the place each figure's joints start in the
         palette, and the depth program skins from it exactly as the colour one
         does: the shadow is of the pose the body is in, not of the pose it was
-        built in.
+        built in. The joint bases are None for a group drawn unskinned, and the
+        whole answer is None for a group of no instances.
         """
-        from OpenGLContext.passes.instancing import (
-            draw_instanced_mesh, group_world, instance_counts, member_joint_bases,
-        )
+        from OpenGLContext.passes.instancing import group_world, instance_counts, member_joint_bases
         # The members' world matrices are stacked once for the group, which lasts while the casters stand still.
         modelviews = np.matmul(group_world(group), np.asarray(light_view, dtype='f'))
         if not len(modelviews):
-            return
+            return None
         bases = self._jointBases(group)
-        # projectionMatrix (light proj) is consumed; modelViewMatrix is ignored
-        # under instancing but set for completeness.
-        shader.set_matrices(modelviews[0], self.projection, program=depth_prog)
-        shader.set_instancing(True, program=depth_prog)
-        waving = getattr(shader, 'set_wave', None)
-        if waving is not None:
-            # A batch is never water, and the wave of the last caster of the frame before is still set on the program.
-            waving(None, program=depth_prog)
-        skinning = getattr(shader, 'set_skinning', None)
-        if skinning is not None:
-            skinning(0 if bases is not None else None, program=depth_prog,
-                     instanced=True)
-        try:
-            draw_instanced_mesh(
-                group.geometry.instanceGPU(self), modelviews,
-                [0] * len(modelviews),
-                joint_bases=(member_joint_bases(
-                    bases, group.members, instance_counts(group.members))
-                    if bases is not None else None))
-        finally:
-            shader.set_instancing(False, program=depth_prog)
-            if skinning is not None:
-                # The uniform outlives the draw that set it, and the caster
-                # after this one -- a batch of crates, a single ground quad --
-                # reads a per-instance joint base nothing has bound.
-                skinning(None, program=depth_prog)
+        return (group.geometry.instanceGPU(self), modelviews,
+                None if bases is None else member_joint_bases(bases, group.members, instance_counts(group.members)))
 
     def _beginDepthFrame(self) -> None:
         """Forget where the frame's figures read their joints: the next frame poses them again."""
         self._depth_bases = None
 
     def _jointBases(self, group: Any) -> Optional[dict[Any, int]]:
-        """Where each member of a depth group reads its joints, asked once a frame for the casters a group was cut from.
+        """Where each member of a depth group reads its joints, or None where the group is drawn unskinned.
 
-        Every view of a frame draws some of the same figures, so the palette ranges of all of them are claimed
-        and written once, through the group of the frame's casters, and each view's group reads them.
+        Every view of a frame draws some of the same figures, so the palette ranges of all the casters a
+        group was cut from are claimed and written once, and each view's group reads them. A figure that
+        has no pose to draw makes only the groups it is a member of unskinned.
         """
-        from OpenGLContext.passes import instancing
-        owner = group.master if group.master is not None else group
-        held = self._depth_bases
-        if held is None:
-            held = self._depth_bases = {}
-        found = held.get(id(owner))
-        if found is None:
-            found = held[id(owner)] = (owner, instancing.instance_joint_bases(self, owner))
-        if found[1] is None and owner is not group:
-            return instancing.instance_joint_bases(self, group)
-        return found[1]
+        if getattr(group.geometry, 'skin_joints', None) is None:
+            return None
+        claims = self._depth_bases
+        if claims is None:
+            claims = self._depth_bases = _JointClaims()
+        return claims.bases_of(self, group)
 
     def _depthGrouping(self, toRender: list) -> tuple[list, list]:
         """Partition depth casters into instanced groups + singles.
@@ -1629,14 +1743,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                     grouping = self._depthGrouping(toRender)
                 groups, casters = grouping
                 clip = getattr(self, 'applyClipPlanes', None)
-                for group in groups:
-                    try:
-                        shader.use_depth()
-                        if clip is not None:
-                            clip(shader, None, None)
-                        self._renderDepthGroup(group, shader, depth_prog, light_view)
-                    except Exception as err:
-                        self.renderFailed('instanced shadow depth', group, err)
+                self._renderDepthGroups(groups, shader, depth_prog, light_view)
                 # Every caster's light-space modelview in one product of the
                 # stacked world matrices.
                 modelviews = (np.asarray([record[2] for record in casters], dtype='f')

@@ -1302,6 +1302,93 @@ the capture is not repeatable; the tests that pin the light rows, the listing, t
 - Shadow cascades and spot lights still key their maps on the whole caster set.
 - Light merging with distance-based detail is not built; lights are no longer the dominant cost.
 
+## GL shadow volumes and per-view draws, 2026-12-18
+
+Branch `vk-spike-perf-gl-shadow`, from `vk-spike-perf-gl` bdeec49b. Two changes to the shadow pass and the measurements that say what each moved.
+
+### Spot lights and cascades key their maps on the casters in their volume
+
+A spot map and each cascade layer were kept while the whole caster set stood still, so one moving caster anywhere drew the spot and every cascade
+again. They are now drawn from `_castersWithin(pool, view, proj, reach)`, the casters whose boxes reach the cone (within the light's radius) or the
+cascade's fitted volume, and kept by what those casters were: their world matrices, volumes and poses (`_ReachState`, the key the point-light
+cubes use). The spot's near and far planes are fitted to the casters inside the cone, so a cone that holds none is a cleared layer with no depth
+draw. A cascade's near plane is extended only by casters over its footprint, so a caster outside every footprint changes no view or projection.
+
+Depth draws for one frame in which one caster moves (`tests/unit/test_shadow_caching.py`):
+
+| caster | spot, before | spot, after | cascades, before | cascades, after |
+| --- | --- | --- | --- | --- |
+| outside the cone, outside the near cascade | 1 | 0 | 3 | the cascades that reach it |
+| inside the cone and the near cascade | 1 | 1 | 3 | 3 |
+| pose changes outside the cone | 1 | 0 | 3 | the cascades that reach it |
+
+The test classes are `TestSpotMapOfCastersInItsCone` and `TestCascadeLayersFollowTheirCasters`.
+
+### Depth-pass state is set once for a run of groups
+
+`_renderDepthGroups` sets the depth program's matrices, instancing and wave uniforms once for the batches of a map and skinning where one batch is
+skinned and the next is not; the draws leave instancing and skinning off for the singles that follow. Uniform calls per frame at 1000 figures
+(13 depth passes, 372 batch draws):
+
+| call | per frame, before | per frame, after |
+| --- | --- | --- |
+| `set_matrices` | 525 | 160 |
+| `set_instancing` | 878 | 148 |
+| `set_skinning` | 897 | 174 |
+
+`_JointClaims` claims every figure of the frame's casters in the palette once and writes their poses in one call. A figure with no pose to draw
+leaves unskinned only the batches it is a member of: the claim of a group that holds one used to return before the figures ahead of it were
+written, so a view of posed figures cut from a crowd that held an unposed one was drawn in the rest pose. `TestJointBasesAreClaimedOncePerFrame`
+and `TestDepthGroupsSetTheProgramOnce` hold both.
+
+### What it moved
+
+Crowd street on GL (`tests/helpers/_crowd_street_harness.py`, 3840x2160 drawn from half that, the slice settings), Radeon 8060S, offscreen EGL.
+Other agents' work held the machine's load average between 2.3 and 17 during the runs and `gpu_busy_percent` between 3 and 40 before each run, so a
+run's wall time varies by up to 30 percent with when it ran. The table is the least of four interleaved runs of each tree (base, item 2 alone, item 2
+and the state change) and the median in brackets; frame and shadow stage in ms.
+
+| figures | frame, base | frame, item 2 | frame, item 2 and state | shadows, base | shadows, item 2 | shadows, item 2 and state |
+| --- | --- | --- | --- | --- | --- | --- |
+| 100 | 35.7 (39.2) | 34.4 (42.7) | 33.5 (40.9) | 17.0 (19.3) | 16.7 (20.6) | 15.3 (19.8) |
+| 200 | 50.5 (63.1) | 48.5 (66.2) | 48.4 (63.0) | 26.4 (33.9) | 25.8 (36.5) | 24.9 (33.8) |
+| 1000 | 161.3 (193.0) | 167.8 (211.7) | 165.6 (193.5) | 99.6 (121.8) | 107.5 (139.4) | 105.7 (125.3) |
+
+An earlier set of two interleaved rounds each, at 0, 50, 100, 200, 400 and 1000 figures and a quieter machine, read base 5.3, 24.1, 31.1, 49.5, 75.5,
+157.8 ms and item 2 5.3, 21.7, 31.2, 46.1, 70.3, 157.3 ms. The two sets agree that the street does not move: in the street every
+figure walks through every volume, so each of the 13 depth passes a frame has a mover in it and is drawn again, with or without the volume keys.
+The keys are for a world of still scenery with a few movers, and the town (lane 1.3 to 1.4 ms of shadow stage, ring 1.6, hearth 2.5, the same on base and
+on this branch) has little left to save in the stage.
+
+### Where the shadow stage's time is at 1000 figures
+
+cProfile of the street at 1000 figures (profiled ms a frame; the profile and the load inflate it by about a third). The shadow stage is 152 of the frame's 235:
+
+| part | ms a frame |
+| --- | --- |
+| batch draws into the 13 views (372 a frame) | 42 |
+| `_castersWithin`: the cull of the pool by a view's volume | 27 |
+| `_refreshCasterData`: the pool's boxes and corners, once a frame | 26 |
+| `_subsetGrouping`: a view's batches cut from the frame's | 13 |
+| `_ReachState`: the key of a view's casters | 12 |
+| `_visibleCasters` | 9 |
+| `_cascadeCasters` | 8 |
+
+The GPU side of the stage is small: 15 ms of GPU time for the whole frame at 1000 figures. The stage is Python bookkeeping per caster per view, not
+draw calls: a batch draw is about 118 profiled microseconds, 20 of them the instanced draw with its packing and upload, 28 the world matrices of a
+cut group and the rest the joint bases.
+
+### What is left
+
+- The colour pass (`pbrpass.py`) claims the same figures' palette ranges again through `instance_joint_bases`, 11k `skin_claim` calls a frame at 1000
+  figures. `_JointClaims` held on the frame, used by both passes, makes one claim of it.
+- The per-view selection (`_castersWithin`, `_subsetGrouping`, `_ReachState`, about 52 of the 152 ms) loops over records in Python. A cull that
+  returns pool indices and a group index and row array for the pool would cut a view's batches with a sort and a `subset`, and a key made of the
+  indices and the pool's version would replace `_ReachState`'s walk over each record.
+- A batch draw uploads its instance buffer once for each view because the members differ by view. One per-frame buffer of every batch's world
+  matrices, with the light's view as a uniform and a base instance for each batch's slice, uploads once a frame; it is a change to `draw_instanced_mesh`
+  and the instance mesh in `instancing.py`.
+
 ## 2026-12-18: the gather of a scene with burning emitters
 
 The GL gather stage (`FlatPass.gatherPaths`) cost about 3 ms at lane, ring and hearth.  The town's 114 flame emitters (swarms now) answered
@@ -1395,3 +1482,64 @@ left.  This is not done: the ray block, the joins and `RayBlock` take a list of 
 - Incremental ray block and joins for arrivals, as above.
 - Startup stalls and the Vulkan floor (SSR 1.25 ms, bloom 0.5, ray occlusion 0.5 of GPU time on an empty street) are as the 2026-12-18 pass 2
   section left them.
+
+## 2026-12-18: the opaque pass drawn in runs
+
+The opaque pass draws one planned shape at a time: `set_up_draw`, three matrix writes, a vertex array bind and a draw, about 10 microseconds
+of Python for each of the 450 to 550 draws of lane and hearth.  Static meshes in a pool share one vertex array, so neighbours the lit program is
+set up alike for can be one `glMultiDrawElementsBaseVertex` call if the vertex shader finds each draw's own matrices by `gl_DrawIDARB`.
+
+`OpenGLContext/passes/drawruns.py` forms the runs and holds the records.  A run is two or more neighbouring rows of the frame's order with the
+same `DrawState`, texture binds, program variant, pool, `solid` flag, winding, material page and zone key (`zoneKey` in `zonepass.py`).  The
+modelview, the modelview of the frame before and the material index of every draw of the frame are packed once into a texel buffer on unit 42,
+nine RGBA32F texels a draw; `pbr.vert` reads them by draw id and derives the normal matrix and the local eye as the instanced path does.
+`ShapeDrawMixin.draw_run` draws a run and `_flat._shaderRenderOpaque` takes the rows of a run in one step.  The option is `drawRuns`
+(`OPENGLCONTEXT_DRAW_RUNS`, on by default) and acts where `meshPool` is on; `materialPool` lets a run span materials.  The tests are
+`tests/unit/test_draw_runs.py` (forming runs and records, no GL) and `tests/unit/test_draw_runs_gl.py` (runs formed, the frame equal to the frame
+drawn one draw at a time to within one level, a mirrored placement, a zone's edge).
+
+### Numbers
+
+Real GPU (Radeon 8060S), 3840x2160 offscreen EGL with the town's `SLICE_SETTINGS`, `stage6.py` under `flock /tmp/gpu.lock`.  Base is `vk-spike`
+b2e77ac4 with the pools off (their default); branch is this tree with `OPENGLCONTEXT_MESH_POOL=1 OPENGLCONTEXT_MATERIAL_POOL=1`.  Alternating,
+two runs each, mean of the two, milliseconds; load 1.8 to 5.6; `gpu_busy_percent` read 3 to 52 before each run, the higher ones being the previous
+run's own tail.
+
+| Camera | draws, base | draws, branch | OnDraw, base | OnDraw, branch | opaque, base | opaque, branch | GPU frame, base | GPU frame, branch |
+|---|---|---|---|---|---|---|---|---|
+| lane | 486 | 168 | 17.45 | 15.65 | 8.44 | 7.21 | 14.15 | 14.33 |
+| ring | 340 | 128 | 11.70 | 12.40 | 4.63 | 4.99 | 12.28 | 12.46 |
+| hearth | 362 | 157 | 17.35 | 17.35 | 8.22 | 8.11 | 11.42 | 11.27 |
+| fields | 85 | 61 | 5.45 | 5.50 | 1.88 | 2.10 | 9.55 | 9.55 |
+| wood | 41 | 38 | 4.75 | 4.70 | 1.43 | 1.59 | 8.78 | 8.74 |
+
+The lane gains 1.8 ms of OnDraw.  Ring and hearth do not move although their draws fall by more than half, and ring, fields and wood read
+0.05 to 0.7 ms higher with the pools on.  The two runs of each hearth pair differ by 2 ms, which is more than any gain here.  Draws are not what
+the time is spent on: a run costs about what a single draw costs, because `set_up_draw`, the texture binds and the program state are paid for each
+distinct set of them, and the lane holds 116 distinct texture sets in 446 draws.
+
+### Where the opaque pass's time is now
+
+cProfile of 10 frames, with the profiler's inflation (about 2.5x), in milliseconds a frame:
+
+| Part | lane | hearth |
+|---|---|---|
+| instanced groups (`_drawInstanceGroup`) | 3.9 (18 groups) | 5.5 (26 groups) |
+| `plan_run` | 3.1 | 2.6 |
+| `draw_run` (runs) | 2.9 (68) | 2.2 (54) |
+| `draw_planned` (single draws) | 1.9 (68) | 2.3 (56) |
+| `variantdraw.ordered` | 2.0 | 1.6 |
+| `formDrawRuns` | 1.2 | 1.0 |
+
+Within an instanced group `configure_appearance` is 64 microseconds and `_instanceMotionBase` 40 microseconds, profiled.
+
+### What is left
+
+- A group of draws costs what a draw costs, so fewer groups is the lever: texture sets that differ would have to be one draw, which is
+  `GL_ARB_bindless_texture` handles or a texture array indexed from the record.  radeonsi lists `GL_ARB_bindless_texture`,
+  `GL_ARB_shader_draw_parameters` and `GL_ARB_multi_draw_indirect`.
+- `plan_run` rebuilds each row's `Planned` every frame the order changes; the row is a function of the shape's state generation, its level and
+  the variant, and a memo on them removes about 1 ms.
+- Instanced groups pay 100 microseconds of setup a group, mostly `configure_appearance` and `_instanceMotionBase`; groups with the same
+  program state can share the setup.
+- The town's settings turn `meshPool` and `materialPool` on for runs to act; the defaults stay off.

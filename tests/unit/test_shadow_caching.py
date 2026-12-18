@@ -470,37 +470,219 @@ class TestDepthGroupingOfASubset:
         assert after.members[0] is moved[1]
         assert after.world is None
 
-    def test_joint_bases_are_asked_of_the_frame_group_once(self):
-        recs = self._records()
-        m = self._mixin(recs)
-        asked = []
-        real = inst.instance_joint_bases
-        inst.instance_joint_bases = lambda mode, group: asked.append(group) or {'g': 0}
+
+class _Figure:
+    """A skinned mesh that answers a joint claim as the palette does: its matrices once, then none."""
+
+    skin_joints = ()
+
+    def __init__(self, base, posed=True):
+        self.base = base
+        self.posed = posed
+        self.claims = 0
+        self.pending = np.zeros((2, 4, 4)) + base
+
+    def skin_claim(self, _mode):
+        self.claims += 1
+        if not self.posed:
+            return None
+        matrices, self.pending = self.pending, None
+        return self.base, matrices
+
+
+class _Palette:
+    def __init__(self):
+        self.written = []
+
+    def write_runs(self, entries):
+        self.written.append(list(entries))
+
+
+class TestJointBasesAreClaimedOncePerFrame:
+    """Every view of a frame draws some of the same figures; each figure's palette range is claimed once."""
+
+    @pytest.fixture
+    def palette(self, monkeypatch):
+        from OpenGLContext.scenegraph import skinning
+        palette = _Palette()
+        monkeypatch.setattr(skinning, 'palette_for', lambda _mode: palette)
+        return palette
+
+    @staticmethod
+    def _crowd(figures):
+        records = []
+        for figure in figures:
+            node = types.SimpleNamespace(geometry=figure)
+            records.append((None, np.eye(4), np.eye(4), None, [node], node))
+        master = inst.InstanceGroup('key', figures[0], None, records)
+        return master
+
+    def test_each_figure_is_claimed_once_however_many_views_draw_it(self, palette):
+        figures = [_Figure(10 * number) for number in range(6)]
+        master = self._crowd(figures)
+        m = ShadowMapMixin()
+        m._beginDepthFrame()
+
+        views = [m._jointBases(master.subset(rows)) for rows in ([0, 1, 2], [2, 3], [1, 5], [0, 1, 2, 3, 4, 5])]
+
+        assert [figure.claims for figure in figures] == [1] * 6
+        assert views[1][figures[2]] == 20 and views[1][figures[3]] == 30
+        assert len(views[3]) == 6
+
+    def test_the_palette_is_written_once_with_every_figure_posed_this_frame(self, palette):
+        figures = [_Figure(10 * number) for number in range(4)]
+        master = self._crowd(figures)
+        m = ShadowMapMixin()
+        m._beginDepthFrame()
+
+        m._jointBases(master.subset([0, 1]))
+        m._jointBases(master.subset([2, 3]))
+
+        assert len(palette.written) == 1
+        assert sorted(base for base, _ in palette.written[0]) == [0, 10, 20, 30]
+
+    def test_a_view_of_posed_figures_is_skinned_though_the_crowd_holds_an_unposed_one(self, palette):
+        figures = [_Figure(0), _Figure(10, posed=False), _Figure(20)]
+        master = self._crowd(figures)
+        m = ShadowMapMixin()
+        m._beginDepthFrame()
+
+        posed = m._jointBases(master.subset([0, 2]))
+        with_unposed = m._jointBases(master.subset([0, 1]))
+
+        assert posed[figures[0]] == 0 and posed[figures[2]] == 20
+        assert with_unposed is None
+        assert [figure.claims for figure in figures] == [1, 1, 1]
+        # Figure 0 and 2 were posed in this frame, so their matrices went up whatever the unposed one did.
+        assert sorted(base for base, _ in palette.written[0]) == [0, 20]
+
+    def test_figures_are_claimed_again_the_next_frame(self, palette):
+        figures = [_Figure(0), _Figure(10)]
+        master = self._crowd(figures)
+        m = ShadowMapMixin()
+        m._beginDepthFrame()
+        m._jointBases(master)
+
+        m._beginDepthFrame()
+        m._jointBases(master)
+
+        assert [figure.claims for figure in figures] == [2, 2]
+
+    def test_a_group_of_geometry_without_joints_has_no_bases(self, palette):
+        group = self._crowd([_Figure(0)])
+        group.geometry = types.SimpleNamespace()
+        m = ShadowMapMixin()
+        m._beginDepthFrame()
+
+        assert m._jointBases(group) is None
+
+
+class _RecordingShader:
+    """The calls a depth pass makes of its shader program, in order."""
+
+    def __init__(self):
+        self.calls = []
+
+    def use_depth(self):
+        self.calls.append('use')
+
+    def set_matrices(self, modelview, projection, program=None):
+        self.calls.append('matrices')
+
+    def set_instancing(self, enabled, program=None):
+        self.calls.append(('instancing', enabled))
+
+    def set_wave(self, style, program=None):
+        self.calls.append('wave')
+
+    def set_skinning(self, base, program=None, instanced=False):
+        self.calls.append(('skinning', base))
+
+
+class TestDepthGroupsSetTheProgramOnce:
+    """A run of instanced groups is drawn with the depth program set up once, not once a group."""
+
+    @pytest.fixture
+    def drawn(self, monkeypatch):
+        drawn = []
+        monkeypatch.setattr(
+            inst, 'draw_instanced_mesh',
+            lambda gpu, modelviews, ids, material=None, joint_bases=None, copies=0:
+                drawn.append(None if joint_bases is None else list(joint_bases)))
+        return drawn
+
+    @staticmethod
+    def _group(skinned):
+        geometry = types.SimpleNamespace(instanceGPU=lambda mode: 'gpu')
+        if skinned:
+            geometry.skin_joints = ()
+        group = inst.InstanceGroup('key', geometry, None, [])
+        group.world = np.stack([np.eye(4)] * 3)
+        return group
+
+    def _mixin(self, bases):
+        m = ShadowMapMixin()
+        m.projection = np.eye(4, dtype='f')
+        m._jointBases = lambda group: bases.get(id(group))
+        m.instancing_enabled = True
+        return m
+
+    def test_matrices_instancing_and_wave_are_set_once_for_the_run(self, drawn):
+        shader = _RecordingShader()
+        groups = [self._group(False) for _ in range(5)]
+
+        self._mixin({})._renderDepthGroups(groups, shader, 7, np.eye(4))
+
+        assert len(drawn) == 5
+        assert shader.calls.count('matrices') == 1
+        assert shader.calls.count(('instancing', True)) == 1
+        assert shader.calls.count('wave') == 1
+        assert shader.calls[-1] == ('instancing', False)
+        assert shader.calls.count(('skinning', None)) == 1
+
+    def test_skinning_is_set_where_it_changes_between_groups(self, drawn):
+        shader = _RecordingShader()
+        groups = [self._group(skinned) for skinned in (False, True, True, False, True)]
+        bases = {id(group): {'g': 0} for group in groups if hasattr(group.geometry, 'skin_joints')}
+        m = self._mixin(bases)
+        real = inst.member_joint_bases
+        inst.member_joint_bases = lambda bases, members, counts: [0]
         try:
-            first, _ = m._depthGrouping(recs[1:4])
-            second, _ = m._depthGrouping(recs[2:7])
-            one, two = m._jointBases(first[0]), m._jointBases(second[0])
+            m._renderDepthGroups(groups, shader, 7, np.eye(4))
         finally:
-            inst.instance_joint_bases = real
+            inst.member_joint_bases = real
 
-        assert one == two == {'g': 0}
-        assert len(asked) == 1
+        skinning = [call for call in shader.calls if isinstance(call, tuple) and call[0] == 'skinning']
+        assert skinning == [('skinning', None), ('skinning', 0), ('skinning', None), ('skinning', 0), ('skinning', None)]
+        assert drawn == [None, [0], [0], None, [0]]
 
-    def test_joint_bases_are_asked_again_the_next_frame(self):
-        recs = self._records()
-        m = self._mixin(recs)
-        asked = []
-        real = inst.instance_joint_bases
-        inst.instance_joint_bases = lambda mode, group: asked.append(group) or {'g': len(asked)}
+    def test_the_program_is_left_with_instancing_and_skinning_off(self, drawn):
+        shader = _RecordingShader()
+        groups = [self._group(True)]
+        m = self._mixin({id(groups[0]): {'g': 0}})
+        real = inst.member_joint_bases
+        inst.member_joint_bases = lambda bases, members, counts: [0]
         try:
-            (group,), _ = m._depthGrouping(recs[1:4])
-            m._jointBases(group)
-            m._beginDepthFrame()
-            again = m._jointBases(group)
+            m._renderDepthGroups(groups, shader, 7, np.eye(4))
         finally:
-            inst.instance_joint_bases = real
+            inst.member_joint_bases = real
 
-        assert again == {'g': 2}
+        assert shader.calls[-2:] == [('instancing', False), ('skinning', None)]
+
+    def test_a_group_that_fails_is_reported_and_the_next_one_sets_the_program_again(self, drawn):
+        shader = _RecordingShader()
+        broken = self._group(False)
+        broken.geometry = types.SimpleNamespace(instanceGPU=lambda mode: 1 / 0)
+        groups = [self._group(False), broken, self._group(False)]
+        m = self._mixin({})
+        failed = []
+        m.renderFailed = lambda what, node, err: failed.append(what)
+
+        m._renderDepthGroups(groups, shader, 7, np.eye(4))
+
+        assert failed == ['instanced shadow depth']
+        assert len(drawn) == 2
+        assert shader.calls.count('matrices') == 2
 
 
 class _Shape:
@@ -593,7 +775,7 @@ class TestSpotMapReuse:
     def test_a_spot_with_a_radius_culls_by_its_reach(self):
         m = self._mixin()
         reaches = []
-        m._cullOccluders = lambda tr, _v, _p, reach=None: reaches.append(reach) or list(tr)
+        m._castersWithin = lambda tr, _v, _p, reach=None: reaches.append(reach) or list(tr)
         path = _StableSpotPath(np.eye(4))
         path[0].radius = 9.0
         m._renderSpot(path, path[0], 0, 0)
@@ -622,19 +804,21 @@ class TestSpotMapReuse:
         m = self._mixin()
         path = _StableSpotPath(np.eye(4))
         m._renderSpot(path, path[0], 0, 0)
-        m._caster_sig = ('sceneB',)         # a caster moved this frame
+        m._toRender_cache = [_record(np.eye(4), m._toRender_cache[0][3])]    # a caster moved this frame
         m._renderSpot(path, path[0], 0, 0)
         assert self.depths == 2
 
-    def test_a_caster_set_whose_signature_equals_an_earlier_one_rerenders(self):
-        """The signature is of ``id()`` values, so a set two moves on can have the one an earlier map was drawn for"""
+    def test_a_caster_set_that_equals_an_earlier_one_in_value_is_not_the_same_set(self):
+        """The map is of the caster objects it was drawn from, so objects that stand where those stood and are others draw it again"""
         m = self._mixin()
         path = _StableSpotPath(np.eye(4))
         m._renderSpot(path, path[0], 0, 0)
-        m._caster_sig = ('sceneB',)         # a caster moved; this light's map is not drawn in this frame
-        m._caster_sig = ('sceneA',)         # and moved again, to an address the first set had
+        first = m._toRender_cache
+        m._toRender_cache = [_record(np.eye(4), first[0][3])]
         m._renderSpot(path, path[0], 0, 0)
-        assert self.depths == 2
+        m._toRender_cache = first
+        m._renderSpot(path, path[0], 0, 0)
+        assert self.depths == 3
 
     def test_reallocated_texture_rerenders(self):
         m = self._mixin()
@@ -1318,3 +1502,243 @@ class TestDirectionalCascadesDrawOnlyWhatReachesThem:
         near = _record(_moved(0.0, 8.0), FakeVolume(_unit_box()))
         self._render([near, unbounded])
         assert all(self._holds(cascade, unbounded) for cascade in self.drawn)
+
+
+class TestSpotMapOfCastersInItsCone:
+    """A spot light's map follows the casters inside its cone and radius, so a figure walking where the light does not reach leaves the map as it is."""
+
+    def _mixin(self):
+        m = ShadowMapMixin()
+        m.shader_program = types.SimpleNamespace(MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
+        m.shadow_resolution = 512
+        m._lightInView = lambda _pos, _node: True
+        m._array_layers = lambda: 4
+        self.depths = 0
+        self.binds = 0
+        self.drawn = []
+
+        def render_depth(occluders, view, proj):
+            self.depths += 1
+            self.drawn.append((list(occluders), proj.tobytes()))
+
+        def bind_layer(*_a):
+            self.binds += 1
+            return True
+
+        m._renderDepth = render_depth
+        m._shared_map = lambda: types.SimpleNamespace(texture=7, bind_layer=bind_layer, unbind=lambda: None)
+        self.under = self._at(0.0, 0.0)
+        self.aside = self._at(30.0, 0.0)
+        self._place(m)
+        return m
+
+    @staticmethod
+    def _at(x, z, node=None):
+        return _record(_moved(x, z), AABoundingBox(center=(0, 0, 0), size=(1.0, 1.0, 1.0)), node)
+
+    def _place(self, m):
+        records = [self.under, self.aside]
+        m._toRender_cache = records
+        m._caster_points = ShadowMapMixin._worldPointsFromRecords(records)
+        m._caster_sig = tuple((id(r[2]), id(r[3])) for r in records)
+
+    def _draw(self, m, radius=None):
+        path = self.path = getattr(self, 'path', None) or _StableSpotPath(np.eye(4))
+        if radius is not None:
+            path[0].radius = radius
+        return m._renderSpot(path, path[0], 0, 0)
+
+    def test_a_caster_outside_the_cone_moving_leaves_the_map(self):
+        m = self._mixin()
+        self._draw(m)
+        self.aside = self._at(31.0, 0.0)
+        self._place(m)
+
+        self._draw(m)
+
+        assert self.depths == 1
+
+    def test_a_caster_inside_the_cone_moving_redraws_the_map(self):
+        m = self._mixin()
+        self._draw(m)
+        self.under = self._at(0.5, 0.0)
+        self._place(m)
+
+        self._draw(m)
+
+        assert self.depths == 2
+
+    def test_a_caster_coming_into_the_cone_redraws_the_map(self):
+        m = self._mixin()
+        self._draw(m)
+        self.aside = self._at(1.0, 0.0)
+        self._place(m)
+
+        self._draw(m)
+
+        assert self.depths == 2
+
+    def test_a_caster_leaving_the_cone_redraws_the_map(self):
+        m = self._mixin()
+        self.aside = self._at(1.0, 0.0)
+        self._place(m)
+        self._draw(m)
+        self.aside = self._at(30.0, 0.0)
+        self._place(m)
+
+        self._draw(m)
+
+        assert self.depths == 2
+
+    def test_only_the_casters_inside_the_cone_are_drawn(self):
+        m = self._mixin()
+
+        self._draw(m)
+
+        assert len(self.drawn[0][0]) == 1 and self.drawn[0][0][0] is self.under
+
+    def test_a_pose_inside_the_cone_redraws_the_map(self):
+        figure = types.SimpleNamespace(geometry=types.SimpleNamespace(skin_joints=[0], skin_version=1))
+        m = self._mixin()
+        self.under = self._at(0.0, 0.0, figure)
+        self._place(m)
+        self._draw(m)
+        figure.geometry.skin_version = 2
+
+        self._draw(m)
+
+        assert self.depths == 2
+
+    def test_a_pose_outside_the_cone_leaves_the_map(self):
+        figure = types.SimpleNamespace(geometry=types.SimpleNamespace(skin_joints=[0], skin_version=1))
+        m = self._mixin()
+        self.aside = self._at(30.0, 0.0, figure)
+        self._place(m)
+        self._draw(m)
+        figure.geometry.skin_version = 2
+
+        self._draw(m)
+
+        assert self.depths == 1
+
+    def test_a_caster_past_the_radius_moving_leaves_the_map(self):
+        m = self._mixin()
+        self.aside = self._at(0.0, 20.0)
+        self._place(m)
+        self._draw(m, radius=9.0)
+        self.aside = self._at(0.0, 21.0)
+        self._place(m)
+
+        self._draw(m, radius=9.0)
+
+        assert self.depths == 1
+
+    def test_the_depth_range_is_fitted_to_the_casters_in_the_cone(self):
+        m = self._mixin()
+        self._draw(m)
+        first = self.drawn[0][1]
+        self.aside = self._at(0.0, 3000.0)
+        self._place(m)
+
+        self._draw(m)
+
+        assert len(self.drawn) == 1 and self.drawn[0][1] == first
+
+    def test_a_cone_holding_no_caster_clears_its_layer_and_draws_nothing(self):
+        m = self._mixin()
+        self.under = self._at(40.0, 0.0)
+        self._place(m)
+
+        binding = self._draw(m)
+
+        assert binding is not None
+        assert self.binds == 1 and self.depths == 0
+
+
+class TestCascadeLayersFollowTheirCasters:
+    """A cascade layer is drawn again when its own volume or the casters reaching it change, and a caster in another cascade's volume leaves it as it is."""
+
+    def _mixin(self):
+        m = ShadowMapMixin()
+        m.shader_program = types.SimpleNamespace(MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
+        m.shadow_resolution = 512
+        m._effectiveCascades = lambda: 3
+        m._array_layers = lambda: 4
+        m._cullOccluders = lambda tr, _v, _p: list(tr)
+        self.drawn = []
+        m._renderDepth = lambda occ, _v, proj, grouping=None: self.drawn.append((list(occ), np.asarray(proj).tobytes()))
+        self.binds = []
+        m._shared_map = lambda: types.SimpleNamespace(bind_layer=lambda layer, *_a: self.binds.append(layer) or True,
+                                                      unbind=lambda: None, texture=7)
+        self.near = self._at(0.0, 8.0)
+        self.far = self._at(0.0, -55.0)
+        self.light = DirectionalLight(direction=(0, -1, 0))
+        self.path = _FakeDirPath(np.eye(4))
+        self.frames = 0
+        return m
+
+    @staticmethod
+    def _at(x, z, node=None):
+        return _record(_moved(x, z), FakeVolume(_unit_box()), node)
+
+    def _render(self, m):
+        records = [self.near, self.far]
+        m._toRender_cache = records
+        m._caster_aabb = ShadowMapMixin._casterWorldAABBCorners(records)
+        camera_view = shadowmath.look_at_matrix((0, 3, 12), (0, 3, -40))
+        camera_proj = shadowmath.perspective_matrix(np.pi / 3, 4 / 3, 0.5, 80.0)
+        self.frames += 1
+        # the camera sees one more point each frame, none of which changes the depth the cascades span
+        points = np.array([[0, 0, 10], [0, 0, -60]] + [[0.1 * self.frames, 0, 0]], dtype='d')
+        self.drawn.clear()
+        self.binds.clear()
+        return m._renderDirectional(self.path, self.light, 0, 0, camera_view, camera_proj, occluder_points=points)
+
+    def test_the_first_frame_draws_every_cascade(self):
+        m = self._mixin()
+
+        self._render(m)
+
+        assert len(self.drawn) == 3
+
+    def test_a_caster_in_the_far_cascade_moving_leaves_the_near_cascade(self):
+        m = self._mixin()
+        self._render(m)
+        near_proj = self.drawn[0][1]
+        self.far = self._at(0.0, -56.0)
+
+        self._render(m)
+
+        assert near_proj not in [proj for _occ, proj in self.drawn]
+        assert 0 < len(self.drawn) < 3
+
+    def test_a_caster_moving_in_the_near_cascade_redraws_it(self):
+        m = self._mixin()
+        self._render(m)
+        near_proj = self.drawn[0][1]
+        self.near = self._at(0.0, 7.0)
+
+        self._render(m)
+
+        assert near_proj in [proj for _occ, proj in self.drawn]
+
+    def test_nothing_moving_draws_nothing_again(self):
+        m = self._mixin()
+        self._render(m)
+
+        self._render(m)
+
+        assert self.drawn == []
+
+    def test_a_pose_in_the_far_cascade_leaves_the_near_cascade(self):
+        figure = types.SimpleNamespace(geometry=types.SimpleNamespace(skin_joints=[0], skin_version=1))
+        m = self._mixin()
+        self.far = self._at(0.0, -55.0, figure)
+        self._render(m)
+        near_proj = self.drawn[0][1]
+        figure.geometry.skin_version = 2
+
+        self._render(m)
+
+        assert near_proj not in [proj for _occ, proj in self.drawn]
+        assert 0 < len(self.drawn)
