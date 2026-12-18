@@ -529,7 +529,9 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             bind = smap.keep_layer if whole else smap.bind_layer
             if not bind(layer, self.shadow_resolution, self._array_layers()):
                 return None
-            occluders = self._cullOccluders(self._toRender_cache, view, proj)
+            reach = self._lightReach(light_node, pos, tmatrix)
+            occluders = (self._cullOccluders(self._toRender_cache, view, proj) if reach is None
+                         else self._cullOccluders(self._toRender_cache, view, proj, reach=reach))
             try:
                 self._renderDepth(occluders, view.astype('f'), proj.astype('f'))
             finally:
@@ -750,7 +752,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         # frame that rendered it.
         drawn_from = (pos.tobytes(), near, far, self.shadow_cube_resolution)
         if not self._depthMapFresh(light_node, drawn_from, (smap.texture, slot)):
-            if self._renderCubeFaces(smap, pos, proj, slot, cube_array) is None:
+            if self._renderCubeFaces(smap, pos, proj, slot, cube_array, self._lightReach(light_node, pos, tmatrix)) is None:
                 return None
             self._markDepthRendered(light_node, drawn_from, (smap.texture, slot))
         # Cube-array slots share one texture (bound once in bindShadowUniforms);
@@ -762,9 +764,25 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 'bias': shadowmath.depth_bias_terms(
                     proj, light_depth_bias(light_node), self.shadow_cube_resolution)}
 
+    @staticmethod
+    def _lightReach(light_node: Any, pos: np.ndarray, tmatrix: np.ndarray) -> Optional[tuple[np.ndarray, float]]:
+        """The light's position and how far it lights in the world, None where it lights without limit.
+
+        The radius is in the light's own coordinates, so a scaled transform scales it.
+        """
+        radius = float(getattr(light_node, 'radius', 0.0) or 0.0)
+        if not 0.0 < radius < float('inf'):
+            return None
+        scale = float(np.linalg.norm(np.asarray(tmatrix, dtype='d')[:3, :3], axis=1).max())
+        return pos, radius * scale
+
     def _renderCubeFaces(self, smap: Any, pos: np.ndarray, proj: np.ndarray,
-                         slot: int, cube_array: bool) -> Optional[bool]:
+                         slot: int, cube_array: bool,
+                         reach: Optional[tuple[np.ndarray, float]] = None) -> Optional[bool]:
         """Render (and clear) all six faces of a point light's cube depth map.
+
+        ``reach`` is the light's position and radius where it has one: a caster wholly past the
+        radius shadows nothing the light reaches and is left out of every face.
 
         Returns True on success, None if a face bind failed (the caller then skips
         the light this frame).
@@ -787,7 +805,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                     ok = smap.bind_face(face, self.shadow_cube_resolution)
                 if not ok:
                     return None
-                occluders = self._cullOccluders(self._toRender_cache, view, proj)
+                occluders = (self._cullOccluders(self._toRender_cache, view, proj) if reach is None
+                             else self._cullOccluders(self._toRender_cache, view, proj, reach=reach))
                 if not occluders:
                     continue   # face cleared above; nothing to render into it
                 self._renderDepth(occluders, view, proj)
@@ -842,7 +861,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         return [frame.frustum for frame in frames] or [getattr(self, 'frustum', None)]
 
     def _cullOccluders(self, toRender: list, light_view: np.ndarray,
-                       light_proj: np.ndarray) -> list:
+                       light_proj: np.ndarray,
+                       reach: Optional[tuple[np.ndarray, float]] = None) -> list:
         """Keep only occluders whose bounds intersect the light's frustum.
 
         Shrinks the depth pass: an occluder outside the light frustum cannot cast
@@ -850,6 +870,10 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         A box's decision is its own ``visible`` answer, made for every box at
         once by :func:`OpenGLContext.frustum.boxes_outside`; any other kind of
         volume is asked itself.
+
+        ``reach`` is a light's position and radius. Nothing past the radius is lit, and a
+        caster has to lie between the light and a lit surface to shadow it, so a box wholly past
+        the radius is dropped.
         """
         try:
             mp = dot(np.asarray(light_view, dtype='d'), np.asarray(light_proj, dtype='d'))
@@ -869,10 +893,28 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 boxes.centres, boxes.halves, boxes.matrices, np.asarray(frust.planes, dtype='d'))
             for index, gone in zip(boxes.boxed, outside.tolist()):
                 keep[index] = not gone
+            if reach is not None:
+                for index, beyond in zip(boxes.boxed, self._beyondReach(boxes, reach).tolist()):
+                    if beyond:
+                        keep[index] = False
         if all(keep):
             return toRender
         out = [record for record, kept in zip(toRender, keep) if kept]
         return out if out else toRender
+
+    @staticmethod
+    def _beyondReach(boxes: '_CasterBoxes', reach: tuple[np.ndarray, float]) -> np.ndarray:
+        """Which of the boxes lie wholly farther from the light than its radius.
+
+        Each box is its world axis-aligned extent: the centre moved by the matrix, the half sizes
+        spread by the matrix's absolute rotation and scale.
+        """
+        position, radius = reach
+        matrices = boxes.matrices
+        centres = np.einsum('ni,nij->nj', np.concatenate([boxes.centres, np.ones((len(boxes.centres), 1))], axis=1), matrices)[:, :3]
+        halves = np.einsum('ni,nij->nj', boxes.halves, np.abs(matrices[:, :3, :3]))
+        gap = np.maximum(np.abs(centres - np.asarray(position, dtype='d')) - halves, 0.0)
+        return np.asarray(np.einsum('ni,ni->n', gap, gap) > radius * radius)
 
     def _casterBoxes(self, toRender: list) -> '_CasterBoxes':
         """The boxes of ``toRender``'s volumes as the arrays a frustum test takes, kept for a list that is held
