@@ -8,7 +8,10 @@ compiler.
 """
 
 import gc
+import os
 import shutil
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -17,6 +20,7 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import formats as vulkan_formats  # noqa: E402 after the skip
+from OpenGLContext.backends.vulkan import submission  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.device import VulkanDevice, choose_adapter  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.debug.passlog import PassLog  # noqa: E402 after the skip
@@ -519,6 +523,113 @@ class TestAFenceThatNeverSignals:
             made.close()
 
 
+#: Occupies the queue for about a second on the CPU rasteriser: 256 groups of 64 invocations, each looping.
+BUSY = '''
+import numpy as np
+from OpenGLContext.backends.vulkan.device import VulkanDevice
+from OpenGLContext.render.device import (
+    BindingKind, BindingLayout, BufferBinding, BufferUsage, ComputePipelineDescription, ProgramDescription, ShaderStage,
+    ShaderStages, ShaderStageSource, SourceProgram)
+
+LOOP = """#version 450
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0, std430) buffer Values { uint values[]; };
+void main() {
+    uint x = gl_GlobalInvocationID.x;
+    for (uint i = 0u; i < 60000u; i++) { x = x * 1664525u + 1013904223u; }
+    values[gl_GlobalInvocationID.x & 255u] = x;
+}
+"""
+device = VulkanDevice.create('software')
+pipeline = device.create_compute_pipeline(ComputePipelineDescription(
+    program=SourceProgram(ProgramDescription((ShaderStageSource(ShaderStage.COMPUTE, LOOP),))),
+    bind_groups=((BindingLayout(0, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),),)))
+values = device.create_buffer(BufferUsage.STORAGE, data=np.zeros(256, dtype=np.uint32))
+group = device.create_bind_group(pipeline, 0, [BufferBinding(0, values)])
+frame = device.begin_frame()
+with frame.compute_pass() as pass_:
+    pass_.set_pipeline(pipeline)
+    pass_.set_bind_group(0, group)
+    pass_.dispatch(256)
+device.submit(frame)
+device.note_lost('submission 1 did not finish in 30 s')
+device.close()
+print('closed', device.leaked)
+'''
+
+
+class TestClosingADeviceNotedLost:
+    """A wait that ran out notes the device lost though its queue may only be slow, and the driver faults on the destruction of what a running submission uses."""
+
+    @staticmethod
+    def made_with_a_submission_pending():
+        required()
+        made = VulkanDevice.create('software', ray_tracing=False)
+        color = made.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
+        frame = made.begin_frame()
+        with frame.render_pass(color):
+            pass
+        made.submit(frame)
+        return made
+
+    def test_a_queue_still_busy_at_the_close_is_waited_for(self):
+        reason = vulkan_unavailable(prefer='software')
+        if reason or not (shutil.which('glslangValidator') or shutil.which('glslang')):
+            pytest.skip(reason or 'no GLSL to SPIR-V compiler')
+        run = subprocess.run([sys.executable, '-X', 'faulthandler', '-c', BUSY], capture_output=True, text=True, timeout=300,
+                             check=False, env={**os.environ, vulkan_device.ADAPTER_VARIABLE: 'software'})
+        assert run.returncode == 0, (run.returncode, run.stderr[-1500:])
+        assert run.stdout.split() == ['closed', 'False']
+
+    def test_a_submission_that_does_not_finish_leaves_the_device_undestroyed(self, monkeypatch):
+        made = self.made_with_a_submission_pending()
+        made.note_lost('submission 1 did not finish in 30 s')
+        destroyed = []
+        with monkeypatch.context() as patch:
+            patch.setattr(submission, '_WAIT', 10 ** 7)
+            patch.setattr(vulkan_device.vk, 'vkWaitForFences', lambda *args: vulkan_device.vk.VK_TIMEOUT)
+            patch.setattr(vulkan_device.vk, 'vkDestroyDevice', destroyed.append)
+            made.close()
+            made.close()
+        assert made.leaked
+        assert made.closing
+        assert not destroyed
+        # What the leak left is closed for the run's sake, as a wait that finished would have.
+        made._closed = made._leaked = False
+        made.close()
+        assert not made.leaked
+
+    def test_a_device_the_driver_reports_gone_is_destroyed(self, monkeypatch):
+        made = self.made_with_a_submission_pending()
+        # The driver ends the work of a device it reports gone; this one is only said to be, so its work ends here.
+        vulkan_device.vk.vkDeviceWaitIdle(made.handle)
+        made.note_lost('VK_ERROR_DEVICE_LOST')
+        destroyed = []
+        real = vulkan_device.vk.vkDestroyDevice
+
+        def gone(*args):
+            raise vulkan_device.vk.error_class(vulkan_device.vk.VK_ERROR_DEVICE_LOST)(
+                vulkan_device.vk.VK_ERROR_DEVICE_LOST, 'vkWaitForFences')
+
+        def destroy(handle):
+            destroyed.append(handle)
+            real(handle)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(vulkan_device.vk, 'vkWaitForFences', gone)
+            patch.setattr(vulkan_device.vk, 'vkDestroyDevice', destroy)
+            made.close()
+        assert not made.leaked
+        assert len(destroyed) == 1
+
+    def test_a_submission_that_was_only_slow_is_waited_for_and_the_device_destroyed(self):
+        made = self.made_with_a_submission_pending()
+        made.note_lost('submission 1 did not finish in 30 s')
+        made.close()
+        assert not made.leaked
+        assert made.closing
+
+
 WGSL = """
 override LEVEL: u32 = 1u;
 struct Frame { tint: vec4<f32> }
@@ -908,7 +1019,8 @@ class TestMemory:
                     for _ in range(50)]
         for number, texture in enumerate(textures):
             texture.write(np.full((64, 64, 4), number, np.uint8))
-        assert device.memory.blocks - before <= 1
+        # One block holds the images and one the staging for their writes; a device that has staged before already has the second.
+        assert device.memory.blocks - before <= 2
         for number, texture in enumerate(textures):
             assert device.read_texture(texture)[10, 10, 0] == number
 

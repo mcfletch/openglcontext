@@ -203,3 +203,23 @@ def test_a_light_that_moves_is_followed(gl_context):
     assert patch(before, *corner) > 40 > patch(moved, *corner)
     assert patch(moved, 0, 0) > patch(before, 0, 0) + 40
     assert patch(off, 0, 0) == pytest.approx(patch(before, 0, 0), abs=2.0)
+
+
+def test_lamps_that_flicker_are_drawn_as_a_scene_made_with_those_values_is(gl_context):
+    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    lamps = [lamp(x, z) for x, z in LAMPS]
+    flickering = lamps[::3]
+    children = surroundings() + [floor(matte())] + lamps
+    with scene_context(children, size=(SIZE, SIZE), ibl='off', renderer='pbr') as context:
+        drawn_image(context)
+        drawn_image(context)
+        for step in range(4):
+            for n, node in enumerate(flickering):
+                node.intensity = 0.3 + 0.2 * ((n + step) % 4)
+                node.color = (1.0, 1.0 - 0.1 * ((n + step) % 3), 0.5)
+            flickered = np.asarray(drawn_image(context), dtype=float)
+    fresh = [lamp(x, z, intensity=node.intensity, color=node.color) if node in flickering else lamp(x, z)
+             for (x, z), node in zip(LAMPS, lamps, strict=True)]
+    again = drawn(surroundings() + [floor(matte())] + fresh)
+    assert np.abs(flickered - again).max() <= 1.0
+    assert np.abs(flickered - drawn(surroundings() + [floor(matte())] + [lamp(x, z) for x, z in LAMPS])).max() > 20

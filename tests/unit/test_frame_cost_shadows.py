@@ -136,9 +136,9 @@ def test_the_casters_of_a_moved_view_are_read_from_the_walk(room_context, monkey
         context.OnDraw(force=1)
     assert len(asked) <= 3           # the frame asks the first record whether the view casts, and no more
     asked.clear()
-    room.balls[2].children[0].castShadow = False       # the walk is made again, and each shape is asked once
+    room.balls[2].children[0].castShadow = False       # the walk is made again, and only the shape that changed is asked
     context.OnDraw(force=1)
-    assert len(asked) >= 10
+    assert 1 <= len(asked) <= 3
 
 
 def test_a_caster_posed_by_the_palette_draws_the_cascades_again_when_its_pose_changes(scene_context, monkeypatch):
