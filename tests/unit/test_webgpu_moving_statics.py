@@ -109,7 +109,7 @@ def test_a_frame_in_which_shapes_move_asks_the_store_for_none_of_them_and_holds_
             drawn_image(context)
         store = webgpu_pass(context)._store
         find, hold = store.find, store.hold
-        monkeypatch.setattr(store, 'find', lambda shape: asked.append(shape) or find(shape))
+        monkeypatch.setattr(store, 'find', lambda shape, at=None: asked.append(shape) or find(shape, at))
         monkeypatch.setattr(store, 'hold', lambda *given: held.append(given) or hold(*given))
         for frame in range(4):
             step(places, frame)
@@ -154,7 +154,7 @@ def test_the_work_of_a_frame_in_which_three_shapes_move_does_not_grow_with_the_s
     """Counted are the asks a frame makes of the store for a shape and of a path for its matrix."""
     calls = []
     find, original = StaticStore.find, NodePath.transformMatrix
-    monkeypatch.setattr(StaticStore, 'find', lambda self, shape: calls.append(1) or find(self, shape))
+    monkeypatch.setattr(StaticStore, 'find', lambda self, shape, at=None: calls.append(1) or find(self, shape, at))
     monkeypatch.setattr(NodePath, 'transformMatrix', lambda self, *given, **named: calls.append(1) or original(self, *given, **named))
     with contextlib.ExitStack() as stack:
         def prepare(n):
