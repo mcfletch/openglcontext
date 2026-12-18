@@ -685,6 +685,23 @@ class TestWhereTheParticlesActuallyAre:
         emitter = self.emitter(rate=50.0, speed=3.0, lifetime=2.0)
         assert self.covers(emitter.boundingVolume(None), (0.0, 0.0, 0.0))
 
+    def test_the_box_is_the_reach_joined_with_the_particles_and_their_size(self):
+        emitter = self.emitter(size=0.5, endSize=2.0)
+        emitter.burst_at((120.0, -8.0, -45.0))
+        emitter.burst_at((-30.0, 60.0, 5.0))
+        reach = emitter._reach()
+        low, high = emitter.pool.extent()
+        low = np.minimum(-reach, low - 2.0)
+        high = np.maximum(reach, high + 2.0)
+        volume = emitter.boundingVolume(None)
+        assert np.allclose(np.asarray(volume.size)[:3], high - low)
+        assert np.allclose(np.asarray(volume.center)[:3], (low + high) / 2.0)
+
+    def test_an_emitter_with_no_colours_answers_an_empty_ramp(self):
+        ramp = self.emitter().colorRampAt()
+        assert not ramp
+        assert len(ramp) == 0
+
     def test_particles_that_have_died_stop_widening_it(self):
         emitter = self.emitter(lifetime=0.5, lifetimeVariation=0.0)
         emitter.burst_at((200.0, 0.0, 0.0))
