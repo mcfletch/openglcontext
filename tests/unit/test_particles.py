@@ -744,8 +744,11 @@ class TestWhereTheParticlesActuallyAre:
         low = np.minimum(-reach, low - 2.0)
         high = np.maximum(reach, high + 2.0)
         volume = emitter.boundingVolume(None)
-        assert np.allclose(np.asarray(volume.size)[:3], high - low)
-        assert np.allclose(np.asarray(volume.center)[:3], (low + high) / 2.0)
+        size = np.asarray(volume.size)[:3]
+        centre = np.asarray(volume.center)[:3]
+        assert np.all(centre - size / 2.0 <= low + 1e-4) and np.all(centre + size / 2.0 >= high - 1e-4)
+        assert np.allclose(size, (high - low) * (1.0 + 2.0 * emitter.VOLUME_SLACK))
+        assert np.allclose(centre, (low + high) / 2.0)
 
     def test_an_emitter_with_no_colours_answers_an_empty_ramp(self):
         ramp = self.emitter().colorRampAt()

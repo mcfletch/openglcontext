@@ -1951,6 +1951,9 @@ as well, so that it fits and culls nothing.  The memory records a frame once the
 A skinned caster's ``skin_version`` is among the casters' inputs, so its maps follow the pose the processor holds (every frame for figures the processor poses, every ``Crowd.BOUNDS_INTERVAL`` frames
 for figures a compute pass poses).  A clipped or waving caster, or a layer node with no ``shadow_key``, makes the casters' inputs unequal to any other: its maps are drawn in every frame.
 ``WebGPUPass.shadow_passes_drawn`` counts the depth passes a frame encoded.
+The world points and the box of each caster, which the maps are fitted and culled by, are rows kept in ``webgpushadow.CasterRows`` for as long as the caster's world matrix object and
+bounding volume are the same objects.  A frame whose casters differ from the frame before's by the shapes a tile brought works out the rows of those shapes and joins them to the rest; a shape that moved,
+or whose volume was replaced, has its row worked out again.  ``CasterRows.made`` counts the rows worked out.
 A directional light's cascades are counted by ``shadowcascades.CascadeCount`` from ``context.frameCounter.recentFps()`` (one, two with sustained headroom), the GL pass's thresholds; ``shadowCascades`` pins the count.
 
 A ``Crowd`` composes its figures' skeletons and palettes in compute passes (``character/webgpuskeleton.py`` with the Slang modules ``skeleton_world``,
