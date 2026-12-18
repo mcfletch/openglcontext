@@ -1,7 +1,8 @@
 """What a population of animated people costs a frame in a lamp-lit street, on GL and on Vulkan.
 
     python tests/helpers/_crowd_street_harness.py API FIGURES [FRAMES] [lamps=60] [shadow_lamps=2] [size=1280x720]
-                                                  [figures=roster|synthetic] [slice=1] [walkers=0.6] [length=120] [profile=FILE] [levels=DIR] [level_distance=15]
+                                                  [figures=roster|synthetic] [slice=1] [walkers=0.6] [length=120] [profile=FILE] [capture=FILE.npy]
+                                                  [levels=DIR] [level_distance=15]
 
 ``API`` is ``gl`` or ``vulkan``.  The street is ``length`` metres of lane between two rows of houses, with a lamp every
 ``length / lamps`` metres on alternate sides, a moon with shadows, and ``shadow_lamps`` lamps near the camera that cast
@@ -15,7 +16,8 @@ the size, screen-space reflections, the quality ladder), which a GL context take
 ``Population.update`` (walkers, clips, skeletons, palettes) and ``Context.OnDraw``; ``FRAMES`` of them are timed after the
 warm-up, in blocks that end on a wait for the GPU, so a block's time per frame is what the pair sustains.  The report is one
 JSON object: the median milliseconds of the update, of the draw's CPU time and of the sustained frame, and the milliseconds
-each stage of the draw took in the main thread.
+each stage of the draw took in the main thread. ``capture`` saves the last frame as a NumPy array, which is how two
+builds of the engine are compared by what they draw.
 
 The context is made by :func:`~OpenGLContext.testing.scenes.scene_context`, so a run is windowless where
 ``OPENGLCONTEXT_TEST_WINDOWING=offscreen``, and under ``OPENGLCONTEXT_BACKEND=egl`` GL is made through EGL.
@@ -321,6 +323,9 @@ def measure(api: str, figures: int, frames: int, options: dict[str, str]) -> dic
         if profiler is not None:
             profiler.disable()
             profiler.dump_stats(options['profile'])
+        if options.get('capture'):
+            from OpenGLContext.testing.scenes import drawn_image
+            np.save(options['capture'], drawn_image(context))
         stats = context.renderStats
         shapes, draws = stats.shapes, stats.draws
         gpu = _device_name(api, context)
