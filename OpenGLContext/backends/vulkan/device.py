@@ -207,6 +207,7 @@ class VulkanDevice(Device):
         self._retired: collections.deque[int] = collections.deque()
         self._lost: Optional[str] = None
         self._closed = False
+        self._leaked = False
         #: What frames collected without being submitted had recorded, put here as they are collected, which may be on any thread.
         self._abandoned: collections.deque[_OpenFrame] = collections.deque()
         #: The record of what the device's resources are and which submissions use them, None unless ``OPENGLCONTEXT_VULKAN_AUDIT`` is on.
@@ -413,6 +414,11 @@ class VulkanDevice(Device):
         return ['%s: %s' % (message.name, message.text) for message in self._messenger.messages]
 
     @property
+    def leaked(self) -> bool:
+        """Whether :meth:`close` left the device and what was made on it undestroyed, because a submission was still running."""
+        return self._leaked
+
+    @property
     def lost(self) -> Optional[str]:
         """Why the driver took the device away, or None while it is usable."""
         return self._lost
@@ -527,13 +533,24 @@ class VulkanDevice(Device):
         return saved
 
     def close(self) -> None:
-        """Wait for the device, destroy everything made on it, and the instance; calling it again does nothing."""
+        """Wait for the device, destroy everything made on it, and the instance; calling it again does nothing.
+
+        A device noted lost may only be slow: a wait that ran out is noted as a loss, and the queue goes on with its
+        submissions.  Its pending submissions get as long again as a wait for one lasts (30 s) to finish,
+        or for the driver to report the device gone.  Where one is still running after that, nothing is destroyed, since
+        the driver crashes on the destruction of what a running submission uses, and the device is :attr:`leaked`.
+        """
         if self._closed:
             return
         if self._lost is None:
             vk.vkDeviceWaitIdle(self.handle)
             self.save_pipeline_cache()
         processexit.forget(self.save_pipeline_cache)
+        if self._lost is not None and not self.timeline.settle():
+            self._closed = self._leaked = True
+            log.error('%s is left undestroyed: a submission is still running after the device was lost (%s)',
+                      self.description, self._lost)
+            return
         self._closed = True
         self.timeline.close()
         for serial in sorted(self._live, reverse=True):
