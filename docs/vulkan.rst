@@ -1541,6 +1541,8 @@ figures, the casters of placements and the clipped and waved, and the casters th
 of one is a single caster of a map, recorded with the other single casters, and a crowd of two or more is an instanced batch.  The scene walk
 (``webgpuscene._resolve``) reads which shapes have a geometry and which lights are on in two passes of C calls and keeps the lists of the frame before while both are as they were;
 the mirrors among the shapes (``scene_mirrors``) are kept while the shapes and paths are the objects of the frame before.
+A kept walk asks the ``Switch`` and ``LOD`` nodes in it what they render only after one of them announced a change of choice
+(``SWITCH_CHANGE_SIGNAL``), and asks any other node that chooses its children each frame; a scene of hundreds of ``LOD`` nodes costs no per-node call on a frame in which none changed.
 
 A view's walk of its shapes is kept while nothing the store's shapes are drawn from changes
 (:ref:`vulkan-build-pace`), crowds drawn from their columns among them: a frame asks the shapes that are not in the store or a
