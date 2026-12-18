@@ -14,6 +14,7 @@ negative, as GL's clip distances do.
 """
 from __future__ import annotations
 
+import itertools
 from types import SimpleNamespace
 from typing import Any, Optional, cast
 
@@ -50,6 +51,9 @@ _ROW_LAYOUT = VertexLayout(INSTANCE_FLOATS * 4, (
     VertexAttribute(VertexFormat.FLOAT32X4, 32, 3), VertexAttribute(VertexFormat.FLOAT32X3, 48, 4)), step=VertexStep.INSTANCE)
 
 
+_PHASES = itertools.cycle(range(FAR_INTERVAL))
+
+
 class _Picture:
     """A particle texture on the device with its mip levels, and the sampler that reads it."""
 
@@ -71,7 +75,8 @@ class ParticleDrawer(NodeDrawer):
     """Draws a system's living particles in one instanced draw.
 
     A node with a ``worldSphere`` is neither stepped nor drawn while that sphere is outside the view, and one small on screen is
-    stepped every :data:`FAR_INTERVAL` frames, its particles drawn where the last step left them in between.
+    stepped every :data:`FAR_INTERVAL` frames, its particles drawn where the last step left them in between. A node with a
+    ``nearestSphere`` (a swarm of emitters) is measured by that sphere: it is small where even its nearest emitter is.
     """
 
     def __init__(self, device: Device, node: Any, shared: webgpunodes.SharedResources) -> None:
@@ -85,6 +90,8 @@ class ParticleDrawer(NodeDrawer):
         #: The look and texture of the last step, and the frame it was made in; None before one that left particles.
         self._last: Optional[tuple[ParticleLook, Any]] = None
         self._stepped_at = 0
+        #: Frames a system's first step is counted back, so that systems first drawn together are not stepped on the same frames.
+        self._phase = next(_PHASES)
         #: Steps made so far, and the sphere last measured with the world matrix and step count it was measured at; it holds while neither changes.
         self._steps = 0
         self._sphere: Optional[tuple[Any, int, np.ndarray, float]] = None
@@ -279,6 +286,9 @@ class ParticleDrawer(NodeDrawer):
         model_view, planes = frame.shared('particle-view-volume', lambda: self.view_volume(frame))
         if np.any(planes[:, :3] @ centre + planes[:, 3] < -radius):
             return 0.0
+        near = getattr(self.node, 'nearestSphere', None)
+        if near is not None:
+            centre, radius = near(model_view)
         return screen_radius(centre, radius, model_view, frame.projection, frame.size[1])
 
     @staticmethod
@@ -302,7 +312,8 @@ class ParticleDrawer(NodeDrawer):
                 self._last = None
                 return []
             self.upload(frame, rows)
-            self._last, self._stepped_at = (look, source), frame.serial
+            fresh = self._last is None
+            self._last, self._stepped_at = (look, source), frame.serial - (self._phase if fresh else 0)
         picture = self.picture(source)
         textured = source is not None and picture is not self._blank
         self.ring.begin(frame.serial)
