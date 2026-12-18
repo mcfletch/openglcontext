@@ -364,6 +364,9 @@ OpenGLContext/
 │   ├── drawruns.py   # Neighbouring pooled meshes drawn with one multi-draw call: which
 │   │                 # rows form a run, and the texel buffer of each draw's matrices and
 │   │                 # material index -- docs/renderpasses.rst#draw-runs
+│   ├── depthruns.py  # Shadow casters in a mesh pool drawn with one multi-draw call a
+│   │                 # pool, their light-space modelviews read from the draw records
+│   │                 # -- docs/renderpasses.rst#depth-runs
 │   ├── pbrpass.py    # Metallic/roughness uber-shader -- docs/ubershader.rst
 │   ├── shaderfeatures.py # Which optional parts of the PBR program a
 │   │                 # material needs, no GL -- docs/ubershader.rst

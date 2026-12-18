@@ -1133,6 +1133,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             self._init_program_set()
             programs.use_program(self.depth_program)
             self._init_skinning(self.depth_program)
+            self._init_draw_records(self.depth_program)
             programs.use_program(0)
             self._compiled = True
             self._ok = True
@@ -1330,9 +1331,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self._set_uniform1i('hasFogDepths', 0, self.program)
         # A program that has the records' part reads them from a unit of their own; its buffer sampler left at unit 0
         # would share it with a 2D one, which a draw refuses.
-        self._set_uniform1i('drawRecords', DRAW_RECORD_UNIT, self.program)
-        self._set_uniform1i('recordsEnabled', 0, self.program)
-        self._set_uniform1i('recordBase', 0, self.program)
+        self._init_draw_records(self.program)
         if self.gbuffer:
             # A buffer sampler left at unit 0 would share it with the lightmap's 2D one, which a draw refuses.
             self._set_uniform1i('instanceBefore', INSTANCE_MOTION_UNIT, self.program)
@@ -1691,6 +1690,12 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self._texgen = state
 
     # -- skinning ----------------------------------------------------------
+    def _init_draw_records(self, program: Any) -> None:
+        """Point a program's draw records sampler at its unit and have it read its matrices from uniforms, once at compile time"""
+        self._set_uniform1i('drawRecords', DRAW_RECORD_UNIT, program)
+        self._set_uniform1i('recordsEnabled', 0, program)
+        self._set_uniform1i('recordBase', 0, program)
+
     def _init_skinning(self, program: Any) -> None:
         """Point a program's palette sampler at its unit, once at compile time."""
         if not self.skinning_supported or not program:
@@ -2059,6 +2064,8 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
     #: The records of the runs of draws a frame makes, made when the first run is drawn; and the number of the last frame's write.
     _draw_record_buffer: Optional[drawruns.DrawRecordBuffer] = None
     _draw_run_frame = 0
+    #: Where in the record buffer the records of the opaque pass's runs begin.
+    recordsBase = 0
 
     def disposeResources(self) -> None:
         """Release the instanced groups' material buffer and motion buffer, then the rest."""
@@ -2096,12 +2103,27 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         runs = drawruns.form_runs(planned, apart=apart)
         if not runs:
             return {}
+        packed = drawruns.pack_draw_records(records.modelview, records.previous, [row.material_index if row is not None else 0 for row in planned])
+        base = self.appendDrawRecords(packed)
+        if base is None:
+            return {}
+        self.recordsBase = base
+        return dict(runs)
+
+    def appendDrawRecords(self, packed: np.ndarray) -> Optional[int]:
+        """Put the records ``packed`` in the pass's record buffer, as the records of one call: the place of the first, None where they do not fit"""
         buffer = self._draw_record_buffer
         if buffer is None:
             buffer = self._draw_record_buffer = drawruns.DrawRecordBuffer()
         self._draw_run_frame += 1
-        packed = drawruns.pack_draw_records(records.modelview, records.previous, [row.material_index if row is not None else 0 for row in planned])
-        return dict(runs) if buffer.write(self._draw_run_frame, packed) else {}
+        return buffer.append(self._draw_run_frame, packed)
+
+    def depthRunsOn(self, shader: Any, depth_program: Optional[int]) -> bool:
+        """Whether a shadow depth pass draws the casters in a pool with one call each: ``drawRuns``, a driver that can, a depth program that has the records' part, and nothing that is told of each caster"""
+        if (not depth_program or not renderoptions.flag(self, 'drawRuns', renderoptions.env_flag_once('OPENGLCONTEXT_DRAW_RUNS', True))
+                or self.clipPlanes or self.viewCopies or self.viewerEyes is not None):
+            return False
+        return bool(drawruns.draw_runs_supported() and shader._get_location('drawRecords', depth_program) != -1)
 
     def instanceMinimum(self) -> int:
         """Smallest group worth collapsing into one instanced draw.
