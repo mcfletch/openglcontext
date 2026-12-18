@@ -174,6 +174,11 @@ def sheet_frames(columns: int, rows: int) -> np.ndarray:
     return np.array(frames, dtype=np.float32)
 
 
+def _length(vector: np.ndarray) -> float:
+    """The length of a short vector, without the argument handling of ``np.linalg.norm``."""
+    return math.sqrt(float(vector @ vector))
+
+
 @dataclass(frozen=True)
 class ParticleLook:
     """How a system's particles are drawn, shared by all of them.
@@ -822,7 +827,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
     def _reach(self) -> float:
         """How far from where it starts a particle of this emitter gets, its own size included."""
         reach = float(self.speed) * float(self.lifetime) * (1.0 + self.speedVariation)
-        reach += float(np.linalg.norm(self.gravity)) * self.lifetime ** 2 * 0.5
+        reach += math.sqrt(sum(float(g) * float(g) for g in self.gravity)) * self.lifetime ** 2 * 0.5
         return float(max(reach, float(self.size)) + float(self.size))
 
     def worldSphere(self, matrix: np.ndarray) -> tuple[np.ndarray, float]:
@@ -832,22 +837,23 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         """
         matrix = np.asarray(matrix, dtype=np.float64)
         centre = matrix[3, :3].copy()
-        scale = float(np.linalg.norm(matrix[:3, :3], axis=1).max())
+        axes = matrix[:3, :3]
+        scale = math.sqrt(float(np.einsum('ij,ij->i', axes, axes).max()))
         radius = self._reach() * scale
         sampler = getattr(self.source, 'particleSource', None) if self.source else None
         source = sampler() if sampler is not None else None
         if source is not None and not source.empty:
             start, stop = source.extent()
-            radius += float(max(np.linalg.norm(start), np.linalg.norm(stop))) * scale
+            radius += max(_length(start), _length(stop)) * scale
         extent = self.pool.extent()
         if extent is not None:
             low, high = extent
             middle = (low + high) * 0.5
-            half = float(np.linalg.norm(high - low)) * 0.5 + max(float(self.size), float(self.endSize))
+            half = _length(high - low) * 0.5 + max(float(self.size), float(self.endSize))
             if not self.worldSpace:
                 middle = middle @ matrix[:3, :3] + matrix[3, :3]
                 half *= scale
-            radius = max(radius, float(np.linalg.norm(middle - centre)) + half)
+            radius = max(radius, _length(middle - centre) + half)
         return centre, radius
 
     def boundingVolume(self, mode: Any) -> Any:
