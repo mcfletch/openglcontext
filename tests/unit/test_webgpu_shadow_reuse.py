@@ -37,8 +37,22 @@ class Frames:
         self.pass_ = self.context._webgpuPass
         return image, self.pass_.shadow_passes_drawn
 
+    def load(self, limit=20):
+        """Draw until the pass has built every shape it was given, and answer the frame that finished it.
+
+        A loading frame builds for a slice of time and leaves the rest of the shapes to the next, so how many frames that
+        takes depends on how long the first shape's pipelines took to make.  The frame that finishes it is the first to
+        draw the whole scene's maps.
+        """
+        for _ in range(limit):
+            image, passes = self.draw()
+            if not self.pass_._loading:
+                return image, passes
+        raise AssertionError('the pass was still loading after %d frames' % limit)
+
 
 def settle(frames, count=3):
+    frames.load()
     for _ in range(count):
         frames.draw()
 
@@ -49,7 +63,7 @@ def planned_scene(children, reuse=True, **definition):
 
 def start(context, reuse):
     frames = Frames(context, reuse)
-    frames.draw()
+    frames.load()
     frames.pass_._shadow_memory.reuse = reuse
     return frames
 
@@ -58,7 +72,7 @@ class TestAStillSceneKeepsItsMaps:
     def test_the_second_frame_of_a_still_scene_draws_no_depth_pass(self):
         with planned_scene(scenes.sun_shadow()) as context:
             frames = Frames(context)
-            _first, passes = frames.draw()
+            _first, passes = frames.load()
             assert passes == 2, 'the cascades are drawn once'
             for _ in range(3):
                 _image, passes = frames.draw()
@@ -67,13 +81,13 @@ class TestAStillSceneKeepsItsMaps:
     def test_a_still_spot_light_draws_its_map_once(self):
         with planned_scene(scenes.spot_shadow()) as context:
             frames = Frames(context)
-            assert frames.draw()[1] == 1
+            assert frames.load()[1] == 1
             assert frames.draw()[1] == 0
 
     def test_a_still_point_light_draws_its_six_faces_once(self):
         with planned_scene(scenes.point_shadow()) as context:
             frames = Frames(context)
-            assert frames.draw()[1] == 6
+            assert frames.load()[1] == 6
             assert frames.draw()[1] == 0
 
     def test_the_picture_of_a_frame_that_keeps_its_maps_is_the_picture_of_one_that_draws_them(self):
@@ -285,7 +299,7 @@ class TestLayerNodesThatCast:
     def test_still_trees_keep_the_maps(self):
         with planned_scene(scenes_of_layers().trees_casting_shadows()) as context:
             frames = Frames(context)
-            assert frames.draw()[1] == 2
+            assert frames.load()[1] == 2
             assert frames.draw()[1] == 0
 
     def test_trees_staged_again_redraw_the_maps_and_the_picture_is_the_one_that_keeps_nothing(self):
@@ -305,7 +319,7 @@ class TestLayerNodesThatCast:
     def test_still_terrain_keeps_the_maps(self):
         with planned_scene(scenes_of_layers().casting_a_shadow()) as context:
             frames = Frames(context)
-            assert frames.draw()[1] == 2
+            assert frames.load()[1] == 2
             assert frames.draw()[1] == 0
 
     def test_terrain_that_moves_redraws_the_maps(self):
