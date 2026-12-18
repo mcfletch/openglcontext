@@ -648,6 +648,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         """
         self._sets += 1
         self._pool = None
+        boundingvolume.dropVolume(self)
         self._emission = Emission()
         if self.burstOnStart:
             self._emission.burst(self.burst)
@@ -708,7 +709,9 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         if wanted <= 0:
             return 0
         self._sets += 1
-        return self._emit(wanted, position, direction)
+        released = self._emit(wanted, position, direction)
+        self._fit_volume()
+        return released
 
     def _emit(self, count: int, position: Vector,
               direction: Optional[Vector], frame: Optional[np.ndarray] = None) -> int:
@@ -775,6 +778,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
             self._emit(count, origin if self.worldSpace else (0.0, 0.0, 0.0),
                        direction, frame if self.worldSpace else None)
         pool.step(dt, gravity=self.gravity, drag=self.drag, models=self.models())
+        self._fit_volume()
 
     def _advance(self, origin: Vector, direction: Optional[Vector],
                  frame: Optional[np.ndarray] = None) -> None:
@@ -933,22 +937,14 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
             radius = max(radius, _length(middle - centre) + half)
         return centre, radius
 
-    def boundingVolume(self, mode: Any) -> Any:
-        """A box covering both this emitter's reach and its living particles.
+    #: How much of its own size a held volume is grown by when it is made again, on each side: particles that drift
+    #: a little past the box a frame ago do not ask for a new one.
+    VOLUME_SLACK = 0.25
+    #: How many times larger than the particles' reach a held volume may be before it is made again.
+    VOLUME_SHRINK = 4.0
 
-        **Where the particles are, not where the node is.**  An emitter driven
-        by :meth:`burst_at` never moves -- the styling stays on one node and
-        the *place* arrives per burst -- so a bound around the node is a bound
-        around wherever that node happens to sit, and the frustum filter throws
-        the whole system away whenever that point is off screen.  In a level
-        that is almost always, and the effect is then born, never stepped and
-        never drawn.
-
-        The emitter's own reach is always included, so an emitter with a
-        ``rate`` and an empty pool is still visited and still starts emitting.
-        Beyond that the box is the living particles' own extent, which is one
-        pass of numpy over a packed array and shrinks again as they die.
-        """
+    def _volume_extent(self) -> tuple[list[float], list[float]]:
+        """The lowest and highest corner of the emitter's reach and its living particles, in the emitter's frame."""
         reach = self._reach()
         low = [-reach] * 3
         high = [reach] * 3
@@ -965,9 +961,63 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
             margin = max(float(self.size), float(self.endSize))
             low = [min(held, float(value) - margin) for held, value in zip(low, extent[0])]
             high = [max(held, float(value) + margin) for held, value in zip(high, extent[1])]
-        return boundingvolume.AABoundingBox(
+        return low, high
+
+    @staticmethod
+    def _volume_holds(volume: Any, low: list[float], high: list[float], shrink: float) -> bool:
+        """Whether ``volume``, a box, covers ``low`` to ``high`` without being more than ``shrink`` times its size."""
+        for bottom, top, middle, size in zip(low, high, volume.center, volume.size):
+            half = float(size) * 0.5
+            if bottom < float(middle) - half or top > float(middle) + half or float(size) > shrink * (top - bottom) + 1e-9:
+                return False
+        return True
+
+    def boundingVolume(self, mode: Any) -> Any:
+        """A box covering both this emitter's reach and its living particles.
+
+        **Where the particles are, not where the node is.**  An emitter driven
+        by :meth:`burst_at` never moves -- the styling stays on one node and
+        the *place* arrives per burst -- so a bound around the node is a bound
+        around wherever that node happens to sit, and the frustum filter throws
+        the whole system away whenever that point is off screen.  In a level
+        that is almost always, and the effect is then born, never stepped and
+        never drawn.
+
+        The emitter's own reach is always included, so an emitter with a
+        ``rate`` and an empty pool is still visited and still starts emitting.
+        Beyond that the box is the living particles' own extent, which is one
+        pass of numpy over a packed array and shrinks again as they die.
+
+        The box is the node's cached volume, made with :data:`VOLUME_SLACK` of
+        room about what it covers, and it is the same object while the particles
+        stay inside it: a scene walked each frame finds the same volume and keeps
+        what it made of the node.  Where the pool leaves it, :meth:`_fit_volume`
+        drops it and the next ask makes another.
+        """
+        low, high = self._volume_extent()
+        held = boundingvolume.getCachedVolume(self)
+        if held is not None and self._volume_holds(held, low, high, math.inf):
+            return held
+        room = [(top - bottom) * self.VOLUME_SLACK for bottom, top in zip(low, high)]
+        low = [bottom - extra for bottom, extra in zip(low, room)]
+        high = [top + extra for top, extra in zip(high, room)]
+        volume = boundingvolume.AABoundingBox(
             size=tuple(top - bottom for bottom, top in zip(low, high)),
             center=tuple((bottom + top) * 0.5 for bottom, top in zip(low, high)))
+        dependencies: list[Any] = [(self, None)]
+        if isinstance(self.source, node.Node):
+            dependencies.append((self.source, None))
+        return boundingvolume.cacheVolume(self, volume, dependencies)
+
+    def _fit_volume(self) -> None:
+        """Drop the cached volume where the particles have left it or fill a small part of it.
+
+        What a scene walked each frame keeps of an emitter is read against the volume it was made with, so the
+        volume answers for the pool only for as long as it is dropped when the pool outgrows it.
+        """
+        held = boundingvolume.getCachedVolume(self)
+        if held is not None and not self._volume_holds(held, *self._volume_extent(), self.VOLUME_SHRINK):
+            boundingvolume.dropVolume(self)
 
     def Render(self, mode: Any = None) -> int:
         """Nothing: an effect is blended, so it is drawn in the transparent pass."""

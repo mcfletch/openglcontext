@@ -12,6 +12,7 @@ every frame that could have used it has too.
 from __future__ import annotations
 
 import collections
+import time
 from collections.abc import Callable, Sequence
 from typing import Any, Optional
 
@@ -27,6 +28,7 @@ STAGING_SIZE = 4 * 1024 * 1024
 #: The most frames that wait for the next submission to run in; one more and they are submitted at once.
 MOST_WAITING = 8
 
+#: How long a wait for a submission lasts, in nanoseconds, before the device counts as lost; :meth:`Timeline.settle` waits as long again.
 _WAIT = 30 * 10 ** 9
 
 
@@ -141,7 +143,7 @@ class Timeline:
         if not self._staging or offset + size > self._staging[-1].size:
             found = next((each for each in self._free if each.size >= size), None)
             if found is None:
-                found = self.device.create_buffer(BufferUsage.COPY_SRC, max(size, STAGING_SIZE))
+                found = self.device.create_buffer(BufferUsage.COPY_SRC, max(size, STAGING_SIZE), clear=False)
             else:
                 self._free.remove(found)
             self._staging.append(found)
@@ -218,6 +220,24 @@ class Timeline:
                 self.device.note_lost(str(err))
                 raise
             self._retire()
+
+    def settle(self, timeout: Optional[int] = None) -> bool:
+        """Wait up to ``timeout`` nanoseconds in all, the length of one wait for a submission by default, for every pending submission to finish.
+
+        True where each has, or where the driver reports the device gone, which ends the work it held; False where one is
+        still running at the deadline, or the wait failed for another reason.  Nothing is retired: :meth:`close` does that.
+        """
+        deadline = time.monotonic_ns() + (_WAIT if timeout is None else timeout)
+        for each in self._pending:
+            try:
+                found = vk.vkWaitForFences(self.device.handle, 1, [each.fence], True, max(0, deadline - time.monotonic_ns()))
+            except vk.VkErrorDeviceLost:
+                return True
+            except vk.VkError:
+                return False
+            if found != vk.VK_SUCCESS:
+                return False
+        return True
 
     def wait_for_frames(self, allowed: int) -> None:
         """Wait until no more than ``allowed`` frames pend."""
