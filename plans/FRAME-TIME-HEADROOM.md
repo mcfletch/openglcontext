@@ -1102,3 +1102,77 @@ pixels, which is what two runs of one build differ by (the edges of walking figu
 - GL's per-figure 0.13 ms is Python in the shadow and lit passes; the Rust recording that Vulkan uses for its draws has no GL counterpart.
 - Vulkan's main thread is flat over per-figure Python (level choice, pose, placement, shadow planning); the next step is native recording
   of the stored figures' rows.
+
+## GL lights and shadows: rows, not rebuilds (2026-12-18)
+
+The GL frame of the hero town at 3840 x 2160 from half that, on the quiet RTX machine under EGL (`gpu_busy_percent` 0 to 37 at the start of each
+run, load average 1.1 to 3.7). Medians of the stage timers over a settled run, ms, two runs each, `vk-spike` 15545c9d against this branch.
+
+### What changed
+
+- `LightTable` keeps the scene's lights as arrays from frame to frame (`passes/lighttable.py`). A frame with no light change compares no path;
+  a changed value field re-reads that row; a structural change makes the set again and reuses the rows whose matrix is the same object.
+- `LightRows` (`passes/lightchoice.py`) holds the listed lights as arrays and the packed records. A light that changed is a row rewritten and
+  uploaded as a run of neighbouring rows, not a list rebuilt.
+- Past `maximumLights` the lights are chosen by strength over squared distance to the camera, and the choice is made again when the camera
+  moves a quarter of the distance to the nearest light left out.
+- The shadow caster pool is cut from the walk's casts column and the casting lights are memoised per set. A flicker of intensity or colour
+  draws no shadow face again.
+- `MotionHistory` finds rows by one dict lookup per key. `_eye_radius` reads plain floats.
+
+### Numbers
+
+| stage | lane before | lane after | ring before | ring after | hearth before | hearth after |
+| --- | --- | --- | --- | --- | --- | --- |
+| OnDraw | 25.7 | 23.5 | 22.9 | 18.7 | 25.1 | 21.9 |
+| renderFrameShadows | 3.5 | 1.4 | 4.1 | 1.6 | 4.5 | 2.4 |
+| shaderRenderOpaque | 8.8 | 9.5 | 6.0 | 6.1 | 8.5 | 8.5 |
+| shaderRenderTransparent | 3.8 | 3.8 | 2.3 | 2.3 | 2.7 | 2.6 |
+| gatherPaths | 3.2 | 3.5 | 3.5 | 3.4 | 2.9 | 3.0 |
+| prepareViews | 4.6 | 5.1 | 4.9 | 4.9 | 4.5 | 4.6 |
+| setupViewLighting | 2.6 | 0.8 | 2.5 | 0.8 | 1.8 | 0.8 |
+| setupShaderLights | 2.3 | 0.5 | 2.2 | 0.5 | 1.5 | 0.5 |
+| GPU frame | 14.0 | 13.9 | 11.9 | 12.2 | 11.0 | 11.2 |
+
+CPU per frame falls 2.2, 4.2 and 3.2 ms. The GPU frame does not change. Fields and wood have no light list to speak of and were not measured.
+
+Per-frame light cost with no GL (`min` of 30 frames, three listing requests a frame), microseconds:
+
+| case | before | after |
+| --- | --- | --- |
+| still, 1000 lights | 1942 | 2 |
+| still, 4000 lights | 8360 | 2 |
+| 100 lights flickering of 1000 | 4389 | 1342 |
+| 100 lights flickering of 4000 | 12067 | 1327 |
+| 10 lights flickering of 1000 | | 143 |
+
+A flicker costs about 13 us a light (6.6 us of it reading the light's values) and does not depend on the number of lights in the scene. At the
+lane, 100 flickering lamps took OnDraw from 36.3 to 23.7 ms against 22.0 with none.
+
+### Light measurements
+
+- Authored ranges equal the radii: lane 3 m at the minimum, 5 m at the median and 90th percentile, 22 m at the maximum. The engine's falloff
+  reach at 1/255 is 9.7 to 83 m, median 19. The authored range is always the smaller, so deriving an effective radius from intensity would
+  shrink nothing in this town.
+- Lights within the frustum plus their radius: lane 914 of 997, ring 601 of 831, hearth 232 of 521.
+- Lights reaching a surface point, exact against the cell list the shader walks (2.5 m cells, 4096 cells at most): lane median 10 and 31,
+  ring 4 and 28, hearth 12 and 21. Capping the list to 8 lights leaves the GPU opaque time unchanged, so the cell list is not what limits
+  the GPU frame here.
+
+### Correctness
+
+Settled llvmpipe captures of the lane and the hearth differ between two runs of the same build by 0.26 to 1.5 percent of the pixels (flames,
+streaming) and between this branch and `vk-spike` by 0.8 to 1.4 percent. Mean brightness is equal. The comparison cannot be exact because
+the capture is not repeatable; the tests that pin the light rows, the listing, the caster pool and the shadow reuse are in
+`tests/unit/test_light_table.py`, `test_light_listing.py`, `test_light_choice.py` and `test_shadow_caching.py`.
+
+### What is left
+
+- The gap to 16.6 ms is 7 ms at the lane, 2 at the ring and 5 at the hearth. The GPU frame is 14 ms at the lane.
+- 114 emitters are re-walked every frame because their entries are volatile, and each builds a new bounding box node, so `GatheredPaths` is
+  rebuilt every frame. That is most of the 3 ms of gather. A cheap `boundingVolume` on the emitter, or a walk that keeps the table's
+  identity when only volatile entries changed, removes it.
+- Opaque draws about 10 us each in `plan_run` and `draw_planned`. A multi-draw or indirect path for static geometry would need a native GL
+  recording; the mesh pool measured slower and was dropped.
+- Shadow cascades and spot lights still key their maps on the whole caster set.
+- Light merging with distance-based detail is not built; lights are no longer the dominant cost.
