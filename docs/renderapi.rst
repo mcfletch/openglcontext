@@ -1897,6 +1897,11 @@ others stay as they are::
     class Chunks(Group):
         walksByChild = True
 
+A node that chooses its rendered children (a ``LOD``, a ``Switch``) has the children it chose walked as a part of their own, so that choosing
+others costs the walk of those and not of the group that holds the node: a town of hundreds of LOD nodes in one tile re-walks only the levels
+that changed.  The parts of a walk are merged sixteen at a time (``webgpuscene.BUNCH``), which keeps the lists a change remakes to the
+bunch it is in.
+
 Nodes made on a loading thread, in a block of ``unattached.building()``, change no scene's walk (:ref:`building-off-the-scene`).
 
 .. _webgpu-skinning:
