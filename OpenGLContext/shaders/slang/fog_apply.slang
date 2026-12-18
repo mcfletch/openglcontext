@@ -6,6 +6,9 @@
 // glow with it, from the last half of the grid's range on.  Where the Fog's `aerialPerspective` is 0 the medium of the last slice
 // continues to the surface instead.
 //
+// The halo lights' scattering is drawn first by `halo_fragment`, at one pixel of each `sizes.z` by `sizes.z` block of the frame, with
+// the distance its ray ends at; `apply_fragment` takes it from the blocks about the pixel whose rays end on the pixel's own surface.
+//
 // Pixels are counted from the bottom as _gbuffer_view.slang says.
 //
 // spirv only
@@ -26,7 +29,7 @@ struct FogApply {
     float4 dims;
     // near, the natural log of the range over it, the range, and how far the sky reaches in ranges
     float4 depths;
-    // one texel of the scene
+    // xy: one texel of the scene, z: the pixels across a texel of the halos' target
     float4 sizes;
     // eye space to world space, for the ray's direction
     float4x4 eye_to_world;
@@ -54,12 +57,16 @@ struct FogApply {
 // The frame's prefiltered environment, whose blurred levels are the haze's colour.
 [[vk::binding(2, 2)]] TextureCubeArray<float4> haze_map;
 [[vk::binding(3, 2)]] SamplerState haze_sampler;
+// The halo lights' scattering drawn by halo_fragment (rgb) and the distance the ray of each of its texels ends at (a).
+[[vk::binding(4, 2)]] Texture2D<float4> halo_texels;
 
 static const float BLEND_START = 0.5;
 static const float HORIZON = 0.03;
 // The samples a halo light's scattering is integrated at along a ray, and the closest a sample comes to a point light in metres.
 static const int HALO_SAMPLES = 8;
 static const float HALO_MIN_DISTANCE = 0.3;
+// How far, as a share of a pixel's own, the distance a halo texel's ray ends at may differ for the texel to stand for the pixel.
+static const float HALO_SAME_SURFACE = 0.05;
 
 float4 read_cell(StructuredBuffer<float4> buffer, int3 cell) {
     int3 size = int3(int(apply.dims.x + 0.5), int(apply.dims.y + 0.5), int(apply.dims.z + 0.5));
@@ -285,18 +292,84 @@ float3 halo_light(float3 direction, float end, float3 world_direction) {
     return total * apply.tint.rgb;
 }
 
+// What a pixel's view ray is: the frame's colour there, the ray one metre of depth long, how far its medium reaches and the depth of
+// its surface (the grid's range times its sky reach for the sky).
+struct ViewRay {
+    float4 colour;
+    float3 ray;
+    float reach;
+};
+
+ViewRay view_ray(int2 texel) {
+    ViewRay view;
+    int2 pixel = flip_row(texel);
+    view.colour = scene.Load(int3(texel, 0));
+    float depth = scene_depth.Load(int3(texel, 0));
+    float2 uv = (float2(pixel) + 0.5) * apply.sizes.xy;
+    float4 unprojected = mul(apply.inverse_drawn, float4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0));
+    float3 eye = unprojected.xyz / unprojected.w;
+    view.ray = eye / -eye.z;
+    view.reach = depth >= 1.0 ? apply.depths.z * apply.depths.w : -eye.z;
+    return view;
+}
+
+// The distance along the ray of `view` that the halo lights are integrated to.
+float halo_end(ViewRay view) {
+    return min(view.reach, apply.depths.z) * length(view.ray);
+}
+
+// The halo lights' scattering along the ray of the frame's texel at the first pixel of each block, and the distance that ray ends at.
+[shader("fragment")]
+float4 halo_fragment(Screen input) : SV_Target {
+    int2 frame_size = depth_size();
+    int2 texel = min(int2(input.clip.xy) * int(apply.sizes.z + 0.5), frame_size - int2(1));
+    ViewRay view = view_ray(texel);
+    float3 direction = normalize(view.ray);
+    float3 world_direction = normalize(mul(apply.eye_to_world, float4(direction, 0.0)).xyz);
+    float end = halo_end(view);
+    return float4(halo_light(direction, end, world_direction), end);
+}
+
+// The halo light at `texel` from the halos' target: the texels of the 2 x 2 blocks about it, weighted by how near each is, of those
+// whose rays end on the pixel's own surface (within HALO_SAME_SURFACE of `end`); where none does, the one whose ray ends nearest.
+float3 halo_at(int2 texel, float end) {
+    float scale = apply.sizes.z;
+    uint width, height;
+    halo_texels.GetDimensions(width, height);
+    int2 limit = int2(int(width), int(height)) - int2(1);
+    float2 position = float2(texel) / scale;
+    int2 low = int2(floor(position));
+    float2 f = position - float2(low);
+    float3 sum = float3(0.0);
+    float total = 0.0;
+    float3 nearest = float3(0.0);
+    float nearest_gap = 1e30;
+    for (int dy = 0; dy < 2; dy++) {
+        for (int dx = 0; dx < 2; dx++) {
+            float4 found = halo_texels.Load(int3(min(low + int2(dx, dy), limit), 0));
+            float gap = abs(found.a - end);
+            float w = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y);
+            if (gap <= HALO_SAME_SURFACE * end) {
+                sum += w * found.rgb;
+                total += w;
+            }
+            if (gap < nearest_gap) {
+                nearest_gap = gap;
+                nearest = found.rgb;
+            }
+        }
+    }
+    return total > 1e-4 ? sum / total : nearest;
+}
+
 [shader("fragment")]
 float4 apply_fragment(Screen input) : SV_Target {
     int2 texel = int2(input.clip.xy);
-    int2 pixel = flip_row(texel);
-    float4 colour = scene.Load(int3(texel, 0));
-    float depth = scene_depth.Load(int3(texel, 0));
-    float2 uv = (float2(pixel) + 0.5) * apply.sizes.xy;
+    ViewRay view = view_ray(texel);
+    float4 colour = view.colour;
+    float3 ray = view.ray;
+    float reach = view.reach;
     float range = apply.depths.z;
-    float4 unprojected = mul(apply.inverse_drawn, float4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0));
-    float3 eye = unprojected.xyz / unprojected.w;
-    float3 ray = eye / -eye.z;
-    float reach = depth >= 1.0 ? range * apply.depths.w : -eye.z;
     float3 at = ray * min(reach, range);
     float4 grid_clip = mul(apply.grid_projection, float4(at, 1.0));
     float2 grid_uv = grid_clip.xy / grid_clip.w * 0.5 + 0.5;
@@ -318,9 +391,7 @@ float4 apply_fragment(Screen input) : SV_Target {
         transmittance *= kept;
     }
     if (apply.halo.x > 0.5) {
-        float3 direction = normalize(ray);
-        float3 world_direction = normalize(mul(apply.eye_to_world, float4(direction, 0.0)).xyz);
-        light += apply.dims.w * halo_light(direction, min(reach, range) * stretch, world_direction);
+        light += apply.dims.w * halo_at(texel, halo_end(view));
     }
     return float4(colour.rgb * transmittance + light, colour.a);
 }
