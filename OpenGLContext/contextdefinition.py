@@ -612,6 +612,12 @@ class ContextDefinition( node.Node ):
     meshPool = field.newField(
         "meshPool", "SFBool", 1,
         lambda: renderoptions.env_flag('OPENGLCONTEXT_MESH_POOL', False))
+    #: Draw neighbouring meshes of a pool that the lit program is set up for alike with one multi-draw call, each reading its
+    #: matrices from a record (env: OPENGLCONTEXT_DRAW_RUNS). Takes effect with ``meshPool``, for a driver that has
+    #: ``gl_DrawID``. See docs/renderpasses.rst.
+    drawRuns = field.newField(
+        "drawRuns", "SFBool", 1,
+        lambda: renderoptions.env_flag('OPENGLCONTEXT_DRAW_RUNS', True))
     #: Leave undrawn the static shapes that put no pixel on screen in the frames before, drawing each again every
     #: ``temporalVisibilityFrames`` frames to see whether it is now seen (env: OPENGLCONTEXT_TEMPORAL_VISIBILITY).
     #: Applies to the graphics APIs that have occlusion queries (desktop OpenGL and OpenGL ES); WebGPU draws every
@@ -914,6 +920,7 @@ class ContextDefinition( node.Node ):
         'temporalVisibility': {'label': 'Skip shapes seen nowhere'},
         'temporalVisibilityFrames': {'label': 'Frames a hidden shape is skipped', 'minimum': 2, 'maximum': 16, 'step': 1},
         'shapeRecords': {'label': 'Draw shapes from records'},
+        'drawRuns': {'label': 'Draw neighbouring pooled meshes in one call'},
         'materialPool': {'label': 'Pool material blocks'},
         'uploadMilliseconds': {'label': 'Upload time per frame', 'minimum': 0.0, 'maximum': 33.0, 'step': 1.0, 'suffix': ' ms'},
         'backgroundUploads': {'label': 'Uploads on a thread of their own'},
@@ -943,7 +950,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'litShadingRate', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'qualityLadder', 'litShadingRate', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'rayTracedGI', 'rayTracedGIRange', 'rayTracedGIRays', 'rayTracedGIIntensity', 'rayTracedGICell', 'rayTracedGIFar', 'rayTracedGIReference', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'volumetricFog', 'volumetricFogRange', 'volumetricFogDensity', 'volumetricFogHaloLights', 'debugView', 'meshPool', 'shapeRecords', 'drawRuns', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself
