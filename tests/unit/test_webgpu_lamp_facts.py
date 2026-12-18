@@ -89,3 +89,16 @@ def test_a_light_that_becomes_scoped_is_asked_again(asked):
         setattr(light, 'global', False)
         drawn_image(context)
         assert len(context._webgpuPass._lamp_facts.scoped) == 1
+
+
+def test_a_light_carried_by_a_transform_that_moves_draws_its_map_again():
+    spot = basenodes.SpotLight(location=(0, 0, 0), direction=(-0.4, -1, -0.6), cutOffAngle=0.6, beamWidth=0.4, intensity=2.0)
+    carrier = basenodes.Transform(translation=(2, 5, 3), children=[spot])
+    children = [scenes.overlooking(), carrier, scenes.floor(), scenes.ball()]
+    with scene_context(children, size=SIZE, api='webgpu', ibl='off', shadowCascades=2) as context:
+        settled(context)
+        drawn_image(context)
+        assert context._webgpuPass.shadow_passes_drawn == 0
+        carrier.translation = (-2, 5, 3)
+        drawn_image(context)
+        assert context._webgpuPass.shadow_passes_drawn == 1
