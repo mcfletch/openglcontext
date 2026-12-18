@@ -374,6 +374,135 @@ class TestDepthGroupingCache:
         assert self.calls == 0
 
 
+class TestDepthGroupingOfASubset:
+    """A cube face or a cascade draws some of the frame's casters: its groups are cut from the frame's own, not grouped again."""
+
+    def _mixin(self, recs):
+        m = ShadowMapMixin()
+        m.instancing_enabled = True
+        m.instanceMinimum = lambda: 2
+        loner = recs[0][5]
+        m.batchingFunctions = lambda: (lambda _shape: 'geo', lambda shape: shape is not loner)
+        m._caster_sig = ('scene',)
+        m._toRender_cache = recs
+        return m
+
+    def setup_method(self):
+        self._real = inst.build_instance_groups
+        self.sets = []
+
+        def counting(records, **kw):
+            self.sets.append(len(records))
+            return self._real(records, **kw)
+
+        inst.build_instance_groups = counting
+
+    def teardown_method(self):
+        inst.build_instance_groups = self._real
+
+    def _records(self, n=8):
+        return [_shared_path(100 + i) for i in range(n)]
+
+    def test_the_frames_casters_are_grouped_once_whatever_the_views(self):
+        recs = self._records()
+        m = self._mixin(recs)
+
+        m._depthGrouping([recs[1], recs[2], recs[3]])
+        m._depthGrouping([recs[2], recs[5], recs[6], recs[7]])
+
+        assert self.sets == [len(recs)]
+
+    def test_a_subset_keeps_the_members_it_holds_in_the_frames_order(self):
+        recs = self._records()
+        m = self._mixin(recs)
+
+        groups, singles = m._depthGrouping([recs[0], recs[1], recs[3], recs[6]])
+
+        (group,) = groups
+        assert [id(each) for each in group.members] == [id(recs[1]), id(recs[3]), id(recs[6])]
+        assert singles == [recs[0]]
+
+    def test_a_subset_world_is_cut_from_the_frames(self):
+        recs = []
+        for number, rec in enumerate(self._records()):
+            world = np.eye(4)
+            world[3, 0] = number
+            recs.append((None, np.eye(4), world, None, rec[4], rec[5]))
+        m = self._mixin(recs)
+
+        (group,), _ = m._depthGrouping([recs[2], recs[3], recs[5]])
+
+        assert inst.group_world(group)[:, 3, 0].tolist() == [2.0, 3.0, 5.0]
+
+    def test_a_set_that_is_not_the_frames_is_grouped_by_itself(self):
+        recs = self._records()
+        m = self._mixin(recs)
+        stranger = self._records(12)[8:]
+
+        m._depthGrouping(recs[:3] + stranger)
+
+        assert self.sets == [len(recs), 7]
+
+    def test_a_subset_of_a_moved_scene_is_cut_from_the_regrouped_frame(self):
+        recs = self._records()
+        m = self._mixin(recs)
+        m._depthGrouping(recs[1:4])
+
+        m._caster_sig = ('scene', 'moved')
+        m._depthGrouping(recs[1:4])
+
+        assert self.sets == [len(recs), len(recs)]
+
+    def test_the_frames_grouping_is_kept_while_the_shapes_are_the_same(self):
+        box = basenodes.Box()
+        shapes = [basenodes.Shape(geometry=box, appearance=basenodes.Appearance()) for _ in range(6)]
+        recs = [(None, None, np.eye(4), None, [shape], shape) for shape in shapes]
+        m = self._mixin(recs)
+        (before, *_), _ = m._depthGrouping(recs)
+        before.world = np.zeros((1, 4, 4))
+        moved = [(None, None, np.eye(4) * 2, None, rec[4], rec[5]) for rec in recs]
+
+        m._toRender_cache = moved
+        m._caster_sig = ('scene', 'moved')
+        (after, *_), _ = m._depthGrouping(moved)
+
+        assert after is before
+        assert after.members[0] is moved[1]
+        assert after.world is None
+
+    def test_joint_bases_are_asked_of_the_frame_group_once(self):
+        recs = self._records()
+        m = self._mixin(recs)
+        asked = []
+        real = inst.instance_joint_bases
+        inst.instance_joint_bases = lambda mode, group: asked.append(group) or {'g': 0}
+        try:
+            first, _ = m._depthGrouping(recs[1:4])
+            second, _ = m._depthGrouping(recs[2:7])
+            one, two = m._jointBases(first[0]), m._jointBases(second[0])
+        finally:
+            inst.instance_joint_bases = real
+
+        assert one == two == {'g': 0}
+        assert len(asked) == 1
+
+    def test_joint_bases_are_asked_again_the_next_frame(self):
+        recs = self._records()
+        m = self._mixin(recs)
+        asked = []
+        real = inst.instance_joint_bases
+        inst.instance_joint_bases = lambda mode, group: asked.append(group) or {'g': len(asked)}
+        try:
+            (group,), _ = m._depthGrouping(recs[1:4])
+            m._jointBases(group)
+            m._beginDepthFrame()
+            again = m._jointBases(group)
+        finally:
+            inst.instance_joint_bases = real
+
+        assert again == {'g': 2}
+
+
 class _Shape:
     geometry = object()
     appearance = None
@@ -460,6 +589,15 @@ class TestSpotMapReuse:
         b = m._renderSpot(path, path[0], 0, 0)
         assert b is not None
         assert self.depths == 1 and self.binds == 1
+
+    def test_a_spot_with_a_radius_culls_by_its_reach(self):
+        m = self._mixin()
+        reaches = []
+        m._cullOccluders = lambda tr, _v, _p, reach=None: reaches.append(reach) or list(tr)
+        path = _StableSpotPath(np.eye(4))
+        path[0].radius = 9.0
+        m._renderSpot(path, path[0], 0, 0)
+        assert len(reaches) == 1 and reaches[0][1] == pytest.approx(9.0)
 
     def test_static_scene_reuses_map(self):
         m = self._mixin()
@@ -654,6 +792,114 @@ class TestPointMapReuse:
             assert b is not None
         assert self.faces == 6      # bound once, on the first frame only
         assert self.depths == 6
+
+
+class TestPointMapOfCastersInReach:
+    """A point light with a radius lights nothing past it, so its cube follows the casters inside the radius and not the rest of the scene."""
+
+    def _mixin(self, radius=10.0):
+        self.radius = radius
+        self.path = None
+        self.near = self._at(-3.0)
+        self.far = self._at(-60.0)
+        m = ShadowMapMixin()
+        m.frustum = None
+        m.shader_program = types.SimpleNamespace(shadow_cube_array=False, MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
+        m.shadow_cube_resolution = 256
+        m._lightInView = lambda _pos, _node: True
+        m._cullOccluders = lambda tr, _v, _p, reach=None: list(tr)
+        self.depths = 0
+        m._renderDepth = lambda _occ, _v, _p: setattr(self, 'depths', self.depths + 1)
+        m._map_cube = lambda _slot: types.SimpleNamespace(texture=5, bind_face=lambda _face, _size=None: True, unbind=lambda: None)
+        self._place(m)
+        return m
+
+    @staticmethod
+    def _at(z, node=None):
+        moved = np.eye(4)
+        moved[3, :3] = (0.0, 0.0, z)
+        return _record(moved, AABoundingBox(center=(0, 0, 0), size=(1.0, 1.0, 1.0)), node)
+
+    def _place(self, m):
+        m._toRender_cache = [self.near, self.far]
+        m._caster_points = np.array([[0, 0, -60.0], [0, 0, -3.0]], dtype='d')
+        m._caster_sig = (id(self.near[2]), id(self.far[2]))
+
+    def _draw(self, m):
+        path = self.path = getattr(self, 'path', None) or _StablePointPath(np.eye(4))
+        path[0].radius = self.radius
+        return m._renderPoint(path, path[0], 0, 0, CAPS)
+
+    def test_a_caster_past_the_radius_moving_leaves_the_cube(self):
+        m = self._mixin()
+        self._draw(m)
+        self.far = self._at(-61.0)
+        self._place(m)
+
+        self._draw(m)
+
+        assert self.depths == 6
+
+    def test_a_caster_inside_the_radius_moving_redraws_the_cube(self):
+        m = self._mixin()
+        self._draw(m)
+        self.near = self._at(-4.0)
+        self._place(m)
+
+        self._draw(m)
+
+        assert self.depths == 12
+
+    def test_a_caster_coming_inside_the_radius_redraws_the_cube(self):
+        m = self._mixin()
+        self._draw(m)
+        self.far = self._at(-5.0)
+        self._place(m)
+
+        self._draw(m)
+
+        assert self.depths == 12
+
+    def test_a_pose_inside_the_radius_redraws_the_cube(self):
+        figure = types.SimpleNamespace(geometry=types.SimpleNamespace(skin_joints=[0], skin_version=1))
+        m = self._mixin()
+        self.near = self._at(-3.0, figure)
+        self._place(m)
+        self._draw(m)
+        figure.geometry.skin_version = 2
+
+        self._draw(m)
+
+        assert self.depths == 12
+
+    def test_a_pose_past_the_radius_leaves_the_cube(self):
+        figure = types.SimpleNamespace(geometry=types.SimpleNamespace(skin_joints=[0], skin_version=1))
+        m = self._mixin()
+        self.far = self._at(-60.0, figure)
+        self._place(m)
+        self._draw(m)
+        figure.geometry.skin_version = 2
+
+        self._draw(m)
+
+        assert self.depths == 6
+
+    def test_a_light_without_a_radius_follows_the_whole_scene(self):
+        m = self._mixin(radius=float('inf'))
+        self._draw(m)
+        self.far = self._at(-61.0)
+        self._place(m)
+
+        self._draw(m)
+
+        assert self.depths == 12
+
+    def test_the_depth_range_is_fitted_to_the_casters_inside_the_radius(self):
+        m = self._mixin()
+
+        binding = self._draw(m)
+
+        assert binding['far'] < 15.0
 
 
 class TestSpotSlotOwnership:

@@ -654,6 +654,16 @@ A level whose skeleton does not match the model's, joint name for joint name,
 is **refused** with a warning and ``add_level`` returns False. A coarse mesh
 posed by the wrong bones looks worse than the fine mesh drawn at a distance.
 
+The parts of the coarse level are paired with the model's by the name of the
+skinned mesh node (``body``, ``hair``, ``boots``). A coarse export that leaves a
+part out, as a hair mesh painted into the scalp at range, takes the part out of
+the far level: the figure draws it up close and not at all beyond ``distance``.
+A coarse part with no counterpart in the model refuses the level. Where the
+nodes have no distinct names the parts pair in order, and the levels must have
+as many. The parts that stand where the first part stands, which is every part
+of an export from one armature, are chosen for by one ``LOD`` node under the
+first part's node; a part placed elsewhere keeps an ``LOD`` node of its own.
+
 A crowd that walks about
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -1001,6 +1011,82 @@ The level of detail halves the update at 12 figures, and takes a 150-figure crow
 scene's walk is kept from frame to frame and the frame's draws are recorded once, and a frame in which any palette changes is planned
 again, for the shadow maps that hold the skinned figures and the instanced groups they are drawn in (a group for each mesh of each build: 66 for 54
 figures). That work follows the number of groups and figures, and is the same whether one figure is posed or all of them.
+
+A crowd in a street
+^^^^^^^^^^^^^^^^^^^
+
+``tests/helpers/_crowd_street_harness.py`` measures a population in a lamp-lit street, offscreen, on GL and on Vulkan::
+
+    python tests/helpers/_crowd_street_harness.py vulkan 200 40 size=3840x2160 levels=DIR level_distance=12
+
+The street is 120 metres of lane between two rows of houses with 60 point lamps (two of them, near the camera, cast shadows), a moon
+with cascaded shadows, and the slice settings of the hero town (volumetric fog, weather, bloom, temporal upscaling from half the size,
+screen-space reflections, traced occlusion). The figures are the roster's twelve builds, 60 percent of them walking two lanes and the rest
+idle, with the pose rate of ``AnimationLOD``. ``levels=DIR`` gives each build the coarser mesh of the same name in ``DIR``
+(``level_distance`` metres off, 1,000 triangles against 10,000). The report gives the update and the CPU time of the draw, the sustained
+frame time with the wait for the device, the GPU time of the frame, and for GL the CPU time of each stage. ``capture=FILE.npy`` saves the
+last frame, which is how two builds of the engine are compared by what they draw. ``profile=FILE`` writes a ``cProfile`` of the timed frames.
+
+Measured at 3840 by 2160 drawn from half that, on a Radeon 8060S (RADV for Vulkan, radeonsi for GL), 1,000-triangle levels past 12 metres, the
+frame in milliseconds:
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Figures
+     - GL frame
+     - GL stages: shadows, opaque
+     - Vulkan frame
+     - Vulkan GPU
+   * - 0
+     - 5.1
+     - 0.3, 0.8
+     - 4.5
+     - 4.0
+   * - 50
+     - 20.0
+     - 8.6, 7.2
+     - 6.9
+     - 4.4
+   * - 100
+     - 23.5
+     - 11.2, 6.8
+     - 8.2
+     - 4.9
+   * - 200
+     - 35.3
+     - 17.8, 9.6
+     - 12.4
+     - 5.2
+   * - 300
+     - 49.3
+     - 25.6, 12.6
+     - 17.4
+     - 5.5
+   * - 400
+     - 67.0
+     - 35.3, 17.4
+     - 23.4
+     - 5.8
+   * - 1000
+     - 149.0
+     - 85.9, 36.5
+     - 64.9
+     - 7.3
+
+The GPU is not what limits either API at these counts: the GPU time of a frame is under 11 ms at 1,000 figures. The frame is the main thread's.
+On Vulkan each figure past the first hundred costs about 0.045 ms of the main thread, spread over the figure's
+level choice, pose, placement and shadow planning; 60 frames a second holds to about 280 figures. On GL the first figures cost the most: with
+nothing moving the shadow maps of the lamps and the street are kept, and a walking figure makes the casters change each frame, so the maps are
+drawn again. Past that each figure costs 0.13 ms (the instanced draws of a build's meshes into each shadow view and the lit pass), and 60 frames
+a second holds to about 35 figures.
+
+The mesh of 10,000 triangles for every figure costs the GPU about 2 ms more at 200 figures (Vulkan 7.3 ms of GPU time against 5.2, GL 8.6
+against 7.0) and the main thread nothing.
+
+Past a light's radius nothing is lit, so a point light's cube is drawn from the casters inside the radius and is drawn again only
+when one of them moves or changes pose; a crowd far from the lamp leaves its cube as it is.
 
 Clips made in code
 ^^^^^^^^^^^^^^^^^^
