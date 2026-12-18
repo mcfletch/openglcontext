@@ -15,9 +15,10 @@ vertex array, the cull state, the two matrices and the draw. A run of shapes
 that differ only in their material block costs one block bind each.
 
 The shapes drawn this way are the opaque ones that are one mesh drawn by the lit
-program, in a frame that has nothing to say for each shape (no picking, zones,
-scoped lights, local fog, clip planes, planar reflections or baked light grid).
-Every other shape goes through ``Shape.Render``, which sets all of that for itself.
+program, in a frame that has nothing to say for each shape (no picking, scoped lights, local fog, clip
+planes or baked light grid). The zones reaching a shape and the planar reflections it reads are
+set by the pass before its draw. Every other shape goes through ``Shape.Render``, which sets all
+of that for itself.
 :func:`plan_run` says which shapes of a run are drawn from their records, and
 :meth:`ShapeDrawMixin.draw_planned` draws one.
 """
@@ -290,10 +291,11 @@ def frame_allows(owner: Any, shader: Any, id_map: Optional[dict]) -> bool:
     """Whether a pass's run of opaque shapes may be drawn from records
 
     The run needs a lit program that can, no picking, and nothing for a draw to be told per shape:
-    no zones, scoped lights, local fog, clip planes or baked light grid, no
+    no scoped lights, local fog, clip planes or baked light grid, no
     views drawn together, no tessellated patches and a frame that has not spent its time for making GL objects.
     The shapes of a frame with planar reflections that are not mirrors are drawn from records;
-    :func:`plan_run` leaves the mirrors to ``Shape.Render``.
+    :func:`plan_run` leaves the mirrors to ``Shape.Render``. The zones reaching each shape are set by the
+    pass before the shape's draw, as a frame with zones draws every shape.
     """
     if (id_map is not None or not hasattr(shader, 'draw_planned') or not shader.program
             or not records_enabled(owner)):
@@ -301,7 +303,7 @@ def frame_allows(owner: Any, shader: Any, id_map: Optional[dict]) -> bool:
     uploads = getattr(owner, 'uploads', None)
     return not (
         (uploads is not None and uploads.over)
-        or getattr(owner, '_zones', None) or getattr(owner, 'lightScopes', None)
+        or getattr(owner, 'lightScopes', None)
         or getattr(owner, 'localFogs', None) or getattr(owner, 'clipPlanes', None)
         or getattr(owner, '_lightGrid', None) is not None
         or getattr(owner, 'viewCopies', 0) or getattr(owner, 'patchVertices', None)
