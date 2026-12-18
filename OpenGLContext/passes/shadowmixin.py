@@ -227,6 +227,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     # caster invalidates) and the occluder set's path identities (a change in which
     # casters a light sees invalidates). Bounded to a handful of entries.
     _depth_grouping_cache: Optional[dict] = None  # type: ignore[assignment]  # base infers None (assigned in disposeShadowMaps); precise type here
+    #: The grouping of the frame's casters, kept while the shapes and their states are the same.
+    _depth_group_memo: Optional[Any] = None
     #: The frame's casters, what their grouping was made for, the grouping's groups and where each record is in them.
     _depth_pool_index: Optional[tuple[list, tuple, list, dict[int, tuple[int, int]]]] = None
     #: The joint bases of the frame's casters' groups, by group: see :meth:`_jointBases`.
@@ -1437,10 +1439,18 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             from OpenGLContext.passes.instancing import build_instance_groups
             batch_key, instanceable = self.batchingFunctions()
             clip_apart = getattr(self, 'clipApart', None)
+            # The frame's casters are the same shapes in the same order from frame to frame with new matrices, so
+            # their grouping is kept while nothing it was made from changes.
+            memo = None
+            if toRender is getattr(self, '_toRender_cache', None):
+                memo = self._depth_group_memo
+                if memo is None:
+                    from OpenGLContext.passes.instancing import GroupMemo
+                    memo = self._depth_group_memo = GroupMemo()
             result = build_instance_groups(
                 list(toRender), min_instances=self.instanceMinimum(),
                 key=batch_key, instanceable=instanceable,
-                apart=clip_apart if getattr(self, 'clipPlanes', None) else None)
+                apart=clip_apart if getattr(self, 'clipPlanes', None) else None, memo=memo)
         # Only a few distinct caster sets exist per frame (one per shadow-casting
         # light); clear rather than grow unbounded if the scene churns.
         if len(cache) >= 8:

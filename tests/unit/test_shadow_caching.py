@@ -453,6 +453,23 @@ class TestDepthGroupingOfASubset:
 
         assert self.sets == [len(recs), len(recs)]
 
+    def test_the_frames_grouping_is_kept_while_the_shapes_are_the_same(self):
+        box = basenodes.Box()
+        shapes = [basenodes.Shape(geometry=box, appearance=basenodes.Appearance()) for _ in range(6)]
+        recs = [(None, None, np.eye(4), None, [shape], shape) for shape in shapes]
+        m = self._mixin(recs)
+        (before, *_), _ = m._depthGrouping(recs)
+        before.world = np.zeros((1, 4, 4))
+        moved = [(None, None, np.eye(4) * 2, None, rec[4], rec[5]) for rec in recs]
+
+        m._toRender_cache = moved
+        m._caster_sig = ('scene', 'moved')
+        (after, *_), _ = m._depthGrouping(moved)
+
+        assert after is before
+        assert after.members[0] is moved[1]
+        assert after.world is None
+
     def test_joint_bases_are_asked_of_the_frame_group_once(self):
         recs = self._records()
         m = self._mixin(recs)
