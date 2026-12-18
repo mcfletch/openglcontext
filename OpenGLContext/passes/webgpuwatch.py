@@ -49,7 +49,13 @@ class Changes:
         self._ids: set[int] = set()
         self._placing: set[int] = set()
         self._moved: weakref.WeakSet[Any] = weakref.WeakSet()
-        dispatcher.connect(self._signal, signal=dispatcher.Any, sender=dispatcher.Any)
+        # A tap is called with the signal and the sender and no argument matching, which a receiver of every signal pays on each one; a
+        # pydispatcher without taps connects it.
+        tap = getattr(dispatcher, 'tap', None)
+        if tap is not None:
+            tap(self._signal)
+        else:
+            dispatcher.connect(self._signal, signal=dispatcher.Any, sender=dispatcher.Any)
 
     def watch(self, nodes: Iterable[Any]) -> None:
         """Count the signals ``nodes`` send."""

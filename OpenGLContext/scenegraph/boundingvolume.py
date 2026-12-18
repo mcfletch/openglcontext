@@ -480,6 +480,13 @@ def holdVolume(node: Any, volume: BoundingVolume) -> Any:
     return holder
 
 
+def dropVolume(node: Any) -> None:
+    """Clear the volume cached for ``node``, so the next ask for it makes another"""
+    holder = cache.CACHE.getHolder(node, "boundingVolume")
+    if holder is not None:
+        holder.clear()
+
+
 def getCachedVolume(node: Any) -> Optional[BoundingVolume]:
     """Get currently-cached bounding volume for the node or None"""
     volume: Optional[BoundingVolume] = cache.CACHE.getData(

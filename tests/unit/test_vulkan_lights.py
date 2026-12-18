@@ -225,6 +225,13 @@ class TestEmissiveLights:
         base = planned_lights(scenes.neon_street(), emissiveLights=True).count
         assert planned_lights([*scenes.neon_street(), *boxes], emissiveLights=True).count == base + 5
 
+    def test_distant_lamps_that_are_close_together_are_one_light_where_the_definition_asks(self):
+        look = scenes.neon_appearance((0.1, 1.0, 0.2), 6.0)
+        far = [Transform(translation=(x, 1.0, -38.0), children=[Shape(geometry=Box(size=(0.3, 0.3, 0.3)), appearance=look)]) for x in (0.5, 1.5)]
+        children = [*scenes.neon_street(), *far]
+        every = planned_lights(children, emissiveLights=True).count
+        assert planned_lights(children, emissiveLights=True, emissiveMergeDistance=20.0).count == every - 1
+
     def test_a_glowing_sphere_is_one_light(self):
         children = scenes.neon_street()
         children.append(Transform(translation=(3.0, 1.0, 0.0), children=[

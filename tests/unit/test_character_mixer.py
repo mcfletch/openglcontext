@@ -446,6 +446,26 @@ class TestStartingOver:
         assert np.allclose(nodes[2].translation, (0, 0, 0))
 
 
+class TestAdjustingThePose:
+    def test_the_adjustment_edits_the_blended_pose_before_it_is_written(self):
+        mixer, nodes = _mixer(_still('walk', 1, 'translation', [10, 0, 0]))
+        mixer.play('walk')
+        slot = mixer.rig.slot_of[1]
+
+        def lift(pose):
+            assert np.allclose(pose[0][slot], [10, 0, 0]), 'the adjustment sees the clip blended in'
+            pose[0][slot, 1] += 2.0
+
+        mixer.apply(lift)
+        assert np.allclose(nodes[1].translation, [10, 2, 0])
+
+    def test_apply_without_an_adjustment_writes_the_blend_alone(self):
+        mixer, nodes = _mixer(_still('walk', 1, 'translation', [10, 0, 0]))
+        mixer.play('walk')
+        mixer.apply()
+        assert np.allclose(nodes[1].translation, [10, 0, 0])
+
+
 class TestWhatIsWritten:
     """The joints a mixer writes back to the scenegraph, by ``pose_write``."""
 

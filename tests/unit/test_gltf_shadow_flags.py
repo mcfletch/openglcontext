@@ -221,3 +221,25 @@ def test_one_mesh_can_collide_in_one_node_and_not_in_another():
     mesh = _slab()
     _scene, shapes = _loaded(SceneNode(mesh=mesh, extras={COLLIDES: False}), SceneNode(mesh=mesh))
     assert sorted(bool(s.collides) for s in shapes) == [False, True]
+
+
+@pytest.mark.parametrize('key, attribute', [(COLLIDES, 'collides'), ('OGLC_shadowOnly', 'shadowOnly')])
+def test_a_flag_reaches_the_finest_level_of_a_node_with_levels_of_detail(key, attribute):
+    """The node's own mesh is the finest ``MSFT_lod`` level, which is the one physics meets."""
+    node = SceneNode(mesh=_slab(), extras={key: key == 'OGLC_shadowOnly'},
+                     lod=[SceneNode(mesh=_slab(size=2.0))], lod_coverage=[0.5, 0.0])
+    scene = gltf.load_gltf(write_glb([node]))
+    finest = _finest(scene.group)
+    assert [bool(getattr(shape, attribute)) for shape in finest] == [key == 'OGLC_shadowOnly']
+
+
+def _finest(node):
+    """The shapes of the first level under the one level-of-detail node below ``node``."""
+    levels = getattr(node, 'level', None)
+    if levels:
+        return _shapes(levels[0])
+    for child in getattr(node, 'children', None) or []:
+        found = _finest(child)
+        if found:
+            return found
+    return []

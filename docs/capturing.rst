@@ -131,7 +131,8 @@ wrote a file.
 A program that has to end at once from inside a draw callback, where the
 windowing loop would swallow ``sys.exit``, ends through
 ``OpenGLContext.processexit.flush_and_exit(code)``. It saves any active
-coverage data and flushes standard output and error, then ends the process
+coverage data, calls what ``processexit.at_exit(callback)`` registered (``os._exit``
+skips ``atexit``; a bound method is held weakly) and flushes standard output and error, then ends the process
 with ``os._exit``, which would otherwise discard what was still buffered. It
 imports nothing of the engine, so a shipped game uses it without importing
 the test machinery.

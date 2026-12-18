@@ -36,16 +36,22 @@ from __future__ import annotations
 
 from OpenGLContext.passes.drawingsize import output_viewport, pixel_scale
 from OpenGLContext.render import immediate
+import io
 import logging
 import math
+import operator
+import types
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Optional
 
 import numpy as np
+from PIL import Image
+from OpenGLContext.loaders.resolver import decode_data_uri
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import BlendState, FrontFace, PrimitiveTopology
 from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA
+from pydispatch import dispatcher
 from vrml import field, node
 from vrml.vrml97 import nodetypes
 
@@ -62,16 +68,18 @@ from OpenGLContext.scenegraph.particlesim import (
     INSTANCE_COLOR, INSTANCE_FLOATS, INSTANCE_FRAME, INSTANCE_LIFE, INSTANCE_POSITION,
     INSTANCE_RANDOM, INSTANCE_ROTATION, INSTANCE_SIZE, INSTANCE_VELOCITY,
     MAX_STEP, MIN_LIFETIME, ColorRamp, Emission, ParticleModel, ParticlePool,
-    StepClock, launch,
+    StepClock, cone_directions_rows, launch,
 )
 
 __all__ = [
     'BLEND_MODES', 'SHAPES', 'MAX_FRAMES', 'ParticleLook', 'ParticleRenderer',
     'ParticleEmitter', 'ParticlePool', 'PRESETS', 'preset', 'ramp_colors',
+    'FAR_INTERVAL', 'FAR_PIXELS', 'NO_RAMP', 'cone_directions_rows', 'StepThrottle', 'screen_radius',
     'MAX_STEP', 'MIN_LIFETIME', 'INSTANCE_POSITION', 'INSTANCE_SIZE',
     'INSTANCE_ROTATION', 'INSTANCE_LIFE', 'INSTANCE_RANDOM', 'INSTANCE_FRAME',
     'INSTANCE_COLOR', 'INSTANCE_VELOCITY', 'INSTANCE_FLOATS', 'CORNERS', 'DRAWS', 'WIDE_LINE',
-    'OPAQUE_CUTOFF', 'BLENDED_CUTOFF',
+    'OPAQUE_CUTOFF', 'BLENDED_CUTOFF', 'PREWARM_STEP', 'SPRITE_BYTES', 'SPRITE_SIDE',
+    'sheet_frames', 'sprite_source',
 ]
 
 log = logging.getLogger(__name__)
@@ -118,7 +126,61 @@ WIDE_LINE = (PrimitiveTopology.TRIANGLE_STRIP, 0, 4)
 #: Systems a frame may draw before the block's ring starts over.
 _RING_RECORDS = 32
 
+#: The step, in seconds, an emitter's :attr:`~ParticleEmitter.prewarm` is
+#: simulated in.
+PREWARM_STEP = 1.0 / 30.0
+
+#: The most bytes and the longest side, in pixels, of a sprite written into an
+#: emitter's ``texture`` as a ``data:`` URI.
+SPRITE_BYTES = 8 * 1024 * 1024
+SPRITE_SIDE = 4096
+
 Color4 = tuple[float, float, float, float]
+
+
+def sprite_source(texture: str) -> str | Image.Image:
+    """What an emitter's ``texture`` is loaded from: its path, or the picture in a ``data:`` URI.
+
+    Raises:
+        ValueError: for a ``data:`` URI that does not hold a picture, or one
+            larger than :data:`SPRITE_BYTES` or :data:`SPRITE_SIDE`.
+    """
+    if not texture.startswith('data:'):
+        return texture
+    if not texture.startswith('data:image/'):
+        raise ValueError('a data: URI that is not an image')
+    data = decode_data_uri(texture, max_bytes=SPRITE_BYTES)
+    try:
+        picture = Image.open(io.BytesIO(data))
+        if max(picture.size) > SPRITE_SIDE:
+            raise ValueError('a sprite of %dx%d pixels; the longest side allowed is %d' % (*picture.size, SPRITE_SIDE))
+        picture.load()
+    except (OSError, Image.DecompressionBombError) as error:
+        raise ValueError('a data: URI that does not decode as a picture: %s' % error) from error
+    return picture
+
+
+def sheet_frames(columns: int, rows: int) -> np.ndarray:
+    """The texture coordinates of each cell of a sheet of ``columns`` by ``rows`` pictures.
+
+    An ``(n, 4, 2)`` array, the cells counted along the rows from the top of
+    the picture and at most :data:`MAX_FRAMES` of them, each as its lower left,
+    lower right, upper right and upper left corners. The first row of a
+    texture is ``t = 0``, so the bottom of a cell has the larger ``t``.
+    """
+    columns, rows = max(1, int(columns)), max(1, int(rows))
+    frames = []
+    for cell in range(min(columns * rows, MAX_FRAMES)):
+        row, column = divmod(cell, columns)
+        left, right = column / columns, (column + 1) / columns
+        top, bottom = row / rows, (row + 1) / rows
+        frames.append(((left, bottom), (right, bottom), (right, top), (left, top)))
+    return np.array(frames, dtype=np.float32)
+
+
+def _length(vector: np.ndarray) -> float:
+    """The length of a short vector, without the argument handling of ``np.linalg.norm``."""
+    return math.sqrt(float(vector @ vector))
 
 
 @dataclass(frozen=True)
@@ -177,6 +239,10 @@ def blend_factors(name: str) -> Optional[BlendState]:
     return BLEND_MODES[name]
 
 
+#: What an emitter with no colour ramp answers: the same empty ramp each time, since a ramp is read and never written.
+NO_RAMP = ColorRamp([], [])
+
+
 def ramp_colors(keys: Any, colorNode: Any) -> ColorRamp:
     """A ramp of the colours of a ``Color`` or ``ColorRGBA`` node at ``keys``
 
@@ -184,8 +250,52 @@ def ramp_colors(keys: Any, colorNode: Any) -> ColorRamp:
     """
     values = getattr(colorNode, 'color', None) if colorNode else None
     if values is None or not len(values):
-        return ColorRamp([], [])
+        return NO_RAMP
     return ColorRamp(np.asarray(keys, dtype=np.float64), np.asarray(values, dtype=np.float64))
+
+
+#: A system whose sphere has a radius under this many pixels on screen is stepped every :data:`FAR_INTERVAL` draws.
+FAR_PIXELS = 150.0
+#: The draws between the steps of a system small on screen; its particles are drawn where the last step left them in between.
+FAR_INTERVAL = 3
+
+
+def screen_radius(centre: np.ndarray, radius: float, view: np.ndarray, projection: np.ndarray, height: float) -> float:
+    """The radius in pixels of the sphere of ``radius`` about ``centre`` (world) as the row-vector ``view`` and ``projection`` show it in a picture ``height`` pixels tall."""
+    depth = max(-float(centre @ view[:3, 2] + view[3, 2]), float(radius), 1e-6)
+    return float(radius * abs(float(projection[1][1])) * height / 2.0 / depth)
+
+
+class StepThrottle:
+    """Which draws of a system step it: every one, except that a system small on screen steps every :data:`FAR_INTERVAL`-th.
+
+    :meth:`due` is asked once for each draw with the radius of the system's sphere in pixels (None where it is not known) and answers
+    whether this draw steps the system.
+    """
+
+    def __init__(self) -> None:
+        #: Draws since the last step less one; a system's first draw steps it.
+        self.skipped = FAR_INTERVAL - 1
+
+    def due(self, pixels: Optional[float]) -> bool:
+        if pixels is None or pixels >= FAR_PIXELS or self.skipped >= FAR_INTERVAL - 1:
+            self.skipped = 0
+            return True
+        self.skipped += 1
+        return False
+
+
+#: The fields two emitters share when their particles can be one :class:`~OpenGLContext.scenegraph.particleswarm.Swarm`'s: everything
+#: that decides how a particle moves, ages and looks. Where an emitter is, which way it points and how fast it emits are its own.
+SWARM_FIELDS = (
+    'lifetime', 'lifetimeVariation', 'speed', 'speedVariation', 'spread', 'gravity', 'drag', 'size', 'endSize', 'sizeVariation',
+    'spin', 'spinVariation', 'color', 'endColor', 'alpha', 'endAlpha', 'texture', 'upright', 'sheetColumns', 'sheetRows',
+    'shape', 'blending',
+)
+
+
+#: The values of :data:`SWARM_FIELDS` of an emitter, read together.
+_SWARM_VALUES = operator.attrgetter(*SWARM_FIELDS)
 
 
 class ParticleRenderer:
@@ -380,6 +490,10 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
 
     PROTO = 'ParticleEmitter'
 
+    #: An emitter is left out of the shadow maps. Its bounding volume follows its living particles, so
+    #: were it a caster, every frame would give the shadow pass a new caster set and redraw every map.
+    castShadow = False
+
     #: Particles born per second.  Fractions accumulate, so a rate below one a
     #: frame still emits.
     rate = field.newField('rate', 'SFFloat', 1, 50.0)
@@ -439,10 +553,23 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
     colorKey = field.newField('colorKey', 'MFFloat', 1, list)
     colorRamp = field.newField('colorRamp', 'SFNode', 1, node.NULL)
 
-    #: A sprite for each particle.  Without one, particles are soft round dots
+    #: A sprite for each particle: the path of a picture, or the picture itself
+    #: as a ``data:image/...`` URI.  Without one, particles are soft round dots
     #: computed in the shader, which is enough for sparks, glows and embers and
     #: costs no asset.
     texture = field.newField('texture', 'SFString', 1, '')
+    #: Whether particles are born unturned, with the top of the sprite upward,
+    #: for a picture that has a top, such as a flame.  Otherwise each starts at
+    #: a random turn.
+    upright = field.newField('upright', 'SFBool', 1, False)
+    #: The pictures across and down a sprite sheet.  Each particle shows one
+    #: cell, chosen at birth, so a sheet of different flames or puffs gives a
+    #: system that does not repeat itself.  At most :data:`MAX_FRAMES` cells.
+    sheetColumns = field.newField('sheetColumns', 'SFInt32', 1, 1)
+    sheetRows = field.newField('sheetRows', 'SFInt32', 1, 1)
+    #: Seconds the system has already been running when it is first drawn, so a
+    #: fire in a scene is burning in the first frame.
+    prewarm = field.newField('prewarm', 'SFFloat', 1, 0.0)
     #: ``sprite`` for a quad facing the camera, ``line`` for a streak along the
     #: particle's velocity as long as its size.
     shape = field.newField('shape', 'SFString', 1, 'sprite')
@@ -486,17 +613,53 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
                      'optionLabels': ('Light (additive)', 'Smoke (alpha)')},
         'enabled': {'label': 'Emitting'},
         'burstOnStart': {'label': 'Burst on start'},
+        'upright': {'label': 'Keep the sprite upright'},
+        'sheetColumns': {'label': 'Sheet columns', 'minimum': 1,
+                         'maximum': MAX_FRAMES, 'step': 1},
+        'sheetRows': {'label': 'Sheet rows', 'minimum': 1,
+                      'maximum': MAX_FRAMES, 'step': 1},
+        'prewarm': {'label': 'Already running for', 'minimum': 0.0,
+                    'maximum': 30.0, 'step': 0.5, 'suffix': 's'},
     }
 
     def __init__(self, **named: Any) -> None:
         super(ParticleEmitter, self).__init__(**named)
         self._pool: Optional[ParticlePool] = None
+        self._gl: Any = None
+        self._texture: Optional[resources.TextureObject] = None
+        self.restart()
+        dispatcher.connect(self._noticeSet, signal=dispatcher.Any, sender=self)
+
+    #: How many times a field of the emitter was set, or a burst or a restart made it start over; what
+    #: :meth:`swarmKey` and a swarm's arrays are kept against.
+    _sets = 0
+    _keyed: Optional[tuple[int, Optional[tuple[Any, ...]]]] = None
+
+    def _noticeSet(self) -> None:
+        self._sets += 1
+
+    def restart(self) -> None:
+        """Start the system over from the fields as they are now.
+
+        The particles in the air are dropped. The next step releases the
+        opening :attr:`burst`, where :attr:`burstOnStart` says to, and the next
+        frame drawn runs the :attr:`prewarm`. A loader that sets fields on a
+        new emitter calls this once it has set them.
+        """
+        self._sets += 1
+        self._pool = None
+        boundingvolume.dropVolume(self)
         self._emission = Emission()
         if self.burstOnStart:
             self._emission.burst(self.burst)
         self._clock = StepClock(longest=math.inf)
-        self._gl: Any = None
-        self._texture: Optional[resources.TextureObject] = None
+        self._warm = False
+        self._throttle = StepThrottle()
+        #: The sphere last measured with the world matrix and the step count it was measured at; it holds while neither changes.
+        self._sphere: Optional[tuple[Any, int, np.ndarray, float]] = None
+        self._steps = 0
+        #: The world matrix last posed from, with the origin and direction it gave.
+        self._posed: Optional[tuple[Any, np.ndarray, Optional[np.ndarray]]] = None
 
     # ------------------------------------------------------------------
     # Simulation
@@ -517,6 +680,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
 
     def fire(self) -> None:
         """Release another burst on the next step.  An explosion, a muzzle flash."""
+        self._sets += 1
         self._emission.burst(self.burst)
 
     def burst_at(self, position: Vector, direction: Optional[Vector] = None,
@@ -544,7 +708,10 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         wanted = int(self.burst if count is None else count)
         if wanted <= 0:
             return 0
-        return self._emit(wanted, position, direction)
+        self._sets += 1
+        released = self._emit(wanted, position, direction)
+        self._fit_volume()
+        return released
 
     def _emit(self, count: int, position: Vector,
               direction: Optional[Vector], frame: Optional[np.ndarray] = None) -> int:
@@ -562,7 +729,8 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         # the particles already in the air rather than only the next ones.
         style = dict(lifetime=self.lifetime, lifetime_variation=self.lifetimeVariation,
                      size=1.0, size_variation=self.sizeVariation,
-                     spin=self.spin, spin_variation=self.spinVariation)
+                     spin=self.spin, spin_variation=self.spinVariation,
+                     turned=not self.upright)
         sampler = getattr(self.source, 'particleSource', None) if self.source else None
         source = sampler() if sampler is not None else None
         if source is None:
@@ -610,6 +778,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
             self._emit(count, origin if self.worldSpace else (0.0, 0.0, 0.0),
                        direction, frame if self.worldSpace else None)
         pool.step(dt, gravity=self.gravity, drag=self.drag, models=self.models())
+        self._fit_volume()
 
     def _advance(self, origin: Vector, direction: Optional[Vector],
                  frame: Optional[np.ndarray] = None) -> None:
@@ -624,9 +793,24 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         worth per frame drawn and a recording steps it the same way, and a
         simulation that read real time would be the one thing in the scene not
         following.  See OpenGLContext.events.systemtime.
+
+        The first step runs the :attr:`prewarm` seconds, from where the emitter
+        then stands.
         """
+        self._steps += 1
         elapsed = self._clock.step(systemtime.systemTime())
+        self._run_prewarm(origin, direction, frame)
         self.simulate(elapsed, origin=origin, direction=direction, frame=frame)
+
+    def _run_prewarm(self, origin: Vector, direction: Optional[Vector],
+                     frame: Optional[np.ndarray] = None) -> None:
+        """Run the :attr:`prewarm` seconds into the pool, once, from where the emitter stands."""
+        if self._warm:
+            return
+        self._warm = True
+        steps = math.ceil(max(float(self.prewarm), 0.0) / PREWARM_STEP)
+        for _ in range(steps):
+            self.simulate(float(self.prewarm) / steps, origin=origin, direction=direction, frame=frame)
 
     # ------------------------------------------------------------------
     # Appearance over a particle's life
@@ -694,7 +878,20 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         blending = self.blending if self.blending in ('additive', 'alpha') else 'additive'
         return ParticleLook(shape=shape, size_range=life['sizeRange'],
                             start_color=life['startColor'], end_color=life['endColor'],
-                            texture=self._texture, blending=blending)
+                            texture=self._texture, blending=blending, frames=self._sheet())
+
+    def _sheet(self) -> Optional[np.ndarray]:
+        """The frames of the sprite, for an upright or sheeted one; None for the whole picture as it lies."""
+        if not self.upright and self.sheetColumns <= 1 and self.sheetRows <= 1:
+            return None
+        return sheet_frames(self.sheetColumns, self.sheetRows)
+
+    def frameOf(self) -> np.ndarray:
+        """The cell of the sprite sheet each living particle shows."""
+        frames = self._sheet()
+        count = 1 if frames is None else len(frames)
+        pool = self.pool
+        return np.minimum((pool.random[:pool.live] * count).astype(np.int32), count - 1)
 
     # ------------------------------------------------------------------
     # Rendering
@@ -707,6 +904,73 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         it so the pass needs no special case for an effect.
         """
         return (True, [], 0.0, None)
+
+    def _reach(self) -> float:
+        """How far from where it starts a particle of this emitter gets, its own size included."""
+        reach = float(self.speed) * float(self.lifetime) * (1.0 + self.speedVariation)
+        reach += math.sqrt(sum(float(g) * float(g) for g in self.gravity)) * self.lifetime ** 2 * 0.5
+        return float(max(reach, float(self.size)) + float(self.size))
+
+    def worldSphere(self, matrix: np.ndarray) -> tuple[np.ndarray, float]:
+        """A sphere in the world's frame holding the emitter's reach and its living particles: ``(centre, radius)``.
+
+        ``matrix`` is the emitter's world matrix (row vectors).
+        """
+        matrix = np.asarray(matrix, dtype=np.float64)
+        centre = matrix[3, :3].copy()
+        axes = matrix[:3, :3]
+        scale = math.sqrt(float(np.einsum('ij,ij->i', axes, axes).max()))
+        radius = self._reach() * scale
+        sampler = getattr(self.source, 'particleSource', None) if self.source else None
+        source = sampler() if sampler is not None else None
+        if source is not None and not source.empty:
+            start, stop = source.extent()
+            radius += max(_length(start), _length(stop)) * scale
+        extent = self.pool.extent()
+        if extent is not None:
+            low, high = extent
+            middle = (low + high) * 0.5
+            half = _length(high - low) * 0.5 + max(float(self.size), float(self.endSize))
+            if not self.worldSpace:
+                middle = middle @ matrix[:3, :3] + matrix[3, :3]
+                half *= scale
+            radius = max(radius, _length(middle - centre) + half)
+        return centre, radius
+
+    #: How much of its own size a held volume is grown by when it is made again, on each side: particles that drift
+    #: a little past the box a frame ago do not ask for a new one.
+    VOLUME_SLACK = 0.25
+    #: How many times larger than the particles' reach a held volume may be before it is made again.
+    VOLUME_SHRINK = 4.0
+
+    def _volume_extent(self) -> tuple[list[float], list[float]]:
+        """The lowest and highest corner of the emitter's reach and its living particles, in the emitter's frame."""
+        reach = self._reach()
+        low = [-reach] * 3
+        high = [reach] * 3
+        sampler = getattr(self.source, 'particleSource', None) if self.source else None
+        source = sampler() if sampler is not None else None
+        if source is not None and not source.empty:
+            start, stop = source.extent()
+            low = [min(held, float(value) - reach) for held, value in zip(low, start)]
+            high = [max(held, float(value) + reach) for held, value in zip(high, stop)]
+        extent = self.pool.extent()
+        if extent is not None:
+            # The particles' own size counts: a sprite is drawn about its
+            # centre, so a burst exactly on the frustum edge is still visible.
+            margin = max(float(self.size), float(self.endSize))
+            low = [min(held, float(value) - margin) for held, value in zip(low, extent[0])]
+            high = [max(held, float(value) + margin) for held, value in zip(high, extent[1])]
+        return low, high
+
+    @staticmethod
+    def _volume_holds(volume: Any, low: list[float], high: list[float], shrink: float) -> bool:
+        """Whether ``volume``, a box, covers ``low`` to ``high`` without being more than ``shrink`` times its size."""
+        for bottom, top, middle, size in zip(low, high, volume.center, volume.size):
+            half = float(size) * 0.5
+            if bottom < float(middle) - half or top > float(middle) + half or float(size) > shrink * (top - bottom) + 1e-9:
+                return False
+        return True
 
     def boundingVolume(self, mode: Any) -> Any:
         """A box covering both this emitter's reach and its living particles.
@@ -723,28 +987,37 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         ``rate`` and an empty pool is still visited and still starts emitting.
         Beyond that the box is the living particles' own extent, which is one
         pass of numpy over a packed array and shrinks again as they die.
+
+        The box is the node's cached volume, made with :data:`VOLUME_SLACK` of
+        room about what it covers, and it is the same object while the particles
+        stay inside it: a scene walked each frame finds the same volume and keeps
+        what it made of the node.  Where the pool leaves it, :meth:`_fit_volume`
+        drops it and the next ask makes another.
         """
-        reach = float(self.speed) * float(self.lifetime) * (1.0 + self.speedVariation)
-        reach += float(np.linalg.norm(self.gravity)) * self.lifetime ** 2 * 0.5
-        reach = max(reach, float(self.size)) + float(self.size)
-        low = np.full(3, -reach)
-        high = np.full(3, reach)
-        sampler = getattr(self.source, 'particleSource', None) if self.source else None
-        source = sampler() if sampler is not None else None
-        if source is not None and not source.empty:
-            start, stop = source.extent()
-            low = np.minimum(low, start - reach)
-            high = np.maximum(high, stop + reach)
-        extent = self.pool.extent()
-        if extent is not None:
-            # The particles' own size counts: a sprite is drawn about its
-            # centre, so a burst exactly on the frustum edge is still visible.
-            margin = max(float(self.size), float(self.endSize))
-            low = np.minimum(low, extent[0] - margin)
-            high = np.maximum(high, extent[1] + margin)
-        return boundingvolume.AABoundingBox(
-            size=tuple(float(value) for value in (high - low)),
-            center=tuple(float(value) for value in (low + high) * 0.5))
+        low, high = self._volume_extent()
+        held = boundingvolume.getCachedVolume(self)
+        if held is not None and self._volume_holds(held, low, high, math.inf):
+            return held
+        room = [(top - bottom) * self.VOLUME_SLACK for bottom, top in zip(low, high)]
+        low = [bottom - extra for bottom, extra in zip(low, room)]
+        high = [top + extra for top, extra in zip(high, room)]
+        volume = boundingvolume.AABoundingBox(
+            size=tuple(top - bottom for bottom, top in zip(low, high)),
+            center=tuple((bottom + top) * 0.5 for bottom, top in zip(low, high)))
+        dependencies: list[Any] = [(self, None)]
+        if isinstance(self.source, node.Node):
+            dependencies.append((self.source, None))
+        return boundingvolume.cacheVolume(self, volume, dependencies)
+
+    def _fit_volume(self) -> None:
+        """Drop the cached volume where the particles have left it or fill a small part of it.
+
+        What a scene walked each frame keeps of an emitter is read against the volume it was made with, so the
+        volume answers for the pool only for as long as it is dropped when the pool outgrows it.
+        """
+        held = boundingvolume.getCachedVolume(self)
+        if held is not None and not self._volume_holds(held, *self._volume_extent(), self.VOLUME_SHRINK):
+            boundingvolume.dropVolume(self)
 
     def Render(self, mode: Any = None) -> int:
         """Nothing: an effect is blended, so it is drawn in the transparent pass."""
@@ -754,13 +1027,62 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         """Step the simulation and draw every living particle in one call."""
         if getattr(mode, 'shadow_pass', False) or not getattr(mode, 'visible', True):
             return 1
-        origin, direction = self._pose(mode)
-        frame = self._worldMatrix(mode) if self.worldSpace else None
-        self._advance(origin, direction, frame)
+        if self._throttle.due(self._pixels(mode)):
+            origin, direction = self._pose(mode)
+            frame = self._worldMatrix(mode) if self.worldSpace else None
+            self._advance(origin, direction, frame)
         if not self.pool.live or not self.ensure_gl():
             return 1
         self._draw(mode)
         return 1
+
+    def _pixels(self, mode: Any) -> Optional[float]:
+        """The radius in pixels of :meth:`worldSphere` in the view ``mode`` draws; None before the first step and where the pass names no path or view."""
+        path = getattr(mode, 'renderPath', None)
+        view = mode.getModelView() if hasattr(mode, 'getModelView') else None
+        projection = getattr(mode, 'projection', None)
+        if not self._warm or path is None or view is None or projection is None or getattr(mode, 'viewport', None) is None:
+            return None
+        matrix = path.transformMatrix()
+        held = self._sphere
+        if held is not None and held[0] is matrix and held[1] == self._steps:
+            centre, radius = held[2], held[3]
+        else:
+            centre, radius = self.worldSphere(matrix)
+            self._sphere = (matrix, self._steps, centre, radius)
+        return screen_radius(centre, radius, np.asarray(view, np.float64), projection, float(output_viewport(mode)[3]))
+
+    def swarmKey(self) -> Optional[tuple[Any, ...]]:
+        """What this emitter's particles share with those of another emitter drawn in the same frame, or None for an emitter that
+        keeps its own.
+
+        Two emitters with equal keys have particles that are made, moved and drawn alike, so their particles can be one pool
+        stepped and drawn once (:mod:`~OpenGLContext.scenegraph.particleswarm`). An emitter that is off, simulates in its own
+        space, takes its positions from a ``source`` node or its forces from ``physics`` nodes, or colours its particles by a
+        ramp, keeps its own.
+        """
+        if not self.drawn or self.failed:
+            return None
+        held = self._keyed
+        if held is None or held[0] != self._sets:
+            held = self._keyed = (self._sets, self._look_key())
+        return held[1]
+
+    def _look_key(self) -> Optional[tuple[Any, ...]]:
+        """:meth:`swarmKey` from the fields as they are now."""
+        if not self.enabled or not self.worldSpace or self.source or self.physics or self.colorRamp:
+            return None
+        return tuple(value.tobytes() if type(value) is np.ndarray else value for value in _SWARM_VALUES(self))
+
+    def swarmPose(self, path: Any) -> tuple[np.ndarray, Optional[np.ndarray]]:
+        """Where the emitter emits from and the way it throws, in world space; made again only when the path's matrix changes."""
+        matrix = path.transformMatrix()
+        held = self._posed
+        if held is not None and held[0] is matrix:
+            return held[1], held[2]
+        origin, direction = self._pose(types.SimpleNamespace(renderPath=path))
+        self._posed = (matrix, origin, direction)
+        return origin, direction
 
     def _worldMatrix(self, mode: Any) -> Optional[np.ndarray]:
         """This node's accumulated model matrix, without the camera.
@@ -804,9 +1126,9 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         texture = None
         if self.texture:
             try:
-                texture = texture_rgba(self.texture, clamp=True)
+                texture = texture_rgba(sprite_source(self.texture), clamp=True)
             except Exception as error:
-                log.warning('particle texture %r not loaded: %s', self.texture, error)
+                log.warning('particle texture %r not loaded: %s', self.texture[:64], error)
         self._texture = texture
         self._gl = renderer
 
@@ -820,7 +1142,9 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         # ones have not, and want the whole model-view. Choosing the matrix here
         # keeps the shader free of a branch it would take per vertex.
         view = mode.getModelView() if self.worldSpace else mode.matrix
-        self._gl.draw(pool.instances(colors=colors), self.look(), mode, view)
+        look = self.look()
+        frames = self.frameOf() if look.frames is not None else None
+        self._gl.draw(pool.instances(colors=colors, frames=frames), look, mode, view)
 
     def dispose(self) -> None:
         """Release the GL objects this emitter owns."""

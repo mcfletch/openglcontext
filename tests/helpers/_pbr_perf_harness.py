@@ -9,8 +9,8 @@ per-frame cost, not just first-frame setup.
 Two draw paths are compared so the cache benefit is visible:
 
     cached   -- production path: the VAO is built once and reused (PBRMesh).
-    uncached -- the pre-cache path: the VAO is rebuilt and the attribute
-                pointers re-specified every frame (``_draw_uncached`` below).
+    uncached -- the baseline: the VAO is rebuilt and the attribute pointers
+                specified again every draw (``_draw_uncached`` below).
 
 Usage:
     python tests/_pbr_perf_harness.py {cached|uncached} [SHAPES] [FRAMES]
@@ -25,9 +25,10 @@ import sys
 import time
 
 import numpy as np
-from OpenGL.GL import glBindVertexArray, glDeleteVertexArrays, glFinish
+from OpenGL.GL import glFinish
 
 from OpenGLContext import testingcontext
+from OpenGLContext.render import resources
 from OpenGLContext.scenegraph import pbrmesh as pbrmesh_mod
 from OpenGLContext.scenegraph.basenodes import (
     Appearance, DirectionalLight, Shape, Transform, sceneGraph,
@@ -73,43 +74,44 @@ def main() -> int:
     # This harness measures the per-shape VAO cache, so keep the per-shape draw
     # path: instancing would collapse the identical cubes into one instanced draw
     # (its own win, benchmarked in test_instancing_performance) and bypass the
-    # per-mesh VAO allocation this test counts.
+    # per-mesh VAO allocation this test counts. A shape record draws from the
+    # mesh's vertex array itself, so records are off for the draw to be the mesh's.
     os.environ['OPENGLCONTEXT_INSTANCING'] = '0'
+    os.environ['OPENGLCONTEXT_SHAPE_RECORDS'] = '0'
 
     from OpenGLContext.context import Context as BaseContext
 
     # Count VAO allocations so we can prove "built once" vs "rebuilt per frame".
     alloc = {'count': 0}
-    _orig_gen = pbrmesh_mod.glGenVertexArrays
 
-    def _counting_gen(n, *a, **k):
-        alloc['count'] += n
-        return _orig_gen(n, *a, **k)
+    class CountingResources:
+        """:mod:`OpenGLContext.render.resources` as ``pbrmesh`` sees it, counting the vertex arrays it asks for."""
 
-    pbrmesh_mod.glGenVertexArrays = _counting_gen
+        def __getattr__(self, name):
+            return getattr(resources, name)
+
+        def create_vertex_array(self):
+            alloc['count'] += 1
+            return resources.create_vertex_array()
+
+    pbrmesh_mod.resources = CountingResources()
 
     def _draw_uncached(self, mode=None):
-        # The pre-cache baseline: rebuild the VAO and re-specify the attribute
-        # pointers every call. Lives here (not on the shipped node) so the
-        # production _MeshGPU carries only the cached fast path.
-        # Go through the module symbol so the per-frame rebuilds are counted (a
-        # direct `OpenGL.GL.glGenVertexArrays` would bypass the wrapper
-        # installed above, undercounting the uncached baseline to just the initial
-        # per-mesh builds).
-        vao = pbrmesh_mod.glGenVertexArrays(1)
-        glBindVertexArray(vao)
+        # The baseline: rebuild the VAO and specify the attribute pointers every call.
+        vertex_array = pbrmesh_mod.resources.create_vertex_array()
         try:
-            self._bind_attributes()
+            self._bind_attributes(vertex_array)
             if self.idx_vbo is not None:
-                self.idx_vbo.bind()
+                vertex_array.set_index_buffer(self.idx_vbo)
+            vertex_array.bind()
             self._draw_elements(mode)
         finally:
+            vertex_array.unbind()
+            vertex_array.delete()
             if self.idx_vbo is not None:
                 self.idx_vbo.unbind()
             for buf, _loc, _size in self.attr_layout:
                 buf.unbind()
-            glBindVertexArray(0)
-            glDeleteVertexArrays(1, [vao])
 
     if mode == 'uncached':
         pbrmesh_mod._MeshGPU.draw = _draw_uncached  # noqa: SLF001 swaps in the uncached baseline draw; the mesh's GPU record has no public draw hook

@@ -131,10 +131,12 @@ class TestContext(BaseContext):
 
     initialPosition = (0, 0.75, 2.6)
     initialOrientation = (1, 0, 0, -0.12)
-    '''The physics world holds the figures' bodies and the walls round the
-    field, and nothing from the scene: ``colliders='explicit'`` stops the
-    ground slab and the foxes' own meshes from becoming bodies as well.'''
+    '''The definition names the window system and the render pass. The physics
+    world holds the figures' bodies and the walls round the field, and nothing
+    from the scene: ``colliders='explicit'`` stops the ground slab and the
+    foxes' own meshes from becoming bodies as well.'''
     contextDefinition = ContextDefinition(
+        windowsystem='glfw', renderer='pbr',
         physics=PhysicsDefinition(colliders='explicit'))
 
     '''_The scene_
@@ -327,7 +329,4 @@ class TestContext(BaseContext):
 
 
 if __name__ == "__main__":
-    TestContext.ContextMainLoop(definition={
-        'windowsystem': 'glfw',
-        'renderer': 'pbr',
-    })
+    TestContext.ContextMainLoop()

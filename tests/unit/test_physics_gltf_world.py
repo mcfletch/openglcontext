@@ -202,3 +202,14 @@ def test_a_scene_of_shapes_that_do_not_collide_has_no_world():
     shape.collides = False
     assert extract_trimesh(basenodes.Group(children=[shape])) is None
     assert scene_bounds(basenodes.Group(children=[shape])) is None
+
+
+def test_a_level_of_detail_node_collides_as_its_finest_level_only():
+    """The coarser levels are the same object drawn from further away; a wall
+    one of them has across a doorway is not there."""
+    fine = Transform(children=[_shape(_quad_ifs(0.0))])
+    coarse = Transform(children=[_shape(_quad_ifs(10.0))])
+    node = basenodes.LOD(level=[fine, coarse], range=[5.0])
+    points, triangles = extract_trimesh(Transform(children=[node]))
+    assert len(triangles) == 2
+    assert points[:, 2].max() == pytest.approx(1.0)

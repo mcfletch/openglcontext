@@ -145,8 +145,21 @@ A root document names the hour the dataset is seen at in ``asset.extras.environm
 colours from the zenith (or nadir) to the horizon, ``light`` is one directional light (``direction``, ``color``,
 ``intensity``) and ``fog`` is exponential haze (``color``, ``range`` in metres). A second root document over the same tile
 files is a second hour; the tiles are not read again for it. A part that is absent is not made, and one that cannot be
-read is logged and left out (``OpenGLContext.loaders.tiles3d.environment``). The environment sets the sky, the light and the
-haze and nothing the tiles carry, so lit windows and wet paving are in the tiles of the hour they were baked at.
+read is logged and left out (``OpenGLContext.loaders.tiles3d.environment``). ``fog`` also carries the medium that volumetric
+fog and aerial perspective read (``extinction``, ``heightFalloff``, ``baseHeight``, ``anisotropy``, ``ambientIntensity``,
+``aerialPerspective``, ``aerialDistanceScale``, ``sunGlow``, ``hazeSource``), ``weather`` makes a ``Weather`` node
+(``wetness``, ``puddles``, ``overcast``, ``rainIntensity``, ``puddleScale``, ``windSpeed``, ``clock``), and ``dusk`` paints a
+twilight or night sky that also lights the scene (``night``, ``sunAzimuth``, ``sunElevation``, ``cloud``, ``overcast``,
+``haze``, ``brightness``, ``stars``, ``seed``, ``width``)::
+
+    "asset": {"version": "1.1", "extras": {"environment": {
+        "dusk": {"night": 0.8, "cloud": 0.4, "brightness": 0.6},
+        "fog": {"color": [0.05, 0.07, 0.13], "range": 260.0, "extinction": 0.015, "heightFalloff": 0.04},
+        "weather": {"wetness": 0.7, "puddles": 0.35}}}}
+
+Volumetric fog and weather drawing are switched on in the context (:doc:`vulkan`, :doc:`weather`); the tileset says what is in
+the air and on the ground. The environment sets nothing the tiles carry, so lit windows are in the tiles of the hour they were
+baked at.
 A dataset in metres also loads every tile within 80 m of the camera (``SURROUND_METRES``) whether or not it is in view, so what
 lies beside or behind a walker is resident when they turn to it; only what is in view is drawn. The frustum tiles are culled against
 takes the camera's position, the direction its view platform faces and the field of view it draws with, and has a near

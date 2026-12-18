@@ -101,3 +101,22 @@ def test_an_outline_with_a_hole_leaves_the_hole_open():
     p, i = solid.face.positions, solid.face.indices.reshape(-1, 3)
     area = 0.5 * np.abs(np.cross(p[i[:, 1]] - p[i[:, 0]], p[i[:, 2]] - p[i[:, 0]])[:, 2]).sum()
     assert area == pytest.approx(16.0 - 4.0, rel=0.01)
+
+
+class TestOneFaceForAWord:
+    def test_a_word_opens_its_font_once(self, monkeypatch):
+        from fontTools import ttLib
+
+        opened = []
+        real = ttLib.TTFont
+
+        def counting(*args, **kwargs):
+            opened.append(args)
+            return real(*args, **kwargs)
+        monkeypatch.setattr(ttLib, 'TTFont', counting)
+        lettering.channel_letters('ORRIN MART', height=0.5, depth=0.12)
+        assert len(opened) == 1
+
+    def test_a_glyph_asked_alone_still_opens_its_font(self):
+        contours, advance, units = lettering.glyph_contours(lettering.find_font(), 'O')
+        assert contours and advance > 0 and units > 0

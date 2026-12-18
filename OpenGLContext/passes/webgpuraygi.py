@@ -98,7 +98,7 @@ def gi_block(rays: int, intensity: float, cell: float = DEFAULT_CELL, window: Op
 
 def cache_window(model_view: np.ndarray, cell: float) -> np.ndarray:
     """The first cell of the cache's window for a camera with the row-vector world-to-eye matrix ``model_view``: the window is centred on the camera."""
-    position = np.linalg.inv(np.asarray(model_view, dtype=np.float64))[3, :3]
+    position = webgpuscene.inverse_of(np.asarray(model_view, dtype=np.float64))[3, :3]
     first: np.ndarray = np.floor(position / cell) - np.array(CACHE_CELLS) // 2
     return first
 

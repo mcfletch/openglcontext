@@ -3,6 +3,8 @@
 The surfaces are a floor seen from above and a panel standing behind it, lit by a point light.  Each test draws a scene with and without
 the weather it is about and compares what the floor, or the air above it, shows.
 """
+import collections
+import gc
 import math
 
 import numpy as np
@@ -157,6 +159,32 @@ def test_rain_is_seen_where_a_light_shines_on_it():
     none = drawn(scene(Weather(rainIntensity=0.0, clock=2.0)))
     rain = drawn(scene(Weather(rainIntensity=1.0, clock=2.0)))
     assert changed(rain, none) > 60
+
+
+def test_a_frame_with_rain_leaves_nothing_of_itself_for_the_collector():
+    """The plan of a frame is freed when the frame is done, without a collection."""
+    reason = vulkan_unavailable(prefer='software')
+    if reason:
+        pytest.skip(reason)
+    children = scene(Weather(rainIntensity=1.0, clock=2.0))
+    with scene_context(children, size=SIZE, api='vulkan', software=True, weather=True, ibl='off') as context:
+        for _ in range(3):
+            drawn_image(context)
+        gc.collect()
+        enabled = gc.isenabled()
+        gc.disable()
+        try:
+            for _ in range(3):
+                drawn_image(context)
+            gc.set_debug(gc.DEBUG_SAVEALL)
+            gc.collect()
+            left = collections.Counter(type(each).__name__ for each in gc.garbage)
+        finally:
+            gc.set_debug(0)
+            gc.garbage.clear()
+            if enabled:
+                gc.enable()
+    assert {name: left[name] for name in ('_Planned', 'NodeFrame', 'NodeDraw', '_Draw') if left[name]} == {}
 
 
 def neon_strip():

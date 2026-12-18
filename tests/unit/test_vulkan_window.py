@@ -216,8 +216,9 @@ def test_a_context_draws_into_a_glfw_window():
         pytest.skip(reason)
     environment = {name: value for name, value in os.environ.items()
                    if name not in ('DISPLAY', 'WAYLAND_DISPLAY', 'OPENGLCONTEXT_BACKEND')}
+    # GLFW takes its Wayland library from the session's type, and that library reaches the session's compositor without WAYLAND_DISPLAY.
     environment.update(OPENGLCONTEXT_VULKAN_ADAPTER='software', OPENGLCONTEXT_VULKAN_VALIDATION='1',
-                       OPENGLCONTEXT_HIDDEN='0')
+                       OPENGLCONTEXT_HIDDEN='0', XDG_SESSION_TYPE='x11', PYGLFW_LIBRARY_VARIANT='x11')
     done = subprocess.run(['xvfb-run', '-a', sys.executable, '-c', IN_A_WINDOW], capture_output=True, text=True,
                           timeout=300, env=environment)
     assert done.stdout.strip().endswith('presented'), done.stderr[-3000:]

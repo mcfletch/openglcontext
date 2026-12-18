@@ -253,7 +253,8 @@ class HeightField:
             d = k * cell
             shifted = np.roll(np.roll(hm, -int(round(k * dz)), 0), -int(round(k * dx)), 1)
             occ = np.maximum(occ, shifted - (hm + d * tan_elev))
-        return (1.0 - strength * np.clip(occ / softness, 0, 1)).astype(np.float32)
+        lit: np.ndarray = (1.0 - strength * np.clip(occ / softness, 0, 1)).astype(np.float32)
+        return lit
 
     def canopy_density(self, tree_pos: np.ndarray, resolution: int,
                        sun: "np.ndarray | tuple[float, float, float] | None" = None,

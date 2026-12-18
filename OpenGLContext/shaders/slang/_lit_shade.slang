@@ -457,6 +457,8 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
         selecting = block.found;
     }
     uint rounds = selecting ? 32u + uint(SELECT_TOP) + uint(SELECT_PICKS) : count;
+    // A helper lane is run for its quad's derivatives, which are taken above, and what it writes is dropped, so it walks no light.
+    if (IsHelperLane()) rounds = 0u;
 #else
     bool selecting = false;
     uint rounds = count;

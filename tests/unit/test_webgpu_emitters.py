@@ -153,3 +153,124 @@ class TestRows:
         made = emitters.emitters_of(worlds, np.zeros((1000, 3)), np.full((1000, 3), 0.5), np.full((1000, 3), 3.0))
         made.rows(np.eye(4))
         assert time.perf_counter() - started < 0.05
+
+
+def scattered_shapes(seed, count):
+    """``count`` shapes turned, scaled, mirrored and placed at random, about a third of them dim, some cubes and some strips."""
+    rng = np.random.default_rng(seed)
+    worlds = np.tile(np.eye(4), (count, 1, 1))
+    turned, _ = np.linalg.qr(rng.normal(size=(count, 3, 3)))
+    worlds[:, :3, :3] = turned * rng.uniform(0.1, 4.0, (count, 3, 1))
+    worlds[:, 3, :3] = rng.uniform(-50.0, 50.0, (count, 3))
+    halves = rng.uniform(0.0, 1.0, (count, 3)) * rng.choice([0.05, 1.0, 20.0], (count, 3))
+    halves[::7] = 0.5
+    colours = rng.uniform(0.0, 4.0, (count, 3)).astype(np.float32)
+    colours[::3] *= 0.1
+    return worlds, rng.uniform(-1.0, 1.0, (count, 3)), halves, colours
+
+
+class TestNativeEmitters:
+    @pytest.mark.parametrize('seed, count', [(1, 1), (2, 9), (3, 300)])
+    def test_the_native_lights_are_the_numpy_lights(self, monkeypatch, seed, count):
+        native = pytest.importorskip('opengl_render_core')
+        shapes = scattered_shapes(seed, count)
+        monkeypatch.setattr(emitters, 'NATIVE', None)
+        expected = emitters.emitters_of(*shapes, threshold=1.0)
+        monkeypatch.setattr(emitters, 'NATIVE', native)
+        made = emitters.emitters_of(*shapes, threshold=1.0)
+        if expected is None:
+            assert made is None
+            return
+        assert len(made) == len(expected)
+        for name in ('position', 'colour', 'intensity', 'source', 'near'):
+            assert np.allclose(getattr(made, name), getattr(expected, name), rtol=1e-12, atol=1e-12), name
+
+    def test_the_native_core_places_the_lights_where_it_is_there(self, monkeypatch):
+        native = pytest.importorskip('opengl_render_core')
+        asked = []
+
+        class Native:
+            @staticmethod
+            def emitter_lights(*arguments):
+                asked.append(len(arguments[0]))
+                return native.emitter_lights(*arguments)
+
+        monkeypatch.setattr(emitters, 'NATIVE', Native)
+        assert len(found()) == 1
+        assert asked == [1]
+
+
+def lamps(*positions, intensity=1.0, colour=(4.0, 2.0, 1.0), source=0.1, near=0.0):
+    """Emitters at ``positions``, alike unless ``intensity`` or ``colour`` gives one of each."""
+    count = len(positions)
+    return emitters.Emitters(np.array(positions, dtype=float), np.broadcast_to(np.asarray(colour, dtype=float), (count, 3)).copy(),
+                             np.broadcast_to(np.asarray(intensity, dtype=float), (count,)).copy(), np.full(count, source), np.full(count, near))
+
+
+class TestFarLightsMerged:
+    """Lights farther from the eye than a distance become one for each cell of space (``Emitters.merged_beyond``)."""
+
+    EYE = (0.0, 0.0, 0.0)
+
+    def merged(self, held, distance=20.0):
+        return held.merged_beyond(np.array(self.EYE), distance)
+
+    def test_the_far_lights_of_one_cell_are_one_light(self):
+        assert len(self.merged(lamps((41.0, 1.0, 1.0), (42.0, 1.0, 1.0), (41.0, 2.0, 1.0)))) == 1
+
+    def test_the_near_lights_are_left_as_they_are(self):
+        held = lamps((5.0, 0.0, 0.0), (5.5, 0.0, 0.0), (41.0, 1.0, 1.0), (42.0, 1.0, 1.0))
+        found = self.merged(held)
+        assert len(found) == 3
+        near = found.position[np.linalg.norm(found.position, axis=1) < 20.0]
+        assert sorted(near[:, 0].tolist()) == [5.0, 5.5]
+
+    def test_far_lights_in_cells_apart_stay_apart(self):
+        assert len(self.merged(lamps((41.0, 1.0, 1.0), (61.0, 1.0, 1.0)))) == 2
+
+    def test_no_distance_merges_nothing(self):
+        held = lamps((41.0, 1.0, 1.0), (42.0, 1.0, 1.0))
+        assert held.merged_beyond(np.zeros(3), 0.0) is held
+
+    def test_nothing_to_merge_answers_the_same_lights(self):
+        held = lamps((41.0, 1.0, 1.0), (61.0, 1.0, 1.0))
+        assert self.merged(held) is held
+
+    def test_the_merged_light_gives_the_light_of_its_members(self):
+        held = lamps((41.0, 1.0, 1.0), (42.0, 1.0, 1.0), intensity=(1.0, 3.0), colour=((4.0, 0.0, 0.0), (0.0, 4.0, 0.0)))
+        found = self.merged(held)
+        assert found.intensity.tolist() == [4.0]
+        assert np.allclose(found.intensity[0] * found.colour[0], (4.0, 12.0, 0.0))
+
+    def test_the_merged_light_is_at_the_centre_of_its_members_light(self):
+        found = self.merged(lamps((41.0, 1.0, 1.0), (43.0, 1.0, 1.0), intensity=(1.0, 3.0)))
+        assert np.allclose(found.position[0], (42.5, 1.0, 1.0))
+
+    def test_the_merged_source_takes_in_its_members(self):
+        found = self.merged(lamps((41.0, 1.0, 1.0), (43.0, 1.0, 1.0), source=0.1))
+        assert found.source[0] == pytest.approx(1.1)
+
+    def test_the_merged_light_reaches_no_farther_than_its_members_did(self):
+        held = lamps(*[(41.0 + 0.2 * step, 1.0, 1.0) for step in range(10)])
+        found = self.merged(held)
+        spread = np.linalg.norm(held.position - found.position[0], axis=1).max()
+        view = np.eye(4)
+        assert found.rows(view)[0, lights.RANGE] == pytest.approx(held.rows(view)[:, lights.RANGE].max() + spread, rel=1e-5)
+
+    def test_a_light_left_alone_reaches_as_far_as_before(self):
+        held = lamps((41.0, 1.0, 1.0), (42.0, 1.0, 1.0), (61.0, 1.0, 1.0))
+        found = self.merged(held)
+        view = np.diag([2.0, 2.0, 2.0, 1.0])
+        alone = found.rows(view)[np.argmax(found.position[:, 0]), lights.RANGE]
+        assert alone == pytest.approx(held.rows(view)[2, lights.RANGE], rel=1e-6)
+
+    def test_a_cell_is_merged_whole_or_not_at_all(self):
+        """The cell the distance runs through is as it was, whichever of its lights are beyond it."""
+        held = lamps((18.0, 5.0, 1.0), (19.5, 7.0, 1.0))  # 18.7 and 20.7 m away, in the cell from 16 to 20 by 4 to 8
+        assert self.merged(held) is held
+
+    def test_the_lights_of_a_joined_frame_keep_their_reach(self):
+        found = self.merged(lamps((41.0, 1.0, 1.0), (42.0, 1.0, 1.0)))
+        both = emitters.joined(found, lamps((0.0, 1.0, 0.0)))
+        view = np.eye(4)
+        assert both.rows(view)[0, lights.RANGE] == pytest.approx(found.rows(view)[0, lights.RANGE])

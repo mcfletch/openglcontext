@@ -31,7 +31,8 @@ def _skip_without(api):
 def _backdrop_format(api, bloom):
     with scene_context([*scenes.stripes(), scenes.glass()], size=(48, 48), api=api, ibl='off',
                        transmission='full', bloom=bloom) as context:
-        drawn_image(context)
+        for _ in range(2):
+            drawn_image(context)
         if api == 'gl':
             buffers = renderpass.FLAT._transmission_backdrops.buffers  # noqa: SLF001 the pass's own backdrops, which this test is about
             return [buffer.tex.format for buffer in buffers.values()]

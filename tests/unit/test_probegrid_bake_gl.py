@@ -176,3 +176,22 @@ def test_a_probe_inside_a_wall_is_not_captured_and_lights_nothing():
     assert result.buried.tolist() == inside.tolist()
     assert np.all(node.tiles[inside] == 0.0)
     assert np.all(node.tiles[~inside][..., 0].max(axis=(1, 2)) > 1.0)
+
+
+def test_a_world_that_streams_in_is_brought_to_the_grid_before_probes_are_judged_buried():
+    """A streamed world shows a coarse solid where the camera is not, and a probe inside it is not buried."""
+    node = grid()
+    stand_in = Transform(children=[Shape(appearance=Appearance(material=PhysicalMaterial()),
+                                         geometry=Box(size=(5, 4, 5)))])
+    seen = []
+
+    def stream(point):
+        seen.append(point)
+        stand_in.children = []
+
+    with scene_context(room() + [stand_in, node], size=(48, 48)) as context:
+        result = probegridbake.bake_probe_grid(context, node, size=SIZE, bounces=1, frames_before=0,
+                                               before_frame=stream)
+    assert not result.buried.any()
+    assert node.coefficients[:, 0].min() > 0.2
+    assert seen[0] == pytest.approx((0.0, 0.0, 0.0))

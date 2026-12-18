@@ -85,7 +85,7 @@ def bake_probe_grid(context: Any, grid: LightProbeGrid, size: int = SIZE, bounce
     ``context`` is an open context (an offscreen one, usually) whose scene holds the world and the grid.
     ``size`` is the width of a capture's faces. ``before_frame(point)`` is called before each frame with the
     camera's position, for a world that streams in; ``frames_before`` frames are drawn at a probe before its
-    capture is asked for. ``progress(done, total)`` is called after each probe of each bounce. The node's
+    capture is asked for, and at the grid's middle before the probes are tested for burial. ``progress(done, total)`` is called after each probe of each bounce. The node's
     data is cleared first, so the first bounce is lit by the environment and the scene's lights alone.
     ``RuntimeError`` where the context drew no render pass that captures, or a capture was not drawn within
     ``frames_per_probe`` frames. The grid keeps the last bounce's data and its visibility. A probe inside a solid
@@ -100,6 +100,11 @@ def bake_probe_grid(context: Any, grid: LightProbeGrid, size: int = SIZE, bounce
     positions = probegridpass.world_positions(grid, _matrix_of(flat, grid))
     cap = capture_distance(grid)
     count = len(positions)
+    if before_frame is not None:
+        # A streamed world holds a coarse stand-in wherever the camera is far away, and a probe inside one
+        # would count as buried.
+        middle = positions.mean(axis=0)
+        _approach(context, (float(middle[0]), float(middle[1]), float(middle[2])), frames_before, before_frame)
     buried = buried_in(context.getSceneGraph(), positions, cap)
     grid.set_probes(None)
     coefficients = np.zeros((count, 9, 3), dtype='f4')
@@ -133,14 +138,19 @@ def _matrix_of(flat: Any, grid: LightProbeGrid) -> Optional[np.ndarray]:
     return None
 
 
-def _capture(context: Any, flat: Any, point: Point, size: int, cap: float, frames_before: int,
-             frames_per_probe: int, before_frame: Optional[Callable[[Point], None]]) -> tuple[np.ndarray, np.ndarray]:
-    """Draw the scene into a cube at ``point``: the radiance faces and the distance faces, each ``(6, size, size)`` deep."""
+def _approach(context: Any, point: Point, frames: int, before_frame: Optional[Callable[[Point], None]]) -> None:
+    """Move the camera to ``point`` and draw ``frames`` frames there, and one at least for a world that streams in."""
     context.platform.setPosition(point)
-    for _ in range(max(0, int(frames_before))):
+    for _ in range(max(int(frames), 0 if before_frame is None else 1)):
         if before_frame is not None:
             before_frame(point)
         context.OnDraw(force=1)
+
+
+def _capture(context: Any, flat: Any, point: Point, size: int, cap: float, frames_before: int,
+             frames_per_probe: int, before_frame: Optional[Callable[[Point], None]]) -> tuple[np.ndarray, np.ndarray]:
+    """Draw the scene into a cube at ``point``: the radiance faces and the distance faces, each ``(6, size, size)`` deep."""
+    _approach(context, point, frames_before, before_frame)
     request = flat.requestMirrorProbe(point, size, depth=True)
     for _ in range(max(1, int(frames_per_probe))):
         if before_frame is not None:

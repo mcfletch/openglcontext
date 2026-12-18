@@ -18,16 +18,18 @@ It names no graphics API; the device builds what rays traverse.
 """
 from __future__ import annotations
 
+import collections
+import itertools
 import logging
 import weakref
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from typing import Any, NamedTuple, Optional, cast
 
 import numpy as np
 
-from OpenGLContext.passes import webgpuprepare, webgpuscene
+from OpenGLContext.passes import rayjoin, webgpuprepare, webgpuscene
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, PosedRayGeometry, RayBlock, RayColumns, RayGeometry, RayPlacement, Sampler,
+    BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, JoinedRayGeometry, PosedRayGeometry, RayBlock, RayColumns, RayGeometry, RayPlacement, Sampler,
     SamplerBinding, ShaderStages, Texture, TextureTableBinding,
 )
 from OpenGLContext.scenegraph.meshpool import RangeAllocator
@@ -35,8 +37,8 @@ from OpenGLContext.scenegraph.meshpool import RangeAllocator
 log = logging.getLogger(__name__)
 
 __all__ = [
-    'CASTS', 'HIT_TEXTURES', 'INDEX_ROOM', 'RECORD_BYTES', 'RECORD_ROOM', 'SEEN', 'TESTED', 'THINNED_CASTS', 'THINNED_SEEN', 'VERTEX_FLOATS', 'VERTEX_ROOM',
-    'Fixed', 'FrameRays', 'HitMaterial', 'Moved', 'MovedEntry', 'alpha_layout', 'coverage_of', 'cutoff_of', 'hit_record', 'hit_vertices', 'maps_of', 'note_alpha', 'thinned',
+    'CASTS', 'HIT_TEXTURES', 'INDEX_ROOM', 'RECORD_BYTES', 'RECORD_ROOM', 'RECORD_SPARE', 'SEEN', 'TESTED', 'THINNED_CASTS', 'THINNED_SEEN', 'VERTEX_FLOATS', 'VERTEX_ROOM',
+    'Fixed', 'FixedParts', 'FrameRays', 'HitMaterial', 'Moved', 'MovedEntry', 'alpha_layout', 'coverage_of', 'cutoff_of', 'hit_record', 'hit_vertices', 'maps_of', 'note_alpha', 'thinned',
     'transmission_word',
 ]
 
@@ -60,7 +62,7 @@ _COVERAGE_SIDE = 256
 BUILD_SECONDS = 0.003
 #: The same for the frames before the pass has drawn all that it was first given (:data:`~OpenGLContext.passes.webgpupass.LOADING_SECONDS`): a
 #: loading phase builds in slices of this many seconds.
-LOADING_BUILD_SECONDS = 0.25
+LOADING_BUILD_SECONDS = 0.05
 
 #: The vertices of meshes new to the hit buffers that a frame takes in, and at least one mesh: the rest come in the frames after it.
 NEW_VERTICES = 120_000
@@ -73,8 +75,14 @@ VERTEX_FLOATS = 14
 RECORD_BYTES = 12 * 16
 #: The vertices, indices and records the buffers hold at least; a buffer is made for half as much again as it is given.
 VERTEX_ROOM, INDEX_ROOM, RECORD_ROOM = 1 << 16, 3 << 16, 1 << 8
+#: The records a buffer is made for, for each one it is given: the rest is room for the meshes that arrive and for the copies of the records of
+#: meshes that are joined (:meth:`_HitRecords.run`).
+RECORD_SPARE = 2
 #: How many calls to :meth:`_HitMeshes.place` a mesh may go unplaced before its room in the hit buffers is given to meshes that arrive.
 STALE = 90
+#: The bytes of hit vertices kept in memory for meshes whose room was given up.  A mesh that is placed again (a level of detail, a tile that
+#: comes back into view) is written from them; making the vertices of one again takes about 0.2 ms.
+SPARE_BYTES = 64 << 20
 #: The maps a hit samples, as their places in :data:`~OpenGLContext.passes.webgpuscene.MAP_CHANNELS`.
 _MAPS = (0, 1, 4)
 #: Where the rows of the texture transforms and the material's flag bits (``Mapping.x3d.x``) are in a ``Mapping`` block.
@@ -426,6 +434,9 @@ class _HitRecords:
         self.version += 1
         self._slots: dict[tuple[Any, ...], int] = {}
         self._places_of: dict[int, tuple[int, ...]] = {}
+        #: The bytes of the record in each slot, and the first slot of each run of copies by the slots it copies.
+        self._bytes: dict[int, bytes] = {}
+        self._runs: dict[tuple[int, ...], int] = {}
         self._table: dict[Texture, int] = {self.white: 0}
         self._holders: dict[int, int] = {}
         #: The texture of each place of the table, the white one where none.
@@ -492,7 +503,23 @@ class _HitRecords:
             keys = self._keys_of[mesh] = []
             weakref.finalize(mesh, _forget, weakref.ref(self), self.generation, keys)
         keys.append(key)
-        return slot, hit_record(material, *starts, places), over
+        record = self._bytes[slot] = hit_record(material, *starts, places)
+        return slot, record, over
+
+    def run(self, slots: tuple[int, ...], room: int) -> tuple[Optional[int], bytes]:
+        """The number of the first of consecutive records that are copies of those in ``slots``, and the bytes to write there where they are new.
+
+        A shader reads the record of a part of joined geometry as the placement's first record plus the part's number.  The number is None
+        where ``room`` records have none left for the run.  A run is kept while every record it copies is.
+        """
+        found = self._runs.get(slots)
+        if found is not None:
+            return found, b''
+        if self._next + len(slots) > room:
+            return None, b''
+        found = self._runs[slots] = self._next
+        self._next += len(slots)
+        return found, b''.join(self._bytes[slot] for slot in slots)
 
     def forget_mesh(self, mesh: Any) -> None:
         """Give back the records of ``mesh``, which is no longer where they say."""
@@ -501,12 +528,15 @@ class _HitRecords:
             self.forget(keys)
 
     def forget(self, keys: Sequence[tuple[Any, ...]]) -> None:
-        """Give back the records of ``keys`` and the places of the textures nothing else reads."""
+        """Give back the records of ``keys``, the runs that copy them and the places of the textures nothing else reads."""
+        gone: set[int] = set()
         for key in keys:
             slot = self._slots.pop(key, None)
             if slot is None:
                 continue
             self.version += 1
+            gone.add(slot)
+            self._bytes.pop(slot, None)
             self._free_slots.append(slot)
             for place in self._places_of.pop(slot, ()):
                 left = self._holders[place] - 1
@@ -518,6 +548,10 @@ class _HitRecords:
                 self.by_place[place] = self.white
                 self._free_places.append(place)
                 self.dirty = True
+        if gone:
+            for slots in [slots for slots in self._runs if not gone.isdisjoint(slots)]:
+                first = self._runs.pop(slots)
+                self._free_slots.extend(range(first, first + len(slots)))
 
 
 def alpha_layout(first: int, stage: ShaderStages = ShaderStages.FRAGMENT) -> tuple[BindingLayout, ...]:
@@ -531,20 +565,53 @@ def alpha_layout(first: int, stage: ShaderStages = ShaderStages.FRAGMENT) -> tup
     )
 
 
+#: A caster as :meth:`FrameRays.update` takes it: ``(mesh, world)`` or ``(mesh, world, material)``.
+Caster = tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]]
+#: A placement reflections show, ``(mesh, world, material)``.
+Shown = tuple[Any, np.ndarray, Optional[HitMaterial]]
+
+
+class FixedParts(NamedTuple):
+    """Fixed placements as parts, each named by a hashable key that names the same placements for as long as it is given.
+
+    ``casters`` and ``seen`` answer what one part places, given its key, as :meth:`FrameRays.update` takes those arguments.
+    """
+
+    keys: Sequence[Hashable]
+    casters: Callable[[Hashable], Iterable[Caster]]
+    seen: Callable[[Hashable], Iterable[Shown]]
+
+
 class Fixed:
     """Placements that are the same while their ``token`` is, which a frame hands over without making them.
 
     ``casters`` and ``seen`` make what :meth:`FrameRays.update` takes under those names; they are called only where the
-    token is not the one the scene last placed.
+    token is not the one the scene last placed.  ``parts``, where given, answers the same placements as :class:`FixedParts`: a frame whose
+    token is another then asks for the parts whose keys it has not placed and lets go of those whose keys are gone, so that the work of
+    shapes arriving and leaving is in proportion to how many do.
     """
 
-    __slots__ = ('casters', 'seen', 'token')
+    __slots__ = ('casters', 'parts', 'seen', 'token')
 
-    def __init__(self, token: Any, casters: Callable[[], Iterable[tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]]]],
-                 seen: Callable[[], Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]]) -> None:
+    def __init__(self, token: Any, casters: Callable[[], Iterable[Caster]], seen: Callable[[], Iterable[Shown]],
+                 parts: Optional[Callable[[], FixedParts]] = None) -> None:
         self.token = token
         self.casters = casters
         self.seen = seen
+        self.parts = parts
+
+    @classmethod
+    def in_parts(cls, token: Any, parts: Callable[[], FixedParts]) -> Fixed:
+        """The placements of ``parts``, the same while ``token`` is."""
+        def casters() -> Iterable[Caster]:
+            found = parts()
+            return itertools.chain.from_iterable(map(found.casters, found.keys))
+
+        def seen() -> Iterable[Shown]:
+            found = parts()
+            return itertools.chain.from_iterable(map(found.seen, found.keys))
+
+        return cls(token, casters, seen, parts)
 
 
 class MovedEntry(NamedTuple):
@@ -580,7 +647,7 @@ class Moved:
 class _MovedSet:
     """What :class:`FrameRays` made of a :class:`Moved` for its token: what each entry places, the records it wants, and the columns made over the records."""
 
-    __slots__ = ('columns', 'count', 'items', 'key', 'owners', 'state', 'wanted')
+    __slots__ = ('columns', 'count', 'follow', 'groups', 'items', 'key', 'lead', 'owners', 'state', 'wanted')
 
     def __init__(self, key: Any, items: list[tuple[int, RayGeometry, int, Optional[tuple[Any, ...]]]], wanted: dict[tuple[Any, ...], None]) -> None:
         self.key = key
@@ -591,7 +658,12 @@ class _MovedSet:
         self.columns: Optional[RayColumns] = None
         #: The entry each column's row is the place of, and the state of the records and meshes the columns were made at.
         self.owners = np.zeros(0, dtype=np.intp)
-        self.state: Optional[tuple[int, int]] = None
+        self.state: Optional[tuple[int, int, int]] = None
+        #: The entries of each group of rows joined into one, with the geometry of each, and for every row but the first of a group the entry
+        #: it is the place of (``follow``) beside the one the group is placed by (``lead``).
+        self.groups: list[tuple[tuple[RayGeometry, ...], list[int]]] = []
+        self.follow = np.zeros(0, dtype=np.intp)
+        self.lead = np.zeros(0, dtype=np.intp)
 
 
 #: The place of a placement that is not placed yet, and as the bytes a placement is named by.
@@ -599,10 +671,194 @@ _UNPLACED = np.eye(4, dtype=np.float32)
 _UNPLACED_BYTES = _UNPLACED.tobytes()
 
 
+class _SpareRows:
+    """The hit vertices of meshes that are not in the hit buffers, up to :data:`SPARE_BYTES` of them, the oldest dropped first.
+
+    A mesh's vertices are dropped with the mesh.
+    """
+
+    def __init__(self) -> None:
+        self._rows: dict[weakref.ref, np.ndarray] = {}
+        #: The bytes held.
+        self.bytes = 0
+
+    def keep(self, mesh: Any, rows: np.ndarray) -> None:
+        """Hold ``rows`` as the hit vertices of ``mesh``."""
+        key = weakref.ref(mesh, self._drop)
+        self._drop(key)
+        self._rows[key] = rows
+        self.bytes += rows.nbytes
+        while self.bytes > SPARE_BYTES:
+            self._drop(next(iter(self._rows)))
+
+    def take(self, mesh: Any) -> Optional[np.ndarray]:
+        """The hit vertices held for ``mesh``, which are then no longer held; None where there are none."""
+        return self._drop(weakref.ref(mesh))
+
+    def _drop(self, key: weakref.ref) -> Optional[np.ndarray]:
+        rows = self._rows.pop(key, None)
+        if rows is not None:
+            self.bytes -= rows.nbytes
+        return rows
+
+
+#: A placement's geometry and its world matrix as bytes, which a frame places once, and what a frame gathers of it: its mask and the record it names.
+PlaceKey = tuple[RayGeometry, bytes]
+Gathered = tuple[int, Optional[tuple[Any, ...]]]
+
+
+class _Part:
+    """What one part of a :class:`FixedParts` placed when it was gathered, and the records it wanted."""
+
+    __slots__ = ('placed', 'wanted')
+
+    def __init__(self, placed: dict[PlaceKey, Gathered], wanted: dict[tuple[Any, ...], None]) -> None:
+        self.placed = placed
+        self.wanted = wanted
+
+
+class _Batch:
+    """The placements that arrived in one frame, which are joined among themselves (:mod:`~OpenGLContext.passes.rayjoin`) under the set ``name``."""
+
+    __slots__ = ('groups', 'keys', 'name', 'waiting')
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.keys: dict[PlaceKey, None] = {}
+        #: Each group joined: its placement and the rows it stands for.
+        self.groups: dict[RayPlacement, list[RayPlacement]] = {}
+        #: Whether a group of the batch was left out of the last join for want of its structure.
+        self.waiting = False
+
+
+class _Rows:
+    """What a frame placed of one place key: its mask and data, and its placements, which have a hit record where ``recorded``."""
+
+    __slots__ = ('data', 'mask', 'placements', 'recorded')
+
+    def __init__(self, mask: int, data: int, placements: list[RayPlacement], recorded: bool) -> None:
+        self.mask = mask
+        self.data = data
+        self.placements = placements
+        self.recorded = recorded
+
+
+class _HeldParts:
+    """The fixed placements a :class:`FrameRays` gathered from :class:`FixedParts`, and the block it made of them.
+
+    Each part is gathered by itself, and a place key that more than one part places is gathered again from those parts together, in the order
+    of their keys, so that what is placed is what one gathering of every part places.  The block is made from its parent by the place keys that
+    changed (:meth:`~OpenGLContext.render.device.RayBlock.extended`); the placements that arrive together are joined among themselves.
+    """
+
+    def __init__(self, shown: bool) -> None:
+        self.shown = shown
+        self.parts: dict[Hashable, _Part] = {}
+        #: The parts that place each place key, in the order they were gathered, and what is placed of each.
+        self.owners: dict[PlaceKey, list[Hashable]] = {}
+        self.placed: dict[PlaceKey, Gathered] = {}
+        #: The records wanted, each with how many parts want it, and the records each place key gathered from several parts wants.
+        self.wanted: dict[tuple[Any, ...], None] = {}
+        self._counts: dict[tuple[Any, ...], int] = {}
+        self.joint: dict[PlaceKey, tuple[tuple[Any, ...], ...]] = {}
+        #: The parts gathered while the frame left something out for want of room, which the next frame gathers again.
+        self.again: dict[Hashable, None] = {}
+        #: The place keys whose placements the block does not have as they are now.
+        self.changed: dict[PlaceKey, None] = {}
+        #: The block, the records it was made against, and the version of the joins it was last joined at.
+        self.block: Optional[RayBlock] = None
+        self.records: tuple[Any, int] = (None, 0)
+        self.joins_version = 0
+        self.rows: dict[PlaceKey, _Rows] = {}
+        self.now: dict[PlaceKey, tuple[int, int]] = {}
+        self.batch_of: dict[PlaceKey, _Batch] = {}
+        self.batches: dict[str, _Batch] = {}
+        #: The group placement each joined row is part of, and the placements the block holds.
+        self.grouped: dict[RayPlacement, RayPlacement] = {}
+        self.out: dict[RayPlacement, None] = {}
+        #: The placements the block gains and loses as it is made again.
+        self._came: dict[RayPlacement, None] = {}
+        self._gone: dict[RayPlacement, None] = {}
+
+    def want(self, records: Iterable[tuple[Any, ...]], fresh: dict[tuple[Any, ...], None]) -> None:
+        """Count ``records`` as wanted once more; those not wanted before go to ``fresh`` too."""
+        counts = self._counts
+        for record in records:
+            count = counts.get(record, 0)
+            if not count:
+                self.wanted[record] = fresh[record] = None
+            counts[record] = count + 1
+
+    def unwant(self, records: Iterable[tuple[Any, ...]]) -> None:
+        """Count ``records`` as wanted once less."""
+        counts = self._counts
+        for record in records:
+            count = counts[record] - 1
+            if count:
+                counts[record] = count
+            else:
+                del counts[record], self.wanted[record]
+
+    def take(self, key: Hashable, part: _Part, fresh: dict[tuple[Any, ...], None]) -> None:
+        """Hold ``part`` under ``key``."""
+        self.parts[key] = part
+        for place in part.placed:
+            self.owners.setdefault(place, []).append(key)
+            self.changed[place] = None
+        self.want(part.wanted, fresh)
+
+    def drop(self, key: Hashable) -> None:
+        """Let go of the part of ``key``."""
+        part = self.parts.pop(key)
+        for place in part.placed:
+            owners = self.owners[place]
+            owners.remove(key)
+            if not owners:
+                del self.owners[place]
+            self.changed[place] = None
+        self.unwant(part.wanted)
+
+    def emit(self, placement: RayPlacement) -> None:
+        """Put ``placement`` in the block."""
+        self.out[placement] = None
+        if placement in self._gone:
+            del self._gone[placement]
+        else:
+            self._came[placement] = None
+
+    def retract(self, placement: RayPlacement) -> None:
+        """Take ``placement`` out of the block."""
+        del self.out[placement]
+        if placement in self._came:
+            del self._came[placement]
+        else:
+            self._gone[placement] = None
+
+    def extended(self) -> RayBlock:
+        """The block of the placements put in it, made from the block before by what came and went."""
+        came, gone = list(self._came), list(self._gone)
+        self._came, self._gone = {}, {}
+        if self.block is None:
+            self.block = RayBlock(list(self.out))
+        elif came or gone:
+            self.block = self.block.extended(came, gone)
+        return self.block
+
+    def ungroup(self, batch: _Batch, group: RayPlacement) -> list[RayPlacement]:
+        """Take the group placement ``group`` of ``batch`` out of the block and put its rows back in it; its rows."""
+        members = batch.groups.pop(group)
+        self.retract(group)
+        for member in members:
+            del self.grouped[member]
+            self.emit(member)
+        return members
+
+
 class FrameRays:
     """The ray scene of one device's frames, and the records and buffers a hit is shaded from."""
 
-    def __init__(self, device: Device, white: Optional[Texture] = None, alpha_tests: bool = True, alpha_thinned: bool = False) -> None:
+    def __init__(self, device: Device, white: Optional[Texture] = None, alpha_tests: bool = True, alpha_thinned: bool = False,
+                 joined: bool = True) -> None:
         self.device = device
         #: Whether a mesh whose material is alpha masked is alpha tested by the rays that meet it (:data:`TESTED`); False places it as an opaque mesh.
         self.alpha_tests = alpha_tests
@@ -614,6 +870,10 @@ class FrameRays:
         self._thinned: weakref.WeakKeyDictionary[RayGeometry, dict[int, RayGeometry]] = weakref.WeakKeyDictionary()
         self.scene = device.create_ray_scene()
         self.scene.build_seconds = BUILD_SECONDS
+        #: Which of the fixed and the moving placements are traced as the parts of one structure; None where each is traced by itself.
+        self._joins = rayjoin.RayJoins(self.scene) if joined else None
+        #: The records of the runs that found no room, which the next records written make.
+        self._short = 0
         #: Counts the changes of the scene's structure, the buffers and the table, so that a bind group naming them is made again, and
         #: every change of what the scene holds, which a filter of what rays met starts its frames again by.
         self.serial = 0
@@ -624,7 +884,9 @@ class FrameRays:
         self._nothing: Optional[Buffer] = None
         self._sampler: Optional[Sampler] = None
         self._geometry: weakref.WeakKeyDictionary[Any, RayGeometry] = weakref.WeakKeyDictionary()
+        #: The hit vertices of the meshes in the hit buffers, and of those whose room was given up.
         self._vertices: weakref.WeakKeyDictionary[Any, np.ndarray] = weakref.WeakKeyDictionary()
+        self._spare = _SpareRows()
         self._meshes = _HitMeshes(device)
         self._held: Optional[_HitRecords] = None
         #: The vertices of the meshes a frame takes in as new, the meshes it took in, and how many it left for the frames after it.
@@ -638,17 +900,31 @@ class FrameRays:
         self._placed: Optional[dict[tuple[RayGeometry, bytes], tuple[int, int]]] = None
         self._placements: dict[tuple[RayGeometry, bytes, int, int], RayPlacement] = {}
         #: The block the fixed placements were made into, with the fixed placements and the state of the records it was made at, and the block the scene was last set with.
-        self._block: Optional[tuple[dict, tuple[int, int], RayBlock, dict]] = None
+        self._block: Optional[tuple[dict, tuple[int, int, int], RayBlock, dict]] = None
         self._placed_block: Optional[RayBlock] = None
         self._placed_own: Optional[dict] = None
         #: The placements of the last :class:`Fixed` given: its token, whether it was placed with materials, and what it placed and wanted.
         self._fixed: Optional[tuple[Any, bool, dict, dict]] = None
+        #: What was gathered and placed of the parts of the last :class:`Fixed` given in parts, and the numbers of the sets its batches are joined in.
+        self._parts: Optional[_HeldParts] = None
+        self._batch_numbers = itertools.count()
         #: What the last :class:`Moved` was made into, the columns and version the scene was last set with, and the records wanted by it and the fixed placements together.
         self._moved: Optional[_MovedSet] = None
+        #: What each moving entry placed when the last :class:`Moved` was made into a set, by the entry and whether reflections see it: a set made
+        #: again for a token that adds or drops a few entries asks only those of the rest.
+        #: What each row of the moving set was placed as at the origin, by its geometry, mask, record number and record, from the set before: the rows of a set made again that the last had are not placed again.
+        self._unplaced: dict[tuple[Any, ...], list[RayPlacement]] = {}
+        #: Whether copies are thinned and how many shares of pictures are noted, which the placements depend on besides their rows.
+        self._unplaced_state: tuple[Any, ...] = ()
+        #: Counts the shares of geometries' pictures noted, which a thinned copy of a placement is made from.
+        self._coverage_version = 0
+        #: Counts the times a material's share was asked for before its picture's alpha was counted: what was gathered then is gathered again.
+        self._coverage_unknown = 0
+        self._moved_items: dict[tuple[MovedEntry, bool], tuple[tuple[tuple[RayGeometry, int, Optional[tuple[Any, ...]]], ...], tuple[tuple[Any, ...], ...]]] = {}
         self._placed_moving: Optional[tuple[RayColumns, int]] = None
         self._base: Optional[tuple[dict, dict, dict]] = None
         #: Where the records and meshes stood when a frame last settled on its fixed placements, and what it added to them.
-        self._steady: Optional[tuple[tuple[int, int], dict]] = None
+        self._steady: Optional[tuple[tuple[int, int, int], dict]] = None
         #: The hit records and the textures they read, once a frame with materials is placed.
         self.records: Optional[Buffer] = None
         self.textures: tuple[Texture, ...] = ()
@@ -716,7 +992,22 @@ class FrameRays:
 
         ``refit`` is ``(refitted, rebuilt)``: the posed geometries of ``moving`` whose positions a compute pass wrote for this frame, whose structures
         are made again over them (:meth:`~OpenGLContext.render.device.RayScene.refit`) and the scene with them.
+
+        Meshes of ``fixed``, and of ``moving``, placed at one transform with one mask are traced as the parts of one structure
+        (:mod:`~OpenGLContext.passes.rayjoin`).  The structure is made in the frames after the one that first places them, which traces
+        each by itself.
         """
+        self.scene.compact()
+        if fixed is None or fixed.parts is None:
+            self._drop_parts()
+        if self._joins is not None:
+            if fixed is None:
+                self._joins.drop('fixed')
+            if moving is None:
+                self._joins.drop('moving')
+            # Once every placement has a structure of its own: what is joined is traced one by one until then.
+            if not self.waiting and not self.scene.pending:
+                self._joins.prepare()
         refitting = bool(refit[0] or refit[1])
         if refitting:
             self.scene.refit(*refit)
@@ -725,15 +1016,25 @@ class FrameRays:
         fixed_placed: dict = {}
         fixed_wanted: dict = {}
         steady = False
+        #: The records the fixed placements want that they did not before, where only the parts that arrived were gathered.
+        fresh_parts: Optional[dict[tuple[Any, ...], None]] = None
         if fixed is not None:
             held = self._fixed
             if held is None or held[0] != fixed.token or held[1] != (seen is not None):
-                self._gather(fixed.casters(), fixed.seen() if seen is not None else None, fixed_placed, fixed_wanted)
-                held = self._fixed = (fixed.token, seen is not None, fixed_placed, fixed_wanted)
                 self._steady = None
-                if self.waiting:
-                    # What was left out is asked for again by the next frame, not kept out until the token moves.
-                    self._fixed = None
+                if fixed.parts is not None:
+                    fresh_parts = self._gather_parts(fixed.parts(), seen is not None)
+                    parts = self._parts
+                    assert parts is not None
+                    fixed_placed, fixed_wanted, self._base = parts.placed, parts.wanted, None
+                    # A part left out for want of room is gathered again by the next frame, whose token is then never this one.
+                    self._fixed = (fixed.token if not parts.again else object(), seen is not None, fixed_placed, fixed_wanted)
+                else:
+                    self._gather(fixed.casters(), fixed.seen() if seen is not None else None, fixed_placed, fixed_wanted)
+                    self._fixed = (fixed.token, seen is not None, fixed_placed, fixed_wanted)
+                    if self.waiting:
+                        # What was left out is asked for again by the next frame, not kept out until the token moves.
+                        self._fixed = None
             else:
                 fixed_placed, fixed_wanted = held[2], held[3]
                 steady = self._steady is not None and self._steady[0] == self._state()
@@ -743,6 +1044,7 @@ class FrameRays:
             if fresh:
                 # Its records are not made yet: they are written with the frame's own, as a frame with no fixed placements settled writes them.
                 steady, self._steady = False, None
+                fresh_parts = None
         base_wanted = fixed_wanted if moved is None or not moved.wanted else self._merged(fixed_wanted, moved.wanted)
         own_placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]] = {}
         own_wanted: dict[tuple[Any, ...], None] = {}
@@ -756,6 +1058,10 @@ class FrameRays:
             if (not changed and self._steady[0] == self._state() and own_placed == self._steady[1] and not self.scene.pending and not self.waiting
                     and not moving_changed and not refitting):
                 return
+        elif fresh_parts is not None:
+            # The parts that arrived want the records that are new; the rest were written by the frames before.
+            changed = records_wanted and self._write_records({**fresh_parts, **own_wanted}, base_wanted)
+            columns, moving_changed = self._moved_columns(moving, moved)
         else:
             changed = records_wanted and self._write_records({**base_wanted, **own_wanted})
             columns, moving_changed = self._moved_columns(moving, moved)
@@ -763,7 +1069,10 @@ class FrameRays:
         # The records and buffers the placements are made against: a frame whose scene changes (a shape that moves) leaves them as they were.
         recorded = changed
         slot = None if self._held is None else self._held.slot
-        found = self._block_of(fixed_placed, slot) if fixed is not None and fixed_placed and not self.waiting else None
+        if fixed is not None and fixed.parts is not None:
+            found = self._parts_block(slot) if fixed_placed else None
+        else:
+            found = self._block_of(fixed_placed, slot) if fixed is not None and fixed_placed and not self.waiting else None
         if found is not None and not any(key in fixed_placed for key in own_placed):
             # What the frame adds is placed beside the block the fixed placements were made into once: the cost is the frame's own.
             block, now_fixed = found
@@ -820,19 +1129,35 @@ class FrameRays:
         wanted: dict[tuple[Any, ...], None] = {}
         placed: dict[tuple[RayGeometry, bytes], tuple[int, Optional[tuple[Any, ...]]]] = {}
         entries = moving.entries()
+        earlier = self._moved_items
+        found_now: dict[tuple[MovedEntry, bool], Any] = {}
         for index, entry in enumerate(entries):
             if entry.posed is not None:
                 items.append((index, entry.posed, *self._posed_caster(entry, wanted)))
                 continue
-            placed.clear()
-            casters = [(entry.mesh, _UNPLACED, entry.cast_material)] if entry.cast else []
-            shown = [(entry.mesh, _UNPLACED, entry.seen_material)] if seen else None
-            self._gather(casters, shown, placed, wanted)
-            items.extend((index, geometry, mask, record) for (geometry, _world), (mask, record) in placed.items())
+            gathered = found_now.get((entry, seen))
+            if gathered is None:
+                gathered = earlier.get((entry, seen))
+                if gathered is not None:
+                    found_now[entry, seen] = gathered
+            if gathered is None:
+                asked = (self.waiting, self._coverage_unknown)
+                placed.clear()
+                needs: dict[tuple[Any, ...], None] = {}
+                casters = [(entry.mesh, _UNPLACED, entry.cast_material)] if entry.cast else []
+                shown = [(entry.mesh, _UNPLACED, entry.seen_material)] if seen else None
+                self._gather(casters, shown, placed, needs)
+                gathered = (tuple((geometry, mask, record) for (geometry, _world), (mask, record) in placed.items()), tuple(needs))
+                # What was left out for want of room, or placed before its picture's alpha was counted, is asked for again by the next frame, not kept.
+                if (self.waiting, self._coverage_unknown) == asked:
+                    found_now[entry, seen] = gathered
+            items.extend((index, geometry, mask, record) for geometry, mask, record in gathered[0])
+            wanted.update(dict.fromkeys(gathered[1]))
         made = _MovedSet(key, items, wanted)
         made.count = len(entries)
         # What was left out is asked for again by the next frame, not kept out until the token moves.
         self._moved = made if self.waiting == before else None
+        self._moved_items = found_now
         return made, True
 
     def _posed_caster(self, entry: MovedEntry, wanted: dict[tuple[Any, ...], None]) -> tuple[int, Optional[tuple[Any, ...]]]:
@@ -850,29 +1175,99 @@ class FrameRays:
         """The columns of the moving placements with their places of this frame written, and whether the scene was last set with other columns or other places."""
         if moving is None or made is None or not made.items:
             return None, self._placed_moving is not None
-        state = self._state()
-        if made.columns is None or made.state != state:
-            slot = None if self._held is None else self._held.slot
-            geometries: list[RayGeometry] = []
-            masks: list[int] = []
-            data: list[int] = []
-            masked: list[bool] = []
-            owners: list[int] = []
-            for index, geometry, mask, record in made.items:
-                number = 0 if record is None or slot is None else slot(record)
-                for each in self._placements_at(geometry, _UNPLACED_BYTES, mask, number, record):
-                    geometries.append(each.geometry)
-                    masks.append(each.mask)
-                    data.append(number)
-                    masked.append(each.masked)
-                    owners.append(index)
-            made.columns, made.owners, made.state = RayColumns(geometries, masks, data, masked), np.asarray(owners, dtype=np.intp), state
         places = np.asarray(moving.places(), dtype=np.float64).reshape(-1, 4, 4)
         if len(places) != made.count:
             raise ValueError('%d entries moving and %d places' % (made.count, len(places)))
+        if made.columns is not None and not np.array_equal(places[made.follow], places[made.lead]):
+            self._part_ways(made, places)
+        state = self._state()
+        if made.columns is None or made.state != state:
+            self._make_columns(made, places)
+            made.state = state
         columns = made.columns
+        assert columns is not None
         columns.place(places[made.owners])
         return columns, self._placed_moving != (columns, columns.version)
+
+    def _make_columns(self, made: _MovedSet, places: np.ndarray) -> None:
+        """The columns of what ``made`` places, with the rows that are at one of ``places`` and have one mask joined where their structure is made."""
+        slot = None if self._held is None else self._held.slot
+        rows: list[RayPlacement] = []
+        owners: list[int] = []
+        recorded: list[bool] = []
+        state = (self.alpha_thinned, self._coverage_version)
+        earlier = self._unplaced if state == self._unplaced_state else {}
+        placed: dict[tuple[Any, ...], list[RayPlacement]] = {}
+        for index, geometry, mask, record in made.items:
+            number = 0 if record is None or slot is None else slot(record)
+            name = (geometry, mask, number, record)
+            found = placed.get(name)
+            if found is None:
+                found = earlier.get(name)
+                if found is None:
+                    found = self._placements_at(geometry, _UNPLACED_BYTES, mask, number, record)
+                placed[name] = found
+            rows.extend(found)
+            owners.extend([index] * len(found))
+            recorded.extend([record is not None and slot is not None] * len(found))
+        self._unplaced, self._unplaced_state = placed, state
+        made.groups = []
+        follow: list[int] = []
+        lead: list[int] = []
+        if self._joins is not None:
+            keys = [(places[owner].tobytes(), each.mask, each.masked, has) for each, owner, has in zip(rows, owners, recorded, strict=True)]
+            taken: set[int] = set()
+            for members, placement in self._joined('moving', rows, keys, recorded):
+                parts = cast(JoinedRayGeometry, placement.geometry).parts
+                made.groups.append((parts, [owners[row] for row in members]))
+                follow.extend(owners[row] for row in members[1:])
+                lead.extend([owners[members[0]]] * (len(members) - 1))
+                taken.update(members)
+                rows.append(placement)
+                owners.append(owners[members[0]])
+            kept = [row for row in range(len(rows)) if row not in taken]
+            rows, owners = [rows[row] for row in kept], [owners[row] for row in kept]
+        made.follow, made.lead = np.asarray(follow, dtype=np.intp), np.asarray(lead, dtype=np.intp)
+        made.owners = np.asarray(owners, dtype=np.intp)
+        made.columns = RayColumns([each.geometry for each in rows], [each.mask for each in rows], [each.data for each in rows], [each.masked for each in rows])
+
+    def _part_ways(self, made: _MovedSet, places: np.ndarray) -> None:
+        """Take apart the groups of ``made`` whose rows are no longer at one place: those that left the others are not joined again."""
+        assert self._joins is not None
+        for parts, owners in made.groups:
+            held = [places[owner].tobytes() for owner in owners]
+            most = collections.Counter(held).most_common(1)[0][0]
+            self._joins.part_ways(part for part, place in zip(parts, held, strict=True) if place != most)
+        made.columns = None
+
+    def _joined(self, name: str, placements: Sequence[RayPlacement], keys: Sequence[tuple[Any, ...]],
+                recorded: Sequence[bool]) -> list[tuple[list[int], RayPlacement]]:
+        """``(rows, placement)`` of each group of ``placements`` that one placement of joined geometry stands for.
+
+        The ``placements`` have one geometry each.  ``keys`` names what the rows of a group have in common, and ``recorded`` says which
+        have a hit record: the placement of a group that has them names the first of a run of copies of them.
+        """
+        assert self._joins is not None
+        found = []
+        for rows, geometry in self._joins.join(name, [cast(RayGeometry, each.geometry) for each in placements], keys):
+            first = placements[rows[0]]
+            data: Optional[int] = 0
+            if recorded[rows[0]]:
+                data = self._run_of(tuple(placements[row].data for row in rows))
+            if data is not None:
+                found.append((rows, RayPlacement(geometry, first.transform, data=data, mask=first.mask, masked=first.masked)))
+        return found
+
+    def _run_of(self, slots: tuple[int, ...]) -> Optional[int]:
+        """The number of the first of consecutive records copying those in ``slots``; None where the buffer has no room, which the next records written make."""
+        held, records = self._held, self.records
+        assert held is not None and records is not None
+        first, made = held.run(slots, records.size // RECORD_BYTES)
+        if first is None:
+            self._short += len(slots)
+        elif made:
+            records.write(made, first * RECORD_BYTES)
+        return first
 
     def _placements_of(self, now: dict[tuple[RayGeometry, bytes], tuple[int, int]], placed: dict
                        ) -> dict[tuple[RayGeometry, bytes, int, int], RayPlacement]:
@@ -880,7 +1275,7 @@ class FrameRays:
         made = {}
         for (geometry, world), (mask, data) in now.items():
             for each in self._placements_at(geometry, world, mask, data, placed[geometry, world][1]):
-                name = (each.geometry, world, each.mask, data)
+                name = (cast(RayGeometry, each.geometry), world, each.mask, data)
                 made[name] = self._placements.get(name) or each
         return made
 
@@ -921,13 +1316,216 @@ class FrameRays:
         if held is not None and held[0] is fixed_placed and held[1] == self._state():
             return held[2], held[3]
         now = {key: (mask, 0 if entry is None or slot is None else slot(entry)) for key, (mask, entry) in fixed_placed.items()}
-        made = RayBlock([each for (geometry, world), (mask, data) in now.items() for each in self._placements_at(geometry, world, mask, data, fixed_placed[geometry, world][1])])
+        placements: list[RayPlacement] = []
+        recorded: list[bool] = []
+        for (geometry, world), (mask, data) in now.items():
+            entry = fixed_placed[geometry, world][1]
+            found = self._placements_at(geometry, world, mask, data, entry)
+            placements.extend(found)
+            recorded.extend([entry is not None and slot is not None] * len(found))
+        if self._joins is not None:
+            keys = [(each.transform.tobytes(), each.mask, each.masked, has) for each, has in zip(placements, recorded, strict=True)]
+            joined = self._joined('fixed', placements, keys, recorded)
+            taken = {row for rows, _placement in joined for row in rows}
+            placements = [each for row, each in enumerate(placements) if row not in taken] + [placement for _rows, placement in joined]
+        made = RayBlock(placements)
         self._block = (fixed_placed, self._state(), made, now)
         return made, now
 
-    def _state(self) -> tuple[int, int]:
-        """What counts the changes of the records and of the meshes in the buffers, which a frame's placements are made from."""
-        return (0 if self._held is None else self._held.version, self._meshes.version)
+    def _gather_parts(self, found: FixedParts, shown: bool) -> Optional[dict[tuple[Any, ...], None]]:
+        """Gather the parts of ``found`` not gathered yet and those left out for want of room, and let go of the parts gone: the records wanted
+        that were not before, or None where every part was gathered."""
+        held = self._parts
+        whole = held is None or held.shown != shown
+        again: list[Hashable] = []
+        if held is None or whole:
+            self._drop_parts()
+            held = self._parts = _HeldParts(shown)
+            added: Iterable[Hashable] = found.keys
+        else:
+            present = set(found.keys)
+            for key in held.parts.keys() - present:
+                held.drop(key)
+            again = [key for key in held.again if key in present]
+            new = present - held.parts.keys()
+            added = [key for key in found.keys if key in new] if new else ()
+        held.again = {}
+        fresh: dict[tuple[Any, ...], None] = {}
+        # The parts left out before are gathered again in their order until one is left out again: those after it wait, as they were, for
+        # the room of a later frame.
+        for number, key in enumerate(again):
+            before = self.waiting
+            held.drop(key)
+            self._gather_part(held, found, key, fresh)
+            if self.waiting != before:
+                held.again.update(dict.fromkeys(again[number + 1:]))
+                break
+        for key in added:
+            self._gather_part(held, found, key, fresh)
+        self._settle_places(held, found, fresh)
+        return None if whole else fresh
+
+    def _gather_part(self, held: _HeldParts, found: FixedParts, key: Hashable, fresh: dict[tuple[Any, ...], None]) -> None:
+        """Gather the part ``key`` of ``found`` into ``held``, noting it to be gathered again where the frame left something of it out."""
+        before = self.waiting
+        placed: dict[PlaceKey, Gathered] = {}
+        wanted: dict[tuple[Any, ...], None] = {}
+        self._gather(found.casters(key), found.seen(key) if held.shown else None, placed, wanted)
+        held.take(key, _Part(placed, wanted), fresh)
+        if self.waiting != before:
+            held.again[key] = None
+
+    def _settle_places(self, held: _HeldParts, found: FixedParts, fresh: dict[tuple[Any, ...], None]) -> None:
+        """What is placed of each place key that changed: the gathering of the one part that places it, or of every part that does, together."""
+        position: Optional[dict[Hashable, int]] = None
+        for place in held.changed:
+            joint = held.joint.pop(place, None)
+            if joint:
+                held.unwant(joint)
+            owners = held.owners.get(place)
+            if owners is None:
+                held.placed.pop(place, None)
+            elif len(owners) == 1:
+                held.placed[place] = held.parts[owners[0]].placed[place]
+            else:
+                if position is None:
+                    position = {key: number for number, key in enumerate(found.keys)}
+                ordered = sorted(owners, key=position.__getitem__)
+                placed: dict[PlaceKey, Gathered] = {}
+                wanted: dict[tuple[Any, ...], None] = {}
+                self._gather(itertools.chain.from_iterable(map(found.casters, ordered)),
+                             itertools.chain.from_iterable(map(found.seen, ordered)) if held.shown else None, placed, wanted)
+                # The parts place it together as each placed it by itself: a mesh admitted to the hit buffers stays admitted in the frame.
+                held.placed[place] = placed[place]
+                held.joint[place] = records = tuple(wanted)
+                held.want(records, fresh)
+
+    def _drop_parts(self) -> None:
+        """Forget the parts gathered, and the sets their batches were joined in."""
+        held, self._parts = self._parts, None
+        if held is not None and self._joins is not None:
+            for name in held.batches:
+                self._joins.drop(name)
+
+    def _parts_block(self, slot: Optional[Callable[[tuple[Any, ...]], int]]) -> tuple[RayBlock, dict[PlaceKey, tuple[int, int]]]:
+        """The block of the parts gathered and what each place key is placed as: made from the block before by the place keys that changed, and whole
+        where the records were made again, which numbers them anew."""
+        held = self._parts
+        assert held is not None
+        records = (self._held, 0 if self._held is None else self._held.generation)
+        if held.block is None or held.records[0] is not records[0] or held.records[1] != records[1]:
+            self._place_parts_whole(held, slot)
+        else:
+            self._place_parts_changed(held, slot)
+        held.records = records
+        if self._joins is not None:
+            held.joins_version = self._joins.version
+        return held.extended(), held.now
+
+    def _place_parts_whole(self, held: _HeldParts, slot: Optional[Callable[[tuple[Any, ...]], int]]) -> None:
+        """Make every placement of ``held`` into one batch, its block made whole."""
+        old = list(held.batches)
+        held.rows, held.now, held.batch_of, held.batches, held.grouped, held.out, held.block = {}, {}, {}, {}, {}, {}, None
+        held.changed = {}
+        batch = self._new_batch(held)
+        for place in held.placed:
+            self._add_rows(held, batch, place, slot)
+        # Joined before the sets of the old batches are dropped, so that the joined geometries they had are found again.
+        self._join_batch(held, batch)
+        if self._joins is not None:
+            for name in old:
+                self._joins.drop(name)
+        held.extended()
+
+    def _place_parts_changed(self, held: _HeldParts, slot: Optional[Callable[[tuple[Any, ...]], int]]) -> None:
+        """Make the placements of the place keys that changed, in a batch of their own, and join again the batches whose structures were made since."""
+        batch: Optional[_Batch] = None
+        for place in held.changed:
+            rows = held.rows.get(place)
+            if rows is not None:
+                gathered = held.placed.get(place)
+                if gathered is not None and (rows.mask, rows.data, rows.recorded) == self._placed_as(gathered, slot):
+                    continue
+                self._remove_rows(held, place)
+            if place in held.placed:
+                if batch is None:
+                    batch = self._new_batch(held)
+                self._add_rows(held, batch, place, slot)
+        held.changed = {}
+        if self._joins is not None and self._joins.version != held.joins_version:
+            for each in [each for each in held.batches.values() if each.waiting and each is not batch]:
+                self._join_batch(held, each)
+        if batch is not None:
+            self._join_batch(held, batch)
+
+    def _new_batch(self, held: _HeldParts) -> _Batch:
+        """A batch of ``held`` with a set of joins of its own."""
+        made = _Batch('fixed %d' % (next(self._batch_numbers),))
+        held.batches[made.name] = made
+        return made
+
+    def _add_rows(self, held: _HeldParts, batch: _Batch, place: PlaceKey, slot: Optional[Callable[[tuple[Any, ...]], int]]) -> None:
+        """Make the placements of ``place`` in ``batch`` and put them in the block."""
+        gathered = held.placed[place]
+        mask, data, recorded = self._placed_as(gathered, slot)
+        placements = self._placements_at(place[0], place[1], mask, data, gathered[1])
+        held.rows[place] = _Rows(mask, data, placements, recorded)
+        held.now[place] = (mask, data)
+        held.batch_of[place] = batch
+        batch.keys[place] = None
+        for each in placements:
+            held.emit(each)
+
+    @staticmethod
+    def _placed_as(gathered: Gathered, slot: Optional[Callable[[tuple[Any, ...]], int]]) -> tuple[int, int, bool]:
+        """The mask a placement gathered as ``gathered`` is placed with, the number of its record, and whether it names one."""
+        mask, entry = gathered
+        if entry is None or slot is None:
+            return mask, 0, False
+        return mask, slot(entry), True
+
+    def _remove_rows(self, held: _HeldParts, place: PlaceKey) -> None:
+        """Take the placements of ``place`` out of the block; a group one of them is joined in is placed as its other rows, one by one."""
+        rows = held.rows.pop(place)
+        del held.now[place]
+        batch = held.batch_of.pop(place)
+        del batch.keys[place]
+        for each in rows.placements:
+            group = held.grouped.get(each)
+            if group is not None:
+                held.ungroup(batch, group)
+                if self._joins is not None:
+                    self._joins.release(batch.name, cast(JoinedRayGeometry, group.geometry))
+            held.retract(each)
+        if not batch.keys:
+            del held.batches[batch.name]
+            if self._joins is not None:
+                self._joins.drop(batch.name)
+
+    def _join_batch(self, held: _HeldParts, batch: _Batch) -> None:
+        """Join the placements of ``batch`` that are at one transform with one mask, as far as their structures are made."""
+        if self._joins is None:
+            return
+        for group in list(batch.groups):
+            held.ungroup(batch, group)
+        placements: list[RayPlacement] = []
+        recorded: list[bool] = []
+        for place in batch.keys:
+            rows = held.rows[place]
+            placements.extend(rows.placements)
+            recorded.extend([rows.recorded] * len(rows.placements))
+        keys = [(place.transform.tobytes(), place.mask, place.masked, has) for place, has in zip(placements, recorded, strict=True)]
+        for members, placement in self._joined(batch.name, placements, keys, recorded):
+            rows_of = batch.groups[placement] = [placements[row] for row in members]
+            for row in rows_of:
+                held.retract(row)
+                held.grouped[row] = placement
+            held.emit(placement)
+        batch.waiting = self._joins.waiting(batch.name)
+
+    def _state(self) -> tuple[int, int, int]:
+        """What counts the changes of the records, of the meshes in the buffers and of the structures of joined geometry, which a frame's placements are made from."""
+        return (0 if self._held is None else self._held.version, self._meshes.version, 0 if self._joins is None else self._joins.version)
 
     def _gather(self, casters: Iterable[tuple[Any, np.ndarray] | tuple[Any, np.ndarray, Optional[HitMaterial]]],
                 seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[HitMaterial]]]],
@@ -982,8 +1580,10 @@ class FrameRays:
             return
         share = coverage_of(material)
         if share is None:
+            self._coverage_unknown += 1
             return
         self._coverage.setdefault(geometry, []).append((material.tail, material.resources, share))
+        self._coverage_version += 1
 
     def _coverage_of(self, geometry: RayGeometry, entry: Optional[tuple[Any, ...]]) -> Optional[float]:
         """The share of its picture that the masked material of ``entry`` keeps, noted for ``geometry``; None where none was."""
@@ -1010,11 +1610,13 @@ class FrameRays:
         """The hit vertices of ``mesh`` and its indices."""
         rows = self._vertices.get(mesh)
         if rows is None:
-            rows = getattr(mesh, 'hit_rows', None)
+            rows = self._spare.take(mesh)
             if rows is None:
-                rows = hit_vertices(mesh.arrays)
-            else:
-                mesh.hit_rows = None
+                rows = getattr(mesh, 'hit_rows', None)
+                if rows is None:
+                    rows = hit_vertices(mesh.arrays)
+                else:
+                    mesh.hit_rows = None
             self._vertices[mesh] = rows
         geometry = self.geometry(mesh)
         assert geometry is not None
@@ -1036,12 +1638,15 @@ class FrameRays:
         grown, self._meshes.grown = self._meshes.grown, False
         for gone in self._meshes.evicted:
             held.forget_mesh(gone)
-            self._vertices.pop(gone, None)
+            rows = self._vertices.pop(gone, None)
+            if rows is not None:
+                self._spare.keep(gone, rows)
             self._arrivals.discard(gone)
         self._meshes.evicted.clear()
         new = [entry for entry in wanted if not held.holds(entry)]
         room = 0 if self.records is None else self.records.size // RECORD_BYTES
-        anew = moved or self.records is None or not held.fits(new, room)
+        short, self._short = self._short, 0
+        anew = moved or self.records is None or bool(short) or not held.fits(new, room)
         if not anew and not new and not held.dirty:
             return grown
         changed = moved or grown
@@ -1049,8 +1654,9 @@ class FrameRays:
             # Every record again, of what this frame places alone.
             held.reset()
             new = list(dict.fromkeys((*base, *wanted))) if base else list(wanted)
-            if self.records is None or len(new) > room:
-                self.records = self.device.create_buffer(BufferUsage.STORAGE, max(RECORD_ROOM, 2 * len(new)) * RECORD_BYTES)
+            if self.records is None or short or len(new) > room:
+                size = max(RECORD_ROOM, RECORD_SPARE * len(new), room + 2 * short if short else 0)
+                self.records = self.device.create_buffer(BufferUsage.STORAGE, size * RECORD_BYTES)
                 changed = True
         overflowed = False
         made: list[tuple[int, bytes]] = []

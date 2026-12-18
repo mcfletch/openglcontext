@@ -85,7 +85,7 @@ author's estimates unless he names a source.
 | Wet surfaces, puddles and rain | rain on surfaces, wet roughness and darkening, puddle reflections, falling rain lit by the scene, wind | `Weather` node and the `weather` option; wet hits in traced reflections | done 2026-12-06, cost in [docs/weather.rst](../docs/weather.rst) |
 | Clustered local lights | lights assigned to tiles or clusters | a light buffer of any length, 32 by 32 pixel tile lists above 8 lights, sampled traced shadows | done 2026-12-06 on branch `vk-features` |
 
-The scene that uses these together, and which of its parts exist, is in [RT-SHOWCASE-SCENE.md](RT-SHOWCASE-SCENE.md).
+The scene that uses these together, and which of its parts exist, is in `plans/RT-SHOWCASE-SCENE.md` of openglcontext-raytrace-demo.
 
 ## Integration of the feature branches
 
@@ -152,7 +152,7 @@ The traced bounce light of 2026-12-07, measured against a reference path trace (
 
 ### `vk-bridge`
 
-A daytime scene for the bounce light, `oglc-bridge` (`docs/showcase.rst#showcase-bridge`, `plans/RT-SHOWCASE-SCENE.md`).
+A daytime scene for the bounce light, `oglc-bridge` (`docs/showcase.rst` and `plans/RT-SHOWCASE-SCENE.md` of openglcontext-raytrace-demo).
 
 - A hit that a ray from the shaded underside of the highway meets on sunlit ground is lit by the sun with its traced shadow: a directional light is lit exactly
   at every hit (`gi_light_terms` of `rt_gi.slang`), and the picture agrees with the reference path trace in three views to a mean of 5 to 7 levels of 255 (the

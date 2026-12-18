@@ -5,6 +5,9 @@ and the time; ``Context.loadsPending`` asks it about the scene loader's
 requests and the loader pool's loads.
 """
 import threading
+from types import SimpleNamespace
+
+from PIL import Image
 
 from OpenGLContext.events.loadwait import LoadWait
 
@@ -64,3 +67,31 @@ def test_a_run_that_is_not_bounded_does_not_ask_for_frames():
     context = Context.__new__(Context)
     context._autoExitFrames = None
     assert not context.wantsMoreFrames()
+
+
+def test_a_context_waits_for_its_overlay_pictures():
+    """A gallery's picture is waited for until it has been decoded and uploaded"""
+    from OpenGLContext.context import Context  # noqa: PLC0415 kept with its use
+    from OpenGLContext.ui import pictures  # noqa: PLC0415 kept with its use
+    release = threading.Event()
+
+    def decode(path):
+        release.wait(10)
+        return Image.new('RGB', (2, 2))
+
+    cache = pictures.PictureCache(upload=lambda *named: 1, delete=lambda texture: None)
+    context = Context.__new__(Context)
+    context._overlayRenderer = SimpleNamespace(pictures=cache)
+    pictures.registerDecoder('.slow', decode)
+    try:
+        assert cache.get('level.slow') is None
+        assert context.loadsPending()
+        release.set()
+        assert cache.waitForPending(10)
+        assert context.loadsPending(), 'decoded and not yet uploaded'
+        cache.pump()
+        assert not context.loadsPending()
+    finally:
+        release.set()
+        pictures.unregisterDecoder('.slow')
+        cache.close()

@@ -45,7 +45,7 @@ import gzip
 import struct
 import zlib
 from collections.abc import Callable, Sequence
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 
@@ -500,7 +500,7 @@ def read_nrrd(data: bytes,
         body = fetch(detached)
     encoding = fields.get('encoding', 'raw').lower()
     count = width * height * depth * channels
-    dtype = np.dtype(kind)
+    dtype: np.dtype[Any] = np.dtype(kind)
     if dtype.itemsize > 1:
         dtype = dtype.newbyteorder('>' if fields.get('endian', 'little') == 'big' else '<')
     skip = _whole(fields.get('byte skip', fields.get('byteskip', '0')))

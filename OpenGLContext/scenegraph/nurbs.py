@@ -221,7 +221,9 @@ class _SurfaceRenderer(object):
             shader_program._set_uniform1f('shininess', 0.2, vc_prog)
             shader_program._set_uniform1f('transparency', 0.0, vc_prog)
             frameblocks.set_scene_ambient((0.2, 0.2, 0.2), before=shader_program.flushDraws)
-            self._setup_vertex_color_lights(mode, shader_program, vc_prog)
+            # A view listing its lights by cell has them all bound already.
+            if not getattr(mode, 'listingLights', False):
+                self._setup_vertex_color_lights(mode, shader_program, vc_prog)
 
         stride, color_offset, normal_offset, vertex_offset = interleaved_layout(
             has_colors)

@@ -491,3 +491,100 @@ pub fn record_mesh_rows(
     });
     Ok(())
 }
+
+/// The columns of a row of `record_run_rows`: the plan's place in the table the call is given, the list of shared sets, the mapping block's
+/// dynamic offset, and the byte offset and number of the indirect records of the run's multi-draw.
+pub const RUN_ROW_WIDTH: usize = 5;
+
+/// Record the multi-draw of each row of `rows`, in order, into the command buffer `commands`, which a render pass is open in.
+///
+/// `plan[row[0]]` is the number of the row's plan (`register_plan`: the run's vertex buffers, its extras and its joints and weights in the
+/// slots they take, and its index buffer) and `row[1]` the list of `shared` sets it reads.  The records of every row are in the buffer
+/// `indirect`, `row[3]` bytes in, `row[4]` of them, and `most` is the most records one multi-draw takes.  Each row is recorded as
+/// `record_runs` records a run, leaving out the binds the row before it already made.
+#[pyfunction]
+#[pyo3(signature = (instance, device, commands, shared, plan, rows, indirect, most))]
+#[allow(clippy::too_many_arguments)]
+pub fn record_run_rows(
+    py: Python<'_>,
+    instance: u64,
+    device: u64,
+    commands: u64,
+    shared: Vec<Vec<Shared>>,
+    plan: numpy::PyReadonlyArray1<u32>,
+    rows: numpy::PyReadonlyArray2<i64>,
+    indirect: u64,
+    most: u32,
+) -> PyResult<()> {
+    let plan = plan.as_slice()?;
+    let rows = rows.as_slice()?;
+    if rows.len() % RUN_ROW_WIDTH != 0 {
+        return Err(PyValueError::new_err("a row of runs has five columns"));
+    }
+    let mut chosen: Vec<Arc<Plan>> = Vec::with_capacity(rows.len() / RUN_ROW_WIDTH);
+    {
+        let held = plans().lock().map_err(|_| PyRuntimeError::new_err("the plans are poisoned"))?;
+        for row in rows.chunks_exact(RUN_ROW_WIDTH) {
+            let at = usize::try_from(row[0]).ok().filter(|at| *at < plan.len());
+            let Some(at) = at else {
+                return Err(pyo3::exceptions::PyIndexError::new_err("a row names a plan the call does not have"));
+            };
+            if usize::try_from(row[1]).is_err() || u32::try_from(row[2]).is_err() || row[3] < 0 || u32::try_from(row[4]).is_err() {
+                return Err(PyValueError::new_err("a row of runs holds a value out of the range of its argument"));
+            }
+            match held.held.get(plan[at] as usize) {
+                Some(Some(found)) => chosen.push(found.clone()),
+                _ => return Err(PyRuntimeError::new_err("a row's plan was released")),
+            }
+        }
+    }
+    let table = loaded(instance, device)?;
+    let most = most.max(1);
+    py.allow_threads(|| unsafe {
+        let device = &table.device;
+        let commands = vk::CommandBuffer::from_raw(commands);
+        let indirect = vk::Buffer::from_raw(indirect);
+        let (mut pipeline, mut current, mut indices) = (0u64, usize::MAX, 0u64);
+        let mut vertices: &[u64] = &[];
+        for (row, each) in rows.chunks_exact(RUN_ROW_WIDTH).zip(chosen.iter()) {
+            let wanted = row[1] as usize;
+            let layout = vk::PipelineLayout::from_raw(each.layout);
+            if each.pipeline != pipeline || wanted != current {
+                if each.pipeline != pipeline {
+                    pipeline = each.pipeline;
+                    device.cmd_bind_pipeline(commands, vk::PipelineBindPoint::GRAPHICS, vk::Pipeline::from_raw(pipeline));
+                }
+                current = wanted;
+                if let Some(sets) = shared.get(current) {
+                    for (index, set, offsets) in sets {
+                        device.cmd_bind_descriptor_sets(
+                            commands, vk::PipelineBindPoint::GRAPHICS, layout, *index, &[vk::DescriptorSet::from_raw(*set)], offsets);
+                    }
+                }
+            }
+            device.cmd_bind_descriptor_sets(
+                commands, vk::PipelineBindPoint::GRAPHICS, layout, 1, &[vk::DescriptorSet::from_raw(each.set)], &[row[2] as u32]);
+            if each.vertices.as_slice() != vertices {
+                vertices = each.vertices.as_slice();
+                let mut buffers = [vk::Buffer::null(); 4];
+                let used = vertices.len().min(4);
+                for (to, from) in buffers.iter_mut().zip(vertices.iter()) {
+                    *to = vk::Buffer::from_raw(*from);
+                }
+                device.cmd_bind_vertex_buffers(commands, 0, &buffers[..used], &[0u64; 4][..used]);
+            }
+            if each.indices != indices {
+                indices = each.indices;
+                device.cmd_bind_index_buffer(commands, vk::Buffer::from_raw(indices), 0, vk::IndexType::UINT32);
+            }
+            let (at, count) = (row[3] as u64, row[4] as u32);
+            let mut done = 0u32;
+            while done < count {
+                let take = (count - done).min(most);
+                device.cmd_draw_indexed_indirect(commands, indirect, at + 20 * u64::from(done), take, 20);
+                done += take;
+            }
+        }
+    });
+    Ok(())
+}

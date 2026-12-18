@@ -9,7 +9,8 @@ not with the number of figures:
 * :class:`~OpenGLContext.character.animationlod.AnimationLOD` and
   :class:`~OpenGLContext.character.animationlod.PoseSchedule` choose from those columns the figures that are due for a pose, and only
   those figures are visited by Python: their tracks get a time and a weight, their node a place, and their crowd poses them in one
-  pass (on a GPU device, in one dispatch for the crowd's due figures);
+  pass.  On a WebGPU or Vulkan device the crowds on one rig layout are posed together, from one set of tables in one set of
+  dispatches (:class:`~OpenGLContext.character.crowd.JoinedCrowds`);
 * a figure that is far away or out of the camera's view keeps the pose it has, and the pass that draws it finds no change.
 
 A figure's clock is a function of the population's clock, ``offset + rate * clock``, so a figure that was frozen is at the right
@@ -25,14 +26,13 @@ from __future__ import annotations
 
 import hashlib
 import math
-import operator
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Optional
 
 import numpy as np
 
 from OpenGLContext.character.animationlod import FROZEN, AnimationLOD, PoseSchedule, ViewCone
-from OpenGLContext.character.crowd import Crowd, Member, PlayTables
+from OpenGLContext.character.crowd import Crowd, JoinedCrowds, Member
 from OpenGLContext.character.gpuskeleton import skeleton_batch
 from OpenGLContext.character.routes import Route, Walkers
 from OpenGLContext.character.wander import Gait
@@ -43,7 +43,6 @@ __all__ = ['Population']
 IDLE, WALKER, RIDER = 0, 1, 2
 #: Where the time of a row of the blend tables comes from: the figure's clock, the clock of its walk, or the time the row was made with.
 CLOCK, WALK, HELD = 0, 1, 2
-_MESHES = operator.attrgetter('meshes')
 
 
 def build_key(mixer: Any) -> bytes:
@@ -63,57 +62,61 @@ def build_key(mixer: Any) -> bytes:
 
 
 class _Rider:
-    """What a rider's pose is made of besides its base clip: the pedal track, the metres of a turn of the pedals, and the wheels."""
+    """What a rider's pose is made of besides its base clip: the pedal layer and its track, the metres of a turn of the pedals, and the
+    wheels; with the distance the vehicle had gone when the rider was last posed, and whether it had moved since the pose before."""
 
-    __slots__ = ('pedalling', 'period', 'metres', 'wheels', 'radius')
+    __slots__ = ('layer', 'pedalling', 'period', 'metres', 'wheels', 'radius', 'travelled', 'moving')
 
-    def __init__(self, pedalling: Any, period: float, metres: float, wheels: list[Any], radius: float) -> None:
-        self.pedalling, self.period, self.metres, self.wheels, self.radius = pedalling, period, metres, wheels, radius
+    def __init__(self, layer: Any, pedalling: Any, period: float, metres: float, wheels: list[Any], radius: float) -> None:
+        self.layer, self.pedalling, self.period, self.metres, self.wheels, self.radius = layer, pedalling, period, metres, wheels, radius
+        self.travelled: Optional[float] = None
+        self.moving = True
+
+    def phase(self) -> float:
+        """The time of the pedal clip for the distance gone: one turn of the pedals is ``metres`` of travel."""
+        return ((self.travelled or 0.0) / self.metres * self.period) % self.period
+
+    def ride(self, travelled: float) -> None:
+        """Take the vehicle to ``travelled`` metres: the wheels roll to it, and a vehicle that has not moved has its pedals stilled."""
+        self.moving = travelled != self.travelled
+        self.travelled = travelled
+        if self.wheels:
+            roll = (-travelled / self.radius) % (2.0 * math.pi)
+            for wheel in self.wheels:
+                wheel.rotation = (1.0, 0.0, 0.0, roll)
+
+
+def _place(found: Sequence[Any], wanted: Any) -> int:
+    """Where ``wanted`` itself is in ``found``."""
+    return next(index for index, each in enumerate(found) if each is wanted)
 
 
 class _Played:
-    """One crowd's figures of a population as the tables the device's blend reads, kept from frame to frame.
+    """Figures of a population posed from one set of tables, kept from frame to frame.
 
-    ``rows`` are the population's rows in the crowd, in order, and ``tables`` what they play
-    (:meth:`~OpenGLContext.character.crowd.Crowd.play_tables`).  Each track's row of ``tables.tracks`` takes its time from the figure's
-    clock, the clock of its walk or the time it was made with (``track_kind``), and a walker's walk layer its weight from how fast the
-    walker moves (``moving_layers``).  ``targets`` are the rows of the palette ranges the figures' meshes read, ``first_target`` where each
-    figure's begin, and the tables stand while the palette (``palette``, ``stamp``) and the lists of each skin's meshes are the ones they
-    were made with.  ``readers`` are the figures whose joints something outside the rig reads.
+    ``joined`` is their :class:`~OpenGLContext.character.crowd.JoinedCrowds` and ``rows`` the population's row of each of its figures.  Each
+    track's row of the tables takes its time from the figure's clock, the clock of its walk or the time it was made with (``track_kind``), and
+    a walker's walk layer its weight from how fast the walker moves (``moving_layers``).  A rider's pedal track and layer take theirs from
+    the distance its vehicle has gone (``pedals``).
     """
 
-    __slots__ = ('crowd', 'rows', 'members', 'tables', 'track_row', 'track_kind', 'track_duration', 'clock_tracks', 'walk_tracks',
-                 'moving_layers', 'moving_walkers', 'targets', 'first_target', 'target_count', 'palette', 'stamp', 'skins', 'mesh_lists',
-                 'readers')
+    __slots__ = ('joined', 'rows', 'track_row', 'track_kind', 'track_duration', 'clock_tracks', 'walk_tracks', 'moving_layers',
+                 'moving_walkers', 'pedals')
 
-    def __init__(self, crowd: Crowd, rows: np.ndarray, members: list[Member], tables: PlayTables, targets: np.ndarray) -> None:
-        self.crowd = crowd
+    def __init__(self, joined: JoinedCrowds, rows: np.ndarray) -> None:
+        self.joined = joined
         self.rows = rows
-        self.members = members
-        self.tables = tables
+        tables = joined.tables
         figure_of_layer = np.repeat(np.arange(len(rows)), tables.spans[:, 1])
-        layer_of_track = np.repeat(np.arange(len(tables.layers)), tables.layers[:, 1].astype(np.intp))
+        layer_of_track = np.repeat(np.arange(len(tables.layers)), np.abs(tables.layers[:, 1]).astype(np.intp))
         self.track_row = rows[figure_of_layer[layer_of_track]] if len(layer_of_track) else np.zeros(0, dtype=np.intp)
         self.track_kind = np.full(len(tables.tracks), HELD, dtype=np.int8)
         self.track_duration = np.array([max(float(track.duration), 1e-6) for track in tables.track_of])
         self.clock_tracks = self.walk_tracks = np.zeros(0, dtype=np.intp)
-        #: The rows of ``tables.layers`` that are a walker's walk, and the walker of each.
+        #: The rows of the tables' layers that are a walker's walk, and the walker of each.
         self.moving_layers = self.moving_walkers = np.zeros(0, dtype=np.intp)
-        self.targets = targets
-        counts = np.bincount(targets[:, 0], minlength=len(rows)) if len(targets) else np.zeros(len(rows), dtype=np.intp)
-        self.target_count = counts
-        self.first_target = np.concatenate([[0], np.cumsum(counts)[:-1]]).astype(np.intp)
-        self.palette = crowd.palette
-        self.stamp = getattr(self.palette, 'stamp', None)
-        self.skins = [skin for member in members for skin, _slots, _bind, _slot in member.mixer._skin_plans]
-        self.mesh_lists = list(map(_MESHES, self.skins))
-        self.readers = np.array([len(member.mixer.writable_slots()) > 0 for member in members], dtype=bool)
-
-    def current(self) -> bool:
-        """Whether the palette's ranges and the skins' meshes are those the targets were found under."""
-        palette = self.crowd.palette
-        return (palette is self.palette and getattr(palette, 'stamp', None) == self.stamp
-                and all(map(operator.is_, map(_MESHES, self.skins), self.mesh_lists)))
+        #: ``(row of the tables' tracks, row of its layers, rider)`` of each rider's pedals.
+        self.pedals: list[tuple[int, int, _Rider]] = []
 
 
 class Population:
@@ -126,12 +129,15 @@ class Population:
     of two arrays ``(x, z)`` that answers the height of the ground there, for walkers; without it figures stand at ``elevation``.
     ``facing`` is the radians between a heading measured from +Z and the rotation of a figure's node: ``math.pi`` for a node whose
     figure faces -Z at rest.  The joint matrices a mesh's bounds are worked out from are refreshed on the processor when a figure is first
-    posed and then every ``bounds_interval`` seconds it is posed in; a pose on the device does not need them.
+    posed and then every ``bounds_interval`` seconds it is posed in; a pose on the device does not need them.  At most ``bounds_budget``
+    figures a frame have theirs refreshed, those that have waited longest first, so that figures that joined together do not all
+    come due in one frame.
     """
 
     def __init__(self, *, lod: Optional[AnimationLOD] = None, schedule: Optional[PoseSchedule] = None,
                  routes: Sequence[Route] = (), ground: Optional[Callable[[np.ndarray, np.ndarray], np.ndarray]] = None,
-                 elevation: Optional[float] = None, facing: float = math.pi, bounds_interval: float = 4.0, walker_options: Optional[Mapping[str, Any]] = None) -> None:
+                 elevation: Optional[float] = None, facing: float = math.pi, bounds_interval: float = 4.0, bounds_budget: int = 2,
+                 walker_options: Optional[Mapping[str, Any]] = None) -> None:
         self.lod = lod
         self.schedule = schedule if schedule is not None else PoseSchedule()
         self.walkers = Walkers(routes, **dict(walker_options or {}))
@@ -166,21 +172,43 @@ class Population:
         self._driven = np.zeros(0, dtype=bool)
         self._fixed = np.zeros(0, dtype=bool)
         self._riders: dict[int, _Rider] = {}
-        self._pedalled: dict[int, float] = {}
         self._carried: list[int] = []
         self._forced = True
         self._written = np.zeros((0, 4))
         self.bounds_interval = float(bounds_interval)
+        self.bounds_budget = max(1, int(bounds_budget))
         self._refreshed = np.zeros(0)
-        #: Each figure's crowd, as its place in :attr:`crowds`, and its place in the rows of its crowd's tables (-1 for a figure posed from its mixer).
+        #: Each figure's crowd, as its place in :attr:`crowds`; the tables it is posed from, as their place in :attr:`_played`, and its
+        #: place in them (both -1 for a figure posed from its mixer).
         self._crowd_number = np.zeros(0, dtype=np.intp)
+        self._set = np.zeros(0, dtype=np.intp)
         self._position = np.zeros(0, dtype=np.intp)
-        #: The tables of each crowd (:class:`_Played`), None for a crowd posed from its mixers; made again when a figure joins.
-        self._played: dict[Crowd, Optional[_Played]] = {}
+        #: The tables the figures are posed from (:class:`_Played`); made again when a figure joins.
+        self._played: list[_Played] = []
         self._played_stale = True
 
     def __len__(self) -> int:
         return len(self.nodes)
+
+    def is_driven(self, row: int) -> bool:
+        """Whether the figure at ``row`` is moved along a route by :attr:`walkers`."""
+        return bool(self._driven[row])
+
+    def driven_rows(self) -> np.ndarray:
+        """The rows of the figures moved along a route, ascending, as an int array."""
+        return np.flatnonzero(self._driven)
+
+    def walker_of(self, row: int) -> int:
+        """The index in :attr:`walkers` of the figure at ``row``; -1 for a figure not moved along a route."""
+        return self._walker_of[row]
+
+    def is_carried(self, row: int) -> bool:
+        """Whether the figure at ``row`` is a rider with no route, moved by whatever carries it."""
+        return row in self._carried
+
+    def track(self, row: int) -> Any:
+        """The base-layer :class:`~OpenGLContext.character.mixer.Track` the figure at ``row`` plays its clip on."""
+        return self._tracks[row]
 
     # -- membership --------------------------------------------------------
     def _admit(self, model: Any, node: Any, kind: int, place: tuple[float, float], height: float, heading: float, track: Any,
@@ -216,6 +244,7 @@ class Population:
         self._written = np.vstack([self._written, np.full((1, 4), np.nan)])
         self._refreshed = np.append(self._refreshed, -np.inf)
         self._crowd_number = np.append(self._crowd_number, number)
+        self._set = np.append(self._set, -1)
         self._position = np.append(self._position, -1)
         self._played_stale = True
         self.schedule.grow(1)
@@ -283,7 +312,8 @@ class Population:
         mixer = model.mixer
         mixer.layer('base').tracks.clear()
         track = mixer.layer('base').play(base)
-        pedalling = mixer.layer('pedal', mask=model.mask(*legs), additive=True).play(pedal, reference=0.0)
+        layer = mixer.layer('pedal', mask=model.mask(*legs), additive=True)
+        pedalling = layer.play(pedal, reference=0.0)
         translation = node.translation
         angle = float(node.rotation[1]) * float(node.rotation[3]) - self.facing
         place = (float(translation[0]), float(translation[2]))
@@ -301,7 +331,7 @@ class Population:
             self._driven[row] = True
         else:
             self._carried.append(row)
-        self._riders[row] = _Rider(pedalling, float(period), float(metres_a_turn), list(wheels), float(wheel_radius))
+        self._riders[row] = _Rider(layer, pedalling, float(period), float(metres_a_turn), list(wheels), float(wheel_radius))
         return row
 
     # -- the frame ---------------------------------------------------------
@@ -357,35 +387,53 @@ class Population:
             self.heights[figures[free]] = self.ground(walkers.position[free, 0], walkers.position[free, 1])
 
     def _pose_rows(self, rows: np.ndarray, mode: Any) -> None:
-        """Place the figures of ``rows`` and have their crowds pose them: from the crowd's tables where it has them (:meth:`_pose_tabled`),
-        the times and weights written as columns, else from each figure's mixer, given its time, weights and place here."""
-        clock = self.clock
+        """Place the figures of ``rows`` and pose them: from the tables that hold them (:meth:`_pose_tabled`), the times and weights written
+        as columns, else from each figure's mixer, given its time, weights and place here, which is also how a figure's bounds are
+        refreshed."""
         for row, x, height, z, angle in self._moved(rows):
             node = self.nodes[row]
             node.translation = (x, height, z)
             node.rotation = (0.0, 1.0, 0.0, angle)
+        for row, rider in self._riders.items():
+            if row in rows:
+                rider.ride(float(self.travel[row]))
         played = self._tables(mode)
-        numbers = self._crowd_number[rows]
+        refresh = self._refreshing(rows)
+        sets = self._set[rows]
+        mixed = refresh | (sets < 0)
         with skeleton_batch(mode):
-            for number, crowd in enumerate(self.crowds.values()):
-                chosen = rows[numbers == number]
-                if not len(chosen):
-                    continue
-                refresh = bool((clock - self._refreshed[chosen] >= self.bounds_interval).any())
-                held = None if refresh else played.get(crowd)
-                rest = chosen
-                if held is not None:
-                    tabled = self._position[chosen] >= 0
-                    if tabled.any() and self._pose_tabled(held, chosen[tabled], mode):
-                        rest = chosen[~tabled]
-                if len(rest):
-                    self._write_mixers(rest)
-                    crowd.update(0.0, mode=mode, members=[self.members[row] for row in rest.tolist()], bounds=refresh)
-                if refresh:
-                    self._refreshed[chosen] = clock
+            for number, held in enumerate(played):
+                chosen = (sets == number) & ~refresh
+                if chosen.any() and not self._pose_tabled(held, rows[chosen]):
+                    mixed |= chosen
+            if mixed.any():
+                self._pose_mixed(rows[mixed], refresh[mixed], mode)
+
+    def _refreshing(self, rows: np.ndarray) -> np.ndarray:
+        """Which figures of ``rows`` have their bounds refreshed by this pose: those never posed, and of those whose bounds are older than
+        :attr:`bounds_interval`, the :attr:`bounds_budget` that have waited longest."""
+        age = self.clock - self._refreshed[rows]
+        never: np.ndarray = np.isinf(age)
+        stale = np.flatnonzero((age >= self.bounds_interval) & ~never)
+        if len(stale) > self.bounds_budget:
+            stale = stale[np.argsort(-age[stale], kind='stable')[:self.bounds_budget]]
+        never[stale] = True
+        return never
+
+    def _pose_mixed(self, rows: np.ndarray, refresh: np.ndarray, mode: Any) -> None:
+        """Pose the figures of ``rows`` from their mixers, a crowd at a time, with the bounds of those ``refresh`` marks made again."""
+        numbers = self._crowd_number[rows]
+        crowds = list(self.crowds.values())
+        for number in np.unique(numbers).tolist():
+            for bounds in (False, True):
+                chosen = rows[(numbers == number) & (refresh == bounds)]
+                if len(chosen):
+                    self._write_mixers(chosen)
+                    crowds[number].update(0.0, mode=mode, members=[self.members[row] for row in chosen.tolist()], bounds=bounds)
+        self._refreshed[rows[refresh]] = self.clock
 
     def _write_mixers(self, rows: np.ndarray) -> None:
-        """Give each figure of ``rows`` its time and weights on its mixer, and turn a rider's pedals and wheels."""
+        """Give each figure of ``rows`` its time and weights on its mixer."""
         clock = self.clock
         times = ((self.offset[rows] + clock * self.rate[rows]) % self.duration[rows]).tolist()
         walkers = self.walkers
@@ -395,36 +443,48 @@ class Population:
                 self._tracks[row].time = times[at]
                 rider = self._riders.get(row)
                 if rider is not None:
-                    self._ride(rider, row)
+                    rider.pedalling.time = rider.phase()
+                    rider.layer.weight = 1.0 if rider.moving else 0.0
             else:
                 gait.idle.tracks[0].time = times[at]
                 gait.walk.weight = float(walkers.moving[self._walker_of[row]])
                 walking = gait.walk.tracks[0]
                 walking.time = float(self.walk_clock[row] % walking.duration)
 
-    def _tables(self, mode: Any) -> dict[Crowd, Optional[_Played]]:
-        """The tables of each crowd, made again where a figure joined or a crowd's palette ranges or meshes are not those they were made with."""
-        if not self._played_stale and all(held is None or held.current() for held in self._played.values()):
+    def _tables(self, mode: Any) -> list[_Played]:
+        """The tables the figures are posed from, made again where a figure joined or a crowd's palette ranges or meshes are not those they
+        were made with.  Crowds the device can pose together share one set; a crowd it does not pose from tables has none."""
+        if not self._played_stale and all(held.joined.current() for held in self._played):
             return self._played
         self._played_stale = False
+        self._set[:] = -1
         self._position[:] = -1
-        made: dict[Crowd, Optional[_Played]] = {}
+        alike: dict[Any, list[tuple[Crowd, np.ndarray]]] = {}
         for number, crowd in enumerate(self.crowds.values()):
-            # A rider's pedals are an additive layer, which the device's blend does not read: a rider is posed from its mixer.
-            rows = np.flatnonzero((self._crowd_number == number) & (self.kind != RIDER))
-            made[crowd] = self._played_of(crowd, rows, mode) if len(rows) else None
-        self._played = made
-        return made
+            rows = np.flatnonzero(self._crowd_number == number)
+            key = crowd.tables_key(mode) if len(rows) else None
+            if key is not None:
+                self._write_mixers(rows)
+                alike.setdefault(key, []).append((crowd, rows))
+        self._played = []
+        for parts in alike.values():
+            held = self._played_of(parts, mode)
+            # A crowd with a figure the tables do not describe leaves the others to be posed from theirs.
+            for found in [held] if held is not None else [self._played_of([part], mode) for part in parts]:
+                if found is not None:
+                    self._set[found.rows] = len(self._played)
+                    self._position[found.rows] = np.arange(len(found.rows))
+                    self._played.append(found)
+        return self._played
 
-    def _played_of(self, crowd: Crowd, rows: np.ndarray, mode: Any) -> Optional[_Played]:
-        """The tables of the figures ``rows`` of ``crowd``, or None where the crowd poses them from their mixers on ``mode``'s device."""
-        self._write_mixers(rows)
-        members = [self.members[row] for row in rows.tolist()]
-        tables = crowd.play_tables(members, mode)
-        targets = None if tables is None else crowd.member_targets(members, mode)
-        if tables is None or targets is None:
+    def _played_of(self, parts: list[tuple[Crowd, np.ndarray]], mode: Any) -> Optional[_Played]:
+        """The tables of ``parts``, each ``(crowd, the rows of its figures)``, or None where the device does not pose them from one set."""
+        joined = JoinedCrowds.of([(crowd, [self.members[row] for row in rows.tolist()]) for crowd, rows in parts], mode)
+        if joined is None:
             return None
-        held = _Played(crowd, rows, members, tables, targets)
+        rows = np.concatenate([rows for _crowd, rows in parts])
+        held = _Played(joined, rows)
+        tables = joined.tables
         kinds = held.track_kind
         for index, (track, row) in enumerate(zip(tables.track_of, held.track_row.tolist(), strict=True)):
             gait = self._gaits[row]
@@ -445,13 +505,16 @@ class Population:
                 walkers.append(self._walker_of[row])
         held.moving_layers = np.array(layers, dtype=np.intp)
         held.moving_walkers = np.array(walkers, dtype=np.intp)
-        self._position[rows] = np.arange(len(rows))
+        for row in rows.tolist():
+            rider = self._riders.get(row)
+            if rider is not None:
+                held.pedals.append((_place(tables.track_of, rider.pedalling), _place(tables.layer_of, rider.layer), rider))
         return held
 
-    def _pose_tabled(self, held: _Played, rows: np.ndarray, mode: Any) -> bool:
-        """Pose the figures ``rows`` of ``held``'s crowd from its tables, their times and weights written as columns; False where the device does not."""
-        tables = held.tables
-        tracks, layers = tables.tracks, tables.layers
+    def _pose_tabled(self, held: _Played, rows: np.ndarray) -> bool:
+        """Pose the figures ``rows`` from ``held``'s tables, their times and weights written as columns; False where the device does not."""
+        joined = held.joined
+        tracks, layers = joined.tables.tracks, joined.tables.layers
         clock_tracks, walk_tracks = held.clock_tracks, held.walk_tracks
         owners = held.track_row[clock_tracks]
         tracks[clock_tracks, 1] = (self.offset[owners] + self.clock * self.rate[owners]) % held.track_duration[clock_tracks]
@@ -459,34 +522,18 @@ class Population:
         tracks[walk_tracks, 1] = self.walk_clock[owners] % held.track_duration[walk_tracks]
         if len(held.moving_layers):
             layers[held.moving_layers, 3] = self.walkers.moving[held.moving_walkers]
+        for track, layer, rider in held.pedals:
+            tracks[track, 1] = rider.phase()
+            layers[layer, 3] = rider.moving
         position = self._position[rows]
-        counts = held.target_count[position]
-        before = np.cumsum(counts) - counts
-        picked = np.repeat(held.first_target[position] - before, counts) + np.arange(int(counts.sum()))
-        targets = held.targets[picked].copy()
-        targets[:, 0] = np.repeat(np.arange(len(position)), counts)
-        chosen = tables._replace(spans=tables.spans[position])
-        if not held.crowd.pose_tables(len(position), chosen, targets, mode):
+        if not joined.pose(position):
             return False
-        readers = rows[held.readers[position]]
-        if len(readers):
+        reading = joined.readers[position]
+        if reading.any():
             # The joints something outside the rig reads are worked out on the processor, from the mixers.
-            self._write_mixers(readers)
-            held.crowd._write_read_joints([self.members[row] for row in readers.tolist()])
+            self._write_mixers(rows[reading])
+            joined.write_read_joints(position[reading])
         return True
-
-    def _ride(self, rider: _Rider, row: int) -> None:
-        """Turn a rider's pedals and wheels to the distance its vehicle has gone, and still the pedals where it has not moved."""
-        travelled = float(self.travel[row])
-        rider.pedalling.time = (travelled / rider.metres * rider.period) % rider.period
-        stopped = travelled == self._pedalled.get(row)
-        self._pedalled[row] = travelled
-        layer = self.models[row].mixer.layer('pedal')
-        layer.weight = 0.0 if stopped else 1.0
-        if rider.wheels:
-            roll = (-travelled / rider.radius) % (2.0 * math.pi)
-            for wheel in rider.wheels:
-                wheel.rotation = (1.0, 0.0, 0.0, roll)
 
     def _moved(self, rows: np.ndarray) -> list[tuple[int, float, float, float, float]]:
         """``(row, x, y, z, angle)`` of the figures of ``rows`` whose node is not where the columns put it, which the nodes are then written to."""

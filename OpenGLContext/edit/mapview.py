@@ -218,6 +218,7 @@ class MapViewPlatform(ViewPlatform):
     def matrix(self, inverse: bool = False) -> np.ndarray:
         model, projection = self.view.matrices(self.viewport)
         if inverse:
-            return np.linalg.inv(model @ projection).astype('f')
+            inverted: np.ndarray = np.linalg.inv(model @ projection).astype('f')
+            return inverted
         combined: np.ndarray = model @ projection
         return combined.astype('f')

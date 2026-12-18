@@ -16,7 +16,7 @@ The frame in one diagram
    :alt: The passes of one frame in seven groups, with rails for the resources that cross groups.
    :width: 100%
 
-   One frame of the showcase hero with the ray options and the bounce light on, recorded by ``python -m docbuild.framegraph --record``
+   One frame of the showcase hero with the ray options and the bounce light on, recorded by ``scripts/record_frame_passes.py`` of openglcontext-raytrace-demo
    (a Vulkan device, 640 by 360, ``temporalAA='taau'`` at ``renderScale=0.5``). The table below lists what each box reads and writes.
 
 A box is one pass or a run of passes of one kind. A rail joins the first and the last pass that touch one resource, with a dot at each.
@@ -99,6 +99,11 @@ A pass writes a texture or buffer that a later pass reads. The textures that mat
      - render
      - depth of the opaque lit surfaces, 0 near and 1 far
      - depth prepass
+   * - ``shadow-normals``
+     - RG16F
+     - render
+     - the vertex normals the shadow mask starts the rays of the fifth to eighth lights off; written where there are more than four
+     - depth prepass
    * - ``gbuffer.*`` (six)
      - RGBA8, RG16F, RGBA8, RGBA16F, RGBA16F, RGBA8
      - render
@@ -107,7 +112,7 @@ A pass writes a texture or buffer that a later pass reads. The textures that mat
    * - ``shadow-mask``
      - RGBA8
      - render
-     - the share of each of the first four lights with a ray of their own that reaches the surface; ``shadow-mask-second`` holds the next four where ``rayTracedMaskLights`` is 8
+     - the share of each of the first four lights with a ray of their own that reaches the surface; ``shadow-mask-second`` holds the next four
      - shadow mask
    * - ``sampled-shadows.filtered``
      - RGBA16F

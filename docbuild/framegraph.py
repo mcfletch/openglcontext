@@ -1,13 +1,13 @@
-"""Records the passes of a Vulkan frame, catalogues and groups them, and draws a diagram and a table from the recording.
+"""Catalogues and groups the passes of a Vulkan frame, and draws a diagram and a table from a recording of one.
 
-``docs/guide/frame-passes.json`` holds the passes one frame of the showcase hero recorded (``--record``).  :data:`CATALOGUE` says what
-each recorded pass is: its name, its group, the resources it reads and writes and the chapter of the rendering guide that describes it.
+``docs/guide/frame-passes.json`` holds the passes one frame of the showcase hero recorded, written by ``scripts/record_frame_passes.py`` of
+the openglcontext-raytrace-demo project.  :data:`CATALOGUE` says what each recorded pass is: its name, its group, the resources it reads
+and writes and the chapter of the rendering guide that describes it.
 :func:`svg` draws the groups and their passes with the resources that cross groups as coloured rails, and :func:`table` lists each pass
 with what it reads and writes.  A pass the catalogue does not name is an error of :func:`entry_for`, so a pass added to the frame is
 described before the diagram can be made again.
 
-    python -m docbuild.framegraph --record docs/guide/frame-passes.json      # draws a small frame on a Vulkan device
-    python -m docbuild.framegraph --write                                    # the diagram and the table from the recording
+    python -m docbuild.framegraph --write        # the diagram and the table from the recording
 """
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ CATALOGUE: tuple[Entry, ...] = (
     _e('fog-grid', 'Fog grid', 'media', 'guide/media', ['webgpufog.apply'], ['depth', 'lights', 'ray scene', 'environment'], ['fog cells'], 'two compute dispatches'),
     _e('fog-apply', 'Fog apply', 'media', 'guide/media', ['fog_apply:apply_fragment'], ['lit colour', 'depth', 'fog cells'], ['lit colour']),
     _e('motion', 'Motion', 'present', 'guide/geometry', ['webgpupass.encode_motion'], ['depth'], ['motion'], 'drawn only where a shape moved on its own'),
-    _e('temporal-resolve', 'Temporal resolve', 'present', 'guide/temporal', ['taa_resolve:resolve_fragment'], ['lit colour', 'depth', 'motion', 'history'], ['history', 'resolved']),
+    _e('temporal-resolve', 'Temporal resolve', 'present', 'guide/temporal', ['taa_resolve:resolve_fragment', 'taa_compute:resolve_compute'], ['lit colour', 'depth', 'motion', 'history'], ['history', 'resolved']),
     _e('bloom-bright', 'Bloom bright pass', 'present', 'guide/post', ['bloom:bright_fragment'], ['resolved'], ['glow']),
     _e('bloom-blur', 'Bloom blur', 'present', 'guide/post', ['bloom:blur_fragment'], ['glow'], ['glow']),
     _e('bloom-composite', 'Composite and tone map', 'present', 'guide/post', ['bloom:composite_fragment'], ['resolved', 'glow'], ['output']),
@@ -260,61 +260,10 @@ def svg(data: dict[str, Any]) -> str:
     return '\n'.join(out) + '\n'
 
 
-# -- the recording -------------------------------------------------------------------------------------------------------------------
-
-
-def record(path: str, width: int = 640, height: int = 360, frames: int = 200, software: bool = True) -> dict[str, Any]:
-    """Draw the showcase hero with every ray option and the bounce light on, and write the passes of its richest frame to ``path``.
-
-    The frame is drawn at ``width`` by ``height`` with ``temporalAA='taau'`` at half scale, so the passes at the render size are half that and the
-    bloom's targets are the output's half.  It draws frames until one has the bounce light's passes, which wait for the ray scene to be built.
-    """
-    sys.path.insert(0, os.path.dirname(HERE))
-    from OpenGLContext.bin.showcase import main as showcase_main  # noqa: PLC0415 kept with its use
-    from OpenGLContext.bin.showcase.scene import Showcase  # noqa: PLC0415 kept with its use
-    from OpenGLContext.debug.passlog import PassLog  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 kept with its use
-
-    scene = Showcase(detail=0.25, towers=2)
-    scene.children[1] = Showcase.viewpoint('hero', 2.0)
-    arguments = ['--taa', 'taau', '--render-scale', '0.5', '--gi']
-    fields = showcase_main.definition_fields(showcase_main.arguments(arguments))
-    fields.pop('api')
-    fields.pop('windowsystem', None)
-    with scene_context(scene.children, size=(width, height), api='vulkan', software=software, **fields) as context:
-        log = PassLog.attach(context.windowsystem.device)
-        for _ in range(400):
-            drawn_image(context)
-            if not context.shapesPreparing():
-                break
-        for _ in range(frames):
-            drawn_image(context)
-            if any(each.program.startswith('rt_gi:') for each in log.last_frame()):
-                break
-        richest = max(log.frames, key=len)
-        data = {
-            'scene': 'oglc-showcase hero path at 2 s, detail 0.25, towers 2',
-            'arguments': arguments,
-            'device': str(context.windowsystem.device.description),
-            'output_size': [width, height],
-            'render_size': [width // 2, height // 2],
-            'passes': [{'kind': each.kind, 'recorder': each.recorder, 'program': each.program, 'size': list(each.size) if each.size else None,
-                        'format': each.format, 'extra_colors': each.extra_colors, 'depth': each.depth, 'clears': each.clears} for each in richest],
-        }
-    with atomicfiles.staged_file(path, 'w') as handle:
-        json.dump(data, handle, indent=1)
-        handle.write('\n')
-    return data
-
-
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or '').split('\n\n')[0])
-    parser.add_argument('--record', metavar='JSON', help='draw a frame on a Vulkan device and write its passes here')
-    parser.add_argument('--gpu', action='store_true', help='record on the GPU instead of the software rasteriser')
     parser.add_argument('--write', action='store_true', help='write the diagram and the table from docs/guide/frame-passes.json')
     options = parser.parse_args(argv)
-    if options.record:
-        record(options.record, software=not options.gpu)
     if options.write:
         with open(PASSES) as handle:
             data = json.load(handle)

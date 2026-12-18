@@ -7,7 +7,7 @@ import pytest
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
 from tests.unit import webgpu_scenes as scenes
 
 
@@ -90,13 +90,15 @@ class TestWhatItCannotDraw:
         with caplog.at_level(logging.INFO, logger='OpenGLContext'):
             with scene_context(scenes.probe_of_the_studio_and_a_sun(), size=(48, 48), api='webgpu',
                                ibl='full') as context:
-                first = drawn_image(context)
+                first = settled_image(context)
                 held = context._webgpuPass._probe
                 second = drawn_image(context)
                 assert context._webgpuPass._probe is held and held is not None
         assert (first == second).all()
         assert not [r for r in caplog.records if 'prefiltered' in r.getMessage()]
-        assert np.abs(first.astype(int) - drawn(scenes.probe_of_the_studio_and_a_sun()).astype(int)).max() > 20
+        with scene_context(scenes.probe_of_the_studio_and_a_sun(), size=(48, 48), api='webgpu', ibl='off') as context:
+            unlit = settled_image(context)
+        assert np.abs(first.astype(int) - unlit.astype(int)).max() > 20
 
     def test_the_analytic_sky_lights_a_sphere_and_is_not_said_to_be_missing(self, caplog):
         with caplog.at_level(logging.INFO, logger='OpenGLContext'):

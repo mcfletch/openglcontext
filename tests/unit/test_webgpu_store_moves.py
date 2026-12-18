@@ -7,6 +7,7 @@ import pytest
 from OpenGLContext.passes import webgpuscene, webgpustore, webgpuwatch
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.nodepath import NodePath
+from OpenGLContext.scenegraph.skinstate import SKIN_STATE
 
 NO_PLANES = np.empty((0, 4))
 
@@ -26,12 +27,23 @@ class Mesh:
         return (0.0, 0.5, 0.0, 1.0, 1.0, 1.0)
 
 
+class Skin:
+    """A mesh as the figure table reads it: a slot in SKIN_STATE."""
+
+    skin_version = 0
+    skin_is_computed = False
+
+    def __init__(self):
+        self.skin_slot = SKIN_STATE.claim(self)
+
+
 class Static:
     volume = None
     stored_tail = None
 
     def __init__(self, tail, mesh):
         self.tail, self.mesh = tail, mesh
+        self.skin = Skin()
 
 
 def place(x, flip=False):
@@ -115,6 +127,19 @@ def test_a_move_keeps_the_world_the_shadows_and_rays_read():
     store.move([entry], [matrix])
     assert entry.world is matrix or np.array_equal(entry.world, matrix)
     assert drawn_before.world is entry.world or entry.caster is None
+
+
+def test_an_entry_counts_the_holds_and_moves_that_give_it_another_static_or_place():
+    store, found = held()
+    (shape, entry), (_other_shape, other) = found[0], found[1]
+    serials = (entry.serial, other.serial)
+    store.move([entry], [place(4.0)])
+    assert entry.serial != serials[0] and other.serial == serials[1]
+    moved = entry.serial
+    store.hold(shape, Static(entry.tail, entry.static.mesh), place(5.0), ('page', 0))
+    assert entry.serial != moved and other.serial == serials[1]
+    store.rest(10 * webgpustore.REST_FRAMES)
+    assert other.serial == serials[1]
 
 
 def test_the_entries_under_a_transform_are_found_by_its_node_and_not_after_they_are_collected():
@@ -301,3 +326,26 @@ def test_a_shape_that_comes_to_rest_or_starts_to_move_between_two_askings_gives_
     assert store.rest(2 + webgpustore.REST_FRAMES + 1) == 2
     lights = store.emitters(1.0, live=entries, token=1)
     assert sorted(float(each) for each in lights.position[:, 0]) == pytest.approx([20.0, 40.0])
+
+
+def test_the_ray_parts_of_a_frame_are_the_entries_that_stand_still_by_their_count_and_the_proxies_together():
+    from types import SimpleNamespace
+
+    from OpenGLContext.passes import webgpupass
+
+    store, found = held(4)
+    entries = [entry for _shape, entry in found]
+    for number, entry in enumerate(entries):
+        entry.static.rays, entry.static.casts, entry.static.cutout = number != 3, number != 1, False
+        entry.static.mapping = entry.static.resources = None
+    store.move([entries[2]], [place(9.0)])
+    stand_in = SimpleNamespace(mesh=Mesh(3, 0, 0), casts=True, tail=b'', mapping=None, resources=None)
+    others = webgpupass._OthersKey()
+    parts = webgpupass._ray_parts(entries, [], [(stand_in, place(2.0))], True, others)
+    assert parts.keys == [(entries[0], entries[0].serial), (entries[1], entries[1].serial), others]
+    assert [mesh for mesh, _world, *_rest in parts.casters(parts.keys[0])] == [entries[0].static.mesh]
+    assert list(parts.casters(parts.keys[1])) == []
+    [(mesh, world, seen)] = parts.seen(parts.keys[1])
+    assert mesh is entries[1].static.mesh and world is entries[1].world and seen is entries[1].seen
+    assert [mesh for mesh, _world, _material in parts.casters(others)] == [stand_in.mesh]
+    assert [material.tail for _mesh, _world, material in parts.seen(others)] == [b'']

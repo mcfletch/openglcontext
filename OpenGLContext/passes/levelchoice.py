@@ -16,12 +16,20 @@ from __future__ import annotations
 import logging
 import operator
 import weakref
-from collections.abc import Sequence
+from collections.abc import Hashable, Sequence
 from typing import Any, Optional
 
 import numpy as np
 
+from OpenGLContext import renderoptions
 from OpenGLContext.scenegraph import lod
+
+try:
+    import opengl_render_core as _native
+except ImportError:
+    _native = None
+#: The native loop (``native/render_core``), None where it is not installed or ``OPENGLCONTEXT_NATIVE`` is ``off``; one built before ``lod_levels`` chooses no levels.
+NATIVE: Any = None if renderoptions.env_text('OPENGLCONTEXT_NATIVE').strip().lower() == 'off' else _native
 
 __all__ = ['WARM_PATIENCE', 'LevelChoice']
 
@@ -34,8 +42,8 @@ WARM_PATIENCE = 300
 class LevelChoice:
     """The level of each LOD node, chosen from the viewers of a frame, and what the last choice was made from.
 
-    A set of :class:`~OpenGLContext.scenegraph.lod.LOD` and :class:`~OpenGLContext.scenegraph.lod.ScreenCoverageLOD` nodes is chosen for in array
-    expressions over columns of what the nodes say (:class:`LevelColumns`), made again where a field that decides a level was set.  ``columns`` False
+    A set of :class:`~OpenGLContext.scenegraph.lod.LOD` and :class:`~OpenGLContext.scenegraph.lod.ScreenCoverageLOD` nodes is chosen for in one
+    pass (``native/render_core``, or array expressions) over columns of what the nodes say (:class:`LevelColumns`), made again where a field that decides a level was set.  ``columns`` False
     asks each node alone, which a set holding a node of another kind is.
     """
 
@@ -43,14 +51,14 @@ class LevelChoice:
         self.warm = warm
         self.columns = True
         self._columns: Optional[LevelColumns] = None
-        self._choice: Optional[tuple[tuple[int, int], list[Any], bytes]] = None
+        self._choice: Optional[tuple[tuple[Hashable, int], list[Any], bytes]] = None
         self._failed: Optional['weakref.WeakSet[Any]'] = None
         #: The level each node is showing in its warm-up, by node, and how many further calls the longest warm-up takes.
         self._warming: 'weakref.WeakKeyDictionary[Any, int]' = weakref.WeakKeyDictionary()
         self._rounds = 0
         self._waited = 0
         #: The generation the nodes were last looked at for ones new to the warm-up, and the nodes of the first choice, the only ones warmed.
-        self._seen_generation: Optional[int] = None
+        self._seen_generation: Optional[Hashable] = None
         self._scope: 'Optional[weakref.WeakSet[Any]]' = None
 
     @property
@@ -58,10 +66,10 @@ class LevelChoice:
         """The calls of :meth:`choose` that the levels still to be shown take, 0 once every node has shown each of its levels."""
         return self._rounds
 
-    def choose(self, paths: Sequence[Any], viewers: Sequence['lod.Viewer'], generation: int, ready: bool = True) -> bool:
+    def choose(self, paths: Sequence[Any], viewers: Sequence['lod.Viewer'], generation: Hashable, ready: bool = True) -> bool:
         """Let every LOD node at ``paths`` draw the finest level any of ``viewers`` asks for; whether any node changed level.
 
-        ``generation`` is a count that moves when the scene's paths do.  Each viewer costs one product of the stacked world matrices and two array
+        ``generation`` changes when ``paths`` are other ones, as a count of changes to the scene's paths does.  Each viewer costs one product of the stacked world matrices and two array
         expressions, as a single camera does.  A frame whose matrices, cameras and level fields are those of the last choice makes none.
         ``ready`` says the pass has made what the last frame drew, which a warming node waits for before it shows its next level.
         """
@@ -162,7 +170,7 @@ class LevelChoice:
             pass                    # a node that cannot be referred to weakly
         log.warning('could not place an LOD node: %s', err)
 
-    def _already_chosen(self, viewers: Sequence['lod.Viewer'], own: list[Any], generation: int) -> bool:
+    def _already_chosen(self, viewers: Sequence['lod.Viewer'], own: list[Any], generation: Hashable) -> bool:
         """Whether this frame's levels are the ones already chosen.
 
         Nothing moved, no camera did either and no field deciding a level was set (:func:`~OpenGLContext.scenegraph.lod.level_generation`), so every
@@ -284,15 +292,23 @@ class LevelColumns:
         by_distance = self._held(self._by_distance(distance), self._by_distance(distance / (1.0 + self.band)), current, shown)
         return np.where(self.coverage, by_coverage, by_distance)
 
+    def levels_seen(self, worlds: np.ndarray, viewer: 'lod.Viewer', current: np.ndarray, shown: np.ndarray) -> np.ndarray:
+        """The level each node would draw for ``viewer``, as ``worlds`` place the nodes (:meth:`levels_for` at the distances and scales they are seen at)."""
+        view = np.ascontiguousarray(viewer.modelview, 'd')
+        native = getattr(NATIVE, 'lod_levels', None)
+        if native is not None:
+            found: np.ndarray = native(np.ascontiguousarray(worlds, 'd'), view, float(viewer.tangent), bool(viewer.orthographic), self.centres,
+                                       self.coverage, self.levels, self.band, self.radius, self.thresholds, self.empty, current, shown)
+            return found
+        modelviews = worlds @ view
+        distances = lod.viewer_distances(self.centres, modelviews)
+        return self.levels_for(distances, lod.uniform_scales(modelviews), viewer.tangents(distances), current, shown)
+
     def choose(self, worlds: np.ndarray, viewers: Sequence['lod.Viewer']) -> bool:
         """Show each node the finest level any of ``viewers`` asks for, as ``worlds`` place the nodes; whether any node changed level."""
         current = np.fromiter(map(_WHICH, self.nodes), dtype=np.int64, count=len(self.nodes))
         shown = np.fromiter(map(_SHOWN, self.nodes), dtype=bool, count=len(self.nodes))
-        answers = []
-        for viewer in viewers:
-            modelviews = worlds @ np.asarray(viewer.modelview, 'd')
-            distances = lod.viewer_distances(self.centres, modelviews)
-            answers.append(self.levels_for(distances, lod.uniform_scales(modelviews), viewer.tangents(distances), current, shown))
+        answers = [self.levels_seen(worlds, viewer, current, shown) for viewer in viewers]
         levels = answers[0]
         for later in answers[1:]:
             drawn = np.where(levels == lod.CULLED, later, np.where(later == lod.CULLED, levels, np.minimum(levels, later)))

@@ -4,6 +4,7 @@ The arithmetic of the records and of the frame block's light word needs no devic
 traced shadows, which is where the pass runs: a view with a prepass whose tiles list more lights than ``sampleLightsFrom``.
 """
 import re
+import types
 from pathlib import Path
 
 import numpy as np
@@ -11,7 +12,7 @@ import pytest
 
 from OpenGLContext import renderoptions
 from OpenGLContext.contextdefinition import ContextDefinition
-from OpenGLContext.passes import webgpulightbin, webgpulightselect, webgpulights, webgpuscene
+from OpenGLContext.passes import webgpulightbin, webgpulightselect, webgpulights, webgpurayshadows, webgpuscene
 
 SLANG = Path(webgpulightselect.__file__).parents[1] / 'shaders' / 'slang'
 
@@ -41,6 +42,16 @@ class TestRecordArithmetic:
         top, picks = webgpulightselect.SELECT_TOP, webgpulightselect.SELECT_PICKS
         sampled_at = top + 2 * picks + 4 * 4
         assert sampled_at + 11 <= webgpulightselect.RECORD_WORDS
+
+
+class TestRayBlock:
+    @pytest.mark.parametrize('shared, word', [(False, 0.0), (True, 1.0)])
+    def test_the_rays_block_says_whether_pixels_fall_back_on_the_blocks_about_theirs(self, shared, word):
+        written = []
+        rays = webgpurayshadows.RayShadows.__new__(webgpurayshadows.RayShadows)
+        rays.block = types.SimpleNamespace(write=written.append)
+        rays.update(0, shared=shared)
+        assert written[-1][7] == word
 
 
 class TestFrameBlock:
@@ -147,6 +158,20 @@ class TestEquivalence:
         exact = frames(scenes.lit_floor(scenes.lamps(12, side=10.0, radius=5.0, intensity=1.5)), 1, sampleLightsFrom=0)[0]
         assert np.abs(selected - exact).max() == 0
 
+    def test_lamps_of_a_short_reach_are_all_shaded_where_they_reach(self):
+        """Each lamp's range ends within a metre of it, so a work group of the selection leaves most of its tile's lamps out of its blocks,
+        and no point is reached by more lamps than a record keeps as they are: the picture is that of every lamp shaded, but at the
+        edges of the ranges."""
+        def short():
+            lamps = scenes.lamps(30, side=10.0, height=0.5, radius=100.0, intensity=1.5)
+            for lamp in lamps:
+                lamp._gltf_range = 1.0
+            return scenes.lit_floor(lamps, boxes_count=0)
+        selected = frames(short(), 1, sampleLightsFrom=8)[0]
+        exact = frames(short(), 1, sampleLightsFrom=0)[0]
+        assert exact.mean() > 30.0, exact.mean()
+        assert np.abs(selected - exact).mean() < 0.3, np.abs(selected - exact).mean()
+
     def test_two_hundred_lights_selected_are_within_two_levels_of_all_of_them_shaded(self):
         """The mean of the frames, which averages the choice among the lights, against every light shaded: under 2 levels of 255 on average."""
         selected = np.mean(frames(crowd(), 16, sampleLightsFrom=24), axis=0)
@@ -169,6 +194,137 @@ class TestEquivalence:
     def test_the_choice_is_made_again_each_frame(self):
         first, second = frames(crowd(), 2, sampleLightsFrom=24)
         assert 0.0 < np.abs(first - second).mean()
+
+
+@pytest.mark.usefixtures('available')
+def test_the_environment_names_the_length_of_a_list_that_is_sampled_from(monkeypatch):
+    exact = frames(crowd(), 1, sampleLightsFrom=0)[0]
+    monkeypatch.setenv('OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', '0')
+    renderoptions.reset_env_cache()
+    assert np.array_equal(frames(crowd(), 1)[0], exact)
+
+
+class TestWhichBlocksAFrameChoosesFor:
+    def test_a_view_s_first_frame_chooses_for_every_block(self):
+        assert webgpulightselect.Alternation().next(2, ('view', 200)) == 0
+
+    def test_the_frames_after_it_choose_for_each_half_in_turn(self):
+        """Whatever the pass's frame number does between them: a frame that draws mirror views counts more than once."""
+        alternation = webgpulightselect.Alternation()
+        assert [alternation.next(2, ('view', 200)) for _ in range(5)] == [0, 1, 2, 1, 2]
+
+    def test_records_of_another_view_or_other_lights_are_all_chosen_again(self):
+        alternation = webgpulightselect.Alternation()
+        alternation.next(2, ('view', 200))
+        assert alternation.next(2, ('view', 201)) == 0
+        assert alternation.next(2, ('view', 201)) != 0
+
+    def test_a_share_of_one_chooses_for_every_block_every_frame(self):
+        alternation = webgpulightselect.Alternation()
+        assert [alternation.next(1, ('view', 200)) for _ in range(3)] == [0, 0, 0]
+
+
+@pytest.mark.usefixtures('available')
+class TestHalfTheBlocksAFrame:
+    def test_a_still_view_draws_as_when_every_block_is_chosen_every_frame(self):
+        halved = np.mean(frames(crowd(), 16, sampleLightsFrom=24, sampleLightsShare=2), axis=0)
+        whole = np.mean(frames(crowd(), 16, sampleLightsFrom=24), axis=0)
+        assert np.abs(halved - whole).mean() < 0.5, np.abs(halved - whole).mean()
+
+    def test_half_the_blocks_keep_the_record_of_the_frame_before(self):
+        halved = frames(crowd(), 1, sampleLightsFrom=24, sampleLightsShare=2)[0]
+        whole = frames(crowd(), 1, sampleLightsFrom=24)[0]
+        assert 0.0 < np.abs(halved - whole).mean() < 3.0, np.abs(halved - whole).mean()
+
+    def test_the_first_frame_has_every_block_chosen(self):
+        """The records are all this frame's, so it differs only by the little weight the blocks about a pixel's are given."""
+        halved = frames(crowd(), 1, skip=0, sampleLightsFrom=24, sampleLightsShare=2)[0]
+        whole = frames(crowd(), 1, skip=0, sampleLightsFrom=24)[0]
+        assert np.abs(halved - whole).mean() < 0.2, np.abs(halved - whole).mean()
+
+    @pytest.mark.parametrize('share', [1, 2])
+    def test_the_lit_surfaces_are_told_to_fall_back_on_the_blocks_about_theirs(self, share, monkeypatch):
+        """A record kept from the frame before may be of another surface, and a pixel that finds no record walks every light of its tile."""
+        told = []
+        update = webgpurayshadows.RayShadows.update
+
+        def noting(rays, *args, **named):
+            told.append(named.get('shared'))
+            update(rays, *args, **named)
+
+        monkeypatch.setattr(webgpurayshadows.RayShadows, 'update', noting)
+        frames(crowd(), 1, sampleLightsFrom=24, sampleLightsShare=share)
+        assert told and all(each is (share > 1) for each in told)
+
+    def test_changing_the_share_makes_no_new_pipeline(self):
+        """The share is a value the shaders read, so a frame at one share is drawn with the pipelines of the other."""
+        made = []
+        with scene_context(crowd(), size=SIZE, api='vulkan', software=True, ibl='off', temporalAA='off', rayTracedShadows=True,
+                           bloom=False, sampleLightsFrom=24, sampleLightsShare=1) as context:
+            for _ in range(3):
+                drawn_image(context)
+            device = context.windowsystem.device
+            make, compute = device.create_pipeline, device.create_compute_pipeline
+
+            def noting(description):
+                made.append(description.label)
+                return make(description)
+
+            def noting_compute(*args, **named):
+                made.append(args)
+                return compute(*args, **named)
+
+            device.create_pipeline, device.create_compute_pipeline = noting, noting_compute
+            for share in (2, 1, 2):
+                context.contextDefinition.sampleLightsShare = share
+                for _ in range(3):
+                    drawn_image(context)
+        assert not made, made
+
+    def test_the_environment_names_the_share(self, monkeypatch):
+        named = frames(crowd(), 1, sampleLightsFrom=24, sampleLightsShare=2)[0]
+        monkeypatch.setenv('OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE', '2')
+        renderoptions.reset_env_cache()
+        assert np.array_equal(frames(crowd(), 1, sampleLightsFrom=24)[0], named)
+
+
+def thin_walls():
+    """Two walls 2 cm thick and 6 m tall that cross, seen from above as lines a pixel or two wide at three metres, over a floor nine metres off,
+    under 200 lamps.
+
+    A pixel of a line between the corner pixels of the blocks has the floor in all the blocks about it, so no block's surface matches the wall's.
+    """
+    walls = [scenes.Transform(translation=place, children=[scenes.Shape(geometry=scenes.Box(size=size), appearance=scenes.stone())])
+             for place, size in (((0.3, 3.0, 0.03), (8.0, 6.0, 0.02)), ((-0.05, 3.0, 0.3), (0.02, 6.0, 8.0)))]
+    return [*crowd(), *walls]
+
+
+@pytest.mark.usefixtures('available')
+class TestSurfaceNoBlockShows:
+    """``sampleLightsNearest``: a pixel whose surface none of the four nearest blocks shows (the blocks all lie on a surface at least a quarter
+    of the pixel's distance nearer or farther) takes the nearest of them in place of shading every light of its tile."""
+
+    def test_the_definition_and_the_environment_name_the_choice(self, monkeypatch):
+        assert ContextDefinition().sampleLightsNearest is False
+        assert ContextDefinition(sampleLightsNearest=True).sampleLightsNearest is True
+        monkeypatch.setenv('OPENGLCONTEXT_SAMPLE_LIGHTS_NEAREST', '1')
+        renderoptions.reset_env_cache()
+        assert ContextDefinition().sampleLightsNearest is True
+
+    def test_without_the_choice_the_picture_is_that_of_the_default(self):
+        assert np.array_equal(frames(thin_walls(), 1, sampleLightsFrom=24, sampleLightsNearest=False)[0],
+                              frames(thin_walls(), 1, sampleLightsFrom=24)[0])
+
+    def test_the_choice_changes_the_pixels_of_a_line_between_blocks(self):
+        nearest = frames(thin_walls(), 1, sampleLightsFrom=24, sampleLightsNearest=True)[0]
+        plain = frames(thin_walls(), 1, sampleLightsFrom=24)[0]
+        assert np.abs(nearest - plain).max() > 0
+
+    def test_the_choice_moves_the_picture_by_less_than_a_level_on_average(self):
+        nearest = np.mean(frames(thin_walls(), 4, sampleLightsFrom=24, sampleLightsNearest=True), axis=0)
+        plain = np.mean(frames(thin_walls(), 4, sampleLightsFrom=24), axis=0)
+        assert np.abs(nearest - plain).mean() < 1.0, np.abs(nearest - plain).mean()
+        assert abs(nearest.mean() - plain.mean()) < 0.5
 
 
 class TestTilesMadeOnTheDevice:

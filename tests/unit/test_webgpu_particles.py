@@ -103,3 +103,142 @@ class TestTheDrawOfAFrame:
         moved = basenodes.Transform(translation=(0, 0, -2), children=[box])
         found = picture([scenes.particle_view(), moved, system])
         assert found[32, 32, 1] < 20
+
+
+class TestASystemOutOfSight:
+    """A system with a sphere it stays in is left alone while that sphere is out of the view."""
+
+    def emitter(self, position):
+        from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+        fire = ParticleEmitter(rate=200.0, lifetime=1.0, speed=1.0, size=0.2, prewarm=0.5)
+        return fire, basenodes.Transform(translation=position, children=[fire])
+
+    def test_one_behind_the_camera_is_neither_stepped_nor_drawn(self):
+        behind, placed = self.emitter((0, 0, 60))
+        ahead, shown = self.emitter((0, 0, 0))
+        picture([scenes.particle_view(), placed, shown])
+        assert ahead.pool.live > 0
+        assert behind.pool.live == 0
+
+    def test_its_sphere_holds_its_reach_and_its_living_particles(self):
+        fire, _ = self.emitter((0, 0, 0))
+        matrix = np.identity(4)
+        matrix[3, :3] = (5.0, 0.0, 0.0)
+        centre, radius = fire.worldSphere(matrix)
+        assert centre.tolist() == [5.0, 0.0, 0.0]
+        assert radius >= 1.0
+        fire.pool.spawn(np.array([(25.0, 0.0, 0.0)]), np.zeros((1, 3)), lifetime=10.0)
+        assert fire.worldSphere(matrix)[1] >= 20.0
+
+
+class TestASpriteCarriedInTheNode:
+    def test_a_data_uri_is_decoded_and_drawn(self):
+        import base64
+        import io
+
+        from PIL import Image
+
+        from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+        stream = io.BytesIO()
+        Image.new('RGBA', (8, 8), (0, 255, 0, 255)).save(stream, format='PNG')
+        fire = ParticleEmitter(texture='data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode('ascii'), rate=60.0,
+                               speed=0.0, size=3.0, endSize=3.0, lifetime=10.0, prewarm=1.0, color=(1, 1, 1), endColor=(1, 1, 1),
+                               alpha=1.0, endAlpha=1.0, blending='alpha')
+        assert picture([scenes.particle_view(), fire])[32, 32, 1] > 150
+
+
+class TestManySystemsInAFrame:
+    """What a frame works out once is not worked out again for each system."""
+
+    COUNT = 8
+
+    def scene(self):
+        placed = [basenodes.Transform(translation=(x - self.COUNT / 4, 0, 0), children=[scenes.emitter()]) for x in range(self.COUNT)]
+        return [scenes.particle_view(), scenes.sun(), *placed]
+
+    def test_the_view_volume_and_the_lights_are_made_once_for_all_of_them(self, monkeypatch):
+        from OpenGLContext.passes import webgpuscene, webgpustore
+
+        planes, packs = [], []
+        real_planes, real_pack = webgpustore.frustum_planes, webgpuscene.LightRecord.pack
+        monkeypatch.setattr(webgpustore, 'frustum_planes', lambda *a, **k: (planes.append(1), real_planes(*a, **k))[1])
+        monkeypatch.setattr(webgpuscene.LightRecord, 'pack', lambda self: (packs.append(1), real_pack(self))[1])
+        with scene_context(self.scene(), size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            planes.clear()
+            packs.clear()
+            drawn_image(context)
+        assert len(planes) <= 3
+        assert len(packs) <= 3 * 4
+
+    def test_a_frame_shows_what_each_system_shows_alone(self):
+        together = picture(self.scene())
+        assert (together != picture([scenes.particle_view(), scenes.sun()])).any()
+
+    def test_a_system_small_on_screen_is_measured_when_it_is_stepped(self, monkeypatch):
+        from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+        fire = ParticleEmitter(rate=30.0, lifetime=1.0, speed=1.0, size=0.2, prewarm=0.5)
+        spheres, steps = [], []
+        real_sphere, real_advance = fire.worldSphere, fire._advance
+        monkeypatch.setattr(fire, 'worldSphere', lambda matrix: (spheres.append(1), real_sphere(matrix))[1])
+        monkeypatch.setattr(fire, '_advance', lambda *a, **k: (steps.append(1), real_advance(*a, **k))[1])
+        far = basenodes.Transform(translation=(0, 0, -150), children=[fire])
+        with scene_context([scenes.particle_view(), far], size=SIZE, api='webgpu', ibl='off') as context:
+            for _ in range(9):
+                drawn_image(context)
+        assert 0 < len(steps) < 9
+        assert len(spheres) <= len(steps) + 1
+
+
+class TestEmittersOfOneLook:
+    """Emitters that make and move particles alike are stepped, uploaded and drawn once between them."""
+
+    @staticmethod
+    def uploads(count, frames=4):
+        from OpenGLContext.passes.webgpuparticles import ParticleDrawer
+        from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+        steps, nodes = [], []
+        real_upload, real_advance = ParticleDrawer.upload, ParticleEmitter._advance
+        ParticleDrawer.upload = lambda self, frame, rows: (nodes.append(type(self.node).__name__), real_upload(self, frame, rows))[1]
+        ParticleEmitter._advance = lambda self, *a, **k: (steps.append(type(self).__name__), real_advance(self, *a, **k))[1]
+        try:
+            placed = [basenodes.Transform(translation=(x * 0.25 - count / 8, 0, 0), children=[scenes.emitter()]) for x in range(count)]
+            with scene_context([scenes.particle_view(), scenes.sun(), *placed], size=SIZE, api='webgpu', ibl='off') as context:
+                for _ in range(frames):
+                    drawn_image(context)
+        finally:
+            ParticleDrawer.upload, ParticleEmitter._advance = real_upload, real_advance
+        return nodes, steps
+
+    def test_many_emitters_are_one_upload_a_frame(self):
+        nodes, steps = self.uploads(8)
+        assert set(nodes) == {'Swarm'}
+        assert len(nodes) <= 4
+        assert steps == []
+
+    def test_a_few_emitters_are_uploaded_each(self):
+        nodes, steps = self.uploads(2)
+        assert set(nodes) == {'ParticleEmitter'}
+        assert len(nodes) >= 4 and set(steps) == {'ParticleEmitter'}
+
+    def test_a_swarm_small_on_screen_is_stepped_every_third_frame(self):
+        from OpenGLContext.passes.webgpuparticles import ParticleDrawer
+        from OpenGLContext.scenegraph.particles import FAR_INTERVAL
+
+        uploaded = []
+        real = ParticleDrawer.upload
+        ParticleDrawer.upload = lambda self, frame, rows: (uploaded.append(type(self.node).__name__), real(self, frame, rows))[1]
+        try:
+            far = [basenodes.Transform(translation=(x * 0.25, 0, -150), children=[scenes.emitter(rate=30.0, burst=0, burstOnStart=False, lifetime=2.0, speed=1.0, prewarm=0.5)])
+                   for x in range(8)]
+            with scene_context([scenes.particle_view(), scenes.sun(), *far], size=SIZE, api='webgpu', ibl='off') as context:
+                for _ in range(3 * FAR_INTERVAL):
+                    drawn_image(context)
+        finally:
+            ParticleDrawer.upload = real
+        assert set(uploaded) == {'Swarm'}
+        assert 0 < len(uploaded) <= 3 * FAR_INTERVAL // 2

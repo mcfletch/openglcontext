@@ -140,6 +140,9 @@ float cube_shadow(uint cube, float3 receiver) {
     return shadow_cubes.SampleCmpLevelZero(shadow_sampler, float4(direction, float(cube)), reference);
 }
 
+// 0 in a pipeline made for a frame with no shadow map, which then has none of the maps' lookups compiled into its light loop.
+[[vk::constant_id(7)]] const uint SHADOW_MAPS = 1u;
+
 // How much of light `index` reaches the surface at `eye`: 1 where it casts no shadow.
 // Whether any light of the frame casts a shadow the surface is to be asked about.
 bool shadows_wanted() {
@@ -195,9 +198,10 @@ float mapped_shadow(uint index, float3 eye, float3 normal) {
 float shadow_factor(uint index, float3 eye, float3 normal, bool far_side = false) {
 #if RAY_SHADOWS
     float traced = traced_shadow(index, eye, normal, far_side);
-    if (traced <= 0.0 || shadows.params.x <= 0.5) return traced;
+    if (SHADOW_MAPS == 0u || traced <= 0.0 || shadows.params.x <= 0.5) return traced;
     return min(traced, mapped_shadow(index, eye, normal));
 #else
+    if (SHADOW_MAPS == 0u) return 1.0;
     return mapped_shadow(index, eye, normal);
 #endif
 }

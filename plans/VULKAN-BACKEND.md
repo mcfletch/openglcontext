@@ -194,6 +194,28 @@ What is left, by what it costs:
   temporal upscaling has not been measured.
 - New tiles: buffers are made on the render thread.
 
+## Teardown fault, 2026-12-18
+
+A parallel run of the unit suite (8 workers, the machine loaded by other jobs)
+segfaulted twice in `Device.close()`, in the destroy of a shader module or
+pipeline, both under `scene_context` exit while an exception propagated.
+
+- Cause: a wait on a submission that ran out after 30 s notes the device lost,
+  and `close()` skipped `vkDeviceWaitIdle` for a lost device. The queue was
+  slow, not gone, so lavapipe destroyed pipelines, buffers and the command pool
+  under running work.
+- Reproduction: a long compute dispatch in flight, `note_lost`, `close()`:
+  6 of 6 runs fault at 256 groups, about half at 16 and 64. The fix gives 0 of
+  45. `TestAFenceThatNeverSignals` in fresh processes, 32 at a time, faulted in
+  20 of 480 runs and in 0 of 480 after.
+- Fix: `close()` of a lost device waits for its pending submissions another 30 s
+  (`Timeline.settle`), returns at once where the driver reports the device gone,
+  and leaves the device undestroyed (`VulkanDevice.leaked`) where work is still
+  running.
+- The crash in the suite itself was not observed again in 25000 tests under
+  load, so that it was this path is inferred from the identical frame and the
+  exception path of both traces.
+
 ## Open
 
 - Barriers per use, in place of whole-pipeline ones.

@@ -19,7 +19,7 @@ from __future__ import annotations
 import importlib
 import weakref
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
@@ -135,6 +135,19 @@ class NodeFrame:
     #: calls it as it records), or None where the frame has no light buffers.
     lighting: Optional[Callable[[], Optional[tuple[bytes, Buffer, Buffer]]]] = None
     _planes: Optional[np.ndarray] = None
+    #: What the frame's drawers work out from the frame alone, by name; see :meth:`shared`.
+    _shared: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    def shared(self, name: str, make: Callable[[], Any]) -> Any:
+        """The answer ``make`` gives for ``name``, made by the first drawer of this frame that asks and handed to the rest.
+
+        ``make`` reads only the frame, so every drawer asking gets the answer it would have made itself.
+        """
+        try:
+            return self._shared[name]
+        except KeyError:
+            found = self._shared[name] = make()
+            return found
 
     def frustum_planes(self) -> np.ndarray:
         """The six planes of the view, ``(6, 4)`` float32 in world space, each keeping the points where ``dot(n, p) + d >= 0``."""

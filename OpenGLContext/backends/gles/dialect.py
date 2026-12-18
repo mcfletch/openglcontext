@@ -81,6 +81,10 @@ _NEEDS_EXTENSION = (
      ('GL_EXT_texture_cube_map_array', 'GL_OES_texture_cube_map_array')),
 )
 
+#: Extensions a source asks for only where it is there and uses them behind ``#ifdef`` of their own macro; ES has
+#: no form of them, so the line is dropped and the macro stays undefined.
+_OPTIONAL_ON_DESKTOP = frozenset(['GL_ARB_shader_draw_parameters'])
+
 #: Built-ins ES has no form of at any version.
 _NOT_ON_ES = ('gl_ViewportIndex',)
 
@@ -173,6 +177,8 @@ class ShaderDialect:
             if name in _CORE_IN_ES31 and device.version >= (3, 1):
                 return ''
             if name in _CORE_IN_ES32 and device.version >= (3, 2):
+                return ''
+            if name in _OPTIONAL_ON_DESKTOP:
                 return ''
             if name == 'GL_ARB_texture_cube_map_array':
                 if device.version >= (3, 2):

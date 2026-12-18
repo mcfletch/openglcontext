@@ -138,6 +138,7 @@ class VulkanRayTracePass:
         tracer.set_scene(self.instances)
         tracer.render(system.color, np.linalg.inv(view @ projection), self.lights,
                       sky=self.sky(scene), ambient=AMBIENT, bounces=self.bounces)
+        context.presentFrame()
         return True
 
     def bind_view(self, context: Any, scene: Any) -> Any:

@@ -262,7 +262,7 @@ def test_the_columns_of_casters_that_stand_still_are_made_once_and_again_where_o
         mover.translation = (2.0, 0.6, 0.0)
         pool.prepare(context)
         assert pool._steady_casters[3] is not kept[3]
-        assert len(pool._steady_casters[3]) == 7
+        assert len(pool._steady_casters[3]) == 6, 'the caster that moved is not one of the columns of casters that stand still'
 
 
 def test_a_picture_is_the_same_with_the_columns_of_casters_that_stand_still_made_each_frame(available, monkeypatch):

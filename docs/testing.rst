@@ -306,6 +306,15 @@ tests the machine can run.
    profiling the software rasteriser itself. ``=0`` skips them on any
    renderer, which suits a shared or throttled machine. Any other value is
    an error.
+``gpu``
+   The test needs a GPU, for the reason the marker gives:
+   ``@pytest.mark.gpu('the decoder gives GPU buffers')``. It is skipped where
+   the run's GL rasterises on the CPU, with the renderer and that reason. A
+   test that can do part of its work there calls
+   ``OpenGLContext.testing.plugin.skip_without_gpu(why)`` before the part that
+   cannot: the glTF conformance views and the scripts of
+   ``tests/test_all_scripts.py`` draw on either, and skip the comparison with a
+   picture drawn on a GPU.
 ``no_desktop_gl``
    The test imports no desktop OpenGL module, for a test of the OpenGL ES
    path. An import of ``OpenGL.GL``, ``OpenGL.GLU`` or ``OpenGL.GLUT`` fails it,
@@ -372,7 +381,9 @@ Continuous integration
 Continuous integration runs on Mesa's llvmpipe on a Linux runner under
 ``xvfb-run``, which is free for a public repository. GitHub's macOS runners
 have no accelerated renderer, so there is no macOS job; GitHub's GPU runners
-are billed per minute for all repositories.
+are billed per minute for all repositories. The comparisons with pictures drawn
+on a GPU, and the ``gpu`` and ``performance`` tests, are skipped there and run
+on a developer's machine.
 
 .. code-block:: bash
 
@@ -718,6 +729,9 @@ for their exit status.
 
 Reference images
 ~~~~~~~~~~~~~~~~
+
+The images are drawn on a GPU. On a CPU rasteriser the suite renders each view
+and skips its comparison.
 
 The reference images are in ``tests/reference_images``, a git submodule
 pointing at the ``openglcontext-reference-images`` repository. The images

@@ -47,11 +47,14 @@ See [docs/physics.rst](../../docs/physics.rst) and
 ``plans/PHYSICS-COLLISION.md`` §Phase 5.
 """
 import logging
+import math
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 
+from OpenGLContext.move.walkpace import PaceGovernor, walk_pace_at
+from OpenGLContext.scenegraph.zone import WALK_PACE
 from OpenGLContext.move.modes import (
     FLY_SPEED, RUN_SPEED, WALK_SPEED, walk_fly_modes,
 )
@@ -64,13 +67,30 @@ if TYPE_CHECKING:
     from OpenGLContext.physics.types import CharacterCapabilities
     from OpenGLContext.physics.x3dcollision import CollisionReporter
 
-__all__ = ['FLOORS', 'HEADROOM', 'PASS', 'PhysicsWalkMixin', 'clearance', 'floor_below', 'floors_below',
-           'yaw_from_orientation']
+__all__ = ['FLOORS', 'HEADROOM', 'NEAR_SHARE', 'PASS', 'PhysicsWalkMixin', 'clearance', 'floor_below', 'floors_below',
+           'walk_near_plane', 'yaw_from_orientation']
 
 log = logging.getLogger(__name__)
 
 #: World bounds as ``(lo, hi)`` corner arrays.
 Bounds = tuple[Any, Any]
+
+
+#: The share of the capsule's radius that the nearest corner of the near plane may reach: a wall that stops the capsule is
+#: never closer to the eye than the radius, so the plane stays well inside it.
+NEAR_SHARE = 0.5
+#: The widest picture the near plane is sized for (21:9), so that a window resized wider does not bring its corners out of the capsule.
+WIDEST_ASPECT = 21.0 / 9.0
+
+
+def walk_near_plane(radius: float, fov_degrees: float, aspect: float = WIDEST_ASPECT) -> float:
+    """The near-plane distance at which the plane's corners are :data:`NEAR_SHARE` of ``radius`` from the eye.
+
+    The plane's corner is ``near`` times ``sqrt(1 + tan(fov / 2)**2 * (1 + aspect**2))`` from the eye, ``fov_degrees`` being
+    the vertical angle; a wall the capsule has stopped at is ``radius`` away, so a plane nearer than this shows nothing of its far side.
+    """
+    reach = math.tan(math.radians(fov_degrees) / 2.0) ** 2 * (1.0 + max(aspect, WIDEST_ASPECT) ** 2)
+    return NEAR_SHARE * float(radius) / math.sqrt(1.0 + reach)
 
 
 def yaw_from_orientation(orientation: Sequence[float]) -> float:
@@ -285,7 +305,9 @@ class PhysicsWalkMixin(object):
                         self.physicsCookWait)
         from OpenGLContext.physics.zones import scene_zones  # noqa: PLC0415 every physics import waits for walking
 
-        physics.zones_changed(scene_zones(scene))
+        placed = scene_zones(scene)
+        physics.zones_changed(placed)
+        self.walkPaceZones = [zone for zone in placed if zone.setting(WALK_PACE) is not None]
         return bounds
 
     @staticmethod
@@ -461,7 +483,9 @@ class PhysicsWalkMixin(object):
                 self.movementManager = None
             self.bindPhysicsInput()
             self.physicsWalking = True
+            self.clipForWalking()
         else:
+            self.restoreFlyClipping()
             if self.movementManager is None \
                     and self._freeManager is not None:
                 self._freeManager.bind(self)
@@ -470,6 +494,29 @@ class PhysicsWalkMixin(object):
         self.onPhysicsModeChanged()
         self.triggerRedraw(1)
         return True
+
+    #: The near plane the camera had before walking pulled it in; None while walking has not.
+    _flyNear: Optional[float] = None
+
+    def clipForWalking(self) -> None:
+        """Pull the camera's near plane inside the capsule (:func:`walk_near_plane`), keeping the free-fly one to restore."""
+        platform, avatar = getattr(self, 'platform', None), self.physicsPlatform
+        frustum = getattr(platform, 'frustum', None)
+        if platform is None or frustum is None or avatar is None or avatar.managed is None:
+            return
+        fov, _aspect, near, _far = frustum
+        walking = walk_near_plane(avatar.managed.capabilities.radius, fov)
+        if near > walking:
+            if self._flyNear is None:
+                self._flyNear = near
+            platform.setClipping(near=walking)
+
+    def restoreFlyClipping(self) -> None:
+        """Give the camera the near plane it had before walking."""
+        platform = getattr(self, 'platform', None)
+        if platform is not None and self._flyNear is not None:
+            platform.setClipping(near=self._flyNear)
+        self._flyNear = None
 
     def togglePhysics(self, event: Any = None) -> None:
         """Switch between walking and free-fly."""
@@ -727,7 +774,26 @@ class PhysicsWalkMixin(object):
         if (not self.physicsWalking or self.physicsPlatform is None
                 or self._walkMovesToAViewpoint()):
             return
+        self.paceWalk(dt)
         self.updateNavigation(dt)
+
+    #: The zones that set a walk pace (:class:`~OpenGLContext.scenegraph.zone.ZoneWalkPace`), as the scene had them when the world was built.
+    walkPaceZones: list[Any] = []
+    _paceGovernor: Optional[PaceGovernor] = None
+
+    def paceWalk(self, dt: float) -> None:
+        """Ease the walking modes' speeds to the pace of the zone the avatar stands in; no zone sets one, no speed changes."""
+        platform = self.physicsPlatform
+        if platform is None or platform.managed is None or (not self.walkPaceZones and self._paceGovernor is None):
+            return
+        declared = getattr(getattr(self, 'contextDefinition', None), 'navigation', None)
+        if declared is None:
+            return
+        if self._paceGovernor is None:
+            self._paceGovernor = PaceGovernor()
+        feet = platform.managed.position
+        target = walk_pace_at(self.walkPaceZones, (float(feet[0]), float(feet[1]) + 0.9, float(feet[2])))
+        self._paceGovernor.apply(declared.movingModes(), target, dt)
 
     def _walkCamera(self) -> None:
         """Put the camera at the avatar's eye once the world has stepped it."""
@@ -763,6 +829,7 @@ class PhysicsWalkMixin(object):
         if dt is None:
             dt = min(now - self._physicsLast, self.physicsMaxStep)
         self._physicsLast = now
+        self.paceWalk(dt)
         self.updateNavigation(dt)
         platform.update(dt)
         self.resolvePhysicsStep()

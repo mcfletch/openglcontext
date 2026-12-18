@@ -10,6 +10,7 @@ The shader pass is designed to:
 """
 from __future__ import annotations
 
+import math
 import os
 import re
 import logging
@@ -1513,8 +1514,8 @@ def _eye_radius(light_node: Any, modelview_matrix: Optional[Matrix4]) -> float:
     radius = max(radius, _NO_REACH)
     if modelview_matrix is None:
         return radius
-    rows = np.asarray(modelview_matrix, dtype='d')[:3, :3]
-    return radius * float(max(np.linalg.norm(row) for row in rows))
+    rows = np.asarray(modelview_matrix, dtype='d')[:3, :3].tolist()
+    return radius * max(math.sqrt(x * x + y * y + z * z) for x, y, z in rows)
 
 
 #: The least a glTF light's attenuation divides by: KHR_lights_punctual falls

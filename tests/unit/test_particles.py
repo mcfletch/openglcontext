@@ -93,6 +93,56 @@ class TestEmission:
         assert (p.lifetime[:2] > 0.0).all()
 
 
+class TestEmissionFromManyPlaces:
+    """``emit_many`` is ``emit`` for several places at once."""
+
+    STYLE = dict(spread=0.4, speed_variation=0.3, lifetime=2.0, lifetime_variation=0.2,
+                 size=1.0, size_variation=0.3, spin=1.0, spin_variation=0.5, turned=True)
+
+    def test_one_place_draws_what_emit_draws(self):
+        once, many = pool(capacity=64, seed=3), pool(capacity=64, seed=3)
+        once.emit(9, position=(1.0, 2.0, 3.0), velocity=(0.0, 2.0, 0.0), **self.STYLE)
+        many.emit_many([9], np.array([[1.0, 2.0, 3.0]]), np.array([[0.0, 2.0, 0.0]]), **self.STYLE)
+        assert many.live == 9
+        for name in ('position', 'velocity', 'age', 'lifetime', 'size', 'rotation', 'spin', 'random'):
+            assert np.allclose(getattr(many, name)[:9], getattr(once, name)[:9], atol=1e-5), name
+
+    def test_each_place_gets_its_own_count_position_and_direction(self):
+        p = pool(capacity=64, seed=1)
+        made = p.emit_many([2, 0, 3], np.array([[1.0, 0, 0], [5.0, 0, 0], [9.0, 0, 0]]),
+                           np.array([[0, 3.0, 0], [0, 0, 1.0], [4.0, 0, 0]]), spread=0.0)
+        assert made == 5
+        assert np.allclose(p.position[:5, 0], [1, 1, 9, 9, 9])
+        assert np.allclose(p.velocity[:2], (0, 3, 0))
+        assert np.allclose(p.velocity[2:5], (4, 0, 0))
+
+    def test_a_spread_keeps_each_speed_and_stays_in_the_cone_about_its_own_axis(self):
+        p = pool(capacity=400, seed=2)
+        p.emit_many([200, 200], np.zeros((2, 3)), np.array([[0, 5.0, 0], [5.0, 0, 0]]), spread=0.3)
+        speeds = np.linalg.norm(p.velocity[:400], axis=1)
+        assert np.allclose(speeds, 5.0, atol=1e-3)
+        up, along = p.velocity[:200] / 5.0, p.velocity[200:400] / 5.0
+        assert (up[:, 1] >= math.cos(0.3) - 1e-4).all()
+        assert (along[:, 0] >= math.cos(0.3) - 1e-4).all()
+
+    def test_a_pool_that_is_full_drops_the_last_rows(self):
+        p = pool(capacity=5)
+        assert p.emit_many([3, 3], np.array([[1.0, 0, 0], [2.0, 0, 0]]), np.zeros((2, 3))) == 5
+        assert np.allclose(p.position[:5, 0], [1, 1, 1, 2, 2])
+
+    def test_a_place_with_no_speed_throws_nothing(self):
+        p = pool()
+        p.emit_many([2], np.zeros((1, 3)), np.zeros((1, 3)), spread=1.0, speed_variation=0.5)
+        assert not p.velocity[:2].any()
+
+    def test_a_row_of_zeros_throws_every_way(self):
+        rows = particles.cone_directions_rows(np.random.default_rng(1), np.zeros((4, 3)), 0.5)
+        assert np.allclose(np.linalg.norm(rows, axis=1), 1.0)
+
+    def test_nothing_asked_for_makes_nothing(self):
+        assert pool().emit_many([0, 0], np.zeros((2, 3)), np.zeros((2, 3))) == 0
+
+
 class TestStepping:
     def test_particles_move_along_their_velocity(self):
         p = pool()
@@ -685,6 +735,26 @@ class TestWhereTheParticlesActuallyAre:
         emitter = self.emitter(rate=50.0, speed=3.0, lifetime=2.0)
         assert self.covers(emitter.boundingVolume(None), (0.0, 0.0, 0.0))
 
+    def test_the_box_is_the_reach_joined_with_the_particles_and_their_size(self):
+        emitter = self.emitter(size=0.5, endSize=2.0)
+        emitter.burst_at((120.0, -8.0, -45.0))
+        emitter.burst_at((-30.0, 60.0, 5.0))
+        reach = emitter._reach()
+        low, high = emitter.pool.extent()
+        low = np.minimum(-reach, low - 2.0)
+        high = np.maximum(reach, high + 2.0)
+        volume = emitter.boundingVolume(None)
+        size = np.asarray(volume.size)[:3]
+        centre = np.asarray(volume.center)[:3]
+        assert np.all(centre - size / 2.0 <= low + 1e-4) and np.all(centre + size / 2.0 >= high - 1e-4)
+        assert np.allclose(size, (high - low) * (1.0 + 2.0 * emitter.VOLUME_SLACK))
+        assert np.allclose(centre, (low + high) / 2.0)
+
+    def test_an_emitter_with_no_colours_answers_an_empty_ramp(self):
+        ramp = self.emitter().colorRampAt()
+        assert not ramp
+        assert len(ramp) == 0
+
     def test_particles_that_have_died_stop_widening_it(self):
         emitter = self.emitter(lifetime=0.5, lifetimeVariation=0.0)
         emitter.burst_at((200.0, 0.0, 0.0))
@@ -753,3 +823,118 @@ class TestTheClockItStepsBy:
             clock.restore()
 
         assert counts[0] == counts[1]
+
+
+class TestAPictureWithAnUp:
+    """``upright``, for a sprite such as a flame, whose picture has a top."""
+
+    def test_particles_are_born_at_random_turns_by_default(self):
+        e = particles.ParticleEmitter(rate=100.0, spin=0.0, seed=1)
+        e.simulate(0.1)
+        assert np.ptp(e.pool.rotation[:e.pool.live]) > 0.5
+
+    def test_an_upright_emitters_particles_are_born_unturned(self):
+        e = particles.ParticleEmitter(rate=100.0, spin=0.0, upright=True, seed=1)
+        e.simulate(0.1)
+        assert e.pool.live and not e.pool.rotation[:e.pool.live].any()
+
+    def test_an_upright_sprite_reads_its_picture_the_right_way_up(self):
+        # four corners: lower left, lower right, upper right, upper left; the
+        # picture's first row is t = 0, so the bottom of the particle is t = 1
+        frames = particles.ParticleEmitter(upright=True).look().frames
+        assert np.allclose(frames, [[(0, 1), (1, 1), (1, 0), (0, 0)]])
+
+    def test_an_emitter_that_asks_for_neither_has_no_frames(self):
+        assert particles.ParticleEmitter().look().frames is None
+
+
+class TestASpriteSheet:
+    """``sheetColumns`` by ``sheetRows`` pictures in one texture; each particle keeps one."""
+
+    def test_there_is_a_frame_for_each_cell_counted_along_the_rows_from_the_top(self):
+        frames = particles.ParticleEmitter(sheetColumns=2, sheetRows=2).look().frames
+        assert np.shape(frames) == (4, 4, 2)
+        assert np.allclose(frames[0], [(0, .5), (.5, .5), (.5, 0), (0, 0)])
+        assert np.allclose(frames[1], [(.5, .5), (1, .5), (1, 0), (.5, 0)])
+        assert np.allclose(frames[2], [(0, 1), (.5, 1), (.5, .5), (0, .5)])
+
+    def test_particles_take_different_cells_and_keep_them(self):
+        e = particles.ParticleEmitter(rate=400.0, lifetime=10.0, sheetColumns=2, sheetRows=2, seed=3)
+        e.simulate(0.1)
+        first = e.frameOf()
+        assert set(first.tolist()) == {0, 1, 2, 3}
+        e.enabled = False
+        e.simulate(0.1)
+        assert np.array_equal(e.frameOf(), first)
+
+    def test_a_sheet_is_held_to_the_frames_a_system_can_step_through(self):
+        look = particles.ParticleEmitter(sheetColumns=8, sheetRows=8).look()
+        assert len(look.frames) == particles.MAX_FRAMES
+
+
+class TestAlreadyBurning:
+    """``prewarm``: the seconds an emitter has been going when it is first drawn."""
+
+    def drawn_once(self, **named):
+        e = particles.ParticleEmitter(rate=100.0, lifetime=1.0, lifetimeVariation=0.0, seed=2, **named)
+        e._advance((0.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+        return e
+
+    def test_without_it_the_first_frame_is_empty(self):
+        assert self.drawn_once().particleCount == 0
+
+    def test_with_it_the_first_frame_has_a_steady_system(self):
+        e = self.drawn_once(prewarm=2.0)
+        assert e.particleCount == pytest.approx(100, abs=5)
+        assert np.ptp(e.pool.position[:e.particleCount, 1]) > 0.5
+
+    def test_it_is_applied_once(self):
+        e = self.drawn_once(prewarm=2.0)
+        ages = e.pool.age[:e.particleCount].copy()
+        e._advance((0.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+        assert np.allclose(e.pool.age[:len(ages)], ages, atol=0.05)
+
+
+class TestStartingOver:
+    def test_restart_drops_what_is_in_the_air_and_owes_the_burst_again(self):
+        e = particles.ParticleEmitter(rate=0.0, burst=8, lifetime=10.0)
+        e.simulate(0.1)
+        assert e.particleCount == 8
+        e.burst = 3
+        e.restart()
+        assert e.particleCount == 0
+        e.simulate(0.1)
+        assert e.particleCount == 3
+
+
+class TestAStepThrottle:
+    """A system small on screen steps every FAR_INTERVAL-th draw; every other system steps at each draw."""
+
+    def draws(self, pixels, count=9):
+        throttle = particles.StepThrottle()
+        return [throttle.due(pixels) for _ in range(count)]
+
+    def test_a_system_large_on_screen_steps_at_every_draw(self):
+        assert all(self.draws(particles.FAR_PIXELS))
+
+    def test_a_system_with_no_known_size_steps_at_every_draw(self):
+        assert all(self.draws(None))
+
+    def test_a_small_system_steps_at_the_first_draw_and_then_every_third(self):
+        assert self.draws(10.0) == [True, False, False] * 3
+
+    def test_a_system_that_grows_steps_at_once(self):
+        throttle = particles.StepThrottle()
+        assert [throttle.due(10.0), throttle.due(10.0), throttle.due(500.0)] == [True, False, True]
+
+    def test_the_radius_on_screen_follows_the_distance(self):
+        view = np.eye(4)
+        projection = np.diag([1.0, 2.0, 1.0, 1.0])
+        near = particles.screen_radius(np.array([0.0, 0.0, -10.0]), 1.0, view, projection, 100.0)
+        far = particles.screen_radius(np.array([0.0, 0.0, -20.0]), 1.0, view, projection, 100.0)
+        assert near == pytest.approx(10.0)
+        assert far == pytest.approx(5.0)
+
+    def test_a_sphere_holding_the_eye_fills_the_view_it_is_in(self):
+        radius = particles.screen_radius(np.zeros(3), 2.0, np.eye(4), np.diag([1.0, 1.0, 1.0, 1.0]), 100.0)
+        assert radius == pytest.approx(50.0)

@@ -46,6 +46,9 @@ class TemporalDriver:
         self.target_milliseconds = TARGET_MILLISECONDS
         #: The render scale's controller while ``dynamicResolution`` is on and the frame is ``taau``, else None.
         self.dynamic: Optional[DynamicResolution] = None
+        #: Whether the quality ladder runs and gives :attr:`dynamic` its readings, in place of the pass's own measurement.  The scale then
+        #: follows the frame time as the ladder's last step, unless ``dynamicResolution`` was assigned or named by the shell.
+        self.governed = False
         #: Makes the object that blends a frame into the history; the GL one unless a test gives another.
         self._make_resolve = make_resolve
         self._resolver: Any = None
@@ -69,7 +72,7 @@ class TemporalDriver:
         if mode not in temporalaa.MODES:
             mode = 'off'
         scale = min(1.0, max(temporalaa.MIN_SCALE, float(renderoptions.option_number(source, 'renderScale'))))
-        if mode == 'taau' and renderoptions.option_flag(source, 'dynamicResolution'):
+        if mode == 'taau' and self._follows_frame_time(source):
             if self.dynamic is None or self.dynamic.steps[-1] != scale:
                 self.dynamic = DynamicResolution(self.target_milliseconds, ceiling=scale)
             self.dynamic.target = self.target_milliseconds
@@ -78,6 +81,12 @@ class TemporalDriver:
             self.dynamic = None
         self.plan.configure(mode, scale)
         self.plan.lod_bias = float(renderoptions.option_number(source, 'textureLodBias'))
+
+    def _follows_frame_time(self, source: Any) -> bool:
+        """Whether the scale follows the GPU's time: ``dynamicResolution`` says so, or the quality ladder runs and nothing says otherwise."""
+        if renderoptions.option_flag(source, 'dynamicResolution'):
+            return True
+        return self.governed and not renderoptions.was_set(source, 'dynamicResolution', 'OPENGLCONTEXT_DYNAMIC_RESOLUTION')
 
     def observe_gpu(self, milliseconds: float, scale: float) -> None:
         """Give the controller one reading of the GPU's time for a frame drawn at ``scale``, if there is one."""
@@ -127,7 +136,7 @@ class TemporalDriver:
         fov = float(frustum[0]) if frustum else 0.0
         current = np.asarray(view.modelproj, dtype='d')
         previous = self._view_projection
-        moved = previous is None or previous.shape != current.shape or not np.allclose(previous, current, rtol=0, atol=1e-9)
+        moved = previous is None or previous.shape != current.shape or not bool((np.abs(previous - current) <= 1e-9).all())
         cuts = int(getattr(view.camera, 'cuts', 0))
         cut, self._cuts = cuts != self._cuts, cuts
         planned = self.plan.begin_frame(size, fov, 'one', self._scene_number(scene), cut=cut, moved=moved)

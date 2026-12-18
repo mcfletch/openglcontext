@@ -106,7 +106,7 @@ The GL passes have a timer of their own with the same name, ``passes/gputimer.Gp
 The pass profile
 ~~~~~~~~~~~~~~~~
 
-``scripts/gpu_pass_profile.py`` runs ``oglc-showcase`` (or ``garden_main`` or ``bridge_main`` of ``OpenGLContext.bin.showcase``, chosen by ``GPU_PROFILE_MAIN``) with
+``scripts/gpu_pass_profile.py`` of openglcontext-raytrace-demo runs ``oglc-showcase`` (or ``garden_main`` or ``bridge_main`` of ``openglcontext_raytrace_demo``, chosen by ``GPU_PROFILE_MAIN``) with
 timestamps written around every pass of the frame. It patches the device and does not change what the engine draws. Its parts:
 
 * Each frame is given a query pool of 4096 timestamps, from a ring of four (``STAMPS``, ``RING``). The pool of a frame is read when the ring comes round to it.
@@ -116,12 +116,6 @@ timestamps written around every pass of the frame. It patches the device and doe
   A pass that sets no pipeline through the encoder is named ``(none)``.
 * The passes named by ``GPU_PROFILE_DETAIL`` (by default ``encode_lit_gbuffer,encode_prepass``) get a stamp after every draw call and a pipeline statistics query.
   The query counts the assembled vertices, the vertex shader invocations, the clipped primitives and the fragment shader invocations of the pass.
-
-.. literalinclude:: ../../scripts/gpu_pass_profile.py
-   :language: python
-   :pyobject: install_pass
-   :lineno-match:
-   :caption: scripts/gpu_pass_profile.py, install_pass
 
 After ``GPU_PROFILE_SETTLE`` seconds of frames (20) it measures ``GPU_PROFILE_SECONDS`` of them (20), prints the table, and writes the JSON. The report holds:
 
@@ -279,7 +273,7 @@ A cost scales with a count, and the first question about a slow pass is which co
      - 4K from 1080p draws 2.07 million pixels a frame. The lit pass takes the time of its fragment stage, 6.4 ms for 1.95 million invocations.
    * - Output pixels
      - The temporal resolve, the bloom composite and the overlay. The bloom's bright pass and blur run at half of them.
-     - The resolve at 4K takes 1.0 ms. The bloom's bright pass takes 0.34 ms, its blur 0.28 ms and its composite 0.26 ms.
+     - The resolve at 4K takes 1.1 ms, with the bloom's bright pass in it. The bloom's blur takes 0.3 ms and its composite 0.4 ms.
    * - Lights reaching a pixel
      - The lit pass, the light selection, the shadow mask, the sampled shadows.
      - A light that reaches a pixel costs the lit pass 0.5 to 1 ms at 1920 by 1080 (:ref:`vulkan-speed`). With the selection each pixel shades the 8 strongest lights, 4 chosen and the lights with a ray: 44.7 reach each pixel of the hero view.
@@ -329,7 +323,7 @@ The example attaches a log to a small scene and prints the frame:
    :caption: docs/guide/examples/performance_passes.py
    :pyobject: frame_passes
 
-Run it with ``python docs/guide/examples/performance_passes.py [--size 64] [--gpu]``. On the software device (lavapipe, LLVM 20.1.2, Vulkan 1.4.318, a 64 by 64 window, 2026-12-08) it prints 21 passes
+Run it with ``python docs/guide/examples/performance_passes.py [--size 64] [--gpu]``. On the software device (lavapipe, LLVM 20.1.2, Vulkan 1.4.318, a 64 by 64 window, 2026-12-08) it prints 20 passes
 for a frame with traced shadows and occlusion, ``taau`` at half scale and bloom:
 
 .. code-block:: text
@@ -342,15 +336,15 @@ for a frame with traced shadows and occlusion, ``taau`` at half scale and bloom:
     5 render  rt_gi_guide:guides_fragment              16x16 rgba16float +1 clear
     6 render  ao_resolve:resolve_fragment              16x16 rgba16float clear
     7 render  ao_apply:apply_fragment                  32x32 rgba16float clear
-    8 render  taa_resolve:resolve_fragment             64x64 rgba16float clear
-    9 render  bloom:bright_fragment                    32x32 rgba16float clear
+    8 compute taa_compute:resolve_compute              64x64 rgba16float +1
+    9 render  bloom:blur_fragment                      32x32 rgba16float clear
    10 render  bloom:blur_fragment                      32x32 rgba16float clear
     ...
-   20 render  bloom:composite_fragment                 64x64 rgba8unorm clear
+   19 render  bloom:composite_fragment                 64x64 rgba8unorm clear
 
 Pass 0 is the depth prepass, which has no colour attachment. Pass 1 is the traced shadow mask at the render size (32 of 64, the half scale). Pass 2 is the fill that clears the scene target to the background
 (``encode_fill``, opened from ``draw_frame``). Pass 3 is the lit pass: six extra attachments, which are the G-buffer, and the depth held from the prepass. Passes 4 to 7 are the occlusion's trace at a quarter of the pixels,
-the guides its filter reads, the filter and the apply. Pass 8 is the temporal resolve at the output size, and passes 9 to 20 are the bloom's bright pass, ten blurs (a glow target under 160 texels takes the blur one application at a time) and the composite.
+the guides its filter reads, the filter and the apply. Pass 8 is the temporal resolve at the output size, a compute pass on a Vulkan device, which also writes the bloom's bright pass (the extra target of the listing), and passes 9 to 19 are ten blurs (a glow target under 160 texels takes the blur one application at a time) and the composite.
 The test (``tests/unit/test_guide_performance.py``) holds the order of the prepass, the mask, the lit pass, the resolve and the composite, and the sizes.
 
 The pass order is also drawn. ``docs/guide/frame-passes.json`` holds the passes one frame of the hero recorded. ``python -m docbuild.framegraph --record docs/guide/frame-passes.json`` draws the hero
@@ -448,6 +442,11 @@ The size column is ``render`` (the size the frame is drawn at), ``half`` (half t
      - depth
      - shadow maps
      - the depth of the shadow maps, one array layer for each cascade or spot light (the layer argument of read); 0 near the light, 1 far
+   * - ``shadow-normals``
+     - render
+     - normal
+     - depth prepass
+     - the view-space vertex normal of each surface, octahedral, in a frame with more than four lights with a ray of their own
    * - ``shadow-mask``
      - render
      - unit
@@ -723,7 +722,7 @@ name is absent with the option off.
 How the figures were made
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-``scripts/frame_figures.py`` makes the pictures of this guide. Each job opens one context on a showcase scene and draws frames until the context needs no more (a settled still, :ref:`below <guide-performance-settled>`). It writes
+``scripts/frame_figures.py`` of openglcontext-raytrace-demo makes the pictures of this guide. Each job opens one context on a showcase scene and draws frames until the context needs no more (a settled still, :ref:`below <guide-performance-settled>`). It writes
 JPEGs of four kinds:
 
 * a picture of every target ``webgpudebug`` names, ``<target>.jpg``, with its legend in ``legends.json``;
@@ -1009,7 +1008,7 @@ For a frame of ray queries, the vendor tool is the tool that says whether the co
 Try it
 ------
 
-#. ``python docs/guide/examples/performance_passes.py``. Pass ``--size 128`` and read the sizes. Call ``frame_passes(64, temporalAA='off')`` from Python: the ``taa_resolve`` pass goes away, and the passes that ran at 32 by 32 draw at 64 by 64.
+#. ``python docs/guide/examples/performance_passes.py``. Pass ``--size 128`` and read the sizes. Call ``frame_passes(64, temporalAA='off')`` from Python: the temporal resolve goes away, and the passes that ran at 32 by 32 draw at 64 by 64.
 #. ``python docs/guide/examples/performance_targets.py /tmp/targets``. Open ``shadow-mask.png`` and ``gbuffer.normal.png``. Move the plate in ``performance_passes.scene()`` and watch the patch move.
    Remove ``OPENGLCONTEXT_DEBUG_TARGETS`` from ``save_targets`` and read which two files are gone.
 #. ``python scripts/gpu_pass_profile.py hero.json --size 3840x2160 --render-scale 0.5 --path hero --loop`` under the lock, with the environment of the docstring, then

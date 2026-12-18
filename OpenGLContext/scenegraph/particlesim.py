@@ -39,7 +39,7 @@ __all__ = [
     'MAX_STEP', 'MIN_LIFETIME', 'WIND_PRESSURE', 'ParticlePool', 'ParticleSource',
     'PointSource', 'ConeSource', 'SphereSource', 'PolylineSource', 'SurfaceSource',
     'VolumeSource', 'launch', 'ParticleModel', 'ConstantForce', 'Wind', 'Bounds',
-    'ColorRamp', 'FrameRamp', 'Emission', 'StepClock',
+    'ColorRamp', 'FrameRamp', 'Emission', 'StepClock', 'cone_directions_rows',
 ]
 
 #: Anything three numbers long: a tuple, a VRML field, or a numpy row.
@@ -106,6 +106,13 @@ def random_directions(rng: Any, count: int) -> np.ndarray:
     return np.stack([rings * np.cos(angles), rings * np.sin(angles), heights], axis=1)
 
 
+def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """The cross product of two 3-vectors, without ``np.cross``'s handling of stacks of them, which costs a burst most of its time."""
+    ax, ay, az = a.tolist()
+    bx, by, bz = b.tolist()
+    return np.array([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx])
+
+
 def cone_directions(rng: Any, axis: Vector, angle: float, count: int) -> np.ndarray:
     """``count`` unit vectors within ``angle`` radians of ``axis``.
 
@@ -127,11 +134,44 @@ def cone_directions(rng: Any, axis: Vector, angle: float, count: int) -> np.ndar
     # frame; picking the world axis the direction leans on least keeps the
     # cross product well conditioned.
     helper = np.array([1.0, 0.0, 0.0]) if abs(axis[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
-    right = unit(np.cross(axis, helper))
-    up = np.cross(axis, right)
+    right = unit(_cross(axis, helper))
+    up = _cross(axis, right)
     return np.asarray(axis[None, :] * cosines[:, None]
                       + right[None, :] * (sines * np.cos(angles))[:, None]
                       + up[None, :] * (sines * np.sin(angles))[:, None])
+
+
+def cone_directions_rows(rng: Any, axes: np.ndarray, angle: float) -> np.ndarray:
+    """One unit vector within ``angle`` radians of each row of ``axes``, which are unit vectors.
+
+    The draws and the cap they are uniform over are those of :func:`cone_directions`; a row of zeros throws every way.
+    """
+    count = len(axes)
+    if angle <= 0.0:
+        out = np.array(axes, dtype=np.float64)
+    else:
+        cosines = rng.uniform(math.cos(min(angle, math.pi)), 1.0, count)
+        sines = np.sqrt(np.maximum(0.0, 1.0 - cosines * cosines))
+        angles = rng.uniform(0.0, 2.0 * math.pi, count)
+        # The axis crossed with x (or with y where it leans on x) and then with that, written out: np.cross costs more than the rest of the call.
+        x, y, z = axes[:, 0], axes[:, 1], axes[:, 2]
+        leaning = np.abs(x) < 0.9
+        right = np.empty_like(axes)
+        right[:, 0] = np.where(leaning, 0.0, -z)
+        right[:, 1] = np.where(leaning, z, 0.0)
+        right[:, 2] = np.where(leaning, -y, x)
+        lengths = np.sqrt(np.einsum('ij,ij->i', right, right))[:, None]
+        right = right / np.where(lengths > 0.0, lengths, 1.0)
+        up = np.empty_like(axes)
+        up[:, 0] = y * right[:, 2] - z * right[:, 1]
+        up[:, 1] = z * right[:, 0] - x * right[:, 2]
+        up[:, 2] = x * right[:, 1] - y * right[:, 0]
+        out = (axes * cosines[:, None] + right * (sines * np.cos(angles))[:, None]
+               + up * (sines * np.sin(angles))[:, None])
+    bare = ~axes.any(axis=1)
+    if bare.any():
+        out[bare] = random_directions(rng, int(bare.sum()))
+    return out
 
 
 class ParticlePool:
@@ -180,6 +220,17 @@ class ParticlePool:
         """Kill every particle at once."""
         self.live = 0
 
+    def adopt(self, other: 'ParticlePool') -> int:
+        """Take the living particles of ``other`` into this pool, which leaves ``other`` empty; return how many fit."""
+        taken = min(other.live, self.capacity - self.live)
+        if taken > 0:
+            end = self.live + taken
+            for name in ('position', 'velocity', 'age', 'lifetime', 'size', 'rotation', 'spin', 'random'):
+                getattr(self, name)[self.live:end] = getattr(other, name)[:taken]
+            self.live = end
+        other.live = 0
+        return max(taken, 0)
+
     def resized(self, capacity: int) -> 'ParticlePool':
         """A pool of ``capacity`` holding as many of these particles as fit.
 
@@ -200,7 +251,7 @@ class ParticlePool:
              spread: float = 0.0, speed_variation: float = 0.0,
              lifetime: float = 1.0, lifetime_variation: float = 0.0,
              size: float = 1.0, size_variation: float = 0.0,
-             spin: float = 0.0, spin_variation: float = 0.0) -> int:
+             spin: float = 0.0, spin_variation: float = 0.0, turned: bool = True) -> int:
         """Bring up to ``count`` new particles into being at one point; return how many.
 
         Fewer than asked for means the pool is full.  It is not an error and it
@@ -210,7 +261,8 @@ class ParticlePool:
 
         ``spread`` is the half-angle of a cone about ``velocity``, in radians;
         zero gives a perfectly straight jet.  ``*_variation`` values are
-        fractions -- 0.5 means "plus or minus half".
+        fractions -- 0.5 means "plus or minus half".  ``turned`` is as for
+        :meth:`spawn`.
         """
         count = min(int(count), self.capacity - self.live)
         if count <= 0:
@@ -226,7 +278,41 @@ class ParticlePool:
         return self.spawn(positions, velocities, lifetime=lifetime,
                           lifetime_variation=lifetime_variation, size=size,
                           size_variation=size_variation, spin=spin,
-                          spin_variation=spin_variation)
+                          spin_variation=spin_variation, turned=turned)
+
+    def emit_many(self, counts: Any, positions: np.ndarray, velocities: np.ndarray,
+                  spread: float = 0.0, speed_variation: float = 0.0,
+                  lifetime: float = 1.0, lifetime_variation: float = 0.0,
+                  size: float = 1.0, size_variation: float = 0.0,
+                  spin: float = 0.0, spin_variation: float = 0.0, turned: bool = True) -> int:
+        """Bring up to ``counts[i]`` particles into being at ``positions[i]``, thrown along ``velocities[i]``, for every ``i``; return how many.
+
+        Each row is what one :meth:`emit` call takes as ``position`` and ``velocity``, and the rest is the same for all of
+        them: the particles are made in the arrays of the whole, so emitters that share a style cost one call.  A pool
+        that cannot hold them all drops those of the last rows.
+        """
+        owed = np.asarray(counts, dtype=np.int64)
+        room = self.capacity - self.live
+        total = min(int(owed.sum()), room)
+        if total <= 0:
+            return 0
+        rows = np.repeat(np.arange(len(owed)), owed)[:total]
+        velocity = np.asarray(velocities, dtype=np.float64)[:, :3][rows]
+        speed = np.linalg.norm(velocity, axis=1)
+        rng = self._random
+        if speed_variation <= 0.0:
+            speeds = speed.astype(np.float32)
+        else:
+            wide = speed * speed_variation
+            speeds = rng.uniform(speed - wide, speed + wide).astype(np.float32)
+        moving = speed > 0.0
+        axes = np.zeros_like(velocity)
+        axes[moving] = velocity[moving] / speed[moving, None]
+        directions = cone_directions_rows(rng, axes, spread)
+        thrown = np.where(moving[:, None], directions * speeds[:, None], 0.0).astype(np.float32)
+        starts = np.asarray(positions, dtype=np.float32)[:, :3][rows]
+        return self.spawn(starts, thrown, lifetime=lifetime, lifetime_variation=lifetime_variation, size=size,
+                          size_variation=size_variation, spin=spin, spin_variation=spin_variation, turned=turned)
 
     def spawn(self, positions: Any, velocities: Any, lifetime: float = 1.0,
               lifetime_variation: float = 0.0, size: float = 1.0,

@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
@@ -290,6 +290,24 @@ class GLTFScene(object):
         if self.sceneGraph is None:
             return None
         return self.sceneGraph.getDEF(name)
+
+    def mark_static(self) -> int:
+        """Say that each mesh of the model keeps its vertex arrays, and return how many meshes it marked.
+
+        A static mesh is drawn from the shared mesh pool and held by the Vulkan renderer's static store, so
+        the model's parts cost nothing per frame while they stand still or move as rigid bodies (a wheel
+        turning, a door swinging). Call it for a model whose meshes the application does not edit.
+        A mesh with skin joints or morph targets is left as it is.
+        """
+        from OpenGLContext.scenegraph.walk import reachable
+        marked = 0
+        for node in reachable(self.group):
+            geometry = getattr(node, 'geometry', None)
+            if (isinstance(geometry, PBRMesh) and not geometry.static
+                    and geometry.skin_joints is None and not geometry.is_deformable):
+                geometry.static = True
+                marked += 1
+        return marked
 
     def player(self, index: int = 0, loop: bool = True) -> "Optional[Player]":
         """A :class:`~OpenGLContext.loaders.gltf.animation.Player` bound to animation ``index``.
@@ -699,8 +717,10 @@ class _SceneBuilder:
     """
 
     def __init__(self, g: "pygltflib.GLTF2", resolver: Resolver,
-                 pointer_time: Optional[float] = None, pool: Any = None) -> None:
+                 pointer_time: Optional[float] = None, pool: Any = None,
+                 clips: Optional[Collection[str]] = None) -> None:
         self.g = g
+        self.clips = clips
         unread = unread_required(g)
         if unread:
             log.warning("glTF document lists in extensionsRequired %s, which this "
@@ -1109,7 +1129,7 @@ class _SceneBuilder:
         """
         # Asked for once: a mesh the cache does not hold is decoded, and its
         # hooks run, on every call.
-        finest = self.mesh_shapes(node.mesh, world, node_casts)
+        finest = self.mesh_shapes(node.mesh, world, node_casts, _shadow_only(node), _collides(node))
         levels: list = [Transform(children=[shape for shape, _bounds in finest])]
         for shape, bounds in finest:
             self._record_part(world, shape, bounds)
@@ -1372,7 +1392,7 @@ class _SceneBuilder:
         animations = _build_animations(g, self.resolver, PointerTargets(
             g, node_transforms=self.node_transforms, node_morph=self.node_morph,
             appearances=self.appearances, lights=self.light_nodes,
-            viewpoints=by_camera, image_lights=self.image_lights))
+            viewpoints=by_camera, image_lights=self.image_lights), self.clips)
         scene = GLTFScene(root, center, radius,
                           camera=(poses[0] if poses else None), cameras=poses,
                           viewpoints=viewpoints, sceneGraph=self.scene_graph,
@@ -1413,5 +1433,6 @@ class _SceneBuilder:
 
 
 def _build_scene(g: "pygltflib.GLTF2", resolver: Resolver,
-                 pointer_time: Optional[float] = None, pool: Any = None) -> GLTFScene:
-    return _SceneBuilder(g, resolver, pointer_time, pool).run()
+                 pointer_time: Optional[float] = None, pool: Any = None,
+                 clips: Optional[Collection[str]] = None) -> GLTFScene:
+    return _SceneBuilder(g, resolver, pointer_time, pool, clips).run()

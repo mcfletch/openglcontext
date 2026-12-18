@@ -8,10 +8,11 @@
 // 1 for the pipelines of the surfaces the shadow mask was traced for.
 [[vk::constant_id(2)]] const uint SHADOW_MASK = 0u;
 
-// 1 for the pipelines of a view whose pixels are shaded by a selection of the lights that reach them (light_select.slang, which sampleLightsFrom limits).
+// 1 for the pipelines of a view whose pixels are shaded by a selection of the lights that reach them (light_select.slang, which sampleLightsFrom limits),
+// 2 where a pixel that no block shows takes the nearest block's record (sampleLightsNearest).
 [[vk::constant_id(5)]] const uint SELECTION = 0u;
 
-// 1 for the pipelines of a frame with more lights of a ray of their own than its shadow mask holds (masked_lights), whose surfaces trace the
+// 1 for the pipelines of a frame with more lights of a ray of their own than its shadow mask holds (MASKED_LIGHTS), whose surfaces trace the
 // rays of the others themselves; a pipeline without it holds no ray query.
 [[vk::constant_id(6)]] const uint PAST_MASK = 0u;
 
@@ -65,7 +66,7 @@ void trace_own_rays(float3 eye, float3 normal) {
     for (uint channel = 0u; pending != 0u; channel++) {
         uint index = firstbitlow(pending);
         pending &= pending - 1u;
-        if (channel < masked_lights(ray_shadows)) continue;
+        if (channel < MASKED_LIGHTS) continue;
         Light light = view_light(index);
         float3 toward;
         if (light_attenuation(light, eye, toward) <= 0.0) continue;
@@ -82,7 +83,7 @@ float traced_shadow(uint index, float3 eye, float3 normal, bool far_side = false
     if (SHADOW_MASK != 0u) {
         // The mask's texel this surface covers, its rows from the top as the target's are, or the surface's own ray past the mask's lights.
         uint channel = mask_channel(ray_shadows.casting.x, index);
-        if (channel >= masked_lights(ray_shadows)) return (traced_bits & (1u << index)) != 0u ? 1.0 : 0.0;
+        if (channel >= MASKED_LIGHTS) return (traced_bits & (1u << index)) != 0u ? 1.0 : 0.0;
         float4 clip = mul(frame.projection, float4(eye, 1.0));
         uint width, height;
         shadow_mask.GetDimensions(width, height);
@@ -130,7 +131,12 @@ BlockSelection block_selection(float2 pixel, float z) {
             uint record = (uint(block.y) * uint(limit.x + 1) + uint(block.x)) * RECORD_WORDS;
             float depth = asfloat(selection[record + AT_REST + 3u]);
             if (depth <= 0.0) continue;
-            float w = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y) * exp(-abs(depth - z) / (0.03 * z + 0.02)) + 1e-5;
+            float near = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y);
+            // Where records are made for half the blocks a frame (ray_shadows.reach.w), the record of a pixel's nearest block may be a
+            // frame old and of another surface, and half of those about it are this frame's.  Each of the four then weighs a little however
+            // far it is, so that one at the pixel's distance is taken and the pixel does not walk every light of its tile.
+            if (ray_shadows.reach.w > 0.5) near += 0.05;
+            float w = near * exp(-abs(depth - z) / (0.03 * z + 0.02)) + 1e-5;
             result.rest += w * float3(asfloat(selection[record + AT_REST]), asfloat(selection[record + AT_REST + 1u]), asfloat(selection[record + AT_REST + 2u]));
             result.rest_sampled += w * float3(asfloat(selection[record + AT_REST_SAMPLED]), asfloat(selection[record + AT_REST_SAMPLED + 1u]),
                                               asfloat(selection[record + AT_REST_SAMPLED + 2u]));
@@ -145,7 +151,8 @@ BlockSelection block_selection(float2 pixel, float z) {
             }
         }
     }
-    if (total <= 1e-4) return result;
+    // A pixel whose four blocks all weigh next to nothing walks every light of its tile, unless the pipeline takes the nearest block.
+    if (total <= (SELECTION == 2u ? 0.0 : 1e-4)) return result;
     result.rest /= total;
     result.rest_sampled /= total;
     result.rest_back /= total;

@@ -8,9 +8,11 @@ from OpenGLContext.character.population import Population
 from OpenGLContext.passes.renderpass import webgpu_pass
 from OpenGLContext.testing.glcontext import vulkan_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_population_render import EYE, SIZE, _two_figures, figures
+from tests.helpers.rigged_figure import IDLE
+from tests.unit.test_population_render import EYE, SIZE, _two_figures
 
-pytestmark = pytest.mark.skipif(not figures.present(), reason='the roster of figures is not generated')
+# The pictures of two drawings are compared frame for frame, so each scene is whole from its first frame however loaded the machine is.
+pytestmark = pytest.mark.usefixtures('built_at_once')
 
 
 @pytest.fixture(autouse=True)
@@ -28,7 +30,7 @@ def _drawn(stored, steps=(0.0,) * 6, **definition):
     children, nodes, models = _two_figures()
     population = Population(lod=AnimationLOD(bands=((40.0, 0.0),), margin=0.0), schedule=PoseSchedule(seed=1))
     for model, node in zip(models, nodes, strict=True):
-        population.add_idle(model, node, 'Idle_Loop')
+        population.add_idle(model, node, IDLE)
     view = ViewCone.from_camera(EYE, (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), 0.9, SIZE[0] / SIZE[1])
     pictures = []
     definition = {'temporalAA': 'off', **definition}
@@ -104,13 +106,16 @@ def test_a_native_loop_that_binds_two_vertex_buffers_leaves_the_runs_of_figures_
 
 def test_the_casters_of_stored_figures_are_one_set_of_columns_kept_while_the_figures_are_and_placed_each_frame():
     _pictures, planned, passed = _drawn(True)
-    figures = [each for each in planned.map_casters if each.stored_caster and each.skin is not None]
-    columns = passed.figure_casters(figures)
+    split = passed.cast_figures(planned.stored_casters)
+    figures = split.figures
+    columns = passed.figure_casters(split)
     assert len(columns) == len(figures) and len(columns.templates) == len({each.mesh for each in figures})
     assert np.allclose(columns.worlds[0], figures[0].world)
     before = columns.boxes.copy()
-    figures[0].world = figures[0].world @ np.diag([1.0, 1.0, 1.0, 1.0]) + np.array([[0, 0, 0, 0]] * 3 + [[5.0, 0.0, 0.0, 0.0]])
-    assert passed.figure_casters(figures) is columns
+    entry = next(each for each in passed._store.posed_entries() if each.slot == figures[0].slot)
+    moved = np.array(entry.world) + np.array([[0, 0, 0, 0]] * 3 + [[5.0, 0.0, 0.0, 0.0]])
+    passed._store.move([entry], [moved])
+    assert passed.figure_casters(split) is columns
     assert np.allclose(columns.boxes[0] - before[0], (5.0, 0.0, 0.0))
     assert np.array_equal(columns.boxes[1:], before[1:])
 

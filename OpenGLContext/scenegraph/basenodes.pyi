@@ -299,6 +299,7 @@ from OpenGLContext.scenegraph.zone import ZoneLights as ZoneLights
 from OpenGLContext.scenegraph.zone import ZoneMirrors as ZoneMirrors
 from OpenGLContext.scenegraph.zone import ZoneReverb as ZoneReverb
 from OpenGLContext.scenegraph.zone import ZoneVisibility as ZoneVisibility
+from OpenGLContext.scenegraph.zone import ZoneWalkPace as ZoneWalkPace
 from vrml.route import IS as IS
 from vrml.route import ROUTE as ROUTE
 from vrml.vrml97.basenodes import Color as Color
@@ -715,5 +716,6 @@ __all__ = [
     'ZoneMirrors',
     'ZoneReverb',
     'ZoneVisibility',
+    'ZoneWalkPace',
     'sceneGraph',
 ]

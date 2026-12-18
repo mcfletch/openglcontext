@@ -224,7 +224,8 @@ def instance_worlds(rows: np.ndarray, path: np.ndarray) -> np.ndarray:
     placed[:, 2, 0], placed[:, 2, 2] = sin * scale, cos * scale
     placed[:, 3, :3] = rows[:, :3]
     placed[:, 3, 3] = 1.0
-    return placed @ np.asarray(path, np.float64)
+    world: np.ndarray = placed @ np.asarray(path, np.float64)
+    return world
 
 
 class _Layer(NodeDrawer):

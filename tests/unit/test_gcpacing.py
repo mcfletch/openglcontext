@@ -13,6 +13,8 @@ class _Cycle:
 
 def test_freezing_puts_the_live_objects_out_of_the_collectors_reach():
     held = [_Cycle() for _ in range(50)]
+    # A collection can free frozen objects and freezes the immortal ones it meets, so it is made before the count is read.
+    gc.collect()
     before = gcpacing.frozen()
     try:
         frozen = gcpacing.freeze_loaded()
