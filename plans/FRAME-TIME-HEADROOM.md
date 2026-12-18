@@ -867,64 +867,72 @@ upload a tile's textures).
 The hero town of `openglcontext-towns` (997 lights, 81 particle emitters for flames, zones, tiles streamed through `oglc-view`)
 ran at 5 to 7 fps on GL and 15 to 20 fps on Vulkan on `vk-spike`. The numbers are from offscreen runs at 3840 x 2160 with the
 `slice-view` settings (Vulkan, render scale 0.5, temporal upscaling, volumetric fog, weather, bloom, ray occlusion, SSR) on the
-Radeon 8060S, GL through EGL, under the bench lock. The GPU was shared with another job at 97 percent busy, so the numbers are CPU
-time of the main thread: the process CPU equals the frame time in every run, and the `glFinish` backlog at the end of a GL frame
-is under 6 ms at the lane.
+Radeon 8060S, GL through EGL, under the bench lock, medians over 10 to 20 s after a 30 s settle.
+
+The machine's state moves the numbers. Another job (a local language model) held the GPU at 97 percent busy and the CPU cores for
+the first measurements; every stage of a frame, GL and Vulkan, took about twice as long then, and the main thread's CPU time was
+inflated with it (the process CPU equals the frame time in both states). The tables are from a run with that job finished: GPU busy
+0 at the start of each run, the engine's unit suite running on 5 of 32 cores. The before and after of each camera were run in the
+same state, one after the other.
 
 ### Causes
 
 - Shadow maps redrawn every frame. A `ParticleEmitter`'s `boundingVolume` follows its living particles and is a new object each
   frame. The shadow pass's caster signature is made from the caster volumes, so with 81 emitters in the caster pool the signature
   changed every frame, and every cube face of both point lights, the directional cascades and the grouping cache were rebuilt
-  although `RenderTransparent` draws nothing in a shadow pass. `ParticleEmitter.castShadow` is False; the shadows went from 72 to 8 ms
-  at the lane.
+  although `RenderTransparent` draws nothing in a shadow pass. `ParticleEmitter.castShadow` is False.
 - Shape records refused by zones. `shapedraw.frame_allows` returned False for every frame whose pass had zones, so every shape of the
   scene took `Shape.Render` (about 87 us a draw against 26 us from a record). The pass applies the zones that reach each shape before
-  its draw from a record, as it does before `Shape.Render`, and the frame draws from records: opaque 39.5 to 23.8 ms at the lane.
+  its draw from a record, as it does before `Shape.Render`.
 - Per-emitter work in the Vulkan particle drawer, 114 emitters a frame: the view's frustum planes (`np.stack`, `np.linalg.norm`), the
   light records' `pack`, the clip matrix, the normal matrix and the look's rows were made again for each emitter. The frame makes
   the planes, lights, clip matrix and camera matrices once (`NodeFrame.shared`), the drawer keeps its block's bytes while its look
   stays, and a sphere is measured when the emitter is stepped. `ParticleEmitter.worldSphere` takes lengths without
   `np.linalg.norm`.
+- Every emitter stepped at every GL draw. The Vulkan drawer steps an emitter whose sphere has a radius under 150 pixels every third
+  frame; the GL emitter had no such rule. `StepThrottle` and `screen_radius` in `scenegraph/particles.py` are the rule and the measure,
+  and both APIs use them. The lane's emitters have a median radius of 45 pixels, and 42 percent of their draws step.
+- `ParticleEmitter.boundingVolume` (114 calls a frame) works on six scalars instead of NumPy arrays, and `ramp_colors` answers one
+  shared empty ramp.
 
 ### Numbers
 
-Median frame time in ms, GL (`OnDraw`) and Vulkan (frame interval), before (`vk-spike` 9ed7ec12) and after (`vk-spike-perf`):
+Median frame time in ms, GL (`OnDraw`) and Vulkan (frame interval), `vk-spike` 9ed7ec12 against `vk-spike-perf`:
 
 | camera | GL before | GL after | Vulkan before | Vulkan after |
 | --- | --- | --- | --- | --- |
-| lane | 166 to 201 | 95 to 96 | 59 to 62 | 40 to 41 |
-| ring | 149 | 68 | 44 | 35.5 |
-| fields | 19.6 | 15.1 | 11 to 13 | 9.8 |
-| wood (forest edge) | 8.1 | 4.6 | 10 to 12 | 7.7 |
-| hearth (inside the tavern) | 189 | 55 | 45 | 29 |
+| lane | 95.9 | 44.9 | 31.4 | 23.8 |
+| ring | 82.0 | 32.1 | 26.8 | 22.5 |
+| fields | 11.8 | 9.1 | 9.3 | 9.2 |
+| wood (forest edge) | 4.9 | 5.0 | 7.8 | 7.8 |
+| hearth (inside the tavern) | 94.3 | 31.2 | 26.7 | 23.3 |
 
 GL stages, ms, before and after:
 
 | camera | shadows | opaque | transparent | gather |
 | --- | --- | --- | --- | --- |
-| lane | 72 to 8.4 | 39.5 to 23.8 | 29 to 36 (36 in the paired run, before and after) | 9.7 to 11.7 |
-| ring | 78 to 8.0 | 29.9 to 14.1 | 18.5 to 21.2 | 9.0 to 10.3 |
-| hearth | 111 to 6.4 | 40.7 to 18.1 | 14.1 to 11.7 | 8.8 to 7.2 |
+| lane | 42.5 to 4.7 | 23.1 to 12.9 | 14.5 to 14.6 | 5.0 to 4.6 |
+| ring | 43.7 to 4.3 | 15.7 to 7.8 | 9.0 to 6.8 | 4.5 to 4.2 |
+| hearth | 56.7 to 4.1 | 18.9 to 10.4 | 6.1 to 5.2 | 3.9 to 3.5 |
 
-The transparent stage is the 81 emitters and is unchanged on GL: 35.9 ms before and 36.1 after in a paired run, (the first table's 28.9 ms before is
-run-to-run spread). The GL lane's before-run ranged 166 to 201 ms with the GPU shared. Settled captures at 1920 x 1080 after 240 frames (a fixed frame count, so the
-jitter phase of temporal upscaling is the same) are byte-identical between the two engines at the lane and the hearth, GL and Vulkan.
+In the loaded state of the first measurements the lane was 166 to 201 ms on GL and 59 to 62 ms on Vulkan before, 96 ms and 40 ms
+after. Settled captures at 1920 x 1080 after 240 frames (a fixed frame count, so the jitter phase of temporal upscaling is the same)
+are byte-identical between `vk-spike` and `vk-spike-perf` at the lane and the hearth, GL and Vulkan, and byte-identical with the
+step rule set to throttle every emitter: the flames contribute nothing to those four pictures.
 
 The tests that hold the changes are `tests/unit/test_per_frame_gather.py` (an emitter is not a shadow caster),
-`tests/unit/test_shape_draw.py` (a frame with a zone draws from records, and as it draws without them) and
+`tests/unit/test_shape_draw.py` (a frame with a zone draws from records, and as it draws without them),
 `tests/unit/test_webgpu_particles.py` (the planes and lights are made once for many systems, a distant system is measured when it is
-stepped).
+stepped), `tests/unit/test_particles.py` (the throttle, the radius on screen, the emitter's box) and
+`tests/unit/test_x3d_particles_gl.py` (a distant emitter steps every third draw and a near one every draw).
 
 ### What is left
 
-- Neither API reaches 60 fps at the lane. Vulkan is 40 ms of main-thread time, of which about 10 ms is the 114 emitters a frame (each
-  a `ParticleDrawer.draws`: stepping about a third of them, the sphere, the block, one instanced draw each), 5 ms the rays' gather,
-  and the rest the walk and the record of 656 shapes. A pass that gathers the emitters of one look into one instanced draw would
-  take the per-emitter record and ring writes out; stepping the rest less often when they are small on screen is in the drawer
-  (`FAR_PIXELS`, `FAR_INTERVAL`) and the GL emitter has no such throttle.
-- GL at the lane is 96 ms: 36 ms the 81 emitters (each about 370 us: step 150 us, `look()` and the sheet 60 us, `ParticleRenderer.draw`
-  120 us, a new bounding volume 54 us), 24 ms opaque for 551 draws, 12 ms the gather (half of it emitter volumes), 11 ms
-  `shading_lights()` over 997 lights three times a frame.
-- The towns' `heroes/flames.py` docstring says the engine steps a system that is small on screen less often;
-  the GL emitter does not.
+- Neither API reaches 60 fps at the lane or the ring on this machine. Vulkan is 23.8 ms of main-thread time at the lane. In a cProfile
+  of the loaded state the 114 emitters a frame were a third of it (each a `ParticleDrawer.draws`: stepping about a third of them, the
+  sphere, the block, one instanced draw each). A pass that gathers the emitters of one look into one instanced draw would take the per-emitter record
+  and ring writes out.
+- GL at the lane is 44.9 ms: 14.6 ms the 81 emitters, 12.9 ms opaque for 551 draws, 4.7 ms shadows, 4.6 ms gather, and the lights
+  (`shading_lights()` runs over 997 lights three times a frame).
+- The lane's Vulkan frame has a 48 ms maximum in 425 frames in one run and no frame over twice the median in the others; no dip to
+  15 fps appeared with the GPU idle.
