@@ -361,6 +361,9 @@ OpenGLContext/
 │   │                 # target -- docs/renderpasses.rst
 │   ├── drawrecords.py # The modelview and normal matrices of a run of draws, made
 │   │                 # for all of them in NumPy and read by row -- no GL -- docs/renderapi.rst
+│   ├── drawruns.py   # Neighbouring pooled meshes drawn with one multi-draw call: which
+│   │                 # rows form a run, and the texel buffer of each draw's matrices and
+│   │                 # material index -- docs/renderpasses.rst#draw-runs
 │   ├── pbrpass.py    # Metallic/roughness uber-shader -- docs/ubershader.rst
 │   ├── shaderfeatures.py # Which optional parts of the PBR program a
 │   │                 # material needs, no GL -- docs/ubershader.rst
