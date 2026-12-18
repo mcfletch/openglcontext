@@ -622,6 +622,11 @@ How much work per frame
      - off
      - Keep a streamed world's static meshes in shared buffers and draw runs of them in one call. See
        :ref:`mesh-pool`.
+   * - ``OPENGLCONTEXT_DRAW_RUNS``
+     - yes/no
+     - on
+     - Draw neighbouring meshes of a pool in the opaque pass with one multi-draw call, each draw reading its matrices from a
+       table. Acts where ``OPENGLCONTEXT_MESH_POOL`` is on. See :ref:`draw-runs`.
    * - ``OPENGLCONTEXT_INSTANCE_MIN``
      - integer
      - ``4``

@@ -780,6 +780,34 @@ GPU wait than binding a buffer for each, because a uniform set for each draw cos
 with an ``Appearance`` each waits the same with the pool on and off. The pool is off for that reason; it serves a driver
 where a buffer bind costs more than a uniform set.
 
+.. _draw-runs:
+
+Draw runs
+~~~~~~~~~
+
+With ``ContextDefinition.drawRuns`` (``OPENGLCONTEXT_DRAW_RUNS``, on by default) the opaque lit pass draws neighbouring
+meshes of a pool with one ``glMultiDrawElementsBaseVertex`` call. It acts where ``meshPool`` is on, and ``materialPool``
+lets a run span materials. The driver needs ``GL_ARB_shader_draw_parameters`` (GL 4.6 core), the ``multi_draw`` and
+``base_vertex`` capabilities and a combined texture unit count above 42; without them the pass draws one shape at a time.
+
+Two shapes are in one run when the lit program is set up for them alike: the same ``DrawState``, the same textures on the
+same units, the same program variant, the same pool, the same ``solid`` flag and winding, the same material page, and the
+same zones and light scope. The modelview matrix, the modelview of the frame before and the material index of every draw
+of the frame are written once into a texel buffer on unit 42 (nine ``RGBA32F`` texels a draw, :mod:`OpenGLContext.passes.drawruns`),
+and the vertex shader reads its draw's record by ``gl_DrawIDARB``. The normal matrix and the eye in model space are derived in
+the vertex shader, as for an instanced group. A run holds at most 2048 draws.
+
+A frame is drawn one shape at a time where it picks, has scoped lights, local fog, clip planes, a baked light grid,
+culled faces or texture projectors, draws several views together or tessellated patches, has spent its upload budget, or
+runs temporal visibility. The mirrors of a frame with planar reflections are drawn through ``Shape.Render`` as before.
+``drawRuns=False`` draws every frame that way.
+
+A run costs about what one draw costs, so the saving is in the number of groups of draws that share their texture binds and
+program state, not in the number of draws. On a Radeon 8060S at 3840 by 2160, a street scene of 688 shapes went from 486 draws
+to 168 and from 17.5 to 15.7 ms of ``OnDraw``; two scenes of 385 and 502 shapes went from 340 and 362 draws to 128 and 157
+with no change in the frame time. ``meshPool`` and ``materialPool`` are off by default, and an application sets both to have
+runs.
+
 .. _draw-cost:
 
 Work per Shape

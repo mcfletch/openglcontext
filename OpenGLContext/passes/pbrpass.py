@@ -35,6 +35,8 @@ from OpenGLContext.passes.shaderfeatures import (  # noqa: F401 re-exported: cal
 )
 from OpenGLContext.passes.depthprepass import DepthPrepassMixin
 from OpenGLContext.passes.shapedraw import ShapeDrawMixin
+from OpenGLContext.passes import drawruns
+from OpenGLContext.passes.drawruns import DRAW_RECORD_UNIT
 from OpenGLContext.passes.instancemotion import INSTANCE_MOTION_UNIT, InstanceMotionBuffer, instance_motion_supported
 from OpenGLContext.passes.instancing import instance_collapse_is_enabled
 from OpenGLContext.passes.lightclusterpass import LIGHT_CLUSTER_UNIT
@@ -847,6 +849,14 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         matrix = before[row] if before is not None and row is not None else modelview
         self._set_matrix_cached('previousModelViewMatrix', matrix, program)
 
+    def set_record_draws(self, base: Optional[int], program: Optional[int] = None) -> None:
+        """Have the draws that follow read their modelview, the one a frame ago and their material from records,
+        the first draw of a call reading record ``base``; with ``None`` they read the program's uniforms."""
+        target = program if program is not None else (getattr(self, '_active_program', 0) or self.program)
+        self._set_uniform1i('recordsEnabled', 0 if base is None else 1, target)
+        if base is not None:
+            self._set_uniform1i('recordBase', int(base), target)
+
     def set_instance_motion(self, base: Optional[int], program: Optional[int] = None) -> None:
         """Draw the next instanced group with the modelviews its instances had a frame ago, from instance ``base`` of the
         instance motion buffer; with ``None`` the group is drawn without motion of its own."""
@@ -1093,7 +1103,8 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             self.skinning_supported = palette_supported()
             skin_defines = ['#define PBR_SKINNING %d'
                             % (1 if self.skinning_supported else 0),
-                            '#define PBR_GBUFFER %d' % (1 if self.gbuffer else 0)]
+                            '#define PBR_GBUFFER %d' % (1 if self.gbuffer else 0),
+                            '#define PBR_DRAW_RECORDS %d' % (1 if drawruns.draw_runs_supported() else 0)]
             self._defines = (ext_defines, skin_defines)
             # validate=False: PBR + shadow samplers of several targets default to
             # unit 0 at link time; real units are assigned before drawing.
@@ -1317,6 +1328,11 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self._set_uniform1i('scatterPass', 0, self.program)
         self._set_uniform1i('fogDepths', FOG_DEPTH_UNIT, self.program)
         self._set_uniform1i('hasFogDepths', 0, self.program)
+        # A program that has the records' part reads them from a unit of their own; its buffer sampler left at unit 0
+        # would share it with a 2D one, which a draw refuses.
+        self._set_uniform1i('drawRecords', DRAW_RECORD_UNIT, self.program)
+        self._set_uniform1i('recordsEnabled', 0, self.program)
+        self._set_uniform1i('recordBase', 0, self.program)
         if self.gbuffer:
             # A buffer sampler left at unit 0 would share it with the lightmap's 2D one, which a draw refuses.
             self._set_uniform1i('instanceBefore', INSTANCE_MOTION_UNIT, self.program)
@@ -2040,6 +2056,9 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
     _instance_material_data: Optional[np.ndarray] = None
     #: The modelviews the instanced groups' instances had a frame ago, made when a group first moves in a resolved frame.
     _instance_motion: Optional[InstanceMotionBuffer] = None
+    #: The records of the runs of draws a frame makes, made when the first run is drawn; and the number of the last frame's write.
+    _draw_record_buffer: Optional[drawruns.DrawRecordBuffer] = None
+    _draw_run_frame = 0
 
     def disposeResources(self) -> None:
         """Release the instanced groups' material buffer and motion buffer, then the rest."""
@@ -2052,7 +2071,37 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         motion, self._instance_motion = self._instance_motion, None
         if motion is not None:
             motion.release()
+        records, self._draw_record_buffer = self._draw_record_buffer, None
+        if records is not None:
+            records.release()
         super().disposeResources()
+
+    def drawRunsOn(self, shader: Any, id_map: Optional[dict]) -> bool:
+        """Whether the opaque loop draws neighbouring meshes of a pool with one call each: ``drawRuns`` and ``meshPool``, a driver that can, and a lit program that has the records' part"""
+        if id_map is not None or not renderoptions.flag(self, 'drawRuns', renderoptions.env_flag_once('OPENGLCONTEXT_DRAW_RUNS', True)):
+            return False
+        if not renderoptions.flag(self, 'meshPool', renderoptions.env_flag('OPENGLCONTEXT_MESH_POOL', False)):
+            return False
+        return bool(drawruns.draw_runs_supported() and shader.program and shader._get_location('drawRecords', shader.program) != -1)
+
+    def formDrawRuns(self, planned: list, singles: list, records: Any) -> dict[int, int]:
+        """The place in ``singles`` where each run of draws begins, mapped to where it ends; the frame's records are written for them
+
+        Draws that the zones reach alike are neighbours of one run.
+        """
+        apart = None
+        if self._zones:
+            apart = [self.zoneKey(record[4], record[2], record[3]) if row is not None and row.piece is not None and row.piece.slot is not None
+                     else None for row, (_obj_index, record) in zip(planned, singles, strict=True)]
+        runs = drawruns.form_runs(planned, apart=apart)
+        if not runs:
+            return {}
+        buffer = self._draw_record_buffer
+        if buffer is None:
+            buffer = self._draw_record_buffer = drawruns.DrawRecordBuffer()
+        self._draw_run_frame += 1
+        packed = drawruns.pack_draw_records(records.modelview, records.previous, [row.material_index if row is not None else 0 for row in planned])
+        return dict(runs) if buffer.write(self._draw_run_frame, packed) else {}
 
     def instanceMinimum(self) -> int:
         """Smallest group worth collapsing into one instanced draw.

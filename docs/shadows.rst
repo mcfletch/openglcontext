@@ -132,7 +132,8 @@ with :ref:`OGLC_shadowOnly <shadowonly>`.
 
 Each cascade of a directional light is drawn with the casters whose bounds reach
 that cascade's volume, so a world of many tiles draws the few near the camera
-into the near cascade and the whole of the scene into the far one.
+into the near cascade and the whole of the scene into the far one. A cascade's map is kept for as long as
+the casters that reach it stand still, so a caster that moves in the far slices leaves the nearer cascades' maps as they are.
 
 One Technique per Light Type
 ----------------------------
@@ -195,8 +196,8 @@ Each cascade is a depth draw of every caster that reaches it, so a scene with th
 draws its casters three times a frame. A directional light draws no cascade in a frame where the
 camera, the casters, the light, the occluders in view and the shadow settings (cascade count and
 distance, map size, bias) are as the frame before left them, and answers the same bindings. A still view,
-a paused game or a menu over a level pays for its shadows once. One caster that moves, or one step of the
-camera, draws every cascade again. ``ContextDefinition.shadowFarInterval``
+a paused game or a menu over a level pays for its shadows once. A cascade is drawn again when a caster that
+reaches it moves, appears, goes or changes pose, and when a step of the camera changes its fit. ``ContextDefinition.shadowFarInterval``
 (``OPENGLCONTEXT_SHADOW_FAR_INTERVAL``) is the number of frames between draws of each cascade
 beyond the nearest, which holds what moves and is seen closely and is drawn every frame. At
 ``1``, the default, every cascade is drawn in every frame whose inputs have changed. Above ``1`` each of the others is fitted
@@ -259,6 +260,11 @@ Spot light: a single map
 A spot light lights a cone, which fits inside one shadow map pointed along the
 light's direction. No cascades are needed. Spot shadows can also soften with
 distance (see PCSS below).
+
+The map is drawn from the casters inside the cone, and within the light's ``radius`` where it has one; the
+near and far planes are fitted to those casters. A caster that moves outside the cone leaves the map as it is, and
+one that enters or leaves the cone, or moves or changes pose inside it, draws it again. A cone that holds
+no caster has a cleared map and no depth draw.
 
 A cone wider than 120 degrees (a ``cutOffAngle`` above about 0.95 radians,
 counting a 10% margin) does not fit one map well, and is shadowed with a cube
@@ -434,6 +440,12 @@ This works whether casters are drawn one at a time or batched into a single
 instanced draw. In a batch, each instance stores where its own joints start in
 the palette, as in the colour pass. See :doc:`rigged characters <characters>`
 and :doc:`instanced drawing <instancing>`.
+
+A frame claims each figure's range of the palette once, for every map it draws, and writes the poses
+of all the figures it claimed in one call. A figure that has no pose to draw has no range: the batches
+that hold it are drawn in the rest pose, and a batch of posed figures beside it is skinned. The depth
+program's matrix, instancing and wave uniforms are set once for the batches of a map, and its skinning
+uniform where one batch is skinned and the next is not.
 
 .. _shadows-reproducible:
 

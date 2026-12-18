@@ -316,6 +316,11 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - Keep a streamed world's static meshes in shared buffers and draw runs of them in one call. See
        :ref:`mesh-pool`.
      - ``OPENGLCONTEXT_MESH_POOL``
+   * - ``drawRuns``
+     - bool
+     - Draw neighbouring pooled meshes of the opaque pass with one multi-draw call, each draw reading its matrices from a
+       table. Acts where ``meshPool`` is on. See :ref:`draw-runs`.
+     - ``OPENGLCONTEXT_DRAW_RUNS``
    * - ``temporalVisibility``
      - bool
      - Leave undrawn the static shapes that put no pixel on screen in the frames before, drawing each again at intervals to
