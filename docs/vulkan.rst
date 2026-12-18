@@ -323,6 +323,8 @@ hit (``committed_record`` in ``_ray_alpha.slang``).
 * A frame that first places a set of meshes traces each by itself. The joined structures are built in the frames after it, within the
   time a frame has for building (3 ms), and traced from the frame after the last of them is built.
 * Moving meshes whose transforms come apart are traced one by one from that frame on, and those that left are not joined again.
+* Still shapes that arrive together are joined among themselves and not with the shapes held before them. A shape that leaves a joined
+  structure leaves the others of it traced one by one.
 * The structures of the meshes by themselves are kept beside the joined ones, since a cell that changes is traced mesh by mesh until
   its joined structures are built again. Both are compacted (:ref:`vulkan-compaction`). The bottom level structures of the showcase's
   garden take 317 MB (220 MB of the meshes by themselves and 97 MB of the joined), those of the bridge quay 616 MB (353 MB and 263 MB).
@@ -1374,6 +1376,14 @@ another structure, after which the bind groups naming it are made again. A
 ``RayBlock`` of placements given as ``fixed`` beside the placements that move
 is made into instance records once and kept while the same block is given
 again, so a frame in which a few of many placements move works on those few.
+``block.extended(added, removed)`` is the block of the same placements but
+``removed`` (placements of the block, by identity), with ``added`` after them;
+a scene set with the block it was extended from makes records for ``added``
+alone and lets go of those of ``removed``, so a block that a few placements
+join or leave costs those few. The block holds the one it was extended from
+weakly, and a scene that does not hold that one places the block whole. The
+placements of a block left out for want of time to build their structures
+(``scene.pending``) are the only ones of it the next ``set`` places.
 A build runs ahead of the next frame submitted, so ``set`` does not wait for the graphics card. ``data`` is what a shader reads as the instance's
 custom index, and ``mask`` (8 bits) says which rays meet the placement: those
 whose own mask shares a bit with it.
@@ -1588,6 +1598,17 @@ the one before did not hold (``FrameRays._moved_items``, by entry and whether re
 record (``FrameRays._unplaced``), while the thinning of masked meshes and the shares noted of their pictures are as they were.  ``FrameRays.update`` on
 440 entries, one of which comes to move, takes 1.6 ms where it took 9.3, against 0.6 ms for a frame whose set is unchanged.  An entry gathered while a mesh waited for room in the hit buffers, or
 before its picture's alpha was counted, is gathered again by the next frame.
+
+The shapes that stand still are given to the ray scene in parts (``webgpurays.FixedParts``, ``Fixed.in_parts``): one part for each held entry,
+keyed by the entry and the count of the holds and moves that gave it another static or place (``webgpustore.Entry.serial``), and one for the
+proxies, stand-ins and materials together.  A frame whose token is another gathers the parts it did not hold and lets go of those it no longer
+has; a place that two parts place (one mesh at one matrix) is gathered from those parts together, in their order.  The fixed block is extended
+by the placements that changed (``RayBlock.extended``), so a tile of shapes that arrives or leaves costs the ray scene those shapes.  Parts left
+out for want of room in the hit buffers are gathered again in their order until one is left out again; those after it wait for the room of a
+later frame, and a part gathered again as it was is not placed again.  Where the records are made again (the buffers moved, or the shapes
+reflections show changed), every placement is made again with them, in one batch.  On the Radeon 8060S, a walk down a lane of the hero town
+spends a median of 0.9 ms in ``WebGPUPass.upload_rays`` on a frame at which shapes arrive or leave, against 11 ms where every fixed placement
+is gathered and placed again; what is left of it is mostly the bottom level structures of the meshes that arrived.
 
 A skinned figure is held by the static store on a device that makes multi-draws (``WebGPUPass.storable``, ``webgpustore.Entry.posed``).  Its mesh is
 on a page of skinned meshes, whose third vertex buffer holds each vertex's joints and weights (``webgpumeshpool.Page.skin``), and its record names the
