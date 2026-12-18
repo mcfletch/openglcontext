@@ -30,7 +30,7 @@ from OpenGLContext.scenegraph import light as light_module
 
 __all__ = [
     'DEFAULT_CASCADES', 'DEFAULT_RESOLUTION', 'KIND_DIRECTIONAL', 'KIND_POINT', 'KIND_SPOT', 'MAX_CASCADES',
-    'MAX_SHADOW_LIGHTS', 'NORMAL_OFFSET', 'SHADOWS_BYTES', 'CasterSet', 'KeptShadows', 'MapInputs', 'ShadowLayer', 'ShadowMemory', 'ShadowPlan', 'ShadowSlot',
+    'MAX_SHADOW_LIGHTS', 'NORMAL_OFFSET', 'SHADOWS_BYTES', 'CasterRows', 'CasterSet', 'KeptShadows', 'MapInputs', 'ShadowLayer', 'ShadowMemory', 'ShadowPlan', 'ShadowSlot',
     'EMPTY', 'MapPolicy', 'box_arrays', 'boxes_in_reach', 'holds_maps', 'caster_records', 'entry_arrays', 'inside_frusta', 'inside_frustum', 'points_of', 'light_reaches_casters', 'light_reaches_view', 'light_token', 'lights_generation',
     'map_keys', 'map_policy', 'pack_shadows', 'plan_shadows', 'snap_planes', 'unshadowed', 'watch_light',
 ]
@@ -496,9 +496,67 @@ def light_reaches_view(light: Any, position: Any, planes: Any) -> bool:
     return shadowmath.sphere_reaches_frustum(position, radius, planes)
 
 
-def caster_arrays(casters: Sequence[tuple], bounded: Sequence[np.ndarray] = ()) -> Optional[tuple[np.ndarray, np.ndarray]]:
-    """The world points of ``casters`` (:func:`caster_records`) and of the boxes in ``bounded``, ``(n, 3)``, and the box of each caster, ``(k, 8, 3)``; None where none has a volume."""
-    found = shadowmath.caster_geometry_batch(list(casters)) if len(casters) else []
+class CasterRows:
+    """The world points and the box of each caster, kept for as long as its place and its bounding volume are the ones they were made from.
+
+    A caster is a record of :func:`caster_records`, whose last item is the node or entry it belongs to.  The rows of the casters that were
+    there for the last frame are answered as they were, and :meth:`batch` works out only the others, so a frame that takes a few casters in
+    makes a few rows and not one for each caster of the scene.  A place is the record's matrix, which is another object where the caster moved,
+    and a volume is the object the record names.  :attr:`made` counts the rows worked out.
+    """
+
+    #: How many rows an owner keeps: a node drawn at several paths has a row for each place.
+    PER_OWNER = 4
+
+    def __init__(self) -> None:
+        self._rows: weakref.WeakKeyDictionary[Any, list[tuple[Any, Any, np.ndarray, np.ndarray]]] = weakref.WeakKeyDictionary()
+        self.made = 0
+
+    def batch(self, records: Sequence[tuple]) -> list[Optional[tuple[np.ndarray, np.ndarray]]]:
+        """:func:`~OpenGLContext.passes.shadowmath.caster_geometry_batch` of ``records``, working out the rows that are not held."""
+        found: list[Optional[tuple[np.ndarray, np.ndarray]]] = [None] * len(records)
+        missing: list[int] = []
+        rows = self._rows
+        for index, record in enumerate(records):
+            owner = record[5]
+            held = None if owner is None else rows.get(owner)
+            if held is not None:
+                for place, volume, points, corners in held:
+                    if place is record[2] and volume is record[3]:
+                        found[index] = (points, corners)
+                        break
+                else:
+                    missing.append(index)
+            else:
+                missing.append(index)
+        if missing:
+            worked = shadowmath.caster_geometry_batch([records[index] for index in missing])
+            self.made += len(missing)
+            for index, answer in zip(missing, worked, strict=True):
+                if answer is None:
+                    continue
+                found[index] = answer
+                owner = records[index][5]
+                if owner is None:
+                    continue
+                points, corners = np.array(answer[0]), np.array(answer[1])
+                kept = [each for each in rows.get(owner, ()) if each[0] is not records[index][2]]
+                rows[owner] = [(records[index][2], records[index][3], points, corners), *kept[:self.PER_OWNER - 1]]
+        return found
+
+
+def caster_arrays(casters: Sequence[tuple], bounded: Sequence[np.ndarray] = (), rows: Optional[CasterRows] = None
+                  ) -> Optional[tuple[np.ndarray, np.ndarray]]:
+    """The world points of ``casters`` (:func:`caster_records`) and of the boxes in ``bounded``, ``(n, 3)``, and the box of each caster, ``(k, 8, 3)``; None where none has a volume.
+
+    ``rows`` keeps the rows of casters that stand where they stood (:class:`CasterRows`).
+    """
+    if not len(casters):
+        found: list[Optional[tuple[np.ndarray, np.ndarray]]] = []
+    elif rows is None:
+        found = shadowmath.caster_geometry_batch(list(casters))
+    else:
+        found = rows.batch(casters)
     points = [each[0] for each in found if each is not None]
     corners = [np.asarray(each[1], dtype='d').reshape(-1, 8, 3) for each in found if each is not None]
     for crowd in bounded:

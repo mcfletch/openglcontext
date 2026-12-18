@@ -1927,6 +1927,8 @@ class WebGPUPass:
         self._settled: list[_Settled] = []
         #: What the static store's shapes cast, as arrays: the token of the set of entries it was made for, and the arrays.
         self._stored_arrays: Optional[tuple[Any, Optional[tuple[np.ndarray, np.ndarray]]]] = None
+        #: The world points and box of each shadow caster, kept while the caster stays where it is (:class:`~OpenGLContext.passes.webgpushadow.CasterRows`).
+        self._caster_rows = webgpushadow.CasterRows()
         #: The frame number, the store's entry of each shape found for it and the matrices asked, which the views of the frame share.
         self._frame_entries: Optional[tuple[int, dict[Any, webgpustore.Entry], list[Any]]] = None
         #: The planes of the frustum of the view being prepared, outside which the static store's shapes are left out; None for none left out.
@@ -3799,7 +3801,8 @@ class WebGPUPass:
                 loose = [each for each in walked.shapes if each[0] not in planned.crowd_shapes and each[0] not in known]
                 made.arrays = webgpushadow.join_arrays(
                     self.stored_caster_arrays(planned),
-                    webgpushadow.caster_arrays(webgpushadow.caster_records([*loose, *planned.layer_casters], _TextMode(context)), crowd_boxes()))
+                    webgpushadow.caster_arrays(webgpushadow.caster_records([*loose, *planned.layer_casters], _TextMode(context)), crowd_boxes(),
+                                               rows=self._caster_rows))
         plan = webgpushadow.plan_shadows(
             lamps, (), model_view, projection, arrays=made.arrays, needed=made.arrays[1] if policy.reach_only and made.arrays is not None else None,
             previous=None if kept is None else kept.plan,
@@ -3884,9 +3887,9 @@ class WebGPUPass:
         token = (self._store.generation, self.stored_token(plan, 'casts', _CASTS))
         held = self._stored_arrays
         if held is None or held[0] != token:
-            records = [(None, None, entry.world, entry.static.volume, None, None)
+            records = [(None, None, entry.world, entry.static.volume, None, entry)
                        for entry in stored if not entry.dynamic and entry.static.casts and entry.static.volume is not None]
-            held = self._stored_arrays = (token, webgpushadow.caster_arrays(records))
+            held = self._stored_arrays = (token, webgpushadow.caster_arrays(records, rows=self._caster_rows))
         plain = [entry for entry in self.moving_entries(plan) if entry.static.casts and entry.static.volume is not None]
         # A figure casts from the box of its pose.
         entries = self.posed_entries(plan)
