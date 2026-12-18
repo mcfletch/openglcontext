@@ -16,6 +16,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import logging
+import operator
 import weakref
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Optional, cast
@@ -91,6 +92,29 @@ class _CasterBoxes:
         #: The positions of the records whose volume is another kind, asked for itself.
         self.others = others
         self.centres, self.halves, self.matrices = centres, halves, matrices
+
+
+class _ReachState:
+    """What a point light's cube was drawn from where the light has a radius: the casters inside it, as the objects that place and bound them, and their poses.
+
+    The objects are held, so an equal answer means the same objects and not an address a later object has been given.
+    """
+
+    __slots__ = ('extra', 'objects', 'poses')
+
+    def __init__(self, records: list, extra: Any = None) -> None:
+        self.objects = tuple([item for record in records for item in (record[2], record[3], record[5])])
+        self.poses = tuple([geometry.skin_version for geometry in
+                            (getattr(record[5], 'geometry', None) for record in records)
+                            if getattr(geometry, 'skin_joints', None) is not None])
+        self.extra = extra
+
+    def __eq__(self, other: object) -> bool:
+        return (isinstance(other, _ReachState) and len(self.objects) == len(other.objects)
+                and all(map(operator.is_, self.objects, other.objects))
+                and self.poses == other.poses and self.extra == other.extra)
+
+    __hash__ = None  # type: ignore[assignment]  # compared by what it holds, never a key
 
 
 #: The eight corners of the cube of half-side 1 about the origin.
@@ -744,24 +768,35 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         pos = self._world_point(light_node.location, tmatrix)
         if not self._lightInView(pos, light_node):
             return None
-        # Distances to the full caster pool, not the camera-visible
+        # Distances to the caster pool, not the camera-visible
         # occluders: a caster off-camera still casts into view, and fitting near/far
         # to only the visible subset made its shadow pop as the camera moved.
-        d = np.linalg.norm(self._caster_points - pos, axis=1)
-        near = max(0.05, float(d.min()) * 0.5)
-        far = max(near + 0.1, float(d.max()) * 1.1)
+        reach = self._lightReach(light_node, pos, tmatrix)
+        within = self._castersInReach(reach) if reach is not None else None
+        points = self._caster_points if within is None else within[0]
+        if points is None or not len(points):
+            if within is None:
+                return None
+            near, far = 0.05, max(0.15, float(reach[1]) * 1.1)
+        else:
+            d = np.linalg.norm(points - pos, axis=1)
+            near = max(0.05, float(d.min()) * 0.5)
+            far = max(near + 0.1, float(d.max()) * 1.1)
         cube_array = bool(self.shader_program.shadow_cube_array)
         smap = self._cube_array_map() if cube_array else self._map_cube(slot)
         proj = shadowmath.cube_projection(near, far)
         # R2: the whole cube is camera-independent -- reuse every face when the
         # light + casters are unchanged. A cache hit means no caster left any
         # face's frustum, so the "clear every face" invariant still holds from the
-        # frame that rendered it.
+        # frame that rendered it. A light with a radius follows only the casters
+        # inside it: a figure walking at the far end of the street leaves the
+        # cube as it is.
         drawn_from = (pos.tobytes(), near, far, self.shadow_cube_resolution)
-        if not self._depthMapFresh(light_node, drawn_from, (smap.texture, slot)):
-            if self._renderCubeFaces(smap, pos, proj, slot, cube_array, self._lightReach(light_node, pos, tmatrix)) is None:
+        state = None if within is None else within[1]
+        if not self._depthMapFresh(light_node, drawn_from, (smap.texture, slot), state):
+            if self._renderCubeFaces(smap, pos, proj, slot, cube_array, reach) is None:
                 return None
-            self._markDepthRendered(light_node, drawn_from, (smap.texture, slot))
+            self._markDepthRendered(light_node, drawn_from, (smap.texture, slot), state)
         # Cube-array slots share one texture (bound once in bindShadowUniforms);
         # the fallback binds this slot's own cube map.
         return {'kind': 'point', 'slot': slot, 'light_index': light_index,
@@ -782,6 +817,23 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             return None
         scale = float(np.linalg.norm(np.asarray(tmatrix, dtype='d')[:3, :3], axis=1).max())
         return pos, radius * scale
+
+    def _castersInReach(self, reach: tuple[np.ndarray, float]) -> Optional[tuple[Optional[np.ndarray], _ReachState]]:
+        """The world points and the state of the casters not wholly past a light's radius; None where there is no pool.
+
+        A caster with no box is inside: nothing says where it is.
+        """
+        pool = getattr(self, '_toRender_cache', None)
+        if pool is None:
+            return None
+        boxes = self._casterBoxes(pool)
+        inside = np.ones(len(pool), dtype=bool)
+        if boxes.boxed:
+            inside[np.asarray(boxes.boxed)[self._beyondReach(boxes, reach)]] = False
+        records = [pool[index] for index in np.flatnonzero(inside).tolist()]
+        planes = getattr(self, 'clipPlanes', None)
+        extra = (planes, planes.world.tobytes()) if planes else None
+        return self._casterWorldGeometry(records)[0], _ReachState(records, extra)
 
     def _renderCubeFaces(self, smap: Any, pos: np.ndarray, proj: np.ndarray,
                          slot: int, cube_array: bool,
@@ -1133,7 +1185,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         return records
 
     def _depthMapFresh(self, light_node: Any, drawn_from: Any,
-                       array_key: Any) -> bool:
+                       array_key: Any, state: Optional[_ReachState] = None) -> bool:
         """Whether the depth map already stored at ``array_key`` is this light's, drawn from ``drawn_from``.
 
         A spot / point shadow map depends only on the view and projection it is drawn
@@ -1152,15 +1204,21 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         :meth:`_markDepthRendered` *after* a successful render, so a bind/render
         failure leaves the slot unmarked and the next frame re-renders it rather than
         trusting a map that was never drawn.
+
+        ``state`` is what a light with a radius was drawn from in place of the whole caster set: the
+        casters inside the radius (:class:`_ReachState`).
         """
         if self._depth_map_cache is None:
             self._depth_map_cache = {}
         owner = self._depth_map_cache.get(array_key)
-        return (owner is not None and owner[0]() is light_node and owner[1] == drawn_from
-                and owner[2] == self._caster_version and owner[3] == self._caster_poses)
+        if owner is None or owner[0]() is not light_node or owner[1] != drawn_from:
+            return False
+        if state is not None:
+            return bool(owner[2] == state)
+        return owner[2] == self._caster_version and owner[3] == self._caster_poses
 
     def _markDepthRendered(self, light_node: Any, drawn_from: Any,
-                           array_key: Any) -> None:
+                           array_key: Any, state: Optional[_ReachState] = None) -> None:
         """Record that ``array_key``'s depth slot now holds ``light_node``'s map, drawn from ``drawn_from``.
 
         Call only after the depth pass for the slot completed, so a failed render is
@@ -1168,6 +1226,9 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         weakly: a light that leaves the scene is not kept by the slot it drew in."""
         if self._depth_map_cache is None:
             self._depth_map_cache = {}
+        if state is not None:
+            self._depth_map_cache[array_key] = (weakref.ref(light_node), drawn_from, state, None)
+            return
         self._depth_map_cache[array_key] = (weakref.ref(light_node), drawn_from,
                                             self._caster_version, self._caster_poses)
 
