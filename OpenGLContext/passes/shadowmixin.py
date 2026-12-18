@@ -29,7 +29,7 @@ from OpenGLContext.arrays import dot  # numpy re-export via vrml.arrays star imp
 from OpenGLContext import frustum as frustum_module
 from OpenGLContext import renderoptions
 from OpenGLContext.scenegraph import light as light_module
-from OpenGLContext.passes import shadowmath, shapestate
+from OpenGLContext.passes import depthruns, shadowmath, shapestate
 from OpenGLContext.passes.shadowmath import SPOT_FOV_MARGIN
 from OpenGLContext.passes.shadowmath import (
     SHADOW_DEPTH_BIAS, SHADOW_MAX_RESOLUTION, SHADOW_POLYGON_OFFSET_FACTOR, SHADOW_POLYGON_OFFSET_UNITS, SHADOW_MIN_RESOLUTION, casts_shadow, light_depth_bias,
@@ -1748,7 +1748,10 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 # stacked world matrices.
                 modelviews = (np.asarray([record[2] for record in casters], dtype='f')
                               .reshape(-1, 4) @ light_view).reshape(-1, 4, 4) if casters else ()
-                for record, modelview in zip(casters, modelviews):
+                left = (depthruns.draw_depth_runs(self, shader, depth_prog, casters, modelviews) if casters
+                        else [])
+                for at in left:
+                    record, modelview = casters[at], modelviews[at]
                     self.matrix = modelview
                     # A caster binds whatever program it draws through (a line set
                     # draws through the unlit one and leaves it bound), so the depth

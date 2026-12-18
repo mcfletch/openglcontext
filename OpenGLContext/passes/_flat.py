@@ -1510,7 +1510,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                         if stop is None:
                             planner.draw_planned(found, index, mirrored, self)
                         else:
-                            planner.draw_run(planned[index:stop], index, mirrored, self)
+                            planner.draw_run(planned[index:stop], index + self.recordsBase, mirrored, self)
                             covered = stop
                             self.stats.draws -= stop - index - 1
                         replaying = True
@@ -1588,6 +1588,17 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
     def formDrawRuns(self, planned: list, singles: list, records: Any) -> dict[int, int]:  # noqa: ARG002 passes that draw runs use them
         """The place in ``singles`` where each run of draws begins, and where it ends"""
         return {}
+
+    #: Where in the record buffer the records of the opaque pass's runs begin.
+    recordsBase = 0
+
+    def depthRunsOn(self, shader: Any, depth_program: Optional[int]) -> bool:  # noqa: ARG002 passes that draw runs ask the shader
+        """Whether a shadow depth pass draws the casters in a pool with one call each; this pass does not"""
+        return False
+
+    def appendDrawRecords(self, packed: Any) -> Optional[int]:  # noqa: ARG002 passes that draw runs keep the records
+        """Put draw records where the next call reads them: the place of the first, None where they cannot be kept; this pass keeps none"""
+        return None
 
     def shaderRenderTransparent(self, toRender: list, id_map: Optional[dict] = None) -> None:
         """Render transparent geometry using shaders.

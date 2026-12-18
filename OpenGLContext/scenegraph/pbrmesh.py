@@ -1277,6 +1277,16 @@ class PBRMesh(x3d.X3DGeometryNode):
         gpu.draw(mode)
         return True
 
+    def depth_slot(self, mode: Any) -> Any:
+        """Where this mesh is in a mesh pool when a shadow pass can draw it from there with others; None where it needs :meth:`depthDraw`
+
+        A mesh posed by a skeleton or moved as water is not drawn from a pool.
+        """
+        if self.skin_joints is not None or getattr(self, 'waveStyle', None) or self.positions is None or not len(self.positions):
+            return None
+        slot = getattr(self._gpu(mode), 'slot', None)
+        return slot if slot is not None and slot.pool.vao is not None else None
+
     def _render_legacy(self, mode: Any, textured: bool = False) -> int:
         """Draw through the fixed-function pipeline, from client-side arrays.
 
