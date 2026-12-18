@@ -811,8 +811,21 @@ reaching every pixel. A glTF light with no ``range`` reaches everywhere.
 A scene with more than 8 lights compiles the shaders that read the lists the
 first time it is drawn. ``maximumLights`` (``OPENGLCONTEXT_MAXIMUM_LIGHTS``,
 default 1024) caps how many lights are shaded: directional and shadowed ones
-first, then the rest in scene order. At 8 or fewer, the lights nearest the
+first, then, of the rest, those that matter most to the camera: a light's
+strength (its intensity times its brightest colour channel) over the square of
+its distance. The choice is made again once the camera has moved a quarter of
+the way to the nearest light left out. At 8 or fewer, the lights nearest the
 camera are bound and no lists are made.
+
+A light is read from its node once, and again when one of its ``color``,
+``intensity``, ``ambientIntensity``, ``location``, ``direction``, ``attenuation``,
+``radius``, ``beamWidth`` or ``cutOffAngle`` is set or a transform above it moves.
+Only that light's row of the lists is rewritten and uploaded, so lamps that flicker
+cost in proportion to the lamps that flicker, and a scene whose lights do not
+change does no work for them. The lists are made again when a light moves or
+changes its reach; setting any other field of a light (``on``, ``global``,
+``shadows``), or adding or removing one, makes the set of lights again. A flicker
+does not draw a shadow map again.
 
 :doc:`Zones <zones>` and a light's ``global`` field switch listed lamps on and
 off for each object as they do other lights. A scene may combine them in 128

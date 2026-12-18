@@ -53,3 +53,50 @@ class TestPerLightBias:
 
 if __name__ == '__main__':
     raise SystemExit(pytest.main([__file__, '-v']))
+
+
+class TestCastingLights:
+    """The candidate lights that cast a shadow are found once for a list of candidates"""
+
+    @staticmethod
+    def host(candidates):
+        from OpenGLContext.passes.shadowmixin import ShadowMapMixin
+
+        class Host(ShadowMapMixin):
+            def shadowCandidates(self):
+                return candidates
+        return Host()
+
+    @staticmethod
+    def paths(*nodes):
+        from OpenGLContext.scenegraph.nodepath import NodePath
+        return [NodePath([node]) for node in nodes]
+
+    def test_each_casting_light_is_given_with_its_place_among_the_candidates(self):
+        from OpenGLContext.passes.shadowcaps import ShadowCapabilities
+        from OpenGLContext.scenegraph.basenodes import DirectionalLight, PointLight, SpotLight
+        found = self.paths(PointLight(), SpotLight(), DirectionalLight(), SpotLight(shadows=False))
+        host = self.host(found)
+        casters = host._shadowCasters(ShadowCapabilities(has_cube_shadow=False))  # noqa: SLF001 the list under test
+        assert [(index, path) for index, path in casters] == [(1, found[1]), (2, found[2])]
+        with_cubes = host._shadowCasters(ShadowCapabilities(has_cube_shadow=True))  # noqa: SLF001 as above
+        assert [index for index, _path in with_cubes] == [0, 1, 2]
+
+    def test_a_list_of_candidates_is_asked_once(self):
+        from OpenGLContext.passes.shadowcaps import ShadowCapabilities
+        from OpenGLContext.scenegraph.basenodes import SpotLight
+        host = self.host(self.paths(SpotLight(), SpotLight()))
+        caps = ShadowCapabilities()
+        assert host._shadowCasters(caps) is host._shadowCasters(caps)  # noqa: SLF001 the list under test
+
+    def test_other_candidates_are_asked_again(self):
+        from OpenGLContext.passes.shadowcaps import ShadowCapabilities
+        from OpenGLContext.scenegraph.basenodes import SpotLight
+        candidates = self.paths(SpotLight(), SpotLight())
+        host = self.host(candidates)
+        caps = ShadowCapabilities()
+        first = host._shadowCasters(caps)  # noqa: SLF001 the list under test
+        candidates[:] = self.paths(SpotLight())
+        host.shadowCandidates = lambda: list(candidates)
+        assert len(host._shadowCasters(caps)) == 1  # noqa: SLF001 as above
+        assert len(first) == 2

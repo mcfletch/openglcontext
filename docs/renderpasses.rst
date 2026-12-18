@@ -813,6 +813,28 @@ Python code of PySide6's, 5 calls for each, so a statement in a function a shape
 frame; the modules the shape's draw path uses are imported where the module is. The calls of the import machinery are
 left out of the counts above, and ``test_a_shape_runs_no_import_statement_in_a_frame`` counts the statements.
 
+.. _light-cost:
+
+Work per Light
+--------------
+
+A scene's lights are held in a ``LightTable`` (``passes/lighttable.py``), which answers the same ``LightSet`` for as long
+as no light is added, removed, switched on or off or has a field outside the value fields set on it. A frame whose lights
+did not change costs 2 microseconds for 1000 lights and for 4000: the pass names the generation of its paths, and the table
+reads a flag, the generation and a holder that vrml's cache clears when the matrix of any light's path is cleared.
+
+The set holds what each light shades with (``values``), where it is (``places``) and how strongly it shines
+(``strengths``). Setting ``color``, ``intensity``, ``ambientIntensity``, ``location``, ``direction``, ``attenuation``,
+``radius``, ``beamWidth`` or ``cutOffAngle`` of a light, or moving a transform above it, reads that light's row again and
+counts the set's ``revision`` up; ``changes_since(revision)`` names the rows. The light listing (:ref:`many-lights`)
+rewrites those rows, uploads the records it rewrote, and makes its grid again only where a light moved or its reach
+changed. A flicker costs 13 microseconds a light, 1.3 ms for 100 lamps whatever the number of lights, and draws no shadow map
+again. ``tests/unit/test_light_table.py``, ``tests/unit/test_light_listing.py`` and ``tests/unit/test_many_lights_gl.py`` hold
+the rows read, the rows written and the picture a flicker leaves.
+
+The same holds for the shadow casters (a pool made from the walk's ``casts`` column, kept while the candidates are the same
+list) and for ``MotionHistory`` (rows found by one lookup for each shape).
+
 .. _temporal-visibility:
 
 Temporal Visibility

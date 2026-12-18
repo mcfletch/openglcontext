@@ -19,13 +19,14 @@ from __future__ import annotations
 import math
 from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass
+from typing import Optional
 
 import numpy as np
 
 from OpenGLContext.passes.lightclusters import RECORD_TEXELS
 
 __all__ = ['DIRECTIONAL', 'GROUP_SHIFT', 'MAX_GROUPS', 'MAX_SHADED_LIGHTS', 'OFF', 'POINT', 'SPOT',
-           'Groups', 'LightValues', 'SlotPlan', 'group_lights', 'kept', 'nearest', 'plan_slots', 'records']
+           'Groups', 'LightRows', 'LightValues', 'SlotPlan', 'group_lights', 'importance', 'kept', 'nearest', 'plan_slots', 'records']
 
 #: The shader's light types (_lights_inc.glsl).
 OFF, DIRECTIONAL, POINT, SPOT = 0, 1, 2, 3
@@ -40,15 +41,39 @@ GROUP_SHIFT = 32
 MAX_GROUPS = 128
 
 
-def kept(directional: Sequence[bool], shadowed: Sequence[bool], limit: int) -> list[int]:
+def kept(directional: Sequence[bool], shadowed: Sequence[bool], limit: int,
+         importance: Optional[np.ndarray] = None) -> list[int]:
     """The lights shaded of a scene with more than `limit`, in scene order
 
     The directional ones are kept first, then those casting shadows, then the
-    rest as the scene lists them.
+    rest: as the scene lists them, or, where `importance` gives each light's, the
+    most important, chosen by one partition of the array.
     """
-    order = sorted(range(len(directional)),
-                   key=lambda n: (not directional[n], not shadowed[n], n))
-    return sorted(order[:max(0, limit)])
+    room = max(0, limit)
+    fixed = [n for n in range(len(directional)) if directional[n]]
+    fixed += [n for n in range(len(directional)) if shadowed[n] and not directional[n]]
+    fixed = fixed[:room]
+    rest = np.ones(len(directional), dtype=bool)
+    rest[fixed] = False
+    rest_rows = np.flatnonzero(rest)
+    room -= len(fixed)
+    if len(rest_rows) > room:
+        if importance is None:
+            rest_rows = rest_rows[:room]
+        elif room <= 0:
+            rest_rows = rest_rows[:0]
+        else:
+            rest_rows = rest_rows[np.argpartition(-np.asarray(importance)[rest_rows], room - 1)[:room]]
+    return sorted([*fixed, *map(int, rest_rows)])
+
+
+def importance(places: np.ndarray, strengths: np.ndarray, camera: np.ndarray) -> np.ndarray:
+    """How much each light of `places` matters to a camera at `camera`: its strength over its squared distance
+
+    The distance is kept off zero so a light at the camera is the most important rather than not a number.
+    """
+    offset = np.asarray(places, dtype=np.float64) - np.asarray(camera, dtype=np.float64)
+    return np.asarray(strengths, dtype=np.float64) / np.maximum((offset * offset).sum(axis=1), 1e-6)
 
 
 @dataclass(frozen=True)
@@ -151,17 +176,77 @@ class LightValues:
         return reach
 
 
+def _record(light: LightValues, group: int) -> tuple[tuple[float, ...], ...]:
+    """One light's record as _clusters_inc.glsl reads it; the first texel is the grid's to write"""
+    return ((0.0, 0.0, 0.0, 0.0),
+            (*light.color, light.intensity),
+            (*light.attenuation, light.attenuation_floor),
+            (*light.direction, light.kind + 4 * group),
+            (light.light_range, light.radius, light.beam_width, light.cutoff_angle),
+            (light.ambient_intensity, 0.0, 0.0, 0.0))
+
+
 def records(lights: Sequence[LightValues], groups: Sequence[int]) -> np.ndarray:
     """The lights' records, (N, RECORD_TEXELS, 4), as _clusters_inc.glsl reads them
 
     The first texel, the position and reach, is
     :func:`~OpenGLContext.passes.lightclusters.pack`'s to write.
     """
-    rows = [((0.0, 0.0, 0.0, 0.0),
-             (*light.color, light.intensity),
-             (*light.attenuation, light.attenuation_floor),
-             (*light.direction, light.kind + 4 * group),
-             (light.light_range, light.radius, light.beam_width, light.cutoff_angle),
-             (light.ambient_intensity, 0.0, 0.0, 0.0))
-            for light, group in zip(lights, groups, strict=True)]
+    rows = [_record(light, group) for light, group in zip(lights, groups, strict=True)]
     return np.array(rows, dtype=np.float32).reshape(-1, RECORD_TEXELS, 4)
+
+
+class LightRows:
+    """The listed lights as arrays, a row each, which a light's new values are written into
+
+    `positions`, `records` and the `radii` and `ranges` the reach is made from are
+    kept as they were made. :meth:`rewrite` replaces the rows of the lights whose values changed
+    and counts :attr:`version` up, and :attr:`place_version` too where a light moved or
+    its reach changed, which is what a grid of the lights is built from. :meth:`take_touched`
+    names the rows whose records have been written since it was last asked.
+    """
+
+    def __init__(self, lights: Sequence[LightValues], groups: Sequence[int]) -> None:
+        self.lights = list(lights)
+        self.groups = tuple(groups)
+        self.positions = np.array([light.position for light in lights], dtype=np.float64).reshape(-1, 3)
+        self.radii = np.array([light.radius for light in lights], dtype=np.float64)
+        self.ranges = np.array([light.light_range for light in lights], dtype=np.float64)
+        self.records = records(lights, groups)
+        self.version = 0
+        self.place_version = 0
+        self._touched: set[int] = set()
+
+    def __len__(self) -> int:
+        return len(self.lights)
+
+    def rewrite(self, rows: Sequence[int], lights: Sequence[LightValues]) -> None:
+        """Replace the rows `rows` with `lights`"""
+        placed = False
+        for row, light in zip(rows, lights, strict=True):
+            was = self.lights[row]
+            self.lights[row] = light
+            self.records[row] = _record(light, self.groups[row])
+            if (light.position != was.position or light.radius != was.radius
+                    or light.light_range != was.light_range):
+                self.positions[row] = light.position
+                self.radii[row] = light.radius
+                self.ranges[row] = light.light_range
+                placed = True
+        self._touched.update(rows)
+        self.version += 1
+        if placed:
+            self.place_version += 1
+
+    def take_touched(self) -> np.ndarray:
+        """The rows written since this was last called, in order"""
+        touched = np.array(sorted(self._touched), dtype=np.intp)
+        self._touched.clear()
+        return touched
+
+    def reaches(self, view_scale: float) -> np.ndarray:
+        """Each light's :meth:`LightValues.reach` for a view of `view_scale`, in one expression"""
+        reach = np.where(self.radii > 0.0, self.radii, math.inf)
+        if 0.0 < view_scale < math.inf:
+            reach = np.where(self.ranges > 0.0, np.minimum(reach, self.ranges / view_scale), reach)
+        return reach
