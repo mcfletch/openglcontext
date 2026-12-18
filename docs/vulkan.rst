@@ -973,8 +973,12 @@ at equal steps of the angle the light sees along the ray, where the integrand is
 cone of a spot light (ray against cone, solved exactly) and within the light's reach, the smaller of its ``radius`` and its range
 where it has either (ray against sphere); the radiance at each is the light's intensity with its distance, range and
 cone attenuation. A ray that passes a lamp outside its reach takes no samples for it, so a lamp costs only the pixels whose rays
-cross its sphere: in the hero town's lane, with eight lamps of 9 metres, the pass takes 0.67 ms at 1920 by 1080 on a Radeon 8060S
-where the whole ray takes 1.16 ms. The glow about a lamp and the wedge of a headlamp are then as sharp as the pixels, with no noise, where a grid cell
+cross its sphere. The integral is taken for one pixel of each 2 by 2 block (``webgpufog.HALO_SCALE``), with the distance its ray
+ends at, and the composite takes each pixel's halo from the four blocks about it, of those whose rays end within 5% of the pixel's
+own distance, or from the one that ends nearest where none does: a glow across a surface is interpolated, and a glow beside an
+edge is taken from the same side of the edge. In the hero town at 1920 by 1080 on a Radeon 8060S, with eight lamps of 9 metres,
+the halos and the composite take 0.39 ms in the lane and 0.54 ms by the hearth, where the whole ray at every pixel takes 1.16
+and 1.40 ms. The glow about a lamp and the wedge of a headlamp are then as sharp as the pixels, with no noise, where a grid cell
 of 12 pixels at 1080p gives a blocky halo. A light whose visibility is read stays in the grid: a traced ray where the frame traces
 its shadows (the first four lights that cast, and sampled lights), or the shadow map of a lamp that casts where it does not, and a
 directional light, whose shafts through a gap between shapes are the grid's, shadowed.

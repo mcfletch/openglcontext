@@ -251,8 +251,8 @@ def atmosphere_of(plan: FogPlan) -> atmosphere.Atmosphere:
                                  (red * shine, green * shine, blue * shine), (red, green, blue), medium.aerial)
 
 
-def apply_block(plan: FogPlan, size: tuple[int, int]) -> bytes:
-    """The block of the pass that composites the fog over a frame of ``size`` pixels.
+def apply_block(plan: FogPlan, size: tuple[int, int], halo_scale: int = 1) -> bytes:
+    """The block of the pass that composites the fog over a frame of ``size`` pixels, whose halo lights are drawn at one pixel of each ``halo_scale`` by ``halo_scale`` block.
 
     The matrices are the projection the frame was drawn with, inverted, and the projection the grid is laid over.  The aerial
     perspective's words follow (:func:`~OpenGLContext.passes.atmosphere.apply_block`), then the halo lights: how many, the extinction and anisotropy of
@@ -265,7 +265,7 @@ def apply_block(plan: FogPlan, size: tuple[int, int]) -> bytes:
              + np.array([
                  (grid.columns, grid.rows, grid.slices, plan.exposure),
                  (NEAR, grid.log_ratio, grid.range, SKY_REACH),
-                 (1.0 / size[0], 1.0 / size[1], 0.0, 0.0),
+                 (1.0 / size[0], 1.0 / size[1], float(halo_scale), 0.0),
              ], dtype=np.float32).tobytes()
              + atmosphere.apply_block(atmosphere_of(plan), plan.sky, atmosphere.sun_of(plan.lights.rows), np.linalg.inv(np.asarray(plan.model_view, dtype=np.float64)))
              + np.array([(len(halos), plan.medium.extinction * plan.density, plan.medium.anisotropy, 0.0)], dtype=np.float32).tobytes()
