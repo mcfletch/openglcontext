@@ -45,15 +45,42 @@ def levels_match(fine: Any, coarse: Any) -> bool:
 
     Names rather than indices: two exports of one armature agree on what a
     joint is called, and an index means nothing without the document it came
-    from.
+    from. The coarse level's skins are paired with the fine one's by
+    :func:`pair_skins`; a part the coarse level leaves out does not mismatch
+    it, and a part the fine level has no place for does.
+    """
+    paired = pair_skins(fine, coarse)
+    if paired is None:
+        return False
+    return all(other is None or _joint_names(fine, one) == _joint_names(coarse, other) for one, other in paired)
+
+
+def pair_skins(fine: Any, coarse: Any) -> Optional[list[tuple[Any, Any]]]:
+    """Each skin of ``fine`` with the skin of ``coarse`` that is the same part of the body, None where it has none.
+
+    A part is a skinned mesh node and its name is the node's: an export that drops or merges parts (hair painted into the scalp at
+    a distance) pairs the parts it keeps by name. Where the names do not say, the skins pair in order if the two levels have as
+    many. The answer is None where the fine level has no skins, or the coarse one has a part with no counterpart.
     """
     fine_skins, coarse_skins = list(fine.skins or ()), list(coarse.skins or ())
-    if not fine_skins or len(fine_skins) != len(coarse_skins):
-        return False
-    for one, other in zip(fine_skins, coarse_skins, strict=True):
-        if _joint_names(fine, one) != _joint_names(coarse, other):
-            return False
-    return True
+    if not fine_skins or not coarse_skins:
+        return None
+    fine_names = [_part_name(fine, skin) for skin in fine_skins]
+    coarse_names = [_part_name(coarse, skin) for skin in coarse_skins]
+    named = all(None not in names and len(set(names)) == len(names) for names in (fine_names, coarse_names))
+    if named:
+        if not all(name in fine_names for name in coarse_names):
+            return None
+        by_name = dict(zip(coarse_names, coarse_skins, strict=True))
+        return [(skin, by_name.get(name)) for skin, name in zip(fine_skins, fine_names, strict=True)]
+    if len(fine_skins) == len(coarse_skins):
+        return list(zip(fine_skins, coarse_skins, strict=True))
+    return None
+
+
+def _part_name(scene: Any, skin: Any) -> Optional[str]:
+    """The name of the node a skin's meshes hang from."""
+    return (getattr(scene, 'node_names', None) or {}).get(int(skin.mesh_node))
 
 
 def _joint_names(scene: Any, skin: Any) -> list[Optional[str]]:
@@ -77,7 +104,7 @@ def add_level(model: Any, source: Any, distance: float,
             getattr(scene, 'name', source))
         return False
     ranges = _ranges(model, distance)
-    for fine, coarse in zip(model.scene.skins, scene.skins, strict=True):
+    for fine, coarse in pair_skins(model.scene, scene) or ():
         if not _adopt(model, fine, coarse, scene, ranges):
             return False
     return True
@@ -97,8 +124,16 @@ def _ranges(model: Any, distance: float) -> Sequence[float]:
 
 def _adopt(model: Any, fine: Any, coarse: Any, scene: Any,
            ranges: Sequence[float]) -> bool:
-    """Put one skin's coarse meshes under the fine one's node, behind an LOD."""
+    """Put one skin's coarse meshes under the fine one's node, behind an LOD.
+
+    Where the coarse level has no counterpart (``coarse`` is None) the far level of the part is empty.
+    """
     node = model.scene.node_transforms.get(int(fine.mesh_node))
+    if coarse is None:
+        if node is None or not node.children:
+            return node is not None
+        node.children = [LOD(level=[Group(children=list(node.children)), Group(children=[])], range=list(ranges))]
+        return True
     other = scene.node_transforms.get(int(coarse.mesh_node))
     if node is None or other is None:
         log.warning('level of detail refused: a skinned mesh has no node')
