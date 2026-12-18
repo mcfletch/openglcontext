@@ -1426,8 +1426,8 @@ Frame ms, median, base round 1 and 2, then branch round 1 and 2 (GPU ms of the s
 | wood | 7.7, 7.9 (7.5, 7.7) | 7.7, 8.9 (7.7, 8.8) |
 | hearth | 16.7, 14.0 (11.0, 11.8) | 16.5, 13.7 (11.0, 12.9) |
 
-The steady cameras did not move: the two changes act on frames that walk or that ask LOD nodes, and the camera frames are neither.  The first rounds
-ran at `gpu_busy_percent` 3 to 85 and load 2 to 5, the second rounds at 32 to 77, which is the whole of the 2 to 3 ms between rounds.
+The steady cameras did not move: the two changes act on frames where shapes arrive and on walks that ask LOD nodes, and the camera frames hold still.  The two
+rounds differ by 2 to 3 ms in both builds, with `gpu_busy_percent` between 3 and 85 at their starts.
 
 Walking the route (`vkwalk2.py`, lane, 36 s after 8 s of settling), base then branch, two rounds each:
 
@@ -1441,8 +1441,8 @@ Walking the route (`vkwalk2.py`, lane, 36 s after 8 s of settling), base then br
 | frames drawn in the 36 s | 1821, 1695 | 2148, 2190 |
 
 The crowd street at 200 figures (frame ms; load 3 to 15 over the runs): base 11.9, 11.6, 11.8, 10.0, 14.4; branch 12.3, 15.8, 9.3, 17.0, 10.8.  The spread is wider
-than any difference, and neither change touches the street, which holds 113 shapes and no LOD nodes.  At 0, 50, 100 and 400 figures the quiet runs agree in
-the same way (4.5, 6.4, 8.6 and 15.2 on the base; 4.5, 6.0, 6.8 and 16.9 on the branch).
+than any difference, and neither change touches the street, which holds 113 shapes and no LOD nodes.  At 0, 50, 100 and 400 figures the first round gave 4.5, 6.4, 8.6 and 15.2 on the base and 4.5, 6.0, 6.8 and 16.9 on the branch, and the second round's load
+was 9 on the branch's runs.
 
 ### What the profile and the GPU stages say
 
