@@ -1647,7 +1647,7 @@ def _registered(plan: MeshPlan) -> int:
         assert len(handles) == len(buffers) <= 4
         found = plan.registered = NATIVE.register_plan(
             int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), handles, int(plan.indices.handle))
-        weakref.finalize(plan, _release_plan, found).atexit = False
+        weakref.finalize(plan, _release_plan, found).atexit = False  # type: ignore[misc]  # typeshed puts atexit beside an empty __slots__; CPython makes it a property
     return found
 
 
@@ -2047,7 +2047,7 @@ class _VulkanFrame(Frame):
         #: The passes begun in this command buffer, for the quirk that a pass after a certain one is preceded by a reset pass.
         self.passes = driver_quirks.PassTracker(driver_quirks.COLOUR_ONLY_AFTER_DEPTH in device.quirks)
         self.recorded = _OpenFrame(self.commands, self.readbacks, self.timers)
-        weakref.finalize(self, device._abandoned.append, self.recorded).atexit = False
+        weakref.finalize(self, device._abandoned.append, self.recorded).atexit = False  # type: ignore[misc]  # typeshed puts atexit beside an empty __slots__; CPython makes it a property
         #: Where the frame was begun, for the device's audit.
         self.site = auditing.caller() if device.audit is not None else ''
 
