@@ -29,6 +29,7 @@ from vrml.x3d import nodes as x3d
 from OpenGLContext import renderoptions
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph import vertexsemantics
+from OpenGLContext.scenegraph.skinstate import SKIN_STATE
 from OpenGLContext.multiview.strategy import draw_arrays, draw_elements, drawn_primitive
 from OpenGLContext.passes.instancing import reset_cull_state, set_cull_state
 from OpenGLContext.scenegraph.geometryarrays import (
@@ -419,6 +420,8 @@ class PBRMesh(x3d.X3DGeometryNode):
     _joint_bound_cache: Any = None
     #: Whether a compute shader owns this mesh's palette range.
     _skin_from_gpu: bool = False
+    #: The mesh's slot in :data:`~OpenGLContext.scenegraph.skinstate.SKIN_STATE`, claimed by :attr:`skin_slot`; -1 before.
+    _skin_slot: int = -1
     #: A mesh whose joint palette this one shares -- a figure's coarse level
     #: reading the range its fine level holds, since both are posed alike.
     _palette_peer: Any = None
@@ -769,6 +772,7 @@ class PBRMesh(x3d.X3DGeometryNode):
             return
         self._skin_matrices = np.ascontiguousarray(matrices, dtype=np.float64)
         self._skin_version += 1
+        SKIN_STATE.posed(self, self._skin_slot, self._skin_version)
         if self.skin_on_gpu:
             self._volume = None
             return
@@ -1390,7 +1394,15 @@ class PBRMesh(x3d.X3DGeometryNode):
             if palette is None:
                 return None
         self._skin_from_gpu = True
+        SKIN_STATE.computing(self, self._skin_slot, True)
         return int(palette.reserve(self, joints))
+
+    @property
+    def skin_slot(self) -> int:
+        """The mesh's slot in :data:`~OpenGLContext.scenegraph.skinstate.SKIN_STATE`, which holds its :attr:`skin_version` and :attr:`skin_is_computed` as arrays; claimed at the first ask."""
+        if not SKIN_STATE.owns(self._skin_slot, self):
+            self._skin_slot = SKIN_STATE.claim(self)
+        return self._skin_slot
 
     @property
     def skin_is_computed(self) -> bool:
@@ -1404,6 +1416,7 @@ class PBRMesh(x3d.X3DGeometryNode):
         gives it, as a figure posed on its own does.
         """
         self._skin_from_gpu = False
+        SKIN_STATE.computing(self, self._skin_slot, False)
         self._uploaded_skin_version = -1
 
     def skin_claim(self, mode: Any) -> Optional[tuple]:

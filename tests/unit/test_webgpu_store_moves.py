@@ -7,6 +7,7 @@ import pytest
 from OpenGLContext.passes import webgpuscene, webgpustore, webgpuwatch
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.nodepath import NodePath
+from OpenGLContext.scenegraph.skinstate import SKIN_STATE
 
 NO_PLANES = np.empty((0, 4))
 
@@ -26,12 +27,23 @@ class Mesh:
         return (0.0, 0.5, 0.0, 1.0, 1.0, 1.0)
 
 
+class Skin:
+    """A mesh as the figure table reads it: a slot in SKIN_STATE."""
+
+    skin_version = 0
+    skin_is_computed = False
+
+    def __init__(self):
+        self.skin_slot = SKIN_STATE.claim(self)
+
+
 class Static:
     volume = None
     stored_tail = None
 
     def __init__(self, tail, mesh):
         self.tail, self.mesh = tail, mesh
+        self.skin = Skin()
 
 
 def place(x, flip=False):
