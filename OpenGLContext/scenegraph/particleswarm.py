@@ -111,6 +111,7 @@ class Swarm(ParticleEmitter):
             carried[emitter] = carried.get(emitter, 0.0) + emission._owed
             emission._owed = 0.0
         self._roster = roster = _Roster(self._members, carried)
+        self._fit_volume()
         return roster
 
     def advance(self, now: float) -> None:
@@ -129,6 +130,7 @@ class Swarm(ParticleEmitter):
                     size=1.0, size_variation=self.sizeVariation, spin=self.spin, spin_variation=self.spinVariation,
                     turned=not self.upright)
         pool.step(step, gravity=self.gravity, drag=self.drag)
+        self._fit_volume()
 
     def _advance(self, origin: Any, direction: Any, frame: Any = None) -> None:
         """Step the swarm, for a pass that has a node step itself before it draws it: where each member stands is its own."""
