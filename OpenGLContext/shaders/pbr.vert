@@ -1,4 +1,5 @@
 #version 330 core
+#extension GL_ARB_shader_draw_parameters : enable
 
 // PBR (metallic/roughness) vertex shader. Shares the OpenGLContext attribute
 // location convention; tangent at location 3 is used for normal mapping.
@@ -10,6 +11,15 @@
 
 #ifndef PBR_GBUFFER
 #define PBR_GBUFFER 0
+#endif
+
+// A run of draws made with one multi-draw call reads each draw's modelview, the one a frame ago and its
+// material from a record (OpenGLContext/passes/drawruns.py), found by gl_DrawID. The part is there where the
+// driver has the extension.
+#ifdef GL_ARB_shader_draw_parameters
+#define PBR_DRAW_RECORDS 1
+#else
+#define PBR_DRAW_RECORDS 0
 #endif
 
 // The depth pre-pass (shadow_depth.vert) writes the depth this computes, so the
@@ -54,6 +64,13 @@ out vec4 vMotionNow;
 out vec4 vMotionBefore;
 uniform mat3 normalMatrix;
 uniform bool instancingEnabled;   // read model + id from instance attributes
+#if PBR_DRAW_RECORDS
+// Nine RGBA32F texels to a record: the modelview as four, the modelview a frame ago as four, then the material's
+// record in the material block's array in the first component.
+uniform samplerBuffer drawRecords;
+uniform bool recordsEnabled;      // read modelview, the one before it and the material from the draw's record
+uniform int recordBase;           // the record of the call's first draw
+#endif
 uniform int materialIndex;        // record of the material block's array a draw that is not instanced reads
 
 // Octahedral impostor: a quad turned to face the viewer, showing the one of
@@ -133,10 +150,23 @@ vec2 octahedralUV(vec3 direction, bool hemi) {
 
 void main() {
     mat4 mv = instancingEnabled ? aInstanceModelView : modelViewMatrix;
+    // A draw of a run reads its matrices from its record
+    bool fromRecord = false;
+    int recordTexel = 0;
+#if PBR_DRAW_RECORDS
+    fromRecord = recordsEnabled;
+    recordTexel = (recordBase + gl_DrawIDARB) * 9;
+    if (fromRecord) {
+        mv = mat4(texelFetch(drawRecords, recordTexel), texelFetch(drawRecords, recordTexel + 1),
+                  texelFetch(drawRecords, recordTexel + 2), texelFetch(drawRecords, recordTexel + 3));
+    }
+#endif
+    // A modelview that is not the uniform's has no precomputed normal matrix or local eye.
+    bool derived = instancingEnabled || fromRecord;
     // Normal matrix follows the (per-instance) modelview. The uniform path passes
     // a precomputed inverse-transpose; instancing derives it per vertex, which is
     // costlier but avoids a per-instance uniform.
-    mat3 nrm = instancingEnabled ? transpose(inverse(mat3(mv))) : normalMatrix;
+    mat3 nrm = derived ? transpose(inverse(mat3(mv))) : normalMatrix;
 
     // Skinning moves the vertex into the pose before anything transforms it:
     // the joint matrices are built in the skeleton's own space, which is what
@@ -208,15 +238,15 @@ void main() {
         : aTexCoord;
     if (texGenMode > 0 && impostorGrid == 0) {
         // An instance has a model-view of its own; a single draw is given it
-        vec3 localEye = instancingEnabled
+        vec3 localEye = derived
             ? (inverse(mv) * vec4(0.0, 0.0, 0.0, 1.0)).xyz : texGenLocalEye;
         vTexCoord = generatedTexCoord(position, normal, vPosition, vNormal, localEye);
     }
     vTexCoord1 = aTexCoord1;
     vLocalPosition = position;
     vLocalNormal = normal;
-    vLocalEye = instancingEnabled ? (inverse(mv) * vec4(0.0, 0.0, 0.0, 1.0)).xyz
-                                  : texGenLocalEye;
+    vLocalEye = derived ? (inverse(mv) * vec4(0.0, 0.0, 0.0, 1.0)).xyz
+                        : texGenLocalEye;
     vTexCoord3D = aTexCoord3D;
     vColor = aColor;
     // The view is rigid (no scale), so the modelview upper-3x3 column lengths are the
@@ -226,13 +256,25 @@ void main() {
     vModelScale = (length(mat3(mv)[0]) + length(mat3(mv)[1]) + length(mat3(mv)[2])) / 3.0;
     vFogDepth = hasFogDepths ? texelFetch(fogDepths, gl_VertexID).r : 0.0;
     vObjectId = aInstanceObjectId;
-    vMaterialIndex = instancingEnabled ? aInstanceMaterial : uint(materialIndex);
+    uint material = instancingEnabled ? aInstanceMaterial : uint(materialIndex);
+#if PBR_DRAW_RECORDS
+    if (fromRecord) {
+        material = uint(texelFetch(drawRecords, recordTexel + 8).x);
+    }
+#endif
+    vMaterialIndex = material;
     gl_Position = projectionMatrix * eyePosition;
 #if PBR_GBUFFER
     // Where this point was, and is, on the screen without the jitter. An instance has the modelview of a frame ago
     // that its group gave it, or its own where the group has none.
     mat4 mvBefore = instancingEnabled ? (hasInstanceMotion ? instanceModelViewBefore() : mv)
                                       : previousModelViewMatrix;
+#if PBR_DRAW_RECORDS
+    if (fromRecord) {
+        mvBefore = mat4(texelFetch(drawRecords, recordTexel + 4), texelFetch(drawRecords, recordTexel + 5),
+                        texelFetch(drawRecords, recordTexel + 6), texelFetch(drawRecords, recordTexel + 7));
+    }
+#endif
     // An impostor's card hangs off the object's origin, turned to the viewer in both frames, so it moves as the origin does.
     vec3 impostorCorner = eyePosition.xyz - (mv * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
     vec4 eyeBefore = impostorGrid > 0 ? vec4((mvBefore * vec4(0.0, 0.0, 0.0, 1.0)).xyz + impostorCorner, 1.0)

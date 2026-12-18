@@ -1457,8 +1457,13 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             else:
                 install(matrices, previous)
         records = getattr(shader, '_draw_records', None) if install is not None else None
-        planned = (plan_run(self, shader, singles, selection, records)
+        batched = (records is not None and temporal is None and self.drawRunsOn(shader, id_map)
+                   and frame_allows(self, shader, id_map))
+        planned = (plan_run(self, shader, singles, selection, records, pooled=batched)
                    if records is not None and frame_allows(self, shader, id_map) else None)
+        # Neighbouring meshes of a pool that are set up alike are drawn with one call, from this frame's records.
+        run_ends = self.formDrawRuns(planned, singles, records) if batched and planned is not None else {}
+        covered = 0
         # The first shape drawn by each program is set up as any shape is, which leaves the program holding what a
         # frame with nothing to say per shape needs of it; the shapes after it are drawn from their records.
         settled: set[Any] = set()
@@ -1471,6 +1476,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         idle = self.shapeStateIdle(picking=id_map is not None)
         try:
             for index, (_obj_index, record) in enumerate(singles):
+                if index < covered:
+                    continue
                 _key, mvmatrix, tmatrix, bvolume, path, node = record
                 self.matrix = mvmatrix
                 self.renderPath = path
@@ -1499,7 +1506,13 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                             if reflecting:
                                 # A mirror drawn since left its reflection set, which a shape that is not one reads none of.
                                 self.applyPlanarReflection(shader, record, prog)
-                        planner.draw_planned(found, index, mirrored, self)
+                        stop = run_ends.get(index)
+                        if stop is None:
+                            planner.draw_planned(found, index, mirrored, self)
+                        else:
+                            planner.draw_run(planned[index:stop], index, mirrored, self)
+                            covered = stop
+                            self.stats.draws -= stop - index - 1
                         replaying = True
                     except Exception as err:
                         planner.end_planned()
@@ -1567,6 +1580,14 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                 selection.finish()
 
         shader.unuse()
+
+    def drawRunsOn(self, shader: Any, id_map: Optional[dict]) -> bool:  # noqa: ARG002 passes that draw runs ask the shader and the pick
+        """Whether the opaque loop draws neighbouring meshes of a pool with one call (:mod:`~OpenGLContext.passes.drawruns`); this pass does not"""
+        return False
+
+    def formDrawRuns(self, planned: list, singles: list, records: Any) -> dict[int, int]:  # noqa: ARG002 passes that draw runs use them
+        """The place in ``singles`` where each run of draws begins, and where it ends"""
+        return {}
 
     def shaderRenderTransparent(self, toRender: list, id_map: Optional[dict] = None) -> None:
         """Render transparent geometry using shaders.

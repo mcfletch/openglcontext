@@ -574,6 +574,11 @@ class ZonesMixin(PassResources):
         if not self._zones:
             self._applyLightsOff(shader, scope, program)
             return
+        pack, mask = self._zonesOf(path, tmatrix, bvolume)
+        self._applyZoneState(shader, pack, mask | scope, program)
+
+    def _zonesOf(self, path: Any, tmatrix: Any, bvolume: Any) -> tuple[Optional[ZonePack], int]:
+        """The pack of the zones reaching an object and the lights it is outside the scope of, for a pass that has zones"""
         objects = self._zoneObjects
         held = None
         if objects is not None:
@@ -587,10 +592,16 @@ class ZonesMixin(PassResources):
                          and held.cell != self._zoneCell)):
             # The common case -- an object that has not moved since its zones
             # were packed -- in as few steps as it can be.
-            pack, mask = held.pack, held.mask
-        else:
-            pack, mask = self.zoneState(path, tmatrix, bvolume)
-        self._applyZoneState(shader, pack, mask | scope, program)
+            return held.pack, held.mask
+        return self.zoneState(path, tmatrix, bvolume)
+
+    def zoneKey(self, path: Any, tmatrix: Any, bvolume: Any) -> Hashable:
+        """What :meth:`applyZones` would hand the program for an object: equal for two objects given the same zones and lights off"""
+        scope = self.lightScopes.mask(path)
+        if not self._zones:
+            return scope
+        pack, mask = self._zonesOf(path, tmatrix, bvolume)
+        return (None if pack is None else pack.key, mask | scope)
 
     def applyZonesToGroup(self, shader: Any, members: Sequence[Any],
                           program: Any = None, *, key: Hashable) -> None:
