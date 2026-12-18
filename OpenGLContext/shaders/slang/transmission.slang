@@ -1,6 +1,7 @@
 // The backdrop of a transmissive draw on a device (passes/webgpuglass.py): the opaque picture of the frame copied
-// into level 0 of an 8-bit texture, and each further level the 2 by 2 average of the one
-// above it (transmission.py's TransmissionBuffer does the same with a copy and glGenerateMipmap).
+// into level 0 of a texture of 8 bits a channel, or of half floats for a frame drawn as linear HDR, and each further
+// level the 2 by 2 average of the one above it (transmission.py's TransmissionBuffer does the same with a copy and
+// glGenerateMipmap).
 
 #include "_cover.slang"
 
@@ -12,7 +13,7 @@ float4 screen_vertex(uint index : SV_VulkanVertexID) : SV_Position {
     return covering_corner(index, 1.0);
 }
 
-// The picture as it is, to the target's 8 bits: a linear HDR frame is clamped to 0 to 1.
+// The picture as it is.
 [shader("fragment")]
 float4 copy_fragment(float4 frag : SV_Position) : SV_Target {
     return float4(source.Load(int3(int2(frag.xy), 0)).rgb, 1.0);

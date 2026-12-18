@@ -445,7 +445,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                 self._transmission_backdrops = TransmissionBackdrops()
             buffer = self._transmission_backdrops.for_view(
                 width, height,
-                [(frame.rect[2], frame.rect[3]) for frame in self.viewFrames])
+                [(frame.rect[2], frame.rect[3]) for frame in self.viewFrames],
+                hdr=bool(self._bloom_active))
             buffer.capture(x, y)             # copies the just-drawn opaque scene
             shader.bind_transmission_backdrop(buffer)
         else:  # blend fallback

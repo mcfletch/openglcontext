@@ -2766,13 +2766,14 @@ on GL: ``auto`` is ``full`` on a hardware adapter and ``blend`` on a software on
 answer is kept for the life of the device.
 
 * ``full``: the opaque draws and the background are drawn first.  The picture is then copied
-  into a backdrop, a texture of 8-bit channels with a mip chain down to one texel on its
-  longer side, and the glass is drawn over the same colour and depth targets, farthest
-  first by the eye-space depth of each draw's origin.  Level 0 is the picture clamped to 0 to
-  1 (a linear HDR frame under bloom is clamped as GL's 8-bit copy is), and each level is one bilinear
-  read of the level above at the middle of its texels, which is how a GPU blit
+  into a backdrop with a mip chain down to one texel on its longer side, and the glass is
+  drawn over the same colour and depth targets, farthest first by the eye-space depth of each
+  draw's origin.  The backdrop has 8-bit channels where the frame is drawn for the display and
+  half floats where it is drawn as linear HDR for the bloom and screen-space passes, so light
+  past 1 reaches the glass (``webgpuglass.backdrop_format``), as on GL.  Level 0 is the picture,
+  and each level is one bilinear read of the level above at the middle of its texels, which is how a GPU blit
   makes it: the 2 by 2 average where the level above has even sides.  The backdrop is made
-  again only when the target changes size, and a frame with no glass makes none.
+  again only when the target changes size or format, and a frame with no glass makes none.
 * ``blend``: the glass is a blended surface of opacity ``1 - transmission``, not under 0.08, drawn
   after the opaque draws and before the other blended ones, farthest first.
 * ``off``: the glass is solid.
@@ -2780,8 +2781,10 @@ answer is kept for the life of the device.
 A fragment of glass reads the backdrop where the refracted ray leaves a volume of the
 material's ``thickness`` (in the draw's own units, times the mean scale of its model-view
 matrix), at the mip level ``roughness * clamp(2 ior - 2, 0, 1) * (levels - 1)`` between levels.
-The texel is decoded from sRGB where the frame is lit in linear light, multiplied by the base
-colour, by the volume's Beer-Lambert absorption (``attenuationColor`` over
+The texel is read back as the light it shows before the exposure, which the surface's colour is
+multiplied by: a linear HDR frame holds the exposed light, and a frame drawn for the display has
+its tone curve and sRGB encoding undone first, as ``untoned()`` undoes them.  That light is
+multiplied by the base colour, by the volume's Beer-Lambert absorption (``attenuationColor`` over
 ``attenuationDistance``) and by the light the surface did not reflect, and it replaces the
 diffuse term in proportion to ``transmission``; the specular term stays.  A ``dispersion``
 above 0 reads the three channels at three indices of refraction.  A draw of any material has
