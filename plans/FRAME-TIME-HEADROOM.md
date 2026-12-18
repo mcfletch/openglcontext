@@ -936,3 +936,76 @@ stepped), `tests/unit/test_particles.py` (the throttle, the radius on screen, th
   (`shading_lights()` runs over 997 lights three times a frame).
 - The lane's Vulkan frame has a 48 ms maximum in 425 frames in one run and no frame over twice the median in the others; no dip to
   15 fps appeared with the GPU idle.
+
+## A population of animated people in the lamp-lit street, on GL and Vulkan (2026-12-18)
+
+Branch `vk-spike-perf-crowd` from `vk-spike-perf` 5bb7b047. The measure is `tests/helpers/_crowd_street_harness.py`: 120 m of street, 60
+point lamps (two cast shadows), a moon with three cascades, the hero town's slice settings with the quality ladder off, 3840 x 2160 drawn from
+half that, offscreen on a Radeon 8060S (GL through EGL, Vulkan offscreen), figures from the roster's twelve builds (10,000 triangles, 53
+joints, 5 skinned meshes each), 60 percent walking, the pose rate of `AnimationLOD`. Each build also has a 1,000-triangle level past 12 m.
+The GPU was shared with other agents (busy 0 to 50 percent before runs, load 1 to 8); each figure is the best of the runs made, `after`
+of up to four and `before` of two.
+
+### Where a figure's cost was
+
+- GL, per figure 0.31 to 0.33 ms of the main thread and 0.05 to 0.09 ms of GPU. The shadow stage was 75 to 80 percent of it. Each cube
+  face and each cascade took the casters that reach it, and grouped them again: `build_instance_groups`, then `instance_joint_bases`
+  (`skin_claim` per member) and the world matrices per view. 14 views a frame, 177,000 `skin_claim` calls in 40 frames at 200 figures.
+- GL, a fixed cost with the first figures. 0 to 50 figures took the frame from 5.3 to 30.6 ms: a walking figure changes the caster set
+  every frame, so the cube maps of both shadow lamps and the street's casters in them were drawn again every frame.
+- Vulkan, per figure 0.09 to 0.11 ms of the main thread and 0.05 to 0.06 ms of GPU, flat over `LevelChoice.choose`,
+  `_Structure.current`, `pose_stored`, `place_moved`, the shadow planning and the field events of moved walkers. A figure had one
+  `LOD` node per skinned part, 5.5 on average, and each of them was asked for its level, its path and its children.
+- The GPU is not the limit on either API at these counts. At 1,000 figures the GPU time of the frame is 55 to 60 ms with 10,000-triangle meshes
+  and 7 to 10 ms with the 1,000-triangle level at 12 m (the machine was busy at the first figure and idle at the second, so the two are not
+  one measurement of the same hardware). The 10,000-triangle mesh costs about 2 ms of GPU at 200 figures.
+
+### What changed
+
+- `character.levels`: the coarse level pairs parts by node name (a level may leave a part out, as the 1,000-triangle build drops the
+  hair mesh and paints the scalp), and the parts standing where the first part stands share one `LOD` node.
+- Shadow views cut their instance groups from the grouping of the frame's casters (`InstanceGroup.subset`, `group_world`), take the
+  joint bases of the frame's group once a frame (`_jointBases`), and the grouping of the frame's casters is kept while the shapes are
+  the same (`GroupMemo`).
+- A point light with a radius draws only the casters not wholly past it into its cube, fits the depth range to them, and keeps the cube
+  while those casters and their poses are as they were (`_ReachState`).
+
+### Numbers
+
+Frame time in ms, 3840 x 2160 from half that, 1,000-triangle levels past 12 m. GL is the sustained frame (the CPU of `OnDraw` plus the
+wait), Vulkan the sustained frame interval.
+
+| figures | GL before | GL after | Vulkan before | Vulkan after |
+| --- | --- | --- | --- | --- |
+| 0 | 5.3 | 5.1 | 4.6 | 4.5 |
+| 50 | 30.6 | 20.0 | 7.7 | 6.9 |
+| 100 | 44.0 | 23.5 | 14.6 | 8.2 |
+| 200 | 59.7 | 35.3 | 16.9 | 12.4 |
+| 300 | | 49.3 | | 17.4 |
+| 400 | 116.0 | 67.0 | 38.3 | 23.4 |
+| 1000 | 241.1 | 149.0 | 80.4 | 64.9 |
+
+GL stages at 200 figures, ms, before and after: shadows 34.5 to 17.8, opaque 11.9 to 9.6, gather 1.8 to 1.4. At 1,000 figures: shadows 171.2
+to 85.9, opaque 33.9 to 36.5, gather 6.6 to 6.0. Vulkan main thread at 1,000 figures: 72.9 to 57.8 ms of draw and 6.4 to 5.8 of update; the GPU
+time of the frame is 7.2 to 7.3.
+
+A settled capture of 40 figures through llvmpipe, with the cube reuse and the subset grouping on and off, differs by 0.05 to 0.3 percent of the
+pixels, which is what two runs of one build differ by (the edges of walking figures).
+
+### Where the budget lands
+
+- Vulkan holds 16.6 ms to about 280 figures here: 4.5 ms for the street, about 0.045 ms of the main thread for each figure after the
+  first hundred. The GPU is 5.5 ms there.
+- GL holds 16.6 ms to about 35 figures: 5.1 ms for the street, about 15 ms for the first figures (the shadow maps drawn again every frame),
+  then 0.13 ms a figure. At 1,000 figures GL is 149 ms and 58 percent of it is the shadow stage.
+
+### What is left
+
+- GL shadows draw a build's meshes as one instanced draw each into every view: 12 builds x 5 skinned parts x 2 levels is up to 120
+  draws a view, and 14 views a frame. A figure's parts are separate meshes with their own materials, so the draws do not merge. A multi-draw
+  into the shadow views, or the parts of a figure in one mesh with a material per vertex range, would take the per-draw overhead out.
+- Directional cascades and spot lights fit and key their maps on the whole caster set; the point-light rule (casters inside the radius)
+  applies to them with a spot's cone and a cascade's volume.
+- GL's per-figure 0.13 ms is Python in the shadow and lit passes; the Rust recording that Vulkan uses for its draws has no GL counterpart.
+- Vulkan's main thread is flat over per-figure Python (level choice, pose, placement, shadow planning); the next step is native recording
+  of the stored figures' rows.
