@@ -1168,6 +1168,9 @@ class _LampFacts(NamedTuple):
     dedicated: int
     scoped: tuple[tuple[int, Any], ...]
     slot_lights: tuple[Any, ...]
+    #: The lights that cast a shadow and the side of the maps they ask for.
+    casting: tuple[Any, ...]
+    resolution: int
 
 
 class _CastFigures:
@@ -1910,6 +1913,7 @@ class WebGPUPass:
         #: The scene's lamps as rows of the light buffer, kept from frame to frame.
         self._lamp_table = webgpuscene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
         self._lamp_facts: Optional[_LampFacts] = None
+        self._lamp_objects: Optional[tuple[tuple[int, int], list[Any]]] = None
         #: Which layer of the probe each zone's environment is in, the cube each capturing zone is drawn into, the zone being captured
         #: now, the cubes the probe's arrays are made to hold, and the nodes the zones hide from the frame's camera.
         self._zone_layers: Optional[webgpuzones.ProbeLayers] = None
@@ -3145,7 +3149,9 @@ class WebGPUPass:
                 slot_lights[slot] = lamps[lamp][0]
         scoped = tuple((slots[slot], ancestors) for slot, ancestors in lightscope.scoped_lights([path for _node, path, _matrix in lamps])
                        if slots.get(slot, limit) < limit)
-        held = self._lamp_facts = _LampFacts(key, webgpurayshadows.casting_mask(lamps, slots), scoped, tuple(slot_lights))
+        casting = tuple(node for node, _path, _matrix in lamps if getattr(node, 'shadows', True))
+        resolution = shadowmath.per_light_shadow_resolution(list(casting), webgpushadow.DEFAULT_RESOLUTION)
+        held = self._lamp_facts = _LampFacts(key, webgpurayshadows.casting_mask(lamps, slots), scoped, tuple(slot_lights), casting, resolution)
         return held
 
     def _prepare_part(self, context: Any, scene: Any, walked: Any, part: Optional[webgpuparts.Part], navigation: Any,
@@ -3787,16 +3793,18 @@ class WebGPUPass:
             planned.map_crowd_casters = [batch for batch in planned.crowd_casters if batch.skin is not None]
         planned.cast_figures = self.cast_figures(stored_cast)
         planned.cast_others = loose_cast + planned.cast_figures.others
-        casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
+        facts = self._lamp_facts
+        assert facts is not None, 'the lamps are asked of before the shadows are planned'
+        casting = facts.casting
         if not casting or not (planned.map_casters or planned.node_casters or planned.map_crowd_casters):
             memory.unshadowed()
             return
-        resolution = shadowmath.per_light_shadow_resolution(casting, webgpushadow.DEFAULT_RESOLUTION)
+        resolution = facts.resolution
         cascades = self.shadow_cascades(context)
         soft = renderoptions.flag(context, 'shadowsSoft', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS_SOFT', False))
         distance = renderoptions.number(context, 'shadowDistance', 0.0)
         settings = (resolution, cascades, soft, distance, self.instancing_enabled(), self.instance_minimum())
-        lit_by = self.shadow_lamps(lamps, casting, model_view, projection, settings)
+        lit_by = self.shadow_lamps(lamps, model_view, projection, settings)
         made_of = self.shadow_casters(planned)
         kept = memory.last
         unchanged = kept is not None and memory.casters is not None and made_of.same(kept.casters)
@@ -3952,14 +3960,23 @@ class WebGPUPass:
         assert device is not None
         return self.shadow_maps(device, plan), self.shadow_cubes(device, plan)
 
-    def shadow_lamps(self, lamps: list, casting: list, model_view: np.ndarray, projection: np.ndarray, settings: tuple) -> webgpushadow.MapInputs:
-        """What the frame's shadow plan is made from besides its casters: the lamps, the camera that cascades are fitted to, and the settings."""
-        objects: list[Any] = []
-        for node, path, _matrix in lamps:
-            objects.append(node)
-            if getattr(node, 'shadows', True):
-                webgpushadow.watch_light(node)
-                objects.append(path.transformMatrix())
+    def shadow_lamps(self, lamps: list, model_view: np.ndarray, projection: np.ndarray, settings: tuple) -> webgpushadow.MapInputs:
+        """What the frame's shadow plan is made from besides its casters: the lamps, the camera that cascades are fitted to, and the settings.
+
+        The lamps' nodes and the matrices of the places of those that cast are made again where the lamp table's rows or places were.
+        """
+        key = (self._lamp_table.epoch, self._lamp_table.placed_version)
+        held = self._lamp_objects
+        if held is not None and held[0] == key:
+            objects = held[1]
+        else:
+            objects = []
+            for node, path, _matrix in lamps:
+                objects.append(node)
+                if getattr(node, 'shadows', True):
+                    webgpushadow.watch_light(node)
+                    objects.append(path.transformMatrix())
+            self._lamp_objects = (key, objects)
         return webgpushadow.MapInputs(objects, [webgpushadow.lights_generation(), settings, model_view.tobytes(), projection.tobytes()])
 
     def shadow_casters(self, planned: '_Planned') -> webgpushadow.MapInputs:
