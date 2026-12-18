@@ -175,3 +175,26 @@ def test_parts_that_went_their_own_ways_are_not_joined_again():
     # what is still is joined all the same: its places do not part
     joins.join('fixed', [one, other], ['a'] * 2)
     assert (one, other) in [joined.parts for joined in joins.wanted()]
+
+
+def test_a_set_is_waiting_while_a_group_of_it_has_no_structure():
+    joins = rayjoin.RayJoins(Scene())
+    rows = [card(), card()]
+    assert not joins.waiting('fixed')
+    joins.join('fixed', rows, ['a', 'a'])
+    assert joins.waiting('fixed')
+    joins.prepare()
+    joins.join('fixed', rows, ['a', 'a'])
+    assert not joins.waiting('fixed')
+
+
+def test_a_joined_geometry_released_is_neither_wanted_nor_found_again():
+    joins = rayjoin.RayJoins(Scene(at_once=0))
+    rows = [card(), card()]
+    joins.join('fixed', rows, ['a', 'a'])
+    [joined] = joins.wanted()
+    joins.release('fixed', joined)
+    assert joins.wanted() == [] and not joins.waiting('fixed')
+    joins.join('other', rows, ['a', 'a'])
+    assert joins.wanted()[0] is not joined
+    joins.release('nothing', joined)
