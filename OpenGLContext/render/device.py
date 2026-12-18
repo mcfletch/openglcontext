@@ -27,6 +27,7 @@ from __future__ import annotations
 import abc
 import enum
 import re
+import weakref
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
@@ -1250,16 +1251,36 @@ class RayBlock:
     """Placements that a scene keeps what it made of while it is given the same block again.
 
     A caller whose scene is mostly placements that do not change from frame to frame makes one block of them, and gives it to
-    :meth:`RayScene.set` beside the few that do.
+    :meth:`RayScene.set` beside the few that do.  Where some of them arrive or leave, :meth:`extended` makes the block that follows
+    from this one, and a scene that holds what it made of this one makes only what arrived.
     """
 
-    __slots__ = ('placements', '__weakref__')
+    __slots__ = ('added', 'parent', 'placements', 'removed', '__weakref__')
 
     def __init__(self, placements: Sequence['RayPlacement']) -> None:
         self.placements = tuple(placements)
+        #: The block this one was extended from, held weakly, and the placements it adds to that block's and takes from them; None and empty for a
+        #: block made whole.
+        self.parent: Optional[weakref.ref[RayBlock]] = None
+        self.added: tuple[RayPlacement, ...] = ()
+        self.removed: tuple[RayPlacement, ...] = ()
 
     def __len__(self) -> int:
         return len(self.placements)
+
+    def extended(self, added: Sequence['RayPlacement'], removed: Sequence['RayPlacement']) -> 'RayBlock':
+        """The block of this block's placements but ``removed``, with ``added`` after them.
+
+        ``removed`` are placements of this block, by identity; ``ValueError`` where one is not.
+        """
+        held = dict.fromkeys(self.placements)
+        for each in removed:
+            if each not in held:
+                raise ValueError('a placement removed from a block is one of its placements')
+            del held[each]
+        made = RayBlock([*held, *added])
+        made.parent, made.added, made.removed = weakref.ref(self), tuple(added), tuple(removed)
+        return made
 
 
 class RayColumns:
@@ -1330,7 +1351,8 @@ class RayScene(abc.ABC):
     def set(self, placements: Sequence[RayPlacement], fixed: Optional[RayBlock] = None, moving: Optional[RayColumns] = None) -> bool:
         """Place the scene's geometry: those of ``fixed``, those of ``moving`` and then ``placements``; True where the scene is another structure than it was, after which bind groups naming the scene are made again.
 
-        :attr:`version` counts every change of what the scene holds.
+        :attr:`version` counts every change of what the scene holds.  A ``fixed`` block :meth:`RayBlock.extended` from the block the scene was
+        last set with may be placed by making only what it adds; the order of the instances of a scene is not part of what it holds.
         """
 
     def compact(self) -> int:

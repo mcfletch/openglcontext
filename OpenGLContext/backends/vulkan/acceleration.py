@@ -356,6 +356,58 @@ class TopLevel:
         self.structure.rebuild(len(records))
 
 
+class _PlacedBlock:
+    """What a scene made of a :class:`RayBlock`: the bottom level and the instance record of each placement it placed, in rows that a placement
+    leaving gives to the last row, and the placements left out for want of time to make their structures."""
+
+    def __init__(self, block: RayBlock) -> None:
+        self.block = block
+        self.below: list[Structure] = []
+        self.owners: list[RayPlacement] = []
+        self._records = np.zeros(0, INSTANCE)
+        self.rows: dict[RayPlacement, int] = {}
+        self.left: list[RayPlacement] = []
+
+    @property
+    def records(self) -> np.ndarray:
+        """The instance records of the rows."""
+        return self._records[:len(self.owners)]
+
+    def add(self, placements: Sequence[RayPlacement], below: Sequence[Structure], records: np.ndarray) -> None:
+        """Hold ``placements``, placed as ``below`` with ``records``, in rows after those held."""
+        count, more = len(self.owners), len(placements)
+        if count + more > len(self._records):
+            grown = np.zeros(max(2 * len(self._records), count + more), INSTANCE)
+            grown[:count] = self._records[:count]
+            self._records = grown
+        self._records[count:count + more] = records
+        for row, each in enumerate(placements, count):
+            self.rows[each] = row
+        self.owners.extend(placements)
+        self.below.extend(below)
+
+    def remove(self, placement: RayPlacement) -> None:
+        """Let go of ``placement``, held in a row or left out."""
+        row = self.rows.pop(placement, None)
+        if row is None:
+            self.left.remove(placement)
+            return
+        last = len(self.owners) - 1
+        if row != last:
+            moved = self.owners[row] = self.owners[last]
+            self.below[row] = self.below[last]
+            self._records[row] = self._records[last]
+            self.rows[moved] = row
+        self.owners.pop()
+        self.below.pop()
+
+    def rename(self, moved: dict[Structure, Structure]) -> None:
+        """Name the structures ``moved`` to in place of those they moved from."""
+        count = len(self.owners)
+        self.below = [moved.get(each, each) for each in self.below]
+        self._records[:count] = renamed(self._records[:count], moved)
+
+
 class VulkanRayScene(RayScene):
     """Geometry placed in the world, for rays to meet."""
 
@@ -372,8 +424,8 @@ class VulkanRayScene(RayScene):
         self.structure: Structure | None = None
         self._top: TopLevel | None = None
         self.version = 0
-        #: The ``fixed`` block of the last call that had every structure of it made, with its bottom levels and instance records.
-        self._block: tuple[RayBlock, list[Structure], np.ndarray] | None = None
+        #: What was made of the ``fixed`` block of the last call that had one.
+        self._block: _PlacedBlock | None = None
         #: How many bottom levels the call being made has made, and the time its first was begun.
         self._built = 0
         self._building = 0.0
@@ -468,8 +520,7 @@ class VulkanRayScene(RayScene):
             return [moved.get(each, each) for each in held]
 
         if self._block is not None:
-            block, below, records = self._block
-            self._block = (block, below_of(below), renamed(records, moved))
+            self._block.rename(moved)
         if self._columns is not None:
             columns, rows, below, template = self._columns
             self._columns = (columns, rows, below_of(below), renamed(template, moved))
@@ -483,23 +534,23 @@ class VulkanRayScene(RayScene):
                 self._signature = records.tobytes()
             top.build(records, below_of(top.below))
 
-    def _place(self, placements: Sequence[RayPlacement]) -> tuple[list[Structure], np.ndarray, int]:
-        """The bottom levels and the instance records of ``placements``, and how many were left out for want of time to make their structures."""
+    def _place(self, placements: Sequence[RayPlacement]) -> tuple[list[Structure], np.ndarray, list[RayPlacement], list[RayPlacement]]:
+        """The bottom levels and the instance records of ``placements``, the placements they are of, and those left out for want of time to make their structures."""
         below = []
         placed = []
-        left = 0
+        left = []
         for each in placements:
             made = self._below.get(each.geometry)
             if made is None:
                 if self._out_of_time():
-                    left += 1
+                    left.append(each)
                     continue
                 made = self._below[each.geometry] = self._bottom_level(each.geometry)
             below.append(made)
             placed.append(each)
         records = instance_records([(made.address, each.transform, each.data, each.mask, each.masked)
                                     for made, each in zip(below, placed, strict=True)])
-        return below, records, left
+        return below, records, placed, left
 
     def _place_columns(self, columns: RayColumns) -> tuple[list[Structure], np.ndarray, int]:
         """The bottom levels and the instance records of ``columns``, and how many rows were left out for want of time to make their structures.
@@ -545,7 +596,8 @@ class VulkanRayScene(RayScene):
         A change that fits the room the structure has is built in place and answers False; :attr:`version` counts every change.
 
         What is made of a ``fixed`` block is kept while the block is given again, which leaves the work of a call that is the few
-        placements that move.  The ``moving`` columns keep their geometry, masks and data while the same columns are given, and each call writes
+        placements that move, and a block :meth:`~OpenGLContext.render.device.RayBlock.extended` from it is placed by making what it adds
+        and letting go of what it takes away.  The ``moving`` columns keep their geometry, masks and data while the same columns are given, and each call writes
         their places from the array.
         """
         self.device.alive()
@@ -554,24 +606,16 @@ class VulkanRayScene(RayScene):
         below: list[Structure] = []
         records = np.zeros(0, INSTANCE)
         if fixed is not None:
-            held = self._block
-            if held is None or held[0] is not fixed:
-                found = self._place(fixed.placements)
-                self.pending += found[2]
-                held = (fixed, found[0], found[1]) if not found[2] else None
-                if held is not None:
-                    self._block = held
-                else:
-                    self._block = None
-                    held = (fixed, found[0], found[1])
-            below, records = list(held[1]), held[2]
+            held = self._placed_block(fixed)
+            self.pending += len(held.left)
+            below, records = list(held.below), held.records
         if moving is not None and len(moving):
             more_below, more_records, left = self._place_columns(moving)
             self.pending += left
             below.extend(more_below)
             records = np.concatenate([records, more_records]) if len(records) else more_records
-        own_below, own_records, left = self._place(placements)
-        self.pending += left
+        own_below, own_records, _own, own_left = self._place(placements)
+        self.pending += len(own_left)
         if len(records):
             records = np.concatenate([records, own_records]) if len(own_records) else records
             below.extend(own_below)
@@ -591,3 +635,23 @@ class VulkanRayScene(RayScene):
         top.build(records, below)
         self.structure = top.structure
         return True
+
+    def _placed_block(self, block: RayBlock) -> _PlacedBlock:
+        """What the scene made of ``block``: kept while the block is given again, made from what was made of the block it was extended from
+        where the scene holds that one, and made whole otherwise.  The placements left out for want of time are placed by the calls after."""
+        held = self._block
+        parent = None if block.parent is None else block.parent()
+        if held is not None and held.block is block:
+            fresh: Sequence[RayPlacement] = ()
+        elif held is not None and parent is not None and held.block is parent:
+            for each in block.removed:
+                held.remove(each)
+            held.block, fresh = block, block.added
+        else:
+            held = self._block = _PlacedBlock(block)
+            fresh = block.placements
+        if held.left or fresh:
+            wanted, held.left = [*held.left, *fresh], []
+            below, records, placed, held.left = self._place(wanted)
+            held.add(placed, below, records)
+        return held
