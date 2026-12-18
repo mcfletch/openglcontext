@@ -71,6 +71,7 @@ from OpenGLContext.scenegraph.particlesim import (
 __all__ = [
     'BLEND_MODES', 'SHAPES', 'MAX_FRAMES', 'ParticleLook', 'ParticleRenderer',
     'ParticleEmitter', 'ParticlePool', 'PRESETS', 'preset', 'ramp_colors',
+    'FAR_INTERVAL', 'FAR_PIXELS', 'NO_RAMP', 'StepThrottle', 'screen_radius',
     'MAX_STEP', 'MIN_LIFETIME', 'INSTANCE_POSITION', 'INSTANCE_SIZE',
     'INSTANCE_ROTATION', 'INSTANCE_LIFE', 'INSTANCE_RANDOM', 'INSTANCE_FRAME',
     'INSTANCE_COLOR', 'INSTANCE_VELOCITY', 'INSTANCE_FLOATS', 'CORNERS', 'DRAWS', 'WIDE_LINE',
@@ -248,6 +249,37 @@ def ramp_colors(keys: Any, colorNode: Any) -> ColorRamp:
     if values is None or not len(values):
         return NO_RAMP
     return ColorRamp(np.asarray(keys, dtype=np.float64), np.asarray(values, dtype=np.float64))
+
+
+#: A system whose sphere has a radius under this many pixels on screen is stepped every :data:`FAR_INTERVAL` draws.
+FAR_PIXELS = 150.0
+#: The draws between the steps of a system small on screen; its particles are drawn where the last step left them in between.
+FAR_INTERVAL = 3
+
+
+def screen_radius(centre: np.ndarray, radius: float, view: np.ndarray, projection: np.ndarray, height: float) -> float:
+    """The radius in pixels of the sphere of ``radius`` about ``centre`` (world) as the row-vector ``view`` and ``projection`` show it in a picture ``height`` pixels tall."""
+    depth = max(-float(centre @ view[:3, 2] + view[3, 2]), float(radius), 1e-6)
+    return float(radius * abs(float(projection[1][1])) * height / 2.0 / depth)
+
+
+class StepThrottle:
+    """Which draws of a system step it: every one, except that a system small on screen steps every :data:`FAR_INTERVAL`-th.
+
+    :meth:`due` is asked once for each draw with the radius of the system's sphere in pixels (None where it is not known) and answers
+    whether this draw steps the system.
+    """
+
+    def __init__(self) -> None:
+        #: Draws since the last step less one; a system's first draw steps it.
+        self.skipped = FAR_INTERVAL - 1
+
+    def due(self, pixels: Optional[float]) -> bool:
+        if pixels is None or pixels >= FAR_PIXELS or self.skipped >= FAR_INTERVAL - 1:
+            self.skipped = 0
+            return True
+        self.skipped += 1
+        return False
 
 
 class ParticleRenderer:
@@ -595,6 +627,10 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
             self._emission.burst(self.burst)
         self._clock = StepClock(longest=math.inf)
         self._warm = False
+        self._throttle = StepThrottle()
+        #: The sphere last measured with the world matrix and the step count it was measured at; it holds while neither changes.
+        self._sphere: Optional[tuple[Any, int, np.ndarray, float]] = None
+        self._steps = 0
 
     # ------------------------------------------------------------------
     # Simulation
@@ -727,6 +763,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         The first step runs the :attr:`prewarm` seconds, from where the emitter
         then stands.
         """
+        self._steps += 1
         elapsed = self._clock.step(systemtime.systemTime())
         if not self._warm:
             self._warm = True
@@ -904,13 +941,30 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         """Step the simulation and draw every living particle in one call."""
         if getattr(mode, 'shadow_pass', False) or not getattr(mode, 'visible', True):
             return 1
-        origin, direction = self._pose(mode)
-        frame = self._worldMatrix(mode) if self.worldSpace else None
-        self._advance(origin, direction, frame)
+        if self._throttle.due(self._pixels(mode)):
+            origin, direction = self._pose(mode)
+            frame = self._worldMatrix(mode) if self.worldSpace else None
+            self._advance(origin, direction, frame)
         if not self.pool.live or not self.ensure_gl():
             return 1
         self._draw(mode)
         return 1
+
+    def _pixels(self, mode: Any) -> Optional[float]:
+        """The radius in pixels of :meth:`worldSphere` in the view ``mode`` draws; None before the first step and where the pass names no path or view."""
+        path = getattr(mode, 'renderPath', None)
+        view = mode.getModelView() if hasattr(mode, 'getModelView') else None
+        projection = getattr(mode, 'projection', None)
+        if not self._warm or path is None or view is None or projection is None or getattr(mode, 'viewport', None) is None:
+            return None
+        matrix = path.transformMatrix()
+        held = self._sphere
+        if held is not None and held[0] is matrix and held[1] == self._steps:
+            centre, radius = held[2], held[3]
+        else:
+            centre, radius = self.worldSphere(matrix)
+            self._sphere = (matrix, self._steps, centre, radius)
+        return screen_radius(centre, radius, np.asarray(view, np.float64), projection, float(output_viewport(mode)[3]))
 
     def _worldMatrix(self, mode: Any) -> Optional[np.ndarray]:
         """This node's accumulated model matrix, without the camera.

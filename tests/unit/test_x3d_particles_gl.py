@@ -210,3 +210,37 @@ def test_a_clip_plane_cuts_the_particles():
     above = image[height // 2 - 8, width // 2]
     below = image[height // 2 + 8, width // 2]
     assert above[0] > 200 and below[0] < 20, (above, below)
+
+
+class TestAnEmitterSmallOnScreen:
+    """An emitter whose sphere is a few pixels across is stepped on a third of its draws."""
+
+    def test_a_distant_emitter_is_stepped_every_third_frame(self, monkeypatch):
+        from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+        fire = ParticleEmitter(rate=30.0, lifetime=1.0, speed=1.0, size=0.2, prewarm=0.5)
+        steps = []
+        real = fire._advance
+        monkeypatch.setattr(fire, '_advance', lambda *a, **k: (steps.append(1), real(*a, **k))[1])
+        far = basenodes.Transform(translation=(0, 0, -150), children=[fire])
+        view = basenodes.Viewpoint(position=(0, 0.5, 9), fieldOfView=0.9)
+        with scene_context([view, far]) as context:
+            for _ in range(9):
+                context.renderQueue.run()
+                context.OnDraw(force=1)
+        assert 0 < len(steps) < 9
+
+    def test_a_near_emitter_is_stepped_every_frame(self, monkeypatch):
+        from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+        fire = ParticleEmitter(rate=30.0, lifetime=1.0, speed=20.0, size=0.2, prewarm=0.5)
+        steps = []
+        real = fire._advance
+        monkeypatch.setattr(fire, '_advance', lambda *a, **k: (steps.append(1), real(*a, **k))[1])
+        near = basenodes.Transform(translation=(0, 0, 4), children=[fire])
+        view = basenodes.Viewpoint(position=(0, 0.5, 9), fieldOfView=0.9)
+        with scene_context([view, near], size=(256, 256)) as context:
+            for _ in range(9):
+                context.renderQueue.run()
+                context.OnDraw(force=1)
+        assert len(steps) >= 9
