@@ -2,7 +2,7 @@
 
     python tests/helpers/_crowd_street_harness.py API FIGURES [FRAMES] [lamps=60] [shadow_lamps=2] [size=1280x720]
                                                   [figures=roster|synthetic] [slice=1] [walkers=0.6] [length=120] [profile=FILE] [capture=FILE.npy]
-                                                  [levels=DIR] [level_distance=15]
+                                                  [levels=DIR] [level_distance=15] [without=FOG,BLOOM,...]
 
 ``API`` is ``gl`` or ``vulkan``.  The street is ``length`` metres of lane between two rows of houses, with a lamp every
 ``length / lamps`` metres on alternate sides, a moon with shadows, and ``shadow_lamps`` lamps near the camera that cast
@@ -12,7 +12,9 @@ generated (``figures=roster``) and from a synthetic rig of 57 joints and 4096 ve
 at eye height at one end of the street, looking along it.
 
 ``slice=1`` turns on the settings of the hero town's slice view (volumetric fog, weather, bloom, temporal upscaling from half
-the size, screen-space reflections, the quality ladder), which a GL context takes the ones it has of.  A frame is
+the size, screen-space reflections, the quality ladder), which a GL context takes the ones it has of.  ``without`` names settings of
+that list to leave out, by the part of the variable's name after ``OPENGLCONTEXT_`` (``without=BLOOM,SSR``), so the cost of each
+shows as the difference between two runs.  A frame is
 ``Population.update`` (walkers, clips, skeletons, palettes) and ``Context.OnDraw``; ``FRAMES`` of them are timed after the
 warm-up, in blocks that end on a wait for the GPU, so a block's time per frame is what the pair sustains.  The report is one
 JSON object: the median milliseconds of the update, of the draw's CPU time and of the sustained frame, and the milliseconds
@@ -281,6 +283,8 @@ def measure(api: str, figures: int, frames: int, options: dict[str, str]) -> dic
     from OpenGLContext.testing.scenes import scene_context
     width, height = (int(v) for v in options['size'].split('x'))
     environment = dict(SLICE) if options['slice'] == '1' else {}
+    for name in filter(None, options.get('without', '').split(',')):
+        environment.pop('OPENGLCONTEXT_' + name, None)
     population, nodes = people(figures, options)
     children = street(options) + nodes
     totals = _stage_timers(api)

@@ -333,7 +333,7 @@ def test_a_mesh_given_the_palette_reserves_its_range_without_asking_for_the_cont
     from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 
     monkeypatch.setattr(skinning, 'ranges_for', lambda mode: pytest.fail('the palette was asked for'))
-    mesh = SimpleNamespace(skin_on_gpu=True, _skin_from_gpu=False)
+    mesh = SimpleNamespace(skin_on_gpu=True, _skin_from_gpu=False, _skin_slot=-1)
     palette = SimpleNamespace(reserve=lambda owner, joints: (owner, joints) == (mesh, 5) and 7)
     assert PBRMesh.skin_from_gpu(mesh, object(), 5, palette) == 7
     assert mesh._skin_from_gpu is True

@@ -78,6 +78,7 @@ from OpenGLContext.passes import webgpuquality
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes import webgpufog
 from OpenGLContext.passes import bloomkernel
+from OpenGLContext.scenegraph.skinstate import SKIN_STATE
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.common.passdraws import PassDraws
@@ -533,6 +534,8 @@ class _Draw:
     run_key: Optional[tuple] = None
     #: Whether the draw is what a shape of the static store casts, which the ray scene takes from the store's entries.
     stored_caster = False
+    #: The column of the static store's entry a stored caster is the draw of; -1 for any other draw.
+    slot = -1
     #: The :attr:`_Static.token` of the static a draw of a shape is made from, or the token of the mesh a shadow map's draw draws, which its
     #: :class:`~OpenGLContext.render.device.MeshPlan` is kept by; None for a draw with neither.
     #: A token and not the static: a draw kept by a pass does not keep the shape's mesh alive.
@@ -1132,16 +1135,41 @@ _COMPUTED = operator.attrgetter('skin_is_computed')
 _CASTS = operator.attrgetter('static.casts')
 _MESH = operator.attrgetter('mesh')
 _WORLD = operator.attrgetter('world')
+_SLOT = operator.attrgetter('slot')
 #: The frames a shadow caster stands still before it is one of the steady columns again.
 STILL_FRAMES = 30
 
 
+class _PosedCasting:
+    """The skinned entries among ``entries`` that cast, as the columns of the store and the slots of their meshes, with the box of each one's pose in its own space
+    and the pose count it was made for (:meth:`WebGPUPass.stored_caster_arrays`)."""
+
+    def __init__(self, entries: list[webgpustore.Entry]) -> None:
+        casting = [entry for entry in entries if entry.static.casts]
+        self.entries = entries
+        self.skins = [entry.static.skin for entry in casting]
+        self.slots = np.fromiter((entry.slot for entry in casting), np.int64, len(casting))
+        self.skin_slots = SKIN_STATE.slots(self.skins)
+        self.versions = np.full(len(casting), -1, dtype=np.int64)
+        self.local = np.zeros((len(casting), 8, 3))
+
+
+class _CastFigures:
+    """The casters of the static store's posed figures among ``casters`` and the others, each in their order, with the columns of the figures
+    and the slots of their meshes: made once for as long as the list ``casters`` is the same one, which the walk keeps while it answers frames."""
+
+    def __init__(self, casters: list[_Draw]) -> None:
+        self.casters = casters
+        self.figures = [each for each in casters if each.stored_caster and each.skin is not None]
+        self.others = casters if not self.figures else [each for each in casters if not (each.stored_caster and each.skin is not None)]
+        self.slots = np.fromiter((each.slot for each in self.figures), np.int64, len(self.figures))
+        self.skin_slots = SKIN_STATE.slots([each.skin for each in self.figures])
+
+
 def _split_figures(casters: list[_Draw]) -> tuple[list[_Draw], list[_Draw]]:
     """The casters of the static store's posed figures among ``casters``, and the others, each in their order."""
-    figures = [each for each in casters if each.stored_caster and each.skin is not None]
-    if not figures:
-        return figures, casters
-    return figures, [each for each in casters if not (each.stored_caster and each.skin is not None)]
+    split = _CastFigures(casters)
+    return split.figures, split.others
 
 
 def _rays_meet(draw: _Draw) -> bool:
@@ -1331,7 +1359,7 @@ class _FigureCasters(NamedTuple):
     casters: list[Any]
     stamp: int
     columns: webgpucasters.CasterColumns
-    versions: list[Any]
+    versions: np.ndarray
     local: np.ndarray
 
 
@@ -1366,6 +1394,9 @@ class _Planned:
         self.crowd_casters: list[_CasterBatch] = []
         #: The casters and crowd casters the shadow maps are drawn from: all of them, or where rays trace the rest, those rays do not meet.
         self.map_casters: list[_Draw] = []
+        #: ``map_casters`` split into the static store's posed figures and the rest (:class:`_CastFigures`), where the maps are planned.
+        self.cast_figures: Optional[_CastFigures] = None
+        self.cast_others: list[_Draw] = []
         self.map_crowd_casters: list[_CasterBatch] = []
         #: The instanced draw of each of those crowds.
         self.crowd_draws: list[_Draw] = []
@@ -1776,9 +1807,15 @@ class WebGPUPass:
         self._figure_casters: Optional[_FigureCasters] = None
         #: The store's casters a traced frame's maps hold, with the list of casters they were chosen from (:meth:`stored_map_casters`).
         self._stored_map_casters: Optional[tuple[list[_Draw], bool, list[_Draw]]] = None
+        #: The figures of a plan among the entries of the store that cast, with the boxes of their poses (:meth:`stored_caster_arrays`).
+        self._posed_casting: Optional[_PosedCasting] = None
+        #: The store's casters split into figures and the rest, with the list they were split from (:meth:`cast_figures`).
+        self._cast_figures: Optional[_CastFigures] = None
         #: The columns of the entries that moved lately, with what they were made for.
         self._moving_slots: Optional[tuple[tuple, np.ndarray]] = None
         self._stored: list[webgpustore.Entry] = []
+        #: The column of each of :attr:`_stored`.
+        self._stored_slots = np.zeros(0, dtype=np.int64)
         self._stored_runs: list[_Draw] = []
         self._indirect: Optional[Buffer] = None
         #: Whether the G-buffer pass being encoded is of a view whose reflections are traced.
@@ -1890,6 +1927,8 @@ class WebGPUPass:
         self._settled: list[_Settled] = []
         #: What the static store's shapes cast, as arrays: the token of the set of entries it was made for, and the arrays.
         self._stored_arrays: Optional[tuple[Any, Optional[tuple[np.ndarray, np.ndarray]]]] = None
+        #: The world points and box of each shadow caster, kept while the caster stays where it is (:class:`~OpenGLContext.passes.webgpushadow.CasterRows`).
+        self._caster_rows = webgpushadow.CasterRows()
         #: The frame number, the store's entry of each shape found for it and the matrices asked, which the views of the frame share.
         self._frame_entries: Optional[tuple[int, dict[Any, webgpustore.Entry], list[Any]]] = None
         #: The planes of the frustum of the view being prepared, outside which the static store's shapes are left out; None for none left out.
@@ -3356,8 +3395,7 @@ class WebGPUPass:
         """The motion pass's draw of the run ``run`` of shapes that moved lately: its records and indirect records are the colour pass's, and each
         instance has the model-view it had a frame ago, with ``camera`` the model-view of the camera of that frame."""
         assert run.members is not None
-        stored = self._stored
-        slots = np.fromiter((stored[int(member)].slot for member in run.members), np.int64, len(run.members))
+        slots = self._stored_slots[np.asarray(run.members, dtype=np.intp)]
         made = run.again()
         made.source, made.prepassed, made.dynamic = run, False, False
         made.before = webgpuscene.matrix_bytes(np.matmul(self._store.before(slots), np.asarray(camera, dtype=np.float64)))
@@ -3710,12 +3748,17 @@ class WebGPUPass:
             memory.unshadowed()
             return
         planned.map_casters, planned.map_crowd_casters = planned.loose_casters + planned.stored_casters, planned.crowd_casters
+        stored_cast = planned.stored_casters
+        loose_cast = planned.loose_casters
         if self._traced:
             # Surfaces trace the casters rays meet, and read maps of the rest; no layer node's draw samples a map.  The shapes the
             # static store holds are triangles where their arrays put them, which rays meet unless they say they are not in the ray scene.
-            planned.map_casters = ([draw for draw in planned.loose_casters if not _rays_meet(draw) and not draw.proxied]
-                                   + self.stored_map_casters(planned.stored_casters, self._traced_figures))
+            loose_cast = [draw for draw in planned.loose_casters if not _rays_meet(draw) and not draw.proxied]
+            stored_cast = self.stored_map_casters(planned.stored_casters, self._traced_figures)
+            planned.map_casters = loose_cast + stored_cast
             planned.map_crowd_casters = [batch for batch in planned.crowd_casters if batch.skin is not None]
+        planned.cast_figures = self.cast_figures(stored_cast)
+        planned.cast_others = loose_cast + planned.cast_figures.others
         casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
         if not casting or not (planned.map_casters or planned.node_casters or planned.map_crowd_casters):
             memory.unshadowed()
@@ -3758,7 +3801,8 @@ class WebGPUPass:
                 loose = [each for each in walked.shapes if each[0] not in planned.crowd_shapes and each[0] not in known]
                 made.arrays = webgpushadow.join_arrays(
                     self.stored_caster_arrays(planned),
-                    webgpushadow.caster_arrays(webgpushadow.caster_records([*loose, *planned.layer_casters], _TextMode(context)), crowd_boxes()))
+                    webgpushadow.caster_arrays(webgpushadow.caster_records([*loose, *planned.layer_casters], _TextMode(context)), crowd_boxes(),
+                                               rows=self._caster_rows))
         plan = webgpushadow.plan_shadows(
             lamps, (), model_view, projection, arrays=made.arrays, needed=made.arrays[1] if policy.reach_only and made.arrays is not None else None,
             previous=None if kept is None else kept.plan,
@@ -3784,6 +3828,13 @@ class WebGPUPass:
         planned.layer_kept = memory.kept('maps', maps, keys[:mapped]) + memory.kept('cubes', cubes, keys[mapped:])
         self.shadow_layer_draws(planned, plan, crowd_boxes, made)
         planned.shadow_pending = (lit_by, made_of, made, plan, planned.shadow_block, planned.layer_blocks, keys, maps, cubes)
+
+    def cast_figures(self, stored: list[_Draw]) -> _CastFigures:
+        """``stored``, the draws of what the static store's shapes cast, split into the posed figures and the rest; kept while the list is the one a kept walk holds."""
+        held = self._cast_figures
+        if held is None or held.casters is not stored:
+            held = self._cast_figures = _CastFigures(stored)
+        return held
 
     def stored_map_casters(self, casters: list[_Draw], figures: bool) -> list[_Draw]:
         """The casters of the static store, ``casters``, that rays do not meet and no proxy stands for: what a traced frame's maps hold of them.
@@ -3836,14 +3887,23 @@ class WebGPUPass:
         token = (self._store.generation, self.stored_token(plan, 'casts', _CASTS))
         held = self._stored_arrays
         if held is None or held[0] != token:
-            records = [(None, None, entry.world, entry.static.volume, None, None)
+            records = [(None, None, entry.world, entry.static.volume, None, entry)
                        for entry in stored if not entry.dynamic and entry.static.casts and entry.static.volume is not None]
-            held = self._stored_arrays = (token, webgpushadow.caster_arrays(records))
+            held = self._stored_arrays = (token, webgpushadow.caster_arrays(records, rows=self._caster_rows))
         plain = [entry for entry in self.moving_entries(plan) if entry.static.casts and entry.static.volume is not None]
         # A figure casts from the box of its pose.
-        posed = [entry for entry in self.posed_entries(plan) if entry.static.casts]
-        figures = None if not posed else webgpushadow.box_arrays([webgpuscene.world_corners(
-            np.asarray(self.posed_boxes([entry.static.skin for entry in posed])), np.asarray([entry.world for entry in posed]))])
+        entries = self.posed_entries(plan)
+        held_figures = self._posed_casting
+        if held_figures is None or held_figures.entries is not entries:
+            held_figures = self._posed_casting = _PosedCasting(entries)
+        figures = None
+        if len(held_figures.slots):
+            versions = SKIN_STATE.versions[held_figures.skin_slots]
+            stale = np.flatnonzero(versions != held_figures.versions)
+            if len(stale):
+                held_figures.local[stale] = np.asarray(self.posed_boxes([held_figures.skins[row] for row in stale.tolist()]))
+                held_figures.versions[stale] = versions[stale]
+            figures = webgpushadow.box_arrays([webgpuscene.world_corners(held_figures.local, self._store.worlds_at(held_figures.slots))])
         return webgpushadow.join_arrays(held[1], webgpushadow.entry_arrays(plain) if plain else None, figures)
 
     def shadow_cascades(self, context: Any) -> int:
@@ -3878,12 +3938,12 @@ class WebGPUPass:
         objects: list[Any] = []
         values: list[Any] = [shapestate.generation(), self.instancing_enabled(), self.instance_minimum(), self._traced]
         dynamic = False
-        figures, others = _split_figures(planned.map_casters)
-        if figures:
-            # The store's figures by the world each one's entry holds, which a move replaces, and the version of each pose.
-            objects.extend(map(_WORLD, figures))
-            values += (self._posed_stamp, tuple(map(_SKIN_VERSION, figures)))
-        for draw in others:
+        split = planned.cast_figures
+        assert split is not None, 'the maps are planned after the casters are split'
+        if split.figures:
+            # The store's figures by the world each one's column holds and the count of each pose.
+            values += (self._posed_stamp, self._store.worlds_at(split.slots).tobytes(), SKIN_STATE.versions[split.skin_slots].tobytes())
+        for draw in planned.cast_others:
             objects += (draw.mesh, draw.world)
             if draw.skin is not None:
                 objects.append(draw.skin)
@@ -3948,7 +4008,8 @@ class WebGPUPass:
         the instanced batches (mesh, worlds, first joints, boxes and the geometry that poses them) as columns
         (:class:`~OpenGLContext.passes.webgpucasters.CasterColumns`), and the line and point casters' boxes."""
         # Lines and points cast too, as vertices drawn singly; triangles may be drawn instanced.
-        figures, cast_by_others = _split_figures(planned.map_casters)
+        assert planned.cast_figures is not None, 'the maps are planned after the casters are split'
+        figures, cast_by_others = planned.cast_figures, planned.cast_others
         streams = [d for d in cast_by_others if d.kind != 'mesh']
         casters = [d for d in cast_by_others if d.kind == 'mesh']
         # A clipped caster reads its planes and a waved one its wave, so each is drawn alone.
@@ -4011,20 +4072,20 @@ class WebGPUPass:
                 template = templates[key] = _shadow_draw(posed, b'')
             rows.append((template, key, each.worlds[0], box, tail))
         column_sets = [steady, webgpucasters.CasterColumns.of(rows, batches)]
-        if figures:
+        if figures.figures:
             column_sets.append(self.figure_casters(figures))
         return streams, column_sets, stream_boxes
 
-    def figure_casters(self, figures: list[_Draw]) -> webgpucasters.CasterColumns:
-        """The casters of the static store's posed ``figures`` as columns: one template for each mesh, the first joint of each figure's range, its world and the box of
+    def figure_casters(self, split: _CastFigures) -> webgpucasters.CasterColumns:
+        """The casters of the static store's posed figures (``split.figures``) as columns: one template for each mesh, the first joint of each figure's range, its world and the box of
         its pose.
 
         The columns are made again where the figures or the palette's ranges change (:meth:`pose_stored` gives each caster its first joint then), and a frame
-        writes their worlds and boxes into them in place: the box of a figure in its own space is made again where its pose's ``skin_version`` changed.
+        writes their worlds and boxes into them in place, the worlds from the store's columns: the box of a figure in its own space is made again where its pose's ``skin_version`` changed.
         """
         held = self._figure_casters
-        if (held is None or held.stamp != self._posed_stamp or len(held.casters) != len(figures)
-                or not all(map(operator.is_, held.casters, figures))):
+        figures = split.figures
+        if held is None or held.stamp != self._posed_stamp or held.casters is not figures:
             templates: dict[Any, _Draw] = {}
             rows = []
             for d in figures:
@@ -4033,15 +4094,15 @@ class WebGPUPass:
                 if template is None:
                     template = templates[key] = _shadow_draw(d, b'')
                 rows.append((template, key, _world_of(d), np.zeros((8, 3)), d.tail))
-            held = _FigureCasters(list(figures), self._posed_stamp, webgpucasters.CasterColumns.of(rows), [None] * len(figures),
+            held = _FigureCasters(figures, self._posed_stamp, webgpucasters.CasterColumns.of(rows), np.full(len(figures), -1, dtype=np.int64),
                                   np.zeros((len(figures), 8, 3)))
         columns = held.columns
-        worlds = np.stack(list(map(_WORLD, figures)))
-        versions = list(map(_SKIN_VERSION, figures))
-        if versions != held.versions:
-            stale = list(itertools.compress(range(len(versions)), map(operator.ne, versions, held.versions)))
-            held.local[stale] = webgpuskin.posed_corners_of([figures[row].skin for row in stale])
-            held.versions[:] = versions
+        worlds = self._store.worlds_at(split.slots)
+        versions = SKIN_STATE.versions[split.skin_slots]
+        stale = np.flatnonzero(versions != held.versions)
+        if len(stale):
+            held.local[stale] = webgpuskin.posed_corners_of([figures[row].skin for row in stale.tolist()])
+            held.versions[stale] = versions[stale]
         columns.worlds[:] = worlds
         columns.boxes[:] = webgpuscene.world_corners(held.local, worlds)
         self._figure_casters = held
@@ -4421,6 +4482,7 @@ class WebGPUPass:
         hidden = self._hidden
         self._node_shapes = []
         self._stored, self._stored_runs = [], []
+        self._stored_slots = np.zeros(0, dtype=np.int64)
         holding = self.stores(device)
         self._crowd_draws, self._crowd_casters, self._crowd_shapes, self._crowd_used = [], [], set(), 0
         drawn = self.crowds_from_columns(device, shapes, camera)
@@ -4600,9 +4662,9 @@ class WebGPUPass:
         self._held_worlds = worlds
         self._bounded = bounded
         walk = settled if settled is not None and len(settled.stored) == len(self._stored) else None
+        self._stored_slots = np.fromiter(map(_SLOT, self._stored), np.int64, len(self._stored)) if walk is None else walk.slots()
         self._stored_runs = [self.stored_draw(run, turned)
-                             for run, turned in self._store.runs(self._stored, camera, self._flip_winding, self._view_planes,
-                                                                 None if walk is None else walk.slots())]
+                             for run, turned in self._store.runs(self._stored, camera, self._flip_winding, self._view_planes, self._stored_slots)]
         if not entries:
             return []
         if self._sources is not None and self._sources[3]:
@@ -4673,25 +4735,25 @@ class WebGPUPass:
 
         A pose a compute pass writes is in its range already, and a frame in which the ranges are as they were asks nothing of its figure.
         """
-        posed = self._store.posed_entries(ordered=False)
-        if not posed:
+        figures = self._store.figures()
+        if not len(figures):
             return
         palette = self.skin_palette()
         stamp = palette.stamp
         renew, self._posed_stamp = stamp != self._posed_stamp, stamp
-        skins = [entry.static.skin for entry in posed]
-        # Where the ranges are as they were, the figures a compute pass poses ask nothing, and those the CPU poses are looked at for a new pose.
-        chosen = zip(posed, skins) if renew else itertools.compress(zip(posed, skins), map(operator.not_, map(_COMPUTED, skins)))
-        for entry, skin in chosen:
-            if skin.skin_is_computed:
+        computed = figures.computed()
+        # Where the ranges are as they were, the figures a compute pass poses ask nothing, and those the CPU poses are looked at where their pose count is not the one their record was made for.
+        chosen = range(len(figures)) if renew else np.flatnonzero(~computed & (figures.versions() != figures.posed_at))
+        for index in chosen:
+            entry = figures.entry(int(index))
+            skin = entry.static.skin
+            if computed[index]:
                 entry.pose_version = self._frames
                 base = palette.reserved_base(skin)
             else:
-                version = skin.skin_version
-                if version == entry.pose_version and not renew:
-                    continue
-                entry.pose_version = version
+                entry.pose_version = skin.skin_version
                 base = self.joint_base(skin)
+            figures.posed_at[index] = entry.pose_version
             if base is not None:
                 tail = webgpuskin.joint_scope(entry.tail, base)
                 if tail != entry.tail:
@@ -4814,6 +4876,7 @@ class WebGPUPass:
             made = _Draw(static.mesh, b'', static.resources, static.cull, webgpuscene.turned_front_face(static.front_face, turned),
                          False, 0.0, kind='mesh', mapping=static.mapping, extras=static.extras)
             made.world, made.caster, made.stored_caster, made.rays = entry.world, True, True, static.rays
+            made.slot = entry.slot
             made.proxied = static.proxied
             if entry.posed:
                 # A figure casts in its pose, from the first joint its record names.
