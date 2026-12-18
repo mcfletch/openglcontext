@@ -12,9 +12,25 @@ import weakref
 from collections.abc import Callable
 from typing import Any, Generic, Optional, TypeVar
 
-__all__ = ['PathAnswers']
+from vrml import cache
+
+__all__ = ['PathAnswers', 'matrix_holder']
 
 Answer = TypeVar('Answer')
+
+#: Where vrml's node paths keep the matrix `transformMatrix()` answers (vrml.vrml97.nodepath).
+_MATRIX_KEY = ('matrix', True, True, True)
+
+
+def matrix_holder(path: Any) -> Any:
+    """The cache holder of ``path``'s world matrix, whose ``data`` is the matrix while it is current
+
+    The holder is cleared when a transform above the path changes, so the matrix
+    the path answers is the one it answered before while ``holder.data`` is it.
+    None where the path has not been asked for its matrix.
+    """
+    found = cache.CACHE.get(id(path))  # noqa: OGC131 vrml's cache is keyed by id and the caller holds the path
+    return None if found is None else found.get(_MATRIX_KEY)
 
 
 class _Held:

@@ -26,13 +26,12 @@ import numpy as np
 from OpenGLContext.passes import frameblocks, lightchoice, lightclusters, lightscope, shapestate
 from OpenGLContext.passes.disposal import let_go
 from OpenGLContext.passes.lightchoice import GROUP_SHIFT, MAX_SHADED_LIGHTS, LightValues
+from OpenGLContext.passes.lighttable import LightSet, LightTable, shading_lights
 from OpenGLContext.passes.pathanswers import PathAnswers
 from OpenGLContext.render import blocks, resources
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind
 from OpenGLContext.scenegraph import light as light_module
-from OpenGLContext.scenegraph.textureprojector import is_projector
 from vrml.vrml97 import nodetypes
-from vrml.x3d import nodes as x3dnodes
 
 __all__ = ['LIGHT_CLUSTER_UNIT', 'ClusteredLightsMixin', 'ListedLights', 'SlotLights', 'read_light',
            'shading_lights']
@@ -71,19 +70,6 @@ class _Recorder:
 
 def _three(value: Sequence[float]) -> tuple[float, float, float]:
     return float(value[0]), float(value[1]), float(value[2])
-
-
-def shading_lights(paths: Sequence[Any]) -> list[Any]:
-    """The paths among `paths` whose light is on and shades surfaces from a place or a direction
-
-    Image-based lights and texture projectors are drawn by other means.
-    """
-    return [path for path in paths if _shades(path[-1])]
-
-
-def _shades(node: Any) -> bool:
-    return bool(getattr(node, 'on', False)
-                and not isinstance(node, x3dnodes.EnvironmentLight) and not is_projector(node))
 
 
 def read_light(node: Any, matrix: Any) -> LightValues:
@@ -222,10 +208,13 @@ class _Listing:
     def holds(self, made_from: tuple[Sequence[Any], ...],
               settings: tuple[int, bool, Mapping[Any, Any]]) -> bool:
         """Whether this is still the listing of lights read as `made_from`, under `settings`"""
+        return self.holds_settings(settings) and all(map(_same, made_from, self.made_from))
+
+    def holds_settings(self, settings: tuple[int, bool, Mapping[Any, Any]]) -> bool:
+        """Whether this was made under `settings`"""
         limit, headlight, controlled = settings
         return (limit == self.settings[0] and headlight == self.settings[1]
-                and controlled is self.settings[2]
-                and all(map(_same, made_from, self.made_from)))
+                and controlled is self.settings[2])
 
 
 @dataclass(frozen=True)
@@ -251,8 +240,12 @@ class ClusteredLightsMixin:
     listingLights = False
 
     _lightReadings: Optional[PathAnswers[_Reading]] = None
+    _lightSets: Optional[LightTable] = None
     _listedLights: Optional[ListedLights] = None
     _listing: Optional[_Listing] = None
+    #: The list of the lights that are on the listing was made for, which a light set answers as the
+    #: same list while none of its lights changes.
+    _listedFrom: Optional[Sequence[Any]] = None
     #: Set where the driver or the shader cannot list lights, once it is said.
     _listingRefused = False
     _groupsWarned = False
@@ -262,6 +255,14 @@ class ClusteredLightsMixin:
         let_go(self, '_listedLights')
         self._listing = self._lightReadings = None
         super().disposeResources()  # type: ignore[misc]  # the pass's chain of mixins ends in one
+
+    def lightSet(self) -> LightSet:
+        """The lights of the layer being drawn, the same set while none has been added, removed, edited or moved"""
+        table = self._lightSets
+        if table is None:
+            table = self._lightSets = LightTable()
+        host = cast(Any, self)
+        return table.sync(host.layerPaths(nodetypes.Light), getattr(host, "_pathGeneration", None))
 
     def prepareLightClusters(self, shader: Any) -> None:
         """Have the lit programs read listed lights, where the scene has more than the slots
@@ -301,7 +302,7 @@ class ClusteredLightsMixin:
         if not getattr(shader, 'clustered', False):
             return None
         host = cast(Any, self)
-        eligible = shading_lights(host.layerPaths(nodetypes.Light))
+        eligible = self.lightSet().shading
         limit = host.maxLights(MAX_SHADED_LIGHTS)
         headlight = bool(host.hasHeadlight(min(len(eligible), limit)))
         if limit <= blocks.MAX_LIGHTS or len(eligible) + headlight <= blocks.MAX_LIGHTS:
@@ -330,11 +331,17 @@ class ClusteredLightsMixin:
         host = cast(Any, self)
         mapped = [binding.get('path') for binding in getattr(host, '_shadow_bindings', None) or ()]
         controlled = getattr(self, '_controlledLights', None) or _NOTHING_CONTROLLED
-        values = [self._lightValues(path) for path in eligible]
-        made_from = (eligible, values, mapped)
         settings = (limit, headlight, controlled)
         held = self._listing
+        # The light set's list is the same list while no light changed, which no light need be asked.
+        if (held is not None and self._listedFrom is eligible and held.holds_settings(settings)
+                and _same(mapped, held.made_from[2])):
+            return held
+        values = [self._lightValues(path) for path in eligible]
+        made_from = (eligible, values, mapped)
         if held is not None and held.holds(made_from, settings):
+            # The same lights read from another set: the next frame finds this listing by the list it is given.
+            self._listedFrom = eligible
             return held
 
         directional = [isinstance(path[-1], light_module.DirectionalLight) for path in eligible]
@@ -350,6 +357,7 @@ class ClusteredLightsMixin:
         scopes: lightscope.Scoped = ()
         for number, n in enumerate(groups.first):
             scopes += lightscope.scoped_lights([paths[n]], first=GROUP_SHIFT + number)
+        self._listedFrom = eligible
         held = self._listing = _Listing(
             made_from, settings,
             fixed=[eligible[chosen[n]] for n in plan.fixed],
@@ -416,8 +424,10 @@ class ClusteredLightsMixin:
         if getattr(shader, 'clustered', False):
             limit = host.maxLights(MAX_SHADED_LIGHTS)
             if limit > blocks.MAX_LIGHTS:
-                found = sorted(shading_lights(host.layerPaths(nodetypes.Light)),
-                               key=lambda path: not isinstance(path[-1], light_module.DirectionalLight))
-                return found[:limit]
+                lights = self.lightSet()
+                candidates: Sequence[Any] = lights.derived(('shadow candidates', limit), lambda: sorted(
+                    lights.shading,
+                    key=lambda path: not isinstance(path[-1], light_module.DirectionalLight))[:limit])
+                return candidates
         lamps = host.sceneLamps(host.getModelView(), host.maxLights(shader.MAX_LIGHTS))
         return [path for _node, path, _matrix in lamps]

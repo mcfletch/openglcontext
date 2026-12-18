@@ -51,7 +51,7 @@ from OpenGLContext.passes import ibl, levelchoice, lightscope, materialpool
 from OpenGLContext.passes.pickids import PickIds
 from OpenGLContext.passes.disposal import let_go
 from OpenGLContext.passes.framestate import FrameState
-from OpenGLContext.passes.pathanswers import PathAnswers
+from OpenGLContext.passes.pathanswers import PathAnswers, matrix_holder
 from OpenGLContext.debug.logs import getTraceback
 from OpenGLContext.passes.renderfailures import describe
 from OpenGLContext.passes.uploadbudget import DEFAULT_MILLISECONDS
@@ -60,7 +60,7 @@ from OpenGLContext.passes.variantdraw import VariantSelection
 from OpenGLContext.passes.walklooks import WalkLooks
 from OpenGLContext.passes.instancing import winding_signs
 from vrml.vrml97 import nodetypes
-from vrml import cache, olist
+from vrml import olist
 from vrml.x3d import binding
 from vrml.x3d import nodes as x3dnodes
 from OpenGLContext.scenegraph import shaders
@@ -290,20 +290,6 @@ class WalkedPath( NamedTuple ):
             return bool( volume.getPoints() is self.corners )
         except (AttributeError, boundingvolume.UnboundedObject):
             return False
-
-
-#: Where vrml's node paths keep the matrix `transformMatrix()` answers (vrml.vrml97.nodepath).
-_MATRIX_KEY = ('matrix', True, True, True)
-
-
-def matrixHolder( path: Any ) -> Any:
-    """The cache holder of ``path``'s world matrix, whose ``data`` is the matrix while it is current
-
-    The holder is cleared when a transform above the path changes, so the matrix
-    the path answers is the one it answered before while ``holder.data`` is it.
-    """
-    found = cache.CACHE.get( id( path ) )  # noqa: OGC131 vrml's cache is keyed by id and the caller holds the path
-    return None if found is None else found.get( _MATRIX_KEY )
 
 
 #: Sets of records :meth:`FlatPass.renderSet` keeps: the views of a frame, a mirror's each. Together they keep at
@@ -1163,7 +1149,6 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         shader = self.shader_program
         assert shader is not None, 'shader lights are only set up in shader mode'
         shader.use(lit=True)  # Ensure shader is bound before setting uniforms
-        light_paths = self.layerPaths(nodetypes.Light)
         ceiling = self.maxLights(shader.MAX_LIGHTS)
         # More lights than slots are listed by cell (lightclusterpass), and
         # the slots hold what a list cannot.
@@ -1178,7 +1163,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         lit = [(light_node, light_matrix) for light_node, _path, light_matrix in lamps]
         self.boundLights = bound
         self.boundPaths = bound_paths
-        self.setupProjectors(light_paths)
+        self.setupProjectors(self.lightSet().projectors)
         self.lightScopes = self.lightScopes.following(
             lightscope.scoped_lights(bound_paths) + (() if listed is None else listed.scopes)
             + self.projectorScopes() + self.environmentScopes())
@@ -2620,7 +2605,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             if held is not None and path.transformMatrix() is held.matrix and held.unchanged():
                 continue
             entry = walked[index] = self._walkPath( index, path, points, matrices )
-            walk.holders[index] = matrixHolder( path )
+            walk.holders[index] = matrix_holder( path )
             walk.raws[index] = entry.matrix
             changed = True
         if changed:

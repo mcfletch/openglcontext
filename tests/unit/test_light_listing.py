@@ -123,3 +123,47 @@ def test_listing_lights_each_frame_costs_in_proportion_to_them(check_scaling):
         return host.listing
 
     check_scaling(prepare, n=200, most=7.0)
+
+
+class SetPass(Pass):
+    """A pass that lists the lights of a light set, as a frame does"""
+
+    def __init__(self, paths):
+        super().__init__(paths)
+        self.reads = 0
+
+    def layerPaths(self, _kind):
+        return self.every
+
+    def frame(self):
+        return self._listingOf(self.lightSet().shading, self.limit, self.headlight)
+
+    def _lightValues(self, path):
+        self.reads += 1
+        return super()._lightValues(path)
+
+
+def test_a_frame_that_changes_no_light_reads_no_light():
+    host = SetPass(lamps(40))
+    first = host.frame()
+    assert host.reads == 40
+    assert host.frame() is first
+    assert host.reads == 40
+
+
+def test_a_frame_after_a_light_changed_reads_the_lights_again(check_memo_inputs):
+    paths = lamps(12)
+    host = SetPass(paths)
+
+    def fresh():
+        other = Pass(paths)
+        other.limit, other.headlight = host.limit, host.headlight
+        return described(other.listing())
+
+    check_memo_inputs(lambda: described(host.frame()), {
+        'a light': setting(paths[0][-1], 'color', (1.0, 0.0, 0.0)),
+        'a light switched off': setting(paths[1][-1], 'on', False),
+        'a light moved': setting(paths[2][0], 'translation', (0.0, 5.0, 0.0)),
+        'a light added': lambda: paths.extend(lamps(1)),
+        'a light removed': lambda: paths.pop(0),
+    }, fresh=fresh)
