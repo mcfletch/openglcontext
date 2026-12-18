@@ -1787,7 +1787,7 @@ def _registered_run(plan: RunPlan) -> int:
                 handles.append(int(each.handle))
         found = plan.registered = NATIVE.register_plan(
             int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), handles, int(plan.indices.handle))
-        weakref.finalize(plan, _release_plan, found).atexit = False
+        weakref.finalize(plan, _release_plan, found).atexit = False  # type: ignore[misc]  # typeshed puts atexit beside an empty __slots__; CPython makes it a property
     return found
 
 

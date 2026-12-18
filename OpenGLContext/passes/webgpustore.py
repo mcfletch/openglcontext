@@ -249,7 +249,7 @@ class StaticStore:
         """The entry of ``shape``, or None where it is not held; with ``at``, a path, the entry of ``shape`` drawn at that path."""
         return self._found(shape, at)
 
-    def _found(self, shape: Any, at: Any) -> Any:
+    def _found(self, shape: Any, at: Any) -> Optional[Entry]:
         if at is None:
             return self._entries.get(shape)
         found = self._at.get(shape)
@@ -282,10 +282,8 @@ class StaticStore:
         entry = self._found(shape, at)
         if at is not None:
             self._let_go(self._entries.pop(shape, None))
-            held = self._at.get(shape)
-            if held is None:
-                held = self._at[shape] = {}
-            elif entry is None:
+            held = self._at.setdefault(shape, {})
+            if entry is None:
                 # What a path that was made again left, with a path that is gone.
                 for number in [number for number, other in held.items() if other.path() is None]:
                     self._let_go(held.pop(number))
