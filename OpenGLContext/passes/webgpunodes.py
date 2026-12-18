@@ -20,7 +20,7 @@ import importlib
 import weakref
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, TypeVar
 
 import numpy as np
 
@@ -38,6 +38,9 @@ __all__ = [
 #: each has, as ``module:Class``.
 _DRAWERS: dict[str, str] = {}
 _RESOLVED: dict[type, Optional[type]] = {}
+
+#: What a :meth:`NodeFrame.shared` maker answers.
+_Made = TypeVar('_Made')
 
 
 def register(node_class: str, drawer: str) -> None:
@@ -138,16 +141,16 @@ class NodeFrame:
     #: What the frame's drawers work out from the frame alone, by name; see :meth:`shared`.
     _shared: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
-    def shared(self, name: str, make: Callable[[], Any]) -> Any:
+    def shared(self, name: str, make: Callable[[], _Made]) -> _Made:
         """The answer ``make`` gives for ``name``, made by the first drawer of this frame that asks and handed to the rest.
 
         ``make`` reads only the frame, so every drawer asking gets the answer it would have made itself.
         """
         try:
-            return self._shared[name]
+            found: _Made = self._shared[name]
         except KeyError:
             found = self._shared[name] = make()
-            return found
+        return found
 
     def frustum_planes(self) -> np.ndarray:
         """The six planes of the view, ``(6, 4)`` float32 in world space, each keeping the points where ``dot(n, p) + d >= 0``."""
