@@ -566,6 +566,19 @@ class TestSpotMapFollowsTheLight:
         assert len(drawn) == 1
         assert not np.array_equal(first['bias'], second['bias'])
 
+    def test_a_flicker_of_intensity_and_colour_draws_nothing_again(self):
+        drawn = []
+        path = _StableSpotPath(np.eye(4))
+        light = path[0]
+        held = self._mixin(drawn)
+        held._renderSpot(path, light, 0, 0)
+        for n in range(6):
+            light.intensity = 0.5 + 0.1 * n
+            light.color = (1.0, 0.5 + 0.05 * n, 0.2)
+            light.ambientIntensity = 0.01 * n
+            assert held._renderSpot(path, light, 0, 0) is not None
+        assert len(drawn) == 1
+
     def test_a_map_is_the_light_s_to_whom_it_was_drawn(self):
         """Two lights that would draw the same map do not share a layer's claim: a light that reclaims it draws again"""
         drawn = []
@@ -653,6 +666,19 @@ class TestPointMapReuse:
             b = m._renderPoint(path, path[0], 0, 0, CAPS)
             assert b is not None
         assert self.faces == 6      # bound once, on the first frame only
+        assert self.depths == 6
+
+
+    def test_a_flicker_of_intensity_and_colour_draws_no_face_again(self):
+        m = self._mixin()
+        path = _StablePointPath(np.eye(4))
+        light = path[0]
+        m._renderPoint(path, light, 0, 0, CAPS)
+        for n in range(6):
+            light.intensity = 0.5 + 0.1 * n
+            light.color = (1.0, 0.5 + 0.05 * n, 0.2)
+            assert m._renderPoint(path, light, 0, 0, CAPS) is not None
+        assert self.faces == 6
         assert self.depths == 6
 
 
