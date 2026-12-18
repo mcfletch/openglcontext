@@ -65,7 +65,7 @@ import logging
 import os
 import collections
 import weakref
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
 from typing import Any, NamedTuple, Optional, Union, cast
 
 import numpy as np
@@ -1209,6 +1209,38 @@ class _ProxyPlaces:
         return isinstance(other, _ProxyPlaces) and len(other.placed) == len(self.placed) and all(map(operator.is_, other.placed, self.placed))
 
 
+class _OthersKey:
+    """The key of the part of a frame's fixed ray placements that is not a shape of the static store: its ray proxies and the proxies of layer nodes."""
+
+    __slots__ = ()
+
+
+def _ray_parts(stored: Sequence[webgpustore.Entry], proxies: Sequence[Any], stand_ins: Sequence[tuple['_Static', np.ndarray]], materials: bool,
+               others: _OthersKey) -> webgpurays.FixedParts:
+    """The fixed placements of a frame's ray scene as parts: each shape of the store that stands still, keyed by its entry and the entry's
+    :attr:`~OpenGLContext.passes.webgpustore.Entry.serial`, and the ray proxies of layer nodes (``proxies``) and of ``RayProxy`` nodes
+    (``stand_ins``) as one part keyed by ``others``.  Reflections show the stand-ins with their materials where ``materials``."""
+    keys: list[Hashable] = [(entry, entry.serial) for entry in stored if entry.static.rays and not entry.dynamic]
+    keys.append(others)
+
+    def casters(key: Hashable) -> Iterable[webgpurays.Caster]:
+        if key is others:
+            return itertools.chain((item for found in proxies for item in found.items()),
+                                   ((static.mesh, world, None) for static, world in stand_ins if static.casts))
+        entry = cast(tuple, key)[0]
+        return (_stored_caster(entry),) if entry.static.casts else ()
+
+    def seen(key: Hashable) -> Iterable[webgpurays.Shown]:
+        if key is others:
+            return itertools.chain((item for found in proxies for item in found.items()), _proxy_placements(stand_ins, materials))
+        entry = cast(tuple, key)[0]
+        if entry.seen is None:
+            entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
+        return ((entry.static.mesh, entry.world, entry.seen),)
+
+    return webgpurays.FixedParts(keys, casters, seen)
+
+
 def _proxy_placements(proxies: Sequence[tuple['_Static', np.ndarray]], materials: bool) -> Iterator[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]:
     """What reflections show of the ray proxies, each with its material where ``materials``, or what occlusion alone meets."""
     for static, world in proxies:
@@ -1238,13 +1270,10 @@ def _traced_figure(entry: webgpustore.Entry) -> bool:
     return bool(entry.posed and static.casts and static.posed_rays and webgpurayfigures.rest_of(static) is not None)
 
 
-def _stored_seen(plan: '_Planned', dynamic: Optional[bool] = None) -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
-    """What reflections of the view ``plan`` show of the shapes the static store holds, each with its material.
-
-    Only the shapes that moved lately where ``dynamic`` is true, only those that stand still where it is false.
-    """
+def _stored_seen(plan: '_Planned') -> Iterable[tuple[Any, np.ndarray, webgpurays.HitMaterial]]:
+    """What reflections of the view ``plan`` show of the shapes the static store holds, each with its material."""
     for entry in plan.stored:
-        if (dynamic is not None and entry.dynamic != dynamic) or not entry.static.rays:
+        if not entry.static.rays:
             continue
         if entry.seen is None:
             entry.seen = webgpurays.HitMaterial(entry.static.tail, entry.static.mapping, entry.static.resources)
@@ -1832,6 +1861,8 @@ class WebGPUPass:
         self._cast_figures: Optional[_CastFigures] = None
         #: The columns of the entries that moved lately, with what they were made for.
         self._moving_slots: Optional[tuple[tuple, np.ndarray]] = None
+        #: What the fixed placements of the ray scene hold besides the shapes of the store, with the key of the part they are while they are the same.
+        self._ray_others: Optional[tuple[tuple, _OthersKey]] = None
         self._stored: list[webgpustore.Entry] = []
         #: The column of each of :attr:`_stored`.
         self._stored_slots = np.zeros(0, dtype=np.int64)
@@ -2078,13 +2109,13 @@ class WebGPUPass:
         # and the shapes under RayProxy nodes for as long as each is drawn the same at the same place.
         proxies = [found for drawer, path in main.proxy_casters if (found := drawer.ray_proxies(path)) is not None]
         stand_ins = main.ray_proxies
-        fixed = webgpurays.Fixed(
-            (self._store.generation, self.stored_token(main, 'rays', _IN_RAYS), _ProxyPlaces(stand_ins), materials, *proxies),
-            lambda: itertools.chain((_stored_caster(entry) for entry in stored if entry.static.casts and entry.static.rays and not entry.dynamic),
-                                    (item for found in proxies for item in found.items()),
-                                    ((static.mesh, world, None) for static, world in stand_ins if static.casts)),
-            lambda: itertools.chain(_stored_seen(main, dynamic=False), (item for found in proxies for item in found.items()),
-                                    _proxy_placements(stand_ins, materials)))
+        # The fixed placements are in parts: each shape of the store by itself, so that a tile that arrives or leaves is the work of its own shapes.
+        others = (_ProxyPlaces(stand_ins), materials, *proxies)
+        if self._ray_others is None or self._ray_others[0] != others:
+            self._ray_others = (others, _OthersKey())
+        fixed = webgpurays.Fixed.in_parts(
+            (self._store.generation, self.stored_token(main, 'rays', _IN_RAYS), *others),
+            functools.partial(_ray_parts, stored, proxies, stand_ins, materials, self._ray_others[1]))
         # Shapes drawn as one instanced batch are held apart, as columns of their places.
         batched = ((batch.mesh, world) for batch in main.crowd_casters if batch.skin is None for world in batch.worlds)
         seen: Optional[Iterable[tuple[Any, np.ndarray, Optional[webgpurays.HitMaterial]]]] = None

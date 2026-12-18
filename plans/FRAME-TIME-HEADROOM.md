@@ -1543,3 +1543,71 @@ Within an instanced group `configure_appearance` is 64 microseconds and `_instan
 - Instanced groups pay 100 microseconds of setup a group, mostly `configure_appearance` and `_instanceMotionBase`; groups with the same
   program state can share the setup.
 - The town's settings turn `meshPool` and `materialPool` on for runs to act; the defaults stay off.
+
+## 2026-12-18: pass 4, frames where shapes arrive and a walk that does not ask its LOD nodes
+
+Branch `vk-spike-perf4` from `vk-spike` e05bddf9.  Timed on the Radeon 8060S offscreen under `flock /tmp/gpu.lock`, two alternating rounds of base
+(`vk-spike`) and branch, 3840x2160 with the town's `SLICE_SETTINGS`.  Other users shared the machine: `gpu_busy_percent` was 3 to 85 and the load
+average 2 to 15 across the runs, so differences under about 1 ms are inside the spread.
+
+### What landed
+
+- `webgpuscene.current`: a kept walk asked 378 LOD nodes what they render on every frame (1.5 ms profiled).  A `Switch` and an `LOD` announce a
+  change of choice (`SWITCH_CHANGE_SIGNAL`), so the walk counts the announcements and asks those nodes only after one was counted; any other node that chooses its
+  children is asked each frame.
+- Fixed ray placements in parts.  `Fixed.in_parts` takes one part per held entry of the static store, keyed by the entry and its `serial`; the
+  frame gathers the parts it does not hold, drops the ones that went, and builds the block with `RayBlock.extended(added, removed)`.  The Vulkan scene
+  places only the difference when it holds the block's parent.  Arrivals are joined among themselves (`rayjoin`), and a placement that leaves a join leaves
+  the rest of it traced one by one (`RayJoins.release`).  The median `upload_rays` of a frame where shapes arrive fell from 11.1 ms to 0.9 ms
+  (hero-town lane walk, 103 and 142 arrival frames).
+- `FrameZones.hidden_at` keeps the nodes zones hide while the zones and the camera point are the same.
+
+### Paired numbers
+
+Frame ms, median, base round 1 and 2, then branch round 1 and 2 (GPU ms of the same runs after the slash).  Every row is on the full rung.
+
+| Camera | Base | Branch |
+|---|---|---|
+| lane | 17.9, 15.4 (GPU 11.8, 13.0) | 17.9, 15.2 (GPU 11.8, 14.3) |
+| ring | 15.8, 14.0 (10.5, 11.5) | 14.8, 13.9 (10.5, 12.8) |
+| fields | 12.1, 9.5 (8.6, 8.7) | 11.5, 9.8 (8.6, 9.7) |
+| wood | 7.7, 7.9 (7.5, 7.7) | 7.7, 8.9 (7.7, 8.8) |
+| hearth | 16.7, 14.0 (11.0, 11.8) | 16.5, 13.7 (11.0, 12.9) |
+
+The steady cameras did not move: the two changes act on frames where shapes arrive and on walks that ask LOD nodes, and the camera frames hold still.  The two
+rounds differ by 2 to 3 ms in both builds, with `gpu_busy_percent` between 3 and 85 at their starts.
+
+Walking the route (`vkwalk2.py`, lane, 36 s after 8 s of settling), base then branch, two rounds each:
+
+| | Base | Branch |
+|---|---|---|
+| frame median | 16.8, 18.0 ms | 16.1, 16.1 ms |
+| CPU of a frame under 1.4 times the median (`total`) | 14.4, 15.3 ms | 11.8, 11.8 ms |
+| `node_draws` of those frames | 3.2, 3.5 ms | 2.1, 2.2 ms |
+| `upload_rays` of the slower frames | 7.9, 10.3 ms | 3.7, 3.9 ms |
+| `plan_shadows` of the slower frames | 10.6, 10.7 ms | 8.7, 8.8 ms |
+| frames drawn in the 36 s | 1821, 1695 | 2148, 2190 |
+
+The crowd street at 200 figures (frame ms; load 3 to 15 over the runs): base 11.9, 11.6, 11.8, 10.0, 14.4; branch 12.3, 15.8, 9.3, 17.0, 10.8.  The spread is wider
+than any difference, and neither change touches the street, which holds 113 shapes and no LOD nodes.  At 0, 50, 100 and 400 figures the first round gave 4.5, 6.4, 8.6 and 15.2 on the base and 4.5, 6.0, 6.8 and 16.9 on the branch, and the second round's load
+was 9 on the branch's runs.
+
+### What the profile and the GPU stages say
+
+- The lane is not CPU-bound alone.  With the ladder's target raised to 100 ms (so that the rung stays full), a frame of the lane is 14.2 ms of GPU
+  (lit pass 4.6, screen-space 3.4, fog 1.8, depth pre-pass 1.35, bloom 0.8, the rest shadows, rays and TAA), against 14 to 15 ms of CPU.  Switching an
+  option off at the lane takes this much from the GPU frame: ray occlusion 1.6 ms, volumetric fog 1.3, SSR 1.0, bloom 0.9, weather 0.6.
+- The quality ladder's target is 15 ms (`quality_ladder.target_milliseconds`).  A GPU time that falls below it is spent back as higher rungs, so a frame time
+  of 10 to 12 ms needs both a lower target and the CPU and GPU costs under it.
+- Particles are 4.9 ms of the 18.8 ms profiled of a lane frame (about a quarter of the CPU).  Sixteen systems are drawn: ten single emitters
+  with 3 to 21 live particles, stepped every third frame, and eight swarms, five of which have a member near enough to step every frame (one of them
+  holds 4277 particles).  A step is about 30 numpy calls on arrays of a few hundred rows, so its cost is the calls: 0.27 ms profiled each, 9 of them a frame.  A
+  native step that also returns the extent would remove about a third of that.
+- Level choice is 0.7 ms profiled, with `lod_levels` already native; what is left is the 378 matrices read for the choice.
+
+### What is left
+
+- Particles: a native step and extent, or a step rate chosen from the pixels a swarm covers (its near members are the ones that force every frame).
+- The floor: ray occlusion, fog, SSR and bloom as above, and an engine setting for the ladder's target so that a game says what frame time it wants.
+- Zones `place` (66 matrices and keys a frame), local sources and the light rows, each under 0.5 ms real.
+- Startup stalls (64 MB blocks, textures, BLAS creation) were not looked at in this pass.
