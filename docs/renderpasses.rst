@@ -76,6 +76,8 @@ number of views; the steps after them run once for each view.
     size, copied from the depth buffer the first time a view's transparent
     phase asks, or 0 where the copy failed. X3D volumes stop their rays there
     (:ref:`x3d-volume-rendering`).
+    Particle emitters of one look drawn together are one entry, a swarm
+    (:ref:`particle-swarms`).
 
 - Bloom - when bloom is on, blur the bright parts of each view within its own
   rectangle and composite the glow onto the frame.

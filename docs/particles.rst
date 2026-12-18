@@ -412,6 +412,42 @@ per-frame hook a scenegraph node has. This has two consequences:
 To drive the simulation yourself, from a fixed-tick game loop or a test, call
 ``emitter.simulate(dt, origin=...)``. The draw uses the same method.
 
+.. _particle-swarms:
+
+Emitters of one look
+--------------------
+
+A level with a hundred flames has a hundred emitters and a handful of looks. The render pass
+gathers the emitters of one look into a ``Swarm``
+(:mod:`~OpenGLContext.scenegraph.particleswarm`): their particles are one pool,
+made by each emitter from where it stands, stepped once and drawn in one instanced
+draw. The cost of a frame of flames follows the number of looks, not the number of emitters.
+
+Two emitters are of one look when
+:meth:`~OpenGLContext.scenegraph.particles.ParticleEmitter.swarmKey` is equal for both:
+the fields ``lifetime``, ``lifetimeVariation``, ``speed``, ``speedVariation``,
+``spread``, ``gravity``, ``drag``, ``size``, ``endSize``, ``sizeVariation``,
+``spin``, ``spinVariation``, ``color``, ``endColor``, ``alpha``, ``endAlpha``,
+``texture``, ``upright``, ``sheetColumns``, ``sheetRows``, ``shape`` and
+``blending``. ``rate``, ``burst``, ``maxParticles``, ``seed``, ``direction`` and the
+emitter's place are its own. An emitter that is not ``enabled``, emits in its own space
+(``worldSpace`` False), takes its positions from a ``source`` or its forces from
+``physics`` nodes, or colours its particles by a ``colorRamp`` is drawn by itself.
+
+A look gets a swarm once four of its emitters (``SWARM_MINIMUM``) are drawn in one
+frame, and keeps it; a scene with fewer emitters of a look draws each by itself. The
+swarm is drawn where a pass draws blended shapes, at the mean depth of its emitters. A
+blended look (``blending`` of ``alpha``) is therefore ordered against the blended
+surfaces around it by that depth, not by each emitter's; additive looks add the same in
+any order and are not affected. Particles in the air belong to the swarm and go on moving
+while the emitter that made them is out of view; ``burst_at`` and ``fire`` work as they
+do on an emitter on its own, and the particles join the swarm at the emitter's next draw.
+The step throttle above does not apply to a swarm, which is stepped at every draw in
+arrays of the whole.
+
+A pass that picks (the object-id draw of a frame that answers a pointer) draws each emitter itself.
+The WebGPU pass gathers the same way (:ref:`webgpu-particles`).
+
 .. _particles-dataflow:
 
 Each frame
