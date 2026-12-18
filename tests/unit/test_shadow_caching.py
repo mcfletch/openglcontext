@@ -470,37 +470,219 @@ class TestDepthGroupingOfASubset:
         assert after.members[0] is moved[1]
         assert after.world is None
 
-    def test_joint_bases_are_asked_of_the_frame_group_once(self):
-        recs = self._records()
-        m = self._mixin(recs)
-        asked = []
-        real = inst.instance_joint_bases
-        inst.instance_joint_bases = lambda mode, group: asked.append(group) or {'g': 0}
+
+class _Figure:
+    """A skinned mesh that answers a joint claim as the palette does: its matrices once, then none."""
+
+    skin_joints = ()
+
+    def __init__(self, base, posed=True):
+        self.base = base
+        self.posed = posed
+        self.claims = 0
+        self.pending = np.zeros((2, 4, 4)) + base
+
+    def skin_claim(self, _mode):
+        self.claims += 1
+        if not self.posed:
+            return None
+        matrices, self.pending = self.pending, None
+        return self.base, matrices
+
+
+class _Palette:
+    def __init__(self):
+        self.written = []
+
+    def write_runs(self, entries):
+        self.written.append(list(entries))
+
+
+class TestJointBasesAreClaimedOncePerFrame:
+    """Every view of a frame draws some of the same figures; each figure's palette range is claimed once."""
+
+    @pytest.fixture
+    def palette(self, monkeypatch):
+        from OpenGLContext.scenegraph import skinning
+        palette = _Palette()
+        monkeypatch.setattr(skinning, 'palette_for', lambda _mode: palette)
+        return palette
+
+    @staticmethod
+    def _crowd(figures):
+        records = []
+        for figure in figures:
+            node = types.SimpleNamespace(geometry=figure)
+            records.append((None, np.eye(4), np.eye(4), None, [node], node))
+        master = inst.InstanceGroup('key', figures[0], None, records)
+        return master
+
+    def test_each_figure_is_claimed_once_however_many_views_draw_it(self, palette):
+        figures = [_Figure(10 * number) for number in range(6)]
+        master = self._crowd(figures)
+        m = ShadowMapMixin()
+        m._beginDepthFrame()
+
+        views = [m._jointBases(master.subset(rows)) for rows in ([0, 1, 2], [2, 3], [1, 5], [0, 1, 2, 3, 4, 5])]
+
+        assert [figure.claims for figure in figures] == [1] * 6
+        assert views[1][figures[2]] == 20 and views[1][figures[3]] == 30
+        assert len(views[3]) == 6
+
+    def test_the_palette_is_written_once_with_every_figure_posed_this_frame(self, palette):
+        figures = [_Figure(10 * number) for number in range(4)]
+        master = self._crowd(figures)
+        m = ShadowMapMixin()
+        m._beginDepthFrame()
+
+        m._jointBases(master.subset([0, 1]))
+        m._jointBases(master.subset([2, 3]))
+
+        assert len(palette.written) == 1
+        assert sorted(base for base, _ in palette.written[0]) == [0, 10, 20, 30]
+
+    def test_a_view_of_posed_figures_is_skinned_though_the_crowd_holds_an_unposed_one(self, palette):
+        figures = [_Figure(0), _Figure(10, posed=False), _Figure(20)]
+        master = self._crowd(figures)
+        m = ShadowMapMixin()
+        m._beginDepthFrame()
+
+        posed = m._jointBases(master.subset([0, 2]))
+        with_unposed = m._jointBases(master.subset([0, 1]))
+
+        assert posed[figures[0]] == 0 and posed[figures[2]] == 20
+        assert with_unposed is None
+        assert [figure.claims for figure in figures] == [1, 1, 1]
+        # Figure 0 and 2 were posed in this frame, so their matrices went up whatever the unposed one did.
+        assert sorted(base for base, _ in palette.written[0]) == [0, 20]
+
+    def test_figures_are_claimed_again_the_next_frame(self, palette):
+        figures = [_Figure(0), _Figure(10)]
+        master = self._crowd(figures)
+        m = ShadowMapMixin()
+        m._beginDepthFrame()
+        m._jointBases(master)
+
+        m._beginDepthFrame()
+        m._jointBases(master)
+
+        assert [figure.claims for figure in figures] == [2, 2]
+
+    def test_a_group_of_geometry_without_joints_has_no_bases(self, palette):
+        group = self._crowd([_Figure(0)])
+        group.geometry = types.SimpleNamespace()
+        m = ShadowMapMixin()
+        m._beginDepthFrame()
+
+        assert m._jointBases(group) is None
+
+
+class _RecordingShader:
+    """The calls a depth pass makes of its shader program, in order."""
+
+    def __init__(self):
+        self.calls = []
+
+    def use_depth(self):
+        self.calls.append('use')
+
+    def set_matrices(self, modelview, projection, program=None):
+        self.calls.append('matrices')
+
+    def set_instancing(self, enabled, program=None):
+        self.calls.append(('instancing', enabled))
+
+    def set_wave(self, style, program=None):
+        self.calls.append('wave')
+
+    def set_skinning(self, base, program=None, instanced=False):
+        self.calls.append(('skinning', base))
+
+
+class TestDepthGroupsSetTheProgramOnce:
+    """A run of instanced groups is drawn with the depth program set up once, not once a group."""
+
+    @pytest.fixture
+    def drawn(self, monkeypatch):
+        drawn = []
+        monkeypatch.setattr(
+            inst, 'draw_instanced_mesh',
+            lambda gpu, modelviews, ids, material=None, joint_bases=None, copies=0:
+                drawn.append(None if joint_bases is None else list(joint_bases)))
+        return drawn
+
+    @staticmethod
+    def _group(skinned):
+        geometry = types.SimpleNamespace(instanceGPU=lambda mode: 'gpu')
+        if skinned:
+            geometry.skin_joints = ()
+        group = inst.InstanceGroup('key', geometry, None, [])
+        group.world = np.stack([np.eye(4)] * 3)
+        return group
+
+    def _mixin(self, bases):
+        m = ShadowMapMixin()
+        m.projection = np.eye(4, dtype='f')
+        m._jointBases = lambda group: bases.get(id(group))
+        m.instancing_enabled = True
+        return m
+
+    def test_matrices_instancing_and_wave_are_set_once_for_the_run(self, drawn):
+        shader = _RecordingShader()
+        groups = [self._group(False) for _ in range(5)]
+
+        self._mixin({})._renderDepthGroups(groups, shader, 7, np.eye(4))
+
+        assert len(drawn) == 5
+        assert shader.calls.count('matrices') == 1
+        assert shader.calls.count(('instancing', True)) == 1
+        assert shader.calls.count('wave') == 1
+        assert shader.calls[-1] == ('instancing', False)
+        assert shader.calls.count(('skinning', None)) == 1
+
+    def test_skinning_is_set_where_it_changes_between_groups(self, drawn):
+        shader = _RecordingShader()
+        groups = [self._group(skinned) for skinned in (False, True, True, False, True)]
+        bases = {id(group): {'g': 0} for group in groups if hasattr(group.geometry, 'skin_joints')}
+        m = self._mixin(bases)
+        real = inst.member_joint_bases
+        inst.member_joint_bases = lambda bases, members, counts: [0]
         try:
-            first, _ = m._depthGrouping(recs[1:4])
-            second, _ = m._depthGrouping(recs[2:7])
-            one, two = m._jointBases(first[0]), m._jointBases(second[0])
+            m._renderDepthGroups(groups, shader, 7, np.eye(4))
         finally:
-            inst.instance_joint_bases = real
+            inst.member_joint_bases = real
 
-        assert one == two == {'g': 0}
-        assert len(asked) == 1
+        skinning = [call for call in shader.calls if isinstance(call, tuple) and call[0] == 'skinning']
+        assert skinning == [('skinning', None), ('skinning', 0), ('skinning', None), ('skinning', 0), ('skinning', None)]
+        assert drawn == [None, [0], [0], None, [0]]
 
-    def test_joint_bases_are_asked_again_the_next_frame(self):
-        recs = self._records()
-        m = self._mixin(recs)
-        asked = []
-        real = inst.instance_joint_bases
-        inst.instance_joint_bases = lambda mode, group: asked.append(group) or {'g': len(asked)}
+    def test_the_program_is_left_with_instancing_and_skinning_off(self, drawn):
+        shader = _RecordingShader()
+        groups = [self._group(True)]
+        m = self._mixin({id(groups[0]): {'g': 0}})
+        real = inst.member_joint_bases
+        inst.member_joint_bases = lambda bases, members, counts: [0]
         try:
-            (group,), _ = m._depthGrouping(recs[1:4])
-            m._jointBases(group)
-            m._beginDepthFrame()
-            again = m._jointBases(group)
+            m._renderDepthGroups(groups, shader, 7, np.eye(4))
         finally:
-            inst.instance_joint_bases = real
+            inst.member_joint_bases = real
 
-        assert again == {'g': 2}
+        assert shader.calls[-2:] == [('instancing', False), ('skinning', None)]
+
+    def test_a_group_that_fails_is_reported_and_the_next_one_sets_the_program_again(self, drawn):
+        shader = _RecordingShader()
+        broken = self._group(False)
+        broken.geometry = types.SimpleNamespace(instanceGPU=lambda mode: 1 / 0)
+        groups = [self._group(False), broken, self._group(False)]
+        m = self._mixin({})
+        failed = []
+        m.renderFailed = lambda what, node, err: failed.append(what)
+
+        m._renderDepthGroups(groups, shader, 7, np.eye(4))
+
+        assert failed == ['instanced shadow depth']
+        assert len(drawn) == 2
+        assert shader.calls.count('matrices') == 2
 
 
 class _Shape:

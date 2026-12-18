@@ -110,6 +110,66 @@ class _CasterBoxes:
         self.centres, self.halves, self.matrices = centres, halves, matrices
 
 
+class _JointClaims:
+    """The palette ranges a frame's figures hold, claimed from the frame's casters once however many views draw them.
+
+    A figure with no pose to draw has no range, and a group holding one is drawn unskinned; the claim of
+    the others is still taken, so a view of posed figures is not drawn in the rest pose because the crowd
+    it was cut from also holds a figure that is not posed.
+    """
+
+    def __init__(self) -> None:
+        self._bases: dict[Any, Optional[int]] = {}
+        #: The groups claimed from, held so that an ``id`` is never another group's.
+        self._claimed: dict[int, tuple[Any, Optional[dict[Any, int]]]] = {}
+
+    def bases_of(self, mode: Any, group: Any) -> Optional[dict[Any, int]]:
+        """The joint base of each figure of ``group`` by geometry, or None if one of them has none."""
+        owner = group.master if group.master is not None else group
+        held = self._claimed.get(id(owner))
+        if held is None:
+            held = self._claimed[id(owner)] = (owner, self._claim(mode, owner))
+        if held[1] is not None or owner is group:
+            return held[1]
+        bases: dict[Any, int] = {}
+        for record in group.members:
+            geometry = record[5].geometry
+            base = self._bases[geometry]
+            if base is None:
+                return None
+            bases[geometry] = base
+        return bases
+
+    def _claim(self, mode: Any, owner: Any) -> Optional[dict[Any, int]]:
+        """Claim every figure of ``owner`` not claimed yet and write their poses into the palette in one call."""
+        from OpenGLContext.scenegraph import skinning
+        pending: list = []
+        for record in owner.members:
+            geometry = record[5].geometry
+            if geometry in self._bases:
+                continue
+            claimed = geometry.skin_claim(mode)
+            if claimed is None:
+                self._bases[geometry] = None
+                continue
+            base, matrices = claimed
+            self._bases[geometry] = base
+            if matrices is not None:
+                pending.append((base, matrices))
+        if pending:
+            palette = skinning.palette_for(mode)
+            if palette is not None:
+                palette.write_runs(pending)
+        found: dict[Any, int] = {}
+        for record in owner.members:
+            geometry = record[5].geometry
+            base = self._bases[geometry]
+            if base is None:
+                return None
+            found[geometry] = base
+        return found
+
+
 class _ReachState:
     """What a depth map was drawn from where it follows the casters inside a volume (a point light's radius, a spot's cone, a cascade): those casters as the objects that place and bound them, and their poses.
 
@@ -274,8 +334,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     _depth_group_memo: Optional[Any] = None
     #: The frame's casters, what their grouping was made for, the grouping's groups and where each record is in them.
     _depth_pool_index: Optional[tuple[list, tuple, list, dict[int, tuple[int, int]]]] = None
-    #: The joint bases of the frame's casters' groups, by group: see :meth:`_jointBases`.
-    _depth_bases: Optional[dict[int, tuple[Any, Optional[dict[Any, int]]]]] = None
+    #: The palette ranges the frame's figures were claimed into: see :meth:`_jointBases`.
+    _depth_bases: Optional['_JointClaims'] = None
 
     # -- public hooks ------------------------------------------------------
     def renderShadowMaps(self, toRender: list) -> None:
@@ -1472,75 +1532,94 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         from OpenGLContext.passes.instancing import instance_matrices
         return instance_matrices(members, index=2, after=light_view)
 
-    def _renderDepthGroup(self, group: Any, shader: Any, depth_prog: Any,
-                          light_view: np.ndarray) -> None:
-        """Write a whole InstanceGroup into the shadow map in one instanced draw.
+    def _renderDepthGroups(self, groups: list, shader: Any, depth_prog: Any, light_view: np.ndarray) -> None:
+        """Write each of ``groups`` into the shadow map, one instanced draw apiece.
+
+        The depth program's instancing, wave, skinning and matrix uniforms are set once for the run, and
+        skinning again only where one group is skinned and the next is not. The draws leave the program
+        with instancing and skinning off, which the singles that follow read.
+        """
+        if not groups:
+            return
+        clip = getattr(self, 'applyClipPlanes', None)
+        skinning = getattr(shader, 'set_skinning', None)
+        waving = getattr(shader, 'set_wave', None)
+        from OpenGLContext.passes.instancing import draw_instanced_mesh
+        skinned: Optional[bool] = None
+        armed = False
+        try:
+            for group in groups:
+                try:
+                    if not armed:
+                        shader.use_depth()
+                        if clip is not None:
+                            clip(shader, None, None)
+                        # projectionMatrix is the light's; the modelview is each instance's own, read from its attributes.
+                        shader.set_matrices(light_view, self.projection, program=depth_prog)
+                        shader.set_instancing(True, program=depth_prog)
+                        if waving is not None:
+                            # A batch is never water, and the wave of the last caster of the frame before is still set on the program.
+                            waving(None, program=depth_prog)
+                        armed, skinned = True, None
+                    placed = self._placeDepthGroup(group, light_view)
+                    if placed is None:
+                        continue
+                    wants = placed[2] is not None
+                    if skinning is not None and wants != skinned:
+                        skinning(0 if wants else None, program=depth_prog, instanced=True)
+                        skinned = wants
+                    draw_instanced_mesh(*placed[:2], [0] * len(placed[1]), joint_bases=placed[2])
+                except Exception as err:
+                    # What the failed draw left on the program is not known, so the next group sets it all again.
+                    armed = False
+                    self.renderFailed('instanced shadow depth', group, err)
+        finally:
+            if armed:
+                shader.set_instancing(False, program=depth_prog)
+            if skinning is not None and skinned:
+                # The uniform outlives the draws that set it, and the caster after them -- a batch of crates,
+                # a single ground quad -- reads a per-instance joint base nothing has bound.
+                skinning(None, program=depth_prog)
+
+    def _placeDepthGroup(self, group: Any, light_view: np.ndarray) -> Optional[tuple[Any, np.ndarray, Optional[list[int]]]]:
+        """What drawing a whole InstanceGroup into the shadow map takes: its mesh, the members' modelviews and joint bases.
 
         The per-instance modelview is in LIGHT space (tmatrix * light_view), so the
-        depth shader's instanced branch places each caster correctly. Ids/materials
+        depth shader's instanced branch places each caster correctly. Ids and materials
         are irrelevant to a depth pass, so they pack 0.
 
         A skinned batch also carries the place each figure's joints start in the
         palette, and the depth program skins from it exactly as the colour one
         does: the shadow is of the pose the body is in, not of the pose it was
-        built in.
+        built in. The joint bases are None for a group drawn unskinned, and the
+        whole answer is None for a group of no instances.
         """
-        from OpenGLContext.passes.instancing import (
-            draw_instanced_mesh, group_world, instance_counts, member_joint_bases,
-        )
+        from OpenGLContext.passes.instancing import group_world, instance_counts, member_joint_bases
         # The members' world matrices are stacked once for the group, which lasts while the casters stand still.
         modelviews = np.matmul(group_world(group), np.asarray(light_view, dtype='f'))
         if not len(modelviews):
-            return
+            return None
         bases = self._jointBases(group)
-        # projectionMatrix (light proj) is consumed; modelViewMatrix is ignored
-        # under instancing but set for completeness.
-        shader.set_matrices(modelviews[0], self.projection, program=depth_prog)
-        shader.set_instancing(True, program=depth_prog)
-        waving = getattr(shader, 'set_wave', None)
-        if waving is not None:
-            # A batch is never water, and the wave of the last caster of the frame before is still set on the program.
-            waving(None, program=depth_prog)
-        skinning = getattr(shader, 'set_skinning', None)
-        if skinning is not None:
-            skinning(0 if bases is not None else None, program=depth_prog,
-                     instanced=True)
-        try:
-            draw_instanced_mesh(
-                group.geometry.instanceGPU(self), modelviews,
-                [0] * len(modelviews),
-                joint_bases=(member_joint_bases(
-                    bases, group.members, instance_counts(group.members))
-                    if bases is not None else None))
-        finally:
-            shader.set_instancing(False, program=depth_prog)
-            if skinning is not None:
-                # The uniform outlives the draw that set it, and the caster
-                # after this one -- a batch of crates, a single ground quad --
-                # reads a per-instance joint base nothing has bound.
-                skinning(None, program=depth_prog)
+        return (group.geometry.instanceGPU(self), modelviews,
+                None if bases is None else member_joint_bases(bases, group.members, instance_counts(group.members)))
 
     def _beginDepthFrame(self) -> None:
         """Forget where the frame's figures read their joints: the next frame poses them again."""
         self._depth_bases = None
 
     def _jointBases(self, group: Any) -> Optional[dict[Any, int]]:
-        """Where each member of a depth group reads its joints, asked once a frame for the casters a group was cut from.
+        """Where each member of a depth group reads its joints, or None where the group is drawn unskinned.
 
-        Every view of a frame draws some of the same figures, so the palette ranges of all of them are claimed
-        and written once, through the group of the frame's casters, and each view's group reads them.
+        Every view of a frame draws some of the same figures, so the palette ranges of all the casters a
+        group was cut from are claimed and written once, and each view's group reads them. A figure that
+        has no pose to draw makes only the groups it is a member of unskinned.
         """
-        from OpenGLContext.passes import instancing
-        owner = group.master if group.master is not None else group
-        held = self._depth_bases
-        if held is None:
-            held = self._depth_bases = {}
-        found = held.get(id(owner))
-        if found is None:
-            found = held[id(owner)] = (owner, instancing.instance_joint_bases(self, owner))
-        if found[1] is None and owner is not group:
-            return instancing.instance_joint_bases(self, group)
-        return found[1]
+        if getattr(group.geometry, 'skin_joints', None) is None:
+            return None
+        claims = self._depth_bases
+        if claims is None:
+            claims = self._depth_bases = _JointClaims()
+        return claims.bases_of(self, group)
 
     def _depthGrouping(self, toRender: list) -> tuple[list, list]:
         """Partition depth casters into instanced groups + singles.
@@ -1664,14 +1743,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                     grouping = self._depthGrouping(toRender)
                 groups, casters = grouping
                 clip = getattr(self, 'applyClipPlanes', None)
-                for group in groups:
-                    try:
-                        shader.use_depth()
-                        if clip is not None:
-                            clip(shader, None, None)
-                        self._renderDepthGroup(group, shader, depth_prog, light_view)
-                    except Exception as err:
-                        self.renderFailed('instanced shadow depth', group, err)
+                self._renderDepthGroups(groups, shader, depth_prog, light_view)
                 # Every caster's light-space modelview in one product of the
                 # stacked world matrices.
                 modelviews = (np.asarray([record[2] for record in casters], dtype='f')
