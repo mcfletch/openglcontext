@@ -1480,6 +1480,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         planner: Any = shader      # a program with records to draw from has the ShapeDrawMixin
         mirrored = bool(getattr(self, 'mirroredDraw', False))
         reflecting = self.mirrorsRead()
+        zoned = bool(self._zones)
         ring = temporal.ring if temporal is not None else None
         idle = self.shapeStateIdle(picking=id_map is not None)
         try:
@@ -1505,9 +1506,13 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                             self.applyLightGrid(shader, node, tmatrix, bvolume, prog)
                             self.applyZones(shader, path, tmatrix, bvolume, prog)
                             self.applyPlanarReflection(shader, record, prog)
-                        elif reflecting:
-                            # A mirror drawn since left its reflection set, which a shape that is not one reads none of.
-                            self.applyPlanarReflection(shader, record, prog)
+                        else:
+                            if zoned:
+                                # Each shape is handed the zones that reach it, which the run before it may not have been.
+                                self.applyZones(shader, path, tmatrix, bvolume, prog)
+                            if reflecting:
+                                # A mirror drawn since left its reflection set, which a shape that is not one reads none of.
+                                self.applyPlanarReflection(shader, record, prog)
                         planner.draw_planned(found, index, mirrored, self)
                         replaying = True
                     except Exception as err:
@@ -1644,6 +1649,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                     self.renderPath = path
                     if planned is not None and (found := planned[index]) is not None:
                         try:
+                            if self._zones:
+                                self.applyZones(shader, path, tmatrix, bvolume, prog)
                             planner.draw_planned(found, index, bool(getattr(self, 'mirroredDraw', False)), self)
                             replaying = True
                         except Exception as err:
