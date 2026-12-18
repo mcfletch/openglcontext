@@ -147,3 +147,32 @@ class TestASpriteCarriedInTheNode:
                                speed=0.0, size=3.0, endSize=3.0, lifetime=10.0, prewarm=1.0, color=(1, 1, 1), endColor=(1, 1, 1),
                                alpha=1.0, endAlpha=1.0, blending='alpha')
         assert picture([scenes.particle_view(), fire])[32, 32, 1] > 150
+
+
+class TestManySystemsInAFrame:
+    """What a frame works out once is not worked out again for each system."""
+
+    COUNT = 8
+
+    def scene(self):
+        placed = [basenodes.Transform(translation=(x - self.COUNT / 4, 0, 0), children=[scenes.emitter()]) for x in range(self.COUNT)]
+        return [scenes.particle_view(), scenes.sun(), *placed]
+
+    def test_the_view_volume_and_the_lights_are_made_once_for_all_of_them(self, monkeypatch):
+        from OpenGLContext.passes import webgpuscene, webgpustore
+
+        planes, packs = [], []
+        real_planes, real_pack = webgpustore.frustum_planes, webgpuscene.LightRecord.pack
+        monkeypatch.setattr(webgpustore, 'frustum_planes', lambda *a, **k: (planes.append(1), real_planes(*a, **k))[1])
+        monkeypatch.setattr(webgpuscene.LightRecord, 'pack', lambda self: (packs.append(1), real_pack(self))[1])
+        with scene_context(self.scene(), size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            planes.clear()
+            packs.clear()
+            drawn_image(context)
+        assert len(planes) <= 3
+        assert len(packs) <= 3 * 4
+
+    def test_a_frame_shows_what_each_system_shows_alone(self):
+        together = picture(self.scene())
+        assert (together != picture([scenes.particle_view(), scenes.sun()])).any()

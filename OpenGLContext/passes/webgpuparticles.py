@@ -93,6 +93,8 @@ class ParticleDrawer(NodeDrawer):
         self._groups: dict[tuple, BindGroup] = {}
         self._held: Any = None
         self._picture: Optional[_Picture] = None
+        #: The look-bound bytes of the block and what they were made from.
+        self._parts: Optional[tuple[tuple, tuple[bytes, bytes, bytes, bytes]]] = None
         self._blank: Optional[_Picture] = None
 
     # -- what the two kinds of node say ------------------------------------------------
@@ -153,7 +155,16 @@ class ParticleDrawer(NodeDrawer):
             rows[1:1 + len(planes)] = planes
         return rows
 
-    def block(self, frame: NodeFrame, look: ParticleLook, view: np.ndarray, textured: bool, path: Any = None) -> bytes:
+    @staticmethod
+    def look_key(look: ParticleLook, size: tuple[int, int], lights: int) -> tuple:
+        """What the look-bound part of the block is made from: the look's values (``frames`` by content), the size of the part and the count of lights."""
+        frames = None if look.frames is None else (look.frames.shape, look.frames.tobytes())
+        return (look.shape, look.size, look.size_range, look.start_color, look.end_color, look.round, frames, look.blending,
+                look.point_size, look.point_attenuation, look.line_width, look.texture_matrix, look.lit, look.material, size, lights)
+
+    @staticmethod
+    def look_parts(look: ParticleLook, size: tuple[int, int], lights: int) -> tuple[bytes, bytes, bytes, bytes]:
+        """The block's rows of the look without a texture and with one, its lit rows and the frames of its texture, as bytes."""
         shape = SHAPES.get(look.shape, 0)
         frames = look.frames if shape in (0, 1) else None
         count = 0 if frames is None else min(len(frames), MAX_FRAMES)
@@ -166,21 +177,51 @@ class ParticleDrawer(NodeDrawer):
         rows[4] = look.start_color
         rows[5] = look.end_color
         rows[6] = (*look.size, *look.size_range)
-        rows[7] = (max(frame.size[0], 1), max(frame.size[1], 1), float(look.line_width), OPAQUE_CUTOFF if factors is None else BLENDED_CUTOFF)
-        rows[8] = (shape, count, 1.0 if textured else 0.0, 1.0 if look.round else 0.0)
+        rows[7] = (max(size[0], 1), max(size[1], 1), float(look.line_width), OPAQUE_CUTOFF if factors is None else BLENDED_CUTOFF)
+        rows[8] = (shape, count, 0.0, 1.0 if look.round else 0.0)
+        plain = rows.tobytes()
+        rows[8, 2] = 1.0
         held = np.zeros((MAX_FRAMES * 4, 4), np.float32)
         if count:
             held[:count * 4, :2] = np.asarray(frames, np.float32)[:count].reshape(-1, 2)
-        normal = np.eye(4)
-        normal[:3, :3] = DrawRecords.of_stack(np.asarray(view)[None]).normal[0]
         lit = np.zeros((3, 4), np.float32)
         lit[0, :3] = look.material[:3]
         lit[1, :3] = look.material[3:6]
-        records = list(frame.lights)[:webgpuscene.LAYER_LIGHTS]
-        lit[2] = (look.material[6], look.material[7], 1.0 if look.lit else 0.0, len(records))
-        lights = b''.join(record.pack() for record in records).ljust(webgpuscene.LAYER_LIGHTS * 96, b'\0')
-        return (webgpuscene.matrix_bytes(view) + webgpuscene.matrix_bytes(frame.clip) + rows.tobytes()
-                + webgpuscene.matrix_bytes(normal) + lit.tobytes() + self.clip_rows(frame, path).tobytes() + held.tobytes() + lights)
+        lit[2] = (look.material[6], look.material[7], 1.0 if look.lit else 0.0, lights)
+        return plain, rows.tobytes(), lit.tobytes(), held.tobytes()
+
+    def block(self, frame: NodeFrame, look: ParticleLook, view: np.ndarray, textured: bool, path: Any = None) -> bytes:
+        """The system's ``Particles`` block.
+
+        The look's rows are kept while the look, the part's size and the count of lights stay as they were; the part's lights, its
+        clip matrix and the matrices of a view the frame's systems share (the camera, for one that simulates in world space) are
+        made once for the frame.
+        """
+        lights = frame.shared('particle-lights', lambda: b''.join(
+            record.pack() for record in list(frame.lights)[:webgpuscene.LAYER_LIGHTS]).ljust(webgpuscene.LAYER_LIGHTS * 96, b'\0'))
+        used = min(len(frame.lights), webgpuscene.LAYER_LIGHTS)
+        key = self.look_key(look, frame.size, used)
+        if self._parts is None or self._parts[0] != key:
+            self._parts = (key, self.look_parts(look, frame.size, used))
+        plain, textures, lit, held = self._parts[1]
+        rows = textures if textured else plain
+        clip = frame.shared('particle-clip', lambda: webgpuscene.matrix_bytes(frame.clip))
+        if view is frame.model_view:
+            matrices = frame.shared('particle-view', lambda: (webgpuscene.matrix_bytes(view), self.normal_bytes(view)))
+        else:
+            matrices = (webgpuscene.matrix_bytes(view), self.normal_bytes(view))
+        if frame.clips and path is not None:
+            clips = self.clip_rows(frame, path).tobytes()
+        else:
+            clips = frame.shared('particle-no-clips', lambda: self.clip_rows(frame, None).tobytes())
+        return matrices[0] + clip + rows + matrices[1] + lit + clips + held + lights
+
+    @staticmethod
+    def normal_bytes(view: np.ndarray) -> bytes:
+        """The normal matrix of ``view`` as the block holds it, a 4 by 4 with the 3 by 3 inside."""
+        normal = np.eye(4)
+        normal[:3, :3] = DrawRecords.of_stack(np.asarray(view)[None]).normal[0]
+        return webgpuscene.matrix_bytes(normal)
 
     def pipeline(self, target: NodeTarget, shape: int, wide: bool, blend_name: str) -> Pipeline:
         factors = blend_factors(blend_name)
@@ -229,12 +270,18 @@ class ParticleDrawer(NodeDrawer):
         if sphere is None:
             return None
         centre, radius = sphere(path.transformMatrix())
-        model_view = np.asarray(frame.model_view, np.float64)
-        planes = webgpustore.frustum_planes(model_view, frame.projection)
+        model_view, planes, scale = frame.shared('particle-view-volume', lambda: self.view_volume(frame))
         if np.any(planes[:, :3] @ centre + planes[:, 3] < -radius):
             return 0.0
         depth = max(-float(centre @ model_view[:3, 2] + model_view[3, 2]), float(radius), 1e-6)
-        return float(radius * abs(frame.projection[1][1]) * frame.size[1] / 2.0 / depth)
+        return float(radius * scale / depth)
+
+    @staticmethod
+    def view_volume(frame: NodeFrame) -> tuple[np.ndarray, np.ndarray, float]:
+        """The camera, the planes of what it shows and the pixels one unit of radius at one unit of depth spans: what a system's sphere is measured against."""
+        model_view = np.asarray(frame.model_view, np.float64)
+        return (model_view, webgpustore.frustum_planes(model_view, frame.projection),
+                abs(float(frame.projection[1][1])) * frame.size[1] / 2.0)
 
     def draws(self, frame: NodeFrame, path: Any) -> list[NodeDraw]:
         if not getattr(self.node, 'drawn', True):
