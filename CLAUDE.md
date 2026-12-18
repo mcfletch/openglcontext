@@ -932,6 +932,8 @@ OpenGLContext/
 │   ├── particles.py  # Emitters, presets, one instanced draw -- docs/particles.rst
 │   ├── particlesim.py  # The particle pool, emission sources, physics models
 │   │                 # and ramps, stepped as arrays -- no GL
+│   ├── particleswarm.py  # Emitters of one look gathered into one pool, stepped
+│   │                 # and drawn once; Swarm, Swarms -- docs/particles.rst#particle-swarms
 │   ├── x3dparticles.py  # X3D's ParticleSystem, emitters and physics models
 │   │                 # on the engine's particles -- docs/particles.rst
 │   ├── particlehooks.py  # The fire, smoke and sparks OGLC_hook kinds

@@ -1270,12 +1270,18 @@ class Walked:
     layers: list[tuple[Any, Any]] = field(default_factory=list)
 
 
+class _Selected(tuple):
+    """The rendered children of a node that chooses them, which a walk made by parts walks as parts of their own (:func:`_selection`)."""
+
+    __slots__ = ()
+
+
 def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict, dynamic: list,
               split: bool) -> Iterator[tuple[Any, Any, Optional[Sequence[Any]]]]:
     """``(node, path, None)`` of every node under ``nodes``, parents before their children.
 
     With ``split``, a group whose children are walked one at a time (``walksByChild``) comes with those children as
-    the third item and they are not gone into.
+    the third item and they are not gone into, and so does a node that chooses its rendered children (a LOD, a Switch), as a :class:`_Selected`.
     """
     for node in nodes:
         if isinstance(node, x3dnodes.X3DBoundedObject) and not node.visible:
@@ -1293,11 +1299,16 @@ def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict, dynami
             yield node, path, None
             continue
         children = rendered()
-        if _chooses_children(type(node)):
-            dynamic.append((node, tuple(children)))
+        chooses = _chooses_children(type(node))
         if split and getattr(node, 'walksByChild', False):
+            if chooses:
+                dynamic.append((node, tuple(children)))
             yield node, path, children
+        elif split and chooses:
+            yield node, path, _Selected(children)
         else:
+            if chooses:
+                dynamic.append((node, tuple(children)))
             yield node, path, None
             yield from _children(children, path, kept, fresh, dynamic, split)
 
@@ -1390,6 +1401,10 @@ class _Structure:
     chosen: Optional[tuple[Optional[list[bool]], Optional[list[Any]], Walked, Any]] = None
     #: The lists :func:`_resolve` answered last, with what :func:`_chosen` answered them from.
     resolved: Optional[tuple[Walked, Walked]] = None
+    #: ``(node, path)`` of the node that chooses its rendered children where this is the walk of those children (:func:`_selection`).
+    selecting: Optional[tuple[Any, Any]] = None
+    #: ``(node, parent)`` this was walked from by :func:`_walk_part`, which walks it again where it cannot be made current in parts.
+    origin: Optional[tuple[Any, Any]] = None
 
     @functools.cached_property
     def nodes(self) -> list[Any]:
@@ -1471,7 +1486,8 @@ class _Gathered:
 
 def _walk_part(node: Any, parent: Any, paths: dict, fresh: dict, subtrees: Optional[_Subtrees] = None) -> _Structure:
     """The walk of one ``node`` under the path ``parent``: what each node under it is, and its path.  ``paths`` are the last walk's,
-    ``fresh`` receives this one's.  With ``subtrees``, the children of a group that is walked by child are taken from there."""
+    ``fresh`` receives this one's.  With ``subtrees``, the children of a group that is walked by child are taken from there, and the children
+    a node chooses are parts of their own."""
     parts: list[_Structure] = []
     dynamic: list[tuple[Any, tuple]] = []
     gathered = _Gathered()
@@ -1479,13 +1495,73 @@ def _walk_part(node: Any, parent: Any, paths: dict, fresh: dict, subtrees: Optio
         gathered.add(found, path)
         if streamed is not None:
             assert subtrees is not None
-            subtrees.groups += 1
-            # What was gathered so far comes before the group's children in the walk's order, and what follows them after.
+            # What was gathered so far comes before the children in the walk's order, and what follows them after.
             parts.append(gathered.structure([]))
             gathered = _Gathered()
-            parts.extend(subtrees.walked(child, path, paths, fresh) for child in streamed)
+            if isinstance(streamed, _Selected):
+                parts.append(_selection(found, path, streamed, [_walk_part(child, path, paths, fresh, subtrees) for child in streamed]))
+            else:
+                subtrees.groups += 1
+                parts.extend(subtrees.walked(child, path, paths, fresh) for child in streamed)
     last = gathered.structure(dynamic)
-    return last if not parts else _merge([*parts, last])
+    made = last if not parts else _merge([*_bunched(parts), last])
+    made.origin = (node, parent)
+    return made
+
+
+#: The most parts a merged structure is made of where a walk has more: those are merged this many at a time, so that a part walked again makes the lists
+#: of the bunch it is in and not of every part beside it.
+BUNCH = 16
+
+
+def _bunched(parts: list[_Structure]) -> list[_Structure]:
+    """``parts`` in order, merged :data:`BUNCH` at a time until there are no more than that."""
+    while len(parts) > BUNCH:
+        parts = [_merge(parts[at:at + BUNCH]) for at in range(0, len(parts), BUNCH)]
+    return parts
+
+
+def _selection(node: Any, path: Any, children: Sequence[Any], kids: list[_Structure]) -> _Structure:
+    """The walk of the ``children`` a ``node`` at ``path`` chose, ``kids`` being the walk of each: current while the node chooses them again and each is."""
+    made = _merge(kids)
+    made.dynamic.insert(0, (node, tuple(children)))
+    made.selecting = (node, path)
+    return made
+
+
+def _renewed(structure: _Structure, paths: dict, fresh: dict, subtrees: Optional[_Subtrees]) -> Optional[_Structure]:
+    """``structure`` made current: itself where it is, otherwise the parts of it that are not, walked again, and the others as they were.
+
+    A node that chose other children has them walked and its other children are kept, so that a LOD choosing another level costs the walk of that level
+    and not of the node that holds it.  None where a part that is not current cannot be walked alone and ``structure`` was not made by :func:`_walk_part`.
+    """
+    if structure.current():
+        return structure
+    if structure.selecting is not None:
+        node, path = structure.selecting
+        held = structure.dynamic[0][1]
+        children = tuple(node.renderedChildren())
+        kids = []
+        for child in children:
+            kept = next((kid for each, kid in zip(held, structure.parts, strict=True) if each is child), None)
+            renewed = None if kept is None else _renewed(kept, paths, fresh, subtrees)
+            kids.append(renewed if renewed is not None else _walk_part(child, path, paths, fresh, subtrees))
+        return _selection(node, path, children, kids)
+    if structure.parts:
+        renewed_parts = []
+        for part in structure.parts:
+            made = _renewed(part, paths, fresh, subtrees)
+            if made is None:
+                break
+            renewed_parts.append(made)
+        else:
+            joined = _merge(renewed_parts)
+            joined.origin = structure.origin
+            return joined
+    if structure.origin is not None:
+        node, parent = structure.origin
+        return _walk_part(node, parent, paths, fresh, subtrees)
+    return None
 
 
 class _Subtree(NamedTuple):
@@ -1517,14 +1593,18 @@ class _Subtrees:
         """The walk of ``node``, a child of the streaming group at the path ``parent``."""
         key = (id(parent), id(node))
         found = self._held.get(key)
-        # The entry holds its parent and node, so a key that is now another object's address is not taken for this one's
-        if found is not None and found.parent is parent and found.node is node and found.part.current():
-            fresh.update(found.paths)
-            self._asked[key] = found
-            return found.part
         own: dict = {}
         before = self.groups
-        part = _walk_part(node, parent, paths, own, self)
+        # The entry holds its parent and node, so a key that is now another object's address is not taken for this one's
+        if found is not None and found.parent is parent and found.node is node:
+            if found.part.current():
+                fresh.update(found.paths)
+                self._asked[key] = found
+                return found.part
+            own = dict(found.paths)
+            part = _renewed(found.part, paths, own, self) or _walk_part(node, parent, paths, own, self)
+        else:
+            part = _walk_part(node, parent, paths, own, self)
         fresh.update(own)
         if self.groups == before:
             self._asked[key] = _Subtree(parent, node, part, own)
@@ -1599,8 +1679,12 @@ def _chosen(structure: _Structure, sets: Optional[int], at: Any) -> Walked:
         return held[2]
     if structure.parts and sets is not None:
         found = Walked()
+        start = 0
         for part in structure.parts:
-            _extend(found, _chosen(part, sets, _asked(part, sets)))
+            # The answers of the candidates with no field are those of the parts in their order, which `at` holds
+            end = start + len(part.polled)
+            _extend(found, _chosen(part, sets, None if at is None else (at[0], at[1][start:end])))
+            start = end
         structure.chosen = (None, None, found, at)
         return found
     shown, lit = structure.said_by_nodes()
@@ -1718,7 +1802,7 @@ class SceneWalk:
     A walk visits every node of the scene, a joint hierarchy's included.  A scene whose nodes are not being added, removed or shown or hidden has the
     same paths from frame to frame, so the walk is kept while the structure's changes (:class:`StructureWatch`) have not moved and the scene's own
     nodes are the ones it was made from.  A node that chooses its children by more than its children field (a Switch, a LOD) is asked each frame, and
-    the walk of the top-level node that holds one that chose another child is made again, and no other.  Where the only changes are to the children of
+    where it chose another child the walk of that child is made again (:func:`_renewed`) and the rest of the walk is kept.  Where the only changes are to the children of
     streaming groups (:attr:`~OpenGLContext.scenegraph.grouping.Grouping.walksByChild`), the children walked before are taken as they were walked
     (:class:`_Subtrees`).  Which of the kept paths are shapes with a
     geometry and lights that are on is read again after a ``geometry`` or ``on`` field was set (:meth:`StructureWatch.follow`).
@@ -1769,7 +1853,8 @@ class SceneWalk:
                 self._forget_what_changed()
                 fresh: dict = {}
                 for number in stale:
-                    self._parts[number] = _walk_part(held[number], self._paths['root'], self._paths, fresh, self._subtrees)
+                    self._parts[number] = (_renewed(self._parts[number], self._paths, fresh, self._subtrees)
+                                           or _walk_part(held[number], self._paths['root'], self._paths, fresh, self._subtrees))
                 self._subtrees.keep(whole=False)
                 self._paths.update(fresh)
                 self._choosing = [number for number, part in enumerate(self._parts) if part.dynamic]

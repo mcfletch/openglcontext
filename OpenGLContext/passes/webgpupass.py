@@ -93,6 +93,7 @@ from OpenGLContext.render.state import PipelineState
 from OpenGLContext.passes import webgputext
 from OpenGLContext.passes import fogvolume, quality
 from OpenGLContext.passes import priming, temporalaa, webgpumaptable, webgpumeshpool, webgpuprepare, webgpustore, webgpuwatch, webgpuwater
+from OpenGLContext.scenegraph.particleswarm import swarms_of
 from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, rayproxy, texturemapping
 from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers
@@ -3485,7 +3486,7 @@ class WebGPUPass:
         """The draws of the frame's layer nodes (terrain, vegetation, ...), each made by its renderer."""
         made: list[_Draw] = []
         self._layered = True
-        for _shape, path, node in self._node_shapes:
+        for _shape, path, node in swarms_of(self).gather_nodes(self._node_shapes):
             drawer = self.drawer_of(device, node)
             if drawer is None:
                 continue

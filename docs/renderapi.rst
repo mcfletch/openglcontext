@@ -1897,6 +1897,11 @@ others stay as they are::
     class Chunks(Group):
         walksByChild = True
 
+A node that chooses its rendered children (a ``LOD``, a ``Switch``) has the children it chose walked as a part of their own, so that choosing
+others costs the walk of those and not of the group that holds the node: a town of hundreds of LOD nodes in one tile re-walks only the levels
+that changed.  The parts of a walk are merged sixteen at a time (``webgpuscene.BUNCH``), which keeps the lists a change remakes to the
+bunch it is in.
+
 Nodes made on a loading thread, in a block of ``unattached.building()``, change no scene's walk (:ref:`building-off-the-scene`).
 
 .. _webgpu-skinning:
@@ -2274,7 +2279,7 @@ quad of ``size`` pixels for a point (WebGPU has no point size; the attenuation a
 across a line wider than a pixel.  The particle is its texture, a soft round dot or its flat colour, times its colour between the two ends of its life, with the
 texture's frames and transform, and a fragment at or below the alpha cutoff is discarded.  A system whose Material is lit by X3D's rules is shaded by X3D's Phong equation under the
 frame's lights (``NodeFrame.lights``), a quad along its +z and a sprite facing the viewer.  An additive or alpha-blended system is depth tested and writes no depth and is ordered
-farthest first with the blended shapes; an opaque system writes depth.  A system's rows are written once a frame however many parts the frame draws.  The view's frustum planes, the packed lights, the clip matrix and the camera's matrices are made once for a frame (``NodeFrame.shared``) however many systems it draws, a system's block bytes are kept while its look, the size of the part and the count of lights stay as they were, and a system's sphere is measured when the system is stepped.  A system whose sphere has a radius under ``FAR_PIXELS`` (150) pixels on screen is stepped every ``FAR_INTERVAL``-th (third) frame, as :ref:`stepping` says for GL.
+farthest first with the blended shapes; an opaque system writes depth.  A system's rows are written once a frame however many parts the frame draws.  The view's frustum planes, the packed lights, the clip matrix and the camera's matrices are made once for a frame (``NodeFrame.shared``) however many systems it draws, a system's block bytes are kept while its look, the size of the part and the count of lights stay as they were, and a system's sphere is measured when the system is stepped.  A system whose sphere has a radius under ``FAR_PIXELS`` (150) pixels on screen is stepped every ``FAR_INTERVAL``-th (third) frame, as :ref:`stepping` says for GL.  Emitters of one look that the frame draws (four or more) are one ``Swarm`` there: one pool, one step, one upload and one draw, as :ref:`particle-swarms` says.
 
 Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 96 by 96 on llvmpipe and lavapipe): fifteen engine and X3D scenes (additive, alpha-blended and ramped sprites, a
 system in a transform, textured sprites, sprites before a box, quads, translucent sprites, quads under a point light, a texture and a moved texture, points, wide lines) are

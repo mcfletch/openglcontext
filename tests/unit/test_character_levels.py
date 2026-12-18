@@ -30,6 +30,22 @@ def coarse():
     return parse_gltf(skinned_bar_glb(rings=3))
 
 
+def _with_parts(rings, names, offsets=None):
+    """The skinned bar split into parts named ``names``: one node and one skin each, over the rig's two joints.
+
+    ``offsets`` maps a part's name to the translation its node is placed at.
+    """
+    data = pygltflib.GLTF2.load_from_bytes(skinned_bar_glb(rings=rings))
+    bar, skin = data.nodes[2], data.skins[0]
+    data.nodes, data.skins = data.nodes[:2], []
+    data.scenes[0].nodes = [0]
+    for name in names:
+        data.skins.append(pygltflib.Skin(joints=list(skin.joints), inverseBindMatrices=skin.inverseBindMatrices, skeleton=skin.skeleton))
+        data.nodes.append(pygltflib.Node(name=name, mesh=bar.mesh, skin=len(data.skins) - 1, translation=list((offsets or {}).get(name, (0.0, 0.0, 0.0)))))
+        data.scenes[0].nodes.append(len(data.nodes) - 1)
+    return parse_gltf(b''.join(data.save_to_bytes()))
+
+
 def _model(document):
     return CharacterModel(load_gltf(document=document))
 
@@ -68,6 +84,60 @@ class TestTakingALevel:
         far = _skinned_under(node.level[1])
 
         assert len(near[0].positions) > len(far[0].positions)
+
+
+class TestALevelOfDifferentParts:
+    """A coarse export may leave a part out (a hat, hair painted into the skin) and a figure is still one body."""
+
+    def test_a_part_the_coarse_level_lacks_is_not_drawn_at_range(self):
+        model = _model(_with_parts(8, ('Bar', 'Cap')))
+
+        assert model.add_level(None, 20.0, document=_with_parts(3, ('Bar',))) is True
+
+        (node,) = _lods(model.group)
+        assert len(_skinned_under(node.level[0])) == 2
+        assert len(_skinned_under(node.level[1])) == 1
+
+    def test_parts_are_paired_by_name_whatever_their_order(self):
+        model = _model(_with_parts(8, ('Bar', 'Cap')))
+
+        assert model.add_level(None, 20.0, document=_with_parts(3, ('Cap',))) is True
+
+        (node,) = _lods(model.group)
+        (far,) = _skinned_under(node.level[1])
+        capped = [skin for skin in model.mixer.skins if far in skin.meshes]
+        assert [model.scene.node_names[int(skin.mesh_node)] for skin in capped] == ['Cap']
+
+    def test_a_part_the_figure_has_no_place_for_refuses_the_level(self):
+        model = _model(_with_parts(8, ('Bar', 'Cap')))
+
+        assert model.add_level(None, 20.0, document=_with_parts(3, ('Bar', 'Wing'))) is False
+        assert _lods(model.group) == []
+
+    def test_the_levels_match_where_parts_are_left_out(self):
+        assert levels_match(load_gltf(document=_with_parts(8, ('Bar', 'Cap'))), load_gltf(document=_with_parts(3, ('Bar',))))
+        assert not levels_match(load_gltf(document=_with_parts(8, ('Bar',))), load_gltf(document=_with_parts(3, ('Bar', 'Cap'))))
+
+
+class TestOneChoiceForAFigure:
+    """The parts of a figure are one body at one distance, so one LOD node chooses for all of them."""
+
+    def test_parts_placed_alike_share_one_node(self):
+        model = _model(_with_parts(8, ('Bar', 'Cap', 'Hat')))
+
+        assert model.add_level(None, 20.0, document=_with_parts(3, ('Bar', 'Cap', 'Hat'))) is True
+
+        (node,) = _lods(model.group)
+        assert len(_skinned_under(node.level[0])) == 3
+        assert len(_skinned_under(node.level[1])) == 3
+
+    def test_parts_placed_differently_keep_a_node_each(self):
+        offsets = {'Bar': (0.0, 0.0, 0.0), 'Cap': (0.0, 0.5, 0.0)}
+        model = _model(_with_parts(8, ('Bar', 'Cap'), offsets))
+
+        assert model.add_level(None, 20.0, document=_with_parts(3, ('Bar', 'Cap'), offsets)) is True
+
+        assert len(_lods(model.group)) == 2
 
 
 class TestTheRendererReachesTheLevelItDraws:

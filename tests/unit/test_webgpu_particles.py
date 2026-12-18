@@ -191,3 +191,54 @@ class TestManySystemsInAFrame:
                 drawn_image(context)
         assert 0 < len(steps) < 9
         assert len(spheres) <= len(steps) + 1
+
+
+class TestEmittersOfOneLook:
+    """Emitters that make and move particles alike are stepped, uploaded and drawn once between them."""
+
+    @staticmethod
+    def uploads(count, frames=4):
+        from OpenGLContext.passes.webgpuparticles import ParticleDrawer
+        from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+        steps, nodes = [], []
+        real_upload, real_advance = ParticleDrawer.upload, ParticleEmitter._advance
+        ParticleDrawer.upload = lambda self, frame, rows: (nodes.append(type(self.node).__name__), real_upload(self, frame, rows))[1]
+        ParticleEmitter._advance = lambda self, *a, **k: (steps.append(type(self).__name__), real_advance(self, *a, **k))[1]
+        try:
+            placed = [basenodes.Transform(translation=(x * 0.25 - count / 8, 0, 0), children=[scenes.emitter()]) for x in range(count)]
+            with scene_context([scenes.particle_view(), scenes.sun(), *placed], size=SIZE, api='webgpu', ibl='off') as context:
+                for _ in range(frames):
+                    drawn_image(context)
+        finally:
+            ParticleDrawer.upload, ParticleEmitter._advance = real_upload, real_advance
+        return nodes, steps
+
+    def test_many_emitters_are_one_upload_a_frame(self):
+        nodes, steps = self.uploads(8)
+        assert set(nodes) == {'Swarm'}
+        assert len(nodes) <= 4
+        assert steps == []
+
+    def test_a_few_emitters_are_uploaded_each(self):
+        nodes, steps = self.uploads(2)
+        assert set(nodes) == {'ParticleEmitter'}
+        assert len(nodes) >= 4 and set(steps) == {'ParticleEmitter'}
+
+    def test_a_swarm_small_on_screen_is_stepped_every_third_frame(self):
+        from OpenGLContext.passes.webgpuparticles import ParticleDrawer
+        from OpenGLContext.scenegraph.particles import FAR_INTERVAL
+
+        uploaded = []
+        real = ParticleDrawer.upload
+        ParticleDrawer.upload = lambda self, frame, rows: (uploaded.append(type(self.node).__name__), real(self, frame, rows))[1]
+        try:
+            far = [basenodes.Transform(translation=(x * 0.25, 0, -150), children=[scenes.emitter(rate=30.0, burst=0, burstOnStart=False, lifetime=2.0, speed=1.0, prewarm=0.5)])
+                   for x in range(8)]
+            with scene_context([scenes.particle_view(), scenes.sun(), *far], size=SIZE, api='webgpu', ibl='off') as context:
+                for _ in range(3 * FAR_INTERVAL):
+                    drawn_image(context)
+        finally:
+            ParticleDrawer.upload = real
+        assert set(uploaded) == {'Swarm'}
+        assert 0 < len(uploaded) <= 3 * FAR_INTERVAL // 2

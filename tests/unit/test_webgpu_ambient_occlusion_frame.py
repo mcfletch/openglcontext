@@ -10,7 +10,7 @@ from OpenGLContext.passes.renderpass import webgpu_pass
 from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, Shape, Transform, Viewpoint
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
 from tests.unit.test_ambient_occlusion_frame import SIZE, room
 
 
@@ -22,8 +22,9 @@ def webgpu_is_available():
 
 
 def frame(**definition):
+    # The pass makes a few statics a frame, so the first frame of a context holds the shapes made so far
     with scene_context(room(), size=(SIZE, SIZE), api='webgpu', **definition) as context:
-        return drawn_image(context).astype(int)
+        return settled_image(context).astype(int)
 
 
 def test_the_crease_between_floor_and_wall_is_darker_with_occlusion_and_the_rest_is_not():

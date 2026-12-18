@@ -244,3 +244,41 @@ class TestAnEmitterSmallOnScreen:
                 context.renderQueue.run()
                 context.OnDraw(force=1)
         assert len(steps) >= 9
+
+
+class TestEmittersOfOneLook:
+    """Emitters that make and move particles alike are stepped and drawn once between them."""
+
+    @staticmethod
+    def flames(count: int):
+        from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+        return [basenodes.Transform(translation=(x * 0.5 - 2.0, 0, 0), children=[
+            ParticleEmitter(rate=30.0, lifetime=1.0, speed=1.0, size=0.2, prewarm=0.5, seed=x)]) for x in range(count)]
+
+    def draws_and_steps(self, monkeypatch, count: int, frames: int = 6):
+        from OpenGLContext.scenegraph import particles
+
+        drawn = []
+        stepped = []
+        real_draw = particles.ParticleRenderer.draw
+        real_advance = particles.ParticleEmitter._advance
+        monkeypatch.setattr(particles.ParticleRenderer, 'draw',
+                            lambda self, rows, look, mode, view: (drawn.append(len(rows)), real_draw(self, rows, look, mode, view))[1])
+        monkeypatch.setattr(particles.ParticleEmitter, '_advance',
+                            lambda self, *a, **k: (stepped.append(1), real_advance(self, *a, **k))[1])
+        view = basenodes.Viewpoint(position=(0, 0.5, 9), fieldOfView=0.9)
+        with scene_context([view] + self.flames(count), size=(256, 256)) as context:
+            for _ in range(frames):
+                context.renderQueue.run()
+                context.OnDraw(force=1)
+        return drawn, stepped
+
+    def test_many_emitters_are_one_draw_a_frame(self, monkeypatch):
+        drawn, stepped = self.draws_and_steps(monkeypatch, 8)
+        assert 1 <= len(drawn) <= 6, drawn
+        assert stepped == []
+
+    def test_a_few_emitters_are_drawn_each(self, monkeypatch):
+        drawn, stepped = self.draws_and_steps(monkeypatch, 2)
+        assert len(drawn) >= 6 and stepped
