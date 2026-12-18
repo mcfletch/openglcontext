@@ -1219,3 +1219,236 @@ def test_meshes_that_no_frame_places_any_longer_are_not_kept_for_their_joins(ray
     for _ in range(2):
         rays.update([])
     assert not rays._joins._sets
+
+
+# -- fixed placements given in parts ------------------------------------------
+
+
+def parted(token, layout, asked=None, shown=True):
+    """Fixed placements in parts: ``layout`` maps each part's key to the ``(mesh, x, material)`` it places, a caster and seen; ``asked``
+    records the keys of the parts asked for."""
+    def casters(key):
+        if asked is not None:
+            asked.append(key)
+        return [(mesh, place(x)) for mesh, x, _material in layout[key]]
+
+    def seen(key):
+        return [(mesh, place(x), each) for mesh, x, each in layout[key]] if shown else []
+
+    return webgpurays.Fixed.in_parts(token, lambda: webgpurays.FixedParts(list(layout), casters, seen))
+
+
+def settle(rays, fixed, frames=4):
+    for _ in range(frames):
+        rays.update([], [], fixed)
+
+
+def hits(rays, meshes):
+    """What the rays of ``rays`` meet: the mesh, place, mask, opacity and record of each part of each placement, sorted by mesh, place and mask."""
+    by_geometry = {rays.geometry(mesh): number for number, mesh in enumerate(meshes)}
+    held = rays._held
+    entries = {slot: (key[0](), *key[1:]) for key, slot in held._slots.items()}
+    runs = {first: slots for slots, first in held._runs.items()}
+    found = []
+    for each in rays._placed_block.placements:
+        joined = getattr(each.geometry, 'parts', None)
+        for number, geometry in enumerate(joined or (each.geometry,)):
+            slot = each.data if joined is None else runs[each.data][number]
+            found.append((by_geometry[geometry], each.transform.tobytes(), each.mask, each.masked, entries.get(slot)))
+    return sorted(found, key=lambda row: row[:4])
+
+
+def settled_alone(device, layout, meshes):
+    """What a scene made at once of the parts of ``layout`` meets."""
+    alone = webgpurays.FrameRays(device, white=texture(device))
+    alone.scene.build_seconds = 1e9
+    settle(alone, parted(1, layout))
+    return hits(alone, meshes)
+
+
+def arrival_counts(device, monkeypatch, count):
+    """What an arrival of three parts and a departure of two among ``count`` parts asks for and makes."""
+    rays = webgpurays.FrameRays(device, white=texture(device))
+    rays.scene.build_seconds = 1e9
+    mesh, shown = Mesh(), material()
+    layout = {number: [(mesh, number, shown)] for number in range(count)}
+    settle(rays, parted(1, layout))
+    made, geometries, placed = [], [], []
+    inner_at, inner_geometry = rays._placements_at, rays.geometry
+    monkeypatch.setattr(rays, '_placements_at', lambda *given, **named: made.append(given[0]) or inner_at(*given, **named))
+    monkeypatch.setattr(rays, 'geometry', lambda found: geometries.append(found) or inner_geometry(found))
+    from OpenGLContext.backends.vulkan import acceleration
+    records = acceleration.instance_records
+    monkeypatch.setattr(acceleration, 'instance_records', lambda given: placed.append(len(given)) or records(given))
+    for number in range(3):
+        layout[count + number] = [(mesh, count + number, shown)]
+    del layout[0], layout[1]
+    asked = []
+    rays.update([], [], parted(2, layout, asked))
+    assert len(rays._placed) == count + 1
+    return sorted(asked), len(made), len(geometries), sum(placed)
+
+
+def test_an_arrival_of_parts_asks_for_and_places_what_arrived_however_many_parts_are_held(device, monkeypatch):
+    small, large = (arrival_counts(device, monkeypatch, count) for count in (100, 1000))
+    assert small[1:] == large[1:] == (3, 6, 3)
+    assert small[0] == [100, 101, 102] and large[0] == [1000, 1001, 1002]
+
+
+def test_parts_that_arrived_and_left_place_what_the_parts_made_at_once_place(rays):
+    meshes, shown = meshes_at_one_place(4)
+    first = {number: [(mesh, number, each) for mesh, each in zip(meshes[:3], shown)] for number in range(4)}
+    settle(rays, parted(1, first))
+    later = {key: value for key, value in first.items() if key != 1}
+    later['near'] = [(meshes[3], 0, shown[3])]
+    later['far'] = [(meshes[3], 9, shown[3]), (meshes[0], 9, shown[0])]
+    settle(rays, parted(2, later))
+    assert hits(rays, meshes) == settled_alone(rays.device, later, meshes)
+
+
+def test_parts_at_one_place_that_arrive_together_are_joined_without_the_others_being_asked_for(rays, monkeypatch):
+    meshes, shown = meshes_at_one_place(3)
+    layout = {'a': [(mesh, 0, each) for mesh, each in zip(meshes, shown)]}
+    settle(rays, parted(1, layout))
+    assert len(instances(rays)) == 1
+    rows = []
+    inner = webgpurays.rayjoin.groups_of
+    monkeypatch.setattr(webgpurays.rayjoin, 'groups_of', lambda geometries, keys: rows.append(len(geometries)) or inner(geometries, keys))
+    layout['b'] = [(mesh, 5, each) for mesh, each in zip(meshes, shown)]
+    asked = []
+    settle(rays, parted(2, layout, asked))
+    assert asked == ['b'] and len(instances(rays)) == 2
+    assert rows and set(rows) == {3}, 'only the rows that arrived are joined'
+    assert hits(rays, meshes) == settled_alone(rays.device, layout, meshes)
+
+
+def test_a_part_that_leaves_a_joined_structure_leaves_the_others_traced_one_by_one(rays):
+    meshes, shown = meshes_at_one_place(3)
+    layout = {'a': [(mesh, 0, each) for mesh, each in zip(meshes[:2], shown)], 'b': [(meshes[2], 0, shown[2])]}
+    settle(rays, parted(1, layout))
+    assert len(instances(rays)) == 1
+    asked = []
+    del layout['b']
+    rays.update([], [], parted(2, layout, asked))
+    assert asked == [] and len(instances(rays)) == 2
+    assert hits(rays, meshes) == settled_alone(rays.device, layout, meshes)
+
+
+def test_parts_that_place_one_mesh_at_one_place_are_gathered_together_in_the_order_of_their_keys(rays):
+    mesh, shown = Mesh(), material()
+    layout = {'a': [(mesh, 0, shown)], 'b': [(mesh, 1, None)]}
+    settle(rays, parted(1, layout))
+    asked = []
+    layout['c'] = [(mesh, 1, shown), (mesh, 2, shown)]
+    rays.update([], [], parted(2, layout, asked))
+    assert asked == ['c', 'b', 'c'], 'the part that arrived, then the two that place the mesh at 1'
+    settle(rays, parted(2, layout))
+    assert hits(rays, [mesh]) == settled_alone(rays.device, layout, [mesh])
+    asked.clear()
+    del layout['b']
+    rays.update([], [], parted(3, layout, asked))
+    assert asked == []
+    settle(rays, parted(3, layout))
+    assert hits(rays, [mesh]) == settled_alone(rays.device, layout, [mesh])
+
+
+def test_records_made_again_have_the_parts_placed_again_with_them(rays, monkeypatch):
+    monkeypatch.setattr(webgpurays, 'RECORD_ROOM', 1)
+    monkeypatch.setattr(webgpurays, 'RECORD_SPARE', 1)
+    mesh = Mesh()
+    layout = {number: [(mesh, number, material(metallic=0.01 * number))] for number in range(6)}
+    settle(rays, parted(1, layout))
+    made = []
+    inner = rays._placements_at
+    monkeypatch.setattr(rays, '_placements_at', lambda *given, **named: made.append(given[0]) or inner(*given, **named))
+    asked = []
+    layout[6] = [(mesh, 6, material(metallic=0.06))]
+    rays.update([], [], parted(2, layout, asked))
+    assert asked == [6] and len(made) == 7, 'one part is asked for and every placement is made against the new records'
+    assert hits(rays, [mesh]) == settled_alone(rays.device, layout, [mesh])
+
+
+def test_parts_left_out_for_want_of_room_are_asked_for_again(rays, monkeypatch):
+    monkeypatch.setattr(webgpurays, 'NEW_VERTICES', 3)
+    meshes, shown = [Mesh() for _ in range(3)], material()
+    layout = {number: [(mesh, number, shown)] for number, mesh in enumerate(meshes)}
+    asked = []
+    for number in range(4):
+        rays.update([], [], parted(1, layout, asked))
+        assert len(asked) == (3, 2, 1, 0)[number]
+        asked.clear()
+    assert rays.waiting == 0 and len(rays._placed) == 3
+    assert hits(rays, meshes) == settled_alone(rays.device, layout, meshes)
+
+
+def test_parts_placed_for_shadows_alone_make_no_records(rays):
+    mesh = Mesh()
+    layout = {number: [(mesh, number, None)] for number in range(3)}
+    for token in (1, 2):
+        rays.update([], None, parted(token, layout, shown=False))
+        layout[3] = [(mesh, 3, None)]
+    assert len(rays._placed) == 4 and rays.records is None
+
+
+def test_fixed_placements_in_parts_make_every_part_as_one():
+    mesh, shown = Mesh(), material()
+    fixed = parted(1, {'a': [(mesh, 0, shown)], 'b': [(mesh, 1, shown), (mesh, 2, shown)]})
+    assert [world[3, 0] for _mesh, world in fixed.casters()] == [0, 1, 2]
+    assert [(world[3, 0], each) for _mesh, world, each in fixed.seen()] == [(0, shown), (1, shown), (2, shown)]
+
+
+def test_parts_that_all_leave_take_the_joins_of_their_batch_with_them(rays):
+    meshes, shown = meshes_at_one_place(2)
+    layout = {'a': [(meshes[0], 0, shown[0])]}
+    settle(rays, parted(1, layout))
+    layout['b'] = [(mesh, 5, each) for mesh, each in zip(meshes, shown)]
+    settle(rays, parted(2, layout))
+    assert len(rays._joins._sets) == 2
+    del layout['b']
+    settle(rays, parted(3, layout))
+    assert len(rays._joins._sets) == 1 and len(instances(rays)) == 1
+    rays.update([])
+    assert not rays._joins._sets
+
+
+def test_parts_are_placed_one_by_one_where_rays_are_told_not_to_join(device):
+    rays = webgpurays.FrameRays(device, white=texture(device), joined=False)
+    meshes, shown = meshes_at_one_place(3)
+    layout = {'a': [(mesh, 0, each) for mesh, each in zip(meshes, shown)]}
+    settle(rays, parted(1, layout))
+    layout['b'] = [(meshes[0], 1, shown[0])]
+    settle(rays, parted(2, layout))
+    assert len(instances(rays)) == 4
+
+
+def test_a_batch_whose_groups_are_made_at_different_times_is_joined_again_once_they_all_are(rays):
+    meshes, shown = meshes_at_one_place(4)
+    layout = {'there': [(mesh, 5, each) for mesh, each in zip(meshes[:2], shown)]}
+    settle(rays, parted(1, layout))
+    # The first two meshes are joined already, at 5: their joined geometry is found at once at 0, the other two wait for theirs.
+    layout['here'] = [(mesh, 0, each) for mesh, each in zip(meshes[:2], shown)]
+    layout['beside'] = [(mesh, 1, each) for mesh, each in zip(meshes[2:], shown[2:])]
+    rays.update([], [], parted(2, layout))
+    assert len(instances(rays)) == 4
+    settle(rays, parted(2, layout))
+    assert len(instances(rays)) == 3
+    assert hits(rays, meshes) == settled_alone(rays.device, layout, meshes)
+
+
+def test_parts_left_out_for_want_of_room_are_gathered_again_until_the_room_of_a_frame_is_taken(rays, monkeypatch):
+    monkeypatch.setattr(webgpurays, 'NEW_VERTICES', 3)
+    meshes, shown = [Mesh() for _ in range(5)], material()
+    layout = {number: [(mesh, number, shown)] for number, mesh in enumerate(meshes)}
+    asked, made = [], []
+    inner = rays._placements_at
+    monkeypatch.setattr(rays, '_placements_at', lambda *given, **named: made.append(given[0]) or inner(*given, **named))
+    counts = []
+    for _ in range(6):
+        rays.update([], [], parted(1, layout, asked))
+        counts.append((len(asked), len(made)))
+        asked.clear()
+        made.clear()
+    assert counts == [(5, 5), (2, 1), (2, 1), (2, 1), (1, 1), (0, 0)], 'a part gathered again as it was is not placed again'
+    assert rays.waiting == 0
+    monkeypatch.undo()
+    assert hits(rays, meshes) == settled_alone(rays.device, layout, meshes)
