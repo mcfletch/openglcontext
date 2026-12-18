@@ -93,6 +93,56 @@ class TestEmission:
         assert (p.lifetime[:2] > 0.0).all()
 
 
+class TestEmissionFromManyPlaces:
+    """``emit_many`` is ``emit`` for several places at once."""
+
+    STYLE = dict(spread=0.4, speed_variation=0.3, lifetime=2.0, lifetime_variation=0.2,
+                 size=1.0, size_variation=0.3, spin=1.0, spin_variation=0.5, turned=True)
+
+    def test_one_place_draws_what_emit_draws(self):
+        once, many = pool(capacity=64, seed=3), pool(capacity=64, seed=3)
+        once.emit(9, position=(1.0, 2.0, 3.0), velocity=(0.0, 2.0, 0.0), **self.STYLE)
+        many.emit_many([9], np.array([[1.0, 2.0, 3.0]]), np.array([[0.0, 2.0, 0.0]]), **self.STYLE)
+        assert many.live == 9
+        for name in ('position', 'velocity', 'age', 'lifetime', 'size', 'rotation', 'spin', 'random'):
+            assert np.allclose(getattr(many, name)[:9], getattr(once, name)[:9], atol=1e-5), name
+
+    def test_each_place_gets_its_own_count_position_and_direction(self):
+        p = pool(capacity=64, seed=1)
+        made = p.emit_many([2, 0, 3], np.array([[1.0, 0, 0], [5.0, 0, 0], [9.0, 0, 0]]),
+                           np.array([[0, 3.0, 0], [0, 0, 1.0], [4.0, 0, 0]]), spread=0.0)
+        assert made == 5
+        assert np.allclose(p.position[:5, 0], [1, 1, 9, 9, 9])
+        assert np.allclose(p.velocity[:2], (0, 3, 0))
+        assert np.allclose(p.velocity[2:5], (4, 0, 0))
+
+    def test_a_spread_keeps_each_speed_and_stays_in_the_cone_about_its_own_axis(self):
+        p = pool(capacity=400, seed=2)
+        p.emit_many([200, 200], np.zeros((2, 3)), np.array([[0, 5.0, 0], [5.0, 0, 0]]), spread=0.3)
+        speeds = np.linalg.norm(p.velocity[:400], axis=1)
+        assert np.allclose(speeds, 5.0, atol=1e-3)
+        up, along = p.velocity[:200] / 5.0, p.velocity[200:400] / 5.0
+        assert (up[:, 1] >= math.cos(0.3) - 1e-4).all()
+        assert (along[:, 0] >= math.cos(0.3) - 1e-4).all()
+
+    def test_a_pool_that_is_full_drops_the_last_rows(self):
+        p = pool(capacity=5)
+        assert p.emit_many([3, 3], np.array([[1.0, 0, 0], [2.0, 0, 0]]), np.zeros((2, 3))) == 5
+        assert np.allclose(p.position[:5, 0], [1, 1, 1, 2, 2])
+
+    def test_a_place_with_no_speed_throws_nothing(self):
+        p = pool()
+        p.emit_many([2], np.zeros((1, 3)), np.zeros((1, 3)), spread=1.0, speed_variation=0.5)
+        assert not p.velocity[:2].any()
+
+    def test_a_row_of_zeros_throws_every_way(self):
+        rows = particles.cone_directions_rows(np.random.default_rng(1), np.zeros((4, 3)), 0.5)
+        assert np.allclose(np.linalg.norm(rows, axis=1), 1.0)
+
+    def test_nothing_asked_for_makes_nothing(self):
+        assert pool().emit_many([0, 0], np.zeros((2, 3)), np.zeros((2, 3))) == 0
+
+
 class TestStepping:
     def test_particles_move_along_their_velocity(self):
         p = pool()
