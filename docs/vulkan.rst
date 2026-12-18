@@ -21,7 +21,8 @@ Requirements
   named by ``OPENGLCONTEXT_NAGA``.
 * ``slangc``, where a Slang source in ``OpenGLContext/shaders/slang`` is newer
   than its translation in ``shaders/compiled`` (:ref:`Slang modules <webgpu-slang>`). It is
-  found on ``PATH``, or named by ``OPENGLCONTEXT_SLANGC``.
+  found on ``PATH``, or named by ``OPENGLCONTEXT_SLANGC``, and must be the release
+  ``OpenGLContext.render.slang.COMPILER_VERSION`` names.
 * For ray tracing, a driver with ``VK_KHR_ray_tracing_pipeline``.
 * For a program of your own written in GLSL, ``glslangValidator``
   (``glslang-tools``).
